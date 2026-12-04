@@ -47,3 +47,4 @@ scripts/schedule-live.ts
 scripts/prompt-render.ts
 scripts/prompt-memory.ts
 scripts/guidance-leaks.test.ts
+.site-shots/

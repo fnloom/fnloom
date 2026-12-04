@@ -122,6 +122,46 @@ function scriptFor(text: string): Script {
   return { calls: [{ fn: write ? 'fs/write_file' : 'fs/read_file', args: { path: write ? 'notes/summary.md' : 'docs/harness.md' }, approval: write }] };
 }
 
+/** A run of a story's turn: its fn, args and result, or a wait for approval with what it would change. */
+export interface MockStoryRun {
+  readonly fn: string;
+  readonly args: Json;
+  readonly result?: Json;
+  readonly status?: Run['status'];
+  readonly cost?: number;
+  readonly ms?: number;
+  readonly caller?: string;
+  readonly preview?: Approval['preview'];
+  readonly children?: readonly MockStoryRun[];
+}
+
+/** A model call behind a story's turn. */
+export interface MockStoryCall {
+  readonly provider: string;
+  readonly model: string;
+  readonly cost: number;
+  readonly input: number;
+  readonly output: number;
+  readonly ms: number;
+  readonly firstToken: number;
+  readonly reply?: string;
+  readonly messages?: LlmInteraction['request']['messages'];
+}
+
+/** A chat told as a story: its turns oldest first, each `ago` before now. */
+export interface MockStory {
+  readonly title: string;
+  readonly ago: number;
+  readonly turns: readonly {
+    readonly ask: string;
+    readonly answer?: string;
+    readonly ago: number;
+    readonly runs?: readonly MockStoryRun[];
+    readonly calls?: readonly MockStoryCall[];
+    readonly parts?: readonly MessagePart[];
+  }[];
+}
+
 /** The mock chat's state and its handlers' logic. */
 export class MockChat {
   readonly #owner: () => ActorId;
@@ -137,6 +177,8 @@ export class MockChat {
   readonly handlers = new Map<HandlerCallId, { call: HandlerCall; answer: (yes: boolean) => void }>();
   /** The limit a session's last turn stopped at (`mockLimits.ts`), which its controls offer to change and carry on. */
   readonly lastLimits = new Map<SessionId, LimitHit>();
+  /** The turns of chats told as stories (`seedStory`), whose run trees show their own calls as told (no made-up retries). */
+  readonly #storyTurns = new Set<TurnId>();
   readonly #now: () => number;
 
   constructor(owner: () => ActorId, now: () => number = Date.now) {
@@ -460,9 +502,10 @@ export class MockChat {
     const runs = [...this.runs.values()].filter((r) => r.turn === turn);
     const found = [...this.calls.values()].filter((c) => c.turn === turn).map((c) => ({ id: c.id, model: c.model, cost: c.cost, status: c.status, iteration: c.iteration }));
     // the first step's call was tried three times (a rate limit waited out, a dropped stream), and a later one was
-    // stopped by a newer message: as the hub folds tries into their step and says why each failed
+    // stopped by a newer message: as the hub folds tries into their step and says why each failed (a story's turn
+    // shows its calls as told)
     const [first, ...others] = found;
-    const calls: TreeNode['llmCalls'] = first === undefined ? [] : [
+    const calls: TreeNode['llmCalls'] = first === undefined || this.#storyTurns.has(turn) ? found : [
       {
         ...first, cost: first.cost + 0.0012,
         attempts: [
@@ -476,14 +519,20 @@ export class MockChat {
     const root = runs[0];
     // each fn run's own share of the agent's model calls: its args, and its result while carried
     const share = (r: Run): Partial<TreeNode['run']> => (r.totalCost > 0 ? {} : { toolCost: { cost: 0.0045, inputTokens: 4_900, cachedTokens: 0, outputTokens: 18, calls: 2, resultTokens: 2_450, method: 'scaled' } });
-    const node = (r: Run): TreeNode => ({ run: { id: r.id, fn: r.fn, status: r.status, cost: r.cost, totalCost: r.totalCost, ...share(r), ...(r.startedAt === undefined ? {} : { startedAt: r.startedAt }), ...(r.endedAt === undefined ? {} : { endedAt: r.endedAt }) }, llmCalls: [], children: [] });
+    // a run another run of the turn called sits under it
+    const ids = new Set<string>(runs.map((r) => r.id));
+    const top = runs.filter((r) => r.parent === undefined || !ids.has(r.parent));
+    const node = (r: Run): TreeNode => ({
+      run: { id: r.id, fn: r.fn, status: r.status, cost: r.cost, totalCost: r.totalCost, ...share(r), ...(r.startedAt === undefined ? {} : { startedAt: r.startedAt }), ...(r.endedAt === undefined ? {} : { endedAt: r.endedAt }) },
+      llmCalls: [], children: runs.filter((child) => child.parent === r.id).map(node),
+    });
     const agent: TreeNode = {
       // the agent's own cost is what its model calls cost, every try of them; with its callees', its total
       run: {
         id: root?.parent ?? RunId.parse('run_agent'), fn: 'hub/chat', status: runs.every((r) => r.status === 'done') ? 'done' : 'running',
-        cost: calls.reduce((n, c) => n + c.cost, 0), totalCost: calls.reduce((n, c) => n + c.cost, 0) + runs.reduce((n, r) => n + r.totalCost, 0),
+        cost: calls.reduce((n, c) => n + c.cost, 0), totalCost: calls.reduce((n, c) => n + c.cost, 0) + top.reduce((n, r) => n + r.totalCost, 0),
       },
-      llmCalls: calls, children: runs.map(node),
+      llmCalls: calls, children: top.map(node),
     };
     return agent;
   }
@@ -894,6 +943,59 @@ export class MockChat {
     this.runs.set(file.id, { ...file, kind: 'mcp/tool', status: 'done', startedAt: now - 4 * DAY - 88_000, endedAt: now - 4 * DAY - 86_500, outcome: { status: 'done', result: { text: 'Created WEB-142' } }, text: words('done', 'Filed “Login fails on Safari” as WEB-142 for the Web team', 'Created {n} issues') });
     this.runs.set(assign.id, { ...assign, kind: 'mcp/tool', status: 'running', startedAt: now - 4 * DAY - 85_000, text: words('active', 'Assigning WEB-142 to you…', 'Updating {n} issues…') });
     this.#add(chat.id, { turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 4 * DAY - 80_000, runs: [search.id, file.id, assign.id], parts: [{ type: 'text', text: 'Three login issues are open; I filed the Safari one as **WEB-142** and am assigning it to you.' }] });
+  }
+
+  /**
+   * A chat told as a story (a screenshot script's: `npm run site:shots`): each turn's question, its runs (done with a
+   * result and cost, or waiting for approval with a preview), the model calls behind it, and the answer, set `ago`
+   * before now. Its runs and calls answer the run page, the tree and the inspectors as the mock's own do.
+   */
+  seedStory(story: MockStory): { session: SessionId; runs: RunId[]; turns: TurnId[] } {
+    const now = this.#now();
+    const chat = this.create(story.title);
+    const made: RunId[] = [];
+    const turns: TurnId[] = [];
+    const runOf = (turn: TurnId, step: MockStoryRun, at: number, parent?: RunId): RunId => {
+      const run = this.#run(chat.id, turn, QualifiedName.parse(step.fn), step.args, step.caller ?? AGENT, parent, step.status ?? 'done');
+      const ms = step.ms ?? 800;
+      const cost = step.cost ?? 0;
+      const children = (step.children ?? []).map((child) => runOf(turn, child, at, run.id));
+      const totalCost = cost + children.reduce((sum, id) => sum + (this.runs.get(id)?.totalCost ?? 0), 0);
+      const settled: Run = step.status === 'awaiting-approval'
+        ? { ...run, createdAt: at }
+        : { ...run, status: step.status ?? 'done', createdAt: at, startedAt: at, endedAt: at + ms, cost, totalCost, ...(step.result === undefined ? {} : { outcome: { status: 'done', result: step.result } }) };
+      this.runs.set(run.id, settled);
+      if (step.preview !== undefined) {
+        const approval = fixture(Approval, { id: mintId('approval'), run: run.id, fn: run.fn, approver: { by: 'turn-user' }, status: 'pending', decisions: [], createdAt: at, preview: step.preview });
+        this.approvals.set(approval.id, { approval, resume: () => { this.#settle(chat.id, run.id, 'done'); } });
+      }
+      made.push(run.id);
+      return run.id;
+    };
+    for (const step of story.turns) {
+      const turn = mintId('turn');
+      turns.push(turn);
+      this.#storyTurns.add(turn);
+      const at = now - step.ago;
+      this.#add(chat.id, { turn, author: this.#owner(), role: 'user', status: 'done', createdAt: at, parts: [{ type: 'text', text: step.ask }] });
+      const agentRun = mintId('run');
+      const runs = (step.runs ?? []).map((one) => runOf(turn, one, at + 2_000, agentRun));
+      for (const [i, call] of (step.calls ?? []).entries()) {
+        const made = this.#call(chat.id, turn, runs[0] ?? agentRun);
+        const started = at + 400 + i * 3_000;
+        this.calls.set(made.id, {
+          ...made, provider: call.provider, model: call.model, iteration: i, status: 'done', cost: call.cost, usage: { input: call.input, output: call.output },
+          request: { ...made.request, messages: call.messages ?? made.request.messages },
+          response: { content: call.reply ?? step.answer ?? '', finishReason: 'stop' }, queuedAt: started, startedAt: started + 60, firstTokenAt: started + call.firstToken, endedAt: started + call.ms,
+        });
+      }
+      this.#add(chat.id, {
+        turn, author: AGENT, role: 'assistant', status: 'done', createdAt: at + 20_000, runs: runs.filter((id) => this.runs.get(id)?.parent === agentRun || this.runs.get(id)?.parent === undefined),
+        parts: [...(step.answer === undefined ? [] : [{ type: 'text' as const, text: step.answer }]), ...(step.parts ?? [])],
+      });
+    }
+    this.sessions.set(chat.id, { ...this.session(chat.id), updatedAt: now - story.ago });
+    return { session: chat.id, runs: made, turns };
   }
 
   /** The chart gallery: results the widgets system's chart families draw in every style (the browser check draws each, at each width and theme). */

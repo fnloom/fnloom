@@ -17,7 +17,7 @@ import { fixture } from './fixture.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { implement, server, type Server } from '@ayepi/core';
+import { implement, server, type HandlerFor, type Server } from '@ayepi/core';
 import { bearerAuth, signJwt, verifyJwt } from '@ayepi/auth/server';
 import { env } from '@ayepi/env';
 import { mockHandlers } from '@ayepi/mock';
@@ -28,7 +28,7 @@ import {
   type ActorId, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { HUB_VISUALS, hubNameOf, hubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
+import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -37,7 +37,7 @@ import { EMPTY_ZIP, MOCK_EXPORTS, MockBuild2 } from './mockBuild2.ts';
 import { MockBuild3 } from './mockBuild3.ts';
 import { MockBuild4, readAccess, readActors } from './mockBuild4.ts';
 import { fakeChatApi, selectionReport } from '../src/chat/test/fakes.ts';
-import { MockChat } from './mockChat.ts';
+import { MockChat, type MockStory } from './mockChat.ts';
 import { MockFns } from './mockBuild5.ts';
 import { MockReviews } from './mockBuild7.ts';
 import { MockData } from './mockBuild8.ts';
@@ -138,8 +138,8 @@ class MockState {
   /** The zero-data-retention setting, with who set it and when. */
   zdr: Omit<ZdrView, 'problems'> = { value: ZDR_DEFAULT };
 
-  constructor(needsAdmin: boolean) {
-    this.account = needsAdmin ? undefined : { user: this.#user(MOCK_ADMIN.name, MOCK_ADMIN.email), password: MOCK_ADMIN.password };
+  constructor(needsAdmin: boolean, admin: { readonly name: string; readonly email: string } = MOCK_ADMIN) {
+    this.account = needsAdmin ? undefined : { user: this.#user(admin.name, admin.email), password: MOCK_ADMIN.password };
     const owner = this.account?.user.id ?? IDS.actor.parse('act_admin');
     this.notifications = SAMPLE.map((sample, i) => fixture(Notification, {
       id: `ntf_sample_${i}`, user: owner, read: i >= 3, pushed: false, createdAt: NOW - (i * 47 + 3) * 60_000, ...sample,
@@ -202,6 +202,24 @@ export interface MockResultsChat {
   readonly results: readonly { readonly fn: string; readonly args: Json; readonly result: Json }[];
 }
 
+/** The mock hub's options. */
+export interface MockHubOptions {
+  readonly needsAdmin: boolean;
+  readonly logger?: Logger;
+  readonly pages?: MockPages;
+  readonly chats?: readonly MockResultsChat[];
+  /**
+   * An endpoint's answer before the mock's own (by endpoint name, with its parsed body), or undefined to leave it to
+   * the mock: a screenshot script's curated data (`npm run site:shots`). `mock` gives the mock's own answer (to change).
+   */
+  readonly answer?: (endpoint: string, data: unknown, mock: () => unknown) => unknown;
+  /** Chats told as stories (`MockChat.seedStory`), and a call with what each made (their sessions, runs and turns). */
+  readonly stories?: readonly MockStory[];
+  readonly seeded?: (made: ReturnType<MockChat['seedStory']>[]) => void;
+  /** The admin's name and email in place of the mock's own (the password stays `MOCK_ADMIN.password`). */
+  readonly admin?: { readonly name: string; readonly email: string };
+}
+
 export interface MockHub {
   readonly app: Server<typeof hubWebSpec>;
   readonly notify: () => void;
@@ -210,8 +228,23 @@ export interface MockHub {
 }
 
 /** Build the mock hub app. */
-export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?: MockPages; chats?: readonly MockResultsChat[] }): MockHub {
-  const state = new MockState(options.needsAdmin);
+export function mockHub(options: MockHubOptions): MockHub {
+  const state = new MockState(options.needsAdmin, options.admin);
+  /** Each endpoint's handler, asking `options.answer` first (a screenshot script's own data). */
+  const ask = <T extends object>(handlers: T): T => {
+    const answer = options.answer;
+    if (answer === undefined) { return handlers; }
+    const wrap = (name: string, handler: unknown) => (io: { data: unknown }): unknown => {
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- every handler takes its io and answers
+      const own = handler as (io: { data: unknown }) => unknown;
+      const given = answer(name, io.data, () => own(io));
+      return given === undefined ? own(io) : given;
+    };
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the same handlers, each asking `answer` first
+    return Object.fromEntries(Object.entries(handlers).map(([name, handler]) => [name, wrap(name, handler)])) as T;
+  };
+  /** `ask`, keeping each handler's typed io (as `.handlers` types it). */
+  const answered = <K extends keyof HubWebSpec['endpoints']>(handlers: { [P in K]: HandlerFor<HubWebSpec, HubWebSpec['endpoints'][P]> }) => ask(handlers);
   const owner = (): ActorId => state.account?.user.id ?? IDS.actor.parse('act_admin');
   /** The one-tap phone sign-in link waiting to be used, if any. */
   let phoneToken: string | undefined;
@@ -229,6 +262,8 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
   if (process.env['FNLOOM_UI_MOCK_FILES'] === 'true') { chat.seedFiles(); }
   // the chat-messages feature's two chats (FNLOOM_UI_MOCK_CHAT_MESSAGES), left out otherwise for the same reason
   if (process.env['FNLOOM_UI_MOCK_CHAT_MESSAGES'] === 'true') { chat.seedChatMessages(); }
+  const stories = (options.stories ?? []).map((story) => chat.seedStory(story));
+  options.seeded?.(stories);
   const admin = new MockAdmin(chat, Date.now);
   const stores = new MockStores(Date.now);
   const library = new MockResources(Date.now());
@@ -295,7 +330,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
     // the mock has one person, who hears every event
     .middleware(ownEvents, async (io) => io.next())
     .middleware(sessionWatch, async (io) => io.next())
-    .handlers({
+    .handlers(answered({
       setup: () => ({ needsAdmin: state.account === undefined, name: identity().name, version: identity().version, signInOptions: [] }),
       identity: () => identity(),
       setHubName: ({ data }) => {
@@ -698,7 +733,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
       marketplaceSearch: () => ({ listings: MARKET_LISTINGS, sources: [{ name: 'public', capability: 'marketplace.public' }], problems: [], hub: { runsOn: 'server' as const, url: 'https://hub.example.com' } }),
       marketplaceReview: () => MARKET_REVIEW,
       marketplaceInstall: () => ({ system: SystemName.parse('notes'), instance: InstanceName.parse('main'), version: '1.2.0' }),
-    });
+    }));
 
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
@@ -731,7 +766,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
   const overrides = { fields: { name: systemName, system: systemName } };
   // generated answers for the endpoints `real` answers only in part (`listValues` for lists other than context)
   const generated = mockHandlers(hubWebSpec, { seed: 'harness-ui', now: () => NOW, overrides });
-  const rest = implement(hubWebSpec).handlers(mockHandlers(hubWebSpec, { seed: 'harness-ui', now: () => NOW, overrides, except: realNames }));
+  const rest = implement(hubWebSpec).handlers(ask(mockHandlers(hubWebSpec, { seed: 'harness-ui', now: () => NOW, overrides, except: realNames })));
   const app = server(hubWebSpec, [real, rest]);
   chat.attach((session, event) => { app.emit('session', { session }, event); });
   admin.attach({ user: (event) => { app.emit('user', { user: owner() }, event); }, log: (system, line) => { app.emit('systemLog', { system }, line); } });
@@ -769,7 +804,7 @@ function socketCloseAt(req: Request): number | undefined {
 }
 
 /** Serve the mock hub on `port`: the API under `/api` (as the real hub serves it) and the socket at `/ws`. */
-export function serveMockHub(port: number, options: { needsAdmin: boolean; notifyEvery: number; logEvery?: number; logger?: Logger; pages?: MockPages; chats?: readonly MockResultsChat[] }): { stop: () => Promise<void>; notify: () => void } {
+export function serveMockHub(port: number, options: MockHubOptions & { notifyEvery: number; logEvery?: number }): { stop: () => Promise<void>; notify: () => void } {
   const { app, notify, tick, library } = mockHub(options);
   const listener = createRequestListener(app);
   const httpServer = http.createServer((req, res) => {
@@ -795,12 +830,12 @@ export function serveMockHub(port: number, options: { needsAdmin: boolean; notif
       res.end(readFileSync(pageClient));
       return;
     }
-    if (req.url === `${MOCK_CLIENTS}fs/index.js` && existsSync(FS_CLIENT)) {
+    if (req.url.split('?')[0] === `${MOCK_CLIENTS}fs/index.js` && existsSync(FS_CLIENT)) {
       res.writeHead(200, { 'content-type': 'text/javascript' });
       res.end(readFileSync(FS_CLIENT));
       return;
     }
-    if (req.url === `${MOCK_CLIENTS}widgets/index.js` && existsSync(WIDGETS_CLIENT)) {
+    if (req.url.split('?')[0] === `${MOCK_CLIENTS}widgets/index.js` && existsSync(WIDGETS_CLIENT)) {
       res.writeHead(200, { 'content-type': 'text/javascript' });
       res.end(readFileSync(WIDGETS_CLIENT));
       return;
