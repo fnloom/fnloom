@@ -22,7 +22,7 @@ const DAY = 24 * HOUR;
 
 /** The person signed in (the account; each scene shows its own email). */
 export const PERSON = { name: 'Maya Chen', email: 'maya@lumenfield.co' } as const;
-const PERSONAL_EMAIL = 'maya.chen@fastmail.com';
+const PERSONAL_EMAIL = 'maya@mayachen.design';
 
 export type Scene = 'personal' | 'work';
 /** The scene the next shot shows (the script sets it before each). */
@@ -74,23 +74,23 @@ function chart(title: string, fn: string, table: ResultTable, family: string, st
 const CLAUDE = { provider: 'anthropic', model: 'anthropic/claude-sonnet-5' } as const;
 const MINI = { provider: 'openai', model: 'openai/gpt-5.5-mini' } as const;
 
-const SPENDING = tableOf(
-  [col('month', 'text'), col('groceries', 'number'), col('eating_out', 'number')],
-  [['Jun', 612.4, 188.2], ['Jul', 655.1, 241.9], ['Aug', 701.8, 312.5], ['Sep', 598.3, 164.0], ['Oct', 634.7, 201.3], ['Nov', 689.9, 147.6]],
+const BILLED = tableOf(
+  [col('month', 'text'), col('kestrel_labs', 'number'), col('brightline_health', 'number'), col('tidewater_bank', 'number')],
+  [['Jun', 6_400, 3_200, 0], ['Jul', 7_200, 4_800, 0], ['Aug', 5_600, 4_000, 2_400], ['Sep', 8_000, 2_400, 4_800], ['Oct', 7_600, 3_600, 5_600], ['Nov', 6_800, 1_600, 7_200]],
 );
 
-const SOCCER: ApprovalPreview = {
-  title: 'Add 4 events to the Family calendar',
+const WORKSHOPS: ApprovalPreview = {
+  title: 'Add 4 events to your Work calendar',
   irreversible: false,
   parts: [
-    { type: 'text', text: 'From the **Riverside U10 spring schedule** you uploaded. Each event gets a reminder the evening before.' },
+    { type: 'text', text: 'From the **Kestrel Labs onboarding redesign** brief you shared. Each event gets a reminder the evening before.' },
     {
       type: 'table', title: 'Events it adds',
       table: tableOf([col('when', 'text'), col('event', 'text'), col('where', 'text')], [
-        ['Sat Mar 7, 9:00 AM', 'Sam: soccer vs Eastside Owls', 'Riverside Park, field 2'],
-        ['Sat Mar 14, 10:30 AM', 'Sam: soccer vs Hill Valley', 'Hill Valley Rec Center'],
-        ['Sat Mar 21, 9:00 AM', 'Sam: soccer vs North Stars', 'Riverside Park, field 1'],
-        ['Sat Mar 28, 11:00 AM', 'Sam: soccer vs Lakeside FC', 'Lakeside Middle School'],
+        ['Tue Jan 13, 10:00 AM', 'Kestrel Labs: discovery workshop', 'Kestrel office, 4th floor'],
+        ['Thu Jan 22, 2:00 PM', 'Kestrel Labs: journey mapping', 'Video call (Zoom)'],
+        ['Tue Feb 3, 10:00 AM', 'Kestrel Labs: concept review', 'Kestrel office, 4th floor'],
+        ['Thu Feb 12, 2:00 PM', 'Kestrel Labs: usability readout', 'Video call (Zoom)'],
       ]),
     },
   ],
@@ -119,27 +119,27 @@ const REFUND: ApprovalPreview = {
 const STORIES: Record<Scene, MockStory[]> = {
   personal: [
     {
-      title: 'Groceries vs eating out', ago: 3 * MINUTE,
+      title: 'Billing by client', ago: 3 * MINUTE,
       turns: [{
-        ask: 'How much did I spend on groceries versus eating out each month since June?', ago: 4 * MINUTE,
-        answer: 'Groceries held steady at about **$650 a month**. Eating out peaked in **August at $312** (the beach week) and is down to **$148 in November**, your lowest month.',
-        runs: [{ fn: 'database/budget.monthly_spending', args: { from: '2026-06-01', categories: ['groceries', 'eating out'] }, result: chart('Spending by month', 'database/budget.monthly_spending', SPENDING, 'category'), cost: 0, ms: 140 }],
+        ask: 'How much did I bill each client per month since June?', ago: 4 * MINUTE,
+        answer: 'You billed **$97,600** since June. Kestrel Labs is steady at about **$6,900 a month**, Tidewater Bank has grown every month since August to **$7,200 in November**, and Brightline Health is winding down.',
+        runs: [{ fn: 'database/invoices.billed_by_month', args: { from: '2026-06-01' }, result: chart('Billed by month', 'database/invoices.billed_by_month', BILLED, 'category'), cost: 0, ms: 140 }],
         calls: [{ ...CLAUDE, cost: 0.0124, input: 6_180, output: 214, ms: 4_100, firstToken: 820 }],
       }],
     },
     {
-      title: 'Sam’s soccer schedule', ago: 40 * MINUTE,
+      title: 'Kestrel workshops', ago: 40 * MINUTE,
       turns: [{
-        ask: 'Put Sam’s spring soccer games on the family calendar, with a reminder the night before.', ago: 42 * MINUTE,
-        answer: 'I found 4 games in the schedule you uploaded. They’re ready to add; approve and I’ll put them on the Family calendar.',
-        runs: [{ fn: 'google-calendar/create_events', args: { calendar: 'Family', events: 4 }, status: 'awaiting-approval', preview: SOCCER }],
+        ask: 'Put my four client workshops from the Kestrel brief on my calendar, with a reminder the evening before.', ago: 42 * MINUTE,
+        answer: 'I found 4 workshops in the brief, two on site and two on video. They’re ready to add; approve and I’ll put them on your Work calendar.',
+        runs: [{ fn: 'google-calendar/create_events', args: { calendar: 'Work', events: 4 }, status: 'awaiting-approval', preview: WORKSHOPS }],
         calls: [{ ...CLAUDE, cost: 0.0187, input: 8_420, output: 391, ms: 5_600, firstToken: 910 }],
       }],
     },
-    { title: 'Plan the Lisbon trip', ago: 5 * HOUR, turns: [{ ask: 'Make a 4-day Lisbon plan for us in April, near Alfama, nothing too early.', ago: 5 * HOUR, answer: 'Here is a relaxed four days, with late starts and one day trip to Sintra.', calls: [{ ...CLAUDE, cost: 0.0213, input: 3_900, output: 1_204, ms: 14_200, firstToken: 760 }] }] },
-    { title: 'Weekly meal plan', ago: DAY + 2 * HOUR, turns: [{ ask: 'Plan five weeknight dinners, under 40 minutes, no mushrooms.', ago: DAY + 2 * HOUR, answer: 'Five dinners, with one shopping list grouped by aisle.' }] },
-    { title: 'Car insurance renewal', ago: 3 * DAY, turns: [{ ask: 'Compare the two renewal quotes I saved and tell me what changed.', ago: 3 * DAY, answer: 'The new quote is $214 more a year, mostly from a higher collision deductible.' }] },
-    { title: 'Book club picks', ago: 6 * DAY, turns: [{ ask: 'Suggest three novels under 350 pages for my book club.', ago: 6 * DAY, answer: 'Three picks, each with why it starts a good conversation.' }] },
+    { title: 'Plan the Lisbon conference trip', ago: 5 * HOUR, turns: [{ ask: 'Plan my trip to the Lisbon design conference in April: flights, a hotel near the venue, and two client dinners.', ago: 5 * HOUR, answer: 'Here is a plan for Apr 8 to 12, with a hotel ten minutes’ walk from the venue and both dinners booked near Chiado.', calls: [{ ...CLAUDE, cost: 0.0213, input: 3_900, output: 1_204, ms: 14_200, firstToken: 760 }] }] },
+    { title: 'Q1 invoices', ago: DAY + 2 * HOUR, turns: [{ ask: 'Draft the January invoices for Kestrel and Tidewater from my time log.', ago: DAY + 2 * HOUR, answer: 'Two drafts, net 30, with hours by project.' }] },
+    { title: 'Proposal for Orchard Studio', ago: 3 * DAY, turns: [{ ask: 'Outline a proposal for Orchard Studio’s design system audit, three phases.', ago: 3 * DAY, answer: 'A three-phase outline with a fixed fee for the audit and a day rate after.' }] },
+    { title: 'Reading list', ago: 6 * DAY, turns: [{ ask: 'Pick five books on service design I haven’t read yet.', ago: 6 * DAY, answer: 'Five picks, each with why it’s worth your time.' }] },
   ],
   work: [
     {
@@ -236,13 +236,13 @@ export function siteData(): Site {
   const inbox = (): Notification[] => {
     const story = (title: string): { session: SessionId; runs: RunId[] } => made.get(title) ?? { session: 'ses_none', runs: [] };
     if (scene === 'personal') {
-      const soccer = story('Sam’s soccer schedule');
+      const workshops = story('Kestrel workshops');
       return [
-        notification({ id: 'ntf_p1', reason: 'approval-needed', title: 'Add 4 events to the Family calendar', body: 'Sam’s spring soccer games, each with a reminder the night before.', link: { run: soccer.runs[0] ?? 'run_none' }, createdAt: now - 40 * MINUTE }),
-        notification({ id: 'ntf_p2', reason: 'system-message', tone: 'ok', title: 'Weekly money check-in', body: 'You spent $412 this week, $58 under your usual. Eating out: $36.', link: { session: story('Groceries vs eating out').session }, createdAt: now - 2 * HOUR }),
-        notification({ id: 'ntf_p3', reason: 'turn-finished', tone: 'ok', title: 'Your Lisbon plan is ready', body: 'Four days near Alfama, late starts, and a day trip to Sintra.', link: { session: story('Plan the Lisbon trip').session }, createdAt: now - 5 * HOUR }),
-        notification({ id: 'ntf_p4', reason: 'system-message', tone: 'ok', title: 'Reminder: renew car insurance', body: 'The policy ends Dec 12. Your notes on the two quotes are in the chat.', link: { session: story('Car insurance renewal').session }, read: true, createdAt: now - DAY }),
-        notification({ id: 'ntf_p5', reason: 'spend-limit', tone: 'info', title: 'Trip planning reached its $1.00 limit', body: 'The chat paused at its own limit. Raise it or carry on tomorrow.', link: { session: story('Plan the Lisbon trip').session }, read: true, createdAt: now - 2 * DAY }),
+        notification({ id: 'ntf_p1', reason: 'approval-needed', title: 'Add 4 events to your Work calendar', body: 'The Kestrel Labs workshops, each with a reminder the evening before.', link: { run: workshops.runs[0] ?? 'run_none' }, createdAt: now - 40 * MINUTE }),
+        notification({ id: 'ntf_p2', reason: 'system-message', tone: 'ok', title: 'Unpaid invoices', body: 'One invoice is past due: Brightline Health, $1,600, 6 days late. The reminder is drafted.', link: { session: story('Q1 invoices').session }, createdAt: now - 2 * HOUR }),
+        notification({ id: 'ntf_p3', reason: 'turn-finished', tone: 'ok', title: 'Your Lisbon trip plan is ready', body: 'Apr 8 to 12, a hotel near the venue, and two client dinners near Chiado.', link: { session: story('Plan the Lisbon conference trip').session }, createdAt: now - 5 * HOUR }),
+        notification({ id: 'ntf_p4', reason: 'system-message', tone: 'ok', title: 'What’s due this week', body: 'Orchard proposal Wednesday, Tidewater review Thursday, January invoices Friday.', link: { session: story('Proposal for Orchard Studio').session }, read: true, createdAt: now - DAY }),
+        notification({ id: 'ntf_p5', reason: 'spend-limit', tone: 'info', title: 'Trip planning reached its $1.00 limit', body: 'The chat paused at its own limit. Raise it or carry on tomorrow.', link: { session: story('Plan the Lisbon conference trip').session }, read: true, createdAt: now - 2 * DAY }),
       ];
     }
     const refund = story('Refund for Jordan Alvarez');
@@ -309,12 +309,12 @@ async function openModels(page: Page): Promise<void> {
 
 export const SHOTS: readonly Shot[] = [
   // personal
-  { id: 'personal-chat-chart', scene: 'personal', path: '{story:Groceries vs eating out}', phone: true },
-  { id: 'personal-approval', scene: 'personal', path: '{story:Sam’s soccer schedule}', phone: true },
+  { id: 'personal-chat-chart', scene: 'personal', path: '{story:Billing by client}', phone: true },
+  { id: 'personal-approval', scene: 'personal', path: '{story:Kestrel workshops}', phone: true },
   { id: 'personal-schedule', scene: 'personal', path: '/s/schedule/calendar' },
   { id: 'personal-inbox', scene: 'personal', path: '/inbox', phone: true },
   { id: 'personal-context', scene: 'personal', path: '/context' },
-  { id: 'personal-models', scene: 'personal', path: '{story:Plan the Lisbon trip}', prepare: openModels },
+  { id: 'personal-models', scene: 'personal', path: '{story:Plan the Lisbon conference trip}', prepare: openModels },
   { id: 'personal-budgets', scene: 'personal', path: '/admin/limits' },
   { id: 'personal-providers', scene: 'personal', path: '/admin/models' },
   // work

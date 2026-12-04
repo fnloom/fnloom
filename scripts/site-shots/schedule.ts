@@ -32,11 +32,11 @@ const PLANS: Record<Scene, readonly Plan[]> = {
     { local: 'support_digest', fn: 'hub/chat', description: 'Friday digest of the week’s support themes.', when: { dayOfWeek: [5], times: ['16:00'] }, summary: () => 'Digest sent to the support team.', cost: 0.11 },
   ],
   personal: [
-    { local: 'money_check_in', fn: 'database/budget.weekly_summary', description: 'What you spent this week, every Sunday evening.', when: { dayOfWeek: [0], times: ['18:00'] }, summary: () => 'You spent $412, $58 under your usual.', cost: 0.006 },
-    { local: 'meal_plan', fn: 'hub/chat', description: 'Five weeknight dinners and a shopping list, Saturdays.', when: { dayOfWeek: [6], times: ['09:00'] }, summary: () => 'Plan and shopping list ready.', cost: 0.03 },
-    { local: 'morning_brief', fn: 'hub/chat', description: 'Today’s calendar, weather and anything due.', when: { dayOfWeek: [1, 2, 3, 4, 5], times: ['07:00'] }, summary: () => '3 events today; rain after 4 PM.', cost: 0.008 },
-    { local: 'bills_reminder', fn: 'schedule/remind', description: 'Pay the credit card on the 25th.', when: { dayOfMonth: [25], times: ['10:00'] }, summary: () => 'Reminder sent.', cost: 0 },
-    { local: 'water_plants', fn: 'schedule/remind', description: 'Water the plants, Wednesdays and Saturdays.', when: { dayOfWeek: [3, 6], times: ['19:00'] }, summary: () => 'Reminder sent.', cost: 0 },
+    { local: 'due_this_week', fn: 'hub/chat', description: 'Monday: what’s due this week, from your calendar and notes.', when: { dayOfWeek: [1], times: ['08:30'] }, summary: () => '3 things due: a proposal, a review and invoices.', cost: 0.02 },
+    { local: 'unpaid_invoices', fn: 'database/invoices.unpaid', description: 'Friday: invoices past due, with reminders drafted.', when: { dayOfWeek: [5], times: ['16:00'] }, summary: () => '1 invoice past due; reminder drafted.', cost: 0.006 },
+    { local: 'inbox_digest', fn: 'hub/chat', description: 'Daily: a digest of client email that needs you.', when: { dayOfWeek: [1, 2, 3, 4, 5], times: ['09:00'] }, summary: () => '4 emails need a reply today.', cost: 0.008 },
+    { local: 'time_log', fn: 'schedule/remind', description: 'Log today’s hours, weekdays at 6 PM.', when: { dayOfWeek: [1, 2, 3, 4, 5], times: ['18:00'] }, summary: () => 'Reminder sent.', cost: 0 },
+    { local: 'month_end', fn: 'schedule/remind', description: 'Send the month’s invoices on the 28th.', when: { dayOfMonth: [28], times: ['10:00'] }, summary: () => 'Reminder sent.', cost: 0 },
   ],
 };
 

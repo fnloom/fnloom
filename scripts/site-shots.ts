@@ -106,7 +106,7 @@ async function signedIn(viewport: typeof DESKTOP | typeof PHONE, scheme: 'light'
 }
 
 /** The words a shot must never show (a fixture's leftovers). */
-const NEVER = /harness|mock|lorem|example\.com|0\.0\.0|\btest\b/i;
+const NEVER = /harness|mock|lorem|example\.com|0\.0\.0|\btest\b|family|soccer|grocer/i;
 
 async function take(shot: SiteData.Shot, phone: boolean, scheme: 'light' | 'dark'): Promise<void> {
   data.setScene(shot.scene ?? 'work');

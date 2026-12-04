@@ -107,13 +107,13 @@ const WORK: readonly Item[] = [
 ];
 
 const PERSONAL: readonly Item[] = [
-  { name: 'memory/sam-soccer-3a', title: 'Sam’s soccer', question: 'When is Sam’s soccer?', content: 'Riverside U10, Saturday mornings in spring. Coach: Dana Brooks.', ago: 2 * DAY, owner: 'act_admin', origin: memory('act_admin') },
-  { name: 'memory/no-mushrooms-1c', title: 'No mushrooms', question: 'What foods do we avoid?', content: 'No mushrooms for anyone; Leo is allergic to peanuts.', ago: 8 * DAY, owner: 'act_admin', origin: memory('act_admin') },
-  { name: 'memory/grocery-budget-9e', title: 'Grocery budget', question: 'What is our grocery budget?', content: '$650 a month; eating out $200.', ago: 20 * DAY, owner: 'act_admin', origin: memory('act_admin') },
-  { name: 'resource/car-insurance-2f', title: 'Car insurance', question: 'When does the car insurance renew?', content: 'Policy ends Dec 12. Current premium $1,284 a year with a $500 deductible.', ago: 3 * DAY, owner: 'act_admin', origin: doc('fs://home/Documents/insurance/auto-2026.pdf') },
-  { name: 'memory/aisle-seat-4b', title: 'Travel preferences', question: 'How do I like to travel?', content: 'Aisle seats, no red-eyes, hotels walking distance to a train.', ago: 30 * DAY, owner: 'act_admin', origin: memory('act_admin') },
-  { name: 'memory/book-club-7d', title: 'Book club', question: 'When is book club?', content: 'Second Thursday of the month at Priya’s, 7:30 PM.', ago: 12 * DAY, owner: 'act_admin', origin: memory('act_admin') },
-  { name: 'resource/lisbon-plan-5a', title: 'Lisbon trip, April', question: 'What is the plan for Lisbon?', content: 'Apr 9 to 13, Alfama. Day trip to Sintra on the 11th.', ago: 5 * HOUR, owner: 'act_admin', origin: doc('fs://home/Documents/trips/lisbon.md') },
+  { name: 'memory/answer-style-3a', title: 'How I like answers', question: 'How should answers be written for me?', content: 'Short answers first, details after. Metric units. Link Figma files, don’t paste screenshots.', ago: 2 * DAY, owner: 'act_admin', origin: memory('act_admin') },
+  { name: 'memory/invoice-terms-1c', title: 'Invoice terms', question: 'What are my invoice terms?', content: 'Net 30, in USD, day rate $1,200. Late reminders go out 5 days after the due date.', ago: 8 * DAY, owner: 'act_admin', origin: memory('act_admin') },
+  { name: 'memory/kestrel-contact-9e', title: 'Kestrel Labs', question: 'Who is my contact at Kestrel Labs?', content: 'Dana Whitfield, Head of Product. The retainer renews in March.', ago: 20 * DAY, owner: 'act_admin', origin: memory('act_admin') },
+  { name: 'resource/tidewater-sow-2f', title: 'Tidewater Bank statement of work', question: 'What does the Tidewater contract cover?', content: 'Mobile banking redesign, 3 days a week until Apr 30. Fixed fee for research, day rate after.', ago: 3 * DAY, owner: 'act_admin', origin: doc('fs://work/Clients/Tidewater/sow-2026.pdf') },
+  { name: 'memory/travel-4b', title: 'Travel preferences', question: 'How do I like to travel?', content: 'Aisle seats, no red-eyes, hotels within walking distance of the venue.', ago: 30 * DAY, owner: 'act_admin', origin: memory('act_admin') },
+  { name: 'memory/focus-hours-7d', title: 'Focus hours', question: 'When should meetings not be booked?', content: 'No calls before 10 AM or on Wednesday afternoons.', ago: 12 * DAY, owner: 'act_admin', origin: memory('act_admin') },
+  { name: 'resource/lisbon-conference-5a', title: 'Lisbon conference', question: 'What is the plan for the Lisbon conference?', content: 'Apr 8 to 12. Talk on Apr 10 at 2 PM; dinners with Orchard Studio and Kestrel Labs.', ago: 5 * HOUR, owner: 'act_admin', origin: doc('fs://work/Travel/lisbon-conference.md') },
 ];
 
 const GROUPS = [
