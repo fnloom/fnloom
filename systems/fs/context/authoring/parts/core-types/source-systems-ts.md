@@ -89,6 +89,8 @@ type SourceListAnswer = {
     modified?: number | undefined;
     hash?: string | undefined;
     externalId?: string | undefined;
+    renamed?: boolean | undefined;
+    renamedFrom?: string | undefined;
     gone?: boolean | undefined;
     sharing?: {
       audience: "anyone" | "domain" | "restricted";

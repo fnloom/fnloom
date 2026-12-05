@@ -510,10 +510,20 @@ export const ListedFile = z.object({
   modified: Timestamp.optional(),
   hash: z.string().max(100).optional(),
   /**
-   * The service's own id. In an incremental listing, a file under a new path with the id of one the source has is that
-   * file, renamed or moved. With no `hash` and no `modified` (a git tree's blob ids), a changed id means changed bytes.
+   * The service's own id. In an incremental listing, a file marked `renamed` under a new path with the id of one the
+   * source has is that file, renamed or moved. With no `hash` and no `modified` (a git tree's blob ids), a changed id
+   * means changed bytes.
    */
   externalId: z.string().max(500).optional(),
+  /**
+   * An incremental listing's rename or move: this file is one the source already has, now at `path` (found at
+   * `renamedFrom` when that is sent, else by `externalId`); it keeps its decision, content and items. Only a file marked
+   * so is taken as moved: ids like git blob ids are shared by copies, so a new file with a known id may be a copy. A
+   * drive's change feed marks every file it names (its ids name one file each); a git compare only its renames.
+   */
+  renamed: z.boolean().optional(),
+  /** With `renamed`: the path the file had before, when the service says it. */
+  renamedFrom: z.string().min(1).max(2000).optional(),
   /**
    * An incremental listing's removal: the file (by `path`, else by `externalId` when no file has that path) went away
    * at the source; a folder takes everything under it. Its other fields are ignored.

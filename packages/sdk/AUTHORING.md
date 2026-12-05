@@ -7376,7 +7376,7 @@ This is the hub contract as the SDK declares it now:
       visibility: enum<text>{private, shared, public},
       with: list<text>
     }
-  }) => obj{ id, system, instance?, key?, provider?, owner, status, account?, expiresAt?, settings, fns, share, problem?, createdAt, updatedAt … }
+  }) => obj{ id, system, instance?, key?, provider?, owner, status, account?, server?, expiresAt?, settings, fns, share, problem?, createdAt, updatedAt … }
   ```
 - `hub/connection_disconnect`: Disconnect one of the person's connected accounts.
 
@@ -28240,6 +28240,8 @@ type SourceListAnswer = {
     modified?: number | undefined;
     hash?: string | undefined;
     externalId?: string | undefined;
+    renamed?: boolean | undefined;
+    renamedFrom?: string | undefined;
     gone?: boolean | undefined;
     sharing?: {
       audience: "anyone" | "domain" | "restricted";

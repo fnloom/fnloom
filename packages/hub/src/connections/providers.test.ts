@@ -263,11 +263,19 @@ describe('provider connections', () => {
   });
 
   it('takes a pasted token once the provider accepts it, and refuses one it doesn\'t', async () => {
-    const { pasteService } = await world();
+    const { pasteService, store } = await world();
     const view = await pasteService.connectToken(ADA, DRIVE, 'google-drive', 'good-token');
+    expect((await store.table('connections').get(view.id))?.server).toBeUndefined();
+    // a self-hosted server's host is kept plain, so the system's process may be let reach it (and only it)
+    const hosted = await pasteService.connectToken(ADA, DRIVE, 'google-drive', 'good-token', 'https://git.example.com:8443/');
+    expect((await store.table('connections').get(hosted.id))?.server).toBe('git.example.com');
     expect(view).toMatchObject({ provider: 'google', status: 'connected', account: { label: 'ada@example.com', detail: 'A pasted token' } });
     expect(await pasteService.providerToken(view.id, ADA)).toEqual({ token: 'good-token', provider: 'google', account: 'ada@example.com' });
     await expect(pasteService.connectToken(ADA, DRIVE, 'google-drive', 'bad-token')).rejects.toThrow(/refused that token/);
+    // a self-hosted server's address must be https (http only on this computer): the token would go in the clear
+    for (const baseUrl of ['http://git.example.com', 'http://192.168.1.5:8080']) {
+      await expect(pasteService.connectToken(ADA, DRIVE, 'google-drive', 'good-token', baseUrl)).rejects.toMatchObject({ code: 'INSECURE_ADDRESS' });
+    }
   });
 
   it('connects a provider-flow system and gives its runs only a fresh access token', async () => {

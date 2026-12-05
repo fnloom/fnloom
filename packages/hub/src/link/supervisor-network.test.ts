@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MAIN_INSTANCE, SystemName, type RefusalRecord } from '@fnloom/core';
+import { CONNECTION_SERVERS, MAIN_INSTANCE, SystemName, type RefusalRecord, type SystemGrants } from '@fnloom/core';
 import { NodeStarter, RESTART_CODE, type ProcessCommand, type ProcessStarter } from '@fnloom/sdk/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ADMIN } from '../catalog/fixtures.ts';
@@ -187,5 +187,20 @@ describe('a supervised instance\'s gate', () => {
     expect(fake.gates[0]?.allow).toEqual(['api.example.com', 'hub.invalid']);
     await sup.stop(SHOP, 'shutdown');
     expect((await rig.instances.get(MAIN))?.installed?.status).toBe('stopped');
+  });
+});
+
+describe('a grant of its connections\' servers', () => {
+  it('lets through the self-hosted servers its connections name in place of the marker, and nothing when there are none', async () => {
+    const bus = { subscribe: () => () => undefined };
+    const refused = rig.grants.refused.bind(rig.grants);
+    const granted = (network: string[]) => ({ grants: (): Promise<SystemGrants> => Promise.resolve({ hub: [], network }), refused });
+    const grants = granted(['api.github.com', CONNECTION_SERVERS]);
+    const servers = (system: SystemName) => Promise.resolve(system === SHOP ? ['git.example.com', 'git.example.com'] : []);
+    expect(await grantedNetwork(grants, bus, servers).hosts(SHOP)).toEqual(['api.github.com', 'git.example.com']);
+    expect(await grantedNetwork(grants, bus, servers).hosts(SystemName.parse('other'))).toEqual(['api.github.com']);
+    // without the marker, a connection's server is never added
+    const plain = granted(['api.github.com']);
+    expect(await grantedNetwork(plain, bus, servers).hosts(SHOP)).toEqual(['api.github.com']);
   });
 });

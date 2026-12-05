@@ -64,12 +64,19 @@ export const SystemGrants = z.object({
   vault: z.array(z.string().min(1)).optional(),
   /** The fns (`database/run_query`) or whole systems (`database`) it may call; its fns' `deps` must fall inside. */
   calls: z.array(z.union([QualifiedName, SystemName])).optional(),
-  /** Hosts it may reach (`api.tavily.com`, `*.googleapis.com`); enforced by the supervisor for hosted systems. */
+  /**
+   * Hosts it may reach (`api.tavily.com`, `*.googleapis.com`); enforced by the supervisor for hosted systems.
+   * `CONNECTION_SERVERS` adds the self-hosted server each of its connections names (a GitHub Enterprise Server or
+   * self-managed GitLab a person signed in to), and only those.
+   */
   network: z.array(z.string().min(1)).optional(),
   /** Paths it may read and write; enforced by Node's permission model for hosted systems. */
   files: FileGrant.optional(),
 });
 export type SystemGrants = z.infer<typeof SystemGrants>;
+
+/** In `grants.network`: the host of the self-hosted server each of the system's connections names. */
+export const CONNECTION_SERVERS = '@connection-servers';
 
 /**
  * A system's own config component (a Vue component exported by its client bundle under `component`). `replace` draws

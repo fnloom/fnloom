@@ -168,7 +168,10 @@ export class SystemSourceKinds {
     while (offset < ref.size) {
       const length = Math.min(chunk, ref.size - offset);
       const answer = await this.#call(system, (link) => link.peer.call('content', { ref, offset, length }, { signal }));
+      // never more than was asked for: checked on the text before it is decoded, and on the bytes after
+      if (answer.chunk.length > Math.ceil(length / 3) * 4) throw new TooLarge('The system sent more of the file than was asked for; sync again.');
       const bytes = Buffer.from(answer.chunk, 'base64');
+      if (bytes.length > length) throw new TooLarge('The system sent more of the file than was asked for; sync again.');
       if (bytes.length === 0) break;
       parts.push(bytes);
       offset += bytes.length;

@@ -117,6 +117,11 @@ export const UserConnection = z.object({
   account: ConnectionAccount.optional(),
   /** The credentials (tokens) as a secret owned by `owner`; absent while pending. */
   credentials: SecretId.optional(),
+  /**
+   * The host of the self-hosted server its credentials go to (a pasted token's or an own app's address), when not the
+   * provider's own: a system whose `grants.network` has `CONNECTION_SERVERS` may reach it.
+   */
+  server: z.string().min(1).max(300).optional(),
   expiresAt: Timestamp.optional(),
   /** The person's settings, of the system's `connect.settings` type. */
   settings: Json,

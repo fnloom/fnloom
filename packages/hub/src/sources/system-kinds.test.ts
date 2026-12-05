@@ -136,6 +136,17 @@ describe('source kinds systems offer', () => {
     await expect(session.read({ path: 'big.txt' }, AbortSignal.timeout(5000))).rejects.toThrow(/one sync/);
   });
 
+  it('refuses a chunk larger than it asked for', async () => {
+    const { kinds } = await kindsWith({
+      sourceRead: () => ({ mime: 'text/plain', bytes: { ref: { hash: 'a'.repeat(64), size: 900, mime: 'text/plain' } } }),
+      // the whole file at once, though the hub asks for 4 bytes at a time
+      content: (body) => ({ chunk: Buffer.alloc(900 - Number(body['offset']), 1).toString('base64') }),
+    });
+    const session = await kinds.get('google-drive')?.open?.(source(), input, AbortSignal.timeout(5000));
+    if (session === undefined) throw new Error('no session');
+    await expect(session.read({ path: 'big.txt' }, AbortSignal.timeout(5000))).rejects.toThrow(/more of the file than was asked for/);
+  });
+
   it('turns a missing sign-in, a refused token or the system\'s CONNECTION_NEEDED into ConnectionNeeded', async () => {
     const refused = await kindsWith({}, { token: () => Promise.reject(new ConnectionNeeded('Sign in again.')) });
     await expect(refused.kinds.get('google-drive')?.open?.(source(), input, AbortSignal.timeout(5000))).rejects.toBeInstanceOf(ConnectionNeeded);

@@ -3,8 +3,8 @@
  * provider it doesn't sign in to or a scope it doesn't allow, the admin's own app (then fnloom.com is never asked for
  * that provider), and switching between the two (the people who signed in the other way connect again).
  */
-import { ActorId, SystemName, type Manifest, type SystemRecord } from '@fnloom/core';
-import { describe, expect, it } from 'vitest';
+import { ActorId, SignInApp, SignInAppInput, SystemName, type Manifest, type SystemRecord } from '@fnloom/core';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { AesSecretVault, SecretBox } from '../api/secrets.ts';
 import { TEST_KEYS, testManifest } from '../api/testing/rig.ts';
@@ -149,5 +149,30 @@ describe('sign-in apps', () => {
     // a tenant is Microsoft's only
     await w.service.setSignInApp({ provider: 'google', clientId: 'g', clientSecret: 's', tenant: 'organizations' }, ADMIN);
     expect((await w.service.signInApps()).find((app) => app.provider === 'google')?.own).toEqual({ clientId: 'g', from: 'admin' });
+  });
+
+  it('takes a self-hosted address only over https (http only on this computer)', async () => {
+    const w = await world();
+    for (const baseUrl of ['http://git.example.com', 'http://10.0.0.5']) {
+      expect(SignInAppInput.safeParse({ provider: 'gitlab', clientId: 'id', clientSecret: 's', baseUrl }).success).toBe(false);
+      await expect(w.service.setSignInApp({ provider: 'gitlab', clientId: 'id', clientSecret: 's', baseUrl }, ADMIN)).rejects.toMatchObject({ code: 'INSECURE_ADDRESS' });
+    }
+    expect(SignInApp.safeParse({ clientId: 'id', secret: 'sec_x', baseUrl: 'http://git.example.com' }).success).toBe(false);
+    for (const baseUrl of ['https://git.example.com', 'http://localhost:8080', 'http://127.0.0.1:8080']) {
+      expect(SignInAppInput.safeParse({ provider: 'gitlab', clientId: 'id', clientSecret: 's', baseUrl }).success).toBe(true);
+    }
+    const views = await w.service.setSignInApp({ provider: 'gitlab', clientId: 'id', clientSecret: 's', baseUrl: 'https://git.example.com' }, ADMIN);
+    expect(views.find((app) => app.provider === 'gitlab')?.own).toMatchObject({ baseUrl: 'https://git.example.com' });
+  });
+
+  it('removes the secret it stored when the app can\'t be kept', async () => {
+    const store = await testStore();
+    const secrets = new AesSecretVault({ store, box: new SecretBox(TEST_KEYS.secretKey), clock: () => 1 });
+    // the store refuses to keep the app (its next put, the sign-in apps option; the secret is inserted before it)
+    const put = vi.spyOn(Object.getPrototypeOf(store.table('hubOptions')) as { put: () => Promise<unknown> }, 'put').mockRejectedValueOnce(new Error('disk full')); // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the store's table class, whose next put fails
+    const apps = new OwnApps({ store, secrets, clock: () => 1 });
+    await expect(apps.set('google', { clientId: 'id', clientSecret: 'kept-nowhere' }, ADMIN)).rejects.toThrow('disk full');
+    put.mockRestore();
+    expect((await store.table('secrets').find({ limit: 10 })).items).toEqual([]);
   });
 });

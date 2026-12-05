@@ -27,6 +27,21 @@ function parsesAsHttp(text: string): boolean {
 export const HttpUrl = z.string().regex(HTTP_URL_PATTERN, 'expected an http or https URL').refine(parsesAsHttp, 'expected an http or https URL');
 export type HttpUrl = z.infer<typeof HttpUrl>;
 
+/** Whether a URL's host is this computer (`localhost`, `127.x.x.x`, `[::1]`), as `URL.hostname` gives it. */
+export function isLoopbackHost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '[::1]' || /^127(\.\d{1,3}){3}$/.test(hostname);
+}
+
+/**
+ * A server's address that secrets are sent to (a pasted token, an OAuth app's client secret, the tokens it answers
+ * with): `https:`, or `http:` only on this computer, so they never cross a network in the clear.
+ */
+export const SecureBaseUrl = HttpUrl.refine((text) => {
+  const url = new URL(text);
+  return url.protocol === 'https:' || isLoopbackHost(url.hostname);
+}, 'use an https address (http only on this computer: localhost, 127.0.0.1 or [::1])');
+export type SecureBaseUrl = z.infer<typeof SecureBaseUrl>;
+
 /** Whether `text` is an `HttpUrl`. */
 export function isHttpUrl(text: string): boolean {
   return HttpUrl.safeParse(text).success;

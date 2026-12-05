@@ -72,7 +72,7 @@ describe('a cloud kind', () => {
     expect((await r.store.table('contextSources').get(source.id))?.cursor).toBe('c1');
 
     // only the changes: a.md moved, and the docs folder (with b.md) went away
-    service.scripts.push({ pages: [{ files: [{ path: 'moved/a.md', size: 10, externalId: 'id-a' }, { path: 'docs', size: 0, gone: true }], cursor: 'c2' }], incremental: true });
+    service.scripts.push({ pages: [{ files: [{ path: 'moved/a.md', size: 10, externalId: 'id-a', renamed: true }, { path: 'docs', size: 0, gone: true }], cursor: 'c2' }], incremental: true });
     await r.sources.sync({ source: source.id }, admin);
     await r.sources.settled(source.id);
     rows = await ledger(source.id);
@@ -84,6 +84,50 @@ describe('a cloud kind', () => {
     for (const name of bItems) expect(await r.store.table('context').get(name)).toBeUndefined();
     for (const name of items) expect(await r.store.table('context').get(name)).toBeDefined();
     expect((await r.store.table('contextSources').get(source.id))?.cursor).toBe('c2');
+  });
+
+  it('takes a new file with a known id as a copy unless it is marked renamed, and a marked one by its old path', async () => {
+    const service = cloud();
+    r.kinds.add(service.driver);
+    const { source } = await r.sources.add(sourceArgs({ kind: 'google-drive', location: { folder: 'f1' }, connection: 'con_x' }), admin);
+    // git-like ids: two files with the same bytes share one
+    service.files.set('blob-1', text('Onboarding'));
+    service.files.set('blob-2', text('Expenses'));
+    service.scripts.push({ pages: [{ files: [{ path: 'a.md', size: 10, externalId: 'blob-1' }, { path: 'c.md', size: 10, externalId: 'blob-1' }, { path: 'e.md', size: 10, externalId: 'blob-2' }], cursor: 'c1' }], incremental: false });
+    await r.sources.sync({ source: source.id }, admin);
+    await r.sources.settled(source.id);
+    let rows = await ledger(source.id);
+    const aItems = rows.get('a.md')?.items ?? [];
+    const cItems = rows.get('c.md')?.items ?? [];
+    expect(aItems.length).toBeGreaterThan(0);
+
+    // a copy of a.md as b.md (an added file with a.md's id, not marked renamed): a new file; a.md keeps its row
+    service.scripts.push({ pages: [{ files: [{ path: 'b.md', size: 10, externalId: 'blob-1' }], cursor: 'c2' }], incremental: true });
+    await r.sources.sync({ source: source.id }, admin);
+    await r.sources.settled(source.id);
+    rows = await ledger(source.id);
+    expect(rows.get('a.md')).toMatchObject({ decision: 'included', items: aItems });
+    expect(rows.get('a.md')?.goneAt).toBeUndefined();
+    expect(rows.get('b.md')).toMatchObject({ found: 2, externalId: 'blob-1' });
+    expect(rows.get('b.md')?.reason ?? '').not.toMatch(/Renamed/);
+
+    // a real rename of c.md to d.md (another file, a.md and b.md, has the same id): the row at its old path moves
+    service.scripts.push({ pages: [{ files: [{ path: 'd.md', size: 10, externalId: 'blob-1', renamed: true, renamedFrom: 'c.md' }], cursor: 'c3' }], incremental: true });
+    await r.sources.sync({ source: source.id }, admin);
+    await r.sources.settled(source.id);
+    rows = await ledger(source.id);
+    expect(rows.has('c.md')).toBe(false);
+    expect(rows.get('d.md')).toMatchObject({ decision: 'included', items: cItems, reason: matching(/Renamed from c.md./) });
+    expect(rows.get('a.md')).toMatchObject({ items: aItems });
+    expect(rows.has('b.md')).toBe(true);
+
+    // a delete named only by its id (no usable path): e.md goes, and nothing else does
+    service.scripts.push({ pages: [{ files: [{ path: '/', size: 0, gone: true, externalId: 'blob-2' }], cursor: 'c4' }], incremental: true });
+    await r.sources.sync({ source: source.id }, admin);
+    await r.sources.settled(source.id);
+    rows = await ledger(source.id);
+    expect(rows.get('e.md')?.goneAt).toBeDefined();
+    for (const path of ['a.md', 'b.md', 'd.md']) expect(rows.get(path)?.goneAt).toBeUndefined();
   });
 
   it('pauses with why `connection` and tells its owner when the sign-in ran out', async () => {

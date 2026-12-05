@@ -31,7 +31,7 @@ import {
   type Endpoint, type NetworkGate, type ProcessCommand, type ProcessExit, type ProcessStarter, type ProxyRefusal, type SupervisedProcess,
 } from '@fnloom/sdk/server';
 import {
-  InstanceName, MAIN_INSTANCE, instanceLabel, mapConcurrent, type ActorId, type InstallSource, type InstalledSystem, type InstanceDirs, type InstanceRecord, type InstanceRef,
+  CONNECTION_SERVERS, InstanceName, MAIN_INSTANCE, instanceLabel, mapConcurrent, type ActorId, type InstallSource, type InstalledSystem, type InstanceDirs, type InstanceRecord, type InstanceRef,
   type HostRefusal, type StopReason, type SystemName,
 } from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
@@ -88,9 +88,14 @@ export interface SupervisorNetwork {
  * The supervisor's network over the grant guard: the grants it enforces over the link, its refusals (kept as
  * `reportRefusal` keeps fs's), and the bus events a contract import, approval or rejection publishes.
  */
-export function grantedNetwork(grants: Pick<SystemGrantGuard, 'grants' | 'refused'>, bus: Pick<EventBus, 'subscribe'>): SupervisorNetwork {
+export function grantedNetwork(grants: Pick<SystemGrantGuard, 'grants' | 'refused'>, bus: Pick<EventBus, 'subscribe'>, servers: (system: SystemName) => Promise<readonly string[]> = () => Promise.resolve([])): SupervisorNetwork {
   return {
-    hosts: async (system) => (await grants.grants(system)).network ?? [],
+    hosts: async (system) => {
+      const network = (await grants.grants(system)).network ?? [];
+      if (!network.includes(CONNECTION_SERVERS)) return network;
+      // the self-hosted servers its connections name, in place of the marker
+      return [...new Set([...network.filter((host) => host !== CONNECTION_SERVERS), ...await servers(system)])];
+    },
     gate: (allow, refused) => new AllowlistProxy({ allow, onRefused: refused }),
     refused: (refusal) => grants.refused(refusal.instance, { rule: refusal.rule, attempt: refusal.attempt, detail: refusal.detail }),
     onChange: (listener) => {

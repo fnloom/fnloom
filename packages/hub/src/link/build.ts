@@ -10,6 +10,7 @@ import type { Peers } from '@ayepi/core';
 import { QualifiedName, type CapabilityName, type SystemLinkSpec } from '@fnloom/core';
 import type { HubSettings } from '../boot/env.ts';
 import type { EventBus } from '../bus.ts';
+import { allRows } from '../store/rows.ts';
 import { StoreCatalog, type CatalogOptions } from '../catalog/catalog.ts';
 import type { Catalog, KindDescriber } from '../catalog/index.ts';
 import { EmbedBatcher } from '../index/batch.ts';
@@ -175,7 +176,8 @@ export function buildSystems(options: SystemsOptions) {
   const relay = new SystemEventRelay({ bus, links: connections, catalog, log });
   const output = new MemorySystemOutput({ bus, clock });
   const supervisor = new ProcessSupervisor({
-    store, log, clock, links: connections, pairing, config, instances, launcher: options.launcher, installer, network: grantedNetwork(grants, bus), stores,
+    store, log, clock, links: connections, pairing, config, instances, launcher: options.launcher, installer, network: grantedNetwork(grants, bus, async (system) => (await allRows(store.table('connections'), { where: { system } }))
+      .flatMap((row) => (row.status === 'connected' && row.server !== undefined ? [row.server] : []))), stores,
     settings: {
       systemsDir: settings.hub.FNLOOM_SYSTEMS_DIR, hubLink: linkUrl(settings.hub.FNLOOM_URL), stopTimeout: settings.link.FNLOOM_STOP_TIMEOUT, storeDrivers: drivers.dir,
       backoff: settings.link.FNLOOM_RESTART_BACKOFF, perHour: settings.link.FNLOOM_RESTARTS_PER_HOUR, maxBackoff: settings.link.FNLOOM_RESTART_BACKOFF_MAX,

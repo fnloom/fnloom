@@ -35,7 +35,13 @@ export class OwnApps {
     const before = apps[provider]?.secret;
     // a tenant is Microsoft's only; `common` is the default, so it isn't kept
     const tenant = provider === 'microsoft' && app.tenant !== undefined && app.tenant !== 'common' ? { tenant: app.tenant } : {};
-    await this.#put({ ...apps, [provider]: { clientId: app.clientId, secret, ...(app.baseUrl === undefined ? {} : { baseUrl: app.baseUrl }), ...tenant } }, by);
+    try {
+      await this.#put({ ...apps, [provider]: { clientId: app.clientId, secret, ...(app.baseUrl === undefined ? {} : { baseUrl: app.baseUrl }), ...tenant } }, by);
+    } catch (error) {
+      // the app wasn't kept: neither is its secret
+      await this.#secrets.remove(secret).catch(() => undefined);
+      throw error;
+    }
     if (before !== undefined) await this.#secrets.remove(before);
   }
 

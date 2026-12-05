@@ -13,6 +13,7 @@
  */
 import { z } from 'zod';
 import { SecretId, Timestamp } from './primitives.ts';
+import { SecureBaseUrl } from './urls.ts';
 
 /** The providers the hub signs people in to. */
 export const CONNECT_PROVIDERS = ['google', 'microsoft', 'dropbox', 'github', 'gitlab'] as const;
@@ -100,7 +101,7 @@ export const SIGN_IN_APPS_OPTION = 'signInApps';
 /** Microsoft: who may sign in through an app: `common`, `organizations`, `consumers`, a tenant id or a domain. */
 export const MicrosoftTenant = z.string().trim().min(1).max(200).regex(/^[\w.-]+$/, 'a tenant is common, organizations, consumers, a tenant id or a domain');
 
-export const SignInApp = z.object({ clientId: z.string().min(1).max(500), secret: SecretId, baseUrl: z.url().optional(), tenant: MicrosoftTenant.optional() });
+export const SignInApp = z.object({ clientId: z.string().min(1).max(500), secret: SecretId, baseUrl: SecureBaseUrl.optional(), tenant: MicrosoftTenant.optional() });
 export type SignInApp = z.infer<typeof SignInApp>;
 
 /** The admins' own apps, by provider: one set here is used for that provider and fnloom Connect is never asked. */
@@ -130,7 +131,7 @@ export type SignInAppView = z.infer<typeof SignInAppView>;
 
 /** What setting an own app takes. */
 export const SignInAppInput = z.object({
-  provider: ConnectProvider, clientId: z.string().trim().min(1).max(500), clientSecret: z.string().trim().min(1).max(2000), baseUrl: z.url().optional(),
+  provider: ConnectProvider, clientId: z.string().trim().min(1).max(500), clientSecret: z.string().trim().min(1).max(2000), baseUrl: SecureBaseUrl.optional(),
   /** Microsoft only: who may sign in through the app (absent: `common`). */
   tenant: MicrosoftTenant.optional(),
 });
