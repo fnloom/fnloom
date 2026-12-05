@@ -13,9 +13,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { HANDOFF_HEADER, HANDOFF_PATH } from '../../packages/hub/src/updates/handoff.ts';
+import { UPDATING_HEADER, updatingPage } from './updating-page.ts';
 
-/** The header an "updating" answer carries: the version being installed. */
-export const UPDATING_HEADER = 'x-fnloom-updating';
+export { UPDATING_HEADER } from './updating-page.ts';
 
 /** What the page and the answers say. */
 export interface UpdatingInfo {
@@ -23,42 +23,6 @@ export interface UpdatingInfo {
   readonly version: string;
   /** About how many seconds until it is back. */
   readonly seconds: number;
-}
-
-/** HTML-escape a little text. */
-function escape(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${String(c.charCodeAt(0))};`);
-}
-
-/** The page a browser loading fnloom gets while it updates: plain, light and dark, and trying again by itself. */
-export function updatingPage(info: UpdatingInfo): string {
-  const what = info.version === '' ? 'fnloom is updating' : `fnloom is updating to ${escape(info.version)}`;
-  const seconds = Math.max(5, Math.round(info.seconds));
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Updating fnloom</title>
-<style>
-:root { color-scheme: light dark; --bg: #f7f7f5; --fg: #1d1d1b; --muted: #6b6b66; }
-@media (prefers-color-scheme: dark) { :root { --bg: #161615; --fg: #ededea; --muted: #a3a39e; } }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
-main { padding: 24px; max-width: 28rem; text-align: center; }
-h1 { font-size: 1.25rem; margin: 0 0 8px; }
-p { margin: 0; color: var(--muted); }
-</style></head>
-<body><main><h1>${what}</h1><p>It will be back in about ${String(seconds)} seconds. This page reloads by itself.</p></main>
-<script>
-(function () {
-  var wait = 3000;
-  function again() {
-    fetch(location.href, { cache: 'no-store' }).then(function (r) {
-      if (!r.headers.get('${UPDATING_HEADER}') && r.status < 500) { location.reload(); return; }
-      setTimeout(again, wait);
-    }, function () { setTimeout(again, wait); });
-  }
-  setTimeout(again, wait);
-})();
-</script></body></html>
-`;
 }
 
 /** Whether a request is a page load (a browser navigating), not an API call. */
@@ -73,7 +37,7 @@ export function respondUpdating(request: IncomingMessage, response: ServerRespon
   const retry = String(Math.max(1, Math.round(info.seconds)));
   const headers = { 'retry-after': retry, [UPDATING_HEADER]: info.version === '' ? 'yes' : info.version, 'cache-control': 'no-store', connection: 'close' };
   if (isPageLoad(request)) {
-    const body = updatingPage(info);
+    const body = updatingPage(info.version, info.seconds);
     response.writeHead(503, { ...headers, 'content-type': 'text/html; charset=utf-8', 'content-length': String(Buffer.byteLength(body)) });
     response.end(request.method === 'HEAD' ? undefined : body);
     return;
