@@ -65,16 +65,18 @@ export class MockFns {
   #classifier: AutoClassifierView = { value: AutoClassifier.parse({}) };
   #logged = 0;
 
-  /** The fn a search by its local name in its system finds. */
+  /** The fn a search finds: by its full name (`names`, as the fn modal and page ask), or by its local name in its system. */
   search(query: FnSearchQuery): FnSearchPage {
-    const system = query.systems?.[0];
-    if (system === undefined || query.text === undefined) { return { items: [] }; }
-    const name = QualifiedName.parse(`${system}/${query.text}`);
+    const named = query.names?.[0];
+    const system = named === undefined ? query.systems?.[0] : named.slice(0, named.indexOf('/'));
+    const local = named === undefined ? query.text : named.slice(named.indexOf('/') + 1);
+    if (system === undefined || local === undefined) { return { items: [] }; }
+    const name = QualifiedName.parse(`${system}/${local}`);
     const facts = this.facts(name);
     return {
       items: [{
         item: 'fn', name, system, description: `${fnLabel(name)}: the mock hub's stand-in description of what it does and when to use it.`, kind: facts.kind,
-        mode: facts.mode, signature: `${query.text}(path: text, offset?: num, limit?: num) → { text: text, lines: num }`, available: true,
+        mode: facts.mode, signature: `${local}(path: text, offset?: num, limit?: num) → { text: text, lines: num }`, available: true,
       }],
     };
   }

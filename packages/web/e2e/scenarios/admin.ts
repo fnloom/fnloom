@@ -5,8 +5,8 @@
  *   token and install dialogs.
  * - `admin-rules`: providers, models and categories; budgets, priorities and the resolved view (kept in the URL);
  *   policies; actor settings with their typed form.
- * - `admin-browsers`: runs, LLM calls and resources, each opening an item beside or over the list, kept across a
- *   reload.
+ * - `admin-browsers`: runs, LLM calls and resources, each opening an item beside or over the list (a run kept across
+ *   a reload).
  */
 import type { Scenario } from '../harness.ts';
 import { adminPage, check, closeDialog, settle, tracked } from './steps.ts';
@@ -181,12 +181,14 @@ export const adminBrowsers: Scenario = {
       await settle(page);
       await shot('llm-call');
 
+      // the resources browser (Admin › Resources leads to it): a file opens in the viewer beside or over the list
+      const script = '[data-testid="resource-row"][data-uri="fs://work/scripts/hub-client.ts"]';
       await page.goto(url('/admin/resources'), { waitUntil: 'networkidle0' });
-      await page.waitForSelector('[data-testid="resource-harness.md"]');
+      await page.waitForSelector(script);
       await settle(page);
       await shot('resources');
-      await page.click('[data-testid="resource-harness.md"]');
-      await page.waitForSelector('[data-testid="resource-view"] .markdown');
+      await page.click(`${script} button.open`);
+      await page.waitForSelector('[data-testid="resource-viewer"]');
       await settle(page);
       await shot('resource');
     });

@@ -1,6 +1,7 @@
 /**
- * The system pages the mock hub lists (`MockPages`): the mcp and api systems' admin pages (MCP servers, API services),
- * each system's client built from its folder as the hub would serve it, so the app draws them as it draws a live
+ * The system pages the mock hub lists (`MockPages`): the mcp and api systems' admin pages (MCP servers, API services)
+ * and the claude system's fleet and session pages (`/s/claude/…`), each system's client built from its folder as the
+ * hub would serve it, so the app draws them as it draws a live
  * system's; and, when the widgets system's client has been built (`buildWidgetsClient`), its saved widgets page.
  * Used by the mock e2e run (`withMock.ts`) and the UI features on the mock (`ui-tests/mock.ts`).
  */
@@ -10,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { SystemPageView } from '@fnloom/core';
 import { buildClient } from '@fnloom/sdk/build';
 import { api } from '@fnloom/system-api';
+import { claude } from '@fnloom/system-claude';
 import { mcp } from '@fnloom/system-mcp';
 import { widgets } from '@fnloom/system-widgets';
 import { existsSync } from 'node:fs';
@@ -18,7 +20,7 @@ import type { MockPages } from './mockHub.ts';
 
 /** Build the systems' clients and list their pages for the mock. */
 export async function mockSystemPages(): Promise<MockPages> {
-  const systems = [{ name: 'mcp', contract: mcp }, { name: 'api', contract: api }] as const;
+  const systems = [{ name: 'mcp', contract: mcp }, { name: 'api', contract: api }, { name: 'claude', contract: claude }] as const;
   const built = await Promise.all(systems.map(async ({ name, contract }) => {
     const outDir = join(tmpdir(), 'harness-mock-clients', name);
     await buildClient({ entry: fileURLToPath(new URL(`../../../systems/${name}/client/index.ts`, import.meta.url)), outDir });
