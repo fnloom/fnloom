@@ -15,6 +15,30 @@ must equal `name`. Its schema (`SystemPackageManifest` in `@fnloom/core`, as JSO
 - `client.entry`: `client/index.ts`, when it has renderers.
 - `instances`: `one` (a single instance named `main`) or `many` (a fleet).
 - `files`: the sha-256 of every packed file, written by `pack` and checked by install. Never write it by hand.
+- For the marketplace listing (all optional): `title` (its friendly name), `icon` (a PNG or SVG in the package, such as
+  `marketplace/icon.png`, 256 KB at most), `categories` (up to three of `data`, `code`, `knowledge`, `files`,
+  `models`, `time`, `ops`, `business`), `keywords` (words people search for) and `homepage` (its repository or docs).
+  A `marketplace/README.md` in the package is the listing page's long description.
+
+### Publishing to the marketplace
+
+The public marketplace lists systems people publish and hubs install from its **Browse systems** page
+(`/admin/browse-systems`).
+
+1. Sign in with GitHub on the marketplace's publish page and make a publisher token.
+2. `harness system publish <dir> --dry-run` packs the folder and checks it as the marketplace will: the package (every
+   path inside the folder, the manifest, every file's hash), its size (20 MB zipped at most), a description of at
+   least ten characters, known categories and the icon. It notes what the listing lacks (a title, categories, a
+   homepage, a README). Nothing is sent.
+3. `harness system publish <dir> --token <token>` (or `FNLOOM_MARKETPLACE_TOKEN`) sends it. The first publisher of a
+   name owns it; each version is published once and never replaced, so publish a newer version to change anything.
+
+The marketplace checks the package again, scans it for secrets left in it, and signs it: an Ed25519 signature over the
+system's name, version, the package's SHA-256 and its size. A hub installs a package from the marketplace only when the
+download is exactly the listed size, its SHA-256 matches, the signature is the marketplace's, and its `system.json`
+names the listed system and version; then its own install checks run as for any package. Installing over an installed
+version upgrades it when the listed version is newer. The listing shows **Verified publisher** once the marketplace
+has confirmed who you are, and **Reviewed** once its people have looked the system over by hand.
 
 ### The `harness` CLI
 

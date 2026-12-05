@@ -22,6 +22,7 @@ import { BrowserPush, PushStore, SERVICE_WORKERS } from '../state/push.ts';
 import { HttpsStore } from '../state/https.ts';
 import { UpdatesStore } from '../state/updates.ts';
 import { LicenseStore } from '../state/license.ts';
+import { MarketplaceStore } from '../admin/state/marketplace.ts';
 import { BrowserInstall, InstallStore } from '../state/install.ts';
 import { windowStorageChanges } from '../state/persisted.ts';
 import { cookieMark, SessionStore } from '../state/session.ts';
@@ -136,5 +137,6 @@ export function createStores(win: Window): Stores {
     https: new HttpsStore(api.https),
     updates: new UpdatesStore(api.updates),
     license: new LicenseStore(api.license),
+    marketplace: new MarketplaceStore(api.marketplace),
   };
 }

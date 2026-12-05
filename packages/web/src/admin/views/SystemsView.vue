@@ -77,6 +77,7 @@ async function install(source: InstallSource, autoStart: boolean, store: StorePl
 <template>
   <AppPage title="Systems" description="What your hub is connected to, and what each one adds.">
     <template #actions>
+      <UiButton icon="search" data-testid="browse-systems" @click="router.push(links.marketplace())">Browse systems</UiButton>
       <UiButton icon="key" data-testid="open-token" @click="openToken">Pairing token</UiButton>
       <UiButton variant="primary" icon="plus" data-testid="open-install" @click="installOpen = true">Install</UiButton>
     </template>

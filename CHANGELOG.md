@@ -5,6 +5,13 @@ same version.
 
 ## Unreleased
 
+- **Browse systems.** A new page (Systems › Browse systems) lists the systems in the marketplace and installs one with
+  a click. Every package is checked against the marketplace's signature, its size and its SHA-256 before your hub
+  installs it. Paid systems show what they come with until a license turns them on.
+- **Publish a system.** `fnloom system publish` checks a system as the marketplace will (`--dry-run`) and publishes it
+  with a publisher token. `system.json` takes a `title`, `icon`, `categories`, `keywords` and `homepage` for its
+  listing.
+
 - **GitHub sources.** "Add a source" lists GitHub on its own, next to GitLab and SharePoint, coming with fnloom
   Enterprise.
 - **Outlook calendars.** A new outlook-calendar system does for Outlook (Microsoft 365, Exchange Online and

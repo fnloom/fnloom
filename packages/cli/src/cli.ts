@@ -15,6 +15,7 @@ import { storeAnswerCommand, storeCommand, storeMoveCommand } from './commands/s
 import { mcpCommand } from './commands/mcp.ts';
 import { newCommand } from './commands/new.ts';
 import { packCommand } from './commands/pack.ts';
+import { publishCommand } from './commands/publish.ts';
 import { startHarnessCommand } from './commands/start.ts';
 import { testCommand } from './commands/test.ts';
 import { workerCommand } from './commands/worker.ts';
@@ -24,7 +25,7 @@ import { CLI_NAME } from './local.ts';
 
 /** Every command, in the order help lists them. */
 export const COMMANDS = [
-  startHarnessCommand, workerCommand, availableCommand, newCommand, buildCommand, testCommand, packCommand, installCommand, exportDataCommand, listCommand, startCommand, stopCommand, upgradeCommand, uninstallCommand,
+  startHarnessCommand, workerCommand, availableCommand, newCommand, buildCommand, testCommand, packCommand, publishCommand, installCommand, exportDataCommand, listCommand, startCommand, stopCommand, upgradeCommand, uninstallCommand,
   storeCommand, storeMoveCommand, storeAnswerCommand, mcpCommand, updateCommand, systemCheckCommand, updatesMirrorCommand,
 ] as const satisfies readonly CliCommand[];
 

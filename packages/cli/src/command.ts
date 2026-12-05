@@ -42,6 +42,8 @@ export interface CliIo {
   start(options: StartOptions): Promise<number>;
   /** Run a worker here until Ctrl+C (`harness worker`); resolves with the exit code. */
   worker(options: WorkerOptions): Promise<number>;
+  /** How outside services (the marketplace) are asked; the global fetch when absent. */
+  readonly fetch?: typeof fetch;
 }
 
 /** The options every command that talks to a hub takes. */

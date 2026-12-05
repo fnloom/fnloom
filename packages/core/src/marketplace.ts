@@ -1,0 +1,207 @@
+/**
+ * The marketplace: where a hub finds systems to install. A source (the public marketplace at fnloom.com, a company's
+ * private one, or the systems a license package ships) lists systems; each listing says how it installs:
+ *
+ * - `package`: a sealed package zip (`harness system pack`) at a URL, with its size, SHA-256 and the marketplace's
+ *   Ed25519 signature over its name, version, SHA-256 and size (`packageMessage`). The hub refuses one whose bytes,
+ *   hash or signature don't check out, before the package's own checks (paths, manifest, file hashes) run.
+ * - `bundled`: a package that came inside a signed license package; the source hands over the bytes and the hub checks
+ *   them against the listed SHA-256.
+ * - `license`: a paid system that comes with fnloom Pro or Enterprise. Locked on a hub without its capability.
+ * - `npm` / `git`: a system the marketplace found in a public registry or repository but nobody packaged; listed with
+ *   how to install it from the command line, never from the page (nothing signed it).
+ */
+import { z } from 'zod';
+import { CapabilityName } from './capabilities.ts';
+import { SemVer } from './package.ts';
+import { InstanceName, SystemName } from './primitives.ts';
+
+const ED25519 = { name: 'Ed25519' } as const;
+
+/**
+ * The Ed25519 public keys of the public marketplace's package signer (32 raw bytes, base64url). The hub's
+ * `FNLOOM_MARKETPLACE_KEYS` adds more (a mirror, a test). Until the first key is set here, packages from the public
+ * marketplace install only on a hub that names the key in that setting.
+ */
+export const MARKETPLACE_KEYS: readonly string[] = [];
+
+/** The first line of every package signature's message: nothing else fnloom signs starts with it. */
+export const PACKAGE_SIGNATURE_HEADING = 'fnloom-system-package';
+
+/** A SHA-256, hex. */
+export const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** How a listing installs. */
+export const MarketplaceInstall = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('package'),
+    version: SemVer,
+    /** Where the zip is, absolute. */
+    url: z.url(),
+    sha256: Sha256Hex,
+    /** The zip's size in bytes. */
+    size: z.number().int().min(1),
+    /** The marketplace's Ed25519 signature over `packageMessage`, base64url. */
+    signature: z.string().min(1),
+  }),
+  z.object({ type: z.literal('bundled'), version: SemVer, sha256: Sha256Hex }),
+  z.object({ type: z.literal('license'), edition: z.enum(['pro', 'enterprise']) }),
+  z.object({ type: z.literal('npm'), spec: z.string().min(1) }),
+  z.object({ type: z.literal('git'), url: z.string().min(1) }),
+]);
+export type MarketplaceInstall = z.infer<typeof MarketplaceInstall>;
+
+/** One system a source lists. Fields a source doesn't know default to nothing said. */
+export const MarketplaceListing = z.object({
+  /** The system's name. */
+  name: SystemName,
+  /** Its friendly name. */
+  title: z.string().optional(),
+  /** What it is, in a line. */
+  description: z.string().default(''),
+  /** Its latest version. */
+  version: z.string().optional(),
+  /** Who published it (a GitHub login on the public marketplace). */
+  publisher: z.string().optional(),
+  /** Whether the marketplace checked who the publisher is. */
+  verifiedPublisher: z.boolean().default(false),
+  /** Whether the source's people reviewed it by hand. */
+  reviewed: z.boolean().default(false),
+  /** A page about it. */
+  homepage: z.url().optional(),
+  categories: z.array(z.string()).default([]),
+  /** How many times it was downloaded. */
+  downloads: z.number().int().min(0).default(0),
+  updatedAt: z.string().optional(),
+  /** The capability it needs (a paid system's license capability); locked on a hub without it. */
+  capability: CapabilityName.optional(),
+  /** The edition it comes with, for a paid system. */
+  edition: z.enum(['pro', 'enterprise']).optional(),
+  install: MarketplaceInstall,
+});
+export type MarketplaceListing = z.infer<typeof MarketplaceListing>;
+export type MarketplaceListingInput = z.input<typeof MarketplaceListing>;
+
+/** One published version of a system (the public marketplace's `/systems/<name>`). */
+export const MarketplaceVersion = z.object({
+  version: SemVer,
+  publishedAt: z.string(),
+  sha256: Sha256Hex,
+  size: z.number().int().min(1),
+  signature: z.string().min(1),
+  url: z.url(),
+  yanked: z.boolean().default(false),
+});
+export type MarketplaceVersion = z.infer<typeof MarketplaceVersion>;
+
+/** Why a listing can't be installed from the page here, if it can't. */
+export const ListingBlock = z.enum([
+  /** It needs a capability this hub doesn't have (a paid system). */
+  'locked',
+  /** Nobody packaged it: install it from the command line. */
+  'source-only',
+]);
+export type ListingBlock = z.infer<typeof ListingBlock>;
+
+/** A listing as the Browse systems page shows it: where it came from, whether it is installed, and what stops it. */
+export const MarketplaceListingView = MarketplaceListing.extend({
+  /** The source's name (`public`, `company`, `licensed`). */
+  source: z.string(),
+  /** The version installed here, when it is. */
+  installed: z.string().optional(),
+  /** A newer version than the installed one is listed. */
+  update: z.boolean().default(false),
+  blocked: ListingBlock.optional(),
+});
+export type MarketplaceListingView = z.infer<typeof MarketplaceListingView>;
+
+/** A source as the page shows it. */
+export const MarketplaceSourceView = z.object({ name: z.string(), capability: CapabilityName });
+export type MarketplaceSourceView = z.infer<typeof MarketplaceSourceView>;
+
+/** The Browse systems page's answer: the listings and any source that failed. */
+export const MarketplaceSearchView = z.object({
+  listings: z.array(MarketplaceListingView),
+  sources: z.array(MarketplaceSourceView),
+  problems: z.array(z.object({ source: z.string(), problem: z.string() })),
+});
+export type MarketplaceSearchView = z.infer<typeof MarketplaceSearchView>;
+
+/** What an install from the marketplace asks for. */
+export const MarketplaceInstallRequest = z.object({
+  source: z.string().min(1),
+  name: SystemName,
+  /** The instance to install as (`main` when absent). */
+  instance: InstanceName.optional(),
+});
+export type MarketplaceInstallRequest = z.infer<typeof MarketplaceInstallRequest>;
+
+/** What a package signature covers. */
+export interface SignedPackage {
+  readonly name: string;
+  readonly version: string;
+  /** The zip's SHA-256, hex. */
+  readonly sha256: string;
+  /** The zip's size in bytes. */
+  readonly size: number;
+}
+
+/** The message a marketplace signs for a package: one field a line, under a heading nothing else fnloom signs uses. */
+export function packageMessage(signed: SignedPackage): string {
+  return [PACKAGE_SIGNATURE_HEADING, 'v1', signed.name, signed.version, signed.sha256, String(signed.size)].join('\n');
+}
+
+/** Bytes as base64url, unpadded. */
+function base64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** base64url (or base64) text as bytes; undefined when it isn't. */
+function fromBase64(text: string): Uint8Array<ArrayBuffer> | undefined {
+  const plain = text.trim().replace(/-/g, '+').replace(/_/g, '/');
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(plain)) return undefined;
+  try {
+    const binary = atob(plain + '='.repeat((4 - (plain.length % 4)) % 4));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Sign a package (a marketplace and tests; a hub never signs): base64url. */
+export async function signPackage(signed: SignedPackage, privateKey: CryptoKey): Promise<string> {
+  return base64Url(new Uint8Array(await crypto.subtle.sign(ED25519, privateKey, new TextEncoder().encode(packageMessage(signed)))));
+}
+
+/** Import a marketplace public key: 32 raw bytes, base64url or base64. */
+export async function importMarketplaceKey(publicKey: string): Promise<CryptoKey> {
+  const raw = fromBase64(publicKey);
+  if (raw?.length !== 32) throw new Error('a marketplace key is 32 bytes of base64url (an Ed25519 public key)');
+  return crypto.subtle.importKey('raw', raw, ED25519, false, ['verify']);
+}
+
+/** Whether one of the keys signed this package; a key that doesn't read is skipped. */
+export async function verifyPackage(signed: SignedPackage, signature: string, keys: readonly (string | CryptoKey)[]): Promise<boolean> {
+  const bytes = fromBase64(signature);
+  if (bytes?.length !== 64) return false;
+  const message = new TextEncoder().encode(packageMessage(signed));
+  for (const key of keys) {
+    try {
+      const imported = typeof key === 'string' ? await importMarketplaceKey(key) : key;
+      if (await crypto.subtle.verify(ED25519, imported, bytes, message)) return true;
+    } catch {
+      // a key that doesn't read can't have signed it
+    }
+  }
+  return false;
+}
+
+/** The SHA-256 of some bytes, hex. */
+export async function sha256Of(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes)));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}

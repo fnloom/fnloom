@@ -1,0 +1,97 @@
+/**
+ * Browse systems: the listings of every marketplace source this hub has on, searched by the hub, and installing one.
+ * A paid system shows locked until the hub has its license; one nobody packaged shows how to install it from the
+ * command line. The hub checks every package (size, SHA-256, the marketplace's signature) before it installs it.
+ */
+import type { HubLicenseView, MarketplaceListingView, MarketplaceSearchView } from '@fnloom/core';
+import { SystemName } from '@fnloom/core';
+import { ref, shallowRef } from 'vue';
+import { Task, type Outcome } from '../../state/loaded.ts';
+import type { MarketplaceApi } from '../../api/marketplace.ts';
+
+/** What a listing's button does here. */
+export type ListingAction = 'install' | 'update' | 'installed' | 'locked' | 'command-line';
+
+/** The action a listing offers on this hub. */
+export function listingAction(listing: MarketplaceListingView): ListingAction {
+  if (listing.blocked === 'locked') return 'locked';
+  if (listing.blocked === 'source-only') return 'command-line';
+  if (listing.installed !== undefined) return listing.update ? 'update' : 'installed';
+  return 'install';
+}
+
+/** The command that installs a listing nobody packaged. */
+export function commandLineOf(listing: MarketplaceListingView): string | undefined {
+  if (listing.install.type === 'npm') return `fnloom system install ${listing.install.spec}`;
+  if (listing.install.type === 'git') return `fnloom system install ${listing.install.url}`;
+  return undefined;
+}
+
+/** What a locked listing needs, in words. */
+export function lockedText(listing: MarketplaceListingView): string {
+  return listing.edition === 'enterprise' ? 'Comes with fnloom Enterprise' : 'Comes with fnloom Pro';
+}
+
+/** Where to get the edition a locked listing needs. */
+export function editionUrl(listing: MarketplaceListingView): string {
+  return listing.edition === 'enterprise' ? 'https://fnloom.com/enterprise/' : 'https://fnloom.com/pro/';
+}
+
+/**
+ * What a locked listing says on this hub: with no license, it comes with an edition and a license is entered in
+ * Settings › License; with a license that doesn't cover it, it isn't in that license, with what it needs and where to
+ * get it.
+ */
+export function lockedNote(listing: MarketplaceListingView, licensed: boolean): { readonly text: string; readonly action: 'enter-license' | 'get-edition' } {
+  const edition = listing.edition === 'enterprise' ? 'fnloom Enterprise' : 'fnloom Pro';
+  return licensed
+    ? { text: `Not in your license: it needs ${edition}`, action: 'get-edition' }
+    : { text: lockedText(listing), action: 'enter-license' };
+}
+
+/** Whether this hub has a license (entered here and good, or set in the hub's settings). */
+export function hasLicense(view: HubLicenseView | undefined): boolean {
+  return view !== undefined && (view.fromSettings || view.license?.state === 'good');
+}
+
+/** The version a listing would install. */
+export function listingVersion(listing: MarketplaceListingView): string | undefined {
+  return listing.install.type === 'package' || listing.install.type === 'bundled' ? listing.install.version : listing.version;
+}
+
+/** The Browse systems page's state. */
+export class MarketplaceStore {
+  readonly #api: MarketplaceApi;
+  readonly view = shallowRef<MarketplaceSearchView | undefined>(undefined);
+  readonly searching = new Task();
+  readonly installing = new Task();
+  /** The listing being installed (`source/name`). */
+  readonly busy = ref('');
+  #asked = 0;
+
+  constructor(api: MarketplaceApi) {
+    this.#api = api;
+  }
+
+  /** Search; an answer to words typed before the latest is dropped. */
+  async search(text: string): Promise<void> {
+    const asked = ++this.#asked;
+    const outcome = await this.searching.run(() => this.#api.marketplaceSearch.call({ text, limit: 50 }), "Couldn't search the marketplace.");
+    if (outcome.ok && asked === this.#asked) this.view.value = outcome.value;
+  }
+
+  /** Install a listing, then search again so it shows installed. */
+  async install(listing: MarketplaceListingView, text: string): Promise<Outcome<{ system: string; instance: string; version: string }>> {
+    this.busy.value = `${listing.source}/${listing.name}`;
+    try {
+      const outcome = await this.installing.run(
+        () => this.#api.marketplaceInstall.call({ source: listing.source, name: SystemName.parse(listing.name) }),
+        `Couldn't install ${listing.title ?? listing.name}.`,
+      );
+      if (outcome.ok) await this.search(text);
+      return outcome;
+    } finally {
+      this.busy.value = '';
+    }
+  }
+}

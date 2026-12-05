@@ -540,9 +540,25 @@ hub's own routes and before the web app's fallback. A `/metrics` endpoint, a web
 ### Marketplace sources (`marketplaceSources`)
 
 `MarketplaceSource` (`marketplace/index.ts`): `{ name, capability, search({ text, limit }, signal) }` answering
-listings (`name`, `description`, `version`, `install`: an npm spec, a git URL or a package URL, `publisher`,
-`reviewed`, `homepage`). The public source reads the public index (`FNLOOM_MARKETPLACE_URL`, `marketplace.public`);
-`RunningHub.extensions.marketplace.search` asks every source that is on.
+listings (`MarketplaceListing` in `@fnloom/core`: `name`, `title`, `description`, `version`, `publisher`,
+`verifiedPublisher`, `reviewed`, `categories`, `downloads`, `capability`, `edition`, and `install`). `install` says how
+it installs:
+
+- `package`: a sealed zip at a URL with its `size`, `sha256` and an Ed25519 `signature` over `packageMessage` (name,
+  version, SHA-256, size). The hub checks all four, and that the package's `system.json` is the listed system and
+  version, against the source's `keys`; a source without keys installs no packages. `fetch` adds the source's
+  sign-in to the download.
+- `bundled`: the source hands the bytes over itself (`bundled(name, version)`), for packages that came inside a signed
+  license package; the hub checks them against `sha256`.
+- `license`: a paid system that comes with the license package; locked while its `capability` is off, and installed
+  from a source that lists the same name `bundled` once it is on.
+- `npm` / `git`: listed only; the Browse systems page shows the command line that installs it.
+
+A listing with a `capability` that is off shows locked. `exclusive()` answering true makes a source the only one
+searched and installed from while it does (a company's "only our own marketplace" policy). The public source asks
+the marketplace's hub feed (`FNLOOM_MARKETPLACE_URL`, `/systems?q=&limit=`) and trusts `MARKETPLACE_KEYS` plus
+`FNLOOM_MARKETPLACE_KEYS`. `RunningHub.extensions.marketplace.search` asks every source that is on; the web API's
+`marketplaceSearch` and `marketplaceInstall` (admins) are the Browse systems page.
 
 ### Hub fns (`hubFns`)
 

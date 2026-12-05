@@ -17,6 +17,7 @@ import { PushStore, type PushKeys, type PushPlatform } from '../state/push.ts';
 import { HttpsStore } from '../state/https.ts';
 import { UpdatesStore } from '../state/updates.ts';
 import { LicenseStore } from '../state/license.ts';
+import { MarketplaceStore } from '../admin/state/marketplace.ts';
 import { InstallStore, type InstallPlatform, type InstallPrompt } from '../state/install.ts';
 import { InboxStore } from '../state/inbox.ts';
 import { LayoutStore } from '../state/layout.ts';
@@ -193,6 +194,10 @@ export function fakeApi() {
       installHubExtension: fakeCaller<'installHubExtension'>(() => Promise.resolve(LICENSE_VIEW)),
       restartHub: fakeCaller<'restartHub'>(() => Promise.resolve(LICENSE_VIEW)),
     },
+    marketplace: {
+      marketplaceSearch: fakeCaller<'marketplaceSearch'>(() => Promise.resolve({ listings: [], sources: [], problems: [] })),
+      marketplaceInstall: fakeCaller<'marketplaceInstall'>(() => Promise.reject(new Error('nothing to install in this test'))),
+    },
     https: {
       https: fakeCaller<'https'>(() => Promise.resolve(HTTPS_VIEW)),
       setHttps: fakeCaller<'setHttps'>(({ on }) => Promise.resolve({ ...HTTPS_VIEW, on, links: on ? HTTPS_VIEW.links : [], setBy: tokens().user.id, updatedAt: 1 })),
@@ -333,6 +338,7 @@ export function fakeStores(options: { signedIn?: boolean; api?: ReturnType<typeo
     https: new HttpsStore(api.https),
     updates: new UpdatesStore(api.updates),
     license: new LicenseStore(api.license),
+    marketplace: new MarketplaceStore(api.marketplace),
   };
   return { stores, api, events, connection, store, chat, admin, resources, context, insight, sources, fns, data, pages, vault };
 }

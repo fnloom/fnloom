@@ -1,66 +1,80 @@
 /**
- * Marketplace sources: where systems are found to install. The public source, `public`, reads the public index (a
- * small fnloom index over npm packages and repositories, `FNLOOM_MARKETPLACE_URL`); an extension adds another
- * (`HubExtension.marketplaceSources`), such as a company's private marketplace. A source lists systems by a search;
- * each listing says where its package comes from (an npm spec, a git URL or a package URL), which the hub's installer
- * already installs. A source with a capability is left out while it is off.
+ * Marketplace sources: where systems are found to install. The public source, `public`, asks the public marketplace
+ * (fnloom.com's hub feed, `FNLOOM_MARKETPLACE_URL`); an extension adds others (`HubExtension.marketplaceSources`):
+ * a company's private marketplace, or the paid systems a license package ships. A source lists systems by a search;
+ * each listing says how it installs (`MarketplaceInstall`, in @fnloom/core). A source with a capability is left out
+ * while it is off; a listing with a capability is shown locked while it is off.
  */
-import type { CapabilityName } from '@fnloom/core';
+import { MARKETPLACE_KEYS, MarketplaceListing, type CapabilityName, type MarketplaceListingInput } from '@fnloom/core';
 import { z } from 'zod';
 
-/** One system a source lists. */
-export const MarketplaceListing = z.object({
-  /** The system's name. */
-  name: z.string().min(1),
-  /** What it is, in a line. */
-  description: z.string().default(''),
-  /** Its latest version. */
-  version: z.string().optional(),
-  /** Where to install it from: an npm spec (`@scope/name@1.2.3`), a git URL, or a package (zip) URL. */
-  install: z.string().min(1),
-  /** Who published it, as the source says. */
-  publisher: z.string().optional(),
-  /** Whether the source's people reviewed it by hand. */
-  reviewed: z.boolean().default(false),
-  /** A page about it. */
-  homepage: z.url().optional(),
-});
-export type MarketplaceListing = z.infer<typeof MarketplaceListing>;
+export { MARKETPLACE_KEYS, MarketplaceListing };
 
 /** A listing with the source it came from. */
-export interface SourcedListing extends MarketplaceListing {
-  readonly source: string;
-}
+export type SourcedListing = MarketplaceListing & { readonly source: string };
 
 /** A place systems are found. */
 export interface MarketplaceSource {
-  /** Its name, unique: `public`, `company`. */
+  /** Its name, unique: `public`, `company`, `licensed`. */
   readonly name: string;
   /** The capability it needs (`marketplace.public`, `marketplace.private`); left out while off. */
   readonly capability: CapabilityName;
-  /** Systems matching the words (every system when empty), at most `limit`. */
-  search(query: { readonly text: string; readonly limit: number }, signal?: AbortSignal): Promise<readonly MarketplaceListing[]>;
+  /** Systems matching the words (every system when empty), at most `limit`. A listing that doesn't parse is skipped. */
+  search(query: { readonly text: string; readonly limit: number }, signal?: AbortSignal): Promise<readonly MarketplaceListingInput[]>;
+  /** The Ed25519 public keys (base64url) trusted for this source's `package` listings. None: its packages never install. */
+  readonly keys?: readonly string[];
+  /** How this source's package URLs are fetched (a private one adds its sign-in); the global fetch otherwise. */
+  readonly fetch?: typeof fetch;
+  /** The bytes of one of its `bundled` listings; the hub checks them against the listing's SHA-256. */
+  bundled?(name: string, version: string, signal?: AbortSignal): Promise<Uint8Array>;
+  /**
+   * Whether this source wants to be the only one (a company's "install only from our private marketplace" policy):
+   * while any source that is on answers true, only such sources are searched and installed from.
+   */
+  exclusive?(): boolean;
 }
 
-/** The public index's shape: `{ systems: [listing] }`. */
-const PublicIndex = z.object({ systems: z.array(MarketplaceListing) });
 
-/** The public index at a URL, read when searched and kept for `ttl` ms. */
-export function publicIndexSource(options: { readonly url: string; readonly fetch?: typeof fetch; readonly clock?: () => number; readonly ttl?: number }): MarketplaceSource {
+/** The hub feed's answer to a search. */
+const FeedAnswer = z.object({ systems: z.array(z.unknown()) });
+
+/** Listings that parse, in order; the rest are left out (a newer marketplace may list kinds this hub doesn't know). */
+export function parsedListings(raw: readonly unknown[]): MarketplaceListing[] {
+  return raw.flatMap((one) => {
+    const parsed = MarketplaceListing.safeParse(one);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/**
+ * The public marketplace: `GET <url>/systems?q=<words>&limit=<n>` answers `{ systems: [listing] }`. Answers are kept
+ * for `ttl` ms by query, so the Browse systems page typing doesn't ask again for the same words.
+ */
+export function publicMarketplaceSource(options: {
+  readonly url: string; readonly keys?: readonly string[]; readonly fetch?: typeof fetch; readonly clock?: () => number; readonly ttl?: number;
+}): MarketplaceSource {
   const clock = options.clock ?? Date.now;
-  const ttl = options.ttl ?? 10 * 60_000;
-  let kept: { readonly at: number; readonly systems: readonly MarketplaceListing[] } | undefined;
+  const ttl = options.ttl ?? 5 * 60_000;
+  const kept = new Map<string, { readonly at: number; readonly systems: readonly MarketplaceListing[] }>();
+  const base = options.url.replace(/\/+$/, '');
+  const get = options.fetch ?? ((input, init) => fetch(input, init));
   return {
     name: 'public',
     capability: 'marketplace.public',
+    keys: [...MARKETPLACE_KEYS, ...(options.keys ?? [])],
+    fetch: get,
     async search(query, signal) {
-      if (kept === undefined || clock() - kept.at > ttl) {
-        const response = await (options.fetch ?? fetch)(options.url, { ...(signal === undefined ? {} : { signal }), headers: { accept: 'application/json' } });
-        if (!response.ok) throw new Error(`the public index answered ${response.status}`);
-        kept = { at: clock(), systems: PublicIndex.parse(await response.json()).systems };
-      }
-      const words = query.text.toLowerCase().split(/\s+/).filter((word) => word !== '');
-      return kept.systems.filter((one) => words.every((word) => `${one.name} ${one.description}`.toLowerCase().includes(word))).slice(0, query.limit);
+      const text = query.text.trim().toLowerCase();
+      const key = `${text}\n${String(query.limit)}`;
+      const hit = kept.get(key);
+      if (hit !== undefined && clock() - hit.at <= ttl) return hit.systems;
+      const url = `${base}/systems?${new URLSearchParams({ q: text, limit: String(query.limit) }).toString()}`;
+      const response = await get(url, { ...(signal === undefined ? {} : { signal }), headers: { accept: 'application/json' } });
+      if (!response.ok) throw new Error(`the public marketplace answered ${String(response.status)}`);
+      const systems = parsedListings(FeedAnswer.parse(await response.json()).systems).slice(0, query.limit);
+      if (kept.size > 200) kept.clear();
+      kept.set(key, { at: clock(), systems });
+      return systems;
     },
   };
 }
@@ -81,16 +95,28 @@ export class Marketplace {
     this.#sources.push(source);
   }
 
-  /** The sources that are on. */
+  /** The sources that are on: only the exclusive ones while any is (`MarketplaceSource.exclusive`). */
   sources(): readonly MarketplaceSource[] {
-    return this.#sources.filter((one) => this.#has(one.capability));
+    const on = this.#sources.filter((one) => this.#has(one.capability));
+    const exclusive = on.filter((one) => one.exclusive?.() === true);
+    return exclusive.length > 0 ? exclusive : on;
+  }
+
+  /** A source that is on, by name. */
+  source(name: string): MarketplaceSource | undefined {
+    return this.sources().find((one) => one.name === name);
+  }
+
+  /** Whether a capability is on here. */
+  has(capability: CapabilityName): boolean {
+    return this.#has(capability);
   }
 
   /** Search every source that is on; a source that fails is left out of the answer, with its problem. */
   async search(query: { readonly text: string; readonly limit: number }, signal?: AbortSignal): Promise<{ readonly listings: readonly SourcedListing[]; readonly problems: ReadonlyArray<{ readonly source: string; readonly problem: string }> }> {
     const answers = await Promise.all(this.sources().map(async (source) => {
       try {
-        return { listings: (await source.search(query, signal)).map((one) => ({ ...one, source: source.name })) };
+        return { listings: parsedListings(await source.search(query, signal)).map((one) => ({ ...one, source: source.name })) };
       } catch (error) {
         return { listings: [], problem: { source: source.name, problem: error instanceof Error ? error.message : String(error) } };
       }

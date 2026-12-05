@@ -8,7 +8,7 @@ import { IdentityProviders, passwordProvider } from '../api/identity-providers.t
 
 import { storeQueueBackend } from '../execution/queue-backends.ts';
 import { JobScheduler } from '../jobs/index.ts';
-import { Marketplace, publicIndexSource } from '../marketplace/index.ts';
+import { Marketplace, publicMarketplaceSource } from '../marketplace/index.ts';
 import { fsFilesBackend, openContentFiles } from '../resources/storage.ts';
 import { sqliteDriver } from '../store/sqlite.ts';
 import { createTelemetry, routeClass } from '../telemetry/index.ts';
@@ -61,15 +61,18 @@ describe('scheduled jobs', () => {
 });
 
 describe('marketplace', () => {
-  it('searches the public index, and leaves out a source whose capability is off', async () => {
-    const index = { systems: [{ name: 'notes', description: 'Keep notes', install: 'notes-system@1.0.0' }, { name: 'mail', description: 'Read mail', install: 'mail-system' }] };
+  it('searches the public marketplace, and leaves out a source whose capability is off', async () => {
+    const index = { systems: [{ name: 'notes', description: 'Keep notes', install: { type: 'npm', spec: 'notes-system@1.0.0' } }] };
     let fetched = 0;
-    const source = publicIndexSource({ url: 'https://index.example/index.json', fetch: () => { fetched += 1; return Promise.resolve(Response.json(index)); } });
+    const asked: string[] = [];
+    const source = publicMarketplaceSource({ url: 'https://index.example/hub/v1/', fetch: (input) => { fetched += 1; asked.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url); return Promise.resolve(Response.json(index)); } });
     const market = new Marketplace([source, { name: 'private', capability: 'marketplace.private', search: () => Promise.resolve([]) }], (name) => personalCapabilities().has(name));
     expect(market.sources().map((one) => one.name)).toEqual(['public']);
     const found = await market.search({ text: 'notes', limit: 5 });
-    expect(found.listings).toEqual([expect.objectContaining({ name: 'notes', install: 'notes-system@1.0.0', reviewed: false, source: 'public' })]);
-    await market.search({ text: '', limit: 5 });
+    expect(found.listings).toEqual([expect.objectContaining({ name: 'notes', install: { type: 'npm', spec: 'notes-system@1.0.0' }, reviewed: false, source: 'public' })]);
+    expect(asked).toEqual(['https://index.example/hub/v1/systems?q=notes&limit=5']);
+    // the same words again are answered from what it kept
+    await market.search({ text: 'notes', limit: 5 });
     expect(fetched).toBe(1);
   });
 });

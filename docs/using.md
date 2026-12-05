@@ -157,6 +157,10 @@ happens, each message with who wrote it.
 - **More systems:** `fnloom system available` lists the premade ones; `fnloom system install database` (with widgets),
   `web`, `claude` and the rest add databases and charts, web search and reading, and Claude Code sessions. Manage
   them under **Admin › Systems**.
+- **The marketplace:** **Admin › Systems › Browse systems** lists the systems people publish. **Install** downloads one,
+  checks it carries the marketplace's signature and hasn't been changed, and installs it; review what it adds on its
+  page, then press Go live. A newer version shows **Update**. Systems that come with fnloom Pro or Enterprise show
+  what they need until a license is entered.
 - **MCP servers:** **Admin › Systems › MCP servers** (the mcp system's own page, there while it is installed) adds
   one (stdio, HTTP or SSE); its tools become fns.
 - **Web APIs:** **Admin › Systems › API services** (the api system's page), or ask the agent to connect a service from

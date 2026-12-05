@@ -15,6 +15,7 @@ import type { PushStore } from './push.ts';
 import type { HttpsStore } from './https.ts';
 import type { UpdatesStore } from './updates.ts';
 import type { LicenseStore } from './license.ts';
+import type { MarketplaceStore } from '../admin/state/marketplace.ts';
 import type { InstallStore } from './install.ts';
 import type { ResourcesStore } from '../resources/state/resources.ts';
 import type { ContextStore } from '../context/state/context.ts';
@@ -67,6 +68,8 @@ export interface Stores {
   readonly updates: UpdatesStore;
   /** Settings › License. */
   readonly license: LicenseStore;
+  /** Browse systems (admins): the marketplace's listings and installing one. */
+  readonly marketplace: MarketplaceStore;
   /** The resource browser and the resource viewers. */
   readonly resources: ResourcesStore;
   /** Every context item, one item with its links, memory and links drawn by people. */

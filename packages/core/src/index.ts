@@ -158,6 +158,7 @@ export * from './vault.ts';
 export * from './capabilities.ts';
 export * from './license.ts';
 export * from './hub-license.ts';
+export * from './marketplace.ts';
 export * from './updates.ts';
 export * from './update-control.ts';
 export * from './extension-rows.ts';
