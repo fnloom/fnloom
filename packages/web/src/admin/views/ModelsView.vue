@@ -8,7 +8,8 @@
  * `?embedder=1` opens it), where the index embeds pictures (off, the text model's space, or a model of their own;
  * `?images=1` opens it) and each model's limits (`?model=` opens one). The providers tab also holds zero data
  * retention: whether every call must keep no data at its provider, and the models in use that can't, each linking to
- * where it is set.
+ * where it is set. The pools tab lists the model pools: models served by two or more instances of one system, each
+ * instance with its calls and whether it is left out after a failure (read again every few seconds while open).
  */
 import { isLiveModel, ModelRole, SearchItemKind, type AutoClassifier, type SearchDecision, type EmbedderChoice, type ImageEmbedding, type ModelCategory, type SessionId, type SuggestDecision, type ModelLimits, type ProviderEdit, type RoleChoice } from '@fnloom/core';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
@@ -33,6 +34,7 @@ import LoadState from '../components/LoadState.vue';
 import ModelLimitsDialog from '../components/ModelLimitsDialog.vue';
 import ModelRoleDialog from '../components/ModelRoleDialog.vue';
 import ModelTable from '../components/ModelTable.vue';
+import ModelPools from '../components/ModelPools.vue';
 import ProviderDialog from '../components/ProviderDialog.vue';
 import RuleList from '../components/RuleList.vue';
 import RuleRow from '../components/RuleRow.vue';
@@ -122,6 +124,7 @@ const tabs = computed<readonly TabItem<ModelsTab>[]>(() => [
   { value: 'categories', label: 'Categories', count: categories.value.length },
   { value: 'roles', label: 'Roles' },
   { value: 'limits', label: 'Model limits', count: roles.limits.value.value?.length ?? 0 },
+  { value: 'pools', label: 'Pools', count: models.pools.value.value?.length ?? 0 },
 ]);
 const ready = computed(() => models.providers.value.value !== undefined);
 const providerName = (model: ModelInfo): string => modelProviderName(model.provider);
@@ -130,12 +133,25 @@ const modelRoles = computed(() => rolesByModel(roles.roles.value.value ?? []));
 /** Who picks suggestions now (none, the score alone, until the setting is loaded or set). */
 const chooser = computed(() => suggestions.decision.value.value?.value.by ?? 'none');
 
+/** While the pools tab is open they are read again every few seconds; `now` dates each instance's wait. */
+let poolsTimer: ReturnType<typeof setInterval> | undefined;
+const now = ref(Date.now());
+
 onMounted(() => { void models.load(ready.value); void zdr.load(zdr.setting.value.value !== undefined); });
 watch(tab, (current) => {
   if (current === 'roles') { void roles.loadRoles(roles.roles.value.value !== undefined); void suggestions.load(suggestions.decision.value.value !== undefined); void suggestions.loadSearch(suggestions.search.value.value !== undefined); void classifier.load(classifier.setting.value.value !== undefined); void images.load(images.setting.value.value !== undefined); void embedder.load(embedder.setting.value.value !== undefined); }
   if (current === 'models') { void roles.loadRoles(roles.roles.value.value !== undefined); }
   if (current === 'limits') { void roles.loadLimits(roles.limits.value.value !== undefined); }
+  clearInterval(poolsTimer);
+  poolsTimer = undefined;
+  if (current === 'pools') {
+    void roles.loadRoles(roles.roles.value.value !== undefined);
+    const read = (quiet: boolean): void => { now.value = Date.now(); void models.loadPools(quiet); };
+    read(models.pools.value.value !== undefined);
+    poolsTimer = setInterval(() => { read(true); }, 3_000);
+  }
 }, { immediate: true });
+onBeforeUnmount(() => { clearInterval(poolsTimer); });
 
 async function saveRole(choice: RoleChoice): Promise<void> {
   const result = await roles.setRole(choice);
@@ -380,6 +396,13 @@ async function confirmRemove(): Promise<void> {
             <template #badges><UiBadge :tone="classifier.setting.value.value?.value.model ? 'accent' : 'neutral'">{{ classifier.setting.value.value?.value.model ? 'On' : 'Off' }}</UiBadge></template>
           </RuleRow>
         </RuleList>
+      </LoadState>
+
+      <LoadState
+        v-if="tab === 'pools'" :loading="models.pools.loading.value" :problem="models.pools.problem.value" :ready="models.pools.value.value !== undefined" :empty="false"
+        @retry="models.loadPools()"
+      >
+        <ModelPools :pools="models.pools.value.value ?? []" :roles="roles.roles.value.value ?? []" :now="now" />
       </LoadState>
 
       <LoadState

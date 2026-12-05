@@ -71,6 +71,7 @@ import { FieldValueOption, ListQuery, ListValuesQuery, QueryFnArgs, QueryFnResul
 import { SearchDecisionsView, SetSearchDecision, SuggestDecision, SuggestDecisionView, SuggestionRecord } from './suggestions.ts';
 import { ImageEmbedding, ImageEmbeddingView } from './image-embeddings.ts';
 import { EmbedderChoice, EmbedderView } from './embedders.ts';
+import { ModelPoolView } from './model-pools.ts';
 import { AutoPairChoice, AutoPairView } from './auto-pair.ts';
 import { AccessInfo, AccessTarget, AccessView, Sharing } from './access.ts';
 import { ConnectionChange, ConnectionView, ConnectKey, ConnectPage } from './connections.ts';
@@ -899,12 +900,14 @@ export const contextorSlice = mergeSpecs(
   }),
 );
 
-/** Model roles: which model and provider transcribes, dictates, speaks, describes images and reads text in them (admins). */
+/** Model roles: which model and provider transcribes, dictates, speaks, describes images and reads text in them (admins); and the model pools. */
 export const modelsSlice = spec({
   endpoints: use(tel, hubAuth, adminOnly).group({
     modelRoles: { body: z.object({}), response: z.array(ModelRoleView), ws: 'modelRoles' },
     setModelRole: { body: RoleChoice, response: ModelRoleView, ws: 'setModelRole' },
     clearModelRole: { body: z.object({ role: ModelRole }), response: ModelRoleView, ws: 'clearModelRole' },
+    /** The model pools: models served by two or more instances of one system, each instance with its calls in flight and whether it is backed off. */
+    modelPools: { body: z.object({}), response: z.array(ModelPoolView), ws: 'modelPools' },
   }),
 });
 

@@ -273,6 +273,7 @@ export function fakeAdminApi() {
     imageEmbedding: fakeCaller<'imageEmbedding'>(() => Promise.resolve(IMAGE_VIEW)),
     setImageEmbedding: fakeCaller<'setImageEmbedding'>((value) => Promise.resolve({ ...IMAGE_VIEW, value })),
     embedder: fakeCaller<'embedder'>(() => Promise.resolve(EMBEDDER_VIEW)),
+    modelPools: fakeCaller<'modelPools'>(() => Promise.resolve([])),
     setEmbedder: fakeCaller<'setEmbedder'>((value) => Promise.resolve({ ...EMBEDDER_VIEW, value, from: 'setting' as const })),
     previewSuggestions: fakeCaller<'previewSuggestions'>(() => Promise.resolve({ by: 'score' as const, threshold: 0.5, items: [] })),
     runs: fakeCaller<'runs'>(() => Promise.resolve({ items: [run({ id: 'run_a' }), run({ id: 'run_b', status: 'failed' })] })),
