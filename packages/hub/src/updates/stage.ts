@@ -195,7 +195,9 @@ export function smokeTest(path: string, version: string, timeout = 10_000): Prom
     'const { createRequire } = require("node:module");',
     `const pkg = ${JSON.stringify(join(pkg, 'package.json'))};`,
     'const r = createRequire(pkg);',
-    'r.resolve("@fnloom/core/package.json"); r.resolve("@fnloom/hub/package.json");',
+    // the links just made lead to the packages (their exports name no package.json, so the files are looked at)
+    'const fs = require("node:fs"); const path = require("node:path");',
+    'for (const name of ["core", "hub"]) { const at = path.join(path.dirname(pkg), "node_modules", "@fnloom", name, "package.json"); if (!fs.existsSync(at)) throw new Error("@fnloom/" + name + " is not linked"); }',
     'const deps = Object.keys(require(pkg).dependencies || {});',
     'if (deps.includes("better-sqlite3")) r("better-sqlite3");',
     'process.stdout.write(require(pkg).version);',
