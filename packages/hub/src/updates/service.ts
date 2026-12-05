@@ -111,6 +111,8 @@ export interface InstallInput {
   readonly confirmed?: boolean;
   /** The organization's approvers approved it (after its dry run). */
   readonly approved?: boolean;
+  /** Started by a cluster's update Job, which runs the installer itself (no launcher): its token is handed back. */
+  readonly platform?: boolean;
 }
 
 /** An install waiting for the organization's approval (`_hub` `updates.approvals`). */
@@ -211,6 +213,8 @@ export class UpdateService {
   #key: { privateKey: KeyObject; publicKey: KeyObject } | undefined;
   #server: { readonly address: string; close(): Promise<void> } | undefined;
   #tlsServer: { readonly address: string; close(): Promise<void> } | undefined;
+  /** Tokens of installs a cluster's update Job started, handed to it once. */
+  readonly #platformTokens = new Map<string, string>();
   #watchdog: NodeJS.Timeout | undefined;
   #heldByUs = false;
   /** One install at a time in this hub (the check for one under way and the new row are one step). */
@@ -281,6 +285,22 @@ export class UpdateService {
         case 'db.probe': return { id: request.id, ok: true, result: toJson(await this.probe(Probe.parse(request.args))) };
         case 'instance.health': return { id: request.id, ok: true, result: { ok: true, version: this.#o.version, boot: this.#o.boot } };
         case 'instances.list': return { id: request.id, ok: true, result: toJson(await this.#o.instances?.() ?? [{ boot: this.#o.boot, version: this.#o.version }]) };
+        case 'update.begin': {
+          // a cluster's update Job (Helm's pre-upgrade hook) starts the install it runs: the found update, as the policy allows
+          if (this.#o.settings.platform !== 'kubernetes') return fail('FORBIDDEN', 'only a hub on a container platform starts updates for a Job');
+          await this.check(true);
+          const version = typeof request.args['version'] === 'string' ? request.args['version'] : this.#found?.view.version;
+          if (version === undefined) return fail('NOTHING_FOUND', 'there is no update to install');
+          const approval = askPolicy(this.#policy(), (p) => p.approval().required, true, () => undefined);
+          if (approval === true) {
+            const approved = (await this.#approvals()).some((a) => a.version === version && a.status === 'approved');
+            if (!approved) return fail('NEEDS_APPROVAL', `fnloom ${version} needs your organization's approval first (Admin › Updates)`);
+          }
+          const row = await this.install({ version, allowData: false, dryRun: false, confirmed: true, approved: true, platform: true }, 'automatically');
+          const token = this.#platformTokens.get(row.id) ?? '';
+          this.#platformTokens.delete(row.id);
+          return { id: request.id, ok: true, result: { update: row.id, token, to: version } };
+        }
         default: return fail('FORBIDDEN', `the control port answers only reads without a token, not ${request.command}`);
       }
     } catch (error) {
@@ -538,7 +558,7 @@ export class UpdateService {
     const db = join(this.#o.data, 'hub.sqlite');
     const running = (await this.activity()).length;
     return {
-      ...base, hub: { ...base.hub, launcher: this.#o.settings.launcher !== '' },
+      ...base, hub: { ...base.hub, launcher: this.#o.settings.launcher !== '', deployment: this.#o.settings.platform === 'kubernetes' ? 'kubernetes' : 'machine' },
       data: { tables: [], ...(existsSync(db) ? { dbBytes: statSync(db).size } : {}), ...(freeBytes === undefined ? {} : { freeBytes }) },
       settings: [...(base.settings ?? Object.keys(process.env).filter((name) => name.startsWith('FNLOOM_')))],
       activity: { runs: running, systems: base.systems.filter((s) => s.connected).length },
@@ -609,7 +629,10 @@ export class UpdateService {
     const open = (await allRows(this.#o.store.table('updates'), {})).filter((row) => !FINISHED_STATES.includes(row.state));
     for (const row of open) {
       let running: boolean;
-      if (this.#o.settings.launcher === '') {
+      if (this.#o.settings.platform === 'kubernetes') {
+        // a cluster's update Jobs run it, across the rollout: it is left over only once its token can no longer work
+        running = this.#o.clock() < row.startedAt + DRAIN_HARD + 2 * 3_600_000;
+      } else if (this.#o.settings.launcher === '') {
         running = false;
       } else {
         try {
@@ -634,7 +657,7 @@ export class UpdateService {
   async #install(input: InstallInput, by: string): Promise<UpdateRecord> {
     const found = this.#found;
     if (found?.combined.to !== input.version) throw reject(409, 'NOT_FOUND', `fnloom ${input.version} isn't the update found here; check again.`);
-    if (this.#o.settings.launcher === '') throw reject(409, 'NO_LAUNCHER', 'Installing needs fnloom start (or the desktop app).');
+    if (this.#o.settings.launcher === '' && input.platform !== true) throw reject(409, 'NO_LAUNCHER', 'Installing needs fnloom start (or the desktop app).');
     await this.reconcile();
     const open = (await allRows(this.#o.store.table('updates'), {})).find((row) => !FINISHED_STATES.includes(row.state));
     if (open !== undefined) throw reject(409, 'IN_PROGRESS', `An update to ${open.to} is already under way.`);
@@ -687,6 +710,8 @@ export class UpdateService {
     try {
       await this.#artifact('updater', dir, found);
       const token = this.mint(id, granted, now + drainHard + 2 * 3_600_000);
+      // a cluster's update Job runs the installer itself: it gets the token
+      if (input.platform === true) { this.#platformTokens.set(id, token); return row; }
       // the launcher finds the installer and its hash in the update's folder; the request only says which update
       await callControl(this.#o.settings.launcher, { id: 'run', token: this.#hubToken(id, ['read', 'instances']), command: 'updater.run', args: { update: id, token } });
     } catch (error) {
@@ -1179,6 +1204,8 @@ export class UpdateService {
         const version = typeof args['version'] === 'string' ? args['version'] : plan.to;
         if (version !== plan.to) throw Object.assign(new Error(`only ${plan.to} is in this update's verified release notes`), { code: 'NOT_IN_MANIFEST' });
         // the manifest is read again from disk and checked again: the runtime is staged only from verified notes
+        // on a container platform the new image is the platform's to roll out: nothing to stage here
+        if (this.#o.settings.platform === 'kubernetes') return { path: 'platform', version };
         const manifest = await this.#manifestFromDisk(version);
         const platform = `runtime-${process.platform}-${process.arch}`;
         const artifact = manifest.manifest.artifacts.find((a) => a.id === platform);

@@ -234,6 +234,8 @@ export const CheckFacts = z.object({
     arch: z.string(),
     /** A launcher runs it (`fnloom start`), so it can be updated in place. */
     launcher: z.boolean().default(false),
+    /** `kubernetes`: a container platform runs it; the new image is the platform's to roll out (no runtime bundle). */
+    deployment: z.enum(['machine', 'kubernetes']).default('machine'),
     frontDoorProtocol: z.number().int().optional(),
     desktopShell: z.string().optional(),
   }),

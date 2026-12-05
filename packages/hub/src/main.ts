@@ -11,7 +11,8 @@
  *
  * A deployment's one-shot commands (`boot/cluster.ts`): `migrate --exit` (migrate the store and exit), `drain --wait
  * [--timeout <ms>]` (ask the hub on this data to finish its work before it is stopped) and `updater plan [--json]`
- * (whether this version can take over the data as it is).
+ * (whether this version can take over the data as it is), `updater run --control <host:port> --phase pre|post
+ * --state-secret <name>` (one phase of an update in a cluster, `updates/cluster-updater.ts`).
  */
 import { loadEnv } from '@ayepi/env/load';
 
@@ -33,14 +34,14 @@ if (process.argv[2] === 'drain') {
   // only the worker's own settings: a .env beside it may hold the hub's secrets (a database password), never a worker's
   const values = { ...loadEnv({ files: ['.env'] }), ...process.env };
   runWorker(Object.fromEntries(Object.entries(values).flatMap(([key, value]) => (typeof value === 'string' && WORKER_KEYS.test(key) ? [[key, value]] : []))));
-} else if (process.argv[2] === 'migrate' || (process.argv[2] === 'updater' && process.argv[3] === 'plan')) {
-  await startHubProcess(process.argv[2] === 'migrate' ? 'migrate' : 'plan');
+} else if (process.argv[2] === 'migrate' || (process.argv[2] === 'updater' && (process.argv[3] === 'plan' || process.argv[3] === 'run'))) {
+  await startHubProcess(process.argv[2] === 'migrate' ? 'migrate' : process.argv[3] === 'run' ? 'run' : 'plan');
 } else {
   await startHubProcess('start');
 }
 
 /** Start the hub (its modules are loaded only here, so a worker never loads them). */
-async function startHubProcess(mode: 'start' | 'migrate' | 'plan'): Promise<void> {
+async function startHubProcess(mode: 'start' | 'migrate' | 'plan' | 'run'): Promise<void> {
   const { logger } = await import('@ayepi/log');
   const { HUB_SETTINGS, parseHubSettings } = await import('./boot/env.ts');
   const { HUB_INFO, HUB_PACKAGE_DIR } = await import('./boot/info.ts');
@@ -71,6 +72,29 @@ async function startHubProcess(mode: 'start' | 'migrate' | 'plan'): Promise<void
       license,
     };
     // the one-shot commands a deployment runs (`migrate --exit`, `updater plan`): print, exit
+    if (mode === 'run') {
+      // a cluster's update Job: one phase of the release's own installer over the control port (`updates/cluster-updater.ts`)
+      const { runClusterUpdater } = await import('./updates/cluster-updater.ts');
+      const { inCluster, readJobState, removeJobState, writeJobState } = await import('./updates/k8s.ts');
+      const { trustedKeys } = await import('./updates/keys.ts');
+      const { CLUSTER_TOKEN } = await import('./updates/service.ts');
+      const fs = await import('node:fs');
+      const os = await import('node:os');
+      const path = await import('node:path');
+      const arg = (name: string): string => process.argv[process.argv.indexOf(name) + 1] ?? '';
+      const u = settings.updatesEnv;
+      const access = inCluster();
+      const secret = arg('--state-secret');
+      const outcome = await runClusterUpdater({
+        address: arg('--control'), phase: arg('--phase') === 'post' ? 'post' : 'pre', baseUrl: u.FNLOOM_UPDATES_URL, keys: trustedKeys(u.FNLOOM_UPDATES_KEYS),
+        work: fs.mkdtempSync(path.join(os.tmpdir(), 'fnloom-update-job-')), version: HUB_INFO.version, clusterToken: CLUSTER_TOKEN,
+        tls: { cert: fs.readFileSync(u.FNLOOM_CONTROL_TLS_CERT, 'utf8'), key: fs.readFileSync(u.FNLOOM_CONTROL_TLS_KEY, 'utf8'), ca: fs.readFileSync(u.FNLOOM_CONTROL_TLS_CA, 'utf8') },
+        state: { read: () => readJobState(access, secret), write: (state) => writeJobState(access, secret, state), remove: () => removeJobState(access, secret) },
+      });
+      console.info(JSON.stringify(outcome.result));
+      process.exitCode = outcome.exit;
+      return;
+    }
     if (mode === 'plan' && process.argv.includes('--control')) {
       // the full precheck against the live hub over its control port (a cluster Job)
       const { planOverControl } = await import('./boot/cluster.ts');
