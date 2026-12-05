@@ -120,6 +120,8 @@ export class SystemSourceKinds {
 
   async #open(kind: SourceKind, offer: Offer, source: ContextSourceRecord, input: SourceOpenInput): Promise<SourceSession> {
     let total = 0;
+    // the cursor this session's listing ended on: reads go at it (a system restarted mid-sync still reads what was listed)
+    const listed: { cursor?: string } = {};
     // the token is checked before anything is listed, so a source that must sign in again pauses at once
     let call = await this.#callOf(kind, offer, source);
     const fresh = async (): Promise<SourceCall> => {
@@ -127,11 +129,11 @@ export class SystemSourceKinds {
       return call;
     };
     const session: { incremental?: boolean } & SourceSession = {
-      list: (signal) => this.#pages(offer.system, fresh, session, signal),
+      list: (signal) => this.#pages(offer.system, fresh, session, signal, listed),
       read: async (file, signal) => {
         const left = input.maxTotalBytes - total;
         if (left <= 0) throw new TooLarge('This sync has read all the hub takes from one sync; the rest waits for the next.');
-        const request = { ...await fresh(), file: { path: file.path, ...(file.externalId === undefined ? {} : { externalId: file.externalId }) }, maxBytes: input.maxBytes, maxTotalBytes: left };
+        const request = { ...await fresh(), file: { path: file.path, ...(file.externalId === undefined ? {} : { externalId: file.externalId }) }, maxBytes: input.maxBytes, maxTotalBytes: left, ...(listed.cursor === undefined ? {} : { listedAt: listed.cursor }) };
         const answer = await this.#call(offer.system, (link) => link.peer.call('sourceRead', request, { signal }));
         const size = 'inline' in answer.bytes ? Math.ceil(answer.bytes.inline.length * 3 / 4) : answer.bytes.ref.size;
         // the hub holds to its limits whatever the system sent: a file over the source's, or past the sync's total
@@ -145,12 +147,13 @@ export class SystemSourceKinds {
     return session;
   }
 
-  async *#pages(system: SystemName, fresh: () => Promise<SourceCall>, session: { incremental?: boolean }, signal: AbortSignal): AsyncIterable<SourceListingPage> {
+  async *#pages(system: SystemName, fresh: () => Promise<SourceCall>, session: { incremental?: boolean }, signal: AbortSignal, listed: { cursor?: string }): AsyncIterable<SourceListingPage> {
     let page: string | undefined;
     for (let pages = 0; pages < 100_000; pages += 1) {
       const request = { ...await fresh(), ...(page === undefined ? {} : { page }) };
       const answer = await this.#call(system, (link) => link.peer.call('sourceList', request, { signal }));
       if (answer.incremental === true) session.incremental = true;
+      if (answer.cursor !== undefined) listed.cursor = answer.cursor;
       yield { files: answer.files, ...(answer.cursor === undefined ? {} : { cursor: answer.cursor }) };
       page = answer.next;
       if (page === undefined) return;

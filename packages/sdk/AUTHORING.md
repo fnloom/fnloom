@@ -7971,7 +7971,7 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{system: text, keepStore?: bool}) => obj{fnsUnavailable: num{whole=true}}
   ```
-- `hub/install_system`: Install a system from a folder, a package or a git repository, and start it. Tags: `admin`.
+- `hub/install_system`: Install a system from a folder, a package, a git repository, or one an installed extension package carries (by name: { carried }), and start it. Tags: `admin`.
 
   ```text
   (obj{ source, config?, autoStart?, store? … }) => obj{name: text}
@@ -9376,7 +9376,8 @@ interface SourceImpl<Cfg = unknown, O extends AnyOwn = Own> {
   list(request: SourceListRequest, ctx: SourceCtx<Cfg, O>): Promise<SourceListAnswer>;
   /**
    * One file's bytes; refuse (throw) one larger than `request.maxBytes` rather than cut it. `request.maxTotalBytes` is
-   * what the sync may still read in all (the hub counts and stops the sync past it).
+   * what the sync may still read in all (the hub counts and stops the sync past it). Read at `request.listedAt` (the
+   * cursor this sync's listing ended on, a commit) when given, not at `request.source.cursor` (the last sync's).
    */
   read(request: SourceReadRequest, ctx: SourceCtx<Cfg, O>): Promise<SourceFile>;
   /**
@@ -28186,6 +28187,7 @@ type SourceReadRequest = {
     expiresAt?: number | undefined;
   } | undefined;
   maxTotalBytes?: number | undefined;
+  listedAt?: string | undefined;
 };
 ```
 

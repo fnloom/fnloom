@@ -31,6 +31,14 @@ export const InstallSource = z.union([
 ]);
 export type InstallSource = z.infer<typeof InstallSource>;
 
+/**
+ * Where an install asks for a system from: a source, or (`carried`) a system an installed extension package carries
+ * (the Pro and Enterprise source systems), looked up by its name and installed only while its capability is on. A
+ * carried system's folder is never taken as a plain `path`.
+ */
+export const InstallRequestSource = z.union([InstallSource, z.object({ carried: SystemName })]);
+export type InstallRequestSource = z.infer<typeof InstallRequestSource>;
+
 /** How the hub restarts an installed system that exits. */
 export const RestartPolicy = z.object({
   policy: z.enum(['always', 'on-failure', 'never']),

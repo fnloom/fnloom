@@ -47,7 +47,8 @@ export interface SourceImpl<Cfg = unknown, O extends AnyOwn = Own> {
   list(request: SourceListRequest, ctx: SourceCtx<Cfg, O>): Promise<SourceListAnswer>;
   /**
    * One file's bytes; refuse (throw) one larger than `request.maxBytes` rather than cut it. `request.maxTotalBytes` is
-   * what the sync may still read in all (the hub counts and stops the sync past it).
+   * what the sync may still read in all (the hub counts and stops the sync past it). Read at `request.listedAt` (the
+   * cursor this sync's listing ended on, a commit) when given, not at `request.source.cursor` (the last sync's).
    */
   read(request: SourceReadRequest, ctx: SourceCtx<Cfg, O>): Promise<SourceFile>;
   /**

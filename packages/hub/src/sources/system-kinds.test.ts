@@ -97,6 +97,20 @@ describe('source kinds systems offer', () => {
     ]);
   });
 
+  it('reads at the cursor the listing ended on, not the last sync’s', async () => {
+    const { kinds, calls } = await kindsWith({
+      sourceList: () => ({ files: [{ path: 'a.md', size: 2 }], cursor: 'commit-new' }),
+      sourceRead: () => ({ mime: 'text/plain', bytes: { inline: Buffer.from('hi').toString('base64') } }),
+    });
+    const session = await kinds.get('google-drive')?.open?.(source({ cursor: 'commit-old' }), input, AbortSignal.timeout(5000));
+    if (session === undefined) throw new Error('no session');
+    await session.read({ path: 'a.md' }, AbortSignal.timeout(5000));
+    expect(calls.at(-1)?.body).not.toHaveProperty('listedAt');
+    for await (const page of session.list(AbortSignal.timeout(5000))) expect(page.cursor).toBe('commit-new');
+    await session.read({ path: 'a.md' }, AbortSignal.timeout(5000));
+    expect(calls.at(-1)?.body).toMatchObject({ listedAt: 'commit-new', source: { cursor: 'commit-old' } });
+  });
+
   it('reads inline and by content ref, within the file and sync limits', async () => {
     const bytes = Buffer.from('0123456789');
     const { kinds, calls } = await kindsWith({

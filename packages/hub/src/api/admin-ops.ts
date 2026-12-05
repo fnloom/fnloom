@@ -6,8 +6,8 @@
  * the same operation in chat (`ADMIN_ENDPOINTS`). The web handlers and the hub's admin fns both call these, so the
  * two can never do different things.
  */
-import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { realpath, stat } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { reject } from '@ayepi/core';
 import {
   compact, dataExportFileName, storePlacementProblems, PROXY_TRUST_OPTION, SIGN_IN_LIMITS_OPTION, MAIN_INSTANCE, mintId, qualify, slashedName, splitName, SystemName, type ActorId, type HostedBy, type InstanceName, type Json, type ActorMatch, type PolicyDecision, type ModelInfo, type ProviderConfig, type ProviderInput, type ProviderKind,
@@ -24,7 +24,7 @@ import { refusalReply } from './web/review.ts';
 import { timeInfo } from '../execution/time.ts';
 import { bundledSystemsDir } from '../boot/info.ts';
 import { extensionSystems } from '../extensions/systems.ts';
-import type { Capabilities } from '@fnloom/core';
+import type { Capabilities, InstallRequestSource } from '@fnloom/core';
 import type { Supervisor } from '../link/index.ts';
 import type { PackagingEnv } from '../link/env.ts';
 import { secretRefsRefusal } from '../link/config-secrets.ts';
@@ -184,6 +184,33 @@ export async function addSource(
 }
 
 /**
+ * The source an install asked for, as the supervisor takes it: a system an extension package carries is looked up by
+ * its name and installed from its folder only while its capability is on; a plain path into a carried system's folder
+ * is refused (so the capability can't be gone around), every other source passes as given.
+ */
+export async function installSource(hub: { readonly capabilities?: Pick<Capabilities, 'has'> }, source: InstallRequestSource): Promise<InstallSource> {
+  if ('carried' in source) {
+    const carried = extensionSystems.get(source.carried);
+    if (carried === undefined) throw reject(404, 'NOT_CARRIED', `no installed extension package carries ${source.carried}`);
+    if (carried.capability !== undefined && hub.capabilities?.has(carried.capability) === false) {
+      throw reject(403, 'EDITION_NEEDED', `${source.carried} needs ${carried.capability}, which this hub's edition doesn't include. Add the license that turns it on in Settings › License.`);
+    }
+    return { path: carried.dir };
+  }
+  if ('path' in source) {
+    const asked = await realpath(resolve(source.path)).catch(() => resolve(source.path));
+    for (const carried of extensionSystems.list()) {
+      const dir = await realpath(carried.dir).catch(() => resolve(carried.dir));
+      const inside = relative(dir, asked);
+      if (inside === '' || (!inside.startsWith('..') && !isAbsolute(inside))) {
+        throw reject(403, 'CARRIED_BY_PATH', `${carried.name} comes with an extension package: install it by name ({ carried: '${carried.name}' }), not by its folder`);
+      }
+    }
+  }
+  return source;
+}
+
+/**
  * An edit (`ProviderEdit`) with every key left out filled from the provider saved for its kind, in memory only; a key
  * with nothing to keep is refused (422) in words.
  */
@@ -337,7 +364,8 @@ export function adminOperations(hub: HubServices): AdminOperations {
     },
     install_system: async (data, by) => {
       refuseSecretRefs(data.config);
-      const installed = await link.supervisor.install({ ...compact(data), by });
+      const source = await installSource(hub, data.source);
+      const installed = await link.supervisor.install({ ...compact(data), source, by });
       hub.log.info('system.installed', { system: installed.name, version: installed.version, user: by });
       return { name: installed.name };
     },

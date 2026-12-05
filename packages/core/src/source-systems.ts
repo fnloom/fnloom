@@ -60,6 +60,12 @@ export const SourceReadRequest = SourceCall.extend({
   maxBytes: z.number().int().min(1),
   /** What this sync may still read in all; the hub stops the sync past it (it counts every read itself). */
   maxTotalBytes: z.number().int().min(0).optional(),
+  /**
+   * The cursor this sync's listing ended on (its last page's `cursor`): the state the files being read were listed at
+   * (a commit). Read at it, not at `source.cursor` (the last sync's). It travels with every read, so a system that
+   * restarted mid-sync still reads what was listed. Absent: no listing gave one; read the latest.
+   */
+  listedAt: z.string().max(4000).optional(),
 });
 export type SourceReadRequest = z.infer<typeof SourceReadRequest>;
 

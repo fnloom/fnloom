@@ -155,6 +155,7 @@ type SourceReadRequest = {
     expiresAt?: number | undefined;
   } | undefined;
   maxTotalBytes?: number | undefined;
+  listedAt?: string | undefined;
 };
 ```
 

@@ -5337,7 +5337,8 @@ export const manifest = {
         "provider",
         "clientId",
         "clientSecret",
-        "baseUrl"
+        "baseUrl",
+        "tenant"
       ],
       "f": [],
       "hasBody": true,

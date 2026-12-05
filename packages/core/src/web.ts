@@ -33,7 +33,7 @@ import { StreamedCite } from './records/citations.ts';
 import { Notification, PushSubscription, ResourceRecord } from './records/content.ts';
 import { DeliveryView, HandlerCall, LlmInteraction, Run, StateFieldValue, TreeNode, UndoReport } from './records/runs.ts';
 import { BudgetRule, ModelCategory, PriorityRule, ProviderKind, providerVariants, ResolvedLimits } from './records/spend.ts';
-import { ContextRecord, FnRecord, FnStats, InstallSource, InstanceMode, PairingRequest, SystemEnabled, SystemRecord, SystemStatus, TypeDefinitions } from './records/systems.ts';
+import { ContextRecord, FnRecord, FnStats, InstallRequestSource, InstanceMode, PairingRequest, SystemEnabled, SystemRecord, SystemStatus, TypeDefinitions } from './records/systems.ts';
 import { Policy } from './records/actors.ts';
 import { ContextFromResourceArgs, ContextFromResourceResult, ContextLink, DeclarableRelation, LinkTarget, RememberArgs, UpdateMemoryArgs } from './context-graph.ts';
 import {
@@ -545,7 +545,7 @@ export const systemsSlice = spec({
      * Install and start a system. `store` is where its store lives, for a system whose contract declares one: with the
      * system (the default), on the hub, or in an external Postgres or SQL Server database (its connection sealed).
      */
-    installSystem: { body: z.object({ source: InstallSource, config: Json.optional(), autoStart: z.boolean().optional(), store: StorePlacementInput.optional() }), response: z.object({ name: SystemName }), ws: 'installSystem' },
+    installSystem: { body: z.object({ source: InstallRequestSource, config: Json.optional(), autoStart: z.boolean().optional(), store: StorePlacementInput.optional() }), response: z.object({ name: SystemName }), ws: 'installSystem' },
     /** One instance's store (default its system's default instance): what it holds, where, its state and migrations. */
     systemStore: { body: z.object({ system: SystemName, instance: InstanceName.optional() }), response: StoreView, ws: 'systemStore' },
     /**
