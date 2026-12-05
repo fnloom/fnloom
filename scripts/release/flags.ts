@@ -10,12 +10,13 @@
  *   only make a flag stricter; one that loosens what was computed fails the release.
  * - **The installer** (`updater` in the overrides): a custom updater, capabilities beyond the standard set, or a
  *   drain time of its own. Asking for `db.read`/`db.write` needs `why` (people are shown it), and a custom updater or
- *   data access needs a second review before the release is signed (`needsSecondReview`, the release job's gate).
+ *   data access (the installer's, or a hook's) needs a second review before the release is signed (`needsSecondReview`,
+ *   the release job's gate), as does a release whose control channel has commands the previous release's didn't.
  */
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  API_ACCEPTS, API_EPOCH, compareVersions, DATA_CAPABILITIES, DRAIN_HARD, hubWebSpec, LINK_PROTOCOLS, RequiredAction, UpdateCapability, UpdateFlags,
+  API_ACCEPTS, API_EPOCH, compareVersions, CONTROL_COMMANDS, CONTROL_PROTOCOL, DATA_CAPABILITIES, DRAIN_HARD, hubWebSpec, LINK_PROTOCOLS, RequiredAction, UpdateCapability, UpdateFlags,
   type DataStepHeader, type FrontendRefresh,
 } from '@fnloom/core';
 import { HUB_SETTINGS } from '@fnloom/hub';
@@ -37,6 +38,8 @@ export const Snapshot = z.object({
   api: z.object({ epoch: z.number().int(), accepts: z.array(z.number().int()), endpoints: z.array(z.string()) }),
   link: z.object({ min: z.number().int(), max: z.number().int() }),
   settings: z.array(z.string()),
+  /** The update control channel: its protocol and commands (absent in snapshots before 0.10.0). */
+  control: z.object({ protocol: z.number().int(), commands: z.array(z.string()) }).optional(),
 });
 export type Snapshot = z.infer<typeof Snapshot>;
 
@@ -63,6 +66,7 @@ export function snapshot(version: string): Snapshot {
     api: { epoch: API_EPOCH, accepts: [...API_ACCEPTS], endpoints: Object.keys(hubWebSpec.endpoints).sort() },
     link: { min: LINK_PROTOCOLS.min, max: LINK_PROTOCOLS.max },
     settings: HUB_SETTINGS.describe().flatMap((field) => field.vars).sort(),
+    control: { protocol: CONTROL_PROTOCOL, commands: Object.keys(CONTROL_COMMANDS).sort() },
   };
 }
 
@@ -106,6 +110,8 @@ export const Overrides = z.object({
     capabilities: z.array(z.string()).default([]),
     why: z.string().optional(),
     drainSoft: z.number().int().min(0).optional(),
+    /** The release's hooks (at the workflow's hook points) and what each asks for beyond the installer's own. */
+    hooks: z.record(z.string(), z.object({ capabilities: z.array(z.string()).default([]) })).default({}),
   }).optional(),
   because: z.string().optional(),
 });
@@ -224,8 +230,22 @@ export function computeFlags(current: Snapshot, previous: Snapshot | undefined, 
   return { update, problems, notes };
 }
 
-/** Whether a release needs a second review before it is signed: a custom installer, or one that reads or changes data. */
-export function needsSecondReview(overrides: Overrides): boolean {
+/**
+ * Whether a release needs a second review before it is signed: a custom installer, an installer or a hook that reads or
+ * changes data, or control commands the previous release's channel didn't have (a snapshot before 0.10.0 lists none,
+ * so there is nothing to compare with).
+ */
+export function needsSecondReview(overrides: Overrides, current?: Snapshot, previous?: Snapshot): boolean {
   const installer = overrides.updater;
-  return installer?.kind === 'custom' || (installer?.capabilities ?? []).some((name) => DATA_CAPABILITIES.some((c) => c === name));
+  const data = (names: readonly string[]): boolean => names.some((name) => DATA_CAPABILITIES.some((c) => c === name));
+  if (installer?.kind === 'custom' || data(installer?.capabilities ?? [])) return true;
+  if (Object.values(installer?.hooks ?? {}).some((hook) => data(hook.capabilities))) return true;
+  return newControlCommands(current, previous).length > 0;
+}
+
+/** Control commands this release has that the previous one's channel didn't (none when either snapshot lists none). */
+export function newControlCommands(current: Snapshot | undefined, previous: Snapshot | undefined): string[] {
+  if (current?.control === undefined || previous?.control === undefined) return [];
+  const before = new Set(previous.control.commands);
+  return current.control.commands.filter((command) => !before.has(command));
 }

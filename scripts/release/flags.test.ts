@@ -50,6 +50,13 @@ describe('computed flags', () => {
     expect(reasoned.notes.join(' ')).toContain('second review');
     expect(needsSecondReview(Overrides.parse({ updater: { capabilities: ['db.write'], why: 'x' } }))).toBe(true);
     expect(needsSecondReview(Overrides.parse({ updater: { kind: 'custom', why: 'x' } }))).toBe(true);
+    // a hook that reads or changes data, and control commands the previous release didn't have, need it too
+    expect(needsSecondReview(Overrides.parse({ updater: { hooks: { beforeMigrate: { capabilities: ['db.write'] } } } }))).toBe(true);
+    expect(needsSecondReview(Overrides.parse({ updater: { hooks: { beforeMigrate: { capabilities: ['progress'] } } } }))).toBe(false);
+    const withControl = (commands: string[]) => ({ ...current, control: { protocol: 1, commands } });
+    expect(needsSecondReview(Overrides.parse({}), withControl(['a', 'b']), withControl(['a']))).toBe(true);
+    expect(needsSecondReview(Overrides.parse({}), withControl(['a']), withControl(['a', 'b']))).toBe(false);
+    expect(needsSecondReview(Overrides.parse({}), withControl(['a', 'b']), { ...current, control: undefined })).toBe(false);
     expect(flags({ kind: 'custom' }).problems.join(' ')).toContain('custom installer without why');
     expect(flags({ capabilities: ['root'] }).problems.join(' ')).toContain("doesn't exist");
     expect(flags({ drainSoft: 9_000_000 }).problems.join(' ')).toContain('hard limit');
