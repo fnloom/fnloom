@@ -1,8 +1,8 @@
 /**
  * Providers and models: the configured providers (keys go in, never come back), the models they offer, and the
- * model categories (named, ordered lists of models the agents pick from).
+ * model categories (named, ordered lists of models the agents pick from), and the model pools.
  */
-import type { ModelCategory, ModelCategoryId, ProviderEdit, ProviderId, ProviderTestResult } from '@fnloom/core';
+import type { ModelCategory, ModelCategoryId, ModelPoolView, ProviderEdit, ProviderId, ProviderTestResult } from '@fnloom/core';
 import { computed } from 'vue';
 import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { ResponseOf } from '../../api/client.ts';
@@ -10,7 +10,7 @@ import type { AdminApi } from '../api.ts';
 import { isLiveModel, type ModelInfo } from '@fnloom/core';
 import type { CategoryBody } from '../logic/forms.ts';
 
-type ModelsApi = Pick<AdminApi, 'providers' | 'configureProvider' | 'testProvider' | 'models' | 'modelCategories' | 'setModelCategory' | 'removeRule'>;
+type ModelsApi = Pick<AdminApi, 'providers' | 'configureProvider' | 'testProvider' | 'models' | 'modelCategories' | 'setModelCategory' | 'removeRule' | 'modelPools'>;
 
 /** A configured provider, as the hub lists it. */
 export type ProviderRow = ResponseOf<'providers'>[number];
@@ -21,6 +21,8 @@ export class ModelsStore {
   readonly providers = new Loaded<readonly ProviderRow[]>();
   readonly models = new Loaded<readonly ModelInfo[]>();
   readonly categories = new Loaded<readonly ModelCategory[]>();
+  /** The model pools (models served by two or more instances), read again while their tab is open. */
+  readonly pools = new Loaded<readonly ModelPoolView[]>();
   readonly save = new Task();
   /** Trying a provider's details before saving. */
   readonly test = new Task();
@@ -38,6 +40,11 @@ export class ModelsStore {
       this.models.load(() => this.#api.models.call({}), "Couldn't load models.", quiet),
       this.categories.load(() => this.#api.modelCategories.call({}), "Couldn't load model categories.", quiet),
     ]);
+  }
+
+  /** The model pools now. */
+  loadPools(quiet = false): Promise<void> {
+    return this.pools.load(() => this.#api.modelPools.call({}), "Couldn't load the model pools.", quiet);
   }
 
   /** Add a provider or change a saved one (a key left out keeps the saved one); answers how many models it offers. */

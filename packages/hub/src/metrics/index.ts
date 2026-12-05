@@ -35,6 +35,8 @@ export interface OpenModelCall {
   done(input: { units: ModelUnits; cost: Usd; sent: number; received: number; interaction?: ModelCall['interaction'] }): Promise<ModelCall>;
   /** It failed or was stopped; a chat call still points at the interaction it saved. */
   failed(error: string, aborted: boolean, interaction?: ModelCall['interaction']): Promise<ModelCall>;
+  /** It moved to another instance of a model pool (`models/pools.ts`): the record names that provider when it ends. */
+  moved?(provider: string): void;
 }
 
 /** The record of every model call. */

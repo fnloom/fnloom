@@ -518,8 +518,8 @@ listing, schedules, capability?, open?(source, input, signal), watch?(source, ch
 
 The ledger, the rules, deciding, imports, removal and permissions are the hub's: a driver only lists and reads. A kind
 with a `capability` is offered only while that capability is on. The built-in kinds are `zip` (listed by the hub),
-`files` and `local-folder` (listed by the browser); `google-drive`, `dropbox`, `gitlab` and `sharepoint` show in "Add
-a source" as not available until a driver for them is registered (below, "Context sources by edition").
+`files` and `local-folder` (listed by the browser); `google-drive`, `dropbox`, `github`, `gitlab` and `sharepoint`
+show in "Add a source" as not available until a driver for them is registered (below, "Context sources by edition").
 
 ### Web API slices (`apiSlices`)
 
@@ -717,7 +717,7 @@ section or Context tab with the same id, a capability that is on, or a bigger hu
 page whose capability is off isn't registered, so its placeholder stays.
 
 Context sources by edition: a zip, files and a folder on your computer come with every hub; Google Drive and Dropbox
-come with fnloom Pro (`context.sources`); git sources (GitLab, GitHub) and SharePoint with fnloom Enterprise
+come with fnloom Pro (`context.sources`); GitHub, GitLab and SharePoint with fnloom Enterprise
 (`context.sources-company`). The Contributors tab, chargeback reports (`usage.metering`) and sharing that follows the
 source (`connectors.sync`; without it the source's group decides who sees its files) come with Pro and Enterprise. A
 kind of source is added by an extension's `sourceKinds` driver; until then "Add a source" shows it locked, naming its

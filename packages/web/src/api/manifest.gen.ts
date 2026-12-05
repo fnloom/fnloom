@@ -4141,6 +4141,24 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "modelPools": {
+      "method": "POST",
+      "path": "/modelPools",
+      "ws": "modelPools",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "modelCalls": {
       "method": "POST",
       "path": "/modelCalls",

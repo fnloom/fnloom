@@ -81,6 +81,8 @@ export function adminApi(hub: Hub) {
     // model roles and limits
     modelRoles: hub.caller('modelRoles', { dedupe: true }),
     setModelRole: hub.caller('setModelRole'),
+    /** The model pools: models served by two or more instances, each instance with its calls and state (read fresh). */
+    modelPools: hub.caller('modelPools', { lastOnly: true }),
     clearModelRole: hub.caller('clearModelRole'),
     modelLimits: hub.caller('modelLimits', { dedupe: true }),
     setModelLimits: hub.caller('setModelLimits'),

@@ -23,10 +23,13 @@
  *   its vectors in input order once each is back, and results for a request that already ended are dropped.
  *
  * Each batch is one call of its instance's `embed` (the hub AI pinned to that instance's provider: a `ModelCall` of it).
+ * The instances' states, backoff and measured speed are `PoolMembers` (`models/pool-members.ts`), shared with the
+ * model pools for chat, decisions and describing pictures (`models/pools.ts`).
  */
 import type { Logger } from '@ayepi/log';
 import { isEmbedImage, type AttributionShare, type EmbedInput, type EmbedTask, type PoolMemberStatus, type PoolStatus, type QualifiedName } from '@fnloom/core';
 import { messageOf } from '../catalog/scope.ts';
+import { PoolMembers, type Backoff, type Member as PoolEntry } from '../models/pool-members.ts';
 import type { EmbedLane } from './batch.ts';
 
 /**
@@ -65,7 +68,7 @@ export interface EmbedPoolOptions {
   readonly log: Logger;
   readonly clock?: () => number;
   /** The first wait after an instance fails, and the most (it doubles between). */
-  readonly backoff: { readonly first: number; readonly most: number };
+  readonly backoff: Backoff;
   /** How many times one input may fail before its request is rejected. */
   readonly attempts: number;
   /** The largest probe batch a backed-off instance is tried with. */
@@ -77,9 +80,6 @@ const IMAGE_TOKENS = 256;
 function tokensOf(input: EmbedInput): number {
   return isEmbedImage(input) ? IMAGE_TOKENS : Math.ceil(input.length / 4);
 }
-
-/** How much a new measurement moves a moving average. */
-const ALPHA = 0.3;
 
 /** A caller's request, waiting for its vectors. */
 interface Request {
@@ -105,30 +105,20 @@ interface Item {
 }
 
 /** An instance with what the pool measured of it. */
-interface Member {
-  spec: PoolMember;
-  state: 'up' | 'down' | 'probing';
-  inFlight: number;
-  done: number;
-  failed: number;
-  throughput?: number;
-  latency?: number;
-  until?: number;
-  wait: number;
-  lastError?: string;
-}
+type Member = PoolEntry<PoolMember>;
 
 /** A pool of instances of one embedding model, and its queue. */
 export class EmbedPool {
   readonly #o: EmbedPoolOptions;
   readonly #clock: () => number;
-  readonly #members = new Map<string, Member>();
+  readonly #members: PoolMembers<PoolMember>;
   readonly #queues: Record<EmbedLane, Item[]> = { interactive: [], background: [] };
   #timer: NodeJS.Timeout | undefined;
 
   constructor(options: EmbedPoolOptions) {
     this.#o = options;
     this.#clock = options.clock ?? Date.now;
+    this.#members = new PoolMembers(options.backoff, this.#clock);
   }
 
   get name(): QualifiedName {
@@ -137,25 +127,20 @@ export class EmbedPool {
 
   /** The instances now; ones already known keep what was measured of them. With none, everything queued is rejected. */
   setMembers(members: readonly PoolMember[]): void {
-    const keep = new Set(members.map((m) => m.provider));
-    for (const key of [...this.#members.keys()]) { if (!keep.has(key)) { this.#members.delete(key); } }
-    for (const spec of members) {
-      const known = this.#members.get(spec.provider);
-      if (known === undefined) { this.#members.set(spec.provider, { spec, state: 'up', inFlight: 0, done: 0, failed: 0, wait: this.#o.backoff.first }); } else { known.spec = spec; }
-    }
+    this.#members.set(members);
     if (this.#members.size === 0) { this.#rejectAll(new Error(`${this.#o.name}: no instance serves it now`)); return; }
     this.#pump();
   }
 
   /** The providers in the pool. */
   providers(): string[] {
-    return [...this.#members.keys()];
+    return this.#members.providers();
   }
 
   /** How many batches the pool runs at once when every instance is up (how many chunks a caller may keep going). */
   capacity(): number {
     let slots = 0;
-    for (const member of this.#members.values()) { if (member.state !== 'down') { slots += member.spec.concurrency; } }
+    for (const member of this.#members.all()) { if (member.state !== 'down') { slots += member.spec.concurrency; } }
     return Math.max(1, slots);
   }
 
@@ -179,7 +164,7 @@ export class EmbedPool {
 
   /** The instances and the queues, for the admin page. */
   status(): PoolStatus {
-    const members = [...this.#members.values()].map((m): PoolMemberStatus => ({
+    const members = this.#members.all().map((m): PoolMemberStatus => ({
       provider: m.spec.provider, state: m.state, done: m.done, failed: m.failed, inFlight: m.inFlight, concurrency: m.spec.concurrency, maxBatch: m.spec.maxBatch,
       ...(m.throughput === undefined ? {} : { throughput: Math.round(m.throughput * 10) / 10 }),
       ...(m.latency === undefined ? {} : { latency: Math.round(m.latency) }),
@@ -198,18 +183,12 @@ export class EmbedPool {
 
   /** The measured throughput of an instance, else the pool's mean, else 1. */
   #speed(member: Member): number {
-    if (member.throughput !== undefined) { return member.throughput; }
-    const known = [...this.#members.values()].flatMap((m) => (m.throughput === undefined ? [] : [m.throughput]));
-    return known.length === 0 ? 1 : known.reduce((a, b) => a + b, 0) / known.length;
+    return this.#members.speed(member);
   }
 
   /** Hand out work to every instance with a free slot, fastest first. */
   #pump(): void {
-    const now = this.#clock();
-    for (const member of this.#members.values()) {
-      if (member.state === 'down' && member.until !== undefined && now >= member.until) { member.state = 'probing'; }
-    }
-    const ready = [...this.#members.values()].filter((m) => m.state !== 'down').sort((a, b) => this.#speed(b) - this.#speed(a));
+    const ready = this.#members.ready().sort((a, b) => this.#speed(b) - this.#speed(a));
     let gave = true;
     while (gave) {
       gave = false;
@@ -271,15 +250,7 @@ export class EmbedPool {
     try {
       const vectors = await member.spec.embed(batch.map((item) => item.input), first.lane, first.task, batch.map((item) => item.share));
       if (vectors.length !== batch.length) { throw new Error(`${member.spec.provider} returned ${vectors.length} vectors for ${batch.length} inputs`); }
-      const took = Math.max(1, this.#clock() - started);
-      const speed = batch.length / (took / 1000);
-      member.throughput = member.throughput === undefined ? speed : member.throughput * (1 - ALPHA) + speed * ALPHA;
-      member.latency = member.latency === undefined ? took : member.latency * (1 - ALPHA) + took * ALPHA;
-      member.done += batch.length;
-      if (member.state !== 'up') { this.#o.log.info('index.pool.back', { embedder: this.#o.name, provider: member.spec.provider }); }
-      member.state = 'up';
-      member.wait = this.#o.backoff.first;
-      delete member.lastError;
+      if (this.#members.succeeded(member, batch.length, this.#clock() - started)) { this.#o.log.info('index.pool.back', { embedder: this.#o.name, provider: member.spec.provider }); }
       batch.forEach((item, i) => { this.#deliver(item, vectors[i] ?? []); });
     } catch (error) {
       if (error instanceof PoolRefusal) {
@@ -302,9 +273,7 @@ export class EmbedPool {
    * search's inputs fail now, and background inputs go back to the front of their lane to try again after the wait.
    */
   #paused(member: Member, batch: readonly Item[], pause: PoolPause): void {
-    member.lastError = pause.message;
-    member.state = 'down';
-    member.until = this.#clock() + pause.wait;
+    this.#members.paused(member, pause.message, pause.wait);
     this.#o.log.warn('index.pool.paused', { embedder: this.#o.name, provider: member.spec.provider, inputs: batch.length, wait: pause.wait, reason: pause.message });
     const back: Item[] = [];
     for (const item of batch) {
@@ -318,12 +287,8 @@ export class EmbedPool {
   /** A batch failed on an instance: back it off, and put its inputs back at the front of their lane, in order. */
   #failed(member: Member, batch: readonly Item[], error: unknown): void {
     const message = messageOf(error);
-    member.failed += 1;
-    member.lastError = message;
-    member.state = 'down';
-    member.until = this.#clock() + member.wait;
-    this.#o.log.warn('index.pool.failed', { embedder: this.#o.name, provider: member.spec.provider, inputs: batch.length, wait: member.wait, error: message });
-    member.wait = Math.min(this.#o.backoff.most, member.wait * 2);
+    const wait = this.#members.failed(member, message);
+    this.#o.log.warn('index.pool.failed', { embedder: this.#o.name, provider: member.spec.provider, inputs: batch.length, wait, error: message });
     const back: Item[] = [];
     for (const item of batch) {
       if (item.request.done) { continue; }
@@ -370,9 +335,9 @@ export class EmbedPool {
     clearTimeout(this.#timer);
     this.#timer = undefined;
     if (this.#queues.interactive.length + this.#queues.background.length === 0) { return; }
-    const waits = [...this.#members.values()].flatMap((m) => (m.state === 'down' && m.until !== undefined ? [m.until] : []));
-    if (waits.length === 0) { return; }
-    const delay = Math.max(0, Math.min(...waits) - this.#clock());
+    const until = this.#members.nextUntil();
+    if (until === undefined) { return; }
+    const delay = Math.max(0, until - this.#clock());
     this.#timer = setTimeout(() => { this.#timer = undefined; this.#pump(); }, delay);
     this.#timer.unref();
   }

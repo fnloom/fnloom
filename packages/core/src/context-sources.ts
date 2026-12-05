@@ -15,9 +15,9 @@
  * it cost (its receipt). Rolling back to a version removes what later syncs imported and puts back the content they
  * changed; removals stay removed.
  *
- * Kinds: `zip`, `files` and `local-folder` are built in. Cloud kinds (`google-drive`, `sharepoint`, `gitlab`, `dropbox`)
- * plug in through the hub's source kinds (`SourceKindInfo.available` says when one is not on this hub). The rules are
- * matched here, so the browser applies the same rules to a folder it walks as the hub applies to a zip.
+ * Kinds: `zip`, `files` and `local-folder` are built in. Cloud kinds (`google-drive`, `sharepoint`, `github`, `gitlab`,
+ * `dropbox`) plug in through the hub's source kinds (`SourceKindInfo.available` says when one is not on this hub). The
+ * rules are matched here, so the browser applies the same rules to a folder it walks as the hub applies to a zip.
  */
 import { z } from 'zod';
 import { ContextGroupId } from './context-owners.ts';
@@ -37,7 +37,7 @@ export type SourceAuditId = z.infer<typeof SourceAuditId>;
 // ─── Kinds ────────────────────────────────────────────────────────────────────
 
 /** Every kind of source, in the order they are built (zip, files, local folder, then the cloud ones). */
-export const SOURCE_KINDS = ['zip', 'files', 'local-folder', 'google-drive', 'sharepoint', 'gitlab', 'dropbox'] as const;
+export const SOURCE_KINDS = ['zip', 'files', 'local-folder', 'google-drive', 'sharepoint', 'github', 'gitlab', 'dropbox'] as const;
 export const SourceKind = z.enum(SOURCE_KINDS);
 export type SourceKind = z.infer<typeof SourceKind>;
 

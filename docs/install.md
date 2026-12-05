@@ -240,6 +240,27 @@ connected the calls go to the system as before.
 
 The rest (`FNLOOM_WORKER_*`) are in `.env.example`.
 
+### Model pools
+
+When two or more instances of one system serve the same model at the same build (the ollama system on your desk and
+again on a machine with a GPU, both with `qwen3:8b` pulled, so the same digest), the hub treats them as one model.
+Chats, decisions and picture descriptions that use it are spread over the instances, the least busy first (a slow
+instance gets fewer), and a call that fails on one instance, or finds it disconnected, moves to another before
+anything has come back. The instance that failed is left out for a while (2 seconds, doubling up to a minute), then
+tried again with one call. Embedding models pool the same way for search.
+
+To set one up, add the ollama system again for the second machine (an instance in `url` mode pointing at that
+machine's Ollama works) and pull the same model there. **Admin › Models › Pools** lists each pool, the roles that use
+it, and each instance with its calls running and answered, how long a call takes there, and whether it is left out.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `FNLOOM_MODEL_POOL_BACKOFF` | 2000 | how long (ms) an instance whose call failed is left out before it is tried again |
+| `FNLOOM_MODEL_POOL_BACKOFF_MOST` | 60000 | the longest (ms) an instance that keeps failing is left out |
+
+Model calls waiting on the queue carry the model they are for, so the hub can count them per model (what a cluster
+scales model servers on).
+
 ## Use it on your phone
 
 The hub listens on every network address of the computer, and answers https on the same port with a certificate from

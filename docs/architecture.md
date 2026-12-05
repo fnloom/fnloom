@@ -250,7 +250,7 @@ through each other's implementation files. Each module's handlers are installed 
 | `link/` | `LinkService`, `SystemConnection`, `PairingService`, `ConfigService`, `Supervisor` (build 6: `reads.ts`, the link reads checked as the run's person, and `grantPairing`) | `@ayepi/core` peers, `@ayepi/node`, `@ayepi/updown` |
 | `execution/` | `RunService`, `PolicyEngine`, `LimitResolver`, `Ledger`, `LlmGateway`, `AgentLoop` | `@ayepi/work`, `@ayepi/rate`, `@aeye/core` (`Prompt`, `PromptSuspend`), `@aeye/ai`, the provider packages (`@aeye/openai`, `@aeye/anthropic`, `@aeye/google`, `@aeye/openrouter`, `@aeye/aws`, `@aeye/ollama`), `@aeye/models` |
 | `chat/` | `SessionService`, `TurnService`, `ReplyRule`, `MessageEnricher`, `StateService`, `DeliveryService`, `UndoService`, `SuggestionDecider` (`suggestions.ts`, build 3: picks the suggested fns and context by score or the decision model, and records the ones not used with a reason) | core records |
-| `index/` | `Embedder`, `Embedders` (the embedders connected now, pooled), `EmbedPool` (`pool.ts`: one embedder served by several instances, batched, ordered and failed over), `EmbedderSettings` (`embedder-setting.ts`: the admin's embedder pair, `hubOptions['embedder']`, env as the first default), `Indexer` (builds a new space when the document embedder changes), `Search`, `Suggester` | `@ayepi/work` batches, `@aeye/resources` |
+| `index/` | `Embedder`, `Embedders` (the embedders connected now, pooled), `EmbedPool` (`pool.ts`: one embedder served by several instances, batched, ordered and failed over; its instances are `models/pool-members.ts`, shared with the model pools), `EmbedderSettings` (`embedder-setting.ts`: the admin's embedder pair, `hubOptions['embedder']`, env as the first default), `Indexer` (builds a new space when the document embedder changes), `Search`, `Suggester` | `@ayepi/work` batches, `@aeye/resources` |
 | `api/` | `PasswordHasher`, `Authenticator`, `ContentStore`, `PushService`, `EventRelay` | `@ayepi/auth`, `@ayepi/files`, `@ayepi/otel`, `@ayepi/cache`, `@ayepi/rate` (sign-in), `@ayepi/push` |
 | `boot/` | `HubServices`, `RunningHub`, `StartHub`, `COMPONENTS`; env slices in `env.ts`, merged as `HUB_SETTINGS` (`mergeEnvs`; `.env.example` is generated from it by `scripts/env-example.ts`); the hub fns (`hub-fns.ts`) and the admin fns (`admin-fns.ts`), which run the same `AdminOperations` (`api/admin-ops.ts`) as the web admin endpoints | `@ayepi/env`, `@ayepi/log`, `@ayepi/updown`, `@ayepi/codec` |
 | `graph/` (build 7) | the system and global graph (`graph.ts`): nodes and edges from stored rows through the hub database's queries, filters, focus with hops, collapse, the cap with `GraphMore`, the asker's visibility; served by `api/web/graph.ts` and the hub fn `hub/graph` | core `graph.ts` |
@@ -376,6 +376,18 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
 - **Vector search** on a SQLite database file runs on a read-only connection in a thread of its own
   (`store/vector-thread.ts`, `FNLOOM_VECTOR_THREAD`), not as a task: it needs the database and answers in
   milliseconds. Inside a transaction it stays on the hub's connection.
+- **Model pools.** No hub code runs on a GPU: a GPU is a model server, and several of them serving one model are a
+  pool. Every connected instance of the same model (one system, the same model id and `version`, Ollama's digest) of
+  a chat or decision model is one `ModelPool` (`models/pools.ts`, worked out again from the hub AI's providers on each
+  reload). When the provider a call is going to (a role's pinned one, or aeye's pick) is a member, `onModelSelected`
+  (`execution/ai.ts`) hands the call to the member that should finish soonest (calls in flight plus one, times its
+  measured time per call) and to a routed provider (`routedProvider`) that moves a chat (streamed or not) or decision
+  to another member when one fails before anything came back; the `ModelCall` names the member that answered
+  (`HubAiHooks.moved`). A failed member is backed off (`FNLOOM_MODEL_POOL_BACKOFF`, doubling to
+  `FNLOOM_MODEL_POOL_BACKOFF_MOST`) and probed with one call; the request's own faults and calls their caller stopped
+  don't count. The members' bookkeeping (`models/pool-members.ts`) is the embedding pool's (`index/pool.ts`).
+  An agent run's queued model call carries `model:<id>`, so `QueueView.byModel` (and `hub.execution.pools.queueDepth()`)
+  counts model calls per model on every hub. Admin › Models › Pools reads `modelPools`.
 - **Measuring.** `LoopWatch` (`metrics/loop.ts`) keeps the event loop's delay per minute and hour
   (`monitorEventLoopDelay`) and logs every stretch over `FNLOOM_LOOP_HELD` that held the loop as `hub.loop.held`, with
   what was running (code that may hold the loop names itself with `during(label, work)`). Admin › Workers shows both,

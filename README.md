@@ -61,7 +61,7 @@ Two commercial editions add to the same hub, each brought in by a license entere
   model policy, the audit log, budgets per person and group and the Context page's Contributors tab. Google Drive and
   Dropbox as context sources are coming.
 - **fnloom Enterprise**, for companies: single sign-on, audit log forwarding, your own Postgres database, more than 10
-  people and a support bundle. Git (GitLab, GitHub) and SharePoint as context sources, directory sync and Kubernetes
+  people and a support bundle. GitHub, GitLab and SharePoint as context sources, directory sync and Kubernetes
   are coming.
 
 They are sold separately and aren't part of this repository; the public code only has the extension points they plug

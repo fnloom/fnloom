@@ -108,14 +108,16 @@ describe('the catalog', () => {
     expect(missingOn).toContain('sso');
   });
 
-  it('locks each kind of context source in its edition: Google Drive and Dropbox in Pro, git and SharePoint in Enterprise', () => {
+  it('locks each kind of context source in its edition: Google Drive and Dropbox in Pro, GitHub, GitLab and SharePoint in Enterprise', () => {
     const none = new Extensions();
     expect(missingSourceKind(none, 'zip')).toBeUndefined();
     expect(missingSourceKind(none, 'google-drive')?.edition).toBe('pro');
     expect(missingSourceKind(none, 'dropbox')?.edition).toBe('pro');
+    expect(missingSourceKind(none, 'github')?.edition).toBe('enterprise');
     expect(missingSourceKind(none, 'gitlab')?.edition).toBe('enterprise');
     expect(missingSourceKind(none, 'sharepoint')?.edition).toBe('enterprise');
     expect(missingSourceKind(registry(undefined, ['context.sources']), 'google-drive')).toBeUndefined();
+    expect(missingSourceKind(registry(undefined, ['context.sources']), 'github')?.edition).toBe('enterprise');
     expect(missingSourceKind(registry(undefined, ['context.sources']), 'gitlab')?.edition).toBe('enterprise');
     const editions = Object.fromEntries(FEATURES.map((feature) => [feature.id, feature.edition]));
     expect(editions).toMatchObject({ contributors: 'pro', chargeback: 'pro', 'permission-mirroring': 'pro', 'context-sources': 'pro', 'git-sources': 'enterprise' });

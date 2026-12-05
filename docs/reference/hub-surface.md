@@ -677,7 +677,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-325 endpoints and 3 event channels; 129 endpoints are for admins only, and 130 are also hub fns.
+326 endpoints and 3 event channels; 130 endpoints are for admins only, and 130 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -971,6 +971,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `modelRoles` | POST | signed in, admin | `{}` | `ModelRoleView[]` | `hub/model_roles` | Which model (and provider) the hub uses for each job: chat, transcription, dictation, speech, describing images, reading text in them. |
 | `setModelRole` | POST | signed in, admin | `RoleChoice` | `ModelRoleView` | `hub/set_model_role` | Choose the model (and provider) for a job: chat, transcription, dictation (or the browser's own), speech, describing images, reading text in them. |
 | `clearModelRole` | POST | signed in, admin | `{ role: ModelRole }` | `ModelRoleView` | `hub/clear_model_role` | Clear a job's model choice, so it falls back to the hub's default (or is off). |
+| `modelPools` | POST | signed in, admin | `{}` | `ModelPoolView[]` |  | The model pools: models served by two or more instances of one system, each instance with its calls in flight and whether it is backed off. |
 
 ### `metrics`
 

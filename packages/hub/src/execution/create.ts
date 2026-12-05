@@ -40,6 +40,7 @@ import { ConversationMedia } from '../chat/shown.ts';
 import type { ModelCallHooks } from './model-hooks.ts';
 import type { ModelDefaults } from './model-defaults.ts';
 import { QueueView } from './queue-view.ts';
+import { ModelPools } from '../models/pools.ts';
 
 /**
  * How the module reaches models: the stored provider records (the hub), fixed providers for the hub AI (tests and
@@ -64,20 +65,24 @@ export async function zdrRequired(store: ExecutionInput['store']): Promise<boole
  * built requiring zero data retention while the admin's setting says so (read again on each reload, so changing the
  * setting reloads the providers).
  */
-function engineOf(source: LlmSource, hooks: HubAiHooks, input: Pick<ExecutionInput, 'log' | 'settings' | 'store'>): { engine: LlmEngine; providers: ProviderService; watch: (changed: () => void) => () => void } {
+function engineOf(source: LlmSource, hooks: HubAiHooks, input: Pick<ExecutionInput, 'log' | 'settings' | 'store'>, pools: ModelPools): { engine: LlmEngine; providers: ProviderService; watch: (changed: () => void) => () => void } {
   const { log, settings } = input;
   const still = (): (() => void) => () => {};
   if ('engine' in source) return { engine: source.engine(hooks), providers: { reload: () => Promise.resolve() }, watch: still };
   const models = source.models === undefined ? {} : { models: source.models };
   const zdr = { required: false };
-  const engine = new SwitchingLlm((providers) => new AeyeLlm(createHubAi({ providers, hooks, log, zdr: zdr.required, ...models }), { blankRun: settings.execution.FNLOOM_STREAM_BLANK_RUN }), 'providers' in source ? source.providers : {});
+  const initial = 'providers' in source ? source.providers : {};
+  const engine = new SwitchingLlm((providers) => new AeyeLlm(createHubAi({ providers, hooks, log, zdr: zdr.required, pools, ...models }), { blankRun: settings.execution.FNLOOM_STREAM_BLANK_RUN }), initial);
+  pools.setProviders(initial);
   const readZdr = async (): Promise<void> => { zdr.required = await zdrRequired(input.store).catch(() => zdr.required); };
+  // the model pools follow the providers the hub AI is built with (a member that left is no longer offered calls)
+  const use = async (providers: Providers): Promise<void> => { await engine.use(providers); pools.setProviders(providers); };
   if (!('stored' in source)) {
     const fixed = 'providers' in source ? source.providers : {};
-    return { engine, providers: { reload: async () => { await readZdr(); await engine.use(fixed); } }, watch: still };
+    return { engine, providers: { reload: async () => { await readZdr(); await use(fixed); } }, watch: still };
   }
   const { stored } = source;
-  return { engine, providers: { reload: async () => { await readZdr(); await engine.use(await stored.load()); } }, watch: (changed) => stored.watch?.(changed) ?? still() };
+  return { engine, providers: { reload: async () => { await readZdr(); await use(await stored.load()); } }, watch: (changed) => stored.watch?.(changed) ?? still() };
 }
 
 /** What the module is built from. */
@@ -140,7 +145,8 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
     ...input, ledger, recorder, costs: runs, calls: input.calls, modelLimit: modelLimiter(input.settings, input.ports.rate), hubActor: input.hubActor,
     hooks: input.modelHooks, bus: input.bus,
   });
-  const { engine, providers, watch: watchProviders } = engineOf(input.llm, hooks, input);
+  const pools = new ModelPools({ log: input.log, clock: input.clock, backoff: { first: input.settings.execution.FNLOOM_MODEL_POOL_BACKOFF, most: input.settings.execution.FNLOOM_MODEL_POOL_BACKOFF_MOST } });
+  const { engine, providers, watch: watchProviders } = engineOf(input.llm, hooks, input, pools);
   const models = new ModelResolver(input);
   const agents: HubAgentLoop = new HubAgentLoop({ ...input, runs, queues, llm: engine, models });
   const hubFns = new HubFns();
@@ -154,6 +160,7 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
   const relay = new ChildRelay(input);
   const stops: Array<() => void> = [];
   const host = input.host;
+  const queueView = new QueueView(queues, host === undefined ? undefined : { boot: host.boot, of: async (run) => (await input.store.table('runs').get(run))?.host });
   /** Whether restart recovery ran (at start, or at activation for a standby hub). */
   let recovered = false;
   // a standby hub leases nothing until it is activated
@@ -186,7 +193,8 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
 
   return {
     runs, agents, llm, limits, ledger, policies, handlers, hubFns, providers, compaction: agents.compaction,
-    queueView: new QueueView(queues, host === undefined ? undefined : { boot: host.boot, of: async (run) => (await input.store.table('runs').get(run))?.host }),
+    queueView,
+    pools: { list: () => pools.list(), queueDepth: () => queueView.byModel() },
     linkHandlers: executionLinkHandlers({ ...input, runs, gateway: llm, handlers }),
     async start() {
       // the index's embedders hear that the hub AI now has a system's provider (they wait for it before embedding)
