@@ -68,7 +68,7 @@ export class HubQuery implements QueryService {
  * (Postgres row-level security) returns only their rows, whatever the list's own filter says.
  */
 function asViewer<T>(viewer: QueryViewer, read: () => Promise<T>): Promise<T> {
-  return actingAs({ actor: viewer.id }, read);
+  return actingAs({ actor: viewer.id, admin: viewer.role === 'admin' }, read);
 }
 
 /** How many values `listValues` answers when not asked. */

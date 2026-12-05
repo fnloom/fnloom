@@ -16,6 +16,8 @@ import type { ActorId } from '@fnloom/core';
 /** A person the store's reads are made for. */
 export interface ActingPerson {
   readonly actor: ActorId;
+  /** The person is an admin, as the hub read their role for this request (they see every row). */
+  readonly admin?: boolean;
 }
 
 /** Who reads: a person, or the hub (`undefined` in the storage). */
@@ -23,7 +25,7 @@ const current = new AsyncLocalStorage<ActingPerson | undefined>();
 
 /** Run `work` with the store's reads made for a person. */
 export function actingAs<T>(person: ActingPerson, work: () => T): T {
-  return current.run({ actor: person.actor }, work);
+  return current.run({ actor: person.actor, ...(person.admin === true ? { admin: true } : {}) }, work);
 }
 
 /** Run `work` as the hub (inside a person's read: the hub's own bookkeeping, which must see every row). */
