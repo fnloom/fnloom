@@ -57,6 +57,8 @@ export interface WorkflowOutcome {
 const Staged = z.object({ path: z.string().min(1) });
 const Drain = z.object({ settled: z.boolean(), left: z.number().int().min(0) });
 const Started = z.object({ ok: z.boolean(), reason: z.string().optional(), restored: z.boolean().optional() });
+/** A container platform's answer: it starts the new version itself (`platform.ts` in the hub). */
+const Platform = z.object({ status: z.literal('platform'), request: z.unknown() });
 
 /** Read an answer a step needs; one that isn't stops the update. */
 function answer<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
@@ -134,7 +136,20 @@ export async function defaultWorkflow(u: UpdaterContext, options: WorkflowOption
     const startedAnswer = await u.step('switch', () => u.command('launcher', 'instance.start', {
       runtime, version: plan.to, mode: 'active', replace: 'active', start: plan.timeouts.start, ready: plan.timeouts.ready,
     }));
-    if (!plan.dryRun) {
+    const platform = Platform.safeParse(startedAnswer);
+    if (!plan.dryRun && platform.success) {
+      // a container platform starts the new version (Helm, GitOps): wait for a hub of it to say it runs
+      await u.step('platform', async () => {
+        await u.progress('platform', `Waiting for the platform to start fnloom ${plan.to}`);
+        const until = u.now() + plan.timeouts.start;
+        for (;;) {
+          const hubs = z.array(z.object({ version: z.string() }).loose()).safeParse(await u.command('hub', 'instances.list', {}).catch(() => []));
+          if (hubs.success && hubs.data.some((hub) => hub.version === plan.to)) return { running: plan.to };
+          if (u.now() >= until) throw new UpdateStop('failed', `fnloom ${plan.to} didn't appear within ${String(Math.round(plan.timeouts.start / 60_000))} minutes: apply the upgrade (${JSON.stringify(platform.data.request)}) and try again.`);
+          await u.sleep(every);
+        }
+      });
+    } else if (!plan.dryRun) {
       const started = answer(Started, startedAnswer, 'the launcher, asked to start the new version,');
       if (!started.ok) {
         const reason = started.reason ?? 'no reason given';

@@ -13,6 +13,7 @@ export const updatesEnv = env({
   FNLOOM_UPDATE_CHECK_EVERY: z.number().int().min(60_000).default(21_600_000).describe('How often the hub checks for a new version (when Settings › Updates allows it): every 6 hours, the first check 2 minutes after it starts.'),
   FNLOOM_UPDATE_DRAIN: z.number().int().min(0).max(7_200_000).default(3_600_000).describe('How long an update lets the old version finish what it is running before it stops it anyway (runs it was running come back on the new version). At most 2 hours, the fixed limit; a release may ask for less.'),
   FNLOOM_UPDATE_HOLD: z.number().int().min(5_000).default(60_000).describe('How long a hold an installer makes on taking new work lasts unless it is renewed; an installer that stops answering lets the hub carry on after this.'),
+  FNLOOM_PLATFORM: z.enum(['', 'kubernetes']).default('').describe("`kubernetes`: the hub runs in a cluster, where Helm or a GitOps pipeline starts and stops hubs; an update's installer is told what the platform must do instead of a launcher doing it."),
   FNLOOM_CONTROL_PORT: z.number().int().min(0).max(65_535).default(0).describe("A cluster's control port (8081 in the chart): the update control channel over TCP with mutual TLS, for the update Jobs. 0: off (a local socket or pipe only). Never the web port."),
   FNLOOM_CONTROL_HOST: z.string().default('0.0.0.0').describe('The address the control port listens on.'),
   FNLOOM_CONTROL_TLS_CERT: z.string().default('').describe("The control port's certificate (a PEM file), signed by FNLOOM_CONTROL_TLS_CA."),

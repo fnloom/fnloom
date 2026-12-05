@@ -210,6 +210,16 @@ describe('the default workflow (brief stop)', () => {
     expect(no.calls.some((c) => c.command === 'intake.hold')).toBe(false);
   });
 
+  it('waits for a container platform to start the new version instead of a launcher', async () => {
+    let lists = 0;
+    const channel = fakeChannel({
+      'instance.start': () => ({ status: 'platform', request: { image: { tag: '0.10.0' } } }),
+      'instances.list': () => (++lists < 3 ? [{ version: '0.9.0' }] : [{ version: '0.9.0' }, { version: '0.10.0' }]),
+    });
+    expect((await run(channel)).outcome.state).toBe('done');
+    expect(lists).toBe(3);
+  });
+
   it('ends a blocked update before anything changes', async () => {
     const channel = fakeChannel({ 'facts.read': () => ({ ...FACTS, hub: { ...FACTS.hub, launcher: false } }) });
     const { outcome } = await run(channel);

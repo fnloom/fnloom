@@ -38,6 +38,7 @@ import { allRows } from '../store/rows.ts';
 import { isTableName } from '../store/schema.ts';
 import { autoDecision, type AutoDecision } from './auto.ts';
 import { backupBeforeMigrate } from './backup.ts';
+import { platformAnswer } from './platform.ts';
 import { askPolicy, effectiveSettings, type UpdateApprovalDecision, type UpdateEvent, type UpdatePolicy } from './policy.ts';
 import { lostSince, readRestoredNote, removeRestoredNote } from './restore.ts';
 import { sqlProblem } from '../store/update-sql.ts';
@@ -60,6 +61,8 @@ export interface UpdateServiceOptions {
   readonly settings: {
     readonly baseUrl: string; readonly keysFile: string; readonly checkEvery: number; readonly drainSoft: number; readonly holdFor: number;
     readonly controlPath: string; readonly launcher: string;
+    /** `kubernetes`: no launcher; the platform (Helm, GitOps) starts and stops hubs (`platform.ts`). */
+    readonly platform?: 'kubernetes' | undefined;
     /** A cluster's control port with mutual TLS (0 or no certificates: off). */
     readonly controlPort?: { readonly port: number; readonly host: string; readonly tls: ControlTls } | undefined;
   };
@@ -1010,6 +1013,13 @@ export class UpdateService {
   async handle(request: ControlRequest): Promise<ControlResponse> {
     const fail = (code: string, message: string): ControlResponse => ({ id: request.id, ok: false, error: { code, message } });
     const rule = commandRule(request.command);
+    // on a container platform there is no launcher: the hub answers its commands with what the platform must do
+    if (rule?.endpoint === 'launcher' && this.#o.settings.platform === 'kubernetes' && this.#key !== undefined) {
+      const checked = verifyToken(this.#key.publicKey, request.token, this.#o.clock());
+      if (!checked.ok) return fail('FORBIDDEN', checked.why);
+      if (!checked.claims.caps.includes(rule.capability)) return fail('FORBIDDEN', `this installer may not ${request.command} (it needs ${rule.capability})`);
+      return { id: request.id, ok: true, result: toJson(platformAnswer(request.command, request.args, { version: this.#o.version, boot: this.#o.boot })) };
+    }
     if (rule?.endpoint !== 'hub') return fail('UNKNOWN_COMMAND', `this hub has no command ${request.command}`);
     if (this.#key === undefined) return fail('NOT_READY', 'not started');
     const verified = verifyToken(this.#key.publicKey, request.token, this.#o.clock());
