@@ -377,11 +377,14 @@ describe('the update service', () => {
     await expect(send('db.query', { sql: 'select * from vaultValues' })).rejects.toThrow("can't be read");
     await expect(send('db.query', { sql: 'select 1; drop table runs' })).rejects.toThrow('one statement');
     expect(await send('db.query', { sql: 'select count(*) as n from sessions' })).toEqual({ columns: ['n'], rows: [{ n: 1 }], truncated: false });
-    await expect(send('db.exec', { sql: "update sessions set title = 'x'" })).rejects.toThrow('copy of your data');
+    await expect(send('db.exec', { sql: "update sessions set title = 'x' where id = 'a'" })).rejects.toThrow('copy of your data');
     await send('backup.make');
-    expect(await send('db.exec', { sql: "update sessions set title = 'x'" })).toEqual({ changes: 2 });
+    expect(await send('db.exec', { sql: "update sessions set title = 'x' where id = 'a'" })).toEqual({ changes: 2 });
+    // never its own records, nor the company's update policy (an extension's rows)
+    await expect(send('db.exec', { sql: "update updateCommands set ok = 1 where id = 'c'" })).rejects.toThrow("can't be changed");
+    await expect(send('db.exec', { sql: "delete from extensionRows where extension = 'update-policy'" })).rejects.toThrow("can't be read or changed");
     await expect(send('db.exec', { sql: 'delete from runs' }, updates.mint(row.id, ['read', 'db.read'], Date.now() + 60_000))).rejects.toThrow('needs db.write');
-    expect(sent).toEqual(['select count(*) as n from sessions', "update sessions set title = 'x'"]);
+    expect(sent).toEqual(['select count(*) as n from sessions', "update sessions set title = 'x' where id = 'a'"]);
     const audit = (await store.table('updateCommands').find({ limit: 100 })).items;
     expect(audit.some((c) => c.command === 'db.exec' && c.ok)).toBe(true);
   });
@@ -509,19 +512,72 @@ describe('the update service', () => {
     expect(await send('backup.make')).toMatchObject({ made: false });
   });
 
-  it('answers reads on the control port to a client its authority vouched for, and nothing to anyone else', async () => {
-    const ca = makeAuthority('localhost');
-    const server = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] });
-    const client = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] }, Date.now(), true);
-    const { updates } = await service({ feedUrl: feed('1.1.0'), extra: { settings: { baseUrl: '', keysFile: '', checkEvery: 60_000, drainSoft: 1_000, holdFor: 5_000, controlPath: '', launcher: '', controlPort: { port: 0, host: '127.0.0.1', tls: { ...server, ca: ca.cert } } } } });
+  it('answers each update Job on the control port only what it needs, and nothing to anyone else', async () => {
+    const ca = makeAuthority('fnloom.test');
+    const server = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] }, Date.now(), true);
+    const client = makeHubCertificate(ca, { ips: [], names: ['precheck.fnloom.test'] }, Date.now(), true);
+    const installer = makeHubCertificate(ca, { ips: [], names: ['installer.fnloom.test'] }, Date.now(), true);
+    const clients = { 'precheck.fnloom.test': 'precheck', 'installer.fnloom.test': 'installer' } as const;
+    const { updates } = await service({ feedUrl: feed('1.1.0'), extra: { settings: { baseUrl: '', keysFile: '', checkEvery: 60_000, drainSoft: 1_000, holdFor: 5_000, controlPath: '', launcher: '', controlPort: { port: 0, host: '127.0.0.1', tls: { ...server, ca: ca.cert }, clients } } } });
     const address = updates.controlPortAddress ?? '';
     const tls = { ...client, ca: ca.cert };
     expect(await callControlTls(address, tls, { id: '1', token: CLUSTER_TOKEN, command: 'instance.health' })).toMatchObject({ ok: true, version: '1.0.0' });
     expect(await callControlTls(address, tls, { id: '1', token: CLUSTER_TOKEN, command: 'facts.read' })).toMatchObject({ hub: { version: '1.0.0' } });
     await expect(callControlTls(address, tls, { id: '1', token: CLUSTER_TOKEN, command: 'intake.hold' })).rejects.toThrow('only reads');
+    // the precheck can't start an install, nor send a token's commands; the installer Job may ask to begin (this hub isn't on a cluster)
+    await expect(callControlTls(address, tls, { id: '1', token: CLUSTER_TOKEN, command: 'update.begin' })).rejects.toThrow('only reads');
+    await expect(callControlTls(address, tls, { id: '1', token: updates.mint('upd_x', ['read', 'intake'], Date.now() + 60_000), command: 'intake.hold' })).rejects.toThrow('only reads');
+    await expect(callControlTls(address, { ...installer, ca: ca.cert }, { id: '1', token: CLUSTER_TOKEN, command: 'update.begin' })).rejects.toThrow('container platform');
+    // a hub pod's own certificate, signed by the same authority, is no update Job
+    await expect(callControlTls(address, { ...server, ca: ca.cert }, { id: '1', token: CLUSTER_TOKEN, command: 'instance.health' })).rejects.toThrow('only the update Jobs');
     const stranger = makeAuthority('localhost');
     const strangerCert = makeHubCertificate(stranger, { ips: ['127.0.0.1'], names: ['localhost'] }, Date.now(), true);
     await expect(callControlTls(address, { ...strangerCert, ca: ca.cert }, { id: '1', token: CLUSTER_TOKEN, command: 'instance.health' }, 5_000)).rejects.toThrow();
+  });
+
+  it("starts a cluster's install for its installer Job only when no person is needed, and never says go ahead unchecked", async () => {
+    const ca = makeAuthority('fnloom.test');
+    const server = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] });
+    const job = { ...makeHubCertificate(ca, { ips: [], names: ['installer.fnloom.test'] }, Date.now(), true), ca: ca.cert };
+    const cluster = (feedUrl: string) => service({ feedUrl, extra: { settings: {
+      baseUrl: feedUrl, keysFile: '', checkEvery: 60_000, drainSoft: 1_000, holdFor: 5_000, controlPath: '', launcher: '', platform: 'kubernetes',
+      controlPort: { port: 0, host: '127.0.0.1', tls: { ...server, ca: ca.cert }, clients: { 'installer.fnloom.test': 'installer' } },
+    } } });
+    // data changes (and "Install them too" isn't ticked): the Job stops and says so, and nothing starts
+    const changing = await cluster(feed('1.1.0', { destructive: true }));
+    await expect(callControlTls(changing.updates.controlPortAddress ?? '', job, { id: '1', token: CLUSTER_TOKEN, command: 'update.begin' })).rejects.toThrow('changes your data');
+    expect((await changing.store.table('updates').find({ limit: 5 })).items).toEqual([]);
+    // a release's own installer waits for a person too
+    const custom = await cluster(feed('1.1.0', { updater: { kind: 'custom', capabilities: ['read'], why: 'Moves files.' } }));
+    await expect(callControlTls(custom.updates.controlPortAddress ?? '', job, { id: '1', token: CLUSTER_TOKEN, command: 'update.begin' })).rejects.toThrow('its own installer');
+    // nothing a person must decide: it starts, but with no check here the installer's own check still asks when it warns
+    const plain = await cluster(feed('1.1.0'));
+    const begun = z.object({ update: z.string(), token: z.string().min(1) }).parse(await callControlTls(plain.updates.controlPortAddress ?? '', job, { id: '1', token: CLUSTER_TOKEN, command: 'update.begin' }));
+    expect(JSON.parse(readFileSync(join(plain.data, 'updates', begun.update, 'plan.json'), 'utf8'))).toMatchObject({ confirmed: false });
+  });
+
+  it("answers a launcher's commands on a cluster only after its own checks: the update, a dry run, a key, the audit", async () => {
+    const feedUrl = feed('1.1.0');
+    const { updates, store } = await service({ feedUrl, extra: { settings: { baseUrl: feedUrl, keysFile: '', checkEvery: 60_000, drainSoft: 1_000, holdFor: 5_000, controlPath: '', launcher: '', platform: 'kubernetes' } } });
+    const now = Date.now();
+    await store.table('updates').insert({ id: 'upd_k', from: '1.0.0', to: '1.1.0', path: ['1.1.0'], state: 'approved', rolling: false, by: 'automatically', startedAt: now, dryRun: false, log: [] });
+    await store.table('updates').insert({ id: 'upd_dry', from: '1.0.0', to: '1.1.0', path: ['1.1.0'], state: 'approved', rolling: false, by: 'automatically', startedAt: now, dryRun: true, log: [] });
+    await store.table('updates').insert({ id: 'upd_old', from: '1.0.0', to: '1.1.0', path: ['1.1.0'], state: 'done', rolling: false, by: 'automatically', startedAt: now, dryRun: false, log: [] });
+    const caps = ['read', 'instances', 'frontdoor', 'progress'] as const;
+    const send = (update: string, command: string, extra: { key?: string; dryRun?: boolean } = {}): Promise<Json> =>
+      callControl(updates.address ?? '', { id: '1', token: updates.mint(update, [...caps], now + 600_000), command, args: { version: '1.1.0' }, ...extra });
+    // a dry run is never taken as the real thing
+    expect(await send('upd_dry', 'instance.start')).toMatchObject({ dryRun: true, would: 'instance.start' });
+    expect(await send('upd_k', 'instance.start', { dryRun: true })).toMatchObject({ dryRun: true });
+    // a finished update's token starts nothing, nor does one for no update
+    await expect(send('upd_old', 'instance.start')).rejects.toThrow('this update is done');
+    await expect(send('upd_none', 'instance.start')).rejects.toThrow('no such update');
+    // a hub's own commands stay the hub's
+    await expect(send('upd_k', 'updater.run')).rejects.toThrow("hub's own");
+    // the real one is answered, recorded, and a key sent again answers what it answered, but only for the same command
+    expect(await send('upd_k', 'instance.start', { key: 'upd_k:switch:1' })).toMatchObject({ status: 'platform' });
+    expect((await store.table('updateCommands').find({ where: { update: 'upd_k' }, limit: 20 })).items.filter((c) => c.command === 'instance.start' && !c.dryRun)).toHaveLength(1);
+    expect(await send('upd_k', 'frontdoor.switch', { key: 'upd_k:switch:1' })).toMatchObject({ request: { service: expect.any(String) as unknown } });
   });
 
   it('answers what anyone may ask in chat: the version, an update found (admins), and release notes', async () => {

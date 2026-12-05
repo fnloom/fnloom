@@ -253,6 +253,8 @@ export class LauncherControl {
     if (!verified.ok) return fail('FORBIDDEN', verified.why);
     if (!verified.claims.caps.includes(rule.capability)) return fail('FORBIDDEN', `this installer may not ${request.command}`);
     if (HUB_ONLY_COMMANDS.some((name) => name === request.command) && !verified.claims.hub) return fail('FORBIDDEN', `only the hub may ask for ${request.command}`);
+    const touches = request.command === 'frontdoor.switch' ? request.args['to'] : request.command.startsWith('instance.') ? request.args['id'] : undefined;
+    if (typeof touches === 'string' && touches !== '' && !this.#mayTouch(verified.claims, touches)) return fail('FORBIDDEN', `this installer may not touch the hub ${touches}`);
     const doneKey = request.key === undefined ? undefined : `${verified.claims.update}|${request.key}`;
     if (doneKey !== undefined && this.#done.has(doneKey)) return { id: request.id, ok: true, result: this.#done.get(doneKey) ?? null };
     if (request.dryRun && rule.mutates) return { id: request.id, ok: true, result: { dryRun: true, would: request.command, args: request.args } };
@@ -264,6 +266,16 @@ export class LauncherControl {
     } catch (error) {
       return fail('FAILED', error instanceof Error ? error.message : String(error));
     }
+  }
+
+  /**
+   * Whether a token may touch a hub instance: one its `instances` names (`*`: any), or one its own update's handover
+   * started or replaces (an installer's token names none: the hub can't know the new hub's id when it mints it).
+   */
+  #mayTouch(claims: { readonly update: string; readonly instances: readonly string[] }, id: string): boolean {
+    if (claims.instances.includes('*') || claims.instances.includes(id)) return true;
+    const handover = this.#handovers.get(claims.update);
+    return handover !== undefined && (handover.to === id || handover.from === id);
   }
 
   async #run(command: string, args: Readonly<Record<string, Json>>, update: string, token: string): Promise<unknown> {

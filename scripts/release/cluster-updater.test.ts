@@ -58,16 +58,17 @@ describe('a cluster update', () => {
     const store = await testStore();
     const admin: UserActor = { id: mintId('actor'), kind: 'user', name: 'Admin', about: '', email: 'a@example.com', role: 'admin', createdAt: 1, disabled: false };
     await store.table('actors').insert(admin);
-    const ca = makeAuthority('localhost');
-    const server = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] }, Date.now(), true);
-    const job = { ...makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] }, Date.now(), true), ca: ca.cert };
+    const ca = makeAuthority('fnloom.test');
+    const server = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] });
+    // the installer Jobs' certificate (the chart's is fnloom-update-installer)
+    const job = { ...makeHubCertificate(ca, { ips: [], names: ['installer.fnloom.test'] }, Date.now(), true), ca: ca.cert };
     const intake = { isHeld: false, hold() { this.isHeld = true; }, resume() { this.isHeld = false; }, held() { return this.isHeld; } };
     const hub = async (version: string): Promise<UpdateService> => {
       const updates = new UpdateService({
         store, log: memoryLog().log, clock: () => Date.now(), data, version, boot: `boot_${version}`, intake,
         settings: {
           baseUrl, keysFile: '', checkEvery: 60_000, drainSoft: 1_000, holdFor: 30_000, controlPath: '', launcher: '', platform: 'kubernetes',
-          controlPort: { port: 0, host: '127.0.0.1', tls: { ...server, ca: ca.cert } },
+          controlPort: { port: 0, host: '127.0.0.1', tls: { ...server, ca: ca.cert }, clients: { 'installer.fnloom.test': 'installer' } },
         },
         notify: () => Promise.resolve(), checkType: () => Promise.resolve([]), cancelRun: () => Promise.resolve(),
         backup: (file) => { writeFileSync(file, 'copy'); return Promise.resolve(true); },

@@ -55,7 +55,7 @@ async function launcher(slot: HubSlot) {
   const control = new LauncherControl({ data, slot, log: (event) => { logs.push(event); } });
   await control.start();
   closers.push(() => control.stop());
-  const token = (caps: Parameters<typeof mintToken>[1]['caps'] = ['read', 'instances', 'progress'], update = 'upd_1', hub = false) => mintToken(privateKey, { update, caps, iat: Date.now(), exp: Date.now() + 60_000, hub });
+  const token = (caps: Parameters<typeof mintToken>[1]['caps'] = ['read', 'instances', 'progress'], update = 'upd_1', hub = false, instances?: readonly string[]) => mintToken(privateKey, { update, caps, iat: Date.now(), exp: Date.now() + 60_000, hub, ...(instances === undefined ? {} : { instances }) });
   const send = async (request: Omit<ControlRequestInput, 'id' | 'token'> & { token?: string }): Promise<Json> => {
     const response = await control.handle({ id: '1', token: request.token ?? token(), command: request.command, args: request.args ?? {}, dryRun: request.dryRun ?? false, ...(request.key === undefined ? {} : { key: request.key }) });
     if (!response.ok) throw new Error(response.error.message);
@@ -135,6 +135,17 @@ describe('the launcher control', () => {
     expect(await send({ command: 'instance.stop', dryRun: true })).toMatchObject({ dryRun: true, would: 'instance.stop' });
     expect(await send({ command: 'instance.stop' })).toEqual({ stopped: true });
     await expect(send({ command: 'runtime.rollback', token: token(undefined, 'upd_1', true) })).rejects.toThrow('no earlier version');
+  });
+
+  it("lets a token touch only the hubs it names, or its own handover's", async () => {
+    const { send, token } = await launcher(fakeSlot());
+    const mine = token(['read', 'instances', 'frontdoor'], 'upd_1', false, []);
+    await expect(send({ command: 'instance.stop', args: { id: 'inst_other' }, token: mine })).rejects.toThrow('may not touch the hub inst_other');
+    await expect(send({ command: 'frontdoor.switch', args: { to: 'inst_other' }, token: mine })).rejects.toThrow('may not touch');
+    await expect(send({ command: 'instance.activate', args: { id: 'inst_other' }, token: mine })).rejects.toThrow('may not touch');
+    // the one it names, and the active hub (no id), it may
+    expect(await send({ command: 'instance.stop', args: { id: 'inst_7' }, token: token(['read', 'instances'], 'upd_1', false, ['inst_7']) })).toEqual({ stopped: true });
+    expect(await send({ command: 'instance.stop', token: mine })).toEqual({ stopped: true });
   });
 
   it('starts only its own hub or a runtime verified in the data folder, at the version it says', async () => {

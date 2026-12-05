@@ -36,7 +36,7 @@ import type { NotificationInput } from '../chat/index.ts';
 import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
 import { isTableName } from '../store/schema.ts';
-import { autoDecision, type AutoDecision } from './auto.ts';
+import { autoDecision, personWait, type AutoDecision } from './auto.ts';
 import { backupBeforeMigrate } from './backup.ts';
 import type { HubDrain } from './drain.ts';
 import { platformAnswer } from './platform.ts';
@@ -67,7 +67,11 @@ export interface UpdateServiceOptions {
     /** `kubernetes`: no launcher; the platform (Helm, GitOps) starts and stops hubs (`platform.ts`). */
     readonly platform?: 'kubernetes' | undefined;
     /** A cluster's control port with mutual TLS (0 or no certificates: off). */
-    readonly controlPort?: { readonly port: number; readonly host: string; readonly tls: ControlTls } | undefined;
+    readonly controlPort?: {
+      readonly port: number; readonly host: string; readonly tls: ControlTls;
+      /** Who may connect, by their client certificate's common name (default: the chart's update Jobs, `CLUSTER_CLIENTS`). */
+      readonly clients?: Readonly<Record<string, ClusterClient>>;
+    } | undefined;
   };
   /** This hub's intake (holding stops it taking work). */
   readonly intake: { hold(): void; resume(): void; held(): boolean };
@@ -188,8 +192,20 @@ function toJson(value: unknown): Json {
 /** The settings key in `_hub`. */
 const SETTINGS_KEY = 'updates.settings';
 const LAST_CHECK_KEY = 'updates.lastCheck';
-/** The token a precheck Job sends on the control port: the client certificate is what lets it in, for reads only. */
+/** The token an update Job sends on the control port for the commands it sends without one of the hub's tokens. */
 export const CLUSTER_TOKEN = 'mtls';
+
+/** What a client of the cluster control port is: the precheck Job (reads), or the installer Jobs (reads, start the install, then the token's commands). */
+export type ClusterClient = 'precheck' | 'installer';
+
+/**
+ * The control port's clients, by the common name of the client certificate the chart gives each update Job (a hub
+ * pod's own server certificate, signed by the same authority, is none of them, so it is refused).
+ */
+export const CLUSTER_CLIENTS: Readonly<Record<string, ClusterClient>> = { 'fnloom-update-precheck': 'precheck', 'fnloom-update-installer': 'installer' };
+
+/** What the precheck Job may read without a token. */
+const CLUSTER_READS: readonly string[] = ['facts.read', 'db.probe', 'instance.health', 'instances.list'];
 /** fnloom's own update site (anything else is a mirror). */
 const DEFAULT_UPDATES_URL = 'https://fnloom.com/updates/v1';
 /** Steps an update scheduled for later (`later.schedule`). */
@@ -263,7 +279,15 @@ export class UpdateService {
     this.#server = await serveControl(address, (request) => this.handle(request));
     const port = this.#o.settings.controlPort;
     if (port !== undefined) {
-      this.#tlsServer = await serveControlTls(port, (request) => (request.token === CLUSTER_TOKEN ? this.#handleCluster(request) : this.handle(request)));
+      const clients = port.clients ?? CLUSTER_CLIENTS;
+      this.#tlsServer = await serveControlTls(port, (request, peer) => {
+        const client = Object.hasOwn(clients, peer?.name ?? '') ? clients[peer?.name ?? ''] : undefined;
+        const refuse = (message: string): Promise<ControlResponse> => Promise.resolve({ id: request.id, ok: false, error: { code: 'FORBIDDEN', message } });
+        if (client === undefined) return refuse(`the control port answers only the update Jobs, not ${peer?.name === undefined || peer.name === '' ? 'this certificate' : peer.name}`);
+        if (request.token === CLUSTER_TOKEN) return this.#handleCluster(request, client);
+        // a capability token's commands come only from the installer Jobs
+        return client === 'installer' ? this.handle(request) : refuse('the precheck Job only reads');
+      });
       this.#o.log.info('updates.control.port', { address: this.#tlsServer.address });
     }
     this.#watchdog = setInterval(() => { this.lapse(); }, 5_000);
@@ -290,11 +314,13 @@ export class UpdateService {
   }
 
   /**
-   * A read-only command from a client the control port's authority vouched for (a cluster's precheck Job), with no
-   * token: what it needs to check an upgrade against the live hub (its facts, probes, instances), nothing that changes.
+   * A command without a token from an update Job the control port's authority vouched for: the reads it needs to check
+   * an upgrade against the live hub (its facts, probes, instances), and, for the installer Job only, starting the
+   * install it runs (`update.begin`).
    */
-  async #handleCluster(request: ControlRequest): Promise<ControlResponse> {
+  async #handleCluster(request: ControlRequest, client: ClusterClient): Promise<ControlResponse> {
     const fail = (code: string, message: string): ControlResponse => ({ id: request.id, ok: false, error: { code, message } });
+    if (client !== 'installer' && !CLUSTER_READS.includes(request.command)) return fail('FORBIDDEN', `the precheck Job only reads, so not ${request.command}`);
     try {
       switch (request.command) {
         case 'facts.read': return { id: request.id, ok: true, result: toJson(await this.facts()) };
@@ -305,14 +331,22 @@ export class UpdateService {
           // a cluster's update Job (Helm's pre-upgrade hook) starts the install it runs: the found update, as the policy allows
           if (this.#o.settings.platform !== 'kubernetes') return fail('FORBIDDEN', 'only a hub on a container platform starts updates for a Job');
           await this.check(true);
-          const version = typeof request.args['version'] === 'string' ? request.args['version'] : this.#found?.view.version;
-          if (version === undefined) return fail('NOTHING_FOUND', 'there is no update to install');
-          const approval = askPolicy(this.#policy(), (p) => p.approval().required, true, () => undefined);
-          if (approval === true) {
-            const approved = (await this.#approvals()).some((a) => a.version === version && a.status === 'approved');
-            if (!approved) return fail('NEEDS_APPROVAL', `fnloom ${version} needs your organization's approval first (Admin › Updates)`);
-          }
-          const row = await this.install({ version, allowData: false, dryRun: false, confirmed: true, approved: true, platform: true }, 'automatically');
+          const found = this.#found;
+          const version = typeof request.args['version'] === 'string' ? request.args['version'] : found?.view.version;
+          if (version === undefined || found === undefined) return fail('NOTHING_FOUND', 'there is no update to install');
+          const required = askPolicy(this.#policy(), (p) => p.approval().required, true, () => undefined);
+          const approved = (await this.#approvals()).some((a) => a.version === version && a.status === 'approved');
+          if (required === true && !approved) return fail('NEEDS_APPROVAL', `fnloom ${version} needs your organization's approval first (Admin › Updates)`);
+          // nobody here can say go ahead: what only a person can move on stops the Job (the organization's approvers
+          // saw the dry run, so their yes counts, but never past a block)
+          if (this.#report?.to !== version) await this.checkCompatibility().catch((error: unknown) => { this.#o.log.warn('updates.cluster.check.failed', {}, error); });
+          const checked = this.#report?.to === version;
+          const waiting = await this.#personWait(found);
+          const blocked = checked && this.#report?.verdict === 'block';
+          if (waiting !== undefined && (!approved || blocked)) return fail('NEEDS_PERSON', `${waiting} Nothing was changed: settle it in Admin › Updates, then run the upgrade again.`);
+          // go ahead without asking only after a check here found nothing to ask about (or the approvers said yes): else
+          // the installer's own check asks a person when it warns
+          const row = await this.install({ version, allowData: false, dryRun: false, confirmed: approved || checked, approved, platform: true }, 'automatically');
           const token = this.#platformTokens.get(row.id) ?? '';
           this.#platformTokens.delete(row.id);
           return { id: request.id, ok: true, result: { update: row.id, token, to: version } };
@@ -774,7 +808,8 @@ export class UpdateService {
     writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
     try {
       await this.#artifact('updater', dir, found);
-      const token = this.mint(id, granted, now + drainHard + 2 * 3_600_000);
+      // the hubs it may touch: only the ones its own handover starts or replaces (the launcher checks)
+      const token = this.mint(id, granted, now + drainHard + 2 * 3_600_000, []);
       // a cluster's update Job runs the installer itself: it gets the token
       if (input.platform === true) { this.#platformTokens.set(id, token); return row; }
       // the launcher finds the installer and its hash in the update's folder; the request only says which update
@@ -899,6 +934,7 @@ export class UpdateService {
     const decision: AutoDecision = autoDecision({
       now, settings, found: found.view, report: this.#report, idle: usage.idle, active: usage.active, canInstall: this.canRestart(),
       blockingBefore: (await this.#openBefore(found.combined)).filter((row) => row.action.blocking).length,
+      backupNeedsPerson: this.#backupNeedsPerson(),
       // installing without a stop needs the launcher's handover (its instances say their role); else a short stop
       rolling: found.view.rolling && this.#o.handover?.frontDoor === true && await this.#launcherHandsOver(),
       ...(policy === undefined ? {} : {
@@ -926,7 +962,25 @@ export class UpdateService {
     }
   }
 
-/** Whether the launcher can start a new version beside this one (phase 2's front door: its instances carry a role). */
+/** Whether the copy made before an update needs a person: the organization backs the database up itself and an admin confirms one. */
+  #backupNeedsPerson(): boolean {
+    if (this.#o.backup !== undefined) return false;
+    return askPolicy(this.#policy(), (p) => p.backup?.(), undefined, (e) => { this.#o.log.warn('updates.policy.failed', {}, e); })?.kind === 'confirm';
+  }
+
+  /** Why an install nobody started by hand waits for a person now (`personWait`), or undefined. */
+  async #personWait(found: Found): Promise<string | undefined> {
+    const now = this.#o.clock();
+    const policy = this.#policy();
+    const warn = (error: unknown): void => { this.#o.log.warn('updates.policy.failed', {}, error); };
+    return personWait({
+      found: found.view, report: this.#report, settings: this.settings, backupNeedsPerson: this.#backupNeedsPerson(),
+      blockingBefore: (await this.#openBefore(found.combined)).filter((row) => row.action.blocking).length,
+      ...(policy === undefined ? {} : { policy: { allows: askPolicy(policy, (p) => p.allows(found.view.version, now), { ok: false as const, why: "your organization's update policy couldn't be read" }, warn) ?? { ok: true as const } } }),
+    });
+  }
+
+  /** Whether the launcher can start a new version beside this one (phase 2's front door: its instances carry a role). */
   async #launcherHandsOver(): Promise<boolean> {
     if (this.#o.settings.launcher === '') return false;
     try {
@@ -985,9 +1039,9 @@ export class UpdateService {
   }
 
   /** Mint a capability token for an update. */
-  mint(update: string, caps: Parameters<typeof mintToken>[1]['caps'], exp: number): string {
+  mint(update: string, caps: Parameters<typeof mintToken>[1]['caps'], exp: number, instances?: readonly string[]): string {
     if (this.#key === undefined) throw new Error('the update service is not started');
-    return mintToken(this.#key.privateKey, { update, caps, iat: this.#o.clock(), exp });
+    return mintToken(this.#key.privateKey, { update, caps, iat: this.#o.clock(), exp, ...(instances === undefined ? {} : { instances }) });
   }
 
   /** A short token for this hub's own request to the launcher (never given to an installer). */
@@ -1103,14 +1157,10 @@ export class UpdateService {
   async handle(request: ControlRequest): Promise<ControlResponse> {
     const fail = (code: string, message: string): ControlResponse => ({ id: request.id, ok: false, error: { code, message } });
     const rule = commandRule(request.command);
-    // on a container platform there is no launcher: the hub answers its commands with what the platform must do
-    if (rule?.endpoint === 'launcher' && this.#o.settings.platform === 'kubernetes' && this.#key !== undefined) {
-      const checked = verifyToken(this.#key.publicKey, request.token, this.#o.clock());
-      if (!checked.ok) return fail('FORBIDDEN', checked.why);
-      if (!checked.claims.caps.includes(rule.capability)) return fail('FORBIDDEN', `this installer may not ${request.command} (it needs ${rule.capability})`);
-      return { id: request.id, ok: true, result: toJson(platformAnswer(request.command, request.args, { version: this.#o.version, boot: this.#o.boot })) };
-    }
-    if (rule?.endpoint !== 'hub') return fail('UNKNOWN_COMMAND', `this hub has no command ${request.command}`);
+    // on a container platform there is no launcher: the hub answers its commands with what the platform must do, after
+    // the same checks as its own (the token, the update, a key done before, a dry run, the audit)
+    const platform = rule?.endpoint === 'launcher' && this.#o.settings.platform === 'kubernetes';
+    if (rule === undefined || (rule.endpoint !== 'hub' && !platform)) return fail('UNKNOWN_COMMAND', `this hub has no command ${request.command}`);
     if (this.#key === undefined) return fail('NOT_READY', 'not started');
     const verified = verifyToken(this.#key.publicKey, request.token, this.#o.clock());
     if (!verified.ok) return fail('FORBIDDEN', verified.why);
@@ -1123,7 +1173,8 @@ export class UpdateService {
     if (row === undefined) return fail('NO_UPDATE', 'no such update');
     if (FINISHED_STATES.includes(row.state) && rule.capability !== 'read') return fail('FINISHED', `this update is ${row.state}`);
     if (request.key !== undefined && rule.mutates) {
-      const done = (await this.#o.store.table('updateCommands').find({ where: { key: request.key }, limit: 5 })).items.find((c) => c.ok && c.update === claims.update);
+      // the same command of the same update: a key sent again with another command runs that command
+      const done = (await this.#o.store.table('updateCommands').find({ where: { key: request.key }, limit: 5 })).items.find((c) => c.ok && c.update === claims.update && c.command === request.command);
       if (done !== undefined) return { id: request.id, ok: true, result: done.result ?? null };
     }
     // a command from the installer shows it is alive: its holds last another while
@@ -1133,7 +1184,7 @@ export class UpdateService {
     try {
       const result = rule.mutates && dryRun && !['progress.report', 'update.finish', 'person.notify'].includes(request.command)
         ? { dryRun: true, would: request.command, args: request.args }
-        : await this.#run(request.command, request.args, row);
+        : platform ? platformAnswer(request.command, request.args, { version: this.#o.version, boot: this.#o.boot }) : await this.#run(request.command, request.args, row);
       response = { id: request.id, ok: true, result: toJson(result) };
     } catch (error) {
       response = fail(typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : 'FAILED', error instanceof Error ? error.message : String(error));
