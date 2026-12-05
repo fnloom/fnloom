@@ -120,7 +120,7 @@ function walk(dir: string, base = dir): string[] {
 
 const { values } = parseArgs({ options: { 'skip-build': { type: 'boolean', default: false }, out: { type: 'string' }, released: { type: 'string' }, version: { type: 'string' } } });
 // `--version` packs under another version than package.json's (the update tests pack two versions of one checkout)
-const config = values.version === undefined ? releaseConfig() : { ...releaseConfig(), version: z.string().regex(/^d+.d+.d+(-[0-9A-Za-z.-]+)?$/).parse(values.version) };
+const config = values.version === undefined ? releaseConfig() : { ...releaseConfig(), version: z.string().regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/).parse(values.version) };
 /** The release's day: given, or the day of the commit packed. */
 const released = values.released ?? execFileSync('git', ['log', '-1', '--format=%cs'], { cwd: REPO, encoding: 'utf8' }).trim();
 if (!/^\d{4}-\d{2}-\d{2}$/.test(released)) { throw new Error(`the release's day (${released}) isn't YYYY-MM-DD: give --released <day>`); }
