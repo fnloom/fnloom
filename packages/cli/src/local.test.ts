@@ -24,6 +24,27 @@ function premade(io: ReturnType<typeof testIo>, dir = SYSTEMS): void {
   putFolder(io.memory, join(dir, 'fs'), { 'system.json': manifest('fs', 'one') });
 }
 
+describe('harness worker', () => {
+  it('runs a worker for the hub here, or for one elsewhere joining with a token', async () => {
+    const io = testIo({ cwd: WORK });
+    expect(await runCli(['worker', '--local', '--data', 'data', '--port', '4620'], io)).toBe(0);
+    expect(await runCli(['worker', '--hub', 'https://hub.example:4300', '--join', 'fwj_token', '--pool', 'gpu', '--slots', '2', '--health-port', '8080'], io)).toBe(0);
+    expect(io.workers).toEqual([
+      { cwd: WORK, local: true, data: 'data', port: '4620' },
+      { cwd: WORK, hub: 'https://hub.example:4300', join: 'fwj_token', pool: 'gpu', slots: '2', healthPort: '8080' },
+    ]);
+  });
+
+  it('needs to be told where the hub is, once', async () => {
+    const io = testIo();
+    expect(await runCli(['worker'], io)).toBe(2);
+    expect(await runCli(['worker', '--local', '--hub', 'https://hub.example'], io)).toBe(2);
+    expect(await runCli(['worker', '--hub', 'not a url'], io)).toBe(2);
+    expect(await runCli(['worker', '--local', '--pool', 'GPU!'], io)).toBe(2);
+    expect(io.workers).toEqual([]);
+  });
+});
+
 describe('harness start', () => {
   it('starts the stack here with the options it was given', async () => {
     const io = testIo({ cwd: WORK });

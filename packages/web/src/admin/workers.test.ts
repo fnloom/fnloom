@@ -52,6 +52,44 @@ describe('Admin › Workers', () => {
     expect(admin.api.setWorkers.calls.at(-1)?.[0]).toEqual({ enabled: false });
   });
 
+  it('lists remote workers beside the local ones, and each pool’s queue, which it pauses', async () => {
+    const { admin } = await open();
+    expect(document.body.querySelector('[data-testid="worker-desk"]')?.textContent).toContain('remote on desk');
+    expect(document.body.querySelector('[data-testid="worker-desk"]')?.textContent).toContain('0 of 2 at once');
+    expect(document.body.querySelector('[data-testid="pool-cpu"]')?.textContent).toContain('1 waiting, the oldest for 1.5 s');
+    document.body.querySelector<HTMLButtonElement>('[data-testid="pool-cpu-pause"]')?.click();
+    await flushPromises();
+    expect(admin.api.pauseWorkerPool.calls.at(-1)?.[0]).toEqual({ pool: 'cpu', paused: true });
+    expect(document.body.querySelector('[data-testid="pool-cpu"]')?.textContent).toContain('Paused');
+  });
+
+  it('shows tasks that failed for good, and tries one again or drops it', async () => {
+    const { admin } = await open();
+    expect(document.body.querySelector('[data-testid="dead-dead-1"]')?.textContent).toContain('budget.xlsx');
+    document.body.querySelector<HTMLButtonElement>('[data-testid="dead-dead-1-retry"]')?.click();
+    await flushPromises();
+    expect(admin.api.retryWorkerTask.calls.at(-1)?.[0]).toEqual({ id: 'dead-1' });
+    expect(document.body.querySelector('[data-testid="dead-dead-1"]')).toBeNull();
+  });
+
+  it('makes a join token for another machine, shows the command once, and revokes a token or removes a worker', async () => {
+    const { admin } = await open();
+    document.body.querySelector<HTMLButtonElement>('[data-testid="workers-add-token"]')?.click();
+    await flushPromises();
+    const name = document.body.querySelector<HTMLInputElement>('[data-testid="workers-token-name"] input');
+    if (name === null) throw new Error('no name field');
+    name.value = 'Desk GPU';
+    name.dispatchEvent(new Event('input'));
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[data-testid="workers-token-save"]')?.click();
+    await flushPromises();
+    expect(admin.api.addWorkerToken.calls.at(-1)?.[0]).toEqual({ name: 'Desk GPU', pool: 'cpu', reusable: false });
+    expect(document.body.querySelector('[data-testid="workers-token-command"]')?.textContent).toContain('--join fwj_secret-token');
+    document.body.querySelector<HTMLButtonElement>('[data-testid="joined-rw_desk-gpu-worker-remove"]')?.click();
+    await flushPromises();
+    expect(admin.api.removeRemoteWorker.calls.at(-1)?.[0]).toEqual({ id: 'rw_desk-gpu-worker' });
+  });
+
   it('says so when the hub was started with no workers, and the switch stays put', async () => {
     const api = { ...fakeAdminApi(), workers: fakeCaller<'workers'>(() => Promise.resolve(workersView({ mode: 'off', local: 0, workers: [] }))) };
     await open(fakeAdmin({ api }));

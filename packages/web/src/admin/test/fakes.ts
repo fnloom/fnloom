@@ -278,7 +278,9 @@ export function fakeAdminApi() {
     setZdr: fakeCaller<'setZdr'>((value) => Promise.resolve({ value, problems: [] })),
     workers: fakeCaller<'workers'>(() => Promise.resolve(workersView())),
     setWorkers: fakeCaller<'setWorkers'>((value) => Promise.resolve(workersView({ value }))),
-    pauseWorkerPool: fakeCaller<'pauseWorkerPool'>(({ pool, paused }) => Promise.resolve(workersView({ value: { enabled: true, paused: paused ? [pool] : [] } }))),
+    pauseWorkerPool: fakeCaller<'pauseWorkerPool'>(({ pool, paused }) => Promise.resolve(workersView({
+      value: { enabled: true, paused: paused ? [pool] : [] }, pools: [{ name: pool, queued: 1, oldestWaitMs: 1_500, inFlight: 1, workers: 3, slots: 4, used: 1, paused }],
+    }))),
     retryWorkerTask: fakeCaller<'retryWorkerTask'>(() => Promise.resolve(workersView({ dead: [] }))),
     dropWorkerTask: fakeCaller<'dropWorkerTask'>(() => Promise.resolve(workersView({ dead: [] }))),
     addWorkerToken: fakeCaller<'addWorkerToken'>((input) => Promise.resolve({
