@@ -8,13 +8,15 @@ import type { HubServices } from '../../boot/index.ts';
 import { type FullHandlers } from './access.ts';
 import type { authPlugin } from './auth.ts';
 import type { HubReads } from '../reads.ts';
+import { readingFor } from '../../store/acting.ts';
 
 /** The inbox plugin. */
 export function inboxPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>, reads: HubReads) {
   const { chat, api, store } = hub;
   return plugin({ name: 'web.inbox', spec: inboxSlice, requires: [auth] })
     .handlers((): FullHandlers<typeof inboxSlice> => ({
-      notifications: (io) => (io.data.query === undefined ? chat.notifications.list(io.user.id, compact(io.data)) : reads.lists.page('notifications', io.data.query, io.user)),
+      // read as the person (`store/acting.ts`): a plain read of their notifications
+      notifications: (io) => (io.data.query === undefined ? readingFor(io.user, () => chat.notifications.list(io.user.id, compact(io.data))) : reads.lists.page('notifications', io.data.query, io.user)),
       readNotifications: async ({ data, user }) => {
         await chat.notifications.read(user.id, data.ids);
       },

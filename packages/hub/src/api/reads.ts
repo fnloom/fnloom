@@ -24,6 +24,7 @@ import { visibleRun, visibleSession, visibleTurn, type Viewer } from './web/acce
 import { buildTree, treeRuns } from './web/runs.ts';
 import { itemVersionsPage } from '../catalog/versions.ts';
 import { systemView } from './web/systems.ts';
+import { readingFor } from '../store/acting.ts';
 
 /** The read fns other modules answer. */
 export type ForeignReadName = 'resource_list' | 'resource_read' | 'ctx_get' | 'model_limits';
@@ -118,11 +119,12 @@ export function hubReads(hub: HubServices): HubReads {
       return call;
     },
     fns_metrics: (data) => hub.metrics.fns.metrics(compact(data)),
-    sessions_list: (data, who) => (data.query === undefined ? chat.sessions.list(who.id, compact(data)) : lists.page('sessions', data.query, who)),
-    session_messages: async ({ session, ...page }, who) => {
+    // a person's chats and a chat's messages are read as them (`store/acting.ts`): plain reads, no hub work in them
+    sessions_list: (data, who) => (data.query === undefined ? readingFor(who, () => chat.sessions.list(who.id, compact(data))) : lists.page('sessions', data.query, who)),
+    session_messages: ({ session, ...page }, who) => readingFor(who, async () => {
       await visibleSession(hub, session, who);
       return chat.sessions.messages(session, who.id, compact(page));
-    },
+    }),
     systems_list: async (data, who) => {
       if (data.query !== undefined) { return (await lists.page('systems', data.query, who)).items; }
       const records = await someRows(store.table('systems'), { order: [['name', 'asc']] }, MAX_SYSTEMS);

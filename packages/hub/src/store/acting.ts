@@ -28,6 +28,11 @@ export function actingAs<T>(person: ActingPerson, work: () => T): T {
   return current.run({ actor: person.actor, ...(person.admin === true ? { admin: true } : {}) }, work);
 }
 
+/** Run a signed-in person's read (`UserView`-like: their id and role) as them. */
+export function readingFor<T>(user: { readonly id: ActorId; readonly role: string }, work: () => T): T {
+  return actingAs({ actor: user.id, admin: user.role === 'admin' }, work);
+}
+
 /** Run `work` as the hub (inside a person's read: the hub's own bookkeeping, which must see every row). */
 export function actingAsHub<T>(work: () => T): T {
   return current.getStore() === undefined ? work() : current.run(undefined, work);

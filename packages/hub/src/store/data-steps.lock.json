@@ -26,5 +26,9 @@
   "store.source-sync-spend": {
     "rev": 1,
     "fingerprint": "f2d7a1a39cc65761"
+  },
+  "store.context-scope": {
+    "rev": 1,
+    "fingerprint": "acf22fb35cdbc830"
   }
 }

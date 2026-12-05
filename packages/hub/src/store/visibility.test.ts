@@ -7,6 +7,7 @@ import { seesContextAs } from '../access/scope.ts';
 import { CONTEXT_COLUMNS } from '../query/columns.ts';
 import { ReadCountingStore, RecordingBus, testStore } from '../testing.ts';
 import { ACCESS_GENERATION, rebuildGroupTree } from './context-tree.ts';
+import { fillContextScope } from './derived.ts';
 import type { HubStore } from './index.ts';
 import { allRows } from './rows.ts';
 import { contextVisible } from './visibility.ts';
@@ -97,19 +98,31 @@ describe('who sees which context item, in SQL', () => {
       { ...contextRecord(QualifiedName.parse('hub/legacy')), group: 'shared' },
     ]);
     const all = await allRows(store.table('context'));
-    for (const actor of PEOPLE) {
-      for (const session of [undefined, SessionId.parse('ses_one')]) {
-        const scope = await access.scope(actor);
-        const viewer = scope.viewer;
-        if (viewer === undefined) throw new Error('the scope has no viewer');
-        const expected = all.filter((record) => seesContextAs(scope, record, session)).map((r) => r.name).sort();
-        const found = await store.lists.find({
-          table: 'context', fields: CONTEXT_COLUMNS, filters: [], sort: [], offset: 0, limit: 10_000, count: false,
-          conditions: [{ sql: (dialect) => contextVisible(dialect, { ...viewer, session }) }],
-        });
-        expect({ actor, session, names: found.items.map((r) => r.name).sort() }).toEqual({ actor, session, names: expected });
+    /** Every person's items by the SQL condition, against the per-item check. */
+    const check = async (columns: boolean): Promise<void> => {
+      for (const actor of PEOPLE) {
+        for (const session of [undefined, SessionId.parse('ses_one')]) {
+          const scope = await access.scope(actor);
+          const viewer = scope.viewer;
+          if (viewer === undefined) throw new Error('the scope has no viewer');
+          const expected = all.filter((record) => seesContextAs(scope, record, session)).map((r) => r.name).sort();
+          const found = await store.lists.find({
+            table: 'context', fields: CONTEXT_COLUMNS, filters: [], sort: [], offset: 0, limit: 10_000, count: false,
+            conditions: [{ sql: (dialect) => contextVisible(dialect, { ...viewer, session }) }],
+          });
+          expect({ actor, session, columns, names: found.items.map((r) => r.name).sort() }).toEqual({ actor, session, columns, names: expected });
+        }
       }
-    }
+    };
+    // read from the scope columns (every row written now has them), then from the JSON of rows written before them
+    await check(true);
+    await store.table('context').updateWhere({}, { originType: undefined, memoryAuthor: undefined, memoryTo: undefined, memoryFor: undefined });
+    expect(await store.table('context').count({ originType: { exists: true } })).toBe(0);
+    await check(false);
+    // the data step fills them again, and the rows read back as they were written
+    expect(await fillContextScope(store)).toBe(all.length);
+    expect(await store.table('context').count({ originType: { exists: true } })).toBe(all.length);
+    expect(await allRows(store.table('context'))).toEqual(all);
   });
 
   it('keeps the tree up to date as groups are written, moved and removed, the same as making it again', async () => {

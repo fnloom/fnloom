@@ -343,6 +343,15 @@ export const ContextRecord = z.object({
   wantsMetadata: z.boolean().optional(),
   wantsCheck: z.boolean().optional(),
   inReview: z.boolean().optional(),
+  /**
+   * Also worked out on every write and never read back: where the item came from (`origin.type`, `system` when it has
+   * none) and, for a memory, its author, who it is for (`scope.to`) and the person or chat that is (`scope.user`,
+   * `scope.session`). Columns so who sees an item is worked out without reading its JSON (`store/visibility.ts`).
+   */
+  originType: z.enum(['system', 'memory', 'resource']).optional(),
+  memoryAuthor: z.string().optional(),
+  memoryTo: z.enum(['session', 'user', 'everyone']).optional(),
+  memoryFor: z.string().optional(),
 });
 export type ContextRecord = z.infer<typeof ContextRecord>;
 

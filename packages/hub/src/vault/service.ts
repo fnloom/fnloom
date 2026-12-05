@@ -30,6 +30,7 @@ import type { HubStore } from '../store/index.ts';
 import type { PeopleRules } from '../access/people.ts';
 import { activeAdmins } from '../api/events.ts';
 import { allRows, rows } from '../store/rows.ts';
+import { actingAs } from '../store/acting.ts';
 import type { VaultEnv } from './env.ts';
 import type { VaultGuard } from './guard.ts';
 import { VaultRefused, type VaultAsker, type VaultDeclarer, type VaultFn, type VaultRead, type VaultService } from './index.ts';
@@ -258,7 +259,8 @@ export class StoreVaultService implements VaultService {
 
   async list(query: VaultListQuery, asker: VaultAsker): Promise<VaultList> {
     const { store } = this.#deps;
-    let entries = (await allRows(store.table('vaultEntries'))).filter((entry) => this.#visible(entry, asker));
+    // read for the asker (`store/acting.ts`): a database that keeps rows apart by person returns only theirs
+    let entries = (await actingAs({ actor: asker.actor, admin: asker.admin }, () => allRows(store.table('vaultEntries')))).filter((entry) => this.#visible(entry, asker));
     if (query.fn !== undefined) {
       const fn = query.fn;
       entries = entries.filter((entry) => entry.origin.fns.includes(fn));
