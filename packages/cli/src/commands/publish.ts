@@ -1,11 +1,12 @@
 /**
- * `fnloom system publish [dir] [--dry-run] [--token <token>]`: pack a system and publish it to the public marketplace.
+ * `fnloom system publish [dir] [--dry-run]`: pack a system and publish it to the public marketplace.
  * It first checks the package as the marketplace will (the package itself, and what its listing needs), so a dry run
  * says everything that would be refused without sending anything. The marketplace then checks it again, signs it and
  * lists it; hubs install it only with that signature.
  *
  * The token is a publisher token made on the marketplace's publish page after signing in with GitHub
- * (`--token`, or `FNLOOM_MARKETPLACE_TOKEN`). `FNLOOM_MARKETPLACE_SITE` points at another marketplace (a test one).
+ * (`FNLOOM_MARKETPLACE_TOKEN`; `--token` still works but warns, since a command line shows in the process list and
+ * the shell's history). `FNLOOM_MARKETPLACE_SITE` points at another marketplace (a test one).
  */
 import { resolve } from 'node:path';
 import { MARKETPLACE_CATEGORIES, type SystemPackageManifest } from '@fnloom/core';
@@ -60,7 +61,7 @@ const PublishAnswer = z.object({
 export const publishCommand = command({
   path: ['system', 'publish'],
   summary: 'Pack a system and publish it to the public marketplace (--dry-run: only check it).',
-  usage: '[dir] [--dry-run] [--token <publisher token>] [--skip-typecheck]',
+  usage: '[dir] [--dry-run] [--skip-typecheck] (the publisher token in FNLOOM_MARKETPLACE_TOKEN)',
   args: z.object({
     positionals: z.array(z.string()).max(1),
     values: z.object({ 'dry-run': z.boolean().default(false), token: z.string().optional(), 'skip-typecheck': z.boolean().default(false) }),
@@ -86,9 +87,11 @@ export const publishCommand = command({
       io.out.line(`${manifest.name} ${manifest.version} is ready to publish (${String(bytes.byteLength)} bytes)`);
       return 0;
     }
-    const token = values.token ?? io.env['FNLOOM_MARKETPLACE_TOKEN'];
+    // a token on the command line shows in the process list and the shell's history: the setting is the way to pass it
+    if (values.token !== undefined) io.out.warn('--token shows in the process list and your shell history: set FNLOOM_MARKETPLACE_TOKEN instead');
+    const token = io.env['FNLOOM_MARKETPLACE_TOKEN'] ?? values.token;
     if (token === undefined || token.trim() === '') {
-      io.out.warn('a publisher token is needed: sign in with GitHub on the marketplace\'s publish page, make a token, then pass --token or set FNLOOM_MARKETPLACE_TOKEN');
+      io.out.warn('a publisher token is needed: sign in with GitHub on the marketplace\'s publish page, make a token, then set FNLOOM_MARKETPLACE_TOKEN');
       return 1;
     }
     const site = (io.env['FNLOOM_MARKETPLACE_SITE'] ?? 'https://fnloom.com').replace(/\/+$/, '');
