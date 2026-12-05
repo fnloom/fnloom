@@ -442,13 +442,23 @@ export function encodePng(pixels: Uint8Array, width: number, height: number, row
   return Buffer.concat([signature, chunk('IHDR', header), chunk('IDAT', new Uint8Array(deflateSync(filtered))), chunk('IEND', new Uint8Array())]);
 }
 
-/** Each page's picture of a pdf (see the module note). Never throws: a pdf this can't read has no pictures. */
-export function pdfPictures(bytes: Uint8Array): PdfPictures {
+/**
+ * Each page's picture of a pdf (see the module note). Never throws: a pdf this can't read has no pictures. `onPage` is
+ * told after each page (its number and the page count), for a worker's progress.
+ */
+export function pdfPictures(bytes: Uint8Array, onPage?: (page: number, pages: number) => void): PdfPictures {
   try {
     const found = objects(bytes);
     const pages = pageDicts(found);
     const get = (value: Value | undefined): Dict | undefined => dictOf(value) ?? dictOf(found.get(refOf(value) ?? -1)?.value);
-    return { pages: pages.length, images: pages.map((page, i) => pictureOf(i + 1, imagesIn(get(page.get('Resources')), found), found)) };
+    return {
+      pages: pages.length,
+      images: pages.map((page, i) => {
+        const picture = pictureOf(i + 1, imagesIn(get(page.get('Resources')), found), found);
+        onPage?.(i + 1, pages.length);
+        return picture;
+      }),
+    };
   } catch {
     return { pages: 0, images: [] };
   }

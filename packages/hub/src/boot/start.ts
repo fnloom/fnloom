@@ -368,7 +368,10 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       web, link, mcp: { fetch: (request) => hub.mcp.endpoints.handle(request) }, health: { live: () => lc.isLive(), ready: () => lc.isReady() }, heartbeat: settings.httpEnv.FNLOOM_WS_HEARTBEAT,
       tokenMargin: settings.httpEnv.FNLOOM_WS_TOKEN_MARGIN, clock, log,
       maxMessage: { browser: settings.httpEnv.FNLOOM_WS_MAX_MESSAGE, link: settings.linkEnv.FNLOOM_MAX_FRAME }, linkGate: hub.link.gate,
+      // remote workers' sockets, and the pools' depth for an autoscaler
+      upgrades: hub.workers.upgrades,
       files: [
+        hub.workers.route,
         new ConnectCallbackRoute(() => hub.connections), ...api.signIns.routes(), new ClientBuildRoute({ content: api.content, lifecycle: () => hub.link.lifecycle }),
         new AuthorityRoute(() => api.https.authority(), api.https.host), new ExtensionBundleRoute(extensions.loaded), ...added.routes,
         new WebAppRoute(webDist(settings), api.identity, settings.hubEnv.FNLOOM_URL),

@@ -5,7 +5,9 @@
  * a web page read as markdown gets `hub/headings` and a spreadsheet read as tables gets `hub/tables`. The hub's
  * sectioners run here over that form's text; a system's run on that system.
  */
-import type { FormKind, QualifiedName, ResourceStat, ResourceUri, Section, SystemName } from '@fnloom/core';
+import { Section, type FormKind, type QualifiedName, type ResourceStat, type ResourceUri, type SystemName } from '@fnloom/core';
+import { z } from 'zod';
+import type { HubTasks } from '../workers/hub-tasks.ts';
 import type { Catalog } from '../catalog/index.ts';
 import { allRows } from '../store/rows.ts';
 import type { ResourceRouter } from '../link/index.ts';
@@ -23,6 +25,15 @@ function best<T>(candidates: readonly T[], score: (candidate: T) => number | und
   return found?.candidate;
 }
 
+/** Cutting big texts on the hub's workers (`hub/section`): texts of `minChars` and more go there. */
+export interface SectionOffload {
+  readonly tasks: () => Pick<HubTasks, 'run'> | undefined;
+  readonly minChars: number;
+}
+
+/** What `hub/section` answers. */
+const SectionOutput = z.object({ sections: z.array(Section) });
+
 /** Picks sectioners and cuts resources with them. */
 export class Sectioning {
   readonly #store: HubStore;
@@ -30,9 +41,15 @@ export class Sectioning {
   readonly #router: ResourceRouter;
   readonly #hub: ReadonlyMap<string, Sectioner>;
   readonly #shape: SectionShape;
+  readonly #offload: SectionOffload | undefined;
 
-  /** `shape`: how sections are shaped (`FNLOOM_SECTION_MIN_CHARS`, `FNLOOM_SECTION_MAX_CHARS`), the hub's and systems' alike. */
-  constructor(options: { store: HubStore; catalog: Catalog; router: ResourceRouter; hub?: readonly Sectioner[]; shape?: SectionShape }) {
+  /**
+   * `shape`: how sections are shaped (`FNLOOM_SECTION_MIN_CHARS`, `FNLOOM_SECTION_MAX_CHARS`), the hub's and systems'
+   * alike. `offload`: big texts are cut by the hub's sectioners on a worker.
+   */
+  constructor(options: { store: HubStore; catalog: Catalog; router: ResourceRouter; hub?: readonly Sectioner[]; shape?: SectionShape; offload?: SectionOffload }) {
+    // the hub's own sectioners only: a worker runs the same ones (`hub/section`)
+    this.#offload = options.hub === undefined ? options.offload : undefined;
     this.#store = options.store;
     this.#catalog = options.catalog;
     this.#router = options.router;
@@ -59,7 +76,16 @@ export class Sectioning {
    */
   async cut(sectioner: QualifiedName, uri: ResourceUri, input: SectionInput): Promise<Section[]> {
     const local = this.#hub.get(sectioner);
-    if (local !== undefined) return local.sections(input);
+    if (local !== undefined) {
+      const tasks = this.#offload === undefined || input.text.length < this.#offload.minChars ? undefined : this.#offload.tasks();
+      if (tasks === undefined) return local.sections(input);
+      const text = new TextEncoder().encode(input.text);
+      const version = input.version === undefined ? [] : [new TextEncoder().encode(JSON.stringify(input.version))];
+      const done = await tasks.run('hub/section', {
+        sectioner, minChars: this.#shape.minChars, maxChars: this.#shape.maxChars, stat: input.stat, ...(input.form === undefined ? {} : { form: input.form }),
+      }, { bytes: [text, ...version], priority: 'background', label: input.stat.name });
+      return SectionOutput.parse(done.output).sections;
+    }
     return shapeSections(await this.#router.sections(sectioner, uri, input.stat.version), input.text, this.#shape);
   }
 }

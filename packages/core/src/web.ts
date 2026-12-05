@@ -20,7 +20,7 @@ import { UpdateSettings, UpdatesView } from './update-control.ts';
 import { CapabilitiesView, ExtensionView } from './capabilities.ts';
 import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
-import { WorkersSetting, WorkersView } from './workers.ts';
+import { RemoteWorkerId, WorkerPoolName, WorkerTokenId, WorkerTokenInput, WorkerTokenMade, WorkersSetting, WorkersView } from './workers.ts';
 import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, ContentRef } from './resources.ts';
 import { ClientInfo, RunUpdate } from './run.ts';
 import { LlmFnSaved, LlmFnSpec, LlmFnTry, LlmFnTryArgs, RunTranscript } from './llm-fns.ts';
@@ -1108,13 +1108,27 @@ export const httpsSlice = mergeSpecs(
   }),
 );
 
-/** Workers (admins): the switch, the workers the launcher keeps, the work queue and how responsive the hub is. */
+/**
+ * Workers (admins): the switch, the workers (local and remote), the pools and their queues, dead letters, join tokens
+ * for remote workers, and how responsive the hub is.
+ */
 export const workersSlice = spec({
   endpoints: use(tel, hubAuth, adminOnly).group({
     /** The Workers page: the switch, the connected workers, the queue and the event loop's numbers. */
     workers: { body: z.object({}), response: WorkersView, ws: 'workers' },
-    /** Turn handing heavy work to workers on or off; off, the hub does it itself, as before. */
+    /** Turn handing heavy work to workers on or off; off, the hub does it itself, as before, and the local workers end. */
     setWorkers: { body: WorkersSetting, response: WorkersView, ws: 'setWorkers' },
+    /** Pause a pool (its queued tasks wait; a person waiting has theirs done in the hub) or let it run again. */
+    pauseWorkerPool: { body: z.object({ pool: WorkerPoolName, paused: z.boolean() }), response: WorkersView, ws: 'pauseWorkerPool' },
+    /** Try a dead letter again (queued afresh), or drop it. */
+    retryWorkerTask: { body: z.object({ id: z.string().min(1).max(64) }), response: WorkersView, ws: 'retryWorkerTask' },
+    dropWorkerTask: { body: z.object({ id: z.string().min(1).max(64) }), response: WorkersView, ws: 'dropWorkerTask' },
+    /** Make a join token for remote workers: the token is in the answer, once. */
+    addWorkerToken: { body: WorkerTokenInput, response: WorkerTokenMade, ws: 'addWorkerToken' },
+    /** Revoke a join token: no new worker joins with it, and workers connected with a reusable one are let go. */
+    revokeWorkerToken: { body: z.object({ id: WorkerTokenId }), response: WorkersView, ws: 'revokeWorkerToken' },
+    /** Remove a remote worker that joined: its key is no longer let in, and its connection is closed. */
+    removeRemoteWorker: { body: z.object({ id: RemoteWorkerId }), response: WorkersView, ws: 'removeRemoteWorker' },
   }),
 });
 

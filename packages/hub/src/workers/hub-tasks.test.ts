@@ -15,7 +15,7 @@ import { WorkerBroker } from './broker.ts';
 import { workersEnv } from './env.ts';
 import { HubTasks, TaskFailed } from './hub-tasks.ts';
 import { workerChannel } from './paths.ts';
-import { FrameReader, HubMessage, WORKER_PROTOCOL, writeFrame, type WorkerMessage } from './protocol.ts';
+import { FrameReader, HubMessage, WORKER_PROTOCOL, writeFrame, type WorkerSays } from './protocol.ts';
 import { HUB_TASKS, TASK_VERSION } from './tasks.ts';
 import { zip } from '../link/package/zip.ts';
 
@@ -47,8 +47,8 @@ type Behaviour = (task: Extract<HubMessage, { type: 'task' }>, blobs: Uint8Array
 const answer: Behaviour = async (task, blobs, socket) => {
   const def = HUB_TASKS.get(task.task);
   if (def === undefined) throw new Error(`no task ${task.task}`);
-  const made = await def.run(task.input, blobs, new AbortController().signal);
-  await writeFrame(socket, { type: 'result', lease: task.lease, output: made.output, mimes: made.blobs.map((blob) => blob.mime) } satisfies WorkerMessage, made.blobs.map((blob) => blob.bytes));
+  const made = await def.run(task.input, blobs, new AbortController().signal, () => undefined);
+  await writeFrame(socket, { type: 'result', lease: task.lease, output: made.output, mimes: made.blobs.map((blob) => blob.mime) } satisfies WorkerSays, made.blobs.map((blob) => blob.bytes));
 };
 
 /** A fake worker on a channel: it says hello and hands each task to `behaviour`. */
@@ -67,7 +67,7 @@ async function fakeWorker(channel: string, id: string, behaviour: Behaviour, pid
     socket.on('data', (chunk: Buffer) => { reader.push(chunk); });
     socket.on('error', reject);
     socket.on('connect', () => {
-      void writeFrame(socket, { type: 'hello', token: TOKEN, id, protocol: WORKER_PROTOCOL, version: TASK_VERSION, pid, tasks: [...HUB_TASKS.keys()], memoryMb: 50, done: 0, failed: 0 } satisfies WorkerMessage);
+      void writeFrame(socket, { type: 'hello', token: TOKEN, id, protocol: WORKER_PROTOCOL, version: TASK_VERSION, pid, tasks: [...HUB_TASKS.keys()], memoryMb: 50, done: 0, failed: 0 } satisfies WorkerSays);
     });
   });
   return seen;
@@ -209,7 +209,7 @@ describe('worker tasks', () => {
     const { tasks, channel } = await rig();
     // the worker says so as a worker does: a refusal it isn't worth trying again
     await fakeWorker(channel, 'local-1', async (task, _blobs, socket) => {
-      await writeFrame(socket, { type: 'fail', lease: task.lease, error: 'this is not a zip file', retry: false, kind: 'ZipError' } satisfies WorkerMessage);
+      await writeFrame(socket, { type: 'fail', lease: task.lease, error: 'this is not a zip file', retry: false, kind: 'ZipError' } satisfies WorkerSays);
     });
     const error = await tasks.run('hub/unzip', { maxBytes: 1_000 }, { bytes: [BYTES] }).catch((caught: unknown) => caught);
     expect(error).toMatchObject({ kind: 'ZipError', message: 'this is not a zip file' });
@@ -256,7 +256,7 @@ describe('worker tasks', () => {
     const refused = await new Promise<string>((resolve) => {
       const reader = new FrameReader((frame) => { const message = HubMessage.parse(frame.message); if (message.type === 'refused') resolve(message.reason); });
       socket.on('data', (chunk: Buffer) => { reader.push(chunk); });
-      socket.on('connect', () => { void writeFrame(socket, { type: 'hello', token: 'wrong', id: 'x', protocol: WORKER_PROTOCOL, version: TASK_VERSION, pid: 1, tasks: [], memoryMb: 1, done: 0, failed: 0 } satisfies WorkerMessage); });
+      socket.on('connect', () => { void writeFrame(socket, { type: 'hello', token: 'wrong', id: 'x', protocol: WORKER_PROTOCOL, version: TASK_VERSION, pid: 1, tasks: [], memoryMb: 1, done: 0, failed: 0 } satisfies WorkerSays); });
     });
     expect(refused).toBe('wrong token');
     expect(broker?.views()).toEqual([]);

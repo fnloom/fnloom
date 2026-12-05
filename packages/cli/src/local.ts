@@ -41,6 +41,9 @@ export const NOT_INSTALLABLE = new Set(['template']);
 /** The script `harness start` runs. */
 export const START_SCRIPT = join(FNLOOM_ROOT, 'scripts', 'start.ts');
 
+/** The script `harness worker` runs. */
+export const WORKER_SCRIPT = join(FNLOOM_ROOT, 'scripts', 'worker.ts');
+
 /** Where `harness start` keeps the admin account it made, inside the data folder. */
 export const ADMIN_FILE = 'admin.json';
 
@@ -104,6 +107,34 @@ export interface StartOptions {
   readonly root?: string | undefined;
   readonly systems?: string | undefined;
   readonly out: { line(text: string): void; warn(text: string): void };
+}
+
+/** How `harness worker` was asked to run. */
+export interface WorkerOptions {
+  readonly cwd: string;
+  readonly local?: boolean | undefined;
+  readonly hub?: string | undefined;
+  readonly join?: string | undefined;
+  readonly pool?: string | undefined;
+  readonly labels?: string | undefined;
+  readonly slots?: string | undefined;
+  readonly data?: string | undefined;
+  readonly port?: string | undefined;
+  readonly home?: string | undefined;
+  readonly ca?: string | undefined;
+  readonly healthPort?: string | undefined;
+  readonly id?: string | undefined;
+  readonly out: { line(text: string): void; warn(text: string): void };
+}
+
+/** What `scripts/worker.ts` exports. */
+export interface WorkerScript {
+  runWorkerCommand(options: WorkerOptions): Promise<number>;
+}
+
+/** Whether a loaded module is the worker script. */
+export function isWorkerScript(module: unknown): module is WorkerScript {
+  return typeof module === 'object' && module !== null && 'runWorkerCommand' in module && typeof module.runWorkerCommand === 'function';
 }
 
 /** What `scripts/start.ts` exports. */

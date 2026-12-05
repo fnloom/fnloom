@@ -6,7 +6,7 @@ import { scrubbedEnv } from '@fnloom/sdk/server';
 import { linesOf } from './commands/mcp.ts';
 import { NodeFiles } from './files.ts';
 import { cliSettings, connectHub, hubTarget, withSavedAdmin } from './hub.ts';
-import { dataFolder, isStartScript, readAdminFile, START_SCRIPT } from './local.ts';
+import { dataFolder, isStartScript, isWorkerScript, readAdminFile, START_SCRIPT, WORKER_SCRIPT } from './local.ts';
 
 /** The process's io: lines to stdout, warnings to stderr, settings from `.env` in `cwd` and the environment. */
 export function nodeIo(cwd: string, environment: Readonly<Record<string, string | undefined>>): CliIo {
@@ -28,6 +28,11 @@ export function nodeIo(cwd: string, environment: Readonly<Record<string, string 
       const script: unknown = await import(pathToFileURL(START_SCRIPT).href);
       if (!isStartScript(script)) { throw new Error(`${START_SCRIPT} does not export startHarness`); }
       return script.startHarness(options);
+    },
+    worker: async (options) => {
+      const script: unknown = await import(pathToFileURL(WORKER_SCRIPT).href);
+      if (!isWorkerScript(script)) { throw new Error(`${WORKER_SCRIPT} does not export runWorkerCommand`); }
+      return script.runWorkerCommand(options);
     },
   };
 }

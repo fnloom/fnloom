@@ -1,15 +1,17 @@
 <script setup lang="ts">
 /**
  * Admin › Workers: the hub's heavy work (converting files people add, the pictures of scanned PDF pages, packing
- * system zips) runs in worker processes the launcher keeps beside the hub, so one big file never holds every chat.
- * The page has the switch, the workers connected now, the work queue, and how responsive the hub has been (the delay
- * of its event loop, and the longest times something held it). It reloads every few seconds while open.
+ * system zips, hashing big files, cutting big texts into sections) runs in worker processes, so one big file never
+ * holds every chat. The launcher keeps some beside the hub; other machines can join as remote workers with a join
+ * token made here. The page has the switch, the workers connected now, each pool's queue (with pausing), the tasks that
+ * failed for good (with trying again), the join tokens, and how responsive the hub has been. It reloads every few
+ * seconds while open.
  */
-import type { WorkerView } from '@fnloom/core';
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import type { JoinedWorkerView, WorkerDeadLetter, WorkerPoolView, WorkerTokenMade, WorkerTokenView, WorkerView } from '@fnloom/core';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AppPage from '../../app/AppPage.vue';
 import { useStores } from '../../state/stores.ts';
-import { UiBadge, UiBanner, UiSwitch, fullTime, relativeTime, type Tone } from '../../ui/index.ts';
+import { UiBadge, UiBanner, UiButton, UiCodeBlock, UiDialog, UiInput, UiSwitch, fullTime, relativeTime, type Tone } from '../../ui/index.ts';
 import { useNow } from '../../ui/now.ts';
 import LoadState from '../components/LoadState.vue';
 
@@ -28,20 +30,24 @@ onBeforeUnmount(() => { clearInterval(timer); });
 
 const enabled = computed(() => view.value?.value.enabled === true);
 const off = computed(() => view.value?.mode === 'off');
+const local = computed(() => view.value?.workers.filter((worker) => worker.placement === 'local').length ?? 0);
 
 async function setEnabled(on: boolean): Promise<void> {
-  const result = await store.save({ enabled: on });
-  if (result.ok) { toasts.ok(on ? 'Heavy work goes to workers' : 'The hub does heavy work itself'); }
+  const result = await store.save({ ...view.value?.value, enabled: on });
+  if (result.ok) { toasts.ok(on ? 'Heavy work goes to workers' : 'The hub does heavy work itself; the workers on this machine stop'); }
 }
 
 const STATE: Record<WorkerView['state'], { readonly words: string; readonly tone: Tone }> = {
   idle: { words: 'Waiting', tone: 'neutral' },
   busy: { words: 'Working', tone: 'accent' },
-  stopping: { words: 'Stopping', tone: 'warn' },
+  stopping: { words: 'Stopping a task', tone: 'warn' },
+  draining: { words: 'Finishing up', tone: 'warn' },
+  parked: { words: 'Ending (switched off)', tone: 'neutral' },
 };
 
 /** Milliseconds as people read them. */
 function ms(value: number): string {
+  if (value >= 60_000) { return `${Math.round(value / 60_000)} min`; }
   return value >= 1_000 ? `${(value / 1_000).toFixed(1)} s` : `${Math.round(value)} ms`;
 }
 
@@ -53,10 +59,59 @@ const health = computed<{ readonly words: string; readonly tone: Tone } | undefi
   if (loop.minute.p99 >= 100) { return { words: 'Slow at times', tone: 'warn' }; }
   return { words: 'Responsive', tone: 'ok' };
 });
+
+async function setPaused(pool: WorkerPoolView, paused: boolean): Promise<void> {
+  const result = await store.pause(pool.name, paused);
+  if (result.ok) { toasts.ok(paused ? `The ${pool.name} pool is paused: its tasks wait` : `The ${pool.name} pool runs again`); }
+}
+
+async function retry(dead: WorkerDeadLetter): Promise<void> {
+  const result = await store.retry(dead.id);
+  if (result.ok) { toasts.ok('Queued to try again'); }
+}
+
+async function drop(dead: WorkerDeadLetter): Promise<void> {
+  const result = await store.drop(dead.id);
+  if (result.ok) { toasts.ok('Dropped'); }
+}
+
+// ─── Remote workers: join tokens ─────────────────────────────────────────────
+
+const adding = ref(false);
+const draft = ref({ name: '', pool: 'cpu', reusable: false });
+const made = ref<WorkerTokenMade | undefined>(undefined);
+
+function startAdding(): void {
+  draft.value = { name: '', pool: 'cpu', reusable: false };
+  made.value = undefined;
+  adding.value = true;
+}
+
+async function addToken(): Promise<void> {
+  const result = await store.addToken({ name: draft.value.name.trim(), pool: draft.value.pool.trim() || 'cpu', reusable: draft.value.reusable });
+  if (result.ok) { made.value = result.value; }
+}
+
+async function revoke(token: WorkerTokenView): Promise<void> {
+  const result = await store.revokeToken(token.id);
+  if (result.ok) { toasts.ok(`Revoked ${token.name}`); }
+}
+
+async function removeRemote(worker: JoinedWorkerView): Promise<void> {
+  const result = await store.removeRemote(worker.id);
+  if (result.ok) { toasts.ok(`Removed ${worker.name}`); }
+}
+
+/** What a token is for, in words. */
+function tokenWords(token: WorkerTokenView): string {
+  if (token.revokedAt !== undefined) { return 'Revoked'; }
+  if (token.reusable) { return 'Any number of machines'; }
+  return token.usedAt === undefined ? 'One machine, not joined yet' : 'One machine, joined';
+}
 </script>
 
 <template>
-  <AppPage title="Workers" description="Converting files people add, reading scanned pages and packing systems run in worker processes beside the hub, so one big file never holds everyone else.">
+  <AppPage title="Workers" description="Converting files people add, reading scanned pages and packing systems run in worker processes, here or on other machines, so one big file never holds everyone else.">
     <LoadState
       :loading="store.view.loading.value" :problem="store.view.problem.value" :ready="view !== undefined" :empty="false" @retry="store.load()"
     >
@@ -64,7 +119,7 @@ const health = computed<{ readonly words: string; readonly tone: Tone } | undefi
         <section class="card" data-testid="workers-switch">
           <UiSwitch
             :model-value="enabled" :disabled="store.saving.busy.value || off" label="Hand heavy work to workers"
-            description="On: the launcher's workers do the hub's heavy work, and the hub does it itself whenever no worker answers. Off: the hub does it all itself, as before."
+            description="On: workers do the hub's heavy work, and the hub does it itself whenever no worker answers. Off: the hub does it all itself, as before, and the workers on this machine stop."
             data-testid="workers-enabled" @update:model-value="setEnabled"
           />
           <UiBanner v-if="off" tone="neutral" data-testid="workers-off">
@@ -96,17 +151,85 @@ const health = computed<{ readonly words: string; readonly tone: Tone } | undefi
         <section class="card" aria-labelledby="workers-list" data-testid="workers-list">
           <header class="head">
             <h2 id="workers-list" class="title">Workers</h2>
-            <UiBadge>{{ view.workers.length }} of {{ view.local }} connected</UiBadge>
+            <UiBadge>{{ local }} of {{ view.local }} connected on this machine</UiBadge>
           </header>
           <ul v-if="view.workers.length > 0" class="rows">
             <li v-for="worker in view.workers" :key="`${worker.id}-${worker.pid}`" class="row" :data-testid="`worker-${worker.id}`">
-              <span class="what"><strong>{{ worker.id }}</strong> <span class="dim">process {{ worker.pid }}</span></span>
+              <span class="what">
+                <strong>{{ worker.name ?? worker.id }}</strong>
+                <span class="dim">{{ worker.placement === 'local' ? `on this machine, process ${worker.pid}` : `remote${worker.host === undefined ? '' : ` on ${worker.host}`}${worker.address === undefined ? '' : ` (${worker.address})`}` }}</span>
+              </span>
               <UiBadge :tone="STATE[worker.state].tone" dot :live="worker.state === 'busy'">{{ STATE[worker.state].words }}{{ worker.task === undefined ? '' : `: ${worker.task}` }}</UiBadge>
-              <UiBadge v-if="!worker.current" tone="warn">Runs {{ worker.version }}; gets no work until it restarts</UiBadge>
+              <UiBadge v-if="worker.slots > 1">{{ worker.running }} of {{ worker.slots }} at once</UiBadge>
+              <UiBadge v-for="pool in worker.pools.filter((one) => one !== 'cpu')" :key="pool" tone="accent">{{ pool }}</UiBadge>
+              <UiBadge v-if="!worker.current" tone="warn">Runs {{ worker.version }}; gets no work until it is updated</UiBadge>
               <span class="dim">{{ worker.done }} done, {{ worker.failed }} failed, {{ worker.memoryMb }} MB</span>
             </li>
           </ul>
-          <p v-else class="note">{{ off ? 'No workers: this hub does its work itself.' : 'No worker is connected now. The launcher starts them with the hub; until one connects, the hub does the work itself.' }}</p>
+          <p v-else class="note">{{ off ? 'No workers: this hub does its work itself.' : enabled ? 'No worker is connected now. The launcher starts them with the hub; until one connects, the hub does the work itself.' : 'Switched off: the hub does its work itself.' }}</p>
+        </section>
+
+        <section class="card" aria-labelledby="workers-pools" data-testid="workers-pools">
+          <h2 id="workers-pools" class="title">Pools</h2>
+          <p class="note">Each pool has its own queue. Pausing one keeps its tasks waiting (someone waiting on one has it done by the hub instead); nothing is lost.</p>
+          <ul class="rows">
+            <li v-for="pool in view.pools" :key="pool.name" class="row" :data-testid="`pool-${pool.name}`">
+              <span class="what"><strong>{{ pool.name }}</strong> <span class="dim">{{ pool.name === 'cpu' ? 'the hub’s own heavy work' : '' }}</span></span>
+              <UiBadge v-if="pool.paused" tone="warn" dot>Paused</UiBadge>
+              <span class="dim">{{ pool.queued }} waiting{{ pool.queued > 0 ? `, the oldest for ${ms(pool.oldestWaitMs)}` : '' }}; {{ pool.inFlight }} running; {{ pool.workers }} workers, {{ pool.used }} of {{ pool.slots }} busy</span>
+              <UiButton
+                size="sm" variant="ghost" :loading="store.saving.busy.value" :data-testid="`pool-${pool.name}-pause`"
+                @click="setPaused(pool, !pool.paused)"
+              >
+                {{ pool.paused ? 'Run again' : 'Pause' }}
+              </UiButton>
+            </li>
+          </ul>
+        </section>
+
+        <section class="card" aria-labelledby="workers-dead" data-testid="workers-dead">
+          <h2 id="workers-dead" class="title">Failed for good</h2>
+          <ul v-if="view.dead.length > 0" class="rows">
+            <li v-for="dead in view.dead" :key="dead.id" class="row" :data-testid="`dead-${dead.id}`">
+              <span class="what">
+                <strong>{{ dead.label ?? dead.task }}</strong> <span class="dim">{{ dead.label === undefined ? '' : dead.task }}, tried {{ dead.attempts }} {{ dead.attempts === 1 ? 'time' : 'times' }}</span>
+                <span class="error">{{ dead.error }}</span>
+              </span>
+              <time :title="fullTime(dead.at)">{{ relativeTime(dead.at, now) }}</time>
+              <UiButton
+                size="sm" variant="ghost" :disabled="!dead.retryable" :title="dead.retryable ? '' : 'Its file was only in the memory of the hub that asked; it can’t be tried again'"
+                :data-testid="`dead-${dead.id}-retry`" @click="retry(dead)"
+              >
+                Try again
+              </UiButton>
+              <UiButton size="sm" variant="ghost" :data-testid="`dead-${dead.id}-drop`" @click="drop(dead)">Drop</UiButton>
+            </li>
+          </ul>
+          <p v-else class="note">Nothing has failed for good. A task is tried again on another worker before it lands here.</p>
+        </section>
+
+        <section class="card" aria-labelledby="workers-remote" data-testid="workers-remote">
+          <header class="head">
+            <h2 id="workers-remote" class="title">Other machines</h2>
+            <UiButton v-if="view.remote.on" size="sm" variant="primary" icon="plus" data-testid="workers-add-token" @click="startAdding">Add a worker</UiButton>
+          </header>
+          <p v-if="view.remote.on" class="note">Another machine (a desktop with a GPU, a spare box) can do this hub's heavy work. Make a join token here and run the command it comes with on that machine.</p>
+          <UiBanner v-else tone="neutral" data-testid="workers-remote-off">This hub takes no remote workers (FNLOOM_WORKERS_REMOTE=off, or FNLOOM_WORKERS=off).</UiBanner>
+          <ul v-if="view.remote.workers.length > 0" class="rows" data-testid="workers-joined">
+            <li v-for="worker in view.remote.workers" :key="worker.id" class="row" :data-testid="`joined-${worker.id}`">
+              <span class="what"><strong>{{ worker.name }}</strong> <span class="dim">{{ worker.pool }} pool, key {{ worker.fingerprint }}, joined {{ relativeTime(worker.joinedAt, now) }}</span></span>
+              <UiBadge v-if="worker.revokedAt !== undefined" tone="neutral">Removed</UiBadge>
+              <UiBadge v-else :tone="worker.connected ? 'ok' : 'neutral'" dot>{{ worker.connected ? 'Connected' : 'Not connected' }}</UiBadge>
+              <UiButton v-if="worker.revokedAt === undefined" size="sm" variant="ghost" :data-testid="`joined-${worker.id}-remove`" @click="removeRemote(worker)">Remove</UiButton>
+            </li>
+          </ul>
+          <h3 v-if="view.remote.tokens.length > 0" class="subtitle">Join tokens</h3>
+          <ul v-if="view.remote.tokens.length > 0" class="rows" data-testid="workers-tokens">
+            <li v-for="token in view.remote.tokens" :key="token.id" class="row" :data-testid="`token-${token.id}`">
+              <span class="what"><strong>{{ token.name }}</strong> <span class="dim">{{ token.pool }} pool, {{ tokenWords(token) }}</span></span>
+              <UiButton v-if="!token.fromSettings && token.revokedAt === undefined" size="sm" variant="ghost" :data-testid="`token-${token.id}-revoke`" @click="revoke(token)">Revoke</UiButton>
+            </li>
+          </ul>
         </section>
 
         <section class="card" aria-labelledby="workers-queue" data-testid="workers-queue">
@@ -117,6 +240,7 @@ const health = computed<{ readonly words: string; readonly tone: Tone } | undefi
             <div><dt>Done by workers</dt><dd>{{ view.tasks.onWorkers }}</dd></div>
             <div><dt>Done by the hub</dt><dd>{{ view.tasks.inHub }}</dd></div>
             <div><dt>Tried again</dt><dd>{{ view.tasks.retried }}</dd></div>
+            <div><dt>Carried on after a restart</dt><dd>{{ view.tasks.resumed }}</dd></div>
             <div><dt>Failed</dt><dd>{{ view.tasks.failed }}</dd></div>
             <div><dt>Cancelled</dt><dd>{{ view.tasks.cancelled }}</dd></div>
             <div><dt>Late results refused</dt><dd>{{ view.tasks.refused }}</dd></div>
@@ -125,6 +249,24 @@ const health = computed<{ readonly words: string; readonly tone: Tone } | undefi
         </section>
       </template>
     </LoadState>
+
+    <UiDialog v-model:open="adding" :title="made === undefined ? 'Add a worker' : 'Join token made'" description="A worker on another machine does this hub's heavy work. It can read only the inputs of the tasks it is given." width="560px">
+      <div v-if="made === undefined" class="form" data-testid="workers-token-form">
+        <UiInput v-model="draft.name" label="Name" placeholder="Desk GPU" required hint="Shown on this page for the workers that join with it." data-testid="workers-token-name" />
+        <UiInput v-model="draft.pool" label="Pool" placeholder="cpu" hint="cpu: the hub's own heavy work. Another name keeps these workers for work sent to that pool." data-testid="workers-token-pool" />
+        <UiSwitch v-model="draft.reusable" label="For many machines" description="Off: one machine joins with it once, and proves itself with a key it keeps from then on. On: any number of machines join with it (a cluster's workers); keep it secret, and revoke it to let them all go." data-testid="workers-token-reusable" />
+      </div>
+      <div v-else class="form" data-testid="workers-token-made">
+        <UiBanner tone="warn">Copy it now: the token is shown only once.</UiBanner>
+        <p class="note">On the other machine, run:</p>
+        <UiCodeBlock :code="made.command" language="sh" wrap data-testid="workers-token-command" />
+      </div>
+      <template #footer>
+        <UiButton v-if="made === undefined" variant="ghost" @click="adding = false">Cancel</UiButton>
+        <UiButton v-if="made === undefined" variant="primary" :disabled="draft.name.trim() === ''" :loading="store.saving.busy.value" data-testid="workers-token-save" @click="addToken">Make token</UiButton>
+        <UiButton v-else variant="primary" @click="adding = false">Done</UiButton>
+      </template>
+    </UiDialog>
   </AppPage>
 </template>
 
@@ -139,6 +281,8 @@ const health = computed<{ readonly words: string; readonly tone: Tone } | undefi
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .rows { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.what { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.what { display: grid; flex: 1 1 12rem; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
 .dim { color: var(--text-dim); font-size: var(--text-sm); }
+.error { color: var(--danger, var(--text-dim)); font-size: var(--text-sm); }
+.form { display: grid; gap: var(--space-3); }
 </style>

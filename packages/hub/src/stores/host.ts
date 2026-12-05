@@ -25,7 +25,17 @@ import {
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { z } from 'zod';
+import { during } from '../metrics/loop.ts';
+import { VectorReader } from '../store/vector-thread.ts';
 import { statementProblem } from './guard.ts';
+
+/** A read that searches vectors: a `vec0` KNN (`match` on an embedding) or a distance function, and nothing that writes. */
+export function isVectorSearch(sql: string): boolean {
+  const text = sql.trim().toLowerCase();
+  const reads = text.startsWith('select') || text.startsWith('with');
+  const searches = /\bmatch\b/.test(text) || /\bvec_distance_(l2|cosine|hamming)\s*\(/.test(text);
+  return reads && searches && !/\b(insert|update|delete|replace|create|drop|alter|attach|pragma)\b/.test(text);
+}
 
 /** What the host is built with. */
 export interface StoreHostOptions {
@@ -42,6 +52,11 @@ export interface StoreHostOptions {
   readonly leaseMax?: number;
   /** How many snapshots of each store are kept. */
   readonly snapshots?: number;
+  /**
+   * Run a store's vector searches (KNN over its `vec0` tables) on a read-only connection in a thread of their own
+   * (`FNLOOM_VECTOR_THREAD`), so a big search never holds the hub. Default on.
+   */
+  readonly vectorThread?: boolean;
 }
 
 /** A store's file and its snapshots, for the Storage panel. */
@@ -67,6 +82,8 @@ interface OpenStore {
   /** The statement or lease that has the file now, which the next one waits for. */
   turn: Promise<void>;
   lease: Lease | undefined;
+  /** Its vector searches' thread, once one ran. */
+  reader: VectorReader | undefined;
 }
 
 /** The time as a snapshot's name (sorts oldest first), with a few random letters to keep it unique. */
@@ -111,7 +128,7 @@ export class SystemStoreHost {
     if (!this.#open.has(key)) {
       const file = this.fileOf(ref);
       await mkdir(join(this.#options.dir, ref.system), { recursive: true });
-      this.#open.set(key, { ref, database: this.#connect(file), turn: Promise.resolve(), lease: undefined });
+      this.#open.set(key, { ref, database: this.#connect(file), turn: Promise.resolve(), lease: undefined, reader: undefined });
       this.#options.log.info('stores.opened', { system: ref.system, instance: ref.instance });
     }
     return { bytes: await this.#bytes(this.fileOf(ref)) };
@@ -125,6 +142,7 @@ export class SystemStoreHost {
     this.#open.delete(key);
     if (store.lease !== undefined) { this.#lapse(store, store.lease, 'closed'); }
     await store.turn.catch(() => undefined);
+    await store.reader?.close();
     store.database.close();
     this.#options.log.info('stores.closed', { system: ref.system, instance: ref.instance });
   }
@@ -241,6 +259,20 @@ export class SystemStoreHost {
       this.#renew(store, lease);
       return this.#execute(store, statement);
     }
+    // a vector search outside a transaction reads what is committed, on its own thread, beside the file's writer
+    if (this.#options.vectorThread !== false && isVectorSearch(statement.sql) && store.lease === undefined) {
+      const reader = store.reader ?? new VectorReader({ file: this.fileOf(ref), log: this.#options.log });
+      store.reader = reader;
+      if (reader.working()) {
+        try {
+          const rows = await during('store vector search', () => reader.all({ sql: statement.sql, parameters: statement.params.map(cellValue) }));
+          return { rows: rows.map(encodeRow) };
+        } catch (error) {
+          if (!reader.working()) this.#options.log.warn('stores.vectors.thread.off', { system: ref.system, instance: ref.instance });
+          else throw reject(400, 'STATEMENT_FAILED', error instanceof Error ? error.message : String(error));
+        }
+      }
+    }
     return this.#exclusive(store, () => this.#execute(store, statement));
   }
 
@@ -303,6 +335,9 @@ export class SystemStoreHost {
       // the copy is made beside the file first, so a failed copy leaves the live file as it was, and open
       const staged = `${file}.restoring`;
       await copyFile(from, staged);
+      // the search thread reads the old file: it goes too (the next search starts another)
+      await store.reader?.close();
+      store.reader = undefined;
       store.database.close();
       try {
         await rm(`${file}-wal`, { force: true });

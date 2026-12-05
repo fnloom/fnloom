@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import type { CliFiles } from './files.ts';
 import type { CliSettings, HubSession } from './hub.ts';
-import type { StartOptions } from './local.ts';
+import type { StartOptions, WorkerOptions } from './local.ts';
 import type { SystemBuilder, SystemTestRunner } from '@fnloom/build';
 
 /** Where a command's output goes. */
@@ -40,6 +40,8 @@ export interface CliIo {
   hub(options: HubOptions): Promise<HubSession>;
   /** Start the hub and the default systems on this machine (`harness start`); resolves with the exit code once they are up. */
   start(options: StartOptions): Promise<number>;
+  /** Run a worker here until Ctrl+C (`harness worker`); resolves with the exit code. */
+  worker(options: WorkerOptions): Promise<number>;
 }
 
 /** The options every command that talks to a hub takes. */

@@ -11,7 +11,7 @@ import { sha256 } from '@fnloom/hub/package';
 import type { CliIo } from './command.ts';
 import { summaryOfManifest, type ContractSummary, type SystemBuilder, type SystemTestRunner, type TestRunOptions } from '@fnloom/build';
 import type { CliFiles, FileStat } from './files.ts';
-import type { StartOptions } from './local.ts';
+import type { StartOptions, WorkerOptions } from './local.ts';
 import { linesOf } from './commands/mcp.ts';
 import { cliEnv, type HubSession } from './hub.ts';
 
@@ -174,6 +174,8 @@ export interface TestIo extends CliIo {
   readonly tests: FakeTests;
   /** What `harness start` was asked, in order. */
   readonly started: Array<Omit<StartOptions, 'out'>>;
+  /** What `harness worker` was asked, in order. */
+  readonly workers: Array<Omit<WorkerOptions, 'out'>>;
 }
 
 /** A test runner that answers with a set report and records each folder it was asked to test. */
@@ -197,9 +199,11 @@ export function testIo(options: { hub?: FakeHub; cwd?: string; stdin?: readonly 
   const settings = { ...cliEnv.parse(), fromFile: new Set<never>() };
   const built = new FakeBuilder(memory);
   const started: Array<Omit<StartOptions, 'out'>> = [];
+  const workers: Array<Omit<WorkerOptions, 'out'>> = [];
   return {
-    lines, warnings, memory, built, builder: built, tests: new FakeTests(), started,
+    lines, warnings, memory, built, builder: built, tests: new FakeTests(), started, workers,
     start: ({ out: _out, ...options }) => { started.push(options); return Promise.resolve(0); },
+    worker: ({ out: _out, ...options }) => { workers.push(options); return Promise.resolve(0); },
     out: { line: (text) => { lines.push(text); }, warn: (text) => { warnings.push(text); } },
     files: memory,
     env: options.env ?? {},

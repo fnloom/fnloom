@@ -1,6 +1,6 @@
 /**
- * Workers over the web API (admins): the Workers page (the switch, the workers the launcher keeps, the queue and how
- * responsive the hub is) and the switch itself.
+ * Workers over the web API (admins): the Workers page (the switch, the workers connected, the pools and their queues,
+ * dead letters, the remote workers' join tokens, and how responsive the hub is), and what an admin does there.
  */
 import { plugin } from '@ayepi/plugin';
 import { workersSlice } from '@fnloom/core';
@@ -14,5 +14,11 @@ export function workersPlugin(hub: HubServices, systems: ReturnType<typeof syste
     .handlers((): FullHandlers<typeof workersSlice> => ({
       workers: () => hub.workers.view(),
       setWorkers: ({ data, user }) => hub.workers.set(data, user.id),
+      pauseWorkerPool: ({ data, user }) => hub.workers.pause(data.pool, data.paused, user.id),
+      retryWorkerTask: ({ data }) => hub.workers.retry(data.id),
+      dropWorkerTask: ({ data }) => hub.workers.drop(data.id),
+      addWorkerToken: ({ data, user }) => hub.workers.remote.add(data, user.id),
+      revokeWorkerToken: async ({ data, user }) => { await hub.workers.remote.revoke(data.id, user.id); return hub.workers.view(); },
+      removeRemoteWorker: async ({ data, user }) => { await hub.workers.remote.remove(data.id, user.id); return hub.workers.view(); },
     }));
 }

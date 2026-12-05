@@ -131,6 +131,12 @@ export function adminApi(hub: Hub) {
     // the hub's workers: the switch, the pool, the queue and the event loop
     workers: hub.caller('workers', { lastOnly: true }),
     setWorkers: hub.caller('setWorkers'),
+    pauseWorkerPool: hub.caller('pauseWorkerPool'),
+    retryWorkerTask: hub.caller('retryWorkerTask'),
+    dropWorkerTask: hub.caller('dropWorkerTask'),
+    addWorkerToken: hub.caller('addWorkerToken'),
+    revokeWorkerToken: hub.caller('revokeWorkerToken'),
+    removeRemoteWorker: hub.caller('removeRemoteWorker'),
     // where the index embeds pictures: off, the text model's space, or a model of their own
     imageEmbedding: hub.caller('imageEmbedding', { dedupe: true }),
     setImageEmbedding: hub.caller('setImageEmbedding'),

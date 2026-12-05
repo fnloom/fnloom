@@ -97,6 +97,11 @@ export interface ContentStore {
    * none were. Absent on a store that can't delete.
    */
   remove?(hash: string): Promise<boolean>;
+  /**
+   * Hash big bytes somewhere else (the hub's workers): `hash` answers a hash, or undefined to hash here as before.
+   * Absent on a store that always hashes itself.
+   */
+  useHasher?(hash: (bytes: Uint8Array) => Promise<string | undefined>): void;
 }
 
 /** Web push (VAPID): sends a notification to a user's subscribed browsers. Subscriptions the browser dropped are removed. */
