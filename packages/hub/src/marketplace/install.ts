@@ -88,7 +88,7 @@ export class MarketplaceInstaller {
     const { marketplace } = this.#deps;
     const found = await marketplace.search({ text, limit }, signal);
     const listings: MarketplaceListingView[] = await Promise.all(found.listings.map(async (listing) => {
-      const installed = await this.#deps.installedVersion({ system: listing.name as SystemName, instance: MAIN_INSTANCE });
+      const installed = await this.#deps.installedVersion({ system: listing.name, instance: MAIN_INSTANCE });
       const version = versionOf(listing);
       const blocked = listing.capability !== undefined && !marketplace.has(listing.capability) ? 'locked' as const
         : listing.install.type === 'npm' || listing.install.type === 'git' ? 'source-only' as const
@@ -122,7 +122,7 @@ export class MarketplaceInstaller {
       ({ listing, source: from } = bundled);
     }
     const bytes = await this.#bytes(from, listing, signal);
-    const version = await this.#sameSystem(bytes, listing);
+    const version = this.#sameSystem(bytes, listing);
     const zip = await this.#deps.put(bytes, 'application/zip');
     const ref = await this.#deps.installZip({ zip, ...(request.instance === undefined ? {} : { instance: request.instance }), by });
     log.info('marketplace.installed', { source: from.name, system: ref.system, instance: ref.instance, version, by });
@@ -182,7 +182,7 @@ export class MarketplaceInstaller {
   }
 
   /** The package's `system.json` must name the listed system and version; its version is returned. */
-  async #sameSystem(bytes: Uint8Array, listing: SourcedListing): Promise<string> {
+  #sameSystem(bytes: Uint8Array, listing: SourcedListing): string {
     let manifest;
     try {
       ({ manifest } = readPackage(unzip(bytes, this.#deps.maxUnpacked)));

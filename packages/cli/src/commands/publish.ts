@@ -98,7 +98,7 @@ export const publishCommand = command({
       response = await get(`${site}/api/publisher/packages`, {
         method: 'POST',
         headers: { 'content-type': 'application/zip', authorization: `Bearer ${token.trim()}` },
-        body: bytes as Uint8Array<ArrayBuffer>,
+        body: new Uint8Array(bytes),
       });
     } catch (error) {
       io.out.warn(`couldn't reach the marketplace at ${site}: ${error instanceof Error ? error.message : String(error)}`);

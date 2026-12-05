@@ -65,7 +65,7 @@ describe('marketplace', () => {
     const index = { systems: [{ name: 'notes', description: 'Keep notes', install: { type: 'npm', spec: 'notes-system@1.0.0' } }] };
     let fetched = 0;
     const asked: string[] = [];
-    const source = publicMarketplaceSource({ url: 'https://index.example/hub/v1/', fetch: (input) => { fetched += 1; asked.push(String(input)); return Promise.resolve(Response.json(index)); } });
+    const source = publicMarketplaceSource({ url: 'https://index.example/hub/v1/', fetch: (input) => { fetched += 1; asked.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url); return Promise.resolve(Response.json(index)); } });
     const market = new Marketplace([source, { name: 'private', capability: 'marketplace.private', search: () => Promise.resolve([]) }], (name) => personalCapabilities().has(name));
     expect(market.sources().map((one) => one.name)).toEqual(['public']);
     const found = await market.search({ text: 'notes', limit: 5 });

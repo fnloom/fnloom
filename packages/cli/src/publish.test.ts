@@ -52,7 +52,8 @@ describe('system publish', () => {
       () => Response.json({ name: 'notes', version: '1.2.0', status: 'listed', sha256: 'a'.repeat(64), problems: [] }));
     expect(await runCli(['system', 'publish', 'notes'], io)).toBe(0);
     expect(requests).toHaveLength(1);
-    const sent = requests[0]!;
+    const sent = requests.at(0);
+    if (sent === undefined) throw new Error('nothing was sent');
     expect(sent.url).toBe('https://market.example/api/publisher/packages');
     expect(sent.headers.get('authorization')).toBe('Bearer fmp_secret');
     expect(sent.headers.get('content-type')).toBe('application/zip');
@@ -70,7 +71,8 @@ describe('system publish', () => {
 
 describe('the listing check', () => {
   it('refuses an oversized package and a missing or wrong icon, and notes what the listing lacks', () => {
-    const bare: SystemPackageManifest = { ...MANIFEST, title: undefined, categories: undefined, homepage: undefined, icon: 'marketplace/icon.gif' } as unknown as SystemPackageManifest;
+    const { title: _title, categories: _categories, homepage: _homepage, ...rest } = MANIFEST;
+    const bare: SystemPackageManifest = { ...rest, icon: 'marketplace/icon.gif' };
     const check = checkListing(bare, [{ path: 'marketplace/icon.gif', bytes: new Uint8Array(4) }], MARKETPLACE_MAX_PACKAGE + 1);
     expect(check.problems).toEqual([expect.stringMatching(/takes at most/), 'the icon must be a .png or .svg file']);
     expect(check.notes).toHaveLength(4);
