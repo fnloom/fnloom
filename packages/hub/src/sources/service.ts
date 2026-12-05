@@ -734,27 +734,32 @@ export class ContextSources {
     const out: SourceFileRecord[] = [];
     const dropping: SourceFileRecord[] = [];
     // folders decided out (by anyone) rule out what is under them without asking
-    const outDirs = (await allRows(table, { where: { source: source.id, decision: 'excluded' } })).filter((row) => row.dir);
+    const outDirs = await allRows(table, { where: { source: source.id, decision: 'excluded', dir: true } });
     let goneCount = 0;
     let goneRemoved = 0;
     let renamed = 0;
     for (const file of listed) {
       const path = normalSourcePath(file.path);
-      if (path === undefined) continue;
       if (file.gone === true) {
-        // an incremental listing's removal: the file (or a folder and all under it) went away at the source
+        // an incremental listing's removal: the file (or a folder and all under it) went away at the source; one with no
+        // usable path (a delete the service names only by its id) goes by its id alone
+        if (path === undefined && file.externalId === undefined) continue;
         const went = await this.#gone(source, file.externalId, path);
         goneCount += went.gone;
         goneRemoved += went.removed;
         continue;
       }
+      if (path === undefined) continue;
       counts.listed = (counts.listed ?? 0) + 1;
       let existing = await table.get({ source: source.id, path });
-      if (existing === undefined && file.externalId !== undefined && incremental) {
-        // an incremental listing's file with the service's id at a new path: the same file, renamed or moved; it keeps its
-        // decision, content and items (a full listing finds renames by content once listing is done: ids like git blob
-        // ids are shared by files with the same bytes, so they only name one file in a change feed)
-        const [was] = await allRows(table, { where: { source: source.id, externalId: file.externalId } });
+      if (existing === undefined && incremental && file.renamed === true) {
+        // an incremental listing's file the service says was renamed or moved: the file it had at `renamedFrom` (else the
+        // one with its id) keeps its decision, content and items. Only a marked file: ids like git blob ids are shared by
+        // copies, so a new file with a known id may be a copy (a full listing finds renames by content once it is done)
+        const from = file.renamedFrom === undefined ? undefined : normalSourcePath(file.renamedFrom);
+        const [was] = file.renamedFrom !== undefined
+          ? (from === undefined ? [] : [await table.get({ source: source.id, path: from })].filter((row) => row !== undefined))
+          : file.externalId === undefined ? [] : await allRows(table, { where: { source: source.id, externalId: file.externalId } });
         if (was !== undefined && was.path !== path) {
           existing = { ...was, path, reason: `${was.reason ?? ''} Renamed from ${was.path}.`.trim() };
           await table.remove(was);
@@ -830,12 +835,14 @@ export class ContextSources {
    * A file an incremental listing says went away (by its path, else the service's id; a folder takes everything under
    * it): marked gone, and its context and content removed, as a full listing that missed it would.
    */
-  async #gone(source: ContextSourceRecord, externalId: string | undefined, path: string): Promise<{ gone: number; removed: number }> {
+  async #gone(source: ContextSourceRecord, externalId: string | undefined, path: string | undefined): Promise<{ gone: number; removed: number }> {
     const table = this.#deps.store.table('sourceFiles');
     // the path first (ids like git blob ids can name several files with the same bytes), else the service's id
-    const top = await table.get({ source: source.id, path }) ?? (externalId === undefined ? undefined : (await allRows(table, { where: { source: source.id, externalId } }))[0]);
+    const top = (path === undefined ? undefined : await table.get({ source: source.id, path })) ?? (externalId === undefined ? undefined : (await allRows(table, { where: { source: source.id, externalId } }))[0]);
+    // the folder whose contents go too: a found folder's own path, else the path sent; never an empty one (it would be
+    // under every path)
     const at = top?.path ?? path;
-    const under = top?.dir === true || top === undefined ? (await allRows(table, { where: { source: source.id } })).filter((row) => underDir(row.path, at)) : [];
+    const under = at !== undefined && at !== '' && (top?.dir === true || top === undefined) ? (await allRows(table, { where: { source: source.id } })).filter((row) => underDir(row.path, at)) : [];
     const rows = [...(top === undefined ? [] : [top]), ...under.filter((row) => row.path !== top?.path)].filter((row) => row.goneAt === undefined);
     const now = this.#deps.clock();
     let removed = 0;
@@ -857,27 +864,37 @@ export class ContextSources {
    */
   async #finishListing(source: ContextSourceRecord, sync: SourceSyncRecord): Promise<SourceSyncRecord> {
     const table = this.#deps.store.table('sourceFiles');
-    const all = await allRows(table, { where: { source: source.id } });
-    const unseen = all.filter((row) => row.seen < sync.number && row.goneAt === undefined);
-    const fresh = all.filter((row) => row.found === sync.number && !row.dir && row.hash !== undefined);
+    // one pass over the ledger, a page at a time, keeping only the rows this sync didn't see and its new files by hash
+    // (each old file then finds its match at once, however many files the source has)
+    const unseen: SourceFileRecord[] = [];
+    const fresh = new Map<string, SourceFileRecord[]>();
+    for await (const row of rows(table, { where: { source: source.id } })) {
+      if (row.seen < sync.number && row.goneAt === undefined) unseen.push(row);
+      if (row.found === sync.number && !row.dir && row.hash !== undefined && !byPerson(row.decidedBy)) {
+        const same = fresh.get(row.hash);
+        if (same === undefined) fresh.set(row.hash, [row]);
+        else same.push(row);
+      }
+    }
     let renamed = 0;
-    const moved = new Set<string>();
+    /** The old paths that moved: not gone. */
+    const movedFrom = new Set<string>();
     for (const old of unseen) {
       if (old.dir || old.hash === undefined || (old.decision !== 'included' && old.decision !== 'excluded')) continue;
-      const match = fresh.find((row) => row.hash === old.hash && !moved.has(row.path) && !byPerson(row.decidedBy));
+      // each new file takes one old one
+      const match = fresh.get(old.hash)?.shift();
       if (match === undefined) continue;
-      moved.add(match.path);
+      movedFrom.add(old.path);
       // the new path takes the old row's decision, content and items; its resource keeps its address, under the new name
       await table.put({ ...old, path: match.path, size: match.size, ...(match.modified === undefined ? {} : { modified: match.modified }), seen: sync.number, seenAt: match.seenAt, reason: `${old.reason ?? ''} Renamed from ${old.path}.`.trim() });
       await table.remove(old);
       if (old.resource !== undefined) await this.#deps.library().rename(old.resource, match.path.slice(match.path.lastIndexOf('/') + 1), { actor: source.owner }).catch(() => undefined);
       renamed += 1;
     }
-    const gone = unseen.filter((row) => !(row.hash !== undefined && fresh.some((one) => one.hash === row.hash && moved.has(one.path))));
+    const gone = unseen.filter((row) => !movedFrom.has(row.path));
     let removed = 0;
     const now = this.#deps.clock();
     for (const row of gone) {
-      if (moved.has(row.path)) continue;
       const still = await table.get({ source: source.id, path: row.path });
       if (still === undefined) continue;
       const { import: importing, ...rest } = still;

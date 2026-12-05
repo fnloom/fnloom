@@ -666,8 +666,10 @@ drive.implement({ sources: { 'google-drive': { list, read, choices, watch } } })
 ```
 
 - `list` answers a page of files (`next` while there are more); with the source's `cursor`, only the changes
-  (`incremental`), including removals (`gone: true`; a folder takes everything under it) and renames (a known
-  `externalId` at a new path). The last page gives the new `cursor`. A file may carry its `sharing` at the service.
+  (`incremental`), including removals (`gone: true`; a folder takes everything under it; one with no path goes by its
+  `externalId`) and renames (`renamed: true`, with `renamedFrom` when the old path is known, else matched by
+  `externalId`; an unmarked file with a known id is a new file, since ids like git blob ids are shared by copies).
+  The last page gives the new `cursor`. A file may carry its `sharing` at the service.
 - `read` gives one file's bytes, at most `maxBytes`; the hub also stops a sync past its total (`maxTotalBytes`).
 - `choices` gives the values of a `pick` location field, one level of a tree at a time (`parent`, `more`).
 - `watch` (a kind with `live`) watches the service's change feed, calls `ctx.changed()`, and asks `ctx.token()` for a
