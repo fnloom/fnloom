@@ -6,7 +6,8 @@
  */
 import { spec } from '@ayepi/core';
 import { plugin } from '@ayepi/plugin';
-import { hubLinkSpec } from '@fnloom/core';
+import { reject } from '@ayepi/core';
+import { hubLinkSpec, type InstanceRef, type LinkSession } from '@fnloom/core';
 import type { StoreMoves } from './moves.ts';
 import type { SystemStores } from './service.ts';
 
@@ -22,16 +23,29 @@ export const STORES_LINK_SPEC = spec({
   },
 });
 
+/** The store an instance may change: its own; a worker replica (which only reads) is refused. */
+function writer(s: SystemStores, link: LinkSession): InstanceRef {
+  if (s.reader(link)) throw reject(403, 'STORE_READ_ONLY', 'A worker replica only reads its instance\'s store: no transactions, snapshots or restores.');
+  return s.onHub(link);
+}
+
 /** The stores' link plugin, over the stores and moves services (looked up when a call comes). */
 export function storesLinkPlugin(stores: () => SystemStores, moves: () => StoreMoves) {
   return plugin({ name: 'stores', spec: STORES_LINK_SPEC }).handlers(() => ({
     storeOpen: ({ link }) => { const s = stores(); return s.host.open(s.onHub(link)); },
-    storeRun: ({ data, link }) => { const s = stores(); return s.host.run(s.onHub(link), data); },
-    storeBegin: ({ link }) => { const s = stores(); return s.host.begin(s.onHub(link)); },
-    storeCommit: ({ data, link }) => { const s = stores(); return s.host.commit(s.onHub(link), data.lease); },
-    storeRollback: ({ data, link }) => { const s = stores(); return s.host.rollback(s.onHub(link), data.lease); },
-    storeSnapshot: async ({ link }) => { const s = stores(); return { snapshot: await s.host.snapshot(s.onHub(link)) }; },
-    storeRestore: ({ data, link }) => { const s = stores(); return s.host.restore(s.onHub(link), data.snapshot); },
+    storeRun: async ({ data, link }) => {
+      const s = stores();
+      const ref = s.onHub(link);
+      if (!s.reader(link)) return s.host.run(ref, data);
+      // a worker replica reads its instance's store (opened again if that instance closed it) and only reads
+      await s.host.open(ref);
+      return s.host.run(ref, data, { readOnly: true });
+    },
+    storeBegin: ({ link }) => { const s = stores(); return s.host.begin(writer(s, link)); },
+    storeCommit: ({ data, link }) => { const s = stores(); return s.host.commit(writer(s, link), data.lease); },
+    storeRollback: ({ data, link }) => { const s = stores(); return s.host.rollback(writer(s, link), data.lease); },
+    storeSnapshot: async ({ link }) => { const s = stores(); return { snapshot: await s.host.snapshot(writer(s, link)) }; },
+    storeRestore: ({ data, link }) => { const s = stores(); return s.host.restore(writer(s, link), data.snapshot); },
     storeStatus: ({ data, link }) => stores().report(link, data),
     storeExport: ({ data, link }) => moves().exportCopy(link, data.move),
     storeDownload: ({ data, link }) => moves().download(link, data.move, data.offset, data.length),

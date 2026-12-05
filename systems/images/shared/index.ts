@@ -274,6 +274,8 @@ export const images = system('images', {
         ],
         status: phases('Changing {args.image}…', 'Changed {output.image.title}', 'Changing {args.image} failed', 'Changing pictures'),
         effects: WRITE,
+        // picture work (sharp) that needs nothing of this instance (images are hub records): on worker replicas when there are some
+        routing: { to: 'replicas' },
         tags: ['images', 'write'],
       }),
       mark: fn({
@@ -310,6 +312,8 @@ export const images = system('images', {
         examples: [{ args: { image: 'rec_01JIMG0000000000000000000', markup: 'Notes' } }],
         status: phases('Drawing marks into {args.image}…', 'Drew marks into {output.image.title}', 'Drawing marks failed', 'Drawing marks'),
         effects: WRITE,
+        // picture work (sharp) that needs nothing of this instance (images are hub records): on worker replicas when there are some
+        routing: { to: 'replicas' },
         tags: ['images', 'write'],
       }),
       save: fn({

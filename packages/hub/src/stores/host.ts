@@ -93,6 +93,7 @@ function snapshotName(now: number): string {
 
 /** Refusals, each with a code the SDK can tell apart. */
 const refused = {
+  readOnly: () => reject(403, 'STORE_READ_ONLY', 'A worker replica only reads its instance\'s store: this statement would change it.'),
   notOpen: (ref: InstanceRef) => reject(409, 'STORE_NOT_OPEN', `${instanceLabel(ref)}'s store isn't open on the hub: ask storeOpen first`),
   statement: (problem: string) => reject(422, 'STATEMENT_REFUSED', `The store refused the statement: ${problem}.`),
   lease: (lease: string) => reject(409, 'LEASE_LAPSED', `Transaction ${lease} is no longer open: it was rolled back after going quiet, or it ended.`),
@@ -245,10 +246,12 @@ export class SystemStoreHost {
    * Run one statement: inside its lease's transaction when it carries one (renewing it), else on its own once the
    * file is free. Refused by the guard, or when its lease is gone.
    */
-  async run(ref: InstanceRef, statement: StoreStatement): Promise<StoreResult> {
+  async run(ref: InstanceRef, statement: StoreStatement, options: { readonly readOnly?: boolean } = {}): Promise<StoreResult> {
     const store = this.#store(ref);
     const problem = statementProblem(statement.sql);
     if (problem !== undefined) { throw refused.statement(problem); }
+    // a worker replica's statement: reads only, outside any transaction
+    if (options.readOnly === true && (statement.lease !== undefined || !this.#reads(store, statement.sql))) throw refused.readOnly();
     if (statement.lease !== undefined) {
       const lease = store.lease;
       if (lease?.id !== statement.lease) { throw refused.lease(statement.lease); }
@@ -396,6 +399,15 @@ export class SystemStoreHost {
     database.pragma('journal_mode = WAL');
     database.pragma('synchronous = NORMAL');
     return database;
+  }
+
+  /** Whether a statement only reads (SQLite says so as it prepares it). */
+  #reads(store: OpenStore, sql: string): boolean {
+    try {
+      return store.database.prepare(sql).reader;
+    } catch {
+      return false;
+    }
   }
 
   #store(ref: InstanceRef): OpenStore {

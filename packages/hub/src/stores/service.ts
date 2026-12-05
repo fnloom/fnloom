@@ -96,6 +96,8 @@ export class SystemStores {
   readonly #live = new Map<string, StoreStatus>();
   /** The placement each connected instance was welcomed with, by instance label. */
   readonly #placed = new Map<string, StorePlacement>();
+  /** Worker replicas reading another instance's store: replica label → that instance. */
+  readonly #replicas = new Map<string, InstanceRef>();
   readonly #waiters = new Set<() => void>();
   /** Instances whose store the hub is moving now, by label: their calls are held whatever the store reports. */
   readonly #moving = new Set<string>();
@@ -154,6 +156,23 @@ export class SystemStores {
     const placement = placementOf(record);
     this.#placed.set(instanceLabel(record), placement);
     return this.opening(record, placement);
+  }
+
+  /**
+   * A worker replica's welcome: it reads the store of the instance it is a replica of (`base`), wherever that is kept.
+   * On the hub it may only read it (`reader`): its statements must be reads, and it takes no transactions, snapshots
+   * or restores. In an external database it gets the same connection; give replicas a read-only database user there.
+   */
+  async welcomeReplica(record: Pick<InstanceRecord, 'system' | 'instance'>, base: InstanceRecord): Promise<StoreOpen> {
+    const placement = placementOf(base);
+    this.#placed.set(instanceLabel(record), placement);
+    this.#replicas.set(instanceLabel(record), { system: base.system, instance: base.instance });
+    return this.opening(base, placement);
+  }
+
+  /** Whether a link is a worker replica reading another instance's store. */
+  reader(link: LinkSession): boolean {
+    return this.#replicas.has(instanceLabel(link));
   }
 
   /** Where a placement opens, as the system is told it: an external database's connection revealed. */
@@ -272,7 +291,8 @@ export class SystemStores {
     if (placement?.placement !== 'hub') {
       throw reject(409, 'STORE_NOT_ON_HUB', `${instanceLabel(link)}'s store is not kept on the hub (it is ${placement === undefined ? 'with the system' : placement.placement === 'external' ? 'in an external database' : 'with the system'}).`);
     }
-    return { system: link.system, instance: link.instance };
+    // a worker replica reads the store of the instance it is a replica of
+    return this.#replicas.get(instanceLabel(link)) ?? { system: link.system, instance: link.instance };
   }
 
   /** One instance's store, for the admin pages: what it holds, where, how it stands, and its file on the hub. */
@@ -332,6 +352,7 @@ export class SystemStores {
     if (change.connected && change.replaced === true) { this.#options.host.endLease({ system: change.system, instance: change.instance }); }
     if (change.connected) { return; }
     this.#placed.delete(label);
+    this.#replicas.delete(label);
     for (const waiter of [...this.#waiters]) { waiter(); }
     this.#options.host.close({ system: change.system, instance: change.instance }).catch((error: unknown) => {
       this.#options.log.warn('stores.close-failed', { system: change.system, instance: change.instance, error: error instanceof Error ? error.message : String(error) });
