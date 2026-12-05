@@ -75,13 +75,13 @@ async function startHubProcess(mode: 'start' | 'migrate' | 'plan'): Promise<void
       // the full precheck against the live hub over its control port (a cluster Job)
       const { planOverControl } = await import('./boot/cluster.ts');
       const { trustedKeys } = await import('./updates/keys.ts');
-      const { readFileSync, mkdtempSync } = await import('node:fs');
-      const { tmpdir } = await import('node:os');
-      const { join } = await import('node:path');
+      const fs = await import('node:fs');
+      const os = await import('node:os');
+      const path = await import('node:path');
       const u = settings.updatesEnv;
       const outcome = await planOverControl({
-        address: process.argv[process.argv.indexOf('--control') + 1] ?? '', baseUrl: u.FNLOOM_UPDATES_URL, keys: trustedKeys(u.FNLOOM_UPDATES_KEYS), work: mkdtempSync(join(tmpdir(), 'fnloom-plan-')),
-        tls: { cert: readFileSync(u.FNLOOM_CONTROL_TLS_CERT, 'utf8'), key: readFileSync(u.FNLOOM_CONTROL_TLS_KEY, 'utf8'), ca: readFileSync(u.FNLOOM_CONTROL_TLS_CA, 'utf8') },
+        address: process.argv[process.argv.indexOf('--control') + 1] ?? '', baseUrl: u.FNLOOM_UPDATES_URL, keys: trustedKeys(u.FNLOOM_UPDATES_KEYS), work: fs.mkdtempSync(path.join(os.tmpdir(), 'fnloom-plan-')),
+        tls: { cert: fs.readFileSync(u.FNLOOM_CONTROL_TLS_CERT, 'utf8'), key: fs.readFileSync(u.FNLOOM_CONTROL_TLS_KEY, 'utf8'), ca: fs.readFileSync(u.FNLOOM_CONTROL_TLS_CA, 'utf8') },
       });
       console.info(JSON.stringify(outcome.result));
       process.exitCode = outcome.exit;

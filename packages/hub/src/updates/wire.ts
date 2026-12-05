@@ -178,7 +178,7 @@ export async function callControlTls(address: string, tls: ControlTls, request: 
       if (error === undefined) resolve(value ?? null); else reject(error);
     };
     socket.on('secureConnect', () => { socket.write(`${JSON.stringify(request)}\n`); });
-    socket.on('error', (error) => { done(new ControlError('UNREACHABLE', error.message)); });
+    socket.on('error', (error: Error) => { done(new ControlError('UNREACHABLE', error.message)); });
     socket.on('data', (chunk: Buffer) => {
       buffer += chunk.toString('utf8');
       const end = buffer.indexOf('\n');

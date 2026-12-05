@@ -1256,7 +1256,7 @@ export class UpdateService {
       mkdirSync(join(this.#o.data, 'backups'), { recursive: true });
       const args = method.args.map((arg) => arg.split('{file}').join(file));
       const out = await new Promise<string>((resolve, fail) => {
-        execFile(method.command, args, { timeout: method.timeoutMs ?? 1_800_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) => { if (error === null) resolve(stdout); else fail(error); });
+        execFile(method.command, args, { timeout: method.timeoutMs ?? 1_800_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) => { if (error === null) resolve(stdout); else fail(new Error(`the backup command failed: ${error.message}`)); });
       });
       const last = out.trim().split('\n').at(-1)?.trim() ?? '';
       made = last === '' ? file : last;

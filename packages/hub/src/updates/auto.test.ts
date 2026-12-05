@@ -1,6 +1,6 @@
 import { UpdateSettings, type AvailableUpdate, type CheckReport } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import { autoDecision, IDLE_GIVE_UP, inQuietHours, nextQuietStart, type AutoInput } from './auto.ts';
+import { autoDecision, IDLE_GIVE_UP, inQuietHours, nextQuietStart, type AutoDecision, type AutoInput } from './auto.ts';
 
 /** 2026-12-05 at a local time (UTC offset 0 in these tests). */
 const at = (time: string): number => Date.parse(`2026-12-05T${time}:00Z`);
@@ -13,6 +13,12 @@ const REPORT: CheckReport = {
   format: 1, checker: '1.1.0', from: '1.0.0', to: '1.1.0', path: ['1.1.0'], at: 'x', took: 1, verdict: 'pass', rolling: true, frontendRefresh: 'soft',
   estimate: { downloadBytes: 0, migrationSeconds: 0, downtimeSeconds: 0 }, items: [],
 };
+
+/** A decision that waits, matching `shape`, saying `text` in its why. */
+function waits(decision: AutoDecision, shape: object, text: string): void {
+  expect(decision).toMatchObject(shape);
+  expect(decision.go ? '' : decision.why).toContain(text);
+}
 
 function input(change: Partial<AutoInput> = {}, settings: Partial<UpdateSettings> = {}): AutoInput {
   return {
@@ -40,13 +46,13 @@ describe('quiet hours', () => {
 describe('whether an automatic install starts now', () => {
   it('waits for a person for anything only a person can decide', () => {
     expect(autoDecision(input({}, { autoInstall: false }))).toMatchObject({ go: false, person: true });
-    expect(autoDecision(input({ canInstall: false }))).toMatchObject({ go: false, why: expect.stringContaining('fnloom start') });
-    expect(autoDecision(input({ report: { ...REPORT, verdict: 'block', items: [{ id: 'b', level: 'block', area: 'systems', title: 'Shop is too old' }] } }))).toMatchObject({ go: false, person: true, why: expect.stringContaining('Shop is too old') });
+    waits(autoDecision(input({ canInstall: false })), { go: false }, 'fnloom start');
+    waits(autoDecision(input({ report: { ...REPORT, verdict: 'block', items: [{ id: 'b', level: 'block', area: 'systems', title: 'Shop is too old' }] } })), { go: false, person: true }, 'Shop is too old');
     expect(autoDecision(input({ report: { ...REPORT, verdict: 'warn', items: [{ id: 'w', level: 'warn', area: 'systems', title: 'Shop needs a look' }] } }))).toMatchObject({ go: false, person: true });
     expect(autoDecision(input({ blockingBefore: 1 }))).toMatchObject({ go: false, person: true });
-    expect(autoDecision(input({ found: { ...FOUND, customUpdater: true } }))).toMatchObject({ go: false, person: true, why: expect.stringContaining('its own installer') });
-    expect(autoDecision(input({ found: { ...FOUND, extraCapabilities: ['db.write'] } }))).toMatchObject({ go: false, person: true, why: expect.stringContaining('db.write') });
-    expect(autoDecision(input({ found: { ...FOUND, destructive: [{ id: 'd', what: 'Old notes go.', backupRequired: true }] } }))).toMatchObject({ go: false, person: true, why: expect.stringContaining('Old notes go.') });
+    waits(autoDecision(input({ found: { ...FOUND, customUpdater: true } })), { go: false, person: true }, 'its own installer');
+    waits(autoDecision(input({ found: { ...FOUND, extraCapabilities: ['db.write'] } })), { go: false, person: true }, 'db.write');
+    waits(autoDecision(input({ found: { ...FOUND, destructive: [{ id: 'd', what: 'Old notes go.', backupRequired: true }] } })), { go: false, person: true }, 'Old notes go.');
     expect(autoDecision(input({ policy: { allows: { ok: false, why: 'pinned' }, window: { open: true }, blockOnWarn: false } }))).toMatchObject({ go: false, person: true, why: 'pinned' });
   });
 
@@ -66,7 +72,7 @@ describe('whether an automatic install starts now', () => {
   });
 
   it('installs one without a stop when idle, at once, or in the quiet hours, as chosen', () => {
-    expect(autoDecision(input({ rolling: true }))).toMatchObject({ go: false, why: expect.stringContaining('nobody is using') });
+    waits(autoDecision(input({ rolling: true })), { go: false }, 'nobody is using');
     expect(autoDecision(input({ rolling: true, idle: true }))).toEqual({ go: true });
     expect(autoDecision(input({ rolling: true }, { when: 'asap' }))).toEqual({ go: true });
     expect(autoDecision(input({ rolling: true, idle: true }, { when: 'quiet' }))).toMatchObject({ go: false });
