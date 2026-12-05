@@ -4,7 +4,7 @@
  * SQL, the rows it touches and a table type's change).
  */
 import {
-  AutoClassifier, fnLabel, FnExampleId, QualifiedName, RunId, type ActorId, type ApprovalPreview, type AutoClassifierView, type ClientLogBatch, type ClientLogReceipt, type FnExamplesPage,
+  AutoClassifier, fnLabel, FnExampleId, QualifiedName, RunId, SystemName, type ActorId, type ApprovalPreview, type AutoClassifierView, type ClientLogBatch, type ClientLogReceipt, type FnExamplesPage,
   type FnExamplesQuery, type FnFacts, type FnSearchPage, type FnSearchQuery, type ResultTable,
 } from '@fnloom/core';
 
@@ -68,7 +68,7 @@ export class MockFns {
   /** The fn a search finds: by its full name (`names`, as the fn modal and page ask), or by its local name in its system. */
   search(query: FnSearchQuery): FnSearchPage {
     const named = query.names?.[0];
-    const system = named === undefined ? query.systems?.[0] : named.slice(0, named.indexOf('/'));
+    const system = named === undefined ? query.systems?.[0] : SystemName.parse(named.slice(0, named.indexOf('/')));
     const local = named === undefined ? query.text : named.slice(named.indexOf('/') + 1);
     if (system === undefined || local === undefined) { return { items: [] }; }
     const name = QualifiedName.parse(`${system}/${local}`);
