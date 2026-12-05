@@ -373,10 +373,10 @@ describe('the Sources tab', () => {
     await flushPromises();
     const drive = document.querySelector('[data-kind="google-drive"]');
     expect(drive?.getAttribute('aria-disabled')).toBe('true');
-    expect(drive?.textContent).toContain('Coming to fnloom Pro');
-    expect(document.querySelector('[data-kind="sharepoint"]')?.textContent).toContain('Coming to fnloom Enterprise');
-    expect(document.querySelector('[data-kind="github"]')?.textContent).toContain('Coming to fnloom Enterprise');
-    expect(document.querySelector('[data-kind="gitlab"]')?.textContent).toContain('Coming to fnloom Enterprise');
+    expect(drive?.textContent).toContain('With fnloom Pro');
+    expect(document.querySelector('[data-kind="sharepoint"]')?.textContent).toContain('With fnloom Enterprise');
+    expect(document.querySelector('[data-kind="github"]')?.textContent).toContain('With fnloom Enterprise');
+    expect(document.querySelector('[data-kind="gitlab"]')?.textContent).toContain('With fnloom Enterprise');
     expect([...document.querySelectorAll('[data-testid="source-kinds-locked"] [data-testid="pro-link"]')].map((link) => link.getAttribute('href'))).toEqual(['https://fnloom.com/pro', 'https://fnloom.com/enterprise']);
     document.querySelector<HTMLElement>('[data-kind="local-folder"]')?.click();
     const next = (): void => { document.querySelector<HTMLElement>('[data-testid="source-next"]')?.click(); };

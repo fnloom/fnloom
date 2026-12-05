@@ -145,7 +145,7 @@ export const FEATURES: readonly ProFeature[] = [
   {
     // the Context page's Sources tab (zip, files, a folder on this computer) is built in; Google Drive and Dropbox come
     // with Pro, GitHub, GitLab and SharePoint with Enterprise (`git-sources`)
-    id: 'context-sources', name: 'Google Drive and Dropbox sources', icon: 'folder', edition: 'pro', status: 'coming',
+    id: 'context-sources', name: 'Google Drive and Dropbox sources', icon: 'folder', edition: 'pro', status: 'available',
     does: 'Keep files from Google Drive and Dropbox as context, kept up to date for you as they change.',
     place: { kind: 'source-kinds', kinds: ['google-drive', 'dropbox'] },
     real: { capabilities: ['context.sources'] },
@@ -169,7 +169,7 @@ export const FEATURES: readonly ProFeature[] = [
     real: { capabilities: ['connectors.sync'] },
   },
   {
-    id: 'git-sources', name: 'GitHub, GitLab and SharePoint sources', icon: 'folder', edition: 'enterprise', status: 'coming',
+    id: 'git-sources', name: 'GitHub, GitLab and SharePoint sources', icon: 'folder', edition: 'enterprise', status: 'available',
     does: 'Keep files from GitHub and GitLab repositories and SharePoint sites as context, kept up to date for you as they change.',
     place: { kind: 'source-kinds', kinds: ['github', 'gitlab', 'sharepoint'] },
     real: { capabilities: ['context.sources-company'] },
@@ -209,6 +209,18 @@ export const FEATURES: readonly ProFeature[] = [
     does: 'Worker pools in your cluster, CPU and GPU, that grow and shrink with the work waiting, so heavy work never slows the hub.',
     place: { kind: 'list' },
     real: { capabilities: ['workers.autoscale'] },
+  },
+  {
+    id: 'private-marketplace', name: 'Private marketplace', icon: 'grid', edition: 'enterprise', status: 'available',
+    does: 'Your company’s own catalog of approved systems, fns and context, with review, versions and signing.',
+    place: { kind: 'list' },
+    real: { capabilities: ['marketplace.private'] },
+  },
+  {
+    id: 'update-policy', name: 'Update policy', icon: 'refresh', edition: 'enterprise', status: 'available',
+    does: 'Control fnloom updates: the versions allowed, maintenance windows, rings, approval of a dry run first, and an internal mirror.',
+    place: { kind: 'list' },
+    real: { capabilities: ['updates.policy'] },
   },
   {
     id: 'support-bundle', name: 'Support bundle', icon: 'download', edition: 'enterprise', status: 'available',

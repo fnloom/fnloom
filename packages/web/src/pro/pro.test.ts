@@ -121,6 +121,8 @@ describe('the catalog', () => {
     expect(missingSourceKind(registry(undefined, ['context.sources']), 'gitlab')?.edition).toBe('enterprise');
     const editions = Object.fromEntries(FEATURES.map((feature) => [feature.id, feature.edition]));
     expect(editions).toMatchObject({ contributors: 'pro', chargeback: 'pro', 'permission-mirroring': 'pro', 'context-sources': 'pro', 'git-sources': 'enterprise' });
+    const statuses = Object.fromEntries(FEATURES.map((feature) => [feature.id, feature.status]));
+    expect(statuses).toMatchObject({ 'context-sources': 'available', 'git-sources': 'available', 'private-marketplace': 'available', 'update-policy': 'available', kubernetes: 'coming' });
   });
 
   it('counts a capability or a bigger hub as real', () => {
