@@ -67,6 +67,19 @@ export interface UpdateEvent {
   readonly detail?: string;
 }
 
+/**
+ * How a database the hub can't copy itself (Postgres) is backed up before an update changes it:
+ * - `command`: a program run on the hub's machine (`pg_dump`, a snapshot tool); `{file}` in its arguments becomes a
+ *   path in the data folder's backups; its last line of output names the backup (else the file does);
+ * - `webhook`: a POST of `{ update, from, to }` to a URL that makes a snapshot (CloudNativePG, RDS) and answers
+ *   `{ "id": "…" }`;
+ * - `confirm`: an admin confirms a backup exists (recorded with who and when).
+ */
+export type BackupMethod =
+  | { readonly kind: 'command'; readonly command: string; readonly args: readonly string[]; readonly timeoutMs?: number }
+  | { readonly kind: 'webhook'; readonly url: string; readonly headers?: Readonly<Record<string, string>>; readonly timeoutMs?: number }
+  | { readonly kind: 'confirm' };
+
 /** An organization's update policy. */
 export interface UpdatePolicy {
   /** Its name, for logs. */
@@ -89,6 +102,8 @@ export interface UpdatePolicy {
   source(): { readonly baseUrl?: string; readonly extraKeys: readonly TrustedKey[] };
   /** An update event happened. */
   record?(event: UpdateEvent): void;
+  /** How the database is backed up when the hub can't copy it itself (Postgres); absent: the deployment's own. */
+  backup?(): BackupMethod | undefined;
 }
 
 /** What a policy is made with: how it settles an approval it was asked for. */

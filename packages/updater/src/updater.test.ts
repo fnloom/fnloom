@@ -201,6 +201,15 @@ describe('the default workflow (brief stop)', () => {
     expect(later).toBeLessThan(channel.calls.findIndex((c) => c.command === 'update.finish'));
   });
 
+  it("waits for an admin's yes when the organization backs up the database itself", async () => {
+    const yes = fakeChannel({ 'backup.make': () => ({ made: false, confirm: 'ask_backup_1' }), 'person.answer': () => ({ status: 'answered', answer: true }) });
+    expect((await run(yes)).outcome.state).toBe('done');
+    const no = fakeChannel({ 'backup.make': () => ({ made: false, confirm: 'ask_backup_1' }), 'person.answer': () => ({ status: 'answered', answer: false }) });
+    const { outcome } = await run(no);
+    expect(outcome.state).toBe('cancelled');
+    expect(no.calls.some((c) => c.command === 'intake.hold')).toBe(false);
+  });
+
   it('ends a blocked update before anything changes', async () => {
     const channel = fakeChannel({ 'facts.read': () => ({ ...FACTS, hub: { ...FACTS.hub, launcher: false } }) });
     const { outcome } = await run(channel);

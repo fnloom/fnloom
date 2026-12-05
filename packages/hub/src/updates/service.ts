@@ -19,6 +19,7 @@
  * - **Going back** (`rollback`) is refused, with the reason, when the update that brought this version changed data
  *   the version before can't read (a data change or a removal); the copy made before it is named.
  */
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID, type KeyObject } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -953,6 +954,8 @@ export class UpdateService {
     const problems = await this.#o.checkType(ask.type, answer);
     if (problems.length > 0) throw reject(422, 'ANSWER_INVALID', problems.join('; '));
     await table.update(askId, { status: 'answered', answer, answeredBy: by, answeredAt: this.#o.clock() });
+    // an admin confirming the organization's own backup: the update has its backup
+    if (askId.startsWith('ask_backup_') && answer === true) await this.#o.store.table('updates').update(ask.update, { backup: `confirmed by ${by} at ${new Date(this.#o.clock()).toISOString()}` });
     await this.#log(ask.update, `Answered: ${ask.title}`);
   }
 
@@ -1114,7 +1117,7 @@ export class UpdateService {
         return { settled: left === 0, left, since: this.#drain?.startedAt ?? now };
       }
       case 'backup.make': {
-        if (this.#o.backup === undefined) return { made: false, why: 'This database is backed up by its deployment.' };
+        if (this.#o.backup === undefined) return this.#backupByPolicy(row);
         const file = await backupBeforeMigrate({
           backup: this.#o.backup, dir: join(this.#o.data, 'backups'), from: row.from, to: row.to, keep: 3, days: 14, clock: this.#o.clock, log: this.#o.log,
         });
@@ -1179,6 +1182,51 @@ export class UpdateService {
       }
       default: throw Object.assign(new Error(`${command} isn't served here yet`), { code: 'UNSUPPORTED' });
     }
+  }
+
+/**
+   * A backup the hub can't make itself (Postgres), the way the organization's policy says: its command, its webhook, or
+   * an admin confirming one exists (asked like an installer's question; the installer waits for the answer). The
+   * update records what was made, so data changes after it are allowed.
+   */
+  async #backupByPolicy(row: UpdateRecord): Promise<unknown> {
+    const method = askPolicy(this.#policy(), (p) => p.backup?.(), undefined, (e) => { this.#o.log.warn('updates.policy.failed', {}, e); });
+    if (method === undefined) return { made: false, why: 'This database is backed up by its deployment.' };
+    const stamp = new Date(this.#o.clock()).toISOString().replace(/[:.]/g, '-');
+    if (method.kind === 'confirm') {
+      const ask = UpdateAsk.parse({
+        id: `ask_backup_${randomUUID()}`, update: row.id, to: 'admins', title: 'Is there a backup of the database?',
+        why: `fnloom ${row.to} changes the database, and your organization backs it up itself. Say yes once a backup from now exists.`,
+        type: { name: 'boolean' }, status: 'open', createdAt: this.#o.clock(),
+      });
+      await this.#o.store.table('updateAsks').insert(ask);
+      for (const user of await this.#admins()) await this.#o.notify({ user, reason: 'update', title: ask.title, body: ask.why, link: { updates: 'settings' }, key: `update-ask:${ask.id}` }).catch(() => undefined);
+      await this.#setState(row.id, 'asking', ask.title);
+      return { made: false, confirm: ask.id };
+    }
+    let made: string;
+    if (method.kind === 'command') {
+      const file = join(this.#o.data, 'backups', `hub-${row.from}-to-${row.to}-${stamp}.dump`);
+      mkdirSync(join(this.#o.data, 'backups'), { recursive: true });
+      const args = method.args.map((arg) => arg.split('{file}').join(file));
+      const out = await new Promise<string>((resolve, fail) => {
+        execFile(method.command, args, { timeout: method.timeoutMs ?? 1_800_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) => { if (error === null) resolve(stdout); else fail(error); });
+      });
+      const last = out.trim().split('\n').at(-1)?.trim() ?? '';
+      made = last === '' ? file : last;
+    } else {
+      const response = await fetch(method.url, {
+        method: 'POST', headers: { 'content-type': 'application/json', ...method.headers }, body: JSON.stringify({ update: row.id, from: row.from, to: row.to }),
+        signal: AbortSignal.timeout(method.timeoutMs ?? 1_800_000),
+      });
+      if (!response.ok) throw Object.assign(new Error(`the backup service answered ${String(response.status)}`), { code: 'BACKUP_FAILED' });
+      const id = z.object({ id: z.string().min(1) }).safeParse(await response.json().catch(() => ({})));
+      if (!id.success) throw Object.assign(new Error('the backup service gave no backup id'), { code: 'BACKUP_FAILED' });
+      made = `snapshot ${id.data.id}`;
+    }
+    await this.#o.store.table('updates').update(row.id, { backup: made });
+    await this.#log(row.id, `A backup of the database was made (${made}).`);
+    return { made: true, file: made };
   }
 
   #systems(): NonNullable<UpdateServiceOptions['systems']> {

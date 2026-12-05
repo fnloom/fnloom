@@ -143,6 +143,16 @@ export class UpdaterContext {
     }
   }
 
+  /** Wait for the answer to a question the hub asked itself (its id), as `ask` waits for its own. */
+  async waitFor(ask: string, every = 2_000): Promise<unknown> {
+    for (;;) {
+      const state = AskState.parse(await this.#channel.call('hub', 'person.answer', { ask }, {}));
+      if (state.status === 'answered') return state.answer ?? null;
+      if (state.status === 'cancelled') throw new UpdateStop('cancelled', 'The question was cancelled.');
+      await this.#sleep(every);
+    }
+  }
+
   /** The compatibility check: facts and probe answers from the hub, the report from the checker. */
   async check(): Promise<CheckReport> {
     const facts = CheckFacts.parse(await this.#channel.call('hub', 'facts.read', {}, {}));

@@ -103,7 +103,13 @@ export async function defaultWorkflow(u: UpdaterContext, options: WorkflowOption
     const stagedAnswer = await u.step('stage', () => u.command('hub', 'runtime.stage', { version: plan.to }));
     const runtime = plan.dryRun ? '' : answer(Staged, stagedAnswer, 'getting the new version ready').path;
     await options.hooks?.beforeBackup?.(u);
-    await u.step('backup', () => u.command('hub', 'backup.make', {}));
+    const backup = await u.step('backup', () => u.command('hub', 'backup.make', {}));
+    // a database the organization backs up itself: an admin confirms a backup exists before anything changes
+    const confirm = z.object({ confirm: z.string() }).safeParse(backup);
+    if (!plan.dryRun && confirm.success) {
+      const yes = await u.step('backup-confirmed', () => u.waitFor(confirm.data.confirm));
+      if (yes !== true) throw new UpdateStop('cancelled', 'Not installed: nobody confirmed a backup of the database.');
+    }
     await options.hooks?.beforeMigrate?.(u);
 
     // the old hub takes no new work and finishes what it runs, up to drainSoft; past it, what is left goes the way a

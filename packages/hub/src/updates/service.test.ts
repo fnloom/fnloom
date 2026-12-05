@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { memoryLog, testStore } from '../testing.ts';
 import { UpdateService, type UpdateServiceOptions } from './service.ts';
 import type { DataStep } from '../store/hub-meta.ts';
-import type { PolicyAnswer, UpdateApprovalRequest, UpdatePolicy } from './policy.ts';
+import type { BackupMethod, PolicyAnswer, UpdateApprovalRequest, UpdatePolicy } from './policy.ts';
+import { createServer } from 'node:http';
 import { writeCurrent } from './stage.ts';
 import { packTarGz } from './tar.ts';
 import { callControl, serveControl } from './wire.ts';
@@ -82,7 +83,7 @@ async function service(options: { feedUrl: string; launcher?: boolean; version?:
     store, log, clock: () => Date.now(), data, version: options.version ?? '1.0.0', boot: 'boot_1', intake,
     settings: { baseUrl: options.feedUrl, keysFile: '', checkEvery: 60_000, drainSoft: 1_000, holdFor: 5_000, controlPath: '', launcher: launcher?.address ?? '' },
     notify: (input) => { notified.push(input); return Promise.resolve(); },
-    checkType: (_type, value) => Promise.resolve(value === 'install' || value === 'cancel' ? [] : ['not one of the choices']),
+    checkType: (_type, value) => Promise.resolve(value === 'install' || value === 'cancel' || typeof value === 'boolean' ? [] : ['not one of the choices']),
     cancelRun: (run) => { cancelled.push(run); return Promise.resolve(); },
     backup: (file) => { writeFileSync(file, 'copy'); return Promise.resolve(true); },
     facts: () => Promise.resolve({ hub: { version: '1.0.0', steps: [], driver: 'sqlite', node: process.versions.node, platform: process.platform, arch: process.arch, launcher: false }, systems: [], extensions: [], settings: [] }),
@@ -476,6 +477,35 @@ describe('the update service', () => {
     await updates.check();
     expect((await updates.view()).actions).toEqual([]);
     expect((await updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN)).to).toBe('1.1.0');
+  });
+
+  it("backs up a database it can't copy itself the organization's way: a command, a webhook, or an admin's yes", async () => {
+    let method: BackupMethod | undefined = { kind: 'command', command: process.execPath, args: ['-e', 'console.log("snapshot-7")'] };
+    const policy: UpdatePolicy = {
+      name: 'backups', settings: () => ({ forced: {}, locked: { locked: [], by: 'IT' } }), allows: () => ({ ok: true }), window: () => ({ open: true }),
+      capabilities: () => undefined, blockOnWarn: () => false, approval: () => ({ required: false, dryRunFirst: false }), requestApproval: () => Promise.resolve(),
+      source: () => ({ extraKeys: [] }), backup: () => method,
+    };
+    const hooks = createServer((request, response) => { response.writeHead(request.method === 'POST' ? 200 : 405, { 'content-type': 'application/json' }).end(JSON.stringify({ id: 'rds-42' })); });
+    await new Promise<void>((resolve) => hooks.listen(0, '127.0.0.1', resolve));
+    closers.push(() => new Promise<void>((resolve) => { hooks.close(() => { resolve(); }); }));
+    const address = hooks.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const { updates, store } = await service({ feedUrl: feed('1.1.0'), launcher: true, extra: { backup: undefined, policy: () => policy } });
+    await updates.check();
+    const row = await updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN);
+    const token = updates.mint(row.id, ['read', 'backup', 'ask', 'progress'], Date.now() + 600_000);
+    const send = (command: string, args: Record<string, Json> = {}): Promise<Json> => callControl(updates.address ?? '', { id: '1', token, command, args });
+    expect(await send('backup.make')).toEqual({ made: true, file: 'snapshot-7' });
+    method = { kind: 'webhook', url: `http://127.0.0.1:${String(port)}/snap` };
+    expect(await send('backup.make')).toEqual({ made: true, file: 'snapshot rds-42' });
+    method = { kind: 'confirm' };
+    const asked = z.object({ made: z.literal(false), confirm: z.string() }).parse(await send('backup.make'));
+    await updates.answer(asked.confirm, true, ADMIN);
+    expect(await send('person.answer', { ask: asked.confirm })).toEqual({ status: 'answered', answer: true });
+    expect((await store.table('updates').get(row.id))?.backup).toContain(`confirmed by ${ADMIN}`);
+    method = undefined;
+    expect(await send('backup.make')).toMatchObject({ made: false });
   });
 
   it('answers what anyone may ask in chat: the version, an update found (admins), and release notes', async () => {

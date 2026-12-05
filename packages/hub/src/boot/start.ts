@@ -40,6 +40,7 @@ import { HubFns } from '../execution/executors.ts';
 import { HUB_READ_ENDPOINTS, hub as sdkHub } from '@fnloom/sdk';
 import type { UpdatePolicy } from '../updates/policy.ts';
 import { HubAlive } from '../updates/ownership.ts';
+import { systemFacts } from '../updates/system-facts.ts';
 import { runDataSteps, updateDataSteps } from '../store/data-steps.ts';
 import { QueueView } from '../execution/queue-view.ts';
 import { existsSync } from 'node:fs';
@@ -319,7 +320,22 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
             version: HUB_INFO.version, ...(facts?.schema === undefined ? {} : { epoch: facts.schema.epoch }), steps: (facts?.steps ?? []).map((step) => step.id),
             driver: settings.extensionsEnv.FNLOOM_STORE, node: process.versions.node, platform: process.platform, arch: process.arch, launcher: false,
           },
-          systems: systems.items.map((system) => ({ name: system.name, version: system.version, source: 'unknown' as const, connected: system.status === 'connected', calls: [], capabilities: [] })),
+          systems: await (async () => {
+            // what each system called on the hub in the last 30 days, its install, and the folder of one fnloom ships
+            const installed = new Map((await hub.link.supervisor.list()).map((one) => [one.name, one]));
+            const since = clock() - 30 * 86_400_000;
+            const recent = (await hub.store.table('runs').find({ where: { createdAt: { gt: since } }, order: [['createdAt', 'desc']], limit: 5_000 })).items;
+            return systems.items.map((system) => {
+              const calls = recent.filter((run) => run.caller === system.actor && run.fn.startsWith('hub/')).map((run) => run.fn);
+              const bundled = join(HUB_PACKAGE_DIR, '..', '..', 'systems', system.name);
+              const one = installed.get(system.name);
+              return systemFacts({
+                name: system.name, version: system.version, connected: system.status === 'connected', calls,
+                ...(one === undefined ? {} : { installed: { source: one.source, dir: one.dir } }),
+                ...(existsSync(join(bundled, 'system.json')) ? { bundledDir: bundled } : {}),
+              });
+            });
+          })(),
           extensions: extensions.loaded.map((one) => ({ name: one.extension.name, version: one.extension.version })),
         };
       },
