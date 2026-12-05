@@ -22,7 +22,7 @@ const signedFile = (path: string, bytes: Buffer): void => { mkdirSync(join(path,
 const hashes = (bytes: Buffer) => ({ size: bytes.length, sha512: createHash('sha512').update(bytes).digest('base64') });
 
 /** A feed folder with one version, its runtime bundle and a stand-in installer. */
-function feed(version: string, extra: { destructive?: boolean; updater?: Record<string, Json> } = {}): string {
+function feed(version: string, extra: { destructive?: boolean; updater?: Record<string, Json>; before?: boolean } = {}): string {
   const dir = temp('svc-feed');
   const bundle = temp('svc-bundle');
   writeFileSync(join(bundle, 'runtime.json'), JSON.stringify({ format: 1, version }));
@@ -37,7 +37,7 @@ function feed(version: string, extra: { destructive?: boolean; updater?: Record<
     format: 1, product: 'fnloom', version, channel: 'stable', date: 'x', keyId: KEY.keyId, notes: { title: 'New things' },
     update: {
       fromAtLeast: '1.0.0', rolling: true, frontendRefresh: 'soft', apiEpoch: 1, apiAccepts: [1], schema: { epoch: 1, readsFrom: 0, minReader: 1 }, systems: { protocol: { min: 1, max: 2 } },
-      runtime: { nodeRange: '>=22' }, actions: [{ id: 'after', when: 'after', who: 'admin', text: 'Look around.' }],
+      runtime: { nodeRange: '>=22' }, actions: [{ id: 'after', when: 'after', who: 'admin', text: 'Look around.' }, ...(extra.before === true ? [{ id: 'export', when: 'before', who: 'admin', blocking: true, text: 'Export your old notes.' }] : [])],
       destructive: extra.destructive === true ? [{ id: 'd', what: 'Something goes.' }] : [],
       ...(extra.updater === undefined ? {} : { updater: extra.updater }),
     },
@@ -462,6 +462,20 @@ describe('the update service', () => {
     await updates.restore(ADMIN);
     const asked = launcher?.requests.find((r) => r.command === 'backup.restore');
     expect(asked?.args).toMatchObject({ backup: join(data, 'backups', 'before.sqlite'), by: ADMIN });
+  });
+
+  it('keeps an update with an open blocking before-action from installing until it is done', async () => {
+    const { updates, notified } = await service({ feedUrl: feed('1.1.0', { before: true }), launcher: true });
+    await updates.check();
+    const view = await updates.view();
+    expect(view.actions.map((a) => [a.id, a.status])).toEqual([['1.1.0:export', 'open']]);
+    expect(notified.some((n) => n.key === 'update-action:1.1.0:export')).toBe(true);
+    await expect(updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN)).rejects.toThrow('Export your old notes.');
+    await expect(updates.actionDone('1.1.0:export', true, ADMIN)).rejects.toThrow('needs doing');
+    await updates.actionDone('1.1.0:export', false, ADMIN);
+    await updates.check();
+    expect((await updates.view()).actions).toEqual([]);
+    expect((await updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN)).to).toBe('1.1.0');
   });
 
   it('answers what anyone may ask in chat: the version, an update found (admins), and release notes', async () => {

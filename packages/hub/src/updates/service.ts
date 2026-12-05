@@ -28,7 +28,7 @@ import type { Logger } from '@ayepi/log';
 import {
   ActorId, artifactFileName, HUB_ONLY_COMMANDS, CheckReport, compareVersions, CONTROL_PROTOCOL, DATA_CAPABILITIES, DEFAULT_UPDATER_CAPABILITIES, DRAIN_HARD, FINISHED_STATES, Json, ReleaseArtifact, ReleaseManifest, RequiredAction, UpdateAsk, UpdateSettings, commandRule,
   grantCapabilities, isDeniedTable, LockedUpdateSettings, Probe, UpdateCapability, compareVersions as compare, type GinTypeDef, type AvailableUpdate, type CheckFacts, type CombinedUpdate, type ControlRequest, type ControlResponse,
-  type ProbeAnswer, type RunId, type UpdateNotesQuery, type UpdateNotesView, type UpdateStatus, type UpdateActivityItem, type UpdateRecord, type UpdateState, type UpdatesView,
+  type ProbeAnswer, type RunId, type UpdateActionRecord, type UpdateNotesQuery, type UpdateNotesView, type UpdateStatus, type UpdateActivityItem, type UpdateRecord, type UpdateState, type UpdatesView,
 } from '@fnloom/core';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import type { NotificationInput } from '../chat/index.ts';
@@ -433,6 +433,7 @@ export class UpdateService {
         this.#found = { combined, target, view: this.#available(combined, now) };
         if (this.#report?.to !== combined.to) this.#report = undefined;
         if (before !== combined.to) await this.#tellAdmins(combined);
+        await this.#beforeActions(combined);
       }
     } catch (error) {
       this.#lastCheck = { at: now, ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -597,6 +598,8 @@ export class UpdateService {
     await this.reconcile();
     const open = (await allRows(this.#o.store.table('updates'), {})).find((row) => !FINISHED_STATES.includes(row.state));
     if (open !== undefined) throw reject(409, 'IN_PROGRESS', `An update to ${open.to} is already under way.`);
+    const blockingBefore = (await this.#openBefore(found.combined)).filter((row) => row.action.blocking);
+    if (!input.dryRun && blockingBefore.length > 0) throw reject(409, 'BEFORE_ACTIONS', `Before installing: ${blockingBefore.map((row) => row.action.text).join(' ')}`);
     if (found.combined.updater.controlProtocol.min > CONTROL_PROTOCOL) throw reject(409, 'TOO_OLD', `fnloom ${input.version} needs a newer installer channel: update to ${found.combined.steppingStones[0] ?? 'an earlier version'} first.`);
     // the default updater runs the standard workflow, so it gets the standard set; a release asks for anything beyond it
     const { updater } = found.combined;
@@ -765,7 +768,7 @@ export class UpdateService {
     const usage = await this.#o.usage?.().catch(() => undefined) ?? { idle: false, active: true };
     const decision: AutoDecision = autoDecision({
       now, settings, found: found.view, report: this.#report, idle: usage.idle, active: usage.active, canInstall: this.canRestart(),
-      blockingBefore: found.view.actions.filter((a) => a.when === 'before' && a.blocking).length,
+      blockingBefore: (await this.#openBefore(found.combined)).filter((row) => row.action.blocking).length,
       // installing without a stop needs the launcher's handover (its instances say their role); else a short stop
       rolling: found.view.rolling && await this.#launcherHandsOver(),
       ...(policy === undefined ? {} : {
@@ -1301,6 +1304,42 @@ export class UpdateService {
   }
 
   /** A release's actions for after the update: one row each, and an inbox item for the people they are for. */
+/**
+   * A path's actions to do before installing: one row each (`<version>:<id>`), made when the update is found, with an
+   * inbox item for the admins. They show on the Updates page with Done (and Skip for those that don't block); an open
+   * blocking one keeps the update from installing, by hand or automatically.
+   */
+  async #beforeActions(combined: CombinedUpdate): Promise<void> {
+    for (const { version, action } of this.#beforeOf(combined)) {
+      const id = `${version}:${action.id}`;
+      if (await this.#o.store.table('updateActions').get(id) !== undefined) continue;
+      await this.#o.store.table('updateActions').insert({ id, version, action, status: 'open' });
+      for (const user of await this.#admins()) {
+        await this.#o.notify({ user, reason: 'update', title: `Before installing fnloom ${combined.to}`, body: action.text, link: { updates: 'settings' }, key: `update-action:${id}` }).catch(() => undefined);
+      }
+    }
+  }
+
+  /** The path's before-actions, each with the version that asks for it. */
+  #beforeOf(combined: CombinedUpdate): Array<{ version: string; action: RequiredAction }> {
+    return combined.actions.flatMap((raw) => {
+      const action = RequiredAction.parse(raw);
+      if (action.when !== 'before') return [];
+      // keyed by the target: the path's actions are combined (a later one replaces an earlier one with the same id)
+      return [{ version: combined.to, action }];
+    });
+  }
+
+  /** The path's before-actions still open. */
+  async #openBefore(combined: CombinedUpdate): Promise<UpdateActionRecord[]> {
+    const open: UpdateActionRecord[] = [];
+    for (const { version, action } of this.#beforeOf(combined)) {
+      const row = await this.#o.store.table('updateActions').get(`${version}:${action.id}`);
+      if (row === undefined || row.status === 'open') open.push(row ?? { id: `${version}:${action.id}`, version, action, status: 'open' });
+    }
+    return open;
+  }
+
   async #afterActions(row: UpdateRecord): Promise<void> {
     const plan = existsSync(join(this.#o.data, 'updates', row.id, 'plan.json')) ? this.#plan(row.id) : undefined;
     for (const raw of plan?.combined.actions ?? []) {
