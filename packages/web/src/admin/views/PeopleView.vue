@@ -65,7 +65,7 @@ watch([() => route.name, () => added.value[0]?.value], ([name, first]) => {
     <UiTabs v-if="tabs.length > 1" v-model="tab" :tabs="tabs" label="People" />
     <component :is="here.component" v-if="here" :data-testid="`people-tab-${here.value}`" />
     <ProPanel v-else-if="lockedHere" :feature="lockedHere.feature" :also="also" />
-    <UiEmpty v-else-if="tabs.length === 0" icon="users" title="Just you" body="This hub is for one person: you. fnloom Enterprise adds people, groups and how they sign in." data-testid="people-none" />
+    <UiEmpty v-else-if="tabs.length === 0" icon="users" title="Just you" body="This hub is for one person: you. fnloom Pro adds people and groups; Enterprise adds single sign-on." data-testid="people-none" />
     <ExtensionSlot name="people.page" :bind="{ tab }" />
   </AppPage>
 </template>
