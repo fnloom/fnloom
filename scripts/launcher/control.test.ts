@@ -76,7 +76,7 @@ describe('the launcher control', () => {
     expect(slot.events).toHaveLength(2);
     expect(await send({ command: 'runtime.current', args: { version: '1.1.0' } })).toEqual({ version: '1.1.0' });
     expect(readCurrent(data)).toMatchObject({ version: '1.1.0', manifestSha256: 'm-1.1.0', previous: { version: '1.0.0', path: '' } });
-    expect(await send({ command: 'launcher.instances' })).toEqual([{ id: 'active', version: '1.1.0', control: '' }]);
+    expect(await send({ command: 'launcher.instances' })).toEqual([{ id: 'active', version: '1.1.0', control: '', role: 'active' }]);
     expect(await send({ command: 'instance.ready' })).toEqual({ ready: true });
   });
 

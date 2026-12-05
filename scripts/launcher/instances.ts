@@ -213,16 +213,17 @@ export class LauncherHubs implements HubSlot, HubInstances {
   /** Send new connections back to the instance before the last switch (it is active again; the other is standby). */
   back(): { readonly to: string; readonly from: string } | undefined {
     const previous = this.previous;
-    const current = this.#activeInstance();
-    if (previous === undefined || current === undefined) return undefined;
-    current.role = 'standby';
+    if (previous === undefined) return undefined;
+    // the new one may have died: that is the usual reason to go back
+    const current = this.#active === undefined ? undefined : this.#instances.get(this.#active);
+    if (current !== undefined) current.role = 'standby';
     previous.role = 'active';
     this.#active = previous.id;
     this.#previous = undefined;
     this.#o.door.switch(previous.port);
-    this.#o.log('launcher.switched-back', { from: current.id, to: previous.id });
+    this.#o.log('launcher.switched-back', { from: current?.id ?? null, to: previous.id });
     this.#o.swapped?.(previous.launch);
-    return { to: previous.id, from: current.id };
+    return { to: previous.id, from: current?.id ?? '' };
   }
 
   /** Stop one instance (never the active one while another runs). */

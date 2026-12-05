@@ -64,6 +64,8 @@ export class FrontDoor {
   /** Open forwarded connections, by hub port. */
   readonly #open = new Map<number, Set<Socket>>();
   #closed = false;
+  /** The hub port last found unreachable (said once). */
+  #unreachable: number | undefined;
 
   constructor(options: FrontDoorOptions) {
     this.#o = options;
@@ -172,6 +174,7 @@ export class FrontDoor {
     let connected = false;
     upstream.once('connect', () => {
       connected = true;
+      if (this.#unreachable === port) this.#unreachable = undefined;
       if (socket.destroyed) { upstream.destroy(); return; }
       const open = this.#open.get(port) ?? new Set<Socket>();
       open.add(socket);
@@ -189,7 +192,8 @@ export class FrontDoor {
       // the hub isn't there (it just stopped, or hasn't started): wait for the next one, as a hold does
       upstream.destroy();
       if (socket.destroyed) return;
-      this.#o.log('frontdoor.unreachable', { port });
+      // once per port it can't reach, not once per try
+      if (this.#unreachable !== port) { this.#unreachable = port; this.#o.log('frontdoor.unreachable', { port }); }
       this.#wait(socket, [...sent]);
       setTimeout(() => { if (this.#target !== undefined && this.#held === undefined) this.#flush(); }, 250).unref();
     });

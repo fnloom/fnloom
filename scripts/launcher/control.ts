@@ -123,6 +123,8 @@ interface Handover {
   switchedAt?: number;
   /** How long the old hub may take to drain before it is stopped anyway. */
   readonly drainHard: number;
+  /** The new hub's boot, once it said. */
+  boot?: string;
   /** The new hub's failed health checks in a row since the switch. */
   failures: number;
 }
@@ -159,6 +161,8 @@ export class LauncherControl {
   #swapping: Promise<unknown> = Promise.resolve();
   readonly #own: string;
   readonly #handovers = new Map<string, Handover>();
+  /** A new version being started beside the old one, by update: an installer that resumes gets the same one. */
+  readonly #standbys = new Map<string, Promise<unknown>>();
   #watch: NodeJS.Timeout | undefined;
   #watching = false;
 
@@ -284,7 +288,17 @@ export class LauncherControl {
       }
       case 'updater.status': return { running: this.running(update) || this.#rollingBack.has(update) };
       case 'instance.start': {
-        if (args['mode'] === 'standby') return this.#standby(args, update, token);
+        if (args['mode'] === 'standby') {
+          // one new version per update: a resumed installer asking again gets the one started (or starting) for it
+          const handover = this.#handovers.get(update);
+          const running = handover?.step === 'standby' ? slot.instances?.get(handover.to) : undefined;
+          if (running !== undefined) return { ok: true, id: running.id, port: running.port, control: running.control, version: running.version, ...(handover?.boot === undefined ? {} : { boot: handover.boot }) };
+          const pending = this.#standbys.get(update);
+          if (pending !== undefined) return pending;
+          const started = this.#standby(args, update, token).finally(() => { this.#standbys.delete(update); });
+          this.#standbys.set(update, started);
+          return started;
+        }
         const runtime = typeof args['runtime'] === 'string' ? args['runtime'] : '';
         const version = typeof args['version'] === 'string' ? args['version'] : '';
         const launch = runtime === '' ? undefined : runtimeLaunch(this.#stagedRuntime(runtime, version), this.#o.node);
@@ -380,6 +394,8 @@ export class LauncherControl {
     } catch (error) {
       this.#o.log('launcher.standby.health.failed', { update, error: error instanceof Error ? error.message : String(error) });
     }
+    const handover = this.#handovers.get(update);
+    if (handover !== undefined && boot !== undefined) handover.boot = boot;
     return { ok: true, id: instance.id, port: instance.port, control: instance.control, version, ...(boot === undefined ? {} : { boot }) };
   }
 

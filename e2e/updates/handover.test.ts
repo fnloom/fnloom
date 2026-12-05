@@ -171,15 +171,15 @@ beforeAll(async () => {
     systems: { fs: fsConfig(root, 'files', 'none'), embedder: { url: undefined } },
     hubEnv: {
       FNLOOM_HOST: '127.0.0.1', FNLOOM_HTTPS: 'false', FNLOOM_LOG_FILES: 'false', FNLOOM_EXTENSIONS: '', FNLOOM_DEFAULT_MODEL: 'test-model',
-      FNLOOM_UPDATES_URL: `${base}/updates/v1`, FNLOOM_UPDATES_KEYS: join(root, 'keys.json'), FNLOOM_UPDATE_DRAIN: '90000', FNLOOM_UPDATE_PROBATION: '3000', FNLOOM_HUB_LEASE: '6000',
+      FNLOOM_UPDATES_URL: `${base}/updates/v1`, FNLOOM_UPDATES_KEYS: join(root, 'keys.json'), FNLOOM_UPDATE_DRAIN: '300000', FNLOOM_UPDATE_PROBATION: '3000', FNLOOM_HUB_LEASE: '6000',
     },
-    hubCwd: root, timeout: 180_000, updates: { version: '0.0.0' },
+    hubCwd: root, timeout: 480_000, updates: { version: '0.0.0' },
     output: (component, line) => { appendFileSync(log, `${component} ${line}\n`); },
   });
   asking = setInterval(() => {
     void fetch(`${url}/healthz`, { signal: AbortSignal.timeout(5_000) }).then((response) => { if (!response.ok) misses.push(`${String(Date.now())} ${String(response.status)}`); }, (error: unknown) => { misses.push(`${String(Date.now())} ${error instanceof Error ? error.message : String(error)}`); });
   }, 200);
-}, 300_000);
+}, 600_000);
 
 afterAll(async () => {
   clearInterval(asking);
@@ -193,12 +193,12 @@ afterAll(async () => {
 describe('a rolling update', { timeout: 600_000 }, () => {
   it('moves a chat, a long run, scheduled jobs and a system to B with no stop', async () => {
     expect(instances().map((one) => one.version)).toEqual([A]);
-    // a window on a chat whose agent waits 25 s on its fn call, and a long run of its own
+    // a window on a chat whose agent waits 90 s on its fn call, and a long run of its own
     const window = await signIn(url, ADMIN);
     const session = await window.hub.call('createSession', { title: 'during the update' });
     const watch = new SessionWatch(window, session.id);
-    await window.hub.call('send', { session: session.id, parts: [{ type: 'text', text: 'slow 25000' }], client: clientInfo() });
-    const long = (await window.hub.call('invoke', { session: session.id, fn: SLOW, args: { ms: 20_000 }, client: clientInfo() }, { transport: 'http' })).run;
+    await window.hub.call('send', { session: session.id, parts: [{ type: 'text', text: 'slow 90000' }], client: clientInfo() });
+    const long = (await window.hub.call('invoke', { session: session.id, fn: SLOW, args: { ms: 75_000 }, client: clientInfo() }, { transport: 'http' })).run;
     await waitFor('both slow runs going on A', async () => (traces('slow.log').filter((one) => one.phase === 'start').length >= 2 ? true : undefined), { timeout: 60_000, every: 300 });
     const before = misses.length;
     await publish('0.0.2');
@@ -263,7 +263,7 @@ describe('a rolling update', { timeout: 600_000 }, () => {
   it('goes back to the old version when the new one dies while the old one drains', async () => {
     const window = await signIn(url, ADMIN);
     const session = await window.hub.call('createSession', { title: 'long run during a bad update' });
-    const long: RunId = (await window.hub.call('invoke', { session: session.id, fn: SLOW, args: { ms: 30_000 }, client: clientInfo() }, { transport: 'http' })).run;
+    const long: RunId = (await window.hub.call('invoke', { session: session.id, fn: SLOW, args: { ms: 120_000 }, client: clientInfo() }, { transport: 'http' })).run;
     await waitFor('the long run going on 0.0.4', async () => (traces('slow.log').some((one) => one.run === long && one.phase === 'start') ? true : undefined), { timeout: 60_000, every: 300 });
     await publish('0.0.5');
     const view = await install('0.0.5', async () => {
@@ -284,7 +284,7 @@ describe('a rolling update', { timeout: 600_000 }, () => {
   it('takes over the old version\'s long run when the old version dies while it drains, and finishes', async () => {
     const window = await signIn(url, ADMIN);
     const session = await window.hub.call('createSession', { title: 'old version dies' });
-    const long: RunId = (await window.hub.call('invoke', { session: session.id, fn: SLOW, args: { ms: 30_000 }, client: clientInfo() }, { transport: 'http' })).run;
+    const long: RunId = (await window.hub.call('invoke', { session: session.id, fn: SLOW, args: { ms: 120_000 }, client: clientInfo() }, { transport: 'http' })).run;
     await waitFor('the long run going on 0.0.4', async () => (traces('slow.log').some((one) => one.run === long && one.phase === 'start') ? true : undefined), { timeout: 60_000, every: 300 });
     await publish('0.0.6');
     const view = await install('0.0.6', async () => {
