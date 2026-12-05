@@ -213,6 +213,7 @@ export function startWorker(settings: WorkerSettings, io: WorkerIo): WorkerHandl
   /** Read an input the hub handed as a path: only inside the content folder this worker was granted. */
   const readFile = (file: TaskFile): Uint8Array => {
     if (contentDir === undefined) throw new TaskRefused('this worker reads no files', 'BadInput');
+    // a lexical check: the content folder is the hub's own (files named by their hash), never a link out of it
     const path = resolve(file.path);
     const inside = relative(contentDir, path);
     if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) throw new TaskRefused(`${file.path} is outside the content folder`, 'BadInput');
@@ -272,10 +273,11 @@ export function startWorker(settings: WorkerSettings, io: WorkerIo): WorkerHandl
   /** The proof a remote worker answers the challenge with. */
   const authFor = (nonce: string): WorkerAuth | undefined => {
     if (identity === undefined) return undefined;
-    if (identity.joined(hubKey)) return { kind: 'key', key: identity.publicKey, signature: sign(null, Buffer.from(nonce), identity.privateKey).toString('base64') };
+    const signature = sign(null, Buffer.from(nonce), identity.privateKey).toString('base64');
+    if (identity.joined(hubKey)) return { kind: 'key', key: identity.publicKey, signature };
     const token = settings.FNLOOM_WORKER_JOIN;
     if (token === undefined || token === '') return undefined;
-    return { kind: 'join', token, key: identity.publicKey };
+    return { kind: 'join', token, key: identity.publicKey, signature };
   };
 
   const onMessage = (to: Channel, message: HubMessage, blobs: Uint8Array[]): void => {

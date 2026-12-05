@@ -282,6 +282,9 @@ export function stripsTypes(versions: { readonly node: string } = process.versio
  * folders in `reads` (a local worker: its data folder's `workers` folder, with its token, and the content folder, for
  * inputs handed to it by path), write only `writes` (a remote worker: its home, with its key), and start no processes
  * or threads.
+ *
+ * That is the boundary: fnloom's folder is granted whole (Node resolves its code from all over it), so a `.env` or a
+ * data folder kept inside it is readable by a worker too. An installed fnloom keeps its data in `~/.fnloom`, outside it.
  */
 export function workerSandbox(root: string, extraReads: readonly string[], writes: readonly string[] = []): string[] {
   const reads = new Set<string>([resolve(root), ...extraReads.map((path) => resolve(path)), ...writes.map((path) => resolve(path))]);
@@ -447,6 +450,11 @@ export async function startStack(options: StackOptions): Promise<Stack> {
       const memory = options.workers?.memoryMb;
       // under Node's permission model when this Node runs TypeScript itself (no loader, which would need more rights)
       const sandboxed = options.workers?.sandbox !== false && options.pinned === undefined && !options.watch && stripsTypes();
+      if (i === 1 && !sandboxed) {
+        // said once: the Workers page shows each such worker as having full access too
+        const why = options.workers?.sandbox === false ? 'switched off' : options.pinned !== undefined ? 'a pinned runtime' : options.watch ? 'watch mode' : `Node ${process.versions.node} (22.18 or later runs it)`;
+        output('worker', `workers.sandbox.off: the local workers run without Node's permission model (${why}), so they can read and write what this user can`, 'err');
+      }
       const env = {
         FNLOOM_DATA: data, FNLOOM_PORT: String(options.port), FNLOOM_WORKER_ID: `local-${i}`,
         // it ends when this launcher is gone, however it went

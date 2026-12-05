@@ -37,6 +37,24 @@ export const CPU_POOL = 'cpu';
 const PROGRESS_PER_SECOND = 4;
 /** Refused hellos from one address in a minute before it is turned away without a look. */
 const REFUSALS_PER_MINUTE = 20;
+/** Remote sockets that haven't proved themselves yet, from one address and in all: more are closed at once. */
+export const UNPROVEN_PER_ADDRESS = 8;
+export const UNPROVEN_TOTAL = 64;
+
+/** A failed lease: the worker that held it, where it runs, and for how long by the hub's clock. */
+export interface LeaseHeld {
+  readonly worker: string;
+  readonly placement: 'local' | 'remote';
+  readonly ms: number;
+}
+
+/** The failed leases' `LeaseHeld`, by the error they failed with (`leaseHeldOf`). */
+const leasesHeld = new WeakMap<Error, LeaseHeld>();
+
+/** Which worker held the lease a task failed on, and how long by the hub's clock; undefined when no worker held it. */
+export function leaseHeldOf(error: unknown): LeaseHeld | undefined {
+  return error instanceof Error ? leasesHeld.get(error) : undefined;
+}
 
 /** The worker went away while it ran a task (it crashed, ran out of memory, or was ended): try again elsewhere. */
 export class WorkerLost extends Error {
@@ -82,6 +100,8 @@ export interface DispatchResult {
   /** Where the worker runs, and what the task took there, as it said. */
   readonly placement?: 'local' | 'remote';
   readonly compute?: { readonly wallMs: number; readonly cpuMs: number } | undefined;
+  /** How long the worker held the lease, by the hub's clock: what a remote worker is charged for at least. */
+  readonly leaseMs?: number | undefined;
 }
 
 /** What the broker tells the hub (its auditable worker events). */
@@ -579,7 +599,12 @@ export class WorkerBroker {
         this.#o.log.warn('workers.task.timeout', { worker: current.conn.name, task, ms: options.timeout });
         this.#endLease(current.conn, current.lease, new WorkerTimedOut(`${task} ran past ${options.timeout} ms on worker ${current.conn.name}`), true);
       }, options.timeout);
-      conn.leases.set(lease, { lease, task, item, resolve: resumed ? (result) => { resolve({ ...result, resumed: true }); } : resolve, reject, timer, unlisten, onProgress: options.onProgress, lastProgress: 0 });
+      // what the lease took, by the hub's clock, goes with its end (a result, or a failure), for metering
+      const leasedAt = this.#o.clock();
+      const held = (): number => Math.max(0, this.#o.clock() - leasedAt);
+      const done = (result: DispatchResult): void => { resolve({ ...result, leaseMs: held(), ...(resumed ? { resumed: true } : {}) }); };
+      const failed = (error: Error): void => { leasesHeld.set(error, { worker: conn.name || conn.id, placement: conn.placement, ms: held() }); reject(error); };
+      conn.leases.set(lease, { lease, task, item, resolve: done, reject: failed, timer, unlisten, onProgress: options.onProgress, lastProgress: 0 });
       options.signal.addEventListener('abort', aborted, { once: true });
       if (options.signal.aborted) aborted();
       this.#notify();
@@ -642,6 +667,11 @@ export class WorkerBroker {
       void channel.send({ type: 'refused', reason: 'too many refused tries from this address: wait a minute' } satisfies HubMessage).finally(() => { channel.close(); });
       return undefined;
     }
+    if (placement === 'remote' && this.#tooManyUnproven(channel.address)) {
+      this.#o.log.warn('workers.unproven.closed', { address: channel.address });
+      channel.close();
+      return undefined;
+    }
     const conn: Conn = {
       channel, placement, nonce, id: '', name: '', identity: placement, pid: 0, version: '', tasks: new Set(), pools: new Set(), labels: [], slots: 1, state: 'hello',
       leases: new Map(), stopping: new Map(), holding: new Map(), reserved: 0, contentDir: undefined, host: undefined, cpus: undefined, gpus: [], sandboxed: false,
@@ -656,6 +686,18 @@ export class WorkerBroker {
   /** A new local connection: it must say hello with the token in time. */
   #acceptLocal(socket: Socket): void {
     this.#newConn((events) => socketChannel(socket, events), 'local', '');
+  }
+
+  /** Whether there are too many remote sockets that haven't proved themselves yet: from this address, or in all. */
+  #tooManyUnproven(address: string | undefined): boolean {
+    let total = 0;
+    let fromAddress = 0;
+    for (const conn of this.#conns) {
+      if (conn.placement !== 'remote' || (conn.state !== 'hello' && conn.state !== 'checking')) continue;
+      total += 1;
+      if (conn.channel.address === address) fromAddress += 1;
+    }
+    return total >= UNPROVEN_TOTAL || fromAddress >= UNPROVEN_PER_ADDRESS;
   }
 
   /** Whether an address has been refused too often this minute. */

@@ -34,7 +34,7 @@ import type { Json, Priority, ProgressReport, WorkerDeadLetter, WorkerTasksView 
 import { z } from 'zod';
 import { priorityRank } from '../execution/limits.ts';
 import { during } from '../metrics/loop.ts';
-import { CPU_POOL, WorkerCancelled, WorkerLost, WorkerReleased, WorkerTaskFailed, type DispatchResult, type TaskInputRef, type TaskProgress, type WorkerBroker } from './broker.ts';
+import { CPU_POOL, leaseHeldOf, WorkerCancelled, WorkerLost, WorkerReleased, WorkerTaskFailed, type DispatchResult, type TaskInputRef, type TaskProgress, type WorkerBroker } from './broker.ts';
 import type { WorkersTuning } from './env.ts';
 import type { Blob } from './protocol.ts';
 import { HUB_TASKS, TaskRefused, type HubTaskName } from './tasks.ts';
@@ -173,7 +173,8 @@ export interface HubTasksOptions {
   /** Told when a task is poisoned, and what each task took (metering). */
   readonly events?: {
     poisoned?(event: { task: string; item: string; pool: string; error: string; run?: string | undefined }): void;
-    task?(event: { task: string; pool: string; ranOn: 'worker' | 'hub'; worker?: string | undefined; placement?: 'local' | 'remote' | undefined; wallMs: number; cpuMs?: number | undefined; bytesIn: number; bytesOut: number; run?: string | undefined }): void;
+    /** A finished attempt (a result, or a failure), with the compute it took: every attempt is charged. */
+    task?(event: { task: string; pool: string; ranOn: 'worker' | 'hub'; worker?: string | undefined; placement?: 'local' | 'remote' | undefined; wallMs: number; cpuMs?: number | undefined; bytesIn: number; bytesOut: number; run?: string | undefined; failed?: boolean | undefined }): void;
   } | undefined;
   /** Report a run's progress (a task tagged with the run reports through it). */
   readonly runProgress?: (run: string, report: ProgressReport) => void;
@@ -203,7 +204,7 @@ export class HubTasks {
   constructor(options: HubTasksOptions) {
     this.#o = options;
     const { settings } = options;
-    this.#def = defineWork('worker', (job: TaskJob, ctx) => this.#handle(job, ctx), {
+    this.#def = defineWork('worker', (job: TaskJob, ctx) => this.#finish(job, ctx), {
       retry: { attempts: settings.FNLOOM_WORKER_ATTEMPTS, base: 500, max: 10_000 },
       doer: cappedDoer(() => this.#capacity()),
       logContext: (job) => ({ task: job.task }),
@@ -398,6 +399,8 @@ export class HubTasks {
    * restart, gave the lease): whoever leases the item next takes it instead of running the task again.
    */
   async keepOrphan(item: string, result: DispatchResult): Promise<boolean> {
+    // an item that ended (done, or failed for good) takes no result any more: nobody leases it again
+    if (await this.#o.ports.store.get(endedKey(item)) !== undefined) return false;
     const stored = await Promise.all(result.blobs.map(async (blob) => ({ hash: (await this.#o.content.put(blob.bytes, blob.mime)).hash, mime: blob.mime })));
     await this.#o.ports.store.set(orphanKey(item), JSON.stringify({ output: result.output, stored }), ORPHAN_TTL);
     return true;
@@ -424,6 +427,30 @@ export class HubTasks {
     await this.#work.stop();
     for (const kept of this.#outputs.values()) clearTimeout(kept.timer);
     this.#outputs.clear();
+  }
+
+  /**
+   * Run a leased task (`#handle`), and mark its item ended once it has an answer, or failed its last try: a worker's
+   * result for it that arrives later (on an old lease) is refused, not kept.
+   */
+  async #finish(job: TaskJob, ctx: WorkContext) {
+    try {
+      const done = await this.#handle(job, ctx);
+      await this.#ended(ctx.id);
+      return done;
+    } catch (error) {
+      if (!(error instanceof WorkDelayError) && ctx.attempt >= this.#o.settings.FNLOOM_WORKER_ATTEMPTS) await this.#ended(ctx.id);
+      throw error;
+    }
+  }
+
+  async #ended(item: string): Promise<void> {
+    try {
+      await this.#o.ports.store.set(endedKey(item), '1', ORPHAN_TTL);
+      await this.#o.ports.store.delete?.(orphanKey(item));
+    } catch (error) {
+      this.#o.log.warn('workers.ended-mark.failed', { item, error: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   /** Run a leased task: on a worker, or in the hub when none answers. */
@@ -467,8 +494,19 @@ export class HubTasks {
     const bytesOf = async (): Promise<Uint8Array[]> => (mine && local !== undefined ? [...local] : Promise.all((job.hashes ?? []).map((hash) => o.content.bytes(hash))));
     this.#running += 1;
     const started = Date.now();
+    const bytesIn = inputs.reduce((sum, one) => sum + (one.bytes?.length ?? one.size ?? 0), 0);
+    /** A failed attempt, charged for what it took: on the worker that held it (by the hub's clock), or in the hub. */
+    const chargeFailed = (error: unknown, ranOn: 'worker' | 'hub'): void => {
+      const held = ranOn === 'worker' ? leaseHeldOf(error) : undefined;
+      if (ranOn === 'worker' && held === undefined) return;
+      const wallMs = held?.ms ?? Date.now() - started;
+      o.events?.task?.({
+        task: job.task, pool: job.pool ?? CPU_POOL, ranOn, ...(held === undefined ? {} : { worker: held.worker, placement: held.placement }),
+        wallMs, ...(held?.placement === 'remote' ? { cpuMs: wallMs } : {}), bytesIn, bytesOut: 0, failed: true, ...(job.run === undefined ? {} : { run: job.run }),
+      });
+    };
     try {
-      let made: { readonly output: Json; readonly blobs: readonly Blob[]; readonly worker?: string; readonly placement?: 'local' | 'remote'; readonly compute?: { readonly wallMs: number; readonly cpuMs: number } | undefined } | undefined;
+      let made: { readonly output: Json; readonly blobs: readonly Blob[]; readonly worker?: string; readonly placement?: 'local' | 'remote'; readonly compute?: { readonly wallMs: number; readonly cpuMs: number } | undefined; readonly leaseMs?: number | undefined } | undefined;
       let ranOn: 'worker' | 'hub' = 'worker';
       try {
         made = this.#handsOut() ? await o.broker?.run(job.task, job.input, inputs, {
@@ -477,6 +515,7 @@ export class HubTasks {
         }) : undefined;
       } catch (error) {
         if (error instanceof WorkerReleased) throw new WorkDelayError({ delay: 0 });
+        chargeFailed(error, 'worker');
         if (error instanceof WorkerLost) {
           const lost = (this.#lost.get(ctx.id) ?? 0) + 1;
           this.#lost.set(ctx.id, lost);
@@ -505,6 +544,7 @@ export class HubTasks {
         try {
           made = await this.#inline(job.task, job.input, await bytesOf(), ctx.signal);
         } catch (error) {
+          chargeFailed(error, 'hub');
           if (error instanceof TaskFailed) return ctx.result<JobValue>({ output: null, boot: job.boot, ranOn, error: error.message, kind: error.kind });
           throw error;
         }
@@ -513,11 +553,15 @@ export class HubTasks {
         if ('resumed' in made && made.resumed === true) this.#counts.resumed += 1;
       }
       this.#lost.delete(ctx.id);
-      // what it took, for metering
-      const bytesIn = inputs.reduce((sum, one) => sum + (one.bytes?.length ?? one.size ?? 0), 0);
+      // what it took, for metering: a remote worker's own report is never taken below the hub's clock (its lease time),
+      // and its running time (a GPU pool's price) is the hub's clock alone
+      const leaseMs = made.leaseMs;
+      const remote = made.placement === 'remote' && leaseMs !== undefined;
+      const wallMs = remote ? leaseMs : made.compute?.wallMs ?? Date.now() - started;
+      const cpuMs = remote ? Math.max(leaseMs, made.compute?.cpuMs ?? 0) : made.compute?.cpuMs;
       o.events?.task?.({
         task: job.task, pool: job.pool ?? CPU_POOL, ranOn, ...(made.worker === undefined ? {} : { worker: made.worker }), ...(made.placement === undefined ? {} : { placement: made.placement }),
-        wallMs: made.compute?.wallMs ?? Date.now() - started, ...(made.compute === undefined ? {} : { cpuMs: made.compute.cpuMs }),
+        wallMs, ...(cpuMs === undefined ? {} : { cpuMs }),
         bytesIn, bytesOut: made.blobs.reduce((sum, blob) => sum + blob.bytes.length, 0), ...(job.run === undefined ? {} : { run: job.run }),
       });
       return ctx.result<JobValue>(await this.#settle(job, made, ranOn));
@@ -667,6 +711,11 @@ function safeJson(text: string | undefined): unknown {
 /** The key a result is kept under. */
 function keptKey(key: string): string {
   return `fnloom:worker:result:${key}`;
+}
+
+/** The key that marks a queue item ended (answered, or failed for good), so no late result is kept for it. */
+function endedKey(item: string): string {
+  return `fnloom:worker:ended:${item}`;
 }
 
 /** The key a result for a queue item a worker brought early is kept under. */

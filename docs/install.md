@@ -186,7 +186,13 @@ machine with 4 cores or fewer. If no worker answers, the hub does the work itsel
   isn't run twice. If the launcher itself goes away, however it went, its workers end too.
 - **Limited access.** Each worker runs under Node's permission model (with Node 22.18 or later): it can read fnloom's
   own code and the files of the tasks it is given, write nothing, and start no programs. A hostile file people add
-  can crash a worker, never the hub. Admin › Workers marks them "Limited access".
+  can crash a worker, never the hub. Admin › Workers marks them "Limited access". That is the boundary: fnloom's
+  folder is readable whole, so keep secrets and the data folder out of it (an installed fnloom keeps its data in
+  `~/.fnloom`; a source checkout's `.env` and `.harness` folder sit inside it). A file handed by path must be in the content folder by its
+  name; the content folder is the hub's own, so nothing in it links out.
+- **Full access, said.** A worker started on an older Node, in watch mode, on a pinned runtime, or with
+  `FNLOOM_WORKER_SANDBOX=off` runs without the permission model: the launcher says so as it starts them
+  (`workers.sandbox.off`), and Admin › Workers marks each such worker "Full access".
 - **Admin › Workers** lists the workers (on this machine and on others), each pool's queue, the tasks that failed for
   good (with **Try again**), how responsive the hub has been and what held it up when something did. Its switch turns
   workers off for the hub: the workers on this machine end, and the hub does the work itself. **Pause** on a pool keeps
@@ -207,11 +213,17 @@ machine, or a cluster's worker pods.
    npx fnloom worker --hub https://your-hub:4300 --join <token>
    ```
 
-   A one-time token is spent as the worker joins; the worker keeps a key in `~/.fnloom-worker` (`--home`) and proves
-   itself with it from then on. A token made **for many machines** is sent each time instead (use it for a cluster,
-   and keep it secret).
+   A one-time token can be joined with for 24 hours, and is spent as the worker joins: the worker signs its join with
+   a key it makes, keeps that key in `~/.fnloom-worker` (`--home`), and proves itself with it from then on. A token
+   made **for many machines** is sent each time instead and never expires (use it for a cluster, and keep it secret).
 3. It shows under Admin › Workers as a remote worker. **Remove** lets a machine go; **Revoke** a token lets every
-   worker that uses it go.
+   worker that uses it go. A pool token from `FNLOOM_WORKER_POOL_TOKENS` can be revoked there too: its workers go,
+   and it is refused until the setting holds a new one.
+
+The worker's key file, `worker-key.json` in its home, holds its private key unencrypted, readable by its user alone
+(mode 600 on Linux and macOS). On Windows that is the folder's access list: keep the home in the worker's user profile
+(the default), where other users can't read it. Anyone who reads the file can connect as that worker until you
+**Remove** it.
 
 A remote worker can lease work, report progress, hand back results and read the inputs of its own tasks: nothing
 else of the hub (no chats, runs, store, settings or secrets). Use the hub's https address so the connection is

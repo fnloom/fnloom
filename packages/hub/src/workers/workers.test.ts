@@ -6,7 +6,7 @@
  * pausing a pool, parking the local pool and draining a worker. Processes (the launcher, the permission model, a
  * killed launcher) are tested by `e2e/updates/workers.test.ts`.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -15,15 +15,16 @@ import { memoryPubSub, memoryQueue, memoryStore } from '@ayepi/work';
 import { ActorId, QualifiedName, RunId, SystemName, type WorkerRemotes } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { memoryLog } from '../testing.ts';
-import { WorkerBroker } from './broker.ts';
+import { WebSocket } from 'ws';
+import { memoryLog, testStore } from '../testing.ts';
+import { UNPROVEN_PER_ADDRESS, WorkerBroker, type RemoteIdentity } from './broker.ts';
 import { computeLine, gpuPool, poolMetrics } from './create.ts';
 import { workersEnv } from './env.ts';
 import { HubTasks, TaskFailed } from './hub-tasks.ts';
 import { LeaseTokens } from './leases.ts';
 import { ensureWorkerToken, workerChannel } from './paths.ts';
-import { readPoolTokenDir, RemoteWorkers, tokenHash, workersUpgrade, WORKERS_PATH, type RemoteStore } from './remote.ts';
-import { registerTask, TASK_VERSION, type WorkerTaskDef } from './tasks.ts';
+import { hubOptionsRemoteStore, readPoolTokenDir, RemoteWorkers, tokenHash, workersUpgrade, WORKERS_PATH, type RemoteStore } from './remote.ts';
+import { registerTask, TASK_VERSION, TaskRefused, type WorkerTaskDef } from './tasks.ts';
 import { PARKED_EXIT, startWorker, WorkerSettings, type WorkerHandle } from './worker-main.ts';
 
 const BYTES = new TextEncoder().encode('<html><body><h1>Hello</h1><p>From a worker.</p></body></html>');
@@ -81,7 +82,11 @@ function memoryOptions() {
   const rows = new Map<string, WorkerRemotes>();
   const store: RemoteStore = {
     load: () => Promise.resolve(rows.get('remotes')),
-    save: (value) => { rows.set('remotes', value); return Promise.resolve(); },
+    update: (change) => {
+      const next = change(rows.get('remotes') ?? { tokens: [], workers: [], revokedPoolTokens: [] });
+      if (next !== undefined) rows.set('remotes', next.value);
+      return Promise.resolve(next !== undefined);
+    },
   };
   return store;
 }
@@ -549,6 +554,173 @@ describe('the local channel through a handover', () => {
     await old.stop();
     expect(await taken).toBe(true);
     await expect.poll(() => next.views().length, { timeout: 5_000 }).toBe(1);
+    expect(w.handle.welcomed).toBe(true);
+  });
+});
+
+/** Why a check refused a worker, or '' when it let it in. */
+function refusal(answer: RemoteIdentity | { readonly refused: string }): string {
+  return 'refused' in answer ? answer.refused : '';
+}
+
+/** A worker's key pair, as `worker-main` makes one: Ed25519, its public half as SPKI DER in base64. */
+function keyPair() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const key = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+  return { key, sign: (nonce: string) => sign(null, Buffer.from(nonce), privateKey).toString('base64') };
+}
+
+describe('remote workers\' proofs', () => {
+  const keeper = (clock: () => number = Date.now, poolTokens: Array<{ pool: string; hash: string }> = []) =>
+    new RemoteWorkers({ store: memoryOptions(), clock, log: memoryLog().log, poolTokens, hubUrl: 'http://127.0.0.1' });
+
+  it('take a one-time join only signed with the key it sends: the token and the key, both sent in the clear, are no credential', async () => {
+    const remote = keeper();
+    const made = await remote.add({ name: 'Desk' }, ADMIN);
+    const desk = keyPair();
+    expect(refusal(await remote.check({ kind: 'join', token: made.token, key: desk.key }, 'n1', { id: 'desk' }))).toMatch(/not signed/);
+    expect(await remote.check({ kind: 'join', token: made.token, key: desk.key, signature: desk.sign('n2') }, 'n2', { id: 'desk' })).toMatchObject({ paired: true });
+    // someone who saw that join frame replays the token and key: unsigned, or signed by another key, it is refused
+    const thief = keyPair();
+    expect(refusal(await remote.check({ kind: 'join', token: made.token, key: desk.key }, 'n3', { id: 'thief' }))).toMatch(/not signed/);
+    expect(refusal(await remote.check({ kind: 'join', token: made.token, key: desk.key, signature: thief.sign('n4') }, 'n4', { id: 'thief' }))).toMatch(/not signed/);
+    // the same machine joining again (it didn't keep that it had) signs, and is let in
+    expect(await remote.check({ kind: 'join', token: made.token, key: desk.key, signature: desk.sign('n5') }, 'n5', { id: 'desk' })).toMatchObject({ paired: true });
+  });
+
+  it('let a one-time token be joined with for 24 hours unless the admin says otherwise; a reusable one never expires', async () => {
+    let now = Date.UTC(2026, 11, 5);
+    const remote = keeper(() => now);
+    const once = await remote.add({ name: 'Desk' }, ADMIN);
+    const week = await remote.add({ name: 'Lab', expiresInHours: 24 * 7 }, ADMIN);
+    const pods = await remote.add({ name: 'Pods', reusable: true }, ADMIN);
+    expect(once.view.expiresAt).toBe(now + 24 * 3_600_000);
+    expect(pods.view.expiresAt).toBeUndefined();
+    now += 25 * 3_600_000;
+    const desk = keyPair();
+    expect(refusal(await remote.check({ kind: 'join', token: once.token, key: desk.key, signature: desk.sign('n') }, 'n', { id: 'desk' }))).toMatch(/expired/);
+    expect(await remote.check({ kind: 'join', token: week.token, key: desk.key, signature: desk.sign('n') }, 'n', { id: 'desk' })).toMatchObject({ paired: true });
+    expect(await remote.check({ kind: 'pool', token: pods.token }, 'n', { id: 'pod' })).toMatchObject({ identity: `token:${pods.view.id}` });
+  });
+
+  it('refuse a pool token from the settings once an admin revokes it on the Workers page, until the setting holds a new one', async () => {
+    const token = 'a-pool-token-for-the-gpu-pool-0123456789';
+    let tokens = [{ pool: 'gpu', hash: tokenHash(token) }];
+    const remote = new RemoteWorkers({ store: memoryOptions(), clock: Date.now, log: memoryLog().log, poolTokens: () => tokens, hubUrl: 'http://127.0.0.1' });
+    expect(await remote.check({ kind: 'pool', token }, 'n', { id: 'pod' })).toMatchObject({ identity: 'pool:gpu' });
+    const shown = (await remote.views(new Set())).tokens[0];
+    expect(shown).toMatchObject({ fromSettings: true });
+    if (shown === undefined) throw new Error('no pool token shown');
+    expect(await remote.revoke(shown.id, ADMIN)).toBe(true);
+    expect(refusal(await remote.check({ kind: 'pool', token }, 'n', { id: 'pod' }))).toMatch(/revoked/);
+    expect((await remote.views(new Set())).tokens[0]?.revokedAt).toBeGreaterThan(0);
+    // a new token in the setting lets machines in again
+    const fresh = 'a-new-pool-token-for-the-gpu-pool-987654';
+    tokens = [{ pool: 'gpu', hash: tokenHash(fresh) }];
+    expect(await remote.check({ kind: 'pool', token: fresh }, 'n', { id: 'pod' })).toMatchObject({ identity: 'pool:gpu' });
+  });
+
+  it('lose no change when two hubs on one database change the record at once: every token kept, a one-time token spent once', async () => {
+    const store = await testStore();
+    const hubs = [0, 1].map(() => new RemoteWorkers({ store: hubOptionsRemoteStore(store), clock: Date.now, log: memoryLog().log, poolTokens: [], hubUrl: 'http://127.0.0.1' }));
+    const [a, b] = hubs;
+    if (a === undefined || b === undefined) throw new Error('no hubs');
+    const made = await Promise.all(Array.from({ length: 6 }, (_, i) => (i % 2 === 0 ? a : b).add({ name: `Box ${i}` }, ADMIN)));
+    expect((await a.views(new Set())).tokens.map((one) => one.name).sort()).toEqual(made.map((one) => one.view.name).sort());
+    // the same one-time token joined from two machines at once, through two hubs: one gets in
+    const first = made[0];
+    if (first === undefined) throw new Error('no token');
+    const [x, y] = [keyPair(), keyPair()];
+    const answers = await Promise.all([
+      a.check({ kind: 'join', token: first.token, key: x.key, signature: x.sign('n') }, 'n', { id: 'x' }),
+      b.check({ kind: 'join', token: first.token, key: y.key, signature: y.sign('n') }, 'n', { id: 'y' }),
+    ]);
+    expect(answers.filter((answer) => 'identity' in answer)).toHaveLength(1);
+    expect(answers.map(refusal).filter((why) => why !== '')).toEqual(['this join token was used already']);
+    expect((await a.views(new Set())).workers).toHaveLength(1);
+    // a revoke beside a join is kept too
+    const second = made[1];
+    if (second === undefined) throw new Error('no token');
+    const z1 = keyPair();
+    await Promise.all([a.revoke(second.view.id, ADMIN), b.check({ kind: 'join', token: made[2]?.token ?? '', key: z1.key, signature: z1.sign('n') }, 'n', { id: 'z' })]);
+    const views = await b.views(new Set());
+    expect(views.tokens.find((one) => one.id === second.view.id)?.revokedAt).toBeGreaterThan(0);
+    expect(views.workers).toHaveLength(2);
+  });
+});
+
+describe('sockets that haven\'t proved themselves', () => {
+  it('are capped per address: past the cap a new one is closed at once, with no challenge', async () => {
+    const h = await hub();
+    const url = `${h.url.replace('http', 'ws')}${WORKERS_PATH}`;
+    const opened = Array.from({ length: UNPROVEN_PER_ADDRESS + 3 }, () => {
+      const socket = new WebSocket(url);
+      const seen = { challenged: false, closed: false };
+      socket.on('message', () => { seen.challenged = true; });
+      socket.on('close', () => { seen.closed = true; });
+      cleanups.push(() => { socket.terminate(); });
+      return seen;
+    });
+    await expect.poll(() => opened.filter((one) => one.challenged || one.closed).length).toBe(opened.length);
+    expect(opened.filter((one) => one.challenged)).toHaveLength(UNPROVEN_PER_ADDRESS);
+    expect(opened.filter((one) => one.closed && !one.challenged)).toHaveLength(3);
+    expect(h.records.some((entry) => entry.msg === 'workers.unproven.closed')).toBe(true);
+  });
+});
+
+/** A task only these tests run that the worker refuses for good. */
+const refuseTask: WorkerTaskDef & { readonly name: 'test/refuse' } = {
+  name: 'test/refuse',
+  run: async () => { await new Promise((resolve) => setTimeout(resolve, 200)); throw new TaskRefused('this one is never done', 'Unfit'); },
+};
+registerTask(refuseTask);
+
+describe('compute charged for remote work', () => {
+  it('takes a remote worker\'s running time from the hub\'s clock, and its CPU time never below it', async () => {
+    const h = await hub();
+    const made = await h.remote.add({ name: 'Box', reusable: true }, ADMIN);
+    const box = remoteWorker(h.url, { FNLOOM_WORKER_JOIN: made.token });
+    await expect.poll(() => box.handle.welcomed).toBe(true);
+    const id = randomUUID();
+    // the slow task waits on a timer: the worker's own CPU time for it is next to nothing
+    expect((await h.tasks.run(SLOW, { id, ms: 400 }, { bytes: [BYTES] })).ranOn).toBe('worker');
+    const charged = h.events.find((event) => event.name === 'task' && event['task'] === SLOW);
+    expect(charged).toMatchObject({ placement: 'remote', ranOn: 'worker' });
+    expect(Number(charged?.['wallMs'])).toBeGreaterThanOrEqual(350);
+    expect(Number(charged?.['cpuMs'])).toBeGreaterThanOrEqual(Number(charged?.['wallMs']));
+  });
+
+  it('charges an attempt that failed for what it took on the worker', async () => {
+    const h = await hub();
+    const made = await h.remote.add({ name: 'Box', reusable: true }, ADMIN);
+    const box = remoteWorker(h.url, { FNLOOM_WORKER_JOIN: made.token });
+    await expect.poll(() => box.handle.welcomed).toBe(true);
+    await h.tasks.run('test/refuse', {}, { bytes: [BYTES] }).catch(() => undefined);
+    const charged = h.events.filter((event) => event.name === 'task' && event['task'] === 'test/refuse');
+    expect(charged).toEqual([expect.objectContaining({ failed: true, ranOn: 'worker', placement: 'remote' })]);
+    expect(Number(charged[0]?.['wallMs'])).toBeGreaterThanOrEqual(150);
+  });
+});
+
+describe('a result for an item that ended', () => {
+  it('is refused, not kept: only an item still waiting takes a worker\'s late result', async () => {
+    const shared = ports();
+    const ended: string[] = [];
+    const set = shared.store.set.bind(shared.store);
+    shared.store.set = (key, value, ttl) => {
+      if (key.startsWith('fnloom:worker:ended:')) ended.push(key.slice('fnloom:worker:ended:'.length));
+      return set(key, value, ttl);
+    };
+    const h = await hub({ ports: shared });
+    const w = localWorker(h);
+    await expect.poll(() => h.broker.views().length).toBe(1);
+    await h.tasks.run(SLOW, { id: randomUUID(), ms: 10 }, { bytes: [BYTES] });
+    await expect.poll(() => ended.length).toBe(1);
+    const item = ended[0] ?? '';
+    expect(await h.tasks.keepOrphan(item, { output: { late: true }, blobs: [], worker: 'w' })).toBe(false);
+    expect(await shared.store.get(`fnloom:worker:orphan:${item}`)).toBeUndefined();
+    // an item still waiting takes it
+    expect(await h.tasks.keepOrphan('still-waiting', { output: { early: true }, blobs: [], worker: 'w' })).toBe(true);
     expect(w.handle.welcomed).toBe(true);
   });
 });

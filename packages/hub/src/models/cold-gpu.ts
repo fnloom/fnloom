@@ -191,9 +191,18 @@ export class ColdGpuModels {
   }
 }
 
-/** Whether an error means no model server answered (rather than the request's own fault). */
-function unavailable(error: unknown): boolean {
-  if (error instanceof RemoteProviderError) return error.kind !== 'model';
+/**
+ * Whether an error means no model server answered yet: the connection was refused, reset or unreachable, a proxy in
+ * front said 502, 503 or 504, or the server is still loading. Anything else (a refused key, a limit, the request's own
+ * fault) is the call's answer, and fails it at once, background work too.
+ */
+export function unavailable(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  return /ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENOTFOUND|socket hang up|fetch failed|\b50[234]\b|not connected|is not set up|loading/i.test(`${error.message} ${'code' in error ? String(error.code) : ''}`);
+  // a system's provider said what kind of failure it was: only its plain provider failures can be a cold server
+  if (error instanceof RemoteProviderError && error.kind !== 'provider') return false;
+  const status = 'status' in error && typeof error.status === 'number' ? error.status : undefined;
+  if (status !== undefined) return status === 502 || status === 503 || status === 504;
+  const text = `${error.message} ${'code' in error ? String(error.code) : ''}`;
+  if (/\b(401|403|429)\b|unauthori[sz]ed|forbidden|invalid api key|rate limit|quota/i.test(text)) return false;
+  return /ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|ETIMEDOUT|socket hang up|fetch failed|\b50[234]\b|bad gateway|service unavailable|gateway time-?out|not connected|is not set up|loading/i.test(text);
 }
