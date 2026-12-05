@@ -45,6 +45,8 @@ export class Handover {
   #unsubscribe: (() => void) | undefined;
   #systemsTimer: NodeJS.Timeout | undefined;
   readonly #started = new Set<string>();
+  /** Systems whose start failed (said once each; tried again each round). */
+  readonly #failed = new Set<string>();
   #othersBefore = 0;
 
   constructor(options: HandoverOptions) {
@@ -113,19 +115,31 @@ export class Handover {
     this.#systemsTimer.unref();
   }
 
-  /** One round of starting; true once every system was started (no other hub runs). */
+  /**
+   * One round of starting; true once every system was started (no other hub runs). A system is marked started, and the
+   * old hub's word that it released it taken off, only once it did start: one that fails keeps the word and is tried
+   * again next round, so it is never lost between the two hubs.
+   */
   async #startOnce(): Promise<boolean> {
     const alone = (await this.#o.others()).length === 0;
+    let all = true;
     for (const one of await this.#o.supervisor.list()) {
       const label = `${one.name}@${one.instance}`;
       if (!one.autoStart || one.status === 'disabled' || this.#started.has(label)) continue;
       if (!alone && await this.#o.kv.get(releasedKey(one.name, one.instance)) === undefined) continue;
+      try {
+        await this.#o.supervisor.start(one.name, one.instance);
+      } catch (error) {
+        all = false;
+        if (!this.#failed.has(label)) { this.#failed.add(label); this.#o.log.warn('handover.system.start.failed', { system: one.name, instance: one.instance }, error); }
+        continue;
+      }
       this.#started.add(label);
+      this.#failed.delete(label);
       await this.#o.kv.delete(releasedKey(one.name, one.instance));
-      await this.#o.supervisor.start(one.name, one.instance);
       this.#o.log.info('handover.system.started', { system: one.name, instance: one.instance });
     }
-    return alone;
+    return alone && all;
   }
 
   /** Other hubs came or went: when one went, take over what it left at once. */
