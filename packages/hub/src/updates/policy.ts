@@ -113,5 +113,5 @@ export function effectiveSettings(saved: UpdateSettings, policy: UpdatePolicy | 
   if (policy === undefined) return saved;
   let forced: Partial<UpdateSettings>;
   try { forced = policy.settings().forced; } catch { forced = {}; }
-  return { ...saved, ...Object.fromEntries(Object.entries(forced).filter(([, value]) => value !== undefined)) };
+  return { ...saved, ...forced };
 }

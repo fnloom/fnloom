@@ -27,7 +27,7 @@ import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
   ActorId, artifactFileName, HUB_ONLY_COMMANDS, CheckReport, compareVersions, CONTROL_PROTOCOL, DATA_CAPABILITIES, DEFAULT_UPDATER_CAPABILITIES, DRAIN_HARD, FINISHED_STATES, Json, ReleaseArtifact, ReleaseManifest, RequiredAction, UpdateAsk, UpdateSettings, commandRule,
-  grantCapabilities, isDeniedTable, Probe, UpdateCapability, compareVersions as compare, type GinTypeDef, type AvailableUpdate, type CheckFacts, type CombinedUpdate, type ControlRequest, type ControlResponse,
+  grantCapabilities, isDeniedTable, LockedUpdateSettings, Probe, UpdateCapability, compareVersions as compare, type GinTypeDef, type AvailableUpdate, type CheckFacts, type CombinedUpdate, type ControlRequest, type ControlResponse,
   type ProbeAnswer, type RunId, type UpdateNotesQuery, type UpdateNotesView, type UpdateStatus, type UpdateActivityItem, type UpdateRecord, type UpdateState, type UpdatesView,
 } from '@fnloom/core';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
@@ -300,13 +300,13 @@ export class UpdateService {
     if (policy === undefined) return {};
     const now = this.#o.clock();
     const warn = (error: unknown): void => { this.#o.log.warn('updates.policy.failed', {}, error); };
-    const locked = askPolicy(policy, (p) => p.settings().locked, { locked: ['check', 'autoInstall', 'channel', 'when', 'quietHours', 'dataChanges'], by: 'Set by your organization' }, warn);
+    const locked = askPolicy(policy, (p) => p.settings().locked, LockedUpdateSettings.parse({ locked: ['check', 'autoInstall', 'channel', 'when', 'quietHours', 'dataChanges'] }), warn);
     const window = askPolicy(policy, (p) => p.window(now), { open: false, why: "Your organization's update policy couldn't be read." }, warn);
     const approval = askPolicy(policy, (p) => p.approval().required, true, warn);
     const allowed = this.#found === undefined ? undefined : askPolicy(policy, (p) => p.allows(this.#found?.view.version ?? '', now), { ok: false as const, why: "Your organization's update policy couldn't be read." }, warn);
     return {
       policy: {
-        locked: locked ?? { locked: [], by: 'Set by your organization' },
+        locked: locked ?? LockedUpdateSettings.parse({}),
         window: { open: window?.open ?? true, ...(window?.next === undefined ? {} : { next: window.next }), ...(window?.why === undefined ? {} : { why: window.why }) },
         approval: approval ?? false,
         ...(allowed === undefined || allowed.ok ? {} : { notAllowed: allowed.why }),
@@ -334,7 +334,7 @@ export class UpdateService {
       .sort((a, b) => b.startedAt - a.startedAt);
     const row = rows[0];
     if (row?.backup === undefined || !existsSync(row.backup)) return undefined;
-    return { backup: row.backup, version: row.from, madeAt: statSync(row.backup).mtimeMs, update: row.id };
+    return { backup: row.backup, version: row.from, madeAt: Math.floor(statSync(row.backup).mtimeMs), update: row.id };
   }
 
 /** What anyone may ask in chat (`hub/update_status`): admins also see what was found and what is left to do. */
@@ -1178,7 +1178,7 @@ export class UpdateService {
     const step = this.#o.steps?.list().find((s) => s.header.id === id);
     if (step === undefined) throw Object.assign(new Error(`this version has no data step ${id}`), { code: 'NO_STEP' });
     if (step.header.kind === 'contract') {
-      const why = await this.#contractWait(step.header.since ?? row.to);
+      const why = await this.#contractWait(step.header.since);
       if (why !== undefined) throw Object.assign(new Error(`${id} removes data an older version may still use: ${why}`), { code: 'TOO_EARLY' });
     }
     const ran = await this.#o.steps?.run([step]) ?? {};
@@ -1227,7 +1227,7 @@ export class UpdateService {
       const step = this.#o.steps?.list().find((s) => s.header.id === item.step);
       if (step === undefined) { this.#o.log.warn('updates.later.unknown', { step: item.step }); continue; }
       if (now - item.at < PROBATION) { left.push(item); continue; }
-      if (step.header.kind === 'contract' && await this.#contractWait(step.header.since ?? item.since) !== undefined) { left.push(item); continue; }
+      if (step.header.kind === 'contract' && await this.#contractWait(step.header.since) !== undefined) { left.push(item); continue; }
       try {
         const ran = await this.#o.steps?.run([step]) ?? {};
         this.#o.log.info('updates.later.ran', { step: item.step, changed: ran[item.step] ?? 0 });

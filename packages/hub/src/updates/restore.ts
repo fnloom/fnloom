@@ -12,28 +12,22 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, 
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { HubStore } from '../store/index.ts';
-import { isTableName } from '../store/schema.ts';
 
-/** The kinds of rows counted as lost, in customer words. */
-const COUNTED: ReadonlyArray<readonly [string, string]> = [
-  ['sessions', 'chats'],
-  ['messages', 'messages'],
-  ['runs', 'runs'],
-  ['context', 'context items'],
-  ['contextChanges', 'context changes'],
-];
-
-/** Rows made since a time, by kind (kinds with none are left out). */
+/** Rows made since a time, by kind in customer words (kinds with none are left out). */
 export async function lostSince(store: Pick<HubStore, 'table'>, since: number): Promise<Record<string, number>> {
+  const after = { gt: since };
+  const counts: ReadonlyArray<readonly [string, () => Promise<number>]> = [
+    ['chats', () => store.table('sessions').count({ createdAt: after })],
+    ['messages', () => store.table('messages').count({ createdAt: after })],
+    ['runs', () => store.table('runs').count({ createdAt: after })],
+  ];
   const lost: Record<string, number> = {};
-  for (const [table, words] of COUNTED) {
-    if (!isTableName(table)) continue;
+  for (const [words, count] of counts) {
     try {
-      // every counted table keeps `createdAt`; a where the store's types can't see through
-      const count = await (store.table(table) as unknown as { count(where: object): Promise<number> }).count({ createdAt: { gt: since } });
-      if (count > 0) lost[words] = count;
+      const n = await count();
+      if (n > 0) lost[words] = n;
     } catch {
-      // a table that can't be counted this way is left out rather than guessed
+      // a kind that can't be counted is left out rather than guessed
     }
   }
   return lost;
