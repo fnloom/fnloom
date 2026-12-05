@@ -2,7 +2,8 @@
  * Putting a backup back (Restore backup), offered when going back to the version before an update is refused because
  * that update changed data the older version can't read.
  *
- * - **What would be lost** (`lostSince`): rows made since the copy, counted by kind, shown before anyone confirms.
+ * - **What would be lost** (`lostSince`): rows made or changed since the copy, counted by kind (`LOST_KINDS`), shown
+ *   before anyone confirms, with what isn't counted.
  * - **The swap** is the launcher's (`backup.restore`): it stops the hub, moves the database file (and its WAL files)
  *   aside as `hub.sqlite.replaced-<time>`, copies the backup in its place, starts the version that made the copy, and
  *   writes a note (`<data>/updates/restored.json`). The database the update's row was in is the one set aside, so the
@@ -11,20 +12,33 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import type { HubStore } from '../store/index.ts';
 
-/** Rows made since a time, by kind in customer words (kinds with none are left out). */
-export async function lostSince(store: Pick<HubStore, 'table'>, since: number): Promise<Record<string, number>> {
-  const after = { gt: since };
-  const counts: ReadonlyArray<readonly [string, () => Promise<number>]> = [
-    ['chats', () => store.table('sessions').count({ createdAt: after })],
-    ['messages', () => store.table('messages').count({ createdAt: after })],
-    ['runs', () => store.table('runs').count({ createdAt: after })],
-  ];
+/**
+ * What a restore loses that a person can count: rows made (or, where a row keeps when it last changed, changed) since
+ * the copy, by table and the time it keeps, in customer words. Rows without a time of their own (settings, people,
+ * fns, systems, …) aren't counted; the Restore confirmation says so.
+ */
+export const LOST_KINDS: ReadonlyArray<readonly [words: string, table: string, field: string]> = [
+  ['chats', 'sessions', 'createdAt'],
+  ['messages', 'messages', 'createdAt'],
+  ['runs', 'runs', 'createdAt'],
+  ['records added or changed', 'records', 'updatedAt'],
+  ['changes to context', 'contextChanges', 'at'],
+  ['context proposals', 'contextProposals', 'createdAt'],
+  ['source syncs', 'sourceSyncs', 'startedAt'],
+  ['feedback votes', 'contextFeedback', 'at'],
+  ['notifications', 'notifications', 'createdAt'],
+  ['model calls', 'modelCalls', 'startedAt'],
+  ['vault uses', 'vaultUses', 'at'],
+  ['spending entries', 'ledger', 'at'],
+];
+
+/** Rows made (or changed) since a time, by kind in customer words (kinds with none are left out). */
+export async function lostSince(store: { table(name: string): { count(where: Record<string, unknown>): Promise<number> } }, since: number): Promise<Record<string, number>> {
   const lost: Record<string, number> = {};
-  for (const [words, count] of counts) {
+  for (const [words, table, field] of LOST_KINDS) {
     try {
-      const n = await count();
+      const n = await store.table(table).count({ [field]: { gt: since } });
       if (n > 0) lost[words] = n;
     } catch {
       // a kind that can't be counted is left out rather than guessed
