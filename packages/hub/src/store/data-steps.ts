@@ -88,6 +88,16 @@ export async function runDataSteps(store: Pick<HubStore, 'meta'>, log: Logger, s
   return new HubMeta(store.meta, { ...options, log }).runSteps(steps);
 }
 
+/**
+ * Data steps a release ships for its installer to run by id (`hub.run_step`) or for later (`later.schedule`): a
+ * `data` step a hook runs after asking a person, or the `contract` step that removes what an earlier release stopped
+ * using (run only once no older hub can still read it). They never run at start. None yet: a release adds its own here,
+ * each with a header (`since` the version it ships in) and an entry in `DATA_STEP_SOURCES`.
+ */
+export function updateDataSteps(_store: HubStore, _log: Logger): DataStep[] {
+  return [];
+}
+
 /** A step from a header and its work. */
 export function dataStep(header: DataStepHeaderInput, run: () => Promise<number>): DataStep {
   return { header, run };

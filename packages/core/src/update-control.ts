@@ -63,9 +63,22 @@ export const CONTROL_COMMANDS = {
   'intake.resume': { endpoint: 'hub', capability: 'intake', mutates: true },
   'drain.start': { endpoint: 'hub', capability: 'drain', mutates: true },
   'drain.status': { endpoint: 'hub', capability: 'drain', mutates: false },
+  /** A deployment stopping this hub (a pod's stop): take no new work, answer once what runs has finished or the time is up. */
+  'hub.drain': { endpoint: 'hub', capability: 'drain', mutates: true },
   // backups
   'backup.make': { endpoint: 'hub', capability: 'backup', mutates: true },
   'backup.list': { endpoint: 'hub', capability: 'backup', mutates: false },
+  // data: a step the running version ships (by id), and SQL (read-only, or under the store lock after a backup)
+  'hub.run_step': { endpoint: 'hub', capability: 'migrate', mutates: true },
+  /** Steps to run later on the new version (`later` hooks, contract steps), once no older hub can still use the data. */
+  'later.schedule': { endpoint: 'hub', capability: 'migrate', mutates: true },
+  'db.query': { endpoint: 'hub', capability: 'db.read', mutates: false },
+  'db.exec': { endpoint: 'hub', capability: 'db.write', mutates: true },
+  // systems
+  'systems.list': { endpoint: 'hub', capability: 'read', mutates: false },
+  'system.stop': { endpoint: 'hub', capability: 'systems', mutates: true },
+  'system.update': { endpoint: 'hub', capability: 'systems', mutates: true },
+  'system.move': { endpoint: 'hub', capability: 'systems', mutates: true },
   // runtimes: the host downloads and checks the artifact named in the verified manifest
   'runtime.stage': { endpoint: 'hub', capability: 'instances', mutates: true },
   // asking people
@@ -84,6 +97,11 @@ export const CONTROL_COMMANDS = {
   // the hub asks the launcher to run an update's installer, or to go back to the runtime before
   'updater.run': { endpoint: 'launcher', capability: 'instances', mutates: true },
   'runtime.rollback': { endpoint: 'launcher', capability: 'instances', mutates: true },
+  /**
+   * Put a backup back: the hub stops, the database file is swapped for the copy (the file it replaces is kept beside
+   * it), and the version that made the copy starts.
+   */
+  'backup.restore': { endpoint: 'launcher', capability: 'backup', mutates: true },
   /** Whether the launcher still runs an update's installer (or a going back): a hub finishes rows nobody runs any more. */
   'updater.status': { endpoint: 'launcher', capability: 'read', mutates: false },
   'frontdoor.hold': { endpoint: 'launcher', capability: 'frontdoor', mutates: true },
@@ -92,7 +110,7 @@ export const CONTROL_COMMANDS = {
 export type ControlCommand = keyof typeof CONTROL_COMMANDS;
 
 /** Commands only the hub sends (with a token minted for itself, `CapabilityClaims.hub`), never an installer. */
-export const HUB_ONLY_COMMANDS: readonly ControlCommand[] = ['updater.run', 'runtime.rollback', 'updater.status'];
+export const HUB_ONLY_COMMANDS: readonly ControlCommand[] = ['updater.run', 'runtime.rollback', 'updater.status', 'backup.restore', 'hub.drain'];
 
 /** A command's rules, or undefined for a command this protocol doesn't have. */
 export function commandRule(command: string): CommandRule | undefined {
@@ -362,6 +380,17 @@ export const UpdateActionRecord = z.object({
 });
 export type UpdateActionRecord = z.infer<typeof UpdateActionRecord>;
 
+/** A time of day, `HH:MM` (24-hour, the hub's local time). */
+export const TimeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'a time of day is HH:MM');
+
+/**
+ * When automatic installs may start: `idle` (when nobody is using fnloom, falling back to the quiet hours after 3
+ * days), `asap` (as soon as it is ready), `quiet` (only in the quiet hours). Short stops and required window reloads
+ * wait for the quiet hours unless `asap` and nobody is active.
+ */
+export const AutoInstallWhen = z.enum(['idle', 'asap', 'quiet']);
+export type AutoInstallWhen = z.infer<typeof AutoInstallWhen>;
+
 /** The update settings (Settings › Updates). */
 export const UpdateSettings = z.object({
   /** Check fnloom.com for new versions (anonymous). */
@@ -369,8 +398,22 @@ export const UpdateSettings = z.object({
   /** Install updates without asking (off by default). */
   autoInstall: z.boolean().default(false),
   channel: ReleaseChannel.default('stable'),
+  /** When an automatic install may start. */
+  when: AutoInstallWhen.default('idle'),
+  /** The quiet hours (local time): short stops and window reloads happen only then. */
+  quietHours: z.object({ start: TimeOfDay, end: TimeOfDay }).default({ start: '02:00', end: '05:00' }),
+  /** Updates that change data: `ask` waits for a person; `install` installs them too (a backup is always made). */
+  dataChanges: z.enum(['ask', 'install']).default('ask'),
 });
 export type UpdateSettings = z.infer<typeof UpdateSettings>;
+
+/** What an organization's update policy fixes on Settings › Updates: the settings it locks, with their values. */
+export const LockedUpdateSettings = z.object({
+  locked: z.array(z.enum(['check', 'autoInstall', 'channel', 'when', 'quietHours', 'dataChanges'])).default([]),
+  /** Why, in the organization's words (default "Set by your organization"). */
+  by: z.string().default('Set by your organization'),
+});
+export type LockedUpdateSettings = z.infer<typeof LockedUpdateSettings>;
 
 // ─── Runtimes ─────────────────────────────────────────────────────────────────
 
@@ -439,6 +482,35 @@ export const UpdateActivityItem = z.object({
 });
 export type UpdateActivityItem = z.infer<typeof UpdateActivityItem>;
 
+/** What anyone may ask about updates in chat (`hub/update_status`): admins also see what was found and what is left to do. */
+export const UpdateStatus = z.object({
+  version: z.string(),
+  /** A newer version found (admins only). */
+  available: z.object({ version: z.string(), title: z.string(), installsWithoutStop: z.boolean(), windowsReload: z.boolean(), changesData: z.boolean() }).optional(),
+  /** An update under way. */
+  inProgress: z.object({ to: z.string(), step: z.string().optional() }).optional(),
+  /** The last update that finished. */
+  last: z.object({ from: z.string(), to: z.string(), at: Timestamp, outcome: z.string().optional() }).optional(),
+  /** Things to do after an update that are still open (admins only), in customer words. */
+  actions: z.array(z.string()),
+  /** Whether updates install by themselves here. */
+  automatic: z.boolean(),
+});
+export type UpdateStatus = z.infer<typeof UpdateStatus>;
+
+/** Which release notes to read (`hub/update_notes`): one version, or every version after one up to another. */
+export const UpdateNotesQuery = z.object({
+  /** One version's notes (default: the running version's). */
+  version: z.string().optional(),
+  /** Every version after this one (up to `version`, or the newest known). */
+  since: z.string().optional(),
+});
+export type UpdateNotesQuery = z.infer<typeof UpdateNotesQuery>;
+
+/** Release notes, newest first. */
+export const UpdateNotesView = z.object({ notes: z.array(z.object({ version: z.string(), notes: ReleaseNotes })) });
+export type UpdateNotesView = z.infer<typeof UpdateNotesView>;
+
 /** Settings › Updates. */
 export const UpdatesView = z.object({
   version: z.string(),
@@ -456,5 +528,22 @@ export const UpdatesView = z.object({
   runtime: CurrentRuntime.optional(),
   /** Whether going back to the runtime before is possible here, and why not (data the version before can't read). */
   rollback: z.object({ ok: z.boolean(), version: z.string(), why: z.string().optional() }).optional(),
+  /**
+   * When going back is refused because the data changed: the copy made before the update, which can be put back
+   * (Restore backup), and what would be lost (rows made since the copy, by kind).
+   */
+  restore: z.object({ backup: z.string(), version: z.string(), madeAt: Timestamp, lost: z.record(z.string(), z.number().int().min(0)) }).optional(),
+  /** What an organization's update policy sets here (absent: no policy). */
+  policy: z.object({
+    locked: LockedUpdateSettings,
+    /** Whether an install may start now (maintenance windows), and when it next may. */
+    window: z.object({ open: z.boolean(), next: Timestamp.optional(), why: z.string().optional() }),
+    /** Installs need an approval first. */
+    approval: z.boolean(),
+    /** Why the update found isn't allowed here (a pin, a range, a ring), if it isn't. */
+    notAllowed: z.string().optional(),
+  }).optional(),
+  /** Automatic installs: what the next one waits for, in customer words, and when it may start. */
+  auto: z.object({ waiting: z.string().optional(), at: Timestamp.optional() }).optional(),
 });
 export type UpdatesView = z.infer<typeof UpdatesView>;

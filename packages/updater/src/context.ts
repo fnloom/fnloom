@@ -41,6 +41,13 @@ export const UpdaterPlan = z.object({
   artifacts: z.array(ReleaseArtifact),
   dryRun: z.boolean(),
   timeouts: z.object({ drainSoft: z.number(), drainHard: z.number(), start: z.number(), ready: z.number() }),
+  /**
+   * Already agreed to before the installer started: an automatic install whose settings allow its data changes, or an
+   * install an organization approved after its dry run. The workflow asks nobody to go ahead.
+   */
+  confirmed: z.boolean().default(false),
+  /** The organization's policy treats a check's warnings like its blocks. */
+  blockOnWarn: z.boolean().default(false),
 });
 export type UpdaterPlan = z.infer<typeof UpdaterPlan>;
 

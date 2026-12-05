@@ -26,7 +26,7 @@ import { itemVersionsPage } from '../catalog/versions.ts';
 import { systemView } from './web/systems.ts';
 
 /** The read fns other modules answer. */
-export type ForeignReadName = 'resource_list' | 'resource_read' | 'ctx_get' | 'model_limits';
+export type ForeignReadName = 'resource_list' | 'resource_read' | 'ctx_get' | 'model_limits' | 'update_status' | 'update_notes';
 /** The read fns answered here. */
 export type HubReadName = Exclude<HubReadFnName, ForeignReadName>;
 

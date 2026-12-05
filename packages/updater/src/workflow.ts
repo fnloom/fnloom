@@ -21,11 +21,22 @@ import { CheckReport } from '@fnloom/core';
 import { z } from 'zod';
 import { UpdateStop, type UpdaterContext } from './context.ts';
 
-/** Hooks a release adds to the default workflow (more points come with the side-by-side handover). */
+/**
+ * Hooks a release adds to the default workflow, at the manifest's hook points. With the brief stop the new version
+ * migrates as it starts, so `afterMigrate` runs once it is up (with `afterSwitch`), and `afterDrain`/`beforeSwitch` run
+ * once the old version has finished its work, before it stops. `later` names data steps the new version ships, run
+ * by the new hub once no older hub can still use the data (after the probation, `later.schedule`): contract steps and
+ * clean-ups.
+ */
 export interface WorkflowHooks {
   readonly beforeBackup?: (u: UpdaterContext) => Promise<void>;
   readonly beforeMigrate?: (u: UpdaterContext) => Promise<void>;
+  readonly afterDrain?: (u: UpdaterContext) => Promise<void>;
+  readonly beforeSwitch?: (u: UpdaterContext) => Promise<void>;
+  readonly afterMigrate?: (u: UpdaterContext) => Promise<void>;
   readonly afterSwitch?: (u: UpdaterContext) => Promise<void>;
+  /** Data step ids for the new version to run later. */
+  readonly later?: readonly string[];
 }
 
 /** How the default workflow polls. */
@@ -69,12 +80,12 @@ export async function defaultWorkflow(u: UpdaterContext, options: WorkflowOption
       return made;
     }));
     report = checked;
-    if (checked.verdict === 'block') {
-      const blocking = checked.items.filter((item) => item.level === 'block').map((item) => item.title);
+    if (checked.verdict === 'block' || (plan.blockOnWarn && checked.verdict === 'warn')) {
+      const blocking = checked.items.filter((item) => item.level === 'block' || (plan.blockOnWarn && item.level === 'warn')).map((item) => item.title);
       throw new UpdateStop('failed', `It can't be installed yet: ${blocking.join('; ')}`);
     }
 
-    if (plan.combined.destructive.length > 0 || checked.verdict === 'warn') {
+    if (!plan.confirmed && (plan.combined.destructive.length > 0 || checked.verdict === 'warn')) {
       const answer = await u.step('confirm', async () => u.ask({
         id: 'go-ahead', to: 'installer',
         title: `Install fnloom ${plan.to} now?`,
@@ -112,6 +123,8 @@ export async function defaultWorkflow(u: UpdaterContext, options: WorkflowOption
       }
     });
 
+    await options.hooks?.afterDrain?.(u);
+    await options.hooks?.beforeSwitch?.(u);
     const startedAnswer = await u.step('switch', () => u.command('launcher', 'instance.start', {
       runtime, version: plan.to, mode: 'active', replace: 'active', start: plan.timeouts.start, ready: plan.timeouts.ready,
     }));
@@ -128,7 +141,10 @@ export async function defaultWorkflow(u: UpdaterContext, options: WorkflowOption
     // the version that starts from now on, before anything else that might fail
     await u.step('current', () => u.command('launcher', 'runtime.current', { version: plan.to }));
     current = true;
+    await options.hooks?.afterMigrate?.(u);
     await options.hooks?.afterSwitch?.(u);
+    const later = options.hooks?.later ?? [];
+    if (later.length > 0) await u.step('later', () => u.command('hub', 'later.schedule', { steps: [...later] }));
     const outcome = plan.dryRun ? `A dry run: nothing was changed. It would update to ${plan.to} with a short stop.` : `Updated to ${plan.to}.`;
     await u.step('finish', () => u.command('hub', 'update.finish', { state: 'done', outcome }));
     return { state: 'done', outcome, report };

@@ -34,6 +34,7 @@ import type { FileRoute } from '../api/serve.ts';
 import type { MarketplaceSource } from '../marketplace/index.ts';
 import type { ExtensionHubFn } from './hub-fns.ts';
 import type { HubLicense } from './hub-license.ts';
+import type { UpdatePolicy, UpdatePolicyHooks } from '../updates/policy.ts';
 
 /** An env slice an extension reads (an `@ayepi/env` `env(...)`): set from the same sources as the hub's, parsed at start. */
 export interface ExtensionEnv {
@@ -147,6 +148,12 @@ export interface HubExtension {
    * them, under the same policies, approvals, budgets and records (`hub-fns.ts`). A name the hub already has fails the load.
    */
   readonly hubFns?: readonly ExtensionHubFn[];
+  /**
+   * An organization's update policy (`updates/policy.ts`): locked settings, allowed versions, maintenance windows, a
+   * ceiling on what installers may do, approvals and where updates come from. The hub asks it only while the
+   * `updates.policy` capability is on; when several extensions give one, the last wins, with a warning.
+   */
+  readonly updatePolicy?: (context: ExtensionContext, hooks: UpdatePolicyHooks) => UpdatePolicy;
   /**
    * Its web bundle: `dir`, an absolute path to a folder holding only what the browser may load (the build, never the
    * package root), and `entry`, the ES module the app imports at start, a path inside it. The hub serves that folder's

@@ -106,7 +106,7 @@ describe('the checker', () => {
 /** A fake hub and launcher on a channel, recording every command. */
 function fakeChannel(answers: Record<string, (args: Record<string, unknown>) => unknown> = {}, plan: Partial<UpdaterPlan> = {}): ControlChannel & { calls: Array<{ to: string; command: string; key?: string | undefined; dryRun?: boolean | undefined }> } {
   const t = target();
-  const full: UpdaterPlan = { update: 'upd_1', from: '0.9.0', to: '0.10.0', combined: t.combined, artifacts: t.artifacts, dryRun: false, timeouts: { drainSoft: 3_600_000, drainHard: 7_200_000, start: 1000, ready: 1000 }, ...plan };
+  const full: UpdaterPlan = { update: 'upd_1', from: '0.9.0', to: '0.10.0', combined: t.combined, artifacts: t.artifacts, dryRun: false, timeouts: { drainSoft: 3_600_000, drainHard: 7_200_000, start: 1000, ready: 1000 }, confirmed: false, blockOnWarn: false, ...plan };
   const calls: Array<{ to: string; command: string; key?: string | undefined; dryRun?: boolean | undefined }> = [];
   const defaults: Record<string, (args: Record<string, unknown>) => unknown> = {
     'plan.read': () => full,
@@ -164,6 +164,41 @@ describe('the default workflow (brief stop)', () => {
     expect(polls).toBe(3);
     const cancelled = fakeChannel({ 'person.answer': () => ({ status: 'cancelled' }) }, { combined: t.combined });
     expect((await run(cancelled)).outcome.state).toBe('cancelled');
+  });
+
+  it('asks nobody when the install was agreed to before it started', async () => {
+    const t = target({ destructive: [{ id: 'x', what: 'Old notes go', backupRequired: true }] });
+    const channel = fakeChannel({}, { combined: t.combined, confirmed: true });
+    expect((await run(channel)).outcome.state).toBe('done');
+    expect(channel.calls.some((c) => c.command === 'person.ask')).toBe(false);
+  });
+
+  it("treats a warning as a block when the organization's policy says so", async () => {
+    const far = { ...FACTS, systems: [{ name: 'far', source: 'paired-remote' as const, protocol: 9, connected: false, calls: [], capabilities: [] }] };
+    const warned = fakeChannel({ 'facts.read': () => far });
+    expect((await run(warned)).outcome.state).toBe('done');
+    const strict = fakeChannel({ 'facts.read': () => far }, { blockOnWarn: true });
+    const { outcome } = await run(strict);
+    expect(outcome.state).toBe('failed');
+    expect(strict.calls.some((c) => c.command === 'runtime.stage')).toBe(false);
+  });
+
+  it('runs each hook at its point and leaves the later steps to the new version', async () => {
+    const seen: string[] = [];
+    const hook = (name: string) => (u: UpdaterContext): Promise<void> => { seen.push(`${name}:${String(u.done.length)}`); return Promise.resolve(); };
+    const channel = fakeChannel();
+    const u = new UpdaterContext({ channel, journal: memoryJournal(), sleep: () => Promise.resolve() });
+    await u.load();
+    const outcome = await defaultWorkflow(u, {
+      every: 1,
+      hooks: { beforeBackup: hook('beforeBackup'), beforeMigrate: hook('beforeMigrate'), afterDrain: hook('afterDrain'), beforeSwitch: hook('beforeSwitch'), afterMigrate: hook('afterMigrate'), afterSwitch: hook('afterSwitch'), later: ['notes.drop'] },
+    });
+    expect(outcome.state).toBe('done');
+    // plan, stage | backup | hold, drain | switch, current
+    expect(seen).toEqual(['beforeBackup:2', 'beforeMigrate:3', 'afterDrain:5', 'beforeSwitch:5', 'afterMigrate:7', 'afterSwitch:7']);
+    const later = channel.calls.findIndex((c) => c.command === 'later.schedule');
+    expect(later).toBeGreaterThan(channel.calls.findIndex((c) => c.command === 'runtime.current'));
+    expect(later).toBeLessThan(channel.calls.findIndex((c) => c.command === 'update.finish'));
   });
 
   it('ends a blocked update before anything changes', async () => {

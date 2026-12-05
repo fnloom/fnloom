@@ -16,7 +16,7 @@ import {
 } from './primitives.ts';
 import { HttpUrl, OutsideImages, OutsideImagesView } from './urls.ts';
 import { HttpsView } from './https.ts';
-import { UpdateSettings, UpdatesView } from './update-control.ts';
+import { UpdateNotesQuery, UpdateNotesView, UpdateSettings, UpdatesView, UpdateStatus } from './update-control.ts';
 import { CapabilitiesView, ExtensionView } from './capabilities.ts';
 import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
@@ -1448,6 +1448,21 @@ export const updatesSlice = spec({
     updateActionDone: { body: z.object({ id: z.string(), skip: z.boolean().default(false) }), response: UpdatesView, ws: 'updateActionDone' },
     /** Go back to the version before (a short stop). */
     rollbackUpdate: { body: z.object({}), response: UpdatesView, ws: 'rollbackUpdate' },
+    /** Put back the copy of the data made before the update that brought this version, and go back to the version before it (when going back alone is refused). */
+    restoreUpdateBackup: { body: z.object({}), response: UpdatesView, ws: 'restoreUpdateBackup' },
+  }),
+});
+
+/**
+ * What anyone signed in may ask about updates (the chat fns `hub/update_status` and `hub/update_notes` read these):
+ * the version, an update under way, and release notes. What was found and what is left to do are for admins.
+ */
+export const updateInfoSlice = spec({
+  endpoints: use(tel, hubAuth).group({
+    /** This hub's version, an update found (admins) or under way, the last one, and things left to do (admins). */
+    updateStatus: { body: z.object({}), response: UpdateStatus, ws: 'updateStatus' },
+    /** Release notes: one version's, or every version's after one. */
+    updateNotes: { body: UpdateNotesQuery, response: UpdateNotesView, ws: 'updateNotes' },
   }),
 });
 
@@ -1489,7 +1504,7 @@ export type HubWebSlices = readonly [
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
-  typeof workersSlice, typeof hubLicenseSlice,
+  typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice,
 ];
 
 /** The web API: every endpoint and event the browser uses, joined from the slices (a name used twice doesn't compile). */
@@ -1502,6 +1517,6 @@ export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   explorerSlice,
   reviewSlice, graphSlice, injectionsSlice,
   identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, llmFnsSlice, vaultSlice,
-  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice,
+  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice,
 );
 export type HubWebSpec = typeof hubWebSpec;

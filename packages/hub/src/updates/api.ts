@@ -1,9 +1,19 @@
 /** Settings › Updates over the web API (admins; the owner on a personal hub). */
 import { plugin } from '@ayepi/plugin';
-import { updatesSlice } from '@fnloom/core';
+import { updateInfoSlice, updatesSlice } from '@fnloom/core';
 import type { FullHandlers } from '../api/web/access.ts';
 import type { systemsPlugin } from '../api/web/systems.ts';
+import type { authPlugin } from '../api/web/auth.ts';
 import type { UpdateService } from './service.ts';
+
+/** What anyone signed in may ask about updates (the chat fns `hub/update_status` and `hub/update_notes` read the same). */
+export function updateInfoPlugin(updates: () => UpdateService, auth: ReturnType<typeof authPlugin>) {
+  return plugin({ name: 'web.update-info', spec: updateInfoSlice, requires: [auth] })
+    .handlers((): FullHandlers<typeof updateInfoSlice> => ({
+      updateStatus: ({ user }) => updates().status(user.role === 'admin'),
+      updateNotes: ({ data }) => Promise.resolve(updates().notes(data)),
+    }));
+}
 
 /** The updates plugin. Requires the systems plugin, which binds `adminOnly`. */
 export function updatesPlugin(updates: () => UpdateService, systems: ReturnType<typeof systemsPlugin>) {
@@ -18,5 +28,6 @@ export function updatesPlugin(updates: () => UpdateService, systems: ReturnType<
       stopUpdateWork: async ({ data, user }) => { await updates().stopWork(data.run, user.id); return updates().view(); },
       updateActionDone: async ({ data, user }) => { await updates().actionDone(data.id, data.skip, user.id); return updates().view(); },
       rollbackUpdate: async ({ user }) => { await updates().rollback(user.id); return updates().view(); },
+      restoreUpdateBackup: async ({ user }) => { await updates().restore(user.id); return updates().view(); },
     }));
 }

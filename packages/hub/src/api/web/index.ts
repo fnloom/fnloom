@@ -45,7 +45,7 @@ import { embedderPlugin } from './embedders.ts';
 import { outsideImagesPlugin } from './outside-images.ts';
 import { compactionPlugin } from './compaction.ts';
 import { httpsPlugin } from './https.ts';
-import { updatesPlugin } from '../../updates/api.ts';
+import { updateInfoPlugin, updatesPlugin } from '../../updates/api.ts';
 import type { UpdateService } from '../../updates/service.ts';
 import { workersPlugin } from './workers.ts';
 import { llmFnsPlugin } from './llm-fns.ts';
@@ -156,6 +156,7 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     extensionsPlugin(hub, auth, options.extensions ?? (() => [])),
     httpsPlugin(hub, systems),
     updatesPlugin(options.updates ?? (() => { throw reject(503, 'NO_UPDATES', 'Updates are not available on this hub.'); }), systems),
+    updateInfoPlugin(options.updates ?? (() => { throw reject(503, 'NO_UPDATES', 'Updates are not available on this hub.'); }), auth),
     workersPlugin(hub, systems),
     hubLicensePlugin(() => options.hubLicense ?? (() => { throw reject(503, 'NO_LICENSE_PLACE', 'Settings › License isn’t available on this hub.'); })(), systems),
     versionsPlugin(auth, reads),

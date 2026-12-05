@@ -8,23 +8,39 @@
  *
  * Started with `worker` (`main.ts worker`), the same entry runs a local worker instead (`workers/worker-main.ts`):
  * the hub's task code without its web server or store, which the launcher keeps beside the hub.
+ *
+ * A deployment's one-shot commands (`boot/cluster.ts`): `migrate --exit` (migrate the store and exit), `drain --wait
+ * [--timeout <ms>]` (ask the hub on this data to finish its work before it is stopped) and `updater plan [--json]`
+ * (whether this version can take over the data as it is).
  */
 import { loadEnv } from '@ayepi/env/load';
 
 /** The settings a worker reads (`workers/worker-main.ts`); nothing else reaches it. */
 const WORKER_KEYS = /^FNLOOM_(DATA|PORT|WORKER_[A-Z_]+)$/;
 
-if (process.argv[2] === 'worker') {
+if (process.argv[2] === 'drain') {
+  // a deployment stopping this hub: ask the hub on this data to finish its work first (no settings or store needed)
+  const { drainHere } = await import('./boot/cluster.ts');
+  const { HUB_SETTINGS, parseHubSettings } = await import('./boot/env.ts');
+  HUB_SETTINGS.set({ ...loadEnv({ files: ['.env'] }), ...process.env });
+  const at = process.argv.indexOf('--timeout');
+  const timeout = at > 0 ? Number(process.argv[at + 1]) : 900_000;
+  const outcome = await drainHere({ data: parseHubSettings().hubEnv.FNLOOM_DATA, timeout: Number.isFinite(timeout) ? timeout : 900_000 });
+  console.info(JSON.stringify(outcome.result));
+  process.exitCode = outcome.exit;
+} else if (process.argv[2] === 'worker') {
   const { runWorker } = await import('./workers/worker-main.ts');
   // only the worker's own settings: a .env beside it may hold the hub's secrets (a database password), never a worker's
   const values = { ...loadEnv({ files: ['.env'] }), ...process.env };
   runWorker(Object.fromEntries(Object.entries(values).flatMap(([key, value]) => (typeof value === 'string' && WORKER_KEYS.test(key) ? [[key, value]] : []))));
+} else if (process.argv[2] === 'migrate' || (process.argv[2] === 'updater' && process.argv[3] === 'plan')) {
+  await startHubProcess(process.argv[2] === 'migrate' ? 'migrate' : 'plan');
 } else {
-  await startHubProcess();
+  await startHubProcess('start');
 }
 
 /** Start the hub (its modules are loaded only here, so a worker never loads them). */
-async function startHubProcess(): Promise<void> {
+async function startHubProcess(mode: 'start' | 'migrate' | 'plan'): Promise<void> {
   const { logger } = await import('@ayepi/log');
   const { HUB_SETTINGS, parseHubSettings } = await import('./boot/env.ts');
   const { HUB_INFO, HUB_PACKAGE_DIR } = await import('./boot/info.ts');
@@ -54,6 +70,14 @@ async function startHubProcess(): Promise<void> {
       }),
       license,
     };
+    // the one-shot commands a deployment runs (`migrate --exit`, `updater plan`): print, exit
+    if (mode !== 'start') {
+      const { migrateOnly, planHere } = await import('./boot/cluster.ts');
+      const outcome = await (mode === 'migrate' ? migrateOnly : planHere)({ settings, modules: hubModules(), extensions, log: logger });
+      console.info(JSON.stringify(outcome.result));
+      process.exitCode = outcome.exit;
+      return;
+    }
     // a parent process (the launcher, an update) may ask this hub to stop taking work, take it again, or take over
     const intake = listenForIntake(process, logger);
     await startHub({ modules: hubModules(), signals: true, settings, extensions, onIntake: (bound) => { intake.bind(bound); } });

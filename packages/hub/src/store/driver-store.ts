@@ -25,6 +25,7 @@ import { SqlListQueries, type ListQueries } from './lists.ts';
 import { createAuxTable } from './auxTables.ts';
 import { BUDGETS_GENERATION, type HubMetaPort } from './hub-meta.ts';
 import { randomUUID } from 'node:crypto';
+import type { UpdateSql } from './update-sql.ts';
 
 /** The `_hub` rows on a driver's connection: reads never make the table (a missing one reads as empty); the first write does. */
 class DriverHubMeta implements HubMetaPort {
@@ -224,6 +225,10 @@ export class DriverStore implements HubStore {
   }
 
   /** Copy the whole database to a file while it runs, when the driver can (SQLite's `VACUUM INTO`); false when it can't. */
+  get updateSql(): UpdateSql | undefined {
+    return this.#shared.connection.updateSql;
+  }
+
   async backup(file: string): Promise<boolean> {
     const { connection } = this.#shared;
     if (connection.backup === undefined) return false;

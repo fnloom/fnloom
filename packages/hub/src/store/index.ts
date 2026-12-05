@@ -17,6 +17,7 @@ import type { ScalarKey } from './schema.ts';
 import type { RecordQueries } from './records.ts';
 import type { ListQueries } from './lists.ts';
 import type { HubMetaPort } from './hub-meta.ts';
+import type { UpdateSql } from './update-sql.ts';
 import type { ExtensionTable, ExtensionTableInfo } from './extension-tables.ts';
 
 export type { RecordCount, RecordFind, RecordFound, RecordQueries } from './records.ts';
@@ -310,6 +311,8 @@ export interface HubStore {
    * deployment backs it up itself). Absent on a store that can't.
    */
   backup?(file: string): Promise<boolean>;
+  /** SQL an update's installer may send with `db.read`/`db.write` (`update-sql.ts`); absent when the driver doesn't serve it. */
+  readonly updateSql?: UpdateSql | undefined;
   /** Create or upgrade tables. Safe to run on every start. */
   migrate(): Promise<void>;
   close(): Promise<void>;
