@@ -105,6 +105,7 @@
     "release:flags": "tsx scripts/release/manifest.ts --check",
     "release:manifest": "tsx scripts/release/manifest.ts",
     "release:sign": "tsx scripts/release/sign.ts sign",
+    "release:keygen": "tsx scripts/release/sign.ts keygen",
     "desktop:install": "npm --prefix packages/desktop ci",
     "desktop:dev": "npm --prefix packages/desktop run dev --",
     "desktop:dist": "npm --prefix packages/desktop run dist --",

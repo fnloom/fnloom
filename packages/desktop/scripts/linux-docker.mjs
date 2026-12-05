@@ -53,7 +53,9 @@ if (!values['skip-build']) {
     'cp -r /work /build && cd /build/packages/desktop',
     'npm ci --no-audit --no-fund',
     'node scripts/dist.mjs --linux',
-    'mkdir -p /work/out && cp release/*.AppImage release/*.deb release/latest-linux.yml /work/out/',
+    // the runtime bundle (the hub installed Linux hubs update to), from the runtime dist.mjs just staged
+    'node scripts/runtime-bundle.mjs --platform linux --arch x64 --out release',
+    'mkdir -p /work/out && cp release/*.AppImage release/*.deb release/latest-linux.yml release/fnloom-runtime-*.tar.gz /work/out/',
     'chmod -R a+rw /work/out',
   ].join(' && '));
   mkdirSync(release, { recursive: true });
