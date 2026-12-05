@@ -22,8 +22,20 @@ export const WORKERS_OPTION = 'workers';
 export const WorkerPoolName = z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/, 'lower-case letters, digits, dots and dashes');
 export type WorkerPoolName = z.infer<typeof WorkerPoolName>;
 
-/** The admin's switch: whether the hub hands its heavy work to workers, and the pools paused (their tasks wait). */
-export const WorkersSetting = z.object({ enabled: z.boolean(), paused: z.array(WorkerPoolName).max(64).optional() });
+/**
+ * Models served by GPU pools that scale: a call to one waits for a GPU worker to answer and says so ("Starting a GPU
+ * worker, usually 2–5 minutes"), up to `waitMs` (default 5 minutes); past it, while the model is cold, calls someone
+ * waits on go to `fallback` (`provider/model`) when set and the model policy allows it. Background work just waits.
+ */
+export const GpuModelsSetting = z.object({
+  models: z.array(z.string().min(1).max(200)).max(64),
+  waitMs: z.number().int().min(10_000).max(3_600_000).optional(),
+  fallback: z.string().min(1).max(200).optional(),
+});
+export type GpuModelsSetting = z.infer<typeof GpuModelsSetting>;
+
+/** The admin's switch: whether the hub hands its heavy work to workers, the pools paused (their tasks wait), and GPU models. */
+export const WorkersSetting = z.object({ enabled: z.boolean(), paused: z.array(WorkerPoolName).max(64).optional(), gpu: GpuModelsSetting.optional() });
 export type WorkersSetting = z.infer<typeof WorkersSetting>;
 
 /** Before any admin chose: on (work falls back to the hub when no worker answers, so it can't make things worse). */

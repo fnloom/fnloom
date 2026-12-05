@@ -8,7 +8,7 @@
  * seconds while open.
  */
 import type { JoinedWorkerView, WorkerDeadLetter, WorkerPoolView, WorkerTokenMade, WorkerTokenView, WorkerView } from '@fnloom/core';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AppPage from '../../app/AppPage.vue';
 import { useStores } from '../../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCodeBlock, UiDialog, UiInput, UiSwitch, fullTime, relativeTime, type Tone } from '../../ui/index.ts';
@@ -73,6 +73,26 @@ async function retry(dead: WorkerDeadLetter): Promise<void> {
 async function drop(dead: WorkerDeadLetter): Promise<void> {
   const result = await store.drop(dead.id);
   if (result.ok) { toasts.ok('Dropped'); }
+}
+
+// ─── GPU models ──────────────────────────────────────────────────────────────
+
+const gpu = ref({ models: '', minutes: '', fallback: '' });
+watch(() => view.value?.value.gpu, (value) => {
+  gpu.value = { models: (value?.models ?? []).join(', '), minutes: value?.waitMs === undefined ? '' : String(Math.round(value.waitMs / 60_000)), fallback: value?.fallback ?? '' };
+}, { immediate: true });
+
+async function saveGpu(): Promise<void> {
+  const current = view.value?.value;
+  if (current === undefined) { return; }
+  const models = gpu.value.models.split(',').map((one) => one.trim()).filter((one) => one !== '');
+  const minutes = Number(gpu.value.minutes);
+  const fallback = gpu.value.fallback.trim();
+  const result = await store.save({
+    ...current,
+    gpu: { models, ...(Number.isFinite(minutes) && minutes > 0 ? { waitMs: Math.round(minutes * 60_000) } : {}), ...(fallback === '' ? {} : { fallback }) },
+  });
+  if (result.ok) { toasts.ok('GPU models saved'); }
 }
 
 // ─── Remote workers: join tokens ─────────────────────────────────────────────
@@ -231,6 +251,17 @@ function tokenWords(token: WorkerTokenView): string {
               <UiButton v-if="!token.fromSettings && token.revokedAt === undefined" size="sm" variant="ghost" :data-testid="`token-${token.id}-revoke`" @click="revoke(token)">Revoke</UiButton>
             </li>
           </ul>
+        </section>
+
+        <section class="card" aria-labelledby="workers-gpu" data-testid="workers-gpu">
+          <h2 id="workers-gpu" class="title">GPU models</h2>
+          <p class="note">Models served by GPU workers that start and stop as needed. While none is running, a call waits and says "Starting a GPU worker, usually 2–5 minutes", up to the limit; then calls someone is waiting on use the fallback model, if you set one and the model policy allows it. Background work just waits.</p>
+          <div class="form">
+            <UiInput v-model="gpu.models" label="Models" placeholder="ollama/qwen3:32b, vllm/llama-4" hint="provider/model, separated by commas." data-testid="workers-gpu-models" />
+            <UiInput v-model="gpu.minutes" type="number" label="Longest wait (minutes)" placeholder="5" data-testid="workers-gpu-minutes" />
+            <UiInput v-model="gpu.fallback" label="Fallback model" placeholder="None" hint="provider/model; empty: calls keep waiting their turn instead." data-testid="workers-gpu-fallback" />
+          </div>
+          <div><UiButton size="sm" variant="primary" :loading="store.saving.busy.value" data-testid="workers-gpu-save" @click="saveGpu">Save GPU models</UiButton></div>
         </section>
 
         <section class="card" aria-labelledby="workers-queue" data-testid="workers-queue">

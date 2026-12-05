@@ -90,6 +90,23 @@ describe('Admin › Workers', () => {
     expect(admin.api.removeRemoteWorker.calls.at(-1)?.[0]).toEqual({ id: 'rw_desk-gpu-worker' });
   });
 
+  it('sets the models GPU workers serve, how long a call waits for one, and the fallback model', async () => {
+    const { admin } = await open();
+    const type = async (id: string, value: string): Promise<void> => {
+      const input = document.body.querySelector<HTMLInputElement>(`[data-testid="${id}"] input`);
+      if (input === null) throw new Error(`no ${id}`);
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await flushPromises();
+    };
+    await type('workers-gpu-models', 'ollama/qwen3:32b, vllm/llama-4');
+    await type('workers-gpu-minutes', '8');
+    await type('workers-gpu-fallback', 'openai/gpt-5-mini');
+    document.body.querySelector<HTMLButtonElement>('[data-testid="workers-gpu-save"]')?.click();
+    await flushPromises();
+    expect(admin.api.setWorkers.calls.at(-1)?.[0]).toEqual({ enabled: true, gpu: { models: ['ollama/qwen3:32b', 'vllm/llama-4'], waitMs: 480_000, fallback: 'openai/gpt-5-mini' } });
+  });
+
   it('says so when the hub was started with no workers, and the switch stays put', async () => {
     const api = { ...fakeAdminApi(), workers: fakeCaller<'workers'>(() => Promise.resolve(workersView({ mode: 'off', local: 0, workers: [] }))) };
     await open(fakeAdmin({ api }));

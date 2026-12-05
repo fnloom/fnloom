@@ -6,7 +6,8 @@
  */
 import type { ModelInfo, Providers } from '@aeye/ai';
 import { plugin } from '@ayepi/plugin';
-import { hubLinkSpec, ZDR_OPTION, type ActorId } from '@fnloom/core';
+import { hubLinkSpec, RunId, WORKERS_OPTION, ZDR_OPTION, type ActorId } from '@fnloom/core';
+import { COLD_GPU_WAIT, ColdGpuModels, type GpuSetting } from '../models/cold-gpu.ts';
 import { spec } from '@ayepi/core';
 import type { HubServices, ModuleContext, ModuleFactory } from '../boot/index.ts';
 import { AeyeLlm, createHubAi, HubAiHooks, modelLimiter, SwitchingLlm } from './ai.ts';
@@ -65,14 +66,14 @@ export async function zdrRequired(store: ExecutionInput['store']): Promise<boole
  * built requiring zero data retention while the admin's setting says so (read again on each reload, so changing the
  * setting reloads the providers).
  */
-function engineOf(source: LlmSource, hooks: HubAiHooks, input: Pick<ExecutionInput, 'log' | 'settings' | 'store'>, pools: ModelPools): { engine: LlmEngine; providers: ProviderService; watch: (changed: () => void) => () => void } {
+function engineOf(source: LlmSource, hooks: HubAiHooks, input: Pick<ExecutionInput, 'log' | 'settings' | 'store'>, pools: ModelPools, cold?: ColdGpuModels): { engine: LlmEngine; providers: ProviderService; watch: (changed: () => void) => () => void } {
   const { log, settings } = input;
   const still = (): (() => void) => () => {};
   if ('engine' in source) return { engine: source.engine(hooks), providers: { reload: () => Promise.resolve() }, watch: still };
   const models = source.models === undefined ? {} : { models: source.models };
   const zdr = { required: false };
   const initial = 'providers' in source ? source.providers : {};
-  const engine = new SwitchingLlm((providers) => new AeyeLlm(createHubAi({ providers, hooks, log, zdr: zdr.required, pools, ...models }), { blankRun: settings.execution.FNLOOM_STREAM_BLANK_RUN }), initial);
+  const engine = new SwitchingLlm((providers) => new AeyeLlm(createHubAi({ providers, hooks, log, zdr: zdr.required, pools, ...(cold === undefined ? {} : { cold }), ...models }), { blankRun: settings.execution.FNLOOM_STREAM_BLANK_RUN }), initial);
   pools.setProviders(initial);
   const readZdr = async (): Promise<void> => { zdr.required = await zdrRequired(input.store).catch(() => zdr.required); };
   // the model pools follow the providers the hub AI is built with (a member that left is no longer offered calls)
@@ -146,7 +147,20 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
     hooks: input.modelHooks, bus: input.bus,
   });
   const pools = new ModelPools({ log: input.log, clock: input.clock, backoff: { first: input.settings.execution.FNLOOM_MODEL_POOL_BACKOFF, most: input.settings.execution.FNLOOM_MODEL_POOL_BACKOFF_MOST } });
-  const { engine, providers, watch: watchProviders } = engineOf(input.llm, hooks, input, pools);
+  // models GPU pools serve (the admin's `workers` option, read again every few seconds): calls wait for a GPU worker
+  let gpu: GpuSetting | undefined;
+  const readGpu = async (): Promise<void> => {
+    const row = await input.store.table('hubOptions').get(WORKERS_OPTION);
+    const value = row?.key === WORKERS_OPTION ? row.value.gpu : undefined;
+    gpu = value === undefined ? undefined : { models: value.models, waitMs: value.waitMs ?? COLD_GPU_WAIT, ...(value.fallback === undefined ? {} : { fallback: value.fallback }) };
+  };
+  void readGpu().catch(() => undefined);
+  setInterval(() => { void readGpu().catch(() => undefined); }, 5_000).unref();
+  const cold = new ColdGpuModels({
+    setting: () => gpu, log: input.log, clock: input.clock,
+    say: (run, message) => { void runs.progress(RunId.parse(run), { fraction: 0, message }).catch(() => undefined); },
+  });
+  const { engine, providers, watch: watchProviders } = engineOf(input.llm, hooks, input, pools, cold);
   const models = new ModelResolver(input);
   const agents: HubAgentLoop = new HubAgentLoop({ ...input, runs, queues, llm: engine, models });
   const hubFns = new HubFns();

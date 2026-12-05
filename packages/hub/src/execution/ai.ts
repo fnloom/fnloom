@@ -34,6 +34,7 @@ import { stripRequestPictures } from './picture-privacy.ts';
 import { guardStream, type StreamGuardOptions } from './stream-guard.ts';
 import { ModelCallHooks, ModelCallRefused, type ModelCallEnd, type ModelCallHook, type ModelCallVerdict, type ModelCallView } from './model-hooks.ts';
 import type { EventBus } from '../bus.ts';
+import type { ColdGpuModels } from '../models/cold-gpu.ts';
 import { routedProvider, type ModelPools, type PoolLease } from '../models/pools.ts';
 import { requestToWire, responseToWire, tokensOf, usageToWire } from './wire.ts';
 
@@ -355,6 +356,11 @@ export interface HubAiInput {
    * instances and moves to another when one fails. None: every call goes to the provider picked.
    */
   readonly pools?: Pick<ModelPools, 'of'> | undefined;
+  /**
+   * Models served by GPU pools that scale (`models/cold-gpu.ts`): a call waits for a GPU worker to answer and says so,
+   * up to the admin's limit; while one is cold, calls someone waits on go to the admin's fallback model.
+   */
+  readonly cold?: Pick<ColdGpuModels, 'isGpu' | 'fallbackFor' | 'wrap'> | undefined;
   /** The models selection can pick from; defaults to `@aeye/models`. */
   readonly models?: ModelInfo[];
   readonly log: ExecutionBase['log'];
@@ -391,7 +397,7 @@ export function pricedImageUsage(model: Pick<ModelInfo, 'pricing'>, usage: Usage
 
 /** Make the hub's aeye `AI` with its hooks installed. */
 export function createHubAi(input: HubAiInput) {
-  const { hooks, log, pools } = input;
+  const { hooks, log, pools, cold } = input;
   /** Each pooled call's first lease, by its context, so a call refused before it reached its member releases it. */
   const leases = new WeakMap<object, PoolLease>();
   const settle = (promise: Promise<void>, what: string): Promise<void> =>
@@ -401,8 +407,18 @@ export function createHubAi(input: HubAiInput) {
     .create({ models: input.models ?? knownModels, ...(input.zdr === true ? { defaultMetadata: { zdr: true } } : {}) })
     .withHooks({
       onModelSelected: (ctx, _request, selected) => {
+        const picked = ((): typeof selected | undefined => {
         const pinned = ctx.metadata?.provider;
         let chosen = selected;
+        // a cold GPU-pool model (no worker started within the admin's limit): a call someone waits on goes to the
+        // admin's fallback model, when there is one (the hub's checks, the model policy among them, see that model)
+        const fallback = cold === undefined || ctx.call === undefined || ctx.estimating !== undefined ? undefined : cold.fallbackFor(chosen.model.provider, chosen.model.id);
+        const fallbackModel = fallback === undefined ? undefined : ctx.ai.registry.getModel(fallback);
+        const fallbackProvider = fallbackModel === undefined ? undefined : ctx.ai.registry.getProvider(fallbackModel.provider);
+        if (fallbackModel !== undefined && fallbackProvider !== undefined) {
+          log.info('models.gpu.fallback', { from: `${chosen.model.provider}/${chosen.model.id}`, to: fallback });
+          return { ...chosen, model: fallbackModel, provider: fallbackProvider };
+        }
         if (pinned !== undefined && selected.model.provider !== pinned) {
           const provider = ctx.ai.registry.getProvider(pinned);
           if (provider === undefined) throw new Error(`The provider ${pinned} is not set up.`);
@@ -423,6 +439,12 @@ export function createHubAi(input: HubAiInput) {
         });
         const model = first === chosen.model.provider ? chosen.model : ctx.ai.registry.getModel(`${first}/${chosen.model.id}`) ?? { ...chosen.model, provider: first };
         return { ...chosen, model, provider: routed };
+        })();
+        const result = picked ?? selected;
+        // a model a GPU pool serves: its calls wait for a GPU worker to answer and say so (an estimate never waits)
+        if (cold === undefined || ctx.estimating !== undefined || !cold.isGpu(result.model.provider, result.model.id)) return picked;
+        const call = { run: ctx.call?.run, aborted: () => ctx.signal?.aborted === true };
+        return { ...result, provider: cold.wrap(result.provider, { provider: result.model.provider, model: result.model.id }, call) };
       },
       beforeRequest: (ctx, request, selected, usage, estimate) => {
         // a picture priced under another quality or size than asked: priced as the model prices it (`pricedImageUsage`)
