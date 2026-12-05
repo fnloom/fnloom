@@ -15,7 +15,7 @@ import SourceWizard from './components/SourceWizard.vue';
 import { addArgs, asksWhere, blankDraft, draftOf, KIND_ICONS, KIND_WORDS, listedByHub, updateArgs, whereProblem, withLocationField } from './logic/sources.ts';
 import { fakeSources, GITHUB_KIND, githubConnection, SAMPLE_KINDS, SourcesDouble, sourceRecord } from './test/fakes.ts';
 
-const KINDS = [...SAMPLE_KINDS, GITHUB_KIND];
+const KINDS = [...SAMPLE_KINDS.filter((one) => one.kind !== 'github'), GITHUB_KIND];
 const RETURN_TO = '/context?tab=sources&signedIn=1';
 
 afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks(); });
