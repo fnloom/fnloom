@@ -348,10 +348,11 @@ export class ProviderSignIns {
       throw new SignInProblem('Couldn\'t reach fnloom Connect; try again.');
     }
     const answer = safeJson(await response.text());
-    const error = typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'error') : undefined;
+    const error: unknown = typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'error') : undefined;
     if (path.endsWith('/refresh') && response.status === 400 && error === 'expired') throw new ConnectionNeeded('The sign-in ran out at the provider; connect again.');
     if (!response.ok) {
-      const message = typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'message') ?? error : undefined;
+      const said: unknown = typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'message') : undefined;
+      const message = said ?? error;
       throw new SignInProblem(typeof message === 'string' ? message : `fnloom Connect refused (${String(response.status)}); connect again.`);
     }
     return answer as T; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- each caller parses or reads the one field it needs

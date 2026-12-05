@@ -6,10 +6,14 @@
 import { ApiError } from '@ayepi/core';
 import { ActorId, ConnectionNeeded, ContextGroupId, DEFAULT_SOURCE_RULES, mintId, SourceDecide, SystemName, type ContextSourceRecord, type Manifest, type ProviderToken, type SourceKindDecl } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { SystemConnection } from '../link/index.ts';
 import { memoryLog } from '../testing.ts';
 import { SourceKinds, TooLarge } from './kinds.ts';
 import { SystemSourceKinds } from './system-kinds.ts';
+
+/** A text matching a pattern, for a matcher inside an object. */
+const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
 
 const DRIVE = SystemName.parse('drive-files');
 const ADA = ActorId.parse('act_ada');
@@ -72,7 +76,7 @@ describe('source kinds systems offer', () => {
     ]);
     const locked = await kindsWith({}, { has: false });
     expect(locked.kinds.get('google-drive')).toBeUndefined();
-    expect(locked.kinds.list(['google-drive'])[0]).toMatchObject({ available: false, unavailable: expect.stringMatching(/later build/) as string });
+    expect(locked.kinds.list(['google-drive'])[0]).toMatchObject({ available: false, unavailable: matching(/later build/) });
   });
 
   it('lists page by page with the source\'s token, and keeps the incremental flag and the cursor', async () => {
@@ -97,7 +101,7 @@ describe('source kinds systems offer', () => {
     const bytes = Buffer.from('0123456789');
     const { kinds, calls } = await kindsWith({
       sourceRead: (body) => {
-        const path = (body['file'] as { path: string }).path;
+        const path = z.object({ path: z.string() }).parse(body['file']).path;
         if (path === 'small.txt') return { mime: 'text/plain', bytes: { inline: Buffer.from('hi').toString('base64') } };
         if (path === 'huge.bin') return { mime: 'application/octet-stream', bytes: { ref: { hash: 'f'.repeat(64), size: 5000, mime: 'application/octet-stream' } } };
         return { mime: 'text/plain', bytes: { ref: { hash: 'a'.repeat(64), size: 900, mime: 'text/plain' } } };
@@ -126,7 +130,7 @@ describe('source kinds systems offer', () => {
     await expect(fine.kinds.get('google-drive')?.open?.(signedOut, input, AbortSignal.timeout(5000))).rejects.toBeInstanceOf(ConnectionNeeded);
     const session = await fine.kinds.get('google-drive')?.open?.(source(), input, AbortSignal.timeout(5000));
     if (session === undefined) throw new Error('no session');
-    const listing = (async () => { for await (const page of session.list(AbortSignal.timeout(5000))) void page; })();
+    const listing = (async () => { for await (const page of session.list(AbortSignal.timeout(5000))) expect(page).toBeDefined(); })();
     await expect(listing).rejects.toBeInstanceOf(ConnectionNeeded);
   });
 

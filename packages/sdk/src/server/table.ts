@@ -171,7 +171,7 @@ type RuntimeSection<K extends keyof ImplTable> = Erased<Exclude<ImplTable[K], un
 type AuthorSection<T> = Erased<{ readonly [local: string]: T }>;
 
 expectType<Equal<keyof ImplTable, keyof SystemImpl<ContractShape>>>(true);
-expectType<Equal<RuntimeSection<'sources'>, AuthorSection<SourceImpl<unknown>>>>(true);
+expectType<Equal<RuntimeSection<'sources'>, AuthorSection<SourceImpl>>>(true);
 expectType<Equal<RuntimeSection<'fns'>, AuthorSection<FnImpl<FnTypes, object>>>>(true);
 expectType<Equal<RuntimeSection<'types'>, AuthorSection<{ readonly [method: string]: MethodImpl<unknown, FnTypes, object> }>>>(true);
 expectType<Equal<RuntimeSection<'kinds'>, AuthorSection<KindImpl<unknown, object>>>>(true);

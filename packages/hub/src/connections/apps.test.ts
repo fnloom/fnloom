@@ -5,6 +5,7 @@
  */
 import { ActorId, SystemName, type Manifest, type SystemRecord } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { AesSecretVault, SecretBox } from '../api/secrets.ts';
 import { TEST_KEYS, testManifest } from '../api/testing/rig.ts';
 import { memoryLog, RecordingBus, testStore } from '../testing.ts';
@@ -14,6 +15,11 @@ import { LISTING_TTL, ProviderSignIns } from './providers.ts';
 import { seal } from './seal.ts';
 import { StoreConnectionService } from './service.ts';
 
+/** A text matching a pattern, for a matcher inside an object. */
+const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
+/** A request's body as text (the tests send strings). */
+const bodyText = (init: RequestInit | undefined): string => (typeof init?.body === 'string' ? init.body : '');
+
 const SERVICE = 'https://relay.test/api/connect';
 const ADMIN = ActorId.parse('act_admin');
 const DRIVE = SystemName.parse('drive-files');
@@ -21,14 +27,16 @@ const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
 
 /** fnloom.com's list: Google with the Drive scope; it can be taken offline. */
 function relay() {
-  const state = { online: true, listed: { google: { scopes: ['openid', 'email', DRIVE_SCOPE] } } as Record<string, { scopes: string[] }>, asked: [] as string[] };
+  const listed: Record<string, { scopes: string[] }> = { google: { scopes: ['openid', 'email', DRIVE_SCOPE] } };
+  const asked: string[] = [];
+  const state = { online: true, listed, asked };
   const fetcher: typeof fetch = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     state.asked.push(url);
     if (!state.online) throw new Error('offline');
     if (url === `${SERVICE}/providers`) return Response.json({ service: 'fnloom-connect', version: 1, providers: state.listed });
     if (url.endsWith('/claim')) {
-      const body = JSON.parse(String(init?.body)) as { handle: string; key: string };
+      const body = z.object({ handle: z.string(), key: z.string() }).parse(JSON.parse(bodyText(init)));
       return Response.json({ sealed: seal(JSON.stringify({ provider: 'google', accessToken: 'at', refreshToken: 'rt', expiresIn: 3600 }), body.key, 'google') });
     }
     return new Response('no', { status: 404 });
@@ -42,7 +50,7 @@ describe('fnloom.com\'s list of providers', () => {
     let now = 0;
     const signIns = new ProviderSignIns({ service: SERVICE, clients: {} }, { fetch: r.fetcher, clock: () => now });
     expect(await signIns.ways('google', [DRIVE_SCOPE])).toEqual({ fnloom: true, hub: false });
-    expect(await signIns.ways('google', ['https://www.googleapis.com/auth/gmail.readonly'])).toMatchObject({ fnloom: false, why: expect.stringMatching(/doesn't allow .*gmail.readonly for Google/) as string });
+    expect(await signIns.ways('google', ['https://www.googleapis.com/auth/gmail.readonly'])).toMatchObject({ fnloom: false, why: matching(/doesn't allow .*gmail.readonly for Google/) });
     expect(await signIns.ways('dropbox')).toMatchObject({ fnloom: false, why: 'fnloom.com doesn\'t sign in to Dropbox yet.' });
     expect(r.state.asked).toHaveLength(1);
     // offline: the last answer stands
@@ -51,11 +59,11 @@ describe('fnloom.com\'s list of providers', () => {
     expect((await signIns.ways('google')).fnloom).toBe(true);
     // a hub that never reached it says so, and offers no fnloom.com sign-in
     const fresh = new ProviderSignIns({ service: SERVICE, clients: {} }, { fetch: r.fetcher, clock: () => now });
-    expect(await fresh.ways('google')).toMatchObject({ fnloom: false, why: expect.stringMatching(/can't be reached/) as string });
+    expect(await fresh.ways('google')).toMatchObject({ fnloom: false, why: matching(/can't be reached/) });
     // turned off: never asked
     const off = new ProviderSignIns({ service: undefined, clients: {} }, { fetch: r.fetcher });
     const asked = r.state.asked.length;
-    expect(await off.ways('google')).toMatchObject({ fnloom: false, why: expect.stringMatching(/FNLOOM_CONNECT_SERVICE=off/) as string });
+    expect(await off.ways('google')).toMatchObject({ fnloom: false, why: matching(/FNLOOM_CONNECT_SERVICE=off/) });
     expect(r.state.asked).toHaveLength(asked);
   });
 });
@@ -72,7 +80,7 @@ async function world() {
   const tokenPosts: string[] = [];
   const fetcher: typeof fetch = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
-    if (url === 'https://oauth2.googleapis.com/token') { tokenPosts.push(String(init?.body)); return Response.json({ access_token: 'own-at', refresh_token: 'own-rt', expires_in: 3600 }); }
+    if (url === 'https://oauth2.googleapis.com/token') { tokenPosts.push(bodyText(init)); return Response.json({ access_token: 'own-at', refresh_token: 'own-rt', expires_in: 3600 }); }
     if (url.startsWith('https://openidconnect.googleapis.com')) return Response.json({ email: 'ada@example.com' });
     return r.fetcher(input, init);
   };
@@ -112,7 +120,7 @@ describe('sign-in apps', () => {
     expect(google).toMatchObject({ use: 'own', own: { clientId: 'own-id', from: 'admin' }, connections: 0 });
     expect(JSON.stringify(views)).not.toContain('own-secret');
     const [expired] = (await w.store.table('connections').find({ where: { provider: 'google' }, limit: 5 })).items;
-    expect(expired).toMatchObject({ status: 'expired', problem: expect.stringMatching(/changed how this hub signs in to Google/) as string });
+    expect(expired).toMatchObject({ status: 'expired', problem: matching(/changed how this hub signs in to Google/) });
     const asked = w.r.state.asked.length;
     expect(await w.service.signInWays('google', [DRIVE_SCOPE])).toEqual({ fnloom: false, hub: true });
     const url = await signIn(w);

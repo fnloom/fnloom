@@ -10,6 +10,9 @@ import { allRows } from '../store/rows.ts';
 import type { SourceKindDriver, SourceListingPage } from './kinds.ts';
 import { ADMIN, sourceArgs, sourcesRig, type SourcesRig } from './testing.ts';
 
+/** A text matching a pattern, for a matcher inside an object. */
+const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
+
 const admin: Asking = { actor: ADMIN, admin: true };
 const text = (title: string): string => `# ${title}\n\nThis page explains ${title.toLowerCase()} in enough words to be kept as context for the team.\n`;
 
@@ -92,7 +95,7 @@ describe('a cloud kind', () => {
     await r.sources.settled(source.id);
     const stored = await r.store.table('contextSources').get(source.id);
     expect(stored).toMatchObject({ state: 'paused', paused: { why: 'connection' } });
-    expect(r.notices.at(-1)).toMatchObject({ user: ADMIN, title: expect.stringMatching(/sign in again/) as string, link: { source: source.id } });
+    expect(r.notices.at(-1)).toMatchObject({ user: ADMIN, title: matching(/sign in again/), link: { source: source.id } });
     // a dry run says so too
     await r.sources.pause({ source: source.id, paused: false }, admin);
     await expect(r.sources.sync({ source: source.id, dryRun: true }, admin)).rejects.toMatchObject({ code: 'CONNECTION_NEEDED' });

@@ -284,9 +284,9 @@ export class SystemRuntime<C extends ContractShape> {
       sourceRead: async ({ data, signal }) => { await held(signal); return sourceCall(async () => this.#sourceBytes(await this.#source(data.kind).read(data, this.systemCtx(signal)))); },
       sourceChoices: async ({ data, signal }) => {
         await held(signal);
-        const choices = this.#source(data.kind).choices;
-        if (choices === undefined) { throw reject(404, 'NOT_FOUND', `${data.kind} offers no choices.`); }
-        return sourceCall(async () => ({ options: await choices(data, this.systemCtx(signal)) }));
+        const source = this.#source(data.kind);
+        if (source.choices === undefined) { throw reject(404, 'NOT_FOUND', `${data.kind} offers no choices.`); }
+        return sourceCall(async () => ({ options: await source.choices?.(data, this.systemCtx(signal)) ?? [] }));
       },
       sourceWatch: async ({ data, signal }) => { await held(signal); await sourceCall(() => this.#sourceWatch(data)); },
       storeProbe: async ({ data }) => ({ problems: await this.#mover().probe(data.to) }),
@@ -564,8 +564,8 @@ export class SystemRuntime<C extends ContractShape> {
     this.#watches.get(key)?.();
     this.#watches.delete(key);
     if (!request.on) { return; }
-    const watch = this.#source(request.kind).watch;
-    if (watch === undefined) { throw reject(404, 'NOT_FOUND', `${request.kind} sources can't be watched.`); }
+    const impl = this.#source(request.kind);
+    if (impl.watch === undefined) { throw reject(404, 'NOT_FOUND', `${request.kind} sources can't be watched.`); }
     const env = this.#parts.env;
     const controller = new AbortController();
     const source = request.source.id;
@@ -586,7 +586,7 @@ export class SystemRuntime<C extends ContractShape> {
         }
       },
     };
-    const stop = await watch(request, ctx);
+    const stop = await impl.watch(request, ctx);
     this.#watches.set(key, () => { controller.abort(); stop(); });
   }
 

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
 import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
-import { ProviderSignIns, SignInProblem, type PendingSignIn, type SignInWays } from './providers.ts';
+import { SignInProblem, type PendingSignIn, type ProviderSignIns, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
 import { ConnectionId, ConnectKey, flow, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
 import { fnOwner } from '../catalog/catalog.ts';
@@ -320,7 +320,7 @@ export class StoreConnectionService implements ConnectionService {
       if (manifest === undefined) return [];
       const how = manifest.connect?.how;
       const own = how?.flow === 'provider' ? [{ provider: how.provider, what: manifest.connect?.title ?? manifest.name, scopes: [...how.scopes] }] : [];
-      const kinds = Object.values(manifest.sources ?? {}).flatMap((decl) => (decl?.connect === undefined ? [] : [{ provider: decl.connect.provider, what: decl.label, scopes: [...decl.connect.scopes] }]));
+      const kinds = Object.values(manifest.sources ?? {}).flatMap((decl) => (decl.connect === undefined ? [] : [{ provider: decl.connect.provider, what: decl.label, scopes: [...decl.connect.scopes] }]));
       return [...own, ...kinds];
     });
   }

@@ -263,7 +263,6 @@ function mergedSources(system: string, had: ContractShape['sources'], added: Par
   if (added === undefined) return had;
   const out: Partial<Record<SourceKind, SourceKindDecl>> = { ...had };
   for (const [kind, decl] of Object.entries(added)) {
-    if (decl === undefined) continue;
     const key = kind as SourceKind; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a key of a Partial<Record<SourceKind, …>>
     if (out[key] !== undefined) { throw new Error(`system ${system}: source kind ${kind} is declared twice`); }
     out[key] = SourceKindDecl.parse(decl);

@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import { ActorId, ConnectionNeeded, ProviderCredentials, SystemName, type ConnectDecl, type Manifest, type SystemRecord } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { AesSecretVault, SecretBox } from '../api/secrets.ts';
 import { TEST_KEYS, testManifest } from '../api/testing/rig.ts';
 import { memoryLog, RecordingBus, testStore } from '../testing.ts';
@@ -16,6 +17,10 @@ import type { ConnectStart } from './index.ts';
 import { ProviderSignIns, providerSettings, SignInProblem, type ProviderSettings } from './providers.ts';
 import { open, seal, sealKeys } from './seal.ts';
 import { StoreConnectionService } from './service.ts';
+
+const aNumber: unknown = expect.any(Number);
+/** A request's body as text (the tests send strings). */
+const bodyText = (init: RequestInit | undefined): string => (typeof init?.body === 'string' ? init.body : '');
 
 const SERVICE = 'https://relay.test/api/connect';
 const REDIRECT = 'http://127.0.0.1:4310/connect/callback';
@@ -49,7 +54,7 @@ function fakeRelay(options: { up?: Record<string, boolean> } = {}) {
       const up = options.up ?? { google: true, microsoft: true, dropbox: false, github: true, gitlab: true };
       return Response.json({ service: 'fnloom-connect', version: 1, providers: Object.fromEntries(Object.entries(up).filter(([, on]) => on).map(([provider]) => [provider, { scopes: SCOPES }])) });
     }
-    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, string>;
+    const body = z.record(z.string(), z.string()).parse(JSON.parse(bodyText(init) || '{}'));
     if (url.endsWith('/claim')) {
       const entry = handles.get(body['handle'] ?? '');
       handles.delete(body['handle'] ?? '');
@@ -137,7 +142,7 @@ describe('provider sign-ins', () => {
   it('uses the hub\'s own client with PKCE when it has one', async () => {
     const posts: Array<Record<string, string>> = [];
     const fetcher: typeof fetch = async (_input, init) => {
-      posts.push(Object.fromEntries(new URLSearchParams(String(init?.body ?? ''))));
+      posts.push(Object.fromEntries(new URLSearchParams(bodyText(init))));
       return Response.json({ access_token: 'own-at', refresh_token: 'own-rt', expires_in: 100 });
     };
     const signIns = new ProviderSignIns(settings({ clients: { microsoft: { clientId: 'cid', clientSecret: 'sec' } } }), { fetch: fetcher, clock: () => 0 });
@@ -277,7 +282,7 @@ describe('provider connections', () => {
     const row = await store.table('connections').get(connection.id);
     if (row === undefined) throw new Error('no row');
     const run = await service.forRun(row);
-    expect(run.credentials).toEqual({ token: 'cal-at', provider: 'google', account: 'Google', expiresAt: expect.any(Number) as number });
+    expect(run.credentials).toEqual({ token: 'cal-at', provider: 'google', account: 'Google', expiresAt: aNumber });
     expect(JSON.stringify(run)).not.toContain('cal-rt');
   });
 });

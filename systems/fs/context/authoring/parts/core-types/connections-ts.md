@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/connections.ts."
 question: "Which core types does packages/core/src/connections.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/connections.ts."
 askedBy: "system"
-lastModified: "2026-11-29"
+lastModified: "2026-12-05"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.context-files-ts"
 suggest: "none"
@@ -32,6 +32,11 @@ type ConnectDecl = {
   } | {
     flow: "form";
     form: TypeDef$1<any>;
+  } | {
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    scopes: string[];
+    flow: "provider";
+    tokenPaste?: boolean | undefined;
   };
   settings: TypeDef$1<any>;
   fns: Record<string, {
@@ -173,6 +178,11 @@ type InstanceConnect = {
   } | {
     flow: "form";
     form: TypeDef$1<any>;
+  } | {
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    scopes: string[];
+    flow: "provider";
+    tokenPaste?: boolean | undefined;
   } | undefined;
 };
 ```

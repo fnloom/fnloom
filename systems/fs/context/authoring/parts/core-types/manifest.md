@@ -7,7 +7,7 @@ summary: "Core types: Manifest."
 question: "What fields does the core type Manifest have?"
 when: "When code uses the core type Manifest."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-05"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifestpatch"
 suggest: "none"
@@ -368,6 +368,11 @@ type Manifest = {
     } | {
       flow: "form";
       form: TypeDef$1<any>;
+    } | {
+      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+      scopes: string[];
+      flow: "provider";
+      tokenPaste?: boolean | undefined;
     };
     settings: TypeDef$1<any>;
     fns: Record<string, {
@@ -384,6 +389,26 @@ type Manifest = {
       ask: boolean;
     } | undefined;
   } | undefined;
+  sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
+    label: string;
+    about: string;
+    schedules: ("live" | "manual" | "periodic")[];
+    icon?: string | undefined;
+    connect?: {
+      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+      scopes: string[];
+      tokenPaste?: boolean | undefined;
+    } | undefined;
+    capability?: string | undefined;
+    location?: {
+      name: string;
+      label: string;
+      hint?: string | undefined;
+      required?: boolean | undefined;
+      pick?: boolean | undefined;
+    }[] | undefined;
+  }>> | undefined;
+  capability?: string | undefined;
   registries?: {
     name: string;
     description: string;

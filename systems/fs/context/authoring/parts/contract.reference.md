@@ -7,7 +7,7 @@ summary: "Signatures and options for the contract."
 question: "What are the exact signatures and options in the API of the contract?"
 when: "When writing code for the contract and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-01"
+lastModified: "2026-12-05"
 parent: "fs/authoring.contract"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -61,6 +61,8 @@ interface SystemContract<N extends string, C extends ContractShape> extends Syst
   readonly pages: readonly SystemPageDecl[];
   /** Its API groups, each described once; a fn names its group with `fn({ group })`. */
   readonly groups: readonly ApiGroupDecl[];
+  /** A capability the hub must have on to install or turn it on (an edition's); `undefined`: every hub. */
+  readonly capability: CapabilityName | undefined;
   /** The declarations themselves. */
   readonly defs: C;
   /** Add declarations: any sections, given directly or built from the refs so far. */
@@ -73,7 +75,7 @@ interface SystemContract<N extends string, C extends ContractShape> extends Syst
 }
 ```
 
-Refers to: [`ApiGroupDecl`](context:fs/authoring.core-types.api-index-ts#core-apigroupdecl), [`ConfigComponentDecl`](context:fs/authoring.core-types.grants-ts#core-configcomponentdecl), [`ConfigPath`](context:fs/authoring.core-types.config-secrets-ts#core-configpath), [`ContributionDecl`](context:fs/authoring.core-types.registries-ts#core-contributiondecl), [`SystemGrants`](context:fs/authoring.core-types.grants-ts#core-systemgrants), [`SystemPageDecl`](context:fs/authoring.core-types.system-pages-ts#core-systempagedecl), [`VaultNeed`](context:fs/authoring.core-types.vault-ts#core-vaultneed).
+Refers to: [`ApiGroupDecl`](context:fs/authoring.core-types.api-index-ts#core-apigroupdecl), [`CapabilityName`](context:fs/authoring.core-types.capabilities-ts#core-capabilityname), [`ConfigComponentDecl`](context:fs/authoring.core-types.grants-ts#core-configcomponentdecl), [`ConfigPath`](context:fs/authoring.core-types.config-secrets-ts#core-configpath), [`ContributionDecl`](context:fs/authoring.core-types.registries-ts#core-contributiondecl), [`SystemGrants`](context:fs/authoring.core-types.grants-ts#core-systemgrants), [`SystemPageDecl`](context:fs/authoring.core-types.system-pages-ts#core-systempagedecl), [`VaultNeed`](context:fs/authoring.core-types.vault-ts#core-vaultneed).
 
 #### `SystemRefs`
 
@@ -129,6 +131,11 @@ interface ContractShape {
    */
   connect: ConnectDecl | undefined;
   /**
+   * Kinds of context source it offers (manifest `sources`), by kind (`google-drive`, `github`). The implementation then
+   * serves each one's listing and reads (`sources`, a `SourceImpl` per kind).
+   */
+  sources: { readonly [K in SourceKind]?: SourceKindDecl };
+  /**
    * The system's own SQL store (`store()`), or `undefined` for a system that keeps nothing of its own. Its code sees it
    * as `ctx.store`, typed by the table interface given to `implement<Db>`.
    */
@@ -140,16 +147,16 @@ interface ContractShape {
 }
 ```
 
-Refers to: [`ConnectDecl`](context:fs/authoring.core-types.connections-ts#core-connectdecl), [`StoreDecl`](context:fs/authoring.core-types.stores-ts#core-storedecl), [`SystemPageDecl`](context:fs/authoring.core-types.system-pages-ts#core-systempagedecl).
+Refers to: [`ConnectDecl`](context:fs/authoring.core-types.connections-ts#core-connectdecl), [`SourceKind`](context:fs/authoring.core-types.source-kinds-ts#core-sourcekind), [`SourceKindDecl`](context:fs/authoring.core-types.source-kinds-ts#core-sourcekinddecl), [`StoreDecl`](context:fs/authoring.core-types.stores-ts#core-storedecl), [`SystemPageDecl`](context:fs/authoring.core-types.system-pages-ts#core-systempagedecl).
 
 #### `ContractSection`
 
 type · `import { ContractSection } from '@fnloom/sdk'`
 
-The sections of a contract that add named declarations (all but `config`, `connect`, `store`, `system` and `pages`).
+The sections of a contract that add named declarations (all but `config`, `connect`, `sources`, `store`, `system` and `pages`).
 
 ```ts
-type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'store' | 'system' | 'pages'>;
+type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'sources' | 'store' | 'system' | 'pages'>;
 ```
 
 #### `CONTRACT_SECTIONS`
@@ -183,6 +190,7 @@ interface EmptyContract<N extends string = string, S extends string = never> {
   config: GinType<{}>;
   types: {}; settings: {}; attachments: {}; kinds: {}; fns: {}; context: {}; hooks: {}; mentions: {}; sectioners: {}; actions: {}; providers: {};
   connect: undefined;
+  sources: {};
   store: undefined;
   system: N;
   pages: { [K in S]: SystemPageDecl };
@@ -206,13 +214,15 @@ type Merge<C extends ContractShape, P extends Partial<ContractShape>> = {
       ? (P extends { connect: infer X extends ConnectDecl } ? X : C['connect'])
       : K extends 'store'
         ? (P extends { store: infer X extends StoreDecl } ? X : C['store'])
+        : K extends 'sources'
+          ? (P extends { sources: infer X extends ContractShape['sources'] } ? ([keyof C['sources']] extends [never] ? X : { readonly [Q in keyof C['sources'] | keyof X]: SourceKindDecl }) : C['sources'])
         : K extends 'system' | 'pages'
           ? C[K]
           : Simplify<C[K] & (K extends keyof P ? NonNullable<P[K]> : {})>;
 };
 ```
 
-Refers to: [`ConnectDecl`](context:fs/authoring.core-types.connections-ts#core-connectdecl), [`StoreDecl`](context:fs/authoring.core-types.stores-ts#core-storedecl).
+Refers to: [`ConnectDecl`](context:fs/authoring.core-types.connections-ts#core-connectdecl), [`SourceKindDecl`](context:fs/authoring.core-types.source-kinds-ts#core-sourcekinddecl), [`StoreDecl`](context:fs/authoring.core-types.stores-ts#core-storedecl).
 
 #### `AnyContract`
 
@@ -291,6 +301,11 @@ interface SystemInfo<S extends string = string> {
    * with `fn({ group })`; a fn with none is in the general group. Every group a fn names must be declared here.
    */
   groups?: ApiGroupDecl[];
+  /**
+   * A capability the hub must have on to install or turn this system on (an edition's: `context.sources` for Pro,
+   * `context.sources-company` for Enterprise). Without it the hub refuses the system and shows it as locked.
+   */
+  capability?: string;
 }
 ```
 

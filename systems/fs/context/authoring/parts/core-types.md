@@ -7,7 +7,7 @@ summary: "Every core type the SDK refers to, with its fields."
 question: "What fields does a core type the SDK refers to have?"
 when: "When looking up one core type the SDK refers to by name."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-05"
 parent: "fs/authoring.topics.examples"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -23,12 +23,16 @@ choices:
     when: "Pick this for From packages/core/src/approvals.ts."
   - to: "fs/authoring.core-types.auto-pair-ts"
     when: "Pick this for From packages/core/src/auto-pair.ts."
+  - to: "fs/authoring.core-types.capabilities-ts"
+    when: "Pick this for From packages/core/src/capabilities.ts."
   - to: "fs/authoring.core-types.checks-ts"
     when: "Pick this for From packages/core/src/checks.ts."
   - to: "fs/authoring.core-types.claims-ts"
     when: "Pick this for From packages/core/src/claims.ts."
   - to: "fs/authoring.core-types.config-secrets-ts"
     when: "Pick this for From packages/core/src/config-secrets.ts."
+  - to: "fs/authoring.core-types.connect-providers-ts"
+    when: "Pick this for From packages/core/src/connect-providers.ts."
   - to: "fs/authoring.core-types.connections-ts"
     when: "Pick this for From packages/core/src/connections.ts."
   - to: "fs/authoring.core-types.context-files-ts"
@@ -101,6 +105,10 @@ choices:
     when: "Pick this for From packages/core/src/run.ts."
   - to: "fs/authoring.core-types.sensitivity-ts"
     when: "Pick this for From packages/core/src/sensitivity.ts."
+  - to: "fs/authoring.core-types.source-kinds-ts"
+    when: "Pick this for From packages/core/src/source-kinds.ts."
+  - to: "fs/authoring.core-types.source-systems-ts"
+    when: "Pick this for From packages/core/src/source-systems.ts."
   - to: "fs/authoring.core-types.stores-ts"
     when: "Pick this for From packages/core/src/stores.ts."
   - to: "fs/authoring.core-types.system-events-ts"
@@ -126,16 +134,18 @@ choices:
 The wire shapes from `@fnloom/core` that the SDK's declarations refer to, each resolved to plain TypeScript. Each is a
 zod schema in core with its type inferred from it; import the type (and the schema, to parse) from `@fnloom/core`.
 
-This part is in 53 pieces; load the one you need:
+This part is in 57 pieces; load the one you need:
 
 - [From packages/core/src/access.ts](context:fs/authoring.core-types.access-ts)
 - [From packages/core/src/admin.ts](context:fs/authoring.core-types.admin-ts)
 - [From packages/core/src/api-index.ts](context:fs/authoring.core-types.api-index-ts)
 - [From packages/core/src/approvals.ts](context:fs/authoring.core-types.approvals-ts)
 - [From packages/core/src/auto-pair.ts](context:fs/authoring.core-types.auto-pair-ts)
+- [From packages/core/src/capabilities.ts](context:fs/authoring.core-types.capabilities-ts)
 - [From packages/core/src/checks.ts](context:fs/authoring.core-types.checks-ts)
 - [From packages/core/src/claims.ts](context:fs/authoring.core-types.claims-ts)
 - [From packages/core/src/config-secrets.ts](context:fs/authoring.core-types.config-secrets-ts)
+- [From packages/core/src/connect-providers.ts](context:fs/authoring.core-types.connect-providers-ts)
 - [From packages/core/src/connections.ts](context:fs/authoring.core-types.connections-ts)
 - [From packages/core/src/context-files.ts](context:fs/authoring.core-types.context-files-ts)
 - [From packages/core/src/context-graph.ts](context:fs/authoring.core-types.context-graph-ts)
@@ -172,6 +182,8 @@ This part is in 53 pieces; load the one you need:
 - [From packages/core/src/resources.ts](context:fs/authoring.core-types.resources-ts)
 - [From packages/core/src/run.ts](context:fs/authoring.core-types.run-ts)
 - [From packages/core/src/sensitivity.ts](context:fs/authoring.core-types.sensitivity-ts)
+- [From packages/core/src/source-kinds.ts](context:fs/authoring.core-types.source-kinds-ts)
+- [From packages/core/src/source-systems.ts](context:fs/authoring.core-types.source-systems-ts)
 - [From packages/core/src/stores.ts](context:fs/authoring.core-types.stores-ts)
 - [From packages/core/src/system-events.ts](context:fs/authoring.core-types.system-events-ts)
 - [From packages/core/src/system-pages.ts](context:fs/authoring.core-types.system-pages-ts)
