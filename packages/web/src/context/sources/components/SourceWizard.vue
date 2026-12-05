@@ -58,7 +58,7 @@ const steps = computed(() => (editing.value ? EDIT_STEPS : NEW_STEPS));
 const at = computed(() => steps.value.indexOf(step.value));
 const kindInfo = computed(() => props.kinds.find((one) => one.kind === draft.value.kind));
 const registry = useExtensions();
-/** The edition a locked kind comes with (Google Drive and Dropbox: Pro; git and SharePoint: Enterprise). */
+/** The edition a locked kind comes with (Google Drive and Dropbox: Pro; GitHub, GitLab and SharePoint: Enterprise). */
 const lockedBy = (kind: SourceKind) => missingSourceKind(registry, kind);
 /** What a locked kind says: which edition has it (or will). */
 function lockedWords(kind: SourceKind): string | undefined {

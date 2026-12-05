@@ -236,7 +236,7 @@ reverted from the item's page. Undoing a turn also puts back the context it chan
 A **source** keeps a set of files as context in one group, and keeps it in step with where the files come from. Add one
 on the Context page's **Sources** tab (it needs manage on the group): a **zip** you upload, **files** you pick, or a
 **folder on your computer** that the browser walks (keep the tab open while it syncs). Google Drive and Dropbox come
-with fnloom Pro, and git (GitLab, GitHub) and SharePoint with fnloom Enterprise; they show locked until then.
+with fnloom Pro, and GitHub, GitLab and SharePoint with fnloom Enterprise; they show locked until then.
 
 - **Rules first.** A source takes documents and text by default; choose other kinds of file, folders to include or
   exclude (excluding a folder rules out everything under it), name patterns and a size limit. Files the rules drop cost
@@ -402,7 +402,7 @@ Everything on this page comes with every hub. Where a feature fnloom Pro or Ente
 calm locked page or a note saying what it does, with a link to fnloom.com: Admin › People (People, Service accounts),
 Model policy, the Audit log, budgets per person and group, usage reports, per-person sign-in for MCP, sharing in a
 chat's People panel, the Context page's Contributors tab, chargeback reports and sharing that follows the source.
-Google Drive and Dropbox sources are fnloom Pro, and git (GitLab, GitHub) and SharePoint are fnloom Enterprise.
+Google Drive and Dropbox sources are fnloom Pro, and GitHub, GitLab and SharePoint sources are fnloom Enterprise.
 **Settings › Hub** lists all of it. Notes can be closed for good, and all of it goes away once the feature is there.
 
 **Settings › License** (admins) takes a license: paste it or **Choose its file**, then **Enter license**. It shows who it

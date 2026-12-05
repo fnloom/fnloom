@@ -3,6 +3,11 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+- **GitHub sources.** "Add a source" lists GitHub on its own, next to GitLab and SharePoint, coming with fnloom
+  Enterprise.
+
 ## 0.9.1 (2026-12-05)
 
 Updates in the app, chats that stay quick under background work, subagents, shared chats, and context you can bring in
