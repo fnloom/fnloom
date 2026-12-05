@@ -66,6 +66,8 @@ export const WorkerView = z.object({
   host: z.string().optional(),
   cpus: z.number().int().min(0).optional(),
   gpus: z.array(z.object({ name: z.string(), vramMb: z.number().min(0) })).optional(),
+  /** It runs under Node's permission model: it reads only fnloom's code and what its tasks need, and starts nothing. */
+  sandboxed: z.boolean().optional(),
   /** Tasks it finished and failed since it started (it counts them itself, so they outlive a hub restart). */
   done: z.number().int().min(0),
   failed: z.number().int().min(0),

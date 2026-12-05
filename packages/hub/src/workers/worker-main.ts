@@ -261,6 +261,7 @@ export function startWorker(settings: WorkerSettings, io: WorkerIo): WorkerHandl
     id, protocol: WORKER_PROTOCOL, version: HUB_INFO.version, pid: process.pid, tasks: [...HUB_TASKS.keys()], memoryMb: memoryMb(), ...counts,
     slots: settings.FNLOOM_WORKER_SLOTS, pools: [settings.FNLOOM_WORKER_POOL], labels: settings.FNLOOM_WORKER_LABELS.split(',').map((label) => label.trim()).filter((label) => label !== ''),
     holding: [...running.keys(), ...held.keys()], ...(contentDir === undefined ? {} : { contentDir }), host: hostname().slice(0, 253), cpus: availableParallelism(),
+    sandboxed: (process as { permission?: unknown }).permission !== undefined && process.execArgv.some((flag) => flag === '--permission' || flag === '--experimental-permission'),
   });
 
   /** The proof a remote worker answers the challenge with. */

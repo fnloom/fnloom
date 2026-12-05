@@ -71,6 +71,8 @@ export const WorkerHello = z.object({
   host: z.string().max(253).optional(),
   cpus: z.number().int().min(0).optional(),
   gpus: z.array(WorkerGpu).max(16).optional(),
+  /** It runs under Node's permission model. */
+  sandboxed: z.boolean().optional(),
 });
 export type WorkerHello = z.input<typeof WorkerHello>;
 

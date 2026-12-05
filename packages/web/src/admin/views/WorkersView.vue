@@ -160,6 +160,7 @@ function tokenWords(token: WorkerTokenView): string {
                 <span class="dim">{{ worker.placement === 'local' ? `on this machine, process ${worker.pid}` : `remote${worker.host === undefined ? '' : ` on ${worker.host}`}${worker.address === undefined ? '' : ` (${worker.address})`}` }}</span>
               </span>
               <UiBadge :tone="STATE[worker.state].tone" dot :live="worker.state === 'busy'">{{ STATE[worker.state].words }}{{ worker.task === undefined ? '' : `: ${worker.task}` }}</UiBadge>
+              <UiBadge v-if="worker.sandboxed === true" tone="ok" title="It reads only fnloom’s code and the files its tasks name, writes nothing else, and starts no programs.">Limited access</UiBadge>
               <UiBadge v-if="worker.slots > 1">{{ worker.running }} of {{ worker.slots }} at once</UiBadge>
               <UiBadge v-for="pool in worker.pools.filter((one) => one !== 'cpu')" :key="pool" tone="accent">{{ pool }}</UiBadge>
               <UiBadge v-if="!worker.current" tone="warn">Runs {{ worker.version }}; gets no work until it is updated</UiBadge>

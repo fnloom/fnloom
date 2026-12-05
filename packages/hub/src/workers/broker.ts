@@ -172,6 +172,7 @@ interface Conn {
   host: string | undefined;
   cpus: number | undefined;
   gpus: ReadonlyArray<{ readonly name: string; readonly vramMb: number }>;
+  sandboxed: boolean;
   done: number;
   failed: number;
   memoryMb: number;
@@ -374,7 +375,7 @@ export class WorkerBroker {
         state, ...(task === undefined ? {} : { task }), running: running.length + stopping.length + conn.holding.size, slots: conn.slots,
         pools: [...conn.pools], labels: [...conn.labels],
         ...(conn.channel.address === undefined ? {} : { address: conn.channel.address }), ...(conn.host === undefined ? {} : { host: conn.host }),
-        ...(conn.cpus === undefined ? {} : { cpus: conn.cpus }), ...(conn.gpus.length === 0 ? {} : { gpus: conn.gpus.map((gpu) => ({ ...gpu })) }),
+        ...(conn.cpus === undefined ? {} : { cpus: conn.cpus }), ...(conn.gpus.length === 0 ? {} : { gpus: conn.gpus.map((gpu) => ({ ...gpu })) }), sandboxed: conn.sandboxed,
         done: conn.done, failed: conn.failed, memoryMb: conn.memoryMb, connectedAt: conn.connectedAt, lastSeenAt: conn.lastSeenAt,
       } satisfies WorkerView;
     });
@@ -601,7 +602,7 @@ export class WorkerBroker {
     }
     conn = {
       channel, placement, nonce, id: '', name: '', identity: placement, pid: 0, version: '', tasks: new Set(), pools: new Set(), labels: [], slots: 1, state: 'hello',
-      leases: new Map(), stopping: new Map(), holding: new Map(), reserved: 0, contentDir: undefined, host: undefined, cpus: undefined, gpus: [],
+      leases: new Map(), stopping: new Map(), holding: new Map(), reserved: 0, contentDir: undefined, host: undefined, cpus: undefined, gpus: [], sandboxed: false,
       done: 0, failed: 0, memoryMb: 0, connectedAt: now, lastSeenAt: now,
     };
     this.#conns.add(conn);
@@ -731,7 +732,7 @@ export class WorkerBroker {
       id: message.id, name: identity.name, identity: identity.identity, pid: message.pid, version: message.version, tasks: new Set(message.tasks),
       pools: new Set(pools.length > 0 ? pools : identity.pools), labels: [...new Set([...identity.labels, ...(conn.placement === 'local' ? [] : message.labels)])],
       slots: message.slots, done: message.done, failed: message.failed, memoryMb: message.memoryMb, contentDir: message.contentDir, host: message.host,
-      cpus: message.cpus, gpus: message.gpus ?? [], state: 'ready',
+      cpus: message.cpus, gpus: message.gpus ?? [], sandboxed: message.sandboxed === true, state: 'ready',
     });
     this.#resume(conn, message.holding);
     await conn.channel.send({ type: 'welcome', name: conn.name, pools: [...conn.pools], ...(identity.paired === true ? { paired: true } : {}) } satisfies HubMessage);

@@ -322,7 +322,7 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
   Either way, work runs in the hub as it always did.
 - **Leasing through the hub.** Workers never open the database. A task is queued on the job queue's ports
   (`worker.cpu`, a named queue in the same store), with the run queue's priority rank and tags (`type:worker`,
-  `task:`, `kind:cpu`, `pool:local`, and the caller's `run:` tag); a hub leases it and hands it to an idle worker over
+  `task:`, `kind:cpu`, `pool:<pool>`, and the caller's `run:` tag); a hub leases it and hands it to an idle worker over
   the local channel (`workers/broker.ts`: a named pipe or Unix socket per data folder and port, `workers/paths.ts`;
   the worker proves itself with a token file in the data folder), with only the bytes it names. Inputs are content by
   hash (any hub on the data can run the task) or bytes in memory (only the hub that has them; another defers it while
@@ -338,8 +338,41 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
   why at once (`TaskRefused`, its error's name kept). A cancelled run cancels its tasks by its `run:` tag on every hub
   and its running ones on this hub; a worker that can't stop within `FNLOOM_WORKER_CANCEL_GRACE` is ended, and the
   launcher starts another. A worker replaces itself after `FNLOOM_WORKER_RECYCLE` tasks.
-- **Handover.** A held hub (a stop, an update's handover, `standby`) leases no tasks, as it leases no runs; tasks it
-  had leased go back to the queue when it stops or its lease lapses, and run again on the hub that takes over.
+- **Handover and resuming.** A held hub (a stop, an update's handover, `standby`) leases no tasks, as it leases no
+  runs. A stopping hub lets its workers go first (`WorkerReleased`: the task goes back on the queue without spending
+  an attempt), and the workers keep running what they had. Leases are tokens the hub signs with a secret every hub on
+  the data shares (`workers/leases.ts`, kept in the work store), naming the queue item: a worker that reconnects says
+  which leases it holds (`hello.holding`), and the hub that leases that item takes it over (`WorkerBroker.adopt`, also
+  for callers already waiting when the worker joins) instead of running it again. A result that arrives first is kept
+  for the item (`HubTasks.keepOrphan`, the work store plus content) and taken when the item is leased. A hub that just
+  started waits a few seconds for its workers before running their work itself. A worker resends answers until the hub
+  says `took` (or `late`).
+- **Remote workers** (`workers/remote.ts`) connect to `/workers` on the hub's port (a WebSocket, one frame per
+  message, the same protocol as the local channel). The hub challenges each; it proves itself with a one-time join
+  token and the Ed25519 key it will sign with from then on, with that key, or with a reusable token (an admin's, or
+  `FNLOOM_WORKER_POOL_TOKENS`). Tokens are stored as their sha-256 in the `workerRemotes` hub option. A remote worker
+  that drops keeps its leases for `FNLOOM_WORKER_RECONNECT_GRACE`; a cancelled task that won't stop ends the remote
+  worker process (`STUCK_EXIT`), and whoever runs it starts it again.
+- **Pools and slots.** A worker serves the pools its token names (`cpu`: the hub's own tasks) and runs up to its
+  `slots` tasks at once; the hub leases from the queue only as many tasks as its workers have slots (`cappedDoer`).
+  Pausing a pool holds the `pool:<name>` tag on the queue (every hub); a person's task in a paused pool runs in the hub.
+  Tasks that fail for good (poison, the last attempt, a worker's refusal) go to the `worker.dead` named queue as dead
+  letters, listed and tried again from Admin › Workers (only those whose input is content by hash).
+- **Data access.** A local worker started under the permission model may read the content folder; the hub hands it
+  the path of a content file instead of its bytes (`TaskFile`), and it reads only inside that folder. Remote workers
+  get the bytes over their connection (`FNLOOM_WORKER_MAX_INPUT_MB`).
+- **Sandbox and lifetime.** The launcher starts each local worker with plain Node (type stripping, no loader) under
+  `--permission`, reading only fnloom's code and packages, its data folder's `workers` folder and the content folder
+  (`scripts/stack.ts` `workerSandbox`); a remote worker (`fnloom worker --hub`, `scripts/worker.ts`) may also write
+  its home (its key). A worker ends when its launcher's process is gone (`FNLOOM_WORKER_PARENT`), and, switched off
+  by the admin (`<data>/workers/pool.json`), when it has finished what it runs (`PARKED_EXIT`); the launcher starts
+  none until the switch is on again. SIGTERM drains a worker.
+- **Progress, hashing, sectioning.** A worker's `progress` reaches the caller (`onProgress`) and a run's progress.
+  `hub/hash` hashes content of `FNLOOM_WORKER_HASH_MIN` and more for the content store (`direct`: never queued, so a
+  task settling never waits behind the queue); `hub/section` cuts texts of `FNLOOM_WORKER_MIN_BYTES` and more with the
+  hub's own sectioners. Store vector searches the hub keeps for systems (`stores/host.ts`) run on a read-only thread too.
+- **Scaling.** `/internal/workers/depth` and `/internal/workers/metrics` (with `FNLOOM_WORKERS_METRICS_TOKEN`) give a
+  pool's queued tasks, oldest wait, tasks in flight and workers, for an autoscaler; the hub never scales anything.
 - **Vector search** on a SQLite database file runs on a read-only connection in a thread of its own
   (`store/vector-thread.ts`, `FNLOOM_VECTOR_THREAD`), not as a task: it needs the database and answers in
   milliseconds. Inside a transaction it stays on the hub's connection.

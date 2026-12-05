@@ -177,19 +177,60 @@ folder itself.
 ### Workers
 
 Heavy work (converting a large spreadsheet, PDF or Word file, reading the pages of a scanned PDF, packing and
-unpacking systems) runs in **worker processes** beside the hub, so chats and pages keep answering meanwhile.
-`fnloom start` (and so the desktop app) keeps two of them, or one on a machine with 4 cores or fewer; they keep
-running when the hub restarts. If no worker answers, the hub does the work itself. **Admin › Workers** lists the
-workers and the work waiting, shows how responsive the hub has been and what held it up when something did, and has
-the switch that turns workers off for the hub.
+unpacking systems, hashing big files, cutting long texts into sections) runs in **worker processes**, so chats and
+pages keep answering meanwhile. `fnloom start` (and so the desktop app) keeps two of them beside the hub, or one on a
+machine with 4 cores or fewer. If no worker answers, the hub does the work itself.
+
+- **They outlast hub restarts, and nothing more.** The launcher owns them, so a hub restart or an update doesn't end
+  them; a worker in the middle of a task keeps going and hands its result to the hub that comes back, so the task
+  isn't run twice. If the launcher itself goes away, however it went, its workers end too.
+- **Limited access.** Each worker runs under Node's permission model (with Node 22.18 or later): it can read fnloom's
+  own code and the files of the tasks it is given, write nothing, and start no programs. A hostile file people add
+  can crash a worker, never the hub. Admin › Workers marks them "Limited access".
+- **Admin › Workers** lists the workers (on this machine and on others), each pool's queue, the tasks that failed for
+  good (with **Try again**), how responsive the hub has been and what held it up when something did. Its switch turns
+  workers off for the hub: the workers on this machine end, and the hub does the work itself. **Pause** on a pool keeps
+  its tasks waiting (someone waiting on one has it done by the hub instead); nothing is lost.
+- **Run one yourself:** `fnloom worker --local` runs one more worker for the hub on this machine (`--data` and
+  `--port` as you gave `fnloom start`).
+
+#### Workers on other machines
+
+Another computer can do this hub's heavy work: a desktop with a lot of cores or a GPU serving a laptop's hub, a spare
+machine, or a cluster's worker pods.
+
+1. Under **Admin › Workers › Other machines**, choose **Add a worker**, give it a name and a pool (`cpu` is the hub's
+   own heavy work), and make the token. It is shown once, with the command to run.
+2. On the other machine (with fnloom installed, or `npx`):
+
+   ```sh
+   npx fnloom worker --hub https://your-hub:4300 --join <token>
+   ```
+
+   A one-time token is spent as the worker joins; the worker keeps a key in `~/.fnloom-worker` (`--home`) and proves
+   itself with it from then on. A token made **for many machines** is sent each time instead (use it for a cluster,
+   and keep it secret).
+3. It shows under Admin › Workers as a remote worker. **Remove** lets a machine go; **Revoke** a token lets every
+   worker that uses it go.
+
+A remote worker can lease work, report progress, hand back results and read the inputs of its own tasks: nothing
+else of the hub (no chats, runs, store, settings or secrets). Use the hub's https address so the connection is
+encrypted (`--ca <file>` trusts a certificate of your own). If the network drops, the worker reconnects and carries on
+with what it was running (`FNLOOM_WORKER_RECONNECT_GRACE`); if it stays away longer, its tasks are tried again on
+another worker. `fnloom worker` options: `--pool`, `--labels`, `--slots` (tasks at once), `--id`, `--health-port`
+(answers `/healthz` and `/readyz`). Ctrl+C (or SIGTERM) finishes what it runs before it stops (`FNLOOM_WORKER_DRAIN`).
 
 | Setting | Default | What it is |
 |---|---|---|
 | `FNLOOM_WORKERS` | `auto` | `off` starts no workers: the hub does that work itself |
 | `FNLOOM_WORKERS_LOCAL` | 2 (1 with 4 cores or fewer) | how many worker processes `fnloom start` keeps |
 | `FNLOOM_WORKER_MEMORY` | 2048 | the most memory one worker may use, in megabytes; a file that needs more ends the worker, not the hub |
+| `FNLOOM_WORKER_SANDBOX` | `on` | `off` runs local workers without Node's permission model |
+| `FNLOOM_WORKERS_REMOTE` | `on` | `off`: no other machine may join as a worker |
+| `FNLOOM_WORKER_POOL_TOKENS` | (none) | reusable tokens for pools, as `cpu=<token>,gpu=<token>` (at least 32 characters each), for workers you start from your own tooling |
+| `FNLOOM_WORKERS_METRICS_TOKEN` | (none) | turns on `/internal/workers/depth?pool=<name>` and `/internal/workers/metrics` (Prometheus text) for an autoscaler, read with `Authorization: Bearer <token>` |
 | `FNLOOM_LOOP_HELD` | 100 | the hub logs (and Admin › Workers lists) each time something held it longer than this many milliseconds |
-| `FNLOOM_VECTOR_THREAD` | `true` | searches by meaning on the hub's database run on a thread of their own |
+| `FNLOOM_VECTOR_THREAD` | `true` | searches by meaning, on the hub's database and in the stores it keeps for systems, run on a thread of their own |
 
 The rest (`FNLOOM_WORKER_*`) are in `.env.example`.
 
