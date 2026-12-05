@@ -189,12 +189,19 @@ export class WebAppRoute implements FileRoute {
   readonly #root: string;
   readonly #identity: Pick<HubIdentityService, 'identity'>;
   readonly #hubUrl: string;
+  /** The web app of the version that ran before this one (an update), for its hashed files only. */
+  readonly #previous: string | undefined;
 
-  /** `hubUrl` is `FNLOOM_URL`, which the page's policy lets it reach. */
-  constructor(root: string, identity: Pick<HubIdentityService, 'identity'>, hubUrl: string) {
+  /**
+   * `hubUrl` is `FNLOOM_URL`, which the page's policy lets it reach. `previous` is the build of the version that ran
+   * before this one: a window still on that app may lazily load one of its hashed files (`/assets/…`) after the
+   * update, and gets it from there instead of a 404 (hashed names never collide).
+   */
+  constructor(root: string, identity: Pick<HubIdentityService, 'identity'>, hubUrl: string, previous?: string) {
     this.#root = resolve(root);
     this.#identity = identity;
     this.#hubUrl = hubUrl;
+    this.#previous = previous === undefined || previous === '' ? undefined : resolve(previous);
   }
 
   async serve(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
@@ -204,7 +211,9 @@ export class WebAppRoute implements FileRoute {
       send(res, 200, { 'content-type': 'application/manifest+json; charset=utf-8', 'content-length': Buffer.byteLength(body), 'cache-control': ALWAYS_CHECK }, headOnly(req) ? '' : body);
       return true;
     }
-    const file = await this.#file(path) ?? (this.#looksLikeFile(path) ? undefined : await this.#file('/index.html'));
+    const file = await this.#file(path)
+      ?? (path.startsWith('/assets/') && this.#previous !== undefined ? await this.#file(path, this.#previous) : undefined)
+      ?? (this.#looksLikeFile(path) ? undefined : await this.#file('/index.html'));
     if (file === undefined) { return false; }
     if (file.path === join(this.#root, 'index.html')) {
       const body = namedIndexHtml(await readFile(file.path, 'utf8'), (await this.#identity.identity()).name);
@@ -220,11 +229,11 @@ export class WebAppRoute implements FileRoute {
   }
 
   /** A file under the root (never outside it), or undefined. */
-  async #file(path: string): Promise<{ path: string; size: number } | undefined> {
+  async #file(path: string, root: string = this.#root): Promise<{ path: string; size: number } | undefined> {
     const decoded = decodePath(path);
     if (decoded === undefined) { return undefined; }
-    const full = resolve(this.#root, `.${decoded}`);
-    if (full !== this.#root && !full.startsWith(this.#root + sep)) { return undefined; }
+    const full = resolve(root, `.${decoded}`);
+    if (full !== root && !full.startsWith(root + sep)) { return undefined; }
     const info = await stat(full).catch(() => undefined);
     return info?.isFile() === true ? { path: full, size: info.size } : undefined;
   }

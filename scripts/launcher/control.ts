@@ -280,13 +280,13 @@ export class LauncherControl {
         return this.#gate(id, timeout);
       }
       case 'instance.activate': {
-        const instance = this.#instance(String(args['id'] ?? ''));
+        const instance = this.#instance(typeof args['id'] === 'string' ? args['id'] : '');
         await callControl(instance.control, { id: 'activate', token, command: 'hub.activate', args: {} }, 120_000);
         return { active: true, id: instance.id };
       }
       case 'frontdoor.switch': {
         const hubs = this.#hubs();
-        const to = this.#instance(String(args['to'] ?? ''));
+        const to = this.#instance(typeof args['to'] === 'string' ? args['to'] : '');
         // the launcher checks the gate itself, whatever the installer says
         const gate = await hubs.gate(to.id);
         if (!gate.ready) throw new Error(`fnloom ${to.version} isn't ready to take people yet${gate.reason === undefined ? '' : `: ${gate.reason}`}`);

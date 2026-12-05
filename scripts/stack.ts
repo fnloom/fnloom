@@ -517,11 +517,15 @@ async function updatableHub(options: {
     ownVersion: options.own.version, door, log: options.log, controlAddress: () => controlAddress(options.data, 'hub'),
     ...(options.swapped === undefined ? {} : { swapped: options.swapped }),
     spawn: ({ launch, port, control, standby }) => {
+      // the web app of the hub running now: windows still on it load its files from the new hub after the switch
+      const before = hubs.get('active');
+      const previousWeb = before === undefined ? options.env['FNLOOM_WEB_DIST'] : before.launch?.web ?? options.env['FNLOOM_WEB_DIST'];
       const env = {
         ...options.env, ...(launch?.env ?? {}), ...(launch?.web === undefined ? {} : { FNLOOM_WEB_DIST: launch.web }),
         // behind the door: this computer only, on its own port; FNLOOM_PORT stays the public one
         FNLOOM_HOST: '127.0.0.1', FNLOOM_LISTEN_PORT: String(port), FNLOOM_PROXY_HEADER: 'true',
         FNLOOM_CONTROL_PATH: control, FNLOOM_LAUNCHER_CONTROL: address, ...(standby ? { FNLOOM_HANDOVER: 'standby' } : {}),
+        ...(previousWeb === undefined || previousWeb === (launch?.web ?? options.env['FNLOOM_WEB_DIST']) ? {} : { FNLOOM_WEB_PREVIOUS: previousWeb }),
       };
       const child = runComponent('hub', launch === undefined ? options.own.args : launch.args, { cwd: options.cwd, env, output: options.output, ...(launch === undefined ? {} : { node: launch.node }) });
       return { pid: child.process.pid, running: () => child.process.exitCode === null && child.process.signalCode === null, stop: () => halt(child, 30_000) };

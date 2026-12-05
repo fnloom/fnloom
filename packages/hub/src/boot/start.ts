@@ -438,7 +438,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       files: [
         new ConnectCallbackRoute(() => hub.connections), ...api.signIns.routes(), new ClientBuildRoute({ content: api.content, lifecycle: () => hub.link.lifecycle }),
         new AuthorityRoute(() => api.https.authority(), api.https.host), new ExtensionBundleRoute(extensions.loaded), ...added.routes,
-        new WebAppRoute(webDist(settings), api.identity, settings.hubEnv.FNLOOM_URL),
+        new WebAppRoute(webDist(settings), api.identity, settings.hubEnv.FNLOOM_URL, updatesEnv.FNLOOM_WEB_PREVIOUS),
       ],
       observe: observeHttp(telemetry),
       tls: api.https,

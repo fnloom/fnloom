@@ -27,6 +27,30 @@ async function serveRoutes(routes: readonly FileRoute[]): Promise<{ url: string;
   return { url: `http://127.0.0.1:${port}`, close: () => new Promise((resolve) => { server.close(() => { resolve(); }); }) };
 }
 
+describe('WebAppRoute after an update', () => {
+  it('serves a hashed file of the version before from its build, and nothing else from there', async () => {
+    const now = mkdtempSync(join(tmpdir(), 'harness-web-now-'));
+    const before = mkdtempSync(join(tmpdir(), 'harness-web-before-'));
+    mkdirSync(join(now, 'assets'));
+    mkdirSync(join(before, 'assets'));
+    writeFileSync(join(now, 'index.html'), '<!doctype html><title>now</title>');
+    writeFileSync(join(before, 'index.html'), '<!doctype html><title>before</title>');
+    writeFileSync(join(before, 'assets', 'mermaid-ab12.js'), 'old chunk');
+    writeFileSync(join(before, 'old.txt'), 'not an asset');
+    const served = await serveRoutes([new WebAppRoute(now, { identity: () => Promise.resolve({ name: 'Hub', source: 'default' as const, version: '2' }) }, 'http://hub.test', before)]);
+    try {
+      expect(await (await fetch(`${served.url}/assets/mermaid-ab12.js`)).text()).toBe('old chunk');
+      expect((await fetch(`${served.url}/assets/missing-99.js`)).status).toBe(404);
+      expect((await fetch(`${served.url}/old.txt`)).status).toBe(404);
+      expect(await (await fetch(`${served.url}/`)).text()).toContain('<title>Hub</title>');
+    } finally {
+      await served.close();
+      rmSync(now, { recursive: true, force: true });
+      rmSync(before, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('WebAppRoute', () => {
   const dir = mkdtempSync(join(tmpdir(), 'harness-web-'));
   let site: Awaited<ReturnType<typeof serveRoutes>>;

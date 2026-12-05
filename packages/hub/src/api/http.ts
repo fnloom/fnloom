@@ -10,6 +10,7 @@
  * and certificate), so turning it on or off, or a new certificate, needs no restart.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
 import type { Server as NetServer } from 'node:net';
 import type { AnySpec, Server, WsConn } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
@@ -17,6 +18,7 @@ import { createRequestListener, routeUpgrades, upgradeHandler, type UpgradeHandl
 import { parseUiVersion, UI_OUTDATED, UI_VERSION_HEADER, uiVerdict, uiVersionHeader, type HubUiInfo, type UiVerdict } from '@fnloom/core';
 import { dualServer, type DualServer, type TlsSource } from './dual.ts';
 import { secureFileResponse, secureResponse, type FileRoute } from './serve.ts';
+import { COMPAT_ADAPTERS, compatAdapter, type CompatAdapters, type EndpointAdapter } from './web/compat/index.ts';
 
 /** The prefix of the web API's HTTP paths. */
 export const API_PREFIX = '/api';
@@ -78,6 +80,13 @@ export interface HttpFrontOptions {
   readonly ui?: HubUiInfo;
   /** Connections from this computer start with the front door's PROXY line (`FNLOOM_PROXY_HEADER`). */
   readonly proxyHeader?: boolean;
+  /** How requests from an app of an older API generation are translated (default: the hub's own, `web/compat`). */
+  readonly compat?: CompatAdapters;
+}
+
+/** The first value of a header. */
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
 }
 
 /** The header every `/api` answer carries: `<version>;<apiEpoch>;<build>` of the hub. */
@@ -233,6 +242,9 @@ export class HttpFront {
           }
         }
         req.url = `${path.slice(API_PREFIX.length) || '/'}${url.search}`;
+        // a window from the version before, on an endpoint that changed since: its request and answer are translated
+        const adapter = compatAdapter(this.#o.compat ?? COMPAT_ADAPTERS, parseUiVersion(firstHeader(req.headers[UI_VERSION_HEADER]))?.apiEpoch, path.slice(API_PREFIX.length) || '/');
+        if (adapter !== undefined) { await this.#adapted(adapter, req, res); return; }
         this.#web(req, res);
         return;
       }
@@ -254,6 +266,57 @@ export class HttpFront {
       if (!res.headersSent) { res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' }); }
       res.end();
     }
+  }
+
+  /** Serve one request through a compatibility adapter: its JSON body read into today's shape, the answer written back. */
+  async #adapted(adapter: EndpointAdapter, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    let forward: IncomingMessage = req;
+    if (adapter.request !== undefined) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk instanceof Uint8Array ? Buffer.from(chunk) : Buffer.from(String(chunk)));
+      const text = Buffer.concat(chunks).toString('utf8');
+      const bytes = Buffer.from(text === '' ? '' : JSON.stringify(adapter.request(JSON.parse(text))), 'utf8');
+      const body = Readable.from(bytes.length === 0 ? [] : [bytes]);
+      // the same request, with the translated body (what the web API's adapter reads of it)
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a body stream dressed as the request it replaces: the web API's adapter reads only these fields
+      forward = Object.assign(body, {
+        headers: { ...req.headers, 'content-length': String(bytes.length) }, rawHeaders: [], method: req.method, url: req.url, socket: req.socket,
+        httpVersion: req.httpVersion, httpVersionMajor: req.httpVersionMajor, httpVersionMinor: req.httpVersionMinor, complete: true, aborted: false,
+      }) as unknown as IncomingMessage;
+    }
+    if (adapter.response !== undefined) {
+      const translate = (body: unknown): unknown => adapter.response?.(body);
+      const chunks: Buffer[] = [];
+      const write = res.write.bind(res);
+      const end = res.end.bind(res);
+      const writeHead = res.writeHead.bind(res);
+      // the head waits for the translated answer (its length changes)
+      res.writeHead = ((status: number, ...rest: unknown[]) => {
+        res.statusCode = status;
+        const headers = rest.find((one) => typeof one === 'object' && one !== null);
+        if (Array.isArray(headers)) {
+          for (let i = 0; i + 1 < headers.length; i += 2) res.setHeader(String(headers[i]), String(headers[i + 1]));
+        } else if (headers !== undefined) {
+          for (const [name, value] of Object.entries(headers)) if (value !== undefined) res.setHeader(name, Array.isArray(value) ? value.map(String) : String(value));
+        }
+        return res;
+      });
+      const keep = (chunk: unknown): void => { if (chunk !== undefined && chunk !== null && typeof chunk !== 'function') { if (chunk instanceof Uint8Array) chunks.push(Buffer.from(chunk)); else if (typeof chunk === 'string') chunks.push(Buffer.from(chunk)); } };
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- Node's overloaded write, kept until the answer is translated
+      res.write = ((chunk: unknown) => { keep(chunk); return true; }) as typeof res.write;
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- Node's overloaded end: the whole answer, translated, goes out here
+      res.end = ((chunk?: unknown) => {
+        keep(chunk);
+        const text = Buffer.concat(chunks).toString('utf8');
+        let out = text;
+        try { if (text !== '' && /json/.test(String(res.getHeader('content-type') ?? ''))) out = JSON.stringify(translate(JSON.parse(text))); } catch { out = text; }
+        res.writeHead = writeHead;
+        if (!res.headersSent) { res.removeHeader('transfer-encoding'); res.setHeader('content-length', Buffer.byteLength(out)); }
+        write(out);
+        return end();
+      }) as typeof res.end;
+    }
+    this.#web(forward, res);
   }
 
   /**
