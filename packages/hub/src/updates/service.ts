@@ -164,6 +164,8 @@ function toJson(value: unknown): Json {
 /** The settings key in `_hub`. */
 const SETTINGS_KEY = 'updates.settings';
 const LAST_CHECK_KEY = 'updates.lastCheck';
+/** fnloom's own update site (anything else is a mirror). */
+const DEFAULT_UPDATES_URL = 'https://fnloom.com/updates/v1';
 /** Steps an update scheduled for later (`later.schedule`). */
 const LATER_KEY = 'updates.later';
 /** How long after an update its new version is on probation: no clean-up runs before, and an older version that ran within it still counts. */
@@ -522,12 +524,25 @@ export class UpdateService {
     }
   }
 
+/**
+   * An artifact as this hub downloads it: from a mirror (`FNLOOM_UPDATES_URL` or the organization's, not fnloom.com)
+   * first, at `<base>/releases/<version>/<name>` (`fnloom updates mirror` writes that layout), then where the release
+   * says. The hashes in the signed manifest are checked whichever copy comes.
+   */
+  #viaMirror(artifact: ReleaseArtifact, version: string): ReleaseArtifact {
+    let base: string;
+    try { base = this.#baseUrl(); } catch { return artifact; }
+    if (base === DEFAULT_UPDATES_URL) return artifact;
+    const copy = `${base.replace(/\/+$/, '')}/releases/${version}/${artifactFileName(artifact)}`;
+    return { ...artifact, url: copy, mirrors: [...(artifact.url === undefined ? [] : [artifact.url]), ...artifact.mirrors] };
+  }
+
   /** An artifact of the target, downloaded and verified into the update folder. */
   async #artifact(id: string, dir: string, found: Found): Promise<string> {
     const artifact = found.target.manifest.artifacts.find((a) => a.id === id);
     if (artifact === undefined) throw reject(409, 'NO_ARTIFACT', `fnloom ${found.combined.to} has no ${id}`);
     const file = join(dir, id === 'checker' ? 'check.mjs' : id === 'updater' ? 'updater.mjs' : artifactFileName(artifact));
-    await downloadVerified(artifact, file, { version: this.#o.version, ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }) });
+    await downloadVerified(this.#viaMirror(artifact, found.combined.to), file, { version: this.#o.version, ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }) });
     return file;
   }
 
@@ -1105,7 +1120,7 @@ export class UpdateService {
         const platform = `runtime-${process.platform}-${process.arch}`;
         const artifact = manifest.manifest.artifacts.find((a) => a.id === platform);
         if (artifact === undefined) throw Object.assign(new Error(`fnloom ${version} has no ready-made version for this computer`), { code: 'NO_RUNTIME' });
-        const path = await stageRuntime({ data: this.#o.data, version, artifact, manifestSha256: manifest.sha256, hubVersion: this.#o.version, ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }) });
+        const path = await stageRuntime({ data: this.#o.data, version, artifact: this.#viaMirror(artifact, version), manifestSha256: manifest.sha256, hubVersion: this.#o.version, ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }) });
         await this.#log(row.id, `The new version was downloaded and checked (${artifact.name}).`);
         return { path, version };
       }
