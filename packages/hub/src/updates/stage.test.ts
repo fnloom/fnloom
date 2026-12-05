@@ -57,25 +57,65 @@ describe('resumable downloads', () => {
   it('carries on from where a cut download stopped, with a range request', async () => {
     const { url, seen } = await serve(bytes, { cut: 50_000, ranges: true });
     const dest = join(temp('dl'), 'file.bin');
-    const got = await downloadVerified({ id: 'x', name: 'file.bin', url, mirrors: [], ...hashes(bytes) }, dest, { version: '1' });
-    expect(got.equals(bytes)).toBe(true);
+    expect(await downloadVerified({ id: 'x', name: 'file.bin', url, mirrors: [], ...hashes(bytes) }, dest, { version: '1' })).toEqual({ size: bytes.length });
+    expect(readFileSync(dest).equals(bytes)).toBe(true);
     expect(seen[0]).toBeUndefined();
     expect(seen[1]).toMatch(/^bytes=\d+-$/);
     expect(Number(/bytes=(\d+)-/.exec(seen[1] ?? '')?.[1])).toBeGreaterThan(0);
     expect(existsSync(`${dest}.part`)).toBe(false);
   });
 
+  it('downloads a large artifact without holding it in memory, checking it as it is written', async () => {
+    // 192 MB made on the fly from one 1 MB block: neither the server nor the test ever holds it whole
+    const block = Buffer.from(Array.from({ length: 1024 * 1024 }, (_, i) => (i * 7) % 256));
+    const blocks = 192;
+    const sha256 = createHash('sha256');
+    const sha512 = createHash('sha512');
+    for (let i = 0; i < blocks; i += 1) { sha256.update(block); sha512.update(block); }
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-length': String(block.length * blocks) });
+      let sent = 0;
+      const more = (): void => {
+        while (sent < blocks) {
+          sent += 1;
+          if (!response.write(block)) { response.once('drain', more); return; }
+        }
+        response.end();
+      };
+      more();
+    });
+    servers.push(server);
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const address = server.address();
+    const url = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}/big.bin`;
+    const dest = join(temp('dl-big'), 'big.bin');
+    const before = process.memoryUsage();
+    let peak = 0;
+    const sample = setInterval(() => { const now = process.memoryUsage(); peak = Math.max(peak, now.heapUsed + now.arrayBuffers - before.heapUsed - before.arrayBuffers); }, 20);
+    try {
+      const got = await downloadVerified({ id: 'big', name: 'big.bin', url, mirrors: [], size: block.length * blocks, sha256: sha256.digest('hex'), sha512: sha512.digest('base64') }, dest, { version: '1' });
+      expect(got).toEqual({ size: block.length * blocks });
+    } finally {
+      clearInterval(sample);
+    }
+    // far less than the 192 MB it downloaded
+    expect(peak).toBeLessThan(64 * 1024 * 1024);
+    rmSync(dest, { force: true });
+  }, 300_000);
+
   it('starts again when the server sends the whole file instead of the range', async () => {
     const { url } = await serve(bytes, { cut: 30_000, ranges: false });
     const dest = join(temp('dl'), 'file.bin');
-    expect((await downloadVerified({ id: 'x', name: 'file.bin', url, mirrors: [], ...hashes(bytes) }, dest, { version: '1' })).equals(bytes)).toBe(true);
+    await downloadVerified({ id: 'x', name: 'file.bin', url, mirrors: [], ...hashes(bytes) }, dest, { version: '1' });
+    expect(readFileSync(dest).equals(bytes)).toBe(true);
   });
 
   it('resumes a part left by an earlier try, and throws a damaged part away for the mirror', async () => {
     const { url, seen } = await serve(bytes, { ranges: true });
     const dest = join(temp('dl'), 'file.bin');
     writeFileSync(`${dest}.part`, bytes.subarray(0, 120_000));
-    expect((await downloadVerified({ id: 'x', name: 'file.bin', url, mirrors: [], ...hashes(bytes) }, dest, { version: '1' })).equals(bytes)).toBe(true);
+    await downloadVerified({ id: 'x', name: 'file.bin', url, mirrors: [], ...hashes(bytes) }, dest, { version: '1' });
+    expect(readFileSync(dest).equals(bytes)).toBe(true);
     expect(seen).toEqual(['bytes=120000-']);
     // a part with wrong bytes: the first address's result is damaged, so it is deleted and the mirror starts afresh
     const bad = Buffer.from(bytes);
@@ -83,7 +123,8 @@ describe('resumable downloads', () => {
     const broken = await serve(bad, { ranges: true });
     const good = await serve(bytes, { ranges: true });
     const second = join(temp('dl'), 'file.bin');
-    expect((await downloadVerified({ id: 'x', name: 'file.bin', url: broken.url, mirrors: [good.url], ...hashes(bytes) }, second, { version: '1' })).equals(bytes)).toBe(true);
+    await downloadVerified({ id: 'x', name: 'file.bin', url: broken.url, mirrors: [good.url], ...hashes(bytes) }, second, { version: '1' });
+    expect(readFileSync(second).equals(bytes)).toBe(true);
     expect(good.seen).toEqual([undefined]);
     await expect(downloadVerified({ id: 'x', name: 'file.bin', url: broken.url, mirrors: [], ...hashes(bytes) }, join(temp('dl'), 'f.bin'), { version: '1' })).rejects.toThrow('damaged');
   });

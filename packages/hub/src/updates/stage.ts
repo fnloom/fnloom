@@ -13,10 +13,9 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { copyFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { artifactFileName, CurrentRuntime, RuntimeDescriptor, type ReleaseArtifact } from '@fnloom/core';
@@ -46,10 +45,26 @@ async function fileHashes(file: string): Promise<{ size: number; sha256: string;
   return { size, sha256: sha256.digest('hex'), sha512: sha512.digest('base64') };
 }
 
-/** Why a file isn't the artifact the manifest describes, or undefined. */
-async function fileDamage(file: string, artifact: ReleaseArtifact): Promise<string | undefined> {
+/** A file's size and hashes. */
+type Hashed = { size: number; sha256: string; sha512: string };
+
+/** Hashes kept as bytes go by (the bytes are never kept). */
+function hasher(): { update(bytes: Buffer): void; done(): Hashed; through(): Transform } {
+  const sha256 = createHash('sha256');
+  const sha512 = createHash('sha512');
+  let size = 0;
+  const update = (bytes: Buffer): void => { size += bytes.length; sha256.update(bytes); sha512.update(bytes); };
+  return {
+    update,
+    done: () => ({ size, sha256: sha256.digest('hex'), sha512: sha512.digest('base64') }),
+    through: () => new Transform({ transform(chunk: Buffer, _encoding, next) { update(chunk); next(null, chunk); } }),
+  };
+}
+
+/** Why a file isn't the artifact the manifest describes, or undefined (its hashes taken as it was written, or read now). */
+async function fileDamage(file: string, artifact: ReleaseArtifact, written?: Hashed): Promise<string | undefined> {
   if (artifact.sha512 === undefined && artifact.sha256 === undefined) return 'the release gives no hash for it';
-  const got = await fileHashes(file);
+  const got = written ?? await fileHashes(file);
   if (artifact.size !== undefined && got.size !== artifact.size) return `its size is ${String(got.size)}, not ${String(artifact.size)}`;
   if (artifact.sha512 !== undefined && got.sha512 !== artifact.sha512) return 'its checksum does not match';
   if (artifact.sha256 !== undefined && got.sha256 !== artifact.sha256) return 'its checksum does not match';
@@ -66,27 +81,34 @@ function sizeOf(file: string): number {
  * server that answers the whole file instead starts it again; one that says the range is past the end leaves the part
  * as it is, for the hash check to judge). Throws on a network failure, keeping what arrived.
  */
-async function fetchInto(url: string, part: string, options: { readonly version: string; readonly fetch?: Fetcher; readonly size?: number }): Promise<void> {
-  if (url.startsWith('file:')) { await copyFile(fileURLToPath(url), part); return; }
+async function fetchInto(url: string, part: string, options: { readonly version: string; readonly fetch?: Fetcher; readonly size?: number }): Promise<Hashed | undefined> {
+  const hash = hasher();
+  if (url.startsWith('file:')) {
+    await pipeline(createReadStream(fileURLToPath(url)), hash.through(), createWriteStream(part));
+    return hash.done();
+  }
   const have = sizeOf(part);
-  if (options.size !== undefined && have >= options.size) return;
+  if (options.size !== undefined && have >= options.size) return undefined;
   const fetcher: Fetcher = options.fetch ?? ((u, init) => fetch(u, init));
   const headers: Record<string, string> = { 'user-agent': `fnloom-hub/${options.version}`, ...(have > 0 ? { range: `bytes=${String(have)}-` } : {}) };
   const response = await fetcher(url, { headers, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT) });
-  if (response.status === 416) return;
+  if (response.status === 416) return undefined;
   if (!response.ok) throw new Error(`${url} answered ${String(response.status)}`);
   const resumed = have > 0 && response.status === 206 && (response.headers.get('content-range') ?? '').startsWith(`bytes ${String(have)}-`);
   if (response.body === null) throw new Error(`${url} answered without a body`);
+  // carrying on: what is already there counts towards the hashes first (read as a stream)
+  if (resumed) for await (const chunk of createReadStream(part)) hash.update(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the web stream fetch returns, as Node's
-  await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(part, { flags: resumed ? 'a' : 'w' }));
+  await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), hash.through(), createWriteStream(part, { flags: resumed ? 'a' : 'w' }));
+  return hash.done();
 }
 
 /**
  * Download an artifact to `dest` and check it, trying its mirrors when an address fails or gives a damaged file. It is
  * written to `<dest>.part` first (kept across failures, so the next try resumes) and renamed to `dest` only once its
- * size and hashes match the signed manifest. Returns its bytes.
+ * size and hashes match the signed manifest, checked as it is written (never read back into memory). Returns its size.
  */
-export async function downloadVerified(artifact: ReleaseArtifact, dest: string, options: { readonly version: string; readonly fetch?: Fetcher }): Promise<Buffer> {
+export async function downloadVerified(artifact: ReleaseArtifact, dest: string, options: { readonly version: string; readonly fetch?: Fetcher }): Promise<{ readonly size: number }> {
   const urls = [...(artifact.url === undefined ? [] : [artifact.url]), ...artifact.mirrors];
   if (urls.length === 0) throw new Error(`${artifact.name} has no address to download it from`);
   mkdirSync(dirname(dest), { recursive: true });
@@ -95,17 +117,18 @@ export async function downloadVerified(artifact: ReleaseArtifact, dest: string, 
   for (const url of urls) {
     // two tries an address: the second carries on from where the first stopped
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      let written: Hashed | undefined;
       try {
-        await fetchInto(url, part, { version: options.version, ...(options.fetch === undefined ? {} : { fetch: options.fetch }), ...(artifact.size === undefined ? {} : { size: artifact.size }) });
+        written = await fetchInto(url, part, { version: options.version, ...(options.fetch === undefined ? {} : { fetch: options.fetch }), ...(artifact.size === undefined ? {} : { size: artifact.size }) });
       } catch (error) {
         last = error instanceof Error ? error.message : String(error);
         continue;
       }
-      const problem = existsSync(part) ? await fileDamage(part, artifact) : 'nothing was downloaded';
+      const problem = existsSync(part) ? await fileDamage(part, artifact, written) : 'nothing was downloaded';
       if (problem === undefined) {
         rmSync(dest, { force: true });
         renameSync(part, dest);
-        return readFileSync(dest);
+        return { size: sizeOf(dest) };
       }
       // a damaged file is never resumed: the next address starts again
       rmSync(part, { force: true });
