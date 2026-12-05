@@ -11,7 +11,7 @@
  * - a hub restart keeps the workers (the launcher owns them), and a task the old hub had leased finishes on the new
  *   one, its result kept for the next asker.
  *
- * Ports above 4600, a temporary data folder, no model and no network beyond this machine.
+ * Ports above 4600 (`ports.ts`), a temporary data folder, no model and no network beyond this machine.
  */
 import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,8 +24,9 @@ import { z } from 'zod';
 import { signIn, waitFor, type SignedIn } from '../../scripts/hub-client.ts';
 import { clientInfo } from '../../scripts/session.ts';
 import { fsConfig, startStack, type Stack } from '../../scripts/stack.ts';
+import { testPort } from './ports.ts';
 
-const PORT = 4_651;
+const PORT = testPort(4651, 6);
 const ADMIN = { email: 'workers@example.com', password: 'workers-test-password' };
 const EXTENSION = fileURLToPath(new URL('./workers-extension.ts', import.meta.url));
 const CONVERT_FN = QualifiedName.parse('hub/test_convert');

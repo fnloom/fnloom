@@ -7,7 +7,7 @@
  * (B changed data A can't read), and done from C to B (C changed none), B's runtime starting again.
  *
  * The runtime bundles run this checkout's hub under another version number (`versioned-hub.ts`), so the test proves the
- * update's mechanics, not a real older release. Ports 4651–4652, a temporary data folder.
+ * update's mechanics, not a real older release. Ports 4651–4652 (`ports.ts`), a temporary data folder.
  */
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,9 +21,10 @@ import { signIn, waitFor } from '../../scripts/hub-client.ts';
 import { buildUpdater } from '../../scripts/release/updater.ts';
 import { fsConfig, startStack, type Stack } from '../../scripts/stack.ts';
 import { packTarGz } from '../../packages/hub/src/updates/tar.ts';
+import { testPort } from './ports.ts';
 
-const FEED_PORT = 4651;
-const HUB_PORT = 4652;
+const FEED_PORT = testPort(4651, 4);
+const HUB_PORT = testPort(4652, 5);
 const ADMIN = { email: 'updates@example.com', password: 'updates-password' };
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const TSX = join(REPO, 'node_modules', 'tsx', 'dist', 'cli.mjs');

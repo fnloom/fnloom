@@ -22,13 +22,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { QualifiedName, type RunId } from '@fnloom/core';
+import { testPort } from './ports.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { signIn, waitFor, settle, type SignedIn } from '../../scripts/hub-client.ts';
 import { clientInfo, finished, SessionWatch } from '../../scripts/session.ts';
 
 const SCRIPT = fileURLToPath(new URL('./hub-process.ts', import.meta.url));
-const PORTS = { a: 4611, b: 4612, old: 4613, new: 4614 } as const;
+const PORTS = { a: testPort(4611, 0), b: testPort(4612, 1), old: testPort(4613, 2), new: testPort(4614, 3) } as const;
 const ADMIN = { email: 'side-by-side@example.com', password: 'side-by-side-password' };
 const COUNT = QualifiedName.parse('hub/test_count');
 const SLOW = QualifiedName.parse('hub/test_slow');
