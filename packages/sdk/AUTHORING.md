@@ -7209,6 +7209,42 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{ cursor?, limit?, system, section, name … }) => obj{ items, cursor? … }
   ```
+- `hub/update_status`: This fnloom's version, an update under way, the last update and how it ended; for admins also a newer version found and things left to do after an update. Tags: `read`.
+
+  ```text
+  (obj) => obj{
+    version: text,
+    available?: obj{
+      version: text,
+      title: text,
+      installsWithoutStop: bool,
+      windowsReload: bool,
+      changesData: bool
+    },
+    inProgress?: obj{to: text, step?: text},
+    last?: obj{from: text, to: text, at: num{whole=true}, outcome?: text},
+    actions: list<text>,
+    automatic: bool
+  }
+  ```
+- `hub/update_notes`: Release notes (what is new, better, fixed and removed) for one version, or for every version after one. Tags: `read`.
+
+  ```text
+  (obj{version?: text, since?: text}) => obj{
+    notes: list<obj{
+      version: text,
+      notes: obj{
+        title: text,
+        summary?: text,
+        items?: list<obj{
+          kind: enum<text>{new, better, fixed, removed},
+          text: text
+        }>,
+        url?: text
+      }
+    }>
+  }
+  ```
 - `hub/resource_convert`: Make another form of a resource now (a document as markdown, a description of an image, the text read from an image, a transcript of audio); it may cost a model call.
 
   ```text
@@ -8588,6 +8624,9 @@ const HUB_READ_ENDPOINTS = {
   graph: graphSlice.endpoints.graph,
   /** Build 8: any item's version history (fns, types, context, kinds, commands, components, ...). */
   item_versions: versionsSlice.endpoints.itemVersions,
+  /** Updates: the version, one found (admins) or under way, and release notes. */
+  update_status: updateInfoSlice.endpoints.updateStatus,
+  update_notes: updateInfoSlice.endpoints.updateNotes,
 } as const satisfies Record<string, EndpointLike>;
 ```
 
@@ -14639,7 +14678,7 @@ Every command, read from the CLI itself:
 | `harness system store move <system> --to hub\|system\|external [--engine postgres\|sqlserver --url <url\|-> --schema <name>] [--instance <name>] [--cancel-runs \| --keep-waiting]` | Move a system’s store to the hub, the system, or an external database, and follow the move until it ends. |
 | `harness system store answer <system> cancel\|wait [--instance <name>]` | Answer a store move waiting on runs still going: cancel them, or keep waiting until they finish. |
 | `harness mcp <slug> [--hub <url>] (the secret in FNLOOM_MCP_SECRET)` | Bridge a hub MCP to stdin and stdout, for MCP clients that speak stdio only. |
-| `harness update [status\|check\|install\|rollback] [--dry-run] [--allow-data]` | See, check for, install or roll back fnloom updates on a hub. |
+| `harness update [status\|check\|install\|rollback\|restore] [--dry-run] [--allow-data]` | See, check for, install or roll back fnloom updates on a hub. |
 | `harness system check --against <version> [folder] [--json] [--strict]` | Check a system folder against a fnloom release with that release’s own checker (no hub needed). |
 
 `harness system new` fills the name in everywhere the template has `template`: as is in strings and paths, in camel

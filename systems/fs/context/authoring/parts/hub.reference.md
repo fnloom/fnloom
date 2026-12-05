@@ -7,7 +7,7 @@ summary: "Signatures and options for the hub contract."
 question: "What are the exact signatures and options in the API of the hub contract?"
 when: "When writing code for the hub contract and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-05"
 parent: "fs/authoring.hub"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -172,6 +172,9 @@ const HUB_READ_ENDPOINTS = {
   graph: graphSlice.endpoints.graph,
   /** Build 8: any item's version history (fns, types, context, kinds, commands, components, ...). */
   item_versions: versionsSlice.endpoints.itemVersions,
+  /** Updates: the version, one found (admins) or under way, and release notes. */
+  update_status: updateInfoSlice.endpoints.updateStatus,
+  update_notes: updateInfoSlice.endpoints.updateNotes,
 } as const satisfies Record<string, EndpointLike>;
 ```
 

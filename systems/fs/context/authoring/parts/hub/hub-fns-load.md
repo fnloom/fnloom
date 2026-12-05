@@ -9,7 +9,7 @@ when: "When a system or its agents call the hub fns hub/fns_load, hub/fns_drop, 
 askedBy: "system"
 lastModified: "2026-12-05"
 parent: "fs/authoring.hub"
-next: "fs/authoring.hub.hub-resource-convert"
+next: "fs/authoring.hub.hub-update-status"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
 niche: "developer"
