@@ -20,8 +20,8 @@
  */
 import { createHash, type KeyObject } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { commandRule, HUB_ONLY_COMMANDS, Json, ReleaseArtifact, type ControlRequest, type ControlResponse } from '@fnloom/core';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { commandRule, DRAIN_HARD, HUB_ONLY_COMMANDS, Json, ReleaseArtifact, type ControlRequest, type ControlResponse } from '@fnloom/core';
 import { z } from 'zod';
 import { forkSandboxed } from '../../packages/hub/src/updates/sandbox.ts';
 import { readCurrent, runtimeLaunch, runtimesDir, writeCurrent, type RuntimeLaunch } from '../../packages/hub/src/updates/stage.ts';
@@ -56,6 +56,35 @@ export interface HubSlot {
   start(launch: RuntimeLaunch | undefined, version: string): Promise<void>;
   /** Wait until the hub answers `/readyz`, or the time runs out, or it exits. */
   ready(timeout: number): Promise<boolean>;
+  /** Several hubs behind a front door (the rolling handover); absent: one hub at a time. */
+  readonly instances?: HubInstances;
+}
+
+/** One hub process behind the front door, as the launcher's control shows it. */
+export interface InstanceView {
+  readonly id: string;
+  readonly version: string;
+  readonly role: 'active' | 'standby' | 'draining';
+  readonly port: number;
+  readonly control: string;
+  readonly startedAt: number;
+  readonly pid?: number | undefined;
+  readonly launch: RuntimeLaunch | undefined;
+}
+
+/** The hubs behind the front door (`instances.ts`). */
+export interface HubInstances {
+  list(): InstanceView[];
+  get(id: string): InstanceView | undefined;
+  readonly previous: InstanceView | undefined;
+  standby(launch: RuntimeLaunch | undefined, version: string, timeout: number): Promise<{ ok: true; instance: InstanceView } | { ok: false; reason: string }>;
+  gate(id: string): Promise<{ readonly ready: boolean; readonly items?: unknown; readonly reason?: string }>;
+  healthy(id: string): Promise<boolean>;
+  switch(id: string): { readonly from: string | undefined };
+  back(): { readonly to: string; readonly from: string } | undefined;
+  stopOne(id: string): Promise<void>;
+  hold(version: string): void;
+  release(): void;
 }
 
 /** What the launcher's control is made with. */
@@ -77,6 +106,62 @@ interface Swapped {
   readonly reason?: string;
   readonly restored?: boolean;
 }
+
+/**
+ * A rolling handover the launcher is part of: the new hub beside the old one (`standby`), then new connections on it
+ * and the old one draining (`switched`), then the old one stopped (`done`), or undone (`undone`, `back`). Kept so
+ * the launcher can finish or undo it by itself when the installer is gone (`<data>/updates/handover.json`).
+ */
+interface Handover {
+  readonly update: string;
+  /** The installer's token: what the launcher asks the hubs with on its behalf once it is gone. */
+  readonly token: string;
+  /** The old hub and the new one (instance ids). */
+  readonly from: string | undefined;
+  readonly to: string;
+  step: 'standby' | 'switched' | 'done' | 'undone' | 'back';
+  switchedAt?: number;
+  /** How long the old hub may take to drain before it is stopped anyway. */
+  readonly drainHard: number;
+  /** The new hub's boot, once it said. */
+  boot?: string;
+  /** The new hub's failed health checks in a row since the switch. */
+  failures: number;
+  /** The two hub processes, so a launcher that starts again can find them (`resumeHandover`). */
+  readonly processes: { readonly from?: HandoverProcess | undefined; readonly to: HandoverProcess };
+}
+
+/** A hub process of a handover, as `handover.json` keeps it. */
+export const HandoverProcess = z.object({ version: z.string(), port: z.number().int(), control: z.string(), pid: z.number().int().optional() });
+export type HandoverProcess = z.infer<typeof HandoverProcess>;
+
+/** `<data>/updates/handover.json`: the handovers a launcher was in the middle of. */
+export const SavedHandover = z.object({
+  update: z.string(), step: z.enum(['standby', 'switched']), from: z.string().optional(), to: z.string(),
+  processes: z.object({ from: HandoverProcess.optional(), to: HandoverProcess }),
+  /** The launcher's control address, which the hubs it ran were given: a launcher that starts again serves it again. */
+  launcher: z.string().optional(),
+});
+export type SavedHandover = z.infer<typeof SavedHandover>;
+
+/** The handovers a launcher that stopped was in the middle of (none when the file is missing or unreadable). */
+export function readHandovers(data: string): SavedHandover[] {
+  try {
+    return z.array(SavedHandover).parse(JSON.parse(readFileSync(join(data, 'updates', 'handover.json'), 'utf8')));
+  } catch {
+    return [];
+  }
+}
+
+/** Forget the handovers a launcher that stopped was in the middle of (they are finished or undone). */
+export function clearHandovers(data: string): void {
+  rmSync(join(data, 'updates', 'handover.json'), { force: true });
+}
+
+/** How often the launcher looks at a handover by itself (ms). */
+const HANDOVER_WATCH = 5_000;
+/** Failed health checks in a row after which the front door switches back to the old hub. */
+const UNHEALTHY_AFTER = 3;
 
 /** A running installer. */
 interface Running {
@@ -104,6 +189,11 @@ export class LauncherControl {
   readonly #rollingBack = new Set<string>();
   #swapping: Promise<unknown> = Promise.resolve();
   readonly #own: string;
+  readonly #handovers = new Map<string, Handover>();
+  /** A new version being started beside the old one, by update: an installer that resumes gets the same one. */
+  readonly #standbys = new Map<string, Promise<unknown>>();
+  #watch: NodeJS.Timeout | undefined;
+  #watching = false;
 
   constructor(options: LauncherOptions) {
     this.#o = options;
@@ -124,11 +214,20 @@ export class LauncherControl {
 
   async start(address: string = LauncherControl.address(this.#o.data)): Promise<void> {
     this.#server = await serveControl(address, (request) => this.handle(request));
+    this.#watch = setInterval(() => { void this.watchHandovers(); }, HANDOVER_WATCH);
+    this.#watch.unref();
   }
 
   async stop(): Promise<void> {
+    clearInterval(this.#watch);
     for (const running of this.#running.values()) { running.done = true; running.child.kill(); }
     await this.#server?.close();
+  }
+
+  /** The process id of an update's installer while it runs (tests stop it to see it resume). */
+  installerPid(update: string): number | undefined {
+    const running = this.#running.get(update);
+    return running === undefined || running.done ? undefined : running.child.pid;
   }
 
   /** Whether an installer for this update is still running. */
@@ -169,8 +268,36 @@ export class LauncherControl {
   async #run(command: string, args: Readonly<Record<string, Json>>, update: string, token: string): Promise<unknown> {
     const slot = this.#o.slot;
     switch (command) {
-      case 'launcher.instances': return [{ id: 'active', version: slot.current.version, control: slot.controlPath }];
-      case 'instance.ready': return { ready: await slot.ready(Number(args['timeout'] ?? 1_000)) };
+      case 'launcher.instances': {
+        const hubs = slot.instances;
+        if (hubs === undefined) return [{ id: 'active', version: slot.current.version, control: slot.controlPath, role: 'active' }];
+        return hubs.list().map(({ launch: _launch, ...one }) => ({ ...one, frontDoor: true }));
+      }
+      case 'instance.ready': {
+        const id = typeof args['id'] === 'string' ? args['id'] : '';
+        const timeout = Number(args['timeout'] ?? 1_000);
+        if (id === '' || slot.instances === undefined) return { ready: await slot.ready(timeout) };
+        return this.#gate(id, timeout);
+      }
+      case 'instance.activate': {
+        const instance = this.#instance(typeof args['id'] === 'string' ? args['id'] : '');
+        await callControl(instance.control, { id: 'activate', token, command: 'hub.activate', args: {} }, 120_000);
+        return { active: true, id: instance.id };
+      }
+      case 'frontdoor.switch': {
+        const hubs = this.#hubs();
+        const to = this.#instance(typeof args['to'] === 'string' ? args['to'] : '');
+        // the launcher checks the gate itself, whatever the installer says
+        const gate = await hubs.gate(to.id);
+        if (!gate.ready) throw new Error(`fnloom ${to.version} isn't ready to take people yet${gate.reason === undefined ? '' : `: ${gate.reason}`}`);
+        const { from } = hubs.switch(to.id);
+        const handover = this.#handovers.get(update);
+        if (handover !== undefined && handover.to === to.id) { handover.step = 'switched'; handover.switchedAt = this.#clock(); handover.failures = 0; this.#save(); }
+        return { switched: true, from: from ?? null, to: to.id };
+      }
+      case 'frontdoor.back': return this.#back(update, token, 'asked');
+      case 'frontdoor.hold': this.#hubs().hold(typeof args['version'] === 'string' ? args['version'] : ''); return { holding: true };
+      case 'frontdoor.release': this.#hubs().release(); return { holding: false };
       case 'updater.run': {
         if (args['update'] !== update || !UPDATE_ID.test(update)) throw new Error('the token is for another update');
         if (this.running(update)) throw new Error('its installer is already running');
@@ -190,6 +317,17 @@ export class LauncherControl {
       }
       case 'updater.status': return { running: this.running(update) || this.#rollingBack.has(update) };
       case 'instance.start': {
+        if (args['mode'] === 'standby') {
+          // one new version per update: a resumed installer asking again gets the one started (or starting) for it
+          const handover = this.#handovers.get(update);
+          const running = handover?.step === 'standby' ? slot.instances?.get(handover.to) : undefined;
+          if (running !== undefined) return { ok: true, id: running.id, port: running.port, control: running.control, version: running.version, ...(handover?.boot === undefined ? {} : { boot: handover.boot }) };
+          const pending = this.#standbys.get(update);
+          if (pending !== undefined) return pending;
+          const started = this.#standby(args, update, token).finally(() => { this.#standbys.delete(update); });
+          this.#standbys.set(update, started);
+          return started;
+        }
         const runtime = typeof args['runtime'] === 'string' ? args['runtime'] : '';
         const version = typeof args['version'] === 'string' ? args['version'] : '';
         const launch = runtime === '' ? undefined : runtimeLaunch(this.#stagedRuntime(runtime, version), this.#o.node);
@@ -198,7 +336,16 @@ export class LauncherControl {
         if (launch !== undefined && launch.version !== version) throw new Error(`the runtime at ${runtime} is ${launch.version}, not ${version}`);
         return this.#swap(launch, version, Number(args['start'] ?? 600_000) + Number(args['ready'] ?? 120_000));
       }
-      case 'instance.stop': await slot.stop(); return { stopped: true };
+      case 'instance.stop': {
+        const id = typeof args['id'] === 'string' ? args['id'] : '';
+        if (id === '' || slot.instances === undefined) { await slot.stop(); return { stopped: true }; }
+        // one that already stopped (it was stopped by the launcher, or it died) is stopped
+        if (slot.instances.get(id) === undefined) return { stopped: true, id, already: true };
+        await slot.instances.stopOne(id);
+        const handover = this.#handovers.get(update);
+        if (handover?.from === id) { handover.step = 'done'; this.#save(); }
+        return { stopped: true, id };
+      }
       case 'runtime.current': {
         const version = typeof args['version'] === 'string' ? args['version'] : '';
         if (slot.current.version !== version || slot.current.launch === undefined) throw new Error(`${version} isn't the version running`);
@@ -238,6 +385,157 @@ export class LauncherControl {
         return { started: true, version: previous.version };
       }
       default: throw new Error(`${command} isn't served here yet`);
+    }
+  }
+
+  /** The hubs behind the front door (refused when the launcher runs one hub at a time). */
+  #hubs(): HubInstances {
+    const hubs = this.#o.slot.instances;
+    if (hubs === undefined) throw new Error('this launcher runs one hub at a time (no front door)');
+    return hubs;
+  }
+
+  /** A running instance by id (`active` names the active one). */
+  #instance(id: string): InstanceView {
+    const found = this.#hubs().get(id);
+    if (found === undefined) throw new Error(`there is no running hub ${id === '' ? '(none named)' : id}`);
+    return found;
+  }
+
+  /** Start the new version beside the active hub, in standby; answer its id, port, control address and boot. */
+  async #standby(args: Readonly<Record<string, Json>>, update: string, token: string): Promise<unknown> {
+    const hubs = this.#hubs();
+    const runtime = typeof args['runtime'] === 'string' ? args['runtime'] : '';
+    const version = typeof args['version'] === 'string' ? args['version'] : '';
+    const launch = runtime === '' ? undefined : runtimeLaunch(this.#stagedRuntime(runtime, version), this.#o.node);
+    if (launch === undefined && version !== this.#own) throw new Error(`this launcher's own hub is ${this.#own}, not ${version}: name the runtime of ${version}`);
+    if (launch !== undefined && launch.version !== version) throw new Error(`the runtime at ${runtime} is ${launch.version}, not ${version}`);
+    const from = hubs.get('active')?.id;
+    const started = await hubs.standby(launch, version, Number(args['start'] ?? 600_000));
+    if (!started.ok) return { ok: false, reason: started.reason };
+    const { instance } = started;
+    const old = from === undefined ? undefined : hubs.get(from);
+    const processOf = (one: InstanceView): HandoverProcess => ({ version: one.version, port: one.port, control: one.control, ...(one.pid === undefined ? {} : { pid: one.pid }) });
+    this.#handovers.set(update, {
+      update, token, from, to: instance.id, step: 'standby', drainHard: this.#drainHard(update), failures: 0,
+      processes: { ...(old === undefined ? {} : { from: processOf(old) }), to: processOf(instance) },
+    });
+    this.#save();
+    let boot: string | undefined;
+    try {
+      const health = await callControl(instance.control, { id: 'health', token, command: 'instance.health', args: {} }, 30_000);
+      boot = typeof health === 'object' && health !== null && !Array.isArray(health) && typeof health['boot'] === 'string' ? health['boot'] : undefined;
+    } catch (error) {
+      this.#o.log('launcher.standby.health.failed', { update, error: error instanceof Error ? error.message : String(error) });
+    }
+    const handover = this.#handovers.get(update);
+    if (handover !== undefined && boot !== undefined) handover.boot = boot;
+    return { ok: true, id: instance.id, port: instance.port, control: instance.control, version, ...(boot === undefined ? {} : { boot }) };
+  }
+
+  /** Poll an instance's readiness gate until it passes or the time runs out. */
+  async #gate(id: string, timeout: number): Promise<unknown> {
+    const hubs = this.#hubs();
+    const until = this.#clock() + timeout;
+    for (;;) {
+      const gate = await hubs.gate(id);
+      if (gate.ready || this.#clock() >= until || hubs.get(id) === undefined) return { ready: gate.ready, ...(gate.items === undefined ? {} : { items: Json.parse(JSON.parse(JSON.stringify(gate.items))) }), ...(gate.reason === undefined ? {} : { reason: gate.reason }) };
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+
+  /** Send new connections back to the old hub, and tell it to take its work back. */
+  async #back(update: string, token: string, why: string): Promise<unknown> {
+    const back = this.#hubs().back();
+    if (back === undefined) throw new Error('there is no earlier hub running to go back to');
+    const old = this.#hubs().get(back.to);
+    if (old !== undefined) {
+      await callControl(old.control, { id: 'resume', token, command: 'intake.resume', args: { what: 'work' } }, 30_000)
+        .catch((error: unknown) => { this.#o.log('launcher.back.resume.failed', { update, error: error instanceof Error ? error.message : String(error) }); });
+    }
+    const handover = this.#handovers.get(update);
+    if (handover !== undefined) { handover.step = 'back'; this.#save(); }
+    this.#o.log('launcher.back', { update, why, to: back.to, from: back.from });
+    return { back: true, to: back.to, from: back.from };
+  }
+
+  /** How long the old hub may drain for this update (the plan's hard limit, never past the fixed one). */
+  #drainHard(update: string): number {
+    try {
+      const plan = z.object({ timeouts: z.object({ drainHard: z.number() }) }).parse(JSON.parse(readFileSync(join(this.#o.data, 'updates', update, 'plan.json'), 'utf8')));
+      return Math.min(plan.timeouts.drainHard, DRAIN_HARD);
+    } catch {
+      return DRAIN_HARD;
+    }
+  }
+
+  /**
+   * What the launcher does by itself for each handover (every few seconds, and when an installer stops for good):
+   *
+   * - before the switch, with the installer gone: the new hub is stopped (the old one takes work again as its holds
+   *   lapse);
+   * - after it: a new hub that fails its health check three times in a row while the old one still runs sends new
+   *   connections back to the old one, which takes its work back; with the installer gone, the old hub is stopped once
+   *   it has drained; and whatever the installer does, the old hub is stopped at the drain's hard limit.
+   */
+  async watchHandovers(): Promise<void> {
+    const hubs = this.#o.slot.instances;
+    if (hubs === undefined || this.#watching) return;
+    this.#watching = true;
+    try {
+      for (const handover of this.#handovers.values()) {
+        const installing = this.running(handover.update);
+        if (handover.step === 'standby') {
+          if (!installing && hubs.get(handover.to) !== undefined) {
+            this.#o.log('launcher.handover.undone', { update: handover.update, why: 'the installer stopped before the switch' });
+            await hubs.stopOne(handover.to).catch(() => undefined);
+            handover.step = 'undone';
+            this.#save();
+          }
+          continue;
+        }
+        if (handover.step !== 'switched') continue;
+        const old = handover.from === undefined ? undefined : hubs.get(handover.from);
+        if (old === undefined) { handover.step = 'done'; this.#save(); continue; }
+        if (await hubs.healthy(handover.to)) {
+          handover.failures = 0;
+        } else {
+          handover.failures += 1;
+          if (handover.failures >= UNHEALTHY_AFTER) {
+            await this.#back(handover.update, handover.token, `fnloom ${hubs.get(handover.to)?.version ?? 'the new version'} stopped answering`).catch(() => undefined);
+            continue;
+          }
+        }
+        const past = this.#clock() - (handover.switchedAt ?? this.#clock()) >= handover.drainHard;
+        let settled = false;
+        if (!installing && !past) {
+          try {
+            const status = await callControl(old.control, { id: 'drain', token: handover.token, command: 'drain.status', args: {} }, 30_000);
+            settled = typeof status === 'object' && status !== null && !Array.isArray(status) && status['settled'] === true;
+          } catch { settled = false; }
+        }
+        if (past || settled) {
+          this.#o.log('launcher.handover.old-stopped', { update: handover.update, why: past ? 'the drain\'s hard limit' : 'it had drained' });
+          await hubs.stopOne(old.id).catch(() => undefined);
+          handover.step = 'done';
+          this.#save();
+        }
+      }
+    } finally {
+      this.#watching = false;
+    }
+  }
+
+  /** Keep the handovers in `<data>/updates/handover.json` (without tokens), for a launcher that starts again. */
+  #save(): void {
+    const file = join(this.#o.data, 'updates', 'handover.json');
+    const open = [...this.#handovers.values()].filter((h) => h.step === 'standby' || h.step === 'switched');
+    try {
+      if (open.length === 0) { rmSync(file, { force: true }); return; }
+      mkdirSync(join(this.#o.data, 'updates'), { recursive: true });
+      writeFileSync(file, JSON.stringify(open.map((h): SavedHandover => ({ update: h.update, step: h.step === 'switched' ? 'switched' : 'standby', ...(h.from === undefined ? {} : { from: h.from }), to: h.to, processes: h.processes, ...(this.#server === undefined ? {} : { launcher: this.#server.address }) }))));
+    } catch (error) {
+      this.#o.log('launcher.handover.save.failed', { error: error instanceof Error ? error.message : String(error) });
     }
   }
 
@@ -299,9 +597,12 @@ export class LauncherControl {
       if (message.type === 'fnloom.updater.done') { entry.done = true; this.#o.log('launcher.updater.done', { update: running.update, state: message.state }); return; }
       if (message.type !== 'fnloom.control' || message.id === undefined || message.command === undefined) return;
       const request = { id: message.id, token: message.token ?? '', command: message.command, args: message.args ?? {}, dryRun: message.dryRun === true, ...(message.key === undefined ? {} : { key: message.key }) };
+      const instance = message.to?.startsWith('instance:') === true ? this.#o.slot.instances?.get(message.to.slice('instance:'.length)) : undefined;
       const answer = message.to === 'launcher'
         ? this.handle(request)
-        : callControl(this.#o.slot.controlPath, request, 120_000).then((result): ControlResponse => ({ id: request.id, ok: true, result }), (error: unknown): ControlResponse => ({
+        : message.to?.startsWith('instance:') === true && instance === undefined
+          ? Promise.resolve<ControlResponse>({ id: request.id, ok: false, error: { code: 'NO_INSTANCE', message: `there is no running hub ${message.to.slice('instance:'.length)}` } })
+          : callControl(instance?.control ?? this.#o.slot.controlPath, request, 120_000).then((result): ControlResponse => ({ id: request.id, ok: true, result }), (error: unknown): ControlResponse => ({
           id: request.id, ok: false, error: { code: typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'FAILED', message: error instanceof Error ? error.message : String(error) },
         }));
       void answer.then((response) => { if (child.connected) child.send({ type: 'fnloom.control.result', ...response }); });
@@ -317,6 +618,7 @@ export class LauncherControl {
         return;
       }
       entry.done = true;
+      void this.watchHandovers();
       const outcome = intact ? 'The installer stopped twice, so the update was stopped. fnloom carries on as it was.' : 'The installer stopped and its file had changed, so it wasn\'t started again. fnloom carries on as it was.';
       void callControl(this.#o.slot.controlPath, { id: 'gone', token: running.token, command: 'update.finish', args: { state: 'interrupted', outcome } }).catch(() => undefined);
     });

@@ -15,6 +15,10 @@ export const updatesEnv = env({
   FNLOOM_UPDATE_HOLD: z.number().int().min(5_000).default(60_000).describe('How long a hold an installer makes on taking new work lasts unless it is renewed; an installer that stops answering lets the hub carry on after this.'),
   FNLOOM_CONTROL_PATH: z.string().default('').describe('Where this hub serves the update control channel (a socket or named pipe); the launcher sets it. Empty: a new one in `<FNLOOM_DATA>/run`.'),
   FNLOOM_LAUNCHER_CONTROL: z.string().default('').describe('The control channel of the launcher (`fnloom start` sets it); without one this hub can check for updates but not install them.'),
+  FNLOOM_LISTEN_PORT: z.number().int().min(0).max(65_535).optional().describe('The port this hub listens on when it isn\'t FNLOOM_PORT: `fnloom start` keeps FNLOOM_PORT for its front door (so an update can start the new version beside the old one) and gives each hub a private port on this computer. Unset: FNLOOM_PORT.'),
+  FNLOOM_PROXY_HEADER: z.boolean().default(false).describe('Connections from this computer start with a PROXY protocol line naming the real client (`fnloom start`\'s front door sends one), and the hub uses that address for its per-address limits. Only for a hub behind that front door.'),
+  FNLOOM_WEB_PREVIOUS: z.string().default('').describe('The web app build of the version that ran before this one (`fnloom start` sets it during an update): a window still on that app gets the files it loads later from there instead of a "not found".'),
+  FNLOOM_UPDATE_PROBATION: z.number().int().min(0).max(3_600_000).default(300_000).describe('How long an update watches the new version after the old one stopped before it calls the update done (and stops keeping the old version ready to go back to).'),
 });
 
 /** The parsed update tunables. */

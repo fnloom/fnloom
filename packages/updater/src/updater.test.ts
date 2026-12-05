@@ -106,7 +106,7 @@ describe('the checker', () => {
 /** A fake hub and launcher on a channel, recording every command. */
 function fakeChannel(answers: Record<string, (args: Record<string, unknown>) => unknown> = {}, plan: Partial<UpdaterPlan> = {}): ControlChannel & { calls: Array<{ to: string; command: string; key?: string | undefined; dryRun?: boolean | undefined }> } {
   const t = target();
-  const full: UpdaterPlan = { update: 'upd_1', from: '0.9.0', to: '0.10.0', combined: t.combined, artifacts: t.artifacts, dryRun: false, timeouts: { drainSoft: 3_600_000, drainHard: 7_200_000, start: 1000, ready: 1000 }, ...plan };
+  const full: UpdaterPlan = { update: 'upd_1', from: '0.9.0', to: '0.10.0', combined: t.combined, artifacts: t.artifacts, dryRun: false, timeouts: { drainSoft: 3_600_000, drainHard: 7_200_000, start: 1000, ready: 1000, probation: 1000 }, rolling: false, ...plan };
   const calls: Array<{ to: string; command: string; key?: string | undefined; dryRun?: boolean | undefined }> = [];
   const defaults: Record<string, (args: Record<string, unknown>) => unknown> = {
     'plan.read': () => full,

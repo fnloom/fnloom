@@ -25,7 +25,7 @@ import { HubPolicyEngine } from './policies.ts';
 import { StoredProviders, type ProviderSource, type SeedKeys } from './providers.ts';
 import { JoinedProviderSource, offeredBy, SystemProviderSource } from '../models/remote.ts';
 import type { ProviderService } from './index.ts';
-import type { ExecutionDeps, Intake, LlmEngine, RunHosts } from './ports.ts';
+import type { ExecutionDeps, ExecutionHandover, Intake, LlmEngine, RunHosts } from './ports.ts';
 import type { EventBus } from '../bus.ts';
 import { rows } from '../store/rows.ts';
 
@@ -121,6 +121,7 @@ export interface ExecutionModule extends ExecutionServices {
   start(): Promise<void>;
   stop(): Promise<void>;
   readonly intake: Intake;
+  readonly handover: ExecutionHandover;
 }
 
 /** Build the execution module. */
@@ -220,6 +221,16 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
       runs.drain();
       await queues.stop();
       input.log.info('execution.stopped', {});
+    },
+    handover: {
+      awaitingHere: () => agents.awaitingHere(),
+      handOver: (run, to) => agents.handOver(run, to),
+      adopt: (run) => agents.adopt(run),
+      takeOver: async () => {
+        if (!recovered) return;
+        await takeOver();
+        await agents.adoptOwn();
+      },
     },
     intake: {
       hold: () => { queues.hold(); },

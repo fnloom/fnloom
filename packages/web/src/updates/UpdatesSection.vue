@@ -53,6 +53,15 @@ async function answer(ask: string): Promise<void> {
 async function stop(run: string): Promise<void> {
   if ((await updates.stop(RunId.parse(run))).ok) toasts.ok('Stopped');
 }
+async function move(run: string): Promise<void> {
+  if ((await updates.move(RunId.parse(run))).ok) toasts.ok('Moved to the new version');
+}
+/** Stop everything left on the old version: asked once more in place first. */
+const confirmingFinish = ref(false);
+async function finishDrain(): Promise<void> {
+  confirmingFinish.value = false;
+  if ((await updates.finishDrain()).ok) toasts.ok('The old version is finishing now');
+}
 </script>
 
 <template>
@@ -78,14 +87,23 @@ async function stop(run: string): Promise<void> {
         <UiButton :disabled="answers[ask.id] === undefined || updates.acting.busy.value" @click="answer(ask.id)">Send</UiButton>
       </div>
       <template v-if="(view?.activity.length ?? 0) > 0">
-        <p class="line">Still running on {{ current.from }}: they finish first, then fnloom stops briefly.</p>
+        <p class="line">{{ current.rolling ? `Still running on ${current.from}: each moves to ${current.to} when it's done.` : `Still running on ${current.from}: they finish first, then fnloom stops briefly.` }}</p>
         <ul class="list" data-testid="updates-activity">
           <li v-for="item in view?.activity ?? []" :key="item.id">
             <span>{{ item.label }}</span>
             <span v-if="item.startedAt" class="dim"> · started {{ relativeTime(item.startedAt, now) }}</span>
-            <UiButton v-if="item.stoppable" size="sm" variant="ghost" @click="stop(item.id)">Stop</UiButton>
+            <UiButton v-if="item.kind === 'run' && item.movable === true" size="sm" variant="ghost" data-testid="updates-move" @click="move(item.id)">Move now</UiButton>
+            <UiButton v-if="item.stoppable && item.kind === 'run'" size="sm" variant="ghost" @click="stop(item.id)">Stop</UiButton>
           </li>
         </ul>
+        <template v-if="current.rolling">
+          <div v-if="confirmingFinish" class="ask" data-testid="updates-finish-confirm">
+            <p class="line">Agents still waiting move to {{ current.to }} now. Everything else still running on {{ current.from }} is stopped, and the people it belongs to are told.</p>
+            <UiButton variant="danger" :disabled="updates.acting.busy.value" data-testid="updates-finish-drain" @click="finishDrain()">Stop everything</UiButton>
+            <UiButton variant="ghost" @click="confirmingFinish = false">Keep waiting</UiButton>
+          </div>
+          <UiButton v-else variant="ghost" @click="confirmingFinish = true">Stop everything and finish now</UiButton>
+        </template>
       </template>
     </UiCard>
 

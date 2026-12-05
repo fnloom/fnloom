@@ -22,6 +22,9 @@ import { FrontendRefresh, ReleaseChannel, ReleaseNotes, RequiredAction, Destruct
 /** The control protocol this code speaks. Commands are kept for at least two releases after a newer protocol. */
 export const CONTROL_PROTOCOL = 1;
 
+/** The front-door protocol of the launcher (`fnloom start`) a hub behind it speaks: how it switches and holds connections. */
+export const FRONT_DOOR_PROTOCOL = 1;
+
 /** What an updater may be allowed to do. */
 export const UpdateCapability = z.enum(['read', 'intake', 'drain', 'backup', 'migrate', 'db.read', 'db.write', 'instances', 'frontdoor', 'systems', 'ask', 'progress']);
 export type UpdateCapability = z.infer<typeof UpdateCapability>;
@@ -63,6 +66,12 @@ export const CONTROL_COMMANDS = {
   'intake.resume': { endpoint: 'hub', capability: 'intake', mutates: true },
   'drain.start': { endpoint: 'hub', capability: 'drain', mutates: true },
   'drain.status': { endpoint: 'hub', capability: 'drain', mutates: false },
+  /** Move every item that can move to the new hub now, and stop the rest (the Update panel's Stop everything). */
+  'drain.finish': { endpoint: 'hub', capability: 'drain', mutates: true },
+  /** Hand one agent run to the new hub now (the Update panel's Move now). */
+  'run.handover': { endpoint: 'hub', capability: 'intake', mutates: true },
+  /** A standby hub becomes the active one (the launcher asks, once the front door sends people to it). */
+  'hub.activate': { endpoint: 'hub', capability: 'instances', mutates: true },
   // backups
   'backup.make': { endpoint: 'hub', capability: 'backup', mutates: true },
   'backup.list': { endpoint: 'hub', capability: 'backup', mutates: false },
@@ -88,6 +97,10 @@ export const CONTROL_COMMANDS = {
   'updater.status': { endpoint: 'launcher', capability: 'read', mutates: false },
   'frontdoor.hold': { endpoint: 'launcher', capability: 'frontdoor', mutates: true },
   'frontdoor.release': { endpoint: 'launcher', capability: 'frontdoor', mutates: true },
+  // the rolling handover: a new hub beside the old one, the front door switched to it, the old one drained
+  'instance.activate': { endpoint: 'launcher', capability: 'instances', mutates: true },
+  'frontdoor.switch': { endpoint: 'launcher', capability: 'frontdoor', mutates: true },
+  'frontdoor.back': { endpoint: 'launcher', capability: 'frontdoor', mutates: true },
 } as const satisfies Readonly<Record<string, CommandRule>>;
 export type ControlCommand = keyof typeof CONTROL_COMMANDS;
 
@@ -430,12 +443,16 @@ export type AvailableUpdate = z.infer<typeof AvailableUpdate>;
 
 /** One thing the hub is still doing while an update waits for it (the Update panel). */
 export const UpdateActivityItem = z.object({
-  kind: z.enum(['run', 'model-call', 'queued']),
+  kind: z.enum(['run', 'model-call', 'queued', 'system', 'socket', 'job', 'upload']),
   id: z.string(),
   label: z.string(),
   startedAt: Timestamp.optional(),
   /** The person can stop it. */
   stoppable: z.boolean(),
+  /** It can be moved to the new version now (an agent run at its next step, a system's link). */
+  movable: z.boolean().optional(),
+  /** How many, for an item that stands for several (open windows, model calls). */
+  count: z.number().int().min(0).optional(),
 });
 export type UpdateActivityItem = z.infer<typeof UpdateActivityItem>;
 

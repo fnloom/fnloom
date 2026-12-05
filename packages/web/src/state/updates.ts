@@ -37,6 +37,10 @@ export class UpdatesStore {
   setSettings(change: Partial<UpdateSettings>): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.setUpdateSettings.call(change), "Couldn't save the setting."); }
   answer(ask: string, answer: Json): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.answerUpdateAsk.call({ ask, answer }), "Couldn't send the answer."); }
   stop(run: RunId): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.stopUpdateWork.call({ run }), "Couldn't stop it."); }
+  /** Move an agent run to the new version now (a rolling update). */
+  move(run: RunId): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.moveUpdateWork.call({ run }), "Couldn't move it."); }
+  /** Stop everything left on the old version and finish now. */
+  finishDrain(): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.finishUpdateDrain.call({}), "Couldn't stop what was left."); }
   done(id: string, skip: boolean): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.updateActionDone.call({ id, skip }), "Couldn't save it."); }
   rollback(): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.rollbackUpdate.call({}), "Couldn't go back."); }
 }

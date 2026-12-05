@@ -36,7 +36,10 @@ import { backupBeforeMigrate } from '../updates/backup.ts';
 import { HubHost, NamedLeases } from '../updates/ownership.ts';
 import { hubUiInfo } from '../updates/version.ts';
 import { UpdateService } from '../updates/service.ts';
+import { HubDrain } from '../updates/drain.ts';
+import { Handover } from '../updates/handover.ts';
 import { QueueView } from '../execution/queue-view.ts';
+import { AGENT_KIND } from '../execution/index.ts';
 import { existsSync } from 'node:fs';
 import { Marketplace, publicIndexSource } from '../marketplace/index.ts';
 import { createTelemetry } from '../telemetry/index.ts';
@@ -49,7 +52,7 @@ import { AuthorityRoute, ClientBuildRoute, WebAppRoute } from '../api/serve.ts';
 import { ConnectCallbackRoute } from '../api/connect.ts';
 import { NamedContentFiles } from '../api/files.ts';
 import { openContentFiles } from '../resources/storage.ts';
-import { firstRow } from '../store/rows.ts';
+import { allRows, firstRow } from '../store/rows.ts';
 import { webPlugins } from '../api/web/index.ts';
 import { MemoryEventBus } from '../bus/memory.ts';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
@@ -188,8 +191,11 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     const leases = new NamedLeases(jobQueue.ports.work.store, hubHost.boot, settings.updatesEnv.FNLOOM_HUB_LEASE);
     // alone, nothing is written for other processes; with another hub on the data, the pub/sub is shared and events cross
     let otherHubs = 0;
+    // set once the hub's services exist: a hub that went away has its runs taken over at once
+    let onPeersChanged: ((others: readonly string[]) => void) | undefined;
     const stopPeers = hubHost.onPeers((others) => {
       otherHubs = others.length;
+      onPeersChanged?.(others);
       store.ports.shareProcesses?.(otherHubs > 0);
       if (jobQueue.ports !== store.ports) jobQueue.ports.shareProcesses?.(otherHubs > 0);
     });
@@ -235,6 +241,12 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     const jobs = new JobScheduler(log, {
       ports: { queue: jobsQueue, store: jobQueue.ports.work.store, pubsub: jobQueue.ports.work.pubsub }, leases, clock,
     });
+    // the rolling handover: runs handed between hubs, systems this hub runs as processes, and the old hub's drain
+    const handover = new Handover({
+      boot: hubHost.boot, log, pubsub: store.ports.bus, kv: jobQueue.ports.work.store, execution: hub.execution.handover,
+      supervisor: hub.link.supervisor, others: () => hubHost.others(),
+    });
+    onPeersChanged = (others) => { handover.peers(others); };
     /** Taking work: a hub asked to hold (a stop, or another hub taking over) claims no firings and leases nothing new. */
     const intake = {
       hold: (): void => { jobs.hold(); hub.execution.intake.hold(); hub.workers.intake.hold(); },
@@ -246,16 +258,55 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
         jobs.resume();
         hub.workers.intake.resume();
         await hub.execution.intake.activate();
+        // systems this hub runs as processes: each as the hub it stood beside releases it, the rest once it has gone
+        if (standby) await handover.startSystems();
         log.info('hub.activated', {});
       },
     };
     // updates: finding new versions, checking them, and this hub's end of the update control channel
     const { updatesEnv } = settings;
+    // set once the HTTP front exists (it is made after the services)
+    let frontOf: HttpFront | undefined;
+    const drain = new HubDrain({
+      log, clock,
+      front: {
+        setDraining: (on) => { frontOf?.setDraining(on); },
+        closeBrowsers: (code, reason) => frontOf?.closeBrowsers(code, reason) ?? 0,
+        browserCount: () => frontOf?.browserCount() ?? 0,
+      },
+      intake: { hold: () => { intake.hold(); }, resume: () => { intake.resume(); } },
+      links: () => hub.link.connections.connected().map((connection) => ({
+        system: connection.system, instance: connection.instance,
+        close: (code, reason) => { frontOf?.closeLink(connection.peer.conn, code, reason); },
+      })),
+      running: async () => (await allRows(store.table('runs'), { where: { status: 'running', host: hubHost.boot } })).map((run) => ({
+        id: run.id, system: run.system, fn: run.fn, startedAt: run.startedAt, agent: run.kind === AGENT_KIND,
+      })),
+      modelCalls: async () => {
+        const execution: object = hub.execution;
+        return 'queueView' in execution && execution.queueView instanceof QueueView ? (await execution.queueView.summary()).byType['llm'] ?? 0 : 0;
+      },
+      jobs: () => jobs.running,
+      handover: hub.execution.handover,
+      announce: (run, to) => handover.announce(run, to),
+      supervised: {
+        has: (system, instance) => handover.supervises(system, instance),
+        stop: (system, instance) => handover.stopSystem(system, instance),
+        release: (system, instance) => handover.release(system, instance),
+      },
+      cancelRun: (run, by) => hub.execution.runs.cancel(run, by),
+    });
     const updates = new UpdateService({
       store, log, clock, data: settings.hubEnv.FNLOOM_DATA, version: HUB_INFO.version, boot: hubHost.boot, intake,
       settings: {
         baseUrl: updatesEnv.FNLOOM_UPDATES_URL, keysFile: updatesEnv.FNLOOM_UPDATES_KEYS, checkEvery: updatesEnv.FNLOOM_UPDATE_CHECK_EVERY, drainSoft: updatesEnv.FNLOOM_UPDATE_DRAIN,
         holdFor: updatesEnv.FNLOOM_UPDATE_HOLD, controlPath: updatesEnv.FNLOOM_CONTROL_PATH, launcher: updatesEnv.FNLOOM_LAUNCHER_CONTROL,
+        probation: updatesEnv.FNLOOM_UPDATE_PROBATION,
+      },
+      handover: {
+        frontDoor: updatesEnv.FNLOOM_PROXY_HEADER, drain, hubActor,
+        standby: () => hubHost.standby,
+        activate: () => intake.activate(),
       },
       notify: (input) => hub.chat.notifications.notify(input),
       checkType: (type, value) => hub.catalog.check(HUB_SYSTEM, type, value),
@@ -368,13 +419,29 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     // https on the port follows the admin's switch, read before the first connection
     await api.https.load();
     const front = new HttpFront({
-      web, link, mcp: { fetch: (request) => hub.mcp.endpoints.handle(request) }, health: { live: () => lc.isLive(), ready: () => lc.isReady() }, heartbeat: settings.httpEnv.FNLOOM_WS_HEARTBEAT,
+      web, link, mcp: { fetch: (request) => hub.mcp.endpoints.handle(request) }, heartbeat: settings.httpEnv.FNLOOM_WS_HEARTBEAT,
+      health: {
+        live: () => lc.isLive(), ready: () => lc.isReady(),
+        // what an update checks before it sends people to this hub (`/readyz?handover=1`)
+        gate: async () => {
+          const items: Array<{ id: string; ok: boolean; detail?: string }> = [{ id: 'started', ok: lc.isReady() }];
+          const schema = await meta?.facts().catch(() => undefined);
+          items.push({ id: 'data', ok: meta === undefined || schema !== undefined, ...(schema?.schema === undefined ? {} : { detail: `epoch ${String(schema.schema.epoch)}` }) });
+          const read = await store.table('sessions').find({ limit: 3 }).then(() => true, () => false);
+          items.push({ id: 'reads', ok: read });
+          // the web app it was told to serve is there (a hub run from source without a build serves none, as before)
+          const web = existsSync(join(webDist(settings), 'index.html'));
+          items.push({ id: 'web', ok: web || settings.httpEnv.FNLOOM_WEB_DIST === '', ...(web ? {} : { detail: 'no web app build' }) });
+          return { ready: items.every((item) => item.ok), items };
+        },
+      },
+      proxyHeader: updatesEnv.FNLOOM_PROXY_HEADER,
       tokenMargin: settings.httpEnv.FNLOOM_WS_TOKEN_MARGIN, clock, log,
       maxMessage: { browser: settings.httpEnv.FNLOOM_WS_MAX_MESSAGE, link: settings.linkEnv.FNLOOM_MAX_FRAME }, linkGate: hub.link.gate,
       files: [
         new ConnectCallbackRoute(() => hub.connections), ...api.signIns.routes(), new ClientBuildRoute({ content: api.content, lifecycle: () => hub.link.lifecycle }),
         new AuthorityRoute(() => api.https.authority(), api.https.host), new ExtensionBundleRoute(extensions.loaded), ...added.routes,
-        new WebAppRoute(webDist(settings), api.identity, settings.hubEnv.FNLOOM_URL),
+        new WebAppRoute(webDist(settings), api.identity, settings.hubEnv.FNLOOM_URL, updatesEnv.FNLOOM_WEB_PREVIOUS),
       ],
       observe: observeHttp(telemetry),
       tls: api.https,
@@ -382,10 +449,12 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       // which hub this is, for the web app; a window too old for this hub reloads instead of half-working
       ui: hubUiInfo(HUB_INFO.version, webDist(settings)),
     });
+    frontOf = front;
     const onError = (error: unknown, phase: string, plugin: string): void => { log.warn('plugin.teardown.failed', { phase, plugin }, error); };
     const webHost = createPluginHost(web, { onError });
     const linkHost = createPluginHost(link, { onError });
-    let port = options.port ?? settings.hubEnv.FNLOOM_PORT;
+    // behind the launcher's front door the hub listens on its own port; FNLOOM_PORT stays the public one
+    let port = options.port ?? updatesEnv.FNLOOM_LISTEN_PORT ?? settings.hubEnv.FNLOOM_PORT;
     let certCheck: NodeJS.Timeout | undefined;
     let firstCheck: NodeJS.Timeout | undefined;
     let licenseCheck: NodeJS.Timeout | undefined;
@@ -429,6 +498,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
           port = await front.listen(port, settings.hubEnv.FNLOOM_HOST);
           if (options.preHost !== true) await hubHost.start(port);
           stopRelay = relay.start();
+          handover.start();
           jobs.start();
           await updates.start();
           // the first check a little after the start, then the job's schedule
@@ -454,6 +524,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
           clearTimeout(firstCheck);
           clearTimeout(licenseCheck);
           await updates.stop();
+          drain.stop();
+          handover.stop();
           front.stopAccepting();
         },
         post: () => front.close(),
@@ -467,7 +539,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       },
       {
         name: COMPONENTS.installed, deps: [COMPONENTS.links], post: installed.post,
-        up: async () => { await hub.link.supervisor.startAll(); await installed.up(); },
+        // a standby hub starts none of the systems it runs as processes: the hub it stands beside runs them (`activate`)
+        up: async () => { if (!standby) await hub.link.supervisor.startAll(); await installed.up(); },
         // stopping starts by taking no new work: no job firings, no leases on runs or model calls
         pre: async () => { intake.hold(); await installed.pre(); await hub.link.supervisor.stopAll('shutdown'); },
       },

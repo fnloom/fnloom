@@ -284,6 +284,11 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   readonly #iterating = new Map<RunId, AbortController>();
   readonly #jobs = new Map<RunId, string>();
   /**
+   * Agent runs this hub waits on for their fn calls (`#await`), each with what ends that wait here: an update hands
+   * the run to another hub at this step boundary (`handOver`), and that hub waits instead.
+   */
+  readonly #awaiting = new Map<RunId, () => void>();
+  /**
    * Runs being cancelled, interrupted or stopped here: from the moment that starts until the run is settled, no next
    * iteration is queued or run for them. Stopping a run cancels its tool calls (or moves them to the background) first,
    * and a call that settles wakes the agent (`#await`) before the run itself is settled; with a store that answers over
@@ -981,14 +986,20 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   async #await(run: Run, state: AgentState): Promise<void> {
     const { runs, presence, settings, log } = this.#deps;
     const timeout = settings.queue.FNLOOM_TOOL_TIMEOUT;
+    let release = (): void => undefined;
+    const released = new Promise<'released'>((resolve) => { release = () => { resolve('released'); }; });
+    this.#awaiting.set(run.id, release);
+    const mine = (): boolean => this.#awaiting.get(run.id) === release;
     for (;;) {
       const now = await this.#release(run.id, state.iteration);
-      if (now === undefined) return;
+      if (now === undefined || !mine()) { if (mine()) this.#awaiting.delete(run.id); return; }
       const held = now.state.pending.filter(isHeld);
       // while calls are held, wake when one they wait for settles; then, when every call has settled or gone to the background
       const watch = held.length === 0 ? undefined : this.#anySettled(blockersOf(now.state, held));
       const progress = watch?.settled ?? Promise.all(now.state.pending.flatMap((call) => (call.run === undefined ? [] : [runs.wait(call.run)])));
-      const outcome = await Promise.race([progress.then(() => 'progress' as const), sleep(timeout).then(() => 'timeout' as const)]).finally(() => { watch?.stop(); });
+      const outcome = await Promise.race([progress.then(() => 'progress' as const), sleep(timeout).then(() => 'timeout' as const), released]).finally(() => { watch?.stop(); });
+      // handed to another hub: it waits from here
+      if (outcome === 'released' || !mine()) return;
       if (outcome === 'progress') {
         if (held.length === 0) break;
         continue;
@@ -1001,7 +1012,50 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       }
     }
     const current = await runs.get(run.id);
+    // handed over meanwhile: the other hub queues the next step
+    if (!mine()) return;
+    this.#awaiting.delete(run.id);
     if (current?.status === 'waiting' && stateOf(current).iteration === state.iteration) this.#queue(current, state.iteration);
+  }
+
+  /** Agent runs this hub waits on for their fn calls now (each can be handed to another hub). */
+  awaitingHere(): RunId[] {
+    return [...this.#awaiting.keys()];
+  }
+
+  /**
+   * Hand an agent run this hub waits on to another hub (an update): this hub stops waiting, the run is stamped with
+   * `to`'s boot, and that hub waits for its calls and queues its next step (`adopt`). False when this hub isn't
+   * waiting on it (its next step is already queued, so any hub takes it, or it isn't this hub's).
+   */
+  async handOver(id: RunId, to: string): Promise<boolean> {
+    const release = this.#awaiting.get(id);
+    if (release === undefined || this.#deps.host === undefined) return false;
+    this.#awaiting.delete(id);
+    release();
+    await this.#deps.store.table('runs').update(id, { host: to });
+    this.#deps.log.info('agent.handed-over', { run: id, to });
+    return true;
+  }
+
+  /** Wait on an agent run another hub handed to this one (or this hub's own that nothing here waits on). */
+  async adopt(id: RunId): Promise<boolean> {
+    const { store, host } = this.#deps;
+    // waited on here already, or its next step is queued from here
+    if (this.#awaiting.has(id) || this.#jobs.has(id)) return false;
+    const run = await store.table('runs').get(id);
+    if (run?.status !== 'waiting' || run.kind !== AGENT_KIND || (host !== undefined && run.host !== host.boot)) return false;
+    void this.#await(run, stateOf(run));
+    return true;
+  }
+
+  /** This hub's own waiting agent runs that nothing here waits on (handed to it while it missed the word): wait on each. */
+  async adoptOwn(): Promise<void> {
+    const host = this.#deps.host;
+    if (host === undefined) return;
+    for await (const found of rows(this.#deps.store.table('runs'), { where: { status: 'waiting', kind: AGENT_KIND, host: host.boot } })) {
+      if (!this.#awaiting.has(found.id) && !this.#jobs.has(found.id)) void this.#await(found, stateOf(found));
+    }
   }
 
   #queue(run: Run, iteration: number): void {

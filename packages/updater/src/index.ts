@@ -11,6 +11,7 @@ import type { UpdaterContext } from './context.ts';
 export * from './checker.ts';
 export * from './context.ts';
 export * from './workflow.ts';
+export { rollingWorkflow } from './rolling.ts';
 
 /** An updater. */
 export interface UpdaterDefinition {

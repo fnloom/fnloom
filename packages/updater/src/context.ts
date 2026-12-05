@@ -13,8 +13,12 @@ import { CheckFacts, ProbeAnswer, ReleaseArtifact, type CheckReport, type Combin
 import { z } from 'zod';
 import { evaluate, probes } from './checker.ts';
 
-/** Where a command goes. */
-export type ControlTarget = 'hub' | 'launcher';
+/**
+ * Where a command goes: the active hub (the one new connections go to), the launcher, or one hub process by the id the
+ * launcher gave it (`instance:i2`): during a rolling update the old hub is no longer the active one once the front door
+ * switched, so the updater names it.
+ */
+export type ControlTarget = 'hub' | 'launcher' | `instance:${string}`;
 
 /** How the updater sends commands (over the launcher's IPC channel; in tests, straight to fakes). */
 export interface ControlChannel {
@@ -40,7 +44,9 @@ export const UpdaterPlan = z.object({
   combined: z.custom<CombinedUpdate>((value) => typeof value === 'object' && value !== null && 'to' in value && 'destructive' in value),
   artifacts: z.array(ReleaseArtifact),
   dryRun: z.boolean(),
-  timeouts: z.object({ drainSoft: z.number(), drainHard: z.number(), start: z.number(), ready: z.number() }),
+  timeouts: z.object({ drainSoft: z.number(), drainHard: z.number(), start: z.number(), ready: z.number(), probation: z.number().default(300_000) }),
+  /** Start the new version beside the running one and move work over (the hub decided it can); false: a short stop. */
+  rolling: z.boolean().default(false),
 });
 export type UpdaterPlan = z.infer<typeof UpdaterPlan>;
 

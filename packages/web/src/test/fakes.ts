@@ -178,6 +178,8 @@ export function fakeApi() {
       installUpdate: fakeCaller<'installUpdate'>(() => Promise.resolve(UPDATES_VIEW)),
       answerUpdateAsk: fakeCaller<'answerUpdateAsk'>(() => Promise.resolve(UPDATES_VIEW)),
       stopUpdateWork: fakeCaller<'stopUpdateWork'>(() => Promise.resolve(UPDATES_VIEW)),
+      moveUpdateWork: fakeCaller<'moveUpdateWork'>(() => Promise.resolve(UPDATES_VIEW)),
+      finishUpdateDrain: fakeCaller<'finishUpdateDrain'>(() => Promise.resolve(UPDATES_VIEW)),
       updateActionDone: fakeCaller<'updateActionDone'>(() => Promise.resolve(UPDATES_VIEW)),
       rollbackUpdate: fakeCaller<'rollbackUpdate'>(() => Promise.resolve(UPDATES_VIEW)),
     },

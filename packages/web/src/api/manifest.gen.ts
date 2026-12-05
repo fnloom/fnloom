@@ -6825,6 +6825,44 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "moveUpdateWork": {
+      "method": "POST",
+      "path": "/moveUpdateWork",
+      "ws": "moveUpdateWork",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "run"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "finishUpdateDrain": {
+      "method": "POST",
+      "path": "/finishUpdateDrain",
+      "ws": "finishUpdateDrain",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "updateActionDone": {
       "method": "POST",
       "path": "/updateActionDone",

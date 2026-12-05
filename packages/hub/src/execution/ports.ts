@@ -59,6 +59,22 @@ export interface Intake {
   activate(): Promise<void>;
 }
 
+/**
+ * Moving work between hubs on the same data during an update (`updates/drain.ts`): the old hub hands each agent run it
+ * waits on to the new hub at its step boundary; the new hub waits on what it is handed, and takes over the runs of a
+ * hub that went away as soon as it is gone.
+ */
+export interface ExecutionHandover {
+  /** Agent runs this hub waits on for their fn calls now. */
+  awaitingHere(): readonly RunId[];
+  /** Hand one to the hub with boot `to`; false when this hub isn't waiting on it. */
+  handOver(run: RunId, to: string): Promise<boolean>;
+  /** Wait on a run handed to this hub. */
+  adopt(run: RunId): Promise<boolean>;
+  /** Take over the runs of hubs that are gone, and wait on this hub's own that nothing here waits on. */
+  takeOver(): Promise<void>;
+}
+
 /** Run ownership as execution uses it. */
 export interface RunHosts {
   /** This hub process's boot id, stamped on the runs it makes and runs. */

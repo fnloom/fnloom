@@ -26,7 +26,9 @@ import type { OutlookContract } from '../systems/outlook-calendar/shared/index.t
 import type { WebContract } from '../systems/web/shared/index.ts';
 import { logCrash, Supervisor, type SuperviseOptions } from './supervise.ts';
 import { signIn, waitFor, type Credentials, type SignedIn } from './hub-client.ts';
-import { LauncherControl, type HubSlot } from './launcher/control.ts';
+import { clearHandovers, LauncherControl, readHandovers, type HubSlot } from './launcher/control.ts';
+import { FrontDoor } from './launcher/front-door.ts';
+import { LauncherHubs, resumeHandover } from './launcher/instances.ts';
 import { isVerified, readCurrent, runtimeLaunch, type RuntimeLaunch } from '../packages/hub/src/updates/stage.ts';
 import { controlAddress } from '../packages/hub/src/updates/wire.ts';
 
@@ -303,7 +305,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
   const data = resolve(ROOT, options.data);
   mkdirSync(data, { recursive: true });
   const children: Array<{ stop(): Promise<void> }> = [];
-  let launcher: { control: LauncherControl; slot: HubSlot } | undefined;
+  let launcher: { control: LauncherControl; slot: LauncherHubs; door: FrontDoor } | undefined;
   const pool: Array<ReturnType<typeof keepWorker>> = [];
   // the runtime the hub runs when an update installed one (with `updates`); the workers run the same
   let hubRuntime: RuntimeLaunch | undefined;
@@ -389,12 +391,12 @@ export async function startStack(options: StackOptions): Promise<Stack> {
         launch('hub', args, hubEnv, async () => (await fetch(`${url}/readyz`)).ok, options.hubCwd);
       } else {
         launcher = await updatableHub({
-          data, url, own: { version: options.updates.version, args }, env: hubEnv, cwd: options.hubCwd ?? ROOT, output,
+          data, url, port: options.port, host, own: { version: options.updates.version, args }, env: hubEnv, cwd: options.hubCwd ?? ROOT, output,
           log: (event, fields) => { options.output('hub', `${event} ${JSON.stringify(fields ?? {})}`, 'out'); },
           // the workers follow the hub onto the version it now runs (they were started before it, on this package)
           swapped: (runtime) => { hubRuntime = runtime; for (const worker of pool) { void worker.restart(); } },
         });
-        children.push({ stop: async () => { await launcher?.control.stop(); await launcher?.slot.stop(); } });
+        children.push({ stop: async () => { await launcher?.control.stop(); await launcher?.slot.stopAll(); await launcher?.door.close(); } });
       }
     }
     await waitFor('the hub to be ready', async () => ((await fetch(`${url}/readyz`)).ok ? true : undefined), { timeout });
@@ -500,45 +502,43 @@ export function rootNameOf(folder: string): string {
 }
 
 /**
- * The hub as `fnloom start` runs it when it can be updated in place: one hub process at a time in a slot the launcher
- * can empty and fill from another runtime, each start with a new control address, and the launcher's own control
- * channel named to the hub. It starts from the runtime `runtimes/current.json` names, else from this package.
+ * The hub as `fnloom start` runs it when it can be updated in place: the launcher's front door owns the public port
+ * and each hub process listens on a private port behind it (`launcher/front-door.ts`, `launcher/instances.ts`), so an
+ * update can start the new version beside the old one and switch new connections to it, or stop one and start another
+ * while connections wait at the door. Each hub start gets a new control address, and the launcher's own control channel
+ * is named to it. It starts from the runtime `runtimes/current.json` names, else from this package.
  */
 async function updatableHub(options: {
-  readonly data: string; readonly url: string; readonly own: { readonly version: string; readonly args: readonly string[] }; readonly env: Readonly<Record<string, string>>;
+  readonly data: string; readonly url: string; readonly port: number; readonly host: string;
+  readonly own: { readonly version: string; readonly args: readonly string[] }; readonly env: Readonly<Record<string, string>>;
   readonly cwd: string; readonly output: StackOptions['output']; readonly log: (event: string, fields?: Record<string, unknown>) => void;
-  /** Called when the slot starts a hub on another runtime than the one before (an update, or a rollback). */
+  /** Called when the active hub runs another runtime than the one before (an update, or a rollback). */
   readonly swapped?: (launch: RuntimeLaunch | undefined) => void;
-}): Promise<{ control: LauncherControl; slot: HubSlot }> {
-  const address = LauncherControl.address(options.data);
-  let child: Child | undefined;
-  let controlPath = '';
-  let current: HubSlot['current'] = { version: options.own.version, launch: undefined };
-  const slot: HubSlot = {
-    get current() { return current; },
-    get controlPath() { return controlPath; },
-    stop: async () => { if (child !== undefined) { await halt(child, 30_000); child = undefined; } },
-    start: (launch: RuntimeLaunch | undefined, version: string) => {
-      controlPath = controlAddress(options.data, 'hub');
-      const env = { ...options.env, ...(launch?.env ?? {}), ...(launch?.web === undefined ? {} : { FNLOOM_WEB_DIST: launch.web }), FNLOOM_CONTROL_PATH: controlPath, FNLOOM_LAUNCHER_CONTROL: address };
-      child = runComponent('hub', launch === undefined ? options.own.args : launch.args, { cwd: options.cwd, env, output: options.output, ...(launch === undefined ? {} : { node: launch.node }) });
-      const before = current;
-      current = { version, launch };
-      if (before.version !== version || before.launch?.args.join('\0') !== launch?.args.join('\0')) { options.swapped?.(launch); }
-      return Promise.resolve();
+}): Promise<{ control: LauncherControl; slot: LauncherHubs; door: FrontDoor }> {
+  // a handover the launcher before this one was in the middle of (`handover.json`): its hubs know its control address
+  const left = readHandovers(options.data);
+  const address = left.find((one) => one.launcher !== undefined)?.launcher ?? LauncherControl.address(options.data);
+  const door = new FrontDoor({ host: options.host, port: options.port, log: options.log });
+  await door.listen();
+  const hubs = new LauncherHubs({
+    ownVersion: options.own.version, door, log: options.log, controlAddress: () => controlAddress(options.data, 'hub'),
+    ...(options.swapped === undefined ? {} : { swapped: options.swapped }),
+    spawn: ({ launch, port, control, standby }) => {
+      // the web app of the hub running now: windows still on it load its files from the new hub after the switch
+      const before = hubs.get('active');
+      const previousWeb = before === undefined ? options.env['FNLOOM_WEB_DIST'] : before.launch?.web ?? options.env['FNLOOM_WEB_DIST'];
+      const env = {
+        ...options.env, ...(launch?.env ?? {}), ...(launch?.web === undefined ? {} : { FNLOOM_WEB_DIST: launch.web }),
+        // behind the door: this computer only, on its own port; FNLOOM_PORT stays the public one
+        FNLOOM_HOST: '127.0.0.1', FNLOOM_LISTEN_PORT: String(port), FNLOOM_PROXY_HEADER: 'true',
+        FNLOOM_CONTROL_PATH: control, FNLOOM_LAUNCHER_CONTROL: address, ...(standby ? { FNLOOM_HANDOVER: 'standby' } : {}),
+        ...(previousWeb === undefined || previousWeb === (launch?.web ?? options.env['FNLOOM_WEB_DIST']) ? {} : { FNLOOM_WEB_PREVIOUS: previousWeb }),
+      };
+      const child = runComponent('hub', launch === undefined ? options.own.args : launch.args, { cwd: options.cwd, env, output: options.output, ...(launch === undefined ? {} : { node: launch.node }) });
+      return { pid: child.process.pid, running: () => child.process.exitCode === null && child.process.signalCode === null, stop: () => halt(child, 30_000) };
     },
-    ready: async (timeout) => {
-      const until = Date.now() + timeout;
-      const running = child;
-      while (Date.now() < until) {
-        if (running === undefined || running.process.exitCode !== null) return false;
-        try { if ((await fetch(`${options.url}/readyz`)).ok) return true; } catch { /* not listening yet */ }
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-      return false;
-    },
-  };
-  const control = new LauncherControl({ data: options.data, slot, log: options.log });
+  });
+  const control = new LauncherControl({ data: options.data, slot: hubs, log: options.log, ownVersion: options.own.version });
   await control.start(address);
   // the runtime an update installed, when it is there and verified; else this package's own hub
   const installed = readCurrent(options.data);
@@ -546,6 +546,31 @@ async function updatableHub(options: {
   if (installed !== undefined && installed.path !== '' && isVerified(installed.path, installed.manifestSha256)) {
     try { launch = runtimeLaunch(installed.path); } catch (error) { options.log('launcher.runtime.unusable', { path: installed.path, error: String(error) }); }
   }
-  await slot.start(launch, launch?.version ?? options.own.version);
-  return { control, slot };
+  // a handover the launcher before this one was in the middle of is finished or undone first (`handover.json`)
+  let adopted = false;
+  for (const saved of left) {
+    const kept = saved.step === 'switched' ? saved.processes.to : saved.processes.from;
+    adopted = await resumeHandover(hubs, saved, {
+      launch: launch?.version === kept?.version ? launch : undefined, log: options.log, alive: processAlive,
+      kill: (pid) => killTree(pid),
+    }) || adopted;
+  }
+  clearHandovers(options.data);
+  if (!adopted) await hubs.start(launch, launch?.version ?? options.own.version);
+  return { control, slot: hubs, door };
+}
+
+/** Whether a process runs. */
+function processAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return error instanceof Error && 'code' in error && error.code === 'EPERM'; }
+}
+
+/** End a process and its children (a hub under tsx runs in a child), and wait until it has gone. */
+async function killTree(pid: number): Promise<void> {
+  if (process.platform === 'win32') {
+    await new Promise((done) => { spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' }).on('exit', done); });
+  } else {
+    try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
+  }
+  for (let i = 0; i < 100 && processAlive(pid); i += 1) await new Promise((done) => setTimeout(done, 100));
 }
