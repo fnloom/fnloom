@@ -7,6 +7,7 @@
  * `restart`, each process is supervised: restarted when it crashes or stops answering, with why in the crash log.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { networkInterfaces } from 'node:os';
@@ -27,6 +28,7 @@ import { signIn, waitFor, type Credentials, type SignedIn } from './hub-client.t
 import { LauncherControl, type HubSlot } from './launcher/control.ts';
 import { isVerified, readCurrent, runtimeLaunch, type RuntimeLaunch } from '../packages/hub/src/updates/stage.ts';
 import { controlAddress } from '../packages/hub/src/updates/wire.ts';
+import { UpdatingServer } from './launcher/updating.ts';
 
 /** The repository root. */
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -507,18 +509,32 @@ async function updatableHub(options: {
   let child: Child | undefined;
   let controlPath = '';
   let current: HubSlot['current'] = { version: options.own.version, launch: undefined };
+  // after the first start, the port answers "fnloom is updating" between hubs (an update's short stop, a going back),
+  // until the new hub takes it over (`FNLOOM_PORT_HANDOFF`, launcher/updating.ts)
+  let starts = 0;
+  let placeholder: UpdatingServer | undefined;
+  const port = Number(options.env['FNLOOM_PORT'] ?? new URL(options.url).port);
+  const host = options.env['FNLOOM_HOST'] ?? '0.0.0.0';
+  const closePlaceholder = async (): Promise<void> => { const held = placeholder; placeholder = undefined; await held?.close(); };
   const slot: HubSlot = {
     get current() { return current; },
     get controlPath() { return controlPath; },
-    stop: async () => { if (child !== undefined) { await halt(child, 30_000); child = undefined; } },
-    start: (launch: RuntimeLaunch | undefined, version: string) => {
+    stop: async () => { if (child !== undefined) { await halt(child, 30_000); child = undefined; } await closePlaceholder(); },
+    start: async (launch: RuntimeLaunch | undefined, version: string) => {
       controlPath = controlAddress(options.data, 'hub');
-      const env = { ...options.env, ...(launch?.env ?? {}), ...(launch?.web === undefined ? {} : { FNLOOM_WEB_DIST: launch.web }), FNLOOM_CONTROL_PATH: controlPath, FNLOOM_LAUNCHER_CONTROL: address };
+      let handoff: Record<string, string> = {};
+      if (starts > 0 && Number.isInteger(port) && port > 0) {
+        await closePlaceholder();
+        const token = randomBytes(16).toString('hex');
+        const answering = new UpdatingServer({ version, seconds: 30 }, token);
+        if (await answering.listen(port, host)) { placeholder = answering; handoff = { FNLOOM_PORT_HANDOFF: token }; }
+      }
+      starts += 1;
+      const env = { ...options.env, ...(launch?.env ?? {}), ...(launch?.web === undefined ? {} : { FNLOOM_WEB_DIST: launch.web }), FNLOOM_CONTROL_PATH: controlPath, FNLOOM_LAUNCHER_CONTROL: address, ...handoff };
       child = runComponent('hub', launch === undefined ? options.own.args : launch.args, { cwd: options.cwd, env, output: options.output, ...(launch === undefined ? {} : { node: launch.node }) });
       const before = current;
       current = { version, launch };
       if (before.version !== version || before.launch?.args.join('\0') !== launch?.args.join('\0')) { options.swapped?.(launch); }
-      return Promise.resolve();
     },
     ready: async (timeout) => {
       const until = Date.now() + timeout;

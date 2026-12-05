@@ -14,6 +14,7 @@ export const updatesEnv = env({
   FNLOOM_UPDATE_DRAIN: z.number().int().min(0).max(7_200_000).default(3_600_000).describe('How long an update lets the old version finish what it is running before it stops it anyway (runs it was running come back on the new version). At most 2 hours, the fixed limit; a release may ask for less.'),
   FNLOOM_UPDATE_HOLD: z.number().int().min(5_000).default(60_000).describe('How long a hold an installer makes on taking new work lasts unless it is renewed; an installer that stops answering lets the hub carry on after this.'),
   FNLOOM_CONTROL_PATH: z.string().default('').describe('Where this hub serves the update control channel (a socket or named pipe); the launcher sets it. Empty: a new one in `<FNLOOM_DATA>/run`.'),
+  FNLOOM_PORT_HANDOFF: z.string().default('').describe('Set by the launcher when it answers on the hub port while a new version starts ("fnloom is updating"): the token this hub gives it to take the port over before listening. Empty: the hub just listens.'),
   FNLOOM_LAUNCHER_CONTROL: z.string().default('').describe('The control channel of the launcher (`fnloom start` sets it); without one this hub can check for updates but not install them.'),
 });
 

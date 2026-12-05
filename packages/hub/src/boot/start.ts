@@ -34,6 +34,7 @@ import { HubMeta } from '../store/hub-meta.ts';
 import { backupBeforeMigrate } from '../updates/backup.ts';
 import { HubHost, NamedLeases } from '../updates/ownership.ts';
 import { hubUiInfo } from '../updates/version.ts';
+import { claimPort } from '../updates/handoff.ts';
 import { UpdateService } from '../updates/service.ts';
 import { QueueView } from '../execution/queue-view.ts';
 import { existsSync } from 'node:fs';
@@ -480,6 +481,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     } catch (error) {
       await lc.down();
       throw error;
+          // the launcher may be answering "updating" on the port while this hub starts (an update's short stop): it lets go first
+          if (settings.updatesEnv.FNLOOM_PORT_HANDOFF !== '') await claimPort(port, settings.hubEnv.FNLOOM_HOST, settings.updatesEnv.FNLOOM_PORT_HANDOFF);
     }
     const running: RunningHub = {
       services: hub,
