@@ -347,7 +347,8 @@ export class LauncherControl {
       const request = { id: message.id, token: message.token ?? '', command: message.command, args: message.args ?? {}, dryRun: message.dryRun === true, ...(message.key === undefined ? {} : { key: message.key }) };
       const answer = message.to === 'launcher'
         ? this.handle(request)
-        : callControl(this.#o.slot.controlPath, request, 120_000).then((result): ControlResponse => ({ id: request.id, ok: true, result }), (error: unknown): ControlResponse => ({
+        // a command that changes something may take long (downloading and unpacking a runtime, a backup): half an hour
+        : callControl(this.#o.slot.controlPath, request, commandRule(request.command)?.mutates === true ? 1_800_000 : 120_000).then((result): ControlResponse => ({ id: request.id, ok: true, result }), (error: unknown): ControlResponse => ({
           id: request.id, ok: false, error: { code: typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'FAILED', message: error instanceof Error ? error.message : String(error) },
         }));
       void answer.then((response) => { if (child.connected) child.send({ type: 'fnloom.control.result', ...response }); });
