@@ -44,7 +44,7 @@ interface Waiting {
 const RETRY_AFTER = 5;
 
 /** The address and port a PROXY line names for a socket's two ends. */
-export function proxyLine(socket: Pick<Socket, 'remoteAddress' | 'remotePort' | 'localAddress' | 'localPort'>): string {
+export function proxyLine(socket: { readonly remoteAddress?: string | undefined; readonly remotePort?: number | undefined; readonly localAddress?: string | undefined; readonly localPort?: number | undefined }): string {
   const plain = (address: string | undefined): string => (address?.startsWith('::ffff:') === true && isIPv4(address.slice(7)) ? address.slice(7) : address ?? '');
   const source = plain(socket.remoteAddress);
   const target = plain(socket.localAddress);

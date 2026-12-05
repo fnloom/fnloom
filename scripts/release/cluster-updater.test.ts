@@ -11,12 +11,12 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mintId, type UserActor } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildUpdater } from '../../../../scripts/release/updater.ts';
-import { makeAuthority, makeHubCertificate } from '../api/tls.ts';
-import { memoryLog, testStore } from '../testing.ts';
-import { runClusterUpdater } from './cluster-updater.ts';
-import type { UpdateJobState } from './k8s.ts';
-import { CLUSTER_TOKEN, UpdateService } from './service.ts';
+import { buildUpdater } from './updater.ts';
+import { makeAuthority, makeHubCertificate } from '../../packages/hub/src/api/tls.ts';
+import { memoryLog, testStore } from '../../packages/hub/src/testing.ts';
+import { runClusterUpdater } from '../../packages/hub/src/updates/cluster-updater.ts';
+import type { UpdateJobState } from '../../packages/hub/src/updates/k8s.ts';
+import { CLUSTER_TOKEN, UpdateService } from '../../packages/hub/src/updates/service.ts';
 
 const pair = generateKeyPairSync('ed25519');
 const KEY = { keyId: 'cluster-test', publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }).toString() };

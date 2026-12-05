@@ -118,6 +118,6 @@ describe('the front door', () => {
   it('names IPv4-mapped clients as IPv4', () => {
     expect(proxyLine({ remoteAddress: '::ffff:10.0.0.5', remotePort: 5000, localAddress: '::ffff:127.0.0.1', localPort: 4300 })).toBe('PROXY TCP4 10.0.0.5 127.0.0.1 5000 4300\r\n');
     expect(proxyLine({ remoteAddress: 'fd00::1', remotePort: 1, localAddress: '::1', localPort: 2 })).toBe('PROXY TCP6 fd00::1 ::1 1 2\r\n');
-    expect(proxyLine({ remoteAddress: undefined, remotePort: undefined, localAddress: undefined, localPort: undefined })).toBe('PROXY UNKNOWN\r\n');
+    expect(proxyLine({})).toBe('PROXY UNKNOWN\r\n');
   });
 });

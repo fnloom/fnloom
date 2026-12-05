@@ -5,15 +5,14 @@ same version.
 
 ## Unreleased
 
+### Systems and sources
+
 - **Browse systems.** A new page (Systems › Browse systems) lists the systems in the marketplace and installs one with
   a click. Every package is checked against the marketplace's signature, its size and its SHA-256 before your hub
   installs it. Paid systems show what they come with until a license turns them on.
 - **Publish a system.** `fnloom system publish` checks a system as the marketplace will (`--dry-run`) and publishes it
   with a publisher token. `system.json` takes a `title`, `icon`, `categories`, `keywords` and `homepage` for its
   listing.
-
-- **GitHub sources.** "Add a source" lists GitHub on its own, next to GitLab and SharePoint, coming with fnloom
-  Enterprise.
 - **Outlook calendars.** A new outlook-calendar system does for Outlook (Microsoft 365, Exchange Online and
   Outlook.com) what google-calendar does for Google: each person connects their own Microsoft account on the Outlook
   Calendar page and picks which calendars the chat reads, where new events go, which fns are on and which ask first.
@@ -22,9 +21,61 @@ same version.
 - **Sign-ins without your own OAuth app (fnloom Connect).** Google Calendar, Outlook Calendar and the cloud context
   sources sign people in through fnloom.com by default, so a hub on your own computer needs no public address and no
   app of its own. fnloom.com seals the tokens so only your hub can read them and keeps nothing. An admin can use the
-  hub's own app per provider instead (Settings › Sign-in apps); `FNLOOM_CONNECT_SERVICE=off` turns fnloom.com off.
+  hub's own app per provider instead (Settings › Sign-in apps, with the Microsoft directory to use);
+  `FNLOOM_CONNECT_SERVICE=off` turns fnloom.com off. The calendar systems now always start: `GOOGLE_CLIENT_ID` and
+  `MICROSOFT_CLIENT_ID` become the hub's own apps (`FNLOOM_OAUTH_*`).
+- **Adding a source.** The add-source wizard signs you in (through fnloom.com, your own app or a pasted token), lets you
+  pick folders from a tree and previews what it will read. A source that loses its sign-in pauses until someone
+  reconnects it.
 - **Systems can offer context sources.** A system declares the kinds of source it brings (`sources` in its contract)
-  and the hub lists, reads and watches them like built-in kinds.
+  and the hub lists, reads and watches them like built-in kinds. Systems an extension carries install by name and are
+  checked against what the hub's license turns on.
+- **GitHub sources.** "Add a source" lists GitHub on its own, next to GitLab and SharePoint, coming with fnloom
+  Enterprise.
+
+### Workers and models
+
+- **Workers.** Heavy work (reading files, cutting long texts into sections, drawing pages and pictures) runs in
+  workers instead of the hub itself: on this computer, sandboxed, or on other machines that join with a token
+  (`fnloom worker`). Admin › Workers shows the pools, what waits, tasks that failed (retry or drop them) and the join
+  tokens. A task survives a worker that stops halfway.
+- **Extra copies of systems.** Admin › Workers › Extra copies of systems runs more copies of a premade or installed
+  system as workers, so busy systems keep up (`FNLOOM_SYSTEM_REPLICAS`).
+- **Model pools.** Several machines serving the same model share its calls, least busy first, and a machine that stops
+  answering is skipped until it comes back. Admin › Models › Pools shows each pool, the roles using it, and each
+  machine's calls and speed.
+- **GPU models that start cold.** A call can wait for a GPU worker to start (the chat says so: usually 2–5 minutes) up
+  to a limit the admin sets, then goes to a fallback model while the GPU warms up. Admin › Workers › GPU models.
+- **Compute in budgets.** With a price per CPU and GPU hour, workers' tasks show in the spend ledger and count toward
+  budgets (off by default).
+
+### Updates
+
+- **Updates without a stop.** When a release allows it, the new version starts beside the running one and takes over:
+  new work goes to it, and agent runs and systems move across as they finish what they're doing. Settings › Updates
+  shows what the old version still runs, with **Move now** and **Stop everything**. A new version that stops
+  answering in its first minutes hands back to the old one, and an update a restart interrupted is finished or undone.
+- **Automatic installs.** Settings › Updates can install updates by itself: when nobody is using fnloom, in quiet
+  hours, and only with the data changes you allow. Things to do before installing are listed as rows, and a blocking one
+  keeps the update from installing until it is done.
+- **Restore backup.** Go back to the copy of your data an update made, with what would be lost listed first
+  (`fnloom update restore`).
+- **Updates on your own terms.** `fnloom updates mirror` fills a folder your hubs update from, every file checked, and
+  can add your organization's own co-signature, which hubs then require. Postgres backups can run your own command or
+  webhook, or wait for an admin's yes. Runtime downloads resume and are checked as they arrive.
+- **Updates in a cluster.** With `FNLOOM_PLATFORM=kubernetes`, Helm's upgrade Jobs run the release's installer
+  (`updater run --phase pre|post`) against a control port secured with mutual TLS, and a stopping pod finishes its work
+  first.
+
+### People and data
+
+- **Each person's data read as them.** Chats, messages, the inbox and context items are read as the signed-in
+  person, so a database's row-level security (fnloom Enterprise) can enforce who sees what. Who can see a context item
+  is now stored in its own columns; older items are filled in on the first start.
+- **People wording.** When it's just you, the People page says that fnloom Pro adds people and groups and fnloom
+  Enterprise adds single sign-on. Shared chats are a fnloom Pro feature.
+- **Docs.** Install, using, extending and architecture docs brought up to date: workers, updates, licenses, the
+  artifacts and images systems, and what Pro and Enterprise add. The Claude guide says "To follow up on a session".
 
 ## 0.9.1 (2026-12-05)
 

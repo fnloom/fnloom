@@ -87,7 +87,7 @@ async function service(options: { feedUrl: string; launcher?: boolean; version?:
     checkType: (_type, value) => Promise.resolve(value === 'install' || value === 'cancel' || typeof value === 'boolean' ? [] : ['not one of the choices']),
     cancelRun: (run) => { cancelled.push(run); return Promise.resolve(); },
     backup: (file) => { writeFileSync(file, 'copy'); return Promise.resolve(true); },
-    facts: () => Promise.resolve({ hub: { version: '1.0.0', steps: [], driver: 'sqlite', node: process.versions.node, platform: process.platform, arch: process.arch, launcher: false }, systems: [], extensions: [], settings: [] }),
+    facts: () => Promise.resolve({ hub: { version: '1.0.0', steps: [], driver: 'sqlite', node: process.versions.node, platform: process.platform, arch: process.arch, launcher: false, deployment: 'machine' }, systems: [], extensions: [], settings: [] }),
     keys: [KEY], queue: () => Promise.resolve(queued),
     ...options.extra,
   });

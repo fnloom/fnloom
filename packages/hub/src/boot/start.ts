@@ -384,6 +384,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
           hub: {
             version: HUB_INFO.version, ...(facts?.schema === undefined ? {} : { epoch: facts.schema.epoch }), steps: (facts?.steps ?? []).map((step) => step.id),
             driver: settings.extensionsEnv.FNLOOM_STORE, node: process.versions.node, platform: process.platform, arch: process.arch, launcher: false,
+            deployment: updatesEnv.FNLOOM_PLATFORM === 'kubernetes' ? 'kubernetes' : 'machine',
           },
           systems: await (async () => {
             // what each system called on the hub in the last 30 days, its install, and the folder of one fnloom ships

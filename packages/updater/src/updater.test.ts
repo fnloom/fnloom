@@ -25,7 +25,7 @@ export function manifest(version: string, update: Partial<ReleaseManifest['updat
 }
 
 const FACTS: CheckFacts = {
-  hub: { version: '0.9.0', epoch: 1, steps: [], driver: 'sqlite', node: '24.0.0', platform: 'linux', arch: 'x64', launcher: true },
+  hub: { version: '0.9.0', epoch: 1, steps: [], driver: 'sqlite', node: '24.0.0', platform: 'linux', arch: 'x64', launcher: true, deployment: 'machine' },
   data: { tables: ['runs'], dbBytes: 100, freeBytes: 1e9 },
   systems: [], extensions: [], settings: [], activity: { runs: 0, systems: 0 },
 };

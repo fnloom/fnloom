@@ -11,7 +11,7 @@ import { UpdaterContext, memoryJournal, type ControlChannel, type UpdaterPlan } 
 import { defaultWorkflow } from './workflow.ts';
 
 const FACTS: CheckFacts = {
-  hub: { version: '0.9.0', epoch: 1, steps: [], driver: 'sqlite', node: '24.0.0', platform: 'linux', arch: 'x64', launcher: true, frontDoorProtocol: 1 },
+  hub: { version: '0.9.0', epoch: 1, steps: [], driver: 'sqlite', node: '24.0.0', platform: 'linux', arch: 'x64', launcher: true, deployment: 'machine', frontDoorProtocol: 1 },
   data: { tables: ['runs'], dbBytes: 100, freeBytes: 1e9 },
   systems: [], extensions: [], settings: [], activity: { runs: 0, systems: 0 },
 };
@@ -37,7 +37,7 @@ function fakes(answers: Record<string, (args: Record<string, unknown>, to: strin
   const m = manifest('0.10.0');
   const full: UpdaterPlan = {
     update: 'upd_1', from: '0.9.0', to: '0.10.0', combined: combinePath({ from: '0.9.0', to: '0.10.0', manifests: [m] }), artifacts: m.artifacts, dryRun: false,
-    timeouts: { drainSoft: 3_600_000, drainHard: 7_200_000, start: 1000, ready: 1000, probation: 3 }, rolling: true, ...plan,
+    timeouts: { drainSoft: 3_600_000, drainHard: 7_200_000, start: 1000, ready: 1000, probation: 3 }, rolling: true, confirmed: false, blockOnWarn: false, ...plan,
   };
   const calls: Call[] = [];
   const defaults: Record<string, (args: Record<string, unknown>, to: string) => unknown> = {

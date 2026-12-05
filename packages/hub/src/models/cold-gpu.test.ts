@@ -2,7 +2,7 @@
  * Cold GPU-pool models: a call waits for a GPU worker and says so, up to the admin's limit; past it the model is cold
  * and calls someone waits on go to the fallback; background work waits as long as it takes; an answer warms it again.
  */
-import type { Provider } from '@aeye/ai';
+import type { ModelCapability, Provider } from '@aeye/ai';
 import type { Response } from '@aeye/core';
 import { describe, expect, it } from 'vitest';
 import { memoryLog } from '../testing.ts';
@@ -81,7 +81,7 @@ describe('cold GPU models', () => {
 });
 
 describe('a call past the limit', () => {
-  const fallbackModel = { provider: 'openai', id: 'gpt-5-mini', name: 'GPT-5 mini', capabilities: new Set(), tier: 'efficient', contextWindow: 1, pricing: {} } as const;
+  const fallbackModel = { provider: 'openai', id: 'gpt-5-mini', name: 'GPT-5 mini', capabilities: new Set<ModelCapability>(), tier: 'efficient', contextWindow: 1, pricing: {} } as const;
   it('goes to the fallback itself, priced as the fallback, when the hub\'s checks allow it', async () => {
     const cold = tracker(SETTING);
     const gpu = server(1_000);
