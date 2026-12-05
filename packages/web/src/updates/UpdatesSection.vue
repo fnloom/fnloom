@@ -5,11 +5,11 @@
  * the update in progress with the installer's questions (answered with the form their type asks for) and the work it
  * waits for (each run can be stopped), things to do after an update, history, and the settings.
  */
-import { RunId, type Json } from '@fnloom/core';
+import { RunId, type AutoInstallWhen, type Json } from '@fnloom/core';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import ApprovalAsk from '../components/approvals/ApprovalAsk.vue';
 import { useStores } from '../state/stores.ts';
-import { UiBadge, UiBanner, UiButton, UiCard, UiSwitch, relativeTime } from '../ui/index.ts';
+import { UiBadge, UiBanner, UiButton, UiCard, UiSelect, UiSwitch, relativeTime } from '../ui/index.ts';
 import { useNow } from '../ui/now.ts';
 
 const { updates, toasts } = useStores();
@@ -32,6 +32,26 @@ const stateWord = (state: string): string => STATE[state] ?? 'In progress';
 const checkOn = computed({ get: () => view.value?.settings.check ?? true, set: (check: boolean) => { void updates.setSettings({ check }); } });
 const autoOn = computed({ get: () => view.value?.settings.autoInstall ?? false, set: (autoInstall: boolean) => { void updates.setSettings({ autoInstall }); } });
 const beta = computed({ get: () => view.value?.settings.channel === 'beta', set: (on: boolean) => { void updates.setSettings({ channel: on ? 'beta' : 'stable' }); } });
+const when = computed({ get: () => view.value?.settings.when ?? 'idle', set: (value: AutoInstallWhen) => { void updates.setSettings({ when: value }); } });
+const dataChanges = computed({ get: () => view.value?.settings.dataChanges ?? 'ask', set: (value: 'ask' | 'install') => { void updates.setSettings({ dataChanges: value }); } });
+const quietStart = computed({ get: () => view.value?.settings.quietHours.start ?? '02:00', set: (start: string) => { void updates.setSettings({ quietHours: { start, end: view.value?.settings.quietHours.end ?? '05:00' } }); } });
+const quietEnd = computed({ get: () => view.value?.settings.quietHours.end ?? '05:00', set: (end: string) => { void updates.setSettings({ quietHours: { start: view.value?.settings.quietHours.start ?? '02:00', end } }); } });
+const WHEN_OPTIONS = [
+  { value: 'idle' as const, label: "When I'm not using it" },
+  { value: 'asap' as const, label: 'As soon as it is ready' },
+  { value: 'quiet' as const, label: 'Only during quiet hours' },
+];
+const DATA_OPTIONS = [{ value: 'ask' as const, label: 'Ask me' }, { value: 'install' as const, label: 'Install them too (a copy of your data is made first)' }];
+const HOURS = Array.from({ length: 24 }, (_, h) => { const value = `${String(h).padStart(2, '0')}:00`; return { value, label: value }; });
+/** A setting the organization's policy locked. */
+const locked = (name: string): boolean => view.value?.policy?.locked.locked.some((l) => l === name) ?? false;
+const lockedNote = computed(() => view.value?.policy?.locked.by ?? 'Set by your organization');
+const restore = computed(() => view.value?.restore);
+const lostWords = computed(() => Object.entries(restore.value?.lost ?? {}).map(([kind, n]) => `${String(n)} ${kind}`).join(', '));
+const confirmRestore = ref(false);
+async function putBack(): Promise<void> {
+  if ((await updates.restore()).ok) { confirmRestore.value = false; toasts.ok('Putting the copy back'); }
+}
 
 // while an update runs the hub stops and starts again: ask again every few seconds
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -133,9 +153,26 @@ async function stop(run: string): Promise<void> {
     </UiCard>
 
     <UiCard title="Settings" data-testid="updates-settings">
-      <UiSwitch v-model="checkOn" label="Check for updates" description="Looks for new versions on fnloom.com every few hours. Nothing about this hub is sent." />
-      <UiSwitch v-model="autoOn" label="Install updates automatically" description="Off: you choose when to install. Automatic installs come in a later version; for now this only saves your choice." />
-      <UiSwitch v-model="beta" label="Beta versions" description="Get versions before they are released to everyone." />
+      <UiBanner v-if="view?.policy" tone="neutral" data-testid="updates-policy">
+        {{ lockedNote }}<template v-if="view.policy.locked.locked.length > 0">: some settings here can't be changed.</template>
+        <template v-if="!view.policy.window.open"> Updates install only in your organization's maintenance window<template v-if="view.policy.window.next">, next {{ new Date(view.policy.window.next).toLocaleString() }}</template>.</template>
+        <template v-if="view.policy.approval"> Installs are approved by your organization first, after a dry run.</template>
+        <template v-if="view.policy.notAllowed"> The update found isn't allowed here: {{ view.policy.notAllowed }}</template>
+      </UiBanner>
+      <UiSwitch v-model="checkOn" :disabled="locked('check')" label="Check for updates" description="Looks for new versions on fnloom.com every few hours. Nothing about this hub is sent." />
+      <UiSwitch v-model="autoOn" :disabled="locked('autoInstall')" label="Install updates automatically" description="Off: you choose when to install. On: updates install by themselves, and wait for you when one changes your data, asks you something or needs something done first." />
+      <template v-if="autoOn">
+        <UiSelect v-model="when" :options="WHEN_OPTIONS" :disabled="locked('when')" label="When" hint="Updates that need a short stop, or open windows to reload, install in the quiet hours." data-testid="updates-when" />
+        <div class="hours">
+          <UiSelect v-model="quietStart" :options="HOURS" :disabled="locked('quietHours')" label="Quiet hours from" size="sm" />
+          <UiSelect v-model="quietEnd" :options="HOURS" :disabled="locked('quietHours')" label="to" size="sm" />
+        </div>
+        <UiSelect v-model="dataChanges" :options="DATA_OPTIONS" :disabled="locked('dataChanges')" label="Updates that change data" data-testid="updates-data-changes" />
+        <p v-if="view?.auto?.waiting" class="dim" data-testid="updates-auto-waiting">
+          {{ view.auto.waiting }}<template v-if="view.auto.at"> ({{ new Date(view.auto.at).toLocaleString() }})</template>
+        </p>
+      </template>
+      <UiSwitch v-model="beta" :disabled="locked('channel')" label="Beta versions" description="Get versions before they are released to everyone." />
     </UiCard>
 
     <UiCard v-if="(view?.history.length ?? 0) > 0" title="History" data-testid="updates-history">
@@ -146,8 +183,17 @@ async function stop(run: string): Promise<void> {
         </li>
       </ul>
       <p v-if="view?.rollback && !view.rollback.ok" class="dim" data-testid="updates-rollback-why">{{ view.rollback.why }}</p>
-      <template v-if="canGoBack" #footer>
-        <UiButton variant="ghost" :disabled="updates.acting.busy.value" data-testid="updates-rollback" @click="updates.rollback()">Go back to {{ view?.runtime?.previous?.version }}</UiButton>
+      <div v-if="restore && confirmRestore" class="ask" data-testid="updates-restore-confirm">
+        <p class="line"><strong>Put back the copy from {{ new Date(restore.madeAt).toLocaleString() }} and go back to {{ restore.version }}?</strong></p>
+        <p class="dim">{{ lostWords === '' ? 'Nothing was added since the copy was made.' : `Made since the copy, and not in it: ${lostWords}.` }} The data as it is now is kept beside the copy, not deleted. fnloom stops for a short while.</p>
+      </div>
+      <template v-if="canGoBack || restore" #footer>
+        <UiButton v-if="canGoBack" variant="ghost" :disabled="updates.acting.busy.value" data-testid="updates-rollback" @click="updates.rollback()">Go back to {{ view?.runtime?.previous?.version }}</UiButton>
+        <UiButton v-if="restore && !confirmRestore" variant="ghost" :disabled="updates.acting.busy.value" data-testid="updates-restore" @click="confirmRestore = true">Restore backup</UiButton>
+        <template v-if="restore && confirmRestore">
+          <UiButton variant="ghost" @click="confirmRestore = false">Cancel</UiButton>
+          <UiButton :disabled="updates.acting.busy.value" data-testid="updates-restore-yes" @click="putBack">Put the copy back</UiButton>
+        </template>
       </template>
     </UiCard>
   </div>
@@ -163,4 +209,5 @@ async function stop(run: string): Promise<void> {
 .facts { margin-top: var(--space-3); }
 .report { margin-top: var(--space-3); }
 .ask { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
+.hours { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 </style>

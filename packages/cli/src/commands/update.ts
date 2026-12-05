@@ -6,6 +6,8 @@
  * - `fnloom update install [--dry-run] [--allow-data]`: install the update found (the hub must run under `fnloom start`);
  *   an installer that reads or changes data directly installs only with `--allow-data` (its reason is printed first).
  * - `fnloom update rollback`: go back to the version before (a short stop).
+ * - `fnloom update restore`: when going back is refused because the update changed data, put back the copy of the data
+ *   made before it and go back to the version before (what was made since is kept beside it, not deleted).
  * - `fnloom system check --against <version> [folder] [--json] [--strict]`: check one system against a release with
  *   that release's own checker (downloaded and verified against the release keys), no hub needed. Exit codes: 0 it
  *   works, 1 it is blocked, 2 warnings with `--strict`.
@@ -35,14 +37,16 @@ export function printUpdates(view: UpdatesView, out: CliOutput): void {
   for (const row of view.history.slice(0, 5)) out.line(`  ${row.from} → ${row.to}: ${row.state}${row.outcome === undefined ? '' : ` (${row.outcome})`}`);
   if (!view.install.ok && view.install.why !== undefined) out.line(view.install.why);
   if (view.rollback !== undefined && !view.rollback.ok && view.rollback.why !== undefined) out.line(view.rollback.why);
+  if (view.restore !== undefined) out.line(`fnloom update restore puts back the copy from ${new Date(view.restore.madeAt).toISOString()} and goes back to ${view.restore.version}`);
+  if (view.auto?.waiting !== undefined) out.line(`installing automatically: ${view.auto.waiting}`);
 }
 
 export const updateCommand = command({
   path: ['update'],
   summary: 'See, check for, install or roll back fnloom updates on a hub.',
-  usage: '[status|check|install|rollback] [--dry-run] [--allow-data]',
+  usage: '[status|check|install|rollback|restore] [--dry-run] [--allow-data]',
   args: z.object({
-    positionals: z.array(z.string().regex(/^(status|check|install|rollback)$/, 'status, check, install or rollback')).max(1),
+    positionals: z.array(z.string().regex(/^(status|check|install|rollback|restore)$/, 'status, check, install, rollback or restore')).max(1),
     values: z.object({ ...HUB_OPTIONS, 'dry-run': z.boolean().default(false), 'allow-data': z.boolean().default(false) }),
   }),
   async run({ positionals, values }, io) {
@@ -56,6 +60,12 @@ export const updateCommand = command({
         io.out.line(values['dry-run'] ? 'dry run started: nothing is changed' : `installing ${view.current?.to ?? ''}: follow it in Settings › Updates`);
       }
       if (action === 'rollback') view = await hub.api.call('rollbackUpdate', {});
+      if (action === 'restore') {
+        if (view.restore === undefined) { io.out.warn('there is no copy to put back here'); return 1; }
+        const lost = Object.entries(view.restore.lost).map(([kind, n]) => `${String(n)} ${kind}`).join(', ');
+        io.out.line(`putting back the copy from ${new Date(view.restore.madeAt).toISOString()}${lost === '' ? '' : ` (made since, kept aside: ${lost})`}`);
+        view = await hub.api.call('restoreUpdateBackup', {});
+      }
       printUpdates(view, io.out);
       return 0;
     } finally {

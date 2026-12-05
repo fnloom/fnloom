@@ -10,7 +10,7 @@ describe('fnloom update', () => {
   it('prints the Updates page in words', () => {
     lines.length = 0;
     const view: UpdatesView = {
-      version: '1.0.0', settings: { check: true, autoInstall: false, channel: 'stable' }, lastCheck: { at: 0, ok: false, error: 'offline' },
+      version: '1.0.0', settings: { check: true, autoInstall: false, channel: 'stable', when: 'idle', quietHours: { start: '02:00', end: '05:00' }, dataChanges: 'ask' }, lastCheck: { at: 0, ok: false, error: 'offline' },
       available: { version: '1.1.0', versions: ['1.1.0'], steppingStones: [], rolling: false, rollingWhy: [], frontendRefresh: 'none', destructive: [{ id: 'd', what: 'Old notes go.', backupRequired: true }], actions: [], notes: [{ version: '1.1.0', notes: { title: 'Faster', summary: '', items: [] } }], warnings: [], extraCapabilities: [], customUpdater: false, foundAt: 0 },
       current: { id: 'u', from: '1.0.0', to: '1.1.0', path: [], state: 'asking', step: 'Waiting', rolling: false, by: 'me', startedAt: 0, dryRun: false, log: [] },
       install: { ok: false, why: 'Installing needs fnloom start.' },

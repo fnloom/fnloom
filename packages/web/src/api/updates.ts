@@ -13,6 +13,7 @@ export function updatesApi(hub: Hub) {
     stopUpdateWork: hub.caller('stopUpdateWork'),
     updateActionDone: hub.caller('updateActionDone'),
     rollbackUpdate: hub.caller('rollbackUpdate'),
+    restoreUpdateBackup: hub.caller('restoreUpdateBackup'),
   };
 }
 
