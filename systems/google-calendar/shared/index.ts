@@ -72,7 +72,8 @@ const declared = system('google-calendar', {
     { name: 'events', title: 'Events', description: 'Read the person\'s calendar: events in a range, a search, one event.' },
     { name: 'changes', title: 'Changes', description: 'Create, change and delete the person\'s events, as they allow.' },
   ],
-  grants: { hub: ['connections'] },
+  // the hosts it calls: the Calendar API, and Google's token and account endpoints (refresh, revoke, who signed in)
+  grants: { hub: ['connections'], network: ['www.googleapis.com', 'oauth2.googleapis.com', 'openidconnect.googleapis.com'] },
 })
   .with({
     config: g.obj({

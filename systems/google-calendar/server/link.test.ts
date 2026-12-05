@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { ConnectDecl, SystemPackageManifest, mintId, type Json, type OutcomeWire, type QualifiedName, type RunConnection } from '@fnloom/core';
-import { serve, type RunningSystem } from '@fnloom/sdk/server';
+import { hostAllowed, serve, type RunningSystem } from '@fnloom/sdk/server';
 import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -14,7 +14,7 @@ import { CALENDAR_CONNECT, googleCalendar } from '../shared/index.ts';
 import { endAfter, eventOf, instantOf, timeOf } from './calendar.ts';
 import { calendarEnv } from './env.ts';
 import { FAKE_ACCOUNT, FakeGoogleApi } from './fake.ts';
-import { FetchGoogleApi, GoogleProblem, type GoogleEndpoints } from './google.ts';
+import { FetchGoogleApi, GOOGLE_ENDPOINTS, GoogleProblem, type GoogleEndpoints } from './google.ts';
 import { createCalendarImpl } from './impl.ts';
 import { CalendarConnector } from './connector.ts';
 
@@ -80,6 +80,14 @@ describe('google-calendar over the link', () => {
     // every fn is in one of its API groups, which the hub indexes (`<system>/api.<group>`)
     expect(hub.manifests[0]?.groups?.map((group) => group.name)).toEqual(['events', 'changes']);
     for (const decl of hub.manifests[0]?.fns ?? []) { expect(['events', 'changes'], decl.name).toContain(decl.group); }
+  });
+
+  it('may reach every Google host it calls (its process’s proxy lets through only its grants.network)', () => {
+    const network = hub.manifests[0]?.grants?.network ?? [];
+    for (const url of [GOOGLE_ENDPOINTS.calendar, GOOGLE_ENDPOINTS.token, GOOGLE_ENDPOINTS.revoke, GOOGLE_ENDPOINTS.userinfo]) {
+      expect(hostAllowed(network, new URL(url).hostname), url).toBe(true);
+    }
+    expect(hostAllowed(network, 'evil.example')).toBe(false);
   });
 
   it('fails every fn plainly without a connection', async () => {

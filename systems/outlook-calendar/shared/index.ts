@@ -76,7 +76,8 @@ const declared = system('outlook-calendar', {
     { name: 'events', title: 'Events', description: 'Read the person\'s calendar: events in a range, a search, one event.' },
     { name: 'changes', title: 'Changes', description: 'Create, change and delete the person\'s events, as they allow.' },
   ],
-  grants: { hub: ['connections'] },
+  // the hosts it calls: Microsoft Graph, and the identity platform's token endpoint (refresh)
+  grants: { hub: ['connections'], network: ['graph.microsoft.com', 'login.microsoftonline.com'] },
 })
   .with({
     config: g.obj({
