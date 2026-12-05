@@ -6,7 +6,7 @@ import type { ModelCapability, Provider } from '@aeye/ai';
 import type { Response } from '@aeye/core';
 import { describe, expect, it } from 'vitest';
 import { memoryLog } from '../testing.ts';
-import { COLD_GPU_MESSAGE, ColdGpuModels, type GpuSetting } from './cold-gpu.ts';
+import { COLD_GPU_MESSAGE, ColdGpuModels, unavailable, type GpuSetting } from './cold-gpu.ts';
 import { RemoteProviderError } from './remote.ts';
 
 const ANSWER: Response = { content: 'hi', finishReason: 'stop', model: 'qwen3:32b' };
@@ -77,6 +77,29 @@ describe('cold GPU models', () => {
     const bad = server(1, () => new RemoteProviderError('the request is too long for the model', 'model'));
     await expect(call(cold.wrap(bad.provider, KEY, { run: 'run_1', aborted: () => false }))).rejects.toThrow(/too long/);
     expect(bad.seen.calls).toBe(1);
+  });
+});
+
+describe('what counts as no GPU worker yet', () => {
+  it('is only a connection that failed, or a proxy saying 502, 503 or 504', () => {
+    for (const error of [
+      Object.assign(new Error('connect ECONNREFUSED 10.0.0.9:11434'), { code: 'ECONNREFUSED' }), new Error('read ECONNRESET'), new Error('fetch failed'),
+      Object.assign(new Error('Bad Gateway'), { status: 502 }), new Error('503 Service Unavailable'), new RemoteProviderError('ollama is not connected', 'provider'),
+    ]) expect(unavailable(error)).toBe(true);
+    for (const error of [
+      Object.assign(new Error('Unauthorized'), { status: 401 }), new Error('401 Unauthorized'), new RemoteProviderError('gpu: invalid api key', 'auth'),
+      new RemoteProviderError('gpu: 401 Unauthorized', 'provider'), new RemoteProviderError('gpu: rate limit', 'limit'), Object.assign(new Error('boom'), { status: 500 }),
+      new Error('the model returned nothing'), 'not an error',
+    ]) expect(unavailable(error)).toBe(false);
+  });
+
+  it('fails a call on a refused key at once, background work too, instead of waiting', async () => {
+    const cold = tracker({ ...SETTING, waitMs: 10_000 });
+    for (const run of ['run_1', undefined]) {
+      const refused = server(1_000, () => new RemoteProviderError('gpu: 401 Unauthorized', 'provider'));
+      await expect(call(cold.wrap(refused.provider, KEY, { ...(run === undefined ? {} : { run }), aborted: () => false }))).rejects.toThrow(/401/);
+      expect(refused.seen.calls).toBe(1);
+    }
   });
 });
 

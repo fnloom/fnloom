@@ -429,18 +429,28 @@ export function createHubAi(input: HubAiInput) {
     .providers(input.providers)
     .create({ models: input.models ?? knownModels, ...(input.zdr === true ? { defaultMetadata: { zdr: true } } : {}) })
     .withHooks({
-      onModelSelected: (ctx, request, selected) => {
+      onModelSelected: async (ctx, request, selected) => {
+        // a cold GPU-pool model (no worker started within the admin's limit): a call someone waits on goes to the
+        // admin's fallback model, when there is one and the hub's checks (the model policy among them) allow it for this
+        // call; refused, the call stays on the GPU model and waits its turn like any other
+        const coldFallback = await (async () => {
+          const fallback = cold === undefined || ctx.call === undefined || ctx.estimating !== undefined ? undefined : cold.fallbackFor(selected.model.provider, selected.model.id);
+          const model = fallback === undefined ? undefined : ctx.ai.registry.getModel(fallback);
+          const provider = model === undefined ? undefined : ctx.ai.registry.getProvider(model.provider);
+          if (model === undefined || provider === undefined) return undefined;
+          const refused = await hooks.allows?.(ctx, request, { id: model.id, provider: model.provider });
+          if (refused !== undefined) {
+            log.info('models.gpu.fallback.refused', { from: `${selected.model.provider}/${selected.model.id}`, to: fallback, why: refused });
+            return undefined;
+          }
+          return { model, provider };
+        })();
         const picked = ((): typeof selected | undefined => {
         const pinned = ctx.metadata?.provider;
         let chosen = selected;
-        // a cold GPU-pool model (no worker started within the admin's limit): a call someone waits on goes to the
-        // admin's fallback model, when there is one (the hub's checks, the model policy among them, see that model)
-        const fallback = cold === undefined || ctx.call === undefined || ctx.estimating !== undefined ? undefined : cold.fallbackFor(chosen.model.provider, chosen.model.id);
-        const fallbackModel = fallback === undefined ? undefined : ctx.ai.registry.getModel(fallback);
-        const fallbackProvider = fallbackModel === undefined ? undefined : ctx.ai.registry.getProvider(fallbackModel.provider);
-        if (fallbackModel !== undefined && fallbackProvider !== undefined) {
-          log.info('models.gpu.fallback', { from: `${chosen.model.provider}/${chosen.model.id}`, to: fallback });
-          return { ...chosen, model: fallbackModel, provider: fallbackProvider };
+        if (coldFallback !== undefined) {
+          log.info('models.gpu.fallback', { from: `${chosen.model.provider}/${chosen.model.id}`, to: `${coldFallback.model.provider}/${coldFallback.model.id}` });
+          return { ...chosen, model: coldFallback.model, provider: coldFallback.provider };
         }
         if (pinned !== undefined && selected.model.provider !== pinned) {
           const provider = ctx.ai.registry.getProvider(pinned);
