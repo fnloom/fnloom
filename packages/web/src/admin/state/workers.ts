@@ -4,11 +4,11 @@
  * (trying one again), the join tokens remote workers use, and how responsive the hub has been. The page reloads it
  * every few seconds while open.
  */
-import type { RemoteWorkerId, WorkerTokenId, WorkerTokenInput, WorkerTokenMade, WorkersSetting, WorkersView } from '@fnloom/core';
+import { InstanceName, SystemName, type RemoteWorkerId, type WorkerTokenId, type WorkerTokenInput, type WorkerTokenMade, type WorkersSetting, type WorkersView } from '@fnloom/core';
 import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { AdminApi } from '../api.ts';
 
-type WorkersApi = Pick<AdminApi, 'workers' | 'setWorkers' | 'pauseWorkerPool' | 'retryWorkerTask' | 'dropWorkerTask' | 'addWorkerToken' | 'revokeWorkerToken' | 'removeRemoteWorker'>;
+type WorkersApi = Pick<AdminApi, 'workers' | 'setWorkers' | 'pauseWorkerPool' | 'retryWorkerTask' | 'dropWorkerTask' | 'addWorkerToken' | 'revokeWorkerToken' | 'removeRemoteWorker' | 'setSystemReplicas'>;
 
 /** The Workers page's state. */
 export class WorkersStore {
@@ -59,6 +59,11 @@ export class WorkersStore {
   /** Remove a remote worker that joined. */
   async removeRemote(id: RemoteWorkerId): Promise<Outcome<WorkersView>> {
     return this.#apply(() => this.#api.removeRemoteWorker.call({ id }), "Couldn't remove the worker.");
+  }
+
+  /** Keep this many worker replicas of an installed system's instance (0 removes them). */
+  async replicas(system: string, instance: string | undefined, count: number): Promise<Outcome<WorkersView>> {
+    return this.#apply(() => this.#api.setSystemReplicas.call({ system: SystemName.parse(system), ...(instance === undefined ? {} : { instance: InstanceName.parse(instance) }), count }), "Couldn't change the system's copies.");
   }
 
   async #apply(call: () => Promise<WorkersView>, problem: string): Promise<Outcome<WorkersView>> {

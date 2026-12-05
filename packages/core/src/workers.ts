@@ -281,6 +281,8 @@ export const WorkersView = z.object({
   pools: z.array(WorkerPoolView).default([]),
   /** Tasks that failed for good, newest first. */
   dead: z.array(WorkerDeadLetter).default([]),
+  /** Installed systems' worker replicas the hub keeps: per instance, how many. */
+  replicas: z.array(z.object({ system: z.string(), instance: z.string(), count: z.number().int().min(0) })).default([]),
   /** Whether remote workers may join (`FNLOOM_WORKERS_REMOTE`), the join tokens, and the workers that joined with one. */
   remote: z.object({ on: z.boolean(), tokens: z.array(WorkerTokenView), workers: z.array(JoinedWorkerView) }).default({ on: false, tokens: [], workers: [] }),
 });

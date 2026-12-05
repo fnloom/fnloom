@@ -6738,7 +6738,9 @@ export const manifest = {
       "q": [],
       "b": [
         "enabled",
-        "paused"
+        "paused",
+        "gpu",
+        "compute"
       ],
       "f": [],
       "hasBody": true,
@@ -6863,6 +6865,28 @@ export const manifest = {
       "q": [],
       "b": [
         "id"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setSystemReplicas": {
+      "method": "POST",
+      "path": "/setSystemReplicas",
+      "ws": "setSystemReplicas",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "system",
+        "instance",
+        "count"
       ],
       "f": [],
       "hasBody": true,

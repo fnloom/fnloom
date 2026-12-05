@@ -66,6 +66,12 @@ export const InstalledSystem = z.object({
   lastExit: z.object({ code: z.number().int(), at: Timestamp, output: z.string() }).optional(),
   installedBy: ActorId,
   installedAt: Timestamp,
+  /**
+   * `worker`: a worker replica of the instance `replicaOf` (`<instance>-worker-<n>`), started with
+   * `FNLOOM_SYSTEM_ROLE=worker`: it serves only the system's fns routed to replicas, with that instance's config.
+   */
+  role: z.enum(['worker']).optional(),
+  replicaOf: InstanceName.optional(),
 });
 export type InstalledSystem = z.infer<typeof InstalledSystem>;
 

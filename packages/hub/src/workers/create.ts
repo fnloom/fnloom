@@ -202,12 +202,23 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
       return { name, ...depth, workers, slots: slots.total, used: slots.used, paused: paused(name) };
     }));
   };
+  /** Installed systems' replicas, per instance. */
+  const replicaCounts = async (): Promise<Array<{ system: string; instance: string; count: number }>> => {
+    const installed = await hub.link.supervisor.list().catch(() => []);
+    const counts = new Map<string, { system: string; instance: string; count: number }>();
+    for (const one of installed) {
+      if (one.replicaOf === undefined) continue;
+      const key = `${one.name}/${one.replicaOf}`;
+      counts.set(key, { system: one.name, instance: one.replicaOf, count: (counts.get(key)?.count ?? 0) + 1 });
+    }
+    return [...counts.values()];
+  };
   const view = async (): Promise<WorkersView> => {
     const workers = broker?.views() ?? [];
     const keys = new Set(broker?.identities() ?? []);
     return {
       ...setting, mode: tuning.FNLOOM_WORKERS, local: tuning.FNLOOM_WORKERS === 'off' ? 0 : tuning.FNLOOM_WORKERS_LOCAL,
-      workers, tasks: await hubTasks.view(), loop: loop.view(), pools: await pools(), dead: await hubTasks.deadLetters(),
+      workers, tasks: await hubTasks.view(), loop: loop.view(), pools: await pools(), dead: await hubTasks.deadLetters(), replicas: await replicaCounts(),
       remote: { on: broker !== undefined && tuning.FNLOOM_WORKERS_REMOTE === 'on', ...await remote.views(keys) },
     };
   };

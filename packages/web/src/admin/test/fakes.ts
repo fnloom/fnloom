@@ -197,6 +197,7 @@ export function workersView(over: Partial<WorkersView> = {}): WorkersView {
     tasks: { queued: 1, running: 1, onWorkers: 8, inHub: 2, failed: 1, cancelled: 0, retried: 1, refused: 0, resumed: 0 },
     loop: { minute: window, hour: window, held: [{ at: T0, ms: 2_100, during: ['hub/convert'] }], threshold: 100 },
     pools: [{ name: 'cpu', queued: 1, oldestWaitMs: 1_500, inFlight: 1, workers: 3, slots: 4, used: 1, paused: false }],
+    replicas: [],
     dead: [{ id: 'dead-1', task: 'hub/convert', label: 'budget.xlsx', pool: 'cpu', error: 'This couldn’t be done: running hub/convert ended its worker 2 times.', kind: 'Poison', at: T0, attempts: 2, retryable: true }],
     remote: {
       on: true,
@@ -289,6 +290,7 @@ export function fakeAdminApi() {
     })),
     revokeWorkerToken: fakeCaller<'revokeWorkerToken'>(() => Promise.resolve(workersView())),
     removeRemoteWorker: fakeCaller<'removeRemoteWorker'>(() => Promise.resolve(workersView())),
+    setSystemReplicas: fakeCaller<'setSystemReplicas'>(({ system, instance, count }) => Promise.resolve(workersView({ replicas: [{ system, instance: instance ?? 'main', count }] }))),
     imageEmbedding: fakeCaller<'imageEmbedding'>(() => Promise.resolve(IMAGE_VIEW)),
     setImageEmbedding: fakeCaller<'setImageEmbedding'>((value) => Promise.resolve({ ...IMAGE_VIEW, value })),
     embedder: fakeCaller<'embedder'>(() => Promise.resolve(EMBEDDER_VIEW)),

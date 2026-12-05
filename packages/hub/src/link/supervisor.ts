@@ -31,7 +31,7 @@ import {
   type Endpoint, type NetworkGate, type ProcessCommand, type ProcessExit, type ProcessStarter, type ProxyRefusal, type SupervisedProcess,
 } from '@fnloom/sdk/server';
 import {
-  MAIN_INSTANCE, instanceLabel, mapConcurrent, type InstallSource, type InstalledSystem, type InstanceDirs, type InstanceName, type InstanceRecord, type InstanceRef,
+  InstanceName, MAIN_INSTANCE, instanceLabel, mapConcurrent, type ActorId, type InstallSource, type InstalledSystem, type InstanceDirs, type InstanceRecord, type InstanceRef,
   type HostRefusal, type StopReason, type SystemName,
 } from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
@@ -216,6 +216,52 @@ export class ProcessSupervisor implements Supervisor {
     return (await this.#installed(ref)) ?? entry;
   }
 
+  /**
+   * Keep `count` worker replicas of an installed instance (`<instance>-worker-<n>`): extra copies of the same package,
+   * each with its own folders and a key the hub made, paired at once, given the instance's config and started in the
+   * worker role, so the system's fns routed to replicas spread over them. Fewer than before: the extra ones are removed.
+   * Replicas follow their instance's upgrades and rollbacks like any installed instance. Returns the replicas kept.
+   */
+  async replicas(system: SystemName, instance: InstanceName, count: number, by: ActorId): Promise<InstanceName[]> {
+    const { instances, pairing, config, clock, log } = this.#options;
+    const all = await this.list();
+    const base = all.find((one) => one.name === system && one.instance === instance && one.role === undefined);
+    if (base === undefined) throw refuse(404, 'NOT_INSTALLED', `${instanceLabel({ system, instance })} is not installed`);
+    const name = (n: number): InstanceName => InstanceName.parse(`${instance}-worker-${n}`);
+    const kept: InstanceName[] = [];
+    const current = await config.current(system, instance);
+    for (let n = 1; n <= count; n += 1) {
+      const ref: InstanceRef = { system, instance: name(n) };
+      kept.push(ref.instance);
+      if (all.some((one) => one.name === system && one.instance === ref.instance)) continue;
+      const dirs = this.dirsOf(ref);
+      for (const folder of Object.values(dirs)) { await mkdir(folder, { recursive: true }); }
+      const keys = makeKeyPair();
+      await writeFile(join(dirs.state, KEY_FILE), JSON.stringify(keys), { mode: 0o600 });
+      await pairing.pairInstalled(ref, keys.publicKey, base.version, by);
+      const command = {
+        ...base.command,
+        env: {
+          ...base.command.env, [SYSTEM_ENV.instance]: ref.instance, [SYSTEM_ENV.state]: dirs.state, [SYSTEM_ENV.data]: dirs.data, [SYSTEM_ENV.cache]: dirs.cache,
+          [SYSTEM_ENV.role]: 'worker',
+        },
+      };
+      const { pid: _pid, lastExit: _lastExit, ...fromBase } = base;
+      const entry: InstalledSystem = {
+        ...fromBase, instance: ref.instance, command, status: 'stopped', installedBy: by, installedAt: clock(), role: 'worker', replicaOf: instance,
+      };
+      await instances.sync(ref, { installed: entry, dirs, version: base.version, description: `A worker replica of ${instanceLabel({ system, instance })}` });
+      if (current !== undefined) config.preset(ref, current.value, by);
+      log.info('supervisor.replica.added', { system, instance: ref.instance, of: instance, by });
+      if (base.autoStart) await this.start(system, ref.instance);
+    }
+    for (const extra of all.filter((one) => one.name === system && one.replicaOf === instance && !kept.includes(one.instance))) {
+      await this.uninstall(system, extra.instance);
+      log.info('supervisor.replica.removed', { system, instance: extra.instance, of: instance, by });
+    }
+    return kept;
+  }
+
   async start(system: SystemName, instance?: InstanceName): Promise<void> {
     for (const installed of await this.#targets(system, instance)) { await this.#start(installed); }
   }
@@ -251,10 +297,10 @@ export class ProcessSupervisor implements Supervisor {
       const ref = refOf(installed);
       const wasRunning = this.#running.has(instanceLabel(ref));
       await this.#stop(ref, 'upgrade');
-      await this.#update(ref, { source, version: pkg.manifest.version, command: this.#command(pkg, ref, this.dirsOf(ref)) });
+      await this.#update(ref, { source, version: pkg.manifest.version, command: this.#command(pkg, ref, this.dirsOf(ref), installed.role) });
       this.#crashes.forget(instanceLabel(ref));
       this.#options.log.info('supervisor.upgraded', { system, instance: ref.instance, from: installed.version, to: pkg.manifest.version });
-      if (wasRunning || installed.autoStart) { await this.#start({ ...installed, command: this.#command(pkg, ref, this.dirsOf(ref)) }); }
+      if (wasRunning || installed.autoStart) { await this.#start({ ...installed, command: this.#command(pkg, ref, this.dirsOf(ref), installed.role) }); }
     }
     return { from: first.version, to: pkg.manifest.version };
   }
@@ -415,7 +461,7 @@ export class ProcessSupervisor implements Supervisor {
     const good = installed.goodVersion;
     if (good !== undefined && good !== installed.version && !('path' in installed.source)) {
       const pkg = await installer.describe(this.#versionDir(ref.system, good));
-      const command = this.#command(pkg, ref, this.dirsOf(ref));
+      const command = this.#command(pkg, ref, this.dirsOf(ref), installed.role);
       await this.#update(ref, { version: good, command, status: 'crashed', lastExit });
       this.#crashes.forget(instanceLabel(ref));
       log.error('supervisor.rolled.back', { system: ref.system, instance: ref.instance, from: installed.version, to: good });
@@ -508,7 +554,7 @@ export class ProcessSupervisor implements Supervisor {
   }
 
   /** How to run an instance: Node on its server entry, told where its hub, name, instance and folders are. */
-  #command(pkg: SystemPackage, ref: InstanceRef, dirs: InstanceDirs): InstalledSystem['command'] {
+  #command(pkg: SystemPackage, ref: InstanceRef, dirs: InstanceDirs, role?: 'worker'): InstalledSystem['command'] {
     return {
       run: process.execPath,
       args: ['--import', TSX_LOADER, '--import', NETWORK_GUARD_LOADER, pkg.entry],
@@ -516,6 +562,7 @@ export class ProcessSupervisor implements Supervisor {
         [SYSTEM_ENV.hub]: this.#options.settings.hubLink, [SYSTEM_ENV.name]: ref.system, [SYSTEM_ENV.instance]: ref.instance,
         [SYSTEM_ENV.state]: dirs.state, [SYSTEM_ENV.data]: dirs.data, [SYSTEM_ENV.cache]: dirs.cache,
         [SYSTEM_ENV.supervised]: 'true', [SYSTEM_ENV.restartCode]: String(RESTART_CODE),
+        ...(role === undefined ? {} : { [SYSTEM_ENV.role]: role }),
       },
       cwd: pkg.dir,
     };

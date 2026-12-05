@@ -159,6 +159,7 @@ export function workersApi(hub: Hub) {
     addWorkerToken: hub.caller('addWorkerToken'),
     revokeWorkerToken: hub.caller('revokeWorkerToken'),
     removeRemoteWorker: hub.caller('removeRemoteWorker'),
+    setSystemReplicas: hub.caller('setSystemReplicas'),
   };
 }
 

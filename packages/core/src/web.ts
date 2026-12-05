@@ -1132,6 +1132,8 @@ export const workersSlice = spec({
     revokeWorkerToken: { body: z.object({ id: WorkerTokenId }), response: WorkersView, ws: 'revokeWorkerToken' },
     /** Remove a remote worker that joined: its key is no longer let in, and its connection is closed. */
     removeRemoteWorker: { body: z.object({ id: RemoteWorkerId }), response: WorkersView, ws: 'removeRemoteWorker' },
+    /** Keep this many worker replicas of an installed system's instance (0 removes them): extra copies serving its heavy fns. */
+    setSystemReplicas: { body: z.object({ system: SystemName, instance: InstanceName.optional(), count: z.number().int().min(0).max(16) }), response: WorkersView, ws: 'setSystemReplicas' },
   }),
 });
 

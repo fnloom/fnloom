@@ -107,6 +107,19 @@ describe('Admin › Workers', () => {
     expect(admin.api.setWorkers.calls.at(-1)?.[0]).toEqual({ enabled: true, gpu: { models: ['ollama/qwen3:32b', 'vllm/llama-4'], waitMs: 480_000, fallback: 'openai/gpt-5-mini' } });
   });
 
+  it('keeps extra copies of an installed system for its heavy calls', async () => {
+    const { admin } = await open();
+    const input = document.body.querySelector<HTMLInputElement>('[data-testid="workers-replicas-system"] input');
+    if (input === null) throw new Error('no system field');
+    input.value = 'web';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[data-testid="workers-replicas-save"]')?.click();
+    await flushPromises();
+    expect(admin.api.setSystemReplicas.calls.at(-1)?.[0]).toEqual({ system: 'web', count: 2 });
+    expect(document.body.querySelector('[data-testid="replicas-web"]')?.textContent).toContain('2 copies');
+  });
+
   it('prices compute per CPU and GPU hour, so tasks count as spend', async () => {
     const { admin } = await open();
     const input = document.body.querySelector<HTMLInputElement>('[data-testid="workers-compute-gpu"] input');

@@ -95,6 +95,20 @@ async function saveGpu(): Promise<void> {
   if (result.ok) { toasts.ok('GPU models saved'); }
 }
 
+// ─── Systems' extra copies ───────────────────────────────────────────────────
+
+const replicaDraft = ref({ system: '', count: '2' });
+
+async function setReplicas(system: string, instance: string | undefined, count: number): Promise<void> {
+  const result = await store.replicas(system, instance, count);
+  if (result.ok) { toasts.ok(count === 0 ? `${system}'s copies removed` : `${system} keeps ${count} ${count === 1 ? 'copy' : 'copies'}`); }
+}
+
+async function saveReplicas(): Promise<void> {
+  const count = Math.max(0, Math.min(16, Math.round(Number(replicaDraft.value.count) || 0)));
+  await setReplicas(replicaDraft.value.system.trim(), undefined, count);
+}
+
 // ─── Compute prices ──────────────────────────────────────────────────────────
 
 const compute = ref({ cpuHour: '', gpuHour: '' });
@@ -284,6 +298,23 @@ function tokenWords(token: WorkerTokenView): string {
             <UiInput v-model="gpu.fallback" label="Fallback model" placeholder="None" hint="provider/model; empty: calls keep waiting their turn instead." data-testid="workers-gpu-fallback" />
           </div>
           <div><UiButton size="sm" variant="primary" :loading="store.saving.busy.value" data-testid="workers-gpu-save" @click="saveGpu">Save GPU models</UiButton></div>
+        </section>
+
+        <section class="card" aria-labelledby="workers-replicas" data-testid="workers-replicas">
+          <h2 id="workers-replicas" class="title">Extra copies of systems</h2>
+          <p class="note">An installed system's heavy calls (drawing pages, taking pictures of web pages, rendering documents) can spread over extra copies the hub runs beside it. Each copy serves only those calls, with the system's settings.</p>
+          <ul v-if="view.replicas.length > 0" class="rows">
+            <li v-for="one in view.replicas" :key="`${one.system}/${one.instance}`" class="row" :data-testid="`replicas-${one.system}`">
+              <span class="what"><strong>{{ one.system }}</strong> <span class="dim">{{ one.instance === 'main' ? '' : one.instance }}</span></span>
+              <span class="dim">{{ one.count }} {{ one.count === 1 ? 'copy' : 'copies' }}</span>
+              <UiButton size="sm" variant="ghost" :data-testid="`replicas-${one.system}-remove`" @click="setReplicas(one.system, one.instance, 0)">Remove</UiButton>
+            </li>
+          </ul>
+          <div class="form">
+            <UiInput v-model="replicaDraft.system" label="System" placeholder="web" data-testid="workers-replicas-system" />
+            <UiInput v-model="replicaDraft.count" type="number" label="Copies" placeholder="2" data-testid="workers-replicas-count" />
+          </div>
+          <div><UiButton size="sm" variant="primary" :disabled="replicaDraft.system.trim() === ''" :loading="store.saving.busy.value" data-testid="workers-replicas-save" @click="saveReplicas">Keep copies</UiButton></div>
         </section>
 
         <section class="card" aria-labelledby="workers-compute" data-testid="workers-compute">

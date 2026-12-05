@@ -67,6 +67,27 @@ async function connectInstalled(manifest: Manifest, name = 'shop', instance = 'm
   return system;
 }
 
+describe('worker replicas', () => {
+  it('keeps replicas of an installed instance: paired, given its config, started as workers, and removed when fewer are wanted', async () => {
+    const sup = supervisor();
+    await sup.install({ source: { package: '@x/shop', version: '1.0.0' }, config: { currency: 'EUR' }, by: ADMIN });
+    await connectInstalled(await manifestFor(shop));
+    expect(await sup.replicas(SHOP, MAIN_INSTANCE, 2, ADMIN)).toEqual(['main-worker-1', 'main-worker-2']);
+    const started = launcher.launched.filter((one) => one.command.env[SYSTEM_ENV.role] === 'worker');
+    expect(started.map((one) => one.command.env[SYSTEM_ENV.instance])).toEqual(['main-worker-1', 'main-worker-2']);
+    expect(started[0]?.command.env[SYSTEM_ENV.state]).toBe(join(dir, 'shop', 'instances', 'main-worker-1', 'state'));
+    const record = await rig.store.table('instances').get({ system: SHOP, instance: InstanceName.parse('main-worker-1') });
+    expect(record).toMatchObject({ pairedBy: ADMIN, installed: { role: 'worker', replicaOf: 'main' } });
+    // it connects with the key the hub made, and gets the instance's config
+    const replica = await connectInstalled(await manifestFor(shop), 'shop', 'main-worker-1');
+    expect(replica.configured).toEqual([{ value: { currency: 'EUR' }, version: 1 }]);
+    // one is enough now
+    expect(await sup.replicas(SHOP, MAIN_INSTANCE, 1, ADMIN)).toEqual(['main-worker-1']);
+    expect((await sup.list()).map((one) => one.instance).sort()).toEqual(['main', 'main-worker-1']);
+    await expect(sup.replicas(SHOP, InstanceName.parse('laptop'), 1, ADMIN)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
 describe('installing', () => {
   it('installs a package into its version folder, pairs it with a key it made, and starts it', async () => {
     const sup = supervisor();
