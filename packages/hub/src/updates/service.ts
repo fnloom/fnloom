@@ -26,9 +26,9 @@ import { z } from 'zod';
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
-  ActorId, artifactFileName, FRONT_DOOR_PROTOCOL, RunId, CheckReport, compareVersions, CONTROL_PROTOCOL, DATA_CAPABILITIES, DEFAULT_UPDATER_CAPABILITIES, DRAIN_HARD, FINISHED_STATES, Json, ReleaseArtifact, ReleaseManifest, RequiredAction, UpdateAsk, UpdateSettings, commandRule,
+  ActorId, artifactFileName, FRONT_DOOR_PROTOCOL, RunId, UpdateActivityItem, CheckReport, compareVersions, CONTROL_PROTOCOL, DATA_CAPABILITIES, DEFAULT_UPDATER_CAPABILITIES, DRAIN_HARD, FINISHED_STATES, Json, ReleaseArtifact, ReleaseManifest, RequiredAction, UpdateAsk, UpdateSettings, commandRule,
   grantCapabilities, isDeniedTable, Probe, type GinTypeDef, type AvailableUpdate, type CheckFacts, type CombinedUpdate, type ControlRequest, type ControlResponse,
-  type ProbeAnswer, type UpdateActivityItem, type UpdateRecord, type UpdateState, type UpdatesView,
+  type ProbeAnswer, type UpdateRecord, type UpdateState, type UpdatesView,
 } from '@fnloom/core';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import type { NotificationInput } from '../chat/index.ts';
@@ -228,6 +228,14 @@ export class UpdateService {
   async activity(): Promise<UpdateActivityItem[]> {
     const drain = this.#o.handover?.drain;
     if (drain?.draining === true) return (await drain.status()).items;
+    // a rolling update: what the old version, draining beside this one, still runs
+    const peer = await this.#drainingPeer();
+    if (peer !== undefined) {
+      const status = await callControl(peer.control, { id: 'activity', token: peer.token, command: 'drain.status', args: {} }, 10_000).catch(() => undefined);
+      const items = typeof status === 'object' && status !== null && !Array.isArray(status) ? status['items'] : undefined;
+      const parsed = z.array(UpdateActivityItem).safeParse(items);
+      if (parsed.success) return parsed.data;
+    }
     const running = await allRows(this.#o.store.table('runs'), { where: { status: 'running' } });
     const runs: UpdateActivityItem[] = running.filter((run) => run.host === undefined || run.host === this.#o.boot).slice(0, 50).map((run) => ({
       kind: 'run' as const, id: run.id, label: run.fn, startedAt: run.createdAt, stoppable: true,
@@ -235,6 +243,42 @@ export class UpdateService {
     const queue = await this.#o.queue?.().catch(() => undefined);
     const calls = queue?.byType['llm'] ?? 0;
     return queue === undefined || queue.leased === 0 || calls === 0 ? runs : [...runs, { kind: 'model-call', id: 'model-calls', label: `${String(calls)} model calls`, stoppable: false }];
+  }
+
+  /**
+   * The old version draining beside this one during a rolling update, by what the launcher says, with a token for this
+   * hub's own requests to it (the control key is shared by every hub on the data).
+   */
+  async #drainingPeer(): Promise<{ readonly control: string; readonly token: string } | undefined> {
+    if (this.#o.settings.launcher === '' || this.#o.handover?.frontDoor !== true) return undefined;
+    const open = (await allRows(this.#o.store.table('updates'), {})).find((row) => !FINISHED_STATES.includes(row.state) && row.rolling);
+    if (open === undefined) return undefined;
+    try {
+      const listed = await callControl(this.#o.settings.launcher, { id: 'peers', token: this.#hubToken(open.id, ['read']), command: 'launcher.instances', args: {} }, 5_000);
+      const draining = z.array(z.object({ role: z.string(), control: z.string() })).parse(listed).find((one) => one.role === 'draining');
+      return draining === undefined ? undefined : { control: draining.control, token: this.#hubToken(open.id, ['read', 'intake', 'drain']) };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Move one agent run to the new version now (Move now): here when this hub drains, else on the old version. */
+  async moveWork(run: RunId): Promise<void> {
+    const drain = this.#o.handover?.drain;
+    if (drain?.draining === true) { if (!await drain.handOver(run)) throw reject(409, 'NOT_MOVABLE', 'That can\'t move now: it finishes where it is.'); return; }
+    const peer = await this.#drainingPeer();
+    if (peer === undefined) throw reject(409, 'NOT_UPDATING', 'Nothing is moving to a new version now.');
+    const moved = await callControl(peer.control, { id: 'move', token: peer.token, command: 'run.handover', args: { run } }, 30_000);
+    if (typeof moved !== 'object' || moved === null || Array.isArray(moved) || moved['moved'] !== true) throw reject(409, 'NOT_MOVABLE', 'That can\'t move now: it finishes where it is.');
+  }
+
+  /** Stop everything left on the old version and finish now (what can move moves, the rest stops). */
+  async finishDrain(by: ActorId): Promise<void> {
+    const drain = this.#o.handover?.drain;
+    if (drain?.draining === true) { await drain.finish(by); return; }
+    const peer = await this.#drainingPeer();
+    if (peer === undefined) throw reject(409, 'NOT_UPDATING', 'Nothing is moving to a new version now.');
+    await callControl(peer.control, { id: 'finish', token: peer.token, command: 'drain.finish', args: { by } }, 120_000);
   }
 
   /** Stop one run an update waits for. */

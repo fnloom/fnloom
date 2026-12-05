@@ -16,6 +16,8 @@ export function updatesPlugin(updates: () => UpdateService, systems: ReturnType<
       installUpdate: async ({ data, user }) => { await updates().install(data, user.id); return updates().view(); },
       answerUpdateAsk: async ({ data, user }) => { await updates().answer(data.ask, data.answer, user.id); return updates().view(); },
       stopUpdateWork: async ({ data, user }) => { await updates().stopWork(data.run, user.id); return updates().view(); },
+      moveUpdateWork: async ({ data }) => { await updates().moveWork(data.run); return updates().view(); },
+      finishUpdateDrain: async ({ user }) => { await updates().finishDrain(user.id); return updates().view(); },
       updateActionDone: async ({ data, user }) => { await updates().actionDone(data.id, data.skip, user.id); return updates().view(); },
       rollbackUpdate: async ({ user }) => { await updates().rollback(user.id); return updates().view(); },
     }));

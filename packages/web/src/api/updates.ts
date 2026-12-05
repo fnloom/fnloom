@@ -11,6 +11,8 @@ export function updatesApi(hub: Hub) {
     installUpdate: hub.caller('installUpdate'),
     answerUpdateAsk: hub.caller('answerUpdateAsk'),
     stopUpdateWork: hub.caller('stopUpdateWork'),
+    moveUpdateWork: hub.caller('moveUpdateWork'),
+    finishUpdateDrain: hub.caller('finishUpdateDrain'),
     updateActionDone: hub.caller('updateActionDone'),
     rollbackUpdate: hub.caller('rollbackUpdate'),
   };

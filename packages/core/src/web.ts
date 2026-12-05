@@ -1444,6 +1444,10 @@ export const updatesSlice = spec({
     answerUpdateAsk: { body: z.object({ ask: z.string(), answer: Json }), response: UpdatesView, ws: 'answerUpdateAsk' },
     /** Stop one run an update is waiting for. */
     stopUpdateWork: { body: z.object({ run: RunId }), response: UpdatesView, ws: 'stopUpdateWork' },
+    /** Move one agent run from the old version to the new one now, at its step (a rolling update). */
+    moveUpdateWork: { body: z.object({ run: RunId }), response: UpdatesView, ws: 'moveUpdateWork' },
+    /** Stop everything left on the old version: what can move moves now, the rest stops (a rolling update). */
+    finishUpdateDrain: { body: z.object({}), response: UpdatesView, ws: 'finishUpdateDrain' },
     /** Mark a required action done, or skip one that doesn't block. */
     updateActionDone: { body: z.object({ id: z.string(), skip: z.boolean().default(false) }), response: UpdatesView, ws: 'updateActionDone' },
     /** Go back to the version before (a short stop). */

@@ -39,7 +39,7 @@ const RUNNING: UpdatesView = {
 async function open(view: UpdatesView) {
   const fakes = fakeStores();
   // every call answers the same view (the settings switch keeps its own fake)
-  for (const name of ['updates', 'checkUpdates', 'checkCompatibility', 'installUpdate', 'answerUpdateAsk', 'stopUpdateWork', 'updateActionDone', 'rollbackUpdate'] as const) {
+  for (const name of ['updates', 'checkUpdates', 'checkCompatibility', 'installUpdate', 'answerUpdateAsk', 'stopUpdateWork', 'moveUpdateWork', 'finishUpdateDrain', 'updateActionDone', 'rollbackUpdate'] as const) {
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- one answer for callers of different bodies
     const caller = fakes.api.updates[name] as { calls: unknown[][]; call: (...args: unknown[]) => Promise<UpdatesView> };
     caller.call = (...args) => { caller.calls.push(args); return Promise.resolve(view); };
@@ -82,6 +82,28 @@ describe('Settings › Updates', () => {
     expect(wrapper.get('[data-testid="updates-history"]').text()).toContain('0.9.0 → 1.0.0');
     await wrapper.get('[data-testid="updates-rollback"]').trigger('click');
     expect(api.updates.rollbackUpdate.calls.length).toBe(1);
+    wrapper.unmount();
+  });
+
+  it('moves an agent run to the new version now, and stops everything left after a second yes (a rolling update)', async () => {
+    const current = RUNNING.current;
+    if (current === undefined) throw new Error('no update in the fixture');
+    const { wrapper, api } = await open({
+      ...RUNNING, asks: [], current: { ...current, rolling: true, state: 'stopping' },
+      activity: [{ kind: 'run', id: RUN, label: 'hub/chat', stoppable: true, movable: true }, { kind: 'socket', id: 'windows', label: '2 open windows', stoppable: false, count: 2 }],
+    });
+    expect(wrapper.get('[data-testid="updates-current"]').text()).toContain("each moves to 1.1.0 when it's done");
+    await wrapper.get('[data-testid="updates-move"]').trigger('click');
+    await flushPromises();
+    expect(api.updates.moveUpdateWork.calls.at(-1)?.[0]).toEqual({ run: RUN });
+    // the windows have no buttons: they move by themselves
+    expect(wrapper.get('[data-testid="updates-activity"]').findAll('li').at(1)?.findAll('button')).toHaveLength(0);
+    const finish = wrapper.findAll('button').find((button) => button.text() === 'Stop everything and finish now');
+    await finish?.trigger('click');
+    expect(api.updates.finishUpdateDrain.calls.length).toBe(0);
+    await wrapper.get('[data-testid="updates-finish-drain"]').trigger('click');
+    await flushPromises();
+    expect(api.updates.finishUpdateDrain.calls.length).toBe(1);
     wrapper.unmount();
   });
 
