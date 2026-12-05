@@ -31,9 +31,8 @@ export class LeaseTokens {
 
   /** The item a token is for, when its signature holds; undefined otherwise. */
   item(token: string): string | undefined {
-    const parts = token.split('.');
-    if (parts.length !== 3) return undefined;
-    const [item, nonce, signature] = parts as [string, string, string];
+    const [item, nonce, signature, extra] = token.split('.');
+    if (item === undefined || nonce === undefined || signature === undefined || extra !== undefined) return undefined;
     const expected = Buffer.from(this.#sign(`${item}.${nonce}`));
     const given = Buffer.from(signature);
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) return undefined;

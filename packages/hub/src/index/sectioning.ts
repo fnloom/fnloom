@@ -5,7 +5,7 @@
  * a web page read as markdown gets `hub/headings` and a spreadsheet read as tables gets `hub/tables`. The hub's
  * sectioners run here over that form's text; a system's run on that system.
  */
-import { Section, type FormKind, type Json, type QualifiedName, type ResourceStat, type ResourceUri, type SystemName } from '@fnloom/core';
+import { Section, type FormKind, type QualifiedName, type ResourceStat, type ResourceUri, type SystemName } from '@fnloom/core';
 import { z } from 'zod';
 import type { HubTasks } from '../workers/hub-tasks.ts';
 import type { Catalog } from '../catalog/index.ts';
@@ -33,6 +33,9 @@ export interface SectionOffload {
 
 /** What `hub/section` answers. */
 const SectionOutput = z.object({ sections: z.array(Section) });
+
+/** A value checked as JSON (a task's input). */
+const JsonValue = z.json();
 
 /** Picks sectioners and cuts resources with them. */
 export class Sectioning {
@@ -82,7 +85,7 @@ export class Sectioning {
       const text = new TextEncoder().encode(input.text);
       const version = input.version === undefined ? [] : [new TextEncoder().encode(JSON.stringify(input.version))];
       const done = await tasks.run('hub/section', {
-        sectioner, minChars: this.#shape.minChars, maxChars: this.#shape.maxChars, stat: input.stat as unknown as Json, ...(input.form === undefined ? {} : { form: input.form }),
+        sectioner, minChars: this.#shape.minChars, maxChars: this.#shape.maxChars, stat: JsonValue.parse(input.stat), ...(input.form === undefined ? {} : { form: input.form }),
       }, { bytes: [text, ...version], priority: 'background', label: input.stat.name });
       return SectionOutput.parse(done.output).sections;
     }

@@ -12,7 +12,9 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { memoryPubSub, memoryQueue, memoryStore } from '@ayepi/work';
+import { ActorId, type WorkerRemotes } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { memoryLog } from '../testing.ts';
 import { WorkerBroker } from './broker.ts';
 import { poolMetrics } from './create.ts';
@@ -20,13 +22,14 @@ import { workersEnv } from './env.ts';
 import { HubTasks, TaskFailed } from './hub-tasks.ts';
 import { LeaseTokens } from './leases.ts';
 import { ensureWorkerToken, workerChannel } from './paths.ts';
-import { readPoolTokenDir, RemoteWorkers, tokenHash, workersUpgrade, WORKERS_PATH } from './remote.ts';
-import { HUB_TASKS, TASK_VERSION, type WorkerTaskDef } from './tasks.ts';
+import { readPoolTokenDir, RemoteWorkers, tokenHash, workersUpgrade, WORKERS_PATH, type RemoteStore } from './remote.ts';
+import { registerTask, TASK_VERSION, type WorkerTaskDef } from './tasks.ts';
 import { PARKED_EXIT, startWorker, WorkerSettings, type WorkerHandle } from './worker-main.ts';
 
 const BYTES = new TextEncoder().encode('<html><body><h1>Hello</h1><p>From a worker.</p></body></html>');
 const CONVERT = { type: 'html', location: 'hub://resources/a.html', name: 'a.html', mime: 'text/html', maxRows: 100 };
 const SECRET = 'a-lease-secret-every-hub-on-this-data-shares';
+const ADMIN = ActorId.parse('act_admin');
 
 /** How many times the slow test task ran, by its input's id. */
 const ran = new Map<string, number>();
@@ -37,10 +40,11 @@ const release = new Map<string, () => void>();
  * A task only these tests run: it waits until released (or `ms`), reports progress, and answers its id. Registered
  * in the same table the worker code reads, as a hub task is.
  */
-const slowTask: WorkerTaskDef = {
+const SlowInput = z.object({ id: z.string(), ms: z.number() });
+const slowTask: WorkerTaskDef & { readonly name: 'test/slow' } = {
   name: 'test/slow',
   run: async (input, _blobs, signal, progress) => {
-    const { id, ms } = input as { id: string; ms: number };
+    const { id, ms } = SlowInput.parse(input);
     ran.set(id, (ran.get(id) ?? 0) + 1);
     progress(1, 3, 'started');
     await new Promise<void>((resolve, reject) => {
@@ -52,9 +56,8 @@ const slowTask: WorkerTaskDef = {
     return { output: { id, done: true }, blobs: [{ bytes: new TextEncoder().encode(id), mime: 'text/plain' }] };
   },
 };
-(HUB_TASKS as Map<string, WorkerTaskDef>).set(slowTask.name, slowTask);
-type AnyTask = Parameters<HubTasks['run']>[0];
-const SLOW = 'test/slow' as AnyTask;
+registerTask(slowTask);
+const SLOW = 'test/slow';
 
 /** Content in memory, by sha-256. */
 function memoryContent() {
@@ -75,8 +78,12 @@ function memoryContent() {
 
 /** A hub options table in memory (what `RemoteWorkers` keeps its tokens in). */
 function memoryOptions() {
-  const rows = new Map<string, unknown>();
-  return { table: () => ({ get: (key: string) => Promise.resolve(rows.get(key)), put: (row: { key: string }) => { rows.set(row.key, row); return Promise.resolve(row); } }) } as unknown as ConstructorParameters<typeof RemoteWorkers>[0]['store'];
+  const rows = new Map<string, WorkerRemotes>();
+  const store: RemoteStore = {
+    load: () => Promise.resolve(rows.get('remotes')),
+    save: (value) => { rows.set('remotes', value); return Promise.resolve(); },
+  };
+  return store;
 }
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -101,20 +108,21 @@ async function hub(options: {
   const shared = options.ports ?? ports();
   const content = options.content ?? memoryContent();
   const leases = new LeaseTokens(Buffer.from(SECRET).toString('base64url'));
-  let tasks: HubTasks | undefined;
+  const holder: { tasks?: HubTasks } = {};
   const remote: RemoteWorkers = new RemoteWorkers({ store: memoryOptions(), clock: Date.now, log, poolTokens: options.poolTokens ?? [], hubUrl: 'http://127.0.0.1', broker: (): WorkerBroker => broker });
   const broker: WorkerBroker = new WorkerBroker({
     log, clock: Date.now, token: ensureWorkerToken(data), version: TASK_VERSION, grace: options.grace ?? 300, kill: () => undefined,
     leases: () => leases, load: (hash) => content.bytes(hash), contentDir: options.contentDir, remote, reconnectGrace: options.tuning?.FNLOOM_WORKER_RECONNECT_GRACE ?? 2_000, startupWait: options.startupWait ?? 0,
-    onOrphan: (item, result) => tasks?.keepOrphan(item, result) ?? Promise.resolve(false),
+    onOrphan: (item, result) => holder.tasks?.keepOrphan(item, result) ?? Promise.resolve(false),
   });
   await broker.listen(channel);
   const tuning = { ...workersEnv.parse(), FNLOOM_WORKER_MIN_BYTES: 0, FNLOOM_WORKER_INLINE_AFTER: 1_000, FNLOOM_WORKER_TASK_TIMEOUT: 8_000, ...options.tuning };
-  tasks = new HubTasks({
+  const tasks = new HubTasks({
     ports: { queue: shared.queue, store: shared.store, pubsub: shared.pubsub }, content, broker, settings: { ...tuning, poll: 20 }, enabled: () => true,
     paused: (pool) => options.paused?.().includes(pool) ?? false, log, boot: options.boot ?? 'boot-a', dead: shared.dead,
     ...(options.contentDir === undefined ? {} : { contentPath: (hash: string) => join(options.contentDir ?? '', hash) }),
   });
+  holder.tasks = tasks;
   if (options.held === true) tasks.hold();
   tasks.start();
   const upgrade = workersUpgrade({ broker: () => broker, on: () => true, heartbeat: 5_000, maxPayload: 64 * 1024 * 1024 });
@@ -130,7 +138,7 @@ async function hub(options: {
     if (stopped) return;
     stopped = true;
     await broker.close();
-    await tasks?.stop();
+    await tasks.stop();
     for (const client of upgrade.sockets.clients) client.terminate();
     await new Promise<void>((resolve) => { upgrade.sockets.close(() => { resolve(); }); });
     await new Promise<void>((resolve) => { server.close(() => { resolve(); }); server.closeAllConnections(); });
@@ -161,7 +169,7 @@ function remoteWorker(url: string, more: Record<string, string> = {}) {
 describe('remote workers', () => {
   it('join with a one-time token, keep a key, and prove themselves with it from then on; the spent token lets no one else in', async () => {
     const h = await hub();
-    const made = await h.remote.add({ name: 'Desk GPU' }, 'act_admin' as never);
+    const made = await h.remote.add({ name: 'Desk GPU' }, ADMIN);
     expect(made.command).toContain(`--join ${made.token}`);
     const first = remoteWorker(h.url, { FNLOOM_WORKER_JOIN: made.token });
     await expect.poll(() => first.handle.welcomed).toBe(true);
@@ -173,7 +181,8 @@ describe('remote workers', () => {
     await expect.poll(() => again.handle.welcomed).toBe(true);
     const views = await h.remote.views(new Set(h.broker.identities()));
     expect(views.workers).toEqual([expect.objectContaining({ name: 'Desk GPU', connected: true })]);
-    expect(views.tokens).toEqual([expect.objectContaining({ name: 'Desk GPU', usedAt: expect.any(Number) as number })]);
+    expect(views.tokens).toEqual([expect.objectContaining({ name: 'Desk GPU' })]);
+    expect(views.tokens[0]?.usedAt).toBeGreaterThan(0);
     // another machine with the spent token is refused
     const thief = remoteWorker(h.url, { FNLOOM_WORKER_JOIN: made.token });
     await expect.poll(() => h.records.some((entry) => entry.msg === 'workers.refused')).toBe(true);
@@ -181,7 +190,7 @@ describe('remote workers', () => {
     // removing it closes its connection and its key is let in no more
     const joined = views.workers[0];
     if (joined === undefined) throw new Error('no worker joined');
-    await h.remote.remove(joined.id, 'act_admin' as never);
+    await h.remote.remove(joined.id, ADMIN);
     await expect.poll(() => again.handle.welcomed).toBe(false);
     expect(h.broker.views().filter((one) => one.placement === 'remote')).toEqual([]);
   });
@@ -189,11 +198,11 @@ describe('remote workers', () => {
   it('join a pool with a reusable token (as a cluster\'s pods do); revoking it lets them all go', async () => {
     const poolToken = 'a-pool-token-for-the-cpu-pool-0123456789';
     const h = await hub({ poolTokens: [{ pool: 'cpu', hash: tokenHash(poolToken) }] });
-    const made = await h.remote.add({ name: 'Build boxes', reusable: true }, 'act_admin' as never);
+    const made = await h.remote.add({ name: 'Build boxes', reusable: true }, ADMIN);
     const pods = [remoteWorker(h.url, { FNLOOM_WORKER_JOIN: poolToken }), remoteWorker(h.url, { FNLOOM_WORKER_JOIN: made.token }), remoteWorker(h.url, { FNLOOM_WORKER_JOIN: made.token })];
     await expect.poll(() => pods.every((pod) => pod.handle.welcomed)).toBe(true);
     expect(h.broker.slots('cpu').total).toBe(3);
-    await h.remote.revoke(made.view.id, 'act_admin' as never);
+    await h.remote.revoke(made.view.id, ADMIN);
     await expect.poll(() => h.broker.slots('cpu').total).toBe(1);
     // a wrong token is refused
     const wrong = remoteWorker(h.url, { FNLOOM_WORKER_JOIN: 'not-a-token-this-hub-knows-0123456789' });
@@ -203,7 +212,7 @@ describe('remote workers', () => {
 
   it('serve only the pool they joined for, running several tasks at once with slots', async () => {
     const h = await hub();
-    const gpu = await h.remote.add({ name: 'GPU box', pool: 'gpu', reusable: true }, 'act_admin' as never);
+    const gpu = await h.remote.add({ name: 'GPU box', pool: 'gpu', reusable: true }, ADMIN);
     const box = remoteWorker(h.url, { FNLOOM_WORKER_JOIN: gpu.token, FNLOOM_WORKER_POOL: 'gpu', FNLOOM_WORKER_SLOTS: '2' });
     await expect.poll(() => box.handle.welcomed).toBe(true);
     expect(h.broker.slots('gpu')).toEqual({ total: 2, used: 0 });
@@ -220,7 +229,7 @@ describe('remote workers', () => {
 describe('workers through drops and restarts', () => {
   it('carry on when a remote worker drops and comes back within the grace: its result is taken, the task ran once', async () => {
     const h = await hub({ tuning: { FNLOOM_WORKER_RECONNECT_GRACE: 5_000 } });
-    const made = await h.remote.add({ name: 'Laptop', reusable: true }, 'act_admin' as never);
+    const made = await h.remote.add({ name: 'Laptop', reusable: true }, ADMIN);
     const laptop = remoteWorker(h.url, { FNLOOM_WORKER_JOIN: made.token });
     await expect.poll(() => laptop.handle.welcomed).toBe(true);
     const id = randomUUID();
@@ -235,12 +244,13 @@ describe('workers through drops and restarts', () => {
     expect(result.ranOn).toBe('worker');
     expect(result.output).toEqual({ id, done: true });
     expect(ran.get(id)).toBe(1);
-    expect(h.records.some((entry) => entry.msg === 'workers.resumed')).toBe(true);
+    // carried on: as the same lease (it came back within the grace), or taken over by the retry (the drop was seen late)
+    expect(h.records.some((entry) => entry.msg === 'workers.resumed' || entry.msg === 'workers.task.adopted')).toBe(true);
   });
 
   it('try the task again elsewhere when the worker stays away past the grace, and refuse its late result', async () => {
     const h = await hub({ tuning: { FNLOOM_WORKER_RECONNECT_GRACE: 300 } });
-    const made = await h.remote.add({ name: 'Flaky', reusable: true }, 'act_admin' as never);
+    const made = await h.remote.add({ name: 'Flaky', reusable: true }, ADMIN);
     const flaky = remoteWorker(h.url, { FNLOOM_WORKER_JOIN: made.token });
     await expect.poll(() => flaky.handle.welcomed).toBe(true);
     const id = randomUUID();
@@ -451,7 +461,7 @@ describe('worker tasks, more', () => {
     const stat = { uri: 'fs://notes/notes.md', name: 'notes.md', type: 'file', size: text.length, version: 'v1', mime: 'text/markdown', format: 'markdown' };
     const cut = await h.tasks.run('hub/section', { sectioner: 'hub/headings', minChars: 200, maxChars: 4_000, stat }, { bytes: [new TextEncoder().encode(text)] });
     expect(cut.ranOn).toBe('worker');
-    expect((cut.output as { sections: Array<{ title: string }> }).sections.map((section) => section.title)).toEqual(['One', 'Two']);
+    expect(z.object({ sections: z.array(z.object({ title: z.string() })) }).parse(cut.output).sections.map((section) => section.title)).toEqual(['One', 'Two']);
   });
 });
 

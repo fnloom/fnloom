@@ -63,7 +63,7 @@ export const WorkerSettings = z.object({
   /** The content folder a local worker may read (it was granted it under the permission model). */
   FNLOOM_WORKER_CONTENT: z.string().optional(),
   /** A remote worker: the hub it serves (`https://hub.example:4300`). */
-  FNLOOM_WORKER_HUB: z.string().url().optional(),
+  FNLOOM_WORKER_HUB: z.url().optional(),
   /** A remote worker's proof: a pool token, or a one-time join token. */
   FNLOOM_WORKER_JOIN: z.string().optional(),
   FNLOOM_WORKER_POOL: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/).default('cpu'),
@@ -261,7 +261,7 @@ export function startWorker(settings: WorkerSettings, io: WorkerIo): WorkerHandl
     id, protocol: WORKER_PROTOCOL, version: HUB_INFO.version, pid: process.pid, tasks: [...HUB_TASKS.keys()], memoryMb: memoryMb(), ...counts,
     slots: settings.FNLOOM_WORKER_SLOTS, pools: [settings.FNLOOM_WORKER_POOL], labels: settings.FNLOOM_WORKER_LABELS.split(',').map((label) => label.trim()).filter((label) => label !== ''),
     holding: [...running.keys(), ...held.keys()], ...(contentDir === undefined ? {} : { contentDir }), host: hostname().slice(0, 253), cpus: availableParallelism(),
-    sandboxed: (process as { permission?: unknown }).permission !== undefined && process.execArgv.some((flag) => flag === '--permission' || flag === '--experimental-permission'),
+    sandboxed: 'permission' in process && process.execArgv.some((flag) => flag === '--permission' || flag === '--experimental-permission'),
   });
 
   /** The proof a remote worker answers the challenge with. */
@@ -351,16 +351,18 @@ export function startWorker(settings: WorkerSettings, io: WorkerIo): WorkerHandl
       const token = readWorkerToken(settings.FNLOOM_DATA);
       if (token === undefined) { reconnect(); return; }
       const socket = connect(channelPath);
-      let made: Channel | undefined;
-      made = socketChannel(socket, events(() => made));
+      const holder: { made?: Channel } = {};
+      const made = socketChannel(socket, events(() => holder.made));
+      holder.made = made;
       channel = made;
-      socket.on('connect', () => { void made?.send(hello(undefined)); });
+      socket.on('connect', () => { void made.send(hello(undefined)); });
       return;
     }
     const ca = settings.FNLOOM_WORKER_CA === undefined ? undefined : readFileSync(settings.FNLOOM_WORKER_CA);
     const ws = new WebSocket(workersUrl(remote), { ...(ca === undefined ? {} : { ca }), maxPayload: 1024 * 1024 * 1024, handshakeTimeout: 10_000 });
-    let made: Channel | undefined;
-    made = wsChannel(ws, 'remote', undefined, events(() => made));
+    const holder: { made?: Channel } = {};
+    const made = wsChannel(ws, 'remote', undefined, events(() => holder.made));
+    holder.made = made;
     channel = made;
   }
 

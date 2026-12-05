@@ -13,7 +13,7 @@ export const workerCommand = command({
     positionals: z.tuple([]),
     values: z.object({
       local: z.boolean().optional(),
-      hub: z.string().url('a hub address such as https://hub.example:4300').optional(),
+      hub: z.url('a hub address such as https://hub.example:4300').optional(),
       join: z.string().min(1).optional(),
       pool: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/, 'a pool name such as cpu or gpu').optional(),
       labels: z.string().regex(/^[^,\s]+(,[^,\s]+)*$/, 'a comma list such as gpu,fast').optional(),

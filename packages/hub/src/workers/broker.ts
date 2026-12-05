@@ -620,24 +620,24 @@ export class WorkerBroker {
 
   #newConn(make: (events: ChannelEvents) => Channel, placement: 'local' | 'remote', nonce: string): Conn | undefined {
     const now = this.#o.clock();
-    let conn: Conn | undefined;
+    const made: { conn?: Conn } = {};
     const channel = make({
-      frame: (frame) => { if (conn !== undefined) this.#onFrame(conn, frame); },
-      close: () => { if (conn !== undefined) this.#onClose(conn); },
-      bad: (error) => { this.#o.log.warn('workers.frame.bad', { worker: conn?.name, error: String(error) }); },
+      frame: (frame) => { if (made.conn !== undefined) this.#onFrame(made.conn, frame); },
+      close: () => { if (made.conn !== undefined) this.#onClose(made.conn); },
+      bad: (error) => { this.#o.log.warn('workers.frame.bad', { worker: made.conn?.name, error: String(error) }); },
     });
     if (placement === 'remote' && this.#turnedAway(channel.address)) {
       void channel.send({ type: 'refused', reason: 'too many refused tries from this address: wait a minute' } satisfies HubMessage).finally(() => { channel.close(); });
       return undefined;
     }
-    conn = {
+    const conn: Conn = {
       channel, placement, nonce, id: '', name: '', identity: placement, pid: 0, version: '', tasks: new Set(), pools: new Set(), labels: [], slots: 1, state: 'hello',
       leases: new Map(), stopping: new Map(), holding: new Map(), reserved: 0, contentDir: undefined, host: undefined, cpus: undefined, gpus: [], sandboxed: false,
       done: 0, failed: 0, memoryMb: 0, connectedAt: now, lastSeenAt: now,
     };
+    made.conn = conn;
     this.#conns.add(conn);
-    const made = conn;
-    setTimeout(() => { if (made.state === 'hello' || made.state === 'checking') made.channel.close(); }, HELLO_TIMEOUT).unref();
+    setTimeout(() => { if (conn.state === 'hello' || conn.state === 'checking') conn.channel.close(); }, HELLO_TIMEOUT).unref();
     return conn;
   }
 

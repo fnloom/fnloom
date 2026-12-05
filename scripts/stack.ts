@@ -263,7 +263,7 @@ export function poolSwitch(data: string): { readonly enabled: boolean; readonly 
 }
 
 /** Whether this Node runs TypeScript itself (type stripping: 22.18 and later), which a sandboxed worker needs. */
-export function stripsTypes(versions: NodeJS.ProcessVersions = process.versions, features: object = process.features): boolean {
+export function stripsTypes(versions: { readonly node: string } = process.versions, features: object = process.features): boolean {
   if ('typescript' in features) return features.typescript === 'strip' || features.typescript === 'transform';
   const [major = 0, minor = 0] = versions.node.split('.').map(Number);
   return major > 22 || (major === 22 && minor >= 18);

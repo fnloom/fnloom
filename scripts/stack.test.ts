@@ -65,8 +65,8 @@ describe('the local workers the stack keeps', () => {
     expect(flags).toContain(`--allow-fs-read=${resolve(root, 'data', 'files', 'content')}`);
     expect(flags.some((flag) => flag.startsWith('--allow-fs-write') || flag.startsWith('--allow-child-process') || flag.startsWith('--allow-worker'))).toBe(false);
     expect(workerSandbox(root, [], [join(root, 'home')])).toContain(`--allow-fs-write=${resolve(root, 'home')}`);
-    expect(stripsTypes({ node: '22.20.0' } as NodeJS.ProcessVersions, {})).toBe(true);
-    expect(stripsTypes({ node: '22.11.0' } as NodeJS.ProcessVersions, {})).toBe(false);
+    expect(stripsTypes({ node: '22.20.0' }, {})).toBe(true);
+    expect(stripsTypes({ node: '22.11.0' }, {})).toBe(false);
   });
 
   it('gives a worker only what Node.js and the system need, none of the launcher settings', () => {

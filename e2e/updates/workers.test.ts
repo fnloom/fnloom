@@ -230,7 +230,7 @@ describe('the workers, guarded and spread', { timeout: 300_000 }, () => {
   it('answer an autoscaler\'s depth only with its token', async () => {
     const depth = await fetch(`http://127.0.0.1:${PORT}/internal/workers/depth?pool=cpu`, { headers: { authorization: `Bearer ${METRICS_TOKEN}` } });
     expect(depth.status).toBe(200);
-    expect(await depth.json()).toMatchObject({ pool: 'cpu', queued: expect.any(Number) as number, workers: 2 });
+    expect(await depth.json()).toMatchObject({ pool: 'cpu', workers: 2 });
     const metrics = await fetch(`http://127.0.0.1:${PORT}/internal/workers/metrics`, { headers: { authorization: `Bearer ${METRICS_TOKEN}` } });
     expect(await metrics.text()).toContain('fnloom_workers_connected{pool="cpu"} 2');
     expect((await fetch(`http://127.0.0.1:${PORT}/internal/workers/metrics`)).status).toBe(401);

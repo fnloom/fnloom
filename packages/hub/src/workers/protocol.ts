@@ -333,7 +333,7 @@ export function wsChannel(ws: WebSocket, kind: 'local' | 'remote', address: stri
         resolve(false);
         return;
       }
-      ws.send(frame, { binary: true }, (error) => { resolve(error === undefined || error === null); });
+      ws.send(frame, { binary: true }, (error) => { resolve(!(error instanceof Error)); });
     }),
     close: () => { ws.terminate(); },
     get closed() { return ws.readyState === ws.CLOSED || ws.readyState === ws.CLOSING; },

@@ -14,7 +14,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import {
-  WORKERS_DEFAULT, WORKERS_OPTION, WorkersSetting, type ActorId, type WorkerPoolView, type WorkersView,
+  RunId, WORKERS_DEFAULT, WORKERS_OPTION, WorkersSetting, type ActorId, type WorkerPoolView, type WorkersView,
 } from '@fnloom/core';
 import type { ModuleFactory } from '../boot/index.ts';
 import { HUB_INFO } from '../boot/info.ts';
@@ -24,8 +24,9 @@ import { CPU_POOL, WorkerBroker } from './broker.ts';
 import { DEAD_QUEUE, HubTasks, WORKER_QUEUE } from './hub-tasks.ts';
 import type { WorkersServices } from './index.ts';
 import { LeaseTokens, leaseSecret } from './leases.ts';
+import { HashOutput } from './tasks.ts';
 import { ensureWorkerToken, poolFile, workerChannel } from './paths.ts';
-import { parsePoolTokens, readPoolTokenDir, RemoteWorkers, workersUpgrade, WORKERS_PATH } from './remote.ts';
+import { hubOptionsRemoteStore, parsePoolTokens, readPoolTokenDir, RemoteWorkers, workersUpgrade, WORKERS_PATH } from './remote.ts';
 
 /** How often the admin's switch is read again (another hub on the same data may have changed it). */
 export const WORKERS_OPTION_EVERY = 5_000;
@@ -90,30 +91,31 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
     return [...fromSetting, ...fromDir.tokens];
   };
   const remote: RemoteWorkers = new RemoteWorkers({
-    store: hub.store, clock: () => hub.clock(), log, poolTokens, hubUrl: settings.hubEnv.FNLOOM_URL,
+    store: hubOptionsRemoteStore(hub.store), clock: () => hub.clock(), log, poolTokens, hubUrl: settings.hubEnv.FNLOOM_URL,
     broker: (): WorkerBroker | undefined => broker,
   });
-  let tasks: HubTasks | undefined;
+  const holder: { tasks?: HubTasks } = {};
   const broker: WorkerBroker | undefined = tuning.FNLOOM_WORKERS === 'off' ? undefined : new WorkerBroker({
     log, clock: () => hub.clock(), token: ensureWorkerToken(data), version: HUB_INFO.version, grace: tuning.FNLOOM_WORKER_CANCEL_GRACE,
     leases: () => leases, load: (hash) => contentBytes(hub.api.content, hash), contentDir,
     remote: tuning.FNLOOM_WORKERS_REMOTE === 'on' ? remote : undefined, reconnectGrace: tuning.FNLOOM_WORKER_RECONNECT_GRACE,
     // after a restart its workers come back within a couple of seconds, some still running a task: wait for them
     startupWait: tuning.FNLOOM_WORKERS_LOCAL > 0 ? STARTUP_WAIT : 0,
-    onOrphan: (item, result) => tasks?.keepOrphan(item, result) ?? Promise.resolve(false),
+    onOrphan: (item, result) => holder.tasks?.keepOrphan(item, result) ?? Promise.resolve(false),
   });
   let setting: { value: WorkersSetting; setBy?: ActorId; updatedAt?: number } = { value: WORKERS_DEFAULT };
   const loop = new LoopWatch({ log, clock: () => hub.clock(), threshold: tuning.FNLOOM_LOOP_HELD });
   const paused = (pool: string): boolean => setting.value.paused?.includes(pool) ?? false;
-  tasks = new HubTasks({
+  const tasks = new HubTasks({
     ports: { queue: ports.queue(WORKER_QUEUE), store: ports.work.store, pubsub: ports.work.pubsub },
     content: { put: (bytes, mime) => hub.api.content.put(bytes, mime), bytes: (hash) => contentBytes(hub.api.content, hash) },
     broker, settings: { ...tuning, poll: settings.executionEnv.FNLOOM_QUEUE_POLL }, enabled: () => setting.value.enabled, paused, log,
     boot: hubHost?.boot ?? 'this-hub', ...(hubHost === undefined ? {} : { alive: (boot: string) => hubHost.alive(boot) }),
     ...(contentDir === undefined ? {} : { contentPath: (hash: string) => (/^[0-9a-f]{64}$/.test(hash) ? join(contentDir, hash) : undefined) }),
     dead: ports.queue(DEAD_QUEUE),
-    runProgress: (run, report) => { void hub.execution.runs.progress(run as Parameters<typeof hub.execution.runs.progress>[0], report).catch(() => undefined); },
+    runProgress: (run, report) => { void hub.execution.runs.progress(RunId.parse(run), report).catch(() => undefined); },
   });
+  holder.tasks = tasks;
   const hubTasks = tasks;
   /** The switch as it was last applied (the local pool parked when it went off). */
   let applied: boolean | undefined;
@@ -192,7 +194,7 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
     },
   };
   /** Model calls waiting per model (the `model:` tag on the model-call queue), for model-server pools. */
-  const modelDepth = (): Promise<Readonly<Record<string, number>>> => Promise.resolve({});
+  const modelDepth = (): Promise<Readonly<Record<string, number>>> => hub.execution.pools.queueDepth();
   /** Ends the wait for the local channel when the hub stops. */
   const listening = new AbortController();
   let stopCancels: (() => void) | undefined;
@@ -219,8 +221,8 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
       if (bytes.length < tuning.FNLOOM_WORKER_HASH_MIN) return undefined;
       if (!setting.value.enabled || broker === undefined) return undefined;
       const done = await hubTasks.direct('hub/hash', {}, [bytes]);
-      const hash = (done.output as { hash?: unknown }).hash;
-      return typeof hash === 'string' ? hash : undefined;
+      const parsed = HashOutput.safeParse(done.output);
+      return parsed.success ? parsed.data.hash : undefined;
     },
   };
   return {

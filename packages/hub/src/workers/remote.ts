@@ -84,9 +84,27 @@ function sameHash(a: string, b: string): boolean {
   return x.length === y.length && x.length > 0 && timingSafeEqual(x, y);
 }
 
+/** Where the remote workers' tokens and keys are kept. */
+export interface RemoteStore {
+  load(): Promise<WorkerRemotes | undefined>;
+  save(value: WorkerRemotes, by: ActorId, at: number): Promise<void>;
+}
+
+/** The remote workers' rows in the hub's options (the `workerRemotes` row). */
+export function hubOptionsRemoteStore(store: Pick<HubStore, 'table'>): RemoteStore {
+  return {
+    load: async () => {
+      const row = await store.table('hubOptions').get(WORKER_REMOTES_OPTION);
+      return row?.key === WORKER_REMOTES_OPTION ? WorkerRemotes.parse(row.value) : undefined;
+    },
+    save: async (value, by, at) => { await store.table('hubOptions').put({ key: WORKER_REMOTES_OPTION, value, setBy: by, updatedAt: at }); },
+  };
+}
+
 /** What the remote workers' keeper needs. */
 export interface RemoteWorkersOptions {
-  readonly store: Pick<HubStore, 'table'>;
+  /** Where the tokens and joined workers are kept (the `workerRemotes` hub option). */
+  readonly store: RemoteStore;
   readonly clock: () => number;
   readonly log: Pick<Logger, 'info' | 'warn'>;
   /** Pool tokens the hub was started with. */
@@ -108,12 +126,11 @@ export class RemoteWorkers implements RemoteGate {
   }
 
   async #load(): Promise<WorkerRemotes> {
-    const row = await this.#o.store.table('hubOptions').get(WORKER_REMOTES_OPTION);
-    return row?.key === WORKER_REMOTES_OPTION ? WorkerRemotes.parse(row.value) : { tokens: [], workers: [] };
+    return (await this.#o.store.load()) ?? { tokens: [], workers: [] };
   }
 
   async #save(value: WorkerRemotes, by: ActorId): Promise<void> {
-    await this.#o.store.table('hubOptions').put({ key: WORKER_REMOTES_OPTION, value, setBy: by, updatedAt: this.#o.clock() });
+    await this.#o.store.save(value, by, this.#o.clock());
   }
 
   /** The pool tokens the hub was started with (or reads from its tokens folder). */
@@ -133,7 +150,7 @@ export class RemoteWorkers implements RemoteGate {
     if (auth.kind === 'key') {
       const joined = remotes.workers.find((one) => one.key === auth.key && one.revokedAt === undefined);
       if (joined === undefined) return { refused: 'unknown key: this worker was removed or never joined; join again with a new token' };
-      let ok = false;
+      let ok: boolean;
       try {
         ok = verify(null, Buffer.from(nonce), createPublicKey({ key: Buffer.from(joined.key, 'base64'), format: 'der', type: 'spki' }), Buffer.from(auth.signature, 'base64'));
       } catch {

@@ -39,6 +39,9 @@ import type { WorkersTuning } from './env.ts';
 import type { Blob } from './protocol.ts';
 import { HUB_TASKS, TaskRefused, type HubTaskName } from './tasks.ts';
 
+/** A task only a test registers (`registerTask`). */
+export type TestTaskName = `test/${string}`;
+
 /** The named queue the hub's CPU tasks wait on. */
 export const WORKER_QUEUE = 'worker.cpu';
 /** The named queue dead letters are kept on (nothing leases from it: it is a list an admin reads). */
@@ -228,7 +231,7 @@ export class HubTasks {
   }
 
   /** Run a task: on a worker when one answers, else in the hub. Rejects with `TaskFailed` when it can't be done. */
-  async run(task: HubTaskName, input: Json, request: TaskRequest = {}): Promise<TaskResult> {
+  async run(task: HubTaskName | TestTaskName, input: Json, request: TaskRequest = {}): Promise<TaskResult> {
     const { settings } = this.#o;
     const size = request.size ?? (request.bytes ?? []).reduce((sum, bytes) => sum + bytes.length, 0);
     const pool = request.pool ?? CPU_POOL;
@@ -371,8 +374,8 @@ export class HubTasks {
     const { job } = parsed.data;
     if (job.hashes === undefined) throw new TaskFailed('This task can\'t be tried again: its input was only in the memory of the hub that asked for it.', 'Gone');
     await dead.remove({ tags: [`dead:${id}`] });
-    const fresh: TaskJob = { ...job, boot: this.#o.boot, interactive: false };
-    delete (fresh as { stash?: string }).stash;
+    const { stash: _stash, listen: _listen, ...rest } = job;
+    const fresh: TaskJob = { ...rest, boot: this.#o.boot, interactive: false };
     const handle = this.#work.enqueue(this.#def(fresh), { priority: job.priority ?? priorityRank('background'), tags: job.tags ?? [`task:${job.task}`, 'kind:cpu', `pool:${job.pool ?? CPU_POOL}`] });
     void handle.result().catch(() => undefined);
     this.#o.log.info('workers.dead.retried', { id, task: job.task });
@@ -500,7 +503,7 @@ export class HubTasks {
         }
       } else {
         this.#counts.onWorkers += 1;
-        if ((made as { resumed?: boolean }).resumed === true) this.#counts.resumed += 1;
+        if ('resumed' in made && made.resumed === true) this.#counts.resumed += 1;
       }
       this.#lost.delete(ctx.id);
       return ctx.result<JobValue>(await this.#settle(job, made, ranOn));

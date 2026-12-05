@@ -19,6 +19,9 @@ import { createHash } from 'node:crypto';
 import { CONVERTED_VERSION_MIME, ConvertedVersion, FormKind, ResourceStat, type Json } from '@fnloom/core';
 import { versionText } from '@aeye/resources/versions';
 import { z } from 'zod';
+
+/** A value checked as JSON (what a task's output is). */
+const JsonValue = z.json();
 import { HUB_INFO } from '../boot/info.ts';
 import { unzip, zip, ZipError } from '../link/package/zip.ts';
 import { RegistryConverters } from '../resources/converters.ts';
@@ -203,12 +206,18 @@ const sectionTask: WorkerTaskDef = {
       text: new TextDecoder().decode(text), stat: parsed.stat, ...(parsed.form === undefined ? {} : { form: parsed.form }),
       ...(version === undefined ? {} : { version: ConvertedVersion.parse(JSON.parse(new TextDecoder().decode(version))) }),
     });
-    return Promise.resolve({ output: { sections } as unknown as Json, blobs: [] });
+    return Promise.resolve({ output: JsonValue.parse({ sections }), blobs: [] });
   },
 };
 
-/** Every hub task, by name. */
-export const HUB_TASKS: ReadonlyMap<string, WorkerTaskDef> = new Map([convertTask, picturesTask, zipTask, unzipTask, hashTask, sectionTask].map((task) => [task.name, task]));
+/** Every hub task, by name (and those a test registers). */
+const TASKS = new Map([convertTask, picturesTask, zipTask, unzipTask, hashTask, sectionTask].map((task) => [task.name, task]));
+export const HUB_TASKS: ReadonlyMap<string, WorkerTaskDef> = TASKS;
+
+/** Register a task under `test/<name>` (tests: a slow task, one that fails), in the table workers read too. */
+export function registerTask(def: WorkerTaskDef & { readonly name: `test/${string}` }): void {
+  TASKS.set(def.name, def);
+}
 
 /** A hub task's name. */
 export type HubTaskName = 'hub/convert' | 'hub/pdf-pictures' | 'hub/zip' | 'hub/unzip' | 'hub/hash' | 'hub/section';

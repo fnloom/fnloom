@@ -92,7 +92,7 @@ export async function runWorkerCommand(options: WorkerCommandOptions): Promise<n
   const data = options.hub === undefined ? env['FNLOOM_DATA'] ?? '' : '';
   const loader = flags.length === 0 ? ['--import', 'tsx/esm'] : [];
   const start = (): Child => runComponent('worker', [...flags, ...loader, entry, 'worker'], {
-    cwd: ROOT, env, bare: true, output: (_name, line, stream) => { (stream === 'err' ? out.warn : out.line)(line); },
+    cwd: ROOT, env, bare: true, output: (_name, line, stream) => { if (stream === 'err') out.warn(line); else out.line(line); },
   });
   out.line(options.hub === undefined ? `Working for the hub on this machine (data in ${data}).` : `Working for ${options.hub}${options.pool === undefined ? '' : ` in the ${options.pool} pool`}.`);
   const kept = keepWorker(start, {
