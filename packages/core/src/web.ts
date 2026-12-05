@@ -19,7 +19,7 @@ import { HttpsView } from './https.ts';
 import { UpdateNotesQuery, UpdateNotesView, UpdateSettings, UpdatesView, UpdateStatus } from './update-control.ts';
 import { CapabilitiesView, ExtensionView } from './capabilities.ts';
 import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
-import { MarketplaceInstallRequest, MarketplaceSearchView } from './marketplace.ts';
+import { MarketplaceInstallRequest, MarketplaceReview, MarketplaceReviewRequest, MarketplaceSearchView } from './marketplace.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
 import { RemoteWorkerId, WorkerPoolName, WorkerTokenId, WorkerTokenInput, WorkerTokenMade, WorkersSetting, WorkersView } from './workers.ts';
 import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, ContentRef } from './resources.ts';
@@ -1568,7 +1568,19 @@ export const marketplaceSlice = spec({
       response: MarketplaceSearchView,
       ws: 'marketplaceSearch',
     },
-    /** Download, check and install a listing (or upgrade the installed instance to its newer version). */
+    /**
+     * Download and check a listing, and say what installing it would do (its contract and changes, what it asks for,
+     * the scan of its code, the instance it would replace), for the admin to confirm before it installs.
+     */
+    marketplaceReview: {
+      body: MarketplaceReviewRequest,
+      response: MarketplaceReview,
+      ws: 'marketplaceReview',
+    },
+    /**
+     * Install a reviewed listing (or upgrade the installed instance to its newer version): a package installs only as
+     * the bytes reviewed (`sha256`), and over a paired instance only with `replace`.
+     */
     marketplaceInstall: {
       body: MarketplaceInstallRequest,
       response: z.object({ system: SystemName, instance: InstanceName, version: z.string() }),

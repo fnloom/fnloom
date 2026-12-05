@@ -21,20 +21,38 @@ export const SemVer = z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[
 export type SemVer = z.infer<typeof SemVer>;
 
 /** File names Windows keeps for devices (with any extension); neither Windows nor git can hold a file named so. */
-const RESERVED_FILE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+const RESERVED_FILE = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\s*(?:\..*)?$/i;
 
-/** Whether one part of a package path is a plain file or folder name. */
-const plainPart = (part: string): boolean => part !== '' && part !== '.' && part !== '..' && !RESERVED_FILE.test(part);
+/** Characters Windows forbids in a file name, and control characters. */
+// eslint-disable-next-line no-control-regex
+const FORBIDDEN_CHARS = /[<>:"|?*\\\u0000-\u001f]/;
 
 /**
- * A path inside a package: relative, forward slashes, no empty, `.` or `..` part, no drive or stream colon, and no
- * name Windows reserves, so it never leaves the folder and unpacks the same everywhere.
+ * Whether one part of a package path is a plain file or folder name: not empty, `.` or `..`, no character Windows
+ * forbids, no name it reserves, and not ending in a dot or space (Windows drops those, so `main.js.` would land on
+ * `main.js`).
+ */
+const plainPart = (part: string): boolean => part !== '' && part !== '.' && part !== '..' && !FORBIDDEN_CHARS.test(part)
+  && !RESERVED_FILE.test(part) && !/[. ]$/.test(part);
+
+/**
+ * A path inside a package: relative, forward slashes, no empty, `.` or `..` part, no drive or stream colon, no
+ * character or name Windows forbids, and no part ending in a dot or space, so it never leaves the folder and unpacks
+ * the same everywhere.
  */
 export const PackagePath = z.string().min(1).refine(
-  (path) => !path.includes('\\') && !path.includes(':') && path.split('/').every(plainPart),
+  (path) => path.split('/').every(plainPart),
   'A package path is relative, uses forward slashes and stays inside the package.',
 );
 export type PackagePath = z.infer<typeof PackagePath>;
+
+/**
+ * The file a package path lands on where names don't tell case apart and drop trailing dots and spaces (Windows,
+ * macOS): two paths with the same key would write the same file, so a package holds only one of them.
+ */
+export function packagePathKey(path: string): string {
+  return path.split('/').map((part) => part.replace(/[. ]+$/, '').toLowerCase()).join('/');
+}
 
 /** The extra Node permissions a system asks for in `system.json`. */
 export const SystemPermissions = z.object({ childProcess: z.boolean(), workers: z.boolean() });

@@ -14816,7 +14816,8 @@ The public marketplace lists systems people publish and hubs install from its **
    path inside the folder, the manifest, every file's hash), its size (20 MB zipped at most), a description of at
    least ten characters, known categories and the icon. It notes what the listing lacks (a title, categories, a
    homepage, a README). Nothing is sent.
-3. `harness system publish <dir> --token <token>` (or `FNLOOM_MARKETPLACE_TOKEN`) sends it. The first publisher of a
+3. `harness system publish <dir>` sends it, with your publisher token in `FNLOOM_MARKETPLACE_TOKEN` (`--token` works
+   too but warns: a command line shows in the process list and your shell history). The first publisher of a
    name owns it; each version is published once and never replaced, so publish a newer version to change anything.
 
 The marketplace checks the package again, scans it for secrets left in it, and signs it: an Ed25519 signature over the
@@ -14839,7 +14840,7 @@ Every command, read from the CLI itself:
 | `harness system build [dir] [--skip-typecheck] [--hub <url>] [--token <token>]` | Typecheck a system, check its name and context, and bundle its server and client into dist/. |
 | `harness test [dir] [--previews] [--json] [--filter <text>]` | Run a system's own tests (the SDK test kit); --previews also shoots its components into a gallery. |
 | `harness system pack [dir] [--out <file>] [--skip-typecheck]` | Build if needed, then zip dist/ with every file hashed into a package the hub installs. |
-| `harness system publish [dir] [--dry-run] [--token <publisher token>] [--skip-typecheck]` | Pack a system and publish it to the public marketplace (--dry-run: only check it). |
+| `harness system publish [dir] [--dry-run] [--skip-typecheck] (the publisher token in FNLOOM_MARKETPLACE_TOKEN)` | Pack a system and publish it to the public marketplace (--dry-run: only check it). |
 | `harness system install <zip \| folder \| premade-name \| npm-spec> [--config <file.json>] [--instance <name>] [--data <export.zip>] [--no-start] [--wait <ms>] [--store system\|hub\|external [--store-engine postgres\|sqlserver --store-url-env <VAR> \| --store-url <url> --store-schema <schema>]]` | Install a package zip, a folder, a premade system by name or an npm package on a hub, which pairs, configures and starts it. |
 | `harness system export-data <system> [--instance <name>] [--out <file>] [--with-secrets --yes]` | Download an installed instance’s data folder as a zip (its config too, with --with-secrets --yes). |
 | `harness system list` | List the hub’s systems and their instances. |

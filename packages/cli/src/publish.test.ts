@@ -62,6 +62,13 @@ describe('system publish', () => {
     expect(io.lines.at(-1)).toBe('published notes 1.2.0: listed');
   });
 
+  it('takes --token only with a warning that it shows in the process list', async () => {
+    const { io, requests } = ioWith(MANIFEST, {}, () => Response.json({ name: 'notes', version: '1.2.0', status: 'listed', sha256: 'a'.repeat(64), problems: [] }));
+    expect(await runCli(['system', 'publish', 'notes', '--token', 'fmp_typed'], io)).toBe(0);
+    expect(io.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/--token shows in the process list.*FNLOOM_MARKETPLACE_TOKEN/)]));
+    expect(requests.at(0)?.headers.get('authorization')).toBe('Bearer fmp_typed');
+  });
+
   it('says why the marketplace refused it', async () => {
     const { io } = ioWith(MANIFEST, { FNLOOM_MARKETPLACE_TOKEN: 'fmp_x' }, () => Response.json({ error: 'notes 1.2.0 is already published', problems: ['publish a newer version'] }, { status: 409 }));
     expect(await runCli(['system', 'publish', 'notes'], io)).toBe(1);

@@ -1,10 +1,11 @@
 /**
- * Browse systems: what the page lists and how a listing installs. A listing installs only after its bytes check out:
+ * Browse systems: what the page lists, the review an admin sees before a listing installs, and how it installs. A
+ * listing's bytes are checked before anything else reads them:
  *
- * - `package`: downloaded through its source (at most `maxDownload` bytes, and exactly the listed size), its SHA-256
- *   must be the listed one, and one of the source's keys must have signed its name, version, SHA-256 and size
- *   (`verifyPackage`). Its `system.json` must then name the same system and version, so a signature for one package
- *   can't install another.
+ * - `package`: downloaded through its source (at most `maxDownload` bytes, and exactly the listed size, following at
+ *   most `MAX_REDIRECTS` redirects and only to https), its SHA-256 must be the listed one, and one of the source's
+ *   keys must have signed its name, version, SHA-256 and size (`verifyPackage`). Its `system.json` must then name the
+ *   same system and version, so a signature for one package can't install another.
  * - `bundled`: the bytes its source hands over (a company's private marketplace) must match the listed SHA-256, and
  *   name the same system.
  * - `license`: a paid system an installed extension package carries. Locked without its capability; with it, it
@@ -12,21 +13,38 @@
  *   `{ carried }`, which checks the capability again), the same install the Browse systems page calls.
  * - `npm` / `git`: nobody packaged or signed it: the page shows how to install it from the command line instead.
  *
- * Every package then goes through the hub's own install (`Packages.installZip`): paths inside the folder, the manifest,
- * the link protocol and every file's hash. Installing over an installed instance upgrades it when the version is newer.
+ * Nothing installs unseen: `review` checks the package and says what installing it would do, as an install approval
+ * card does (what it is and where it came from, what it asks to do, what its contract adds over the one the hub has,
+ * the scan of every script in it, and the paired instance it would take over); `install` then takes only the bytes
+ * reviewed (their SHA-256) and takes over a paired instance the hub doesn't run only when asked to (`replace`), as
+ * `checkedInstall` does for an install card. Every package then goes through the hub's own install
+ * (`Packages.installZip`): paths inside the folder, the manifest, the link protocol and every file's hash. Installing
+ * over an instance the hub runs upgrades it when the version is newer. Once paired, its contract still waits for an
+ * admin's review before it goes live (`lifecycle.ts`).
  */
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
-  MAIN_INSTANCE, sha256Of, verifyPackage, type ActorId, type ContentRef, type InstanceName, type InstanceRef, type MarketplaceInstallRequest,
-  type MarketplaceListingView, type MarketplaceSearchView, type SystemName,
+  MAIN_INSTANCE, Manifest, instanceLabel, sha256Of, verifyPackage, type ActorId, type ApprovalPreview, type ContentRef, type InstanceName, type InstanceRecord,
+  type InstanceRef, type MarketplaceInstallRequest, type MarketplaceListingView, type MarketplaceReview, type MarketplaceReviewRequest, type MarketplaceSearchView,
+  type PreviewPart, type QualifiedName, type ScanReport, type SystemName, type SystemPackageManifest,
 } from '@fnloom/core';
+import { pairedInstance } from '../link/install.ts';
+import { contractChanges } from '../link/lifecycle.ts';
 import { newer } from '../link/packages.ts';
-import { PackageError, readPackage, unzip, ZipError } from '../link/package/index.ts';
-import type { Marketplace, MarketplaceSource, SourcedListing } from './index.ts';
+import { PackageError, parseJson, readPackage, unzip, ZipError, type ZipEntry } from '../link/package/index.ts';
+import { reviewSummary } from '../link/review-summary.ts';
+import { findListing, readCapped, type Marketplace, type MarketplaceSource, type SourcedListing } from './index.ts';
+import { scanScripts } from './scan.ts';
 
 /** The largest package the hub downloads from a marketplace: 50 MB. */
 export const MAX_MARKETPLACE_DOWNLOAD = 50 * 1024 * 1024;
+
+/** The most redirects a package download follows. */
+export const MAX_REDIRECTS = 3;
+
+/** Where a built package keeps its contract (`CONTRACT_FILE` in @fnloom/build). */
+const CONTRACT_FILE = 'contract.json';
 
 /** What the installer needs from the hub. */
 export interface MarketplaceInstallerDeps {
@@ -38,6 +56,12 @@ export interface MarketplaceInstallerDeps {
   readonly installCarried: (input: { system: SystemName; instance?: InstanceName; by: ActorId }) => Promise<{ name: SystemName; version: string }>;
   /** The version installed as an instance, when it is. */
   readonly installedVersion: (ref: InstanceRef) => Promise<string | undefined>;
+  /** An instance's row, for the paired instance an install would take over. None: nothing is taken over. */
+  readonly instance?: (ref: InstanceRef) => Promise<InstanceRecord | undefined>;
+  /** A system's contract as the hub has it now, for what a package's contract changes. */
+  readonly manifest?: (system: SystemName) => Promise<Manifest | undefined>;
+  /** The hub's agents, so the review says what a new injection reaches. */
+  readonly agents?: () => Promise<QualifiedName[]>;
   readonly log: Logger;
   /** The most a package may unpack to (`FNLOOM_PACKAGE_MAX`). */
   readonly maxUnpacked: number;
@@ -57,28 +81,50 @@ export function commandLine(listing: SourcedListing): string | undefined {
   return undefined;
 }
 
-/** Read a response body, refused once it passes `limit` bytes. */
-async function readCapped(response: Response, limit: number): Promise<Uint8Array> {
-  const declared = Number(response.headers.get('content-length') ?? Number.NaN);
-  if (Number.isFinite(declared) && declared > limit) throw reject(422, 'PACKAGE_TOO_BIG', `the package is ${String(declared)} bytes; the most this hub downloads is ${String(limit)}`);
-  if (response.body === null) return new Uint8Array(0);
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  const reader = response.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel().catch(() => undefined);
-      throw reject(422, 'PACKAGE_TOO_BIG', `the package is over ${String(limit)} bytes, the most this hub downloads`);
+/**
+ * GET a package, following at most `MAX_REDIRECTS` redirects, each only to an https address (a redirect can't send
+ * the download to a plain-http or other-scheme host). The hash and signature checks still decide what installs.
+ */
+export async function fetchPackage(get: typeof fetch, url: string, signal?: AbortSignal): Promise<Response> {
+  let at = url;
+  for (let hop = 0; ; hop += 1) {
+    const response = await get(at, { ...(signal === undefined ? {} : { signal }), redirect: 'manual' });
+    if (response.status < 300 || response.status >= 400 || response.status === 304) return response;
+    const location = response.headers.get('location');
+    await response.body?.cancel().catch(() => undefined);
+    if (location === null) throw reject(502, 'DOWNLOAD_FAILED', `the package download answered ${String(response.status)} without saying where`);
+    if (hop >= MAX_REDIRECTS) throw reject(502, 'DOWNLOAD_FAILED', `the package download redirected more than ${String(MAX_REDIRECTS)} times`);
+    let next: URL;
+    try {
+      next = new URL(location, at);
+    } catch {
+      throw reject(502, 'DOWNLOAD_FAILED', 'the package download redirected to an address that doesn’t read');
     }
-    chunks.push(value);
+    if (next.protocol !== 'https:') throw reject(502, 'DOWNLOAD_FAILED', `the package download redirected to ${next.protocol.replace(/:$/, '')}, not https`);
+    at = next.toString();
   }
-  return new Uint8Array(Buffer.concat(chunks));
 }
 
-/** The Browse systems page's search and install. */
+/** A checked package: its manifest, its files, its SHA-256 and the zip. */
+interface CheckedListing {
+  readonly bytes: Uint8Array;
+  readonly sha256: string;
+  readonly manifest: SystemPackageManifest;
+  readonly files: readonly ZipEntry[];
+}
+
+/** The scan report, a line each, for the review: built-ins imported, dynamic code, web hosts, the size. */
+export function scanLines(scan: ScanReport): string[] {
+  const kb = Math.max(1, Math.round(scan.size / 1024));
+  return [
+    scan.builtins.length === 0 ? 'Imports no Node built-ins.' : `Node built-ins: ${scan.builtins.join(', ')}.`,
+    scan.concerns.length === 0 ? 'No dynamic imports or requires, eval or new Function.' : scan.concerns.length === 1 ? '1 line of concern (below).' : `${String(scan.concerns.length)} lines of concern (below).`,
+    scan.hosts.length === 0 ? 'Names no web hosts.' : `Web hosts it names: ${scan.hosts.join(', ')}.`,
+    `Code: ${String(kb)} KB.`,
+  ];
+}
+
+/** The Browse systems page's search, review and install. */
 export class MarketplaceInstaller {
   readonly #deps: MarketplaceInstallerDeps;
 
@@ -106,37 +152,140 @@ export class MarketplaceInstaller {
     return { listings, sources: marketplace.sources().map((one) => ({ name: one.name, capability: one.capability })), problems: [...found.problems] };
   }
 
-  /** Install a listing (as `main` unless named), checked as the module comment says. */
-  async install(request: MarketplaceInstallRequest, by: ActorId, signal?: AbortSignal): Promise<{ system: SystemName; instance: InstanceName; version: string }> {
-    const { marketplace, log } = this.#deps;
-    const source = marketplace.source(request.source);
-    if (source === undefined) throw reject(404, 'NO_SOURCE', `there is no marketplace source named ${request.source} on this hub`);
-    const listing = await this.#find(source, request.name, signal);
-    if (listing.capability !== undefined && !marketplace.has(listing.capability)) {
-      const edition = listing.edition === 'enterprise' ? 'fnloom Enterprise' : 'fnloom Pro';
-      throw reject(403, 'LOCKED', `${listing.title ?? listing.name} comes with ${edition}: enter a license in Settings › License to install it`);
+  /** What installing a listing would do, for the admin to confirm (see the module comment). Installs nothing. */
+  async review(request: MarketplaceReviewRequest, signal?: AbortSignal): Promise<MarketplaceReview> {
+    const { source, listing } = await this.#listing(request, signal);
+    const instance = request.instance ?? MAIN_INSTANCE;
+    const ref: InstanceRef = { system: listing.name, instance };
+    const label = listing.title ?? listing.name;
+    if (listing.install.type === 'license') {
+      const version = listing.version ?? '';
+      const text = `${listing.description} It comes with your ${listing.edition === 'enterprise' ? 'fnloom Enterprise' : 'fnloom Pro'} license: the hub installs the copy your extension package carries.`;
+      return { source: source.name, name: listing.name, instance, version, preview: { title: `Install ${label} ${version}`.trim(), parts: [{ type: 'text', text }], irreversible: false } };
     }
+    const checked = await this.#checkedListing(source, listing, signal);
+    const { manifest } = checked;
+    const installed = await this.#deps.installedVersion(ref);
+    if (installed !== undefined && !newer(manifest.version, installed)) {
+      throw reject(409, 'ALREADY_INSTALLED', `${instanceLabel(ref)} already runs ${installed}; it installs over it only with a newer version`);
+    }
+    const paired = installed === undefined ? await this.#paired(ref) : undefined;
+    const contract = this.#contract(checked.files, manifest.name);
+    const before = contract === undefined ? undefined : await this.#deps.manifest?.(manifest.name);
+    const summary = contract === undefined ? undefined : reviewSummary(contractChanges(before, contract), (await this.#deps.agents?.()) ?? []);
+    const scan = scanScripts(checked.files);
+    const title = paired !== undefined ? `Replace ${instanceLabel(ref)} ${paired.version} with ${label} ${manifest.version}`
+      : installed !== undefined ? `Update ${label} ${installed} → ${manifest.version}` : `Install ${label} ${manifest.version}`;
+    const preview: ApprovalPreview = {
+      title,
+      parts: this.#parts(listing, checked, contract, scan, paired, ref),
+      irreversible: false,
+      checks: { scan },
+      ...(summary === undefined ? {} : { summary }),
+    };
+    return {
+      source: source.name, name: listing.name, instance, version: manifest.version, sha256: checked.sha256,
+      ...(paired === undefined ? {} : { replaces: { version: paired.version, status: paired.status } }), preview,
+    };
+  }
+
+  /** Install a reviewed listing (as `main` unless named), checked as the module comment says. */
+  async install(request: MarketplaceInstallRequest, by: ActorId, signal?: AbortSignal): Promise<{ system: SystemName; instance: InstanceName; version: string }> {
+    const { log } = this.#deps;
+    const { source, listing } = await this.#listing(request, signal);
     if (listing.install.type === 'license') {
       const carried = await this.#deps.installCarried({ system: listing.name, ...(request.instance === undefined ? {} : { instance: request.instance }), by });
       const instance = request.instance ?? MAIN_INSTANCE;
       log.info('marketplace.installed', { source: source.name, system: carried.name, instance, version: carried.version, by });
       return { system: carried.name, instance, version: carried.version };
     }
-    const bytes = await this.#bytes(source, listing, signal);
-    const version = this.#sameSystem(bytes, listing);
-    const zip = await this.#deps.put(bytes, 'application/zip');
-    const ref = await this.#deps.installZip({ zip, ...(request.instance === undefined ? {} : { instance: request.instance }), by });
-    log.info('marketplace.installed', { source: source.name, system: ref.system, instance: ref.instance, version, by });
-    return { system: ref.system, instance: ref.instance, version };
+    if (request.sha256 === undefined) throw reject(409, 'REVIEW_FIRST', `review ${listing.name} before it installs: the install names the package reviewed`);
+    const checked = await this.#checkedListing(source, listing, signal);
+    if (checked.sha256 !== request.sha256) {
+      throw reject(409, 'LISTING_CHANGED', `${source.name} now lists another package for ${listing.name} than the one reviewed: review it again`);
+    }
+    const ref: InstanceRef = { system: checked.manifest.name, instance: request.instance ?? MAIN_INSTANCE };
+    if (await this.#deps.installedVersion(ref) === undefined) {
+      const paired = await this.#paired(ref);
+      if (paired !== undefined && request.replace !== true) {
+        throw reject(409, 'ALREADY_PAIRED', `${instanceLabel(paired)} is already paired (version ${paired.version}, ${paired.status}). Pick another instance name, or confirm replacing it: the new code takes over its key, config and secrets, connections and who may use it.`);
+      }
+    }
+    const zip = await this.#deps.put(checked.bytes, 'application/zip');
+    const installed = await this.#deps.installZip({ zip, ...(request.instance === undefined ? {} : { instance: request.instance }), by });
+    log.info('marketplace.installed', { source: source.name, system: installed.system, instance: installed.instance, version: checked.manifest.version, sha256: checked.sha256, by });
+    return { system: installed.system, instance: installed.instance, version: checked.manifest.version };
   }
 
-  /** The source's listing of a system, by its exact name. */
-  async #find(source: MarketplaceSource, name: string, signal?: AbortSignal): Promise<SourcedListing> {
-    const found = await this.#deps.marketplace.search({ text: name, limit: 100 }, signal);
-    const listing = found.listings.find((one) => one.source === source.name && one.name === name);
-    if (listing !== undefined) return listing;
-    const problem = found.problems.find((one) => one.source === source.name);
-    throw problem === undefined ? reject(404, 'NOT_LISTED', `${source.name} doesn't list ${name}`) : reject(502, 'SOURCE_FAILED', `couldn't ask ${source.name}: ${problem.problem}`);
+  /** The source and its listing, refused when the listing is locked or nobody packaged it. */
+  async #listing(request: MarketplaceReviewRequest, signal?: AbortSignal): Promise<{ source: MarketplaceSource; listing: SourcedListing }> {
+    const { marketplace } = this.#deps;
+    const source = marketplace.source(request.source);
+    if (source === undefined) throw reject(404, 'NO_SOURCE', `there is no marketplace source named ${request.source} on this hub`);
+    const listing = await findListing(source, request.name, signal);
+    if (listing.capability !== undefined && !marketplace.has(listing.capability)) {
+      const edition = listing.edition === 'enterprise' ? 'fnloom Enterprise' : 'fnloom Pro';
+      throw reject(403, 'LOCKED', `${listing.title ?? listing.name} comes with ${edition}: enter a license in Settings › License to install it`);
+    }
+    if (listing.install.type === 'npm' || listing.install.type === 'git') {
+      throw reject(422, 'SOURCE_ONLY', `${listing.name} isn't packaged; install it from the command line: ${commandLine(listing) ?? ''}`);
+    }
+    return { source, listing };
+  }
+
+  /** The paired instance (one the hub doesn't run) an install as `ref` would take over (`pairedInstance`). */
+  async #paired(ref: InstanceRef): Promise<InstanceRecord | undefined> {
+    const lookup = this.#deps.instance;
+    if (lookup === undefined) return undefined;
+    const existing = await pairedInstance(ref, lookup);
+    return existing?.installed === undefined ? existing : undefined;
+  }
+
+  /** The package's bytes, checked against the listing, and its checked contents. */
+  async #checkedListing(source: MarketplaceSource, listing: SourcedListing, signal?: AbortSignal): Promise<CheckedListing> {
+    const bytes = await this.#bytes(source, listing, signal);
+    const { manifest, files } = this.#sameSystem(bytes, listing);
+    return { bytes, sha256: await sha256Of(bytes), manifest, files };
+  }
+
+  /** The contract a built package carries (`contract.json`), when it carries one for this system. */
+  #contract(files: readonly ZipEntry[], system: SystemName): Manifest | undefined {
+    const file = files.find((one) => one.path === CONTRACT_FILE);
+    if (file === undefined) return undefined;
+    const raw = parseJson(file.bytes);
+    const parsed = Manifest.safeParse(typeof raw === 'object' && raw !== null && 'manifest' in raw ? raw.manifest : undefined);
+    return parsed.success && parsed.data.name === system ? parsed.data : undefined;
+  }
+
+  /** The review's words: where it came from, what it asks for, what its contract says, the scan and its lines. */
+  #parts(listing: SourcedListing, checked: CheckedListing, contract: Manifest | undefined, scan: ScanReport, paired: InstanceRecord | undefined, ref: InstanceRef): PreviewPart[] {
+    const { manifest } = checked;
+    const from = listing.install.type === 'package'
+      ? `From the ${listing.source} marketplace${listing.publisher === undefined ? '' : `, published by ${listing.publisher}${listing.verifiedPublisher ? ' (verified)' : ''}`}; its SHA-256 and the marketplace's signature checked out.`
+      : `Handed over by ${listing.source}; its SHA-256 checked out.`;
+    const permissions = Object.entries(manifest.permissions ?? {}).filter(([, on]) => on === true).map(([name]) => (name === 'childProcess' ? 'start other programs' : 'start worker threads'));
+    const external = Object.entries(manifest.server.external).map(([name, range]) => `${name}@${range}`);
+    const grants = contract?.grants;
+    const fns = contract?.fns ?? [];
+    const lines = [
+      manifest.description === '' ? listing.description : manifest.description, '', from,
+      ...(listing.reviewed ? ['Its marketplace reviewed it by hand.'] : []),
+      `SHA-256: \`${checked.sha256}\``,
+      ...(manifest.instances === 'many' ? ['It runs as many instances.'] : []),
+      ...(permissions.length === 0 ? [] : ['', `Asks to: ${permissions.join(', ')}.`]),
+      ...(external.length === 0 ? [] : ['', `Installs outside npm packages: ${external.join(', ')}.`]),
+      ...(grants?.network === undefined || grants.network.length === 0 ? [] : ['', `Reaches: ${grants.network.join(', ')}.`]),
+      ...(grants?.files === undefined ? [] : ['', `Reads and writes files: ${[...grants.files.read, ...grants.files.write].join(', ') || 'its own folders'}.`]),
+      ...(contract === undefined ? ['', 'It carries no contract (`contract.json`): what it adds shows when it connects, for review before it goes live.']
+        : fns.length === 0 ? [] : ['', 'Fns:', ...fns.slice(0, 40).map((fn) => `- \`${fn.name}\`: ${(fn.description.split('\n')[0] ?? '').slice(0, 160)}`), ...(fns.length > 40 ? [`- and ${String(fns.length - 40)} more`] : [])]),
+      '', 'Once installed it pairs and starts; what its contract adds waits for your review on its page before anyone can use it.',
+    ];
+    return [
+      ...(paired === undefined ? [] : [{ type: 'text' as const, text: `**Replaces ${instanceLabel(ref)}** (version ${paired.version}, ${paired.status}, ${paired.host === undefined ? 'not hosted by the hub' : `hosted by ${instanceLabel(paired.host.host)}`}). The new code takes over its key, config and secrets, connections and who may use it.` }]),
+      { type: 'text', text: lines.join('\n') },
+      { type: 'text', text: ['Scan of its code (a report, not a guarantee):', ...scanLines(scan).map((line) => `- ${line}`)].join('\n') },
+      ...scan.concerns.map((concern) => ({ type: 'code' as const, language: 'js', code: `${concern.code}  // ${concern.detail}`, title: `Line ${String(concern.line)}` })),
+    ];
   }
 
   /** The package's bytes, checked against the listing. */
@@ -149,9 +298,9 @@ export class MarketplaceInstaller {
         const limit = Math.min(this.#deps.maxDownload ?? MAX_MARKETPLACE_DOWNLOAD, MAX_MARKETPLACE_DOWNLOAD);
         if (install.size > limit) throw reject(422, 'PACKAGE_TOO_BIG', `the package is ${String(install.size)} bytes; the most this hub downloads is ${String(limit)}`);
         const get = source.fetch ?? ((input, init) => fetch(input, init));
-        const response = await get(install.url, { ...(signal === undefined ? {} : { signal }), redirect: 'follow' });
+        const response = await fetchPackage(get, install.url, signal);
         if (!response.ok) throw reject(502, 'DOWNLOAD_FAILED', `the package download answered ${String(response.status)}`);
-        const bytes = await readCapped(response, install.size);
+        const bytes = await readCapped(response, install.size, (size) => reject(422, 'PACKAGE_TOO_BIG', `the package is ${size === undefined ? 'over' : String(size)} bytes, more than the ${String(install.size)} listed`));
         if (bytes.byteLength !== install.size) throw reject(422, 'BAD_PACKAGE', `the package is ${String(bytes.byteLength)} bytes, not the ${String(install.size)} listed`);
         const sha256 = await sha256Of(bytes);
         if (sha256 !== install.sha256) throw reject(422, 'BAD_PACKAGE', 'the package doesn’t match its listed SHA-256');
@@ -174,19 +323,20 @@ export class MarketplaceInstaller {
     }
   }
 
-  /** The package's `system.json` must name the listed system and version; its version is returned. */
-  #sameSystem(bytes: Uint8Array, listing: SourcedListing): string {
-    let manifest;
+  /** The package's `system.json` must name the listed system and version; its manifest and files are returned. */
+  #sameSystem(bytes: Uint8Array, listing: SourcedListing): { manifest: SystemPackageManifest; files: readonly ZipEntry[] } {
+    let checked;
     try {
-      ({ manifest } = readPackage(unzip(bytes, this.#deps.maxUnpacked)));
+      checked = readPackage(unzip(bytes, this.#deps.maxUnpacked));
     } catch (error) {
       if (error instanceof PackageError || error instanceof ZipError) throw reject(422, 'BAD_PACKAGE', `the package was refused: ${error.message}`);
       throw error;
     }
+    const { manifest } = checked;
     const version = versionOf(listing);
     if (manifest.name !== listing.name || (version !== undefined && manifest.version !== version)) {
       throw reject(422, 'BAD_PACKAGE', `the package is ${manifest.name} ${manifest.version}, not the ${listing.name} ${version ?? ''} listed`);
     }
-    return manifest.version;
+    return checked;
   }
 }

@@ -80,8 +80,22 @@ describe('the package format', () => {
   });
 
   it('checks paths the way Windows and git need them', () => {
-    for (const bad of ['/abs', 'a\\b', 'a//b', './a', 'a/../b', 'C:/x', 'x/aux.js', 'CON', 'lpt1.txt', 'file:stream']) { expect(pathProblems(bad)).toHaveLength(1); }
+    for (const bad of ['/abs', 'a\\b', 'a//b', './a', 'a/../b', 'C:/x', 'x/aux.js', 'CON', 'lpt1.txt', 'file:stream',
+      'server/index.js.', 'server/index.js ', 'dir./x', 'nul .txt', 'COM1', 'a<b', 'a>b', 'a"b', 'a|b', 'a?b', 'a*b', 'a\u0001b']) { expect(pathProblems(bad), bad).toHaveLength(1); }
     for (const good of ['a', 'server/main.js', 'auxiliary.js', 'con-tent/x', '.env']) { expect(pathProblems(good)).toEqual([]); }
+  });
+
+  it('refuses two paths that land on one file on Windows, at pack, at install and when writing', async () => {
+    const aliased = [entry('server/main.js.', 'evil()'), ...FILES];
+    expect(() => sealPackage(MANIFEST, aliased)).toThrow(/server\/main\.js\. is not a path inside the package/);
+    const cased = [...FILES, entry('Server/Main.js', 'evil()')];
+    expect(() => sealPackage(MANIFEST, cased)).toThrow(/would be the same file/);
+    // hand-made zips listing both, with their hashes
+    const listed = (files: readonly ZipEntry[]) => entry('system.json', JSON.stringify({ ...MANIFEST, files: Object.fromEntries(files.map((f) => [f.path, sha256(f.bytes)])) }));
+    expect(() => readPackage(unzip(zip([listed(cased), ...cased]), 1e6))).toThrow(/Server\/Main\.js and server\/main\.js would be the same file/);
+    expect(() => readPackage(unzip(zip([listed(aliased), ...aliased]), 1e6))).toThrow(/server\/main\.js\. is not a path inside the package/);
+    await expect(writeTree(cased, dir)).rejects.toThrow(/would be the same file/);
+    await expect(writeTree([entry('a.txt', '1'), entry('a.txt', '2')], dir)).rejects.toThrow(/twice/);
   });
 
   it('writes a tree and reads it back, refusing a path outside', async () => {

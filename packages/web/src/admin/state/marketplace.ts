@@ -1,11 +1,13 @@
 /**
  * Browse systems: the listings of every marketplace source this hub has on, searched by the hub, and installing one.
  * A paid system shows locked until the hub has its license; one nobody packaged shows how to install it from the
- * command line. The hub checks every package (size, SHA-256, the marketplace's signature) before it installs it. A
+ * command line. The hub checks every package (size, SHA-256, the marketplace's signature) and says what installing it
+ * would do (its contract, what it asks for, the scan of its code, a paired instance it would replace) before the admin
+ * confirms; the install then takes only the package reviewed. A
  * paid system (`license`) comes with an extension package: Install adds it by name through the hub's one install of
  * carried systems (`installSystem` with `{ carried }`, which checks its capability), and Update upgrades it in place.
  */
-import type { HubLicenseView, MarketplaceListingView, MarketplaceSearchView } from '@fnloom/core';
+import type { HubLicenseView, MarketplaceListingView, MarketplaceReview, MarketplaceSearchView } from '@fnloom/core';
 import { MAIN_INSTANCE, SystemName } from '@fnloom/core';
 import { ref, shallowRef } from 'vue';
 import { Task, type Outcome } from '../../state/loaded.ts';
@@ -67,6 +69,7 @@ export class MarketplaceStore {
   readonly view = shallowRef<MarketplaceSearchView | undefined>(undefined);
   readonly searching = new Task();
   readonly installing = new Task();
+  readonly reviewing = new Task();
   /** The listing being installed (`source/name`). */
   readonly busy = ref('');
   #asked = 0;
@@ -82,11 +85,21 @@ export class MarketplaceStore {
     if (outcome.ok && asked === this.#asked) this.view.value = outcome.value;
   }
 
-  /** Install a listing, then search again so it shows installed. */
-  async install(listing: MarketplaceListingView, text: string): Promise<Outcome<{ system: string; instance: string; version: string }>> {
+  /** What installing a listing would do, for the admin to confirm: a package's review from the hub. */
+  async review(listing: MarketplaceListingView): Promise<Outcome<MarketplaceReview>> {
     this.busy.value = `${listing.source}/${listing.name}`;
     try {
-      const outcome = await this.installing.run(() => this.#installOf(listing), `Couldn't install ${listing.title ?? listing.name}.`);
+      return await this.reviewing.run(() => this.#api.marketplaceReview.call({ source: listing.source, name: SystemName.parse(listing.name) }), `Couldn't check ${listing.title ?? listing.name}.`);
+    } finally {
+      this.busy.value = '';
+    }
+  }
+
+  /** Install a listing (a package as reviewed), then search again so it shows installed. */
+  async install(listing: MarketplaceListingView, text: string, review?: MarketplaceReview): Promise<Outcome<{ system: string; instance: string; version: string }>> {
+    this.busy.value = `${listing.source}/${listing.name}`;
+    try {
+      const outcome = await this.installing.run(() => this.#installOf(listing, review), `Couldn't install ${listing.title ?? listing.name}.`);
       if (outcome.ok) await this.search(text);
       return outcome;
     } finally {
@@ -95,9 +108,13 @@ export class MarketplaceStore {
   }
 
   /** The install a listing takes: a carried paid system's by name (or its upgrade), else the marketplace's. */
-  async #installOf(listing: MarketplaceListingView): Promise<{ system: string; instance: string; version: string }> {
+  async #installOf(listing: MarketplaceListingView, review: MarketplaceReview | undefined): Promise<{ system: string; instance: string; version: string }> {
     const system = SystemName.parse(listing.name);
-    if (listing.install.type !== 'license') return this.#api.marketplaceInstall.call({ source: listing.source, name: system });
+    if (listing.install.type !== 'license') {
+      return this.#api.marketplaceInstall.call({
+        source: listing.source, name: system, ...(review?.sha256 === undefined ? {} : { sha256: review.sha256 }), ...(review?.replaces === undefined ? {} : { replace: true }),
+      });
+    }
     if (listing.installed !== undefined) {
       const { to } = await this.#api.upgradeSystem.call({ system });
       return { system, instance: MAIN_INSTANCE, version: to };

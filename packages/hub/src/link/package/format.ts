@@ -8,7 +8,7 @@
 import { sha256Hex } from '../keys.ts';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { LINK_PROTOCOLS, PACKAGE_MANIFEST_FILE, PackagePath, SystemPackageManifest, type ProtocolRange } from '@fnloom/core';
+import { LINK_PROTOCOLS, PACKAGE_MANIFEST_FILE, PackagePath, SystemPackageManifest, packagePathKey, type ProtocolRange } from '@fnloom/core';
 import type { ZipEntry } from './zip.ts';
 
 /** Why a package (or a data export) was refused, with every problem found. */
@@ -40,7 +40,7 @@ export function manifestBytes(manifest: SystemPackageManifest): Uint8Array {
  */
 export function sealPackage(manifest: SystemPackageManifest, files: readonly ZipEntry[]): ZipEntry[] {
   const others = files.filter((f) => f.path !== PACKAGE_MANIFEST_FILE).sort((a, b) => a.path.localeCompare(b.path));
-  const problems = others.flatMap((f) => pathProblems(f.path));
+  const problems = [...others.flatMap((f) => pathProblems(f.path)), ...clashProblems(files.map((f) => f.path))];
   if (problems.length > 0) { throw new PackageError(problems); }
   const sealed = SystemPackageManifest.parse({ ...manifest, files: Object.fromEntries(others.map((f) => [f.path, sha256Hex(f.bytes)])) });
   return [{ path: PACKAGE_MANIFEST_FILE, bytes: manifestBytes(sealed) }, ...others];
@@ -48,7 +48,7 @@ export function sealPackage(manifest: SystemPackageManifest, files: readonly Zip
 
 /** Check a package's entries and return its manifest and files; refused with every problem found. */
 export function readPackage(entries: readonly ZipEntry[], protocol: number | ProtocolRange = LINK_PROTOCOLS): CheckedPackage {
-  const problems = entries.flatMap((e) => pathProblems(e.path));
+  const problems = [...entries.flatMap((e) => pathProblems(e.path)), ...clashProblems(entries.map((e) => e.path))];
   const manifestEntry = entries.find((e) => e.path === PACKAGE_MANIFEST_FILE);
   if (manifestEntry === undefined) { throw new PackageError([...problems, `there is no ${PACKAGE_MANIFEST_FILE}`]); }
   const checked = checkManifest(manifestEntry.bytes, protocol);
@@ -93,6 +93,22 @@ export function pathProblems(path: string): string[] {
   return PackagePath.safeParse(path).success ? [] : [`${path} is not a path inside the package`];
 }
 
+/**
+ * Paths that would land on the same file where names don't tell case apart or drop trailing dots and spaces
+ * (`packagePathKey`): `server/main.js` beside `Server/Main.js`, or a path given twice. A package holds one of each.
+ */
+export function clashProblems(paths: readonly string[]): string[] {
+  const seen = new Map<string, string>();
+  const problems: string[] = [];
+  for (const path of paths) {
+    const key = packagePathKey(path);
+    const before = seen.get(key);
+    if (before === undefined) { seen.set(key, path); continue; }
+    problems.push(before === path ? `${path} is in the package twice` : `${path} and ${before} would be the same file`);
+  }
+  return problems;
+}
+
 /** Every file under a folder, as entries with forward-slash paths relative to it, in path order. */
 export async function readTree(dir: string): Promise<ZipEntry[]> {
   const out: ZipEntry[] = [];
@@ -107,9 +123,11 @@ export async function readTree(dir: string): Promise<ZipEntry[]> {
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/** Write entries under a folder, refusing any path that would land outside it. */
+/** Write entries under a folder, refusing any path that would land outside it, and paths that would land on one file. */
 export async function writeTree(entries: readonly ZipEntry[], dir: string): Promise<void> {
   const root = resolve(dir);
+  const clashes = clashProblems(entries.map((entry) => entry.path));
+  if (clashes.length > 0) { throw new PackageError(clashes); }
   for (const entry of entries) {
     const target = resolve(root, entry.path);
     if (pathProblems(entry.path).length > 0 || !target.startsWith(`${root}${sep}`)) { throw new PackageError([`${entry.path} would land outside ${dir}`]); }

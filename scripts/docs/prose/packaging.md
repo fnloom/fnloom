@@ -30,7 +30,8 @@ The public marketplace lists systems people publish and hubs install from its **
    path inside the folder, the manifest, every file's hash), its size (20 MB zipped at most), a description of at
    least ten characters, known categories and the icon. It notes what the listing lacks (a title, categories, a
    homepage, a README). Nothing is sent.
-3. `harness system publish <dir> --token <token>` (or `FNLOOM_MARKETPLACE_TOKEN`) sends it. The first publisher of a
+3. `harness system publish <dir>` sends it, with your publisher token in `FNLOOM_MARKETPLACE_TOKEN` (`--token` works
+   too but warns: a command line shows in the process list and your shell history). The first publisher of a
    name owns it; each version is published once and never replaced, so publish a newer version to change anything.
 
 The marketplace checks the package again, scans it for secrets left in it, and signs it: an Ed25519 signature over the

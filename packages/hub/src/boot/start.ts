@@ -50,6 +50,7 @@ import { AGENT_KIND } from '../execution/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { Marketplace, publicMarketplaceSource } from '../marketplace/index.ts';
 import { MarketplaceInstaller } from '../marketplace/install.ts';
+import { agentNames } from '../catalog/injections.ts';
 import { createTelemetry } from '../telemetry/index.ts';
 import { instrumentHub, observeHttp } from '../telemetry/instrument.ts';
 import { hubFnNames, hubManifest } from './hub-manifest.ts';
@@ -253,6 +254,10 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
         return { name: installed.name, version: installed.version };
       },
       installedVersion: async (ref) => (await hub.store.table('instances').get(ref))?.installed?.version,
+      // the review: the paired instance it would take over, and what its contract changes over the one the hub has
+      instance: (ref) => hub.store.table('instances').get(ref),
+      manifest: (name) => hub.catalog.manifest(name),
+      agents: () => agentNames(hub.store),
     });
     // scheduled jobs on the job queue's ports: each occurrence fires on one hub of those sharing the data
     const jobsQueue = jobQueue.ports.queue('jobs');

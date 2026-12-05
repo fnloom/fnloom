@@ -13,6 +13,7 @@
  *   how to install it from the command line, never from the page (nothing signed it).
  */
 import { z } from 'zod';
+import { ApprovalPreview } from './approvals.ts';
 import { CapabilityName } from './capabilities.ts';
 import { SemVer } from './package.ts';
 import { InstanceName, SystemName } from './primitives.ts';
@@ -23,6 +24,13 @@ const ED25519 = { name: 'Ed25519' } as const;
  * The Ed25519 public keys of the public marketplace's package signer (32 raw bytes, base64url). The hub's
  * `FNLOOM_MARKETPLACE_KEYS` adds more (a mirror, a test). Until the first key is set here, packages from the public
  * marketplace install only on a hub that names the key in that setting.
+ *
+ * Release step (before the first release that installs from fnloom.com): in fnloom-site run
+ * `npm run marketplace:key` once; it prints the public key (32 bytes, base64url, 43 characters). Paste it here as one
+ * quoted string, `export const MARKETPLACE_KEYS: readonly string[] = ['<that key>'];`. The private half stays in the
+ * site's `deploy/.secrets.env` (`MARKETPLACE_SIGNING_KEY`) and reaches the server with
+ * `npm run marketplace -- <droplet-ip> --apply`. A new key goes beside the old one, never in its place, until every hub
+ * has a release that knows the new one.
  */
 export const MARKETPLACE_KEYS: readonly string[] = [];
 
@@ -128,12 +136,40 @@ export const MarketplaceSearchView = z.object({
 });
 export type MarketplaceSearchView = z.infer<typeof MarketplaceSearchView>;
 
-/** What an install from the marketplace asks for. */
-export const MarketplaceInstallRequest = z.object({
+/** Which listing a review is of: its source, its name and the instance it would install as (`main` when absent). */
+export const MarketplaceReviewRequest = z.object({
   source: z.string().min(1),
   name: SystemName,
   /** The instance to install as (`main` when absent). */
   instance: InstanceName.optional(),
+});
+export type MarketplaceReviewRequest = z.infer<typeof MarketplaceReviewRequest>;
+
+/**
+ * What an admin sees before a listing installs (`marketplaceReview`), as on an install approval card: what it is and
+ * where it came from, what it asks to do, what its contract adds over the one the hub has, the scan of its code, and
+ * the instance it would replace. The install then names the SHA-256 reviewed, so only those bytes install.
+ */
+export const MarketplaceReview = z.object({
+  source: z.string(),
+  name: SystemName,
+  instance: InstanceName,
+  /** The version it installs. */
+  version: z.string(),
+  /** The SHA-256 of the package reviewed; absent for a paid system an extension package carries. */
+  sha256: Sha256Hex.optional(),
+  /** The paired instance it would take over (one the hub doesn't run): installing needs `replace`. */
+  replaces: z.object({ version: z.string(), status: z.string() }).optional(),
+  preview: ApprovalPreview,
+});
+export type MarketplaceReview = z.infer<typeof MarketplaceReview>;
+
+/** What an install from the marketplace asks for, once its review was seen. */
+export const MarketplaceInstallRequest = MarketplaceReviewRequest.extend({
+  /** The SHA-256 of the package the admin reviewed (`MarketplaceReview.sha256`); a package installs only with it. */
+  sha256: Sha256Hex.optional(),
+  /** Take over the paired instance the review said it replaces. */
+  replace: z.boolean().optional(),
 });
 export type MarketplaceInstallRequest = z.infer<typeof MarketplaceInstallRequest>;
 

@@ -557,9 +557,13 @@ it installs:
 
 A listing with a `capability` that is off shows locked. `exclusive()` answering true makes a source the only one
 searched and installed from while it does (a company's "only our own marketplace" policy). The public source asks
-the marketplace's hub feed (`FNLOOM_MARKETPLACE_URL`, `/systems?q=&limit=`) and trusts `MARKETPLACE_KEYS` plus
-`FNLOOM_MARKETPLACE_KEYS`. `RunningHub.extensions.marketplace.search` asks every source that is on; the web API's
-`marketplaceSearch` and `marketplaceInstall` (admins) are the Browse systems page.
+the marketplace's hub feed (`FNLOOM_MARKETPLACE_URL`, `/systems?q=&limit=`, and `/systems/<name>` for one listing
+by its exact name) and trusts `MARKETPLACE_KEYS` plus `FNLOOM_MARKETPLACE_KEYS`. A source may answer `listing(name)`
+itself; without it the hub searches for the name and takes the exact match. `RunningHub.extensions.marketplace.search`
+asks every source that is on; the web API's `marketplaceSearch`, `marketplaceReview` and `marketplaceInstall`
+(admins) are the Browse systems page. A package installs only after its review (what it is, what it asks for, what
+its `contract.json` adds, the scan of every script in it, a paired instance it would replace), and only as the bytes
+reviewed (`sha256`); taking over a paired instance the hub doesn't run needs `replace`.
 
 ### Hub fns (`hubFns`)
 

@@ -56,8 +56,12 @@ describe('the Browse systems store', () => {
     const installing = fakeCaller<'marketplaceInstall'>(() => install());
     const carried = fakeCaller<'installSystem'>(() => Promise.resolve({ name: SystemName.parse('github') }));
     const upgrading = fakeCaller<'upgradeSystem'>(() => Promise.resolve({ from: '0.9.0', to: '1.0.0' }));
-    const api: MarketplaceApi = { marketplaceSearch: search, marketplaceInstall: installing, installSystem: carried, upgradeSystem: upgrading };
-    return { api, search, installing, carried, upgrading };
+    const reviewing = fakeCaller<'marketplaceReview'>((request) => Promise.resolve({
+      source: request.source, name: SystemName.parse(request.name), instance: InstanceName.parse('main'), version: '1.1.0', sha256: 'b'.repeat(64),
+      replaces: { version: '0.9.0', status: 'online' }, preview: { title: 'Replace notes@main 0.9.0 with notes 1.1.0', parts: [], irreversible: false },
+    }));
+    const api: MarketplaceApi = { marketplaceSearch: search, marketplaceReview: reviewing, marketplaceInstall: installing, installSystem: carried, upgradeSystem: upgrading };
+    return { api, search, reviewing, installing, carried, upgrading };
   }
 
   it('installs a paid system by name through the install of carried systems, and updates it in place', async () => {
@@ -81,9 +85,13 @@ describe('the Browse systems store', () => {
     await store.search('notes');
     expect(fake.search.calls.map((args) => args[0])).toEqual([{ text: 'notes', limit: 50 }]);
     expect(store.view.value?.listings).toHaveLength(1);
-    const outcome = await store.install(base, 'notes');
+    const review = await store.review(base);
+    expect(fake.reviewing.calls.map((args) => args[0])).toEqual([{ source: 'public', name: 'notes' }]);
+    if (!review.ok) throw new Error('no review');
+    const outcome = await store.install(base, 'notes', review.value);
     expect(outcome.ok).toBe(true);
-    expect(fake.installing.calls.map((args) => args[0])).toEqual([{ source: 'public', name: 'notes' }]);
+    // the package reviewed, over the paired instance the review named
+    expect(fake.installing.calls.map((args) => args[0])).toEqual([{ source: 'public', name: 'notes', sha256: 'b'.repeat(64), replace: true }]);
     expect(store.view.value?.listings[0]?.installed).toBe('1.1.0');
     expect(store.busy.value).toBe('');
   });

@@ -7319,6 +7319,28 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "marketplaceReview": {
+      "method": "POST",
+      "path": "/marketplaceReview",
+      "ws": "marketplaceReview",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "source",
+        "name",
+        "instance"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "marketplaceInstall": {
       "method": "POST",
       "path": "/marketplaceInstall",
@@ -7333,7 +7355,9 @@ export const manifest = {
       "b": [
         "source",
         "name",
-        "instance"
+        "instance",
+        "sha256",
+        "replace"
       ],
       "f": [],
       "hasBody": true,
