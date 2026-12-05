@@ -18,8 +18,9 @@ How the code is laid out, who owns what, what everyone shares, and how to work o
 - **Tunables live in `@ayepi/env` slices** (`packages/hub/src/boot/env.ts`, plus a slice beside each tool that needs
   one). Feature code never reads `process.env`. Durations are milliseconds with no unit suffix.
 - **Log with structured keys**: `log.info('run.settled', { run, fn, status })`. The key is a stable dotted literal.
-- **Fix libraries in the library.** `@aeye/*` and `@ayepi/*` are linked from the local `harness` branches. A lane
-  that is not assigned a library records the need in its report (see "Library asks" below).
+- **Fix libraries in the library.** `@aeye/*` and `@ayepi/*` come from npm (link local checkouts over them to work on
+  both at once; README, "Prerequisites"). A lane that is not assigned a library records the need in its report (see
+  "Library asks" below).
 - **Only touch what your lane owns.** Shared files (core, this doc, root config) change through the orchestrator.
 
 ## Layout
@@ -32,14 +33,16 @@ packages/
     typetests/                  compile-time DX tests (ported from types/examples.ts), checked by `npm run typecheck`
   hub/         @fnloom/hub     the hub: one folder per module, each with an index.ts interface
   web/         @fnloom/web     Vue 3 + Vite + vue-router chat and admin app
-  cli/         @fnloom/cli     the `harness` CLI: system new|build|pack|install|export-data, mcp (build 2, packaging lane); its bin runs under tsx (build 6)
+  cli/         @fnloom/cli     the `fnloom` CLI (`npx harness` inside this repository): start, update, system new|build|pack|install|list|start|stop|upgrade|uninstall|check|store|export-data|available, test, mcp (build 2, packaging lane); its bin runs under tsx (build 6)
+  updater/     @fnloom/updater the program each release ships to install itself (the default workflow, its journal and dry run) and the compatibility checker; it changes nothing itself, only through commands on the hub's update control channel (private: shipped inside releases, not on npm)
+  desktop/     fnloom-desktop  the Electron app: runs a hub on this computer, or connects to one elsewhere (its own npm project: `npm run desktop:*`)
   build/       @fnloom/build   building a system folder (build 6): `buildSystem` (typecheck, contract name, `checkContextFolder`, server bundle, client, `dist/context/`), `ViteBuilder`, the bundle scan; build 7: `dist/contract.json` (the manifest and hash, read in a child process with no fs-write, network or child-process permissions); used by the CLI and by fs `install_system`
     e2e/                        reusable puppeteer scenarios (every viewport, light and dark, layout checks)
 systems/
   fs/          @fnloom/system-fs        shared/ (contract), server/, client/ (Vue renderers), context/ (the authoring guide as a context graph); build 6: hosting (`hosting.ts`, `builds.ts`, `runner.ts`: `install_system`, `system_status`, `restart_system`, `stop_system`, hosted folders)
   embedder/    @fnloom/system-embedder  shared/ (contract + service schemas), server/
   web/         @fnloom/system-web       Tavily search, page reading and rendering (build 2), `web/crawl` into a resource root (build 4)
-  template/    the template system `harness system new` copies: system.json, shared/, server/, client/ (build 2)
+  template/    the template system `fnloom system new` copies: system.json, shared/, server/, client/ (build 2)
   input/       @fnloom/system-input     the `input/form` kind, `get_input` (reuses a saved form or has an agent write a gin type), the `ask_*` fns, `save_form`, the form renderer (build 4)
   google-calendar/ @fnloom/system-google-calendar  a per-person `connect` system (OAuth): list, search, get, create, update and delete events (build 4)
   database/    @fnloom/system-database  a fleet, one instance per database (SQLite, Postgres, SQL Server): tables as types, the `database/query` kind, `get_query` / `edit_query`, `create_table` / `alter_table` through approval (build 8)
@@ -49,7 +52,10 @@ systems/
   code/        @fnloom/system-code      build 9: the `code/program` kind (gin programs over `@fnloom/sdk/program` that call fns; `CodeFnSpec` in `shared/program.ts`) and `make_code`, its authoring agent; in the stack
   api/         @fnloom/system-api       build 9, one instance since to-do phase 4 (like code: it authors api fns, code that calls an external service): services are `api/Service` records (base URL, sign-in, OpenAPI document; `ApiService`, `ApiFnSpec`, `HttpExchange` in `shared/services.ts`) the authoring agent picks or adds and admins edit on its own admin page (`client/`: `/admin/s/api/services`); the `api/request` kind, `make_api`, `services`, `operations` (a service's OpenAPI document, paged), `test_request`; connections per service (`connect.scope: 'key'`)
   claude/      @fnloom/system-claude    build 9: a fleet, one instance per machine, on the Claude Agent SDK: sessions mirrored as `claude/Session` records, `start_session`, `send`, `control`, `transcript` (newest page first), permissions and questions as proposals (`permit`, `answer`), imports of skills, agents and MCP servers; in the stack (`FNLOOM_DEV_ONLY` includes `code` and `claude`)
-scripts/       dev.ts (npm run dev) and live.ts (npm run live) over run-stack.ts, stack.ts (boots the stack; supervise.ts restarts a crashed dev process), hub-client.ts (the CLI's `@fnloom/cli/hub-client`) and
+  schedule/    @fnloom/system-schedule  fns that run on a schedule (once or repeating), per-person limits, a firing history
+  ollama/      @fnloom/system-ollama    runs (or talks to) Ollama, pulls and removes its models, offers the ones an admin picks as a provider; set up from Admin › Models › Roles › Search meaning
+  images/      @fnloom/system-images    bundled, installed on demand: the person's images library (`images/Image` records with versions), generate, edit with marks, variations, transforms with no model
+scripts/       start.ts (`fnloom start`) and launcher/ (the launcher's end of the update control channel), dev.ts (npm run dev) and live.ts (npm run live) over run-stack.ts, stack.ts (boots the stack; supervise.ts restarts a crashed dev process), hub-client.ts (the CLI's `@fnloom/cli/hub-client`) and
                session.ts (driving a hub from scripts), web-manifest.ts (generated web manifest), env-example.ts
   docs/        the authoring guide generator (`npm run docs:authoring`, `--check` in `npm run check`): the TypeScript
                compiler over the SDK's entry points (`extract.ts`), the section order every export must have a place in
@@ -60,7 +66,9 @@ scripts/       dev.ts (npm run dev) and live.ts (npm run live) over run-stack.ts
                the hub's own fns and the web API, read from the specs and the hub's manifest (`surface.ts`), with its
                prose in `prose/hub-surface/`, into `docs/reference/hub-surface.md`
 e2e/           the end-to-end suite over the real stack (npm run e2e)
-ui-tests/      a puppeteer script per UI feature against a running harness (npm run ui-tests)
+  release/     packing (`pack.ts`, `contents.ts`, `secrets.ts`), versions, the update manifest's flags and signing (`flags.ts`, `manifest.ts`, `sign.ts`), each release's updater (`updater.ts`)
+  no-enterprise.ts  the public tree's check (README, "Checks"); public-tree.test.ts keeps personal names out of it
+ui-tests/      a puppeteer script per UI feature against a running hub (npm run ui-tests)
 ```
 
 Dependencies point one way: `core` ← `sdk` ← `hub`, `systems/*`, `web`. `core` imports only zod, `@ayepi/core`,
@@ -112,6 +120,12 @@ Dependencies point one way: `core` ← `sdk` ← `hub`, `systems/*`, `web`. `cor
 | `vault.ts` | the Vault: `VaultEntry`, `VaultValue`, `VaultUse`, `VaultNeed` (`FnDecl.needs`, `KindDescription.needs`, `Manifest.vault`), the placeholder `⟦vault:<name>⟧` (`placeholdersIn`, `withPlaceholders`), scopes and hosts; tables `vaultEntries`, `vaultValues`, `vaultUses`; capability `vault` and `grants.vault`; hub link `vaultRead` and web `vaultSlice` |
 | `sensitivity.ts`, `changes.ts` (build 8) | fs safeguards: `SensitivityRule`, `SensitivityFlag`, `FlagsAnswer`, `flagsVerdict`, `flagLine` (`FnDecl.flags`, system link `flags`, preview part `flags`); bash's `ChangeSet` / `FileChange` / `NoDiffReason` |
 | `identity.ts`, `versions.ts`, `api-index.ts`, `mention-search.ts` (build 8) | the hub's display name (`hubNameOf`, web `identitySlice`); `ItemVersionRecord` (table `itemVersions`, web `versionsSlice`); `FnDecl.group` / `Manifest.groups`; `MentionRequestId` and hub link `mentionResources` |
+| `capabilities.ts`, `license.ts`, `hub-license.ts`, `extension-rows.ts` | what a hub may do (`Capabilities`, `KNOWN_CAPABILITIES`, `PERSONAL_CAPABILITIES`); signed licenses (`fl1.…`, `verifyLicense`, `signLicense`, `LicenseDetails`, the issuer's `ExtensionRelease` and `RevocationList`); Settings › License (the entered license, what it says, the packages installed for it); the `extensionRows` table (docs/extending.md) |
+| `updates.ts`, `update-control.ts` | the release manifest and its flags, versions and ranges (`compareVersions`, `satisfiesRange`), data steps (`DataStepHeader`), the handover plan; the update control channel (`CONTROL_COMMANDS`, capability tokens, `DENIED_TABLES`), the checker's report, and an update's records, questions and actions |
+| `workers.ts` | the admin's switch (`WORKERS_OPTION`, the `workers` hub option) and Admin › Workers' views (`WorkerView`, `WorkerTasksView`, the event loop's `LoopView`) |
+| `subagent.ts` | `hub/subagent`'s args and limits (`SubagentArgs`, `SubagentLimits`), `SubagentScope` (what a subagent may use: never more than its caller), `SUBAGENT_ALWAYS_FNS` |
+| `context-owners.ts`, `context-sources.ts`, `context-trace.ts`, `context-costs.ts`, `context-insight.ts` | context groups, owners, levels and proposals; context sources (kinds, file rules, the file ledger `sourceFiles`, syncs, `ListedFile`); search and crawl traces (`hub/ctx_trace`); what context spend was for (`ContextAttribution`, shares, the daily rollup); the Context page's views (costs, activity, usage, feedback, test questions, contributor measures) |
+| `zdr.ts`, `model-names.ts`, `people-only.ts`, `stores.ts` | zero data retention for the whole hub; the one name a model sees for a fn (`fs__read`); fields only a person sets (`peopleOnly`); a system's own SQL store and where it lives (`StorePlacement`) |
 | `connections.ts`, `approvals.ts`, `package.ts`, `link.ts` (build 9 changes) | instance-scoped connects (`ConnectDecl.scope: "instance"`, `InstanceConnect`, `UserConnection.instance`, hub link `instanceConnect`); `ProposeRun.for` / `chat` / `ask` (`ProposalAsk`, filled on approve as `answer`); `AddInstance` (web `addInstance`, hub fn `hub/add_instance`) |
 
 The web app gets the zod-free manifest of `hubWebSpec` from `packages/web/src/api/manifest.gen.ts`, written by
@@ -189,7 +203,7 @@ markers, "did you mean").
   wire types (a fn's args travel as a gin `TypeDef`; the model sees them through `ginBundle`); `@fnloom/core`'s
   contracts (`llm.ts`, `link.ts`, records, `AgentState`), env slices, and `@ayepi/mcp`'s `define({ args })`.
 
-**Memory** (`npm run prompt:memory`: the prompt-render stack on :4362, 150 planned prompts of `hub/chat` and
+**Memory** (measured on a prompt-render stack on :4362, 150 planned prompts of `hub/chat` and
 `hub/chat_small`, the hub's working set every 10). After the move: 351 MB at start, ~390 ms per planned prompt; the
 working set climbs ~6 MB a prompt until V8 collects (round 80–90, ~770 MB) and then ~1.5 MB a prompt, which is the
 collector's pace, not the schemas: in process, binding and planning all 135 hub fns' args for a fresh prompt on
@@ -232,7 +246,7 @@ through each other's implementation files. Each module's handlers are installed 
 | Module | Interfaces to implement | Libraries it uses |
 |---|---|---|
 | `store/` | `HubStore`, `Table`, `VectorIndex`, `TextIndex`, `AyepiPorts`, `StoreFactory`; `rows.ts`, the one paged-read helper (`rows`, `allRows`, `someRows`, `cappedRows`, `filteredPage` for a filter the database can't run) | better-sqlite3, sqlite-vec (768), Kysely, `@ayepi/sqlite` (work + rate ports) |
-| `catalog/` | `Catalog`, `FnSignature`, `KindDescriber` | `@aeye/gin` (`parse`, `compatible`, `typeClosure`, `toValueSchema`) |
+| `catalog/` | `Catalog`, `FnSignature`, `KindDescriber` | `@aeye/gin` (`parse`, `compatible`, `typeClosure`), `@aeye/schema` through core's `gin-a.ts` |
 | `link/` | `LinkService`, `SystemConnection`, `PairingService`, `ConfigService`, `Supervisor` (build 6: `reads.ts`, the link reads checked as the run's person, and `grantPairing`) | `@ayepi/core` peers, `@ayepi/node`, `@ayepi/updown` |
 | `execution/` | `RunService`, `PolicyEngine`, `LimitResolver`, `Ledger`, `LlmGateway`, `AgentLoop` | `@ayepi/work`, `@ayepi/rate`, `@aeye/core` (`Prompt`, `PromptSuspend`), `@aeye/ai`, the provider packages (`@aeye/openai`, `@aeye/anthropic`, `@aeye/google`, `@aeye/openrouter`, `@aeye/aws`, `@aeye/ollama`), `@aeye/models` |
 | `chat/` | `SessionService`, `TurnService`, `ReplyRule`, `MessageEnricher`, `StateService`, `DeliveryService`, `UndoService`, `SuggestionDecider` (`suggestions.ts`, build 3: picks the suggested fns and context by score or the decision model, and records the ones not used with a reason) | core records |
@@ -250,6 +264,11 @@ through each other's implementation files. Each module's handlers are installed 
 | `access/` (build 4) | `AccessService` (`StoreAccessService`), `AccessScope` (`ActorScope`): who may see and use each system, fn, context item, resource root and connection; serves `accessSlice` and the system link's `shareFn` and `usableFns` | core `access.ts` |
 | `connections/` (build 4) | `ConnectionService` (`StoreConnectionService`): per-person connections to `connect` systems, their credentials as secrets the person owns, the OAuth redirect `GET /connect/callback`; serves `connectionsSlice` and the system link's `connectionUpdate` | core `connections.ts` |
 | `workers/` (2026-12) | `HubTasks` (`tasks.run()`: the hub's heavy work as worker tasks on `@ayepi/work`'s `worker.cpu` queue, falling back to the hub), `WorkerBroker` (the local pool's channel), the tasks themselves (`tasks.ts`), `worker-main.ts` (a worker process), `zips.ts`; `metrics/loop.ts` (`LoopWatch`, `during`); serves `workersSlice` from `api/web/workers.ts` | `@ayepi/work`, `node:net` |
+| `sources/` (0.9.1) | `ContextSources` (`service.ts`: syncs, the file ledger, deciding, imports, dry runs, rollback, pause), the source kinds (`kinds.ts`: `zip`, `files`, `local-folder`, and `SourceKindDriver` for an extension's), `pick.ts` (a model picks files by name), `removal.ts` (taking a file out removes everything made from it), `personal.ts` (files that look like they hold personal details wait for a person) | `jszip`, core `context-sources.ts` |
+| `context-owners/`, `context-costs/`, `context-insight/`, `questions/` | context groups, owners, levels and proposals; what context spend was for and its daily rollup; the Context page's tabs (`context-insight/trace.ts`: search and crawl traces and the tester, usage, costs, activity, feedback, test questions, contributor measures); context as questions and answers | core `context-*.ts` |
+| `updates/` (0.9.1) | `UpdateService` (`service.ts`: finding new versions in the signed feed, the compatibility check run sandboxed, installing through the launcher, the update control channel, questions and actions, rollback), `backup.ts`, `ownership.ts`, `intake.ts` (below); `@fnloom/hub/updates` is what the CLI, the launcher and the desktop app use | core `updates.ts`, `update-control.ts` |
+| `extensions/` | the extension contract and loader (`index.ts`, `load.ts`), hub fns from extensions, Settings › License (`hub-license.ts`, `license-api.ts`) | core `capabilities.ts`, `license.ts` |
+| `jobs/`, `telemetry/`, `marketplace/` | scheduled jobs once across hubs; `HUB_METRICS` and exporters; marketplace sources (docs/extending.md) | `@ayepi/work` |
 | `fns/` (build 5) | `FnSearch` (`StoreFnSearch`: text and semantic fn and context search in the hub database, filtered by kind, system, instance, visibility, types, mode and name), `FnExamples` (the `fnExamples` table, embedded, paged, picked for the prompt), `FnFactsService` (mode, types read and written, freedom, cost estimates by `CostEstimator`, run times; tables `fnFacts`, `fnTypes`, `fnUses`), `FnModeGate` and `AutoModeClassifier` (chat mode), `ClientLogs`; serves the link's `searchFns`, `fnExamples` and (build 6) `examples` (a system's runtime examples); `KindCostEstimator` asks a kind's system (`estimate`); saved fns keep their earlier versions in `fnVersions` | `@aeye/core` (classifier prompt), the store's vector and text indexes |
 
 Build 2's modules are wired into `HubServices` (`contextor`, `resources`, `mcp`, `metrics`, `models`) and built by
@@ -331,8 +350,8 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
 
 ### Several hubs on one data folder (update foundations)
 
-An update will start the new version beside the old one, and a cluster runs replicas, so the hub never assumes it is
-the only process on its data:
+An update starts the new version beside the old one, and a cluster runs replicas, so the hub never assumes it is the
+only process on its data:
 
 - **`_hub`** (`store/hub-meta.ts`, a bookkeeping table beside `_tables`): the data's generation (`HUB_SCHEMA.epoch`,
   only raised; a hub whose code epoch is below the data's `minReader` refuses to start), every version that ran and
@@ -389,6 +408,64 @@ the only process on its data:
   release workflow signs and attaches. `npm run release:flags` shows them before tagging; `npm run test:updates` runs
   two hubs side by side.
 
+### Updates in the app
+
+Settings › Updates and `fnloom update` drive `updates/service.ts` (`UpdateService`):
+
+- **Finding.** The `update.check` job (`FNLOOM_UPDATE_CHECK_EVERY`) reads the channel index and every manifest on the
+  path from this version, checks their signatures (`updates/keys.ts`, `updates/feed.ts`) and combines their flags, the
+  strictest winning (`combinePath`). Admins get one inbox item per new version.
+- **Checking.** The release's own checker (`check-<version>.mjs`, built by `scripts/release/updater.ts`, verified by its
+  hash in the signed manifest) runs in a sandboxed child (`updates/sandbox.ts`) over this hub's facts; the hub answers
+  its probes itself. `fnloom system check --against <version>` runs the same check for one system.
+- **Installing.** The release's updater (`@fnloom/updater`, verified the same way) is handed to the launcher
+  (`scripts/launcher/control.ts`, the desktop app's runner) with a capability token naming what it may do. Everything it
+  does is a command on the update control channel (`CONTROL_COMMANDS` in core's `update-control.ts`), audited in
+  `updateCommands` and keyed, so a command done before answers its stored result; `DENIED_TABLES` are never readable.
+  The default workflow (`packages/updater/src/workflow.ts`) is a brief stop: plan (the check), confirm (when the
+  update changes data or the check warns), stage (download and verify the runtime), backup, hold (the old hub takes
+  no new work and lets what runs finish; holds are leases, `FNLOOM_UPDATE_HOLD`), switch (the launcher stops the old
+  hub and starts the new one, and starts the old one again by itself if the new one doesn't get ready), current,
+  finish. The side-by-side handover the foundations above allow comes later.
+- **People.** Questions an update asks (`updateAsks`, answered with a gin type) and things to do after it
+  (`updateActions`) wait on the page and in the inbox. Going back (`rollback`) is refused, with why, when the update
+  changed data the version before can't read.
+
+Only `fnloom start` and the desktop app run the hub with a launcher (`FNLOOM_LAUNCHER_CONTROL`, set in
+`scripts/stack.ts`); a hub without one (`npm run dev`, `npm run live`, a hub embedded by hand) finds and checks updates
+but can't install them, and an installed license package asks to be started again by hand.
+
+### Subagents
+
+`hub/subagent` (`boot/subagent-fns.ts`, `chat/subagents.ts`, core `subagent.ts`) hands a self-contained piece of
+work to a fresh chat agent. The agent answers in a hidden chat of its own (never listed, deleted with the chat it came
+from), for the same person, with the calling chat's settings and live session state but none of its transcript,
+loaded fns or context: it knows its brief and what the context layer finds for it. Its turn sits under the calling
+run's turn (`Turn.parentTurn`), so its spend counts as the chat's; its agent run is a child of the `hub/subagent` run,
+so the run tree, cost roll-up, cancel and approvals all reach it. What it may use is never more than its caller's:
+the person's access, the chat's systems and fn mode, every fn list a caller above it was held to
+(`SubagentScope.fns`), and its own `fns` when given; the finding and loading fns (`SUBAGENT_ALWAYS_FNS`) are always
+there. Its limits are carved from the message's budget and time, and nesting stops at `FNLOOM_SUBAGENT_MAX_DEPTH`.
+
+### Shared chats
+
+A chat's owner shares it with a person (`shareSession`: `access` `send`, `view` or `none`), kept in the `sessionShares` table
+(keyed by chat and person) and in the chat's participants (role `member` to send, `viewer` to read). Sharing with
+named people needs `sharing.people` (fnloom Pro and Enterprise). Every list of chats reads the person's own chats and
+the ones shared with them in SQL (`chat/sessions.ts`); `sessionPeople` lists who is in it. Each change publishes
+`permission.changed` (`change: 'chat'`). Taking someone's send away stops the work they started there (and its
+subagents and approvals), and removing them takes the chat from their list and open windows at once. The agent
+answers every person's message, told who is asking; `Session.addressedOnly` makes it answer only a reply to it,
+Reply all, or `@agent` / `@chat`. When two people send at once, the newer message takes over and its answer covers
+every message left unanswered (`ChatMessage.covers`).
+
+### Model lists: batch-only variants
+
+Some providers list a copy of a model that runs only in provider batches (aeye's `ModelInfo.batchOnly`, such as
+OpenRouter's `:batch` models). The hub leaves them out of every model list (`execution/ai.ts`) and picker, never picks
+one for a job or a chat (`isLiveModel` in core's `admin.ts`), and refuses a chat that names one, naming the model it
+batches (`batchOf`) to use instead.
+
 ## Lanes and what they own
 
 The lanes, their directories and who owns what:
@@ -418,7 +495,7 @@ why).
 | `npm run coverage` | tests with v8 coverage |
 | `npm run lint` | `scripts/lint.ts`: ESLint (strict type-checked, no `any`, no casts, Vue), one area (each workspace, `scripts`, `e2e`, `ui-tests`) per process so the type-aware rules fit in memory |
 | `npm run web:manifest` | regenerate the web app's manifest from `hubWebSpec` |
-| `npm run dev` | `scripts/dev.ts` over `scripts/stack.ts`: builds the web app, starts the hub (serving it) on `FNLOOM_PORT` (4300) bound to `0.0.0.0`, signs in as the admin from `.env`, pairs fs, the embedder and (with `TAVILY_API_KEY` set) the web system with one-time tokens the first time, configures fs with this repository as its root. Data in `FNLOOM_DATA` (`.harness`). `FNLOOM_DEV_ONLY=hub,fs` runs a subset; the components are `web` (the build), `hub`, `fs`, `embedder` and `web-system` |
+| `npm run dev` | `scripts/dev.ts` over `scripts/stack.ts`: builds the web app, starts the hub (serving it) on `FNLOOM_PORT` (4300) bound to `0.0.0.0`, signs in as the admin from `.env`, pairs fs, the embedder and (with `TAVILY_API_KEY` set) the web system with one-time tokens the first time, configures fs with this repository as its root. Data in `FNLOOM_DATA` (`.harness` for a checkout; `fnloom start` uses `~/.fnloom`). Keeps `FNLOOM_WORKERS_LOCAL` workers beside the hub. `FNLOOM_DEV_ONLY=hub,fs` runs a subset of `web` (the build), `hub`, `fs`, `embedder`, `web-system`, `input`, `widgets`, `artifacts`, `images`, `code`, `calendar`, `claude`, `ollama`, `schedule`, `api` and `database` (the last three only when listed; `.env.example` says what each needs) |
 | `npm run live` | `scripts/live.ts` over the same `scripts/run-stack.ts`: bundles the hub (with the linked libraries) with esbuild and builds the web app into `.live/<commit>/` (`<commit>-<time>` for a tree with changes), then runs them with plain Node and nothing watched, on the same port, data and settings as `npm run dev`. Systems run from source, unwatched. README, "Running a stable stack" |
 | `npm run dev:web` | Vite with hot reload on `FNLOOM_WEB_PORT` (4310), proxying the hub |
 | `npm run e2e` | `e2e/*.e2e.test.ts` (vitest project `e2e`): boots the stack (with the web system when `TAVILY_API_KEY` is set) on `FNLOOM_E2E_PORT` (4330), data `.harness-test/e2e`, and drives it with a free OpenRouter model; the graph contextor suite uses the local Ollama and is skipped without it |
@@ -429,7 +506,7 @@ why).
 | `npm run docs:hub-surface` | regenerate `docs/reference/hub-surface.md` (the system link both ways, the hub's own fns, the web API) from the specs, their doc comments and the hub's manifest (`scripts/docs/surface-doc.ts`) |
 | `npm run e2e:mock` | the web lane's puppeteer scenarios against its mock hub at phone, tablet and desktop in light and dark; shots in `packages/web/e2e/shots/` |
 | `npm run build` | manifest, typecheck, then the web build (`packages/web/dist`, served by the hub) |
-| `npm run check` | the web manifest, `.env.example` and authoring guide staleness checks (`--check`), typecheck, lint, tests with coverage |
+| `npm run check` | the web manifest, `.env.example`, authoring guide, hub surface and artifacts fonts staleness checks (`--check`), `no-enterprise --check`, typecheck, lint, tests with coverage |
 | `npm run check:full` | `check`, then `test:live` and `e2e`: the gate before a phase commit (needs `OPENROUTER_API_KEY` and the embedder) |
 
 Tests sit beside the code as `*.test.ts`. Type-level tests use `expectType<Equal<A, B>>(true)` from `@fnloom/sdk`
@@ -475,7 +552,7 @@ Still open:
 - **@aeye/resources:** `CODE_TYPES` from a browser-safe subpath (core lists the code formats itself and the hub checks
   them against the library's at compile time); versioned converter ids (`htmlConverter@2`); `basenameFromLocation`
   for non-local `file://` URLs on Windows.
-- **@ayepi/mcp:** a stdio-to-HTTP proxy helper (the CLI's `harness mcp` bridges by hand).
+- **@ayepi/mcp:** a stdio-to-HTTP proxy helper (the CLI's `fnloom mcp` bridges by hand).
 - **@aeye/resources:** robots.txt (parse a site's rules for a user agent and say whether a URL may be fetched, with its
   crawl delay). The web system parses robots.txt itself for `web/crawl` (`systems/web/server/robots.ts`) until the owner
   decides.
@@ -488,7 +565,7 @@ loader with page renderers, the folder resolver, sections of a version, `inferTy
 `text/*` mime (which the hub's `RegistryConverters.typeOf` calls), and a Node ESM dist; `@ayepi/mcp` HTTP session
 lifecycle (`idleTimeout`, `onSessionOpened`, `onSessionEnded`).
 
-Settled in the libraries, on their `harness` branches (harness carries no workaround):
+Settled in the libraries (fnloom carries no workaround):
 
 - **gin:** `Type.toJSON()` has no `undefined` keys and `encodeLogical()` leaves absent optional fields out, so the
   SDK's `wireType` / `encodeValue` are plain calls; type names may be qualified (`fs/Entry`); a type reports the

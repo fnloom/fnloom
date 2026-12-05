@@ -91,7 +91,7 @@ function howToGet(folder: string): string {
 
 export const availableCommand = command({
   path: ['system', 'available'],
-  summary: 'List the premade systems this harness carries, which ones start runs, and how to install the others.',
+  summary: 'List the premade systems this copy of fnloom carries, which ones start runs, and how to install the others.',
   usage: '',
   args: z.object({ positionals: z.tuple([]), values: z.object({}) }),
   async run(_args, io) {

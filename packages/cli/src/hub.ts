@@ -175,7 +175,7 @@ async function adminClient(target: HubTarget): Promise<{ api: HubClient; close: 
     throw new Error(`Say how to sign in to ${target.url}: the admin saved in this data folder is for the hub at ${target.savedUrl}. Pass --hub ${target.savedUrl} (or set FNLOOM_URL to it) to use that one, or set FNLOOM_TOKEN, or FNLOOM_ADMIN_EMAIL and FNLOOM_ADMIN_PASSWORD, for this one.`);
   }
   if (target.admin === undefined) {
-    throw new Error('Say how to sign in: set FNLOOM_TOKEN (or pass --token - and give it on stdin), or FNLOOM_ADMIN_EMAIL and FNLOOM_ADMIN_PASSWORD in the environment or .env. For the hub the start command runs here, set FNLOOM_DATA to its data folder when it is not ~/.harness.');
+    throw new Error('Say how to sign in: set FNLOOM_TOKEN (or pass --token - and give it on stdin), or FNLOOM_ADMIN_EMAIL and FNLOOM_ADMIN_PASSWORD in the environment or .env. For the hub the start command runs here, set FNLOOM_DATA to its data folder when it is not ~/.fnloom (or, for a hub made before 0.8.0, ~/.harness).');
   }
   const signed = await signIn(target.url, target.admin);
   return { api: signed.hub, close: () => { signed.close(); } };

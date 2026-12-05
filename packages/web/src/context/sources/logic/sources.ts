@@ -16,12 +16,12 @@ export { formatBytes, formatCost };
 
 /** Each kind's icon. */
 export const KIND_ICONS: Record<SourceKind, IconName> = {
-  zip: 'archive', files: 'file', 'local-folder': 'folder', 'google-drive': 'globe', sharepoint: 'globe', gitlab: 'code', dropbox: 'download',
+  zip: 'archive', files: 'file', 'local-folder': 'folder', 'google-drive': 'globe', sharepoint: 'globe', github: 'code', gitlab: 'code', dropbox: 'download',
 };
 
 /** Each kind in words, for when the hub's list of kinds hasn't come yet. */
 export const KIND_WORDS: Record<SourceKind, string> = {
-  zip: 'Zip file', files: 'Files', 'local-folder': 'Folder on this computer', 'google-drive': 'Google Drive', sharepoint: 'SharePoint', gitlab: 'GitLab', dropbox: 'Dropbox',
+  zip: 'Zip file', files: 'Files', 'local-folder': 'Folder on this computer', 'google-drive': 'Google Drive', sharepoint: 'SharePoint', github: 'GitHub', gitlab: 'GitLab', dropbox: 'Dropbox',
 };
 
 /** What a source is doing, in words and colour. */

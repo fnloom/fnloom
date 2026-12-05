@@ -3,6 +3,11 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+- **GitHub sources.** "Add a source" lists GitHub on its own, next to GitLab and SharePoint, coming with fnloom
+  Enterprise.
+
 ## 0.9.1 (2026-12-05)
 
 Updates in the app, chats that stay quick under background work, subagents, shared chats, and context you can bring in
@@ -48,7 +53,7 @@ from your own files and see being found.
   its own (`FNLOOM_VECTOR_THREAD`).
 - **Admin › Workers** shows the workers, the work waiting, and how responsive the hub has been, with what held it up
   when something did. The hub also logs each time something held it for more than 100 ms (`FNLOOM_LOOP_HELD`).
-- **Shared chats.** With sharing with named people on (fnloom Enterprise), a chat's owner shares it from its People
+- **Shared chats.** With sharing with named people on (fnloom Pro), a chat's owner shares it from its People
   panel with another person, who may send in it or only read it. Both see it live, each message says who wrote it, and
   the agent answers each person (told who is asking). Removing someone takes the chat from their list and their open
   window at once. The agent now answers every person's message in a chat with several people (it used to stay quiet
@@ -140,8 +145,8 @@ The source is public under Apache 2.0, and the SDK and the hub's contracts are o
 - **New on npm:** `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub` and `@fnloom/web`, released with `fnloom` at the same
   version. System authors depend on `@fnloom/sdk` (and `@fnloom/core`); extensions on `@fnloom/hub/extend` and
   `@fnloom/web/extensions`.
-- **Renamed:** the workspace packages were `@fnloom/*` and are `@fnloom/*` (`@fnloom/sdk` → `@fnloom/sdk`, and so
-  on). A system folder that imports `@fnloom/…` keeps working inside the `fnloom` package for now, and client
+- **Renamed:** the workspace packages were `@harness/*` and are `@fnloom/*` (`@harness/sdk` → `@fnloom/sdk`, and so
+  on). A system folder that imports `@harness/…` keeps working inside the `fnloom` package for now, and client
   renderers built before the rename still load; change the imports to `@fnloom/…` (`node scripts/rename-scope.mjs
   <folder>` from a clone does it for a folder under git).
 - `fnloom` is no longer deprecated.

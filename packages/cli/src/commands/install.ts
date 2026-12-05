@@ -236,7 +236,7 @@ export const installCommand = command({
       const companions: Array<{ system: SystemName }> = [];
       for (const name of along) {
         const where = await bundledSystem(io, name);
-        if (where === undefined) { io.out.warn(`${name} goes with ${target}, but this harness doesn't carry it`); continue; }
+        if (where === undefined) { io.out.warn(`${name} goes with ${target}, but this copy of fnloom doesn't carry it`); continue; }
         companions.push(await installOne(io, hub, { path: where, kind: where.toLowerCase().endsWith('.zip') ? 'zip' : 'folder', autoStart }, name));
       }
       if (about?.note !== undefined && (about.with ?? []).length === 0) {

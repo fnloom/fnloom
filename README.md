@@ -21,10 +21,13 @@ fnloom start                     # in the folder the agent should work in
 ```
 
 It starts the hub, the app and the built-in lightweight systems (fs, input, code, schedule, api), keeps its data in
-`~/.fnloom` (a hub made before 0.8.0 keeps its `~/.harness`), and prints the address to open and the admin sign-in it made. Add a model provider under **Admin ›
-Models › Providers** (or set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENROUTER_API_KEY` before
-the first start). Search by meaning uses the model chosen under **Admin › Models › Roles › Search meaning**: a
-provider's embedding model, or local search with Ollama and EmbeddingGemma, which that dialog sets up step by step.
+`~/.fnloom` (a hub made before 0.8.0 keeps its `~/.harness`), and prints the address to open and the admin sign-in it
+made. Add a model provider under **Admin › Models › Providers** (or set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+`GEMINI_API_KEY` or `OPENROUTER_API_KEY` before the first start). Search by meaning uses the model chosen under
+**Admin › Models › Roles › Search meaning**: a provider's embedding model, or local search with Ollama and
+EmbeddingGemma, which that dialog sets up step by step. New versions show under **Settings › Updates**, which installs
+them in one click (or `fnloom update`). There is also a desktop app for Windows, macOS and Linux that brings its own
+Node.js ([`docs/install.md`](docs/install.md)).
 
 <a id="installing-systems"></a>**The premade systems:**
 
@@ -34,24 +37,36 @@ fnloom system install database --config database.json   # brings widgets with it
 fnloom system install claude
 ```
 
-The heavier ones (database, web, claude) fetch their own dependencies when installed (the SQLite driver built for the
-machine, puppeteer and its Chrome, the Claude Agent SDK) into that system's folder in the hub's data.
+The heavier ones (database, web, claude, artifacts, images) fetch their own dependencies when installed (the SQLite
+driver built for the machine, puppeteer and its Chrome, the Claude Agent SDK, the document and picture libraries) into
+that system's folder in the hub's data.
 
 The guides:
 
 - [`docs/install.md`](docs/install.md): installing, starting, the phone app, every premade system and its settings.
-- [`docs/using.md`](docs/using.md): first steps (models, chat, context, the Vault, limits).
+- [`docs/using.md`](docs/using.md): first steps (models, chat, subagents, shared chats, context and its sources, the
+  Vault, limits, updates, Pro and Enterprise).
 - [`packages/sdk/AUTHORING.md`](packages/sdk/AUTHORING.md): writing a system of your own.
 - [`docs/extending.md`](docs/extending.md): extending the hub itself (extension points and capabilities).
 
 ## Editions
 
-This repository is **fnloom Personal**: the whole product for one person, free and open source under Apache 2.0. The
-hub, the app, the CLI, the SDK and every premade system are here.
+This repository is fnloom itself: the whole product for one person, free and open source under Apache 2.0. The hub,
+the app, the CLI, the SDK and every premade system are here, and so are context from a zip, from files you pick and
+from a folder on your computer.
 
-**fnloom Enterprise** adds what organizations need (people and groups administration, single sign-on, seats, and more
-to come) as a commercial extension of the same hub. It is sold separately and isn't part of this repository; the
-public code only has the extension points it plugs into. See [fnloom.com](https://fnloom.com) to talk to us about it.
+Two commercial editions add to the same hub, each brought in by a license entered under **Settings › License**:
+
+- **fnloom Pro**, for a small team on one hub (up to 10 people): people and groups, shared chats, service accounts,
+  model policy, the audit log, budgets per person and group and the Context page's Contributors tab. Google Drive and
+  Dropbox as context sources are coming.
+- **fnloom Enterprise**, for companies: single sign-on, audit log forwarding, your own Postgres database, more than 10
+  people and a support bundle. GitHub, GitLab and SharePoint as context sources, directory sync and Kubernetes
+  are coming.
+
+They are sold separately and aren't part of this repository; the public code only has the extension points they plug
+into. Where one of their features would be, the app shows a short locked note, and **Settings › Hub** lists them all.
+See [fnloom.com/pro](https://fnloom.com/pro) and [fnloom.com/enterprise](https://fnloom.com/enterprise).
 
 ## Packages
 
@@ -71,7 +86,8 @@ the SDK's build and test kit already use). Every package is released together, w
 ## Developing fnloom
 
 The rest of this README is for working on fnloom itself. Inside the repository the CLI is `npx harness` and the
-workspaces are `packages/*` (`@fnloom/core`, `sdk`, `hub`, `cli`, `build`, `web`) and `systems/*`.
+workspaces are `packages/*` (`@fnloom/core`, `sdk`, `hub`, `cli`, `build`, `updater`, `web`) and `systems/*`. The
+desktop app, `packages/desktop`, has its own install (`npm run desktop:install`, then `desktop:dev`, `desktop:dist`).
 
 - [`docs/architecture.md`](docs/architecture.md): the code layout, module interfaces and the rules every part follows.
 - [`docs/reference/hub-surface.md`](docs/reference/hub-surface.md): the system link, the hub's fns and the web API (generated).
@@ -104,10 +120,11 @@ workspaces are `packages/*` (`@fnloom/core`, `sdk`, `hub`, `cli`, `build`, `web`
 2. Copy `.env.example` to `.env` and set the admin account (`FNLOOM_ADMIN_EMAIL`, `FNLOOM_ADMIN_PASSWORD`, at least
    10 characters). The hub makes that account on its first start; there is no sign-up.
    `FNLOOM_DEFAULT_MODEL` picks the chat agent's model until an admin picks one.
-3. `npm run dev`. It builds the web app, starts the hub on `FNLOOM_PORT` (4300) bound to `0.0.0.0`, pairs the fs,
-   embedder and (with `TAVILY_API_KEY`) web systems with one-time tokens the first time, configures fs with this
-   repository as its root (`FNLOOM_DEV_ROOT` to serve another folder), and prints the local and LAN addresses. Open
-   one and sign in with the admin account. Ctrl+C stops everything.
+3. `npm run dev`. It builds the web app, starts the hub on `FNLOOM_PORT` (4300) bound to `0.0.0.0` with its worker
+   processes, pairs the systems in `FNLOOM_DEV_ONLY` (the web system only with `TAVILY_API_KEY`, calendar only with
+   the Google client) with one-time tokens the first time, configures fs with this repository as its root
+   (`FNLOOM_DEV_ROOT` to serve another folder), and prints the local and LAN addresses. Open one and sign in with the
+   admin account. Ctrl+C stops everything.
 
 For hot reload of the web app, run `npm run dev:web` beside `npm run dev` (Vite on `FNLOOM_WEB_PORT`, 4310, proxying
 the hub).
@@ -118,17 +135,21 @@ the hub).
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | (none) | configure the openai, anthropic and google providers on the first start |
 | `OPENROUTER_API_KEY` | (none) | the openrouter provider's key |
 | `FNLOOM_PORT` | 4300 | the hub and the web app it serves |
-| `FNLOOM_DATA` | `.harness` | database, files, keys, logs, systems' state |
-| `FNLOOM_DEV_ONLY` | `web,hub,fs,embedder,web-system,input,calendar` | what `npm run dev` runs (`web` is the build step; `web-system` is the web system, and runs only with `TAVILY_API_KEY`; `calendar` only with the Google client) |
+| `FNLOOM_DATA` | `.harness` from source (`npm run dev`, `npm run live`); `~/.fnloom` for `fnloom start`, the CLI and the desktop app (`~/.harness` only for a hub made before 0.8.0) | database, files, keys, logs, systems' state |
+| `FNLOOM_DEV_ONLY` | `web,hub,fs,embedder,web-system,input,widgets,artifacts,images,code,calendar,claude,ollama` | what `npm run dev` runs (`web` is the build step; `web-system` is the web system, and runs only with `TAVILY_API_KEY`; `calendar` only with the Google client; `ollama` only with `FNLOOM_DEV_OLLAMA`; add `database`, `schedule` or `api` to run them) |
 | `TAVILY_API_KEY` | (none) | the web system's search key |
 | `FNLOOM_DEV_ROOT` | this repository | the folder fs serves |
 | `FNLOOM_EMBEDDER_URL` | `http://127.0.0.1:8760` | the EmbeddingGemma service |
 | `FNLOOM_DEFAULT_MODEL` | `openrouter/auto` | the chat agent's model |
+| `FNLOOM_WORKERS`, `FNLOOM_WORKERS_LOCAL` | `auto`, 2 (1 on 4 cores or fewer) | the worker processes beside the hub that convert big files and pack systems (`off`: the hub does it itself) |
 
 Every other setting is in `.env.example`, generated from the settings schemas (`npm run env:example`).
 
 Ports: 4300 the hub (`npm run dev` or `npm run live`), 4310 Vite (`npm run dev:web`), 4330 and 4331 the e2e suite's
-own hubs, 4421 the package suite's, 4480 and 4481 `npm run ui-tests:mock`, 8760 the embedder service, 11434 Ollama.
+own hubs and 4332–4333 its local services, 4340 `npm run test:stack`, 4421 the package suite's, 4480 and 4481
+`npm run ui-tests:mock`, 4490 and 4491 `npm run mock:serve` and `npm run charts:shots`, 4592 and 4593
+`npm run app:images`, 4597 `npm run test:browser`, 4611–4614 and 4651–4652 `npm run test:updates`, 8760 the embedder
+service, 11434 Ollama.
 
 ### Running a stable stack
 
@@ -190,15 +211,15 @@ A chat's settings also answer "what would a message get?" with the context and t
 
 ### Hub MCPs
 
-An admin makes hub MCPs under Admin → MCPs: each is an MCP endpoint at `<hub>/mcp/<slug>` with its own secret
+An admin makes hub MCPs under **Admin › Hub MCP**: each is an MCP endpoint at `<hub>/mcp/<slug>` with its own secret
 (shown once) and include/exclude rules over systems, fns, types, context and resources. Point an MCP client at the
 URL with the secret as its bearer token, or, for clients that speak stdio only, run `fnloom mcp <slug>` with the
 secret in `FNLOOM_MCP_SECRET` in its environment (`--secret` works too, but other programs can see it).
 
 ### The CLI
 
-`fnloom` (from a clone, `npx harness`; the `@fnloom/cli` workspace) starts the hub and makes, builds, packs and
-installs systems:
+`fnloom` (from a clone, `npx harness`; the `@fnloom/cli` workspace) starts the hub, updates it, and makes, builds,
+packs and installs systems (`fnloom --help` lists every command and option):
 
 ```sh
 fnloom start [--port <n>] [--data <dir>] [--root <dir>] [--systems <list>]   # the hub and default systems (docs/install.md)
@@ -209,8 +230,11 @@ fnloom system pack [dir]            # zip dist/ with every file hashed: a packag
 fnloom system install <zip|folder|premade-name|npm-spec> [--instance <name>] [--config <file.json>]
 fnloom system list | start | stop | upgrade | uninstall <system>
 fnloom system export-data <system>  # an instance's data folder as a zip
+fnloom system store <system>        # a system's own store; store move --to hub|system|external moves it
+fnloom system check --against <version> [dir]  # check a system against a release, with no hub
 fnloom test [dir] [--previews]      # run a system's tests (vitest), optionally shooting the preview gallery
 fnloom mcp <slug>                   # bridge a hub MCP to stdio (secret in FNLOOM_MCP_SECRET)
+fnloom update [status|check|install|rollback]  # see, check for, install or roll back an fnloom update
 ```
 
 Commands that talk to a hub take `--hub <url>` (or `FNLOOM_URL`) and sign in with `FNLOOM_TOKEN`, `--token -` (the
@@ -239,10 +263,13 @@ into `.release/` (`scripts/release/pack.ts`):
   source without tests, with the release's version and the other `@fnloom/*` packages pinned to it.
 
 It refuses to pack when anything looks like a secret, an internal note or an extension package. To release:
-`npm run release:version 0.9.0`, commit, then push the tag `v0.9.0`; `.github/workflows/release.yml` checks the tag
-against the version, packs, and publishes every package that isn't on npm at that version yet, with npm trusted
-publishing. Run the workflow by hand with `dry_run` to pack without publishing. What changed is in
-[CHANGELOG.md](CHANGELOG.md).
+`npm run release:version 0.9.1`, write the notes people see in Settings › Updates (`release/notes/<version>.md`),
+check what the update asks of installed hubs with `npm run release:flags`, commit, then push the tag `v0.9.1`.
+`.github/workflows/release.yml` checks the tag against the version, packs, and publishes every package that isn't on
+npm at that version yet, with npm trusted publishing. It then builds the installer and the checker
+(`scripts/release/updater.ts`), writes the signed update manifest and channel index that installed hubs read
+(`scripts/release/manifest.ts`, `sign.ts`), and builds the desktop app for Windows, macOS and Linux. Run the
+workflow by hand with `dry_run` to pack without publishing. What changed is in [CHANGELOG.md](CHANGELOG.md).
 
 ### Checks
 
@@ -251,6 +278,8 @@ npm run typecheck   # every project: core, sdk (+ compile-time examples), hub, w
 npm run lint
 npm test            # unit + web tests (no network); npm run coverage for coverage
 npm run test:live   # live tests: OpenRouter (OPENROUTER_API_KEY) and the local embedder
+npm run test:browser  # the installable app in headless Chrome, on a hub of its own
+npm run test:updates  # updates end to end: two hubs side by side on one data folder, installs and rollbacks
 npm run build       # web manifest, typecheck, then the web build the hub serves
 npm run e2e         # the whole stack end to end with a real model (boots its own on :4330)
 npm run ui-tests    # puppeteer checks of every UI feature against a running hub (FNLOOM_UI_URL)
@@ -260,7 +289,7 @@ npm run gallery     # ui-tests shots into the screenshot gallery (ui-tests/galle
 npm run docs:authoring # regenerate packages/sdk/AUTHORING.md, the system authoring guide (checked in npm run check)
 npm run docs:hub-surface # regenerate docs/reference/hub-surface.md (checked in npm run check)
 npm run no-enterprise  # the public tree and the packages name no extension package and hold no internal notes
-npm run check       # manifest, docs and no-enterprise checks, typecheck, lint, coverage: everything offline
+npm run check       # manifest, .env.example, docs, fonts and no-enterprise checks, typecheck, lint, coverage: offline
 npm run check:full  # check, then the live tests and the e2e suite (needs OPENROUTER_API_KEY and the embedder)
 ```
 

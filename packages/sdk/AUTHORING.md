@@ -140,8 +140,8 @@ Fill the sections you need and delete the comments of the ones you don't. These 
 
 TODO: say what this system offers and who it is for, in a sentence or two.
 
-A harness system: a process that connects to the hub over WebSocket and adds fns, types, context and renderers.
-`harness system new <name>` made this folder from `systems/template`; everything still marked `TODO` is a placeholder.
+An fnloom system: a process that connects to the hub over WebSocket and adds fns, types, context and renderers.
+`fnloom system new <name>` made this folder from `systems/template`; everything still marked `TODO` is a placeholder.
 The guide to every part of a system is `packages/sdk/AUTHORING.md` (in the chat: the `fs/system-authoring` context,
 `/new-system`).
 
@@ -161,7 +161,7 @@ The guide to every part of a system is `packages/sdk/AUTHORING.md` (in the chat:
 ## Run it
 
 ```sh
-npm run typecheck                                  # from the harness repository: every project, this one included
+npm run typecheck                                  # from the fnloom repository: every project, this one included
 npx vitest run systems/template                    # its tests
 FNLOOM_HUB=ws://127.0.0.1:4300/link npx tsx systems/template/server/main.ts
 ```
@@ -169,15 +169,15 @@ FNLOOM_HUB=ws://127.0.0.1:4300/link npx tsx systems/template/server/main.ts
 The first time it connects, the hub has never seen the name, so the system waits to be paired: it prints a pairing
 code and link (and a QR code). An admin opens the link, checks the code, fills in the config and approves. To skip
 that, an admin makes a one-time token (Admin, Systems, Pairing token) and the system starts with
-`FNLOOM_PAIRING_TOKEN=<token>`. It keeps its key in `FNLOOM_SYSTEM_STATE` (default `.harness/systems/template`), so
-later starts sign in on their own.
+`FNLOOM_PAIRING_TOKEN=<token>`. It keeps its key in `FNLOOM_SYSTEM_STATE` (default `.harness/systems/template`, under
+the folder it starts in), so later starts sign in on their own.
 
 ## Build, pack and install
 
 ```sh
-harness system build systems/template              # typecheck, name check, bundle server and client into dist/
-harness system pack systems/template               # hash every file and zip dist/ to template-<version>.zip
-harness system install template-<version>.zip      # install on a running hub, which pairs and starts it
+fnloom system build systems/template               # typecheck, name check, bundle server and client into dist/
+fnloom system pack systems/template                # hash every file and zip dist/ to template-<version>.zip
+fnloom system install template-<version>.zip       # install on a running hub, which pairs and starts it
 ```
 
 Config lives in the hub (an admin sets it, checked against the contract's config type), never in a file here. An
@@ -14623,7 +14623,7 @@ Every command, read from the CLI itself:
 | Command | What it does |
 |---|---|
 | `harness start [--port <n>] [--data <dir>] [--root <dir>] [--systems <list>]` | Start the hub and the default systems here (data in ~/.fnloom), printing where to open it and how to sign in. |
-| `harness system available` | List the premade systems this harness carries, which ones start runs, and how to install the others. |
+| `harness system available` | List the premade systems this copy of fnloom carries, which ones start runs, and how to install the others. |
 | `harness system new <name> [--dir <parent folder>] [--from <template folder>] [--instances one\|many]` | Make a system folder from the template, with its name filled in. |
 | `harness system build [dir] [--skip-typecheck] [--hub <url>] [--token <token>]` | Typecheck a system, check its name and context, and bundle its server and client into dist/. |
 | `harness test [dir] [--previews] [--json] [--filter <text>]` | Run a system's own tests (the SDK test kit); --previews also shoots its components into a gallery. |
@@ -14890,7 +14890,7 @@ matches the repository's). A system sends it in its hello, and `harness system b
 system is built for from it, so the hub and its update check know which SDK built each system.
 
 ```ts
-const SDK_VERSION: "0.9.0";
+const SDK_VERSION: "0.9.1";
 ```
 
 #### `hubRangeFor`
