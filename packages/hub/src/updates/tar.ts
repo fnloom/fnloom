@@ -118,7 +118,7 @@ export function unpackTarGz(archive: Buffer, into: string, maxBytes: number = MA
 export async function unpackTarGzFile(file: string, into: string, maxBytes: number = MAX_UNPACKED): Promise<number> {
   const root = resolve(into);
   await mkdir(root, { recursive: true });
-  let pending = Buffer.alloc(0);
+  let pending: Buffer = Buffer.alloc(0);
   let total = 0;
   let files = 0;
   let longName: string | undefined;
