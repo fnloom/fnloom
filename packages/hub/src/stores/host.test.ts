@@ -57,6 +57,29 @@ describe('the store host', () => {
     await expect(run(NOTES, 'begin')).rejects.toThrow(/storeBegin/);
   });
 
+  it('lets a worker replica only read: a write that returns rows, or a pragma that sets, is refused and changes nothing', async () => {
+    await host.open(NOTES);
+    await run(NOTES, 'create table notes (id text primary key, title text)');
+    await run(NOTES, 'insert into notes values (?, ?)', ['a', 'Milk']);
+    const replica = (sql: string, params: Array<string | number | null> = []) => host.run(NOTES, { sql, params }, { readOnly: true });
+    expect((await replica('select title from notes')).rows).toEqual([{ title: 'Milk' }]);
+    const code = (error: unknown) => (error instanceof ApiError ? error.code : String(error));
+    for (const [sql, params] of [
+      ['insert into notes values (?, ?) returning id', ['b', 'Eggs']],
+      ['update notes set title = ? returning id', ['Gone']],
+      ['delete from notes returning id', []],
+      ['pragma user_version = 7', []],
+      ['insert into notes values (?, ?)', ['c', 'Bread']],
+    ] as const) {
+      expect(code(await replica(sql, [...params]).catch((error: unknown) => error))).toBe('STORE_READ_ONLY');
+    }
+    expect((await run(NOTES, 'select id, title from notes')).rows).toEqual([{ id: 'a', title: 'Milk' }]);
+    expect((await run(NOTES, 'pragma user_version')).rows).toEqual([{ user_version: 0 }]);
+    // a setting pragma lands on the replica's own read-only connection, never the writer's
+    await replica('pragma foreign_keys = off').catch(() => undefined);
+    expect((await run(NOTES, 'pragma foreign_keys')).rows).toEqual([{ foreign_keys: 1 }]);
+  });
+
   it('holds other statements while a transaction has the file, and runs its own', async () => {
     await host.open(NOTES);
     await run(NOTES, 'create table n (v integer)');

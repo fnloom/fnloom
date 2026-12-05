@@ -84,6 +84,11 @@ interface OpenStore {
   lease: Lease | undefined;
   /** Its vector searches' thread, once one ran. */
   reader: VectorReader | undefined;
+  /**
+   * A connection opened read-only, for a worker replica's statements, once one came: SQLite itself refuses any write
+   * on it (an `INSERT ... RETURNING` or a `PRAGMA user_version = 1` reads like a query, but can't change the file here).
+   */
+  replica: Database.Database | undefined;
 }
 
 /** The time as a snapshot's name (sorts oldest first), with a few random letters to keep it unique. */
@@ -129,7 +134,7 @@ export class SystemStoreHost {
     if (!this.#open.has(key)) {
       const file = this.fileOf(ref);
       await mkdir(join(this.#options.dir, ref.system), { recursive: true });
-      this.#open.set(key, { ref, database: this.#connect(file), turn: Promise.resolve(), lease: undefined, reader: undefined });
+      this.#open.set(key, { ref, database: this.#connect(file), turn: Promise.resolve(), lease: undefined, reader: undefined, replica: undefined });
       this.#options.log.info('stores.opened', { system: ref.system, instance: ref.instance });
     }
     return { bytes: await this.#bytes(this.fileOf(ref)) };
@@ -144,6 +149,7 @@ export class SystemStoreHost {
     if (store.lease !== undefined) { this.#lapse(store, store.lease, 'closed'); }
     await store.turn.catch(() => undefined);
     await store.reader?.close();
+    store.replica?.close();
     store.database.close();
     this.#options.log.info('stores.closed', { system: ref.system, instance: ref.instance });
   }
@@ -250,8 +256,15 @@ export class SystemStoreHost {
     const store = this.#store(ref);
     const problem = statementProblem(statement.sql);
     if (problem !== undefined) { throw refused.statement(problem); }
-    // a worker replica's statement: reads only, outside any transaction
-    if (options.readOnly === true && (statement.lease !== undefined || !this.#reads(store, statement.sql))) throw refused.readOnly();
+    // a worker replica's statement: reads only, outside any transaction, on the read-only connection
+    if (options.readOnly === true) {
+      if (statement.lease !== undefined) throw refused.readOnly();
+      return this.#exclusive(store, () => {
+        const replica = this.#replicaOf(store);
+        if (!this.#reads(replica, statement.sql)) return Promise.reject(refused.readOnly());
+        return this.#execute(replica, statement, true);
+      });
+    }
     if (statement.lease !== undefined) {
       const lease = store.lease;
       if (lease?.id !== statement.lease) { throw refused.lease(statement.lease); }
@@ -260,7 +273,7 @@ export class SystemStoreHost {
         throw refused.lease(statement.lease);
       }
       this.#renew(store, lease);
-      return this.#execute(store, statement);
+      return this.#execute(store.database, statement);
     }
     // a vector search outside a transaction reads what is committed, on its own thread, beside the file's writer
     if (this.#options.vectorThread !== false && isVectorSearch(statement.sql) && store.lease === undefined) {
@@ -276,7 +289,7 @@ export class SystemStoreHost {
         }
       }
     }
-    return this.#exclusive(store, () => this.#execute(store, statement));
+    return this.#exclusive(store, () => this.#execute(store.database, statement));
   }
 
   /** Begin a transaction: waits for the file, then holds it under a new lease. */
@@ -341,6 +354,8 @@ export class SystemStoreHost {
       // the search thread reads the old file: it goes too (the next search starts another)
       await store.reader?.close();
       store.reader = undefined;
+      store.replica?.close();
+      store.replica = undefined;
       store.database.close();
       try {
         await rm(`${file}-wal`, { force: true });
@@ -401,10 +416,24 @@ export class SystemStoreHost {
     return database;
   }
 
-  /** Whether a statement only reads (SQLite says so as it prepares it). */
-  #reads(store: OpenStore, sql: string): boolean {
+  /** The store's read-only connection for worker replicas, opened the first time one asks. */
+  #replicaOf(store: OpenStore): Database.Database {
+    if (store.replica === undefined) {
+      const database = new Database(this.fileOf(store.ref), { readonly: true, fileMustExist: true });
+      sqliteVec.load(database);
+      database.pragma('busy_timeout = 5000');
+      store.replica = database;
+    }
+    return store.replica;
+  }
+
+  /**
+   * Whether a statement leaves the file as it is (SQLite says so as it prepares it). Not `reader`, which only says
+   * the statement returns rows: an `INSERT ... RETURNING` does, and still writes.
+   */
+  #reads(database: Database.Database, sql: string): boolean {
     try {
-      return store.database.prepare(sql).reader;
+      return database.prepare(sql).readonly;
     } catch {
       return false;
     }
@@ -436,9 +465,9 @@ export class SystemStoreHost {
   }
 
   /** Run a statement on the file, its parameters decoded and its cells encoded for the link. */
-  #execute(store: OpenStore, statement: StoreStatement): Promise<StoreResult> {
+  #execute(database: Database.Database, statement: StoreStatement, replica = false): Promise<StoreResult> {
     try {
-      const prepared = store.database.prepare(statement.sql);
+      const prepared = database.prepare(statement.sql);
       const params = statement.params.map(cellValue);
       if (prepared.reader) {
         const rows: unknown[] = prepared.all(...params);
@@ -447,6 +476,7 @@ export class SystemStoreHost {
       const info = prepared.run(...params);
       return Promise.resolve({ rows: [], changes: info.changes, insertId: Number(info.lastInsertRowid) });
     } catch (error) {
+      if (replica && error instanceof Database.SqliteError && error.code.startsWith('SQLITE_READONLY')) return Promise.reject(refused.readOnly());
       return Promise.reject(reject(400, 'STATEMENT_FAILED', error instanceof Error ? error.message : String(error)));
     }
   }
