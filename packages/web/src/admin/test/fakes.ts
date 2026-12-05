@@ -300,16 +300,17 @@ export function signInApp(change: Partial<SignInAppView> = {}): SignInAppView {
   };
 }
 
-/** Fake sign-in app callers over Google and GitHub: setting an own app uses it, clearing goes back to fnloom.com. */
+/** Fake sign-in app callers over Google, GitHub and Microsoft: setting an own app uses it, clearing goes back to fnloom.com. */
 export function fakeSignInAppsApi() {
   let apps: SignInAppView[] = [
     signInApp(),
     signInApp({ provider: 'github', label: 'GitHub', use: 'none', fnloom: { available: false, why: 'fnloom.com can’t sign in with the scopes GitHub needs here.' }, needs: [{ what: 'GitHub sources', scopes: ['repo'] }], connections: 0 }),
+    signInApp({ provider: 'microsoft', label: 'Microsoft', needs: [{ what: 'Outlook Calendar', scopes: ['Calendars.ReadWrite'] }], connections: 0 }),
   ];
   return {
     signInApps: fakeCaller<'signInApps'>(() => Promise.resolve(apps)),
     setSignInApp: fakeCaller<'setSignInApp'>((input) => {
-      apps = apps.map((one) => (one.provider === input.provider ? { ...one, use: 'own' as const, own: { clientId: input.clientId, from: 'admin' as const, ...(input.baseUrl === undefined ? {} : { baseUrl: input.baseUrl }) } } : one));
+      apps = apps.map((one) => (one.provider === input.provider ? { ...one, use: 'own' as const, own: { clientId: input.clientId, from: 'admin' as const, ...(input.baseUrl === undefined ? {} : { baseUrl: input.baseUrl }), ...(input.tenant === undefined ? {} : { tenant: input.tenant }) } } : one));
       return Promise.resolve(apps);
     }),
     clearSignInApp: fakeCaller<'clearSignInApp'>(({ provider }) => {

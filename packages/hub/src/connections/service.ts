@@ -271,7 +271,7 @@ export class StoreConnectionService implements ConnectionService {
       const whyNot = signIns === undefined ? 'This hub signs in to no providers.' : await signIns.fnloomWhyNot(provider, scopes);
       out.push({
         provider, label: PROVIDER_LABELS[provider], use: own !== undefined ? 'own' : whyNot === undefined ? 'fnloom' : 'none',
-        ...(own === undefined ? {} : { own: { clientId: own.clientId, ...(own.baseUrl === undefined ? {} : { baseUrl: own.baseUrl }), from: own.from } }),
+        ...(own === undefined ? {} : { own: { clientId: own.clientId, ...(own.baseUrl === undefined ? {} : { baseUrl: own.baseUrl }), ...(own.tenant === undefined ? {} : { tenant: own.tenant }), from: own.from } }),
         fnloom: whyNot === undefined ? { available: true } : { available: false, why: whyNot },
         redirect: this.#redirect, instructions: APP_INSTRUCTIONS[provider],
         needs: wanted.map((need) => ({ what: need.what, scopes: need.scopes })),

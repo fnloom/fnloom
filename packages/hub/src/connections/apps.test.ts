@@ -137,4 +137,17 @@ describe('sign-in apps', () => {
     const statuses = (await w.store.table('connections').find({ where: { provider: 'google' }, limit: 5 })).items.map((row) => row.status);
     expect(statuses).toEqual(['expired', 'expired']);
   });
+  it('keeps a Microsoft app’s directory (tenant) and signs in there; common is the default and not kept', async () => {
+    const w = await world();
+    const views = await w.service.setSignInApp({ provider: 'microsoft', clientId: 'entra-app', clientSecret: 's', tenant: 'organizations' }, ADMIN);
+    expect(views.find((app) => app.provider === 'microsoft')?.own).toEqual({ clientId: 'entra-app', tenant: 'organizations', from: 'admin' });
+    const { url } = await w.signIns.begin('microsoft', 'hub', ['Calendars.ReadWrite'], 'http://127.0.0.1:4310/connect/callback', 's');
+    expect(new URL(url).pathname).toBe('/organizations/oauth2/v2.0/authorize');
+    await w.service.setSignInApp({ provider: 'microsoft', clientId: 'entra-app', clientSecret: 's', tenant: 'common' }, ADMIN);
+    expect((await w.service.signInApps()).find((app) => app.provider === 'microsoft')?.own).toEqual({ clientId: 'entra-app', from: 'admin' });
+    expect(new URL((await w.signIns.begin('microsoft', 'hub', [], 'http://127.0.0.1:4310/connect/callback', 's')).url).pathname).toBe('/common/oauth2/v2.0/authorize');
+    // a tenant is Microsoft's only
+    await w.service.setSignInApp({ provider: 'google', clientId: 'g', clientSecret: 's', tenant: 'organizations' }, ADMIN);
+    expect((await w.service.signInApps()).find((app) => app.provider === 'google')?.own).toEqual({ clientId: 'g', from: 'admin' });
+  });
 });

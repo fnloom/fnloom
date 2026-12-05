@@ -29,11 +29,13 @@ export class OwnApps {
   }
 
   /** Set a provider's own app (replacing one set before, whose secret is removed). */
-  async set(provider: ConnectProvider, app: { readonly clientId: string; readonly clientSecret: string; readonly baseUrl?: string | undefined }, by: ActorId): Promise<void> {
+  async set(provider: ConnectProvider, app: { readonly clientId: string; readonly clientSecret: string; readonly baseUrl?: string | undefined; readonly tenant?: string | undefined }, by: ActorId): Promise<void> {
     const apps = await this.#apps();
     const secret = await this.#secrets.store({ name: `sign-in-app:${provider}`, owner: by, value: app.clientSecret });
     const before = apps[provider]?.secret;
-    await this.#put({ ...apps, [provider]: { clientId: app.clientId, secret, ...(app.baseUrl === undefined ? {} : { baseUrl: app.baseUrl }) } }, by);
+    // a tenant is Microsoft's only; `common` is the default, so it isn't kept
+    const tenant = provider === 'microsoft' && app.tenant !== undefined && app.tenant !== 'common' ? { tenant: app.tenant } : {};
+    await this.#put({ ...apps, [provider]: { clientId: app.clientId, secret, ...(app.baseUrl === undefined ? {} : { baseUrl: app.baseUrl }), ...tenant } }, by);
     if (before !== undefined) await this.#secrets.remove(before);
   }
 
@@ -64,7 +66,7 @@ export class OwnApps {
       if (app === undefined) continue;
       const secret = await this.#secrets.reveal(app.secret);
       if (secret === undefined) continue;
-      out[provider] = { clientId: app.clientId, clientSecret: secret, ...(app.baseUrl === undefined ? {} : { baseUrl: app.baseUrl }) };
+      out[provider] = { clientId: app.clientId, clientSecret: secret, ...(app.baseUrl === undefined ? {} : { baseUrl: app.baseUrl }), ...(app.tenant === undefined ? {} : { tenant: app.tenant }) };
     }
     return out;
   }

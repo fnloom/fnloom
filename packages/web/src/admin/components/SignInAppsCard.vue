@@ -18,7 +18,7 @@ const apps = computed(() => store.apps.value.value ?? []);
 type Way = 'fnloom' | 'own';
 /** The way chosen per provider (until saved), and the own app's form. */
 const chosen = ref<Partial<Record<ConnectProvider, Way>>>({});
-const forms = ref<Partial<Record<ConnectProvider, { clientId: string; clientSecret: string; baseUrl: string }>>>({});
+const forms = ref<Partial<Record<ConnectProvider, { clientId: string; clientSecret: string; baseUrl: string; tenant: string }>>>({});
 const problems = ref<Partial<Record<ConnectProvider, string>>>({});
 
 onMounted(() => { void store.load(); });
@@ -26,7 +26,7 @@ onMounted(() => { void store.load(); });
 /** What a provider uses now, as a choice: its own app, else fnloom.com. */
 const current = (app: SignInAppView): Way => (app.use === 'own' ? 'own' : 'fnloom');
 const wayOf = (app: SignInAppView): Way => chosen.value[app.provider] ?? (app.use === 'none' && !app.fnloom.available ? 'own' : current(app));
-const formOf = (app: SignInAppView) => forms.value[app.provider] ?? { clientId: app.own?.clientId ?? '', clientSecret: '', baseUrl: app.own?.baseUrl ?? '' };
+const formOf = (app: SignInAppView) => forms.value[app.provider] ?? { clientId: app.own?.clientId ?? '', clientSecret: '', baseUrl: app.own?.baseUrl ?? '', tenant: app.own?.tenant ?? 'common' };
 /** A self-hosted server can stand in for the provider's own (GitHub Enterprise Server, GitLab self-managed). */
 const selfHosted = (app: SignInAppView): boolean => app.provider === 'github' || app.provider === 'gitlab';
 /** Switching the way asks the people signed in the other way to sign in again. */
@@ -43,7 +43,7 @@ function choose(app: SignInAppView, way: Way): void {
   problems.value = { ...problems.value, [app.provider]: '' };
 }
 
-function setForm(app: SignInAppView, key: 'clientId' | 'clientSecret' | 'baseUrl', value: string): void {
+function setForm(app: SignInAppView, key: 'clientId' | 'clientSecret' | 'baseUrl' | 'tenant', value: string): void {
   forms.value = { ...forms.value, [app.provider]: { ...formOf(app), [key]: value } };
 }
 
@@ -58,7 +58,11 @@ async function save(app: SignInAppView): Promise<void> {
   const baseUrl = form.baseUrl.trim();
   if (form.clientId.trim() === '' || form.clientSecret.trim() === '') { problems.value = { ...problems.value, [app.provider]: 'Enter the app’s client id and secret.' }; return; }
   if (baseUrl !== '' && !/^https?:\/\/[^\s/]+/i.test(baseUrl)) { problems.value = { ...problems.value, [app.provider]: 'The server address starts with https://.' }; return; }
-  const done = await store.useOwn({ provider: app.provider, clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim(), ...(baseUrl === '' ? {} : { baseUrl }) });
+  const tenant = app.provider === 'microsoft' ? form.tenant.trim() : '';
+  if (tenant !== '' && !/^[\w.-]+$/.test(tenant)) { problems.value = { ...problems.value, [app.provider]: 'The directory is common, organizations, consumers, a tenant id or a domain.' }; return; }
+  const done = await store.useOwn({
+    provider: app.provider, clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim(), ...(baseUrl === '' ? {} : { baseUrl }), ...(tenant === '' || tenant === 'common' ? {} : { tenant }),
+  });
   if (!done.ok) { problems.value = { ...problems.value, [app.provider]: done.problem }; return; }
   forms.value = { ...forms.value, [app.provider]: { ...form, clientSecret: '' } };
   toasts.ok(`${app.label} signs in with this hub’s own app`);
@@ -112,6 +116,11 @@ const people = (count: number): string => `${String(count)} ${count === 1 ? 'per
             <UiInput
               v-if="selfHosted(app)" :model-value="formOf(app).baseUrl" type="url" label="Server address (self-hosted only)" :placeholder="placeholderOf(app)"
               data-testid="sign-in-app-server" @update:model-value="setForm(app, 'baseUrl', $event)"
+            />
+            <UiInput
+              v-if="app.provider === 'microsoft'" :model-value="formOf(app).tenant" label="Directory (tenant)" placeholder="common"
+              hint="Who may sign in: common (work, school and personal accounts), organizations (work and school only), consumers (personal only), or your directory's tenant id or domain. It must match the account types the app allows."
+              data-testid="sign-in-app-tenant" @update:model-value="setForm(app, 'tenant', $event)"
             />
           </div>
         </div>

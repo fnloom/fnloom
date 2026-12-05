@@ -97,7 +97,10 @@ export function isConnectionNeeded(error: unknown): boolean {
 export const SIGN_IN_APPS_OPTION = 'signInApps';
 
 /** An admin's own OAuth app for a provider: its client id, its secret (a vault secret), a self-hosted address. */
-export const SignInApp = z.object({ clientId: z.string().min(1).max(500), secret: SecretId, baseUrl: z.url().optional() });
+/** Microsoft: who may sign in through an app: `common`, `organizations`, `consumers`, a tenant id or a domain. */
+export const MicrosoftTenant = z.string().trim().min(1).max(200).regex(/^[\w.-]+$/, 'a tenant is common, organizations, consumers, a tenant id or a domain');
+
+export const SignInApp = z.object({ clientId: z.string().min(1).max(500), secret: SecretId, baseUrl: z.url().optional(), tenant: MicrosoftTenant.optional() });
 export type SignInApp = z.infer<typeof SignInApp>;
 
 /** The admins' own apps, by provider: one set here is used for that provider and fnloom Connect is never asked. */
@@ -111,7 +114,7 @@ export const SignInAppView = z.object({
   /** What sign-ins use now: fnloom.com, the admin's own app, or nothing (neither is possible). */
   use: z.enum(['fnloom', 'own', 'none']),
   /** The own app: its client id (never the secret), whether an admin entered it here or it comes from the hub's settings. */
-  own: z.object({ clientId: z.string(), baseUrl: z.string().optional(), from: z.enum(['admin', 'env']) }).optional(),
+  own: z.object({ clientId: z.string(), baseUrl: z.string().optional(), tenant: z.string().optional(), from: z.enum(['admin', 'env']) }).optional(),
   /** Whether fnloom.com signs in to it with every scope needed here, and why not. */
   fnloom: z.object({ available: z.boolean(), why: z.string().optional() }),
   /** The redirect URL to register with an own app (the hub's `/connect/callback`). */
@@ -126,5 +129,9 @@ export const SignInAppView = z.object({
 export type SignInAppView = z.infer<typeof SignInAppView>;
 
 /** What setting an own app takes. */
-export const SignInAppInput = z.object({ provider: ConnectProvider, clientId: z.string().trim().min(1).max(500), clientSecret: z.string().trim().min(1).max(2000), baseUrl: z.url().optional() });
+export const SignInAppInput = z.object({
+  provider: ConnectProvider, clientId: z.string().trim().min(1).max(500), clientSecret: z.string().trim().min(1).max(2000), baseUrl: z.url().optional(),
+  /** Microsoft only: who may sign in through the app (absent: `common`). */
+  tenant: MicrosoftTenant.optional(),
+});
 export type SignInAppInput = z.infer<typeof SignInAppInput>;
