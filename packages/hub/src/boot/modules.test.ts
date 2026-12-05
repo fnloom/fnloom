@@ -55,7 +55,9 @@ describe('the hub with its real modules', () => {
     registerHubContract({ hubFns: fns, handlers: { askPerson: () => Promise.reject(new Error('not asked while registering')) } }, running.services);
     const native = Object.entries(hubContract.defs.fns).filter(([, decl]) => decl.kind === 'native').map(([local]) => QualifiedName.parse(`hub/${local}`));
     expect(native.length).toBeGreaterThan(0);
-    expect(native.filter((name) => !fns.has(name))).toEqual([]);
+    // the update fns read the update service, which the hub registers as it starts (boot/start.ts)
+    const atStart = new Set(['hub/update_status', 'hub/update_notes']);
+    expect(native.filter((name) => !fns.has(name) && !atStart.has(name))).toEqual([]);
   });
 
   it('offers the models of the providers it was given', async () => {

@@ -275,7 +275,12 @@ export function fakeServices(fakes: Fakes = {}): Pick<HubServices, ModuleKey> {
       guard: new VaultGuard(), unavailable: () => Promise.resolve(undefined), callProblem: () => Promise.resolve(undefined), ...fakes.vault,
     }),
     // a stopping hub holds its worker tasks too: the fake takes none anyway
-    workers: fake<HubServices['workers']>('workers', { intake: { hold: () => undefined, resume: () => undefined, held: () => false }, ...fakes.workers }),
+    workers: fake<HubServices['workers']>('workers', {
+      intake: { hold: () => undefined, resume: () => undefined, held: () => false },
+      // no autoscaler routes or worker sockets: a request for them falls through to the next route
+      route: { serve: () => Promise.resolve(false) }, upgrades: {},
+      ...fakes.workers,
+    }),
   };
 }
 

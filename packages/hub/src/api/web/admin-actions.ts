@@ -7,17 +7,17 @@
 
 /** The verbs that start a changing endpoint's name. */
 export const CHANGE_VERBS = [
-  'add', 'answer', 'approve', 'clear', 'configure', 'create', 'decide', 'delete', 'drop', 'enable', 'go', 'install', 'pause', 'reextract', 'reimport', 'reject', 'remove', 'restart',
-  'retry', 'revoke', 'rollback', 'rotate', 'set', 'start', 'stop', 'switch', 'test', 'update', 'upgrade',
+  'add', 'answer', 'approve', 'clear', 'configure', 'create', 'decide', 'delete', 'drop', 'enable', 'finish', 'go', 'install', 'move', 'pause', 'reextract', 'reimport', 'reject', 'remove',
+  'restart', 'restore', 'retry', 'revoke', 'rollback', 'rotate', 'set', 'start', 'stop', 'switch', 'test', 'update', 'upgrade',
 ] as const;
 
 /**
  * Changing endpoints whose names don't start with a change verb. `check` isn't one: most `check…` endpoints are dry
  * runs or reads that change nothing (an extension's `checkModelPolicy`, `checkCompatibility`); `checkUpdates` records
  * what it found; `checkHubLicense` records the issuer's list of licenses taken back and can turn capabilities off;
- * `enterHubLicense` keeps a license.
+ * `enterHubLicense` keeps a license; `marketplaceInstall` installs a system from the marketplace.
  */
-export const CHANGES: ReadonlySet<string> = new Set(['systemStoreMove', 'systemStoreMoveAnswer', 'systemStoreBackupDelete', 'checkUpdates', 'checkHubLicense', 'enterHubLicense']);
+export const CHANGES: ReadonlySet<string> = new Set(['systemStoreMove', 'systemStoreMoveAnswer', 'systemStoreBackupDelete', 'checkUpdates', 'checkHubLicense', 'enterHubLicense', 'marketplaceInstall']);
 
 /** Whether an admin-only endpoint only reads. */
 export function adminRead(endpoint: string): boolean {

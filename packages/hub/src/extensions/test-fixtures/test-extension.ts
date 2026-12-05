@@ -159,6 +159,11 @@ export function testExtension(publicKey: string, record: Recorded, options: { re
       'mcp.call': (data) => { record.audit.push({ event: 'mcp.call', data }); },
       'context.decision': (data) => { record.audit.push({ event: 'context.decision', data }); },
       'source.audit': (data) => { record.audit.push({ event: 'source.audit', data }); },
+      'worker.joined': (data) => { record.audit.push({ event: 'worker.joined', data }); },
+      'worker.left': (data) => { record.audit.push({ event: 'worker.left', data }); },
+      'worker.refused': (data) => { record.audit.push({ event: 'worker.refused', data }); },
+      'worker.task': (data) => { record.audit.push({ event: 'worker.task', data }); },
+      'worker.task.poisoned': (data) => { record.audit.push({ event: 'worker.task.poisoned', data }); },
     }),
     telemetry: {
       exporters: [() => ({ name: 'test-exporter', start: (telemetry) => { record.telemetry = telemetry; record.stages.push('exporter.start'); }, stop: () => { record.stages.push('exporter.stop'); } })],

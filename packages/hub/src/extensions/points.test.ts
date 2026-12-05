@@ -144,7 +144,7 @@ describe('extension points', () => {
   it('starts its exporter, adds its job and model-call hook, its marketplace source and its log transport', async () => {
     expect(record.stages).toContain('exporter.start');
     expect(record.telemetry).toBe(running().services.telemetry);
-    expect(running().extensions.jobs.names()).toEqual(['update.check', 'content.uploads.sweep', 'auth.sessions.sweep', 'license.check', 'context.sources.sync', 'test.job']);
+    expect(running().extensions.jobs.names()).toEqual(['update.check', 'update.auto', 'update.later', 'content.uploads.sweep', 'auth.sessions.sweep', 'license.check', 'context.sources.sync', 'test.job']);
     await running().extensions.jobs.runNow('test.job');
     expect(record.jobs).toHaveLength(1);
     expect(running().extensions.modelHooks.names()).toEqual(['vault.mask', 'test-policy', 'budget', 'records']);
@@ -190,6 +190,11 @@ describe('extension points', () => {
     bus.publish('mcp.call', { mcp: HubMcpId.parse('mcp_1'), fn: 'hub/search_fns', actor: tokens.user.id, refused: 'rate' });
     bus.publish('context.decision', { by: tokens.user.id, on: 'status', decision: 'hide', items: [{ id: 'notes/a', status: 'hidden' }] });
     bus.publish('source.audit', { id: SourceAuditId.parse('sau_1'), source: ContextSourceId.parse('csr_1'), at: 1, by: tokens.user.id, action: 'paused', note: 'Paused.' });
+    bus.publish('worker.joined', { worker: 'w1', id: 'wk_1', placement: 'remote', identity: 'token:t1', pools: ['cpu'], version: '1' });
+    bus.publish('worker.refused', { id: 'wk_2', placement: 'remote', why: 'wrong token' });
+    bus.publish('worker.task', { task: 'tsk_1', pool: 'cpu', ranOn: 'worker', worker: 'w1', placement: 'remote', wallMs: 5, bytesIn: 1, bytesOut: 1 });
+    bus.publish('worker.task.poisoned', { task: 'tsk_2', item: 'i1', pool: 'cpu', error: 'ended its worker twice' });
+    bus.publish('worker.left', { worker: 'w1', id: 'wk_1', placement: 'remote', identity: 'token:t1' });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(new Set(record.audit.map((one) => one.event))).toEqual(new Set(Object.keys(AUDIT_EVENTS)));
     await expect(api().call('hubCapabilities', as)).resolves.toMatchObject({ seats: 10, notices: [] });

@@ -547,9 +547,9 @@ Follow, list and undo runs, read model calls, and how fns have been doing.
 | `hub/run_background` | Move a running run to the background, so the chat can go on while it works. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{/* run id */ run: text}` |
 | `hub/turn_undo` | Undo what one message's runs did, where their fns can undo, and take the message out of the chat. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{/* turn id */ turn: text}` |
 
-### Systems (`systems`, 30)
+### Systems (`systems`, 32)
 
-See, install, configure, switch and pair systems and their instances, and move their own stores.
+See, install, configure, switch and pair systems and their instances, move their own stores, and read about fnloom's own updates.
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
@@ -560,6 +560,8 @@ See, install, configure, switch and pair systems and their instances, and move t
   system: text,
   limit?: num{whole=true, min=1, max=2000}
 }` |
+| `hub/update_status` | This fnloom's version, an update under way, the last update and how it ended; for admins also a newer version found and things left to do after an update. | anyone who sees it | no (`read`) | the model and people | `obj` |
+| `hub/update_notes` | Release notes (what is new, better, fixed and removed) for one version, or for every version after one. | anyone who sees it | no (`read`) | the model and people | `obj{version?: text, since?: text}` |
 | `hub/approve_pairing` | Approve or refuse a system that asked to pair with the hub, optionally naming its instance and setting its config. | admins | yes, unless a policy allows | the model and people | `obj{ pairing, approve, instance?, config?, autoPair?, store? … }` |
 | `hub/create_pairing_token` | Make a one-time pairing token a new system can pair with, optionally for one system name. | admins | yes, unless a policy allows | the model and people | `obj{
   name?: text,
@@ -676,13 +678,6 @@ The MCP servers the hub offers other tools, and their tokens.
 | `hub/preview_mcp` | What draft hub MCP rules would expose now, with warnings, before they are saved. | admins | yes, unless a policy allows | the model and people | `obj{ rules … }` |
 | `hub/mcps_list` | The hub MCPs: what each exposes, for whom, and whether it is on. | admins | no (`read`) | the model and people | `obj` |
 | `hub/mcp_sessions_list` | The clients connected to one hub MCP now. | admins | no (`read`) | the model and people | `obj{/* mcp id */ mcp: text}` |
-
-### general (`general`, 2)
-
-| Fn | What it does | Who may run it | Asks first | Shown to | Args |
-|---|---|---|---|---|---|
-| `hub/update_status` | This fnloom's version, an update under way, the last update and how it ended; for admins also a newer version found and things left to do after an update. | anyone who sees it | no (`read`) | the model and people | `obj` |
-| `hub/update_notes` | Release notes (what is new, better, fixed and removed) for one version, or for every version after one. | anyone who sees it | no (`read`) | the model and people | `obj{version?: text, since?: text}` |
 
 ## 3. The web API (browser)
 
