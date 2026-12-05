@@ -21,6 +21,10 @@ const available = computed(() => view.value?.available);
 const current = computed(() => view.value?.current);
 const report = computed(() => (view.value?.report?.to === available.value?.version ? view.value?.report : undefined));
 const blocked = computed(() => report.value?.verdict === 'block');
+/** Things to do before installing that are still open and block it. */
+const beforeOpen = computed(() => (view.value?.actions ?? []).filter((a) => a.action.when === 'before' && a.action.blocking && a.status === 'open'));
+const beforeActions = computed(() => (view.value?.actions ?? []).filter((a) => a.action.when === 'before'));
+const afterActions = computed(() => (view.value?.actions ?? []).filter((a) => a.action.when !== 'before'));
 const LEVEL = { pass: 'ok', info: 'neutral', warn: 'warn', block: 'danger' } as const;
 const STATE: Readonly<Record<string, string>> = { done: 'Done', failed: 'Failed', interrupted: 'Stopped', cancelled: 'Not installed', 'rolled-back': 'Went back', 'done-with-problems': 'Updated, with a problem' };
 /** Capabilities that let an installer read or change data directly: installing then needs a clear yes. */
@@ -136,15 +140,26 @@ async function stop(run: string): Promise<void> {
         </ul>
       </div>
       <UiBanner v-if="view && !view.install.ok" tone="warn">{{ view.install.why }}</UiBanner>
+      <UiBanner v-else-if="beforeOpen.length > 0" tone="warn" data-testid="updates-before-open">Do the things listed under “To do before installing” first, then install.</UiBanner>
       <template #footer>
         <UiButton variant="ghost" :disabled="updates.acting.busy.value" data-testid="updates-compatibility" @click="updates.compatibility()">Check compatibility</UiButton>
-        <UiButton :disabled="updates.acting.busy.value || blocked || !view?.install.ok" data-testid="updates-install" @click="install">{{ dataAccess.length > 0 ? 'Allow and install now' : 'Install now' }}</UiButton>
+        <UiButton :disabled="updates.acting.busy.value || blocked || beforeOpen.length > 0 || !view?.install.ok" data-testid="updates-install" @click="install">{{ dataAccess.length > 0 ? 'Allow and install now' : 'Install now' }}</UiButton>
       </template>
     </UiCard>
 
-    <UiCard v-if="(view?.actions.length ?? 0) > 0" title="To do after an update" data-testid="updates-actions">
+    <UiCard v-if="beforeActions.length > 0" title="To do before installing" data-testid="updates-before-actions">
       <ul class="list">
-        <li v-for="action in view?.actions ?? []" :key="action.id">
+        <li v-for="action in beforeActions" :key="action.id">
+          {{ action.action.text }}
+          <UiButton size="sm" variant="ghost" @click="updates.done(action.id, false)">Done</UiButton>
+          <UiButton v-if="!action.action.blocking" size="sm" variant="ghost" @click="updates.done(action.id, true)">Skip</UiButton>
+        </li>
+      </ul>
+    </UiCard>
+
+    <UiCard v-if="afterActions.length > 0" title="To do after an update" data-testid="updates-actions">
+      <ul class="list">
+        <li v-for="action in afterActions" :key="action.id">
           {{ action.action.text }}
           <UiButton size="sm" variant="ghost" @click="updates.done(action.id, false)">Done</UiButton>
           <UiButton v-if="!action.action.blocking" size="sm" variant="ghost" @click="updates.done(action.id, true)">Skip</UiButton>
