@@ -109,17 +109,21 @@ async function hub(options: {
   const content = options.content ?? memoryContent();
   const leases = new LeaseTokens(Buffer.from(SECRET).toString('base64url'));
   const holder: { tasks?: HubTasks } = {};
+  /** The auditable and metering events, in order. */
+  const events: Array<{ readonly name: string } & Record<string, unknown>> = [];
   const remote: RemoteWorkers = new RemoteWorkers({ store: memoryOptions(), clock: Date.now, log, poolTokens: options.poolTokens ?? [], hubUrl: 'http://127.0.0.1', broker: (): WorkerBroker => broker });
   const broker: WorkerBroker = new WorkerBroker({
     log, clock: Date.now, token: ensureWorkerToken(data), version: TASK_VERSION, grace: options.grace ?? 300, kill: () => undefined,
     leases: () => leases, load: (hash) => content.bytes(hash), contentDir: options.contentDir, remote, reconnectGrace: options.tuning?.FNLOOM_WORKER_RECONNECT_GRACE ?? 2_000, startupWait: options.startupWait ?? 0,
     onOrphan: (item, result) => holder.tasks?.keepOrphan(item, result) ?? Promise.resolve(false),
+    events: { joined: (event) => { events.push({ name: 'joined', ...event }); }, left: (event) => { events.push({ name: 'left', ...event }); }, refused: (event) => { events.push({ name: 'refused', ...event }); } },
   });
   await broker.listen(channel);
   const tuning = { ...workersEnv.parse(), FNLOOM_WORKER_MIN_BYTES: 0, FNLOOM_WORKER_INLINE_AFTER: 1_000, FNLOOM_WORKER_TASK_TIMEOUT: 8_000, ...options.tuning };
   const tasks = new HubTasks({
     ports: { queue: shared.queue, store: shared.store, pubsub: shared.pubsub }, content, broker, settings: { ...tuning, poll: 20 }, enabled: () => true,
     paused: (pool) => options.paused?.().includes(pool) ?? false, log, boot: options.boot ?? 'boot-a', dead: shared.dead,
+    events: { poisoned: (event) => { events.push({ name: 'poisoned', ...event }); }, task: (event) => { events.push({ name: 'task', ...event }); } },
     ...(options.contentDir === undefined ? {} : { contentPath: (hash: string) => join(options.contentDir ?? '', hash) }),
   });
   holder.tasks = tasks;
@@ -144,7 +148,7 @@ async function hub(options: {
     await new Promise<void>((resolve) => { server.close(() => { resolve(); }); server.closeAllConnections(); });
   };
   cleanups.push(stop);
-  return { tasks, broker, remote, channel, data, url, records, upgrade, stop, content };
+  return { tasks, broker, remote, channel, data, url, records, upgrade, stop, content, events };
 }
 
 /** A real worker, in this process, on the given settings. */
@@ -187,6 +191,9 @@ describe('remote workers', () => {
     const thief = remoteWorker(h.url, { FNLOOM_WORKER_JOIN: made.token });
     await expect.poll(() => h.records.some((entry) => entry.msg === 'workers.refused')).toBe(true);
     expect(thief.handle.welcomed).toBe(false);
+    // audited: joined (twice, the second time on its key) and refused
+    expect(h.events.filter((event) => event.name === 'joined').map((event) => event['identity'])).toEqual([expect.stringMatching(/^key:/), expect.stringMatching(/^key:/)]);
+    expect(h.events.some((event) => event.name === 'refused' && event['placement'] === 'remote')).toBe(true);
     // removing it closes its connection and its key is let in no more
     const joined = views.workers[0];
     if (joined === undefined) throw new Error('no worker joined');
@@ -354,6 +361,11 @@ describe('worker tasks, more', () => {
     const done = h.tasks.run(SLOW, { id, ms: 300 }, { bytes: [BYTES], onProgress: (progress) => { seen.push(`${progress.done}/${progress.total ?? '?'} ${progress.note ?? ''}`); } });
     expect((await done).ranOn).toBe('worker');
     expect(seen).toContain('1/3 started');
+    // metered: where it ran and what it took
+    const metered = h.events.find((event) => event.name === 'task');
+    expect(metered).toMatchObject({ task: 'test/slow', ranOn: 'worker', placement: 'local', bytesIn: BYTES.length });
+    expect(metered?.['cpuMs']).toBeTypeOf('number');
+    expect(metered?.['wallMs']).toBeGreaterThanOrEqual(250);
   });
 
   it('hand a local worker that may read the content folder the file\'s path, not its bytes', async () => {
@@ -389,6 +401,7 @@ describe('worker tasks, more', () => {
     await expect.poll(() => two.handle.running.length, { timeout: 5_000 }).toBe(1);
     two.handle.close();
     expect(await failing).toMatchObject({ kind: 'Poison' });
+    expect(h.events.filter((event) => event.name === 'poisoned').map((event) => event['task'])).toEqual(['test/slow']);
     const dead = await h.tasks.deadLetters();
     expect(dead).toEqual([expect.objectContaining({ task: 'test/slow', kind: 'Poison', label: 'big.xlsx', retryable: true })]);
     // tried again: it runs, and its result is kept for whoever asks

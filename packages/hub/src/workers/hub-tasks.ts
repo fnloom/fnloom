@@ -170,6 +170,11 @@ export interface HubTasksOptions {
   readonly contentPath?: (hash: string) => string | undefined;
   /** Where tasks that failed for good are kept (absent: they aren't). */
   readonly dead?: DeadQueue;
+  /** Told when a task is poisoned, and what each task took (metering). */
+  readonly events?: {
+    poisoned?(event: { task: string; item: string; pool: string; error: string; run?: string | undefined }): void;
+    task?(event: { task: string; pool: string; ranOn: 'worker' | 'hub'; worker?: string | undefined; placement?: 'local' | 'remote' | undefined; wallMs: number; cpuMs?: number | undefined; bytesIn: number; bytesOut: number; run?: string | undefined }): void;
+  } | undefined;
   /** Report a run's progress (a task tagged with the run reports through it). */
   readonly runProgress?: (run: string, report: ProgressReport) => void;
 }
@@ -461,8 +466,9 @@ export class HubTasks {
       : (job.hashes ?? []).map((hash) => ({ hash, path: o.contentPath?.(hash), load: () => o.content.bytes(hash) }));
     const bytesOf = async (): Promise<Uint8Array[]> => (mine && local !== undefined ? [...local] : Promise.all((job.hashes ?? []).map((hash) => o.content.bytes(hash))));
     this.#running += 1;
+    const started = Date.now();
     try {
-      let made: { readonly output: Json; readonly blobs: readonly Blob[] } | undefined;
+      let made: { readonly output: Json; readonly blobs: readonly Blob[]; readonly worker?: string; readonly placement?: 'local' | 'remote'; readonly compute?: { readonly wallMs: number; readonly cpuMs: number } | undefined } | undefined;
       let ranOn: 'worker' | 'hub' = 'worker';
       try {
         made = this.#handsOut() ? await o.broker?.run(job.task, job.input, inputs, {
@@ -479,6 +485,7 @@ export class HubTasks {
             this.#lost.delete(ctx.id);
             const message = `This couldn't be done: running ${job.task} ended its worker ${lost} times (it may need more memory than a worker has, or the file is damaged).`;
             await this.#bury(job, message, 'Poison', ctx.attempt);
+            o.events?.poisoned?.({ task: job.task, item: ctx.id, pool: job.pool ?? CPU_POOL, error: message, ...(job.run === undefined ? {} : { run: job.run }) });
             return ctx.result<JobValue>({ output: null, boot: job.boot, ranOn: 'worker', kind: 'Poison', error: message });
           }
           throw error;
@@ -506,6 +513,13 @@ export class HubTasks {
         if ('resumed' in made && made.resumed === true) this.#counts.resumed += 1;
       }
       this.#lost.delete(ctx.id);
+      // what it took, for metering
+      const bytesIn = inputs.reduce((sum, one) => sum + (one.bytes?.length ?? one.size ?? 0), 0);
+      o.events?.task?.({
+        task: job.task, pool: job.pool ?? CPU_POOL, ranOn, ...(made.worker === undefined ? {} : { worker: made.worker }), ...(made.placement === undefined ? {} : { placement: made.placement }),
+        wallMs: made.compute?.wallMs ?? Date.now() - started, ...(made.compute === undefined ? {} : { cpuMs: made.compute.cpuMs }),
+        bytesIn, bytesOut: made.blobs.reduce((sum, blob) => sum + blob.bytes.length, 0), ...(job.run === undefined ? {} : { run: job.run }),
+      });
       return ctx.result<JobValue>(await this.#settle(job, made, ranOn));
     } finally {
       this.#running -= 1;

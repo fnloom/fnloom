@@ -80,7 +80,8 @@ export type WorkerHello = z.input<typeof WorkerHello>;
 export const WorkerMessage = z.discriminatedUnion('type', [
   WorkerHello,
   z.object({ type: z.literal('status'), memoryMb: z.number(), done: z.number().int().min(0), failed: z.number().int().min(0) }),
-  z.object({ type: z.literal('result'), lease: z.string(), output: Json, mimes: z.array(z.string()) }),
+  /** A task's output and blobs, and what it took (`compute`: wall and CPU milliseconds, for metering). */
+  z.object({ type: z.literal('result'), lease: z.string(), output: Json, mimes: z.array(z.string()), compute: z.object({ wallMs: z.number().min(0), cpuMs: z.number().min(0) }).optional() }),
   z.object({ type: z.literal('fail'), lease: z.string(), error: z.string(), retry: z.boolean(), kind: z.string().optional() }),
   /** How far a task has got: `done` of `total` (any unit), and what it is doing now. */
   z.object({ type: z.literal('progress'), lease: z.string(), done: z.number().min(0), total: z.number().min(0).optional(), note: z.string().max(200).optional() }),

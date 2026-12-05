@@ -234,12 +234,16 @@ export function startWorker(settings: WorkerSettings, io: WorkerIo): WorkerHandl
       last = now;
       void say({ type: 'progress', lease: message.lease, done, ...(total === undefined ? {} : { total }), ...(note === undefined ? {} : { note: note.slice(0, 200) }) });
     };
+    const started = Date.now();
+    const cpu = process.cpuUsage();
     try {
       if (def === undefined) throw new TaskRefused(`this worker has no task ${message.task}`, 'NoTask');
       const inputs = taskInputs(blobs, message.files ?? [], readFile);
       const made = await def.run(message.input, inputs, controller.signal, progress);
       counts.done += 1;
-      if (!controller.signal.aborted) answer(message.lease, { type: 'result', lease: message.lease, output: made.output, mimes: made.blobs.map((blob) => blob.mime) }, made.blobs.map((blob) => blob.bytes));
+      const used = process.cpuUsage(cpu);
+      const compute = { wallMs: Date.now() - started, cpuMs: Math.round((used.user + used.system) / 1_000) };
+      if (!controller.signal.aborted) answer(message.lease, { type: 'result', lease: message.lease, output: made.output, mimes: made.blobs.map((blob) => blob.mime), compute }, made.blobs.map((blob) => blob.bytes));
     } catch (error) {
       counts.failed += 1;
       const refused = error instanceof TaskRefused;

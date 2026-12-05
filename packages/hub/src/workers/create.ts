@@ -102,6 +102,12 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
     // after a restart its workers come back within a couple of seconds, some still running a task: wait for them
     startupWait: tuning.FNLOOM_WORKERS_LOCAL > 0 ? STARTUP_WAIT : 0,
     onOrphan: (item, result) => holder.tasks?.keepOrphan(item, result) ?? Promise.resolve(false),
+    // auditable: who joined, left or was refused
+    events: {
+      joined: (event) => { hub.bus.publish('worker.joined', event); },
+      left: (event) => { hub.bus.publish('worker.left', event); },
+      refused: (event) => { hub.bus.publish('worker.refused', event); },
+    },
   });
   let setting: { value: WorkersSetting; setBy?: ActorId; updatedAt?: number } = { value: WORKERS_DEFAULT };
   const loop = new LoopWatch({ log, clock: () => hub.clock(), threshold: tuning.FNLOOM_LOOP_HELD });
@@ -113,6 +119,10 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
     boot: hubHost?.boot ?? 'this-hub', ...(hubHost === undefined ? {} : { alive: (boot: string) => hubHost.alive(boot) }),
     ...(contentDir === undefined ? {} : { contentPath: (hash: string) => (/^[0-9a-f]{64}$/.test(hash) ? join(contentDir, hash) : undefined) }),
     dead: ports.queue(DEAD_QUEUE),
+    events: {
+      poisoned: (event) => { hub.bus.publish('worker.task.poisoned', event); },
+      task: (event) => { hub.bus.publish('worker.task', event); },
+    },
     runProgress: (run, report) => { void hub.execution.runs.progress(RunId.parse(run), report).catch(() => undefined); },
   });
   holder.tasks = tasks;

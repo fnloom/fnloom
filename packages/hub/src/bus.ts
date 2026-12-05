@@ -111,6 +111,22 @@ export interface HubEvents {
   'mcp.call': { mcp: HubMcpId; fn: QualifiedName; actor: ActorId; run?: RunId | undefined; refused?: string | undefined };
   /** Someone decided context proposals: accepted (wholly or partly) or rejected. */
   'context.decision': ContextDecision;
+  /** A worker joined the hub (`placement` local or remote): the name and identity it proved, its pools and address. */
+  'worker.joined': { worker: string; id: string; placement: 'local' | 'remote'; identity: string; pools: readonly string[]; version: string; address?: string | undefined };
+  /** A worker left (its connection closed). */
+  'worker.left': { worker: string; id: string; placement: 'local' | 'remote'; identity: string };
+  /** A worker was refused (a wrong token or key, an old protocol, too many tries from its address). */
+  'worker.refused': { id: string; placement: 'local' | 'remote'; why: string; address?: string | undefined };
+  /** A task ended its worker twice and is not tried again (`Poison`). */
+  'worker.task.poisoned': { task: string; item: string; pool: string; error: string; run?: string | undefined };
+  /**
+   * A task finished on a worker or in the hub: the compute it took, for metering (wall and CPU time, bytes in and out,
+   * where it ran and for which run).
+   */
+  'worker.task': {
+    task: string; pool: string; ranOn: 'worker' | 'hub'; worker?: string | undefined; placement?: 'local' | 'remote' | undefined;
+    wallMs: number; cpuMs?: number | undefined; bytesIn: number; bytesOut: number; run?: string | undefined;
+  };
 }
 
 export type HubEventName = keyof HubEvents;
@@ -158,6 +174,11 @@ export const AUDIT_EVENTS = {
   'mcp.call': 'An MCP client called a fn.',
   'context.decision': 'Context proposals were accepted or rejected, or context items were approved, hidden, restored or removed.',
   'source.audit': 'A context source was created, changed, synced, re-evaluated, paused, resumed, rolled back or removed; a person included or excluded its files; or files were removed from it.',
+  'worker.joined': 'A worker joined the hub: one of the launcher’s on this machine, or another machine with a join token or key.',
+  'worker.left': 'A worker left the hub.',
+  'worker.refused': 'A worker was refused: a wrong token or key, an old protocol, or too many tries.',
+  'worker.task.poisoned': 'A task ended its worker twice and is not tried again.',
+  'worker.task': 'A worker task finished: the compute it took (time, CPU, bytes), where it ran and for which run.',
 } as const satisfies { readonly [E in HubEventName]?: string };
 
 /** An auditable event's name. */

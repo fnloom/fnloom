@@ -79,6 +79,16 @@ export interface DispatchResult {
   readonly worker: string;
   /** It was a task the worker already ran when this hub leased it (taken over, not run again). */
   readonly resumed?: boolean;
+  /** Where the worker runs, and what the task took there, as it said. */
+  readonly placement?: 'local' | 'remote';
+  readonly compute?: { readonly wallMs: number; readonly cpuMs: number } | undefined;
+}
+
+/** What the broker tells the hub (its auditable worker events). */
+export interface BrokerEvents {
+  joined(event: { worker: string; id: string; placement: 'local' | 'remote'; identity: string; pools: readonly string[]; version: string; address?: string | undefined }): void;
+  left(event: { worker: string; id: string; placement: 'local' | 'remote'; identity: string }): void;
+  refused(event: { id: string; placement: 'local' | 'remote'; why: string; address?: string | undefined }): void;
 }
 
 /** How far a task has got, as its worker said. */
@@ -212,6 +222,8 @@ export interface BrokerOptions {
    * restart, gave it): keep it for whoever leases the item. Resolves to whether it was kept.
    */
   readonly onOrphan?: (item: string, result: DispatchResult) => Promise<boolean>;
+  /** Told when a worker joins, leaves or is refused. */
+  readonly events?: Partial<BrokerEvents> | undefined;
 }
 
 /** A worker waiting to be handed out, or a caller waiting for one. */
@@ -662,6 +674,7 @@ export class WorkerBroker {
     if (seen === undefined || now - seen.since > 60_000) this.#refusals.set(key, { count: 1, since: now }); else seen.count += 1;
     void conn.channel.send({ type: 'refused', reason } satisfies HubMessage).finally(() => { conn.channel.close(); });
     this.#o.log.warn('workers.refused', { worker: id, placement: conn.placement, address: conn.channel.address, why });
+    this.#o.events?.refused?.({ id, placement: conn.placement, why, ...(conn.channel.address === undefined ? {} : { address: conn.channel.address }) });
   }
 
   #onClose(conn: Conn): void {
@@ -687,7 +700,10 @@ export class WorkerBroker {
         for (const lease of leases) this.#settle(conn, lease, new WorkerLost(`worker ${conn.name || conn.id} went away while it ran ${lease.task}`));
       }
     }
-    if (conn.state !== 'hello' && conn.state !== 'checking') this.#o.log.info('workers.left', { worker: conn.name || conn.id, pid: conn.pid, placement: conn.placement });
+    if (conn.state !== 'hello' && conn.state !== 'checking') {
+      this.#o.log.info('workers.left', { worker: conn.name || conn.id, pid: conn.pid, placement: conn.placement });
+      this.#o.events?.left?.({ worker: conn.name || conn.id, id: conn.id, placement: conn.placement, identity: conn.identity });
+    }
     // with no worker left for them, callers waiting for one run their tasks in the hub
     for (const waiter of [...this.#waiting]) {
       if (!this.serves(waiter.task, waiter.pool) && !this.#warmingUp()) {
@@ -770,6 +786,10 @@ export class WorkerBroker {
       worker: conn.name, id: conn.id, placement: conn.placement, pid: conn.pid, version: conn.version, current: conn.version === this.#o.version,
       pools: [...conn.pools], slots: conn.slots, holding: message.holding.length, ...(conn.channel.address === undefined ? {} : { address: conn.channel.address }),
     });
+    this.#o.events?.joined?.({
+      worker: conn.name, id: conn.id, placement: conn.placement, identity: conn.identity, pools: [...conn.pools], version: conn.version,
+      ...(conn.channel.address === undefined ? {} : { address: conn.channel.address }),
+    });
     this.#handOut(conn);
     this.#notify();
   }
@@ -837,7 +857,10 @@ export class WorkerBroker {
       if (message.mimes.length !== blobs.length) {
         lease.reject(new WorkerTaskFailed(`worker ${conn.name} sent ${blobs.length} blobs for ${message.mimes.length} types`, true));
       } else {
-        lease.resolve({ output: message.output, blobs: blobs.map((bytes, i) => ({ bytes, mime: message.mimes[i] ?? 'application/octet-stream' })), worker: conn.name });
+        lease.resolve({
+          output: message.output, blobs: blobs.map((bytes, i) => ({ bytes, mime: message.mimes[i] ?? 'application/octet-stream' })), worker: conn.name, placement: conn.placement,
+          ...(message.compute === undefined ? {} : { compute: message.compute }),
+        });
         void conn.channel.send({ type: 'took', lease: message.lease } satisfies HubMessage);
       }
     } else {
