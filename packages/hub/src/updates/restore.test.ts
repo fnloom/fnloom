@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { testStore } from '../testing.ts';
-import { lostSince, readRestoredNote, removeRestoredNote, swapInBackup, undoSwap, writeRestoredNote } from './restore.ts';
+import { LOST_KINDS, lostSince, readRestoredNote, removeRestoredNote, swapInBackup, undoSwap, writeRestoredNote } from './restore.ts';
 
 describe('putting a backup back', () => {
   it('moves the database and its WAL files aside, copies the backup in, and can undo it', () => {
@@ -35,5 +35,15 @@ describe('putting a backup back', () => {
   it('counts what was made since the copy', async () => {
     const store = await testStore();
     expect(await lostSince(store, 0)).toEqual({});
+    // every kind is one the store can count by its time
+    const counting: Parameters<typeof lostSince>[0] = store;
+    for (const [, name, field] of LOST_KINDS) await expect(counting.table(name).count({ [field]: { gt: 0 } })).resolves.toBe(0);
+  });
+
+  it('counts more than chats, messages and runs: records changed, context, votes, model calls and the rest', async () => {
+    const asked: string[] = [];
+    const lost = await lostSince({ table: (name) => ({ count: (where) => { asked.push(`${name}.${Object.keys(where).join()}`); return Promise.resolve(name === 'records' || name === 'contextChanges' ? 2 : 0); } }) }, 5);
+    expect(lost).toEqual({ 'records added or changed': 2, 'changes to context': 2 });
+    expect(asked).toEqual(expect.arrayContaining(['sessions.createdAt', 'records.updatedAt', 'contextFeedback.at', 'modelCalls.startedAt']));
   });
 });

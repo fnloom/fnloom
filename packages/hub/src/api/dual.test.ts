@@ -82,8 +82,11 @@ describe('the dual server', () => {
 
 describe('the front door\'s PROXY line', () => {
   /** A dual server that answers with the client address it sees, reading PROXY lines. */
-  async function behindDoor(): Promise<number> {
-    const dual = dualServer((req, res) => { res.end(`from ${req.socket.remoteAddress ?? ''}`); }, undefined, () => undefined, Date.now, { proxyHeader: true });
+  const KEY = 'a'.repeat(64);
+  const KEY_LINE = `FNLOOM-KEY ${KEY}\r\n`;
+
+  async function behindDoor(proxyKey = KEY): Promise<number> {
+    const dual = dualServer((req, res) => { res.end(`from ${req.socket.remoteAddress ?? ''}`); }, undefined, () => undefined, Date.now, { proxyHeader: true, proxyKey });
     open = dual;
     await new Promise<void>((resolve) => { dual.server.listen(0, '127.0.0.1', () => { resolve(); }); });
     const address = dual.server.address();
@@ -106,8 +109,17 @@ describe('the front door\'s PROXY line', () => {
   it('uses the client the line names, even when the line comes in pieces', async () => {
     const port = await behindDoor();
     const request = 'GET / HTTP/1.1\r\nHost: hub\r\nConnection: close\r\n\r\n';
-    expect(await raw(port, ['PROXY TCP4 203.0.113.7 127.0.0.1 51000 4300\r\n', request])).toContain('from 203.0.113.7');
-    expect(await raw(port, ['PRO', 'XY TCP4 198.51.100.2 127.0.0', '.1 1 2\r\n', request])).toContain('from 198.51.100.2');
+    expect(await raw(port, ['PROXY TCP4 203.0.113.7 127.0.0.1 51000 4300\r\n', KEY_LINE, request])).toContain('from 203.0.113.7');
+    expect(await raw(port, ['PRO', 'XY TCP4 198.51.100.2 127.0.0', `.1 1 2\r\nFNLOOM-KEY ${KEY.slice(0, 10)}`, `${KEY.slice(10)}\r\n`, request])).toContain('from 198.51.100.2');
+  });
+
+  it('refuses a PROXY line from another program here (no key, or the wrong one), and names nobody without a key set', async () => {
+    const port = await behindDoor();
+    const request = 'GET / HTTP/1.1\r\nHost: hub\r\nConnection: close\r\n\r\n';
+    expect(await raw(port, ['PROXY TCP4 203.0.113.7 127.0.0.1 51000 4300\r\n', request])).toBe('');
+    expect(await raw(port, ['PROXY TCP4 203.0.113.7 127.0.0.1 51000 4300\r\n', `FNLOOM-KEY ${'b'.repeat(64)}\r\n`, request])).toBe('');
+    const keyless = await behindDoor('');
+    expect(await raw(keyless, ['PROXY TCP4 203.0.113.7 127.0.0.1 51000 4300\r\n', request])).toContain('from 127.0.0.1');
   });
 
   it('serves a connection made straight to its port as it came (a health check)', async () => {

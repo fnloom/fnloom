@@ -51,6 +51,8 @@ describe('whether an automatic install starts now', () => {
     expect(autoDecision(input({ report: { ...REPORT, verdict: 'warn', items: [{ id: 'w', level: 'warn', area: 'systems', title: 'Shop needs a look' }] } }))).toMatchObject({ go: false, person: true });
     expect(autoDecision(input({ blockingBefore: 1 }))).toMatchObject({ go: false, person: true });
     waits(autoDecision(input({ found: { ...FOUND, customUpdater: true } })), { go: false, person: true }, 'its own installer');
+    // the organization backs its database up itself and an admin confirms a backup: the installer would ask, so it never starts alone
+    waits(autoDecision(input({ backupNeedsPerson: true })), { go: false, person: true }, 'confirms a backup');
     waits(autoDecision(input({ found: { ...FOUND, extraCapabilities: ['db.write'] } })), { go: false, person: true }, 'db.write');
     waits(autoDecision(input({ found: { ...FOUND, destructive: [{ id: 'd', what: 'Old notes go.', backupRequired: true }] } })), { go: false, person: true }, 'Old notes go.');
     expect(autoDecision(input({ policy: { allows: { ok: false, why: 'pinned' }, window: { open: true }, blockOnWarn: false } }))).toMatchObject({ go: false, person: true, why: 'pinned' });

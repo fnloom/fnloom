@@ -22,6 +22,9 @@ import type { HubKeyValue, HubPubSub } from '../store/index.ts';
 export const HANDOVER_KIND = 'fnloom.handover';
 const Handed = z.object({ kind: z.literal(HANDOVER_KIND), from: z.string(), run: RunId, to: z.string() });
 
+/** How many times a system's start is tried before it is left stopped. */
+const START_TRIES = 5;
+
 /** How long a released system's word lasts (the drain's hard limit and then some). */
 const RELEASED_TTL = 3 * 3_600_000;
 
@@ -32,7 +35,12 @@ export interface HandoverOptions {
   readonly pubsub: HubPubSub | undefined;
   readonly kv: Pick<HubKeyValue, 'get' | 'set' | 'delete'>;
   readonly execution: ExecutionHandover | undefined;
-  readonly supervisor: Pick<Supervisor, 'start' | 'startAll' | 'stop' | 'list'>;
+  /** The systems this hub runs as processes (the supervisor's `list`, `start` and `stop`). */
+  readonly supervisor: {
+    list(): Promise<ReadonlyArray<{ readonly name: SystemName; readonly instance: InstanceName; readonly autoStart?: boolean | undefined; readonly status?: string | undefined }>>;
+    start: Supervisor['start'];
+    stop: Supervisor['stop'];
+  };
   /** The other hubs on the data now. */
   readonly others: () => Promise<readonly string[]>;
   /** How often an active hub looks for systems to start while another hub runs (ms, default 1000). */
@@ -45,6 +53,10 @@ export class Handover {
   #unsubscribe: (() => void) | undefined;
   #systemsTimer: NodeJS.Timeout | undefined;
   readonly #started = new Set<string>();
+  /** Systems being started now (a round never starts one twice). */
+  readonly #starting = new Set<string>();
+  /** Systems whose start failed, and how many times (said once each; tried again each round, up to `START_TRIES`). */
+  readonly #failed = new Map<string, number>();
   #othersBefore = 0;
 
   constructor(options: HandoverOptions) {
@@ -113,19 +125,39 @@ export class Handover {
     this.#systemsTimer.unref();
   }
 
-  /** One round of starting; true once every system was started (no other hub runs). */
+  /**
+   * One round of starting; true once every system was started (no other hub runs). A system is marked started, and the
+   * old hub's word that it released it taken off, only once it did start: one that fails keeps the word and is tried
+   * again next round (up to `START_TRIES` times), so it is never lost between the two hubs. A start still under way
+   * (a round runs every second, a start can take longer) is never begun twice.
+   */
   async #startOnce(): Promise<boolean> {
     const alone = (await this.#o.others()).length === 0;
+    let all = true;
     for (const one of await this.#o.supervisor.list()) {
       const label = `${one.name}@${one.instance}`;
       if (!one.autoStart || one.status === 'disabled' || this.#started.has(label)) continue;
+      if (this.#starting.has(label)) { all = false; continue; }
       if (!alone && await this.#o.kv.get(releasedKey(one.name, one.instance)) === undefined) continue;
+      this.#starting.add(label);
+      try {
+        await this.#o.supervisor.start(one.name, one.instance);
+      } catch (error) {
+        const tries = (this.#failed.get(label) ?? 0) + 1;
+        this.#failed.set(label, tries);
+        if (tries === 1) this.#o.log.warn('handover.system.start.failed', { system: one.name, instance: one.instance }, error);
+        // given up on after a few tries: it stays stopped (as a failed start always did), and the rest go on
+        if (tries >= START_TRIES) this.#started.add(label); else all = false;
+        continue;
+      } finally {
+        this.#starting.delete(label);
+      }
       this.#started.add(label);
+      this.#failed.delete(label);
       await this.#o.kv.delete(releasedKey(one.name, one.instance));
-      await this.#o.supervisor.start(one.name, one.instance);
       this.#o.log.info('handover.system.started', { system: one.name, instance: one.instance });
     }
-    return alone;
+    return alone && all;
   }
 
   /** Other hubs came or went: when one went, take over what it left at once. */

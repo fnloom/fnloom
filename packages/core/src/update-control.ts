@@ -153,12 +153,35 @@ export function grantCapabilities(asked: readonly string[], options: { readonly 
   return { granted: UpdateCapability.options.filter((c) => granted.has(c)), refused };
 }
 
-/** Tables no probe or query reads, whatever a token allows: secrets, keys, sign-ins, push subscriptions. */
-export const DENIED_TABLES: readonly string[] = ['secrets', 'credentials', 'authSessions', 'pushSubscriptions', 'vaultValues', 'autoPairSecrets', 'pairingTokens', 'connections', 'externalIdentities'];
+/**
+ * Tables no probe or query reads or changes, whatever a token allows: secrets, keys, sign-ins, push subscriptions, the
+ * vault, model providers and MCP servers (their settings hold keys), and extensions' rows (an extension keeps its own
+ * settings there, the company's update policy among them).
+ */
+export const DENIED_TABLES: readonly string[] = [
+  'secrets', 'credentials', 'authSessions', 'pushSubscriptions', 'vaultValues', 'vaultEntries', 'vaultUses', 'autoPairSecrets', 'pairingTokens', 'pairings',
+  'connections', 'externalIdentities', 'providers', 'mcps', 'extensionRows',
+];
 
-/** Whether a table is on the deny list. */
+/**
+ * Tables an update may read but never change with SQL (`db.exec`): the update's own records (what it did, asked and was
+ * told: an installer must not rewrite its own history or forge an answer), the hub's options, and who may do what
+ * (people, memberships, roles, policies, shares and grants).
+ */
+export const WRITE_DENIED_TABLES: readonly string[] = [
+  ...DENIED_TABLES,
+  'updates', 'updateCommands', 'updateAsks', 'updateActions', 'hubOptions',
+  'actors', 'actorSettings', 'access', 'memberships', 'policies', 'approvals', 'sessionShares', 'contextGroupGrants', 'budgets',
+];
+
+/** Whether a table is on the deny list (no reads or changes). */
 export function isDeniedTable(table: string): boolean {
-  return DENIED_TABLES.includes(table);
+  return DENIED_TABLES.some((t) => t.toLowerCase() === table.toLowerCase());
+}
+
+/** Whether an update may not change a table with SQL (the deny list, plus the update's own records and who may do what). */
+export function isWriteDeniedTable(table: string): boolean {
+  return WRITE_DENIED_TABLES.some((t) => t.toLowerCase() === table.toLowerCase());
 }
 
 /** What a capability token says (signed by the hub's control key; checked by every endpoint). */

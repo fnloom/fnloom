@@ -27,7 +27,7 @@ import type { WebContract } from '../systems/web/shared/index.ts';
 import { logCrash, Supervisor, type SuperviseOptions } from './supervise.ts';
 import { signIn, waitFor, type Credentials, type SignedIn } from './hub-client.ts';
 import { clearHandovers, LauncherControl, readHandovers, type HubSlot } from './launcher/control.ts';
-import { FrontDoor } from './launcher/front-door.ts';
+import { FrontDoor, loadProxyKey } from './launcher/front-door.ts';
 import { LauncherHubs, resumeHandover } from './launcher/instances.ts';
 import { isVerified, readCurrent, runtimeLaunch, type RuntimeLaunch } from '../packages/hub/src/updates/stage.ts';
 import { controlAddress } from '../packages/hub/src/updates/wire.ts';
@@ -623,7 +623,8 @@ async function updatableHub(options: {
   // a handover the launcher before this one was in the middle of (`handover.json`): its hubs know its control address
   const left = readHandovers(options.data);
   const address = left.find((one) => one.launcher !== undefined)?.launcher ?? LauncherControl.address(options.data);
-  const door = new FrontDoor({ host: options.host, port: options.port, log: options.log });
+  const proxyKey = loadProxyKey(options.data);
+  const door = new FrontDoor({ host: options.host, port: options.port, log: options.log, proxyKey });
   await door.listen();
   const hubs = new LauncherHubs({
     ownVersion: options.own.version, door, log: options.log, controlAddress: () => controlAddress(options.data, 'hub'),
@@ -635,7 +636,7 @@ async function updatableHub(options: {
       const env = {
         ...options.env, ...(launch?.env ?? {}), ...(launch?.web === undefined ? {} : { FNLOOM_WEB_DIST: launch.web }),
         // behind the door: this computer only, on its own port; FNLOOM_PORT stays the public one
-        FNLOOM_HOST: '127.0.0.1', FNLOOM_LISTEN_PORT: String(port), FNLOOM_PROXY_HEADER: 'true',
+        FNLOOM_HOST: '127.0.0.1', FNLOOM_LISTEN_PORT: String(port), FNLOOM_PROXY_HEADER: 'true', FNLOOM_PROXY_KEY: proxyKey,
         FNLOOM_CONTROL_PATH: control, FNLOOM_LAUNCHER_CONTROL: address, ...(standby ? { FNLOOM_HANDOVER: 'standby' } : {}),
         ...(previousWeb === undefined || previousWeb === (launch?.web ?? options.env['FNLOOM_WEB_DIST']) ? {} : { FNLOOM_WEB_PREVIOUS: previousWeb }),
       };

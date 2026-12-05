@@ -82,6 +82,8 @@ export interface HttpFrontOptions {
   readonly ui?: HubUiInfo;
   /** Connections from this computer start with the front door's PROXY line (`FNLOOM_PROXY_HEADER`). */
   readonly proxyHeader?: boolean;
+  /** The front door's key, on the line after each PROXY line (`FNLOOM_PROXY_KEY`): only a line with it names a client. */
+  readonly proxyKey?: string;
   /** How requests from an app of an older API generation are translated (default: the hub's own, `web/compat`). */
   readonly compat?: CompatAdapters;
 }
@@ -128,7 +130,7 @@ export class HttpFront {
     this.#sockets = [browser, systems, ...Object.values(options.upgrades ?? {})];
     this.#dual = dualServer((req, res) => { this.#observed(req, res); void this.#request(req, res); }, options.tls, (side) => {
       routeUpgrades(side, { ...options.upgrades, [WS_PATH]: browser, [LINK_PATH]: systems });
-    }, options.clock, { proxyHeader: options.proxyHeader === true });
+    }, options.clock, { proxyHeader: options.proxyHeader === true, proxyKey: options.proxyKey ?? '' });
     this.#server = this.#dual.server;
   }
 

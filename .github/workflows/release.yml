@@ -143,8 +143,7 @@ jobs:
   # index, computed by scripts/release/manifest.ts from the packed tarballs, this release's snapshot against the last
   # one (release/snapshots), release/notes/<version>.md and release/update/<version>.json, then signed (Ed25519) with
   # the FNLOOM_RELEASE_KEY secret of the `release-sign` environment (the owner approves each run) and attached to the
-  # release. Self-hosted only. Until the secret is set the files are attached unsigned, with a warning; hubs only act on
-  # signed manifests.
+  # release. Self-hosted only. Without the secret the release fails: an unsigned manifest is one no hub acts on.
   # Whether this release needs a second review (a custom installer, or data access): read from the repository alone.
   update-review:
     if: github.ref_type == 'tag'
@@ -244,12 +243,12 @@ jobs:
           FNLOOM_RELEASE_KEY: ${{ secrets.FNLOOM_RELEASE_KEY }}
         run: |
           if [ -z "$FNLOOM_RELEASE_KEY" ]; then
-            echo "::warning::FNLOOM_RELEASE_KEY is not set in the release-sign environment: the manifest is attached unsigned"
-          else
-            npx tsx scripts/release/sign.ts sign .release/manifest.json ".release/channels/$CHANNEL.json"
-            # a secret that isn't the private half of a key hubs trust would ship files no hub accepts: fail instead
-            npx tsx scripts/release/sign.ts verify-trusted .release/manifest.json ".release/channels/$CHANNEL.json"
+            echo "::error::FNLOOM_RELEASE_KEY is not set in the release-sign environment: an unsigned manifest would ship, so the release stops here"
+            exit 1
           fi
+          npx tsx scripts/release/sign.ts sign .release/manifest.json ".release/channels/$CHANNEL.json"
+          # a secret that isn't the private half of a key hubs trust would ship files no hub accepts: fail instead
+          npx tsx scripts/release/sign.ts verify-trusted .release/manifest.json ".release/channels/$CHANNEL.json"
       - name: Attach to the release
         shell: bash
         env:

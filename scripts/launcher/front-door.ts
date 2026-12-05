@@ -2,17 +2,24 @@
  * The front door (`fnloom start`): the launcher owns the public port, and each hub listens on a private port on this
  * computer behind it. Every connection is forwarded as raw TCP (so https and wss on the port keep working, with the
  * hub's own certificate) to the hub new connections go to now, prefixed with a PROXY protocol v1 line that names the
- * client (the hub reads it with `FNLOOM_PROXY_HEADER`, for its per-address limits).
+ * client (the hub reads it with `FNLOOM_PROXY_HEADER`, for its per-address limits) and a line with the launcher's key
+ * (`FNLOOM_PROXY_KEY`, kept in `<data>/run/proxy.key`): only a line with it names a client, so another program on this
+ * computer can't pose as any address it likes.
  *
  * - **Switch**: one assignment. Connections already open stay where they are until that hub closes them; new ones go
  *   to the new hub. That is what lets an update start the new version beside the old one and move people over.
  * - **Hold**: while no hub is there to take connections (a short stop, or a switch being made), new connections wait,
  *   each up to `holdFor` (30 s). Past that a page load gets the "updating" page, an `/api` call `503` with
  *   `Retry-After` and `x-fnloom-updating`, and anything else (a socket, a TLS hello) is closed; each comes back by itself.
+ *   At most `maxHeld` connections wait at once (more are turned away at once), and each keeps at most `maxHeldBytes` of
+ *   what it sends while it waits (past that it isn't read until it is forwarded).
  * - **A hub that isn't there**: a connection the target refuses is held and tried again, so a hub that just died
  *   never loses a client, it only delays it until the launcher has switched back or started one.
  */
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect, createServer, isIPv4, type Server, type Socket } from 'node:net';
+import { join } from 'node:path';
 import { updatingPage } from './updating-page.ts';
 
 /** What the front door is made with. */
@@ -25,6 +32,12 @@ export interface FrontDoorOptions {
   readonly holdFor?: number;
   /** Send each hub a PROXY protocol line first (default true). */
   readonly proxyHeader?: boolean;
+  /** The key sent on the line after each PROXY line (`loadProxyKey`); the hubs are started with it. */
+  readonly proxyKey?: string;
+  /** How many connections may wait at once (default 1000). */
+  readonly maxHeld?: number;
+  /** How much of what a waiting connection sends is kept (bytes, default 64 KiB); past it, it isn't read until forwarded. */
+  readonly maxHeldBytes?: number;
   /** The page a page load gets while it updates (default: `updatingPage`). */
   readonly page?: (version: string) => string;
 }
@@ -42,6 +55,23 @@ interface Waiting {
 
 /** How many seconds a client is told to wait before it tries again. */
 const RETRY_AFTER = 5;
+
+/**
+ * The launcher's PROXY key: made once per data folder (`<data>/run/proxy.key`, readable by its owner only) and kept, so
+ * a launcher that starts again (and takes over the hubs the one before left running) sends the key they know.
+ */
+export function loadProxyKey(data: string): string {
+  const file = join(data, 'run', 'proxy.key');
+  if (existsSync(file)) {
+    const kept = readFileSync(file, 'utf8').trim();
+    if (/^[0-9a-f]{64}$/.test(kept)) return kept;
+  }
+  const key = randomBytes(32).toString('hex');
+  mkdirSync(join(data, 'run'), { recursive: true });
+  writeFileSync(file, `${key}\n`, { mode: 0o600 });
+  try { chmodSync(file, 0o600); } catch { /* not on every file system */ }
+  return key;
+}
 
 /** The address and port a PROXY line names for a socket's two ends. */
 export function proxyLine(socket: { readonly remoteAddress?: string | undefined; readonly remotePort?: number | undefined; readonly localAddress?: string | undefined; readonly localPort?: number | undefined }): string {
@@ -66,6 +96,8 @@ export class FrontDoor {
   #closed = false;
   /** The hub port last found unreachable (said once). */
   #unreachable: number | undefined;
+  /** Connections are being turned away because too many wait (said once). */
+  #full = false;
 
   constructor(options: FrontDoorOptions) {
     this.#o = options;
@@ -116,9 +148,10 @@ export class FrontDoor {
     this.#flush();
   }
 
-  /** How many connections are open to each hub port, and how many wait. */
-  counts(): { readonly open: Readonly<Record<number, number>>; readonly waiting: number } {
-    return { open: Object.fromEntries([...this.#open].map(([port, sockets]) => [port, sockets.size])), waiting: this.#waiting.size };
+  /** How many connections are open to each hub port, how many wait, and how many bytes the waiting ones sent are kept. */
+  counts(): { readonly open: Readonly<Record<number, number>>; readonly waiting: number; readonly heldBytes: number } {
+    const heldBytes = [...this.#waiting].reduce((n, waiting) => n + waiting.sent.reduce((m, chunk) => m + chunk.length, 0), 0);
+    return { open: Object.fromEntries([...this.#open].map(([port, sockets]) => [port, sockets.size])), waiting: this.#waiting.size, heldBytes };
   }
 
   /** Stop taking connections; close the waiting and open ones. */
@@ -139,8 +172,18 @@ export class FrontDoor {
 
   #wait(socket: Socket, sent: Buffer[]): void {
     if (this.#closed) { socket.destroy(); return; }
+    // too many waiting already: this one is turned away now (it comes back by itself)
+    if (this.#waiting.size >= (this.#o.maxHeld ?? 1_000)) {
+      if (!this.#full) { this.#full = true; this.#o.log('frontdoor.full', { waiting: this.#waiting.size }); }
+      socket.destroy();
+      return;
+    }
+    this.#full = false;
     socket.pause();
-    const collect = (chunk: Buffer): void => { sent.push(chunk); };
+    const most = this.#o.maxHeldBytes ?? 65_536;
+    let kept = sent.reduce((n, chunk) => n + chunk.length, 0);
+    // past the most it keeps, it stops reading: the rest waits in the connection until it is forwarded
+    const collect = (chunk: Buffer): void => { sent.push(chunk); kept += chunk.length; if (kept >= most) socket.pause(); };
     socket.on('data', collect);
     socket.resume();
     const timer = setTimeout(() => {
@@ -181,7 +224,7 @@ export class FrontDoor {
       this.#open.set(port, open);
       socket.once('close', () => { open.delete(socket); upstream.destroy(); });
       upstream.once('close', () => { socket.destroy(); });
-      if (this.#o.proxyHeader !== false) upstream.write(proxyLine(socket));
+      if (this.#o.proxyHeader !== false) upstream.write(`${proxyLine(socket)}${this.#o.proxyKey === undefined ? '' : `FNLOOM-KEY ${this.#o.proxyKey}\r\n`}`);
       for (const chunk of sent) upstream.write(chunk);
       socket.pipe(upstream);
       upstream.pipe(socket);

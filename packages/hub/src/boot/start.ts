@@ -527,7 +527,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
           return { ready: items.every((item) => item.ok), items };
         },
       },
-      proxyHeader: updatesEnv.FNLOOM_PROXY_HEADER,
+      proxyHeader: updatesEnv.FNLOOM_PROXY_HEADER, proxyKey: updatesEnv.FNLOOM_PROXY_KEY,
       tokenMargin: settings.httpEnv.FNLOOM_WS_TOKEN_MARGIN, clock, log,
       maxMessage: { browser: settings.httpEnv.FNLOOM_WS_MAX_MESSAGE, link: settings.linkEnv.FNLOOM_MAX_FRAME }, linkGate: hub.link.gate,
       // remote workers' sockets, and the pools' depth for an autoscaler

@@ -158,7 +158,7 @@ if (process.argv[1]?.endsWith('manifest.ts') === true) {
     writeFileSync(file, `${JSON.stringify(snapshot(version), null, 2)}\n`);
     console.info(`wrote ${file}`);
   } else if (args.includes('--needs-review')) {
-    console.info(`review=${String(needsSecondReview(releaseOverrides(version)))}`);
+    console.info(`review=${String(needsSecondReview(releaseOverrides(version), snapshot(version), previousSnapshot(version)))}`);
   } else if (args.includes('--check')) {
     const report = releaseFlags(version);
     console.info(JSON.stringify(report.update, null, 2));
@@ -167,8 +167,8 @@ if (process.argv[1]?.endsWith('manifest.ts') === true) {
     process.exit(report.problems.length > 0 ? 1 : 0);
   } else {
     const out = value('--out') ?? join(REPO, '.release');
-    if (needsSecondReview(releaseOverrides(version)) && process.env['FNLOOM_SECOND_REVIEW'] !== 'approved') {
-      console.error('problem: this release ships a custom installer or one that reads or changes data: it needs its second review (the release-review environment) before its manifest is written');
+    if (needsSecondReview(releaseOverrides(version), snapshot(version), previousSnapshot(version)) && process.env['FNLOOM_SECOND_REVIEW'] !== 'approved') {
+      console.error('problem: this release ships a custom installer, an installer or hook that reads or changes data, or new control commands: it needs its second review (the release-review environment) before its manifest is written');
       process.exit(1);
     }
     const { manifest, report } = buildManifest(out);

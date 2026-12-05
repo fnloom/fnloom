@@ -20,8 +20,13 @@ export function controlAddress(data: string, name: string, platform: NodeJS.Plat
   return path.length < 100 ? path : join(tmpdir(), `fnloom-${id}.sock`);
 }
 
-/** Answers one request. */
-export type ControlHandler = (request: ControlRequest) => Promise<ControlResponse>;
+/** Who sent a request on the cluster control port: the common name of the client certificate the authority signed. */
+export interface ControlPeer {
+  readonly name: string;
+}
+
+/** Answers one request (`peer`: on the cluster control port, who sent it). */
+export type ControlHandler = (request: ControlRequest, peer?: ControlPeer) => Promise<ControlResponse>;
 
 /** Serve the control channel at an address; resolves once it listens. */
 export async function serveControl(address: string, handle: ControlHandler): Promise<{ readonly address: string; close(): Promise<void> }> {
@@ -120,8 +125,8 @@ export interface ControlTls {
 
 /**
  * Serve the control channel on a TCP port with mutual TLS (a cluster's control port, never the web port): only a
- * client with a certificate the authority signed may connect. `handle` is told the connection was authenticated so,
- * with no token, it can answer read-only commands (the precheck Job's).
+ * client with a certificate the authority signed may connect. `handle` is told who connected (the client
+ * certificate's common name), so it answers each update Job only what that Job needs.
  */
 export async function serveControlTls(options: { readonly port: number; readonly host: string; readonly tls: ControlTls }, handle: ControlHandler): Promise<{ readonly address: string; close(): Promise<void> }> {
   const { createServer: createTlsServer } = await import('node:tls');
@@ -130,6 +135,9 @@ export async function serveControlTls(options: { readonly port: number; readonly
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => undefined);
+    const subject: unknown = socket.getPeerCertificate().subject;
+    const cn: unknown = typeof subject === 'object' && subject !== null ? Reflect.get(subject, 'CN') : undefined;
+    const peer: ControlPeer = { name: typeof cn === 'string' ? cn : '' };
     let buffer = '';
     socket.on('data', (chunk: Buffer) => {
       buffer += chunk.toString('utf8');
@@ -144,7 +152,7 @@ export async function serveControlTls(options: { readonly port: number; readonly
         try { raw = JSON.parse(line); } catch { raw = undefined; }
         const parsed = ControlRequest.safeParse(raw);
         const reply = parsed.success
-          ? handle(parsed.data).catch((error: unknown): ControlResponse => ({ id: parsed.data.id, ok: false, error: { code: 'FAILED', message: error instanceof Error ? error.message : String(error) } }))
+          ? handle(parsed.data, peer).catch((error: unknown): ControlResponse => ({ id: parsed.data.id, ok: false, error: { code: 'FAILED', message: error instanceof Error ? error.message : String(error) } }))
           : Promise.resolve<ControlResponse>({ id: '', ok: false, error: { code: 'BAD_REQUEST', message: 'not a control request' } });
         void reply.then((response) => { if (!socket.destroyed) socket.write(`${JSON.stringify(response)}\n`); });
       }

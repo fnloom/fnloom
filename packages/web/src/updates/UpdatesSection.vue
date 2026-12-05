@@ -218,7 +218,7 @@ async function finishDrain(): Promise<void> {
       <p v-if="view?.rollback && !view.rollback.ok" class="dim" data-testid="updates-rollback-why">{{ view.rollback.why }}</p>
       <div v-if="restore && confirmRestore" class="ask" data-testid="updates-restore-confirm">
         <p class="line"><strong>Put back the copy from {{ new Date(restore.madeAt).toLocaleString() }} and go back to {{ restore.version }}?</strong></p>
-        <p class="dim">{{ lostWords === '' ? 'Nothing was added since the copy was made.' : `Made since the copy, and not in it: ${lostWords}.` }} The data as it is now is kept beside the copy, not deleted. fnloom stops for a short while.</p>
+        <p class="dim">{{ lostWords === '' ? 'No chats, messages, runs or records were added or changed since the copy was made.' : `Made or changed since the copy, and not in it: ${lostWords}.` }} Changes to settings, people, fns and systems since then aren't counted here, and go back too. The data as it is now is kept beside the copy, not deleted. fnloom stops for a short while.</p>
       </div>
       <template v-if="canGoBack || restore" #footer>
         <UiButton v-if="canGoBack" variant="ghost" :disabled="updates.acting.busy.value" data-testid="updates-rollback" @click="updates.rollback()">Go back to {{ view?.runtime?.previous?.version }}</UiButton>

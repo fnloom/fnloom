@@ -3,8 +3,11 @@
  * a release declares it with its reason and a person says yes. The rules every driver keeps:
  *
  * - **One statement** per request.
- * - **No denied table** (secrets, keys, sign-ins, push subscriptions: core's `DENIED_TABLES`) is named anywhere in it,
- *   quoted or not; nor the database's own schema tables.
+ * - **No denied table** (secrets, keys, sign-ins, push subscriptions, the vault, providers, extensions' rows: core's
+ *   `DENIED_TABLES`) is named anywhere in it, quoted or not; nor the database's own tables. A write names none of
+ *   `WRITE_DENIED_TABLES` either (the update's own records, the hub's options, who may do what).
+ * - **Rows only**: nothing that changes the database's shape (create, drop, alter, …) or its transactions, and an
+ *   `update` or `delete` says `where`.
  * - **Reads** run on a read-only connection of their own, in a thread that is ended when the statement runs past its
  *   time, and the statement itself must be one that only reads (SQLite says so of a prepared statement). At most
  *   `maxRows` rows come back.
@@ -14,7 +17,7 @@
  */
 import { createRequire } from 'node:module';
 import { Worker } from 'node:worker_threads';
-import { DENIED_TABLES } from '@fnloom/core';
+import { isDeniedTable, isWriteDeniedTable } from '@fnloom/core';
 
 /** What a read answers. */
 export interface SqlRead {
@@ -41,20 +44,57 @@ export function mentionedNames(sql: string): string[] {
   return names;
 }
 
-/** Why a statement may not be sent, or undefined. */
-export function sqlProblem(sql: string): string | undefined {
+/** Words that change the database's shape or its transactions, or reach past it: never in an update's statement. */
+const SHAPE_WORDS = /^(create|drop|alter|reindex|analyze|vacuum|attach|detach|pragma)$/;
+
+/** A statement's first word that runs a transaction of its own (the hub's write already runs in one). */
+const TRANSACTION_WORDS = /^(begin|commit|end|rollback|savepoint|release)$/;
+
+/** The bare words of a statement (strings and quoted names already blanked), each with its depth in parentheses. */
+function bareWords(outside: string): Array<{ readonly word: string; readonly depth: number }> {
+  const found: Array<{ word: string; depth: number }> = [];
+  let depth = 0;
+  for (const match of outside.matchAll(/[()]|[A-Za-z_][A-Za-z0-9_$]*/g)) {
+    if (match[0] === '(') depth += 1;
+    else if (match[0] === ')') depth = Math.max(0, depth - 1);
+    else found.push({ word: match[0].toLowerCase(), depth });
+  }
+  return found;
+}
+
+/**
+ * Why a statement may not be sent, or undefined. A read (`db.query`) and a write (`db.exec`) both refuse the deny list,
+ * the database's own tables, a second statement, comments and anything that changes the database's shape; a write also
+ * refuses the tables an update may only read (core's `WRITE_DENIED_TABLES`: its own records, the hub's options, who
+ * may do what), and an `update` or `delete` without a top-level `where`.
+ */
+export function sqlProblem(sql: string, mode: 'read' | 'write' = 'read'): string | undefined {
   const trimmed = sql.trim().replace(/;\s*$/, '');
   if (trimmed === '') return 'the statement is empty';
   if (trimmed.length > 20_000) return 'the statement is too long';
   // a `;` outside a string or a quoted name is a second statement
-  const outside = trimmed.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]/g, '');
+  const outside = trimmed.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]/g, ' ');
   if (outside.includes(';')) return 'only one statement may be sent at a time';
   if (/--|\/\*/.test(outside)) return 'comments are not allowed in a statement';
   for (const name of mentionedNames(trimmed)) {
     const lower = name.toLowerCase();
-    if (DENIED_TABLES.some((table) => table.toLowerCase() === lower)) return `${name} can't be read or changed by an update`;
-    if (/^(sqlite_master|sqlite_schema|sqlite_temp_master|pg_catalog|information_schema)$/.test(lower)) return `${name} can't be read or changed by an update`;
-    if (/^(attach|detach|pragma|vacuum|load_extension|readfile|writefile)$/.test(lower)) return `${name} isn't allowed in an update's statement`;
+    if (isDeniedTable(name)) return `${name} can't be read or changed by an update`;
+    if (mode === 'write' && isWriteDeniedTable(name)) return `${name} can't be changed by an update`;
+    // the schema, and SQLite's raw pages and space use (`sqlite_dbpage` reads and writes the file itself)
+    if (/^(sqlite_.*|dbstat|pg_.*|information_schema)$/.test(lower)) return `${name} can't be read or changed by an update`;
+    if (/^(load_extension|readfile|writefile|fts3_tokenizer|pragma_.*)$/.test(lower)) return `${name} isn't allowed in an update's statement`;
+  }
+  const words = bareWords(outside);
+  const first = words[0];
+  const shape = words.find((w) => SHAPE_WORDS.test(w.word)) ?? (first !== undefined && TRANSACTION_WORDS.test(first.word) ? first : undefined);
+  if (shape !== undefined) return `${shape.word} isn't allowed in an update's statement: an update changes rows, never the database's shape`;
+  if (mode === 'write') {
+    // the statement's own verb is its first at the top level (a `with`'s queries are inside parentheses)
+    const at = words.findIndex((w) => w.depth === 0 && /^(select|insert|update|delete|replace|values)$/.test(w.word));
+    const verb = words[at]?.word;
+    if ((verb === 'update' || verb === 'delete') && !words.slice(at + 1).some((w) => w.depth === 0 && w.word === 'where')) {
+      return `an ${verb} needs a where that says which rows it changes`;
+    }
   }
   return undefined;
 }

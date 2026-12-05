@@ -10,6 +10,7 @@
  */
 import { createServer as createHttpServer, type RequestListener, type Server as HttpServer } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
+import { timingSafeEqual } from 'node:crypto';
 import { createServer as createNetServer, Socket, type Server as NetServer } from 'node:net';
 import type { KeyPair } from './tls.ts';
 
@@ -45,6 +46,17 @@ export const FIRST_BYTE_TIMEOUT = 10_000;
 const CRLF = Buffer.from([13, 10]);
 /** The longest PROXY protocol v1 line (the spec's limit, with its CRLF). */
 const PROXY_LINE_MAX = 107;
+/** The line after it that proves the front door sent it (`FNLOOM-KEY <the launcher's key>`), and its longest. */
+const KEY_PREFIX = 'FNLOOM-KEY ';
+const KEY_LINE_MAX = 300;
+
+/** Whether a key line carries this key (in constant time). */
+function keyMatches(line: string, key: string): boolean {
+  if (!line.startsWith(KEY_PREFIX)) return false;
+  const got = Buffer.from(line.slice(KEY_PREFIX.length), 'utf8');
+  const want = Buffer.from(key, 'utf8');
+  return got.length === want.length && timingSafeEqual(got, want);
+}
 
 /** Whether an address is this computer's own (only the launcher's front door, on this computer, may name a client). */
 function isLoopback(address: string | undefined): boolean {
@@ -77,6 +89,12 @@ export interface DualOptions {
    * off, and its client becomes the socket's address. A connection from elsewhere is never read this way.
    */
   readonly proxyHeader?: boolean;
+  /**
+   * The launcher's key (`FNLOOM_PROXY_KEY`): the front door sends it on the line after each PROXY line, and only a line
+   * with it names a client, so another program on this computer can't pose as any address it likes. Without one, PROXY
+   * lines are taken off but name nobody (the connection stays this computer's).
+   */
+  readonly proxyKey?: string;
 }
 
 /** A server answering HTTP and HTTPS on one port; `setup` runs on each side when it is made (to route upgrades). */
@@ -136,7 +154,8 @@ export function dualServer(handler: RequestListener, tls: TlsSource | undefined,
       socket.once('data', route);
       return;
     }
-    // the front door's PROXY line first (it may come in pieces), then the connection as the client sent it
+    // the front door's PROXY line first (it may come in pieces), then its key line, then the connection as the client sent it
+    const key = options.proxyKey ?? '';
     let head = Buffer.alloc(0);
     const read = (chunk: Buffer): void => {
       head = Buffer.concat([head, chunk]);
@@ -148,12 +167,21 @@ export function dualServer(handler: RequestListener, tls: TlsSource | undefined,
         if (head.length > PROXY_LINE_MAX) socket.destroy();
         return;
       }
+      const second = key === '' ? end : head.indexOf(CRLF, end + 2);
+      if (second < 0) {
+        if (head.length > PROXY_LINE_MAX + KEY_LINE_MAX) socket.destroy();
+        return;
+      }
       socket.off('data', read);
       const client = parseProxyLine(head.subarray(0, end).toString('latin1'));
-      if (client === undefined) { socket.destroy(); return; }
-      nameClient(socket, client);
-      named.set(socket, client);
-      const rest = head.subarray(end + 2);
+      if (client === undefined && !head.subarray(0, end).toString('latin1').startsWith('PROXY UNKNOWN')) { socket.destroy(); return; }
+      // a line without the launcher's key came from some other program here: it names nobody, and it is refused
+      if (key !== '' && !keyMatches(head.subarray(end + 2, second).toString('latin1'), key)) { socket.destroy(); return; }
+      if (client !== undefined && key !== '') {
+        nameClient(socket, client);
+        named.set(socket, client);
+      }
+      const rest = head.subarray(second + 2);
       if (rest.length > 0) route(rest);
       else socket.once('data', route);
     };
