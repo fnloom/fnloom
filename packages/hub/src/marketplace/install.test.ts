@@ -213,7 +213,12 @@ describe('installing from the marketplace', () => {
     const listing = await listed('notes', '1.0.0', bytes, market.privateKey);
     const npm = { name: SystemName.parse('crm'), description: 'A CRM.', install: { type: 'npm', spec: '@acme/fnloom-crm' } };
     const rig = rigOf([publicOver([listing, npm], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: bytes }]]), [])]);
-    await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ code: 'NO_SIGNING_KEY' });
+    // only fnloom.com's own key: a package another key signed is refused
+    await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ code: 'BAD_SIGNATURE' });
+    // a source with no key at all installs nothing
+    const keyless = rigOf([{ ...publicOver([listing], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: bytes }]]), []), keys: [] }]);
+    await expect(reviewed(keyless.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ code: 'NO_SIGNING_KEY' });
+    expect(keyless.installs).toEqual([]);
     await expect(rig.installer.install({ source: 'public', name: SystemName.parse('crm') }, ADMIN)).rejects.toThrow('fnloom system install @acme/fnloom-crm');
     await expect(reviewed(rig.installer, { source: 'company', name: SystemName.parse('notes') })).rejects.toMatchObject({ status: 404, code: 'NO_SOURCE' });
     await expect(rig.installer.install({ source: 'public', name: SystemName.parse('missing') }, ADMIN)).rejects.toMatchObject({ status: 404, code: 'NOT_LISTED' });
