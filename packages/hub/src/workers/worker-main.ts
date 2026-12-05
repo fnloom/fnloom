@@ -190,7 +190,8 @@ export function startWorker(settings: WorkerSettings, io: WorkerIo): WorkerHandl
     if (closed) return;
     const delay = wait ?? backoff;
     backoff = Math.min(RECONNECT_MAX, backoff * 2);
-    setTimeout(open, delay).unref();
+    // not unref'd: while it waits for a hub, this timer is what keeps the worker running
+    setTimeout(open, delay);
   };
 
   /** Keep an answer until the hub acknowledges it, and send it now if connected. */

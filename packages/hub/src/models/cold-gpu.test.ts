@@ -15,7 +15,7 @@ const ANSWER: Response = { content: 'hi', finishReason: 'stop', model: 'qwen3:32
 function server(fails: number, error: () => Error = () => Object.assign(new Error('connect ECONNREFUSED 10.0.0.9:11434'), { code: 'ECONNREFUSED' })) {
   const seen = { calls: 0 };
   const provider: Provider = {
-    name: 'gpu', config: {},
+    name: 'gpu', config: {}, checkHealth: () => Promise.resolve(true),
     createExecutor: () => () => {
       seen.calls += 1;
       return seen.calls <= fails ? Promise.reject(error()) : Promise.resolve(ANSWER);
