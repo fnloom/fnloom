@@ -1,7 +1,7 @@
 /**
  * Boots the whole harness on this machine: builds the web app, starts the hub (which serves the build), signs in as
- * the single admin account, pairs the fs, embedder, web, input, widgets, code, api, claude, (when its OAuth client is given) google-calendar,
- * (when its Microsoft Entra app is given) outlook-calendar,
+ * the single admin account, pairs the fs, embedder, web, input, widgets, code, api, claude, (when listed) google-calendar and
+ * outlook-calendar,
  * (when its config is given) ollama, (when listed) schedule and
  * (one process per configured database instance) database systems with one-time pairing tokens the first time, starts them, and configures
  * each with its config. `npm run dev` and the e2e tests both use it; `stop()` stops every process it started. With
@@ -43,9 +43,9 @@ export interface StackSystems {
   readonly embedder: ConfigOf<EmbedderContract['defs']>;
   /** The web system's config; absent, its defaults (it reads `TAVILY_API_KEY` from the environment). */
   readonly web?: ConfigOf<WebContract['defs']>;
-  /** The Google Calendar system's OAuth client; absent, it isn't started (it can't connect anyone without one). */
+  /** The Google Calendar system's config (an older OAuth client, or `{}`: the hub signs people in); absent, it isn't started. */
   readonly calendar?: ConfigOf<CalendarContract['defs']>;
-  /** The Outlook Calendar system's Microsoft Entra app; absent, it isn't started (it can't connect anyone without one). */
+  /** The Outlook Calendar system's config (an older Entra app, or `{}`: the hub signs people in); absent, it isn't started. */
   readonly outlook?: ConfigOf<OutlookContract['defs']>;
   /** The Ollama system's config (where its Ollama runs); absent, it isn't started. */
   readonly ollama?: OllamaConfigInput;

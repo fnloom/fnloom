@@ -224,8 +224,8 @@ machine that never installs web never downloads puppeteer's Chrome. `fnloom syst
 | `code` | always | fns written as small programs that call other fns |
 | `schedule` | always | fns that run on a schedule (every day at 9, once next Friday) |
 | `api` | always | fns that call web APIs, written from a service's OpenAPI document |
-| `google-calendar` | when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set | each person's own Google Calendar |
-| `outlook-calendar` | when `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` are set (`--systems` name `outlook`) | each person's own Outlook calendar (Microsoft 365 or Outlook.com) |
+| `google-calendar` | always (`--systems` name `calendar`) | each person's own Google Calendar |
+| `outlook-calendar` | always (`--systems` name `outlook`) | each person's own Outlook calendar (Microsoft 365 or Outlook.com) |
 | `embedder` | when `FNLOOM_EMBEDDER_URL` is set | embeddings from an EmbeddingGemma service, for search and suggestions |
 | `database` | no: install it (brings `widgets`; fetches the SQLite driver built for your machine) | SQL databases (SQLite, Postgres, SQL Server): tables as types, kept queries as fns |
 | `widgets` | no: comes with `database` | charts and tables drawn from database queries, saved as widgets |
@@ -295,23 +295,20 @@ The config each one takes:
   (an installed system doesn't see the hub's environment, so `TAVILY_API_KEY` there doesn't reach it). Without one
   it installs and reads pages; search says it needs the key until you set it on its page in the app. Installing it fetches puppeteer into its folder, and puppeteer
   downloads the Chrome it drives into its own cache (`~/.cache/puppeteer`) unless one is there already.
-- **google-calendar**: a Google OAuth client (a "Web application" client) with `<hub>/connect/callback` among its
-  redirect URIs: `{ "clientId": "…", "clientSecret": "…", "hubUrl": "http://127.0.0.1:4300" }`. Each person then
-  connects their own calendar on the Calendar page.
-- **outlook-calendar**: an app registered in Microsoft Entra (**Azure portal › Microsoft Entra ID › App
-  registrations › New registration**). For who may connect, pick *Accounts in any organizational directory and
-  personal Microsoft accounts* (or fewer: then set `tenant` to match). Under **Authentication**, add the platform
-  **Web** with the redirect URI `<hub>/connect/callback`, where `<hub>` is the hub's address exactly as `FNLOOM_URL`
-  says (`http://localhost:4300/connect/callback` by default; Microsoft takes `http` only for `localhost`, so any other
-  hub address must be https). Under **API permissions**, add the Microsoft Graph delegated permissions
-  `Calendars.ReadWrite` and `offline_access`. Under **Certificates & secrets**, make a client secret. Then:
-  `{ "clientId": "<Application (client) ID>", "clientSecret": "…", "hubUrl": "http://localhost:4300" }`, with
-  `"tenant"` when the app isn't for every account type (`organizations`, `consumers`, or your tenant id). `fnloom
-  start` sets it up from `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` and `MICROSOFT_TENANT`. Each person then
-  connects their own calendar on the Outlook Calendar page; in an organization that limits which apps people may
-  approve, an admin grants consent for the app once. Microsoft has no way for an app to give up one person's access,
-  so disconnecting deletes fnloom's copy of the tokens; to remove the app's access entirely, remove it at
-  myapps.microsoft.com (work or school) or account.live.com/consent/Manage (personal).
+- **google-calendar** and **outlook-calendar**: nothing. Each person connects their own calendar on its page (Calendar,
+  Outlook Calendar), and the hub signs them in through fnloom.com (fnloom Connect: no public address and no OAuth app
+  of your own needed; fnloom.com seals the tokens so only your hub can read them and keeps nothing; see
+  [connect.md](connect.md)). To use your own OAuth app instead, an admin enters it in **Settings › Hub › Sign-in
+  apps**, or `fnloom start` takes it from `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` and `MICROSOFT_CLIENT_ID` /
+  `MICROSOFT_CLIENT_SECRET` (and `MICROSOFT_TENANT`), which become the hub's `FNLOOM_OAUTH_GOOGLE_*` and
+  `FNLOOM_OAUTH_MICROSOFT_*` settings. Register `<hub>/connect/callback` as its redirect URI (Microsoft takes `http`
+  only for `localhost`). For Google, a "Web application" client with the Calendar API on; for Microsoft, an Entra app
+  for *Accounts in any organizational directory and personal Microsoft accounts* (or fewer, with `MICROSOFT_TENANT` to
+  match), platform **Web**, the delegated Graph permissions `Calendars.ReadWrite`, `offline_access` and `User.Read`,
+  and a client secret. In an organization that limits which apps people may approve, an admin grants consent once.
+  With `FNLOOM_CONNECT_SERVICE=off` and no app of your own, the calendar pages say they need setting up. Microsoft has
+  no way for an app to give up one person's access, so disconnecting deletes fnloom's copy of the tokens; remove the
+  app at myapps.microsoft.com (work or school) or account.live.com/consent/Manage (personal).
 - **embedder**: an EmbeddingGemma service: `{ "url": "http://127.0.0.1:8760" }`. Search by meaning, suggestions
   and plans (`hub/ctx_plan`) need an embedder: this system, ollama with an embedding model, or an embedding model of a
   provider set up under **Models** (OpenAI `text-embedding-3-small`, Gemini, OpenRouter's embedding models: any whose

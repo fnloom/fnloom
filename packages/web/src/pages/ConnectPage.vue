@@ -49,10 +49,12 @@ const formFlow = computed(() => (page.value?.decl.how.flow === 'form' ? page.val
 /** A sign-in the hub makes itself, to a well-known provider. */
 const providerFlow = computed(() => (page.value?.decl.how.flow === 'provider' ? page.value.decl.how : undefined));
 /** The ways to sign in to that provider here (through fnloom.com until the hub says). */
-const ways = ref<{ readonly fnloom: boolean; readonly hub: boolean }>({ fnloom: true, hub: false });
-watch(() => providerFlow.value?.provider, async (provider) => {
-  if (provider !== undefined) { ways.value = await store.signInWays(provider); }
+const ways = ref<{ readonly fnloom: boolean; readonly hub: boolean; readonly why?: string | undefined }>({ fnloom: true, hub: false });
+watch(providerFlow, async (flow) => {
+  if (flow !== undefined) { ways.value = await store.signInWays(flow.provider, flow.scopes); }
 }, { immediate: true });
+/** Neither way can sign in to the provider on this hub now (fnloom.com off or not offering it, and no own app): it needs setting up. */
+const needsSetup = computed(() => providerFlow.value !== undefined && !ways.value.fnloom && !ways.value.hub);
 /** The connect buttons for a provider sign-in: through fnloom.com, and the hub's own app when it has one (each named only when both are offered). */
 const providerButtons = computed(() => {
   const flow = providerFlow.value;
@@ -131,6 +133,13 @@ const share = computed({
         Connecting didn't work: {{ problem }}
         <template #actions><UiButton size="sm" variant="ghost" @click="problem = ''">Dismiss</UiButton></template>
       </UiBanner>
+      <UiBanner v-if="needsSetup && providerFlow !== undefined" tone="warn" data-testid="connect-needs-setup">
+        {{ page.decl.title }} needs setting up before anyone can connect: {{ ways.why ?? `this hub can’t sign in to ${PROVIDER_LABELS[providerFlow.provider]} yet.` }}
+        An admin can add this hub’s own {{ PROVIDER_LABELS[providerFlow.provider] }} app in Settings › Hub › Sign-in apps.
+        <template v-if="isAdmin" #actions>
+          <UiButton size="sm" data-testid="connect-sign-in-apps" @click="router.push(links.settings('hub'))">Set it up</UiButton>
+        </template>
+      </UiBanner>
       <UiBanner v-if="!page.ready" tone="warn" data-testid="connect-not-ready">
         An admin hasn't set up {{ page.decl.title }} yet. Once they add its sign-in details, you can connect here.
         <template v-if="isAdmin" #actions>
@@ -166,7 +175,7 @@ const share = computed({
             </template>
           </div>
           <div class="actions">
-            <template v-if="providerFlow !== undefined && !connected">
+            <template v-if="providerFlow !== undefined && !connected && !needsSetup">
               <UiButton
                 v-for="(button, i) in providerButtons" :key="button.testid" :variant="i === 0 ? 'primary' : 'secondary'" icon="link" :disabled="!page.ready" :loading="store.saving.busy.value"
                 :data-testid="button.testid" @click="connect(undefined, undefined, button.via)"

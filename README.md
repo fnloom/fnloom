@@ -106,11 +106,12 @@ desktop app, `packages/desktop`, has its own install (`npm run desktop:install`,
   start; the live tests and the e2e suite use it.
 - **`TAVILY_API_KEY`** (optional) for the web system's search; without it `npm run dev` and the e2e suite leave the
   web system out.
-- **`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`** (optional): a Google OAuth client for the calendar system (its
-  redirect is `<hub>/connect/callback`); without them `npm run dev` leaves the calendar system out.
-- **`MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`** (optional, and `MICROSOFT_TENANT`, default `common`): a
-  Microsoft Entra app for the outlook-calendar system (a Web redirect URI `<hub>/connect/callback`, delegated
-  Calendars.ReadWrite and offline_access); without them `npm run dev` leaves it out.
+- **`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`** (optional): the hub's own Google OAuth app (redirect
+  `<hub>/connect/callback`). Without them, people sign in to Google through fnloom Connect; the calendar system runs
+  either way.
+- **`MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`** (optional, and `MICROSOFT_TENANT`, default `common`): the hub's
+  own Microsoft Entra app (a Web redirect URI `<hub>/connect/callback`, delegated Calendars.ReadWrite, offline_access
+  and User.Read). Without them, people sign in to Microsoft through fnloom Connect.
 - **A local Ollama** (optional) on `http://127.0.0.1:11434` for small local models. The graph contextor e2e suite uses
   the first of `FNLOOM_E2E_OLLAMA_MODELS` it has (a small tool-capable one such as `qwen2.5:3b` first).
 - **An embedding service** (optional): the embedder system talks to an EmbeddingGemma service at

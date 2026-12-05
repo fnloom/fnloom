@@ -58,13 +58,12 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
   const only = new Set(settings.FNLOOM_DEV_ONLY.split(',').map((s) => s.trim()).filter(isComponent));
   // the web system searches with Tavily; without a key every search would fail, so it isn't started
   if (settings.TAVILY_API_KEY === undefined && only.delete('web-system')) { console.info(`${mode.name}.web-system.skipped`, { reason: 'TAVILY_API_KEY is not set' }); }
-  // the calendar connects people through an OAuth client; without one it can't, so it isn't started
+  // the calendars always run: the hub signs people in through fnloom Connect, or through an OAuth client of its own
+  // when one is given here (GOOGLE_CLIENT_ID / MICROSOFT_CLIENT_ID become the hub's own app for that provider)
   const google = settings.GOOGLE_CLIENT_ID === undefined || settings.GOOGLE_CLIENT_SECRET === undefined ? undefined : { clientId: settings.GOOGLE_CLIENT_ID, clientSecret: settings.GOOGLE_CLIENT_SECRET };
-  if (google === undefined && only.delete('calendar')) { console.info(`${mode.name}.calendar.skipped`, { reason: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set' }); }
-  // the Outlook calendar likewise needs its Microsoft Entra app
   const microsoft = settings.MICROSOFT_CLIENT_ID === undefined || settings.MICROSOFT_CLIENT_SECRET === undefined ? undefined
     : { clientId: settings.MICROSOFT_CLIENT_ID, clientSecret: settings.MICROSOFT_CLIENT_SECRET, ...(settings.MICROSOFT_TENANT === undefined ? {} : { tenant: settings.MICROSOFT_TENANT }) };
-  if (microsoft === undefined && only.delete('outlook')) { console.info(`${mode.name}.outlook.skipped`, { reason: 'MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET are not set' }); }
+  const ownApps = ownAppsEnv(google, microsoft);
   // the ollama system runs an Ollama or talks to one; until one is named it isn't started (never one on this machine by surprise)
   const ollama = settings.FNLOOM_DEV_OLLAMA === undefined ? undefined
     : settings.FNLOOM_DEV_OLLAMA === 'managed' ? { server: { mode: 'managed' as const, autoStart: false } } : { server: { mode: 'url' as const, url: settings.FNLOOM_DEV_OLLAMA } };
@@ -80,6 +79,7 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
     watch: mode.watch,
     ...(mode.pinned === undefined ? {} : { pinned: mode.pinned }),
     only,
+    hubEnv: ownApps,
     timeout: settings.FNLOOM_DEV_START_TIMEOUT,
     // fnloom start runs the hub so an update can replace it in place
     ...(mode.name === 'start' ? { updates: { version: HUB_INFO.version } } : {}),
@@ -90,8 +90,9 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
       // a folder given (`fnloom start` always gives one) names its root; this repository's stays `harness`
       // indexing a person's folder is opt-in (FNLOOM_DEV_INDEX); this repository in development is indexed whole
       fs: settings.FNLOOM_DEV_ROOT === undefined ? fsConfig(ROOT, undefined, settings.FNLOOM_DEV_INDEX ?? 'all') : fsConfig(settings.FNLOOM_DEV_ROOT, rootNameOf(settings.FNLOOM_DEV_ROOT), settings.FNLOOM_DEV_INDEX ?? 'none'), embedder: { url: settings.FNLOOM_EMBEDDER_URL },
-      ...(google === undefined ? {} : { calendar: { ...google, hubUrl: `http://127.0.0.1:${settings.FNLOOM_PORT}` } }),
-      ...(microsoft === undefined ? {} : { outlook: { ...microsoft, hubUrl: `http://127.0.0.1:${settings.FNLOOM_PORT}` } }),
+      // their own config keeps the client only for calendars connected before the hub signed people in itself
+      calendar: google ?? {},
+      outlook: microsoft ?? {},
       ...(ollama === undefined ? {} : { ollama }),
       ...(only.has('database') ? { databases: { main: DEV_DATABASE } } : {}),
     },
@@ -121,6 +122,23 @@ const StopMessage = z.object({ type: z.literal('fnloom.stop') });
  * message (Windows has no signal to send), and when the parent goes away the channel closes and the stack stops too,
  * so it is never left running without the app. A stop asked for while the stack starts happens once it is up.
  */
+/**
+ * The hub's own OAuth apps from `GOOGLE_CLIENT_ID` / `MICROSOFT_CLIENT_ID` (and their secrets, `MICROSOFT_TENANT`): a
+ * developer who sets them signs in through their own client, as before the hub signed people in itself; without them
+ * the hub signs in through fnloom Connect. A hub's own `FNLOOM_OAUTH_*` settings, when set, win.
+ */
+export function ownAppsEnv(google: { clientId: string; clientSecret: string } | undefined, microsoft: { clientId: string; clientSecret: string; tenant?: string } | undefined): Record<string, string> {
+  const env = process.env;
+  const out: Record<string, string> = {};
+  if (google !== undefined && env['FNLOOM_OAUTH_GOOGLE_CLIENT_ID'] === undefined) { out['FNLOOM_OAUTH_GOOGLE_CLIENT_ID'] = google.clientId; out['FNLOOM_OAUTH_GOOGLE_CLIENT_SECRET'] = google.clientSecret; }
+  if (microsoft !== undefined && env['FNLOOM_OAUTH_MICROSOFT_CLIENT_ID'] === undefined) {
+    out['FNLOOM_OAUTH_MICROSOFT_CLIENT_ID'] = microsoft.clientId;
+    out['FNLOOM_OAUTH_MICROSOFT_CLIENT_SECRET'] = microsoft.clientSecret;
+    if (microsoft.tenant !== undefined) { out['FNLOOM_OAUTH_MICROSOFT_TENANT'] = microsoft.tenant; }
+  }
+  return out;
+}
+
 function watchParent(): { whenAsked(stop: () => void): void } {
   let asked = false;
   let stopper: (() => void) | undefined;

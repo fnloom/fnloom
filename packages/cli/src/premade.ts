@@ -37,8 +37,9 @@ export const PREMADE: Readonly<Record<string, Premade>> = {
   code: { start: 'always' },
   schedule: { start: 'always' },
   api: { start: 'always' },
-  'google-calendar': { start: { when: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'] }, component: 'calendar' },
-  'outlook-calendar': { start: { when: ['MICROSOFT_CLIENT_ID', 'MICROSOFT_CLIENT_SECRET'] }, component: 'outlook' },
+  // people sign in through fnloom Connect (or the hub's own app), so the calendars need no settings to run
+  'google-calendar': { start: 'always', component: 'calendar' },
+  'outlook-calendar': { start: 'always', component: 'outlook' },
   embedder: { start: { when: ['FNLOOM_EMBEDDER_URL'] } },
   // added from the UI when an admin sets up local search (Admin › Models › Search meaning), or installed by name
   ollama: {},

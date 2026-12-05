@@ -72,11 +72,12 @@ describe('premade systems', () => {
   });
 
   it('starts the lightweight ones, and the ones that need settings once they are set', () => {
-    expect(startComponents({})).toEqual(['hub', 'fs', 'input', 'code', 'schedule', 'api']);
-    expect(startComponents({ GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's', FNLOOM_EMBEDDER_URL: 'http://e' })).toEqual(['hub', 'fs', 'input', 'code', 'schedule', 'api', 'calendar', 'embedder']);
+    // the calendars sign people in through fnloom Connect (or the hub's own app), so they start with no settings
+    expect(startComponents({})).toEqual(['hub', 'fs', 'input', 'code', 'schedule', 'api', 'calendar', 'outlook']);
     // ollama is added from the UI when an admin sets up local search, never started by default
-    expect(startComponents({ GOOGLE_CLIENT_ID: 'id' })).not.toContain('calendar');
-    expect(startComponents({ MICROSOFT_CLIENT_ID: 'id', MICROSOFT_CLIENT_SECRET: 's' })).toContain('outlook');
+    expect(startComponents({ FNLOOM_EMBEDDER_URL: 'http://e' })).toEqual(['hub', 'fs', 'input', 'code', 'schedule', 'api', 'calendar', 'outlook', 'embedder']);
+    expect(startedWhen('google-calendar')).toBe('always');
+    expect(startedWhen('outlook-calendar')).toBe('always');
     // the heavy ones and widgets (which goes with database) are installed, never started
     for (const name of ['database', 'web', 'claude', 'widgets', 'artifacts', 'images']) { expect(startedWhen(name)).toBeUndefined(); }
     expect(packagedSystems().sort()).toEqual(['artifacts', 'claude', 'database', 'images', 'web']);

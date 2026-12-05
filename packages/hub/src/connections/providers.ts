@@ -29,14 +29,14 @@ export interface ProviderEndpoints {
 }
 
 /** The providers' own addresses (the hub's own client; a self-managed GitLab replaces `https://gitlab.com`). */
-export function providerEndpoints(provider: ConnectProvider, base?: string): ProviderEndpoints {
+export function providerEndpoints(provider: ConnectProvider, base?: string, tenant = 'common'): ProviderEndpoints {
   switch (provider) {
     case 'google': return {
       auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', account: 'https://openidconnect.googleapis.com/v1/userinfo',
       extra: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' }, always: ['openid', 'email'],
     };
     case 'microsoft': return {
-      auth: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', account: 'https://graph.microsoft.com/v1.0/me',
+      auth: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/authorize`, token: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, account: 'https://graph.microsoft.com/v1.0/me',
       extra: { prompt: 'select_account' }, always: ['openid', 'email', 'offline_access', 'User.Read'],
     };
     case 'dropbox': return {
@@ -61,6 +61,8 @@ export interface OwnClient {
   readonly clientSecret: string;
   /** A self-managed GitLab or GitHub Enterprise Server address; absent: the provider's own. */
   readonly baseUrl?: string | undefined;
+  /** Microsoft: who may sign in through the app (`common`, `organizations`, `consumers`, a tenant id); absent: common. */
+  readonly tenant?: string | undefined;
 }
 
 /** How the hub signs people in. */
@@ -222,7 +224,7 @@ export class ProviderSignIns {
       return { url: url.href, pending: { provider, via, scopes, keys } };
     }
     const client = await this.#client(provider);
-    const endpoints = providerEndpoints(provider, client.baseUrl);
+    const endpoints = providerEndpoints(provider, client.baseUrl, client.tenant);
     const verifier = randomBytes(32).toString('base64url');
     const url = new URL(endpoints.auth);
     const params: Record<string, string> = {
@@ -314,7 +316,7 @@ export class ProviderSignIns {
   async #tokenCall(provider: ConnectProvider, client: OwnClient, fields: Record<string, string>): Promise<z.infer<typeof TokenAnswer>> {
     let response: Response;
     try {
-      response = await this.#fetch(providerEndpoints(provider, client.baseUrl).token, {
+      response = await this.#fetch(providerEndpoints(provider, client.baseUrl, client.tenant).token, {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams(fields).toString(), signal: AbortSignal.timeout(this.#timeout),
       });
     } catch {
@@ -393,8 +395,11 @@ export function providerSettings(env: {
     const id = env[`FNLOOM_OAUTH_${upper}_CLIENT_ID`];
     const secret = env[`FNLOOM_OAUTH_${upper}_CLIENT_SECRET`];
     const base = env[`FNLOOM_OAUTH_${upper}_URL`];
+    const tenant = env[`FNLOOM_OAUTH_${upper}_TENANT`];
     if (typeof id === 'string' && id !== '' && typeof secret === 'string' && secret !== '') {
-      clients[provider] = { clientId: id, clientSecret: secret, ...(typeof base === 'string' && base !== '' ? { baseUrl: base } : {}) };
+      clients[provider] = {
+        clientId: id, clientSecret: secret, ...(typeof base === 'string' && base !== '' ? { baseUrl: base } : {}), ...(typeof tenant === 'string' && tenant !== '' ? { tenant } : {}),
+      };
     }
   }
   return { service: service === '' || service.toLowerCase() === 'off' ? undefined : service, clients };

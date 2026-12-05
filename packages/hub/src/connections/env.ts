@@ -14,6 +14,7 @@ export const connectionsEnv = env({
   FNLOOM_OAUTH_GOOGLE_CLIENT_SECRET: z.string().optional().describe('The hub\'s own Google OAuth client secret.'),
   FNLOOM_OAUTH_MICROSOFT_CLIENT_ID: z.string().optional().describe('The hub\'s own Microsoft Entra app (client) id (Web platform; redirect URI <FNLOOM_URL>/connect/callback). With its secret set, people sign in to Microsoft through it instead of fnloom Connect.'),
   FNLOOM_OAUTH_MICROSOFT_CLIENT_SECRET: z.string().optional().describe('The hub\'s own Microsoft Entra app\'s client secret.'),
+  FNLOOM_OAUTH_MICROSOFT_TENANT: z.string().optional().describe('Who may sign in through the hub\'s own Microsoft app: common (work, school and personal accounts; the default), organizations, consumers, or a tenant id. It must match the account types the app allows.'),
   FNLOOM_OAUTH_DROPBOX_CLIENT_ID: z.string().optional().describe('The hub\'s own Dropbox app key (redirect URI <FNLOOM_URL>/connect/callback). With its secret set, people sign in to Dropbox through it instead of fnloom Connect.'),
   FNLOOM_OAUTH_DROPBOX_CLIENT_SECRET: z.string().optional().describe('The hub\'s own Dropbox app secret.'),
   FNLOOM_OAUTH_GITHUB_CLIENT_ID: z.string().optional().describe('The hub\'s own GitHub OAuth App client id (callback URL <FNLOOM_URL>/connect/callback). With its secret set, people sign in to GitHub through it instead of fnloom Connect.'),
