@@ -24,9 +24,9 @@ import type { OllamaConfigInput } from '../systems/ollama/shared/index.ts';
 import type { WebContract } from '../systems/web/shared/index.ts';
 import { logCrash, Supervisor, type SuperviseOptions } from './supervise.ts';
 import { signIn, waitFor, type Credentials, type SignedIn } from './hub-client.ts';
-import { LauncherControl, type HubSlot } from './launcher/control.ts';
+import { clearHandovers, LauncherControl, readHandovers, type HubSlot } from './launcher/control.ts';
 import { FrontDoor } from './launcher/front-door.ts';
-import { LauncherHubs } from './launcher/instances.ts';
+import { LauncherHubs, resumeHandover } from './launcher/instances.ts';
 import { isVerified, readCurrent, runtimeLaunch, type RuntimeLaunch } from '../packages/hub/src/updates/stage.ts';
 import { controlAddress } from '../packages/hub/src/updates/wire.ts';
 
@@ -508,7 +508,9 @@ async function updatableHub(options: {
   /** Called when the active hub runs another runtime than the one before (an update, or a rollback). */
   readonly swapped?: (launch: RuntimeLaunch | undefined) => void;
 }): Promise<{ control: LauncherControl; slot: LauncherHubs; door: FrontDoor }> {
-  const address = LauncherControl.address(options.data);
+  // a handover the launcher before this one was in the middle of (`handover.json`): its hubs know its control address
+  const left = readHandovers(options.data);
+  const address = left.find((one) => one.launcher !== undefined)?.launcher ?? LauncherControl.address(options.data);
   const door = new FrontDoor({ host: options.host, port: options.port, log: options.log });
   await door.listen();
   const hubs = new LauncherHubs({
@@ -533,6 +535,31 @@ async function updatableHub(options: {
   if (installed !== undefined && installed.path !== '' && isVerified(installed.path, installed.manifestSha256)) {
     try { launch = runtimeLaunch(installed.path); } catch (error) { options.log('launcher.runtime.unusable', { path: installed.path, error: String(error) }); }
   }
-  await hubs.start(launch, launch?.version ?? options.own.version);
+  // a handover the launcher before this one was in the middle of is finished or undone first (`handover.json`)
+  let adopted = false;
+  for (const saved of left) {
+    const kept = saved.step === 'switched' ? saved.processes.to : saved.processes.from;
+    adopted = await resumeHandover(hubs, saved, {
+      launch: launch?.version === kept?.version ? launch : undefined, log: options.log, alive: processAlive,
+      kill: (pid) => killTree(pid),
+    }) || adopted;
+  }
+  clearHandovers(options.data);
+  if (!adopted) await hubs.start(launch, launch?.version ?? options.own.version);
   return { control, slot: hubs, door };
+}
+
+/** Whether a process runs. */
+function processAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return error instanceof Error && 'code' in error && error.code === 'EPERM'; }
+}
+
+/** End a process and its children (a hub under tsx runs in a child), and wait until it has gone. */
+async function killTree(pid: number): Promise<void> {
+  if (process.platform === 'win32') {
+    await new Promise((done) => { spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' }).on('exit', done); });
+  } else {
+    try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
+  }
+  for (let i = 0; i < 100 && processAlive(pid); i += 1) await new Promise((done) => setTimeout(done, 100));
 }

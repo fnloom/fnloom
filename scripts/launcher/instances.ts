@@ -226,6 +226,21 @@ export class LauncherHubs implements HubSlot, HubInstances {
     return { to: previous.id, from: current?.id ?? '' };
   }
 
+  /**
+   * Take a hub process that already runs as the active one (a launcher that started again finds the hub its handover
+   * left running, `resumeHandover`): new connections go to it.
+   */
+  adopt(running: { readonly version: string; readonly launch: RuntimeLaunch | undefined; readonly port: number; readonly control: string }, process: HubProcess): HubInstance {
+    const id = `i${String(this.#next)}`;
+    this.#next += 1;
+    const instance = { ...running, id, startedAt: (this.#o.clock ?? Date.now)(), role: 'active' as const, process, pid: process.pid };
+    this.#instances.set(id, instance);
+    this.#active = id;
+    this.#o.door.switch(running.port);
+    this.#o.log('launcher.instance.adopted', { id, version: running.version, port: running.port, pid: process.pid ?? null });
+    return instance;
+  }
+
   /** Stop one instance (never the active one while another runs). */
   async stopOne(id: string): Promise<void> {
     const instance = this.get(id);
@@ -250,7 +265,7 @@ export class LauncherHubs implements HubSlot, HubInstances {
     const id = `i${String(this.#next)}`;
     this.#next += 1;
     const process = this.#o.spawn({ launch, version, port, control, standby });
-    const instance = { id, version, launch, port, control, startedAt: (this.#o.clock ?? Date.now)(), role: standby ? 'standby' as const : 'active' as const, process };
+    const instance = { id, version, launch, port, control, startedAt: (this.#o.clock ?? Date.now)(), role: standby ? 'standby' as const : 'active' as const, process, pid: process.pid };
     this.#instances.set(id, instance);
     this.#o.log('launcher.instance.started', { id, version, port, standby });
     return instance;
@@ -277,4 +292,33 @@ export class LauncherHubs implements HubSlot, HubInstances {
     }
     return false;
   }
+}
+
+/** A hub process a handover left behind, as `handover.json` keeps it. */
+export interface LeftProcess {
+  readonly version: string;
+  readonly port: number;
+  readonly control: string;
+  readonly pid?: number | undefined;
+}
+
+/**
+ * Finish or undo a handover a launcher that stopped was in the middle of (`handover.json`), before this launcher starts
+ * a hub of its own. Before the switch it is undone: the new hub is stopped and the old one, still running, is taken back
+ * as the active hub. After the switch it is finished: the old hub is stopped (its runs come back on the new one, as a
+ * gone hub's) and the new one is taken as the active hub. True when a running hub was taken; false: start one as usual.
+ */
+export async function resumeHandover(
+  hubs: Pick<LauncherHubs, 'adopt'>,
+  saved: { readonly step: 'standby' | 'switched'; readonly processes: { readonly from?: LeftProcess | undefined; readonly to: LeftProcess } },
+  options: { readonly launch: RuntimeLaunch | undefined; readonly alive: (pid: number) => boolean; readonly kill: (pid: number) => Promise<void>; readonly log: (event: string, fields?: Record<string, unknown>) => void },
+): Promise<boolean> {
+  const { from, to } = saved.processes;
+  const [stop, keep] = saved.step === 'switched' ? [from, to] : [to, from];
+  if (stop?.pid !== undefined && options.alive(stop.pid)) await options.kill(stop.pid);
+  options.log('launcher.handover.resumed', { step: saved.step, stopped: stop?.version ?? null, kept: keep?.version ?? null });
+  if (keep?.pid === undefined || !options.alive(keep.pid)) return false;
+  const pid = keep.pid;
+  hubs.adopt({ version: keep.version, launch: options.launch, port: keep.port, control: keep.control }, { pid, running: () => options.alive(pid), stop: () => options.kill(pid) });
+  return true;
 }

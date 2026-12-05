@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { QualifiedName, type RunId, type UpdatesView } from '@fnloom/core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { signIn, waitFor, type SignedIn } from '../../scripts/hub-client.ts';
 import { buildUpdater } from '../../scripts/release/updater.ts';
@@ -148,6 +148,29 @@ async function install(version: string, during?: (id: string) => Promise<void>):
   return view;
 }
 
+/** Windows a scenario opened (closed after it, whatever happened). */
+const windows: SignedIn[] = [];
+async function open(): Promise<SignedIn> {
+  const window = await signIn(url, ADMIN);
+  windows.push(window);
+  return window;
+}
+
+/**
+ * After each scenario: its windows close, and the next one starts only once the hub is settled: one hub behind the
+ * door, no update under way, and every slow run that started has ended (so one scenario's work never runs into the next).
+ */
+async function settleScenario(): Promise<void> {
+  for (const window of windows.splice(0)) window.close();
+  await waitFor('one hub, no update, no slow run going', async () => {
+    const one = instances();
+    const view = await call<UpdatesView>('updates').catch(() => undefined);
+    const slow = traces('slow.log');
+    const going = slow.filter((entry) => entry.phase === 'start' && !slow.some((end) => end.phase === 'end' && end.run === entry.run));
+    return one.length === 1 && one[0]?.role === 'active' && view !== undefined && view.current === undefined && going.length === 0 ? true : undefined;
+  }, { timeout: 300_000, every: 1_000 });
+}
+
 /** The port asked every 200 ms all along: what wasn't answered OK. */
 const misses: string[] = [];
 let asking: NodeJS.Timeout | undefined;
@@ -191,10 +214,15 @@ afterAll(async () => {
 }, 120_000);
 
 describe('a rolling update', { timeout: 600_000 }, () => {
+  afterEach(async () => {
+    if (misses.length > 0) console.info('handover: the port missed', misses.splice(0));
+    await settleScenario();
+  }, 360_000);
+
   it('moves a chat, a long run, scheduled jobs and a system to B with no stop', async () => {
     expect(instances().map((one) => one.version)).toEqual([A]);
     // a window on a chat whose agent waits 90 s on its fn call, and a long run of its own
-    const window = await signIn(url, ADMIN);
+    const window = await open();
     const session = await window.hub.call('createSession', { title: 'during the update' });
     const watch = new SessionWatch(window, session.id);
     await window.hub.call('send', { session: session.id, parts: [{ type: 'text', text: 'slow 90000' }], client: clientInfo() });
@@ -232,7 +260,6 @@ describe('a rolling update', { timeout: 600_000 }, () => {
     }, { timeout: 60_000, every: 1_000 });
     expect(input).toBeDefined();
     watch.stop();
-    window.close();
     console.info('handover: B took over', { jobs: jobs.length, modelSteps: steps.map((one) => `${one.step}@${one.version}`) });
   });
 
@@ -261,7 +288,7 @@ describe('a rolling update', { timeout: 600_000 }, () => {
   });
 
   it('goes back to the old version when the new one dies while the old one drains', async () => {
-    const window = await signIn(url, ADMIN);
+    const window = await open();
     const session = await window.hub.call('createSession', { title: 'long run during a bad update' });
     const long: RunId = (await window.hub.call('invoke', { session: session.id, fn: SLOW, args: { ms: 120_000 }, client: clientInfo() }, { transport: 'http' })).run;
     await waitFor('the long run going on 0.0.4', async () => (traces('slow.log').some((one) => one.run === long && one.phase === 'start') ? true : undefined), { timeout: 60_000, every: 300 });
@@ -276,13 +303,13 @@ describe('a rolling update', { timeout: 600_000 }, () => {
     expect(view.version).toBe('0.0.4');
     expect(instances().map((one) => `${one.version} ${one.role}`)).toEqual(['0.0.4 active']);
     // the long run finished on 0.0.4, once
-    await waitFor('the long run ending', async () => (traces('slow.log').some((one) => one.run === long && one.phase === 'end') ? true : undefined), { timeout: 90_000, every: 500 });
+    // it runs 120 s from its start, wherever the update is by then
+    await waitFor('the long run ending', async () => (traces('slow.log').some((one) => one.run === long && one.phase === 'end') ? true : undefined), { timeout: 180_000, every: 500 });
     expect(traces('slow.log').filter((one) => one.run === long && one.phase === 'start').map((one) => one.version)).toEqual(['0.0.4']);
-    window.close();
   });
 
   it('takes over the old version\'s long run when the old version dies while it drains, and finishes', async () => {
-    const window = await signIn(url, ADMIN);
+    const window = await open();
     const session = await window.hub.call('createSession', { title: 'old version dies' });
     const long: RunId = (await window.hub.call('invoke', { session: session.id, fn: SLOW, args: { ms: 120_000 }, client: clientInfo() }, { transport: 'http' })).run;
     await waitFor('the long run going on 0.0.4', async () => (traces('slow.log').some((one) => one.run === long && one.phase === 'start') ? true : undefined), { timeout: 60_000, every: 300 });
@@ -295,6 +322,5 @@ describe('a rolling update', { timeout: 600_000 }, () => {
     expect(view.version).toBe('0.0.6');
     // the run the old version was running came back on the new one, which ran it to the end
     await waitFor('the long run ending on 0.0.6', async () => (traces('slow.log').some((one) => one.run === long && one.phase === 'end' && one.version === '0.0.6') ? true : undefined), { timeout: 120_000, every: 500 });
-    window.close();
   });
 });

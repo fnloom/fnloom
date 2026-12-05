@@ -3,7 +3,7 @@
  * back (also when the new one has died, which is why one goes back), and never stopping the active hub while another runs.
  */
 import { describe, expect, it } from 'vitest';
-import { LauncherHubs, type HubProcess } from './instances.ts';
+import { LauncherHubs, resumeHandover, type HubProcess } from './instances.ts';
 
 function rig() {
   const door = { target: 0, held: false, switch(port: number) { const before = this.target; this.target = port; return before; }, hold() { this.held = true; }, release() { this.held = false; } };
@@ -63,5 +63,40 @@ describe('the hubs behind the front door', () => {
     await hubs.start(undefined, '1.0.0');
     expect(await hubs.ready(1_000)).toBe(true);
     expect(door.held).toBe(false);
+  });
+});
+
+describe('a handover a launcher that stopped was in the middle of', () => {
+  const left = { from: { version: '1.0.0', port: 6001, control: 'a', pid: 11 }, to: { version: '2.0.0', port: 6002, control: 'b', pid: 22 } };
+
+  async function resume(step: 'standby' | 'switched', alive: Set<number>) {
+    const { hubs, door } = rig();
+    const killed: number[] = [];
+    const taken = await resumeHandover(hubs, { step, processes: left }, {
+      launch: undefined, log: () => undefined, alive: (pid) => alive.has(pid), kill: (pid) => { killed.push(pid); alive.delete(pid); return Promise.resolve(); },
+    });
+    return { taken, killed, hubs, door };
+  }
+
+  it('is finished after the switch: the old hub stops, the new one is the active hub', async () => {
+    const { taken, killed, hubs, door } = await resume('switched', new Set([11, 22]));
+    expect(taken).toBe(true);
+    expect(killed).toEqual([11]);
+    expect(hubs.list().map((one) => `${one.version} ${one.role}`)).toEqual(['2.0.0 active']);
+    expect(door.target).toBe(6002);
+  });
+
+  it('is undone before the switch: the new hub stops, the old one is the active hub again', async () => {
+    const { taken, killed, hubs, door } = await resume('standby', new Set([11, 22]));
+    expect(taken).toBe(true);
+    expect(killed).toEqual([22]);
+    expect(hubs.current.version).toBe('1.0.0');
+    expect(door.target).toBe(6001);
+  });
+
+  it('starts a hub as usual when the one to keep has gone too', async () => {
+    const { taken, killed } = await resume('switched', new Set([11]));
+    expect(taken).toBe(false);
+    expect(killed).toEqual([11]);
   });
 });

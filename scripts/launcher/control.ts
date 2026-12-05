@@ -127,6 +127,35 @@ interface Handover {
   boot?: string;
   /** The new hub's failed health checks in a row since the switch. */
   failures: number;
+  /** The two hub processes, so a launcher that starts again can find them (`resumeHandover`). */
+  readonly processes: { readonly from?: HandoverProcess | undefined; readonly to: HandoverProcess };
+}
+
+/** A hub process of a handover, as `handover.json` keeps it. */
+export const HandoverProcess = z.object({ version: z.string(), port: z.number().int(), control: z.string(), pid: z.number().int().optional() });
+export type HandoverProcess = z.infer<typeof HandoverProcess>;
+
+/** `<data>/updates/handover.json`: the handovers a launcher was in the middle of. */
+export const SavedHandover = z.object({
+  update: z.string(), step: z.enum(['standby', 'switched']), from: z.string().optional(), to: z.string(),
+  processes: z.object({ from: HandoverProcess.optional(), to: HandoverProcess }),
+  /** The launcher's control address, which the hubs it ran were given: a launcher that starts again serves it again. */
+  launcher: z.string().optional(),
+});
+export type SavedHandover = z.infer<typeof SavedHandover>;
+
+/** The handovers a launcher that stopped was in the middle of (none when the file is missing or unreadable). */
+export function readHandovers(data: string): SavedHandover[] {
+  try {
+    return z.array(SavedHandover).parse(JSON.parse(readFileSync(join(data, 'updates', 'handover.json'), 'utf8')));
+  } catch {
+    return [];
+  }
+}
+
+/** Forget the handovers a launcher that stopped was in the middle of (they are finished or undone). */
+export function clearHandovers(data: string): void {
+  rmSync(join(data, 'updates', 'handover.json'), { force: true });
 }
 
 /** How often the launcher looks at a handover by itself (ms). */
@@ -385,7 +414,12 @@ export class LauncherControl {
     const started = await hubs.standby(launch, version, Number(args['start'] ?? 600_000));
     if (!started.ok) return { ok: false, reason: started.reason };
     const { instance } = started;
-    this.#handovers.set(update, { update, token, from, to: instance.id, step: 'standby', drainHard: this.#drainHard(update), failures: 0 });
+    const old = from === undefined ? undefined : hubs.get(from);
+    const processOf = (one: InstanceView): HandoverProcess => ({ version: one.version, port: one.port, control: one.control, ...(one.pid === undefined ? {} : { pid: one.pid }) });
+    this.#handovers.set(update, {
+      update, token, from, to: instance.id, step: 'standby', drainHard: this.#drainHard(update), failures: 0,
+      processes: { ...(old === undefined ? {} : { from: processOf(old) }), to: processOf(instance) },
+    });
     this.#save();
     let boot: string | undefined;
     try {
@@ -499,7 +533,7 @@ export class LauncherControl {
     try {
       if (open.length === 0) { rmSync(file, { force: true }); return; }
       mkdirSync(join(this.#o.data, 'updates'), { recursive: true });
-      writeFileSync(file, JSON.stringify(open.map(({ token: _token, ...rest }) => rest)));
+      writeFileSync(file, JSON.stringify(open.map((h): SavedHandover => ({ update: h.update, step: h.step === 'switched' ? 'switched' : 'standby', ...(h.from === undefined ? {} : { from: h.from }), to: h.to, processes: h.processes, ...(this.#server === undefined ? {} : { launcher: this.#server.address }) }))));
     } catch (error) {
       this.#o.log('launcher.handover.save.failed', { error: error instanceof Error ? error.message : String(error) });
     }
