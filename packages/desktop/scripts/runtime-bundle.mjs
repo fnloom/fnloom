@@ -1,6 +1,6 @@
 /**
- * `node scripts/runtime-bundle.mjs [--platform win32|darwin|linux] [--arch x64|arm64] [--out <folder>] [--version <v>]`:
- * packs the hub runtime `prepare-runtime.mjs` staged in `build/runtime/<platform>-<arch>/` (`node/` + `fnloom/`) into
+ * `node scripts/runtime-bundle.mjs [--platform win32|darwin|linux] [--arch x64|arm64] [--out <folder>] [--version <v>] [--from <folder>]`:
+ * packs the hub runtime `prepare-runtime.mjs` staged in `build/runtime/<platform>-<arch>/` (or `--from`; `node/` + `fnloom/`) into
  * `fnloom-runtime-<version>-<platform>-<arch>.tar.gz` (default into `release/`), the runtime bundle installed hubs
  * download to update themselves without npm. A `runtime.json` (format 1, the version, the desktop layout) is put at the
  * archive's root.
@@ -120,12 +120,12 @@ export function bundleName(version, platform, arch) {
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const here = join(dirname(fileURLToPath(import.meta.url)), '..');
   const repo = join(here, '..', '..');
-  const { values } = parseArgs({ options: { platform: { type: 'string' }, arch: { type: 'string' }, out: { type: 'string' }, version: { type: 'string' } } });
+  const { values } = parseArgs({ options: { platform: { type: 'string' }, arch: { type: 'string' }, out: { type: 'string' }, version: { type: 'string' }, from: { type: 'string' } } });
   const platform = values.platform ?? process.platform;
   const arch = values.arch ?? process.arch;
   const version = values.version ?? JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version;
   const out = resolve(values.out ?? join(here, 'release'));
   const file = join(out, bundleName(version, platform, arch));
-  const files = await packRuntime(join(here, 'build', 'runtime', `${platform}-${arch}`), file, { version });
+  const files = await packRuntime(values.from === undefined ? join(here, 'build', 'runtime', `${platform}-${arch}`) : resolve(values.from), file, { version });
   console.info('desktop.runtime.bundled', { file, files, size: `${(lstatSync(file).size / 1024 / 1024).toFixed(0)} MB` });
 }

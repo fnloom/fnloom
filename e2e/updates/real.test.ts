@@ -68,9 +68,11 @@ function step(what: string, command: string, args: readonly string[]): void {
 function release(version: string): string {
   const out = join(root, 'pack', version);
   step(`pack ${version}`, process.execPath, [join(REPO, 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'scripts/release/pack.ts', '--skip-build', '--version', version, '--out', out]);
-  step(`runtime ${version}`, process.execPath, [join(DESKTOP, 'scripts', 'prepare-runtime.mjs'), '--tarball', join(out, `fnloom-${version}.tgz`)]);
+  // staged in this test's folder, never the desktop package's build/ (another build or test may be using it)
+  const staged = join(root, 'runtime', version);
+  step(`runtime ${version}`, process.execPath, [join(DESKTOP, 'scripts', 'prepare-runtime.mjs'), '--tarball', join(out, `fnloom-${version}.tgz`), '--out', staged]);
   const files = join(feed, 'files', version);
-  step(`bundle ${version}`, process.execPath, [join(DESKTOP, 'scripts', 'runtime-bundle.mjs'), '--version', version, '--out', files]);
+  step(`bundle ${version}`, process.execPath, [join(DESKTOP, 'scripts', 'runtime-bundle.mjs'), '--version', version, '--from', staged, '--out', files]);
   return join(files, bundleName(version, process.platform, process.arch));
 }
 
