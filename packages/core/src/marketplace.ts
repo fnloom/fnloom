@@ -32,7 +32,7 @@ const ED25519 = { name: 'Ed25519' } as const;
  * `npm run marketplace -- <droplet-ip> --apply`. A new key goes beside the old one, never in its place, until every hub
  * has a release that knows the new one.
  */
-export const MARKETPLACE_KEYS: readonly string[] = [];
+export const MARKETPLACE_KEYS: readonly string[] = ['0DsPe4_9NJ536s4ppQ9heJQfkg3V3P9KTpJhZS2fiwk'];
 
 /** The first line of every package signature's message: nothing else fnloom signs starts with it. */
 export const PACKAGE_SIGNATURE_HEADING = 'fnloom-system-package';
