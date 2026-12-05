@@ -135,7 +135,8 @@ export async function serveControlTls(options: { readonly port: number; readonly
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => undefined);
-    const cn: unknown = (socket.getPeerCertificate().subject as Record<string, unknown> | undefined)?.['CN'];
+    const subject: unknown = socket.getPeerCertificate().subject;
+    const cn: unknown = typeof subject === 'object' && subject !== null ? Reflect.get(subject, 'CN') : undefined;
     const peer: ControlPeer = { name: typeof cn === 'string' ? cn : '' };
     let buffer = '';
     socket.on('data', (chunk: Buffer) => {

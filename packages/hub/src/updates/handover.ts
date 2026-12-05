@@ -32,7 +32,12 @@ export interface HandoverOptions {
   readonly pubsub: HubPubSub | undefined;
   readonly kv: Pick<HubKeyValue, 'get' | 'set' | 'delete'>;
   readonly execution: ExecutionHandover | undefined;
-  readonly supervisor: Pick<Supervisor, 'start' | 'startAll' | 'stop' | 'list'>;
+  /** The systems this hub runs as processes (the supervisor's `list`, `start` and `stop`). */
+  readonly supervisor: {
+    list(): Promise<ReadonlyArray<{ readonly name: SystemName; readonly instance: InstanceName; readonly autoStart?: boolean | undefined; readonly status?: string | undefined }>>;
+    start: Supervisor['start'];
+    stop: Supervisor['stop'];
+  };
   /** The other hubs on the data now. */
   readonly others: () => Promise<readonly string[]>;
   /** How often an active hub looks for systems to start while another hub runs (ms, default 1000). */

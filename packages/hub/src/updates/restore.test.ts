@@ -36,8 +36,8 @@ describe('putting a backup back', () => {
     const store = await testStore();
     expect(await lostSince(store, 0)).toEqual({});
     // every kind is one the store can count by its time
-    const table = store.table.bind(store) as unknown as (name: string) => { count(where: Record<string, unknown>): Promise<number> };
-    for (const [, name, field] of LOST_KINDS) await expect(table(name).count({ [field]: { gt: 0 } })).resolves.toBe(0);
+    const counting: Parameters<typeof lostSince>[0] = store;
+    for (const [, name, field] of LOST_KINDS) await expect(counting.table(name).count({ [field]: { gt: 0 } })).resolves.toBe(0);
   });
 
   it('counts more than chats, messages and runs: records changed, context, votes, model calls and the rest', async () => {

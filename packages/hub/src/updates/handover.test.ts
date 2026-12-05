@@ -3,6 +3,7 @@
  * hub's word and is tried again (never lost between the two hubs).
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { InstanceName, SystemName } from '@fnloom/core';
 import { memoryLog } from '../testing.ts';
 import { Handover } from './handover.ts';
 
@@ -17,17 +18,16 @@ function rig(failures: number) {
   const others: string[] = ['boot_old'];
   const handover = new Handover({
     boot: 'boot_new', log: memoryLog().log, pubsub: undefined, execution: undefined, every: 20,
-    kv: { get: (key) => Promise.resolve(kv.get(key)), set: (key, value) => { kv.set(key, String(value)); return Promise.resolve(); }, delete: (key) => { kv.delete(key); return Promise.resolve(); } },
+    kv: { get: (key) => Promise.resolve(kv.get(key)), set: (key, value) => { kv.set(key, value); return Promise.resolve(); }, delete: (key) => { kv.delete(key); return Promise.resolve(); } },
     supervisor: {
-      list: () => Promise.resolve([{ name: 'shop', instance: 'default', autoStart: true, status: 'stopped' }] as never),
-      start: (name: string) => {
+      list: () => Promise.resolve([{ name: SystemName.parse('shop'), instance: InstanceName.parse('default'), autoStart: true, status: 'stopped' }]),
+      start: (name) => {
         if (left > 0) { left -= 1; return Promise.reject(new Error('port in use')); }
         started.push(name);
         return Promise.resolve();
       },
-      startAll: () => Promise.resolve(),
       stop: () => Promise.resolve(),
-    } as never,
+    },
     others: () => Promise.resolve(others),
   });
   stops.push(() => { handover.stop(); });

@@ -577,7 +577,7 @@ describe('the update service', () => {
     // the real one is answered, recorded, and a key sent again answers what it answered, but only for the same command
     expect(await send('upd_k', 'instance.start', { key: 'upd_k:switch:1' })).toMatchObject({ status: 'platform' });
     expect((await store.table('updateCommands').find({ where: { update: 'upd_k' }, limit: 20 })).items.filter((c) => c.command === 'instance.start' && !c.dryRun)).toHaveLength(1);
-    expect(await send('upd_k', 'frontdoor.switch', { key: 'upd_k:switch:1' })).toMatchObject({ request: { service: expect.any(String) as unknown } });
+    expect(await send('upd_k', 'frontdoor.switch', { key: 'upd_k:switch:1' })).toHaveProperty(['request', 'service']);
   });
 
   it('answers what anyone may ask in chat: the version, an update found (admins), and release notes', async () => {
