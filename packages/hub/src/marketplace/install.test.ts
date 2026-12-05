@@ -50,6 +50,8 @@ function publicOver(listings: unknown[], served: Map<string, Served>, keys: stri
 interface Rig {
   installer: MarketplaceInstaller;
   installs: Array<{ zip: ContentRef; instance?: string }>;
+  /** The carried systems installed by name. */
+  carried: Array<{ system: string; instance?: string }>;
   stored: Uint8Array[];
 }
 
@@ -58,13 +60,15 @@ function rigOf(sources: MarketplaceSource[], options: { capabilities?: Capabilit
   const marketplace = new Marketplace(sources, (name) => on.has(name));
   const installs: Rig['installs'] = [];
   const stored: Uint8Array[] = [];
+  const carried: Rig['carried'] = [];
   const installer = new MarketplaceInstaller({
     marketplace, log: memoryLog().log, maxUnpacked: 10_000_000,
     put: (bytes, mime) => { stored.push(bytes); return Promise.resolve({ hash: String(stored.length).padStart(64, '0'), size: bytes.byteLength, mime }); },
     installZip: (input) => { installs.push(input); return Promise.resolve({ system: SystemName.parse(stored.length > 0 ? 'notes' : 'none'), instance: input.instance ?? MAIN_INSTANCE }); },
+    installCarried: (input) => { carried.push({ system: input.system, ...(input.instance === undefined ? {} : { instance: input.instance }) }); return Promise.resolve({ name: input.system, version: '1.0.0' }); },
     installedVersion: (ref) => Promise.resolve(options.installed?.[ref.system]),
   });
-  return { installer, installs, stored };
+  return { installer, installs, carried, stored };
 }
 
 describe('the Browse systems page', () => {
@@ -202,41 +206,46 @@ describe('installing from the marketplace', () => {
   });
 });
 
+/** A company's private marketplace, handing over the bytes of its `bundled` listings itself. */
+async function company(bytes: Uint8Array, sha256?: string): Promise<MarketplaceSource> {
+  const hash = sha256 ?? await sha256Of(bytes);
+  return {
+    name: 'company', capability: 'marketplace.private',
+    search: () => Promise.resolve([{ name: SystemName.parse('notes'), description: 'Notes.', install: { type: 'bundled', version: '1.0.0', sha256: hash } }]),
+    bundled: () => Promise.resolve(bytes),
+  };
+}
+
 describe('paid systems', () => {
   const paid: MarketplaceListingInput = {
     name: SystemName.parse('github'), title: 'GitHub', description: 'Repositories as context.', capability: 'context.sources-company', edition: 'enterprise',
     install: { type: 'license', edition: 'enterprise' },
   };
 
-  /** The license package's systems, as an extension lists them. */
-  async function licensed(bytes: Uint8Array, sha256?: string): Promise<MarketplaceSource> {
-    const hash = sha256 ?? await sha256Of(bytes);
-    return {
-      name: 'licensed', capability: 'marketplace.public',
-      search: () => Promise.resolve([{ ...paid, install: { type: 'bundled', version: '1.0.0', sha256: hash } }]),
-      bundled: () => Promise.resolve(bytes),
-    };
-  }
-
   it('are locked without the capability', async () => {
-    const rig = rigOf([publicOver([paid], new Map(), []), await licensed(packageOf('github', '1.0.0'))]);
+    const rig = rigOf([publicOver([paid], new Map(), [])]);
+    await expect(rig.installer.install({ source: 'public', name: SystemName.parse('github') }, ADMIN)).rejects.toMatchObject({ status: 403, code: 'LOCKED' });
     await expect(rig.installer.install({ source: 'public', name: SystemName.parse('github') }, ADMIN)).rejects.toThrow('fnloom Enterprise');
-    await expect(rig.installer.install({ source: 'licensed', name: SystemName.parse('github') }, ADMIN)).rejects.toMatchObject({ code: 'LOCKED' });
+    expect(rig.carried).toEqual([]);
     expect(rig.installs).toEqual([]);
   });
 
-  it('install from the license package with the capability, and ask for it when it is not installed', async () => {
-    const bytes = packageOf('github', '1.0.0');
-    const rig = rigOf([publicOver([paid], new Map(), []), await licensed(bytes)], { capabilities: ['context.sources-company'] });
-    await expect(rig.installer.install({ source: 'public', name: SystemName.parse('github') }, ADMIN)).resolves.toMatchObject({ version: '1.0.0' });
-    expect(rig.installs).toHaveLength(1);
-    const without = rigOf([publicOver([paid], new Map(), [])], { capabilities: ['context.sources-company'] });
-    await expect(without.installer.install({ source: 'public', name: SystemName.parse('github') }, ADMIN)).rejects.toMatchObject({ status: 409, code: 'LICENSE_PACKAGE_NEEDED' });
-  });
-
-  it('refuse bundled bytes that do not match their listed SHA-256', async () => {
-    const rig = rigOf([await licensed(packageOf('github', '1.0.0'), 'f'.repeat(64))], { capabilities: ['context.sources-company'] });
-    await expect(rig.installer.install({ source: 'licensed', name: SystemName.parse('github') }, ADMIN)).rejects.toMatchObject({ code: 'BAD_PACKAGE' });
+  it('install by name through the install of carried systems once the capability is on, never as a downloaded package', async () => {
+    const rig = rigOf([publicOver([paid], new Map(), [])], { capabilities: ['context.sources-company'] });
+    await expect(rig.installer.install({ source: 'public', name: SystemName.parse('github') }, ADMIN)).resolves.toEqual({ system: 'github', instance: MAIN_INSTANCE, version: '1.0.0' });
+    expect(rig.carried).toEqual([{ system: 'github' }]);
     expect(rig.installs).toEqual([]);
+  });
+});
+
+describe('bundled packages', () => {
+  it('install from the source that hands them over, and are refused when they do not match their listed SHA-256', async () => {
+    const bytes = packageOf('notes', '1.0.0');
+    const good = rigOf([await company(bytes)]);
+    await expect(good.installer.install({ source: 'company', name: SystemName.parse('notes') }, ADMIN)).resolves.toMatchObject({ version: '1.0.0' });
+    expect(good.installs).toHaveLength(1);
+    const bad = rigOf([await company(bytes, 'f'.repeat(64))]);
+    await expect(bad.installer.install({ source: 'company', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ code: 'BAD_PACKAGE' });
+    expect(bad.installs).toEqual([]);
   });
 });

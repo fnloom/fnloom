@@ -548,10 +548,11 @@ it installs:
   version, SHA-256, size). The hub checks all four, and that the package's `system.json` is the listed system and
   version, against the source's `keys`; a source without keys installs no packages. `fetch` adds the source's
   sign-in to the download.
-- `bundled`: the source hands the bytes over itself (`bundled(name, version)`), for packages that came inside a signed
-  license package; the hub checks them against `sha256`.
-- `license`: a paid system that comes with the license package; locked while its `capability` is off, and installed
-  from a source that lists the same name `bundled` once it is on.
+- `bundled`: the source hands the bytes over itself (`bundled(name, version)`), as a company's private marketplace
+  does; the hub checks them against `sha256`.
+- `license`: a paid system an installed extension package carries (`systems`); locked while its `capability` is
+  off, and once it is on installed by name like any carried system (`installSystem` with `{ carried }`, which checks
+  the capability again). Browse systems' Install calls that install; so does the hub's marketplace install.
 - `npm` / `git`: listed only; the Browse systems page shows the command line that installs it.
 
 A listing with a `capability` that is off shows locked. `exclusive()` answering true makes a source the only one

@@ -5,10 +5,11 @@
  *   must be the listed one, and one of the source's keys must have signed its name, version, SHA-256 and size
  *   (`verifyPackage`). Its `system.json` must then name the same system and version, so a signature for one package
  *   can't install another.
- * - `bundled`: the bytes its source hands over (a package that came inside a signed license package) must match the
- *   listed SHA-256, and name the same system.
- * - `license`: a paid system. Locked without its capability; with it, the hub installs the same system from a source
- *   that lists it `bundled` (the license package's systems), else says the license package must be installed first.
+ * - `bundled`: the bytes its source hands over (a company's private marketplace) must match the listed SHA-256, and
+ *   name the same system.
+ * - `license`: a paid system an installed extension package carries. Locked without its capability; with it, it
+ *   installs by name through the hub's one install of carried systems (`installCarried`: `installSystem` with
+ *   `{ carried }`, which checks the capability again), the same install the Browse systems page calls.
  * - `npm` / `git`: nobody packaged or signed it: the page shows how to install it from the command line instead.
  *
  * Every package then goes through the hub's own install (`Packages.installZip`): paths inside the folder, the manifest,
@@ -33,6 +34,8 @@ export interface MarketplaceInstallerDeps {
   /** Store the zip (the content store), so the hub's installer reads it like an uploaded one. */
   readonly put: (bytes: Uint8Array, mime: string) => Promise<ContentRef>;
   readonly installZip: (input: { zip: ContentRef; instance?: InstanceName; by: ActorId }) => Promise<InstanceRef>;
+  /** Install a system an extension package carries, by name (`installSystem` with `{ carried }`); its version. */
+  readonly installCarried: (input: { system: SystemName; instance?: InstanceName; by: ActorId }) => Promise<{ name: SystemName; version: string }>;
   /** The version installed as an instance, when it is. */
   readonly installedVersion: (ref: InstanceRef) => Promise<string | undefined>;
   readonly log: Logger;
@@ -108,24 +111,22 @@ export class MarketplaceInstaller {
     const { marketplace, log } = this.#deps;
     const source = marketplace.source(request.source);
     if (source === undefined) throw reject(404, 'NO_SOURCE', `there is no marketplace source named ${request.source} on this hub`);
-    let listing = await this.#find(source, request.name, signal);
+    const listing = await this.#find(source, request.name, signal);
     if (listing.capability !== undefined && !marketplace.has(listing.capability)) {
       const edition = listing.edition === 'enterprise' ? 'fnloom Enterprise' : 'fnloom Pro';
       throw reject(403, 'LOCKED', `${listing.title ?? listing.name} comes with ${edition}: enter a license in Settings › License to install it`);
     }
-    let from = source;
     if (listing.install.type === 'license') {
-      const bundled = await this.#bundledElsewhere(listing.name, signal);
-      if (bundled === undefined) {
-        throw reject(409, 'LICENSE_PACKAGE_NEEDED', `${listing.title ?? listing.name} comes in the license package: install it in Settings › License, then try again`);
-      }
-      ({ listing, source: from } = bundled);
+      const carried = await this.#deps.installCarried({ system: listing.name, ...(request.instance === undefined ? {} : { instance: request.instance }), by });
+      const instance = request.instance ?? MAIN_INSTANCE;
+      log.info('marketplace.installed', { source: source.name, system: carried.name, instance, version: carried.version, by });
+      return { system: carried.name, instance, version: carried.version };
     }
-    const bytes = await this.#bytes(from, listing, signal);
+    const bytes = await this.#bytes(source, listing, signal);
     const version = this.#sameSystem(bytes, listing);
     const zip = await this.#deps.put(bytes, 'application/zip');
     const ref = await this.#deps.installZip({ zip, ...(request.instance === undefined ? {} : { instance: request.instance }), by });
-    log.info('marketplace.installed', { source: from.name, system: ref.system, instance: ref.instance, version, by });
+    log.info('marketplace.installed', { source: source.name, system: ref.system, instance: ref.instance, version, by });
     return { system: ref.system, instance: ref.instance, version };
   }
 
@@ -136,14 +137,6 @@ export class MarketplaceInstaller {
     if (listing !== undefined) return listing;
     const problem = found.problems.find((one) => one.source === source.name);
     throw problem === undefined ? reject(404, 'NOT_LISTED', `${source.name} doesn't list ${name}`) : reject(502, 'SOURCE_FAILED', `couldn't ask ${source.name}: ${problem.problem}`);
-  }
-
-  /** A `bundled` listing of the system in another source that is on (the license package's systems). */
-  async #bundledElsewhere(name: string, signal?: AbortSignal): Promise<{ listing: SourcedListing; source: MarketplaceSource } | undefined> {
-    const found = await this.#deps.marketplace.search({ text: name, limit: 100 }, signal);
-    const listing = found.listings.find((one) => one.name === name && one.install.type === 'bundled');
-    const source = listing === undefined ? undefined : this.#deps.marketplace.source(listing.source);
-    return listing === undefined || source === undefined ? undefined : { listing, source };
   }
 
   /** The package's bytes, checked against the listing. */
@@ -177,7 +170,7 @@ export class MarketplaceInstaller {
       case 'git':
         throw reject(422, 'SOURCE_ONLY', `${listing.name} isn't packaged; install it from the command line: ${commandLine(listing) ?? ''}`);
       case 'license':
-        throw reject(409, 'LICENSE_PACKAGE_NEEDED', `${listing.name} comes in the license package`);
+        throw reject(409, 'CARRIED', `${listing.name} comes with an extension package: install it by name`);
     }
   }
 

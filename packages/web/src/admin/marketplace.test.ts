@@ -54,9 +54,24 @@ describe('the Browse systems store', () => {
   function fakeApi(answers: MarketplaceSearchView[], install: () => Promise<{ system: SystemName; instance: InstanceName; version: string }>) {
     const search = fakeCaller<'marketplaceSearch'>(() => Promise.resolve(answers.shift() ?? { listings: [], sources: [], problems: [] }));
     const installing = fakeCaller<'marketplaceInstall'>(() => install());
-    const api: MarketplaceApi = { marketplaceSearch: search, marketplaceInstall: installing };
-    return { api, search, installing };
+    const carried = fakeCaller<'installSystem'>(() => Promise.resolve({ name: SystemName.parse('github') }));
+    const upgrading = fakeCaller<'upgradeSystem'>(() => Promise.resolve({ from: '0.9.0', to: '1.0.0' }));
+    const api: MarketplaceApi = { marketplaceSearch: search, marketplaceInstall: installing, installSystem: carried, upgradeSystem: upgrading };
+    return { api, search, installing, carried, upgrading };
   }
+
+  it('installs a paid system by name through the install of carried systems, and updates it in place', async () => {
+    const paid: MarketplaceListingView = { ...base, name: SystemName.parse('github'), source: 'licensed', version: '1.0.0', edition: 'enterprise', capability: 'context.sources-company', install: { type: 'license', edition: 'enterprise' } };
+    const fake = fakeApi([], () => Promise.reject(new Error('not through the marketplace')));
+    const store = new MarketplaceStore(fake.api);
+    const installed = await store.install(paid, '');
+    expect(installed).toMatchObject({ ok: true, value: { system: 'github', version: '1.0.0' } });
+    expect(fake.carried.calls.map((args) => args[0])).toEqual([{ source: { carried: 'github' } }]);
+    const updated = await store.install({ ...paid, installed: '0.9.0', update: true }, '');
+    expect(updated).toMatchObject({ ok: true, value: { version: '1.0.0' } });
+    expect(fake.upgrading.calls.map((args) => args[0])).toEqual([{ system: 'github' }]);
+    expect(fake.installing.calls).toEqual([]);
+  });
 
   it('searches, keeps only the answer to the latest words, installs and searches again', async () => {
     const first: MarketplaceSearchView = { listings: [base], sources: [{ name: 'public', capability: 'marketplace.public' }], problems: [] };

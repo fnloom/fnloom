@@ -1,10 +1,12 @@
 /**
  * Browse systems: the listings of every marketplace source this hub has on, searched by the hub, and installing one.
  * A paid system shows locked until the hub has its license; one nobody packaged shows how to install it from the
- * command line. The hub checks every package (size, SHA-256, the marketplace's signature) before it installs it.
+ * command line. The hub checks every package (size, SHA-256, the marketplace's signature) before it installs it. A
+ * paid system (`license`) comes with an extension package: Install adds it by name through the hub's one install of
+ * carried systems (`installSystem` with `{ carried }`, which checks its capability), and Update upgrades it in place.
  */
 import type { HubLicenseView, MarketplaceListingView, MarketplaceSearchView } from '@fnloom/core';
-import { SystemName } from '@fnloom/core';
+import { MAIN_INSTANCE, SystemName } from '@fnloom/core';
 import { ref, shallowRef } from 'vue';
 import { Task, type Outcome } from '../../state/loaded.ts';
 import type { MarketplaceApi } from '../../api/marketplace.ts';
@@ -84,14 +86,23 @@ export class MarketplaceStore {
   async install(listing: MarketplaceListingView, text: string): Promise<Outcome<{ system: string; instance: string; version: string }>> {
     this.busy.value = `${listing.source}/${listing.name}`;
     try {
-      const outcome = await this.installing.run(
-        () => this.#api.marketplaceInstall.call({ source: listing.source, name: SystemName.parse(listing.name) }),
-        `Couldn't install ${listing.title ?? listing.name}.`,
-      );
+      const outcome = await this.installing.run(() => this.#installOf(listing), `Couldn't install ${listing.title ?? listing.name}.`);
       if (outcome.ok) await this.search(text);
       return outcome;
     } finally {
       this.busy.value = '';
     }
+  }
+
+  /** The install a listing takes: a carried paid system's by name (or its upgrade), else the marketplace's. */
+  async #installOf(listing: MarketplaceListingView): Promise<{ system: string; instance: string; version: string }> {
+    const system = SystemName.parse(listing.name);
+    if (listing.install.type !== 'license') return this.#api.marketplaceInstall.call({ source: listing.source, name: system });
+    if (listing.installed !== undefined) {
+      const { to } = await this.#api.upgradeSystem.call({ system });
+      return { system, instance: MAIN_INSTANCE, version: to };
+    }
+    const { name } = await this.#api.installSystem.call({ source: { carried: system } });
+    return { system: name, instance: MAIN_INSTANCE, version: listingVersion(listing) ?? '' };
   }
 }

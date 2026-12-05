@@ -20,6 +20,7 @@ import { extensionSystems } from '../extensions/systems.ts';
 import { mintId, readOnlyCapabilities, SystemName, systemLinkSpec, type ActorId, type CapabilityName, type SystemActor } from '@fnloom/core';
 import { ModelCallHooks } from '../execution/model-hooks.ts';
 import { ModelDefaults } from '../execution/model-defaults.ts';
+import { installSource } from '../api/admin-ops.ts';
 import { KeySignIns } from '../api/key-sign-ins.ts';
 import { contextOf, extensionParts, extensionViews, ExtensionBundleRoute, LICENSE_CHECK, noExtensions, openJobQueue, replacedModules, storeFactory } from '../extensions/host.ts';
 import type { HubExtension } from '../extensions/index.ts';
@@ -247,6 +248,11 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       marketplace, log, maxUnpacked: settings.packagingEnv.FNLOOM_PACKAGE_MAX,
       put: (bytes, mime) => hub.api.content.put(bytes, mime),
       installZip: (input) => hub.link.packages.installZip(input),
+      // a paid system an extension package carries: the one install of carried systems (`installSystem` with `{ carried }`)
+      installCarried: async ({ system, instance, by }) => {
+        const installed = await hub.link.supervisor.install({ source: await installSource(hub, { carried: system }), ...(instance === undefined ? {} : { instance }), by });
+        return { name: installed.name, version: installed.version };
+      },
       installedVersion: async (ref) => (await hub.store.table('instances').get(ref))?.installed?.version,
     });
     // scheduled jobs on the job queue's ports: each occurrence fires on one hub of those sharing the data

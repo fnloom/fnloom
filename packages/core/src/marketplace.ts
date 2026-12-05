@@ -1,13 +1,14 @@
 /**
  * The marketplace: where a hub finds systems to install. A source (the public marketplace at fnloom.com, a company's
- * private one, or the systems a license package ships) lists systems; each listing says how it installs:
+ * private one, or the paid systems an extension package carries) lists systems; each listing says how it installs:
  *
  * - `package`: a sealed package zip (`harness system pack`) at a URL, with its size, SHA-256 and the marketplace's
  *   Ed25519 signature over its name, version, SHA-256 and size (`packageMessage`). The hub refuses one whose bytes,
  *   hash or signature don't check out, before the package's own checks (paths, manifest, file hashes) run.
- * - `bundled`: a package that came inside a signed license package; the source hands over the bytes and the hub checks
- *   them against the listed SHA-256.
- * - `license`: a paid system that comes with fnloom Pro or Enterprise. Locked on a hub without its capability.
+ * - `bundled`: a package the source hands over itself (a company's private marketplace); the hub checks the bytes
+ *   against the listed SHA-256.
+ * - `license`: a paid system that comes with fnloom Pro or Enterprise, carried by an installed extension package.
+ *   Locked on a hub without its capability; with it, it installs by name (`installSystem` with `{ carried }`).
  * - `npm` / `git`: a system the marketplace found in a public registry or repository but nobody packaged; listed with
  *   how to install it from the command line, never from the page (nothing signed it).
  */

@@ -1,7 +1,7 @@
 /**
  * Marketplace sources: where systems are found to install. The public source, `public`, asks the public marketplace
  * (fnloom.com's hub feed, `FNLOOM_MARKETPLACE_URL`); an extension adds others (`HubExtension.marketplaceSources`):
- * a company's private marketplace, or the paid systems a license package ships. A source lists systems by a search;
+ * a company's private marketplace, or the paid systems an extension package carries. A source lists systems by a search;
  * each listing says how it installs (`MarketplaceInstall`, in @fnloom/core). A source with a capability is left out
  * while it is off; a listing with a capability is shown locked while it is off.
  */

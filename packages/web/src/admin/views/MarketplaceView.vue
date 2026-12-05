@@ -45,7 +45,7 @@ function sourceLabel(source: string): string {
 async function install(listing: MarketplaceListingView): Promise<void> {
   const result = await market.install(listing, words.value);
   if (!result.ok) { toasts.error(result.problem); return; }
-  toasts.ok(`Installed ${listing.title ?? listing.name} ${result.value.version}`, 'It pairs and starts by itself; review what it adds on its page.');
+  toasts.ok(`Installed ${listing.title ?? listing.name} ${result.value.version}`.trim(), 'It pairs and starts by itself; review what it adds on its page.');
   await router.push(links.system(SystemName.parse(listing.name)));
 }
 </script>
