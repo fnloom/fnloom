@@ -1,8 +1,8 @@
 /**
  * Source kinds: what each kind of context source is, who lists its files, and (for kinds the hub lists itself) how
  * to list and read them. The built-in kinds are `zip` (the hub lists an uploaded archive), `files` and `local-folder`
- * (the browser lists and uploads). Cloud kinds (Google Drive, SharePoint, GitLab, Dropbox) plug in here through an
- * extension's `sourceKinds` (`SourceKindDriver`): their listing reads the service's file list or change feed from the
+ * (the browser lists and uploads). Cloud kinds (Google Drive, SharePoint, GitHub, GitLab, Dropbox) plug in here through
+ * an extension's `sourceKinds` (`SourceKindDriver`): their listing reads the service's file list or change feed from the
  * source's cursor, their reads download a file, and `watch` (live sync) subscribes to the service's change feed. Until a
  * driver for a kind is registered, the add-source picker shows the kind as not available, with why.
  */
@@ -77,6 +77,7 @@ export interface SourceKindDriver {
 const LATER: Readonly<Partial<Record<SourceKind, { readonly label: string; readonly about: string; readonly why: string }>>> = {
   'google-drive': { label: 'Google Drive', about: 'A Drive folder, kept in step through its change feed.', why: 'Coming in a later build, for Pro and Enterprise.' },
   sharepoint: { label: 'SharePoint', about: 'A SharePoint library or OneDrive folder.', why: 'Coming in a later build, for Enterprise.' },
+  github: { label: 'GitHub', about: 'A repository\'s files at a branch, updated on every push.', why: 'Coming in a later build, for Enterprise.' },
   gitlab: { label: 'GitLab', about: 'A repository\'s files at a branch, updated on every push.', why: 'Coming in a later build, for Enterprise.' },
   dropbox: { label: 'Dropbox', about: 'A Dropbox folder, kept in step through its change feed.', why: 'Coming in a later build, for Pro and Enterprise.' },
 };

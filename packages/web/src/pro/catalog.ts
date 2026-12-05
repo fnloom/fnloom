@@ -144,7 +144,7 @@ export const FEATURES: readonly ProFeature[] = [
   },
   {
     // the Context page's Sources tab (zip, files, a folder on this computer) is built in; Google Drive and Dropbox come
-    // with Pro, git and SharePoint with Enterprise (`git-sources`)
+    // with Pro, GitHub, GitLab and SharePoint with Enterprise (`git-sources`)
     id: 'context-sources', name: 'Google Drive and Dropbox sources', icon: 'folder', edition: 'pro', status: 'coming',
     does: 'Keep files from Google Drive and Dropbox as context, kept up to date for you as they change.',
     place: { kind: 'source-kinds', kinds: ['google-drive', 'dropbox'] },
@@ -169,9 +169,9 @@ export const FEATURES: readonly ProFeature[] = [
     real: { capabilities: ['connectors.sync'] },
   },
   {
-    id: 'git-sources', name: 'Git and SharePoint sources', icon: 'folder', edition: 'enterprise', status: 'coming',
-    does: 'Keep files from GitLab and GitHub repositories and SharePoint sites as context, kept up to date for you as they change.',
-    place: { kind: 'source-kinds', kinds: ['gitlab', 'sharepoint'] },
+    id: 'git-sources', name: 'GitHub, GitLab and SharePoint sources', icon: 'folder', edition: 'enterprise', status: 'coming',
+    does: 'Keep files from GitHub and GitLab repositories and SharePoint sites as context, kept up to date for you as they change.',
+    place: { kind: 'source-kinds', kinds: ['github', 'gitlab', 'sharepoint'] },
     real: { capabilities: ['context.sources-company'] },
   },
   {

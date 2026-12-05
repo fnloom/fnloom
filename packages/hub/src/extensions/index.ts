@@ -134,7 +134,7 @@ export interface HubExtension {
   readonly jobs?: ReadonlyArray<(context: ExtensionContext) => ScheduledJob>;
   /**
    * Kinds of context source (`sources/kinds.ts`): a cloud service's listing, downloads and change feed (Google Drive,
-   * SharePoint, GitLab, Dropbox). A kind with a capability is offered only while that capability is on.
+   * SharePoint, GitHub, GitLab, Dropbox). A kind with a capability is offered only while that capability is on.
    */
   readonly sourceKinds?: ReadonlyArray<(context: ExtensionContext) => SourceKindDriver>;
   /**
