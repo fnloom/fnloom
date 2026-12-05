@@ -20,12 +20,15 @@
 import { CheckReport } from '@fnloom/core';
 import { z } from 'zod';
 import { UpdateStop, type UpdaterContext } from './context.ts';
+import { rollingWorkflow } from './rolling.ts';
 
-/** Hooks a release adds to the default workflow (more points come with the side-by-side handover). */
+/** Hooks a release adds to the default workflow (`beforeSwitch` and `afterDrain` run only in the rolling one). */
 export interface WorkflowHooks {
   readonly beforeBackup?: (u: UpdaterContext) => Promise<void>;
   readonly beforeMigrate?: (u: UpdaterContext) => Promise<void>;
+  readonly beforeSwitch?: (u: UpdaterContext) => Promise<void>;
   readonly afterSwitch?: (u: UpdaterContext) => Promise<void>;
+  readonly afterDrain?: (u: UpdaterContext) => Promise<void>;
 }
 
 /** How the default workflow polls. */
@@ -56,6 +59,8 @@ function answer<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
 
 /** Run the default workflow. */
 export async function defaultWorkflow(u: UpdaterContext, options: WorkflowOptions = {}): Promise<WorkflowOutcome> {
+  // beside the running version, without a stop, when the hub found it can be (`rolling.ts`)
+  if (u.plan.rolling) return rollingWorkflow(u, options);
   const every = options.every ?? 2_000;
   const plan = u.plan;
   let switched = false;

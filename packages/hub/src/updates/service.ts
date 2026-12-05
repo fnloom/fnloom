@@ -26,9 +26,9 @@ import { z } from 'zod';
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
-  ActorId, artifactFileName, CheckReport, compareVersions, CONTROL_PROTOCOL, DATA_CAPABILITIES, DEFAULT_UPDATER_CAPABILITIES, DRAIN_HARD, FINISHED_STATES, Json, ReleaseArtifact, ReleaseManifest, RequiredAction, UpdateAsk, UpdateSettings, commandRule,
+  ActorId, artifactFileName, FRONT_DOOR_PROTOCOL, RunId, CheckReport, compareVersions, CONTROL_PROTOCOL, DATA_CAPABILITIES, DEFAULT_UPDATER_CAPABILITIES, DRAIN_HARD, FINISHED_STATES, Json, ReleaseArtifact, ReleaseManifest, RequiredAction, UpdateAsk, UpdateSettings, commandRule,
   grantCapabilities, isDeniedTable, Probe, type GinTypeDef, type AvailableUpdate, type CheckFacts, type CombinedUpdate, type ControlRequest, type ControlResponse,
-  type ProbeAnswer, type RunId, type UpdateActivityItem, type UpdateRecord, type UpdateState, type UpdatesView,
+  type ProbeAnswer, type UpdateActivityItem, type UpdateRecord, type UpdateState, type UpdatesView,
 } from '@fnloom/core';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import type { NotificationInput } from '../chat/index.ts';
@@ -36,6 +36,7 @@ import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
 import { isTableName } from '../store/schema.ts';
 import { backupBeforeMigrate } from './backup.ts';
+import type { HubDrain } from './drain.ts';
 import { checkFeed, FeedSeen, type Fetcher, type VerifiedManifest } from './feed.ts';
 import { signatureProblem, trustedKeys, type TrustedKey } from './keys.ts';
 import { runChecker } from './sandbox.ts';
@@ -54,6 +55,8 @@ export interface UpdateServiceOptions {
   readonly settings: {
     readonly baseUrl: string; readonly keysFile: string; readonly checkEvery: number; readonly drainSoft: number; readonly holdFor: number;
     readonly controlPath: string; readonly launcher: string;
+    /** How long an update watches the new version after the old one stopped (ms). */
+    readonly probation?: number;
   };
   /** This hub's intake (holding stops it taking work). */
   readonly intake: { hold(): void; resume(): void; held(): boolean };
@@ -70,6 +73,17 @@ export interface UpdateServiceOptions {
   readonly queue?: () => Promise<{ readonly leased: number; readonly byType: Readonly<Record<string, number>> }>;
   /** Tests: the release keys to trust instead of reading `FNLOOM_UPDATES_KEYS`. */
   readonly keys?: readonly TrustedKey[];
+  /** The rolling handover: this hub behind the launcher's front door, its drain, and making a standby hub active. */
+  readonly handover?: {
+    /** Behind the front door (`FNLOOM_PROXY_HEADER`): a new version can start beside this one. */
+    readonly frontDoor: boolean;
+    readonly drain: HubDrain;
+    /** Whether this hub stands by beside another (it takes no work until activated). */
+    standby(): boolean;
+    activate(): Promise<void>;
+    /** The hub's own actor (who stops what can't move when no person asked). */
+    readonly hubActor: ActorId;
+  };
 }
 
 /** An update found, with what installing it needs. */
@@ -95,7 +109,9 @@ const StoredPlan = z.object({
   artifacts: z.array(ReleaseArtifact),
   manifestSha256: z.string(),
   dryRun: z.boolean(),
-  timeouts: z.object({ drainSoft: z.number(), drainHard: z.number(), start: z.number(), ready: z.number() }),
+  timeouts: z.object({ drainSoft: z.number(), drainHard: z.number(), start: z.number(), ready: z.number(), probation: z.number().default(300_000) }),
+  /** Install beside the running version and move work over (the hub decided, §5.5); false: a short stop. */
+  rolling: z.boolean().default(false),
 });
 type StoredPlan = z.infer<typeof StoredPlan>;
 
@@ -114,11 +130,11 @@ const LAST_CHECK_KEY = 'updates.lastCheck';
 const FEED_SEEN_KEY = 'updates.feedSeen';
 /** The Updates page's state of a step, by the default workflow's step names. */
 const STEP_STATES: Readonly<Record<string, UpdateState>> = {
-  plan: 'checking', confirm: 'asking', stage: 'downloading', backup: 'backing-up', hold: 'stopping', drain: 'stopping', switch: 'starting', current: 'starting', finish: 'starting',
+  plan: 'checking', confirm: 'asking', stage: 'downloading', backup: 'backing-up', hold: 'stopping', drain: 'stopping', switch: 'starting', current: 'starting', finish: 'starting', standby: 'starting',
 };
 const STEP_WORDS: Readonly<Record<string, string>> = {
   plan: 'Checking it works with this hub', confirm: 'Waiting for your go-ahead', stage: 'Downloading and checking the new version', backup: 'Making a copy of your data',
-  hold: 'Letting running work finish', drain: 'Letting running work finish', switch: 'Stopping, updating and starting again', current: 'Starting the new version', finish: 'Finishing',
+  hold: 'Letting running work finish', drain: 'Letting running work finish', switch: 'Stopping, updating and starting again', standby: 'Starting the new version beside this one', current: 'Starting the new version', finish: 'Finishing',
 };
 
 /** A hash of some arguments, for the audit. */
@@ -210,6 +226,8 @@ export class UpdateService {
 
   /** What this hub is still running (the Update panel lists it, each run with a stop). */
   async activity(): Promise<UpdateActivityItem[]> {
+    const drain = this.#o.handover?.drain;
+    if (drain?.draining === true) return (await drain.status()).items;
     const running = await allRows(this.#o.store.table('runs'), { where: { status: 'running' } });
     const runs: UpdateActivityItem[] = running.filter((run) => run.host === undefined || run.host === this.#o.boot).slice(0, 50).map((run) => ({
       kind: 'run' as const, id: run.id, label: run.fn, startedAt: run.createdAt, stoppable: true,
@@ -319,7 +337,7 @@ export class UpdateService {
     const db = join(this.#o.data, 'hub.sqlite');
     const running = (await this.activity()).length;
     return {
-      ...base, hub: { ...base.hub, launcher: this.#o.settings.launcher !== '' },
+      ...base, hub: { ...base.hub, launcher: this.#o.settings.launcher !== '', ...(this.#o.handover?.frontDoor === true ? { frontDoorProtocol: FRONT_DOOR_PROTOCOL } : {}) },
       data: { tables: [], ...(existsSync(db) ? { dbBytes: statSync(db).size } : {}), ...(freeBytes === undefined ? {} : { freeBytes }) },
       settings: [...(base.settings ?? Object.keys(process.env).filter((name) => name.startsWith('FNLOOM_')))],
       activity: { runs: running, systems: base.systems.filter((s) => s.connected).length },
@@ -420,7 +438,8 @@ export class UpdateService {
     const dir = join(this.#o.data, 'updates', id);
     mkdirSync(dir, { recursive: true });
     const row: UpdateRecord = {
-      id, from: this.#o.version, to: input.version, path: [...found.combined.versions], state: 'approved', step: 'Getting the installer', rolling: false, by, startedAt: now,
+      id, from: this.#o.version, to: input.version, path: [...found.combined.versions], state: 'approved', step: 'Getting the installer',
+      rolling: found.combined.rolling && this.#o.handover?.frontDoor === true && this.#o.settings.launcher !== '', by, startedAt: now,
       dryRun: input.dryRun, log: [{ at: now, text: input.dryRun ? 'A dry run was started.' : 'Install was started.' }],
       ...(this.#report?.to === input.version ? { report: this.#report } : {}),
     };
@@ -429,9 +448,11 @@ export class UpdateService {
     // the fixed hard limit
     const drainHard = DRAIN_HARD;
     const drainSoft = Math.min(updater.drainSoft ?? this.#o.settings.drainSoft, drainHard);
+    // beside the running version only when every version on the path allows it and a front door can switch (§5.5)
+    const rolling = found.combined.rolling && this.#o.handover?.frontDoor === true && this.#o.settings.launcher !== '';
     const plan: StoredPlan = {
       update: id, from: this.#o.version, to: input.version, combined: found.combined, artifacts: found.target.manifest.artifacts, manifestSha256: found.target.sha256, dryRun: input.dryRun,
-      timeouts: { drainSoft, drainHard, start: 600_000, ready: 120_000 },
+      timeouts: { drainSoft, drainHard, start: 600_000, ready: 120_000, probation: this.#o.settings.probation ?? 300_000 }, rolling,
     };
     writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
     try {
@@ -609,7 +630,34 @@ export class UpdateService {
       case 'plan.read': return this.#plan(row.id);
       case 'instances.list': return [{ id: this.#o.boot, version: this.#o.version, pid: process.pid, role: 'active' }];
       case 'instance.activity': return this.activity();
-      case 'instance.health': return { ok: true, version: this.#o.version, boot: this.#o.boot };
+      case 'instance.health': {
+        const handover = this.#o.handover;
+        const role = handover?.drain.draining === true ? 'draining' : handover?.standby() === true ? 'standby' : 'active';
+        return { ok: true, version: this.#o.version, boot: this.#o.boot, role, draining: role === 'draining' };
+      }
+      case 'hub.activate': {
+        const handover = this.#o.handover;
+        if (handover === undefined) throw Object.assign(new Error('this hub has no handover'), { code: 'UNSUPPORTED' });
+        if (handover.drain.draining) throw Object.assign(new Error('a draining hub is not made active again this way: resume it'), { code: 'DRAINING' });
+        await handover.activate();
+        await this.#log(row.id, `fnloom ${this.#o.version} took over new work.`);
+        return { active: true };
+      }
+      case 'run.handover': {
+        const drain = this.#o.handover?.drain;
+        const run = typeof args['run'] === 'string' ? args['run'] : '';
+        if (drain === undefined || run === '') throw Object.assign(new Error('no run to move'), { code: 'NO_RUN' });
+        const to = typeof args['to'] === 'string' ? args['to'] : undefined;
+        return { moved: await drain.handOver(RunId.parse(run), to) };
+      }
+      case 'drain.finish': {
+        const handover = this.#o.handover;
+        if (handover?.drain.draining !== true) return { moved: 0, stopped: 0 };
+        const by = typeof args['by'] === 'string' && args['by'] !== '' ? ActorId.parse(args['by']) : row.by === 'automatically' ? handover.hubActor : ActorId.parse(row.by);
+        const done = await handover.drain.finish(by);
+        await this.#log(row.id, `Stopped everything left on the old version: ${String(done.moved)} moved, ${String(done.stopped)} stopped.`);
+        return done;
+      }
       case 'facts.read': return this.facts();
       case 'db.probe': return this.probe(Probe.parse(args));
       case 'policy.read': return { capabilities: [...DEFAULT_UPDATER_CAPABILITIES], drainSoft: this.#o.settings.drainSoft };
@@ -623,11 +671,30 @@ export class UpdateService {
       }
       case 'intake.resume': {
         for (const key of [...this.#holds.keys()]) if (key.startsWith(`${row.id}:`)) this.#holds.delete(key);
+        // the update came back to this hub: its drain ends, and it is ready and takes work again
+        const drain = this.#o.handover?.drain;
+        if (drain?.draining === true && drain.update === row.id) { drain.cancel(); await this.#log(row.id, 'This version took its work back.'); }
         this.#release();
         return { held: this.#o.intake.held() };
       }
-      case 'drain.start': this.#drain = { update: row.id, startedAt: now }; return { started: true };
+      case 'drain.start': {
+        this.#drain = { update: row.id, startedAt: now };
+        const drain = this.#o.handover?.drain;
+        if (args['mode'] === 'handover') {
+          if (drain === undefined) throw Object.assign(new Error('this hub can\'t hand its work over'), { code: 'UNSUPPORTED' });
+          const plan = this.#plan(row.id);
+          const to = typeof args['to'] === 'string' && args['to'] !== '' ? args['to'] : undefined;
+          drain.start({ update: row.id, version: plan.to, refresh: plan.combined.frontendRefresh, ...(to === undefined ? {} : { to }) });
+          await this.#log(row.id, `fnloom ${this.#o.version} is handing its work to ${plan.to}.`);
+        }
+        return { started: true };
+      }
       case 'drain.status': {
+        const drain = this.#o.handover?.drain;
+        if (drain?.draining === true) {
+          const status = await drain.status();
+          return { settled: status.settled, left: status.left, since: status.since, items: status.items, moved: status.moved };
+        }
         const left = (await this.activity()).length;
         return { settled: left === 0, left, since: this.#drain?.startedAt ?? now };
       }
@@ -691,7 +758,7 @@ export class UpdateService {
       }
       case 'update.finish': {
         const named = typeof args['state'] === 'string' ? args['state'] : '';
-        const state: UpdateState = named === 'done' || named === 'cancelled' || named === 'interrupted' || named === 'done-with-problems' ? named : 'failed';
+        const state: UpdateState = named === 'done' || named === 'cancelled' || named === 'interrupted' || named === 'done-with-problems' || named === 'rolled-back' ? named : 'failed';
         await this.#finish(row.id, state, typeof args['outcome'] === 'string' ? args['outcome'] : '');
         return { ok: true };
       }
@@ -763,7 +830,8 @@ export class UpdateService {
   }
 
   #release(): void {
-    if (this.#holds.size === 0 && this.#heldByUs) {
+    // a draining hub never takes work again by itself: it carries on draining until it stops or is resumed
+    if (this.#holds.size === 0 && this.#heldByUs && this.#o.handover?.drain.draining !== true) {
       this.#o.intake.resume();
       this.#heldByUs = false;
     }

@@ -10,6 +10,7 @@ import { XhrFileSender } from '../chat/api.ts';
 import { browserClient, ChatStore } from '../chat/state/chat.ts';
 import { browserSpeech, MediaRecorderSource, MicrophonePcm } from '../chat/state/voice.ts';
 import { createHub } from '../api/client.ts';
+import { browserMovingWindow } from '../updates/moving.ts';
 import { withTraffic } from '../api/traffic.ts';
 import { ClientLogs, clientLogsCaller } from '../state/client-logs.ts';
 import { BrowserLock, SessionKeeper, SignInForm } from '../state/auth.ts';
@@ -64,7 +65,13 @@ import { Toasts } from '../state/toasts.ts';
 /** Build the app's stores for `win`. */
 export function createStores(win: Window): Stores {
   const session = new SessionStore(win.localStorage, Date.now, windowStorageChanges(win), cookieMark(win.document));
-  const { hub: plain } = createHub({ origin: win.location.origin, token: () => session.accessToken.value, unauthorized: () => keeper.recover() });
+  // a hub that moves (a rolling update) closes the socket saying so: reconnect at once, and reload when it must
+  let reconnect = (): void => undefined;
+  const moving = browserMovingWindow(win, () => { reconnect(); });
+  const { hub: plain, socket } = createHub({
+    origin: win.location.origin, token: () => session.accessToken.value, unauthorized: () => keeper.recover(), onMoving: (where) => { moving.moved(where); },
+  });
+  reconnect = () => { socket.reconnect(); };
   // the logs go out through the plain client, so sending them is never itself traffic
   const logs = new ClientLogs({ send: clientLogsCaller(plain), signedIn: () => session.signedIn.value, page: () => win.location.pathname });
   logs.watch(win);

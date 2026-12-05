@@ -25,7 +25,7 @@ import type {
 } from '../chat/index.ts';
 import type { AgentLoop, Ledger, LimitResolver, LlmGateway, PolicyEngine, ProviderService, RunService } from '../execution/index.ts';
 import type { HubCompactor } from '../execution/compaction.ts';
-import type { Intake, RunHosts } from '../execution/ports.ts';
+import type { ExecutionHandover, Intake, RunHosts } from '../execution/ports.ts';
 import type { Embedders, Indexer, Search, Suggester } from '../index/index.ts';
 import type { ImageEmbeddingSettings } from '../index/image-setting.ts';
 import type { EmbedderSettings } from '../index/embedder-setting.ts';
@@ -103,6 +103,8 @@ export interface HubServices {
     readonly compaction: HubCompactor;
     /** Holding and resuming the run and model-call queues (several hubs on one queue). */
     readonly intake: Intake;
+    /** Moving work between hubs during an update (absent in tests that build a hub by hand). */
+    readonly handover?: ExecutionHandover;
   };
   readonly chat: {
     readonly sessions: SessionService; readonly turns: TurnService; readonly reply: ReplyRule; readonly enrich: MessageEnricher;

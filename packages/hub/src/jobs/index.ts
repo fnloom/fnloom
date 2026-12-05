@@ -146,6 +146,11 @@ export class JobScheduler {
   }
 
   /** Whether the scheduler is holding (claims no firings, takes no items). */
+  /** How many jobs this hub is running now. */
+  get running(): number {
+    return this.#running.size;
+  }
+
   get held(): boolean {
     return this.#held;
   }

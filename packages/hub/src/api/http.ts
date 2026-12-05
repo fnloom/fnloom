@@ -38,6 +38,11 @@ const passesThrough = (path: string): boolean => path === FILES_PATH || path.sta
 export interface Health {
   live(): boolean;
   ready(): boolean;
+  /**
+   * The readiness gate an update checks before it sends people to this hub (`/readyz?handover=1`): each item and
+   * whether it passes. Absent: the plain readiness.
+   */
+  gate?(): Promise<{ readonly ready: boolean; readonly items: ReadonlyArray<{ readonly id: string; readonly ok: boolean; readonly detail?: string }> }>;
 }
 
 /** What the front serves. */
@@ -71,6 +76,8 @@ export interface HttpFrontOptions {
    * socket is refused) instead of half-working. Absent: no handshake.
    */
   readonly ui?: HubUiInfo;
+  /** Connections from this computer start with the front door's PROXY line (`FNLOOM_PROXY_HEADER`). */
+  readonly proxyHeader?: boolean;
 }
 
 /** The header every `/api` answer carries: `<version>;<apiEpoch>;<build>` of the hub. */
@@ -91,6 +98,8 @@ export class HttpFront {
   readonly #web: (req: IncomingMessage, res: ServerResponse) => void;
   readonly #mcp: (req: IncomingMessage, res: ServerResponse) => void;
   readonly #sockets: readonly UpgradeHandler[];
+  /** Draining for an update: not ready, and every response ends its connection (so the next goes to the new hub). */
+  #draining = false;
 
   constructor(options: HttpFrontOptions) {
     this.#o = options;
@@ -108,7 +117,7 @@ export class HttpFront {
     this.#sockets = [browser, systems];
     this.#dual = dualServer((req, res) => { this.#observed(req, res); void this.#request(req, res); }, options.tls, (side) => {
       routeUpgrades(side, { [WS_PATH]: browser, [LINK_PATH]: systems });
-    }, options.clock);
+    }, options.clock, { proxyHeader: options.proxyHeader === true });
     this.#server = this.#dual.server;
   }
 
@@ -132,6 +141,38 @@ export class HttpFront {
   /** Close one browser socket from the server side (the browser connects again); a no-op for one already closed. */
   closeBrowser(conn: WsConn, code: number, reason: string): void {
     this.#sockets[0]?.close(conn, code, reason);
+  }
+
+  /** Whether this hub is draining for an update. */
+  get draining(): boolean {
+    return this.#draining;
+  }
+
+  /**
+   * Drain for an update (or stop draining, when it is called off): `/readyz` answers not ready, and every response
+   * closes its connection, so a client's next request opens a new one, which the front door sends to the new hub.
+   */
+  setDraining(draining: boolean): void {
+    this.#draining = draining;
+  }
+
+  /** Close every browser socket from the server side, with a code and reason (the app reconnects). */
+  closeBrowsers(code: number, reason: string): number {
+    const browser = this.#sockets[0];
+    if (browser === undefined) return 0;
+    let closed = 0;
+    for (const client of browser.sockets.clients) { client.close(code, reason); closed += 1; }
+    return closed;
+  }
+
+  /** Close one system link from the server side (the system reconnects). */
+  closeLink(conn: WsConn, code: number, reason: string): void {
+    this.#sockets[1]?.close(conn, code, reason);
+  }
+
+  /** How many browser sockets are open. */
+  browserCount(): number {
+    return this.#sockets[0]?.sockets.clients.size ?? 0;
   }
 
   /** Stop taking new connections; open ones carry on. */
@@ -166,9 +207,16 @@ export class HttpFront {
     const url = new URL(req.url ?? '/', 'http://hub');
     const path = url.pathname;
     secureResponse(res);
+    if (this.#draining) res.setHeader('connection', 'close');
     try {
+      if (path === '/readyz' && url.searchParams.get('handover') === '1' && this.#o.health.gate !== undefined) {
+        const gate = await this.#o.health.gate();
+        const ok = gate.ready && !this.#draining && this.#o.health.ready();
+        res.writeHead(ok ? 200 : 503, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ ok, items: gate.items }));
+        return;
+      }
       if (path === '/healthz' || path === '/readyz') {
-        const ok = path === '/healthz' ? this.#o.health.live() : this.#o.health.ready();
+        const ok = path === '/healthz' ? this.#o.health.live() : this.#o.health.ready() && !this.#draining;
         res.writeHead(ok ? 200 : 503, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ ok }));
         return;
       }

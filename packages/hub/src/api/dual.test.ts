@@ -7,7 +7,8 @@ import { get as httpGet, type IncomingMessage } from 'node:http';
 import { get as httpsGet } from 'node:https';
 import { connect, type PeerCertificate } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
-import { dualServer, type DualServer } from './dual.ts';
+import { connect as netConnect } from 'node:net';
+import { dualServer, parseProxyLine, type DualServer } from './dual.ts';
 import { makeAuthority, makeHubCertificate, wantedAddresses, type KeyPair } from './tls.ts';
 
 const ca = makeAuthority('testhost');
@@ -76,5 +77,47 @@ describe('the dual server', () => {
     expect((await presented(port)).fingerprint256).toBe(first);
     open?.refresh();
     expect((await presented(port)).fingerprint256).toBe(new X509Certificate(tls.material.cert).fingerprint256);
+  });
+});
+
+describe('the front door\'s PROXY line', () => {
+  /** A dual server that answers with the client address it sees, reading PROXY lines. */
+  async function behindDoor(): Promise<number> {
+    const dual = dualServer((req, res) => { res.end(`from ${req.socket.remoteAddress ?? ''}`); }, undefined, () => undefined, Date.now, { proxyHeader: true });
+    open = dual;
+    await new Promise<void>((resolve) => { dual.server.listen(0, '127.0.0.1', () => { resolve(); }); });
+    const address = dual.server.address();
+    return typeof address === 'object' && address !== null ? address.port : 0;
+  }
+
+  /** Send raw bytes (in pieces) and read the whole answer. */
+  const raw = (port: number, pieces: readonly string[]): Promise<string> => new Promise((resolve) => {
+    const socket = netConnect(port, '127.0.0.1');
+    let got = '';
+    socket.on('data', (chunk: Buffer) => { got += chunk.toString('utf8'); });
+    socket.on('close', () => { resolve(got); });
+    socket.on('connect', () => {
+      void (async () => {
+        for (const piece of pieces) { socket.write(piece); await new Promise((done) => setTimeout(done, 20)); }
+      })();
+    });
+  });
+
+  it('uses the client the line names, even when the line comes in pieces', async () => {
+    const port = await behindDoor();
+    const request = 'GET / HTTP/1.1\r\nHost: hub\r\nConnection: close\r\n\r\n';
+    expect(await raw(port, ['PROXY TCP4 203.0.113.7 127.0.0.1 51000 4300\r\n', request])).toContain('from 203.0.113.7');
+    expect(await raw(port, ['PRO', 'XY TCP4 198.51.100.2 127.0.0', '.1 1 2\r\n', request])).toContain('from 198.51.100.2');
+  });
+
+  it('serves a connection made straight to its port as it came (a health check)', async () => {
+    const port = await behindDoor();
+    expect(await raw(port, ['GET / HTTP/1.1\r\nHost: hub\r\nConnection: close\r\n\r\n'])).toContain('from 127.0.0.1');
+  });
+
+  it('reads PROXY lines', () => {
+    expect(parseProxyLine('PROXY TCP6 fd00::1 ::1 5 6')).toEqual({ address: 'fd00::1', port: 5 });
+    expect(parseProxyLine('PROXY UNKNOWN')).toBeUndefined();
+    expect(parseProxyLine('PROXY TCP4 1.2.3.4 5.6.7.8 x 1')).toBeUndefined();
   });
 });

@@ -8,6 +8,7 @@ import type { CallArgs, CallReturn, Caller } from '@ayepi/core';
 import { UI_VERSION_HEADER, type HubWebSpec } from '@fnloom/core';
 import { UI_HEADER_VALUE } from './ui-version.ts';
 import { manifest } from './manifest.gen.ts';
+import { movingWebSocket, type Moving } from '../updates/moving.ts';
 
 /** The typed web API client: the hub's web API (`hubWebSpec`). */
 export type Hub = ApiClient<HubWebSpec>;
@@ -35,6 +36,8 @@ export interface HubOptions {
    * socket), so the page never sees that refusal.
    */
   readonly unauthorized?: () => Promise<boolean>;
+  /** The hub closed the socket because it moved (a rolling update, `updates/moving.ts`). */
+  readonly onMoving?: (moving: Moving) => void;
 }
 
 /** Socket settings: queue calls while reconnecting, check the line every 30s, back off up to 15s between tries. */
@@ -54,7 +57,11 @@ export function createHub(options: HubOptions): { hub: Hub; socket: WsTransport 
     // the version handshake rides the socket's address (a browser can't set a socket's headers)
     const ui = `ui=${encodeURIComponent(UI_HEADER_VALUE)}`;
     return `${options.origin.replace(/^http/, 'ws')}/ws?${token === '' ? ui : `access_token=${encodeURIComponent(token)}&${ui}`}`;
-  }, SOCKET);
+  }, {
+    ...SOCKET,
+    // a socket closed because its hub moved says so (the window reconnects at once, and reloads when it must)
+    ...(options.onMoving === undefined || typeof WebSocket === 'undefined' ? {} : { WebSocket: movingWebSocket(WebSocket, options.onMoving) }),
+  });
   const refused = options.unauthorized;
   const hub = client<HubWebSpec>({
     baseUrl: `${options.origin}/api`,
