@@ -31,6 +31,11 @@ export const SYSTEM_ENV = {
    * Postgres or SQL Server: a store that opens there loads them from it when the system has none of its own.
    */
   storeDrivers: 'FNLOOM_STORE_DRIVERS',
+  /**
+   * `worker`: this process is a worker replica of the system, an extra copy the hub sends only the fns its contract
+   * routes to replicas (`routing: { to: 'replicas' }`). Give each replica its own `FNLOOM_INSTANCE`.
+   */
+  role: 'FNLOOM_SYSTEM_ROLE',
 } as const;
 
 /** The exit code a supervised system exits with to ask the hub for a restart, unless the hub sets another. */
@@ -108,6 +113,8 @@ export const sdkEnv = env({
   [SYSTEM_ENV.storeDrivers]: z.string().min(1).optional(),
   /** Which copy of the system this process is: `main` unless it is one of a fleet. */
   [SYSTEM_ENV.instance]: InstanceName.default(MAIN_INSTANCE),
+  /** `worker`: a worker replica, serving only the fns routed to replicas. */
+  [SYSTEM_ENV.role]: z.enum(['worker']).optional(),
   ...placeFields,
   /** Set by the hub when it starts an installed system: restarting means exiting, and the hub starts it again. */
   [SYSTEM_ENV.supervised]: z.boolean().default(false),

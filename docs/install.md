@@ -232,6 +232,12 @@ another worker. `fnloom worker` options: `--pool`, `--labels`, `--slots` (tasks 
 | `FNLOOM_LOOP_HELD` | 100 | the hub logs (and Admin › Workers lists) each time something held it longer than this many milliseconds |
 | `FNLOOM_VECTOR_THREAD` | `true` | searches by meaning, on the hub's database and in the stores it keeps for systems, run on a thread of their own |
 
+**Extra copies of a system for its heavy calls.** A system whose contract routes a fn to replicas
+(`routing: { to: 'replicas' }`, for stateless heavy work such as rendering) can run extra copies started with
+`FNLOOM_SYSTEM_ROLE=worker` and an instance name of their own (`FNLOOM_INSTANCE=render-2`), here or on another
+machine, paired like any instance. Those calls go to the least busy copy; nothing else is sent to them, and with none
+connected the calls go to the system as before.
+
 The rest (`FNLOOM_WORKER_*`) are in `.env.example`.
 
 ## Use it on your phone

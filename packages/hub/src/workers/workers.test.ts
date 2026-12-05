@@ -20,7 +20,7 @@ import { workersEnv } from './env.ts';
 import { HubTasks, TaskFailed } from './hub-tasks.ts';
 import { LeaseTokens } from './leases.ts';
 import { ensureWorkerToken, workerChannel } from './paths.ts';
-import { RemoteWorkers, tokenHash, workersUpgrade, WORKERS_PATH } from './remote.ts';
+import { readPoolTokenDir, RemoteWorkers, tokenHash, workersUpgrade, WORKERS_PATH } from './remote.ts';
 import { HUB_TASKS, TASK_VERSION, type WorkerTaskDef } from './tasks.ts';
 import { PARKED_EXIT, startWorker, WorkerSettings, type WorkerHandle } from './worker-main.ts';
 
@@ -461,7 +461,17 @@ describe('the pools\' depth for an autoscaler', () => {
     expect(text).toContain('fnloom_worker_queue_depth{pool="cpu"} 3');
     expect(text).toContain('fnloom_worker_oldest_wait_seconds{pool="cpu"} 2.5');
     expect(text).toContain('fnloom_workers_connected{pool="cpu"} 2');
-    expect(text).toContain('fnloom_llm_queue_depth{model="qwen3:32b"} 4');
+    expect(text).toContain('fnloom_llm_queue_depth{model="qwen3:32b",model_label="qwen3_32b"} 4');
+  });
+
+  it('take pool tokens from a folder of one file per pool (a mounted Secret), passing over what isn’t one', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fnloom-pool-tokens-'));
+    writeFileSync(join(dir, 'cpu'), 'a-cpu-pool-token-long-enough-0123456789
+');
+    writeFileSync(join(dir, 'gpu'), 'short');
+    writeFileSync(join(dir, 'Not A Pool'), 'a-token-long-enough-but-badly-named-0123');
+    expect(readPoolTokenDir(dir)).toEqual([{ pool: 'cpu', hash: tokenHash('a-cpu-pool-token-long-enough-0123456789') }]);
+    expect(readPoolTokenDir(join(dir, 'missing'))).toEqual([]);
   });
 });
 
@@ -474,5 +484,29 @@ describe('lease tokens', () => {
     expect(tokens.mint('item-42')).not.toBe(lease);
     expect(new LeaseTokens(Buffer.from('another-secret-for-other-data').toString('base64url')).item(lease)).toBeUndefined();
     expect(tokens.item(`${lease.slice(0, -2)}xx`)).toBeUndefined();
+  });
+});
+
+describe('the local channel through a handover', () => {
+  it('is taken by the new hub once the old one lets it go, and the workers move to it', async () => {
+    const data = mkdtempSync(join(tmpdir(), 'fnloom-workers-'));
+    const channel = workerChannel(data, 4_975 + Math.floor(Math.random() * 4));
+    const old = await hub({ data, channel, boot: 'boot-old' });
+    const w = localWorker(old);
+    await expect.poll(() => old.broker.views().length).toBe(1);
+    // the new hub starts beside it (a standby): the channel is busy, so it waits instead of giving up
+    const { log } = memoryLog();
+    const next = new WorkerBroker({ log, clock: Date.now, token: ensureWorkerToken(data), version: TASK_VERSION, grace: 300 });
+    const stop = new AbortController();
+    cleanups.push(async () => { stop.abort(); await next.close(); });
+    let waited = false;
+    const taken = next.listenWhenFree(channel, { every: 100, signal: stop.signal, waiting: () => { waited = true; } });
+    await expect.poll(() => waited).toBe(true);
+    expect(next.listening).toBe(false);
+    // the switch: the old hub exits, the new one takes the channel, and the worker reconnects to it
+    await old.stop();
+    expect(await taken).toBe(true);
+    await expect.poll(() => next.views().length, { timeout: 5_000 }).toBe(1);
+    expect(w.handle.welcomed).toBe(true);
   });
 });

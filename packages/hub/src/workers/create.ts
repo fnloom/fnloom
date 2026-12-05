@@ -25,10 +25,12 @@ import { DEAD_QUEUE, HubTasks, WORKER_QUEUE } from './hub-tasks.ts';
 import type { WorkersServices } from './index.ts';
 import { LeaseTokens, leaseSecret } from './leases.ts';
 import { ensureWorkerToken, poolFile, workerChannel } from './paths.ts';
-import { parsePoolTokens, RemoteWorkers, workersUpgrade, WORKERS_PATH } from './remote.ts';
+import { parsePoolTokens, readPoolTokenDir, RemoteWorkers, workersUpgrade, WORKERS_PATH } from './remote.ts';
 
 /** How often the admin's switch is read again (another hub on the same data may have changed it). */
 export const WORKERS_OPTION_EVERY = 5_000;
+/** How often the pool tokens folder is read again. */
+const TOKEN_DIR_EVERY = 30_000;
 /** How long a hub that just started waits for its workers to come back before it runs their work itself. */
 const STARTUP_WAIT = 5_000;
 /** The routes an autoscaler reads the pools' depth on. */
@@ -59,11 +61,13 @@ export function poolMetrics(pools: readonly WorkerPoolView[], models: Readonly<R
     for (const [labels, value] of rows) lines.push(`${name}{${labels}} ${String(value)}`);
   };
   const label = (key: string, value: string): string => `${key}="${value.replace(/["\\\n]/g, '_')}"`;
+  // a model id as a Kubernetes selector can match it: letters, digits, `_`, `.` and `-`, at most 63
+  const selectable = (value: string): string => value.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 63);
   gauge('fnloom_worker_queue_depth', 'Tasks waiting in a worker pool\'s queue.', pools.map((pool) => [label('pool', pool.name), pool.queued]));
   gauge('fnloom_worker_oldest_wait_seconds', 'How long the oldest waiting task of a pool has waited.', pools.map((pool) => [label('pool', pool.name), pool.oldestWaitMs / 1_000]));
   gauge('fnloom_worker_in_flight', 'Tasks of a pool leased now.', pools.map((pool) => [label('pool', pool.name), pool.inFlight]));
   gauge('fnloom_workers_connected', 'Workers connected for a pool.', pools.map((pool) => [label('pool', pool.name), pool.workers]));
-  gauge('fnloom_llm_queue_depth', 'Model calls waiting, per model.', Object.entries(models).map(([model, depth]) => [label('model', model), depth]));
+  gauge('fnloom_llm_queue_depth', 'Model calls waiting, per model.', Object.entries(models).map(([model, depth]) => [`${label('model', model)},${label('model_label', selectable(model))}`, depth]));
   return `${lines.join('\n')}\n`;
 }
 
@@ -76,8 +80,17 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
   // content on this machine's disk can be handed to a local worker as a path (under the permission model it may read it)
   const contentDir = settings.resourcesEnv.FNLOOM_CONTENT_AT === 'files' ? resolve(settings.hubEnv.FNLOOM_FILES_DIR, 'content') : undefined;
   let leases: LeaseTokens | undefined;
+  // pool tokens: from the setting, and from a folder of one file per pool, read again now and then (rotated Secrets)
+  const fromSetting = parsePoolTokens(tuning.FNLOOM_WORKER_POOL_TOKENS);
+  let fromDir: { at: number; tokens: ReturnType<typeof readPoolTokenDir> } = { at: 0, tokens: [] };
+  const poolTokens = (): ReadonlyArray<{ readonly pool: string; readonly hash: string }> => {
+    const dir = tuning.FNLOOM_WORKER_POOL_TOKENS_DIR;
+    if (dir === undefined) return fromSetting;
+    if (Date.now() - fromDir.at > TOKEN_DIR_EVERY) fromDir = { at: Date.now(), tokens: readPoolTokenDir(dir) };
+    return [...fromSetting, ...fromDir.tokens];
+  };
   const remote = new RemoteWorkers({
-    store: hub.store, clock: () => hub.clock(), log, poolTokens: parsePoolTokens(tuning.FNLOOM_WORKER_POOL_TOKENS), hubUrl: settings.hubEnv.FNLOOM_URL,
+    store: hub.store, clock: () => hub.clock(), log, poolTokens, hubUrl: settings.hubEnv.FNLOOM_URL,
     broker: () => broker,
   });
   let tasks: HubTasks | undefined;
@@ -121,7 +134,8 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
     apply();
   };
   const pools = async (): Promise<WorkerPoolView[]> => {
-    const names = new Set<string>([CPU_POOL, ...(setting.value.paused ?? []), ...(broker?.views().flatMap((one) => one.pools) ?? [])]);
+    // every pool the hub knows, at zero when idle, so an autoscaler always has a number
+    const names = new Set<string>([CPU_POOL, ...(setting.value.paused ?? []), ...poolTokens().map((one) => one.pool), ...(broker?.views().flatMap((one) => one.pools) ?? [])]);
     return Promise.all([...names].sort().map(async (name) => {
       const depth = await hubTasks.depth(name);
       const slots = broker?.slots(name) ?? { total: 0, used: 0 };
@@ -179,6 +193,8 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
   };
   /** Model calls waiting per model (the `model:` tag on the model-call queue), for model-server pools. */
   const modelDepth = (): Promise<Readonly<Record<string, number>>> => Promise.resolve({});
+  /** Ends the wait for the local channel when the hub stops. */
+  const listening = new AbortController();
   let stopCancels: (() => void) | undefined;
   let stopFollowing: (() => void) | undefined;
   const services: WorkersServices = {
@@ -218,13 +234,14 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
           stopFollowing = followSetting(load, WORKERS_OPTION_EVERY, (error) => { log.warn('workers.setting.read.failed', {}, error); });
           if (broker !== undefined) {
             const channel = workerChannel(data, settings.hubEnv.FNLOOM_PORT);
-            try {
-              await broker.listen(channel);
-              log.info('workers.listening', { channel, local: tuning.FNLOOM_WORKERS_LOCAL, enabled: setting.value.enabled, remote: tuning.FNLOOM_WORKERS_REMOTE });
-            } catch (error) {
-              // another hub on this data and port has the channel (tests that share a folder): work runs in the hub
-              log.warn('workers.channel.failed', { channel, error: error instanceof Error ? error.message : String(error) });
-            }
+            // another hub on this data and port has the channel (the old hub of an update's handover, until it exits):
+            // this one takes it as soon as it is let go, and the workers reconnect to it; meanwhile work runs in the hub
+            void broker.listenWhenFree(channel, {
+              signal: listening.signal,
+              waiting: (error) => { log.warn('workers.channel.waiting', { channel, error: error instanceof Error ? error.message : String(error) }); },
+            }).then((listened) => {
+              if (listened) log.info('workers.listening', { channel, local: tuning.FNLOOM_WORKERS_LOCAL, enabled: setting.value.enabled, remote: tuning.FNLOOM_WORKERS_REMOTE });
+            }, (error: unknown) => { log.warn('workers.channel.failed', { channel, error: error instanceof Error ? error.message : String(error) }); });
           }
           // big content is hashed on a worker
           hub.api.content.useHasher?.((bytes) => services.hash(bytes));
@@ -236,6 +253,7 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
         },
         pre: () => { hubTasks.hold(); stopCancels?.(); stopFollowing?.(); return Promise.resolve(); },
         post: async () => {
+          listening.abort();
           // the workers go first: what they run goes back on the queue (no attempt spent) and they keep running it, so
           // the next hub takes it over; then the queue stops
           await broker?.close();

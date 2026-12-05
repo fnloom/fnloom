@@ -20,10 +20,11 @@ beforeEach(async () => {
 });
 afterEach(() => rig.stop());
 
-/** A paired, connected instance of the vectors system serving one root under its own name. */
-async function instance(name: InstanceName): Promise<FakeSystem> {
+/** A paired, connected instance of the vectors system serving one root under its own name (a worker replica with `role`). */
+async function instance(name: InstanceName, role?: 'worker'): Promise<FakeSystem> {
   const system = new FakeSystem(rig.app, 'vectors', manifest);
   system.instance = name;
+  system.role = role;
   system.behaviour.roots = [root(name)];
   await pairDirectly(rig, system);
   await system.start();
@@ -142,6 +143,26 @@ describe('many instances of one system', () => {
 });
 
 describe('routing a call to an instance', () => {
+  it('sends fns routed to replicas to the least busy worker replica, and never sends anything else to one', async () => {
+    await instance(LAPTOP);
+    const one = InstanceName.parse('worker-1');
+    const two = InstanceName.parse('worker-2');
+    // no replica yet: as `any`
+    expect(await rig.router.route({ system: FS, args: {}, routing: { to: 'replicas' } })).toEqual({ instance: { system: FS, instance: 'laptop' } });
+    await instance(one, 'worker');
+    await instance(two, 'worker');
+    expect(rig.router.connected(FS)).toEqual(['laptop']);
+    expect(rig.router.replicas(FS)).toEqual(['worker-1', 'worker-2']);
+    // an ordinary call has one choice still: the replicas don't count
+    expect(await rig.router.route({ system: FS, args: {} })).toEqual({ instance: { system: FS, instance: 'laptop' } });
+    const picked = [];
+    for (let i = 0; i < 4; i += 1) picked.push(await rig.router.route({ system: FS, args: {}, routing: { to: 'replicas' } }));
+    expect(picked.map((one) => ('instance' in one ? one.instance.instance : 'refused'))).toEqual(['worker-1', 'worker-2', 'worker-1', 'worker-2']);
+    rig.router.settled({ system: FS, instance: two });
+    rig.router.settled({ system: FS, instance: two });
+    expect(await rig.router.route({ system: FS, args: {}, routing: { to: 'replicas' } })).toEqual({ instance: { system: FS, instance: 'worker-2' } });
+  });
+
   it('needs no choice with one connected instance, and uses the default (or main) with none', async () => {
     expect(await rig.router.route({ system: FS, args: {} })).toEqual({ instance: { system: FS, instance: 'main' } });
     await instance(LAPTOP);

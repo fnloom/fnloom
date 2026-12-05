@@ -267,7 +267,7 @@ export class LinkHandshake {
     const session: LinkSession = { ...ref, boot: hello.boot };
     // where its store lives, kept for the connection before it can ask to open one
     const store = await this.#options.stores?.welcome(record);
-    links.establish(conn, session);
+    links.establish(conn, session, hello.role);
     this.#options.gate?.linked(conn);
     const protocol = agreedProtocol(hello);
     await instances.sync(ref, {

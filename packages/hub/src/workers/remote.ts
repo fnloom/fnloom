@@ -13,7 +13,9 @@
  * read the inputs its leases name: nothing else of the hub (no runs, chats, store, config or secrets).
  */
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
+import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import type { Logger } from '@ayepi/log';
 import {
@@ -54,6 +56,27 @@ export function parsePoolTokens(setting: string): Array<{ readonly pool: string;
   return out;
 }
 
+/**
+ * Pool tokens from a folder (`FNLOOM_WORKER_POOL_TOKENS_DIR`): one file per pool, named by the pool, holding its
+ * token (a mounted Secret with a key per pool). Files that aren't a pool name, or hold a token under 32 characters,
+ * are passed over.
+ */
+export function readPoolTokenDir(dir: string): Array<{ readonly pool: string; readonly hash: string }> {
+  const out: Array<{ pool: string; hash: string }> = [];
+  let names: string[];
+  try { names = readdirSync(dir); } catch { return out; }
+  for (const name of names) {
+    if (!/^[a-z0-9][a-z0-9.-]{0,63}$/.test(name)) continue;
+    try {
+      const token = readFileSync(join(dir, name), 'utf8').trim();
+      if (token.length >= 32) out.push({ pool: name, hash: tokenHash(token) });
+    } catch {
+      // a folder, or a file being replaced: passed over until the next read
+    }
+  }
+  return out;
+}
+
 /** Whether two hex hashes are the same, in constant time. */
 function sameHash(a: string, b: string): boolean {
   const x = Buffer.from(a, 'hex');
@@ -67,7 +90,7 @@ export interface RemoteWorkersOptions {
   readonly clock: () => number;
   readonly log: Pick<Logger, 'info' | 'warn'>;
   /** Pool tokens the hub was started with. */
-  readonly poolTokens: ReadonlyArray<{ readonly pool: string; readonly hash: string }>;
+  readonly poolTokens: ReadonlyArray<{ readonly pool: string; readonly hash: string }> | (() => ReadonlyArray<{ readonly pool: string; readonly hash: string }>);
   /** The hub's public address, for the command a join token comes with. */
   readonly hubUrl: string;
   /** The broker, to let go of revoked workers (set once it exists). */
@@ -93,6 +116,12 @@ export class RemoteWorkers implements RemoteGate {
     await this.#o.store.table('hubOptions').put({ key: WORKER_REMOTES_OPTION, value, setBy: by, updatedAt: this.#o.clock() });
   }
 
+  /** The pool tokens the hub was started with (or reads from its tokens folder). */
+  #poolTokens(): ReadonlyArray<{ readonly pool: string; readonly hash: string }> {
+    const tokens = this.#o.poolTokens;
+    return typeof tokens === 'function' ? tokens() : tokens;
+  }
+
   seen(identity: string): void {
     this.#seen.set(identity, this.#o.clock());
   }
@@ -115,7 +144,7 @@ export class RemoteWorkers implements RemoteGate {
     }
     const hash = tokenHash(auth.token);
     // a pool token the hub was started with
-    const pool = this.#o.poolTokens.find((one) => sameHash(one.hash, hash));
+    const pool = this.#poolTokens().find((one) => sameHash(one.hash, hash));
     if (pool !== undefined) return { identity: `pool:${pool.pool}`, name: worker.id, pools: [pool.pool], labels: [] };
     const token = remotes.tokens.find((one) => sameHash(one.hash, hash));
     if (token === undefined || token.revokedAt !== undefined) return { refused: 'this join token is not known to the hub, or was revoked' };
@@ -186,7 +215,7 @@ export class RemoteWorkers implements RemoteGate {
   /** The tokens and joined workers, as the Workers page shows them. */
   async views(connected: ReadonlySet<string>): Promise<{ tokens: WorkerTokenView[]; workers: JoinedWorkerView[] }> {
     const remotes = await this.#load();
-    const settings: WorkerTokenView[] = this.#o.poolTokens.map((one) => ({
+    const settings: WorkerTokenView[] = this.#poolTokens().map((one) => ({
       id: WorkerTokenId.parse(`wjt_settings-${one.pool}`), name: `${one.pool} pool (FNLOOM_WORKER_POOL_TOKENS)`, pool: one.pool, labels: [], reusable: true,
       createdBy: HUB_STANDIN, createdAt: 0, fromSettings: true,
     }));

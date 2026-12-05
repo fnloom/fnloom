@@ -98,6 +98,12 @@ export const Hello = z.object({
   pairingToken: z.string().optional(),
   /** An auto-pair secret: re-pairs this instance with the new key once the challenge is signed. */
   autoPair: AutoPairProof.optional(),
+  /**
+   * `worker`: a worker replica of the system (`FNLOOM_SYSTEM_ROLE=worker`), an extra copy that serves only the fns its
+   * contract routes to replicas (`routing: { to: 'replicas' }`), so heavy calls spread over several processes or
+   * machines. The hub sends it nothing else. Absent: an ordinary instance.
+   */
+  role: z.enum(['worker']).optional(),
 });
 export type Hello = z.infer<typeof Hello>;
 

@@ -250,6 +250,36 @@ export class WorkerBroker {
     this.#o = options;
   }
 
+  /**
+   * Listen for local workers at `path`, taking it over once another hub on the same data and port lets it go: during
+   * an update's handover the old hub holds the channel until it exits, and the new one (waiting as a standby) takes it
+   * then, so the workers, which reconnect to the same channel, move to it. Resolves once listening (true), or when
+   * `stop` aborts the wait (false). `waiting` is told once while it waits.
+   */
+  async listenWhenFree(path: string, options: { readonly every?: number; readonly signal?: AbortSignal; readonly waiting?: (error: unknown) => void } = {}): Promise<boolean> {
+    let told = false;
+    for (;;) {
+      if (options.signal?.aborted === true || this.#closing) return false;
+      try {
+        await this.listen(path);
+        return true;
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && (error.code === 'EADDRINUSE' || error.code === 'EACCES'))) throw error;
+        if (!told) { told = true; options.waiting?.(error); }
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, options.every ?? 1_000);
+          timer.unref();
+          options.signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+        });
+      }
+    }
+  }
+
+  /** Whether it is listening for local workers now. */
+  get listening(): boolean {
+    return this.#server !== undefined;
+  }
+
   /** Listen for local workers at `path`; a stale socket file left by a hub that crashed is removed first. */
   async listen(path: string): Promise<void> {
     const server = createServer((socket) => { this.#acceptLocal(socket); });

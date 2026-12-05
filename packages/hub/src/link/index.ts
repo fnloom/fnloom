@@ -30,6 +30,8 @@ export interface SystemConnection {
   readonly peer: Peer<SystemLinkSpec>;
   /** Aborts when the connection closes. */
   readonly signal: AbortSignal;
+  /** `worker`: a worker replica, which serves only the fns routed to replicas. */
+  readonly role?: 'worker' | undefined;
 }
 
 /** An instance connected or went away. */
