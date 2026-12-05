@@ -64,6 +64,9 @@ async function save(app: SignInAppView): Promise<void> {
   toasts.ok(`${app.label} signs in with this hub’s own app`);
 }
 
+/** An example server address for a self-hosted provider. */
+const placeholderOf = (app: { readonly provider: string }): string => `https://${app.provider}.example.com`;
+
 const people = (count: number): string => `${String(count)} ${count === 1 ? 'person' : 'people'}`;
 </script>
 
@@ -107,7 +110,7 @@ const people = (count: number): string => `${String(count)} ${count === 1 ? 'per
               data-testid="sign-in-app-secret" @update:model-value="setForm(app, 'clientSecret', $event)"
             />
             <UiInput
-              v-if="selfHosted(app)" :model-value="formOf(app).baseUrl" type="url" label="Server address (self-hosted only)" :placeholder="`https://${app.provider}.example.com`"
+              v-if="selfHosted(app)" :model-value="formOf(app).baseUrl" type="url" label="Server address (self-hosted only)" :placeholder="placeholderOf(app)"
               data-testid="sign-in-app-server" @update:model-value="setForm(app, 'baseUrl', $event)"
             />
           </div>
