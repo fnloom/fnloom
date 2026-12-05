@@ -8,10 +8,10 @@
  * `restart`, each process is supervised: restarted when it crashes or stops answering, with why in the crash log.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { networkInterfaces } from 'node:os';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { InstanceName, SystemName, type Json, type SystemView } from '@fnloom/core';
 import { Type } from '@aeye/gin';
@@ -283,12 +283,11 @@ export function stripsTypes(versions: { readonly node: string } = process.versio
  * inputs handed to it by path), write only `writes` (a remote worker: its home, with its key), and start no processes
  * or threads.
  *
- * fnloom's folder is granted entry by entry, leaving out its hidden ones (`.env`, `.git`, a `.harness` data folder)
- * and the folders in `hide` (a data folder kept inside it), so a worker never reads the hub's settings, database or
- * secrets. That is the boundary: everything else under fnloom's folder is code a worker may read.
+ * That is the boundary: fnloom's folder is granted whole (Node resolves its code from all over it), so a `.env` or a
+ * data folder kept inside it is readable by a worker too. An installed fnloom keeps its data in `~/.fnloom`, outside it.
  */
-export function workerSandbox(root: string, extraReads: readonly string[], writes: readonly string[] = [], hide: readonly string[] = []): string[] {
-  const reads = new Set<string>([...codeGrants(resolve(root), hide.map((path) => resolve(path))), ...extraReads.map((path) => resolve(path)), ...writes.map((path) => resolve(path))]);
+export function workerSandbox(root: string, extraReads: readonly string[], writes: readonly string[] = []): string[] {
+  const reads = new Set<string>([resolve(root), ...extraReads.map((path) => resolve(path)), ...writes.map((path) => resolve(path))]);
   // packages linked from elsewhere (workspaces, a checkout whose node_modules are links): their real folders
   const modules = join(root, 'node_modules');
   for (const name of safeList(modules)) {
@@ -300,22 +299,6 @@ export function workerSandbox(root: string, extraReads: readonly string[], write
     }
   }
   return ['--permission', ...[...reads].map((path) => `--allow-fs-read=${path}`), ...writes.map((path) => `--allow-fs-write=${resolve(path)}`)];
-}
-
-/** The entries of `dir` a worker may read: all but the hidden ones and `hide`; a folder holding one of `hide` is opened up. */
-function codeGrants(dir: string, hide: readonly string[]): string[] {
-  const grants: string[] = [];
-  for (const name of safeList(dir)) {
-    const path = join(dir, name);
-    if (hide.includes(path)) continue;
-    const holds = hide.some((one) => one.startsWith(`${path}${sep}`));
-    if (holds && safeIsDir(path)) grants.push(...codeGrants(path, hide)); else grants.push(path);
-  }
-  return grants;
-}
-
-function safeIsDir(path: string): boolean {
-  try { return statSync(path).isDirectory(); } catch { return false; }
 }
 
 function safeList(dir: string): string[] {
@@ -487,7 +470,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
         const content = poolSwitch(data).contentDir ?? resolve(options.hubEnv?.['FNLOOM_FILES_DIR'] ?? join(data, 'files'), 'content');
         const started = { ...env, FNLOOM_WORKER_CONTENT: content };
         if (runtime !== undefined) return runComponent('worker', [...runtime.args, 'worker'], { cwd: options.hubCwd ?? ROOT, env: { ...runtime.env, ...started }, output, node: runtime.node, bare: true });
-        if (sandboxed) return runComponent('worker', [...workerSandbox(ROOT, [join(data, 'workers'), content], [], [data]), entry, 'worker'], { cwd: options.hubCwd ?? ROOT, env: started, output, bare: true });
+        if (sandboxed) return runComponent('worker', [...workerSandbox(ROOT, [join(data, 'workers'), content]), entry, 'worker'], { cwd: options.hubCwd ?? ROOT, env: started, output, bare: true });
         return runComponent('worker', own, { cwd: options.hubCwd ?? ROOT, env: started, output, bare: true });
       }, {
         delay: options.restart?.delay ?? 1_000, crashLog, recent: () => recent.get('worker') ?? [],

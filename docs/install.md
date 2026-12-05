@@ -186,9 +186,9 @@ machine with 4 cores or fewer. If no worker answers, the hub does the work itsel
   isn't run twice. If the launcher itself goes away, however it went, its workers end too.
 - **Limited access.** Each worker runs under Node's permission model (with Node 22.18 or later): it can read fnloom's
   own code and the files of the tasks it is given, write nothing, and start no programs. A hostile file people add
-  can crash a worker, never the hub. Admin › Workers marks them "Limited access". fnloom's folder is granted entry by
-  entry, without its hidden entries (`.env`, `.git`, a `.harness` data folder) or a data folder kept inside it:
-  everything else in it is code a worker may read, so keep nothing secret there. A content path is checked by its real
+  can crash a worker, never the hub. Admin › Workers marks them "Limited access". That is the boundary: fnloom's
+  folder is readable whole, so keep secrets and the data folder out of it (an installed fnloom keeps its data in
+  `~/.fnloom`; a source checkout's `.env` and `.harness` folder sit inside it). A content path is checked by its real
   path, so a link inside the content folder can't lead a worker out of it.
 - **Full access, said.** A worker started on an older Node, in watch mode, on a pinned runtime, or with
   `FNLOOM_WORKER_SANDBOX=off` runs without the permission model: the launcher says so as it starts them

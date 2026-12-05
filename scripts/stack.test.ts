@@ -4,7 +4,7 @@
  * And the fs root `fnloom start` sets up is named after the folder it serves.
  */
 import type { ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, parse, resolve, sep } from 'node:path';
 import { InstanceName, SystemName } from '@fnloom/core';
@@ -59,15 +59,10 @@ describe('the local workers the stack keeps', () => {
 
   it('runs a worker under the permission model: fnloom’s code, its token’s folder and the content folder to read, nothing to write', () => {
     const root = mkdtempSync(join(tmpdir(), 'fnloom-root-'));
-    for (const dir of ['packages', 'node_modules', '.git', '.harness', join('local', 'data'), join('local', 'tools')]) mkdirSync(join(root, dir), { recursive: true });
-    for (const file of ['package.json', '.env']) writeFileSync(join(root, file), '');
-    const flags = workerSandbox(root, [join(root, 'local', 'data', 'workers'), join(root, 'local', 'data', 'files', 'content')], [], [join(root, 'local', 'data')]);
+    const flags = workerSandbox(root, [join(root, 'data', 'workers'), join(root, 'data', 'files', 'content')]);
     expect(flags[0]).toBe('--permission');
-    // fnloom's code, entry by entry: never its folder whole, its hidden entries (.env, .git, a .harness data folder), or a data folder inside it
-    expect(flags).not.toContain(`--allow-fs-read=${resolve(root)}`);
-    for (const entry of ['packages', 'node_modules', 'package.json', join('local', 'tools')]) expect(flags).toContain(`--allow-fs-read=${resolve(root, entry)}`);
-    for (const entry of ['.env', '.git', '.harness', 'local', join('local', 'data')]) expect(flags).not.toContain(`--allow-fs-read=${resolve(root, entry)}`);
-    expect(flags).toContain(`--allow-fs-read=${resolve(root, 'local', 'data', 'files', 'content')}`);
+    expect(flags).toContain(`--allow-fs-read=${resolve(root)}`);
+    expect(flags).toContain(`--allow-fs-read=${resolve(root, 'data', 'files', 'content')}`);
     expect(flags.some((flag) => flag.startsWith('--allow-fs-write') || flag.startsWith('--allow-child-process') || flag.startsWith('--allow-worker'))).toBe(false);
     expect(workerSandbox(root, [], [join(root, 'home')])).toContain(`--allow-fs-write=${resolve(root, 'home')}`);
     expect(stripsTypes({ node: '22.20.0' }, {})).toBe(true);
