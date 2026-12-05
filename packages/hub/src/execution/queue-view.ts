@@ -143,6 +143,29 @@ export class QueueView {
     return byId(await this.#countBy(MODEL_TAG), MODEL_TAG);
   }
 
+  /**
+   * Model calls running now (leased) per model: what a model server is busy with, beside the waiting ones, so a
+   * model-server pool can scale on demand. Reads up to `limit` leased items.
+   */
+  async inFlightByModel(limit = 2_000): Promise<Record<string, number>> {
+    const queue = this.#queue;
+    if (queue.list === undefined) return {};
+    const out: Record<string, number> = {};
+    let after: string | undefined;
+    let read = 0;
+    while (read < limit) {
+      const page = await queue.list({ leased: true, limit: Math.min(500, limit - read), ...(after === undefined ? {} : { after }) });
+      for (const item of page) {
+        const tag = item.tags.find((one) => one.startsWith(MODEL_TAG));
+        if (tag !== undefined) out[tag.slice(MODEL_TAG.length)] = (out[tag.slice(MODEL_TAG.length)] ?? 0) + 1;
+      }
+      read += page.length;
+      if (page.length < 500) break;
+      after = page.at(-1)?.id;
+    }
+    return out;
+  }
+
   /** Items per chat. */
   async bySession(): Promise<Record<string, number>> {
     return byId(await this.#countBy('session:'), 'session:');

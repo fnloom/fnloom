@@ -184,6 +184,8 @@ export interface ModelPoolService {
    * queue that can't count by tag.
    */
   queueDepth(): Promise<Record<string, number>>;
+  /** Of those, the calls running now (leased), per model id: what model servers are busy with. */
+  inFlight(): Promise<Record<string, number>>;
 }
 
 /** Every model pool of the providers the hub AI has now. */

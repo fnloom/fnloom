@@ -164,9 +164,10 @@ describe('a chat\'s queued runs', () => {
     await r.session();
     const turn = await r.turn({ session: SESSION });
     // while the model answers, its call is on the queue (leased): what the queue says of it then
-    const seen: { depth?: Record<string, number>; tags?: readonly string[] | undefined } = {};
+    const seen: { depth?: Record<string, number>; running?: Record<string, number>; tags?: readonly string[] | undefined } = {};
     r.provider.script(async () => {
       seen.depth = await r.module.pools.queueDepth();
+      seen.running = await r.module.pools.inFlight();
       seen.tags = (await tagsOn(r.work.queue)).find((tags) => tags.includes('type:llm'));
       return says('Done.');
     });
@@ -175,6 +176,7 @@ describe('a chat\'s queued runs', () => {
     });
     expect(await r.module.runs.wait(run)).toMatchObject({ status: 'done' });
     expect(seen.depth).toEqual({ 'test-model': 1 });
+    expect(seen.running).toEqual({ 'test-model': 1 });
     expect(seen.tags).toContain('model:test-model');
     expect(seen.tags).toContain(`run:${run}`);
     await until(async () => Object.keys(await r.module.pools.queueDepth()).length === 0, 'the answered call off the queue');

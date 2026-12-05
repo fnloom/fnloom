@@ -480,7 +480,8 @@ describe('worker tasks, more', () => {
 
 describe('the pools\' depth for an autoscaler', () => {
   it('reads as Prometheus gauges per pool and per model', () => {
-    const text = poolMetrics([{ name: 'cpu', queued: 3, oldestWaitMs: 2_500, inFlight: 1, workers: 2, slots: 2, used: 1, paused: false }], { 'qwen3:32b': 4 });
+    const text = poolMetrics([{ name: 'cpu', queued: 3, oldestWaitMs: 2_500, inFlight: 1, workers: 2, slots: 2, used: 1, paused: false }], { 'qwen3:32b': 4 }, { 'qwen3:32b': 1 });
+    expect(text).toContain('fnloom_llm_in_flight{model="qwen3:32b",model_label="qwen3_32b"} 1');
     expect(text).toContain('fnloom_worker_queue_depth{pool="cpu"} 3');
     expect(text).toContain('fnloom_worker_oldest_wait_seconds{pool="cpu"} 2.5');
     expect(text).toContain('fnloom_workers_connected{pool="cpu"} 2');

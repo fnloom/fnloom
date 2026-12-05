@@ -55,7 +55,7 @@ export function writePoolFile(data: string, value: { readonly enabled: boolean; 
 }
 
 /** Prometheus text for the pools' queues (and the model-call queue per model, when given). */
-export function poolMetrics(pools: readonly WorkerPoolView[], models: Readonly<Record<string, number>> = {}): string {
+export function poolMetrics(pools: readonly WorkerPoolView[], models: Readonly<Record<string, number>> = {}, running: Readonly<Record<string, number>> = {}): string {
   const lines: string[] = [];
   const gauge = (name: string, help: string, rows: ReadonlyArray<readonly [string, number]>): void => {
     lines.push(`# HELP ${name} ${help}`, `# TYPE ${name} gauge`);
@@ -68,7 +68,10 @@ export function poolMetrics(pools: readonly WorkerPoolView[], models: Readonly<R
   gauge('fnloom_worker_oldest_wait_seconds', 'How long the oldest waiting task of a pool has waited.', pools.map((pool) => [label('pool', pool.name), pool.oldestWaitMs / 1_000]));
   gauge('fnloom_worker_in_flight', 'Tasks of a pool leased now.', pools.map((pool) => [label('pool', pool.name), pool.inFlight]));
   gauge('fnloom_workers_connected', 'Workers connected for a pool.', pools.map((pool) => [label('pool', pool.name), pool.workers]));
-  gauge('fnloom_llm_queue_depth', 'Model calls waiting, per model.', Object.entries(models).map(([model, depth]) => [`${label('model', model)},${label('model_label', selectable(model))}`, depth]));
+  const byModel = (counts: Readonly<Record<string, number>>): Array<readonly [string, number]> => Object.entries(counts).map(([model, count]) => [`${label('model', model)},${label('model_label', selectable(model))}`, count]);
+  gauge('fnloom_llm_queue_depth', 'Model calls waiting or running, per model.', byModel(models));
+  // every model with calls, at zero when none runs, so an autoscaler always has a number
+  gauge('fnloom_llm_in_flight', 'Model calls running now, per model.', byModel(Object.fromEntries(Object.keys({ ...models, ...running }).map((model) => [model, running[model] ?? 0]))));
   return `${lines.join('\n')}\n`;
 }
 
@@ -193,7 +196,8 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
       const all = await pools();
       if (path === METRICS_PATH) {
         const models = await modelDepth().catch(() => ({}));
-        res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4', 'cache-control': 'no-store' }).end(poolMetrics(all, models));
+        const running = await hub.execution.pools.inFlight().catch(() => ({}));
+        res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4', 'cache-control': 'no-store' }).end(poolMetrics(all, models, running));
         return true;
       }
       const name = new URL(req.url ?? '/', 'http://hub').searchParams.get('pool') ?? CPU_POOL;

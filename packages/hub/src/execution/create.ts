@@ -208,7 +208,7 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
   return {
     runs, agents, llm, limits, ledger, policies, handlers, hubFns, providers, compaction: agents.compaction,
     queueView,
-    pools: { list: () => pools.list(), queueDepth: () => queueView.byModel() },
+    pools: { list: () => pools.list(), queueDepth: () => queueView.byModel(), inFlight: () => queueView.inFlightByModel() },
     linkHandlers: executionLinkHandlers({ ...input, runs, gateway: llm, handlers }),
     async start() {
       // the index's embedders hear that the hub AI now has a system's provider (they wait for it before embedding)
