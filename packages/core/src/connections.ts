@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import { ShareRule } from './access.ts';
-import { ConnectProvider, ProviderConnect } from './connect-providers.ts';
+import { ConnectProvider, ProviderConnect, ProviderToken } from './connect-providers.ts';
 import { GinTypeDef } from './gin.ts';
 import { PickOption } from './pickers.ts';
 import { ActorId, ConnectionId, InstanceName, Json, LocalName, QualifiedName, SecretId, SYSTEM_NAME_PATTERN, SystemName, Timestamp } from './primitives.ts';
@@ -174,6 +174,14 @@ export const ConnectResult = z.union([
   z.object({ problem: z.string() }),
 ]);
 export type ConnectResult = z.infer<typeof ConnectResult>;
+
+/**
+ * Hub → system: a sign-in the hub made (`flow: 'provider'`) for this person, with a fresh token: answer the account as
+ * the page should show it, with the values its settings pickers offer (the account's calendars). Asked right after the
+ * sign-in, and again when a page opens with none.
+ */
+export const ConnectAccountRequest = z.object({ connection: ConnectionId, owner: ActorId, token: ProviderToken });
+export type ConnectAccountRequest = z.infer<typeof ConnectAccountRequest>;
 
 /** System → hub: refreshed credentials for a connection (`connectionUpdate`), or that it can't be refreshed. */
 export const ConnectionUpdate = z.object({

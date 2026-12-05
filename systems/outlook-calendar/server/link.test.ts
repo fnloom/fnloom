@@ -17,6 +17,7 @@ import { outlookEnv } from './env.ts';
 import { FAKE_CLIENT, FAKE_ENDPOINTS, FAKE_OWNER, FakeGraph, HOLIDAYS, MAIN, WORK } from './fake.ts';
 import { FetchGraphApi, GraphProblem } from './graph.ts';
 import { createOutlookImpl } from './impl.ts';
+import { CalendarConnector } from './connector.ts';
 import { instantIn, isoIn } from './zones.ts';
 
 const packageManifest = SystemPackageManifest.parse(JSON.parse(readFileSync(new URL('../system.json', import.meta.url), 'utf8')));
@@ -37,6 +38,7 @@ describe('outlook-calendar over the link', () => {
   let hub: FakeHub;
   let graph: FakeGraph;
   let waits: number[];
+  let api: FetchGraphApi;
   let connection: RunConnection | undefined;
 
   /** Run a fn as the hub does: with the person's connection, when there is one, in their time zone. */
@@ -48,15 +50,19 @@ describe('outlook-calendar over the link', () => {
   /** The calendarView requests Graph got. */
   const views = () => graph.requests.filter((request) => request.path.endsWith('/calendarView'));
 
-  /** Connect the fake account the way the hub's flow does, and keep the connection runs act as. */
+  /**
+   * A connection made before the hub signed people in itself (the system's own flow with the admin's Entra app, still
+   * in its config): the system refreshes its tokens and hands them back.
+   */
   async function connect(settings: Json = {}): Promise<RunConnection> {
     const id = mintId('connection');
-    const started = await hub.connectStart({ connection: id, owner: TEST_USER.id, redirect: REDIRECT, state: 'signed-state' });
+    const connector = new CalendarConnector(api, () => NOW);
+    const started = connector.start(CONFIG, { connection: id, owner: TEST_USER.id, redirect: REDIRECT, state: 'signed-state' });
     const url = new URL(started.url);
     expect(url.origin + url.pathname).toBe(`${FAKE_ENDPOINTS.login}/common/oauth2/v2.0/authorize`);
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ client_id: CONFIG.clientId, redirect_uri: REDIRECT, response_type: 'code', response_mode: 'query', state: 'signed-state' });
     expect(url.searchParams.get('scope')?.split(' ')).toEqual(['offline_access', 'https://graph.microsoft.com/Calendars.ReadWrite']);
-    const result = await hub.connectFinish({ connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { params: { code: 'good-code', state: 'signed-state', session_state: 'x' } } });
+    const result = await connector.finish(CONFIG, { connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { params: { code: 'good-code', state: 'signed-state', session_state: 'x' } } });
     if (!('credentials' in result)) { throw new Error(result.problem); }
     const main = { value: 'primary', label: 'Calendar', hint: 'Main', icon: 'calendar' };
     const work = { value: WORK, label: 'Work', icon: 'calendar' };
@@ -73,7 +79,7 @@ describe('outlook-calendar over the link', () => {
     graph = new FakeGraph();
     waits = [];
     connection = undefined;
-    const api = new FetchGraphApi({ fetch: graph.fetch, endpoints: FAKE_ENDPOINTS, timeout: 5_000, retry: { retries: 2, maxWait: 10_000 }, sleep: (ms) => { waits.push(ms); return Promise.resolve(); } });
+    api = new FetchGraphApi({ fetch: graph.fetch, endpoints: FAKE_ENDPOINTS, timeout: 5_000, retry: { retries: 2, maxWait: 10_000 }, sleep: (ms) => { waits.push(ms); return Promise.resolve(); } });
     const impl = createOutlookImpl({ settings: outlookEnv.parse(), api, now: () => NOW });
     hub = new FakeHub({ config: CONFIG });
     running = await serve(outlookCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version }, hub.host());
@@ -245,7 +251,9 @@ describe('outlook-calendar over the link', () => {
 
   it('says what went wrong connecting; disconnecting needs nothing from Microsoft', async () => {
     const id = mintId('connection');
-    const ask = (params: Record<string, string>) => hub.connectFinish({ connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { params } });
+    let client: typeof CONFIG = CONFIG;
+    const connector = new CalendarConnector(api, () => NOW);
+    const ask = (params: Record<string, string>) => connector.finish(client, { connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { params } });
     expect(await ask({ error: 'access_denied', error_description: 'AADSTS65004: User declined to consent.' })).toEqual({ problem: 'You didn\'t allow access to your Outlook calendar.' });
     expect(JSON.stringify(await ask({ error: 'consent_required' }))).toContain('admin');
     expect(await ask({ error: 'server_error', error_description: 'Something broke.\r\nTrace ID: 1' })).toEqual({ problem: 'Microsoft said: server_error (Something broke.).' });
@@ -254,12 +262,24 @@ describe('outlook-calendar over the link', () => {
     graph.grantRefresh = false;
     expect(JSON.stringify(await ask({ code: 'good-code' }))).toContain('offline_access');
     graph.grantRefresh = true;
-    expect(await hub.connectFinish({ connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { form: {} } })).toHaveProperty('problem');
-    await hub.configure({ ...CONFIG, clientSecret: 'wrong' });
+    expect(await connector.finish(CONFIG, { connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { form: {} } })).toHaveProperty('problem');
+    client = { ...CONFIG, clientSecret: 'wrong' };
     expect(JSON.stringify(await ask({ code: 'good-code' }))).toContain('client id or secret');
-    await hub.configure(CONFIG);
-    const connected = await connect();
-    await expect(hub.disconnect({ id: connected.id, owner: connected.owner, credentials: connected.credentials })).resolves.toBeUndefined();
+  });
+
+  it('signs in through the hub: the account and its calendars from the fresh token, runs use it and never refresh it', async () => {
+    expect(hub.manifests[0]?.connect?.how).toEqual({ flow: 'provider', provider: 'microsoft', scopes: ['Calendars.ReadWrite'] });
+    const tokens = await api.exchange(CONFIG, 'good-code', REDIRECT);
+    const token = { token: tokens.access_token, provider: 'microsoft' as const, expiresAt: NOW + 3_600_000 };
+    const id = mintId('connection');
+    const account = await hub.connectAccount({ connection: id, owner: TEST_USER.id, token });
+    expect(account).toMatchObject({ label: FAKE_OWNER.address, detail: FAKE_OWNER.name, choices: { calendars: [{ value: 'primary' }, { value: WORK }, { value: HOLIDAYS }] } });
+    connection = { id, owner: TEST_USER.id, credentials: token, settings: {} };
+    expect(await run('outlook-calendar/list_events', {})).toMatchObject({ status: 'done' });
+    // a token for another provider is no Microsoft token
+    connection = { ...connection, credentials: { token: 'x', provider: 'google' } };
+    expect(await run('outlook-calendar/list_events', {})).toMatchObject({ status: 'failed', error: { code: 'reconnect' } });
+    expect(hub.connectionUpdates).toHaveLength(0);
   });
 });
 

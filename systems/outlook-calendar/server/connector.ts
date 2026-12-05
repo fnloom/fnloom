@@ -43,6 +43,18 @@ export class CalendarConnector {
     this.#now = now;
   }
 
+  /**
+   * The account a sign-in the hub made is to, read with its fresh token: named by its main calendar's owner, with the
+   * calendars as the settings pickers.
+   */
+  async account(accessToken: string): Promise<ConnectionAccount> {
+    const entries = await this.#api.calendars(accessToken);
+    const owner = entries.find((entry) => entry.isDefaultCalendar === true)?.owner ?? entries[0]?.owner;
+    const address = owner?.address ?? undefined;
+    const name = owner?.name ?? undefined;
+    return { label: address ?? name ?? 'Microsoft account', ...(address !== undefined && name !== undefined && name !== address ? { detail: name } : {}), choices: calendarChoices(entries) };
+  }
+
   /** Where to send the person: Microsoft's sign-in and consent page, coming back to the hub's redirect with `state`. */
   start(client: OAuthClient, request: ConnectStart): { url: string } {
     return { url: this.#api.authUrl(client, request.redirect, request.state) };

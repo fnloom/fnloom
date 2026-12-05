@@ -280,6 +280,12 @@ export class SystemRuntime<C extends ContractShape> {
       connectStart: async ({ data, signal }) => { await held(signal); return this.#connect().start(data, this.systemCtx(signal)); },
       connectFinish: async ({ data, signal }) => { await held(signal); return this.#connect().finish(data, this.systemCtx(signal)); },
       disconnect: ({ data, signal }) => this.#connect().disconnect(data, this.systemCtx(signal)),
+      connectAccount: async ({ data, signal }) => {
+        await held(signal);
+        const connect = this.#parts.table.impl.connect;
+        // a system with no account hook names the account by nothing more than its provider's word
+        return connect?.account === undefined ? { label: data.token.account ?? data.token.provider } : connect.account(data, this.systemCtx(signal));
+      },
       sourceList: async ({ data, signal }) => { await held(signal); return sourceCall(() => this.#source(data.kind).list(data, this.systemCtx(signal))); },
       sourceRead: async ({ data, signal }) => { await held(signal); return sourceCall(async () => this.#sourceBytes(await this.#source(data.kind).read(data, this.systemCtx(signal)))); },
       sourceChoices: async ({ data, signal }) => {

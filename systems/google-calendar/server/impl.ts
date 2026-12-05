@@ -9,6 +9,7 @@ import type { FnCtx, FnTypes, Outcome, SystemImpl } from '@fnloom/sdk';
 import type { CalendarConfigValue, CalendarContract, EventValue } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, instantOf, timeOf, writeOf } from './calendar.ts';
 import type { CalendarSettings } from './env.ts';
+import { CalendarConnector } from './connector.ts';
 import { GoogleProblem, type GoogleApi, type GoogleProblemCode, type OAuthClient } from './google.ts';
 
 /** Everything the implementation is built from. */
@@ -67,6 +68,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
     return to === undefined ? { bad: 'to' } : { from, to };
   }
 
+  const connector = new CalendarConnector(deps.api, deps.now);
   const badTime = (path: string) => [{ path, message: 'Give an ISO date-time with its offset (2026-11-08T09:00:00-05:00) or a date (2026-11-08).' }];
 
   return {
@@ -126,6 +128,9 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
         }),
       },
     },
+    // the hub signs the person in (fnloom Connect or its own Google app) and keeps the tokens; with the fresh token the
+    // account's calendars fill the settings pickers
+    connect: { account: (request) => connector.account(request.token.token) },
     lifecycle: {
       configured: (ctx) => {
         ctx.log.info('calendar.configured', { ownClient: clientOf(ctx.config) !== undefined });

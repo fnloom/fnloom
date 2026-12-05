@@ -3,7 +3,7 @@
  * call can use the refs declared before it. The implementation's type (`SystemImpl`) is computed from the contract,
  * so everything declared must be implemented and nothing undeclared can be.
  */
-import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type StopReason, VaultNeed, type VaultNeedInput } from '@fnloom/core';
+import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type StopReason, VaultNeed, type VaultNeedInput } from '@fnloom/core';
 import type { AnyOwn, Own, SystemCtx } from './ctx.ts';
 import type {
   ActionDef, ActionImpl, AnyContextDef, AnyTypeDef, AttachmentDef, ContextDef, ContextImpl, HookDef, HookImpl,
@@ -491,7 +491,7 @@ export type SystemImpl<C extends ContractShape, Db extends StoreDb = StoreDb> =
   Needs<'sectioners', { readonly [K in keyof C['sectioners']]: SectionerImpl }> &
   Needs<'actions', { readonly [K in keyof C['actions']]: C['actions'][K] extends ActionDef<infer I, infer R, infer St> ? ActionImpl<I, R, St, ConfigOf<C>, OwnOf<C, Db>> : never }> &
   Needs<'providers', { readonly [K in keyof C['providers']]: ProviderImpl<ConfigOf<C>, OwnOf<C, Db>> }> &
-  (C['connect'] extends ConnectDecl ? (C['connect']['how'] extends { flow: 'provider' } ? { readonly connect?: never } : { readonly connect: ConnectImpl<ConfigOf<C>, OwnOf<C, Db>> }) : { readonly connect?: never }) &
+  (C['connect'] extends ConnectDecl ? (C['connect']['how'] extends { flow: 'provider' } ? { readonly connect?: ProviderConnectImpl<ConfigOf<C>, OwnOf<C, Db>> } : { readonly connect: ConnectImpl<ConfigOf<C>, OwnOf<C, Db>> }) : { readonly connect?: never }) &
   Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, OwnOf<C, Db>> }> &
   {
     /** Resources this system serves. */
@@ -511,7 +511,15 @@ export interface ConnectImpl<Cfg, O extends AnyOwn = Own> {
   start(request: ConnectStart, ctx: SystemCtx<Cfg, O>): Promise<{ url: string }> | { url: string };
   finish(request: ConnectFinish, ctx: SystemCtx<Cfg, O>): Promise<ConnectResult>;
   disconnect(connection: Pick<RunConnection, 'id' | 'owner' | 'credentials'>, ctx: SystemCtx<Cfg, O>): Promise<void>;
+  /**
+   * A system that signs in through the hub (`flow: 'provider'`): the account as its page shows it, with the values
+   * its settings pickers offer, read with the fresh token the hub just got (`request.token`). Optional.
+   */
+  account?(request: ConnectAccountRequest, ctx: SystemCtx<Cfg, O>): Promise<ConnectionAccount>;
 }
+
+/** A provider-flow system's connect part: only `account` (the hub signs people in and keeps the tokens). */
+export type ProviderConnectImpl<Cfg, O extends AnyOwn = Own> = Required<Pick<ConnectImpl<Cfg, O>, 'account'>>;
 
 /** Re-export for authors who write `FnTypes` by hand. */
 export type { FnTypes };

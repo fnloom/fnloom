@@ -6,7 +6,7 @@
  */
 import type { SourceImpl } from '../sources.ts';
 import type {
-  AllowedOperations, ApprovedRun, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, UndoOutcome, Usd,
+  AllowedOperations, ApprovedRun, ConnectAccountRequest, ConnectionAccount, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, UndoOutcome, Usd,
 } from '@fnloom/core';
 import { MANIFEST_SECTIONS, MANIFEST_SECTION_NAMES } from '@fnloom/core';
 import type { ActionCtx, AskerCtx, BudgetInfo, CallOptions, CheckCtx, CheckProblems, Decisions, FnCall, Fleets, FnCtx, FnSearch, PreviewCtx, ClaimsCtx, Proposals, Resume, RunNotices, Services, SessionState, SystemCtx, UndoCtx } from '../ctx.ts';
@@ -134,6 +134,7 @@ export interface RuntimeConnectImpl {
   start(request: ConnectStart, ctx: SystemCtx): Promise<{ url: string }> | { url: string };
   finish(request: ConnectFinish, ctx: SystemCtx): Promise<ConnectResult>;
   disconnect(connection: Pick<RunConnection, 'id' | 'owner' | 'credentials'>, ctx: SystemCtx): Promise<void>;
+  account?(request: ConnectAccountRequest, ctx: SystemCtx): Promise<ConnectionAccount>;
 }
 
 /** A system's implementation by section and local name. */

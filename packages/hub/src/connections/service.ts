@@ -11,7 +11,7 @@ import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
 import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
 import { SignInProblem, type PendingSignIn, type ProviderSignIns, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
-import { ConnectionId, ConnectKey, flow, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
+import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
 import { fnOwner } from '../catalog/catalog.ts';
 import type { ConnectionGate, FnConnection, FnRef } from '../access/index.ts';
 import { letsIn } from '../access/scope.ts';
@@ -148,8 +148,11 @@ export class StoreConnectionService implements ConnectionService {
       .step('instances', ['decls'], ({ decls: all }) => this.#instanceRows(all.filter((entry) => entry.decl.scope === 'instance').map((entry) => entry.system)))
       .step('keys', ['decls'], ({ decls: all }) => mapConcurrent(all, ({ decl }) => (decl.scope === 'key' ? this.#keyEntries(decl, asker) : undefined)))
       .run();
+    // provider sign-ins made while their system was away get their choices now
+    const filled = await this.#fillChoices(connections.filter((row) => row.provider !== undefined && decls.some((entry) => entry.system === row.system && entry.decl.how.flow === 'provider')));
+    const rows = connections.map((row) => filled.find((one) => one.id === row.id) ?? row);
     return decls.map(({ system, decl, ready }, index): ConnectPage => {
-      const own = connections.filter((row) => row.system === system);
+      const own = rows.filter((row) => row.system === system);
       const shown = decl.scope === 'instance' ? instancePages(instances.filter((row) => row.system === system)) : undefined;
       const entries = keys[index];
       return {
@@ -425,13 +428,50 @@ export class StoreConnectionService implements ConnectionService {
       try {
         const credentials = await this.#signIns().finish(pending, params, this.#redirect);
         const account = await this.#signIns().account(credentials.provider, credentials.accessToken, credentials.baseUrl).catch(() => undefined);
-        result = { account: { label: account ?? PROVIDER_LABELS[credentials.provider], detail: credentials.via === 'fnloom' ? 'Signed in through fnloom.com' : 'Signed in through this hub' }, credentials: Json.parse(credentials), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }) };
+        const label = account ?? PROVIDER_LABELS[credentials.provider];
+        const detail = credentials.via === 'fnloom' ? 'Signed in through fnloom.com' : 'Signed in through this hub';
+        // a system that signs in this way names the account's choices (its calendars) from the fresh token
+        const told = await this.#systemAccount(row, { token: credentials.accessToken, provider: credentials.provider, account: label, ...(credentials.baseUrl === undefined ? {} : { baseUrl: credentials.baseUrl }) });
+        result = {
+          account: { label, detail, ...(told?.choices === undefined ? {} : { choices: told.choices }) },
+          credentials: Json.parse(credentials), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }),
+        };
       } catch (error) {
         if (!(error instanceof SignInProblem)) this.#deps.log.warn('connection.sign-in-failed', { connection: row.id, provider: pending.provider, error: error instanceof Error ? error.name : 'unknown' });
         result = { problem: error instanceof SignInProblem ? error.message : 'The sign-in couldn\'t be finished; connect again.' };
       }
     }
     return (await this.#finish(row, result)).problem;
+  }
+
+  /**
+   * The account as a provider-flow system names it (`connectAccount`): its settings' choices. Best effort: undefined
+   * for a source sign-in, a system that isn't connected, or one that fails (the page then asks again).
+   */
+  async #systemAccount(row: UserConnection, token: ProviderToken): Promise<ConnectionAccount | undefined> {
+    const decl = (await this.#deps.catalog.manifest(row.system))?.connect;
+    if (decl?.how.flow !== 'provider' || this.#deps.link.connection(row.system, row.instance) === undefined) return undefined;
+    try {
+      return await this.#call(row.system, row.instance, (c, signal) => c.peer.call('connectAccount', { connection: row.id, owner: row.owner, token }, { signal }));
+    } catch (error) {
+      this.#deps.log.info('connection.account-unread', { connection: row.id, system: row.system, error: error instanceof Error ? error.message : String(error) });
+      return undefined;
+    }
+  }
+
+  /** Provider-flow connections whose page opened with no choices yet: asked once each (per hub start) to fill them. */
+  readonly #choicesAsked = new Set<ConnectionId>();
+
+  /** Fill the choices of the asker's provider sign-ins to `system` that have none (the system was away when they connected). */
+  async #fillChoices(rows: readonly UserConnection[]): Promise<UserConnection[]> {
+    return mapConcurrent(rows, async (row) => {
+      if (row.provider === undefined || row.status !== 'connected' || row.account?.choices !== undefined || this.#choicesAsked.has(row.id)) return row;
+      this.#choicesAsked.add(row.id);
+      const token = await this.providerToken(row.id, row.owner).catch(() => undefined);
+      const told = token === undefined ? undefined : await this.#systemAccount(row, token);
+      if (told?.choices === undefined) return row;
+      return this.#table().update(row.id, { account: { ...(row.account ?? { label: told.label }), choices: told.choices }, updatedAt: this.#deps.clock() });
+    });
   }
 
   /** Finish a claimed sign-in: the provider's error, or the system's answer to its code. The problem, if any. */

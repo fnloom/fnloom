@@ -1,7 +1,7 @@
 /**
- * The Outlook Calendar system's contract (`shared/`): a per-person system over Microsoft Graph. An admin sets the
- * Microsoft Entra app once (its config); then every person connects their own Microsoft account (work, school or
- * personal) on the "Outlook Calendar" page, picks the calendars to use, and chooses which fns are on, which ask before
+ * The Outlook Calendar system's contract (`shared/`): a per-person system over Microsoft Graph. Every person connects
+ * their own Microsoft account (work, school or personal) on the "Outlook Calendar" page (the hub signs them in: through
+ * fnloom Connect, or the hub's own Microsoft app, so no admin needs an Entra app of their own), picks the calendars to use, and chooses which fns are on, which ask before
  * acting, and who else may use the connection. Every fn acts as the person whose connection the run carries.
  */
 import { ConnectDecl } from '@fnloom/core';
@@ -80,10 +80,10 @@ const declared = system('outlook-calendar', {
 })
   .with({
     config: g.obj({
-      clientId: g.field(g.text({ minLength: 1 }), { docs: 'The application (client) id of the app registered in Microsoft Entra (App registrations), with a "Web" redirect URI.' }),
-      clientSecret: g.field(g.text({ minLength: 1 }), { docs: 'A client secret of that app (Certificates & secrets).' }),
+      clientId: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Only for calendars connected before the hub signed people in itself: the Microsoft Entra app (client) id they were made with. New connections sign in through the hub (fnloom Connect, or the hub\'s own Microsoft app in Settings › Sign-in apps).' }),
+      clientSecret: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'That app\'s client secret.' }),
       tenant: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Who may connect: common (work, school and personal Microsoft accounts; the default), organizations (work and school accounts only), consumers (personal accounts only), or your directory\'s tenant id or domain (your organization only). It must match the account types the app allows.' }),
-      hubUrl: g.field(g.text({ minLength: 1 }), { docs: 'The hub\'s public address (https://hub.example.com). Add `<hub>/connect/callback` to the app\'s Web redirect URIs.' }),
+      hubUrl: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'No longer needed: the hub signs people in at its own address.' }),
     }),
     types: { Event },
     fns: {
@@ -177,15 +177,16 @@ export type ConnectionSettingsValue = Infer<typeof ConnectionSettings>;
 export type OutlookConfigValue = Infer<typeof declared.defs.config>;
 
 /**
- * The system's `connect` declaration (manifest `connect`): the "Outlook Calendar" page, OAuth through the hub's
- * redirect, the person's settings, and each fn's default switches: reading is on and acts without asking, creating and
+ * The system's `connect` declaration (manifest `connect`): the "Outlook Calendar" page, a Microsoft sign-in the hub
+ * makes, the person's settings, and each fn's default switches: reading is on and acts without asking, creating and
  * changing ask first, deleting is off until the person turns it on.
  */
-export const OUTLOOK_CONNECT: ConnectDecl = ConnectDecl.parse({
+const parsedConnect = ConnectDecl.parse({
   title: 'Outlook Calendar',
   description: 'Connect your Outlook calendar (Microsoft 365 or Outlook.com) so the chat can see your events and, as you allow, add and change them.',
   icon: 'calendar',
-  how: { flow: 'oauth' },
+  // the hub signs the person in to Microsoft itself (fnloom Connect, or its own Microsoft app) and hands each run a fresh token
+  how: { flow: 'provider', provider: 'microsoft', scopes: ['Calendars.ReadWrite'] },
   settings: wireType(ConnectionSettings),
   fns: {
     list_events: { on: true, ask: false },
@@ -196,6 +197,9 @@ export const OUTLOOK_CONNECT: ConnectDecl = ConnectDecl.parse({
     delete_event: { on: false, ask: true },
   } satisfies Record<OutlookFn, { on: boolean; ask: boolean }>,
 });
+if (parsedConnect.how.flow !== 'provider') throw new Error('outlook-calendar signs in through the hub');
+/** Typed as a sign-in the hub makes, so the implementation needs only the account hook. */
+export const OUTLOOK_CONNECT = { ...parsedConnect, how: parsedConnect.how };
 
 /** The Outlook Calendar system's contract: its fns, and the per-person `connect` they act through. */
 export const outlookCalendar = declared.with({ connect: OUTLOOK_CONNECT });

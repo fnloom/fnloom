@@ -13,7 +13,7 @@ import { FleetInstance, PairingInfo } from './package.ts';
 import { ProtocolRange } from './updates.ts';
 import { AutoPairGrant, AutoPairProof } from './auto-pair.ts';
 import { FnShare, FnUsable } from './access.ts';
-import { ConnectFinish, ConnectResult, ConnectStart, ConnectionUpdate, InstanceConnect, RunConnection } from './connections.ts';
+import { ConnectAccountRequest, ConnectFinish, ConnectionAccount, ConnectResult, ConnectStart, ConnectionUpdate, InstanceConnect, RunConnection } from './connections.ts';
 import { ProviderToken } from './connect-providers.ts';
 import { SourceChanged, SourceChoicesAnswer, SourceChoicesRequest, SourceListAnswer, SourceListRequest, SourceReadAnswer, SourceReadRequest, SourceTokenRequest, SourceWatchRequest } from './source-systems.ts';
 import { ProviderChat, ProviderChunk, ProviderDecide, ProviderDecideResult, ProviderEmbed, ProviderEmbedResult, ProviderModels, ProviderModelsResult } from './system-providers.ts';
@@ -587,6 +587,8 @@ export const systemLinkSpec = spec({
     /** Per-person systems (`connect`): where to send the person to connect (OAuth), then finish with what came back. */
     connectStart: endpoint({ body: ConnectStart, response: z.object({ url: HttpUrl }), ws: 'cs' }),
     connectFinish: endpoint({ body: ConnectFinish, response: ConnectResult, ws: 'cn' }),
+    /** A sign-in the hub made for a provider-flow system: the account and its settings' choices, read with the fresh token. */
+    connectAccount: endpoint({ body: ConnectAccountRequest, response: ConnectionAccount, ws: 'cac' }),
     /** The person disconnected: revoke the credentials at the provider where it can. */
     disconnect: endpoint({ body: RunConnection.pick({ id: true, owner: true, credentials: true }), ws: 'dc' }),
     // Source kinds a system offers (manifest `sources`, `source-systems.ts`)

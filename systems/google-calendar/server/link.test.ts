@@ -156,7 +156,12 @@ describe('google-calendar over the link', () => {
   it('signs in through the hub: runs use the fresh token the hub hands over, and never refresh it themselves', async () => {
     expect(hub.manifests[0]?.connect?.how).toEqual({ flow: 'provider', provider: 'google', scopes: CALENDAR_CONNECT.how.scopes });
     const tokens = await google.exchange(CONFIG, 'good-code');
-    connection = { id: mintId('connection'), owner: TEST_USER.id, credentials: { token: tokens.access_token, provider: 'google', account: FAKE_ACCOUNT.email, expiresAt: NOW + 3_600_000 }, settings: {} };
+    const token = { token: tokens.access_token, provider: 'google' as const, account: FAKE_ACCOUNT.email, expiresAt: NOW + 3_600_000 };
+    // the hub asks for the account right after the sign-in: its calendars fill the settings pickers again
+    expect(await hub.connectAccount({ connection: mintId('connection'), owner: TEST_USER.id, token })).toMatchObject({
+      label: FAKE_ACCOUNT.email, choices: { calendars: [{ value: 'primary' }, { value: 'work' }], defaultCalendar: [{ value: 'primary' }, { value: 'work' }] },
+    });
+    connection = { id: mintId('connection'), owner: TEST_USER.id, credentials: token, settings: {} };
     expect(await run('google-calendar/list_events', {})).toMatchObject({ status: 'done' });
     // a refused token is the hub's to refresh: the run asks the person to reconnect, and nothing is handed back
     google.expire(tokens.access_token);

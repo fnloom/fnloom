@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { implement, peers, reject, server, type Peer, type Peers, type Server, type WsConn, type WsState } from '@ayepi/core';
 import {
-  CONNECTION_NEEDED, ContentRef, Json, type ProviderToken, type SourceChoicesAnswer, type SourceListAnswer, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
+  CONNECTION_NEEDED, ContentRef, Json, type ConnectionAccount, type ProviderToken, type SourceChoicesAnswer, type SourceListAnswer, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
   type ConnectResult, type DecideAnswer, type KindEstimateAnswer, type FleetInstance, type HubModelInfo, type PreviewAnswer, type ProposedRun, type InstanceName, type ModelForward, type ModelForwardResult, type PairingInfo, type AdminNotice,
   type ImageEstimate, type ImageForwardEvent, type ImageForwardRequest, type ImageMaskUse,
   type AutoPairGrant, type ConfigValue, type Hello, type HandlerAnswer, type HubLinkSpec, type ImportReport, type JsonObject, type KindFnShape, type LinkSession, type LlmForward,
@@ -555,6 +555,11 @@ export class FakeHub {
   /** Begin connecting a person on a per-person system (`connectStart`): where to send them. */
   connectStart(body: SystemBody<'connectStart'>): Promise<{ url: string }> {
     return this.peer().call('connectStart', body);
+  }
+
+  /** The account a sign-in the hub made is to (`connectAccount`), with its settings' choices. */
+  connectAccount(body: SystemBody<'connectAccount'>): Promise<ConnectionAccount> {
+    return this.peer().call('connectAccount', body);
   }
 
   /** Finish connecting a person (`connectFinish`) with what the redirect or form brought. */

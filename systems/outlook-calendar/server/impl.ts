@@ -10,7 +10,7 @@ import type { EventValue, OutlookConfigValue, OutlookContract } from '../shared/
 import { CalendarSession, endAfter, eventOf, matches, timeOf, timesOf, graphTime, writeOf, type When } from './calendar.ts';
 import { CalendarConnector } from './connector.ts';
 import type { OutlookSettings } from './env.ts';
-import { GraphProblem, type GraphApi, type GraphProblemCode } from './graph.ts';
+import { GraphProblem, type GraphApi, type GraphProblemCode, type OAuthClient } from './graph.ts';
 import { instantIn, instantOfWall, zoneOr } from './zones.ts';
 
 /** Everything the implementation is built from. */
@@ -32,6 +32,11 @@ function instantOfWhen(when: When, zone: string): number {
   return 'date' in when ? instantOfWall(`${when.date}T00:00:00`, zone) ?? Date.parse(when.date) : instantOfWall(when.dateTime, when.timeZone) ?? Number.NaN;
 }
 
+/** The admin's own Entra app from the config, when both halves are set (older connections refresh with it). */
+export function clientOf(config: OutlookConfigValue): OAuthClient | undefined {
+  return config.clientId === undefined || config.clientSecret === undefined ? undefined : { clientId: config.clientId, clientSecret: config.clientSecret, ...(config.tenant === undefined ? {} : { tenant: config.tenant }) };
+}
+
 /** Build the implementation. */
 export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract['defs']> {
   const s = deps.settings;
@@ -41,7 +46,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
     const connection = ctx.connection;
     if (connection === undefined) { return ctx.fail('caller', 'Your Outlook calendar isn\'t connected: connect it on the Outlook Calendar page first.', { code: 'not-connected' }); }
     try {
-      const calendar = new CalendarSession({ api: deps.api, client: ctx.config, connection, caller: ctx.run.user.id, now: deps.now, skew: s.OUTLOOK_REFRESH_SKEW, update: (update) => ctx.updateConnection(update.update) });
+      const calendar = new CalendarSession({ api: deps.api, client: clientOf(ctx.config), connection, caller: ctx.run.user.id, now: deps.now, skew: s.OUTLOOK_REFRESH_SKEW, update: (update) => ctx.updateConnection(update.update) });
       return await work(calendar, zoneOr(ctx.run.time.timeZone));
     } catch (error) {
       if (!(error instanceof GraphProblem)) { throw error; }
@@ -141,19 +146,12 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
         }),
       },
     },
-    connect: {
-      start: (request, ctx) => connector.start(ctx.config, request),
-      finish: (request, ctx) => connector.finish(ctx.config, request),
-      // Microsoft lets no app revoke one person's grant: the hub deletes the tokens, and the person can remove the app
-      // from their Microsoft account (My Apps for work or school, account.live.com/consent/Manage for personal)
-      disconnect: (connection, ctx) => {
-        ctx.log.info('outlook.disconnected', { connection: connection.id });
-        return Promise.resolve();
-      },
-    },
+    // the hub signs the person in (fnloom Connect or its own Microsoft app) and keeps the tokens; with the fresh token
+    // the calendars name the account and fill the settings pickers
+    connect: { account: (request) => connector.account(request.token.token) },
     lifecycle: {
       configured: (ctx) => {
-        ctx.log.info('outlook.configured', { hub: ctx.config.hubUrl, tenant: ctx.config.tenant ?? 'common' });
+        ctx.log.info('outlook.configured', { ownApp: clientOf(ctx.config) !== undefined, tenant: ctx.config.tenant ?? 'common' });
         return Promise.resolve();
       },
     },
