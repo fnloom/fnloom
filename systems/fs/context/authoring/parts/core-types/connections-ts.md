@@ -17,6 +17,28 @@ niche: "developer"
 
 ### From `packages/core/src/connections.ts`
 
+#### <a id="core-connectaccountrequest"></a>`ConnectAccountRequest`
+
+const, type · declared in `packages/core/src/connections.ts`
+
+Hub → system: a sign-in the hub made (`flow: 'provider'`) for this person, with a fresh token: answer the account as
+the page should show it, with the values its settings pickers offer (the account's calendars). Asked right after the
+sign-in, and again when a page opens with none.
+
+```ts
+type ConnectAccountRequest = {
+  connection: string;
+  owner: string;
+  token: {
+    token: string;
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    account?: string | undefined;
+    baseUrl?: string | undefined;
+    expiresAt?: number | undefined;
+  };
+};
+```
+
 #### <a id="core-connectdecl"></a>`ConnectDecl`
 
 const, type · declared in `packages/core/src/connections.ts`
@@ -73,6 +95,27 @@ type ConnectFinish = {
   };
   instance?: InstanceName | undefined;
   key?: ConnectKey | undefined;
+};
+```
+
+#### <a id="core-connectionaccount"></a>`ConnectionAccount`
+
+const, type · declared in `packages/core/src/connections.ts`
+
+The account a connection is to, as the system names it ("ada@example.com"), and, per settings field, the values the
+account offers for it (its calendars), read when it connected. The page shows those fields as pickers.
+
+```ts
+type ConnectionAccount = {
+  label: string;
+  detail?: string | undefined;
+  choices?: Record<string, {
+    value: string;
+    label: string;
+    hint?: string | undefined;
+    icon?: string | undefined;
+    missing?: boolean | undefined;
+  }[]> | undefined;
 };
 ```
 

@@ -14,18 +14,18 @@ tags: ["authoring", "reference"]
 niche: "developer"
 choices:
   - to: "fs/authoring.testing.reference.fakehub"
-    when: "Pick this for FakeHub, FakeHubOptions, FakeProcess, TEST_USER, TEST_PLACE."
-  - to: "fs/authoring.testing.reference.no-asks"
-    when: "Pick this for NO_ASKS, HubBody, SystemBody, streamOf, liveEnv, liveModels, expectType, Equal, Simplify, MemoryKeyStore, MemoryJournal, FakeHubFns, KeptFn, FakeHubWidgets, HUB_WIDGET_FNS,…"
-  - to: "fs/authoring.testing.reference.testcall"
-    when: "Pick this for TestCall, TestRun, TestOutcome, HubCalls, FnNameOf, FnArgsOf, FnResultOf, KindNameOf, KindPayloadOf, KindProps, mockModel, toolCall, ScriptStep, examplesChecked, DIALECT_MODELS,…"
+    when: "Pick this for FakeHub, FakeHubOptions, FakeProcess, TEST_USER."
+  - to: "fs/authoring.testing.reference.test-place"
+    when: "Pick this for TEST_PLACE, NO_ASKS, HubBody, SystemBody, streamOf, liveEnv, liveModels, expectType, Equal, Simplify, MemoryKeyStore, MemoryJournal, FakeHubFns, KeptFn, FakeHubWidgets, HUB_WIDGET_FNS,…"
+  - to: "fs/authoring.testing.reference.callnotdone"
+    when: "Pick this for CallNotDone, TestCall, TestRun, TestOutcome, HubCalls, FnNameOf, FnArgsOf, FnResultOf, KindNameOf, KindPayloadOf, KindProps, mockModel, toolCall, ScriptStep, examplesChecked,…"
   - to: "fs/authoring.testing.reference.fakerecords"
     when: "Pick this for FakeRecords, StoredTypeDecl, FakeStoreEndpoints, NO_STORE, testStore, localStoreConnect, openMemoryStore, StoreConnection, WORK_BACKEND_CHECKS, WorkBackendCheck, WorkBackendMaker,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
-- [FakeHub … TEST_PLACE](context:fs/authoring.testing.reference.fakehub)
-- [NO_ASKS … CallNotDone](context:fs/authoring.testing.reference.no-asks)
-- [TestCall … ScratchOptions](context:fs/authoring.testing.reference.testcall)
+- [FakeHub … TEST_USER](context:fs/authoring.testing.reference.fakehub)
+- [TEST_PLACE … callFn](context:fs/authoring.testing.reference.test-place)
+- [CallNotDone … ScratchOptions](context:fs/authoring.testing.reference.callnotdone)
 - [FakeRecords … CheckClock](context:fs/authoring.testing.reference.fakerecords)

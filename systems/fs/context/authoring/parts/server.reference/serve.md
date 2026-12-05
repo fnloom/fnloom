@@ -186,7 +186,7 @@ Needs<'types', { readonly [K in TypesWithMethods<C['types']>]: C['types'][K] ext
 Needs<'sectioners', { readonly [K in keyof C['sectioners']]: SectionerImpl }> &
 Needs<'actions', { readonly [K in keyof C['actions']]: C['actions'][K] extends ActionDef<infer I, infer R, infer St> ? ActionImpl<I, R, St, ConfigOf<C>, OwnOf<C, Db>> : never }> &
 Needs<'providers', { readonly [K in keyof C['providers']]: ProviderImpl<ConfigOf<C>, OwnOf<C, Db>> }> &
-(C['connect'] extends ConnectDecl ? (C['connect']['how'] extends { flow: 'provider' } ? { readonly connect?: never } : { readonly connect: ConnectImpl<ConfigOf<C>, OwnOf<C, Db>> }) : { readonly connect?: never }) &
+(C['connect'] extends ConnectDecl ? (C['connect']['how'] extends { flow: 'provider' } ? { readonly connect?: ProviderConnectImpl<ConfigOf<C>, OwnOf<C, Db>> } : { readonly connect: ConnectImpl<ConfigOf<C>, OwnOf<C, Db>> }) : { readonly connect?: never }) &
 Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, OwnOf<C, Db>> }> &
 {
   /** Resources this system serves. */
@@ -239,10 +239,15 @@ interface ConnectImpl<Cfg, O extends AnyOwn = Own> {
   start(request: ConnectStart, ctx: SystemCtx<Cfg, O>): Promise<{ url: string }> | { url: string };
   finish(request: ConnectFinish, ctx: SystemCtx<Cfg, O>): Promise<ConnectResult>;
   disconnect(connection: Pick<RunConnection, 'id' | 'owner' | 'credentials'>, ctx: SystemCtx<Cfg, O>): Promise<void>;
+  /**
+   * A system that signs in through the hub (`flow: 'provider'`): the account as its page shows it, with the values
+   * its settings pickers offer, read with the fresh token the hub just got (`request.token`). Optional.
+   */
+  account?(request: ConnectAccountRequest, ctx: SystemCtx<Cfg, O>): Promise<ConnectionAccount>;
 }
 ```
 
-Refers to: [`ConnectFinish`](context:fs/authoring.core-types.connections-ts#core-connectfinish), [`ConnectResult`](context:fs/authoring.core-types.connections-ts#core-connectresult), [`ConnectStart`](context:fs/authoring.core-types.connections-ts#core-connectstart), [`RunConnection`](context:fs/authoring.core-types.connections-ts#core-runconnection).
+Refers to: [`ConnectAccountRequest`](context:fs/authoring.core-types.connections-ts#core-connectaccountrequest), [`ConnectFinish`](context:fs/authoring.core-types.connections-ts#core-connectfinish), [`ConnectResult`](context:fs/authoring.core-types.connections-ts#core-connectresult), [`ConnectStart`](context:fs/authoring.core-types.connections-ts#core-connectstart), [`ConnectionAccount`](context:fs/authoring.core-types.connections-ts#core-connectionaccount), [`RunConnection`](context:fs/authoring.core-types.connections-ts#core-runconnection).
 
 #### `SourceImpl`
 

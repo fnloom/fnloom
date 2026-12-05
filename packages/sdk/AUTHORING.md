@@ -9297,7 +9297,7 @@ Needs<'types', { readonly [K in TypesWithMethods<C['types']>]: C['types'][K] ext
 Needs<'sectioners', { readonly [K in keyof C['sectioners']]: SectionerImpl }> &
 Needs<'actions', { readonly [K in keyof C['actions']]: C['actions'][K] extends ActionDef<infer I, infer R, infer St> ? ActionImpl<I, R, St, ConfigOf<C>, OwnOf<C, Db>> : never }> &
 Needs<'providers', { readonly [K in keyof C['providers']]: ProviderImpl<ConfigOf<C>, OwnOf<C, Db>> }> &
-(C['connect'] extends ConnectDecl ? (C['connect']['how'] extends { flow: 'provider' } ? { readonly connect?: never } : { readonly connect: ConnectImpl<ConfigOf<C>, OwnOf<C, Db>> }) : { readonly connect?: never }) &
+(C['connect'] extends ConnectDecl ? (C['connect']['how'] extends { flow: 'provider' } ? { readonly connect?: ProviderConnectImpl<ConfigOf<C>, OwnOf<C, Db>> } : { readonly connect: ConnectImpl<ConfigOf<C>, OwnOf<C, Db>> }) : { readonly connect?: never }) &
 Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, OwnOf<C, Db>> }> &
 {
   /** Resources this system serves. */
@@ -9350,10 +9350,15 @@ interface ConnectImpl<Cfg, O extends AnyOwn = Own> {
   start(request: ConnectStart, ctx: SystemCtx<Cfg, O>): Promise<{ url: string }> | { url: string };
   finish(request: ConnectFinish, ctx: SystemCtx<Cfg, O>): Promise<ConnectResult>;
   disconnect(connection: Pick<RunConnection, 'id' | 'owner' | 'credentials'>, ctx: SystemCtx<Cfg, O>): Promise<void>;
+  /**
+   * A system that signs in through the hub (`flow: 'provider'`): the account as its page shows it, with the values
+   * its settings pickers offer, read with the fresh token the hub just got (`request.token`). Optional.
+   */
+  account?(request: ConnectAccountRequest, ctx: SystemCtx<Cfg, O>): Promise<ConnectionAccount>;
 }
 ```
 
-Refers to: [`ConnectFinish`](#core-connectfinish), [`ConnectResult`](#core-connectresult), [`ConnectStart`](#core-connectstart), [`RunConnection`](#core-runconnection).
+Refers to: [`ConnectAccountRequest`](#core-connectaccountrequest), [`ConnectFinish`](#core-connectfinish), [`ConnectResult`](#core-connectresult), [`ConnectStart`](#core-connectstart), [`ConnectionAccount`](#core-connectionaccount), [`RunConnection`](#core-runconnection).
 
 #### `SourceImpl`
 
@@ -15346,6 +15351,8 @@ class FakeHub {
   exportData(timeout?: number): Promise<{ data: string; }>;
   /** Begin connecting a person on a per-person system (`connectStart`): where to send them. */
   connectStart(body: SystemBody<"connectStart">): Promise<{ url: string; }>;
+  /** The account a sign-in the hub made is to (`connectAccount`), with its settings' choices. */
+  connectAccount(body: SystemBody<"connectAccount">): Promise<ConnectionAccount>;
   /** Finish connecting a person (`connectFinish`) with what the redirect or form brought. */
   connectFinish(body: SystemBody<"connectFinish">): Promise<ConnectResult>;
   /** A person disconnected (`disconnect`). */
@@ -15398,7 +15405,7 @@ class FakeHub {
 }
 ```
 
-Refers to: [`ActorId`](#core-actorid), [`AdminNotice`](#core-adminnotice), [`ArgsCheckAnswer`](#core-argscheckanswer), [`ClaimsAnswer`](#core-claimsanswer), [`ConfigValue`](#core-configvalue), [`ConnectResult`](#core-connectresult), [`ContentRef`](#core-contentref), [`DecideAnswer`](#core-decideanswer), [`FlagsAnswer`](#core-flagsanswer), [`FleetInstance`](#core-fleetinstance), [`HandlerAnswer`](#core-handleranswer), [`Hello`](#core-hello), [`HubLinkSpec`](#core-hublinkspec), [`HubModelInfo`](#core-hubmodelinfo), [`ImageEstimate`](#core-imageestimate), [`ImageForwardEvent`](#core-imageforwardevent), [`ImageForwardRequest`](#core-imageforwardrequest), [`ImageMaskUse`](#core-imagemaskuse), [`InstanceName`](#core-instancename), [`Json`](#core-json), [`JsonObject`](#core-jsonobject), [`KindEstimateAnswer`](#core-kindestimateanswer), [`KindFnShape`](#core-kindfnshape), [`KindFnWire`](#core-kindfnwire), [`LinkSession`](#core-linksession), [`LlmForward`](#core-llmforward), [`LlmForwardChunk`](#core-llmforwardchunk), [`LogLine`](#core-logline), [`Manifest`](#core-manifest), [`ManifestPatch`](#core-manifestpatch), [`MentionResourceSearch`](#core-mentionresourcesearch), [`ModelForward`](#core-modelforward), [`ModelForwardResult`](#core-modelforwardresult), [`OutcomeWire`](#core-outcomewire), [`PairingGrant`](#core-pairinggrant), [`PairingGrantRequest`](#core-pairinggrantrequest), [`PairingId`](#core-pairingid), [`PairingInfo`](#core-pairinginfo), [`PreviewAnswer`](#core-previewanswer), [`ProposedRun`](#core-proposedrun), [`ProviderToken`](#core-providertoken), [`QualifiedName`](#core-qualifiedname), [`ResourceHit`](#core-resourcehit), [`ResourceRead`](#core-resourceread), [`RunControl`](#core-runcontrol), [`RunInfo`](#core-runinfo), [`RunRequest`](#core-runrequest), [`RunSettled`](#core-runsettled), [`Section`](#core-section), [`SourceChoicesAnswer`](#core-sourcechoicesanswer), [`SourceListAnswer`](#core-sourcelistanswer), [`StartedRun`](#core-startedrun), [`StateOwner`](#core-stateowner), [`StoreStatusReport`](#core-storestatusreport), [`SystemLinkSpec`](#core-systemlinkspec), [`TypeDefinitions`](#core-typedefinitions), [`VaultReadRequest`](#core-vaultreadrequest).
+Refers to: [`ActorId`](#core-actorid), [`AdminNotice`](#core-adminnotice), [`ArgsCheckAnswer`](#core-argscheckanswer), [`ClaimsAnswer`](#core-claimsanswer), [`ConfigValue`](#core-configvalue), [`ConnectResult`](#core-connectresult), [`ConnectionAccount`](#core-connectionaccount), [`ContentRef`](#core-contentref), [`DecideAnswer`](#core-decideanswer), [`FlagsAnswer`](#core-flagsanswer), [`FleetInstance`](#core-fleetinstance), [`HandlerAnswer`](#core-handleranswer), [`Hello`](#core-hello), [`HubLinkSpec`](#core-hublinkspec), [`HubModelInfo`](#core-hubmodelinfo), [`ImageEstimate`](#core-imageestimate), [`ImageForwardEvent`](#core-imageforwardevent), [`ImageForwardRequest`](#core-imageforwardrequest), [`ImageMaskUse`](#core-imagemaskuse), [`InstanceName`](#core-instancename), [`Json`](#core-json), [`JsonObject`](#core-jsonobject), [`KindEstimateAnswer`](#core-kindestimateanswer), [`KindFnShape`](#core-kindfnshape), [`KindFnWire`](#core-kindfnwire), [`LinkSession`](#core-linksession), [`LlmForward`](#core-llmforward), [`LlmForwardChunk`](#core-llmforwardchunk), [`LogLine`](#core-logline), [`Manifest`](#core-manifest), [`ManifestPatch`](#core-manifestpatch), [`MentionResourceSearch`](#core-mentionresourcesearch), [`ModelForward`](#core-modelforward), [`ModelForwardResult`](#core-modelforwardresult), [`OutcomeWire`](#core-outcomewire), [`PairingGrant`](#core-pairinggrant), [`PairingGrantRequest`](#core-pairinggrantrequest), [`PairingId`](#core-pairingid), [`PairingInfo`](#core-pairinginfo), [`PreviewAnswer`](#core-previewanswer), [`ProposedRun`](#core-proposedrun), [`ProviderToken`](#core-providertoken), [`QualifiedName`](#core-qualifiedname), [`ResourceHit`](#core-resourcehit), [`ResourceRead`](#core-resourceread), [`RunControl`](#core-runcontrol), [`RunInfo`](#core-runinfo), [`RunRequest`](#core-runrequest), [`RunSettled`](#core-runsettled), [`Section`](#core-section), [`SourceChoicesAnswer`](#core-sourcechoicesanswer), [`SourceListAnswer`](#core-sourcelistanswer), [`StartedRun`](#core-startedrun), [`StateOwner`](#core-stateowner), [`StoreStatusReport`](#core-storestatusreport), [`SystemLinkSpec`](#core-systemlinkspec), [`TypeDefinitions`](#core-typedefinitions), [`VaultReadRequest`](#core-vaultreadrequest).
 
 #### `FakeHubOptions`
 
@@ -21410,6 +21417,28 @@ type ProviderToken = {
 
 ### From `packages/core/src/connections.ts`
 
+#### <a id="core-connectaccountrequest"></a>`ConnectAccountRequest`
+
+const, type · declared in `packages/core/src/connections.ts`
+
+Hub → system: a sign-in the hub made (`flow: 'provider'`) for this person, with a fresh token: answer the account as
+the page should show it, with the values its settings pickers offer (the account's calendars). Asked right after the
+sign-in, and again when a page opens with none.
+
+```ts
+type ConnectAccountRequest = {
+  connection: string;
+  owner: string;
+  token: {
+    token: string;
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    account?: string | undefined;
+    baseUrl?: string | undefined;
+    expiresAt?: number | undefined;
+  };
+};
+```
+
 #### <a id="core-connectdecl"></a>`ConnectDecl`
 
 const, type · declared in `packages/core/src/connections.ts`
@@ -21466,6 +21495,27 @@ type ConnectFinish = {
   };
   instance?: InstanceName | undefined;
   key?: ConnectKey | undefined;
+};
+```
+
+#### <a id="core-connectionaccount"></a>`ConnectionAccount`
+
+const, type · declared in `packages/core/src/connections.ts`
+
+The account a connection is to, as the system names it ("ada@example.com"), and, per settings field, the values the
+account offers for it (its calendars), read when it connected. The page shows those fields as pickers.
+
+```ts
+type ConnectionAccount = {
+  label: string;
+  detail?: string | undefined;
+  choices?: Record<string, {
+    value: string;
+    label: string;
+    hint?: string | undefined;
+    icon?: string | undefined;
+    missing?: boolean | undefined;
+  }[]> | undefined;
 };
 ```
 

@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-68 endpoints a system calls on the hub, 47 the hub calls on a system.
+68 endpoints a system calls on the hub, 48 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -166,6 +166,7 @@ author writes the fns, hooks, resources and providers they reach rather than the
 | `providerModels` (`pml`) | the hub | `ProviderModels` | `ProviderModelsResult` | Which of a provider's models it serves now (its aeye `listModels`); the hub offers only the declared ones. |
 | `connectStart` (`cs`) | the hub | `ConnectStart` | `{ url: HttpUrl }` | Per-person systems (`connect`): where to send the person to connect (OAuth), then finish with what came back. |
 | `connectFinish` (`cn`) | the hub | `ConnectFinish` | `ConnectResult` | Body: Hub → system: the redirect came back (its query `params`) or the form was sent (`form`); answer the account and credentials. |
+| `connectAccount` (`cac`) | the hub | `ConnectAccountRequest` | `ConnectionAccount` | A sign-in the hub made for a provider-flow system: the account and its settings' choices, read with the fresh token. |
 | `disconnect` (`dc`) | the hub | `{ id: ConnectionId, owner: ActorId, credentials: Json }` |  | The person disconnected: revoke the credentials at the provider where it can. |
 | `sourceList` (`sls`) | the hub | `SourceListRequest` | `SourceListAnswer` | One page of a source's files; ask again with `next` until there is none. |
 | `sourceRead` (`srd`) | the hub | `SourceReadRequest` | `SourceReadAnswer` | One file's bytes: inline when small, else a content ref the hub fetches with `content`. |
