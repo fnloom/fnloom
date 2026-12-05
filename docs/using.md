@@ -12,6 +12,10 @@ OpenRouter (one key, hundreds of models), an OpenAI-compatible server (OpenAI wi
 local Ollama. If you set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENROUTER_API_KEY` before the
 first start, that provider is already there. Each chat can then use a different model.
 
+Some providers also list a cheaper copy of a model that only works in bulk batches (OpenRouter's `:batch` models).
+Those never show in a model list or picker and are never picked for a chat or a job; a chat that names one is refused
+with the model to use instead.
+
 **Test** checks the details before you save them: it asks the provider for its models and says how many it can see,
 or what is wrong in plain words (the key was refused, the login has no access, the region is wrong, Ollama isn't
 running). Nothing is stored until you save. Asking the chat to test a provider runs without an approval, since it only
@@ -125,7 +129,7 @@ A subagent can't start subagents of its own unless the chat allows it, and the h
 
 ### Share a chat
 
-On a hub with more than one person and sharing with named people (fnloom Enterprise's `sharing.people`), a chat's
+On a hub with more than one person and sharing with named people (fnloom Pro), a chat's
 owner shares it from its **People** panel (the faces in the chat's header): pick a person and whether they **Can send**
 or **Can read**. They find it in their chat list ("Shared with you") and see it live: every message and answer as it
 happens, each message with who wrote it.
@@ -159,7 +163,7 @@ happens, each message with who wrote it.
   its API description.
 - **Context:** the **Context** page holds guides, rules and memories. The right ones are picked for each message.
 - **Data:** the **Data** page lists the records the hub keeps and the charts you saved.
-- **Pictures:** `fnloom system install images` adds the images system (an admin sets the **image** model role under
+- **Pictures:** `fnloom system install images` adds the images system (an admin sets the **Pictures** model role under
   Admin › Models › Roles first). Ask for a picture, or click any picture in the app for its actions: open it large, add
   it to a chat, mark it up (circle, point, write a note, or brush over the part to change), edit it, make variations,
   take the background off, or save it to your **Images** page, where each change is kept as a version you can go back
@@ -268,7 +272,8 @@ next to it.
 
 The Context page shows the group tree on the left (drag its edge to resize it) with **Every group** and **Plans** at the
 top. Choose a group to see its tabs: **Items**, **Settings** (if you manage it), **Search**, **Sources**,
-**Contributors**, **Review**, **Costs** (if you manage it) and **Activity**. Off by default, **Just this group** shows
+**Contributors** (if you manage it; fnloom Pro, shown locked until then), **Review**, **Costs** (if you manage it) and
+**Activity**. Off by default, **Just this group** shows
 only the group's own items rather than everything under it; your last choice is remembered.
 
 - **Search** is the context search and crawl tester: ask a question, choose whether the search decision judges the
@@ -281,7 +286,7 @@ only the group's own items rather than everything under it; your last choice is 
   thumbs down lists the context items the answer used in their groups' Review.
 - **Costs** shows what context work cost: spend over time by kind of work, source or sub-group; breakdowns by source,
   owner, sub-group, model and person; the costliest items, files and sources; cost per used item; budgets (set on a
-  context group or a source under Admin › Budgets) with a forecast; a receipt per import; and CSV of every chart.
+  context group or a source under Admin › Models › Budgets) with a forecast; a receipt per import; and CSV of every chart.
 - **Activity** lists changes, proposals, searches, imports and feedback in the group.
 
 ### Search the Context page
@@ -349,16 +354,63 @@ audit.
 
 ## Set limits
 
-fnloom on its own is for one person: you, the account made at first start. fnloom Enterprise adds people, groups,
-sign-in through your company's provider and sharing with chosen people (**Admin › People**).
+fnloom on its own is for one person: you, the account made at first start. fnloom Pro adds people and groups
+(**Admin › People**), shared chats, service accounts, model policy, the audit log and budgets per person and group;
+fnloom Enterprise adds sign-in through your company's provider and more than 10 people (see
+[fnloom Pro and Enterprise](#fnloom-pro-and-enterprise)).
 
 - **Admin › Policies** decides what your agents and systems can run without asking you.
-- **Admin › Models › Budgets** sets spending limits for the hub, you, a chat or a single message (with Enterprise, a
-  group or another person too). A
-  budget can cap spend, tokens or the number of model calls, and it covers every model call: chats, compactions, and
+- **Admin › Models › Budgets** sets spending limits for the hub, you, a chat or a single message (with fnloom Pro, a
+  group or another person too). A budget can cap spend, tokens or the number of model calls, and it covers every model call: chats, compactions, and
   the hub's own work (search decisions, embeddings, suggestions, dictation, indexing), which is charged to the person
   it serves. When a budget refuses the hub's own work, that work falls back (search by words only, indexing paused)
   and, under a budget that asks, admins get an inbox item; the **Hub work** line shows that work's spend by purpose for the day and month.
+
+## Big files and workers
+
+Converting a large spreadsheet, PDF or Word file, reading the pages of a scanned PDF, and packing or unpacking a
+system happen in worker processes beside the hub, so chats and pages keep answering meanwhile. `fnloom start` keeps two
+(one on a machine with 4 cores or fewer, `FNLOOM_WORKERS_LOCAL`), and they keep running when the hub restarts; when
+no worker answers, the hub does the work itself.
+
+**Admin › Workers** (under Activity) has the switch (**Hand heavy work to workers**), the workers connected now, the
+work waiting, and how responsive the hub has been, with what held it up when something did. Start with
+`FNLOOM_WORKERS=off` to keep all of it in the hub.
+
+## Keep fnloom up to date
+
+**Settings › Updates** (admins) shows this hub's version and when it last checked (**Check now** checks at once). When a
+new version is ready it shows what changed and what installing needs (a short stop, changes to your data, things to do
+after), and **Check compatibility** checks it works with your data, systems and computer. **Install now** downloads
+it, checks it against fnloom's signature and checksums, copies your data, lets running work finish (each run can be
+stopped from the page), and stops fnloom briefly to start it again on the new version; open windows reconnect by
+themselves. If the new version doesn't start, the old one starts again by itself, and **Go back to** returns to the
+version before.
+
+- Questions an update has for you wait on the page and in your inbox; **To do after an update** lists what's left.
+- **Check for updates** is on and anonymous: nothing about the hub is sent. **Install updates automatically** is off
+  (for now it only saves your choice), and **Beta versions** gets versions before everyone else.
+- From a terminal: `fnloom update` (status), `fnloom update check`, `fnloom update install` and
+  `fnloom update rollback`. `fnloom system check --against <version>` checks one system against a release without a
+  hub.
+
+Installing needs a hub run by `fnloom start` or the desktop app; elsewhere the page can check but not install.
+
+## fnloom Pro and Enterprise
+
+Everything on this page comes with every hub. Where a feature fnloom Pro or Enterprise adds would be, the app shows a
+calm locked page or a note saying what it does, with a link to fnloom.com: Admin › People (People, Service accounts),
+Model policy, the Audit log, budgets per person and group, usage reports, per-person sign-in for MCP, sharing in a
+chat's People panel, the Context page's Contributors tab, chargeback reports and sharing that follows the source.
+Google Drive and Dropbox sources are fnloom Pro, and git (GitLab, GitHub) and SharePoint are fnloom Enterprise.
+**Settings › Hub** lists all of it. Notes can be closed for good, and all of it goes away once the feature is there.
+
+**Settings › License** (admins) takes a license: paste it or **Choose its file**, then **Enter license**. It shows who it
+is for, its edition, how many people and when its updates end, and is kept with the hub's data. **See what it comes
+with** then installs what the license includes in one click: it is downloaded, checked against its issuer's signature,
+kept in the data folder, and the hub starts again to load it (**Start the hub again**). A version of fnloom newer than
+the license's updates runs without it until they are renewed. Once a day while online the hub fetches the issuer's
+signed list of licenses taken back (the request sends nothing); offline, everything keeps working.
 
 ## Use it on your phone
 
