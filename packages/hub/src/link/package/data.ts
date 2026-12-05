@@ -4,7 +4,7 @@
  * export-data` downloads one; `harness system install --data` hands it back to restore an instance.
  */
 import { Json, SystemDataExport } from '@fnloom/core';
-import { PackageError, parseJson, pathProblems } from './format.ts';
+import { PackageError, clashProblems, parseJson, pathProblems } from './format.ts';
 import type { ZipEntry } from './zip.ts';
 
 /** The file names inside a data export. */
@@ -37,7 +37,7 @@ export function sealExport(exported: DataExport): ZipEntry[] {
 
 /** Read and check a data export's entries. */
 export function readExport(entries: readonly ZipEntry[]): DataExport {
-  const problems = entries.flatMap((e) => pathProblems(e.path));
+  const problems = [...entries.flatMap((e) => pathProblems(e.path)), ...clashProblems(entries.map((e) => e.path))];
   const infoEntry = entries.find((e) => e.path === EXPORT_FILES.info);
   const info = SystemDataExport.safeParse(infoEntry === undefined ? undefined : parseJson(infoEntry.bytes));
   if (!info.success) { throw new PackageError([...problems, `${EXPORT_FILES.info} is missing or not a data export`]); }
