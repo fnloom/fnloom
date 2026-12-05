@@ -99,7 +99,9 @@ function entries(dir: string): Dirent[] {
 /**
  * What a sandboxed test run may read besides its folder and the temp folder: the install's code folders and top-level
  * files (not its dot folders, where data lives), and for each package linked into `node_modules` from outside the
- * install (`file:` deps such as `@aeye/*`), its repo's `packages` and `node_modules` and its root files.
+ * install (`file:` deps such as `@aeye/*`), its repo's `packages` and `node_modules` and its root files. A package
+ * linked from another install's `node_modules` (a worktree whose packages are links into another checkout's) brings
+ * that `node_modules` folder once, not each package in it, so the grants stay few.
  */
 export function readRoots(root: string): string[] {
   const roots = new Set<string>();
@@ -118,12 +120,34 @@ export function readRoots(root: string): string[] {
     if (!lstatSync(path).isSymbolicLink()) { continue; }
     const real = realpathSync(path);
     if (inside(root, real)) { continue; }
-    // a monorepo package (`<repo>/packages/<name>`) brings its repo; a lone linked folder only itself
+    // a package in another install's node_modules brings that folder; a monorepo package (`<repo>/packages/<name>`)
+    // brings its repo; a lone linked folder only itself
+    const modulesAbove = nodeModulesAbove(real);
     const parent = dirname(real);
-    if (basename(parent) === 'packages') { repo(dirname(parent)); } else { roots.add(real); }
+    if (modulesAbove !== undefined) { roots.add(modulesAbove); } else if (basename(parent) === 'packages') { repo(dirname(parent)); } else { roots.add(real); }
   }
   return [...roots].sort();
 }
+
+/** The nearest `node_modules` folder `path` is inside, if any. */
+function nodeModulesAbove(path: string): string | undefined {
+  for (let at = dirname(path), up = dirname(at); ; at = up, up = dirname(at)) {
+    if (basename(at) === 'node_modules') { return at; }
+    if (up === at) { return undefined; }
+  }
+}
+
+/** The paths with every one inside another left out (a folder's grant covers what is in it), in their order. */
+export function outermost(paths: readonly string[]): string[] {
+  const unique = [...new Set(paths)];
+  return unique.filter((path) => !unique.some((other) => other !== path && inside(other, path)));
+}
+
+/**
+ * The longest command line the child is started with. Windows refuses one over 32,767 characters (`spawn
+ * ENAMETOOLONG`); a run whose grants come near it is refused with why, instead of failing to start.
+ */
+export const MAX_COMMAND_LINE = 30_000;
 
 /** What `ProcessSystemTests` is built from. */
 export interface ProcessTestsOptions {
@@ -150,7 +174,7 @@ export class ProcessSystemTests implements SystemTests {
   /** The permission model's file grants for a run of `dir`'s tests (both layers). */
   fileArgs(dir: string): string[] {
     const temp = this.#options.tempDir ?? tmpdir();
-    const reads = this.#options.reads ?? installRoots(dirname(SCRIPT)).flatMap(readRoots);
+    const reads = outermost(this.#options.reads ?? installRoots(dirname(SCRIPT)).flatMap(readRoots));
     // tsx asks whether the file system is case-sensitive by looking for the cwd (the folder) with its letters' case
     // swapped; the permission model compares paths as written, so that spelling of the folder is granted too
     const swapped = dir.replace(/\p{L}/gu, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
@@ -185,7 +209,12 @@ export class ProcessSystemTests implements SystemTests {
   async run(dir: string, signal: AbortSignal): Promise<SystemTestReport | undefined> {
     const { nodeArgs, timeout } = this.#options;
     const child = this.#options.child ?? NODE_CHILD;
-    const ran = await child.run(process.execPath, [...this.sandboxArgs(dir), ...nodeArgs, SCRIPT, dir, JSON.stringify(this.testArgs(dir))], { cwd: dir, env: this.childEnv(), timeout, signal });
+    const args = [...this.sandboxArgs(dir), ...nodeArgs, SCRIPT, dir, JSON.stringify(this.testArgs(dir))];
+    const length = [process.execPath, ...args].reduce((sum, arg) => sum + arg.length + 3, 0);
+    if (length > MAX_COMMAND_LINE) {
+      throw new InstallRefused(`Its tests didn't run: the folders they may read make a command line of ${String(length)} characters, more than the ${String(MAX_COMMAND_LINE)} a process can be started with. Install it from a shorter folder, or with fewer linked packages.`);
+    }
+    const ran = await child.run(process.execPath, args, { cwd: dir, env: this.childEnv(), timeout, signal });
     const last = ran.stdout.trimEnd().split('\n').at(-1) ?? '';
     let answer: unknown;
     try {

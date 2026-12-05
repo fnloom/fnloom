@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { InstallRefused } from './hosting.ts';
 import { tsxLoader } from './loader.ts';
 import { NETWORK_OFF } from './network-guard.ts';
-import { ProcessSystemTests, readRoots, type ChildRun, type ChildRunner } from './tests.ts';
+import { MAX_COMMAND_LINE, outermost, ProcessSystemTests, readRoots, type ChildRun, type ChildRunner } from './tests.ts';
 
 const REPORT = SystemTestReport.parse({ system: 'notes', version: '0.1.0', ranAt: 1_000, duration: 20, passed: 1, failed: 0, skipped: 0, cases: [{ file: 'server/link.test.ts', name: 'works', status: 'passed', duration: 3 }] });
 
@@ -82,6 +82,32 @@ describe('the install tests in a sandboxed child', () => {
     } finally {
       rmSync(top, { recursive: true, force: true });
     }
+  });
+
+  it('grants another install’s node_modules once for the packages linked from it, and leaves out grants inside others', () => {
+    const top = realpathSync(mkdtempSync(join(tmpdir(), 'harness-roots-')));
+    try {
+      const root = join(top, 'worktree');
+      const other = join(top, 'main', 'node_modules');
+      mkdirSync(join(root, 'node_modules', '@scope'), { recursive: true });
+      for (const name of ['zod', 'vite', '@scope/a', '@scope/b']) {
+        mkdirSync(join(other, name), { recursive: true });
+        symlinkSync(join(other, name), join(root, 'node_modules', name), 'junction');
+      }
+      writeFileSync(join(root, 'package.json'), '{}');
+      expect(readRoots(root)).toEqual([other, join(root, 'node_modules'), join(root, 'package.json')].sort());
+      expect(outermost([join(top, 'a'), join(top, 'a', 'b'), join(top, 'c'), join(top, 'a')])).toEqual([join(top, 'a'), join(top, 'c')]);
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses with why, instead of failing to start, when its grants make too long a command line', async () => {
+    const child = fakeChild({ code: 0, stdout: 'null\n', stderr: '' });
+    const reads = Array.from({ length: 400 }, (_, i) => join('/install', `library-${String(i).padStart(4, '0')}`, 'node_modules'));
+    const tests = new ProcessSystemTests({ ...options, child, reads });
+    await expect(tests.run('systems/notes', signal)).rejects.toThrow(new RegExp(`more than the ${String(MAX_COMMAND_LINE)}`));
+    expect(child.calls).toEqual([]);
   });
 
   it('gives no report for a folder with no tests, and refuses when the child printed none', async () => {
