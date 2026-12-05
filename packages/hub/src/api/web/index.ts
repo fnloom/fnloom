@@ -55,6 +55,8 @@ import { dataPlugin } from './data.ts';
 import { tablesPlugin } from './tables.ts';
 import { extensionsPlugin } from './extensions.ts';
 import { hubLicensePlugin, type HubLicenseParts } from '../../extensions/license-api.ts';
+import { marketplacePlugin } from '../../marketplace/api.ts';
+import type { MarketplaceInstaller } from '../../marketplace/install.ts';
 
 /** What the web API plugins need besides the services. */
 export interface WebPluginOptions extends AuthPluginOptions {
@@ -66,6 +68,8 @@ export interface WebPluginOptions extends AuthPluginOptions {
   readonly updates?: () => UpdateService;
   /** Settings › License (`extensions/hub-license.ts`); absent (tests), its calls answer that it isn't available here. */
   readonly hubLicense?: HubLicenseParts;
+  /** Browse systems (`marketplace/install.ts`); absent (tests), its calls answer that the marketplace isn't available here. */
+  readonly marketplace?: () => MarketplaceInstaller;
 }
 
 /** The subscription a guard looks at, refused when it isn't a socket's. */
@@ -158,6 +162,7 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     updatesPlugin(options.updates ?? (() => { throw reject(503, 'NO_UPDATES', 'Updates are not available on this hub.'); }), systems),
     workersPlugin(hub, systems),
     hubLicensePlugin(() => options.hubLicense ?? (() => { throw reject(503, 'NO_LICENSE_PLACE', 'Settings › License isn’t available on this hub.'); })(), systems),
+    marketplacePlugin(options.marketplace ?? (() => { throw reject(503, 'NO_MARKETPLACE', 'The marketplace isn’t available on this hub.'); }), systems),
     versionsPlugin(auth, reads),
     llmFnsPlugin(hub, auth),
     vaultPlugin(hub, auth),

@@ -6856,6 +6856,49 @@ export const manifest = {
       "hasHeaders": false,
       "multi": false,
       "bodyEnc": "json"
+    },
+    "marketplaceSearch": {
+      "method": "POST",
+      "path": "/marketplaceSearch",
+      "ws": "marketplaceSearch",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "text",
+        "limit"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "marketplaceInstall": {
+      "method": "POST",
+      "path": "/marketplaceInstall",
+      "ws": "marketplaceInstall",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "source",
+        "name",
+        "instance"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
     }
   },
   "events": {

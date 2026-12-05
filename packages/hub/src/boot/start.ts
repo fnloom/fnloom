@@ -37,7 +37,8 @@ import { hubUiInfo } from '../updates/version.ts';
 import { UpdateService } from '../updates/service.ts';
 import { QueueView } from '../execution/queue-view.ts';
 import { existsSync } from 'node:fs';
-import { Marketplace, publicIndexSource } from '../marketplace/index.ts';
+import { Marketplace, publicMarketplaceSource } from '../marketplace/index.ts';
+import { MarketplaceInstaller } from '../marketplace/install.ts';
 import { createTelemetry } from '../telemetry/index.ts';
 import { instrumentHub, observeHttp } from '../telemetry/instrument.ts';
 import { hubFnNames, hubManifest } from './hub-manifest.ts';
@@ -226,7 +227,14 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     const stopAudit = added.audit.map((subscribe) => subscribe(bus));
     const hubFns = new Set((await hubManifest(extensionFns.decls())).fns.map((fn) => `${HUB_SYSTEM}/${fn.name}`));
     const stopInstruments = instrumentHub(telemetry, { bus, queue: () => jobQueue.ports.work.queue, clock, version: HUB_INFO.version, hubFns });
-    const marketplace = new Marketplace([publicIndexSource({ url: settings.extensionsEnv.FNLOOM_MARKETPLACE_URL, clock }), ...added.marketplaceSources], has);
+    const marketplaceKeys = settings.extensionsEnv.FNLOOM_MARKETPLACE_KEYS.split(',').map((key) => key.trim()).filter((key) => key !== '');
+    const marketplace = new Marketplace([publicMarketplaceSource({ url: settings.extensionsEnv.FNLOOM_MARKETPLACE_URL, keys: marketplaceKeys, clock }), ...added.marketplaceSources], has);
+    const marketplaceInstaller = new MarketplaceInstaller({
+      marketplace, log, maxUnpacked: settings.packagingEnv.FNLOOM_PACKAGE_MAX,
+      put: (bytes, mime) => hub.api.content.put(bytes, mime),
+      installZip: (input) => hub.link.packages.installZip(input),
+      installedVersion: async (ref) => (await hub.store.table('instances').get(ref))?.installed?.version,
+    });
     // scheduled jobs on the job queue's ports: each occurrence fires on one hub of those sharing the data
     const jobsQueue = jobQueue.ports.queue('jobs');
     // firings queued before tags (a 0.9.0 data folder) get theirs (`type:hub.job`, `job:<name>`)
@@ -409,7 +417,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
         name: COMPONENTS.plugins, deps: [COMPONENTS.store],
         up: async () => {
           const views = (): ReturnType<typeof extensionViews> => extensionViews(extensions.loaded, capabilities);
-          for (const plugin of webPlugins(hub, { secret: keys.jwtSecret, sockets: { close: (conn) => { web.ws.close(conn); }, end: (conn, code, reason) => { front.closeBrowser(conn, code, reason); } }, extensions: views, keySignIns: new KeySignIns(added.keySignIns, has), updates: () => updates, ...(extensions.license === undefined ? {} : { hubLicense: { license: extensions.license, recheck, updates } }) })) { await webHost.install(plugin); }
+          for (const plugin of webPlugins(hub, { secret: keys.jwtSecret, sockets: { close: (conn) => { web.ws.close(conn); }, end: (conn, code, reason) => { front.closeBrowser(conn, code, reason); } }, extensions: views, keySignIns: new KeySignIns(added.keySignIns, has), updates: () => updates, ...(extensions.license === undefined ? {} : { hubLicense: { license: extensions.license, recheck, updates } }), marketplace: () => marketplaceInstaller })) { await webHost.install(plugin); }
           // extensions' web API slices, merged into the same spec (and its docs)
           for (const plugin of added.apiSlices) { await webHost.install(plugin); }
           for (const plugin of built.flatMap((m) => m.linkPlugins ?? [])) { await linkHost.install(plugin); }

@@ -19,6 +19,7 @@ import { HttpsView } from './https.ts';
 import { UpdateSettings, UpdatesView } from './update-control.ts';
 import { CapabilitiesView, ExtensionView } from './capabilities.ts';
 import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
+import { MarketplaceInstallRequest, MarketplaceSearchView } from './marketplace.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
 import { WorkersSetting, WorkersView } from './workers.ts';
 import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, ContentRef } from './resources.ts';
@@ -1475,6 +1476,28 @@ export const hubLicenseSlice = spec({
 });
 
 /**
+ * Browse systems (admins; the owner on a personal hub): search every marketplace source this hub has on, and install
+ * a listing. A package from the public marketplace installs only when its SHA-256 and the marketplace's signature
+ * check out; a paid system is locked without its license capability.
+ */
+export const marketplaceSlice = spec({
+  endpoints: use(tel, hubAuth, adminOnly).group({
+    /** Listings matching the words (every listing when empty), from every source that is on, with what is installed here. */
+    marketplaceSearch: {
+      body: z.object({ text: z.string().max(200).default(''), limit: z.number().int().min(1).max(100).default(50) }),
+      response: MarketplaceSearchView,
+      ws: 'marketplaceSearch',
+    },
+    /** Download, check and install a listing (or upgrade the installed instance to its newer version). */
+    marketplaceInstall: {
+      body: MarketplaceInstallRequest,
+      response: z.object({ system: SystemName, instance: InstanceName, version: z.string() }),
+      ws: 'marketplaceInstall',
+    },
+  }),
+});
+
+/**
  * The slices the web API joins, by type: written out so `hubWebSpec`'s declared type names each slice instead of
  * spelling every endpoint out (the inferred type grew past what the compiler will write, TS7056).
  */
@@ -1489,7 +1512,7 @@ export type HubWebSlices = readonly [
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
-  typeof workersSlice, typeof hubLicenseSlice,
+  typeof workersSlice, typeof hubLicenseSlice, typeof marketplaceSlice,
 ];
 
 /** The web API: every endpoint and event the browser uses, joined from the slices (a name used twice doesn't compile). */
@@ -1502,6 +1525,6 @@ export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   explorerSlice,
   reviewSlice, graphSlice, injectionsSlice,
   identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, llmFnsSlice, vaultSlice,
-  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice,
+  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, marketplaceSlice,
 );
 export type HubWebSpec = typeof hubWebSpec;

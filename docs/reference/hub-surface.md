@@ -677,7 +677,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-319 endpoints and 3 event channels; 123 endpoints are for admins only, and 130 are also hub fns.
+321 endpoints and 3 event channels; 125 endpoints are for admins only, and 130 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1259,6 +1259,13 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `hubLicenseReleases` | POST | signed in, admin | `{}` | `LicenseReleasesView` |  | What the license's issuer offers for it, and the release this hub would install. |
 | `installHubExtension` | POST | signed in, admin | `{ version?: string }` | `HubLicenseView` |  | Download, check and install a release (the one picked when none is named), then start the hub again when it can. |
 | `restartHub` | POST | signed in, admin | `{}` | `HubLicenseView` |  | Start the hub again, so an installed package is loaded (a short stop). |
+
+### `marketplace`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `marketplaceSearch` | POST | signed in, admin | `{ text?: string, limit?: number }` | `MarketplaceSearchView` |  | Listings matching the words (every listing when empty), from every source that is on, with what is installed here. |
+| `marketplaceInstall` | POST | signed in, admin | `MarketplaceInstallRequest` | `{ system: SystemName, instance: InstanceName, version: string }` |  | Download, check and install a listing (or upgrade the installed instance to its newer version). |
 
 ### `events`
 

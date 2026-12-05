@@ -76,8 +76,21 @@ export const SystemPackageManifest = z.object({
    * processes or workers.
    */
   permissions: SystemPermissions.partial().optional(),
+  /** Its friendly name, for the marketplace and the Systems page (`Google Calendar` for `google-calendar`). */
+  title: z.string().min(1).max(60).optional(),
+  /** A square picture in the package (`marketplace/icon.png`), PNG or SVG, shown beside its listing. */
+  icon: PackagePath.optional(),
+  /** The marketplace categories it belongs in (`MARKETPLACE_CATEGORIES`), at most three. */
+  categories: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)).max(3).optional(),
+  /** Words people may search for it by, at most twenty. */
+  keywords: z.array(z.string().min(1).max(40)).max(20).optional(),
+  /** A page about it (its repository, its docs). */
+  homepage: z.url().optional(),
 });
 export type SystemPackageManifest = z.infer<typeof SystemPackageManifest>;
+
+/** The marketplace's categories, the same as fnloom.com's. */
+export const MARKETPLACE_CATEGORIES = ['data', 'code', 'knowledge', 'files', 'models', 'time', 'ops', 'business'] as const;
 
 /** The file name of a package's manifest. */
 export const PACKAGE_MANIFEST_FILE = 'system.json';

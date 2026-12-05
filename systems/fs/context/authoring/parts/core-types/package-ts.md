@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/package.ts."
 question: "Which core types does packages/core/src/package.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/package.ts."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-05"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.primitives-ts"
 suggest: "none"
@@ -89,5 +89,10 @@ type SystemPackageManifest = {
     childProcess?: boolean | undefined;
     workers?: boolean | undefined;
   } | undefined;
+  title?: string | undefined;
+  icon?: string | undefined;
+  categories?: string[] | undefined;
+  keywords?: string[] | undefined;
+  homepage?: string | undefined;
 };
 ```

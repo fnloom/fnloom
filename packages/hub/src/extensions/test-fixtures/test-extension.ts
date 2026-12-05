@@ -177,7 +177,7 @@ export function testExtension(publicKey: string, record: Recorded, options: { re
     })],
     marketplaceSources: [() => ({
       name: 'test-source', capability: 'marketplace.public',
-      search: () => Promise.resolve([{ name: 'test-system', description: 'A system from the test source.', install: 'test-system@1.0.0', reviewed: true }]),
+      search: () => Promise.resolve([{ name: 'test-system', description: 'A system from the test source.', install: { type: 'npm', spec: 'test-system@1.0.0' }, reviewed: true }]),
     })],
     hubFns: testHubFns(record),
     web: { dir: fileURLToPath(new URL('./web', import.meta.url)), entry: 'bundle.js' },

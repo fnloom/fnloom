@@ -40,6 +40,8 @@ export interface CliIo {
   hub(options: HubOptions): Promise<HubSession>;
   /** Start the hub and the default systems on this machine (`harness start`); resolves with the exit code once they are up. */
   start(options: StartOptions): Promise<number>;
+  /** How outside services (the marketplace) are asked; the global fetch when absent. */
+  readonly fetch?: typeof fetch;
 }
 
 /** The options every command that talks to a hub takes. */
