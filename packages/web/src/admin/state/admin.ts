@@ -32,6 +32,7 @@ import { LimitsStore } from './limits.ts';
 import { ModelsStore } from './models.ts';
 import { PoliciesStore } from './policies.ts';
 import { SignInLimitsStore } from './sign-in-limits.ts';
+import { SignInAppsStore } from './sign-in-apps.ts';
 import { ModelRolesStore } from './roles.ts';
 import { ActorSettingsStore } from './settings.ts';
 import { ReviewStore } from './review.ts';
@@ -104,6 +105,8 @@ export class AdminStore {
   readonly autoPairs: AutoPairStore;
   /** How many password sign-ins the hub takes, and the proxies in front of it. */
   readonly signInLimits: SignInLimitsStore;
+  /** How sign-ins to well-known providers are made (Settings › Hub). */
+  readonly signInApps: SignInAppsStore;
 
   constructor(deps: AdminDeps) {
     const { api } = deps;
@@ -141,6 +144,7 @@ export class AdminStore {
     this.localSearch = new LocalSearchStore(api);
     this.autoPairs = new AutoPairStore(api);
     this.signInLimits = new SignInLimitsStore(api);
+    this.signInApps = new SignInAppsStore(api);
     this.fns = new Paged({
       fetch: (query, cursor, limit) => api.fns.call({ ...query, limit, ...(cursor === undefined ? {} : { cursor }) }),
       key: (fn) => fn.name,

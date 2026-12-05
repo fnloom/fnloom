@@ -56,6 +56,8 @@ export const SourceKindInfo = z.object({
   unavailable: z.string().optional(),
   /** The system that offers it (a kind a system brings, manifest `sources`); absent: built in or an extension's. */
   system: SystemName.optional(),
+  /** Its own icon (a system's kind may bring one); absent: the kind's usual. */
+  icon: z.string().optional(),
   /** How its sources sign in (the wizard's Connect step); absent: they don't. */
   connect: ProviderConnect.optional(),
   /** What the wizard asks for, in order (each goes in the source's `location`). */
@@ -507,11 +509,14 @@ export const ListedFile = z.object({
   size: z.number().int().min(0).default(0),
   modified: Timestamp.optional(),
   hash: z.string().max(100).optional(),
-  /** The service's own id: a file listed under a new path with the id of one the source has is that file, renamed or moved. */
+  /**
+   * The service's own id. In an incremental listing, a file under a new path with the id of one the source has is that
+   * file, renamed or moved. With no `hash` and no `modified` (a git tree's blob ids), a changed id means changed bytes.
+   */
   externalId: z.string().max(500).optional(),
   /**
-   * An incremental listing's removal: the file (by `externalId` when given, else by `path`) went away at the source; a
-   * folder takes everything under it. Its other fields are ignored.
+   * An incremental listing's removal: the file (by `path`, else by `externalId` when no file has that path) went away
+   * at the source; a folder takes everything under it. Its other fields are ignored.
    */
   gone: z.boolean().optional(),
   /** Who can see it at the source (a cloud kind's sharing). */

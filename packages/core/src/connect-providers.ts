@@ -12,7 +12,7 @@
  * - `token`: a token a person pasted (GitHub Enterprise Server, GitLab self-managed, a personal access token).
  */
 import { z } from 'zod';
-import { Timestamp } from './primitives.ts';
+import { SecretId, Timestamp } from './primitives.ts';
 
 /** The providers the hub signs people in to. */
 export const CONNECT_PROVIDERS = ['google', 'microsoft', 'dropbox', 'github', 'gitlab'] as const;
@@ -92,3 +92,39 @@ export function isConnectionNeeded(error: unknown): boolean {
   const code: unknown = Reflect.get(error, 'code');
   return code === CONNECTION_NEEDED;
 }
+
+/** The hub option holding the admins' own OAuth apps, by provider (`hubOptions` key). */
+export const SIGN_IN_APPS_OPTION = 'signInApps';
+
+/** An admin's own OAuth app for a provider: its client id, its secret (a vault secret), a self-hosted address. */
+export const SignInApp = z.object({ clientId: z.string().min(1).max(500), secret: SecretId, baseUrl: z.url().optional() });
+export type SignInApp = z.infer<typeof SignInApp>;
+
+/** The admins' own apps, by provider: one set here is used for that provider and fnloom Connect is never asked. */
+export const SignInApps = z.partialRecord(ConnectProvider, SignInApp);
+export type SignInApps = z.infer<typeof SignInApps>;
+
+/** How a provider's sign-ins are made on this hub, as Settings shows it to an admin. */
+export const SignInAppView = z.object({
+  provider: ConnectProvider,
+  label: z.string(),
+  /** What sign-ins use now: fnloom.com, the admin's own app, or nothing (neither is possible). */
+  use: z.enum(['fnloom', 'own', 'none']),
+  /** The own app: its client id (never the secret), whether an admin entered it here or it comes from the hub's settings. */
+  own: z.object({ clientId: z.string(), baseUrl: z.string().optional(), from: z.enum(['admin', 'env']) }).optional(),
+  /** Whether fnloom.com signs in to it with every scope needed here, and why not. */
+  fnloom: z.object({ available: z.boolean(), why: z.string().optional() }),
+  /** The redirect URL to register with an own app (the hub's `/connect/callback`). */
+  redirect: z.string(),
+  /** Where to make an own app and what to choose, in a few words. */
+  instructions: z.string(),
+  /** The systems and source kinds that sign in to it, with the scopes each asks for. */
+  needs: z.array(z.object({ what: z.string(), scopes: z.array(z.string()) })),
+  /** Connections made the other way that switching would ask people to sign in again. */
+  connections: z.number().int().min(0),
+});
+export type SignInAppView = z.infer<typeof SignInAppView>;
+
+/** What setting an own app takes. */
+export const SignInAppInput = z.object({ provider: ConnectProvider, clientId: z.string().trim().min(1).max(500), clientSecret: z.string().trim().min(1).max(2000), baseUrl: z.url().optional() });
+export type SignInAppInput = z.infer<typeof SignInAppInput>;

@@ -22,6 +22,7 @@ import HubNameCard from '../components/HubNameCard.vue';
 import UpdatesSection from '../updates/UpdatesSection.vue';
 import LicenseSection from '../license/LicenseSection.vue';
 import SignInLimitsCards from '../admin/components/SignInLimitsCards.vue';
+import SignInAppsCard from '../admin/components/SignInAppsCard.vue';
 import ThemePicker from '../components/ThemePicker.vue';
 import InstallCard from '../components/InstallCard.vue';
 import PhoneCard from '../components/PhoneCard.vue';
@@ -220,6 +221,7 @@ async function rename(name: string | null): Promise<void> {
             <p class="dim note">Blank fields use the hub's defaults, shown under each.</p>
           </UiCard>
           <SignInLimitsCards />
+          <SignInAppsCard />
           <ExtensionSlot name="settings.hub" />
           <ProList />
         </div>

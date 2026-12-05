@@ -109,7 +109,19 @@ const RelayRefresh = z.object({
 });
 
 /** fnloom Connect's list of providers it is set up for. */
-const RelayStatus = z.object({ providers: z.record(z.string(), z.boolean()) });
+/** fnloom Connect's discovery answer (`GET <service>/providers`): the providers set up there and the scopes each allows. */
+const RelayListing = z.object({ providers: z.record(z.string(), z.object({ scopes: z.array(z.string()) })) });
+export type RelayListing = z.infer<typeof RelayListing>['providers'];
+
+/** How long fnloom Connect's list of providers is kept before it is asked again. */
+export const LISTING_TTL = 60 * 60_000;
+
+/** Whether a provider can be signed in to now, each way, and why fnloom.com can't when it can't. */
+export interface SignInWays {
+  readonly fnloom: boolean;
+  readonly hub: boolean;
+  readonly why?: string;
+}
 
 /** A failed sign-in step, in words a person can act on. */
 export class SignInProblem extends Error {
@@ -122,33 +134,85 @@ export class ProviderSignIns {
   readonly #fetch: typeof fetch;
   readonly #clock: () => number;
   readonly #timeout: number;
-  #status: { at: number; providers: Readonly<Record<string, boolean>> | undefined } | undefined;
+  readonly #ownApps: () => Promise<Readonly<Partial<Record<ConnectProvider, OwnClient>>>>;
+  /** fnloom Connect's list, when it was last read (`providers` undefined: it has never answered). */
+  #listing: { at: number; providers: RelayListing | undefined } | undefined;
 
-  constructor(settings: ProviderSettings, options: { fetch?: typeof fetch; clock?: () => number; timeout?: number } = {}) {
+  constructor(settings: ProviderSettings, options: { fetch?: typeof fetch; clock?: () => number; timeout?: number; ownApps?: () => Promise<Readonly<Partial<Record<ConnectProvider, OwnClient>>>> } = {}) {
     this.#settings = settings;
+    this.#ownApps = options.ownApps ?? (() => Promise.resolve({}));
     this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
     this.#clock = options.clock ?? (() => Date.now());
     this.#timeout = options.timeout ?? 20_000;
   }
 
-  /** The ways a person can sign in to a provider on this hub now: fnloom Connect (when on and set up there), the hub's own client. */
-  async ways(provider: ConnectProvider): Promise<{ fnloom: boolean; hub: boolean }> {
-    return { fnloom: await this.#relayHas(provider), hub: this.#settings.clients[provider] !== undefined };
+  /** The hub's own app for a provider: the one an admin entered, else the hub's settings'; undefined: none. */
+  async ownApp(provider: ConnectProvider): Promise<(OwnClient & { readonly from: 'admin' | 'env' }) | undefined> {
+    const entered = (await this.#ownApps())[provider];
+    if (entered !== undefined) return { ...entered, from: 'admin' };
+    const set = this.#settings.clients[provider];
+    return set === undefined ? undefined : { ...set, from: 'env' };
   }
 
-  /** The way to use when the person didn't choose: the hub's own client when it has one, else fnloom Connect. */
-  async defaultWay(provider: ConnectProvider): Promise<Exclude<ConnectVia, 'token'>> {
-    const ways = await this.ways(provider);
+  /**
+   * The ways a person can sign in to a provider on this hub now, for these scopes. A provider with its own app uses
+   * only that (fnloom Connect is never asked); otherwise fnloom.com, when it lists the provider with every scope.
+   */
+  async ways(provider: ConnectProvider, scopes: readonly string[] = []): Promise<SignInWays> {
+    if (await this.ownApp(provider) !== undefined) return { fnloom: false, hub: true };
+    const why = await this.fnloomWhyNot(provider, scopes);
+    return why === undefined ? { fnloom: true, hub: false } : { fnloom: false, hub: false, why };
+  }
+
+  /** Why fnloom.com can't sign in to a provider with these scopes now, or undefined when it can. */
+  async fnloomWhyNot(provider: ConnectProvider, scopes: readonly string[]): Promise<string | undefined> {
+    const label = PROVIDER_LABELS[provider];
+    if (this.#settings.service === undefined) return 'fnloom Connect is turned off on this hub (FNLOOM_CONNECT_SERVICE=off).';
+    const listing = await this.listing();
+    if (listing === undefined) return 'fnloom.com can\'t be reached right now to check; try again later.';
+    const listed = listing[provider];
+    if (listed === undefined) return `fnloom.com doesn't sign in to ${label} yet.`;
+    const allowed = new Set(listed.scopes);
+    const missing = [...providerEndpoints(provider).always, ...scopes].filter((scope) => !allowed.has(scope));
+    return missing.length === 0 ? undefined : `fnloom.com doesn't allow ${missing.join(', ')} for ${label} yet.`;
+  }
+
+  /** The way to use when the person didn't choose: the hub's own app when it has one, else fnloom Connect when it can. */
+  async defaultWay(provider: ConnectProvider, scopes: readonly string[] = []): Promise<Exclude<ConnectVia, 'token'>> {
+    const ways = await this.ways(provider, scopes);
     if (ways.hub) return 'hub';
-    if (this.#settings.service !== undefined) return 'fnloom';
-    throw new SignInProblem(`This hub has no ${PROVIDER_LABELS[provider]} sign-in: an admin sets FNLOOM_OAUTH_${provider.toUpperCase()}_CLIENT_ID and _SECRET, or turns fnloom Connect back on (FNLOOM_CONNECT_SERVICE).`);
+    if (ways.fnloom) return 'fnloom';
+    throw new SignInProblem(`This hub can't sign in to ${PROVIDER_LABELS[provider]}: ${ways.why ?? ''} An admin can add the hub's own ${PROVIDER_LABELS[provider]} app in Settings › Sign-in apps.`.replace(/\s+/g, ' '));
+  }
+
+  /**
+   * fnloom Connect's list of providers and the scopes each allows (`GET <service>/providers`), read at most once an
+   * hour; when fnloom.com can't be reached the last answer is kept. Undefined: off, or it never answered.
+   */
+  async listing(): Promise<RelayListing | undefined> {
+    const service = this.#settings.service;
+    if (service === undefined) return undefined;
+    const now = this.#clock();
+    const kept = this.#listing;
+    // a good answer is kept an hour; a failure is tried again after a minute
+    if (kept !== undefined && now - kept.at < (kept.providers === undefined ? 60_000 : LISTING_TTL)) return kept.providers;
+    try {
+      const response = await this.#fetch(`${service.replace(/\/+$/, '')}/providers`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5_000) });
+      if (!response.ok) throw new Error(String(response.status));
+      this.#listing = { at: now, providers: RelayListing.parse(await response.json()).providers };
+    } catch {
+      this.#listing = { at: now, providers: kept?.providers };
+    }
+    return this.#listing.providers;
   }
 
   /** Where to send the person, and what to keep until they come back. `redirect` is the hub's `/connect/callback`. */
-  begin(provider: ConnectProvider, via: Exclude<ConnectVia, 'token'>, scopes: readonly string[], redirect: string, state: string): { url: string; pending: PendingSignIn } {
+  async begin(provider: ConnectProvider, via: Exclude<ConnectVia, 'token'>, scopes: readonly string[], redirect: string, state: string): Promise<{ url: string; pending: PendingSignIn }> {
     if (via === 'fnloom') {
       const service = this.#settings.service;
       if (service === undefined) throw new SignInProblem('fnloom Connect is turned off on this hub.');
+      // an admin chose the hub's own app for this provider: fnloom.com is never asked
+      if (await this.ownApp(provider) !== undefined) throw new SignInProblem(`This hub signs in to ${PROVIDER_LABELS[provider]} with its own app.`);
       const keys = sealKeys();
       const url = new URL(`${service.replace(/\/+$/, '')}/${provider}/start`);
       url.searchParams.set('return', redirect);
@@ -157,7 +221,7 @@ export class ProviderSignIns {
       url.searchParams.set('scopes', [...new Set([...providerEndpoints(provider).always, ...scopes])].join(' '));
       return { url: url.href, pending: { provider, via, scopes, keys } };
     }
-    const client = this.#client(provider);
+    const client = await this.#client(provider);
     const endpoints = providerEndpoints(provider, client.baseUrl);
     const verifier = randomBytes(32).toString('base64url');
     const url = new URL(endpoints.auth);
@@ -191,7 +255,7 @@ export class ProviderSignIns {
     }
     const code = params['code'];
     if (code === undefined || code === '' || pending.verifier === undefined) throw new SignInProblem(`${PROVIDER_LABELS[pending.provider]} sent no code back; connect again.`);
-    const client = this.#client(pending.provider);
+    const client = await this.#client(pending.provider);
     const answer = await this.#tokenCall(pending.provider, client, {
       grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: pending.verifier, client_id: client.clientId, client_secret: client.clientSecret,
     });
@@ -204,10 +268,13 @@ export class ProviderSignIns {
     if (credentials.via === 'token' || refreshToken === undefined) throw new ConnectionNeeded(`The ${PROVIDER_LABELS[credentials.provider]} sign-in ran out; connect again.`);
     const now = this.#clock();
     if (credentials.via === 'fnloom') {
+      // the admin switched to the hub's own app: what fnloom.com made can't be refreshed without asking it
+      if (await this.ownApp(credentials.provider) !== undefined) throw new ConnectionNeeded(`This hub now signs in to ${PROVIDER_LABELS[credentials.provider]} with its own app; connect again.`);
       const answer = RelayRefresh.parse(await this.#relayCall(`${credentials.provider}/refresh`, { refreshToken }));
       return { ...credentials, accessToken: answer.accessToken, refreshToken: answer.refreshToken ?? refreshToken, ...expiry(now, answer.expiresIn), ...(answer.scope === undefined ? {} : { scopes: answer.scope.split(/[\s,]+/).filter(Boolean) }) };
     }
-    const client = this.#client(credentials.provider);
+    const client = await this.#client(credentials.provider).catch(() => undefined);
+    if (client === undefined) throw new ConnectionNeeded(`This hub no longer has its own ${PROVIDER_LABELS[credentials.provider]} app; connect again.`);
     const answer = await this.#tokenCall(credentials.provider, client, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: client.clientId, client_secret: client.clientSecret });
     return { ...credentials, accessToken: answer.access_token, refreshToken: answer.refresh_token ?? refreshToken, ...expiry(now, answer.expires_in), ...(answer.scope === undefined ? {} : { scopes: answer.scope.split(/[\s,]+/).filter(Boolean) }) };
   }
@@ -231,8 +298,8 @@ export class ProviderSignIns {
     }
   }
 
-  #client(provider: ConnectProvider): OwnClient {
-    const client = this.#settings.clients[provider];
+  async #client(provider: ConnectProvider): Promise<OwnClient> {
+    const client = await this.ownApp(provider);
     if (client === undefined) throw new SignInProblem(`This hub has no ${PROVIDER_LABELS[provider]} client of its own.`);
     return client;
   }
@@ -288,24 +355,6 @@ export class ProviderSignIns {
       throw new SignInProblem(typeof message === 'string' ? message : `fnloom Connect refused (${String(response.status)}); connect again.`);
     }
     return answer as T; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- each caller parses or reads the one field it needs
-  }
-
-  /** Whether fnloom Connect is on and set up for a provider (its list, asked at most every 10 minutes; unknown counts as yes). */
-  async #relayHas(provider: ConnectProvider): Promise<boolean> {
-    const service = this.#settings.service;
-    if (service === undefined) return false;
-    const now = this.#clock();
-    if (this.#status === undefined || now - this.#status.at > 10 * 60_000) {
-      let providers: Readonly<Record<string, boolean>> | undefined;
-      try {
-        const response = await this.#fetch(service.replace(/\/+$/, ''), { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(3_000) });
-        providers = response.ok ? RelayStatus.parse(await response.json()).providers : undefined;
-      } catch {
-        providers = undefined;
-      }
-      this.#status = { at: now, providers };
-    }
-    return this.#status.providers === undefined ? true : this.#status.providers[provider] === true;
   }
 }
 

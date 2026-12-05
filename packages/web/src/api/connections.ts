@@ -1,6 +1,7 @@
 /**
  * The per-person systems' callers (a Google Calendar a person connects): every page with the asker's connections,
- * starting a connection, changing one, and disconnecting. They join the chat's callers (`chatApi`), as every page
+ * starting a connection, changing one, and disconnecting; and the sign-ins a context source uses (starting one, pasting a
+ * token, the ways to sign in, the person's sign-ins for a kind). They join the chat's callers (`chatApi`), as every page
  * reaches them through the chat store.
  */
 import type { Hub } from './client.ts';
@@ -13,6 +14,14 @@ export function connectionsApi(hub: Hub) {
   return {
     connectPages: hub.caller('connectPages', { cache: { ttl: 30_000, tags: [CONNECTIONS_TAG] }, dedupe: true }),
     connect: hub.caller('connect', { invalidates: [CONNECTIONS_TAG] }),
+    /** Sign in for a source kind: the provider's address to open (HTTP only, it sets the cookie the sign-in checks). */
+    connectSource: hub.caller('connectSource', { invalidates: [CONNECTIONS_TAG] }),
+    /** A pasted token for a source kind (a self-hosted GitHub or GitLab with its address). */
+    connectToken: hub.caller('connectToken', { invalidates: [CONNECTIONS_TAG] }),
+    /** The ways a person can sign in to a provider here: through fnloom.com, this hub's own app. */
+    signInWays: hub.caller('signInWays', { dedupe: true }),
+    /** The person's own sign-ins a source kind can use. */
+    sourceConnections: hub.caller('sourceConnections'),
     updateConnection: hub.caller('updateConnection', { invalidates: [CONNECTIONS_TAG] }),
     disconnect: hub.caller('disconnect', { invalidates: [CONNECTIONS_TAG] }),
   };

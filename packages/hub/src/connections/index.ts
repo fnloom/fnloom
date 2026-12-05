@@ -9,7 +9,8 @@
 import type {
   ActorId, ConnectionChange, ConnectionId, ConnectionUpdate, ConnectionView, ConnectKey, ConnectPage, InstanceName, Json, RunConnection, SystemName, UserConnection,
 } from '@fnloom/core';
-import type { ConnectProvider, ProviderToken, SourceKind } from '@fnloom/core';
+import type { ConnectProvider, ProviderToken, SignInAppInput, SignInAppView, SourceKind } from '@fnloom/core';
+import type { SignInWays } from './providers.ts';
 import type { ConnectionGate, FnRef } from '../access/index.ts';
 import type { SignInOptions } from './service.ts';
 
@@ -73,8 +74,14 @@ export interface ConnectionService {
   connectSource(asker: ActorId, system: SystemName, kind: SourceKind, options?: SignInOptions): Promise<ConnectStart>;
   /** A pasted token for a source kind that takes one (`tokenPaste`), checked with the provider (at `baseUrl` for a self-hosted one). */
   connectToken(asker: ActorId, system: SystemName, kind: SourceKind, token: string, baseUrl?: string): Promise<ConnectionView>;
-  /** Which ways a person can sign in to a provider on this hub now. */
-  signInWays(provider: ConnectProvider): Promise<{ fnloom: boolean; hub: boolean }>;
+  /** Which ways a person can sign in to a provider on this hub now (for these scopes), and why fnloom.com can't when it can't. */
+  signInWays(provider: ConnectProvider, scopes?: readonly string[]): Promise<SignInWays>;
+  /** Admins: how each provider's sign-ins are made (fnloom.com or the hub's own app), what needs them, the redirect to register. */
+  signInApps(): Promise<SignInAppView[]>;
+  /** Admins: use the hub's own app for a provider from now on (fnloom.com is never asked for it); its sign-ins connect again. */
+  setSignInApp(input: SignInAppInput, by: ActorId): Promise<SignInAppView[]>;
+  /** Admins: go back to fnloom.com for a provider; its sign-ins made with the own app connect again. */
+  clearSignInApp(provider: ConnectProvider, by: ActorId): Promise<SignInAppView[]>;
   /** The asker's connected provider sign-ins to a system (for picking one for a source). */
   providerConnections(asker: ActorId, system: SystemName): Promise<ConnectionView[]>;
   /**

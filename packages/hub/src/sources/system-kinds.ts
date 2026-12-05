@@ -102,6 +102,7 @@ export class SystemSourceKinds {
     return {
       kind, label: decl.label, about: decl.about, listing: 'hub', schedules: decl.schedules, system,
       ...(decl.capability === undefined ? {} : { capability: decl.capability }),
+      ...(decl.icon === undefined ? {} : { icon: decl.icon }),
       ...(decl.connect === undefined ? {} : { connect: decl.connect }),
       ...(decl.location === undefined ? {} : { location: decl.location }),
       open: async (source, input) => this.#open(kind, offer, source, input),

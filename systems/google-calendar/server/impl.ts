@@ -128,7 +128,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
     },
     lifecycle: {
       configured: (ctx) => {
-        ctx.log.info('calendar.configured', { hub: ctx.config.hubUrl });
+        ctx.log.info('calendar.configured', { ownClient: clientOf(ctx.config) !== undefined });
         return Promise.resolve();
       },
     },

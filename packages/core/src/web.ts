@@ -60,7 +60,7 @@ import {
 } from './context-sources.ts';
 import { SourceKind } from './source-kinds.ts';
 import { SourceChoice } from './source-systems.ts';
-import { ConnectProvider } from './connect-providers.ts';
+import { ConnectProvider, SignInAppInput, SignInAppView } from './connect-providers.ts';
 import { ContextGroupId } from './context-owners.ts';
 import { FnMetrics, FnMetricsDay, FnMetricsQuery } from './metrics.ts';
 import { DictationAudio, DictationHeard, ModelCall, ModelRole, ModelRoleView, RoleChoice } from './model-calls.ts';
@@ -1158,7 +1158,7 @@ export const accessSlice = spec({
  * person to; the provider redirects back to the hub's `/connect/callback`; or `form` for a key form), changing a
  * connection's settings, fn switches and sharing, and disconnecting. Every person, own connections only.
  */
-export const connectionsSlice = spec({
+export const connectionsSlice = mergeSpecs(spec({
   endpoints: use(tel, hubAuth).group({
     /** The per-person systems the person may see, each with their own connections to it. */
     connectPages: { body: z.object({}), response: z.array(ConnectPage), ws: 'connectPages' },
@@ -1182,13 +1182,24 @@ export const connectionsSlice = spec({
     /** A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. */
     connectToken: { body: z.object({ kind: SourceKind, token: z.string().min(1).max(4000), baseUrl: HttpUrl.optional() }), response: ConnectionView, ws: 'connectToken' },
     /** The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. */
-    signInWays: { body: z.object({ provider: ConnectProvider }), response: z.object({ fnloom: z.boolean(), hub: z.boolean() }), ws: 'signInWays' },
+    signInWays: { body: z.object({ provider: ConnectProvider, scopes: z.array(z.string().max(300)).max(40).optional() }), response: z.object({ fnloom: z.boolean(), hub: z.boolean(), why: z.string().optional() }), ws: 'signInWays' },
     /** The person's own sign-ins for a source kind, to pick one for a source. */
     sourceConnections: { body: z.object({ kind: SourceKind }), response: z.array(ConnectionView), ws: 'sourceConnections' },
     updateConnection: { body: ConnectionChange, response: ConnectionView, ws: 'updateConnection' },
     disconnect: { body: z.object({ connection: ConnectionId }), response: z.object({ ok: z.boolean() }), ws: 'disconnect' },
   }),
-});
+}), spec({
+  /**
+   * Admins: Settings › Sign-in apps. Per provider, sign in through fnloom.com (fnloom Connect, when it signs in to that
+   * provider with the scopes needed here) or the hub's own OAuth app (a client id and secret an admin enters). Switching
+   * asks the people who signed in the other way to connect again.
+   */
+  endpoints: use(tel, hubAuth, adminOnly).group({
+    signInApps: { body: z.object({}), response: z.array(SignInAppView), ws: 'signInApps' },
+    setSignInApp: { body: SignInAppInput, response: z.array(SignInAppView), ws: 'setSignInApp' },
+    clearSignInApp: { body: z.object({ provider: ConnectProvider }), response: z.array(SignInAppView), ws: 'clearSignInApp' },
+  }),
+}));
 
 /** Pickers: options for a search-as-you-type multi-select, or the labels of values already picked. */
 export const pickerSlice = spec({

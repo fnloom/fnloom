@@ -9,8 +9,19 @@ import type { SystemName } from '@fnloom/core';
 import type { Hub } from '../api/client.ts';
 import type { OutputLine } from '@fnloom/core';
 
+/**
+ * The admin callers, in two halves (systems; and everything else), each named by its own type: written out as one,
+ * the type is past what the compiler will serialize.
+ */
+export interface AdminApi extends ReturnType<typeof systemCallers>, ReturnType<typeof hubCallers> {}
+
 /** Make the admin callers. */
-export function adminApi(hub: Hub) {
+export function adminApi(hub: Hub): AdminApi {
+  return { ...systemCallers(hub), ...hubCallers(hub) };
+}
+
+/** The systems' callers: pairing, review, switches, storage, starting and stopping, and what each added. */
+function systemCallers(hub: Hub) {
   return {
     systems: hub.caller('systems', { dedupe: true }),
     system: hub.caller('system', { dedupe: true }),
@@ -53,6 +64,12 @@ export function adminApi(hub: Hub) {
     systemParts: hub.caller('systemParts', { dedupe: true }),
     /** A system's resource roots (its main instance's, live). */
     exploreRoots: hub.caller('exploreRoots', { dedupe: true }),
+  };
+}
+
+/** Every other admin caller: providers and models, budgets, policies, actors, runs, MCPs, fleets and the hub's settings. */
+function hubCallers(hub: Hub) {
+  return {
     providers: hub.caller('providers', { dedupe: true }),
     configureProvider: hub.caller('configureProvider'),
     testProvider: hub.caller('testProvider'),
@@ -143,11 +160,13 @@ export function adminApi(hub: Hub) {
     signInLimits: hub.caller('signInLimits', { dedupe: true }),
     setSignInLimits: hub.caller('setSignInLimits'),
     setProxyTrust: hub.caller('setProxyTrust'),
+    // how sign-ins to Google, Microsoft, GitHub and the rest are made: through fnloom.com, or the hub's own app
+    signInApps: hub.caller('signInApps', { dedupe: true }),
+    setSignInApp: hub.caller('setSignInApp'),
+    clearSignInApp: hub.caller('clearSignInApp'),
   };
 }
 
-/** The admin callers. */
-export type AdminApi = ReturnType<typeof adminApi>;
 
 /** Listen to one installed system's new output lines; returns the function that stops listening. */
 export type SystemLogEvents = (system: SystemName, listener: (line: OutputLine) => void) => () => void;

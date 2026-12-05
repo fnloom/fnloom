@@ -627,6 +627,38 @@ never the package root), `entry` the ES module the app imports, a path inside it
 
 `capabilities` are the ones its license turned on. `ExtensionView` (`@fnloom/core`) is the schema.
 
+## Systems that offer context sources
+
+A kind of context source (a Drive folder, a repository, a SharePoint library) can come from a system, the way fns and
+pages do. The hub treats it like a built-in kind: the add-source picker, syncs, the cursor and pausing all work the same.
+
+```ts
+export const drive = system('google-drive', { description: '…', capability: 'context.sources' }).with({
+  sources: { 'google-drive': {
+    label: 'Google Drive', about: 'A Drive folder, kept in step through its change feed.', icon: 'folder',
+    schedules: ['manual', 'periodic', 'live'],
+    connect: { provider: 'google', scopes: ['https://www.googleapis.com/auth/drive.readonly'] },
+    location: [{ name: 'folder', label: 'Folder', pick: true, required: true }],
+  } },
+});
+drive.implement({ sources: { 'google-drive': { list, read, choices, watch } } });   // `SourceImpl` from @fnloom/sdk
+```
+
+- `list` answers a page of files (`next` while there are more); with the source's `cursor`, only the changes
+  (`incremental`), including removals (`gone: true`; a folder takes everything under it) and renames (a known
+  `externalId` at a new path). The last page gives the new `cursor`. A file may carry its `sharing` at the service.
+- `read` gives one file's bytes, at most `maxBytes`; the hub also stops a sync past its total (`maxTotalBytes`).
+- `choices` gives the values of a `pick` location field, one level of a tree at a time (`parent`, `more`).
+- `watch` (a kind with `live`) watches the service's change feed, calls `ctx.changed()`, and asks `ctx.token()` for a
+  fresh token.
+- Every call carries the source's sign-in as a fresh `ProviderToken` (`request.connection`), made and refreshed by the
+  hub through fnloom Connect or the hub's own app ([connect.md](connect.md)). When the service refuses it, throw
+  `ConnectionNeeded`: the source pauses (why `connection`) and its owner is asked to sign in again.
+- `capability` (on the system, or on one kind) keeps it to hubs whose edition has it: the hub refuses the system's
+  manifest otherwise, and the picker shows the kind as locked. Paid systems ship inside the extension package that the
+  license installs, listed in `HubExtension.systems` (`{ name, dir, capability }`); an admin adds them like a bundled
+  system.
+
 ## Building against fnloom
 
 An extension imports only what fnloom promises it:

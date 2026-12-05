@@ -49,7 +49,10 @@ export function connectionsPlugin(hub: HubServices, systems: ReturnType<typeof s
         return { url: started.url };
       },
       connectToken: ({ data, user }) => hub.connections.connectToken(user.id, systemOfKind(hub, data.kind), data.kind, data.token, data.baseUrl),
-      signInWays: ({ data }) => hub.connections.signInWays(data.provider),
+      signInWays: ({ data }) => hub.connections.signInWays(data.provider, data.scopes ?? []),
+      signInApps: () => hub.connections.signInApps(),
+      setSignInApp: ({ data, user }) => hub.connections.setSignInApp(data, user.id),
+      clearSignInApp: ({ data, user }) => hub.connections.clearSignInApp(data.provider, user.id),
       sourceConnections: ({ data, user }) => {
         const system = hub.resources.sources.kinds.get(data.kind)?.system;
         return system === undefined ? Promise.resolve([]) : hub.connections.providerConnections(user.id, system);

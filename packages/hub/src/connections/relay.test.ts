@@ -39,7 +39,7 @@ describe.skipIf(RELAY === undefined)('the hub through a running fnloom Connect',
       expect((await signIns.ways(provider)).fnloom).toBe(true);
     }
     const scopes = ['https://www.googleapis.com/auth/drive.readonly'];
-    const { url, pending } = signIns.begin('google', 'fnloom', scopes, RETURN, 'hub-state-1');
+    const { url, pending } = await signIns.begin('google', 'fnloom', scopes, RETURN, 'hub-state-1');
     const back = await browse(url);
     expect(back['state']).toBe('hub-state-1');
     expect(back['handle']).toBeDefined();
@@ -54,8 +54,8 @@ describe.skipIf(RELAY === undefined)('the hub through a running fnloom Connect',
     await expect(signIns.refresh({ ...credentials, refreshToken: 'revoked' })).rejects.toBeInstanceOf(ConnectionNeeded);
 
     // a sign-in whose answer was sealed to another hub's key can't be opened here
-    const other = signIns.begin('github', 'fnloom', ['repo'], RETURN, 'hub-state-2');
-    const theirs = signIns.begin('github', 'fnloom', ['repo'], RETURN, 'hub-state-3');
+    const other = await signIns.begin('github', 'fnloom', ['repo'], RETURN, 'hub-state-2');
+    const theirs = await signIns.begin('github', 'fnloom', ['repo'], RETURN, 'hub-state-3');
     const otherBack = await browse(other.url);
     await expect(signIns.finish(theirs.pending, otherBack, RETURN)).rejects.toBeInstanceOf(SignInProblem);
   });

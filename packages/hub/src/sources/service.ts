@@ -682,7 +682,7 @@ export class ContextSources {
     try {
       let cursor: string | undefined;
       for await (const page of session.list(AbortSignal.timeout(30 * 60_000))) {
-        await this.#applyListing(await this.#source(sync.source), await this.#syncOf(sync.id), page.files);
+        await this.#applyListing(await this.#source(sync.source), await this.#syncOf(sync.id), page.files, session.incremental === true);
         cursor = page.cursor ?? cursor;
       }
       if (cursor !== undefined) await this.#deps.store.table('contextSources').update(source.id, { cursor });
@@ -723,7 +723,7 @@ export class ContextSources {
   }
 
   /** Record a page of listed files in the ledger; the files wanted now (included, new or changed) come back. */
-  async #applyListing(source: ContextSourceRecord, sync: SourceSyncRecord, listed: readonly ListedFile[]): Promise<{ wanted: string[] }> {
+  async #applyListing(source: ContextSourceRecord, sync: SourceSyncRecord, listed: readonly ListedFile[], incremental = false): Promise<{ wanted: string[] }> {
     if (listed.length > LISTING_PAGE_MAX) throw reject(413, 'PAGE_TOO_LARGE', `send at most ${String(LISTING_PAGE_MAX)} names a page`);
     const table = this.#deps.store.table('sourceFiles');
     const now = this.#deps.clock();
@@ -750,8 +750,10 @@ export class ContextSources {
       }
       counts.listed = (counts.listed ?? 0) + 1;
       let existing = await table.get({ source: source.id, path });
-      if (existing === undefined && file.externalId !== undefined) {
-        // the service's id at a new path: the same file, renamed or moved; it keeps its decision, content and items
+      if (existing === undefined && file.externalId !== undefined && incremental) {
+        // an incremental listing's file with the service's id at a new path: the same file, renamed or moved; it keeps its
+        // decision, content and items (a full listing finds renames by content once listing is done: ids like git blob
+        // ids are shared by files with the same bytes, so they only name one file in a change feed)
         const [was] = await allRows(table, { where: { source: source.id, externalId: file.externalId } });
         if (was !== undefined && was.path !== path) {
           existing = { ...was, path, reason: `${was.reason ?? ''} Renamed from ${was.path}.`.trim() };
@@ -798,7 +800,11 @@ export class ContextSources {
         row = { ...row, decision: source.decide.by === 'none' ? 'included' : 'pending', reason: 'The rules let it through now.', ...(source.decide.by === 'none' && !row.dir ? { decidedBy: 'rules', import: 'wanted' as const } : {}) };
         if (row.import === 'wanted') wanted.push(path);
       } else if (existing.decision === 'included' && !existing.dir) {
-        const changed = file.hash !== undefined ? existing.content?.hash !== file.hash : existing.size !== file.size || existing.modified !== file.modified || existing.content === undefined;
+        // with no hash and no time (a git tree's blob ids), the service's id says whether the bytes changed
+        const byId = file.hash === undefined && file.modified === undefined && file.externalId !== undefined && existing.externalId !== undefined;
+        const changed = file.hash !== undefined ? existing.content?.hash !== file.hash
+          : byId ? existing.externalId !== file.externalId || existing.content === undefined
+            : existing.size !== file.size || existing.modified !== file.modified || existing.content === undefined;
         if (changed && existing.import !== 'uploaded' && existing.import !== 'importing') { row = { ...row, import: 'wanted' }; wanted.push(path); }
         if (!changed && existing.import === 'wanted') wanted.push(path);
       }
@@ -821,13 +827,13 @@ export class ContextSources {
   }
 
   /**
-   * A file an incremental listing says went away (by the service's id, else its path; a folder takes everything under
+   * A file an incremental listing says went away (by its path, else the service's id; a folder takes everything under
    * it): marked gone, and its context and content removed, as a full listing that missed it would.
    */
   async #gone(source: ContextSourceRecord, externalId: string | undefined, path: string): Promise<{ gone: number; removed: number }> {
     const table = this.#deps.store.table('sourceFiles');
-    const byId = externalId === undefined ? [] : await allRows(table, { where: { source: source.id, externalId } });
-    const top = byId[0] ?? await table.get({ source: source.id, path });
+    // the path first (ids like git blob ids can name several files with the same bytes), else the service's id
+    const top = await table.get({ source: source.id, path }) ?? (externalId === undefined ? undefined : (await allRows(table, { where: { source: source.id, externalId } }))[0]);
     const at = top?.path ?? path;
     const under = top?.dir === true || top === undefined ? (await allRows(table, { where: { source: source.id } })).filter((row) => underDir(row.path, at)) : [];
     const rows = [...(top === undefined ? [] : [top]), ...under.filter((row) => row.path !== top?.path)].filter((row) => row.goneAt === undefined);

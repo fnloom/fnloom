@@ -176,7 +176,7 @@ export type CalendarConfigValue = Infer<typeof declared.defs.config>;
  * person's settings, and each fn's default switches: reading is on and acts without asking, creating and changing
  * ask first, deleting is off until the person turns it on.
  */
-export const CALENDAR_CONNECT: ConnectDecl = ConnectDecl.parse({
+const parsedConnect = ConnectDecl.parse({
   title: 'Calendar',
   description: 'Connect your Google Calendar so the chat can see your events and, as you allow, add and change them.',
   icon: 'calendar',
@@ -192,6 +192,9 @@ export const CALENDAR_CONNECT: ConnectDecl = ConnectDecl.parse({
     delete_event: { on: false, ask: true },
   } satisfies Record<CalendarFn, { on: boolean; ask: boolean }>,
 });
+if (parsedConnect.how.flow !== 'provider') throw new Error('google-calendar signs in through the hub');
+/** Typed as a sign-in the hub makes, so the implementation needs no connect code of its own. */
+export const CALENDAR_CONNECT = { ...parsedConnect, how: parsedConnect.how };
 
 /** The Google Calendar system's contract: its fns, and the per-person `connect` they act through. */
 export const googleCalendar = declared.with({ connect: CALENDAR_CONNECT });

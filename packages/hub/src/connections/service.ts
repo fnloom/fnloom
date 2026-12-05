@@ -8,8 +8,9 @@ import { reject } from '@ayepi/core';
 import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
-import { ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
-import { ProviderSignIns, SignInProblem, type PendingSignIn } from './providers.ts';
+import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
+import { ProviderSignIns, SignInProblem, type PendingSignIn, type SignInWays } from './providers.ts';
+import type { OwnApps } from './own-apps.ts';
 import { ConnectionId, ConnectKey, flow, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
 import { fnOwner } from '../catalog/catalog.ts';
 import type { ConnectionGate, FnConnection, FnRef } from '../access/index.ts';
@@ -51,7 +52,18 @@ export interface ConnectionDeps {
   readonly stateKey?: Buffer;
   /** Sign-ins the hub makes itself (`ConnectFlow` `provider`, source kinds): fnloom Connect and the hub's own clients. Absent: none. */
   readonly signIns?: ProviderSignIns;
+  /** The admins' own OAuth apps (Settings › Sign-in apps); absent: only the hub's settings' clients. */
+  readonly ownApps?: OwnApps;
 }
+
+/** Where to make a provider's own app, and what to choose there, in a few words. */
+const APP_INSTRUCTIONS: Readonly<Record<ConnectProvider, string>> = {
+  google: 'In Google Cloud (console.cloud.google.com › Google Auth Platform › Clients), make a Web application client and add the redirect URL below. Turn on the APIs your systems use (Drive, Calendar).',
+  microsoft: 'In Microsoft Entra (entra.microsoft.com › App registrations), register an app for the accounts you need, add a Web redirect URI (below), make a client secret, and add the Microsoft Graph delegated permissions your systems use.',
+  dropbox: 'In the Dropbox App Console (dropbox.com/developers/apps), make a Scoped access app, add the redirect URI below, and tick the permissions your systems use.',
+  github: 'In GitHub (Settings › Developer settings › OAuth Apps, or your organization\'s), make an OAuth App with the callback URL below. For GitHub Enterprise Server, give its address.',
+  gitlab: 'In GitLab (your group or user › Applications), make a confidential application with the redirect URI below and the scopes your systems use. For a self-managed GitLab, give its address.',
+};
 
 /** How a provider sign-in is started: through fnloom Connect or the hub's own client (absent: the hub's when it has one), and the app page to come back to. */
 export interface SignInOptions {
@@ -241,8 +253,76 @@ export class StoreConnectionService implements ConnectionService {
     return connectionView(await this.#finish(row, { account: { label, detail: 'A pasted token' }, credentials: Json.parse(credentials) }));
   }
 
-  async signInWays(provider: ConnectProvider): Promise<{ fnloom: boolean; hub: boolean }> {
-    return this.#deps.signIns === undefined ? { fnloom: false, hub: false } : this.#deps.signIns.ways(provider);
+  async signInWays(provider: ConnectProvider, scopes: readonly string[] = []): Promise<SignInWays> {
+    return this.#deps.signIns === undefined ? { fnloom: false, hub: false, why: 'This hub signs in to no providers.' } : this.#deps.signIns.ways(provider, scopes);
+  }
+
+  async signInApps(): Promise<SignInAppView[]> {
+    const needs = await this.#providerNeeds();
+    const out: SignInAppView[] = [];
+    for (const provider of CONNECT_PROVIDERS) {
+      const wanted = needs.filter((need) => need.provider === provider);
+      const scopes = [...new Set(wanted.flatMap((need) => need.scopes))];
+      const signIns = this.#deps.signIns;
+      const own = await signIns?.ownApp(provider);
+      const whyNot = signIns === undefined ? 'This hub signs in to no providers.' : await signIns.fnloomWhyNot(provider, scopes);
+      out.push({
+        provider, label: PROVIDER_LABELS[provider], use: own !== undefined ? 'own' : whyNot === undefined ? 'fnloom' : 'none',
+        ...(own === undefined ? {} : { own: { clientId: own.clientId, ...(own.baseUrl === undefined ? {} : { baseUrl: own.baseUrl }), from: own.from } }),
+        fnloom: whyNot === undefined ? { available: true } : { available: false, why: whyNot },
+        redirect: this.#redirect, instructions: APP_INSTRUCTIONS[provider],
+        needs: wanted.map((need) => ({ what: need.what, scopes: need.scopes })),
+        connections: (await this.#madeWith(provider)).length,
+      });
+    }
+    return out;
+  }
+
+  async setSignInApp(input: SignInAppInput, by: ActorId): Promise<SignInAppView[]> {
+    if (this.#deps.ownApps === undefined) { throw reject(503, 'NO_SIGN_IN_APPS', 'This hub keeps no sign-in apps.'); }
+    await this.#deps.ownApps.set(input.provider, input, by);
+    await this.#switched(input.provider, 'its own app');
+    return this.signInApps();
+  }
+
+  async clearSignInApp(provider: ConnectProvider, by: ActorId): Promise<SignInAppView[]> {
+    if (this.#deps.ownApps === undefined) { throw reject(503, 'NO_SIGN_IN_APPS', 'This hub keeps no sign-in apps.'); }
+    if (await this.#deps.ownApps.clear(provider, by)) await this.#switched(provider, 'fnloom.com');
+    return this.signInApps();
+  }
+
+  /** The way a provider's sign-ins are made changed: every sign-in made through the provider's page asks to connect again. */
+  async #switched(provider: ConnectProvider, now: string): Promise<void> {
+    const rows = await this.#madeWith(provider);
+    for (const row of rows) {
+      await this.#table().update(row.id, { status: 'expired', problem: `An admin changed how this hub signs in to ${PROVIDER_LABELS[provider]} (now ${now}). Connect again.`, updatedAt: this.#deps.clock() });
+    }
+    if (rows.length > 0) this.#changed();
+    this.#deps.log.info('connection.sign-in-app.changed', { provider, expired: rows.length });
+  }
+
+  /** The connected sign-ins to a provider made through its page (not pasted tokens). */
+  async #madeWith(provider: ConnectProvider): Promise<UserConnection[]> {
+    const rows = await allRows(this.#table(), { where: { provider, status: 'connected' } });
+    const out: UserConnection[] = [];
+    for (const row of rows) {
+      const credentials = ProviderCredentials.safeParse(await this.#credentials(row).catch(() => undefined));
+      if (!credentials.success || credentials.data.via !== 'token') out.push(row);
+    }
+    return out;
+  }
+
+  /** What signs in to each provider on this hub: systems that connect through the hub, and the source kinds systems offer. */
+  async #providerNeeds(): Promise<Array<{ provider: ConnectProvider; what: string; scopes: string[] }>> {
+    const records = (await allRows(this.#deps.store.table('systems'))).filter((record) => record.status !== 'removed');
+    const manifests = await mapConcurrent(records, (record) => this.#deps.catalog.manifest(record.name));
+    return manifests.flatMap((manifest) => {
+      if (manifest === undefined) return [];
+      const how = manifest.connect?.how;
+      const own = how?.flow === 'provider' ? [{ provider: how.provider, what: manifest.connect?.title ?? manifest.name, scopes: [...how.scopes] }] : [];
+      const kinds = Object.values(manifest.sources ?? {}).flatMap((decl) => (decl?.connect === undefined ? [] : [{ provider: decl.connect.provider, what: decl.label, scopes: [...decl.connect.scopes] }]));
+      return [...own, ...kinds];
+    });
   }
 
   async providerConnections(asker: ActorId, system: SystemName): Promise<ConnectionView[]> {
@@ -310,7 +390,7 @@ export class StoreConnectionService implements ConnectionService {
     const signIns = this.#signIns();
     let via: Exclude<ConnectVia, 'token'>;
     try {
-      via = options.via ?? await signIns.defaultWay(provider);
+      via = options.via ?? await signIns.defaultWay(provider, scopes);
     } catch (error) {
       if (error instanceof SignInProblem) { throw reject(503, 'NO_SIGN_IN', error.message); }
       throw error;
@@ -321,7 +401,7 @@ export class StoreConnectionService implements ConnectionService {
     const state = this.#states.sign({ c: row.id, b: sha256Url(browser), ...(returnTo === undefined ? {} : { r: returnTo }) }, now + window);
     let started: { url: string; pending: PendingSignIn };
     try {
-      started = signIns.begin(provider, via, scopes, this.#redirect, state);
+      started = await signIns.begin(provider, via, scopes, this.#redirect, state);
     } catch (error) {
       if (error instanceof SignInProblem) { throw reject(503, 'NO_SIGN_IN', error.message); }
       throw error;

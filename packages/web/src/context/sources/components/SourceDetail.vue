@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
  * One source: what it is doing (live), its counters, what it spent against its budget, and what can be done to it by
- * who may (sync it now from a zip, files or its folder; a dry run first; pause or resume; re-evaluate after its
+ * who may (sync it now from a zip, files or its folder, or a cloud service the hub lists itself; a dry run first; pause or resume; re-evaluate after its
  * decision instructions changed, with a preview; change it; remove it with everything it imported). While this browser
  * syncs it, a banner asks to keep the tab open; a sync cut short offers to finish uploading. Tabs: its files (the
- * ledger), its versions (each sync's receipt, and rolling back to one, previewed first) and its audit notes.
+ * ledger), its versions (each sync's receipt, and rolling back to one, previewed first) and its audit notes. A source
+ * paused because its sign-in stopped working says so, and signing in again (the wizard on its sign-in) resumes it.
  */
 import type { ContextSourceId, SourcePreview, SourceReevaluateResult, SourceRollbackResult } from '@fnloom/core';
 import { computed, onUnmounted, ref, watch } from 'vue';
@@ -13,7 +14,7 @@ import LoadState from '../../../admin/components/LoadState.vue';
 import { useStores } from '../../../state/stores.ts';
 import { useNow } from '../../../ui/now.ts';
 import {
-  budgetShare, budgetText, countRows, decidedByText, DECISION_WORDS, estimateText, filesText, formatCost, KIND_WORDS, scheduleText, STATE_WORDS,
+  budgetShare, budgetText, countRows, decidedByText, DECISION_WORDS, estimateText, filesText, formatCost, KIND_WORDS, listedByHub, scheduleText, STATE_WORDS,
 } from '../logic/sources.ts';
 import type { FolderHandle } from '../logic/handles.ts';
 import type { SourcePick, SourcesStore } from '../state/sources.ts';
@@ -65,7 +66,7 @@ async function syncFrom(pick: SourcePick): Promise<void> {
   const result = await props.store.sync(view.value, pick);
   if (!result.ok) { toasts.error("Couldn't sync it", result.problem); return; }
   const done = props.store.client.progress.value;
-  toasts.ok('Sync sent', done === undefined || pick.kind === 'zip' ? 'The hub is deciding and importing; this page follows along.' : `${filesText(done.listed, 'name')} sent, ${filesText(done.uploaded)} uploaded.`);
+  toasts.ok('Sync sent', done === undefined || pick.kind === 'zip' || pick.kind === 'hub' ? 'The hub is deciding and importing; this page follows along.' : `${filesText(done.listed, 'name')} sent, ${filesText(done.uploaded)} uploaded.`);
   stillWanted.value = 0;
   if (pick.kind === 'folder') { kept.value = pick.handle; }
 }
@@ -125,8 +126,19 @@ async function reevaluate(): Promise<void> {
 }
 
 const editing = ref(false);
-function saved(_view: unknown, logicChanged: boolean): void {
-  toasts.ok('Source saved');
+/** The wizard opens on the sign-in (signing in again). */
+const reconnecting = ref(false);
+function change(): void { reconnecting.value = false; editing.value = true; }
+function signInAgain(): void { reconnecting.value = true; editing.value = true; }
+async function saved(_view: unknown, logicChanged: boolean): Promise<void> {
+  // signed in again: a source paused for its sign-in goes on
+  if (reconnecting.value && paused.value?.why === 'connection') {
+    const resumed = await props.store.pause({ source: props.id, paused: false });
+    if (resumed.ok) { toasts.ok('Signed in again', 'The source is running again.'); } else { toasts.error("Couldn't resume it", resumed.problem); }
+  } else {
+    toasts.ok('Source saved');
+  }
+  reconnecting.value = false;
   if (logicChanged) { void previewReevaluate(); }
 }
 
@@ -158,6 +170,13 @@ async function doRollback(): Promise<void> {
 }
 
 const kinds = computed(() => props.store.kinds.value.value ?? []);
+/** The hub lists the source's files itself (a cloud service): nothing to pick to sync. */
+const hubLists = computed(() => {
+  const kind = source.value?.kind;
+  if (kind === undefined) { return false; }
+  const info = kinds.value.find((one) => one.kind === kind);
+  return info === undefined ? !(['zip', 'files', 'local-folder'] as const).some((one) => one === kind) : listedByHub(info);
+});
 </script>
 
 <template>
@@ -173,8 +192,15 @@ const kinds = computed(() => props.store.kinds.value.value ?? []);
           <UiBadge :tone="look.tone" dot :live="look.live" data-testid="source-state">{{ look.label }}</UiBadge>
         </header>
 
-        <UiBanner v-if="paused !== undefined" tone="warn" data-testid="source-paused">
-          {{ paused.why === 'budget' ? 'Paused: it reached its budget. Raise the budget or resume it.' : paused.why === 'rollback' ? 'Paused after a rollback.' : paused.why === 'connection' ? 'Paused: its connection needs signing in again.' : 'Paused.' }}
+        <UiBanner v-if="paused?.why === 'connection'" tone="warn" data-testid="source-paused">
+          Needs you to sign in again: its sign-in stopped working, so it is paused.<template v-if="paused.note"> {{ paused.note }}</template>
+          <template v-if="view.canManage" #actions>
+            <UiButton size="sm" variant="primary" icon="link" data-testid="source-reconnect" @click="signInAgain">Sign in again</UiButton>
+            <UiButton size="sm" variant="ghost" icon="play" :loading="store.pausing.busy.value" data-testid="source-reconnect-resume" @click="togglePause">Resume</UiButton>
+          </template>
+        </UiBanner>
+        <UiBanner v-else-if="paused !== undefined" tone="warn" data-testid="source-paused">
+          {{ paused.why === 'budget' ? 'Paused: it reached its budget. Raise the budget or resume it.' : paused.why === 'rollback' ? 'Paused after a rollback.' : 'Paused.' }}
           <template v-if="paused.note"> {{ paused.note }}</template>
         </UiBanner>
         <UiBanner v-if="source.error" tone="danger">{{ source.error }}</UiBanner>
@@ -204,7 +230,11 @@ const kinds = computed(() => props.store.kinds.value.value ?? []);
         <p v-if="counts.length > 0 && look.live" class="live dim" data-testid="source-live">This sync: <span v-for="row in counts" :key="row.key">{{ row.label }} {{ row.value }} </span> · {{ formatCost(live?.cost ?? 0) }}</p>
 
         <div class="actions">
-          <template v-if="view.canSync && !syncingHere">
+          <template v-if="view.canSync && !syncingHere && hubLists">
+            <UiButton variant="primary" icon="refresh" :loading="store.syncing.busy.value" data-testid="source-sync-hub" @click="syncFrom({ kind: 'hub' })">Sync now</UiButton>
+            <UiButton variant="ghost" icon="eye" :loading="store.previewing.busy.value" data-testid="source-dry-run-hub" @click="dryRun({ kind: 'hub' })">Dry run</UiButton>
+          </template>
+          <template v-else-if="view.canSync && !syncingHere">
             <UiButton v-if="source.kind === 'local-folder' && kept !== undefined" variant="primary" icon="refresh" :loading="store.syncing.busy.value" data-testid="source-sync-kept" @click="syncKept">Sync now</UiButton>
             <SourcePicker :kind="source.kind" :variant="source.kind === 'local-folder' && kept !== undefined ? 'ghost' : 'primary'" :label="source.kind === 'zip' ? 'Upload a zip to sync' : source.kind === 'files' ? 'Choose files to sync' : kept === undefined ? 'Choose the folder to sync' : 'Choose another folder'" :disabled="store.syncing.busy.value" @picked="syncFrom" />
             <UiButton v-if="source.kind === 'local-folder' && kept !== undefined" variant="ghost" icon="eye" :loading="store.previewing.busy.value" @click="dryRunKept">Dry run</UiButton>
@@ -213,7 +243,7 @@ const kinds = computed(() => props.store.kinds.value.value ?? []);
           <template v-if="view.canManage">
             <UiButton variant="ghost" :icon="state === 'paused' ? 'play' : 'pause'" :loading="store.pausing.busy.value" data-testid="source-pause" @click="togglePause">{{ state === 'paused' ? 'Resume' : 'Pause' }}</UiButton>
             <UiButton v-if="source.decide.by !== 'none'" variant="ghost" icon="refresh" data-testid="source-reevaluate" @click="previewReevaluate()">Re-evaluate</UiButton>
-            <UiButton variant="ghost" icon="settings" data-testid="source-edit" @click="editing = true">Change</UiButton>
+            <UiButton variant="ghost" icon="settings" data-testid="source-edit" @click="change">Change</UiButton>
             <UiButton variant="ghost" icon="trash" data-testid="source-remove" @click="removing = true">Remove</UiButton>
           </template>
         </div>
@@ -260,7 +290,7 @@ const kinds = computed(() => props.store.kinds.value.value ?? []);
           </template>
         </UiTabs>
 
-        <SourceWizard v-model:open="editing" :store="store" :kinds="kinds" :groups="[]" :source="view" @saved="saved" />
+        <SourceWizard v-model:open="editing" :store="store" :kinds="kinds" :groups="[]" :source="view" :reconnect="reconnecting" @saved="saved" />
 
         <UiDialog v-model:open="previewOpen" title="Dry run" description="What a sync would do now. Nothing was kept." width="640px">
           <SourcePreviewCard v-if="preview !== undefined" :preview="preview" />

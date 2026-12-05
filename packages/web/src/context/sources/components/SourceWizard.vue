@@ -1,19 +1,21 @@
 <script setup lang="ts">
 /**
- * Add a source, step by step, or change one: its kind (cloud kinds shown locked, with why); its name and the group
+ * Add a source, step by step, or change one: its kind (cloud kinds shown locked, with why); for a kind that signs in
+ * or asks where its files are, the sign-in and the location (`SourceWhere`); its name and the group
  * its context goes into; which files it takes (documents and text to start, folders in and out, name patterns, the
  * largest file); who decides (nobody, the Source file picker, or an LLM with a number of names per call), with the
  * decision instructions; its schedule (by hand, every so often, or live where the kind can), a budget (reaching it
  * pauses the source and asks its owner) and the personal-data check. A new source is then saved, the zip, files or
- * folder picked, and a dry run shows what would happen (nothing kept) before "Start import". Changing the decision
- * instructions of a source offers re-evaluating after saving (`reevaluate`).
+ * folder picked (a cloud kind's files the hub lists itself: "Preview"), and a dry run shows what would happen (nothing kept)
+ * before "Start import". Changing the decision instructions of a source offers re-evaluating after saving
+ * (`reevaluate`); changing a source can open on its sign-in, to sign in again.
  */
 import type { ContextSourceView, FileType, SourceKind, SourceKindInfo, SourcePreview } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import { UiBanner, UiButton, UiChipInput, UiDialog, UiIcon, UiInput, UiSegmented, UiSelect, UiSwitch, UiTextarea } from '../../../ui/index.ts';
 import {
-  addArgs, blankDraft, DECIDE_WORDS, draftOf, FAMILIES, FAMILY_WORDS, KIND_ICONS, KIND_WORDS, logicChanged, PERSONAL_WORDS, readExtension, readFolder, readPattern, scheduleModes, updateArgs,
-  type SourceDraft,
+  addArgs, asksWhere, blankDraft, DECIDE_WORDS, draftOf, FAMILIES, FAMILY_WORDS, KIND_ICONS, KIND_WORDS, listedByHub, logicChanged, PERSONAL_WORDS, readExtension, readFolder, readPattern,
+  scheduleModes, updateArgs, whereProblem, type SourceDraft,
 } from '../logic/sources.ts';
 import type { SourcePick, SourcesStore } from '../state/sources.ts';
 import SourcePicker from './SourcePicker.vue';
@@ -23,6 +25,7 @@ import { missingSourceKind } from '../../../pro/missing.ts';
 import ProLink from '../../../pro/ProLink.vue';
 import ProNote from '../../../pro/ProNote.vue';
 import SourcePreviewCard from './SourcePreviewCard.vue';
+import SourceWhere from './SourceWhere.vue';
 
 const props = withDefaults(defineProps<{
   store: SourcesStore;
@@ -32,7 +35,9 @@ const props = withDefaults(defineProps<{
   defaultGroup?: string;
   /** The source to change; a new one when absent. */
   source?: ContextSourceView | undefined;
-}>(), { defaultGroup: '', source: undefined });
+  /** Changing a source: open on its sign-in, to sign in again. */
+  reconnect?: boolean;
+}>(), { defaultGroup: '', source: undefined, reconnect: false });
 const open = defineModel<boolean>('open', { required: true });
 const emit = defineEmits<{
   /** Start importing a new source from what was picked (the page runs the sync, which outlives this dialog). */
@@ -40,10 +45,10 @@ const emit = defineEmits<{
   saved: [view: ContextSourceView, logicChanged: boolean];
 }>();
 
-type Step = 'kind' | 'basics' | 'files' | 'deciding' | 'schedule' | 'start';
-const NEW_STEPS: readonly Step[] = ['kind', 'basics', 'files', 'deciding', 'schedule', 'start'];
-const EDIT_STEPS: readonly Step[] = ['basics', 'files', 'deciding', 'schedule'];
-const STEP_WORDS: Record<Step, string> = { kind: 'Kind', basics: 'Name and group', files: 'Files', deciding: 'Deciding', schedule: 'Schedule and limits', start: 'Preview and start' };
+type Step = 'kind' | 'connect' | 'basics' | 'files' | 'deciding' | 'schedule' | 'start';
+const STEP_WORDS: Record<Step, string> = {
+  kind: 'Kind', connect: 'Sign in and location', basics: 'Name and group', files: 'Files', deciding: 'Deciding', schedule: 'Schedule and limits', start: 'Preview and start',
+};
 
 const draft = ref<SourceDraft>(blankDraft());
 const step = ref<Step>('kind');
@@ -54,9 +59,15 @@ const pick = ref<SourcePick | undefined>(undefined);
 const preview = ref<SourcePreview | undefined>(undefined);
 
 const editing = computed(() => props.source !== undefined);
-const steps = computed(() => (editing.value ? EDIT_STEPS : NEW_STEPS));
-const at = computed(() => steps.value.indexOf(step.value));
 const kindInfo = computed(() => props.kinds.find((one) => one.kind === draft.value.kind));
+/** The kind signs in or asks where its files are: the "Sign in and location" step. */
+const where = computed(() => asksWhere(kindInfo.value));
+/** The hub lists the kind's files itself: nothing to pick before the preview. */
+const hubLists = computed(() => listedByHub(kindInfo.value));
+const steps = computed((): Step[] => [
+  ...(editing.value ? [] : ['kind' as const]), ...(where.value ? ['connect' as const] : []), 'basics', 'files', 'deciding', 'schedule', ...(editing.value ? [] : ['start' as const]),
+]);
+const at = computed(() => steps.value.indexOf(step.value));
 const registry = useExtensions();
 /** The edition a locked kind comes with (Google Drive and Dropbox: Pro; git and SharePoint: Enterprise). */
 const lockedBy = (kind: SourceKind) => missingSourceKind(registry, kind);
@@ -70,7 +81,7 @@ const modes = computed(() => scheduleModes(props.kinds, draft.value.kind));
 watch(open, (isOpen) => {
   if (!isOpen) { return; }
   draft.value = props.source === undefined ? blankDraft('zip', props.defaultGroup !== '' ? props.defaultGroup : (props.groups[0]?.value ?? '')) : draftOf(props.source.source);
-  step.value = props.source === undefined ? 'kind' : 'basics';
+  step.value = props.source === undefined ? 'kind' : props.reconnect && asksWhere(props.kinds.find((one) => one.kind === props.source?.source.kind)) ? 'connect' : 'basics';
   problem.value = '';
   made.value = undefined;
   pick.value = undefined;
@@ -84,6 +95,7 @@ function set<K extends keyof SourceDraft>(key: K, value: SourceDraft[K]): void {
 function chooseKind(kind: SourceKind): void {
   const info = props.kinds.find((one) => one.kind === kind);
   if (info?.available !== true) { return; }
+  if (draft.value.kind !== kind) { draft.value = { ...draft.value, location: {}, connection: '' }; }
   set('kind', kind);
   if (draft.value.name === '') { set('name', ''); }
   if (!scheduleModes(props.kinds, kind).has(draft.value.scheduleMode)) { set('scheduleMode', 'manual'); }
@@ -105,7 +117,7 @@ const extensions = computed({
 function stepProblem(): string {
   const base = blankDraft(draft.value.kind, draft.value.group);
   const upTo: Record<Step, Partial<SourceDraft>> = {
-    kind: {}, start: draft.value,
+    kind: {}, connect: {}, start: draft.value,
     basics: { name: draft.value.name, group: draft.value.group },
     files: { name: 'x', group: 'x', types: draft.value.types, maxMb: draft.value.maxMb },
     deciding: { ...draft.value, scheduleMode: 'manual', budget: '' },
@@ -116,8 +128,11 @@ function stepProblem(): string {
   return read.ok ? '' : read.problem;
 }
 
+/** What is missing on the sign-in and location step, or '' (or when the kind asks for neither). */
+const whereMissing = (): string => (where.value ? whereProblem(kindInfo.value, draft.value) : '');
+
 function next(): void {
-  problem.value = step.value === 'kind' ? '' : stepProblem();
+  problem.value = step.value === 'kind' ? '' : step.value === 'connect' ? whereMissing() : stepProblem();
   if (problem.value !== '') { return; }
   const following = steps.value[at.value + 1];
   if (following !== undefined) { step.value = following; }
@@ -132,6 +147,8 @@ function back(): void {
 /** Save a new source (once) at the last step, so its files can be previewed against it. */
 async function saveNew(): Promise<ContextSourceView | undefined> {
   if (made.value !== undefined) { return made.value; }
+  const missing = whereMissing();
+  if (missing !== '') { problem.value = missing; return undefined; }
   const read = addArgs(draft.value);
   if (!read.ok) { problem.value = read.problem; return undefined; }
   const result = await props.store.add(read.value);
@@ -164,6 +181,8 @@ function start(): void {
 
 async function save(): Promise<void> {
   if (props.source === undefined) { return; }
+  const missing = whereMissing();
+  if (missing !== '') { problem.value = missing; step.value = 'connect'; return; }
   const read = updateArgs(props.source.source, draft.value);
   if (!read.ok) { problem.value = read.problem; return; }
   const changedLogic = logicChanged(props.source.source, draft.value);
@@ -207,6 +226,11 @@ const liveNote = computed(() => (draft.value.kind === 'local-folder' ? 'A folder
         <ProLink v-if="kinds.some((info) => !info.available && lockedBy(info.kind)?.edition === 'enterprise')" edition="enterprise" quiet />
       </p>
     </div>
+
+    <SourceWhere
+      v-else-if="step === 'connect' && kindInfo !== undefined" :store="store" :info="kindInfo" :location="draft.location" :connection="draft.connection" :reconnect="reconnect"
+      @update:location="set('location', $event)" @update:connection="set('connection', $event)"
+    />
 
     <div v-else-if="step === 'basics'" class="form">
       <UiInput :model-value="draft.name" label="Name" placeholder="Team handbook" required data-testid="source-name" @update:model-value="set('name', $event)" />
@@ -268,10 +292,12 @@ const liveNote = computed(() => (draft.value.kind === 'local-folder' ? 'A folder
     </div>
 
     <div v-else class="form" data-testid="source-start">
-      <p>{{ made === undefined ? 'Saving the source, then pick what it imports from.' : `${made.source.name} is saved.` }} A dry run shows what would happen first; nothing is imported until you start.</p>
+      <p v-if="hubLists">{{ made === undefined ? 'Preview saves the source, then lists its files.' : `${made.source.name} is saved.` }} A dry run shows what would happen first; nothing is imported until you start.</p>
+      <p v-else>{{ made === undefined ? 'Saving the source, then pick what it imports from.' : `${made.source.name} is saved.` }} A dry run shows what would happen first; nothing is imported until you start.</p>
       <p v-if="draft.kind === 'local-folder'" class="dim">Keep this tab open while the folder syncs: only the names leave this computer until a file is chosen, then its bytes are uploaded.</p>
       <div class="row">
-        <SourcePicker :kind="draft.kind" :disabled="store.previewing.busy.value || store.saving.busy.value" @picked="picked" />
+        <div v-if="hubLists"><UiButton variant="secondary" icon="eye" :loading="store.previewing.busy.value || store.saving.busy.value" data-testid="source-preview" @click="picked({ kind: 'hub' })">Preview</UiButton></div>
+        <SourcePicker v-else :kind="draft.kind" :disabled="store.previewing.busy.value || store.saving.busy.value" @picked="picked" />
         <UiButton v-if="preview !== undefined && draft.decideBy !== 'none'" variant="ghost" :loading="store.previewing.busy.value" data-testid="source-sample" @click="sample">Ask about one batch</UiButton>
       </div>
       <SourcePreviewCard v-if="preview !== undefined" :preview="preview" />

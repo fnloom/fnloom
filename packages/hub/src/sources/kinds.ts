@@ -61,6 +61,8 @@ export interface SourceKindDriver {
   readonly capability?: CapabilityName;
   /** The system that offers it (manifest `sources`); absent: built in or an extension's. */
   readonly system?: SystemName;
+  /** Its own icon in the picker. */
+  readonly icon?: string;
   /** How its sources sign in (the wizard's Connect step: the provider and scopes, and whether a pasted token will do). */
   readonly connect?: ProviderConnect;
   /** What the wizard asks for, in order (each goes in the source's `location`). */
@@ -240,6 +242,7 @@ export class SourceKinds {
         kind, label: driver.label, about: driver.about, listing: driver.listing, schedules: [...driver.schedules], available: on,
         ...(on ? {} : { unavailable: 'This hub\'s edition doesn\'t include it.' }),
         ...(driver.system === undefined ? {} : { system: driver.system }),
+        ...(driver.icon === undefined ? {} : { icon: driver.icon }),
         ...(driver.connect === undefined ? {} : { connect: driver.connect }),
         ...(driver.location === undefined ? {} : { location: [...driver.location] }),
       };

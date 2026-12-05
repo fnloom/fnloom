@@ -45,7 +45,10 @@ function fakeRelay(options: { up?: Record<string, boolean> } = {}) {
   const fetcher: typeof fetch = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     calls.push(`${init?.method ?? 'GET'} ${url}`);
-    if (url === SERVICE) return Response.json({ service: 'fnloom-connect', version: 1, providers: options.up ?? { google: true, microsoft: true, dropbox: false, github: true, gitlab: true } });
+    if (url === `${SERVICE}/providers`) {
+      const up = options.up ?? { google: true, microsoft: true, dropbox: false, github: true, gitlab: true };
+      return Response.json({ service: 'fnloom-connect', version: 1, providers: Object.fromEntries(Object.entries(up).filter(([, on]) => on).map(([provider]) => [provider, { scopes: SCOPES }])) });
+    }
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, string>;
     if (url.endsWith('/claim')) {
       const entry = handles.get(body['handle'] ?? '');
@@ -71,6 +74,9 @@ function fakeRelay(options: { up?: Record<string, boolean> } = {}) {
   return { fetcher, approve, refreshes, calls, handles };
 }
 
+/** Every scope the tests ask fnloom.com for. */
+const SCOPES = ['openid', 'email', 'offline_access', 'User.Read', 'Files.Read.All', 'read:user', 'repo', 'read_user', 'https://www.googleapis.com/auth/drive.readonly', 'https://www.googleapis.com/auth/calendar.events'];
+
 const settings = (over: Partial<ProviderSettings> = {}): ProviderSettings => ({ service: SERVICE, clients: {}, ...over });
 
 describe('provider sign-ins', () => {
@@ -88,9 +94,9 @@ describe('provider sign-ins', () => {
     let now = 1_000_000;
     const signIns = new ProviderSignIns(settings(), { fetch: relay.fetcher, clock: () => now });
     expect(await signIns.ways('google')).toEqual({ fnloom: true, hub: false });
-    expect(await signIns.ways('dropbox')).toEqual({ fnloom: false, hub: false });
+    expect(await signIns.ways('dropbox')).toEqual({ fnloom: false, hub: false, why: 'fnloom.com doesn\'t sign in to Dropbox yet.' });
     expect(await signIns.defaultWay('google')).toBe('fnloom');
-    const { url, pending } = signIns.begin('google', 'fnloom', ['https://www.googleapis.com/auth/drive.readonly'], REDIRECT, 'signed-state');
+    const { url, pending } = await signIns.begin('google', 'fnloom', ['https://www.googleapis.com/auth/drive.readonly'], REDIRECT, 'signed-state');
     const start = new URL(url);
     expect(`${start.origin}${start.pathname}`).toBe(`${SERVICE}/google/start`);
     expect(start.searchParams.get('return')).toBe(REDIRECT);
@@ -118,12 +124,12 @@ describe('provider sign-ins', () => {
   it('refuses an answer sealed to another key', async () => {
     const relay = fakeRelay();
     const signIns = new ProviderSignIns(settings(), { fetch: relay.fetcher });
-    const { url, pending } = signIns.begin('github', 'fnloom', ['repo'], REDIRECT, 's');
-    const other = signIns.begin('github', 'fnloom', ['repo'], REDIRECT, 's');
+    const { url, pending } = await signIns.begin('github', 'fnloom', ['repo'], REDIRECT, 's');
+    const other = await signIns.begin('github', 'fnloom', ['repo'], REDIRECT, 's');
     // the relay sealed it to the other sign-in's key, but the claim names this one's
     const back = relay.approve(other.url, { accessToken: 'at' }, 'github');
-    const handle = relay.handles.get(back.handle ?? '');
-    if (handle !== undefined) relay.handles.set(back.handle ?? '', { ...handle, key: pending.keys?.publicKey ?? '' });
+    const handle = relay.handles.get(back['handle'] ?? '');
+    if (handle !== undefined) relay.handles.set(back['handle'] ?? '', { ...handle, key: pending.keys?.publicKey ?? '' });
     await expect(signIns.finish(pending, back, REDIRECT)).rejects.toThrow(/couldn't be opened/);
     expect(url).not.toBe(other.url);
   });
@@ -136,7 +142,7 @@ describe('provider sign-ins', () => {
     };
     const signIns = new ProviderSignIns(settings({ clients: { microsoft: { clientId: 'cid', clientSecret: 'sec' } } }), { fetch: fetcher, clock: () => 0 });
     expect(await signIns.defaultWay('microsoft')).toBe('hub');
-    const { url, pending } = signIns.begin('microsoft', 'hub', ['Files.Read.All'], REDIRECT, 'st');
+    const { url, pending } = await signIns.begin('microsoft', 'hub', ['Files.Read.All'], REDIRECT, 'st');
     const auth = new URL(url);
     expect(auth.host).toBe('login.microsoftonline.com');
     expect(auth.searchParams.get('redirect_uri')).toBe(REDIRECT);

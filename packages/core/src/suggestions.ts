@@ -3,6 +3,7 @@
  * choice of who picks them: a decision model, an LLM, or no model (the score alone). The record rides on the user message, so the
  * chat shows a compact icon row with counts and, opened, the used and the not-used items with their reasons.
  */
+import { SIGN_IN_APPS_OPTION, SignInApps } from './connect-providers.ts';
 import { z } from 'zod';
 import { AutoClassifier, SearchItemKind } from './fn-facts.ts';
 import { HUB_NAME_OPTION, HubDisplayName } from './identity.ts';
@@ -243,5 +244,7 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(WORKERS_OPTION), value: WorkersSetting, setBy: ActorId, updatedAt: Timestamp }),
   /** The admin's chat compaction defaults (`records/compaction.ts`); a person's and a chat's own win over them. */
   z.object({ key: z.literal(COMPACTION_OPTION), value: CompactionSettings, setBy: ActorId, updatedAt: Timestamp }),
+  /** The admins' own OAuth apps by provider (`connect-providers.ts`); a provider with one never goes through fnloom Connect. */
+  z.object({ key: z.literal(SIGN_IN_APPS_OPTION), value: SignInApps, setBy: ActorId, updatedAt: Timestamp }),
 ]);
 export type HubOption = z.infer<typeof HubOption>;

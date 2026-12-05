@@ -36,6 +36,8 @@ export type SourceConnect = ProviderConnect;
 export const SourceKindDecl = z.object({
   label: z.string().min(1).max(80),
   about: z.string().max(500),
+  /** The picker's icon for it (an icon name of the app's set: `folder`, `code`, `cloud`); absent: the kind's own. */
+  icon: z.string().min(1).max(40).optional(),
   schedules: z.array(SourceScheduleMode).min(1),
   /** How its sources sign in; absent: they don't (a public service). */
   connect: SourceConnect.optional(),

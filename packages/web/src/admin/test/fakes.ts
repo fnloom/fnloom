@@ -3,7 +3,7 @@
  * and a schema change breaks the fixtures), fake admin callers answering from in-memory lists, live channels a test
  * pushes into, and the admin store built on them. The mock hub's admin data is made from the same builders.
  */
-import { DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, SignInLimits } from '@fnloom/core';
+import { DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, SignInLimits, type SignInAppView } from '@fnloom/core';
 import {
   Actor, ActorSetting, AutoClassifier, FnRecord, ImportReport, ModelCategory, PairingRequest, Policy, PriorityRule, ResourceRecord, SystemView,
   InjectionView, InstanceName, QualifiedName, SystemName, type LlmInteraction, type SystemCounts, type UserEvent,
@@ -286,6 +286,36 @@ export function fakeAdminApi() {
     signInLimits: fakeCaller<'signInLimits'>(() => Promise.resolve({ limits: DEFAULT_SIGN_IN_LIMITS, proxy: DEFAULT_PROXY_TRUST })),
     setSignInLimits: fakeCaller<'setSignInLimits'>((limits) => Promise.resolve(SignInLimits.parse(limits))),
     setProxyTrust: fakeCaller<'setProxyTrust'>((trust) => Promise.resolve(ProxyTrust.parse(trust))),
+    // how sign-ins to providers are made
+    ...fakeSignInAppsApi(),
+  };
+}
+
+/** A provider's sign-in setting as Settings shows it: Google through fnloom.com, with one connection made that way. */
+export function signInApp(change: Partial<SignInAppView> = {}): SignInAppView {
+  return {
+    provider: 'google', label: 'Google', use: 'fnloom', fnloom: { available: true }, redirect: 'https://hub.example.com/connect/callback',
+    instructions: 'Make an OAuth client in the Google Cloud console (a web application) and add the redirect URL.', needs: [{ what: 'Google Calendar', scopes: ['calendar'] }], connections: 1,
+    ...change,
+  };
+}
+
+/** Fake sign-in app callers over Google and GitHub: setting an own app uses it, clearing goes back to fnloom.com. */
+export function fakeSignInAppsApi() {
+  let apps: SignInAppView[] = [
+    signInApp(),
+    signInApp({ provider: 'github', label: 'GitHub', use: 'none', fnloom: { available: false, why: 'fnloom.com can’t sign in with the scopes GitHub needs here.' }, needs: [{ what: 'GitHub sources', scopes: ['repo'] }], connections: 0 }),
+  ];
+  return {
+    signInApps: fakeCaller<'signInApps'>(() => Promise.resolve(apps)),
+    setSignInApp: fakeCaller<'setSignInApp'>((input) => {
+      apps = apps.map((one) => (one.provider === input.provider ? { ...one, use: 'own' as const, own: { clientId: input.clientId, from: 'admin' as const, ...(input.baseUrl === undefined ? {} : { baseUrl: input.baseUrl }) } } : one));
+      return Promise.resolve(apps);
+    }),
+    clearSignInApp: fakeCaller<'clearSignInApp'>(({ provider }) => {
+      apps = apps.map((one) => (one.provider === provider ? (({ own: _gone, ...kept }) => ({ ...kept, use: kept.fnloom.available ? 'fnloom' as const : 'none' as const }))(one) : one));
+      return Promise.resolve(apps);
+    }),
   };
 }
 

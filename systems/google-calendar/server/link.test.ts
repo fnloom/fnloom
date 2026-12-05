@@ -154,7 +154,7 @@ describe('google-calendar over the link', () => {
   });
 
   it('signs in through the hub: runs use the fresh token the hub hands over, and never refresh it themselves', async () => {
-    expect(hub.manifests[0]?.connect?.how).toEqual({ flow: 'provider', provider: 'google', scopes: CALENDAR_CONNECT.how.flow === 'provider' ? CALENDAR_CONNECT.how.scopes : [] });
+    expect(hub.manifests[0]?.connect?.how).toEqual({ flow: 'provider', provider: 'google', scopes: CALENDAR_CONNECT.how.scopes });
     const tokens = await google.exchange(CONFIG, 'good-code');
     connection = { id: mintId('connection'), owner: TEST_USER.id, credentials: { token: tokens.access_token, provider: 'google', account: FAKE_ACCOUNT.email, expiresAt: NOW + 3_600_000 }, settings: {} };
     expect(await run('google-calendar/list_events', {})).toMatchObject({ status: 'done' });
