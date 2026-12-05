@@ -5,7 +5,7 @@ fnloom is a web-based agent harness: one **hub** that owns every model call, per
 use it from a browser on that computer, or from a phone or another computer on the same network.
 
 This page covers the desktop app, installing it from npm, starting it, signing in and installing the premade systems. For working on
-the harness itself (from a clone of the repository), see the README in the [repository](https://github.com/fnloom/fnloom).
+fnloom itself (from a clone of the repository), see the README in the [repository](https://github.com/fnloom/fnloom).
 
 ## What you need
 
@@ -107,8 +107,9 @@ This puts the `fnloom` command on your PATH. To keep it inside one folder instea
 `npm install fnloom` there and use `npx fnloom …` in place of `fnloom …`.
 
 The package carries the hub, the app, the command line and the lightweight premade systems. The heavier systems
-(database, web, claude) come as small packages inside it whose own dependencies (the SQLite driver built for your
-machine, puppeteer and the Chrome it downloads, the Claude Agent SDK) are fetched only when you install that system (see
+(database, web, claude, artifacts, images) come as small packages inside it whose own dependencies (the SQLite driver
+built for your machine, puppeteer and the Chrome it downloads, the Claude Agent SDK, the document and picture
+libraries) are fetched only when you install that system (see
 [Premade systems](#premade-systems)).
 
 ## Start it
@@ -173,6 +174,25 @@ in `.env.example` in the repository.
 commands sign in to the hub `fnloom start` runs, without being told how. Keep it private, as you would the data
 folder itself.
 
+### Workers
+
+Heavy work (converting a large spreadsheet, PDF or Word file, reading the pages of a scanned PDF, packing and
+unpacking systems) runs in **worker processes** beside the hub, so chats and pages keep answering meanwhile.
+`fnloom start` (and so the desktop app) keeps two of them, or one on a machine with 4 cores or fewer; they keep
+running when the hub restarts. If no worker answers, the hub does the work itself. **Admin › Workers** lists the
+workers and the work waiting, shows how responsive the hub has been and what held it up when something did, and has
+the switch that turns workers off for the hub.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `FNLOOM_WORKERS` | `auto` | `off` starts no workers: the hub does that work itself |
+| `FNLOOM_WORKERS_LOCAL` | 2 (1 with 4 cores or fewer) | how many worker processes `fnloom start` keeps |
+| `FNLOOM_WORKER_MEMORY` | 2048 | the most memory one worker may use, in megabytes; a file that needs more ends the worker, not the hub |
+| `FNLOOM_LOOP_HELD` | 100 | the hub logs (and Admin › Workers lists) each time something held it longer than this many milliseconds |
+| `FNLOOM_VECTOR_THREAD` | `true` | searches by meaning on the hub's database run on a thread of their own |
+
+The rest (`FNLOOM_WORKER_*`) are in `.env.example`.
+
 ## Use it on your phone
 
 The hub listens on every network address of the computer, and answers https on the same port with a certificate from
@@ -192,9 +212,9 @@ https off.
 
 ## Premade systems
 
-The harness comes with these systems. `fnloom start` runs the lightweight ones in the first group (they need
-nothing beyond what the hub already has); install the others when you want them. The heavy ones (database, web and
-claude) fetch their own dependencies when you install them, into that system's folder in the data folder, so a
+fnloom comes with these systems. `fnloom start` runs the lightweight ones in the first group (they need
+nothing beyond what the hub already has); install the others when you want them. The heavy ones (database, web,
+claude, artifacts and images) fetch their own dependencies when you install them, into that system's folder in the data folder, so a
 machine that never installs web never downloads puppeteer's Chrome. `fnloom system available` prints the same list.
 
 | System | Started by `fnloom start` | What it adds |
@@ -209,7 +229,9 @@ machine that never installs web never downloads puppeteer's Chrome. `fnloom syst
 | `database` | no: install it (brings `widgets`; fetches the SQLite driver built for your machine) | SQL databases (SQLite, Postgres, SQL Server): tables as types, kept queries as fns |
 | `widgets` | no: comes with `database` | charts and tables drawn from database queries, saved as widgets |
 | `web` | no: install it (fetches puppeteer and its Chrome) | web search ([Tavily](https://tavily.com)), page reading and site crawls |
-| `claude` | no: install it (fetches the Claude Agent SDK) | Claude Code sessions on this machine, managed from the harness |
+| `claude` | no: install it (fetches the Claude Agent SDK) | Claude Code sessions on this machine, managed from fnloom |
+| `artifacts` | no: install it (brings `widgets`; fetches its document libraries) | documents, diagrams, sheets, decks and web pages kept with versions, exported to PDF, Word, Excel, PowerPoint and more; with `web` installed too it draws every kind of Mermaid diagram |
+| `images` | no: install it (fetches its picture library) | makes and edits pictures with the image model an admin picks (**Admin › Models › Roles**); without one, only crop, resize, convert and marks work |
 | `mcp` | no: add servers in the app | MCP servers' tools as fns, prompts as commands |
 | `ollama` | no: Admin › Models › Roles › Search meaning adds it (or install it) | runs (or talks to) Ollama and offers its models; sets up local search |
 
@@ -221,8 +243,8 @@ With `fnloom start` running, in another terminal:
 fnloom system install <name> [--config <file.json>]
 ```
 
-`<name>` is a premade system's name from the table. The hub installs it from the copy that came with the harness
-(for database, web and claude it also runs `npm install` of their own dependencies into the system's folder, which
+`<name>` is a premade system's name from the table. The hub installs it from the copy that came with fnloom
+(for database, web, claude, artifacts and images it also runs `npm install` of their own dependencies into the system's folder, which
 takes a minute), pairs it, gives it the config, starts it, and starts it again every time the hub starts. The command waits until it
 has connected and says so. If the hub runs on another port or keeps its data somewhere else, say so:
 `--hub http://127.0.0.1:4620` and `FNLOOM_DATA=<the data folder>` (that is where it finds `admin.json`). It then
@@ -375,11 +397,13 @@ holds calls to the system for up to 2 minutes, and the panel says so.
 ## One person, and a hub that had several
 
 fnloom is for one person: the account made at first start (the setup page, or `FNLOOM_ADMIN_EMAIL` and
-`FNLOOM_ADMIN_PASSWORD`) is the hub's **owner**, and the only one who signs in. People, groups, signing in through a
-company's provider (OpenID Connect) and sharing with chosen people come with fnloom Enterprise.
+`FNLOOM_ADMIN_PASSWORD`) is the hub's **owner**, and the only one who signs in. People and groups (up to 10 people),
+shared chats and service accounts come with fnloom Pro; signing in through a company's provider (OpenID Connect) and
+more than 10 people come with fnloom Enterprise. Where one of those would be, the app shows a short note on what it
+does, and **Settings › Hub** lists all of them.
 
-A hub that already has other people (from before fnloom became one-person, or from an Enterprise license that ended)
-loses nothing when it starts this way:
+A hub that already has other people (from before fnloom became one-person, or from a Pro or Enterprise license that
+ended) loses nothing when it starts this way:
 
 - Their accounts, chats, memories, saved fns, Vault entries and everything they made are kept as they are.
 - Only the owner signs in, until people are turned back on. Anyone else whose password is right is told the hub is for
@@ -394,7 +418,30 @@ loses nothing when it starts this way:
 - New rules can't name the other people or their groups (budgets, policies, sharing, context group rules); rules that
   already name them stay, and keep their effect when Enterprise turns people back on.
 
-To have them back, install fnloom Enterprise with its license: they sign in again as before.
+To have them back, enter a fnloom Pro or Enterprise license and install what it comes with (below): they sign in
+again as before.
+
+## Your license (fnloom Pro and Enterprise)
+
+**Settings › License** (admins; the owner on a personal hub) is where a license goes: paste it, or **Choose its file**.
+The page shows who it is for, its edition, how many people it covers and when its updates end, and whether it checks
+out (Good, Ended, Not accepted, or Taken back). The license is kept in the data folder (`extensions/license.json`),
+so it outlasts restarts and updates.
+
+**See what it comes with** asks the license's issuer what goes with it; installing downloads it, checks it against
+the issuer's signature and its checksum, keeps it in the data folder (`extensions/packages/`) and starts the hub again
+so it loads (the page follows the restart). A hub that can't start itself again (one not run by `fnloom start` or the
+desktop app) says so: stop it and start it again by hand. A version of fnloom newer than the license's updates runs
+without what the license brings until the license is renewed.
+
+Once a day while online the hub fetches the issuer's signed list of licenses taken back (refunded); that request sends
+nothing about your hub or its license, and offline everything keeps working with the last list it had.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `FNLOOM_LICENSE_SERVICE` | `https://fnloom.com/api/pro` | where the hub asks for what a license comes with, and for the list of licenses taken back |
+| `FNLOOM_LICENSE_KEYS` | none | more license issuers to trust (their public keys, comma-separated); trust one only as fully as fnloom.com |
+| `FNLOOM_LICENSE_REVOCATIONS` | `true` | `false` never fetches the list of licenses taken back |
 
 ## Updating and removing
 
@@ -409,7 +456,10 @@ To have them back, install fnloom Enterprise with its license: they sign in agai
   and in your inbox. An update whose installer reads or changes your data directly says so and why, and installs only
   with **Allow and install now**. **Go back** returns to the version before, unless the update changed your data in a
   way the version before can't read: then the page says so and where the copy made before it is. **Install updates
-  automatically** only saves your choice for now; automatic installs come in a later version. Installing from the app
+  automatically** only saves your choice for now; automatic installs come in a later version. **Beta versions** gets
+  versions before they are released to everyone. A hub that can't reach fnloom.com can check a mirror instead
+  (`FNLOOM_UPDATES_URL`, an internal web server or a `file:///` folder with the same layout; every file is still checked
+  against the release keys). Installing from the app
   needs the hub to run under `fnloom start` or the desktop app; `fnloom update [status|check|install|rollback]` does the
   same from a terminal.
   The new version is kept in `runtimes` in your data folder, and `fnloom start` runs it from then on.
