@@ -2,17 +2,19 @@
 /**
  * Browse systems: the listings of every marketplace source this hub has on (the public marketplace, and a company's
  * own or the license package's systems when an extension adds them), searched as you type (the words in the URL).
- * Install checks the package before the hub runs its own install; a paid system shows what it comes with; one nobody
- * packaged shows the command that installs it.
+ * Install checks the package and shows its review (what it is and where it came from, its contract, what it asks for,
+ * the scan of its code, a paired instance it would replace) for the admin to confirm before the hub installs exactly
+ * that package; a paid system shows what it comes with; one nobody packaged shows the command that installs it.
  */
-import { SystemName, type MarketplaceListingView } from '@fnloom/core';
-import { computed, onMounted, ref, watch } from 'vue';
+import { SystemName, type MarketplaceListingView, type MarketplaceReview } from '@fnloom/core';
+import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AppPage from '../../app/AppPage.vue';
+import ApprovalPreview from '../../components/approvals/ApprovalPreview.vue';
 import { ROUTES, links } from '../../app/routes.ts';
 import { useRouteQuery } from '../../app/url.ts';
 import { useStores } from '../../state/stores.ts';
-import { UiBadge, UiBanner, UiButton, UiCodeBlock, UiEmpty, UiInput } from '../../ui/index.ts';
+import { UiBadge, UiBanner, UiButton, UiCodeBlock, UiDialog, UiEmpty, UiInput } from '../../ui/index.ts';
 import { commandLineOf, editionUrl, hasLicense, listingAction, listingVersion, lockedNote } from '../state/marketplace.ts';
 
 const { marketplace: market, license, toasts } = useStores();
@@ -42,10 +44,29 @@ function sourceLabel(source: string): string {
   return source;
 }
 
-async function install(listing: MarketplaceListingView): Promise<void> {
-  const result = await market.install(listing, words.value);
+/** The listing whose review is open, and the review. */
+const reviewing = shallowRef<{ readonly listing: MarketplaceListingView; readonly review: MarketplaceReview } | undefined>(undefined);
+const reviewOpen = computed({ get: () => reviewing.value !== undefined, set: (open: boolean) => { if (!open) reviewing.value = undefined; } });
+
+/** A paid system an extension package carries installs at once (it comes with the license); a package shows its review first. */
+async function start(listing: MarketplaceListingView): Promise<void> {
+  if (listing.install.type === 'license') { await install(listing); return; }
+  const review = await market.review(listing);
+  if (!review.ok) { toasts.error(review.problem); return; }
+  reviewing.value = { listing, review: review.value };
+}
+
+async function confirm(): Promise<void> {
+  const open = reviewing.value;
+  if (open === undefined) return;
+  reviewing.value = undefined;
+  await install(open.listing, open.review);
+}
+
+async function install(listing: MarketplaceListingView, review?: MarketplaceReview): Promise<void> {
+  const result = await market.install(listing, words.value, review);
   if (!result.ok) { toasts.error(result.problem); return; }
-  toasts.ok(`Installed ${listing.title ?? listing.name} ${result.value.version}`.trim(), 'It pairs and starts by itself; review what it adds on its page.');
+  toasts.ok(`Installed ${listing.title ?? listing.name} ${result.value.version}`.trim(), 'It pairs and starts by itself; review what it adds on its page before anyone can use it.');
   await router.push(links.system(SystemName.parse(listing.name)));
 }
 </script>
@@ -100,7 +121,7 @@ async function install(listing: MarketplaceListingView): Promise<void> {
           <UiButton
             v-else variant="primary" :icon="listingAction(listing) === 'update' ? 'refresh' : 'download'"
             :loading="market.busy.value === `${listing.source}/${listing.name}`" :disabled="market.busy.value !== ''"
-            :data-testid="`install-${listing.name}`" @click="install(listing)"
+            :data-testid="`install-${listing.name}`" @click="start(listing)"
           >
             {{ listingAction(listing) === 'update' ? `Update to ${listingVersion(listing) ?? 'the newest'}` : 'Install' }}
           </UiButton>
@@ -108,6 +129,21 @@ async function install(listing: MarketplaceListingView): Promise<void> {
         </div>
       </li>
     </ul>
+
+    <UiDialog
+      v-model:open="reviewOpen" :title="reviewing?.review.preview.title ?? ''" width="720px"
+      description="Check what it is and what it can do before it installs. The hub installs exactly this package."
+    >
+      <div v-if="reviewing" data-testid="marketplace-review">
+        <ApprovalPreview :preview="reviewing.review.preview" />
+      </div>
+      <template #footer>
+        <UiButton data-testid="review-cancel" @click="reviewOpen = false">Cancel</UiButton>
+        <UiButton variant="primary" :icon="reviewing?.review.replaces ? 'refresh' : 'download'" data-testid="review-install" @click="confirm">
+          {{ reviewing?.review.replaces ? 'Replace and install' : 'Install' }}
+        </UiButton>
+      </template>
+    </UiDialog>
   </AppPage>
 </template>
 

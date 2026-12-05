@@ -1,4 +1,4 @@
-/** Browse systems over the web API (admins; the owner on a personal hub): search the marketplace sources and install. */
+/** Browse systems over the web API (admins; the owner on a personal hub): search the marketplace sources, review a listing, and install it. */
 import { plugin } from '@ayepi/plugin';
 import { marketplaceSlice } from '@fnloom/core';
 import type { FullHandlers } from '../api/web/access.ts';
@@ -10,6 +10,7 @@ export function marketplacePlugin(installer: () => MarketplaceInstaller, systems
   return plugin({ name: 'web.marketplace', spec: marketplaceSlice, requires: [systems] })
     .handlers((): FullHandlers<typeof marketplaceSlice> => ({
       marketplaceSearch: ({ data }) => installer().search(data.text, data.limit),
+      marketplaceReview: ({ data }) => installer().review(data),
       marketplaceInstall: ({ data, user }) => installer().install(data, user.id),
     }));
 }

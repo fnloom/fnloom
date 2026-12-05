@@ -1,7 +1,7 @@
 /**
- * Callers for Browse systems (admins): the marketplace sources' listings, and installing one. A paid system an
- * extension package carries installs by name, as on the Systems page (`installSystem` with `{ carried }`), and updates
- * like any installed system (`upgradeSystem`).
+ * Callers for Browse systems (admins): the marketplace sources' listings, a listing's review, and installing it. A
+ * paid system an extension package carries installs by name, as on the Systems page (`installSystem` with
+ * `{ carried }`), and updates like any installed system (`upgradeSystem`).
  */
 import type { Hub } from './client.ts';
 
@@ -9,6 +9,7 @@ import type { Hub } from './client.ts';
 export function marketplaceApi(hub: Hub) {
   return {
     marketplaceSearch: hub.caller('marketplaceSearch'),
+    marketplaceReview: hub.caller('marketplaceReview'),
     marketplaceInstall: hub.caller('marketplaceInstall'),
     installSystem: hub.caller('installSystem'),
     upgradeSystem: hub.caller('upgradeSystem'),

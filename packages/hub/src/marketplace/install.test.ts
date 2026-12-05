@@ -3,14 +3,15 @@
  * before the hub's own: a malicious marketplace or mirror (a bad signature, a tampered or swapped package, path
  * traversal inside a signed archive, an oversized or lying download) never reaches the installer.
  */
-import { MAIN_INSTANCE, SystemName, signPackage, sha256Of, type CapabilityName, type ContentRef, type MarketplaceListingInput } from '@fnloom/core';
+import { MAIN_INSTANCE, SystemName, signPackage, sha256Of, type CapabilityName, type ContentRef, type InstanceRecord, type Manifest, type MarketplaceInstallRequest, type MarketplaceListingInput } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import { ActorId } from '@fnloom/core';
+import { ActorId, FnDecl } from '@fnloom/core';
+import { testManifest } from '../api/testing/rig.ts';
 import { memoryLog } from '../testing.ts';
 import { systemJson } from '../link/rig.ts';
 import { sealPackage, zip, type ZipEntry } from '../link/package/index.ts';
-import { Marketplace, publicMarketplaceSource, type MarketplaceSource } from './index.ts';
-import { MAX_MARKETPLACE_DOWNLOAD, MarketplaceInstaller } from './install.ts';
+import { MAX_FEED_ANSWER, Marketplace, publicMarketplaceSource, type MarketplaceSource } from './index.ts';
+import { MAX_MARKETPLACE_DOWNLOAD, MAX_REDIRECTS, MarketplaceInstaller } from './install.ts';
 
 const ADMIN = ActorId.parse('act_admin');
 const text = (s: string) => new TextEncoder().encode(s);
@@ -39,12 +40,23 @@ interface Served { readonly status?: number; readonly body: Uint8Array; readonly
 function publicOver(listings: unknown[], served: Map<string, Served>, keys: string[]): MarketplaceSource {
   const fake: typeof fetch = (input) => {
     const url = String(input instanceof Request ? input.url : input);
+    const one = /^https:\/\/market\.example\/hub\/v1\/systems\/([^/?]+)$/.exec(url);
+    if (one !== null) {
+      const system = listings.find((listing) => typeof listing === 'object' && listing !== null && 'name' in listing && listing.name === decodeURIComponent(one[1] ?? ''));
+      return Promise.resolve(system === undefined ? new Response('none', { status: 404 }) : Response.json({ system, versions: [] }));
+    }
     if (url.startsWith('https://market.example/hub/v1/systems')) return Promise.resolve(Response.json({ systems: listings }));
-    const one = served.get(url);
-    if (one === undefined) return Promise.resolve(new Response('missing', { status: 404 }));
-    return Promise.resolve(new Response(new Uint8Array(one.body), { status: one.status ?? 200, ...(one.headers === undefined ? {} : { headers: one.headers }) }));
+    const file = served.get(url);
+    if (file === undefined) return Promise.resolve(new Response('missing', { status: 404 }));
+    return Promise.resolve(new Response(file.body.byteLength === 0 ? null : new Uint8Array(file.body), { status: file.status ?? 200, ...(file.headers === undefined ? {} : { headers: file.headers }) }));
   };
   return publicMarketplaceSource({ url: 'https://market.example/hub/v1', keys, fetch: fake, ttl: 0 });
+}
+
+/** Review a listing, then install the package reviewed, as the page does. */
+async function reviewed(installer: MarketplaceInstaller, request: MarketplaceInstallRequest): Promise<{ system: string; instance: string; version: string }> {
+  const review = await installer.review(request);
+  return await installer.install({ ...request, ...(review.sha256 === undefined ? {} : { sha256: review.sha256 }) }, ADMIN);
 }
 
 interface Rig {
@@ -55,7 +67,7 @@ interface Rig {
   stored: Uint8Array[];
 }
 
-function rigOf(sources: MarketplaceSource[], options: { capabilities?: CapabilityName[]; installed?: Record<string, string> } = {}): Rig {
+function rigOf(sources: MarketplaceSource[], options: { capabilities?: CapabilityName[]; installed?: Record<string, string>; paired?: Record<string, InstanceRecord>; manifests?: Record<string, Manifest> } = {}): Rig {
   const on = new Set<CapabilityName>(['marketplace.public', 'marketplace.private', ...(options.capabilities ?? [])]);
   const marketplace = new Marketplace(sources, (name) => on.has(name));
   const installs: Rig['installs'] = [];
@@ -67,6 +79,9 @@ function rigOf(sources: MarketplaceSource[], options: { capabilities?: Capabilit
     installZip: (input) => { installs.push(input); return Promise.resolve({ system: SystemName.parse(stored.length > 0 ? 'notes' : 'none'), instance: input.instance ?? MAIN_INSTANCE }); },
     installCarried: (input) => { carried.push({ system: input.system, ...(input.instance === undefined ? {} : { instance: input.instance }) }); return Promise.resolve({ name: input.system, version: '1.0.0' }); },
     installedVersion: (ref) => Promise.resolve(options.installed?.[ref.system]),
+    instance: (ref) => Promise.resolve(options.paired?.[`${ref.system}/${ref.instance}`]),
+    manifest: (name) => Promise.resolve(options.manifests?.[name]),
+    agents: () => Promise.resolve([]),
   });
   return { installer, installs, carried, stored };
 }
@@ -117,7 +132,7 @@ describe('installing from the marketplace', () => {
     const bytes = packageOf('notes', '1.0.0');
     const listing = await listed('notes', '1.0.0', bytes, market.privateKey);
     const rig = rigOf([publicOver([listing], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: bytes }]]), [market.publicKey])]);
-    await expect(rig.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).resolves.toEqual({ system: 'notes', instance: 'main', version: '1.0.0' });
+    await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).resolves.toEqual({ system: 'notes', instance: 'main', version: '1.0.0' });
     expect(rig.stored).toHaveLength(1);
     expect(await sha256Of(rig.stored.at(0) ?? new Uint8Array())).toBe(await sha256Of(bytes));
     expect(rig.installs).toHaveLength(1);
@@ -129,7 +144,7 @@ describe('installing from the marketplace', () => {
     const bytes = packageOf('notes', '1.0.0');
     const listing = await listed('notes', '1.0.0', bytes, attacker.privateKey);
     const rig = rigOf([publicOver([listing], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: bytes }]]), [market.publicKey])]);
-    await expect(rig.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ status: 422, code: 'BAD_SIGNATURE' });
+    await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ status: 422, code: 'BAD_SIGNATURE' });
     expect(rig.installs).toEqual([]);
   });
 
@@ -141,16 +156,16 @@ describe('installing from the marketplace', () => {
     const tampered = new Uint8Array(good);
     tampered[tampered.length - 30] = (tampered[tampered.length - 30] ?? 0) ^ 0xff;
     const rig = rigOf([publicOver([listing], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: tampered }]]), [market.publicKey])]);
-    await expect(rig.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ status: 422, code: 'BAD_PACKAGE' });
+    await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ status: 422, code: 'BAD_PACKAGE' });
     // the listing's hash is changed to the tampered bytes', but the signature was over the good ones
     const relisted = { ...listing, install: { ...listing.install, sha256: await sha256Of(tampered) } };
     const again = rigOf([publicOver([relisted], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: tampered }]]), [market.publicKey])]);
-    await expect(again.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ code: 'BAD_SIGNATURE' });
+    await expect(reviewed(again.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ code: 'BAD_SIGNATURE' });
     // a genuinely signed package of another system, listed under this name
     const other = packageOf('other', '1.0.0');
     const swapped = await listed('notes', '1.0.0', other, market.privateKey);
     const third = rigOf([publicOver([swapped], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: other }]]), [market.publicKey])]);
-    await expect(third.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toThrow(/is other 1\.0\.0/);
+    await expect(reviewed(third.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toThrow(/is other 1\.0\.0/);
     expect([...rig.installs, ...again.installs, ...third.installs]).toEqual([]);
   });
 
@@ -165,7 +180,7 @@ describe('installing from the marketplace', () => {
       ]);
       const listing = await listed('notes', '1.0.0', evil, market.privateKey);
       const rig = rigOf([publicOver([listing], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: evil }]]), [market.publicKey])]);
-      await expect(rig.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ status: 422, code: 'BAD_PACKAGE' });
+      await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ status: 422, code: 'BAD_PACKAGE' });
       expect(rig.installs).toEqual([]);
     }
   });
@@ -177,18 +192,18 @@ describe('installing from the marketplace', () => {
     // listed over the most this hub downloads: refused before asking for it
     const huge = { ...listing, install: { ...listing.install, size: MAX_MARKETPLACE_DOWNLOAD + 1 } };
     const first = rigOf([publicOver([huge], new Map(), [market.publicKey])]);
-    await expect(first.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ code: 'PACKAGE_TOO_BIG' });
+    await expect(reviewed(first.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ code: 'PACKAGE_TOO_BIG' });
     // a server that sends more than the listed size: cut off at the size
     const longer = new Uint8Array(bytes.byteLength + 4096);
     longer.set(bytes);
     const second = rigOf([publicOver([listing], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: longer }]]), [market.publicKey])]);
-    await expect(second.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ code: 'PACKAGE_TOO_BIG' });
+    await expect(reviewed(second.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ code: 'PACKAGE_TOO_BIG' });
     // a server whose content-length says more than listed: refused before reading
     const third = rigOf([publicOver([listing], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: bytes, headers: { 'content-length': String(10 * 1024 * 1024) } }]]), [market.publicKey])]);
-    await expect(third.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ code: 'PACKAGE_TOO_BIG' });
+    await expect(reviewed(third.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ code: 'PACKAGE_TOO_BIG' });
     // shorter than listed
     const fourth = rigOf([publicOver([listing], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: bytes.slice(0, 100) }]]), [market.publicKey])]);
-    await expect(fourth.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ code: 'BAD_PACKAGE' });
+    await expect(reviewed(fourth.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ code: 'BAD_PACKAGE' });
     expect([...first.installs, ...second.installs, ...third.installs, ...fourth.installs]).toEqual([]);
   });
 
@@ -198,9 +213,9 @@ describe('installing from the marketplace', () => {
     const listing = await listed('notes', '1.0.0', bytes, market.privateKey);
     const npm = { name: SystemName.parse('crm'), description: 'A CRM.', install: { type: 'npm', spec: '@acme/fnloom-crm' } };
     const rig = rigOf([publicOver([listing, npm], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: bytes }]]), [])]);
-    await expect(rig.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ code: 'NO_SIGNING_KEY' });
+    await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ code: 'NO_SIGNING_KEY' });
     await expect(rig.installer.install({ source: 'public', name: SystemName.parse('crm') }, ADMIN)).rejects.toThrow('fnloom system install @acme/fnloom-crm');
-    await expect(rig.installer.install({ source: 'company', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ status: 404, code: 'NO_SOURCE' });
+    await expect(reviewed(rig.installer, { source: 'company', name: SystemName.parse('notes') })).rejects.toMatchObject({ status: 404, code: 'NO_SOURCE' });
     await expect(rig.installer.install({ source: 'public', name: SystemName.parse('missing') }, ADMIN)).rejects.toMatchObject({ status: 404, code: 'NOT_LISTED' });
     expect(rig.installs).toEqual([]);
   });
@@ -242,10 +257,122 @@ describe('bundled packages', () => {
   it('install from the source that hands them over, and are refused when they do not match their listed SHA-256', async () => {
     const bytes = packageOf('notes', '1.0.0');
     const good = rigOf([await company(bytes)]);
-    await expect(good.installer.install({ source: 'company', name: SystemName.parse('notes') }, ADMIN)).resolves.toMatchObject({ version: '1.0.0' });
+    await expect(reviewed(good.installer, { source: 'company', name: SystemName.parse('notes') })).resolves.toMatchObject({ version: '1.0.0' });
     expect(good.installs).toHaveLength(1);
     const bad = rigOf([await company(bytes, 'f'.repeat(64))]);
-    await expect(bad.installer.install({ source: 'company', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ code: 'BAD_PACKAGE' });
+    await expect(reviewed(bad.installer, { source: 'company', name: SystemName.parse('notes') })).rejects.toMatchObject({ code: 'BAD_PACKAGE' });
     expect(bad.installs).toEqual([]);
+  });
+});
+
+describe('the review before an install', () => {
+  const fnOf = (name: string) => FnDecl.parse({
+    name, description: `The ${name} fn.`, kind: 'native', args: { name: 'any' }, returns: { name: 'any' }, deps: [], handlers: {}, progress: { type: 'none' },
+    operations: { cancel: true, pause: false, undo: false, background: false }, display: 'card', limits: {}, visibility: 'both', tags: [],
+  });
+  const contract = testManifest(SystemName.parse('notes'), { version: '1.0.0', fns: [fnOf('add_note'), fnOf('delete_note')], grants: { hub: [], network: ['api.notes.example'] } });
+  const files: ZipEntry[] = [
+    { path: 'server/main.js', bytes: text("import { exec } from 'node:child_process';\nconst m = 'x';\nawait import(m);\nfetch('https://api.notes.example/v1');") },
+    { path: 'client/index.js', bytes: text("export const x = 1;\neval('1+1');") },
+    { path: 'contract.json', bytes: text(JSON.stringify({ manifest: contract, hash: 'h' })) },
+  ];
+
+  async function oneListing(extra: Partial<MarketplaceListingInput> = {}) {
+    const market = await keyPair();
+    const bytes = packageOf('notes', '1.0.0', files);
+    const listing = await listed('notes', '1.0.0', bytes, market.privateKey, { publisher: 'acme', verifiedPublisher: true, ...extra });
+    return { bytes, source: publicOver([listing], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: bytes }]]), [market.publicKey]) };
+  }
+
+  it('says what it is, what its contract adds, what it asks for, and the scan of every script, and installs nothing', async () => {
+    const { bytes, source } = await oneListing();
+    const rig = rigOf([source]);
+    const review = await rig.installer.review({ source: 'public', name: SystemName.parse('notes') });
+    expect(review).toMatchObject({ source: 'public', name: 'notes', instance: 'main', version: '1.0.0', sha256: await sha256Of(bytes) });
+    expect(review.preview.title).toBe('Install notes 1.0.0');
+    expect(review.preview.summary?.line).toContain('+2 fns');
+    const words = review.preview.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
+    expect(words).toContain('published by acme (verified)');
+    expect(words).toContain('`add_note`: The add_note fn.');
+    expect(words).toContain('Reaches: api.notes.example.');
+    expect(words).toContain('Node built-ins: child_process.');
+    const scan = review.preview.checks?.scan;
+    expect(scan?.concerns.map((one) => [one.kind, one.detail])).toEqual(expect.arrayContaining([
+      ['builtin', 'server/main.js: child_process'], ['dynamic-import', 'server/main.js: import() of a computed name'], ['eval', 'client/index.js: eval()'],
+    ]));
+    expect(scan?.hosts).toEqual(['api.notes.example']);
+    expect(rig.installs).toEqual([]);
+    expect(rig.stored).toEqual([]);
+  });
+
+  it('installs only the package reviewed', async () => {
+    const { source } = await oneListing();
+    const rig = rigOf([source]);
+    await expect(rig.installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ status: 409, code: 'REVIEW_FIRST' });
+    await expect(rig.installer.install({ source: 'public', name: SystemName.parse('notes'), sha256: 'a'.repeat(64) }, ADMIN)).rejects.toMatchObject({ status: 409, code: 'LISTING_CHANGED' });
+    expect(rig.installs).toEqual([]);
+    await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).resolves.toMatchObject({ version: '1.0.0' });
+    expect(rig.installs).toHaveLength(1);
+  });
+
+  it('says which paired instance it would take over, and takes it over only when asked to replace it', async () => {
+    const { source } = await oneListing();
+    const paired = {
+      system: SystemName.parse('notes'), instance: MAIN_INSTANCE, description: 'On a laptop.', status: 'connected', keyFingerprint: 'f', publicKey: 'k', version: '0.9.0', manifestHash: 'm',
+    } as InstanceRecord;
+    const rig = rigOf([source], { paired: { 'notes/main': paired } });
+    const review = await rig.installer.review({ source: 'public', name: SystemName.parse('notes') });
+    expect(review.replaces).toEqual({ version: '0.9.0', status: 'connected' });
+    expect(review.preview.title).toBe('Replace notes@main 0.9.0 with notes 1.0.0');
+    expect(review.preview.parts[0]).toMatchObject({ type: 'text', text: expect.stringContaining('**Replaces notes@main**') });
+    const request = { source: 'public', name: SystemName.parse('notes'), ...(review.sha256 === undefined ? {} : { sha256: review.sha256 }) };
+    await expect(rig.installer.install(request, ADMIN)).rejects.toMatchObject({ status: 409, code: 'ALREADY_PAIRED' });
+    expect(rig.installs).toEqual([]);
+    await expect(rig.installer.install({ ...request, replace: true }, ADMIN)).resolves.toMatchObject({ version: '1.0.0' });
+    expect(rig.installs).toHaveLength(1);
+    // a removed instance is free to take
+    const free = rigOf([source], { paired: { 'notes/main': { ...paired, status: 'removed' } } });
+    expect((await free.installer.review({ source: 'public', name: SystemName.parse('notes') })).replaces).toBeUndefined();
+  });
+
+  it('finds the listing by its exact name, however many others match the words', async () => {
+    const market = await keyPair();
+    const bytes = packageOf('notes', '1.0.0');
+    const notes = await listed('notes', '1.0.0', bytes, market.privateKey);
+    const others = Array.from({ length: 120 }, (_, n) => ({ name: SystemName.parse(`notes-${String(n)}`), description: 'Notes too.', install: { type: 'npm', spec: `notes-${String(n)}` } }));
+    const rig = rigOf([publicOver([...others, notes], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: bytes }]]), [market.publicKey])]);
+    await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).resolves.toMatchObject({ system: 'notes', version: '1.0.0' });
+  });
+});
+
+describe('package downloads', () => {
+  async function redirecting(hops: Array<[string, Served]>) {
+    const market = await keyPair();
+    const bytes = packageOf('notes', '1.0.0');
+    const listing = await listed('notes', '1.0.0', bytes, market.privateKey);
+    const served = new Map<string, Served>(hops.map(([url, one]) => [url, one.body.byteLength === 0 && one.status === undefined ? { body: bytes } : one]));
+    return rigOf([publicOver([listing], served, [market.publicKey])]);
+  }
+  const to = (location: string): Served => ({ status: 302, body: new Uint8Array(), headers: { location } });
+  const start = 'https://market.example/p/notes-1.0.0.zip';
+
+  it('follow a few redirects, and only to https', async () => {
+    const ok = await redirecting([[start, to('https://cdn.example/a.zip')], ['https://cdn.example/a.zip', { body: new Uint8Array() }]]);
+    await expect(reviewed(ok.installer, { source: 'public', name: SystemName.parse('notes') })).resolves.toMatchObject({ version: '1.0.0' });
+    const plain = await redirecting([[start, to('http://cdn.example/a.zip')], ['http://cdn.example/a.zip', { body: new Uint8Array() }]]);
+    await expect(plain.installer.review({ source: 'public', name: SystemName.parse('notes') })).rejects.toThrow(/redirected to http, not https/);
+    const chain: Array<[string, Served]> = Array.from({ length: MAX_REDIRECTS + 1 }, (_, n) => [n === 0 ? start : `https://cdn.example/${String(n)}`, to(`https://cdn.example/${String(n + 1)}`)]);
+    const long = await redirecting(chain);
+    await expect(long.installer.review({ source: 'public', name: SystemName.parse('notes') })).rejects.toThrow(/more than 3 times/);
+    expect([...plain.installs, ...long.installs]).toEqual([]);
+  });
+});
+
+describe('the public feed', () => {
+  it('is read only up to its size cap', async () => {
+    const huge = 'x'.repeat(MAX_FEED_ANSWER + 10);
+    const fake: typeof fetch = () => Promise.resolve(new Response(`{"systems":[],"pad":"${huge}"}`));
+    const rig = rigOf([publicMarketplaceSource({ url: 'https://market.example/hub/v1', fetch: fake, ttl: 0 })]);
+    expect((await rig.installer.search('', 10)).problems).toEqual([{ source: 'public', problem: expect.stringContaining('more than') }]);
   });
 });
