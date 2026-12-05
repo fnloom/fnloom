@@ -13,7 +13,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ChannelIndex, compareVersions, Json, type ControlResponse } from '@fnloom/core';
+import { ChannelIndex, compareVersions, type ControlResponse, type Json } from '@fnloom/core';
 import { z } from 'zod';
 import { fetchBytes, fetchManifest } from './feed.ts';
 import type { TrustedKey } from './keys.ts';
@@ -88,7 +88,7 @@ export async function runClusterUpdater(options: {
           // the platform starts the new version: keep the update for the post-upgrade Job and let Helm roll out
           const kept = existsSync(join(dir, 'journal.jsonl')) ? readFileSync(join(dir, 'journal.jsonl'), 'utf8') : '';
           await options.state.write({ update: begun.update, token: begun.token, to: begun.to, request: platform.data.request, journal: kept, at: Date.now() });
-          end({ exit: 0, result: { phase: 'pre', update: begun.update, waiting: 'the platform starts the new version', request: platform.data.request as Json } });
+          end({ exit: 0, result: { phase: 'pre', update: begun.update, waiting: 'the platform starts the new version', request: platform.data.request } });
           return;
         }
         const response: ControlResponse = { id: request.id, ok: true, result };

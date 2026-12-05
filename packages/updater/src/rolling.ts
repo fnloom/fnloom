@@ -177,7 +177,7 @@ export async function rollingWorkflow(u: UpdaterContext, options: WorkflowOption
     }
     const outcome = dry ? `A dry run: nothing was changed. It would update to ${plan.to} without stopping.` : `Updated to ${plan.to} without stopping.`;
     await u.step('finish', () => u.command('hub', 'update.finish', { state: 'done', outcome }));
-    return { state: 'done', outcome, ...(report === undefined ? {} : { report }) };
+    return { state: 'done', outcome, report };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof WentBack || (switched && !retired && error instanceof UpdateStop)) {

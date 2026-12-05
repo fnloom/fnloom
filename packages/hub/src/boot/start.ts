@@ -200,10 +200,10 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     // alone, nothing is written for other processes; with another hub on the data, the pub/sub is shared and events cross
     let otherHubs = 0;
     // set once the hub's services exist: a hub that went away has its runs taken over at once
-    let onPeersChanged: ((others: readonly string[]) => void) | undefined;
+    const peersChanged: { on?: (others: readonly string[]) => void } = {};
     const stopPeers = hubHost.onPeers((others) => {
       otherHubs = others.length;
-      onPeersChanged?.(others);
+      peersChanged.on?.(others);
       store.ports.shareProcesses?.(otherHubs > 0);
       if (jobQueue.ports !== store.ports) jobQueue.ports.shareProcesses?.(otherHubs > 0);
     });
@@ -261,7 +261,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       boot: hubHost.boot, log, pubsub: store.ports.bus, kv: jobQueue.ports.work.store, execution: hub.execution.handover,
       supervisor: hub.link.supervisor, others: () => hubHost.others(),
     });
-    onPeersChanged = (others) => { handover.peers(others); };
+    peersChanged.on = (others) => { handover.peers(others); };
     /** Taking work: a hub asked to hold (a stop, or another hub taking over) claims no firings and leases nothing new. */
     const intake = {
       hold: (): void => { jobs.hold(); hub.execution.intake.hold(); hub.workers.intake.hold(); },
@@ -281,18 +281,18 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     // updates: finding new versions, checking them, and this hub's end of the update control channel
     const { updatesEnv } = settings;
     // set once the HTTP front exists (it is made after the services)
-    let frontOf: HttpFront | undefined;
+    const late: { front?: HttpFront } = {};
     const drain = new HubDrain({
       log, clock,
       front: {
-        setDraining: (on) => { frontOf?.setDraining(on); },
-        closeBrowsers: (code, reason) => frontOf?.closeBrowsers(code, reason) ?? 0,
-        browserCount: () => frontOf?.browserCount() ?? 0,
+        setDraining: (on) => { late.front?.setDraining(on); },
+        closeBrowsers: (code, reason) => late.front?.closeBrowsers(code, reason) ?? 0,
+        browserCount: () => late.front?.browserCount() ?? 0,
       },
       intake: { hold: () => { intake.hold(); }, resume: () => { intake.resume(); } },
       links: () => hub.link.connections.connected().map((connection) => ({
         system: connection.system, instance: connection.instance,
-        close: (code, reason) => { frontOf?.closeLink(connection.peer.conn, code, reason); },
+        close: (code, reason) => { late.front?.closeLink(connection.peer.conn, code, reason); },
       })),
       running: async () => (await allRows(store.table('runs'), { where: { status: 'running', host: hubHost.boot } })).map((run) => ({
         id: run.id, system: run.system, fn: run.fn, startedAt: run.startedAt, agent: run.kind === AGENT_KIND,
@@ -539,7 +539,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       // which hub this is, for the web app; a window too old for this hub reloads instead of half-working
       ui: hubUiInfo(HUB_INFO.version, webDist(settings)),
     });
-    frontOf = front;
+    late.front = front;
     const onError = (error: unknown, phase: string, plugin: string): void => { log.warn('plugin.teardown.failed', { phase, plugin }, error); };
     const webHost = createPluginHost(web, { onError });
     const linkHost = createPluginHost(link, { onError });

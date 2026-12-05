@@ -144,7 +144,7 @@ export async function unpackTarGzFile(file: string, into: string, maxBytes: numb
     if (current.mode & 0o111) await chmod(target, 0o755);
     files += 1;
   };
-  for await (const chunk of createReadStream(file).pipe(createGunzip()) as AsyncIterable<Buffer>) {
+  for await (const chunk of bufferChunks(createReadStream(file).pipe(createGunzip()))) {
     total += chunk.length;
     if (total > maxBytes) throw new Error(`the archive unpacks to more than ${String(Math.round(maxBytes / 1024 / 1024))} MB`);
     if (ended) continue;
@@ -186,4 +186,9 @@ export async function unpackTarGzFile(file: string, into: string, maxBytes: numb
     }
   }
   return files;
+}
+
+/** A byte stream's chunks as Buffers. */
+async function* bufferChunks(stream: NodeJS.ReadableStream): AsyncGenerator<Buffer> {
+  for await (const chunk of stream) yield typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
 }

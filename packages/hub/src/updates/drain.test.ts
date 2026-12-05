@@ -8,11 +8,16 @@ import { ActorId, RunId } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { HubDrain, MOVING_CODE, type DrainDeps, type DrainLink } from './drain.ts';
 
+/** What each fake saw. */
+interface Seen {
+  draining: boolean[]; intake: string[]; closedWindows: Array<{ code: number; reason: string }>; closedLinks: string[];
+  stopped: string[]; released: string[]; handed: Array<{ run: string; to: string }>; announced: string[]; cancelled: string[];
+}
+
 /** A drain on fakes, and what each fake saw. */
 function rig(start: { running?: Array<{ id: string; system: string; agent?: boolean }>; writing?: number; windows?: number; links?: string[]; supervised?: string[]; awaiting?: string[] } = {}) {
-  const seen = {
-    draining: [] as boolean[], intake: [] as string[], closedWindows: [] as Array<{ code: number; reason: string }>, closedLinks: [] as string[],
-    stopped: [] as string[], released: [] as string[], handed: [] as Array<{ run: string; to: string }>, announced: [] as string[], cancelled: [] as string[],
+  const seen: Seen = {
+    draining: [], intake: [], closedWindows: [], closedLinks: [], stopped: [], released: [], handed: [], announced: [], cancelled: [],
   };
   const state = {
     running: start.running ?? [], writing: start.writing ?? 0, windows: start.windows ?? 0, links: start.links ?? [], awaiting: new Set(start.awaiting ?? []), now: 1_000,
