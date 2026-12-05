@@ -71,6 +71,22 @@ async function startHubProcess(mode: 'start' | 'migrate' | 'plan'): Promise<void
       license,
     };
     // the one-shot commands a deployment runs (`migrate --exit`, `updater plan`): print, exit
+    if (mode === 'plan' && process.argv.includes('--control')) {
+      // the full precheck against the live hub over its control port (a cluster Job)
+      const { planOverControl } = await import('./boot/cluster.ts');
+      const { trustedKeys } = await import('./updates/keys.ts');
+      const { readFileSync, mkdtempSync } = await import('node:fs');
+      const { tmpdir } = await import('node:os');
+      const { join } = await import('node:path');
+      const u = settings.updatesEnv;
+      const outcome = await planOverControl({
+        address: process.argv[process.argv.indexOf('--control') + 1] ?? '', baseUrl: u.FNLOOM_UPDATES_URL, keys: trustedKeys(u.FNLOOM_UPDATES_KEYS), work: mkdtempSync(join(tmpdir(), 'fnloom-plan-')),
+        tls: { cert: readFileSync(u.FNLOOM_CONTROL_TLS_CERT, 'utf8'), key: readFileSync(u.FNLOOM_CONTROL_TLS_KEY, 'utf8'), ca: readFileSync(u.FNLOOM_CONTROL_TLS_CA, 'utf8') },
+      });
+      console.info(JSON.stringify(outcome.result));
+      process.exitCode = outcome.exit;
+      return;
+    }
     if (mode !== 'start') {
       const { migrateOnly, planHere } = await import('./boot/cluster.ts');
       const outcome = await (mode === 'migrate' ? migrateOnly : planHere)({ settings, modules: hubModules(), extensions, log: logger });

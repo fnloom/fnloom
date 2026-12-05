@@ -9,13 +9,15 @@
  *   with a token signed by the control key in the data folder) to take no new work and to answer once what it runs has
  *   finished, or the time is up. Exit 0 settled, 3 not settled in time, 1 no hub to ask.
  * - `updater plan [--json]`: whether this version can take over the data as it is: the data's generation against what
- *   this version reads, and the versions that ran on it. Read-only. Exit 0 it can, 1 it can't.
+ *   this version reads, and the versions that ran on it. Read-only. Exit 0 it can, 1 it can't. With `--control
+ *   <host:port>` (and `FNLOOM_CONTROL_TLS_*`, the Job's client certificate) it is the full check against the live hub
+ *   instead (`planOverControl`).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from '@ayepi/log';
 import { z } from 'zod';
-import { compareVersions } from '@fnloom/core';
+import { ChannelIndex, CheckFacts, combinePath, compareVersions, Json, ProbeAnswer } from '@fnloom/core';
 import type { HubSettings } from './env.ts';
 import { HUB_INFO } from './info.ts';
 import type { HubModules } from './index.ts';
@@ -25,7 +27,12 @@ import { readOnlyCapabilities, type CapabilityName } from '@fnloom/core';
 import { DataTooNewError, HubMeta, HUB_SCHEMA } from '../store/hub-meta.ts';
 import { backupBeforeMigrate } from '../updates/backup.ts';
 import { loadControlKey, mintToken } from '../updates/tokens.ts';
-import { callControl } from '../updates/wire.ts';
+import { callControl, callControlTls, type ControlTls } from '../updates/wire.ts';
+import { fetchBytes, fetchManifest } from '../updates/feed.ts';
+import type { TrustedKey } from '../updates/keys.ts';
+import { runChecker } from '../updates/sandbox.ts';
+import { CLUSTER_TOKEN } from '../updates/service.ts';
+import { downloadVerified } from '../updates/stage.ts';
 
 /** Where a running hub says its control channel is (written at start). */
 export const RunningHub = z.object({ address: z.string(), pid: z.number().int(), boot: z.string(), version: z.string() });
@@ -117,4 +124,44 @@ export async function planHere(options: { readonly settings: HubSettings; readon
   } finally {
     await store.close().catch(() => undefined);
   }
+}
+
+/**
+ * `updater plan --control <host:port>`: the full precheck from a cluster Job, before an upgrade to this image's
+ * version. The live hub's facts and probe answers come over its control port (mutual TLS, read-only), the path from its
+ * version to this one from the signed manifests (`FNLOOM_UPDATES_URL`), and the report from this version's own
+ * checker (downloaded and checked against its manifest, run sandboxed). Exit 0 ready (or warnings), 1 blocked.
+ */
+export async function planOverControl(options: {
+  readonly address: string; readonly tls: ControlTls; readonly baseUrl: string; readonly keys: readonly TrustedKey[]; readonly work: string; readonly to?: string;
+}): Promise<Outcome> {
+  const to = options.to ?? HUB_INFO.version;
+  const call = (command: string, args: Record<string, Json> = {}): Promise<Json> => callControlTls(options.address, options.tls, { id: command, token: CLUSTER_TOKEN, command, args });
+  const facts = CheckFacts.parse(await call('facts.read'));
+  const from = facts.hub.version;
+  if (compareVersions(from, to) >= 0) return { exit: 0, result: { from, to, verdict: 'pass', items: [], note: 'the running hub is already at this version or newer' } };
+  const channel = to.includes('-') ? 'beta' : 'stable';
+  const feed = { baseUrl: options.baseUrl, keys: options.keys, version: HUB_INFO.version, channel, now: Date.now() } as const;
+  const indexUrl = `${options.baseUrl.replace(/\/+$/, '')}/channels/${channel}.json`;
+  const index = ChannelIndex.parse(JSON.parse((await fetchBytes(indexUrl, feed)).toString('utf8')));
+  const versions = index.versions.map((v) => v.version).filter((v) => compareVersions(v, from) > 0 && compareVersions(v, to) <= 0);
+  const manifests = [];
+  for (const version of versions) manifests.push(await fetchManifest(version, feed, index.revokedKeys));
+  const target = manifests.find((m) => m.manifest.version === to);
+  if (target === undefined) return { exit: 1, result: { from, to, verdict: 'block', items: [{ id: 'path.unknown', level: 'block', title: `${to} isn't in the ${channel} channel` }] } };
+  const combined = combinePath({ from, to, manifests: manifests.map((m) => m.manifest) });
+  const checker = target.manifest.artifacts.find((a) => a.id === 'checker');
+  if (checker === undefined) return { exit: 1, result: { from, to, verdict: 'block', items: [{ id: 'checker.missing', level: 'block', title: `${to} ships no checker` }] } };
+  const file = join(options.work, 'check.mjs');
+  await downloadVerified(checker, file, { version: HUB_INFO.version });
+  const report = await runChecker(file, {
+    facts, target: { combined, artifacts: target.manifest.artifacts, checker: to },
+    answer: (probes) => Promise.all(probes.map(async (probe) => ProbeAnswer.parse(await call('db.probe', toJsonValue(probe))))),
+  });
+  return { exit: report.verdict === 'block' ? 1 : 0, result: toJsonValue(report) };
+}
+
+/** A value as plain JSON. */
+function toJsonValue(value: unknown): Record<string, Json> {
+  return z.record(z.string(), Json).parse(JSON.parse(JSON.stringify(value)));
 }

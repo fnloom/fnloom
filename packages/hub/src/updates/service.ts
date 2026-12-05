@@ -47,7 +47,7 @@ import { signatureProblem, trustedKeys, type TrustedKey } from './keys.ts';
 import { runChecker } from './sandbox.ts';
 import { downloadVerified, readCurrent, runtimesDir, stageRuntime } from './stage.ts';
 import { loadControlKey, mintToken, verifyToken } from './tokens.ts';
-import { callControl, controlAddress, serveControl } from './wire.ts';
+import { callControl, controlAddress, serveControl, serveControlTls, type ControlTls } from './wire.ts';
 
 /** What the update service works with. */
 export interface UpdateServiceOptions {
@@ -60,6 +60,8 @@ export interface UpdateServiceOptions {
   readonly settings: {
     readonly baseUrl: string; readonly keysFile: string; readonly checkEvery: number; readonly drainSoft: number; readonly holdFor: number;
     readonly controlPath: string; readonly launcher: string;
+    /** A cluster's control port with mutual TLS (0 or no certificates: off). */
+    readonly controlPort?: { readonly port: number; readonly host: string; readonly tls: ControlTls } | undefined;
   };
   /** This hub's intake (holding stops it taking work). */
   readonly intake: { hold(): void; resume(): void; held(): boolean };
@@ -165,6 +167,8 @@ function toJson(value: unknown): Json {
 /** The settings key in `_hub`. */
 const SETTINGS_KEY = 'updates.settings';
 const LAST_CHECK_KEY = 'updates.lastCheck';
+/** The token a precheck Job sends on the control port: the client certificate is what lets it in, for reads only. */
+export const CLUSTER_TOKEN = 'mtls';
 /** fnloom's own update site (anything else is a mirror). */
 const DEFAULT_UPDATES_URL = 'https://fnloom.com/updates/v1';
 /** Steps an update scheduled for later (`later.schedule`). */
@@ -203,6 +207,7 @@ export class UpdateService {
   #drain: { update: string; startedAt: number } | undefined;
   #key: { privateKey: KeyObject; publicKey: KeyObject } | undefined;
   #server: { readonly address: string; close(): Promise<void> } | undefined;
+  #tlsServer: { readonly address: string; close(): Promise<void> } | undefined;
   #watchdog: NodeJS.Timeout | undefined;
   #heldByUs = false;
   /** One install at a time in this hub (the check for one under way and the new row are one step). */
@@ -211,6 +216,11 @@ export class UpdateService {
 
   constructor(options: UpdateServiceOptions) {
     this.#o = options;
+  }
+
+  /** Where this hub serves its cluster control port (`host:port`), when it does. */
+  get controlPortAddress(): string | undefined {
+    return this.#tlsServer?.address;
   }
 
   /** Where this hub serves the control channel (once started). */
@@ -228,6 +238,11 @@ export class UpdateService {
     this.#key = loadControlKey(this.#o.data);
     const address = this.#o.settings.controlPath === '' ? controlAddress(this.#o.data, 'hub') : this.#o.settings.controlPath;
     this.#server = await serveControl(address, (request) => this.handle(request));
+    const port = this.#o.settings.controlPort;
+    if (port !== undefined) {
+      this.#tlsServer = await serveControlTls(port, (request) => (request.token === CLUSTER_TOKEN ? this.#handleCluster(request) : this.handle(request)));
+      this.#o.log.info('updates.control.port', { address: this.#tlsServer.address });
+    }
     this.#watchdog = setInterval(() => { this.lapse(); }, 5_000);
     this.#watchdog.unref();
     this.#o.log.info('updates.control.listening', { address });
@@ -248,6 +263,26 @@ export class UpdateService {
     this.#stopping = true;
     clearInterval(this.#watchdog);
     await this.#server?.close();
+    await this.#tlsServer?.close();
+  }
+
+  /**
+   * A read-only command from a client the control port's authority vouched for (a cluster's precheck Job), with no
+   * token: what it needs to check an upgrade against the live hub (its facts, probes, instances), nothing that changes.
+   */
+  async #handleCluster(request: ControlRequest): Promise<ControlResponse> {
+    const fail = (code: string, message: string): ControlResponse => ({ id: request.id, ok: false, error: { code, message } });
+    try {
+      switch (request.command) {
+        case 'facts.read': return { id: request.id, ok: true, result: toJson(await this.facts()) };
+        case 'db.probe': return { id: request.id, ok: true, result: toJson(await this.probe(Probe.parse(request.args))) };
+        case 'instance.health': return { id: request.id, ok: true, result: { ok: true, version: this.#o.version, boot: this.#o.boot } };
+        case 'instances.list': return { id: request.id, ok: true, result: toJson(await this.#o.instances?.() ?? [{ boot: this.#o.boot, version: this.#o.version }]) };
+        default: return fail('FORBIDDEN', `the control port answers only reads without a token, not ${request.command}`);
+      }
+    } catch (error) {
+      return fail('FAILED', error instanceof Error ? error.message : String(error));
+    }
   }
 
   // ─── Settings and the page ──────────────────────────────────────────────────

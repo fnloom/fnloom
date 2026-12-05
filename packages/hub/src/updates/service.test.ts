@@ -8,13 +8,14 @@ import { z } from 'zod';
 import type { NotificationInput } from '../chat/index.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { memoryLog, testStore } from '../testing.ts';
-import { UpdateService, type UpdateServiceOptions } from './service.ts';
+import { CLUSTER_TOKEN, UpdateService, type UpdateServiceOptions } from './service.ts';
 import type { DataStep } from '../store/hub-meta.ts';
 import type { BackupMethod, PolicyAnswer, UpdateApprovalRequest, UpdatePolicy } from './policy.ts';
 import { createServer } from 'node:http';
 import { writeCurrent } from './stage.ts';
 import { packTarGz } from './tar.ts';
-import { callControl, serveControl } from './wire.ts';
+import { callControl, callControlTls, serveControl } from './wire.ts';
+import { makeAuthority, makeHubCertificate } from '../api/tls.ts';
 
 const pair = generateKeyPairSync('ed25519');
 const KEY = { keyId: 'unit-test-key', publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }).toString() };
@@ -506,6 +507,21 @@ describe('the update service', () => {
     expect((await store.table('updates').get(row.id))?.backup).toContain(`confirmed by ${ADMIN}`);
     method = undefined;
     expect(await send('backup.make')).toMatchObject({ made: false });
+  });
+
+  it('answers reads on the control port to a client its authority vouched for, and nothing to anyone else', async () => {
+    const ca = makeAuthority('localhost');
+    const server = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] });
+    const client = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] }, Date.now(), true);
+    const { updates } = await service({ feedUrl: feed('1.1.0'), extra: { settings: { baseUrl: '', keysFile: '', checkEvery: 60_000, drainSoft: 1_000, holdFor: 5_000, controlPath: '', launcher: '', controlPort: { port: 0, host: '127.0.0.1', tls: { ...server, ca: ca.cert } } } } });
+    const address = updates.controlPortAddress ?? '';
+    const tls = { ...client, ca: ca.cert };
+    expect(await callControlTls(address, tls, { id: '1', token: CLUSTER_TOKEN, command: 'instance.health' })).toMatchObject({ ok: true, version: '1.0.0' });
+    expect(await callControlTls(address, tls, { id: '1', token: CLUSTER_TOKEN, command: 'facts.read' })).toMatchObject({ hub: { version: '1.0.0' } });
+    await expect(callControlTls(address, tls, { id: '1', token: CLUSTER_TOKEN, command: 'intake.hold' })).rejects.toThrow('only reads');
+    const stranger = makeAuthority('localhost');
+    const strangerCert = makeHubCertificate(stranger, { ips: ['127.0.0.1'], names: ['localhost'] }, Date.now(), true);
+    await expect(callControlTls(address, { ...strangerCert, ca: ca.cert }, { id: '1', token: CLUSTER_TOKEN, command: 'instance.health' }, 5_000)).rejects.toThrow();
   });
 
   it('answers what anyone may ask in chat: the version, an update found (admins), and release notes', async () => {

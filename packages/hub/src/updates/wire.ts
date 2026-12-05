@@ -110,3 +110,83 @@ export function callControl(address: string, request: ControlRequestInput, timeo
     });
   });
 }
+
+/** The certificates of the control port in a cluster: this side's certificate and key, and the authority both trust. */
+export interface ControlTls {
+  readonly cert: string;
+  readonly key: string;
+  readonly ca: string;
+}
+
+/**
+ * Serve the control channel on a TCP port with mutual TLS (a cluster's control port, never the web port): only a
+ * client with a certificate the authority signed may connect. `handle` is told the connection was authenticated so,
+ * with no token, it can answer read-only commands (the precheck Job's).
+ */
+export async function serveControlTls(options: { readonly port: number; readonly host: string; readonly tls: ControlTls }, handle: ControlHandler): Promise<{ readonly address: string; close(): Promise<void> }> {
+  const { createServer: createTlsServer } = await import('node:tls');
+  const sockets = new Set<Socket>();
+  const server = createTlsServer({ cert: options.tls.cert, key: options.tls.key, ca: options.tls.ca, requestCert: true, rejectUnauthorized: true, minVersion: 'TLSv1.3' }, (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    socket.on('error', () => undefined);
+    let buffer = '';
+    socket.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString('utf8');
+      if (buffer.length > 4_000_000) { socket.destroy(); return; }
+      let at = buffer.indexOf('\n');
+      while (at >= 0) {
+        const line = buffer.slice(0, at);
+        buffer = buffer.slice(at + 1);
+        at = buffer.indexOf('\n');
+        if (line.trim() === '') continue;
+        let raw: unknown;
+        try { raw = JSON.parse(line); } catch { raw = undefined; }
+        const parsed = ControlRequest.safeParse(raw);
+        const reply = parsed.success
+          ? handle(parsed.data).catch((error: unknown): ControlResponse => ({ id: parsed.data.id, ok: false, error: { code: 'FAILED', message: error instanceof Error ? error.message : String(error) } }))
+          : Promise.resolve<ControlResponse>({ id: '', ok: false, error: { code: 'BAD_REQUEST', message: 'not a control request' } });
+        void reply.then((response) => { if (!socket.destroyed) socket.write(`${JSON.stringify(response)}\n`); });
+      }
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(options.port, options.host, () => { server.off('error', reject); resolve(); });
+  });
+  const bound = server.address();
+  const port = typeof bound === 'object' && bound !== null ? bound.port : options.port;
+  return {
+    address: `${options.host}:${String(port)}`,
+    close: () => new Promise<void>((resolve) => { for (const socket of sockets) socket.destroy(); server.close(() => { resolve(); }); }),
+  };
+}
+
+/** Send one request over the control port with this side's certificate (`host:port`), and wait for its answer. */
+export async function callControlTls(address: string, tls: ControlTls, request: ControlRequestInput, timeout = 60_000): Promise<Json> {
+  const { connect } = await import('node:tls');
+  const at = address.lastIndexOf(':');
+  const host = address.slice(0, at);
+  const port = Number(address.slice(at + 1));
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host, port, cert: tls.cert, key: tls.key, ca: tls.ca, servername: host, minVersion: 'TLSv1.3' });
+    let buffer = '';
+    const timer = setTimeout(() => { socket.destroy(); reject(new ControlError('TIMEOUT', `no answer to ${request.command}`)); }, timeout);
+    const done = (error: Error | undefined, value?: Json): void => {
+      clearTimeout(timer);
+      socket.end();
+      if (error === undefined) resolve(value ?? null); else reject(error);
+    };
+    socket.on('secureConnect', () => { socket.write(`${JSON.stringify(request)}\n`); });
+    socket.on('error', (error) => { done(new ControlError('UNREACHABLE', error.message)); });
+    socket.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString('utf8');
+      const end = buffer.indexOf('\n');
+      if (end < 0) return;
+      const parsed = ControlResponse.safeParse(JSON.parse(buffer.slice(0, end)));
+      if (!parsed.success) { done(new ControlError('BAD_ANSWER', 'the endpoint answered something else')); return; }
+      if (parsed.data.ok) done(undefined, parsed.data.result);
+      else done(new ControlError(parsed.data.error.code, parsed.data.error.message));
+    });
+  });
+}

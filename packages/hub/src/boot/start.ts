@@ -43,7 +43,7 @@ import { HubAlive } from '../updates/ownership.ts';
 import { systemFacts } from '../updates/system-facts.ts';
 import { runDataSteps, updateDataSteps } from '../store/data-steps.ts';
 import { QueueView } from '../execution/queue-view.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { Marketplace, publicIndexSource } from '../marketplace/index.ts';
 import { createTelemetry } from '../telemetry/index.ts';
 import { instrumentHub, observeHttp } from '../telemetry/instrument.ts';
@@ -275,6 +275,10 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       settings: {
         baseUrl: updatesEnv.FNLOOM_UPDATES_URL, keysFile: updatesEnv.FNLOOM_UPDATES_KEYS, checkEvery: updatesEnv.FNLOOM_UPDATE_CHECK_EVERY, drainSoft: updatesEnv.FNLOOM_UPDATE_DRAIN,
         holdFor: updatesEnv.FNLOOM_UPDATE_HOLD, controlPath: updatesEnv.FNLOOM_CONTROL_PATH, launcher: updatesEnv.FNLOOM_LAUNCHER_CONTROL,
+        // a cluster's control port, with mutual TLS: only when its port and all three certificate files are set
+        controlPort: updatesEnv.FNLOOM_CONTROL_PORT > 0 && updatesEnv.FNLOOM_CONTROL_TLS_CERT !== '' && updatesEnv.FNLOOM_CONTROL_TLS_KEY !== '' && updatesEnv.FNLOOM_CONTROL_TLS_CA !== ''
+          ? { port: updatesEnv.FNLOOM_CONTROL_PORT, host: updatesEnv.FNLOOM_CONTROL_HOST, tls: { cert: readFileSync(updatesEnv.FNLOOM_CONTROL_TLS_CERT, 'utf8'), key: readFileSync(updatesEnv.FNLOOM_CONTROL_TLS_KEY, 'utf8'), ca: readFileSync(updatesEnv.FNLOOM_CONTROL_TLS_CA, 'utf8') } }
+          : undefined,
       },
       notify: (input) => hub.chat.notifications.notify(input),
       checkType: (type, value) => hub.catalog.check(HUB_SYSTEM, type, value),
