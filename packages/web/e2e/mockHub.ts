@@ -28,7 +28,7 @@ import {
   type ActorId, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { HUB_VISUALS, hubNameOf, hubWebSpec, Json, PageRequest, SystemName, type HubIdentity, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
+import { HUB_VISUALS, hubNameOf, hubWebSpec, InstanceName, Json, PageRequest, SystemName, type HubIdentity, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -72,6 +72,28 @@ export const mockHubEnv = env({
 });
 
 /** The admin account the mock hub starts with (unless it starts needing one). */
+/** Browse systems' one listing: a signed package from the public marketplace. */
+const MARKET_LISTING: MarketplaceListingView = {
+  name: SystemName.parse('notes'), title: 'Notes', description: 'Quick notes your agents can read and write.', version: '1.2.0', publisher: 'acme', verifiedPublisher: true,
+  reviewed: false, categories: ['knowledge'], downloads: 42, source: 'public', update: false,
+  install: { type: 'package', version: '1.2.0', url: 'https://fnloom.com/p/notes-1.2.0.zip', sha256: 'a'.repeat(64), size: 20480, signature: 'sig' },
+};
+
+/** What installing it would do, as the hub's review says. */
+const MARKET_REVIEW: MarketplaceReview = {
+  source: 'public', name: SystemName.parse('notes'), instance: InstanceName.parse('main'), version: '1.2.0', sha256: 'a'.repeat(64),
+  preview: {
+    title: 'Install Notes 1.2.0', irreversible: false,
+    summary: { line: '+2 fns, grants widened', counts: [], flags: [] },
+    checks: { scan: { size: 20480, builtins: ['fs', 'path'], concerns: [{ kind: 'builtin', line: 1, detail: 'server/main.js: fs', code: "import { readFile } from 'node:fs';" }], urls: ['https://api.notes.example/v1'], hosts: ['api.notes.example'] } },
+    parts: [
+      { type: 'text', text: ['Quick notes your agents can read and write.', '', "From the public marketplace, published by acme (verified); its SHA-256 and the marketplace's signature checked out.", '', 'Reaches: api.notes.example.', '', 'Fns:', '- `add_note`: Add a note.', '- `find_notes`: Find notes by words.'].join('\n') },
+      { type: 'text', text: ['Scan of its code (a report, not a guarantee):', '- Node built-ins: fs, path.', '- 1 line of concern (below).', '- Web hosts it names: api.notes.example.', '- Code: 20 KB.'].join('\n') },
+      { type: 'code', language: 'js', code: "import { readFile } from 'node:fs';  // server/main.js: fs", title: 'Line 1' },
+    ],
+  },
+};
+
 export const MOCK_ADMIN = { email: 'admin@harness.test', password: 'harness-admin-1', name: 'Ada Admin' } as const;
 
 const SECRET = 'mock-hub-secret-not-for-real-use';
@@ -585,6 +607,10 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
       vaultUses: ({ data }) => vault.vaultUses.call(data),
       vaultReveal: ({ data }) => vault.vaultReveal.call(data),
       vaultFnNeeds: ({ data }) => vault.vaultFnNeeds.call(data),
+      // Browse systems: one signed package from the public marketplace, its review, and its install
+      marketplaceSearch: () => ({ listings: [MARKET_LISTING], sources: [{ name: 'public', capability: 'marketplace.public' }], problems: [] }),
+      marketplaceReview: () => MARKET_REVIEW,
+      marketplaceInstall: () => ({ system: SystemName.parse('notes'), instance: InstanceName.parse('main'), version: '1.2.0' }),
     });
 
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
@@ -592,6 +618,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
     'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'me', 'account', 'notifications', 'readNotifications',
     'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'outsideImages', 'setOutsideImages', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
+    'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',
     'systems', 'system', 'pairings', 'approvePairing', 'createPairingToken', 'configureSystem', 'enableSystem', 'switchItem', 'switchPart', 'systemReview', 'goLive', 'approveReview', 'rejectReview', 'decideReview', 'testCall', 'refusals', 'graph', 'systemParts', 'removeSystem', 'installSystem', 'systemStore', 'systemStoreMove', 'systemStoreMoveState', 'systemStoreMoveAnswer', 'systemStoreBackups', 'systemStoreBackupDelete', 'startSystem',
     'stopSystem', 'upgradeSystem', 'reimport', 'systemFns', 'systemLogs', 'providers', 'configureProvider', 'testProvider', 'models', 'modelCategories', 'setModelCategory',

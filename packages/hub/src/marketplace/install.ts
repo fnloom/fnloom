@@ -118,7 +118,7 @@ export function scanLines(scan: ScanReport): string[] {
   const kb = Math.max(1, Math.round(scan.size / 1024));
   return [
     scan.builtins.length === 0 ? 'Imports no Node built-ins.' : `Node built-ins: ${scan.builtins.join(', ')}.`,
-    scan.concerns.length === 0 ? 'No dynamic imports or requires, eval or new Function.' : `${String(scan.concerns.length)} lines of concern (below).`,
+    scan.concerns.length === 0 ? 'No dynamic imports or requires, eval or new Function.' : scan.concerns.length === 1 ? '1 line of concern (below).' : `${String(scan.concerns.length)} lines of concern (below).`,
     scan.hosts.length === 0 ? 'Names no web hosts.' : `Web hosts it names: ${scan.hosts.join(', ')}.`,
     `Code: ${String(kb)} KB.`,
   ];
