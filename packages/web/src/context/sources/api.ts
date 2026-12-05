@@ -13,6 +13,8 @@ import type { UserEvents } from '../../api/notifications.ts';
 export function sourcesApi(hub: Hub) {
   return {
     kinds: hub.caller('sourceKinds', { dedupe: true }),
+    /** The values to pick for a kind's location field (repositories, folders), a tree level at a time. */
+    choices: hub.caller('sourceChoices'),
     list: hub.caller('contextSources', { lastOnly: true }),
     get: hub.caller('contextSource'),
     add: hub.caller('addContextSource'),

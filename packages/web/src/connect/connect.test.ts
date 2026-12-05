@@ -88,10 +88,11 @@ describe('ConnectionsStore', () => {
 });
 
 /** Mount the app at a connect page, signed in as Ada, over a hub with `connect` as its one page. */
-async function visit(connect: Partial<ConnectPage>, multiUser = false, signInUrl?: string) {
+async function visit(connect: Partial<ConnectPage>, multiUser = false, signInUrl?: string, ways?: { fnloom: boolean; hub: boolean; why?: string }) {
   const fakes = fakeStores({ signedIn: true });
   const api = { ...fakeChatApi(), ...fakePickerApi(multiUser), ...fakeConnectionsApi(connect) };
   if (signInUrl !== undefined) { api.connect = fakeCaller<'connect'>(() => Promise.resolve({ url: signInUrl })); }
+  if (ways !== undefined) { api.signInWays = fakeCaller<'signInWays'>(() => Promise.resolve(ways)); }
   const { chat } = fakeChat({ api });
   const stores = { ...fakes.stores, chat };
   const router = createAppRouter(stores.session, createMemoryHistory());
@@ -121,6 +122,43 @@ describe('the connect page', () => {
     expect(api.connect.calls).toEqual([[{ system: CALENDAR }]]);
     expect(assign).toHaveBeenCalledWith('https://accounts.example.com/sign-in');
     app.unmount();
+  });
+
+  it('offers a provider sign-in through fnloom.com, and through this hub’s own app when it has one', async () => {
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
+    const decl = { ...CALENDAR_DECL, how: { flow: 'provider' as const, provider: 'google' as const, scopes: ['https://www.googleapis.com/auth/calendar'] } };
+    const both = await visit({ decl }, false, undefined, { fnloom: true, hub: true });
+    expect(both.api.signInWays.calls).toEqual([[{ provider: 'google', scopes: ['https://www.googleapis.com/auth/calendar'] }]]);
+    expect(testid('connect-start')).toBeNull();
+    expect(testid('connect-fnloom')?.textContent).toContain('Connect through fnloom.com');
+    expect(testid('connect-hub')?.textContent).toContain('Use this hub’s Google app');
+    expect(testid('connect-sealed')?.textContent).toContain('only this hub can read it');
+    testid('connect-hub')?.click();
+    await flushPromises();
+    expect(both.api.connect.calls).toEqual([[{ system: CALENDAR, via: 'hub' }]]);
+    expect(assign).toHaveBeenCalledWith('https://accounts.example.com/sign-in');
+    testid('connect-fnloom')?.click();
+    await flushPromises();
+    expect(both.api.connect.calls.at(-1)).toEqual([{ system: CALENDAR, via: 'fnloom' }]);
+    both.app.unmount();
+
+    // no app of its own: the one button, and the hub picks the way
+    const one = await visit({ decl });
+    expect(testid('connect-hub')).toBeNull();
+    testid('connect-fnloom')?.click();
+    await flushPromises();
+    expect(one.api.connect.calls).toEqual([[{ system: CALENDAR }]]);
+    one.app.unmount();
+  });
+
+  it('says a provider sign-in needs setting up when neither fnloom.com nor an own app can sign in', async () => {
+    const decl = { ...CALENDAR_DECL, how: { flow: 'provider' as const, provider: 'google' as const, scopes: ['https://www.googleapis.com/auth/calendar'] } };
+    const off = await visit({ decl }, false, undefined, { fnloom: false, hub: false, why: 'fnloom Connect is turned off on this hub (FNLOOM_CONNECT_SERVICE=off).' });
+    expect(testid('connect-needs-setup')?.textContent).toContain('FNLOOM_CONNECT_SERVICE=off');
+    expect(testid('connect-needs-setup')?.textContent).toContain('Sign-in apps');
+    expect(testid('connect-fnloom')).toBeNull();
+    expect(testid('connect-hub')).toBeNull();
+    off.app.unmount();
   });
 
   it('never follows a script or data sign-in address a system sent (H2)', async () => {

@@ -33,7 +33,7 @@ import { StreamedCite } from './records/citations.ts';
 import { Notification, PushSubscription, ResourceRecord } from './records/content.ts';
 import { DeliveryView, HandlerCall, LlmInteraction, Run, StateFieldValue, TreeNode, UndoReport } from './records/runs.ts';
 import { BudgetRule, ModelCategory, PriorityRule, ProviderKind, providerVariants, ResolvedLimits } from './records/spend.ts';
-import { ContextRecord, FnRecord, FnStats, InstallSource, InstanceMode, PairingRequest, SystemEnabled, SystemRecord, SystemStatus, TypeDefinitions } from './records/systems.ts';
+import { ContextRecord, FnRecord, FnStats, InstallRequestSource, InstanceMode, PairingRequest, SystemEnabled, SystemRecord, SystemStatus, TypeDefinitions } from './records/systems.ts';
 import { Policy } from './records/actors.ts';
 import { ContextFromResourceArgs, ContextFromResourceResult, ContextLink, DeclarableRelation, LinkTarget, RememberArgs, UpdateMemoryArgs } from './context-graph.ts';
 import {
@@ -56,8 +56,11 @@ import {
   ContextSourceAddArgs, ContextSourceId, ContextSourceRemoveArgs, ContextSourceRemoved, ContextSourcesQuery, ContextSourceUpdateArgs, ContextSourceUpdated, ContextSourceView, SourceAuditPage,
   SourceAuditQuery, SourceChange, SourceDecideArgs, SourceDecideResult, SourceFileReadyArgs, SourceFileRecord, SourceFilesPage, SourceFilesQuery, SourceKindInfo, SourceListPageArgs,
   SourceListPageResult, SourceListPreviewArgs, SourcePauseArgs, SourcePreview, SourcePauseResult, SourceReevaluateArgs, SourceReevaluateResult, SourceReleaseArgs, SourceRollbackArgs, SourceRollbackResult, SourceSyncArgs,
-  SourceSyncsPage, SourceSyncsQuery, SourceSyncStarted, SourceWanted, SourceWantedArgs,
+  SourceLocation, SourceSyncsPage, SourceSyncsQuery, SourceSyncStarted, SourceWanted, SourceWantedArgs,
 } from './context-sources.ts';
+import { SourceKind } from './source-kinds.ts';
+import { SourceChoice } from './source-systems.ts';
+import { ConnectProvider, SignInAppInput, SignInAppView } from './connect-providers.ts';
 import { ContextGroupId } from './context-owners.ts';
 import { FnMetrics, FnMetricsDay, FnMetricsQuery } from './metrics.ts';
 import { DictationAudio, DictationHeard, ModelCall, ModelRole, ModelRoleView, RoleChoice } from './model-calls.ts';
@@ -542,7 +545,7 @@ export const systemsSlice = spec({
      * Install and start a system. `store` is where its store lives, for a system whose contract declares one: with the
      * system (the default), on the hub, or in an external Postgres or SQL Server database (its connection sealed).
      */
-    installSystem: { body: z.object({ source: InstallSource, config: Json.optional(), autoStart: z.boolean().optional(), store: StorePlacementInput.optional() }), response: z.object({ name: SystemName }), ws: 'installSystem' },
+    installSystem: { body: z.object({ source: InstallRequestSource, config: Json.optional(), autoStart: z.boolean().optional(), store: StorePlacementInput.optional() }), response: z.object({ name: SystemName }), ws: 'installSystem' },
     /** One instance's store (default its system's default instance): what it holds, where, its state and migrations. */
     systemStore: { body: z.object({ system: SystemName, instance: InstanceName.optional() }), response: StoreView, ws: 'systemStore' },
     /**
@@ -839,6 +842,14 @@ export const contextSourcesSlice = spec({
   endpoints: use(tel, hubAuth).group({
     /** The kinds of source and which this hub can add now. */
     sourceKinds: { method: 'GET', response: z.array(SourceKindInfo), ws: 'sourceKinds' },
+    /**
+     * The values to pick from for one of a system kind's location fields (its folders, repositories, branches), with the
+     * person's own sign-in `connection` when the kind signs in. Asked by the add-source wizard.
+     */
+    sourceChoices: {
+      body: z.object({ kind: SourceKind, field: z.string().min(1).max(60), location: SourceLocation, connection: ConnectionId.optional(), parent: z.string().max(2000).optional() }),
+      response: z.array(SourceChoice), ws: 'sourceChoices',
+    },
     contextSources: { body: ContextSourcesQuery, response: z.array(ContextSourceView), ws: 'contextSources' },
     contextSource: { body: z.object({ id: ContextSourceId }), response: ContextSourceView, ws: 'contextSource' },
     addContextSource: { body: ContextSourceAddArgs, response: ContextSourceView, ws: 'addContextSource' },
@@ -1147,17 +1158,48 @@ export const accessSlice = spec({
  * person to; the provider redirects back to the hub's `/connect/callback`; or `form` for a key form), changing a
  * connection's settings, fn switches and sharing, and disconnecting. Every person, own connections only.
  */
-export const connectionsSlice = spec({
+export const connectionsSlice = mergeSpecs(spec({
   endpoints: use(tel, hubAuth).group({
     /** The per-person systems the person may see, each with their own connections to it. */
     connectPages: { body: z.object({}), response: z.array(ConnectPage), ws: 'connectPages' },
     // HTTP only: the answer sets the cookie that ties the provider's sign-in to this browser (`/connect/callback` checks it)
     /** Connect the person's own account to a system: a provider sign-in URL to open (tied to this browser by a cookie), or the connection when a form is enough. */
-    connect: { body: z.object({ system: SystemName, instance: InstanceName.optional(), key: ConnectKey.optional(), form: Json.optional() }), response: z.union([z.object({ url: HttpUrl }), z.object({ connection: ConnectionView })]), ws: 'connect', httpOnly: true },
+    connect: {
+      body: z.object({
+        system: SystemName, instance: InstanceName.optional(), key: ConnectKey.optional(), form: Json.optional(),
+        /** A sign-in the hub makes (`flow: 'provider'`): through fnloom Connect or the hub's own client (absent: its own when it has one). */
+        via: z.enum(['fnloom', 'hub']).optional(),
+        /** A path in the app to come back to after the sign-in; absent: the system's connect page. */
+        returnTo: z.string().max(500).optional(),
+      }),
+      response: z.union([z.object({ url: HttpUrl }), z.object({ connection: ConnectionView })]), ws: 'connect', httpOnly: true,
+    },
+    /** Sign in for a source kind that signs in (its provider and scopes): the URL to open, tied to this browser by a cookie. */
+    connectSource: {
+      body: z.object({ kind: SourceKind, via: z.enum(['fnloom', 'hub']).optional(), returnTo: z.string().max(500).optional() }),
+      response: z.object({ url: HttpUrl }), ws: 'connectSource', httpOnly: true,
+    },
+    /** A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. */
+    connectToken: { body: z.object({ kind: SourceKind, token: z.string().min(1).max(4000), baseUrl: HttpUrl.optional() }), response: ConnectionView, ws: 'connectToken' },
+    /** The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. */
+    signInWays: { body: z.object({ provider: ConnectProvider, scopes: z.array(z.string().max(300)).max(40).optional() }), response: z.object({ fnloom: z.boolean(), hub: z.boolean(), why: z.string().optional() }), ws: 'signInWays' },
+    /** The person's own sign-ins for a source kind, to pick one for a source. */
+    sourceConnections: { body: z.object({ kind: SourceKind }), response: z.array(ConnectionView), ws: 'sourceConnections' },
     updateConnection: { body: ConnectionChange, response: ConnectionView, ws: 'updateConnection' },
     disconnect: { body: z.object({ connection: ConnectionId }), response: z.object({ ok: z.boolean() }), ws: 'disconnect' },
   }),
-});
+}), spec({
+  /**
+   * Admins: Settings › Sign-in apps. Per provider, sign in through fnloom.com (fnloom Connect, when it signs in to that
+   * provider with the scopes needed here) or the hub's own OAuth app (a client id and secret an admin enters). Switching
+   * asks the people who signed in the other way to connect again.
+   */
+  endpoints: use(tel, hubAuth, adminOnly).group({
+    signInApps: { body: z.object({}), response: z.array(SignInAppView), ws: 'signInApps' },
+    setSignInApp: { body: SignInAppInput, response: z.array(SignInAppView), ws: 'setSignInApp' },
+    clearSignInApp: { body: z.object({ provider: ConnectProvider }), response: z.array(SignInAppView), ws: 'clearSignInApp' },
+  }),
+}));
 
 /** Pickers: options for a search-as-you-type multi-select, or the labels of values already picked. */
 export const pickerSlice = spec({

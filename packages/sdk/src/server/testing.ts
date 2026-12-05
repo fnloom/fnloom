@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { implement, peers, reject, server, type Peer, type Peers, type Server, type WsConn, type WsState } from '@ayepi/core';
 import {
-  ContentRef, Json, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
+  CONNECTION_NEEDED, ContentRef, Json, type ConnectionAccount, type ProviderToken, type SourceChoicesAnswer, type SourceListAnswer, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
   type ConnectResult, type DecideAnswer, type KindEstimateAnswer, type FleetInstance, type HubModelInfo, type PreviewAnswer, type ProposedRun, type InstanceName, type ModelForward, type ModelForwardResult, type PairingInfo, type AdminNotice,
   type ImageEstimate, type ImageForwardEvent, type ImageForwardRequest, type ImageMaskUse,
   type AutoPairGrant, type ConfigValue, type Hello, type HandlerAnswer, type HubLinkSpec, type ImportReport, type JsonObject, type KindFnShape, type LinkSession, type LlmForward,
@@ -274,6 +274,10 @@ export class FakeHub {
   readonly logs: LogLine[] = [];
   /** Refreshed (or expired) credentials systems handed back (`connectionUpdate`). */
   readonly connectionUpdates: Array<HubBody<'connectionUpdate'>> = [];
+  /** Sources a watch said changed (`sourceChanged`). */
+  readonly sourcesChanged: Array<HubBody<'sourceChanged'>> = [];
+  /** The token `sourceToken` answers a watch with; unset: it answers `CONNECTION_NEEDED`. */
+  sourceToken: ProviderToken | undefined;
   /** How the instance said people connect to it (`instanceConnect`), in order; it is said again on every welcome. */
   readonly instanceConnects: Array<HubBody<'instanceConnect'>> = [];
   /** Fns a run handed to its person (`shareFn`). */
@@ -553,6 +557,11 @@ export class FakeHub {
     return this.peer().call('connectStart', body);
   }
 
+  /** The account a sign-in the hub made is to (`connectAccount`), with its settings' choices. */
+  connectAccount(body: SystemBody<'connectAccount'>): Promise<ConnectionAccount> {
+    return this.peer().call('connectAccount', body);
+  }
+
   /** Finish connecting a person (`connectFinish`) with what the redirect or form brought. */
   connectFinish(body: SystemBody<'connectFinish'>): Promise<ConnectResult> {
     return this.peer().call('connectFinish', body);
@@ -561,6 +570,30 @@ export class FakeHub {
   /** A person disconnected (`disconnect`). */
   disconnect(body: SystemBody<'disconnect'>): Promise<void> {
     return this.peer().call('disconnect', body);
+  }
+
+  /** A page of a source's files (`sourceList`), as the hub asks during a sync. */
+  sourceList(body: SystemBody<'sourceList'>): Promise<SourceListAnswer> {
+    return this.peer().call('sourceList', body);
+  }
+
+  /** A source file's bytes (`sourceRead`): inline, or a content ref fetched here with `content`. */
+  async sourceRead(body: SystemBody<'sourceRead'>): Promise<{ bytes: Uint8Array; mime: string }> {
+    const answer = await this.peer().call('sourceRead', body);
+    if ('inline' in answer.bytes) return { bytes: new Uint8Array(Buffer.from(answer.bytes.inline, 'base64')), mime: answer.mime };
+    const { ref } = answer.bytes;
+    const { chunk } = await this.peer().call('content', { ref, offset: 0, length: ref.size });
+    return { bytes: new Uint8Array(Buffer.from(chunk, 'base64')), mime: answer.mime };
+  }
+
+  /** The values for a source kind's location field (`sourceChoices`), as the add-source wizard asks. */
+  sourceChoices(body: SystemBody<'sourceChoices'>): Promise<SourceChoicesAnswer> {
+    return this.peer().call('sourceChoices', body);
+  }
+
+  /** Start or stop watching a source (`sourceWatch`); its changes land in `sourcesChanged`. */
+  sourceWatch(body: SystemBody<'sourceWatch'>): Promise<void> {
+    return this.peer().call('sourceWatch', body);
   }
 
   /** Ask the connected system what a run would do (`preview`), as the hub does before an approval. */
@@ -865,6 +898,11 @@ export class FakeHub {
         },
         log: ({ data }) => { this.logs.push(data); },
         connectionUpdate: ({ data }) => { this.connectionUpdates.push(data); },
+        sourceChanged: ({ data }) => { this.sourcesChanged.push(data); },
+        sourceToken: () => {
+          if (this.sourceToken === undefined) { throw reject(401, CONNECTION_NEEDED, 'Sign in again.'); }
+          return this.sourceToken;
+        },
         instanceConnect: ({ data }) => { this.instanceConnects.push(data); },
         shareFn: ({ data }) => { this.shares.push(data); },
         usableFns: ({ data }) => ({ fns: data.fns.filter((fn) => this.usable(data.run, fn)) }),

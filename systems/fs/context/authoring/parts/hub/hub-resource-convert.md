@@ -133,7 +133,7 @@ niche: "developer"
       visibility: enum<text>{private, shared, public},
       with: list<text>
     }
-  }) => obj{ id, system, instance?, key?, owner, status, account?, expiresAt?, settings, fns, share, problem?, createdAt, updatedAt … }
+  }) => obj{ id, system, instance?, key?, provider?, owner, status, account?, expiresAt?, settings, fns, share, problem?, createdAt, updatedAt … }
   ```
 - `hub/connection_disconnect`: Disconnect one of the person's connected accounts.
 

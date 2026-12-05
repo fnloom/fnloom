@@ -20,7 +20,7 @@ const READS = [
   'actorSettings', 'actors', 'autoClassifier', 'autoPairs', 'budgets', 'checkCompatibility', 'embedder', 'exportSystemData', 'fnMetrics', 'fnMetricsDays', 'fns',
   'hubLicense', 'hubLicenseReleases', 'hubWork', 'imageEmbedding', 'indexStatus', 'injections', 'instances', 'llmCalls', 'mcp', 'mcpSessions', 'mcps', 'modelCall', 'modelCalls', 'modelCategories',
   'modelRoles', 'models', 'newContextStatus', 'pairing', 'pairings', 'policies', 'previewMcp', 'previewPrompt', 'previewSuggestions', 'priorityRules',
-  'providers', 'refusals', 'resolveLimits', 'resources', 'runs', 'searchDecisions', 'signInLimits', 'suggestDecision', 'system', 'systemFns',
+  'providers', 'refusals', 'resolveLimits', 'resources', 'runs', 'searchDecisions', 'signInApps', 'signInLimits', 'suggestDecision', 'system', 'systemFns',
   'systemLogs', 'systemParts', 'systemReview', 'systemStore', 'systemStoreBackups', 'systemStoreMoveState', 'systems', 'updates', 'workers', 'zdr',
 ].sort();
 

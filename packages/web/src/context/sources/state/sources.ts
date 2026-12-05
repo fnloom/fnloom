@@ -4,13 +4,19 @@
  * Syncs: a zip is uploaded and the hub lists it; picked files and a folder on this computer are walked here and their
  * names sent, the wanted files uploaded (`ClientSync`). Live `source` events keep the counters moving, reload what
  * they touch (quietly, a moment later, so a burst of decisions reloads once), and a scheduled sync that needs this
- * browser (`due`) runs here when this tab still has the folder.
+ * browser (`due`) runs here when this tab still has the folder. A cloud kind's source signs in with one of the
+ * person's own sign-ins (listed, started in another tab, or a pasted token), its location picked from the service's own
+ * values a tree level at a time, and the hub lists its files with nothing picked here (`{ kind: 'hub' }`).
  */
 import type {
   ContextSourceAddArgs, ContextSourceId, ContextSourcesQuery, ContextSourceUpdateArgs, ContextSourceUpdated, ContextSourceView, ContextSourceRemoved, SourceAuditPage, SourceCounts, SourceDecideArgs,
   SourceDecideResult, SourceFileRecord, SourceFilesPage, SourceFilesQuery, SourceKindInfo, SourcePauseArgs, SourcePauseResult, SourcePreview, SourceReevaluateResult, SourceRollbackResult,
-  SourceDecision, SourceRules, SourceState, SourceSyncId, SourceSyncsPage, SourceSyncStarted, SourcePause,
+  SourceDecision, SourceRules, SourceState, SourceSyncId, SourceSyncsPage, SourceSyncStarted, SourcePause, ConnectionView, ConnectProvider, SourceChoice, SourceKind,
+  SourceLocation,
 } from '@fnloom/core';
+import { ConnectionId, isConnectionNeeded } from '@fnloom/core';
+import type { ConnectionsApi } from '../../../api/connections.ts';
+import { problemText } from '../../../state/problems.ts';
 import { ref, shallowRef } from 'vue';
 import type { FileSender } from '../../../chat/api.ts';
 import { Loaded, Task, type Outcome } from '../../../state/loaded.ts';
@@ -26,7 +32,27 @@ export type SourcePick =
   /** A folder through the File System Access API (kept for later syncs). */
   | { readonly kind: 'folder'; readonly handle: FolderHandle }
   /** A folder's files through `<input webkitdirectory>`. */
-  | { readonly kind: 'folder-files'; readonly files: readonly PickedFile[] };
+  | { readonly kind: 'folder-files'; readonly files: readonly PickedFile[] }
+  /** Nothing picked: the hub lists the files itself (a cloud service). */
+  | { readonly kind: 'hub' };
+
+/** The sign-in callers a source uses (the connection callers'). */
+export type SourceSignInApi = Pick<ConnectionsApi, 'connectSource' | 'connectToken' | 'signInWays' | 'sourceConnections'>;
+
+/** How a person can sign in to a provider here. */
+export interface SignInWays {
+  /** Through fnloom.com (fnloom Connect). */
+  readonly fnloom: boolean;
+  /** This hub's own app for the provider. */
+  readonly hub: boolean;
+  /** Why a way isn't offered (fnloom.com can't ask for these scopes), in words. */
+  readonly why?: string | undefined;
+}
+
+/** What asking for a field's values came to: the values, or why not (`signIn`: the sign-in must be made again). */
+export type ChoicesOutcome =
+  | { readonly ok: true; readonly value: readonly SourceChoice[] }
+  | { readonly ok: false; readonly problem: string; readonly signIn: boolean };
 
 /** A source's live state, from its `progress` events. */
 export interface SourceLive {
@@ -50,6 +76,8 @@ export interface SourcesDeps {
   readonly api: SourcesApi;
   readonly events: SourceEvents;
   readonly sender: FileSender;
+  /** The sign-in callers (a cloud kind's own sign-ins). */
+  readonly signIn: SourceSignInApi;
   /** How files are hashed while listing (default SHA-256; tests pass their own or `false`). */
   readonly hash?: Hasher | false;
   /** How long a burst of live changes waits before one quiet reload (ms, default 400). */
@@ -91,6 +119,7 @@ export class SourcesStore {
   readonly rolling = new Task();
   readonly pausing = new Task();
   readonly releasing = new Task();
+  readonly signingIn = new Task();
   /** The browser's own sync (a folder or picked files), with its progress. */
   readonly client: ClientSync;
   #stop: (() => void) | undefined;
@@ -210,6 +239,44 @@ export class SourcesStore {
     return result;
   }
 
+  // ─── Sign-ins and locations ───
+
+  /** The person's own sign-ins a kind can use. */
+  async connections(kind: SourceKind): Promise<Outcome<ConnectionView[]>> {
+    return new Task().run(() => this.#deps.signIn.sourceConnections.call({ kind }), "Couldn't load your sign-ins.");
+  }
+
+  /** The ways to sign in to a provider here for the scopes a kind asks (through fnloom.com when it can't tell). */
+  async signInWays(provider: ConnectProvider, scopes?: readonly string[]): Promise<SignInWays> {
+    try {
+      return await this.#deps.signIn.signInWays.call({ provider, ...(scopes === undefined ? {} : { scopes: [...scopes] }) });
+    } catch {
+      return { fnloom: true, hub: false };
+    }
+  }
+
+  /** Start a sign-in for a kind: the provider's address to open, coming back to `returnTo` after. */
+  async startSignIn(kind: SourceKind, returnTo: string, via?: 'fnloom' | 'hub'): Promise<Outcome<string>> {
+    return this.signingIn.run(async () => (await this.#deps.signIn.connectSource.call({ kind, returnTo, ...(via === undefined ? {} : { via }) })).url, "Couldn't start signing in.");
+  }
+
+  /** Sign in with a pasted token (with a self-hosted service's address). */
+  async pasteToken(kind: SourceKind, token: string, baseUrl?: string): Promise<Outcome<ConnectionView>> {
+    return this.signingIn.run(() => this.#deps.signIn.connectToken.call({ kind, token, ...(baseUrl === undefined ? {} : { baseUrl }) }), "Couldn't sign in with that token.");
+  }
+
+  /** The values to pick for a location field (inside `parent`, a tree's level), with the sign-in chosen. */
+  async choices(kind: SourceKind, field: string, location: SourceLocation, connection?: string, parent?: string): Promise<ChoicesOutcome> {
+    const id = connection === undefined ? undefined : ConnectionId.safeParse(connection).data;
+    try {
+      const value = await this.#deps.api.choices.call({ kind, field, location, ...(id === undefined ? {} : { connection: id }), ...(parent === undefined ? {} : { parent }) });
+      return { ok: true, value };
+    } catch (error) {
+      if (isConnectionNeeded(error)) { return { ok: false, problem: 'The sign-in needs to be made again.', signIn: true }; }
+      return { ok: false, problem: problemText(error, "Couldn't load the choices."), signIn: false };
+    }
+  }
+
   // ─── Syncing ───
 
   /** The rows a pick walks to, under the source's rules (none for a zip: the hub lists it). */
@@ -217,7 +284,7 @@ export class SourcesStore {
     const hash = this.#deps.hash;
     const options = { rules, ...(hash === undefined ? {} : { hash }) };
     switch (pick.kind) {
-      case 'zip': return undefined;
+      case 'zip': case 'hub': return undefined;
       case 'files': return walkPicked(pick.files, options);
       case 'folder-files': return walkPicked(pick.files, { ...options, folder: true });
       case 'folder': return walkDirectory(pick.handle, options);
@@ -228,9 +295,9 @@ export class SourcesStore {
   async dryRun(view: ContextSourceView, pick: SourcePick, sample = false): Promise<Outcome<SourcePreview>> {
     const source = view.source;
     const result = await this.previewing.run(async () => {
-      if (pick.kind === 'zip') {
-        const upload = await uploadBlob(this.#deps.api, this.#deps.sender, pick.file, pick.file.name, new AbortController().signal);
-        const started = await this.#deps.api.sync.call({ source: source.id, dryRun: true, upload, ...(sample ? { sample: true } : {}) });
+      if (pick.kind === 'zip' || pick.kind === 'hub') {
+        const upload = pick.kind === 'zip' ? await uploadBlob(this.#deps.api, this.#deps.sender, pick.file, pick.file.name, new AbortController().signal) : undefined;
+        const started = await this.#deps.api.sync.call({ source: source.id, dryRun: true, ...(upload === undefined ? {} : { upload }), ...(sample ? { sample: true } : {}) });
         if (started.preview === undefined) { throw new Error('The hub gave no preview.'); }
         return started.preview;
       }
@@ -254,6 +321,7 @@ export class SourcesStore {
         const upload = await uploadBlob(this.#deps.api, this.#deps.sender, pick.file, pick.file.name, new AbortController().signal);
         return this.#deps.api.sync.call({ source: source.id, upload });
       }
+      if (pick.kind === 'hub') { return this.#deps.api.sync.call({ source: source.id }); }
       const rows = this.rowsOf(pick, source.rules);
       if (rows === undefined) { return undefined; }
       const done = await this.client.run(source.id, rows);

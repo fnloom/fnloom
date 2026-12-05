@@ -3,7 +3,8 @@
  * The Context page's Sources tab: the sources of the chosen group and the groups under it (or, for every group, a
  * read-only list of every source the person can see, each naming its group), each with what it is doing (live), how
  * many files it took and left, its schedule and its spend. A manager of the group adds a source (`SourceWizard`) and
- * pauses or resumes all of the group's sources in one click. Choosing a source opens it (`SourceDetail`, `?source=`).
+ * pauses or resumes all of the group's sources in one click. A source paused because its sign-in stopped working says
+ * it needs signing in again. Choosing a source opens it (`SourceDetail`, `?source=`).
  */
 import { ContextSourceId, type ContextGroupView, type ContextSourceView } from '@fnloom/core';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -42,6 +43,12 @@ onMounted(() => { void sources.loadKinds(); });
 const stop = sources.follow();
 onUnmounted(stop);
 watch(() => props.group, (group) => { void sources.load(group === '' ? {} : { group, sub: true }); }, { immediate: true });
+
+/** Why a source is paused now (live, else as loaded). */
+function pausedFor(view: ContextSourceView): string | undefined {
+  const live = sources.live.value.get(view.source.id);
+  return (live === undefined ? view.source.paused : live.paused)?.why;
+}
 
 function stateOf(view: ContextSourceView): ContextSourceView['source']['state'] {
   return sources.live.value.get(view.source.id)?.state ?? view.source.state;
@@ -89,6 +96,7 @@ async function start(view: ContextSourceView, pick: SourcePick): Promise<void> {
                 <span class="dim">
                   <template v-if="everyGroup || view.source.group !== group">{{ view.groupName }} · </template>{{ scheduleText(view.source.schedule) }}<template v-if="view.source.lastSync !== undefined"> · synced {{ relativeTime(view.source.lastSync, now) }}</template>
                 </span>
+                <span v-if="pausedFor(view) === 'connection'" class="warn" data-testid="source-card-signin">Needs you to sign in again</span>
                 <span class="dim">{{ (view.counts.included ?? 0).toLocaleString('en-US') }} included · {{ (view.counts.pending ?? 0).toLocaleString('en-US') }} undecided · {{ (view.counts.excluded ?? 0).toLocaleString('en-US') }} excluded<template v-if="view.held > 0"> · {{ view.held }} held</template> · {{ budgetText(view.source, view.spent) }}</span>
               </span>
               <UiBadge :tone="STATE_WORDS[stateOf(view)].tone" dot :live="STATE_WORDS[stateOf(view)].live">{{ STATE_WORDS[stateOf(view)].label }}</UiBadge>
@@ -113,4 +121,5 @@ async function start(view: ContextSourceView, pick: SourcePick): Promise<void> {
 }
 .card:hover { border-color: var(--accent); }
 .text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.warn { color: var(--warn); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 </style>

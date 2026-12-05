@@ -373,7 +373,8 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
       graph: ({ data }) => graphOf(data, graphNodes, graphEdges),
       systemParts: ({ data }) => systemPartsOf(data.system),
       removeSystem: ({ data }) => admin.remove(data.system),
-      installSystem: ({ data }) => admin.install(data.source, data.autoStart ?? true),
+      // a carried system (an extension package's) installs from a folder named after it in the mock
+      installSystem: ({ data }) => admin.install('carried' in data.source ? { path: data.source.carried } : data.source, data.autoStart ?? true),
       systemStore: ({ data }) => stores.view(data.system, data.instance),
       systemStoreMove: ({ data }) => stores.move(data.system, data.instance, data.to),
       systemStoreMoveState: () => stores.state(),

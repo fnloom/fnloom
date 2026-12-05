@@ -7,25 +7,25 @@ summary: "Signatures and options for testing."
 question: "What are the exact signatures and options in the API of testing?"
 when: "When writing code for testing and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-05"
 parent: "fs/authoring.testing"
 suggest: "none"
 tags: ["authoring", "reference"]
 niche: "developer"
 choices:
   - to: "fs/authoring.testing.reference.fakehub"
-    when: "Pick this for FakeHub, FakeHubOptions, FakeProcess, TEST_USER, TEST_PLACE, NO_ASKS, HubBody."
-  - to: "fs/authoring.testing.reference.systembody"
-    when: "Pick this for SystemBody, streamOf, liveEnv, liveModels, expectType, Equal, Simplify, MemoryKeyStore, MemoryJournal, FakeHubFns, KeptFn, FakeHubWidgets, HUB_WIDGET_FNS, FakeTableSource,…"
-  - to: "fs/authoring.testing.reference.hubcalls"
-    when: "Pick this for HubCalls, FnNameOf, FnArgsOf, FnResultOf, KindNameOf, KindPayloadOf, KindProps, mockModel, toolCall, ScriptStep, examplesChecked, DIALECT_MODELS, ModelRecording, RecordedModelLink,…"
-  - to: "fs/authoring.testing.reference.fakestoreendpoints"
-    when: "Pick this for FakeStoreEndpoints, NO_STORE, testStore, localStoreConnect, openMemoryStore, StoreConnection, WORK_BACKEND_CHECKS, WorkBackendCheck, WorkBackendMaker, CheckClock."
+    when: "Pick this for FakeHub, FakeHubOptions, FakeProcess, TEST_USER."
+  - to: "fs/authoring.testing.reference.test-place"
+    when: "Pick this for TEST_PLACE, NO_ASKS, HubBody, SystemBody, streamOf, liveEnv, liveModels, expectType, Equal, Simplify, MemoryKeyStore, MemoryJournal, FakeHubFns, KeptFn, FakeHubWidgets, HUB_WIDGET_FNS,…"
+  - to: "fs/authoring.testing.reference.callnotdone"
+    when: "Pick this for CallNotDone, TestCall, TestRun, TestOutcome, HubCalls, FnNameOf, FnArgsOf, FnResultOf, KindNameOf, KindPayloadOf, KindProps, mockModel, toolCall, ScriptStep, examplesChecked,…"
+  - to: "fs/authoring.testing.reference.fakerecords"
+    when: "Pick this for FakeRecords, StoredTypeDecl, FakeStoreEndpoints, NO_STORE, testStore, localStoreConnect, openMemoryStore, StoreConnection, WORK_BACKEND_CHECKS, WorkBackendCheck, WorkBackendMaker,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
-- [FakeHub … HubBody](context:fs/authoring.testing.reference.fakehub)
-- [SystemBody … TestOutcome](context:fs/authoring.testing.reference.systembody)
-- [HubCalls … StoredTypeDecl](context:fs/authoring.testing.reference.hubcalls)
-- [FakeStoreEndpoints … CheckClock](context:fs/authoring.testing.reference.fakestoreendpoints)
+- [FakeHub … TEST_USER](context:fs/authoring.testing.reference.fakehub)
+- [TEST_PLACE … callFn](context:fs/authoring.testing.reference.test-place)
+- [CallNotDone … ScratchOptions](context:fs/authoring.testing.reference.callnotdone)
+- [FakeRecords … CheckClock](context:fs/authoring.testing.reference.fakerecords)

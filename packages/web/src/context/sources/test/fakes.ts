@@ -6,7 +6,7 @@
  */
 import {
   ContextSourceAddArgs, ContextSourceUpdateArgs, DEFAULT_SOURCE_RULES, SourceDecide, IDS, NO_COUNTS, QualifiedName, SourceRules, ruledOutBy, type ContextSourceRecord, type ContextSourceView, type SourceAuditRecord, type SourceFileRecord,
-  type SourceKindInfo, type SourcePreview, type SourceSyncRecord,
+  type SourceKindInfo, type SourcePreview, type SourceSyncRecord, ConnectionId, SystemName, type ConnectionView, type SourceChoice,
 } from '@fnloom/core';
 import type { FileSender } from '../../../chat/api.ts';
 import { fakeCaller } from '../../../test/fakes.ts';
@@ -30,6 +30,32 @@ export const SAMPLE_KINDS: SourceKindInfo[] = [
   { kind: 'dropbox', label: 'Dropbox', about: 'A Dropbox folder.', listing: 'hub', schedules: ['manual', 'periodic', 'live'], available: false, unavailable: 'Coming later, in Enterprise.' },
 ];
 
+/** A cloud kind a system brings, that signs in (a pasted token too) and asks where: a repository, a branch, a folder in it. */
+export const GITHUB_KIND: SourceKindInfo = {
+  kind: 'github', label: 'GitHub', about: 'A repository.', listing: 'hub', schedules: ['manual', 'periodic'], available: true, system: SystemName.parse('github'),
+  connect: { provider: 'github', scopes: ['repo'], tokenPaste: true },
+  location: [
+    { name: 'repo', label: 'Repository', required: true, pick: true },
+    { name: 'branch', label: 'Branch', hint: 'Empty: the default branch.' },
+    { name: 'folder', label: 'Folder', pick: true },
+  ],
+};
+
+/** A person's sign-in to GitHub, connected. */
+export function githubConnection(id = 'cnx_gh_ada', label = 'ada-codes', change: Partial<ConnectionView> = {}): ConnectionView {
+  return {
+    id: ConnectionId.parse(id), system: SystemName.parse('github'), provider: 'github', owner: ADA, status: 'connected', account: { label, detail: 'Through fnloom.com' }, settings: {}, fns: {},
+    share: { visibility: 'private', with: [] }, createdAt: T_SOURCES, updatedAt: T_SOURCES, ...change,
+  };
+}
+
+/** The values the fake service offers for each location field: repositories, and a folder tree (by parent). */
+export const GITHUB_CHOICES: Readonly<Record<string, readonly SourceChoice[]>> = {
+  repo: [{ value: 'acme/handbook', label: 'acme/handbook' }, { value: 'acme/site', label: 'acme/site' }],
+  'folder:': [{ value: 'docs', label: 'docs', more: true }, { value: 'src', label: 'src' }],
+  'folder:docs': [{ value: 'docs/policies', label: 'policies' }, { value: 'docs/old', label: 'old' }],
+};
+
 /** A source record with its defaults. */
 export function sourceRecord(fields: Partial<ContextSourceRecord> & Pick<ContextSourceRecord, 'id' | 'name'>): ContextSourceRecord {
   return {
@@ -46,6 +72,8 @@ export class SourcesDouble {
   audit: SourceAuditRecord[] = [];
   /** Who may manage (and sync) each source; every one by default. */
   manage = true;
+  /** The person's sign-ins (the fake sign-in callers answer from these). */
+  connections: ConnectionView[] = [];
   /** Files ready, in the order they were handed over. */
   readonly ready: string[] = [];
   #id = 0;
@@ -103,7 +131,7 @@ export class SourcesDouble {
     const made = sourceRecord({
       id: IDS.contextSource.parse(`csr_new${String(this.#id)}`), name: parsed.name, group: parsed.group, kind: parsed.kind, rules: SourceRules.parse(parsed.rules ?? {}),
       decide: SourceDecide.parse(parsed.decide ?? {}), ...(parsed.schedule === undefined ? {} : { schedule: parsed.schedule }),
-      ...(parsed.budget === undefined ? {} : { budget: parsed.budget }),
+      ...(parsed.budget === undefined ? {} : { budget: parsed.budget }), location: parsed.location ?? {}, ...(parsed.connection === undefined ? {} : { connection: parsed.connection }),
     });
     this.sources = [...this.sources, made];
     return this.view(made);
@@ -181,6 +209,7 @@ export function fakeSourcesApi(state = new SourcesDouble()) {
   let uploads = 0;
   return {
     kinds: fakeCaller<'sourceKinds'>(() => answer(() => SAMPLE_KINDS)),
+    choices: fakeCaller<'sourceChoices'>((body) => answer(() => [...(GITHUB_CHOICES[body.field === 'folder' ? `folder:${body.parent ?? ''}` : body.field] ?? [])])),
     list: fakeCaller<'contextSources'>((query) => answer(() => state.sources.filter((one) => query?.group === undefined || one.group === query.group).map((one) => state.view(one)))),
     get: fakeCaller<'contextSource'>((body) => answer(() => state.view(state.get(body.id)))),
     add: fakeCaller<'addContextSource'>((args) => answer(() => state.add(args))),
@@ -192,7 +221,8 @@ export function fakeSourcesApi(state = new SourcesDouble()) {
         ...before, name: args.name ?? before.name, schedule: args.schedule ?? before.schedule, personalData: args.personalData ?? before.personalData, location: args.location ?? before.location,
         ...(rules === undefined ? {} : { rules: SourceRules.parse({ ...before.rules, ...rules }) }), ...(decide === undefined ? {} : { decide: SourceDecide.parse({ ...before.decide, ...decide }) }),
       };
-      const withBudget: ContextSourceRecord = budget === null ? (({ budget: _gone, ...kept }) => kept)(next) : budget === undefined ? next : { ...next, budget };
+      const moved: ContextSourceRecord = args.connection === null ? (({ connection: _gone, ...kept }) => kept)(next) : args.connection === undefined ? next : { ...next, connection: args.connection };
+      const withBudget: ContextSourceRecord = budget === null ? (({ budget: _gone, ...kept }) => kept)(moved) : budget === undefined ? moved : { ...moved, budget };
       state.sources = state.sources.map((one) => (one.id === args.id ? withBudget : one));
       return { view: state.view(withBudget) };
     })),
@@ -251,11 +281,28 @@ export function fakeSourcesApi(state = new SourcesDouble()) {
   };
 }
 
+/** The sign-in callers, answering from a `SourcesDouble`'s sign-ins: a new sign-in opens the provider, a pasted token makes one. */
+export function fakeSignInApi(state = new SourcesDouble()) {
+  let made = 0;
+  return {
+    sourceConnections: fakeCaller<'sourceConnections'>(() => answer(() => [...state.connections])),
+    connectSource: fakeCaller<'connectSource'>(() => answer(() => ({ url: 'https://github.com/login/oauth/authorize?state=fake' }))),
+    connectToken: fakeCaller<'connectToken'>((body) => answer(() => {
+      made += 1;
+      const connection = githubConnection(`cnx_token${String(made)}`, 'ada-codes', { account: { label: 'ada-codes', detail: body.baseUrl === undefined ? 'A pasted token' : `A pasted token for ${body.baseUrl}` } });
+      state.connections = [...state.connections, connection];
+      return connection;
+    })),
+    signInWays: fakeCaller<'signInWays'>(() => answer(() => ({ fnloom: true, hub: true }))),
+  };
+}
+
 /** The sources store on fakes. */
 export function fakeSources(state = new SourcesDouble()) {
   const api = fakeSourcesApi(state);
+  const signIn = fakeSignInApi(state);
   const events = fakeSourceEvents();
   const sender = keepingSender();
-  const sources = new SourcesStore({ api, events: events.events, sender, hash: false, settle: 0 });
-  return { sources, api, state, events, sender };
+  const sources = new SourcesStore({ api, events: events.events, sender, signIn, hash: false, settle: 0 });
+  return { sources, api, signIn, state, events, sender };
 }

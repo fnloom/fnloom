@@ -106,8 +106,12 @@ desktop app, `packages/desktop`, has its own install (`npm run desktop:install`,
   start; the live tests and the e2e suite use it.
 - **`TAVILY_API_KEY`** (optional) for the web system's search; without it `npm run dev` and the e2e suite leave the
   web system out.
-- **`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`** (optional): a Google OAuth client for the calendar system (its
-  redirect is `<hub>/connect/callback`); without them `npm run dev` leaves the calendar system out.
+- **`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`** (optional): the hub's own Google OAuth app (redirect
+  `<hub>/connect/callback`). Without them, people sign in to Google through fnloom Connect; the calendar system runs
+  either way.
+- **`MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`** (optional, and `MICROSOFT_TENANT`, default `common`): the hub's
+  own Microsoft Entra app (a Web redirect URI `<hub>/connect/callback`, delegated Calendars.ReadWrite, offline_access
+  and User.Read). Without them, people sign in to Microsoft through fnloom Connect.
 - **A local Ollama** (optional) on `http://127.0.0.1:11434` for small local models. The graph contextor e2e suite uses
   the first of `FNLOOM_E2E_OLLAMA_MODELS` it has (a small tool-capable one such as `qwen2.5:3b` first).
 - **An embedding service** (optional): the embedder system talks to an EmbeddingGemma service at
@@ -122,7 +126,7 @@ desktop app, `packages/desktop`, has its own install (`npm run desktop:install`,
    `FNLOOM_DEFAULT_MODEL` picks the chat agent's model until an admin picks one.
 3. `npm run dev`. It builds the web app, starts the hub on `FNLOOM_PORT` (4300) bound to `0.0.0.0` with its worker
    processes, pairs the systems in `FNLOOM_DEV_ONLY` (the web system only with `TAVILY_API_KEY`, calendar only with
-   the Google client) with one-time tokens the first time, configures fs with this repository as its root
+   the Google client, outlook only with the Microsoft one) with one-time tokens the first time, configures fs with this repository as its root
    (`FNLOOM_DEV_ROOT` to serve another folder), and prints the local and LAN addresses. Open one and sign in with the
    admin account. Ctrl+C stops everything.
 
@@ -136,7 +140,7 @@ the hub).
 | `OPENROUTER_API_KEY` | (none) | the openrouter provider's key |
 | `FNLOOM_PORT` | 4300 | the hub and the web app it serves |
 | `FNLOOM_DATA` | `.harness` from source (`npm run dev`, `npm run live`); `~/.fnloom` for `fnloom start`, the CLI and the desktop app (`~/.harness` only for a hub made before 0.8.0) | database, files, keys, logs, systems' state |
-| `FNLOOM_DEV_ONLY` | `web,hub,fs,embedder,web-system,input,widgets,artifacts,images,code,calendar,claude,ollama` | what `npm run dev` runs (`web` is the build step; `web-system` is the web system, and runs only with `TAVILY_API_KEY`; `calendar` only with the Google client; `ollama` only with `FNLOOM_DEV_OLLAMA`; add `database`, `schedule` or `api` to run them) |
+| `FNLOOM_DEV_ONLY` | `web,hub,fs,embedder,web-system,input,widgets,artifacts,images,code,calendar,outlook,claude,ollama` | what `npm run dev` runs (`web` is the build step; `web-system` is the web system, and runs only with `TAVILY_API_KEY`; `calendar` only with the Google client; `outlook` only with the Microsoft one; `ollama` only with `FNLOOM_DEV_OLLAMA`; add `database`, `schedule` or `api` to run them) |
 | `TAVILY_API_KEY` | (none) | the web system's search key |
 | `FNLOOM_DEV_ROOT` | this repository | the folder fs serves |
 | `FNLOOM_EMBEDDER_URL` | `http://127.0.0.1:8760` | the EmbeddingGemma service |
@@ -177,6 +181,7 @@ from `node_modules`. To take new code, stop `npm run live` and start it again. D
 | web | `systems/web` | Tavily search, page reading (pages that need it are rendered with puppeteer) and `web/crawl` (a site, up to 3 links deep, into one resource root); pages become hub resources with a markdown form |
 | input | `systems/input` | forms the agent asks for: `get_input` (an agent: reuses a saved form fn kept in the hub, or writes a gin type), `ask_text` / `ask_choice` / `ask_confirm` / `ask_number` / `ask_date`, and `save_form` ("Save this form for next time"); answers come back as a hidden `input-answer` part |
 | google-calendar | `systems/google-calendar` | each person connects their own calendar at `/connect/google-calendar` and picks which fns are on and which ask first; list, search, get, create, update and delete events |
+| outlook-calendar | `systems/outlook-calendar` | the same for Outlook calendars (Microsoft 365, Exchange Online, Outlook.com) over Microsoft Graph, at `/connect/outlook-calendar`: each occurrence of a repeating event listed with its series, times in the person's time zone, Graph's paging and throttling handled |
 | database | `systems/database` | a fleet, one instance per database (SQLite, Postgres, SQL Server): tables become hub types, `get_query` / `edit_query` (an agent that reuses or writes a saved query fn kept in the hub), writes and `create_table` / `alter_table` only after approval with a preview, results drawn through the hub's `hub/visuals` registry (its own visuals were removed in the widget pass; GROUP BY and aggregate columns carry `role`, the primary key `key`, and a write query returning rows marks its result read-only); `table_fns_available` / `table_fns_generate` save CRUD, relation and comparison fns for a table with no model involved |
 | widgets | `systems/widgets` | bundled, one instance: the `widgets/widget` kind (a read fn returning a table, with its controls, visual, drill and actions; runs read the source through `hub/read_table`), `make_widget` (an agent that proposes a widget with a preview, under a strict schema built per call) and `save_widget` (the person's Save, never an agent tool) |
 | artifacts | `systems/artifacts` | bundled, installed on demand: documents (Markdown), diagrams (Mermaid), sheets (JSON cells evaluated by IronCalc), decks (Markdown slides) and HTML pages kept as the person's `artifacts/Artifact` records with versions; create, edit (exact find and replace), section, range, slide and selector ops, check on every write (formula errors by cell, slides that won't fit, outside references), render to look at, export PDF (Typst), Word, XLSX, CSV, PowerPoint (pptxgenjs), HTML, SVG and PNG as hub resources, import Word, PDF, Markdown, XLSX, CSV and HTML; Share into a shared library; Mermaid and pages drawn by the web system's browser when installed; widgets and sheet charts embedded live and frozen into exports; a card in the chat and the Artifacts page (`/s/artifacts/library`: a grid for sheets, slides for decks, a sandboxed frame for pages) |

@@ -8,15 +8,20 @@ import type { FnError } from '@fnloom/core';
 import type { FnCtx, FnTypes, Outcome, SystemImpl } from '@fnloom/sdk';
 import type { CalendarConfigValue, CalendarContract, EventValue } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, instantOf, timeOf, writeOf } from './calendar.ts';
-import { CalendarConnector } from './connector.ts';
 import type { CalendarSettings } from './env.ts';
-import { GoogleProblem, type GoogleApi, type GoogleProblemCode } from './google.ts';
+import { CalendarConnector } from './connector.ts';
+import { GoogleProblem, type GoogleApi, type GoogleProblemCode, type OAuthClient } from './google.ts';
 
 /** Everything the implementation is built from. */
 export interface CalendarDeps {
   readonly settings: CalendarSettings;
   readonly api: GoogleApi;
   readonly now: () => number;
+}
+
+/** The admin's own OAuth client from the config, when both halves are set (older connections refresh with it). */
+export function clientOf(config: CalendarConfigValue): OAuthClient | undefined {
+  return config.clientId === undefined || config.clientSecret === undefined ? undefined : { clientId: config.clientId, clientSecret: config.clientSecret };
 }
 
 /** The error class each Google problem fails a run with. */
@@ -35,7 +40,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
     const connection = ctx.connection;
     if (connection === undefined) { return ctx.fail('caller', 'Your Google Calendar isn\'t connected: connect it on the Calendar page first.', { code: 'not-connected' }); }
     try {
-      const calendar = new CalendarSession({ api: deps.api, client: ctx.config, connection, caller: ctx.run.user.id, now: deps.now, skew: s.CALENDAR_REFRESH_SKEW, update: (update) => ctx.updateConnection(update.update) });
+      const calendar = new CalendarSession({ api: deps.api, client: clientOf(ctx.config), connection, caller: ctx.run.user.id, now: deps.now, skew: s.CALENDAR_REFRESH_SKEW, update: (update) => ctx.updateConnection(update.update) });
       return await work(calendar);
     } catch (error) {
       if (!(error instanceof GoogleProblem)) { throw error; }
@@ -63,9 +68,9 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
     return to === undefined ? { bad: 'to' } : { from, to };
   }
 
+  const connector = new CalendarConnector(deps.api, deps.now);
   const badTime = (path: string) => [{ path, message: 'Give an ISO date-time with its offset (2026-11-08T09:00:00-05:00) or a date (2026-11-08).' }];
 
-  const connector = new CalendarConnector(deps.api, deps.now);
   return {
     fns: {
       list_events: {
@@ -123,16 +128,12 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
         }),
       },
     },
-    connect: {
-      start: (request, ctx) => connector.start(ctx.config, request),
-      finish: (request, ctx) => connector.finish(ctx.config, request),
-      disconnect: async (connection, ctx) => {
-        if (!await connector.disconnect(connection)) { ctx.log.warn('calendar.revoke.skipped', { connection: connection.id }); }
-      },
-    },
+    // the hub signs the person in (fnloom Connect or its own Google app) and keeps the tokens; with the fresh token the
+    // account's calendars fill the settings pickers
+    connect: { account: (request) => connector.account(request.token.token) },
     lifecycle: {
       configured: (ctx) => {
-        ctx.log.info('calendar.configured', { hub: ctx.config.hubUrl });
+        ctx.log.info('calendar.configured', { ownClient: clientOf(ctx.config) !== undefined });
         return Promise.resolve();
       },
     },

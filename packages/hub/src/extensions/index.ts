@@ -30,6 +30,7 @@ import type { KeySignIn } from '../api/key-sign-ins.ts';
 import type { LogTransportFactory, MetricsExporter } from '../telemetry/index.ts';
 import type { ScheduledJob } from '../jobs/index.ts';
 import type { SourceKindDriver } from '../sources/kinds.ts';
+import type { ExtensionSystem } from './systems.ts';
 import type { FileRoute } from '../api/serve.ts';
 import type { MarketplaceSource } from '../marketplace/index.ts';
 import type { ExtensionHubFn } from './hub-fns.ts';
@@ -136,6 +137,11 @@ export interface HubExtension {
    * SharePoint, GitHub, GitLab, Dropbox). A kind with a capability is offered only while that capability is on.
    */
   readonly sourceKinds?: ReadonlyArray<(context: ExtensionContext) => SourceKindDriver>;
+  /**
+   * Systems it carries (`extensions/systems.ts`): folders inside the package (absolute paths), each a system an admin
+   * adds like a bundled one. The paid source systems ship this way; one whose `capability` is off is refused.
+   */
+  readonly systems?: readonly ExtensionSystem[];
   /** Web API slices (`@ayepi/plugin` plugins), installed after the hub's and merged into its spec and docs. */
   readonly apiSlices?: ReadonlyArray<(context: ExtensionContext) => AnyPlugin>;
   /** HTTP routes outside the web API (a `/metrics` endpoint, a webhook), tried after the hub's own. */

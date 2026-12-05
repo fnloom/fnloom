@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import { ShareRule } from './access.ts';
+import { ConnectProvider, ProviderConnect, ProviderToken } from './connect-providers.ts';
 import { GinTypeDef } from './gin.ts';
 import { PickOption } from './pickers.ts';
 import { ActorId, ConnectionId, InstanceName, Json, LocalName, QualifiedName, SecretId, SYSTEM_NAME_PATTERN, SystemName, Timestamp } from './primitives.ts';
@@ -20,6 +21,12 @@ export type ConnectionFnOption = z.infer<typeof ConnectionFnOption>;
 export const ConnectFlow = z.discriminatedUnion('flow', [
   z.object({ flow: z.literal('oauth') }),
   z.object({ flow: z.literal('form'), form: GinTypeDef }),
+  /**
+   * The hub signs the person in to a well-known provider itself (`connect-providers.ts`): through fnloom Connect, the
+   * hub's own OAuth client, or (`tokenPaste`) a pasted token. It keeps and refreshes the tokens; a run's
+   * `RunConnection.credentials` is then a fresh `ProviderToken`. The system needs no connect implementation.
+   */
+  ProviderConnect.extend({ flow: z.literal('provider') }),
 ]);
 export type ConnectFlow = z.infer<typeof ConnectFlow>;
 
@@ -100,6 +107,11 @@ export const UserConnection = z.object({
   instance: InstanceName.optional(),
   /** The key it is to, for a key-scoped system (`ConnectDecl.scope: 'key'`). */
   key: ConnectKey.optional(),
+  /**
+   * A sign-in the hub made itself (`ConnectFlow` `provider`, or a source kind's `connect`): the provider. Its credentials
+   * are `ProviderCredentials`, refreshed by the hub.
+   */
+  provider: ConnectProvider.optional(),
   owner: ActorId,
   status: ConnectionStatus,
   account: ConnectionAccount.optional(),
@@ -162,6 +174,14 @@ export const ConnectResult = z.union([
   z.object({ problem: z.string() }),
 ]);
 export type ConnectResult = z.infer<typeof ConnectResult>;
+
+/**
+ * Hub → system: a sign-in the hub made (`flow: 'provider'`) for this person, with a fresh token: answer the account as
+ * the page should show it, with the values its settings pickers offer (the account's calendars). Asked right after the
+ * sign-in, and again when a page opens with none.
+ */
+export const ConnectAccountRequest = z.object({ connection: ConnectionId, owner: ActorId, token: ProviderToken });
+export type ConnectAccountRequest = z.infer<typeof ConnectAccountRequest>;
 
 /** System → hub: refreshed credentials for a connection (`connectionUpdate`), or that it can't be refreshed. */
 export const ConnectionUpdate = z.object({

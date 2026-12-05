@@ -1,0 +1,288 @@
+/**
+ * Provider sign-ins the hub makes: fnloom Connect's sealed box (round trip, a wrong key, a changed text, another
+ * provider), the relay flow (start, claim once, open, refresh, a refused refresh, a replayed handle), the hub's own
+ * client (PKCE), and the connection service around them (connect for a source kind, the callback with a handle, fresh
+ * tokens refreshed before they run out, an expired sign-in marked and refused, a pasted token, the return path rules,
+ * a run's connection carrying only the access token).
+ */
+import { createHash } from 'node:crypto';
+import { ActorId, ConnectionNeeded, ProviderCredentials, SystemName, type ConnectDecl, type Manifest, type SystemRecord } from '@fnloom/core';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { AesSecretVault, SecretBox } from '../api/secrets.ts';
+import { TEST_KEYS, testManifest } from '../api/testing/rig.ts';
+import { memoryLog, RecordingBus, testStore } from '../testing.ts';
+import { connectionsEnv } from './env.ts';
+import type { ConnectStart } from './index.ts';
+import { ProviderSignIns, providerSettings, SignInProblem, type ProviderSettings } from './providers.ts';
+import { open, seal, sealKeys } from './seal.ts';
+import { StoreConnectionService } from './service.ts';
+
+const aNumber: unknown = expect.any(Number);
+/** A request's body as text (the tests send strings). */
+const bodyText = (init: RequestInit | undefined): string => (typeof init?.body === 'string' ? init.body : '');
+
+const SERVICE = 'https://relay.test/api/connect';
+const REDIRECT = 'http://127.0.0.1:4310/connect/callback';
+
+describe('the sealed box', () => {
+  it('opens only with the key it was sealed to, for the provider it was sealed for, unchanged', () => {
+    const keys = sealKeys();
+    const sealed = seal('{"accessToken":"a"}', keys.publicKey, 'google');
+    expect(sealed).toMatch(/^fc1\.[\w-]{43}\.[\w-]{16}\.[\w-]+$/);
+    expect(open(sealed, keys, 'google')).toBe('{"accessToken":"a"}');
+    expect(() => open(sealed, sealKeys(), 'google')).toThrow();
+    expect(() => open(sealed, keys, 'microsoft')).toThrow();
+    const parts = sealed.split('.');
+    const body = Buffer.from(parts[3] ?? '', 'base64url');
+    body[0] = (body[0] ?? 0) ^ 1;
+    expect(() => open([parts[0], parts[1], parts[2], body.toString('base64url')].join('.'), keys, 'google')).toThrow();
+    expect(() => open('nope', keys, 'google')).toThrow();
+    expect(() => seal('x', 'not-a-key', 'google')).toThrow();
+  });
+});
+
+/** A fake fnloom Connect: claims hand out what was sealed once; refreshes answer from a table. */
+function fakeRelay(options: { up?: Record<string, boolean> } = {}) {
+  const handles = new Map<string, { sealed: string; key: string }>();
+  const refreshes = new Map<string, { accessToken: string; refreshToken?: string; expiresIn?: number } | 'expired'>();
+  const calls: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    calls.push(`${init?.method ?? 'GET'} ${url}`);
+    if (url === `${SERVICE}/providers`) {
+      const up = options.up ?? { google: true, microsoft: true, dropbox: false, github: true, gitlab: true };
+      return Response.json({ service: 'fnloom-connect', version: 1, providers: Object.fromEntries(Object.entries(up).filter(([, on]) => on).map(([provider]) => [provider, { scopes: SCOPES }])) });
+    }
+    const body = z.record(z.string(), z.string()).parse(JSON.parse(bodyText(init) || '{}'));
+    if (url.endsWith('/claim')) {
+      const entry = handles.get(body['handle'] ?? '');
+      handles.delete(body['handle'] ?? '');
+      if (entry === undefined || entry.key !== body['key']) return Response.json({ error: 'That sign-in has expired or was already claimed. Connect again.' }, { status: 404 });
+      return Response.json({ sealed: entry.sealed });
+    }
+    if (url.endsWith('/refresh')) {
+      const answer = refreshes.get(body['refreshToken'] ?? '');
+      if (answer === undefined || answer === 'expired') return Response.json({ error: 'expired', message: 'Sign in again.' }, { status: 400 });
+      return Response.json(answer);
+    }
+    return new Response('not found', { status: 404 });
+  };
+  /** The relay's callback: seal tokens to the key the start sent, keep them under a handle. */
+  const approve = (startUrl: string, tokens: Record<string, unknown>, provider = 'google'): Record<string, string> => {
+    const url = new URL(startUrl);
+    const key = url.searchParams.get('key') ?? '';
+    const handle = `h${String(handles.size + 1)}-${'x'.repeat(30)}`;
+    handles.set(handle, { sealed: seal(JSON.stringify({ provider, ...tokens }), key, provider), key });
+    return { state: url.searchParams.get('state') ?? '', handle, provider };
+  };
+  return { fetcher, approve, refreshes, calls, handles };
+}
+
+/** Every scope the tests ask fnloom.com for. */
+const SCOPES = ['openid', 'email', 'offline_access', 'User.Read', 'Files.Read.All', 'read:user', 'repo', 'read_user', 'https://www.googleapis.com/auth/drive.readonly', 'https://www.googleapis.com/auth/calendar.events'];
+
+const settings = (over: Partial<ProviderSettings> = {}): ProviderSettings => ({ service: SERVICE, clients: {}, ...over });
+
+describe('provider sign-ins', () => {
+  it('reads its settings: fnloom Connect on by default, off with `off`, a hub client only with both halves', () => {
+    const base = connectionsEnv.parse();
+    expect(providerSettings(base)).toEqual({ service: 'https://fnloom.com/api/connect', clients: {} });
+    expect(providerSettings({ ...base, FNLOOM_CONNECT_SERVICE: 'off' }).service).toBeUndefined();
+    expect(providerSettings({ ...base, FNLOOM_OAUTH_GITLAB_CLIENT_ID: 'id', FNLOOM_OAUTH_GITLAB_CLIENT_SECRET: 's', FNLOOM_OAUTH_GITLAB_URL: 'https://git.example.com' }).clients)
+      .toEqual({ gitlab: { clientId: 'id', clientSecret: 's', baseUrl: 'https://git.example.com' } });
+    expect(providerSettings({ ...base, FNLOOM_OAUTH_GOOGLE_CLIENT_ID: 'id' }).clients).toEqual({});
+  });
+
+  it('goes through fnloom Connect: a one-time key, the handle claimed once and opened, nothing else', async () => {
+    const relay = fakeRelay();
+    let now = 1_000_000;
+    const signIns = new ProviderSignIns(settings(), { fetch: relay.fetcher, clock: () => now });
+    expect(await signIns.ways('google')).toEqual({ fnloom: true, hub: false });
+    expect(await signIns.ways('dropbox')).toEqual({ fnloom: false, hub: false, why: 'fnloom.com doesn\'t sign in to Dropbox yet.' });
+    expect(await signIns.defaultWay('google')).toBe('fnloom');
+    const { url, pending } = await signIns.begin('google', 'fnloom', ['https://www.googleapis.com/auth/drive.readonly'], REDIRECT, 'signed-state');
+    const start = new URL(url);
+    expect(`${start.origin}${start.pathname}`).toBe(`${SERVICE}/google/start`);
+    expect(start.searchParams.get('return')).toBe(REDIRECT);
+    expect(start.searchParams.get('scopes')).toBe('openid email https://www.googleapis.com/auth/drive.readonly');
+    expect(start.searchParams.get('key')).toBe(pending.keys?.publicKey);
+    // the private half never leaves the hub
+    expect(url).not.toContain('PRIVATE');
+    const back = relay.approve(url, { accessToken: 'at-1', refreshToken: 'rt-1', expiresIn: 3600, scope: 'openid email drive.readonly' });
+    const credentials = await signIns.finish(pending, back, REDIRECT);
+    expect(credentials).toEqual({ kind: 'provider', provider: 'google', via: 'fnloom', accessToken: 'at-1', refreshToken: 'rt-1', expiresAt: now + 3_600_000, scopes: ['openid', 'email', 'drive.readonly'] });
+    // a handle works once
+    await expect(signIns.finish(pending, back, REDIRECT)).rejects.toThrow(/expired or was already claimed/);
+    // a refusal at the provider comes back as words
+    await expect(signIns.finish(pending, { state: 's', error: 'access_denied' }, REDIRECT)).rejects.toThrow(/didn't allow access at Google/);
+
+    // refresh through the relay; a refused one asks the person to sign in again
+    now += 10_000;
+    relay.refreshes.set('rt-1', { accessToken: 'at-2', expiresIn: 60 });
+    expect(await signIns.refresh(credentials)).toMatchObject({ accessToken: 'at-2', refreshToken: 'rt-1', expiresAt: now + 60_000 });
+    relay.refreshes.set('rt-1', 'expired');
+    await expect(signIns.refresh(credentials)).rejects.toBeInstanceOf(ConnectionNeeded);
+    await expect(signIns.refresh({ ...credentials, via: 'token' })).rejects.toBeInstanceOf(ConnectionNeeded);
+  });
+
+  it('refuses an answer sealed to another key', async () => {
+    const relay = fakeRelay();
+    const signIns = new ProviderSignIns(settings(), { fetch: relay.fetcher });
+    const { url, pending } = await signIns.begin('github', 'fnloom', ['repo'], REDIRECT, 's');
+    const other = await signIns.begin('github', 'fnloom', ['repo'], REDIRECT, 's');
+    // the relay sealed it to the other sign-in's key, but the claim names this one's
+    const back = relay.approve(other.url, { accessToken: 'at' }, 'github');
+    const handle = relay.handles.get(back['handle'] ?? '');
+    if (handle !== undefined) relay.handles.set(back['handle'] ?? '', { ...handle, key: pending.keys?.publicKey ?? '' });
+    await expect(signIns.finish(pending, back, REDIRECT)).rejects.toThrow(/couldn't be opened/);
+    expect(url).not.toBe(other.url);
+  });
+
+  it('uses the hub\'s own client with PKCE when it has one', async () => {
+    const posts: Array<Record<string, string>> = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      posts.push(Object.fromEntries(new URLSearchParams(bodyText(init))));
+      return Response.json({ access_token: 'own-at', refresh_token: 'own-rt', expires_in: 100 });
+    };
+    const signIns = new ProviderSignIns(settings({ clients: { microsoft: { clientId: 'cid', clientSecret: 'sec' } } }), { fetch: fetcher, clock: () => 0 });
+    expect(await signIns.defaultWay('microsoft')).toBe('hub');
+    const { url, pending } = await signIns.begin('microsoft', 'hub', ['Files.Read.All'], REDIRECT, 'st');
+    const auth = new URL(url);
+    expect(auth.host).toBe('login.microsoftonline.com');
+    expect(auth.searchParams.get('redirect_uri')).toBe(REDIRECT);
+    expect(auth.searchParams.get('code_challenge')).toBe(createHash('sha256').update(pending.verifier ?? '').digest('base64url'));
+    expect(auth.searchParams.get('scope')).toContain('offline_access');
+    const credentials = await signIns.finish(pending, { code: 'the-code', state: 'st' }, REDIRECT);
+    expect(credentials).toMatchObject({ via: 'hub', accessToken: 'own-at', refreshToken: 'own-rt', expiresAt: 100_000 });
+    expect(posts.find((post) => post['grant_type'] !== undefined)).toMatchObject({ grant_type: 'authorization_code', code: 'the-code', code_verifier: pending.verifier, client_secret: 'sec', redirect_uri: REDIRECT });
+    // no client and fnloom Connect off: no way to sign in, said plainly
+    await expect(new ProviderSignIns({ service: undefined, clients: {} }).defaultWay('dropbox')).rejects.toBeInstanceOf(SignInProblem);
+  });
+});
+
+const ADA = ActorId.parse('act_ada');
+const BEN = ActorId.parse('act_ben');
+const DRIVE = SystemName.parse('drive-files');
+const CAL = SystemName.parse('cal');
+
+/** A connection service with a system offering a Drive source kind, and a calendar connecting through the hub. */
+async function world() {
+  const store = await testStore();
+  const relay = fakeRelay();
+  const now = { at: 1_000_000 };
+  const driveManifest: Manifest = {
+    ...testManifest(DRIVE),
+    sources: { 'google-drive': { label: 'Drive', about: 'A folder.', schedules: ['manual'], connect: { provider: 'google', scopes: ['https://www.googleapis.com/auth/drive.readonly'], tokenPaste: true } } },
+  };
+  const calDecl: ConnectDecl = {
+    title: 'Calendar', description: 'Yours.', how: { flow: 'provider', provider: 'google', scopes: ['https://www.googleapis.com/auth/calendar.events'] }, settings: { name: 'object', props: {} }, fns: {},
+  };
+  const catalog = {
+    manifest: (name: SystemName) => Promise.resolve(name === DRIVE ? driveManifest : name === CAL ? testManifest(CAL, { connect: calDecl }) : undefined),
+    check: () => Promise.resolve([]), fn: () => Promise.resolve(undefined),
+  };
+  for (const name of [DRIVE, CAL]) {
+    const row: SystemRecord = { name, description: '', status: 'connected', enabled: { functions: true, renderers: true }, version: '1', manifestHash: 'h', actor: ADA };
+    await store.table('systems').insert(row);
+  }
+  const secrets = new AesSecretVault({ store, box: new SecretBox(TEST_KEYS.secretKey), clock: () => now.at });
+  const signIns = new ProviderSignIns(settings(), { fetch: relay.fetcher, clock: () => now.at });
+  // a pasted token is checked with the provider: GitHub-style `/user` answers for the good one
+  const tokenFetch: typeof fetch = async (_input, init) => {
+    const auth = new Headers(init?.headers).get('authorization');
+    return auth === 'Bearer good-token' ? Response.json({ email: 'ada@example.com' }) : new Response('no', { status: 401 });
+  };
+  const pasting = new ProviderSignIns(settings(), { fetch: tokenFetch, clock: () => now.at });
+  const make = (ins: ProviderSignIns) => new StoreConnectionService({
+    store, catalog, secrets, bus: new RecordingBus(), log: memoryLog().log, clock: () => now.at, settings: connectionsEnv.parse(), hubUrl: 'http://127.0.0.1:4310',
+    link: { connection: () => undefined }, signIns: ins,
+  });
+  return { store, relay, now, secrets, service: make(signIns), pasteService: make(pasting) };
+}
+
+const browserOf = (started: ConnectStart): Record<string, string> => ('binding' in started ? { [started.binding.cookie]: started.binding.value } : {});
+
+describe('provider connections', () => {
+  it('connects a source kind through fnloom Connect, back to the page it started from, and hands out fresh tokens', async () => {
+    const { service, relay, now, store, secrets } = await world();
+    const started = await service.connectSource(ADA, DRIVE, 'google-drive', { returnTo: '/context?signedIn=1' });
+    if (!('url' in started)) throw new Error('expected a URL');
+    expect(new URL(started.url).pathname).toBe('/api/connect/google/start');
+    expect(new URL(started.url).searchParams.get('return')).toBe('http://127.0.0.1:4310/connect/callback');
+    const back = relay.approve(started.url, { accessToken: 'at-1', refreshToken: 'rt-1', expiresIn: 3600 });
+    // a browser without the binding can't finish it
+    expect((await service.callback(back, {})).problem).toMatch(/another browser/);
+    const answer = await service.callback(back, browserOf(started));
+    expect(answer).toMatchObject({ system: DRIVE, problem: undefined, returnTo: '/context?signedIn=1' });
+    // the callback replayed changes nothing
+    expect((await service.callback(back, browserOf(started))).problem).toMatch(/expired or was already used/);
+
+    const [view] = await service.providerConnections(ADA, DRIVE);
+    expect(view).toMatchObject({ provider: 'google', status: 'connected', account: { label: 'Google', detail: 'Signed in through fnloom.com' } });
+    expect(view).not.toHaveProperty('credentials');
+    expect(await service.providerConnections(BEN, DRIVE)).toEqual([]);
+    if (view === undefined) throw new Error('no connection');
+    const row = await store.table('connections').get(view.id);
+    expect(ProviderCredentials.parse(JSON.parse((await secrets.reveal(row?.credentials ?? 'sec_x')) ?? '{}'))).toMatchObject({ refreshToken: 'rt-1', via: 'fnloom' });
+
+    // fresh: handed out as is; someone else's ask is refused
+    expect(await service.providerToken(view.id, ADA)).toEqual({ token: 'at-1', provider: 'google', account: 'Google', expiresAt: now.at + 3_600_000 });
+    await expect(service.providerToken(view.id, BEN)).rejects.toBeInstanceOf(ConnectionNeeded);
+    // about to run out: refreshed first (once for two askers), and the old secret replaced
+    now.at += 3_590_000;
+    relay.refreshes.set('rt-1', { accessToken: 'at-2', expiresIn: 3600 });
+    const [one, two] = await Promise.all([service.providerToken(view.id, ADA), service.providerToken(view.id, ADA)]);
+    expect(one.token).toBe('at-2');
+    expect(two.token).toBe('at-2');
+    expect(relay.calls.filter((call) => call.endsWith('/refresh'))).toHaveLength(1);
+    // the refresh refused: the connection is marked expired, and asks for a sign-in from then on
+    now.at += 3_590_000;
+    relay.refreshes.set('rt-1', 'expired');
+    await expect(service.providerToken(view.id, ADA)).rejects.toBeInstanceOf(ConnectionNeeded);
+    expect((await store.table('connections').get(view.id))?.status).toBe('expired');
+    await expect(service.providerToken(view.id, ADA)).rejects.toBeInstanceOf(ConnectionNeeded);
+  });
+
+  it('refuses a return path that leaves the app, and a kind that doesn\'t sign in', async () => {
+    const { service } = await world();
+    for (const returnTo of ['https://evil.example/', '//evil.example/x', 'javascript:alert(1)', '/a b']) {
+      await expect(service.connectSource(ADA, DRIVE, 'google-drive', { returnTo })).rejects.toThrow(/returnTo/);
+    }
+    await expect(service.connectSource(ADA, DRIVE, 'dropbox')).rejects.toThrow(/offers no dropbox sources/);
+  });
+
+  it('a sign-in started before a restart asks to connect again', async () => {
+    const { service, relay } = await world();
+    const started = await service.connectSource(ADA, DRIVE, 'google-drive');
+    if (!('url' in started)) throw new Error('expected a URL');
+    const back = relay.approve(started.url, { accessToken: 'a' });
+    // a second service on the same store: the first's one-time key is gone with it
+    const other = (await world()).service;
+    expect((await other.callback(back, browserOf(started))).problem).toBeDefined();
+  });
+
+  it('takes a pasted token once the provider accepts it, and refuses one it doesn\'t', async () => {
+    const { pasteService } = await world();
+    const view = await pasteService.connectToken(ADA, DRIVE, 'google-drive', 'good-token');
+    expect(view).toMatchObject({ provider: 'google', status: 'connected', account: { label: 'ada@example.com', detail: 'A pasted token' } });
+    expect(await pasteService.providerToken(view.id, ADA)).toEqual({ token: 'good-token', provider: 'google', account: 'ada@example.com' });
+    await expect(pasteService.connectToken(ADA, DRIVE, 'google-drive', 'bad-token')).rejects.toThrow(/refused that token/);
+  });
+
+  it('connects a provider-flow system and gives its runs only a fresh access token', async () => {
+    const { service, relay, store } = await world();
+    const started = await service.connect(ADA, CAL);
+    if (!('url' in started)) throw new Error('expected a URL');
+    expect(new URL(started.url).searchParams.get('scopes')).toContain('calendar.events');
+    await service.callback(relay.approve(started.url, { accessToken: 'cal-at', refreshToken: 'cal-rt', expiresIn: 3600 }), browserOf(started));
+    const [page] = (await service.pages(ADA)).filter((one) => one.system === CAL);
+    const connection = page?.connections[0];
+    if (connection === undefined) throw new Error('not connected');
+    const row = await store.table('connections').get(connection.id);
+    if (row === undefined) throw new Error('no row');
+    const run = await service.forRun(row);
+    expect(run.credentials).toEqual({ token: 'cal-at', provider: 'google', account: 'Google', expiresAt: aNumber });
+    expect(JSON.stringify(run)).not.toContain('cal-rt');
+  });
+});

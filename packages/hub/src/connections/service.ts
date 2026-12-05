@@ -8,7 +8,10 @@ import { reject } from '@ayepi/core';
 import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
-import { ConnectionId, ConnectKey, flow, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
+import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
+import { SignInProblem, type PendingSignIn, type ProviderSignIns, type SignInWays } from './providers.ts';
+import type { OwnApps } from './own-apps.ts';
+import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
 import { fnOwner } from '../catalog/catalog.ts';
 import type { ConnectionGate, FnConnection, FnRef } from '../access/index.ts';
 import { letsIn } from '../access/scope.ts';
@@ -47,7 +50,30 @@ export interface ConnectionDeps {
   readonly hubUrl: string;
   /** Signs connect states; a new one each start (a person mid-sign-in across a restart connects again). */
   readonly stateKey?: Buffer;
+  /** Sign-ins the hub makes itself (`ConnectFlow` `provider`, source kinds): fnloom Connect and the hub's own clients. Absent: none. */
+  readonly signIns?: ProviderSignIns;
+  /** The admins' own OAuth apps (Settings › Sign-in apps); absent: only the hub's settings' clients. */
+  readonly ownApps?: OwnApps;
 }
+
+/** Where to make a provider's own app, and what to choose there, in a few words. */
+const APP_INSTRUCTIONS: Readonly<Record<ConnectProvider, string>> = {
+  google: 'In Google Cloud (console.cloud.google.com › Google Auth Platform › Clients), make a Web application client and add the redirect URL below. Turn on the APIs your systems use (Drive, Calendar).',
+  microsoft: 'In Microsoft Entra (entra.microsoft.com › App registrations), register an app for the accounts you need, add a Web redirect URI (below), make a client secret, and add the Microsoft Graph delegated permissions your systems use.',
+  dropbox: 'In the Dropbox App Console (dropbox.com/developers/apps), make a Scoped access app, add the redirect URI below, and tick the permissions your systems use.',
+  github: 'In GitHub (Settings › Developer settings › OAuth Apps, or your organization\'s), make an OAuth App with the callback URL below. For GitHub Enterprise Server, give its address.',
+  gitlab: 'In GitLab (your group or user › Applications), make a confidential application with the redirect URI below and the scopes your systems use. For a self-managed GitLab, give its address.',
+};
+
+/** How a provider sign-in is started: through fnloom Connect or the hub's own client (absent: the hub's when it has one), and the app page to come back to. */
+export interface SignInOptions {
+  readonly via?: Exclude<ConnectVia, 'token'> | undefined;
+  /** A path in the web app (`/context?…`) to send the person back to; absent: the system's connect page. */
+  readonly returnTo?: string | undefined;
+}
+
+/** An access token this close to running out is refreshed before it is handed over. */
+const REFRESH_SKEW = 5 * 60_000;
 
 /** The view of a connection a page shows (no credentials). */
 export function connectionView(row: UserConnection): ConnectionView {
@@ -100,6 +126,10 @@ export class StoreConnectionService implements ConnectionService {
   readonly #claimed = new Set<ConnectionId>();
   /** The last refresh queued for each connection. */
   readonly #refreshing = new Map<ConnectionId, Promise<void>>();
+  /** Provider sign-ins started and not back yet (their PKCE verifier or one-time key), in memory only. */
+  readonly #pending = new Map<ConnectionId, PendingSignIn>();
+  /** A provider connection's token refresh going on now, so two callers share one. */
+  readonly #tokens = new Map<ConnectionId, Promise<ProviderToken>>();
 
   constructor(deps: ConnectionDeps) {
     this.#deps = deps;
@@ -118,8 +148,11 @@ export class StoreConnectionService implements ConnectionService {
       .step('instances', ['decls'], ({ decls: all }) => this.#instanceRows(all.filter((entry) => entry.decl.scope === 'instance').map((entry) => entry.system)))
       .step('keys', ['decls'], ({ decls: all }) => mapConcurrent(all, ({ decl }) => (decl.scope === 'key' ? this.#keyEntries(decl, asker) : undefined)))
       .run();
+    // provider sign-ins made while their system was away get their choices now
+    const filled = await this.#fillChoices(connections.filter((row) => row.provider !== undefined && decls.some((entry) => entry.system === row.system && entry.decl.how.flow === 'provider')));
+    const rows = connections.map((row) => filled.find((one) => one.id === row.id) ?? row);
     return decls.map(({ system, decl, ready }, index): ConnectPage => {
-      const own = connections.filter((row) => row.system === system);
+      const own = rows.filter((row) => row.system === system);
       const shown = decl.scope === 'instance' ? instancePages(instances.filter((row) => row.system === system)) : undefined;
       const entries = keys[index];
       return {
@@ -129,7 +162,7 @@ export class StoreConnectionService implements ConnectionService {
     });
   }
 
-  async connect(asker: ActorId, system: SystemName, form?: Json, instance?: InstanceName, key?: ConnectKey): Promise<ConnectStart> {
+  async connect(asker: ActorId, system: SystemName, form?: Json, instance?: InstanceName, key?: ConnectKey, options: SignInOptions = {}): Promise<ConnectStart> {
     const how = await this.#how(asker, system, await this.#decl(system), instance, key);
     const now = this.#deps.clock();
     const row: UserConnection = {
@@ -152,6 +185,7 @@ export class StoreConnectionService implements ConnectionService {
         throw error;
       }
     }
+    if (how.flow.flow === 'provider') return this.#startProvider({ ...row, provider: how.flow.provider }, how.flow.scopes, options);
     await this.#begin(row);
     const window = this.#deps.settings.FNLOOM_CONNECT_WINDOW;
     const browser = randomSecret();
@@ -183,11 +217,261 @@ export class StoreConnectionService implements ConnectionService {
     // claimed before any wait, so a replayed callback can't finish (or fail) the same sign-in twice
     this.#claimed.add(row.id);
     try {
-      const problem = await this.#complete(row, params);
-      return { system: row.system, problem, clear: cookie };
+      const problem = row.provider === undefined ? await this.#complete(row, params) : await this.#completeProvider(row, params);
+      return { system: row.system, problem, clear: cookie, ...(signed?.r === undefined ? {} : { returnTo: signed.r }) };
     } finally {
       this.#claimed.delete(row.id);
     }
+  }
+
+  async connectSource(asker: ActorId, system: SystemName, kind: SourceKind, options: SignInOptions = {}): Promise<ConnectStart> {
+    const connect = await this.#sourceConnect(system, kind);
+    const now = this.#deps.clock();
+    const row: UserConnection = {
+      id: mintId('connection', this.#deps.random), system, provider: connect.provider, owner: asker, status: 'pending', settings: {}, fns: {},
+      share: { visibility: 'private', with: [] }, createdAt: now, updatedAt: now,
+    };
+    return this.#startProvider(row, connect.scopes, options);
+  }
+
+  async connectToken(asker: ActorId, system: SystemName, kind: SourceKind, token: string, baseUrl?: string): Promise<ConnectionView> {
+    const connect = await this.#sourceConnect(system, kind);
+    if (connect.tokenPaste !== true) { throw reject(422, 'NO_TOKEN_PASTE', `${kind} sources sign in through ${PROVIDER_LABELS[connect.provider]}'s page, not a pasted token`); }
+    const signIns = this.#signIns();
+    let account: string | undefined;
+    try {
+      account = await signIns.account(connect.provider, token, baseUrl);
+    } catch (error) {
+      if (error instanceof ConnectionNeeded) { throw reject(422, 'TOKEN_REFUSED', `${PROVIDER_LABELS[connect.provider]} refused that token; check it and its scopes.`); }
+      throw error;
+    }
+    const now = this.#deps.clock();
+    const row: UserConnection = {
+      id: mintId('connection', this.#deps.random), system, provider: connect.provider, owner: asker, status: 'pending', settings: {}, fns: {},
+      share: { visibility: 'private', with: [] }, createdAt: now, updatedAt: now,
+    };
+    await this.#table().insert(row);
+    const credentials: ProviderCredentials = { kind: 'provider', provider: connect.provider, via: 'token', accessToken: token, scopes: [], ...(baseUrl === undefined ? {} : { baseUrl }) };
+    const label = account ?? (baseUrl === undefined ? PROVIDER_LABELS[connect.provider] : new URL(baseUrl).host);
+    return connectionView(await this.#finish(row, { account: { label, detail: 'A pasted token' }, credentials: Json.parse(credentials) }));
+  }
+
+  async signInWays(provider: ConnectProvider, scopes: readonly string[] = []): Promise<SignInWays> {
+    return this.#deps.signIns === undefined ? { fnloom: false, hub: false, why: 'This hub signs in to no providers.' } : this.#deps.signIns.ways(provider, scopes);
+  }
+
+  async signInApps(): Promise<SignInAppView[]> {
+    const needs = await this.#providerNeeds();
+    const out: SignInAppView[] = [];
+    for (const provider of CONNECT_PROVIDERS) {
+      const wanted = needs.filter((need) => need.provider === provider);
+      const scopes = [...new Set(wanted.flatMap((need) => need.scopes))];
+      const signIns = this.#deps.signIns;
+      const own = await signIns?.ownApp(provider);
+      const whyNot = signIns === undefined ? 'This hub signs in to no providers.' : await signIns.fnloomWhyNot(provider, scopes);
+      out.push({
+        provider, label: PROVIDER_LABELS[provider], use: own !== undefined ? 'own' : whyNot === undefined ? 'fnloom' : 'none',
+        ...(own === undefined ? {} : { own: { clientId: own.clientId, ...(own.baseUrl === undefined ? {} : { baseUrl: own.baseUrl }), ...(own.tenant === undefined ? {} : { tenant: own.tenant }), from: own.from } }),
+        fnloom: whyNot === undefined ? { available: true } : { available: false, why: whyNot },
+        redirect: this.#redirect, instructions: APP_INSTRUCTIONS[provider],
+        needs: wanted.map((need) => ({ what: need.what, scopes: need.scopes })),
+        connections: (await this.#madeWith(provider)).length,
+      });
+    }
+    return out;
+  }
+
+  async setSignInApp(input: SignInAppInput, by: ActorId): Promise<SignInAppView[]> {
+    if (this.#deps.ownApps === undefined) { throw reject(503, 'NO_SIGN_IN_APPS', 'This hub keeps no sign-in apps.'); }
+    await this.#deps.ownApps.set(input.provider, input, by);
+    await this.#switched(input.provider, 'its own app');
+    return this.signInApps();
+  }
+
+  async clearSignInApp(provider: ConnectProvider, by: ActorId): Promise<SignInAppView[]> {
+    if (this.#deps.ownApps === undefined) { throw reject(503, 'NO_SIGN_IN_APPS', 'This hub keeps no sign-in apps.'); }
+    if (await this.#deps.ownApps.clear(provider, by)) await this.#switched(provider, 'fnloom.com');
+    return this.signInApps();
+  }
+
+  /** The way a provider's sign-ins are made changed: every sign-in made through the provider's page asks to connect again. */
+  async #switched(provider: ConnectProvider, now: string): Promise<void> {
+    const rows = await this.#madeWith(provider);
+    for (const row of rows) {
+      await this.#table().update(row.id, { status: 'expired', problem: `An admin changed how this hub signs in to ${PROVIDER_LABELS[provider]} (now ${now}). Connect again.`, updatedAt: this.#deps.clock() });
+    }
+    if (rows.length > 0) this.#changed();
+    this.#deps.log.info('connection.sign-in-app.changed', { provider, expired: rows.length });
+  }
+
+  /** The connected sign-ins to a provider made through its page (not pasted tokens). */
+  async #madeWith(provider: ConnectProvider): Promise<UserConnection[]> {
+    const rows = await allRows(this.#table(), { where: { provider, status: 'connected' } });
+    const out: UserConnection[] = [];
+    for (const row of rows) {
+      const credentials = ProviderCredentials.safeParse(await this.#credentials(row).catch(() => undefined));
+      if (!credentials.success || credentials.data.via !== 'token') out.push(row);
+    }
+    return out;
+  }
+
+  /** What signs in to each provider on this hub: systems that connect through the hub, and the source kinds systems offer. */
+  async #providerNeeds(): Promise<Array<{ provider: ConnectProvider; what: string; scopes: string[] }>> {
+    const records = (await allRows(this.#deps.store.table('systems'))).filter((record) => record.status !== 'removed');
+    const manifests = await mapConcurrent(records, (record) => this.#deps.catalog.manifest(record.name));
+    return manifests.flatMap((manifest) => {
+      if (manifest === undefined) return [];
+      const how = manifest.connect?.how;
+      const own = how?.flow === 'provider' ? [{ provider: how.provider, what: manifest.connect?.title ?? manifest.name, scopes: [...how.scopes] }] : [];
+      const kinds = Object.values(manifest.sources ?? {}).flatMap((decl) => (decl.connect === undefined ? [] : [{ provider: decl.connect.provider, what: decl.label, scopes: [...decl.connect.scopes] }]));
+      return [...own, ...kinds];
+    });
+  }
+
+  async providerConnections(asker: ActorId, system: SystemName): Promise<ConnectionView[]> {
+    const rows = await allRows(this.#table(), { where: { owner: asker, system, status: 'connected' } });
+    return rows.filter((row) => row.provider !== undefined).sort((a, b) => b.createdAt - a.createdAt).map(connectionView);
+  }
+
+  async providerToken(connection: ConnectionId, owner: ActorId): Promise<ProviderToken> {
+    const row = await this.#table().get(connection);
+    if (row?.provider === undefined || row.owner !== owner) throw new ConnectionNeeded('The source\'s sign-in is gone; connect it again.');
+    if (row.status !== 'connected') throw new ConnectionNeeded(row.problem ?? `The ${PROVIDER_LABELS[row.provider]} sign-in needs connecting again.`);
+    const going = this.#tokens.get(row.id);
+    if (going !== undefined) return going;
+    const fresh = this.#freshToken(row).finally(() => { this.#tokens.delete(row.id); });
+    this.#tokens.set(row.id, fresh);
+    return fresh;
+  }
+
+  /** A provider connection's token, refreshed (and stored) first when it is about to run out; `ConnectionNeeded` marks the connection expired. */
+  async #freshToken(row: UserConnection): Promise<ProviderToken> {
+    const stored = await this.#credentials(row);
+    const read = ProviderCredentials.safeParse(stored);
+    if (!read.success) throw new ConnectionNeeded('The sign-in\'s tokens can\'t be read; connect again.');
+    let credentials = read.data;
+    if (credentials.expiresAt !== undefined && credentials.expiresAt - this.#deps.clock() < REFRESH_SKEW) {
+      try {
+        credentials = await this.#signIns().refresh(credentials);
+      } catch (error) {
+        if (error instanceof ConnectionNeeded) {
+          await this.#table().update(row.id, { status: 'expired', problem: error.message, updatedAt: this.#deps.clock() });
+          this.#deps.log.info('connection.expired', { connection: row.id, provider: row.provider });
+          this.#changed();
+        }
+        throw error;
+      }
+      const secret = await this.#store(row, Json.parse(credentials));
+      await this.#table().update(row.id, { credentials: secret, updatedAt: this.#deps.clock(), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }) });
+      if (row.credentials !== undefined) await this.#deps.secrets.remove(row.credentials);
+      this.#deps.log.info('connection.refreshed', { connection: row.id, provider: row.provider });
+    }
+    return {
+      token: credentials.accessToken, provider: credentials.provider, ...(row.account === undefined ? {} : { account: row.account.label }),
+      ...(credentials.baseUrl === undefined ? {} : { baseUrl: credentials.baseUrl }), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }),
+    };
+  }
+
+  /** A source kind's sign-in, from the system that offers it. */
+  async #sourceConnect(system: SystemName, kind: SourceKind): Promise<ProviderConnect> {
+    const connect = (await this.#deps.catalog.manifest(system))?.sources?.[kind]?.connect;
+    if (connect === undefined) { throw reject(404, 'NOT_FOUND', `${system} offers no ${kind} sources that sign in`); }
+    return connect;
+  }
+
+  #signIns(): ProviderSignIns {
+    if (this.#deps.signIns === undefined) { throw reject(503, 'NO_SIGN_INS', 'This hub signs in to no providers.'); }
+    return this.#deps.signIns;
+  }
+
+  /** Begin a provider sign-in the hub makes itself: the pending row, the one-time secrets in memory, and where to send the person. */
+  async #startProvider(row: UserConnection, scopes: readonly string[], options: SignInOptions): Promise<ConnectStart> {
+    const provider = row.provider;
+    if (provider === undefined) { throw reject(500, 'NO_PROVIDER', 'a provider sign-in without a provider'); }
+    const returnTo = options.returnTo;
+    if (returnTo !== undefined && !/^\/(?!\/)[^\s\\]*$/.test(returnTo)) { throw reject(422, 'BAD_RETURN', 'returnTo is a path in the app, like /context'); }
+    const signIns = this.#signIns();
+    let via: Exclude<ConnectVia, 'token'>;
+    try {
+      via = options.via ?? await signIns.defaultWay(provider, scopes);
+    } catch (error) {
+      if (error instanceof SignInProblem) { throw reject(503, 'NO_SIGN_IN', error.message); }
+      throw error;
+    }
+    const now = this.#deps.clock();
+    const window = this.#deps.settings.FNLOOM_CONNECT_WINDOW;
+    const browser = randomSecret();
+    const state = this.#states.sign({ c: row.id, b: sha256Url(browser), ...(returnTo === undefined ? {} : { r: returnTo }) }, now + window);
+    let started: { url: string; pending: PendingSignIn };
+    try {
+      started = await signIns.begin(provider, via, scopes, this.#redirect, state);
+    } catch (error) {
+      if (error instanceof SignInProblem) { throw reject(503, 'NO_SIGN_IN', error.message); }
+      throw error;
+    }
+    await this.#begin(row);
+    this.#pending.set(row.id, started.pending);
+    const timer = setTimeout(() => { this.#pending.delete(row.id); }, window);
+    timer.unref();
+    const binding: ConnectBinding = { cookie: bindingCookie(row.id), value: browser, maxAge: Math.ceil(window / 1000), secure: this.#redirect.startsWith('https:') };
+    return { url: started.url, binding };
+  }
+
+  /** Finish a provider sign-in the hub made: the tokens (claimed from fnloom Connect, or traded for the code), the account's name. */
+  async #completeProvider(row: UserConnection, params: Readonly<Record<string, string>>): Promise<string | undefined> {
+    const pending = this.#pending.get(row.id);
+    this.#pending.delete(row.id);
+    let result: ConnectResult;
+    if (pending === undefined) {
+      result = { problem: 'This sign-in started before the hub restarted. Connect again.' };
+    } else {
+      try {
+        const credentials = await this.#signIns().finish(pending, params, this.#redirect);
+        const account = await this.#signIns().account(credentials.provider, credentials.accessToken, credentials.baseUrl).catch(() => undefined);
+        const label = account ?? PROVIDER_LABELS[credentials.provider];
+        const detail = credentials.via === 'fnloom' ? 'Signed in through fnloom.com' : 'Signed in through this hub';
+        // a system that signs in this way names the account's choices (its calendars) from the fresh token
+        const told = await this.#systemAccount(row, { token: credentials.accessToken, provider: credentials.provider, account: label, ...(credentials.baseUrl === undefined ? {} : { baseUrl: credentials.baseUrl }) });
+        result = {
+          account: { label, detail, ...(told?.choices === undefined ? {} : { choices: told.choices }) },
+          credentials: Json.parse(credentials), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }),
+        };
+      } catch (error) {
+        if (!(error instanceof SignInProblem)) this.#deps.log.warn('connection.sign-in-failed', { connection: row.id, provider: pending.provider, error: error instanceof Error ? error.name : 'unknown' });
+        result = { problem: error instanceof SignInProblem ? error.message : 'The sign-in couldn\'t be finished; connect again.' };
+      }
+    }
+    return (await this.#finish(row, result)).problem;
+  }
+
+  /**
+   * The account as a provider-flow system names it (`connectAccount`): its settings' choices. Best effort: undefined
+   * for a source sign-in, a system that isn't connected, or one that fails (the page then asks again).
+   */
+  async #systemAccount(row: UserConnection, token: ProviderToken): Promise<ConnectionAccount | undefined> {
+    const decl = (await this.#deps.catalog.manifest(row.system))?.connect;
+    if (decl?.how.flow !== 'provider' || this.#deps.link.connection(row.system, row.instance) === undefined) return undefined;
+    try {
+      return await this.#call(row.system, row.instance, (c, signal) => c.peer.call('connectAccount', { connection: row.id, owner: row.owner, token }, { signal }));
+    } catch (error) {
+      this.#deps.log.info('connection.account-unread', { connection: row.id, system: row.system, error: error instanceof Error ? error.message : String(error) });
+      return undefined;
+    }
+  }
+
+  /** Provider-flow connections whose page opened with no choices yet: asked once each (per hub start) to fill them. */
+  readonly #choicesAsked = new Set<ConnectionId>();
+
+  /** Fill the choices of the asker's provider sign-ins to `system` that have none (the system was away when they connected). */
+  async #fillChoices(rows: readonly UserConnection[]): Promise<UserConnection[]> {
+    return mapConcurrent(rows, async (row) => {
+      if (row.provider === undefined || row.status !== 'connected' || row.account?.choices !== undefined || this.#choicesAsked.has(row.id)) return row;
+      this.#choicesAsked.add(row.id);
+      const token = await this.providerToken(row.id, row.owner).catch(() => undefined);
+      const told = token === undefined ? undefined : await this.#systemAccount(row, token);
+      if (told?.choices === undefined) return row;
+      return this.#table().update(row.id, { account: { ...(row.account ?? { label: told.label }), choices: told.choices }, updatedAt: this.#deps.clock() });
+    });
   }
 
   /** Finish a claimed sign-in: the provider's error, or the system's answer to its code. The problem, if any. */
@@ -232,7 +516,8 @@ export class StoreConnectionService implements ConnectionService {
 
   async disconnect(asker: ActorId, connection: ConnectionId): Promise<boolean> {
     const row = await this.#own(asker, connection);
-    const credentials = await this.#credentials(row);
+    // a provider sign-in the hub made is the hub's to forget; the system never had its tokens
+    const credentials = row.provider === undefined ? await this.#credentials(row) : undefined;
     if (credentials !== undefined && this.#deps.link.connection(row.system, row.instance) !== undefined) {
       // the provider revokes what it can; the hub forgets the connection whether or not it could
       await this.#call(row.system, row.instance, (c, signal) => c.peer.call('disconnect', { id: row.id, owner: row.owner, credentials }, { signal }))
@@ -326,6 +611,16 @@ export class StoreConnectionService implements ConnectionService {
   }
 
   async forRun(connection: UserConnection): Promise<RunConnection> {
+    if (connection.provider !== undefined) {
+      // a sign-in the hub made: the system gets a fresh access token, never the refresh token
+      try {
+        const token = await this.providerToken(connection.id, connection.owner);
+        return { id: connection.id, owner: connection.owner, credentials: Json.parse(token), settings: connection.settings };
+      } catch (error) {
+        if (error instanceof ConnectionNeeded || error instanceof SignInProblem) { throw reject(409, 'NOT_CONNECTED', error.message); }
+        throw error;
+      }
+    }
     const credentials = await this.#credentials(connection);
     if (credentials === undefined) { throw reject(409, 'NOT_CONNECTED', `the ${connection.system} connection has no credentials; connect again`); }
     return { id: connection.id, owner: connection.owner, credentials, settings: connection.settings };
@@ -532,7 +827,7 @@ function keyView(entry: KeyEntry & { readonly privateTo?: ActorId | undefined })
 }
 
 /** A connect state's signed payload. */
-const StatePayload = z.object({ c: ConnectionId, b: z.string() });
+const StatePayload = z.object({ c: ConnectionId, b: z.string(), r: z.string().optional() });
 
 /** The binding cookie's name for a sign-in. */
 function bindingCookie(connection: ConnectionId): string {

@@ -10,8 +10,9 @@
  *   owner only); else, on the first start, it makes one (`admin@fnloom.local` and a random password), saves it there
  *   and prints it. The hub makes that account on its first start, as it does from `.env` in the repository.
  * - **Systems:** the lightweight premade systems `PREMADE` (packages/cli/src/premade.ts) marks to start: fs (serving
- *   `--root`, else `FNLOOM_DEV_ROOT`, else the folder it starts in), input, code, schedule and api always;
- *   google-calendar when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; embedder when `FNLOOM_EMBEDDER_URL`
+ *   `--root`, else `FNLOOM_DEV_ROOT`, else the folder it starts in), input, code, schedule, api, google-calendar and
+ *   outlook-calendar always (people sign in through fnloom Connect; `GOOGLE_CLIENT_ID` / `MICROSOFT_CLIENT_ID` and their
+ *   secrets make the hub use those OAuth clients instead); embedder when `FNLOOM_EMBEDDER_URL`
  *   names an EmbeddingGemma service. `--systems` (or `FNLOOM_DEV_ONLY`) gives the list instead. Every other premade
  *   system is installed on demand (`harness system install <name>`), and the heavy ones (database, web, claude) bring
  *   their own dependencies when they are: the published package carries only their package zips, so a heavy one
@@ -100,7 +101,6 @@ export async function startHarness(options: StartOptions): Promise<number> {
   const started = systems.split(',').filter((name) => name !== '' && !['hub', 'web'].includes(name))
     // the stack leaves these out without their keys (run-stack.ts)
     .filter((name) => name !== 'web-system' || process.env['TAVILY_API_KEY'] !== undefined)
-    .filter((name) => name !== 'calendar' || (process.env['GOOGLE_CLIENT_ID'] !== undefined && process.env['GOOGLE_CLIENT_SECRET'] !== undefined))
     .filter((name) => name !== 'ollama' || process.env['FNLOOM_DEV_OLLAMA'] !== undefined)
     .map((name) => SystemName.parse(systemOfComponent(name)));
   const hub = await connectHub({ url: local, admin: { email, password } });

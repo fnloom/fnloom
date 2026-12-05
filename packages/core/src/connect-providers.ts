@@ -1,0 +1,137 @@
+/**
+ * Well-known sign-in providers the hub signs people in to itself (rather than a system's own connect flow): Google,
+ * Microsoft, Dropbox, GitHub and GitLab. The hub keeps the tokens (a secret owned by the person) and refreshes them, and
+ * hands a system only a fresh access token (`ProviderToken`), never the refresh token.
+ *
+ * A sign-in goes through one of:
+ * - `fnloom`: fnloom Connect, the relay at fnloom.com (`FNLOOM_CONNECT_SERVICE`), so a hub with no public address and
+ *   no OAuth app of its own can connect. The relay seals the tokens to a key the hub made for that one sign-in and keeps
+ *   only the sealed blob, for minutes, until the hub claims it (`docs/connect.md`).
+ * - `hub`: the hub's own OAuth client for the provider (`FNLOOM_OAUTH_<PROVIDER>_CLIENT_ID` and `_SECRET`), with the
+ *   redirect to `<hub>/connect/callback`.
+ * - `token`: a token a person pasted (GitHub Enterprise Server, GitLab self-managed, a personal access token).
+ */
+import { z } from 'zod';
+import { SecretId, Timestamp } from './primitives.ts';
+
+/** The providers the hub signs people in to. */
+export const CONNECT_PROVIDERS = ['google', 'microsoft', 'dropbox', 'github', 'gitlab'] as const;
+export const ConnectProvider = z.enum(CONNECT_PROVIDERS);
+export type ConnectProvider = z.infer<typeof ConnectProvider>;
+
+/** How a provider connection was made: through fnloom Connect, the hub's own OAuth client, or a pasted token. */
+export const ConnectVia = z.enum(['fnloom', 'hub', 'token']);
+export type ConnectVia = z.infer<typeof ConnectVia>;
+
+/** A provider's words, for buttons and pages. */
+export const PROVIDER_LABELS: Readonly<Record<ConnectProvider, string>> = {
+  google: 'Google', microsoft: 'Microsoft', dropbox: 'Dropbox', github: 'GitHub', gitlab: 'GitLab',
+};
+
+/** An OAuth scope as a provider names it (`https://www.googleapis.com/auth/drive.readonly`, `Files.Read.All`, `repo`). */
+export const ProviderScope = z.string().min(1).max(300).regex(/^[\w.:/\-+]+$/, 'a scope is letters, digits and . : / - + _');
+
+/**
+ * How a system's sign-in is made by the hub: the provider and the scopes it asks for. `tokenPaste`: a person may paste a
+ * token instead (with `baseUrl`, for a self-hosted GitHub or GitLab).
+ */
+export const ProviderConnect = z.object({
+  provider: ConnectProvider,
+  scopes: z.array(ProviderScope).max(40),
+  tokenPaste: z.boolean().optional(),
+});
+export type ProviderConnect = z.infer<typeof ProviderConnect>;
+
+/** What the hub keeps (as the connection's secret) for a provider connection. Never sent to a system as is. */
+export const ProviderCredentials = z.object({
+  kind: z.literal('provider'),
+  provider: ConnectProvider,
+  via: ConnectVia,
+  accessToken: z.string().min(1),
+  refreshToken: z.string().min(1).optional(),
+  /** When the access token runs out; absent: it doesn't (a GitHub OAuth App token, most pasted tokens). */
+  expiresAt: Timestamp.optional(),
+  /** The scopes granted (as the provider said, else as asked). */
+  scopes: z.array(z.string()).default([]),
+  /** A self-hosted GitHub or GitLab's address (`https://git.example.com`); absent: the provider's own. */
+  baseUrl: z.url().optional(),
+});
+export type ProviderCredentials = z.infer<typeof ProviderCredentials>;
+
+/**
+ * What a system is given for a provider connection: a fresh access token (valid for a few minutes at least), whose
+ * provider it is, the account's name, and a self-hosted service's address. Its `RunConnection.credentials` for a fn of a
+ * system that connects with `flow: 'provider'`, and every source call's `connection`.
+ */
+export const ProviderToken = z.object({
+  token: z.string().min(1),
+  provider: ConnectProvider,
+  account: z.string().optional(),
+  baseUrl: z.url().optional(),
+  expiresAt: Timestamp.optional(),
+});
+export type ProviderToken = z.infer<typeof ProviderToken>;
+
+/** The error code a system answers with when it needs the person to sign in again (`ConnectionNeeded`). */
+export const CONNECTION_NEEDED = 'CONNECTION_NEEDED';
+
+/**
+ * The person must sign in again: the provider refused the token, the refresh failed, or there is no connection. A
+ * source pauses with why `connection` (its owner is told), and a fn fails asking them to reconnect. A system throws it
+ * from a source call (the SDK answers `CONNECTION_NEEDED`); the hub throws it from its own token lookups.
+ */
+export class ConnectionNeeded extends Error {
+  override readonly name = 'ConnectionNeeded';
+  readonly code = CONNECTION_NEEDED;
+}
+
+/** Whether an error is a `ConnectionNeeded`, or a link error that carries its code. */
+export function isConnectionNeeded(error: unknown): boolean {
+  if (error instanceof ConnectionNeeded) return true;
+  if (typeof error !== 'object' || error === null) return false;
+  const code: unknown = Reflect.get(error, 'code');
+  return code === CONNECTION_NEEDED;
+}
+
+/** The hub option holding the admins' own OAuth apps, by provider (`hubOptions` key). */
+export const SIGN_IN_APPS_OPTION = 'signInApps';
+
+/** An admin's own OAuth app for a provider: its client id, its secret (a vault secret), a self-hosted address. */
+/** Microsoft: who may sign in through an app: `common`, `organizations`, `consumers`, a tenant id or a domain. */
+export const MicrosoftTenant = z.string().trim().min(1).max(200).regex(/^[\w.-]+$/, 'a tenant is common, organizations, consumers, a tenant id or a domain');
+
+export const SignInApp = z.object({ clientId: z.string().min(1).max(500), secret: SecretId, baseUrl: z.url().optional(), tenant: MicrosoftTenant.optional() });
+export type SignInApp = z.infer<typeof SignInApp>;
+
+/** The admins' own apps, by provider: one set here is used for that provider and fnloom Connect is never asked. */
+export const SignInApps = z.partialRecord(ConnectProvider, SignInApp);
+export type SignInApps = z.infer<typeof SignInApps>;
+
+/** How a provider's sign-ins are made on this hub, as Settings shows it to an admin. */
+export const SignInAppView = z.object({
+  provider: ConnectProvider,
+  label: z.string(),
+  /** What sign-ins use now: fnloom.com, the admin's own app, or nothing (neither is possible). */
+  use: z.enum(['fnloom', 'own', 'none']),
+  /** The own app: its client id (never the secret), whether an admin entered it here or it comes from the hub's settings. */
+  own: z.object({ clientId: z.string(), baseUrl: z.string().optional(), tenant: z.string().optional(), from: z.enum(['admin', 'env']) }).optional(),
+  /** Whether fnloom.com signs in to it with every scope needed here, and why not. */
+  fnloom: z.object({ available: z.boolean(), why: z.string().optional() }),
+  /** The redirect URL to register with an own app (the hub's `/connect/callback`). */
+  redirect: z.string(),
+  /** Where to make an own app and what to choose, in a few words. */
+  instructions: z.string(),
+  /** The systems and source kinds that sign in to it, with the scopes each asks for. */
+  needs: z.array(z.object({ what: z.string(), scopes: z.array(z.string()) })),
+  /** Connections made the other way that switching would ask people to sign in again. */
+  connections: z.number().int().min(0),
+});
+export type SignInAppView = z.infer<typeof SignInAppView>;
+
+/** What setting an own app takes. */
+export const SignInAppInput = z.object({
+  provider: ConnectProvider, clientId: z.string().trim().min(1).max(500), clientSecret: z.string().trim().min(1).max(2000), baseUrl: z.url().optional(),
+  /** Microsoft only: who may sign in through the app (absent: `common`). */
+  tenant: MicrosoftTenant.optional(),
+});
+export type SignInAppInput = z.infer<typeof SignInAppInput>;

@@ -3076,6 +3076,30 @@ export const manifest = {
       "multi": false,
       "bodyEnc": null
     },
+    "sourceChoices": {
+      "method": "POST",
+      "path": "/sourceChoices",
+      "ws": "sourceChoices",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "kind",
+        "field",
+        "location",
+        "connection",
+        "parent"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "contextSources": {
       "method": "POST",
       "path": "/contextSources",
@@ -3133,6 +3157,7 @@ export const manifest = {
         "group",
         "kind",
         "location",
+        "connection",
         "schedule",
         "rules",
         "decide",
@@ -3160,6 +3185,7 @@ export const manifest = {
       "b": [
         "id",
         "name",
+        "connection",
         "schedule",
         "rules",
         "decide",
@@ -5140,7 +5166,94 @@ export const manifest = {
         "system",
         "instance",
         "key",
-        "form"
+        "form",
+        "via",
+        "returnTo"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "connectSource": {
+      "method": "POST",
+      "path": "/connectSource",
+      "ws": "connectSource",
+      "httpOnly": true,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "kind",
+        "via",
+        "returnTo"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "connectToken": {
+      "method": "POST",
+      "path": "/connectToken",
+      "ws": "connectToken",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "kind",
+        "token",
+        "baseUrl"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "signInWays": {
+      "method": "POST",
+      "path": "/signInWays",
+      "ws": "signInWays",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "provider",
+        "scopes"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "sourceConnections": {
+      "method": "POST",
+      "path": "/sourceConnections",
+      "ws": "sourceConnections",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "kind"
       ],
       "f": [],
       "hasBody": true,
@@ -5184,6 +5297,68 @@ export const manifest = {
       "q": [],
       "b": [
         "connection"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "signInApps": {
+      "method": "POST",
+      "path": "/signInApps",
+      "ws": "signInApps",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setSignInApp": {
+      "method": "POST",
+      "path": "/setSignInApp",
+      "ws": "setSignInApp",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "provider",
+        "clientId",
+        "clientSecret",
+        "baseUrl",
+        "tenant"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "clearSignInApp": {
+      "method": "POST",
+      "path": "/clearSignInApp",
+      "ws": "clearSignInApp",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "provider"
       ],
       "f": [],
       "hasBody": true,

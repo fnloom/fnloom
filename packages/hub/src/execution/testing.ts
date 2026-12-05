@@ -17,7 +17,7 @@ import {
   type TurnId, type TurnStatus, type UndoOutcome, type UserInfo, type RunControlAction, type SuggestionRecord,
   type ProviderChat, type ProviderChunk, type ProviderDecide, type ProviderDecideResult, type ProviderEmbed, type ProviderEmbedResult, type ProviderModels,
   type ProviderModelsResult, type ValidateAnswer, type ValidateRequest,
-  type ConnectFinish, type ContextDecl, type ConnectResult, type ConnectStart, type RunConnection, type PreviewAnswer, type PreviewRequest, type FlagsAnswer, type ClaimsAnswer, type ClaimsRequest, type ArgsCheckAnswer, type ArgsCheckRequest,
+  type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ContextDecl, type ConnectResult, type ConnectStart, type RunConnection, type PreviewAnswer, type PreviewRequest, type FlagsAnswer, type ClaimsAnswer, type ClaimsRequest, type ArgsCheckAnswer, type ArgsCheckRequest,
 } from '@fnloom/core';
 import { fnSignature } from '../catalog/signature.ts';
 import { RecordingBus, testStore, memoryLog, settle } from '../testing.ts';
@@ -245,6 +245,8 @@ export interface SystemBehaviour {
   connectStart: (input: ConnectStart) => { url: string };
   connectFinish: (input: ConnectFinish) => ConnectResult;
   disconnect: (input: Pick<RunConnection, 'id' | 'owner' | 'credentials'>) => void;
+  /** A sign-in the hub made: the account and its settings' choices. */
+  connectAccount: (input: ConnectAccountRequest) => ConnectionAccount;
   /** What a run of a fn that always asks would do (build 5). */
   preview: (input: PreviewRequest) => PreviewAnswer;
   /** The sensitive files a run of a fn that declares `flags` would touch (build 8). */
@@ -280,6 +282,7 @@ export class TestSystem {
     connectStart: (input) => ({ url: `https://accounts.example/auth?state=${encodeURIComponent(input.state)}` }),
     connectFinish: () => ({ account: { label: 'ada@example.com' }, credentials: { access: 'a1', refresh: 'r1' } }),
     disconnect: () => undefined,
+    connectAccount: (input) => ({ label: input.token.account ?? 'ada@example.com', choices: { calendars: [{ value: 'primary', label: 'Ada' }] } }),
     preview: () => ({ preview: { title: 'Do it', parts: [], irreversible: false } }),
     flags: () => ({ flags: [] }),
     claims: () => ({ claims: [] }),
@@ -311,8 +314,10 @@ export class TestSystem {
       providerDecide: ({ data }) => { this.decisions.push(data); return this.behaviour.providerDecide(data); },
       providerModels: ({ data }) => this.behaviour.providerModels(data),
       connectStart: ({ data }) => this.behaviour.connectStart(data),
+      sourceList: notHere, sourceRead: notHere, sourceChoices: notHere, sourceWatch: notHere,
       connectFinish: ({ data }) => this.behaviour.connectFinish(data),
       disconnect: ({ data }) => { this.behaviour.disconnect(data); },
+      connectAccount: ({ data }) => this.behaviour.connectAccount(data),
     })]);
     let deliver: (frame: string) => void = () => undefined;
     const states = new Set<(state: 'closed' | 'connecting' | 'open') => void>();

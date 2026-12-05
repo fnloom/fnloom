@@ -6,7 +6,7 @@
 import {
   DEFAULT_SOURCE_RULES, FILE_FAMILY_NAMES, SOURCE_LLM_BATCH, scheduleMinutes, type ContextSourceAddArgs, type ContextSourceRecord, type ContextSourceUpdateArgs,
   type FileFamily, type FileType, type PersonalDataCheck, type SourceCounts, type SourceDecide, type SourceDecision, type SourceFileRecord, type SourceImport, type SourceKind,
-  type SourcePreview, type SourceSchedule, type SourceState,
+  type SourceKindInfo, type SourcePreview, type SourceSchedule, type SourceState,
 } from '@fnloom/core';
 import type { IconName } from '../../../ui/icons.ts';
 import type { Tone } from '../../../ui/types.ts';
@@ -149,6 +149,10 @@ export interface SourceDraft {
   budget: string;
   period: 'day' | 'week' | 'month' | 'total';
   personalData: PersonalDataCheck;
+  /** Where its files are, by the kind's location fields (a repository, a branch, a folder). */
+  location: Record<string, string>;
+  /** The sign-in it uses (a connection id; '' for none). */
+  connection: string;
 }
 
 /** A new source's form: documents and text, nobody deciding, by hand, holding personal data. */
@@ -157,7 +161,7 @@ export function blankDraft(kind: SourceKind = 'zip', group = ''): SourceDraft {
   return {
     kind, name: '', group, types: [...rules.types], dirsInclude: [], dirsExclude: [], include: [], exclude: [], maxMb: String(Math.round(rules.maxBytes / 1024 / 1024)), hidden: false,
     decideBy: 'none', logic: '', llmBatch: String(SOURCE_LLM_BATCH), llmModel: '', threshold: '', scheduleMode: 'manual', every: 'daily', minutes: '360', budget: '', period: 'month',
-    personalData: 'hold',
+    personalData: 'hold', location: {}, connection: '',
   };
 }
 
@@ -171,6 +175,7 @@ export function draftOf(source: ContextSourceRecord): SourceDraft {
     threshold: source.decide.threshold === undefined ? '' : String(source.decide.threshold), scheduleMode: schedule.mode,
     every: schedule.mode === 'periodic' ? schedule.every : 'daily', minutes: schedule.mode === 'periodic' && schedule.minutes !== undefined ? String(schedule.minutes) : schedule.mode === 'live' ? String(schedule.fallbackMinutes) : '360',
     budget: source.budget === undefined ? '' : String(source.budget.maxCost), period: source.budget?.period ?? 'month', personalData: source.personalData,
+    location: { ...source.location }, connection: source.connection ?? '',
   };
 }
 
@@ -232,7 +237,14 @@ export function addArgs(draft: SourceDraft): Checked<ContextSourceAddArgs> {
   if (draft.group === '') { return { ok: false, problem: 'Choose the group its context goes into.' }; }
   const shared = readShared(draft);
   if (!shared.ok) { return shared; }
-  return { ok: true, value: { name: draft.name.trim(), group: draft.group, kind: draft.kind, ...shared.value } };
+  const location = readLocation(draft.location);
+  return {
+    ok: true,
+    value: {
+      name: draft.name.trim(), group: draft.group, kind: draft.kind, ...shared.value, ...(Object.keys(location).length === 0 ? {} : { location }),
+      ...(draft.connection === '' ? {} : { connection: draft.connection }),
+    },
+  };
 }
 
 /** The form read into a change of a source (a removed budget sent as `null`). */
@@ -241,7 +253,59 @@ export function updateArgs(source: ContextSourceRecord, draft: SourceDraft): Che
   const shared = readShared(draft);
   if (!shared.ok) { return shared; }
   const { budget, ...rest } = shared.value;
-  return { ok: true, value: { id: source.id, name: draft.name.trim(), ...rest, budget: budget ?? null } };
+  const location = readLocation(draft.location);
+  const moved = !sameLocation(location, readLocation(source.location));
+  const connection = draft.connection === '' ? undefined : draft.connection;
+  const reconnected = connection !== source.connection;
+  return {
+    ok: true,
+    value: {
+      id: source.id, name: draft.name.trim(), ...rest, budget: budget ?? null, ...(moved ? { location } : {}), ...(reconnected ? { connection: connection ?? null } : {}),
+    },
+  };
+}
+
+/** A location as typed, trimmed, its empty fields left out. */
+export function readLocation(location: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(location).flatMap(([key, value]) => (value.trim() === '' ? [] : [[key, value.trim()]])));
+}
+
+function sameLocation(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((key) => a[key] === b[key]);
+}
+
+// ─── Sign-in and location ───
+
+/** Whether a kind asks for a sign-in or a location (the wizard's "Sign in and location" step). */
+export function asksWhere(info: Pick<SourceKindInfo, 'connect' | 'location'> | undefined): boolean {
+  return info !== undefined && (info.connect !== undefined || (info.location?.length ?? 0) > 0);
+}
+
+/** Whether the hub lists a kind's files itself with nothing picked here (a cloud service; not a zip, which is uploaded). */
+export function listedByHub(info: Pick<SourceKindInfo, 'kind' | 'listing'> | undefined): boolean {
+  return info !== undefined && info.listing === 'hub' && info.kind !== 'zip';
+}
+
+/** What is missing on the sign-in and location step, or ''. */
+export function whereProblem(info: Pick<SourceKindInfo, 'connect' | 'location'> | undefined, draft: Pick<SourceDraft, 'location' | 'connection'>): string {
+  if (info === undefined) { return ''; }
+  if (info.connect !== undefined && draft.connection === '') { return 'Choose a sign-in, or sign in.'; }
+  const missing = (info.location ?? []).find((field) => field.required === true && (draft.location[field.name] ?? '').trim() === '');
+  return missing === undefined ? '' : `Fill in ${missing.label}.`;
+}
+
+/**
+ * A location with one field changed: the fields after it that are picked from a list are cleared, as their values
+ * depend on the ones before (another repository has other branches).
+ */
+export function withLocationField(info: Pick<SourceKindInfo, 'location'> | undefined, location: Readonly<Record<string, string>>, name: string, value: string): Record<string, string> {
+  const fields = info?.location ?? [];
+  const at = fields.findIndex((field) => field.name === name);
+  const next: Record<string, string> = { ...location, [name]: value };
+  if (location[name] === value) { return next; }
+  const cleared = new Set(fields.slice(at + 1).filter((field) => field.pick === true).map((field) => field.name));
+  return Object.fromEntries(Object.entries(next).filter(([key]) => !cleared.has(key)));
 }
 
 /** Whether a change touches the decision instructions (re-evaluating is then offered). */

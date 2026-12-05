@@ -22,8 +22,8 @@ export class ConnectCallbackRoute implements FileRoute {
     const url = new URL(req.url ?? '/', 'http://hub');
     const answer = await this.#connections().callback(Object.fromEntries(url.searchParams), cookiesOf(req.headers.cookie))
       .catch((error: unknown): CallbackAnswer => ({ system: undefined, problem: error instanceof Error ? error.message : String(error) }));
-    const page = answer.system === undefined ? '/' : `/connect/${encodeURIComponent(answer.system)}`;
-    const location = answer.problem === undefined ? page : `${page}?${new URLSearchParams({ problem: answer.problem }).toString()}`;
+    const page = answer.returnTo ?? (answer.system === undefined ? '/' : `/connect/${encodeURIComponent(answer.system)}`);
+    const location = answer.problem === undefined ? page : `${page}${page.includes('?') ? '&' : '?'}${new URLSearchParams({ problem: answer.problem }).toString()}`;
     res.writeHead(302, {
       location, 'cache-control': 'no-store',
       ...(answer.clear === undefined ? {} : { 'set-cookie': `${answer.clear}=; Path=${CONNECT_CALLBACK_PATH}; Max-Age=0; HttpOnly; SameSite=Lax` }),

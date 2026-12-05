@@ -750,6 +750,8 @@ interface SystemContract<N extends string, C extends ContractShape> extends Syst
   readonly pages: readonly SystemPageDecl[];
   /** Its API groups, each described once; a fn names its group with `fn({ group })`. */
   readonly groups: readonly ApiGroupDecl[];
+  /** A capability the hub must have on to install or turn it on (an edition's); `undefined`: every hub. */
+  readonly capability: CapabilityName | undefined;
   /** The declarations themselves. */
   readonly defs: C;
   /** Add declarations: any sections, given directly or built from the refs so far. */
@@ -762,7 +764,7 @@ interface SystemContract<N extends string, C extends ContractShape> extends Syst
 }
 ```
 
-Refers to: [`ApiGroupDecl`](#core-apigroupdecl), [`ConfigComponentDecl`](#core-configcomponentdecl), [`ConfigPath`](#core-configpath), [`ContributionDecl`](#core-contributiondecl), [`SystemGrants`](#core-systemgrants), [`SystemPageDecl`](#core-systempagedecl), [`VaultNeed`](#core-vaultneed).
+Refers to: [`ApiGroupDecl`](#core-apigroupdecl), [`CapabilityName`](#core-capabilityname), [`ConfigComponentDecl`](#core-configcomponentdecl), [`ConfigPath`](#core-configpath), [`ContributionDecl`](#core-contributiondecl), [`SystemGrants`](#core-systemgrants), [`SystemPageDecl`](#core-systempagedecl), [`VaultNeed`](#core-vaultneed).
 
 #### `SystemRefs`
 
@@ -818,6 +820,11 @@ interface ContractShape {
    */
   connect: ConnectDecl | undefined;
   /**
+   * Kinds of context source it offers (manifest `sources`), by kind (`google-drive`, `github`). The implementation then
+   * serves each one's listing and reads (`sources`, a `SourceImpl` per kind).
+   */
+  sources: { readonly [K in SourceKind]?: SourceKindDecl };
+  /**
    * The system's own SQL store (`store()`), or `undefined` for a system that keeps nothing of its own. Its code sees it
    * as `ctx.store`, typed by the table interface given to `implement<Db>`.
    */
@@ -829,16 +836,16 @@ interface ContractShape {
 }
 ```
 
-Refers to: [`ConnectDecl`](#core-connectdecl), [`StoreDecl`](#core-storedecl), [`SystemPageDecl`](#core-systempagedecl).
+Refers to: [`ConnectDecl`](#core-connectdecl), [`SourceKind`](#core-sourcekind), [`SourceKindDecl`](#core-sourcekinddecl), [`StoreDecl`](#core-storedecl), [`SystemPageDecl`](#core-systempagedecl).
 
 #### `ContractSection`
 
 type · `import { ContractSection } from '@fnloom/sdk'`
 
-The sections of a contract that add named declarations (all but `config`, `connect`, `store`, `system` and `pages`).
+The sections of a contract that add named declarations (all but `config`, `connect`, `sources`, `store`, `system` and `pages`).
 
 ```ts
-type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'store' | 'system' | 'pages'>;
+type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'sources' | 'store' | 'system' | 'pages'>;
 ```
 
 #### `CONTRACT_SECTIONS`
@@ -872,6 +879,7 @@ interface EmptyContract<N extends string = string, S extends string = never> {
   config: GinType<{}>;
   types: {}; settings: {}; attachments: {}; kinds: {}; fns: {}; context: {}; hooks: {}; mentions: {}; sectioners: {}; actions: {}; providers: {};
   connect: undefined;
+  sources: {};
   store: undefined;
   system: N;
   pages: { [K in S]: SystemPageDecl };
@@ -895,13 +903,15 @@ type Merge<C extends ContractShape, P extends Partial<ContractShape>> = {
       ? (P extends { connect: infer X extends ConnectDecl } ? X : C['connect'])
       : K extends 'store'
         ? (P extends { store: infer X extends StoreDecl } ? X : C['store'])
+        : K extends 'sources'
+          ? (P extends { sources: infer X extends ContractShape['sources'] } ? ([keyof C['sources']] extends [never] ? X : { readonly [Q in keyof C['sources'] | keyof X]: SourceKindDecl }) : C['sources'])
         : K extends 'system' | 'pages'
           ? C[K]
           : Simplify<C[K] & (K extends keyof P ? NonNullable<P[K]> : {})>;
 };
 ```
 
-Refers to: [`ConnectDecl`](#core-connectdecl), [`StoreDecl`](#core-storedecl).
+Refers to: [`ConnectDecl`](#core-connectdecl), [`SourceKindDecl`](#core-sourcekinddecl), [`StoreDecl`](#core-storedecl).
 
 #### `AnyContract`
 
@@ -980,6 +990,11 @@ interface SystemInfo<S extends string = string> {
    * with `fn({ group })`; a fn with none is in the general group. Every group a fn names must be declared here.
    */
   groups?: ApiGroupDecl[];
+  /**
+   * A capability the hub must have on to install or turn this system on (an edition's: `context.sources` for Pro,
+   * `context.sources-company` for Enterprise). Without it the hub refuses the system and shows it as locked.
+   */
+  capability?: string;
 }
 ```
 
@@ -7325,7 +7340,7 @@ This is the hub contract as the SDK declares it now:
       visibility: enum<text>{private, shared, public},
       with: list<text>
     }
-  }) => obj{ id, system, instance?, key?, owner, status, account?, expiresAt?, settings, fns, share, problem?, createdAt, updatedAt … }
+  }) => obj{ id, system, instance?, key?, provider?, owner, status, account?, expiresAt?, settings, fns, share, problem?, createdAt, updatedAt … }
   ```
 - `hub/connection_disconnect`: Disconnect one of the person's connected accounts.
 
@@ -7956,7 +7971,7 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{system: text, keepStore?: bool}) => obj{fnsUnavailable: num{whole=true}}
   ```
-- `hub/install_system`: Install a system from a folder, a package or a git repository, and start it. Tags: `admin`.
+- `hub/install_system`: Install a system from a folder, a package, a git repository, or one an installed extension package carries (by name: { carried }), and start it. Tags: `admin`.
 
   ```text
   (obj{ source, config?, autoStart?, store? … }) => obj{name: text}
@@ -9282,7 +9297,8 @@ Needs<'types', { readonly [K in TypesWithMethods<C['types']>]: C['types'][K] ext
 Needs<'sectioners', { readonly [K in keyof C['sectioners']]: SectionerImpl }> &
 Needs<'actions', { readonly [K in keyof C['actions']]: C['actions'][K] extends ActionDef<infer I, infer R, infer St> ? ActionImpl<I, R, St, ConfigOf<C>, OwnOf<C, Db>> : never }> &
 Needs<'providers', { readonly [K in keyof C['providers']]: ProviderImpl<ConfigOf<C>, OwnOf<C, Db>> }> &
-(C['connect'] extends ConnectDecl ? { readonly connect: ConnectImpl<ConfigOf<C>, OwnOf<C, Db>> } : { readonly connect?: never }) &
+(C['connect'] extends ConnectDecl ? (C['connect']['how'] extends { flow: 'provider' } ? { readonly connect?: ProviderConnectImpl<ConfigOf<C>, OwnOf<C, Db>> } : { readonly connect: ConnectImpl<ConfigOf<C>, OwnOf<C, Db>> }) : { readonly connect?: never }) &
+Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, OwnOf<C, Db>> }> &
 {
   /** Resources this system serves. */
   readonly resources?: ResourceProvider;
@@ -9334,10 +9350,106 @@ interface ConnectImpl<Cfg, O extends AnyOwn = Own> {
   start(request: ConnectStart, ctx: SystemCtx<Cfg, O>): Promise<{ url: string }> | { url: string };
   finish(request: ConnectFinish, ctx: SystemCtx<Cfg, O>): Promise<ConnectResult>;
   disconnect(connection: Pick<RunConnection, 'id' | 'owner' | 'credentials'>, ctx: SystemCtx<Cfg, O>): Promise<void>;
+  /**
+   * A system that signs in through the hub (`flow: 'provider'`): the account as its page shows it, with the values
+   * its settings pickers offer, read with the fresh token the hub just got (`request.token`). Optional.
+   */
+  account?(request: ConnectAccountRequest, ctx: SystemCtx<Cfg, O>): Promise<ConnectionAccount>;
 }
 ```
 
-Refers to: [`ConnectFinish`](#core-connectfinish), [`ConnectResult`](#core-connectresult), [`ConnectStart`](#core-connectstart), [`RunConnection`](#core-runconnection).
+Refers to: [`ConnectAccountRequest`](#core-connectaccountrequest), [`ConnectFinish`](#core-connectfinish), [`ConnectResult`](#core-connectresult), [`ConnectStart`](#core-connectstart), [`ConnectionAccount`](#core-connectionaccount), [`RunConnection`](#core-runconnection).
+
+#### `SourceImpl`
+
+interface · `import { SourceImpl } from '@fnloom/sdk'`
+
+One kind of source: listing, reads, the wizard's choices and (for `live`) the change feed.
+
+```ts
+interface SourceImpl<Cfg = unknown, O extends AnyOwn = Own> {
+  /**
+   * One page of the source's files and folders (paths from the source's top, `/` between folders), at most 1000. Give
+   * `next` while there are more; the hub asks again with it as `request.page`. With `request.source.cursor` (the last
+   * listing's), list only what changed and say `incremental`; on the last page give the new `cursor`.
+   */
+  list(request: SourceListRequest, ctx: SourceCtx<Cfg, O>): Promise<SourceListAnswer>;
+  /**
+   * One file's bytes; refuse (throw) one larger than `request.maxBytes` rather than cut it. `request.maxTotalBytes` is
+   * what the sync may still read in all (the hub counts and stops the sync past it). Read at `request.listedAt` (the
+   * cursor this sync's listing ended on, a commit) when given, not at `request.source.cursor` (the last sync's).
+   */
+  read(request: SourceReadRequest, ctx: SourceCtx<Cfg, O>): Promise<SourceFile>;
+  /**
+   * The values to pick from for a location field marked `pick` (folders, repositories, branches), given the fields
+   * before it. A tree (folders): answer one level, `request.parent` (a value you gave) or the top, and mark a value that
+   * has more inside with `more: true`; the wizard opens it with that value as `parent`.
+   */
+  choices?(request: SourceChoicesRequest, ctx: SourceCtx<Cfg, O>): Promise<SourceChoice[]>;
+  /**
+   * Watch the service's change feed for one source (a kind with `live`); call `ctx.changed()` on a change. Returns
+   * the stop. The hub stops it when the source is paused, removed or set to another schedule.
+   */
+  watch?(request: SourceWatchRequest, ctx: SourceWatchCtx<Cfg, O>): (() => void) | Promise<() => void>;
+}
+```
+
+Refers to: [`SourceChoice`](#core-sourcechoice), [`SourceChoicesRequest`](#core-sourcechoicesrequest), [`SourceListAnswer`](#core-sourcelistanswer), [`SourceListRequest`](#core-sourcelistrequest), [`SourceReadRequest`](#core-sourcereadrequest), [`SourceWatchRequest`](#core-sourcewatchrequest).
+
+#### `SourceCtx`
+
+type · `import { SourceCtx } from '@fnloom/sdk'`
+
+What a source call's code is given: the system's context.
+
+```ts
+type SourceCtx<Cfg = unknown, O extends AnyOwn = Own> = SystemCtx<Cfg, O>;
+```
+
+#### `SourceWatchCtx`
+
+interface · `import { SourceWatchCtx } from '@fnloom/sdk'`
+
+What a watch is given besides the system's context.
+
+```ts
+interface SourceWatchCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemCtx<Cfg, O> {
+  /** Tell the hub the source changed at the service: it syncs it soon (a burst of changes is one sync). */
+  changed(): void;
+  /** A fresh token for the source's connection (the one the watch started with runs out). Throws `ConnectionNeeded`. */
+  token(): Promise<ProviderToken>;
+}
+```
+
+Refers to: [`ProviderToken`](#core-providertoken).
+
+#### `SourceFile`
+
+interface · `import { SourceFile } from '@fnloom/sdk'`
+
+A file's bytes as a read gives them. `mime` absent: the hub works it out from the bytes and the name.
+
+```ts
+interface SourceFile {
+  readonly bytes: Uint8Array;
+  readonly mime?: string;
+}
+```
+
+#### `ConnectionNeeded`
+
+class · `import { ConnectionNeeded } from '@fnloom/sdk'`
+
+The person must sign in again: the provider refused the token, the refresh failed, or there is no connection. A
+source pauses with why `connection` (its owner is told), and a fn fails asking them to reconnect. A system throws it
+from a source call (the SDK answers `CONNECTION_NEEDED`); the hub throws it from its own token lookups.
+
+```ts
+class ConnectionNeeded extends Error {
+  readonly name: "ConnectionNeeded";
+  readonly code: "CONNECTION_NEEDED";
+}
+```
 
 #### `loggedHost`
 
@@ -15084,6 +15196,10 @@ class FakeHub {
   readonly logs: LogLine[];
   /** Refreshed (or expired) credentials systems handed back (`connectionUpdate`). */
   readonly connectionUpdates: Array<HubBody<'connectionUpdate'>>;
+  /** Sources a watch said changed (`sourceChanged`). */
+  readonly sourcesChanged: Array<HubBody<'sourceChanged'>>;
+  /** The token `sourceToken` answers a watch with; unset: it answers `CONNECTION_NEEDED`. */
+  sourceToken: ProviderToken | undefined;
   /** How the instance said people connect to it (`instanceConnect`), in order; it is said again on every welcome. */
   readonly instanceConnects: Array<HubBody<'instanceConnect'>>;
   /** Fns a run handed to its person (`shareFn`). */
@@ -15236,10 +15352,20 @@ class FakeHub {
   exportData(timeout?: number): Promise<{ data: string; }>;
   /** Begin connecting a person on a per-person system (`connectStart`): where to send them. */
   connectStart(body: SystemBody<"connectStart">): Promise<{ url: string; }>;
+  /** The account a sign-in the hub made is to (`connectAccount`), with its settings' choices. */
+  connectAccount(body: SystemBody<"connectAccount">): Promise<ConnectionAccount>;
   /** Finish connecting a person (`connectFinish`) with what the redirect or form brought. */
   connectFinish(body: SystemBody<"connectFinish">): Promise<ConnectResult>;
   /** A person disconnected (`disconnect`). */
   disconnect(body: SystemBody<"disconnect">): Promise<void>;
+  /** A page of a source's files (`sourceList`), as the hub asks during a sync. */
+  sourceList(body: SystemBody<"sourceList">): Promise<SourceListAnswer>;
+  /** A source file's bytes (`sourceRead`): inline, or a content ref fetched here with `content`. */
+  sourceRead(body: SystemBody<"sourceRead">): Promise<{ bytes: Uint8Array; mime: string; }>;
+  /** The values for a source kind's location field (`sourceChoices`), as the add-source wizard asks. */
+  sourceChoices(body: SystemBody<"sourceChoices">): Promise<SourceChoicesAnswer>;
+  /** Start or stop watching a source (`sourceWatch`); its changes land in `sourcesChanged`. */
+  sourceWatch(body: SystemBody<"sourceWatch">): Promise<void>;
   /** Ask the connected system what a run would do (`preview`), as the hub does before an approval. */
   preview(body: SystemBody<"preview">): Promise<PreviewAnswer>;
   /** Ask the connected system which sensitive files a run would touch (`flags`), as the hub does before a run. */
@@ -15261,7 +15387,7 @@ class FakeHub {
   /** Run a fn on the connected system and wait for its outcome. */
   run(fn: QualifiedName, args: Json, extra?: Partial<Omit<RunRequest, "fn" | "args">>): Promise<OutcomeWire>;
   /** How the instance last said people connect to it (`instanceConnect`); `undefined` when it never said. */
-  get instanceConnect(): { share: boolean; title: string; flow?: { flow: "oauth"; } | { flow: "form"; form: TypeDef$1<any>; } | undefined; } | undefined;
+  get instanceConnect(): { share: boolean; title: string; flow?: { flow: "oauth"; } | { flow: "form"; form: TypeDef$1<any>; } | { provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab"; scopes: string[]; flow: "provider"; tokenPaste?: boolean | undefined; } | undefined; } | undefined;
   /** An open proposal by its key, approval id or run id. */
   openProposal(which: string): HubBody<"propose"> & ProposedRun;
   /**
@@ -15280,7 +15406,7 @@ class FakeHub {
 }
 ```
 
-Refers to: [`ActorId`](#core-actorid), [`AdminNotice`](#core-adminnotice), [`ArgsCheckAnswer`](#core-argscheckanswer), [`ClaimsAnswer`](#core-claimsanswer), [`ConfigValue`](#core-configvalue), [`ConnectResult`](#core-connectresult), [`ContentRef`](#core-contentref), [`DecideAnswer`](#core-decideanswer), [`FlagsAnswer`](#core-flagsanswer), [`FleetInstance`](#core-fleetinstance), [`HandlerAnswer`](#core-handleranswer), [`Hello`](#core-hello), [`HubLinkSpec`](#core-hublinkspec), [`HubModelInfo`](#core-hubmodelinfo), [`ImageEstimate`](#core-imageestimate), [`ImageForwardEvent`](#core-imageforwardevent), [`ImageForwardRequest`](#core-imageforwardrequest), [`ImageMaskUse`](#core-imagemaskuse), [`InstanceName`](#core-instancename), [`Json`](#core-json), [`JsonObject`](#core-jsonobject), [`KindEstimateAnswer`](#core-kindestimateanswer), [`KindFnShape`](#core-kindfnshape), [`KindFnWire`](#core-kindfnwire), [`LinkSession`](#core-linksession), [`LlmForward`](#core-llmforward), [`LlmForwardChunk`](#core-llmforwardchunk), [`LogLine`](#core-logline), [`Manifest`](#core-manifest), [`ManifestPatch`](#core-manifestpatch), [`MentionResourceSearch`](#core-mentionresourcesearch), [`ModelForward`](#core-modelforward), [`ModelForwardResult`](#core-modelforwardresult), [`OutcomeWire`](#core-outcomewire), [`PairingGrant`](#core-pairinggrant), [`PairingGrantRequest`](#core-pairinggrantrequest), [`PairingId`](#core-pairingid), [`PairingInfo`](#core-pairinginfo), [`PreviewAnswer`](#core-previewanswer), [`ProposedRun`](#core-proposedrun), [`QualifiedName`](#core-qualifiedname), [`ResourceHit`](#core-resourcehit), [`ResourceRead`](#core-resourceread), [`RunControl`](#core-runcontrol), [`RunInfo`](#core-runinfo), [`RunRequest`](#core-runrequest), [`RunSettled`](#core-runsettled), [`Section`](#core-section), [`StartedRun`](#core-startedrun), [`StateOwner`](#core-stateowner), [`StoreStatusReport`](#core-storestatusreport), [`SystemLinkSpec`](#core-systemlinkspec), [`TypeDefinitions`](#core-typedefinitions), [`VaultReadRequest`](#core-vaultreadrequest).
+Refers to: [`ActorId`](#core-actorid), [`AdminNotice`](#core-adminnotice), [`ArgsCheckAnswer`](#core-argscheckanswer), [`ClaimsAnswer`](#core-claimsanswer), [`ConfigValue`](#core-configvalue), [`ConnectResult`](#core-connectresult), [`ConnectionAccount`](#core-connectionaccount), [`ContentRef`](#core-contentref), [`DecideAnswer`](#core-decideanswer), [`FlagsAnswer`](#core-flagsanswer), [`FleetInstance`](#core-fleetinstance), [`HandlerAnswer`](#core-handleranswer), [`Hello`](#core-hello), [`HubLinkSpec`](#core-hublinkspec), [`HubModelInfo`](#core-hubmodelinfo), [`ImageEstimate`](#core-imageestimate), [`ImageForwardEvent`](#core-imageforwardevent), [`ImageForwardRequest`](#core-imageforwardrequest), [`ImageMaskUse`](#core-imagemaskuse), [`InstanceName`](#core-instancename), [`Json`](#core-json), [`JsonObject`](#core-jsonobject), [`KindEstimateAnswer`](#core-kindestimateanswer), [`KindFnShape`](#core-kindfnshape), [`KindFnWire`](#core-kindfnwire), [`LinkSession`](#core-linksession), [`LlmForward`](#core-llmforward), [`LlmForwardChunk`](#core-llmforwardchunk), [`LogLine`](#core-logline), [`Manifest`](#core-manifest), [`ManifestPatch`](#core-manifestpatch), [`MentionResourceSearch`](#core-mentionresourcesearch), [`ModelForward`](#core-modelforward), [`ModelForwardResult`](#core-modelforwardresult), [`OutcomeWire`](#core-outcomewire), [`PairingGrant`](#core-pairinggrant), [`PairingGrantRequest`](#core-pairinggrantrequest), [`PairingId`](#core-pairingid), [`PairingInfo`](#core-pairinginfo), [`PreviewAnswer`](#core-previewanswer), [`ProposedRun`](#core-proposedrun), [`ProviderToken`](#core-providertoken), [`QualifiedName`](#core-qualifiedname), [`ResourceHit`](#core-resourcehit), [`ResourceRead`](#core-resourceread), [`RunControl`](#core-runcontrol), [`RunInfo`](#core-runinfo), [`RunRequest`](#core-runrequest), [`RunSettled`](#core-runsettled), [`Section`](#core-section), [`SourceChoicesAnswer`](#core-sourcechoicesanswer), [`SourceListAnswer`](#core-sourcelistanswer), [`StartedRun`](#core-startedrun), [`StateOwner`](#core-stateowner), [`StoreStatusReport`](#core-storestatusreport), [`SystemLinkSpec`](#core-systemlinkspec), [`TypeDefinitions`](#core-typedefinitions), [`VaultReadRequest`](#core-vaultreadrequest).
 
 #### `FakeHubOptions`
 
@@ -20659,7 +20785,7 @@ capability names. Only the models the system may use are listed; the hub still c
 ```ts
 type HubModelInfo = {
   id: string;
-  provider: `${string}/${string}` | "openai" | "anthropic" | "google" | "openrouter" | "replicate" | "ollama" | "aws";
+  provider: `${string}/${string}` | "google" | "openai" | "anthropic" | "openrouter" | "replicate" | "ollama" | "aws";
   name: string;
   capabilities: string[];
   tier: "flagship" | "efficient" | "legacy" | "experimental";
@@ -21202,6 +21328,18 @@ type AutoPairGrant = {
 };
 ```
 
+### From `packages/core/src/capabilities.ts`
+
+#### <a id="core-capabilityname"></a>`CapabilityName`
+
+const, type · declared in `packages/core/src/capabilities.ts`
+
+A capability's name, checked against `CAPABILITY_PATTERN`.
+
+```ts
+type CapabilityName = string;
+```
+
 ### From `packages/core/src/checks.ts`
 
 #### <a id="core-previewshot"></a>`PreviewShot`
@@ -21258,7 +21396,49 @@ A config field path: object keys joined with dots (`connection.password`). Array
 type ConfigPath = string;
 ```
 
+### From `packages/core/src/connect-providers.ts`
+
+#### <a id="core-providertoken"></a>`ProviderToken`
+
+const, type · declared in `packages/core/src/connect-providers.ts`
+
+What a system is given for a provider connection: a fresh access token (valid for a few minutes at least), whose
+provider it is, the account's name, and a self-hosted service's address. Its `RunConnection.credentials` for a fn of a
+system that connects with `flow: 'provider'`, and every source call's `connection`.
+
+```ts
+type ProviderToken = {
+  token: string;
+  provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+  account?: string | undefined;
+  baseUrl?: string | undefined;
+  expiresAt?: number | undefined;
+};
+```
+
 ### From `packages/core/src/connections.ts`
+
+#### <a id="core-connectaccountrequest"></a>`ConnectAccountRequest`
+
+const, type · declared in `packages/core/src/connections.ts`
+
+Hub → system: a sign-in the hub made (`flow: 'provider'`) for this person, with a fresh token: answer the account as
+the page should show it, with the values its settings pickers offer (the account's calendars). Asked right after the
+sign-in, and again when a page opens with none.
+
+```ts
+type ConnectAccountRequest = {
+  connection: string;
+  owner: string;
+  token: {
+    token: string;
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    account?: string | undefined;
+    baseUrl?: string | undefined;
+    expiresAt?: number | undefined;
+  };
+};
+```
 
 #### <a id="core-connectdecl"></a>`ConnectDecl`
 
@@ -21275,6 +21455,11 @@ type ConnectDecl = {
   } | {
     flow: "form";
     form: TypeDef$1<any>;
+  } | {
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    scopes: string[];
+    flow: "provider";
+    tokenPaste?: boolean | undefined;
   };
   settings: TypeDef$1<any>;
   fns: Record<string, {
@@ -21311,6 +21496,27 @@ type ConnectFinish = {
   };
   instance?: InstanceName | undefined;
   key?: ConnectKey | undefined;
+};
+```
+
+#### <a id="core-connectionaccount"></a>`ConnectionAccount`
+
+const, type · declared in `packages/core/src/connections.ts`
+
+The account a connection is to, as the system names it ("ada@example.com"), and, per settings field, the values the
+account offers for it (its calendars), read when it connected. The page shows those fields as pickers.
+
+```ts
+type ConnectionAccount = {
+  label: string;
+  detail?: string | undefined;
+  choices?: Record<string, {
+    value: string;
+    label: string;
+    hint?: string | undefined;
+    icon?: string | undefined;
+    missing?: boolean | undefined;
+  }[]> | undefined;
 };
 ```
 
@@ -21416,6 +21622,11 @@ type InstanceConnect = {
   } | {
     flow: "form";
     form: TypeDef$1<any>;
+  } | {
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    scopes: string[];
+    flow: "provider";
+    tokenPaste?: boolean | undefined;
   } | undefined;
 };
 ```
@@ -22674,6 +22885,11 @@ type PreviewAnswer = {
       } | {
         flow: "form";
         form: TypeDef$1<any>;
+      } | {
+        provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+        scopes: string[];
+        flow: "provider";
+        tokenPaste?: boolean | undefined;
       };
       settings: TypeDef$1<any>;
       fns: Record<string, {
@@ -22690,6 +22906,26 @@ type PreviewAnswer = {
         ask: boolean;
       } | undefined;
     } | undefined;
+    sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
+      label: string;
+      about: string;
+      schedules: ("live" | "manual" | "periodic")[];
+      icon?: string | undefined;
+      connect?: {
+        provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+        scopes: string[];
+        tokenPaste?: boolean | undefined;
+      } | undefined;
+      capability?: string | undefined;
+      location?: {
+        name: string;
+        label: string;
+        hint?: string | undefined;
+        required?: boolean | undefined;
+        pick?: boolean | undefined;
+      }[] | undefined;
+    }>> | undefined;
+    capability?: string | undefined;
     registries?: {
       name: string;
       description: string;
@@ -24356,6 +24592,11 @@ type Manifest = {
     } | {
       flow: "form";
       form: TypeDef$1<any>;
+    } | {
+      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+      scopes: string[];
+      flow: "provider";
+      tokenPaste?: boolean | undefined;
     };
     settings: TypeDef$1<any>;
     fns: Record<string, {
@@ -24372,6 +24613,26 @@ type Manifest = {
       ask: boolean;
     } | undefined;
   } | undefined;
+  sources?: Partial<Record<"dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint", {
+    label: string;
+    about: string;
+    schedules: ("live" | "manual" | "periodic")[];
+    icon?: string | undefined;
+    connect?: {
+      provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+      scopes: string[];
+      tokenPaste?: boolean | undefined;
+    } | undefined;
+    capability?: string | undefined;
+    location?: {
+      name: string;
+      label: string;
+      hint?: string | undefined;
+      required?: boolean | undefined;
+      pick?: boolean | undefined;
+    }[] | undefined;
+  }>> | undefined;
+  capability?: string | undefined;
   registries?: {
     name: string;
     description: string;
@@ -27745,6 +28006,213 @@ type SensitivityFlag = {
   action: "allow" | "ask" | "refuse";
   why: string;
   certain: boolean;
+};
+```
+
+### From `packages/core/src/source-kinds.ts`
+
+#### <a id="core-sourcekind"></a>`SourceKind`
+
+const, type · declared in `packages/core/src/source-kinds.ts`
+
+```ts
+type SourceKind = "dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+```
+
+#### <a id="core-sourcekinddecl"></a>`SourceKindDecl`
+
+const, type · declared in `packages/core/src/source-kinds.ts`
+
+A kind of source a system offers (manifest `sources`, by kind).
+
+```ts
+type SourceKindDecl = {
+  label: string;
+  about: string;
+  schedules: ("live" | "manual" | "periodic")[];
+  icon?: string | undefined;
+  connect?: {
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    scopes: string[];
+    tokenPaste?: boolean | undefined;
+  } | undefined;
+  capability?: string | undefined;
+  location?: {
+    name: string;
+    label: string;
+    hint?: string | undefined;
+    required?: boolean | undefined;
+    pick?: boolean | undefined;
+  }[] | undefined;
+};
+```
+
+### From `packages/core/src/source-systems.ts`
+
+#### <a id="core-sourcechoice"></a>`SourceChoice`
+
+const, type · declared in `packages/core/src/source-systems.ts`
+
+One value to pick; `more`: it has values inside (a folder with folders), which the wizard opens with it as `parent`.
+
+```ts
+type SourceChoice = {
+  value: string;
+  label: string;
+  hint?: string | undefined;
+  icon?: string | undefined;
+  missing?: boolean | undefined;
+  more?: boolean | undefined;
+};
+```
+
+#### <a id="core-sourcechoicesanswer"></a>`SourceChoicesAnswer`
+
+const, type · declared in `packages/core/src/source-systems.ts`
+
+```ts
+type SourceChoicesAnswer = {
+  options: {
+    value: string;
+    label: string;
+    hint?: string | undefined;
+    icon?: string | undefined;
+    missing?: boolean | undefined;
+    more?: boolean | undefined;
+  }[];
+};
+```
+
+#### <a id="core-sourcechoicesrequest"></a>`SourceChoicesRequest`
+
+const, type · declared in `packages/core/src/source-systems.ts`
+
+Hub → system: the values for one location field, given the fields filled so far (no source yet: the wizard asks).
+
+```ts
+type SourceChoicesRequest = {
+  kind: "dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  field: string;
+  location: Record<string, string>;
+  connection?: {
+    token: string;
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    account?: string | undefined;
+    baseUrl?: string | undefined;
+    expiresAt?: number | undefined;
+  } | undefined;
+  parent?: string | undefined;
+};
+```
+
+#### <a id="core-sourcelistanswer"></a>`SourceListAnswer`
+
+const, type · declared in `packages/core/src/source-systems.ts`
+
+A page of files. `next`: there are more, ask again with it. `cursor`: the change token to start from next time (on
+the last page). `incremental`: only what changed since the given cursor (a full listing marks what it didn't list as gone).
+
+```ts
+type SourceListAnswer = {
+  files: {
+    path: string;
+    size: number;
+    dir?: boolean | undefined;
+    modified?: number | undefined;
+    hash?: string | undefined;
+    externalId?: string | undefined;
+    gone?: boolean | undefined;
+    sharing?: {
+      audience: "anyone" | "domain" | "restricted";
+      people: string[];
+      groups: string[];
+      domains: string[];
+    } | undefined;
+  }[];
+  next?: string | undefined;
+  cursor?: string | undefined;
+  incremental?: boolean | undefined;
+};
+```
+
+#### <a id="core-sourcelistrequest"></a>`SourceListRequest`
+
+const, type · declared in `packages/core/src/source-systems.ts`
+
+Hub → system: one page of a source's files (`page` from the last answer's `next`).
+
+```ts
+type SourceListRequest = {
+  kind: "dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  source: {
+    id: string;
+    location: Record<string, string>;
+    cursor?: string | undefined;
+  };
+  connection?: {
+    token: string;
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    account?: string | undefined;
+    baseUrl?: string | undefined;
+    expiresAt?: number | undefined;
+  } | undefined;
+  page?: string | undefined;
+};
+```
+
+#### <a id="core-sourcereadrequest"></a>`SourceReadRequest`
+
+const, type · declared in `packages/core/src/source-systems.ts`
+
+Hub → system: one file's bytes, at most `maxBytes` (a larger file is refused, not cut).
+
+```ts
+type SourceReadRequest = {
+  kind: "dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  source: {
+    id: string;
+    location: Record<string, string>;
+    cursor?: string | undefined;
+  };
+  file: {
+    path: string;
+    externalId?: string | undefined;
+  };
+  maxBytes: number;
+  connection?: {
+    token: string;
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    account?: string | undefined;
+    baseUrl?: string | undefined;
+    expiresAt?: number | undefined;
+  } | undefined;
+  maxTotalBytes?: number | undefined;
+  listedAt?: string | undefined;
+};
+```
+
+#### <a id="core-sourcewatchrequest"></a>`SourceWatchRequest`
+
+const, type · declared in `packages/core/src/source-systems.ts`
+
+Hub → system: start or stop watching a source's change feed (a kind that offers `live`).
+
+```ts
+type SourceWatchRequest = {
+  kind: "dropbox" | "github" | "gitlab" | "zip" | "files" | "local-folder" | "google-drive" | "sharepoint";
+  source: {
+    id: string;
+    location: Record<string, string>;
+    cursor?: string | undefined;
+  };
+  on: boolean;
+  connection?: {
+    token: string;
+    provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
+    account?: string | undefined;
+    baseUrl?: string | undefined;
+    expiresAt?: number | undefined;
+  } | undefined;
 };
 ```
 

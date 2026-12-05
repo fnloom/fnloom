@@ -22,7 +22,9 @@
 import { z } from 'zod';
 import { ContextGroupId } from './context-owners.ts';
 import { NewContextStatus } from './context-questions.ts';
-import { ActorId, IDS, PageRequest, QualifiedName, Timestamp, Usd, page } from './primitives.ts';
+import { ProviderConnect } from './connect-providers.ts';
+import { SourceKind, SourceLocationField, SourceScheduleMode } from './source-kinds.ts';
+import { ActorId, IDS, PageRequest, QualifiedName, SystemName, Timestamp, Usd, page } from './primitives.ts';
 import { ContentRef, ResourceUri } from './resources.ts';
 
 // ─── Ids ──────────────────────────────────────────────────────────────────────
@@ -36,11 +38,6 @@ export type SourceAuditId = z.infer<typeof SourceAuditId>;
 
 // ─── Kinds ────────────────────────────────────────────────────────────────────
 
-/** Every kind of source, in the order they are built (zip, files, local folder, then the cloud ones). */
-export const SOURCE_KINDS = ['zip', 'files', 'local-folder', 'google-drive', 'sharepoint', 'github', 'gitlab', 'dropbox'] as const;
-export const SourceKind = z.enum(SOURCE_KINDS);
-export type SourceKind = z.infer<typeof SourceKind>;
-
 /** Who lists a kind's files: the browser (it walks a folder or the files picked) or the hub (a zip, a cloud service). */
 export const SourceListing = z.enum(['client', 'hub']);
 export type SourceListing = z.infer<typeof SourceListing>;
@@ -52,11 +49,19 @@ export const SourceKindInfo = z.object({
   about: z.string(),
   listing: SourceListing,
   /** The schedule modes it supports. */
-  schedules: z.array(z.enum(['manual', 'periodic', 'live'])),
+  schedules: z.array(SourceScheduleMode),
   /** Whether a person can add one on this hub now. */
   available: z.boolean(),
   /** Why it can't be added yet (a later build, or another edition). */
   unavailable: z.string().optional(),
+  /** The system that offers it (a kind a system brings, manifest `sources`); absent: built in or an extension's. */
+  system: SystemName.optional(),
+  /** Its own icon (a system's kind may bring one); absent: the kind's usual. */
+  icon: z.string().optional(),
+  /** How its sources sign in (the wizard's Connect step); absent: they don't. */
+  connect: ProviderConnect.optional(),
+  /** What the wizard asks for, in order (each goes in the source's `location`). */
+  location: z.array(SourceLocationField).optional(),
 });
 export type SourceKindInfo = z.infer<typeof SourceKindInfo>;
 
@@ -285,6 +290,18 @@ export type SourceFileVersion = z.infer<typeof SourceFileVersion>;
 /** How many earlier contents of one file are kept for rollback. */
 export const SOURCE_FILE_VERSIONS = 5;
 
+/**
+ * Who can see a file at its source: `anyone` (with the link), the whole `domain`s, or only the `people` and `groups`
+ * named (email addresses or the service's ids). Kept on the ledger for sharing that follows the source.
+ */
+export const SourceSharing = z.object({
+  audience: z.enum(['anyone', 'domain', 'restricted']),
+  people: z.array(z.string().max(320)).max(500).default([]),
+  groups: z.array(z.string().max(320)).max(500).default([]),
+  domains: z.array(z.string().max(253)).max(50).default([]),
+});
+export type SourceSharing = z.infer<typeof SourceSharing>;
+
 /** One file (or folder) a source has seen (`sourceFiles`, keyed by source and path). */
 export const SourceFileRecord = z.object({
   source: ContextSourceId,
@@ -327,6 +344,8 @@ export const SourceFileRecord = z.object({
   items: z.array(QualifiedName).default([]),
   /** What the personal-data check found, in words ("2 email addresses"). */
   personal: z.string().max(500).optional(),
+  /** Who can see it at the source (a cloud kind's sharing), kept for sharing that follows the source. */
+  sharing: SourceSharing.optional(),
   /** Why its import failed. */
   failure: z.string().max(1000).optional(),
 });
@@ -449,6 +468,8 @@ export const ContextSourceAddArgs = z.object({
   group: ContextGroupId,
   kind: SourceKind,
   location: SourceLocation.optional(),
+  /** The owner's own sign-in for a kind that signs in (a `connections` row with its provider); never a token. */
+  connection: z.string().min(1).max(200).optional(),
   schedule: SourceSchedule.optional(),
   rules: SourceRulesPatch.optional(),
   decide: SourceDecidePatch.optional(),
@@ -462,6 +483,8 @@ export type ContextSourceAddArgs = z.infer<typeof ContextSourceAddArgs>;
 export const ContextSourceUpdateArgs = z.object({
   id: ContextSourceId,
   name: z.string().trim().min(1).max(120).optional(),
+  /** Another sign-in of the owner's (a reconnect); `null` takes it off. */
+  connection: z.string().min(1).max(200).nullable().optional(),
   schedule: SourceSchedule.optional(),
   rules: SourceRulesPatch.optional(),
   decide: SourceDecidePatch.optional(),
@@ -486,7 +509,18 @@ export const ListedFile = z.object({
   size: z.number().int().min(0).default(0),
   modified: Timestamp.optional(),
   hash: z.string().max(100).optional(),
+  /**
+   * The service's own id. In an incremental listing, a file under a new path with the id of one the source has is that
+   * file, renamed or moved. With no `hash` and no `modified` (a git tree's blob ids), a changed id means changed bytes.
+   */
   externalId: z.string().max(500).optional(),
+  /**
+   * An incremental listing's removal: the file (by `path`, else by `externalId` when no file has that path) went away
+   * at the source; a folder takes everything under it. Its other fields are ignored.
+   */
+  gone: z.boolean().optional(),
+  /** Who can see it at the source (a cloud kind's sharing). */
+  sharing: SourceSharing.optional(),
 });
 export type ListedFile = z.infer<typeof ListedFile>;
 

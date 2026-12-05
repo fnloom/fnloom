@@ -1,6 +1,7 @@
 /**
- * The Google Calendar system's contract (`shared/`): a per-person system. An admin sets the OAuth client once (its
- * config); then every person connects their own Google account on the "Calendar" page, picks the calendars to use,
+ * The Google Calendar system's contract (`shared/`): a per-person system. Every person connects their own Google
+ * account on the "Calendar" page (the hub signs them in: through fnloom Connect, or the hub's own Google client, so
+ * no admin needs a Google client of their own), picks the calendars to use,
  * and chooses which fns are on, which ask before acting, and who else may use the connection. Every fn acts as the
  * person whose connection the run carries.
  */
@@ -75,9 +76,9 @@ const declared = system('google-calendar', {
 })
   .with({
     config: g.obj({
-      clientId: g.field(g.text({ minLength: 1 }), { docs: 'The OAuth client id from Google Cloud (a "Web application" client).' }),
-      clientSecret: g.field(g.text({ minLength: 1 }), { docs: 'The OAuth client\'s secret.' }),
-      hubUrl: g.field(g.text({ minLength: 1 }), { docs: 'The hub\'s public address (https://hub.example.com). Add `<hub>/connect/callback` to the client\'s redirect URIs.' }),
+      clientId: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Only for calendars connected before the hub signed people in itself: the Google OAuth client id they were made with. New connections sign in through the hub (fnloom Connect, or the hub\'s own Google client, FNLOOM_OAUTH_GOOGLE_CLIENT_ID).' }),
+      clientSecret: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'That OAuth client\'s secret.' }),
+      hubUrl: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'No longer needed: the hub signs people in at its own address.' }),
     }),
     types: { Event },
     fns: {
@@ -171,15 +172,16 @@ export type ConnectionSettingsValue = Infer<typeof ConnectionSettings>;
 export type CalendarConfigValue = Infer<typeof declared.defs.config>;
 
 /**
- * The system's `connect` declaration (manifest `connect`): the "Calendar" page, OAuth through the hub's redirect, the
+ * The system's `connect` declaration (manifest `connect`): the "Calendar" page, a Google sign-in the hub makes, the
  * person's settings, and each fn's default switches: reading is on and acts without asking, creating and changing
  * ask first, deleting is off until the person turns it on.
  */
-export const CALENDAR_CONNECT: ConnectDecl = ConnectDecl.parse({
+const parsedConnect = ConnectDecl.parse({
   title: 'Calendar',
   description: 'Connect your Google Calendar so the chat can see your events and, as you allow, add and change them.',
   icon: 'calendar',
-  how: { flow: 'oauth' },
+  // the hub signs the person in to Google itself (fnloom Connect, or its own Google client) and hands each run a fresh token
+  how: { flow: 'provider', provider: 'google', scopes: ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events'] },
   settings: wireType(ConnectionSettings),
   fns: {
     list_events: { on: true, ask: false },
@@ -190,6 +192,9 @@ export const CALENDAR_CONNECT: ConnectDecl = ConnectDecl.parse({
     delete_event: { on: false, ask: true },
   } satisfies Record<CalendarFn, { on: boolean; ask: boolean }>,
 });
+if (parsedConnect.how.flow !== 'provider') throw new Error('google-calendar signs in through the hub');
+/** Typed as a sign-in the hub makes, so the implementation needs no connect code of its own. */
+export const CALENDAR_CONNECT = { ...parsedConnect, how: parsedConnect.how };
 
 /** The Google Calendar system's contract: its fns, and the per-person `connect` they act through. */
 export const googleCalendar = declared.with({ connect: CALENDAR_CONNECT });

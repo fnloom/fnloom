@@ -7,7 +7,7 @@
  */
 import type { Logger } from '@ayepi/log';
 import type { Peers } from '@ayepi/core';
-import { QualifiedName, type SystemLinkSpec } from '@fnloom/core';
+import { QualifiedName, type CapabilityName, type SystemLinkSpec } from '@fnloom/core';
 import type { HubSettings } from '../boot/env.ts';
 import type { EventBus } from '../bus.ts';
 import { StoreCatalog, type CatalogOptions } from '../catalog/catalog.ts';
@@ -101,6 +101,8 @@ export interface SystemsOptions {
   readonly runs?: () => MoveRuns | undefined;
   /** Where package zips and data exports are packed and unpacked (worker tasks, looked up when used); here when absent. */
   readonly zips?: () => ZipWork;
+  /** Whether this hub has a capability on: a system whose manifest needs one it hasn't (an edition's) is refused. Absent: every system. */
+  readonly has?: (capability: CapabilityName) => boolean;
 }
 
 /** The link URL systems connect to, from the hub's public URL. */
@@ -221,6 +223,7 @@ export function buildSystems(options: SystemsOptions) {
   });
   const handshake = new LinkHandshake({
     log, clock, catalog, links: connections, pairing, autoPairs, config, instances, tokens, resources, output, lifecycle, grants, bus, address, pairingLimits, gate, stores,
+    ...(options.has === undefined ? {} : { has: options.has }),
     limits: { maxFrame: settings.link.FNLOOM_MAX_FRAME, maxChunk: settings.link.FNLOOM_MAX_CHUNK, heartbeat: settings.link.FNLOOM_HEARTBEAT },
   });
 

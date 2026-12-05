@@ -4,10 +4,12 @@
  * which of its fns the chat may use and which ask you first, and, on a hub with more than one person, who else may
  * use it. Until an admin has configured the system the page says so. An instance-scoped system (build 9: MCP servers)
  * lists its instances instead, and a key-scoped one (the api system) its services, each connected to on its own card.
- * The hub's redirect back from the provider lands here, with `?problem=` when connecting failed.
+ * A system whose sign-in the hub makes itself (`flow: 'provider'`: Google, Microsoft, GitHub…) offers connecting through
+ * fnloom.com and, when the hub has its own app for that provider, through that app. The hub's redirect back from the
+ * provider lands here, with `?problem=` when connecting failed.
  */
 import { safeHref } from '@fnloom/sdk';
-import { SystemName, type ConnectionFnOption, type ConnectionView, type Json, type ShareRule } from '@fnloom/core';
+import { PROVIDER_LABELS, SystemName, type ConnectionFnOption, type ConnectionView, type Json, type ShareRule } from '@fnloom/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppPage from '../app/AppPage.vue';
@@ -44,6 +46,25 @@ const accountDetail = computed(() => (own.value === undefined ? '' : [own.value.
 /** The settings as pickers over the account's own values (its calendars), when it offered them. */
 const picks = computed(() => (page.value === undefined ? undefined : settingsPicks(page.value.decl.settings, own.value?.account?.choices)));
 const formFlow = computed(() => (page.value?.decl.how.flow === 'form' ? page.value.decl.how.form : undefined));
+/** A sign-in the hub makes itself, to a well-known provider. */
+const providerFlow = computed(() => (page.value?.decl.how.flow === 'provider' ? page.value.decl.how : undefined));
+/** The ways to sign in to that provider here (through fnloom.com until the hub says). */
+const ways = ref<{ readonly fnloom: boolean; readonly hub: boolean; readonly why?: string | undefined }>({ fnloom: true, hub: false });
+watch(providerFlow, async (flow) => {
+  if (flow !== undefined) { ways.value = await store.signInWays(flow.provider, flow.scopes); }
+}, { immediate: true });
+/** Neither way can sign in to the provider on this hub now (fnloom.com off or not offering it, and no own app): it needs setting up. */
+const needsSetup = computed(() => providerFlow.value !== undefined && !ways.value.fnloom && !ways.value.hub);
+/** The connect buttons for a provider sign-in: through fnloom.com, and the hub's own app when it has one (each named only when both are offered). */
+const providerButtons = computed(() => {
+  const flow = providerFlow.value;
+  if (flow === undefined) { return []; }
+  const both = ways.value.fnloom && ways.value.hub;
+  const buttons: Array<{ readonly via: 'fnloom' | 'hub' | undefined; readonly label: string; readonly testid: string }> = [];
+  if (ways.value.fnloom || !ways.value.hub) { buttons.push({ via: both ? 'fnloom' : undefined, label: 'Connect through fnloom.com', testid: 'connect-fnloom' }); }
+  if (ways.value.hub) { buttons.push({ via: both ? 'hub' : undefined, label: `Use this hub’s ${PROVIDER_LABELS[flow.provider]} app`, testid: 'connect-hub' }); }
+  return buttons;
+});
 
 /** What each fn does and who shared a connection, read from the pickers once the page knows them. */
 const hints = ref<Readonly<Record<string, string>>>({});
@@ -64,9 +85,9 @@ onMounted(() => {
   void chat.access.load();
 });
 
-async function connect(form?: Json, card?: InstanceCard): Promise<void> {
+async function connect(form?: Json, card?: InstanceCard, via?: 'fnloom' | 'hub'): Promise<void> {
   if (system.value === undefined) { return; }
-  const started = await store.connect(system.value, form, card?.target);
+  const started = await store.connect(system.value, form, card?.target, { via });
   if (!started.ok) { return; }
   if ('url' in started.value) {
     // never a `javascript:` or `data:` address a system or its sign-in server sent
@@ -112,6 +133,13 @@ const share = computed({
         Connecting didn't work: {{ problem }}
         <template #actions><UiButton size="sm" variant="ghost" @click="problem = ''">Dismiss</UiButton></template>
       </UiBanner>
+      <UiBanner v-if="needsSetup && providerFlow !== undefined" tone="warn" data-testid="connect-needs-setup">
+        {{ page.decl.title }} needs setting up before anyone can connect: {{ ways.why ?? `this hub can’t sign in to ${PROVIDER_LABELS[providerFlow.provider]} yet.` }}
+        An admin can add this hub’s own {{ PROVIDER_LABELS[providerFlow.provider] }} app in Settings › Hub › Sign-in apps.
+        <template v-if="isAdmin" #actions>
+          <UiButton size="sm" data-testid="connect-sign-in-apps" @click="router.push(links.settings('hub'))">Set it up</UiButton>
+        </template>
+      </UiBanner>
       <UiBanner v-if="!page.ready" tone="warn" data-testid="connect-not-ready">
         An admin hasn't set up {{ page.decl.title }} yet. Once they add its sign-in details, you can connect here.
         <template v-if="isAdmin" #actions>
@@ -147,8 +175,16 @@ const share = computed({
             </template>
           </div>
           <div class="actions">
+            <template v-if="providerFlow !== undefined && !connected && !needsSetup">
+              <UiButton
+                v-for="(button, i) in providerButtons" :key="button.testid" :variant="i === 0 ? 'primary' : 'secondary'" icon="link" :disabled="!page.ready" :loading="store.saving.busy.value"
+                :data-testid="button.testid" @click="connect(undefined, undefined, button.via)"
+              >
+                {{ own === undefined ? button.label : button.via === 'hub' ? `Reconnect with this hub’s ${PROVIDER_LABELS[providerFlow.provider]} app` : 'Reconnect through fnloom.com' }}
+              </UiButton>
+            </template>
             <UiButton
-              v-if="formFlow === undefined && !connected" variant="primary" icon="link" :disabled="!page.ready" :loading="store.saving.busy.value"
+              v-else-if="formFlow === undefined && !connected" variant="primary" icon="link" :disabled="!page.ready" :loading="store.saving.busy.value"
               data-testid="connect-start" @click="connect()"
             >
               {{ own === undefined ? 'Connect' : 'Reconnect' }}
@@ -157,6 +193,7 @@ const share = computed({
           </div>
         </div>
         <p v-if="own?.problem" class="problem">{{ own.problem }}</p>
+        <p v-if="providerFlow !== undefined && !connected" class="note" data-testid="connect-sealed">Through fnloom.com, the sign-in is passed to this hub sealed, so only this hub can read it; fnloom.com keeps nothing.</p>
         <GinForm
           v-if="formFlow !== undefined && !connected && page.ready" :type="formFlow" submit-label="Connect" :busy="store.saving.busy.value" :cancellable="false" label="Sign-in"
           @submit="connect($event)"
@@ -201,6 +238,7 @@ const share = computed({
 .detail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text-dim); font-size: var(--text-sm); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .problem { margin: var(--space-2) 0 0; color: var(--danger); font-size: var(--text-sm); }
+.note { margin: var(--space-2) 0 0; color: var(--text-dim); font-size: var(--text-sm); }
 .shared { margin: var(--space-3) 0 0; padding: var(--space-2) 0 0; list-style: none; border-top: 1px solid var(--border); display: grid; gap: var(--space-1); color: var(--text-dim); font-size: var(--text-sm); }
 .instances { display: grid; margin: 0; padding: 0; list-style: none; }
 .instances > li + li { border-top: 1px solid var(--border); }

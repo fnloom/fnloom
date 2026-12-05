@@ -307,7 +307,7 @@ niche: "developer"
   ```text
   (obj{system: text, keepStore?: bool}) => obj{fnsUnavailable: num{whole=true}}
   ```
-- `hub/install_system`: Install a system from a folder, a package or a git repository, and start it. Tags: `admin`.
+- `hub/install_system`: Install a system from a folder, a package, a git repository, or one an installed extension package carries (by name: { carried }), and start it. Tags: `admin`.
 
   ```text
   (obj{ source, config?, autoStart?, store? … }) => obj{name: text}

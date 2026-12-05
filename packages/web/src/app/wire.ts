@@ -112,7 +112,7 @@ export function createStores(win: Window): Stores {
     resources,
     context: new ContextStore({ api: api.context, events: api.contextEvents }),
     contextInsight: new ContextInsightStore({ api: api.insight, events: api.traceEvents }),
-    sources: new SourcesStore({ api: api.sources, events: api.sourceEvents, sender: new XhrFileSender() }),
+    sources: new SourcesStore({ api: api.sources, events: api.sourceEvents, sender: new XhrFileSender(), signIn: api.chat }),
     fns: new FnInfoStore(api.fns, api.userEvents),
     fnNotices: new FnNotices(api.fns),
     modelNames: new ModelNamesStore(api.fns),

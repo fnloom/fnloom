@@ -16,6 +16,7 @@ import { calendarEnv } from './env.ts';
 import { FAKE_ACCOUNT, FakeGoogleApi } from './fake.ts';
 import { FetchGoogleApi, GoogleProblem, type GoogleEndpoints } from './google.ts';
 import { createCalendarImpl } from './impl.ts';
+import { CalendarConnector } from './connector.ts';
 
 const packageManifest = SystemPackageManifest.parse(JSON.parse(readFileSync(new URL('../system.json', import.meta.url), 'utf8')));
 const CONFIG = { clientId: 'client-1', clientSecret: 'shh', hubUrl: 'https://hub.example' };
@@ -36,12 +37,16 @@ describe('google-calendar over the link', () => {
   /** Run a fn as the hub does: with the person's connection, when there is one. */
   const run = (fn: QualifiedName, args: Json) => hub.run(fn, args, connection === undefined ? {} : { connection });
 
-  /** Connect the fake account the way the hub's flow does, and keep the connection runs act as. */
+  /**
+   * A connection made before the hub signed people in itself (the system's own flow with the admin's client, still in
+   * its config): the system refreshes its tokens and hands them back.
+   */
   async function connect(settings: Json = {}): Promise<RunConnection> {
     const id = mintId('connection');
-    const started = await hub.connectStart({ connection: id, owner: TEST_USER.id, redirect: REDIRECT, state: 'signed-state' });
+    const connector = new CalendarConnector(google, () => NOW);
+    const started = connector.start(CONFIG, { connection: id, owner: TEST_USER.id, redirect: REDIRECT, state: 'signed-state' });
     expect(new URL(started.url).searchParams.get('state')).toBe('signed-state');
-    const result = await hub.connectFinish({ connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { params: { code: 'good-code', state: 'signed-state' } } });
+    const result = await connector.finish(CONFIG, { connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { params: { code: 'good-code', state: 'signed-state' } } });
     if (!('credentials' in result)) { throw new Error(result.problem); }
     expect(result.account).toEqual({
       label: FAKE_ACCOUNT.email, detail: FAKE_ACCOUNT.name,
@@ -133,18 +138,38 @@ describe('google-calendar over the link', () => {
 
   it('says what went wrong connecting, and revokes on disconnect', async () => {
     const id = mintId('connection');
-    const ask = (params: Record<string, string>) => hub.connectFinish({ connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { params } });
+    const connector = new CalendarConnector(google, () => NOW);
+    const ask = (params: Record<string, string>) => connector.finish(CONFIG, { connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { params } });
     expect(await ask({ error: 'access_denied' })).toEqual({ problem: 'You didn\'t allow access to your calendar.' });
     expect(await ask({})).toHaveProperty('problem');
     expect(await ask({ code: 'bad' })).toEqual({ problem: 'Bad code.' });
     google.grantRefresh = false;
     expect(await ask({ code: 'good-code' })).toHaveProperty('problem');
-    expect(await hub.connectFinish({ connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { form: {} } })).toHaveProperty('problem');
+    expect(await connector.finish(CONFIG, { connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { form: {} } })).toHaveProperty('problem');
     google.grantRefresh = true;
     const connected = await connect();
-    await hub.disconnect({ id: connected.id, owner: connected.owner, credentials: connected.credentials });
+    expect(await connector.disconnect(connected)).toBe(true);
     expect(google.refreshTokens.size).toBe(0);
-    await expect(hub.disconnect({ id: connected.id, owner: connected.owner, credentials: null })).resolves.toBeUndefined();
+    expect(await connector.disconnect({ credentials: null })).toBe(false);
+  });
+
+  it('signs in through the hub: runs use the fresh token the hub hands over, and never refresh it themselves', async () => {
+    expect(hub.manifests[0]?.connect?.how).toEqual({ flow: 'provider', provider: 'google', scopes: CALENDAR_CONNECT.how.scopes });
+    const tokens = await google.exchange(CONFIG, 'good-code');
+    const token = { token: tokens.access_token, provider: 'google' as const, account: FAKE_ACCOUNT.email, expiresAt: NOW + 3_600_000 };
+    // the hub asks for the account right after the sign-in: its calendars fill the settings pickers again
+    expect(await hub.connectAccount({ connection: mintId('connection'), owner: TEST_USER.id, token })).toMatchObject({
+      label: FAKE_ACCOUNT.email, choices: { calendars: [{ value: 'primary' }, { value: 'work' }], defaultCalendar: [{ value: 'primary' }, { value: 'work' }] },
+    });
+    connection = { id: mintId('connection'), owner: TEST_USER.id, credentials: token, settings: {} };
+    expect(await run('google-calendar/list_events', {})).toMatchObject({ status: 'done' });
+    // a refused token is the hub's to refresh: the run asks the person to reconnect, and nothing is handed back
+    google.expire(tokens.access_token);
+    expect(await run('google-calendar/list_events', {})).toMatchObject({ status: 'failed', error: { code: 'reconnect' } });
+    expect(hub.connectionUpdates).toHaveLength(0);
+    // a token for another provider is no Google token
+    connection = { ...connection, credentials: { token: 'x', provider: 'github' } };
+    expect(await run('google-calendar/list_events', {})).toMatchObject({ status: 'failed', error: { code: 'reconnect' } });
   });
 });
 

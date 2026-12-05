@@ -6,7 +6,8 @@
  * in each source's group.
  */
 import { plugin } from '@ayepi/plugin';
-import { contextSourcesSlice } from '@fnloom/core';
+import { reject } from '@ayepi/core';
+import { CONNECTION_NEEDED, ConnectionNeeded, contextSourcesSlice, type ProviderToken } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import type { Asking } from '../../resources/index.ts';
 import type { FullHandlers } from './access.ts';
@@ -20,6 +21,24 @@ export function contextSourcesPlugin(hub: HubServices, auth: ReturnType<typeof a
       const { sources } = hub.resources;
       return {
         sourceKinds: () => Promise.resolve(sources.kindsList()),
+        sourceChoices: async ({ data, user }) => {
+          const systems = sources.kinds.systems;
+          if (systems === undefined || sources.kinds.get(data.kind)?.system === undefined) throw reject(404, 'NOT_FOUND', `no system offers ${data.kind} sources on this hub`);
+          // the person's own sign-in only: a connection that isn't theirs is refused as gone
+          let connection: ProviderToken | undefined;
+          try {
+            connection = data.connection === undefined ? undefined : await hub.connections.providerToken(data.connection, user.id);
+          } catch (error) {
+            if (error instanceof ConnectionNeeded) throw reject(409, CONNECTION_NEEDED, error.message);
+            throw error;
+          }
+          try {
+            return await systems.choices(data.kind, data.field, data.location, connection, data.parent);
+          } catch (error) {
+            if (error instanceof ConnectionNeeded) throw reject(409, CONNECTION_NEEDED, error.message);
+            throw error;
+          }
+        },
         contextSources: ({ data, user }) => sources.list(data, as(user)),
         contextSource: ({ data, user }) => sources.get(data.id, as(user)),
         addContextSource: ({ data, user }) => sources.add(data, as(user)),

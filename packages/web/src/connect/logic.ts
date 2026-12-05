@@ -135,7 +135,7 @@ export interface InstanceCard {
   readonly own: ConnectionView | undefined;
   /** Connections to it others shared with the person (a shared sign-in an admin made). */
   readonly shared: readonly ConnectionView[];
-  /** What connecting asks for: a sign-in in the browser, a form, or nothing (its calls need no connection). */
+  /** What connecting asks for: a sign-in in the browser (the system's own, or one the hub makes), a form, or nothing (its calls need no connection). */
   readonly flow: 'oauth' | 'form' | 'none';
   /** Whether the person may connect it: anyone for their own; only an admin for a sign-in shared with everyone. */
   readonly mayConnect: boolean;
@@ -163,7 +163,8 @@ export function instanceCards(page: ConnectPage, me: ActorId | undefined, isAdmi
   ];
   return targets.map((entry) => {
     const mine = newest.filter((c) => isTo(c, entry.target));
-    const flow: InstanceCard['flow'] = entry.connect.flow?.flow ?? 'none';
+    const how = entry.connect.flow?.flow;
+    const flow: InstanceCard['flow'] = how === undefined ? 'none' : how === 'provider' ? 'oauth' : how;
     return {
       ...entry,
       own: mine.find((c) => c.owner === me),

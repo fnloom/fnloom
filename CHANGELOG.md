@@ -7,6 +7,17 @@ same version.
 
 - **GitHub sources.** "Add a source" lists GitHub on its own, next to GitLab and SharePoint, coming with fnloom
   Enterprise.
+- **Outlook calendars.** A new outlook-calendar system does for Outlook (Microsoft 365, Exchange Online and
+  Outlook.com) what google-calendar does for Google: each person connects their own Microsoft account on the Outlook
+  Calendar page and picks which calendars the chat reads, where new events go, which fns are on and which ask first.
+  The chat can list, search, read, add, change and delete events, sees each occurrence of a repeating event (and can
+  change one occurrence or the whole series), and reads times in the person's own time zone.
+- **Sign-ins without your own OAuth app (fnloom Connect).** Google Calendar, Outlook Calendar and the cloud context
+  sources sign people in through fnloom.com by default, so a hub on your own computer needs no public address and no
+  app of its own. fnloom.com seals the tokens so only your hub can read them and keeps nothing. An admin can use the
+  hub's own app per provider instead (Settings › Sign-in apps); `FNLOOM_CONNECT_SERVICE=off` turns fnloom.com off.
+- **Systems can offer context sources.** A system declares the kinds of source it brings (`sources` in its contract)
+  and the hub lists, reads and watches them like built-in kinds.
 
 ## 0.9.1 (2026-12-05)
 

@@ -3,7 +3,7 @@
  * call can use the refs declared before it. The implementation's type (`SystemImpl`) is computed from the contract,
  * so everything declared must be implemented and nothing undeclared can be.
  */
-import { ApiGroupDecl, ConfigComponentDecl, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type StopReason, VaultNeed, type VaultNeedInput } from '@fnloom/core';
+import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type StopReason, VaultNeed, type VaultNeedInput } from '@fnloom/core';
 import type { AnyOwn, Own, SystemCtx } from './ctx.ts';
 import type {
   ActionDef, ActionImpl, AnyContextDef, AnyTypeDef, AttachmentDef, ContextDef, ContextImpl, HookDef, HookImpl,
@@ -19,6 +19,7 @@ import {
 import { entriesOf, mapValues, type Simplify } from './util.ts';
 import type { ResourceProvider } from './resources.ts';
 import type { ProviderDef, ProviderImpl } from './providers.ts';
+import type { SourceImpl } from './sources.ts';
 import type { StoreDb, SystemStore } from './store.ts';
 
 /** Everything a contract can hold, by section. */
@@ -43,6 +44,11 @@ export interface ContractShape {
    */
   connect: ConnectDecl | undefined;
   /**
+   * Kinds of context source it offers (manifest `sources`), by kind (`google-drive`, `github`). The implementation then
+   * serves each one's listing and reads (`sources`, a `SourceImpl` per kind).
+   */
+  sources: { readonly [K in SourceKind]?: SourceKindDecl };
+  /**
    * The system's own SQL store (`store()`), or `undefined` for a system that keeps nothing of its own. Its code sees it
    * as `ctx.store`, typed by the table interface given to `implement<Db>`.
    */
@@ -53,8 +59,8 @@ export interface ContractShape {
   pages: Record<string, SystemPageDecl>;
 }
 
-/** The sections of a contract that add named declarations (all but `config`, `connect`, `store`, `system` and `pages`). */
-export type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'store' | 'system' | 'pages'>;
+/** The sections of a contract that add named declarations (all but `config`, `connect`, `sources`, `store`, `system` and `pages`). */
+export type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'sources' | 'store' | 'system' | 'pages'>;
 
 /** The contract sections, in the order the manifest lists them. */
 export const CONTRACT_SECTIONS = ['types', 'settings', 'attachments', 'kinds', 'fns', 'context', 'hooks', 'mentions', 'sectioners', 'actions', 'providers'] as const satisfies readonly ContractSection[];
@@ -64,6 +70,7 @@ export interface EmptyContract<N extends string = string, S extends string = nev
   config: GinType<{}>;
   types: {}; settings: {}; attachments: {}; kinds: {}; fns: {}; context: {}; hooks: {}; mentions: {}; sectioners: {}; actions: {}; providers: {};
   connect: undefined;
+  sources: {};
   store: undefined;
   system: N;
   pages: { [K in S]: SystemPageDecl };
@@ -80,6 +87,8 @@ export type Merge<C extends ContractShape, P extends Partial<ContractShape>> = {
       ? (P extends { connect: infer X extends ConnectDecl } ? X : C['connect'])
       : K extends 'store'
         ? (P extends { store: infer X extends StoreDecl } ? X : C['store'])
+        : K extends 'sources'
+          ? (P extends { sources: infer X extends ContractShape['sources'] } ? ([keyof C['sources']] extends [never] ? X : { readonly [Q in keyof C['sources'] | keyof X]: SourceKindDecl }) : C['sources'])
         : K extends 'system' | 'pages'
           ? C[K]
           : Simplify<C[K] & (K extends keyof P ? NonNullable<P[K]> : {})>;
@@ -148,6 +157,8 @@ export interface SystemContract<N extends string, C extends ContractShape> exten
   readonly pages: readonly SystemPageDecl[];
   /** Its API groups, each described once; a fn names its group with `fn({ group })`. */
   readonly groups: readonly ApiGroupDecl[];
+  /** A capability the hub must have on to install or turn it on (an edition's); `undefined`: every hub. */
+  readonly capability: CapabilityName | undefined;
   /** The declarations themselves. */
   readonly defs: C;
   /** Add declarations: any sections, given directly or built from the refs so far. */
@@ -237,10 +248,27 @@ export interface SystemInfo<S extends string = string> {
    * with `fn({ group })`; a fn with none is in the general group. Every group a fn names must be declared here.
    */
   groups?: ApiGroupDecl[];
+  /**
+   * A capability the hub must have on to install or turn this system on (an edition's: `context.sources` for Pro,
+   * `context.sources-company` for Enterprise). Without it the hub refuses the system and shows it as locked.
+   */
+  capability?: string;
 }
 
 /** The parts of a contract that are not declaration sections. */
-type ContractExtras = Pick<SystemContract<string, ContractShape>, 'description' | 'about' | 'registries' | 'contributes' | 'configSecrets' | 'vault' | 'grants' | 'configComponent' | 'pages' | 'groups'>;
+type ContractExtras = Pick<SystemContract<string, ContractShape>, 'description' | 'about' | 'registries' | 'contributes' | 'configSecrets' | 'vault' | 'grants' | 'configComponent' | 'pages' | 'groups' | 'capability'>;
+
+/** A contract's source kinds with more added; a kind declared twice is refused. */
+function mergedSources(system: string, had: ContractShape['sources'], added: Partial<Record<SourceKind, SourceKindDecl>> | undefined): ContractShape['sources'] {
+  if (added === undefined) return had;
+  const out: Partial<Record<SourceKind, SourceKindDecl>> = { ...had };
+  for (const [kind, decl] of Object.entries(added)) {
+    const key = kind as SourceKind; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a key of a Partial<Record<SourceKind, …>>
+    if (out[key] !== undefined) { throw new Error(`system ${system}: source kind ${kind} is declared twice`); }
+    out[key] = SourceKindDecl.parse(decl);
+  }
+  return out;
+}
 
 /** The ref of a named type: a gin extension registered in `g` under its qualified name, carrying display and methods. */
 function typeRef(system: string, local: string, def: AnyTypeDef): TypeRef<QualifiedName, unknown, Methods> {
@@ -342,7 +370,8 @@ function assemble<N extends string, C extends ContractShape>(name: N, extras: Co
       const connect = added.connect === undefined ? defs.connect : ConnectDecl.parse(added.connect);
       if (added.store !== undefined && defs.store !== undefined) { throw new Error(`system ${name}: store is declared twice`); }
       const store = added.store === undefined ? defs.store : StoreDecl.parse(added.store);
-      const merged = { config: added.config ?? defs.config, connect, store, system: defs.system, pages: defs.pages } as Record<string, unknown>; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- filled per section just below
+      const sources = mergedSources(name, defs.sources, added.sources);
+      const merged = { config: added.config ?? defs.config, connect, sources, store, system: defs.system, pages: defs.pages } as Record<string, unknown>; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- filled per section just below
       const mergedRefs: AnyRefs = EMPTY_SECTIONS();
       for (const section of CONTRACT_SECTIONS) {
         merged[section] = { ...defs[section], ...added[section] };
@@ -401,10 +430,11 @@ export function system<const N extends string, const S extends string = never>(n
     configComponent: info.configComponent === undefined ? undefined : ConfigComponentDecl.parse(info.configComponent),
     pages: checkedPages(name, (info.pages ?? []).map((page) => SystemPageDecl.parse(page))),
     groups: (info.groups ?? []).map((group) => ApiGroupDecl.parse(group)),
+    capability: info.capability === undefined ? undefined : CapabilityName.parse(info.capability),
   };
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the pages were checked just above; keyed by their segments, they are exactly S's
   const pages = Object.fromEntries(extras.pages.map((page) => [page.segment, page])) as EmptyContract<N, S>['pages'];
-  const defs: EmptyContract<N, S> = { config: g.obj({}), connect: undefined, store: undefined, system: name, pages, ...EMPTY_SECTIONS() };
+  const defs: EmptyContract<N, S> = { config: g.obj({}), connect: undefined, sources: {}, store: undefined, system: name, pages, ...EMPTY_SECTIONS() };
   return assemble(name, extras, defs, EMPTY_SECTIONS());
 }
 
@@ -461,7 +491,8 @@ export type SystemImpl<C extends ContractShape, Db extends StoreDb = StoreDb> =
   Needs<'sectioners', { readonly [K in keyof C['sectioners']]: SectionerImpl }> &
   Needs<'actions', { readonly [K in keyof C['actions']]: C['actions'][K] extends ActionDef<infer I, infer R, infer St> ? ActionImpl<I, R, St, ConfigOf<C>, OwnOf<C, Db>> : never }> &
   Needs<'providers', { readonly [K in keyof C['providers']]: ProviderImpl<ConfigOf<C>, OwnOf<C, Db>> }> &
-  (C['connect'] extends ConnectDecl ? { readonly connect: ConnectImpl<ConfigOf<C>, OwnOf<C, Db>> } : { readonly connect?: never }) &
+  (C['connect'] extends ConnectDecl ? (C['connect']['how'] extends { flow: 'provider' } ? { readonly connect?: ProviderConnectImpl<ConfigOf<C>, OwnOf<C, Db>> } : { readonly connect: ConnectImpl<ConfigOf<C>, OwnOf<C, Db>> }) : { readonly connect?: never }) &
+  Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, OwnOf<C, Db>> }> &
   {
     /** Resources this system serves. */
     readonly resources?: ResourceProvider;
@@ -480,7 +511,15 @@ export interface ConnectImpl<Cfg, O extends AnyOwn = Own> {
   start(request: ConnectStart, ctx: SystemCtx<Cfg, O>): Promise<{ url: string }> | { url: string };
   finish(request: ConnectFinish, ctx: SystemCtx<Cfg, O>): Promise<ConnectResult>;
   disconnect(connection: Pick<RunConnection, 'id' | 'owner' | 'credentials'>, ctx: SystemCtx<Cfg, O>): Promise<void>;
+  /**
+   * A system that signs in through the hub (`flow: 'provider'`): the account as its page shows it, with the values
+   * its settings pickers offer, read with the fresh token the hub just got (`request.token`). Optional.
+   */
+  account?(request: ConnectAccountRequest, ctx: SystemCtx<Cfg, O>): Promise<ConnectionAccount>;
 }
+
+/** A provider-flow system's connect part: only `account` (the hub signs people in and keeps the tokens). */
+export type ProviderConnectImpl<Cfg, O extends AnyOwn = Own> = Required<Pick<ConnectImpl<Cfg, O>, 'account'>>;
 
 /** Re-export for authors who write `FnTypes` by hand. */
 export type { FnTypes };

@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/admin.ts."
 question: "Which core types does packages/core/src/admin.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/admin.ts."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-05"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.api-index-ts"
 suggest: "none"
@@ -28,7 +28,7 @@ capability names. Only the models the system may use are listed; the hub still c
 ```ts
 type HubModelInfo = {
   id: string;
-  provider: `${string}/${string}` | "openai" | "anthropic" | "google" | "openrouter" | "replicate" | "ollama" | "aws";
+  provider: `${string}/${string}` | "google" | "openai" | "anthropic" | "openrouter" | "replicate" | "ollama" | "aws";
   name: string;
   capabilities: string[];
   tier: "flagship" | "efficient" | "legacy" | "experimental";

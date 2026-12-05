@@ -17,7 +17,7 @@ import { reject as refuse, spec, type HandlerFor, type ImplFor, type WsConn } fr
 import type { Logger } from '@ayepi/log';
 import { telemetry } from '@ayepi/otel/server';
 import { plugin } from '@ayepi/plugin';
-import { agreedProtocol, hubLinkSpec, LINK_PROTOCOLS, linkSession, protocolText, linkTel, type AutoPairGrant, type Hello, type InstanceRef, type LinkLimits, type LinkSession, type Welcome } from '@fnloom/core';
+import { agreedProtocol, hubLinkSpec, LINK_PROTOCOLS, linkSession, protocolText, linkTel, type AutoPairGrant, type CapabilityName, type Hello, type InstanceRef, type LinkLimits, type LinkSession, type Welcome } from '@fnloom/core';
 import type { Catalog } from '../catalog/index.ts';
 import { messageOf } from '../catalog/scope.ts';
 import type { StoreConfigService } from './config.ts';
@@ -81,6 +81,8 @@ export interface LinkHandlerOptions {
   readonly gate?: Pick<LinkGate, 'helloed' | 'linked'>;
   /** Where each instance's store lives, told in its welcome. */
   readonly stores?: Pick<SystemStores, 'welcome'>;
+  /** Whether this hub has a capability on; a manifest that needs one it hasn't (`Manifest.capability`) is refused. */
+  readonly has?: (capability: CapabilityName) => boolean;
 }
 
 
@@ -137,6 +139,11 @@ export class LinkHandshake {
       },
       manifest: async ({ data, link }) => {
         if (data.name !== link.system) { throw refuse(403, 'WRONG_SYSTEM', `this link is ${link.system}, not ${data.name}`); }
+        // a system of an edition this hub doesn't have (Pro, Enterprise) isn't taken in: its kinds and pages stay locked
+        if (data.capability !== undefined && this.#options.has?.(data.capability) === false) {
+          this.#options.log.warn('link.system.locked', { system: link.system, capability: data.capability });
+          throw refuse(403, 'EDITION_NEEDED', `${data.name} needs ${data.capability}, which this hub's edition doesn't include. Add the license that turns it on in Settings › License.`);
+        }
         const report = await this.#imported(link, () => catalog.importManifest(data, link.instance));
         await this.#contractChanged(link, report.refused.length === 0 ? data.hash : '', { description: data.description, about: data.about, version: data.version });
         if (data.resources) { await resources.refresh(link.system, link.instance); }

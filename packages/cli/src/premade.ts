@@ -20,7 +20,7 @@
 export interface Premade {
   /** When `harness start` runs it: `'always'`, or the settings it needs (it runs once they are all set). */
   readonly start?: 'always' | { readonly when: readonly string[] };
-  /** The stack's process name, when it differs from the system's (`calendar` for google-calendar). */
+  /** The stack's process name, when it differs from the system's (`calendar` for google-calendar, `outlook` for outlook-calendar). */
   readonly component?: string;
   /** Shipped as a package zip whose npm dependencies are installed with it, not in the base package. */
   readonly package?: true;
@@ -37,7 +37,9 @@ export const PREMADE: Readonly<Record<string, Premade>> = {
   code: { start: 'always' },
   schedule: { start: 'always' },
   api: { start: 'always' },
-  'google-calendar': { start: { when: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'] }, component: 'calendar' },
+  // people sign in through fnloom Connect (or the hub's own app), so the calendars need no settings to run
+  'google-calendar': { start: 'always', component: 'calendar' },
+  'outlook-calendar': { start: 'always', component: 'outlook' },
   embedder: { start: { when: ['FNLOOM_EMBEDDER_URL'] } },
   // added from the UI when an admin sets up local search (Admin › Models › Search meaning), or installed by name
   ollama: {},
@@ -60,7 +62,7 @@ export function packagedSystems(): string[] {
   return Object.entries(PREMADE).filter(([, premade]) => premade.package === true).map(([name]) => name);
 }
 
-/** The stack process a premade system runs as (`calendar`, `web-system`, else its own name). */
+/** The stack process a premade system runs as (`calendar`, `outlook`, `web-system`, else its own name). */
 export function componentOf(name: string): string {
   return PREMADE[name]?.component ?? name;
 }

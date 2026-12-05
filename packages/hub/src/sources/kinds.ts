@@ -8,8 +8,10 @@
  */
 import JSZip from 'jszip';
 import {
-  detectMime, normalSourcePath, type CapabilityName, type ContentRef, type ContextSourceRecord, type ListedFile, type SourceFileRecord, type SourceKind, type SourceKindInfo,
+  detectMime, normalSourcePath, type CapabilityName, type ContentRef, type ContextSourceRecord, type ListedFile, type ProviderConnect, type SourceFileRecord, type SourceKind, type SourceKindInfo,
+  type SourceLocationField, type SourceScheduleMode, type SystemName,
 } from '@fnloom/core';
+import type { SystemSourceKinds } from './system-kinds.ts';
 
 /** One page of a hub-listed source's files, and the change token to start from next time (cloud kinds). */
 export interface SourceListingPage {
@@ -54,9 +56,17 @@ export interface SourceKindDriver {
   readonly label: string;
   readonly about: string;
   readonly listing: 'client' | 'hub';
-  readonly schedules: ReadonlyArray<'manual' | 'periodic' | 'live'>;
+  readonly schedules: readonly SourceScheduleMode[];
   /** A capability the hub must have on for this kind (an edition's); none: every hub. */
   readonly capability?: CapabilityName;
+  /** The system that offers it (manifest `sources`); absent: built in or an extension's. */
+  readonly system?: SystemName;
+  /** Its own icon in the picker. */
+  readonly icon?: string;
+  /** How its sources sign in (the wizard's Connect step: the provider and scopes, and whether a pasted token will do). */
+  readonly connect?: ProviderConnect;
+  /** What the wizard asks for, in order (each goes in the source's `location`). */
+  readonly location?: readonly SourceLocationField[];
   /** Open the source for a sync (hub-listed kinds). */
   open?(source: ContextSourceRecord, input: SourceOpenInput, signal: AbortSignal): Promise<SourceSession>;
   /** Live sync: watch the service's change feed and call `changed` on a change; returns the stop. */
@@ -186,6 +196,7 @@ export const LOCAL_FOLDER_KIND: SourceKindDriver = {
 export class SourceKinds {
   readonly #drivers = new Map<SourceKind, SourceKindDriver>();
   readonly #has: (capability: CapabilityName) => boolean;
+  #systems: SystemSourceKinds | undefined;
 
   constructor(has: (capability: CapabilityName) => boolean = () => true, drivers: readonly SourceKindDriver[] = [ZIP_KIND, FILES_KIND, LOCAL_FOLDER_KIND]) {
     this.#has = has;
@@ -197,9 +208,24 @@ export class SourceKinds {
     this.#drivers.set(driver.kind, driver);
   }
 
+  /** The kinds systems offer (manifest `sources`): used for a kind no built-in or extension driver has. */
+  useSystems(systems: SystemSourceKinds): void {
+    this.#systems = systems;
+  }
+
+  /** The kinds systems offer, when set. */
+  get systems(): SystemSourceKinds | undefined {
+    return this.#systems;
+  }
+
+  /** A kind's driver, whether or not this hub can use it now: an extension's or built-in one first, else a system's. */
+  #driver(kind: SourceKind): SourceKindDriver | undefined {
+    return this.#drivers.get(kind) ?? this.#systems?.driver(kind);
+  }
+
   /** A kind's driver when this hub can use it now. */
   get(kind: SourceKind): SourceKindDriver | undefined {
-    const driver = this.#drivers.get(kind);
+    const driver = this.#driver(kind);
     if (driver === undefined || (driver.capability !== undefined && !this.#has(driver.capability))) return undefined;
     return driver;
   }
@@ -207,7 +233,7 @@ export class SourceKinds {
   /** Every kind as the picker shows it, in build order. */
   list(order: readonly SourceKind[]): SourceKindInfo[] {
     return order.map((kind): SourceKindInfo => {
-      const driver = this.#drivers.get(kind);
+      const driver = this.#driver(kind);
       if (driver === undefined) {
         const later = LATER[kind];
         return { kind, label: later?.label ?? kind, about: later?.about ?? '', listing: 'hub', schedules: ['manual', 'periodic', 'live'], available: false, unavailable: later?.why ?? 'Not on this hub.' };
@@ -216,6 +242,10 @@ export class SourceKinds {
       return {
         kind, label: driver.label, about: driver.about, listing: driver.listing, schedules: [...driver.schedules], available: on,
         ...(on ? {} : { unavailable: 'This hub\'s edition doesn\'t include it.' }),
+        ...(driver.system === undefined ? {} : { system: driver.system }),
+        ...(driver.icon === undefined ? {} : { icon: driver.icon }),
+        ...(driver.connect === undefined ? {} : { connect: driver.connect }),
+        ...(driver.location === undefined ? {} : { location: [...driver.location] }),
       };
     });
   }

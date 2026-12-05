@@ -24,12 +24,16 @@ export function calendarConnection(owner = 'act_me', change: Partial<ConnectionV
   };
 }
 
-/** Fake `connectPages`, `connect`, `updateConnection` and `disconnect`, over one page. */
+/** Fake `connectPages`, `connect`, `updateConnection` and `disconnect`, over one page (and the source sign-in callers, answering nothing much). */
 export function fakeConnectionsApi(page: Partial<ConnectPage> = {}) {
   let held: ConnectPage = { system: SystemName.parse('calendar'), decl: CALENDAR_DECL, ready: true, connections: [], ...page };
   return {
     connectPages: fakeCaller<'connectPages'>(() => Promise.resolve([held])),
     connect: fakeCaller<'connect'>(() => Promise.resolve({ url: 'https://accounts.example.com/sign-in' })),
+    connectSource: fakeCaller<'connectSource'>(() => Promise.resolve({ url: 'https://accounts.example.com/sign-in' })),
+    connectToken: fakeCaller<'connectToken'>(() => Promise.reject(new Error('no tokens here'))),
+    signInWays: fakeCaller<'signInWays'>(() => Promise.resolve({ fnloom: true, hub: false })),
+    sourceConnections: fakeCaller<'sourceConnections'>(() => Promise.resolve([])),
     updateConnection: fakeCaller<'updateConnection'>(({ connection, settings, fns, share }) => {
       const found = held.connections.find((c) => c.id === connection);
       if (found === undefined) { return Promise.reject(new Error('no such connection')); }

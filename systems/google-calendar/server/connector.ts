@@ -33,6 +33,16 @@ export class CalendarConnector {
     this.#now = now;
   }
 
+  /**
+   * The account a sign-in the hub made is to, read with its fresh token: its email, and its calendars as the settings
+   * pickers (without them the settings are typed, so a failure there isn't fatal).
+   */
+  async account(accessToken: string): Promise<ConnectionAccount> {
+    const account = await this.#api.account(accessToken);
+    const entries = await this.#api.calendars(accessToken).catch((error: unknown) => { if (error instanceof GoogleProblem) { return undefined; } throw error; });
+    return { label: account.email, ...(account.name === undefined ? {} : { detail: account.name }), ...(entries === undefined ? {} : { choices: calendarChoices(entries) }) };
+  }
+
   /** Where to send the person: Google's consent page, coming back to the hub's redirect with `state`. */
   start(client: OAuthClient, request: ConnectStart): { url: string } {
     return { url: this.#api.authUrl(client, request.redirect, request.state) };

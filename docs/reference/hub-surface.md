@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-66 endpoints a system calls on the hub, 43 the hub calls on a system.
+68 endpoints a system calls on the hub, 48 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -84,6 +84,8 @@ as its fields. The last column is the endpoint's doc comment in `link.ts`, empty
 | `stateSet` (`ss`) | linked system; capability `state` | `{ owner: StateOwner, patch: JsonObject, clear: string[], version?: number }` | `{ version: number } \| { conflict: true }` | Refused with `conflict` if another write came in after `version` (the SDK retries). |
 | `log` (`lg`) | linked system | `LogLine` |  | Body: A log line forwarded from a system. |
 | `connectionUpdate` (`cu`) | linked system; capability `connections` | `ConnectionUpdate` |  | Refreshed credentials for a person's connection, or that it expired. |
+| `sourceChanged` (`sch`) | linked system | `SourceChanged` |  | A source this system watches (`sourceWatch`) changed at the service: the hub syncs it soon. |
+| `sourceToken` (`stk`) | linked system | `SourceTokenRequest` | `ProviderToken` | A fresh token for a source this system watches (its connection's, refreshed by the hub). Refused unless the source is of a kind this system offers and the hub asked it to watch; `CONNECTION_NEEDED` when the person must sign in again. |
 | `instanceConnect` (`ic`) | linked system; capability `connections` | `InstanceConnect` |  | Build 9: how people connect to this instance now (an instance-scoped `connect` system), sent on start and on every config change. |
 | `shareFn` (`sh`) | linked system; capability `fns` | `FnShare` |  | A running fn gives a fn of its system (one it added) to its run's person, with who else may use it. |
 | `usableFns` (`uf`) | linked system; capability `fns` | `FnUsable` | `{ fns: LocalName[] }` | Which of the named fns of its system a running fn's person may use now (the rest are left out). |
@@ -164,7 +166,12 @@ author writes the fns, hooks, resources and providers they reach rather than the
 | `providerModels` (`pml`) | the hub | `ProviderModels` | `ProviderModelsResult` | Which of a provider's models it serves now (its aeye `listModels`); the hub offers only the declared ones. |
 | `connectStart` (`cs`) | the hub | `ConnectStart` | `{ url: HttpUrl }` | Per-person systems (`connect`): where to send the person to connect (OAuth), then finish with what came back. |
 | `connectFinish` (`cn`) | the hub | `ConnectFinish` | `ConnectResult` | Body: Hub → system: the redirect came back (its query `params`) or the form was sent (`form`); answer the account and credentials. |
+| `connectAccount` (`cac`) | the hub | `ConnectAccountRequest` | `ConnectionAccount` | A sign-in the hub made for a provider-flow system: the account and its settings' choices, read with the fresh token. |
 | `disconnect` (`dc`) | the hub | `{ id: ConnectionId, owner: ActorId, credentials: Json }` |  | The person disconnected: revoke the credentials at the provider where it can. |
+| `sourceList` (`sls`) | the hub | `SourceListRequest` | `SourceListAnswer` | One page of a source's files; ask again with `next` until there is none. |
+| `sourceRead` (`srd`) | the hub | `SourceReadRequest` | `SourceReadAnswer` | One file's bytes: inline when small, else a content ref the hub fetches with `content`. |
+| `sourceChoices` (`sco`) | the hub | `SourceChoicesRequest` | `SourceChoicesAnswer` | The values to pick from for one of a kind's location fields (the add-source wizard). |
+| `sourceWatch` (`swa`) | the hub | `SourceWatchRequest` |  | Start or stop watching a source's change feed; while on, the system sends `sourceChanged`. |
 | `flags` (`fg`) | the hub | `PreviewRequest` | `FlagsAnswer` | Which sensitive files a run of a fn with `flags` would touch (`sensitivity.ts`), asked before the mode gate. |
 | `claims` (`pcl`) | the hub | `ClaimsRequest` | `ClaimsAnswer` | What an agent's call of a fn with `dynamicClaims` operates on (`claims.ts`), asked before the call becomes a run. |
 | `checkArgs` (`cka`) | the hub | `ArgsCheckRequest` | `ArgsCheckAnswer` | Check a native fn's args before the policies and any approval (`FnDecl.check`): its implementation's `check(args, ctx)`, whose read-only calls are children of the queued run. Problems settle the run as invalid input. |
@@ -569,7 +576,7 @@ See, install, configure, switch and pair systems and their instances, and move t
   on: bool
 }` |
 | `hub/remove_system` | Remove a system; its fns become unavailable until it pairs again. Its own store is kept unless `keepStore` is false. | admins | yes, unless a policy allows | the model and people | `obj{system: text, keepStore?: bool}` |
-| `hub/install_system` | Install a system from a folder, a package or a git repository, and start it. | admins | yes, unless a policy allows | the model and people | `obj{ source, config?, autoStart?, store? … }` |
+| `hub/install_system` | Install a system from a folder, a package, a git repository, or one an installed extension package carries (by name: { carried }), and start it. | admins | yes, unless a policy allows | the model and people | `obj{ source, config?, autoStart?, store? … }` |
 | `hub/start_system` | Start an installed system. | admins | yes, unless a policy allows | the model and people | `obj{system: text, instance?: text}` |
 | `hub/stop_system` | Stop an installed system. | admins | yes, unless a policy allows | the model and people | `obj{system: text, instance?: text}` |
 | `hub/restart_system` | Restart a system instance, with the reason. | admins | yes, unless a policy allows | the model and people | `obj{
@@ -677,7 +684,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-319 endpoints and 3 event channels; 123 endpoints are for admins only, and 130 are also hub fns.
+327 endpoints and 3 event channels; 126 endpoints are for admins only, and 130 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -783,7 +790,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `switchItem` | POST | signed in, admin | `SwitchItem` | `{ on: boolean }` | `hub/switch_item` | Turn one of a system's fns or context items on or off by itself (`FnRecord.disabled`, `ContextRecord.disabled`). |
 | `switchPart` | POST | signed in, admin | `SwitchPart` | `{ on: boolean }` |  | Body: Any other item a system page lists (types, roots, kinds, commands, components, providers, examples, ...), by its system and its listed name (`SystemPart.name`, a root's URI). Off items are kept in `itemSwitches`. |
 | `removeSystem` | POST | signed in, admin | `{ system: SystemName, keepStore?: boolean }` | `{ fnsUnavailable: number }` | `hub/remove_system` | Remove a system (every instance). `keepStore` (default true) keeps each instance's store, listed as an orphaned backup that installing the same system and instance again picks up; false deletes it (the hub's file or the system's store folder; an external database is never dropped, only forgotten). |
-| `installSystem` | POST | signed in, admin | `{ source: InstallSource, config?: Json, autoStart?: boolean, store?: StorePlacementInput }` | `{ name: SystemName }` | `hub/install_system` | Install and start a system. `store` is where its store lives, for a system whose contract declares one: with the system (the default), on the hub, or in an external Postgres or SQL Server database (its connection sealed). |
+| `installSystem` | POST | signed in, admin | `{ source: InstallRequestSource, config?: Json, autoStart?: boolean, store?: StorePlacementInput }` | `{ name: SystemName }` | `hub/install_system` | Install and start a system. `store` is where its store lives, for a system whose contract declares one: with the system (the default), on the hub, or in an external Postgres or SQL Server database (its connection sealed). |
 | `systemStore` | POST | signed in, admin | `{ system: SystemName, instance?: InstanceName }` | `StoreView` | `hub/system_store` | One instance's store (default its system's default instance): what it holds, where, its state and migrations. |
 | `systemStoreMove` | POST | signed in, admin | `{ system: SystemName, instance?: InstanceName, to: StorePlacementInput, runs?: StoreMoveRuns }` | `StoreMove` | `hub/system_store_move` | Start moving one instance's store (default the system's default instance) to another placement: on the hub, with the system, or an external Postgres or SQL Server database (its connection sealed). Refused before anything changes when the store can't go there (not ready, its system offline, the engine refused, a target that isn't empty or can't hold its vectors). `runs` is what to do with runs still going after 60 seconds: ask (the default, answered with `systemStoreMoveAnswer`), cancel them, or keep waiting. Answers with the move as it starts; follow it with `systemStoreMoveState`. |
 | `systemStoreMoveState` | POST | signed in, admin | `{ system: SystemName, instance?: InstanceName }` | `{ move?: StoreMove }` | `hub/system_store_move_state` | The instance's store move going on now (phase, runs still going, progress), or its last one; none when it never moved. |
@@ -903,6 +910,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
 | `sourceKinds` | GET | signed in |  | `SourceKindInfo[]` |  | The kinds of source and which this hub can add now. |
+| `sourceChoices` | POST | signed in | `{ kind: SourceKind, field: string, location: SourceLocation, connection?: ConnectionId, parent?: string }` | `SourceChoice[]` |  | The values to pick from for one of a system kind's location fields (its folders, repositories, branches), with the person's own sign-in `connection` when the kind signs in. Asked by the add-source wizard. |
 | `contextSources` | POST | signed in | `ContextSourcesQuery` | `ContextSourceView[]` |  | Body: The sources of a group (and its sub-groups, `sub`), or every source the person can see. |
 | `contextSource` | POST | signed in | `{ id: ContextSourceId }` | `ContextSourceView` |  |  |
 | `addContextSource` | POST | signed in | `ContextSourceAddArgs` | `ContextSourceView` |  | Body: Adding a source. |
@@ -1084,9 +1092,16 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
 | `connectPages` | POST | signed in | `{}` | `ConnectPage[]` |  | The per-person systems the person may see, each with their own connections to it. |
-| `connect` | POST, HTTP only | signed in | `{ system: SystemName, instance?: InstanceName, key?: ConnectKey, form?: Json }` | `{ url: HttpUrl } \| { connection: ConnectionView }` |  | Connect the person's own account to a system: a provider sign-in URL to open (tied to this browser by a cookie), or the connection when a form is enough. |
+| `connect` | POST, HTTP only | signed in | `{ system: SystemName, instance?: InstanceName, key?: ConnectKey, form?: Json, via?: 'fnloom' \| 'hub', returnTo?: string }` | `{ url: HttpUrl } \| { connection: ConnectionView }` |  | Connect the person's own account to a system: a provider sign-in URL to open (tied to this browser by a cookie), or the connection when a form is enough. |
+| `connectSource` | POST, HTTP only | signed in | `{ kind: SourceKind, via?: 'fnloom' \| 'hub', returnTo?: string }` | `{ url: HttpUrl }` |  | Sign in for a source kind that signs in (its provider and scopes): the URL to open, tied to this browser by a cookie. |
+| `connectToken` | POST | signed in | `{ kind: SourceKind, token: string, baseUrl?: HttpUrl }` | `ConnectionView` |  | A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. |
+| `signInWays` | POST | signed in | `{ provider: ConnectProvider, scopes?: string[] }` | `{ fnloom: boolean, hub: boolean, why?: string }` |  | The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. |
+| `sourceConnections` | POST | signed in | `{ kind: SourceKind }` | `ConnectionView[]` |  | The person's own sign-ins for a source kind, to pick one for a source. |
 | `updateConnection` | POST | signed in | `ConnectionChange` | `ConnectionView` | `hub/connection_update` | Change one of the person's connected accounts: its settings, which fns use it, or who it is shared with. |
 | `disconnect` | POST | signed in | `{ connection: ConnectionId }` | `{ ok: boolean }` | `hub/connection_disconnect` | Disconnect one of the person's connected accounts. |
+| `signInApps` | POST | signed in, admin | `{}` | `SignInAppView[]` |  |  |
+| `setSignInApp` | POST | signed in, admin | `SignInAppInput` | `SignInAppView[]` |  | Body: What setting an own app takes. |
+| `clearSignInApp` | POST | signed in, admin | `{ provider: ConnectProvider }` | `SignInAppView[]` |  |  |
 
 ### `picker`
 

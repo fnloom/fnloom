@@ -109,6 +109,7 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
       ...(seams.installer === undefined ? {} : { installer: seams.installer }),
       content: () => hub.api.content,
       secrets: () => hub.api.secrets,
+      has: (capability) => hub.capabilities.has(capability),
       // the index embeds through the hub's AI, so its calls are priced and recorded with every other embed
       ai: () => hub.execution.llm,
       // plan item 7: fns that need a model role (`hub/ctx_crawl` needs `decide`) are off while it has no model
