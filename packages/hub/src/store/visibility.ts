@@ -59,6 +59,11 @@ export interface ViewerClaims {
   readonly actorJson: RawBuilder<unknown>;
   /** A text value is the person or one of their groups. */
   peopleIn(value: RawBuilder<unknown>): Condition;
+  /**
+   * A text value is the person, one of their groups, or `also` (everyone's grant), as one `= any(…)` an index on the
+   * value serves (an `or` of two made Postgres read every grant).
+   */
+  peopleOrIn(value: RawBuilder<unknown>, also: string): Condition;
   /** A value read from inside JSON is the person or one of their groups. */
   peopleJsonIn(value: RawBuilder<unknown>): Condition;
   /** The person's own context group, `people/<person>`, as text. */
@@ -131,7 +136,7 @@ const GRANTS = sql.table('contextGroupGrants');
 /** The groups whose `rule` lets one of the viewer's principals in (themselves, their groups, everyone), by the grants' index. */
 function granted(viewer: Viewer, rule: 'view' | 'manage'): RawBuilder<unknown> {
   const who = sql.ref('gr.who');
-  const lets = viewer.claims === undefined ? sql<SqlBool>`${who} in (${sql.join([GRANT_EVERYONE, ...people(viewer)])})` : sql<SqlBool>`(${who} = ${GRANT_EVERYONE} or ${viewer.claims.peopleIn(who)})`;
+  const lets = viewer.claims === undefined ? sql<SqlBool>`${who} in (${sql.join([GRANT_EVERYONE, ...people(viewer)])})` : viewer.claims.peopleOrIn(who, GRANT_EVERYONE);
   return sql`select gr.${sql.ref('group')} from ${GRANTS} as gr where ${lets} and gr.${sql.ref('rule')} = ${rule}`;
 }
 
