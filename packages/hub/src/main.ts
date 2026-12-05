@@ -14,7 +14,6 @@
  * (whether this version can take over the data as it is), `updater run --control <host:port> --phase pre|post
  * --state-secret <name>` (one phase of an update in a cluster, `updates/cluster-updater.ts`).
  */
-import { resolve } from 'node:path';
 import { loadEnv } from '@ayepi/env/load';
 
 /** The settings a worker reads (`workers/worker-main.ts`); nothing else reaches it. */
@@ -33,9 +32,7 @@ if (process.argv[2] === 'drain') {
 } else if (process.argv[2] === 'worker') {
   const { runWorker } = await import('./workers/worker-main.ts');
   // only the worker's own settings: a .env beside it may hold the hub's secrets (a database password), never a worker's
-  // under the permission model a worker isn't granted the .env (the launcher gave it its settings): it reads none
-  const sandboxed = 'permission' in process && !process.permission.has('fs.read', resolve('.env'));
-  const values = { ...(sandboxed ? {} : loadEnv({ files: ['.env'] })), ...process.env };
+  const values = { ...loadEnv({ files: ['.env'] }), ...process.env };
   runWorker(Object.fromEntries(Object.entries(values).flatMap(([key, value]) => (typeof value === 'string' && WORKER_KEYS.test(key) ? [[key, value]] : []))));
 } else if (process.argv[2] === 'migrate' || (process.argv[2] === 'updater' && (process.argv[3] === 'plan' || process.argv[3] === 'run'))) {
   await startHubProcess(process.argv[2] === 'migrate' ? 'migrate' : process.argv[3] === 'run' ? 'run' : 'plan');

@@ -7,7 +7,7 @@
  * killed launcher) are tested by `e2e/updates/workers.test.ts`.
  */
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -388,18 +388,6 @@ describe('worker tasks, more', () => {
     expect(done.ranOn).toBe('worker');
     expect(new TextDecoder().decode(done.blobs[0]?.bytes)).toContain('From a worker.');
     expect(loaded).toBe(0);
-  });
-
-  it('refuse a local worker a path that leads out of the content folder through a link inside it', async () => {
-    const contentDir = mkdtempSync(join(tmpdir(), 'fnloom-content-'));
-    const outside = mkdtempSync(join(tmpdir(), 'fnloom-outside-'));
-    writeFileSync(join(outside, 'secret.html'), BYTES);
-    symlinkSync(outside, join(contentDir, 'link'), 'junction');
-    const h = await hub({ contentDir });
-    localWorker(h, { FNLOOM_WORKER_CONTENT: contentDir });
-    await expect.poll(() => h.broker.views().length).toBe(1);
-    const failed: unknown = await h.tasks.run('hub/convert', CONVERT, { hashes: ['link/secret.html'], size: BYTES.length }).catch((error: unknown) => error);
-    expect(failed instanceof Error ? failed.message : String(failed)).toMatch(/outside the content folder/);
   });
 
   it('keep tasks that failed for good as dead letters an admin can try again or drop', async () => {

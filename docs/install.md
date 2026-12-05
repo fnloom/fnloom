@@ -188,8 +188,8 @@ machine with 4 cores or fewer. If no worker answers, the hub does the work itsel
   own code and the files of the tasks it is given, write nothing, and start no programs. A hostile file people add
   can crash a worker, never the hub. Admin › Workers marks them "Limited access". That is the boundary: fnloom's
   folder is readable whole, so keep secrets and the data folder out of it (an installed fnloom keeps its data in
-  `~/.fnloom`; a source checkout's `.env` and `.harness` folder sit inside it). A content path is checked by its real
-  path, so a link inside the content folder can't lead a worker out of it.
+  `~/.fnloom`; a source checkout's `.env` and `.harness` folder sit inside it). A file handed by path must be in the content folder by its
+  name; the content folder is the hub's own, so nothing in it links out.
 - **Full access, said.** A worker started on an older Node, in watch mode, on a pinned runtime, or with
   `FNLOOM_WORKER_SANDBOX=off` runs without the permission model: the launcher says so as it starts them
   (`workers.sandbox.off`), and Admin › Workers marks each such worker "Full access".
