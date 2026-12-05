@@ -161,8 +161,11 @@ async function removeRemote(worker: JoinedWorkerView): Promise<void> {
 /** What a token is for, in words. */
 function tokenWords(token: WorkerTokenView): string {
   if (token.revokedAt !== undefined) { return 'Revoked'; }
-  if (token.reusable) { return 'Any number of machines'; }
-  return token.usedAt === undefined ? 'One machine, not joined yet' : 'One machine, joined';
+  const joined = !token.reusable && token.usedAt !== undefined;
+  if (token.expiresAt !== undefined && !joined && token.expiresAt <= now.value) { return token.reusable ? 'Any number of machines, expired' : 'One machine, expired before it joined'; }
+  const until = token.expiresAt === undefined || joined ? '' : `, can be joined with until ${fullTime(token.expiresAt)}`;
+  if (token.reusable) { return `Any number of machines${until}`; }
+  return token.usedAt === undefined ? `One machine, not joined yet${until}` : 'One machine, joined';
 }
 </script>
 
@@ -217,6 +220,12 @@ function tokenWords(token: WorkerTokenView): string {
               </span>
               <UiBadge :tone="STATE[worker.state].tone" dot :live="worker.state === 'busy'">{{ STATE[worker.state].words }}{{ worker.task === undefined ? '' : `: ${worker.task}` }}</UiBadge>
               <UiBadge v-if="worker.sandboxed === true" tone="ok" title="It reads only fnloom’s code and the files its tasks name, writes nothing else, and starts no programs.">Limited access</UiBadge>
+              <UiBadge
+                v-else tone="warn" :data-testid="`worker-${worker.id}-full-access`"
+                title="It runs without Node’s permission model, so it can read and write whatever its user can. A worker is limited on Node 22.18 or later, unless it was started in watch mode, on a pinned runtime, or with FNLOOM_WORKER_SANDBOX=off."
+              >
+                Full access
+              </UiBadge>
               <UiBadge v-if="worker.slots > 1">{{ worker.running }} of {{ worker.slots }} at once</UiBadge>
               <UiBadge v-for="pool in worker.pools.filter((one) => one !== 'cpu')" :key="pool" tone="accent">{{ pool }}</UiBadge>
               <UiBadge v-if="!worker.current" tone="warn">Runs {{ worker.version }}; gets no work until it is updated</UiBadge>
@@ -284,7 +293,7 @@ function tokenWords(token: WorkerTokenView): string {
           <ul v-if="view.remote.tokens.length > 0" class="rows" data-testid="workers-tokens">
             <li v-for="token in view.remote.tokens" :key="token.id" class="row" :data-testid="`token-${token.id}`">
               <span class="what"><strong>{{ token.name }}</strong> <span class="dim">{{ token.pool }} pool, {{ tokenWords(token) }}</span></span>
-              <UiButton v-if="!token.fromSettings && token.revokedAt === undefined" size="sm" variant="ghost" :data-testid="`token-${token.id}-revoke`" @click="revoke(token)">Revoke</UiButton>
+              <UiButton v-if="token.revokedAt === undefined" size="sm" variant="ghost" :data-testid="`token-${token.id}-revoke`" @click="revoke(token)">Revoke</UiButton>
             </li>
           </ul>
         </section>

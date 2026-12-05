@@ -7058,7 +7058,8 @@ export const manifest = {
         "name",
         "pool",
         "labels",
-        "reusable"
+        "reusable",
+        "expiresInHours"
       ],
       "f": [],
       "hasBody": true,

@@ -41,8 +41,11 @@ const Json = z.json();
 export const WorkerAuth = z.discriminatedUnion('kind', [
   /** A pool token (reusable: every worker of a pool, a cluster's pods), sent on each connection over TLS. */
   z.object({ kind: z.literal('pool'), token: z.string().min(1).max(512) }),
-  /** A one-time join token an admin made, and the public key (Ed25519, SPKI DER, base64) the worker uses from now on. */
-  z.object({ kind: z.literal('join'), token: z.string().min(1).max(512), key: z.string().min(1).max(512) }),
+  /**
+   * A one-time join token an admin made, the public key (Ed25519, SPKI DER, base64) the worker uses from now on, and its
+   * signature over the hub's challenge with that key (a join without one is refused).
+   */
+  z.object({ kind: z.literal('join'), token: z.string().min(1).max(512), key: z.string().min(1).max(512), signature: z.string().min(1).max(512).optional() }),
   /** A worker that joined before: its public key and its signature over the hub's challenge. */
   z.object({ kind: z.literal('key'), key: z.string().min(1).max(512), signature: z.string().min(1).max(512) }),
 ]);

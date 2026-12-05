@@ -206,6 +206,11 @@ export const WorkerTokenInput = z.object({
   labels: z.array(z.string().trim().min(1).max(64)).max(32).default([]),
   /** Many machines may join with it (a pool's pods), sending it each time; otherwise one machine joins once, with a key. */
   reusable: z.boolean().default(false),
+  /**
+   * How many hours it may be joined with. Default: a one-time token 24 hours (once a machine joined, it proves itself
+   * with its key, so the token isn't needed again); a reusable one never expires (its machines send it on each connection).
+   */
+  expiresInHours: z.number().int().min(1).max(24 * 365).optional(),
 });
 export type WorkerTokenInput = z.input<typeof WorkerTokenInput>;
 
@@ -222,6 +227,8 @@ export const WorkerJoinToken = z.object({
   createdAt: Timestamp,
   usedAt: Timestamp.optional(),
   revokedAt: Timestamp.optional(),
+  /** When no machine may join with it any more (absent: never). */
+  expiresAt: Timestamp.optional(),
 });
 export type WorkerJoinToken = z.infer<typeof WorkerJoinToken>;
 
@@ -243,13 +250,25 @@ export const JoinedWorker = z.object({
 });
 export type JoinedWorker = z.infer<typeof JoinedWorker>;
 
+/** A pool token from the hub's settings an admin revoked: its hash, so the setting's new token works again. */
+export const RevokedPoolToken = z.object({ pool: WorkerPoolName, hash: z.string().regex(/^[0-9a-f]{64}$/), revokedBy: ActorId, revokedAt: Timestamp });
+export type RevokedPoolToken = z.infer<typeof RevokedPoolToken>;
+
 /** The stored remote workers. */
-export const WorkerRemotes = z.object({ tokens: z.array(WorkerJoinToken).default([]), workers: z.array(JoinedWorker).default([]) });
+export const WorkerRemotes = z.object({
+  tokens: z.array(WorkerJoinToken).default([]),
+  workers: z.array(JoinedWorker).default([]),
+  /** Pool tokens from the hub's settings that an admin revoked. */
+  revokedPoolTokens: z.array(RevokedPoolToken).default([]),
+});
 export type WorkerRemotes = z.infer<typeof WorkerRemotes>;
 
 /** A join token on the Workers page (never its secret). */
 export const WorkerTokenView = WorkerJoinToken.omit({ hash: true }).extend({
-  /** Made from `FNLOOM_WORKER_POOL_TOKENS` when the hub started: it can't be revoked here (change the setting). */
+  /**
+   * Made from `FNLOOM_WORKER_POOL_TOKENS` (or its folder) when the hub started. Revoking it here lets its machines go and
+   * refuses that token from then on; put a new token in the setting to let machines in again.
+   */
   fromSettings: z.boolean().default(false),
 });
 export type WorkerTokenView = z.infer<typeof WorkerTokenView>;

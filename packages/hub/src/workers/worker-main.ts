@@ -21,7 +21,7 @@
  * A launcher that moves its workers to another hub sends `{ type: 'fnloom.worker.hub', channel }` over IPC.
  */
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { connect } from 'node:net';
 import { availableParallelism, homedir, hostname } from 'node:os';
@@ -150,6 +150,15 @@ function identityIn(home: string): Identity {
   };
 }
 
+/** A path's real path, or the path itself when it can't be read. */
+function realOr(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
 /** A hub URL as the WebSocket address its workers connect to. */
 export function workersUrl(hub: string): string {
   const url = new URL(hub);
@@ -210,11 +219,20 @@ export function startWorker(settings: WorkerSettings, io: WorkerIo): WorkerHandl
     if (recycling && held.size === 0) { log('recycled', { tasks: counts.done + counts.failed }); closed = true; channel?.close(); io.exit(RECYCLE_EXIT); }
   };
 
+  /** The content folder's real path, once a file was read. */
+  let realContent: string | undefined;
   /** Read an input the hub handed as a path: only inside the content folder this worker was granted. */
   const readFile = (file: TaskFile): Uint8Array => {
     if (contentDir === undefined) throw new TaskRefused('this worker reads no files', 'BadInput');
-    const path = resolve(file.path);
-    const inside = relative(contentDir, path);
+    // by real paths: a link inside the folder that leads out of it is outside it
+    let path: string;
+    try {
+      path = realpathSync(resolve(file.path));
+    } catch {
+      throw new TaskRefused(`${file.path} can't be read`, 'BadInput');
+    }
+    realContent ??= realOr(contentDir);
+    const inside = relative(realContent, path);
     if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) throw new TaskRefused(`${file.path} is outside the content folder`, 'BadInput');
     return readFileSync(path);
   };
@@ -272,10 +290,11 @@ export function startWorker(settings: WorkerSettings, io: WorkerIo): WorkerHandl
   /** The proof a remote worker answers the challenge with. */
   const authFor = (nonce: string): WorkerAuth | undefined => {
     if (identity === undefined) return undefined;
-    if (identity.joined(hubKey)) return { kind: 'key', key: identity.publicKey, signature: sign(null, Buffer.from(nonce), identity.privateKey).toString('base64') };
+    const signature = sign(null, Buffer.from(nonce), identity.privateKey).toString('base64');
+    if (identity.joined(hubKey)) return { kind: 'key', key: identity.publicKey, signature };
     const token = settings.FNLOOM_WORKER_JOIN;
     if (token === undefined || token === '') return undefined;
-    return { kind: 'join', token, key: identity.publicKey };
+    return { kind: 'join', token, key: identity.publicKey, signature };
   };
 
   const onMessage = (to: Channel, message: HubMessage, blobs: Uint8Array[]): void => {

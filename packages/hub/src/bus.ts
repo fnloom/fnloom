@@ -126,6 +126,8 @@ export interface HubEvents {
   'worker.task': {
     task: string; pool: string; ranOn: 'worker' | 'hub'; worker?: string | undefined; placement?: 'local' | 'remote' | undefined;
     wallMs: number; cpuMs?: number | undefined; bytesIn: number; bytesOut: number; run?: string | undefined;
+    /** The attempt failed (it is still charged for what it took). */
+    failed?: boolean | undefined;
   };
 }
 
@@ -178,7 +180,7 @@ export const AUDIT_EVENTS = {
   'worker.left': 'A worker left the hub.',
   'worker.refused': 'A worker was refused: a wrong token or key, an old protocol, or too many tries.',
   'worker.task.poisoned': 'A task ended its worker twice and is not tried again.',
-  'worker.task': 'A worker task finished: the compute it took (time, CPU, bytes), where it ran and for which run.',
+  'worker.task': 'A worker task finished, or one attempt at it failed: the compute it took (time, CPU, bytes), where it ran and for which run.',
 } as const satisfies { readonly [E in HubEventName]?: string };
 
 /** An auditable event's name. */

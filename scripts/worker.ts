@@ -76,7 +76,7 @@ export function workerFlags(options: WorkerCommandOptions, environment: NodeJS.P
     return workerSandbox(ROOT, ca === undefined ? [] : [resolve(options.cwd, ca)], [home]);
   }
   const data = localData(options, environment);
-  return workerSandbox(ROOT, [join(data, 'workers'), poolSwitch(data).contentDir ?? join(data, 'files', 'content')]);
+  return workerSandbox(ROOT, [join(data, 'workers'), poolSwitch(data).contentDir ?? join(data, 'files', 'content')], [], [data]);
 }
 
 /** Run a worker here until Ctrl+C or SIGTERM; resolves with the exit code. */
