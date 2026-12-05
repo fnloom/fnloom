@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { implement, peers, reject, server, type Peer, type Peers, type Server, type WsConn, type WsState } from '@ayepi/core';
 import {
-  ContentRef, Json, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
+  CONNECTION_NEEDED, ContentRef, Json, type ProviderToken, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
   type ConnectResult, type DecideAnswer, type KindEstimateAnswer, type FleetInstance, type HubModelInfo, type PreviewAnswer, type ProposedRun, type InstanceName, type ModelForward, type ModelForwardResult, type PairingInfo, type AdminNotice,
   type ImageEstimate, type ImageForwardEvent, type ImageForwardRequest, type ImageMaskUse,
   type AutoPairGrant, type ConfigValue, type Hello, type HandlerAnswer, type HubLinkSpec, type ImportReport, type JsonObject, type KindFnShape, type LinkSession, type LlmForward,
@@ -274,6 +274,10 @@ export class FakeHub {
   readonly logs: LogLine[] = [];
   /** Refreshed (or expired) credentials systems handed back (`connectionUpdate`). */
   readonly connectionUpdates: Array<HubBody<'connectionUpdate'>> = [];
+  /** Sources a watch said changed (`sourceChanged`). */
+  readonly sourcesChanged: Array<HubBody<'sourceChanged'>> = [];
+  /** The token `sourceToken` answers a watch with; unset: it answers `CONNECTION_NEEDED`. */
+  sourceToken: ProviderToken | undefined;
   /** How the instance said people connect to it (`instanceConnect`), in order; it is said again on every welcome. */
   readonly instanceConnects: Array<HubBody<'instanceConnect'>> = [];
   /** Fns a run handed to its person (`shareFn`). */
@@ -865,6 +869,11 @@ export class FakeHub {
         },
         log: ({ data }) => { this.logs.push(data); },
         connectionUpdate: ({ data }) => { this.connectionUpdates.push(data); },
+        sourceChanged: ({ data }) => { this.sourcesChanged.push(data); },
+        sourceToken: () => {
+          if (this.sourceToken === undefined) { throw reject(401, CONNECTION_NEEDED, 'Sign in again.'); }
+          return this.sourceToken;
+        },
         instanceConnect: ({ data }) => { this.instanceConnects.push(data); },
         shareFn: ({ data }) => { this.shares.push(data); },
         usableFns: ({ data }) => ({ fns: data.fns.filter((fn) => this.usable(data.run, fn)) }),

@@ -1,0 +1,94 @@
+/**
+ * Well-known sign-in providers the hub signs people in to itself (rather than a system's own connect flow): Google,
+ * Microsoft, Dropbox, GitHub and GitLab. The hub keeps the tokens (a secret owned by the person) and refreshes them, and
+ * hands a system only a fresh access token (`ProviderToken`), never the refresh token.
+ *
+ * A sign-in goes through one of:
+ * - `fnloom`: fnloom Connect, the relay at fnloom.com (`FNLOOM_CONNECT_SERVICE`), so a hub with no public address and
+ *   no OAuth app of its own can connect. The relay seals the tokens to a key the hub made for that one sign-in and keeps
+ *   only the sealed blob, for minutes, until the hub claims it (`docs/connect.md`).
+ * - `hub`: the hub's own OAuth client for the provider (`FNLOOM_OAUTH_<PROVIDER>_CLIENT_ID` and `_SECRET`), with the
+ *   redirect to `<hub>/connect/callback`.
+ * - `token`: a token a person pasted (GitHub Enterprise Server, GitLab self-managed, a personal access token).
+ */
+import { z } from 'zod';
+import { Timestamp } from './primitives.ts';
+
+/** The providers the hub signs people in to. */
+export const CONNECT_PROVIDERS = ['google', 'microsoft', 'dropbox', 'github', 'gitlab'] as const;
+export const ConnectProvider = z.enum(CONNECT_PROVIDERS);
+export type ConnectProvider = z.infer<typeof ConnectProvider>;
+
+/** How a provider connection was made: through fnloom Connect, the hub's own OAuth client, or a pasted token. */
+export const ConnectVia = z.enum(['fnloom', 'hub', 'token']);
+export type ConnectVia = z.infer<typeof ConnectVia>;
+
+/** A provider's words, for buttons and pages. */
+export const PROVIDER_LABELS: Readonly<Record<ConnectProvider, string>> = {
+  google: 'Google', microsoft: 'Microsoft', dropbox: 'Dropbox', github: 'GitHub', gitlab: 'GitLab',
+};
+
+/** An OAuth scope as a provider names it (`https://www.googleapis.com/auth/drive.readonly`, `Files.Read.All`, `repo`). */
+export const ProviderScope = z.string().min(1).max(300).regex(/^[\w.:/\-+]+$/, 'a scope is letters, digits and . : / - + _');
+
+/**
+ * How a system's sign-in is made by the hub: the provider and the scopes it asks for. `tokenPaste`: a person may paste a
+ * token instead (with `baseUrl`, for a self-hosted GitHub or GitLab).
+ */
+export const ProviderConnect = z.object({
+  provider: ConnectProvider,
+  scopes: z.array(ProviderScope).max(40),
+  tokenPaste: z.boolean().optional(),
+});
+export type ProviderConnect = z.infer<typeof ProviderConnect>;
+
+/** What the hub keeps (as the connection's secret) for a provider connection. Never sent to a system as is. */
+export const ProviderCredentials = z.object({
+  kind: z.literal('provider'),
+  provider: ConnectProvider,
+  via: ConnectVia,
+  accessToken: z.string().min(1),
+  refreshToken: z.string().min(1).optional(),
+  /** When the access token runs out; absent: it doesn't (a GitHub OAuth App token, most pasted tokens). */
+  expiresAt: Timestamp.optional(),
+  /** The scopes granted (as the provider said, else as asked). */
+  scopes: z.array(z.string()).default([]),
+  /** A self-hosted GitHub or GitLab's address (`https://git.example.com`); absent: the provider's own. */
+  baseUrl: z.url().optional(),
+});
+export type ProviderCredentials = z.infer<typeof ProviderCredentials>;
+
+/**
+ * What a system is given for a provider connection: a fresh access token (valid for a few minutes at least), whose
+ * provider it is, the account's name, and a self-hosted service's address. Its `RunConnection.credentials` for a fn of a
+ * system that connects with `flow: 'provider'`, and every source call's `connection`.
+ */
+export const ProviderToken = z.object({
+  token: z.string().min(1),
+  provider: ConnectProvider,
+  account: z.string().optional(),
+  baseUrl: z.url().optional(),
+  expiresAt: Timestamp.optional(),
+});
+export type ProviderToken = z.infer<typeof ProviderToken>;
+
+/** The error code a system answers with when it needs the person to sign in again (`ConnectionNeeded`). */
+export const CONNECTION_NEEDED = 'CONNECTION_NEEDED';
+
+/**
+ * The person must sign in again: the provider refused the token, the refresh failed, or there is no connection. A
+ * source pauses with why `connection` (its owner is told), and a fn fails asking them to reconnect. A system throws it
+ * from a source call (the SDK answers `CONNECTION_NEEDED`); the hub throws it from its own token lookups.
+ */
+export class ConnectionNeeded extends Error {
+  override readonly name = 'ConnectionNeeded';
+  readonly code = CONNECTION_NEEDED;
+}
+
+/** Whether an error is a `ConnectionNeeded`, or a link error that carries its code. */
+export function isConnectionNeeded(error: unknown): boolean {
+  if (error instanceof ConnectionNeeded) return true;
+  if (typeof error !== 'object' || error === null) return false;
+  const code: unknown = Reflect.get(error, 'code');
+  return code === CONNECTION_NEEDED;
+}

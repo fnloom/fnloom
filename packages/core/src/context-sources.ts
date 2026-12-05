@@ -22,7 +22,9 @@
 import { z } from 'zod';
 import { ContextGroupId } from './context-owners.ts';
 import { NewContextStatus } from './context-questions.ts';
-import { ActorId, IDS, PageRequest, QualifiedName, Timestamp, Usd, page } from './primitives.ts';
+import { ProviderConnect } from './connect-providers.ts';
+import { SourceKind, SourceLocationField, SourceScheduleMode } from './source-kinds.ts';
+import { ActorId, IDS, PageRequest, QualifiedName, SystemName, Timestamp, Usd, page } from './primitives.ts';
 import { ContentRef, ResourceUri } from './resources.ts';
 
 // ─── Ids ──────────────────────────────────────────────────────────────────────
@@ -36,11 +38,6 @@ export type SourceAuditId = z.infer<typeof SourceAuditId>;
 
 // ─── Kinds ────────────────────────────────────────────────────────────────────
 
-/** Every kind of source, in the order they are built (zip, files, local folder, then the cloud ones). */
-export const SOURCE_KINDS = ['zip', 'files', 'local-folder', 'google-drive', 'sharepoint', 'gitlab', 'dropbox'] as const;
-export const SourceKind = z.enum(SOURCE_KINDS);
-export type SourceKind = z.infer<typeof SourceKind>;
-
 /** Who lists a kind's files: the browser (it walks a folder or the files picked) or the hub (a zip, a cloud service). */
 export const SourceListing = z.enum(['client', 'hub']);
 export type SourceListing = z.infer<typeof SourceListing>;
@@ -52,11 +49,17 @@ export const SourceKindInfo = z.object({
   about: z.string(),
   listing: SourceListing,
   /** The schedule modes it supports. */
-  schedules: z.array(z.enum(['manual', 'periodic', 'live'])),
+  schedules: z.array(SourceScheduleMode),
   /** Whether a person can add one on this hub now. */
   available: z.boolean(),
   /** Why it can't be added yet (a later build, or another edition). */
   unavailable: z.string().optional(),
+  /** The system that offers it (a kind a system brings, manifest `sources`); absent: built in or an extension's. */
+  system: SystemName.optional(),
+  /** How its sources sign in (the wizard's Connect step); absent: they don't. */
+  connect: ProviderConnect.optional(),
+  /** What the wizard asks for, in order (each goes in the source's `location`). */
+  location: z.array(SourceLocationField).optional(),
 });
 export type SourceKindInfo = z.infer<typeof SourceKindInfo>;
 

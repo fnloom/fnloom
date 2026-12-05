@@ -242,6 +242,8 @@ export function manifestBody(contract: AnyContract, options: ManifestOptions): O
     ...(contract.pages.length === 0 ? {} : { pages: contract.pages.map((page) => ({ ...page })) }),
     ...(contract.groups.length === 0 ? {} : { groups: checkedGroups(contract.name, contract.groups, fns) }),
     ...(defs.store === undefined ? {} : { store: { ...defs.store, engines: [...defs.store.engines] } }),
+    ...(Object.keys(defs.sources).length === 0 ? {} : { sources: structuredClone(defs.sources) }),
+    ...(contract.capability === undefined ? {} : { capability: contract.capability }),
   };
 }
 

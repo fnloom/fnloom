@@ -11,6 +11,8 @@ import { SectionMatch, Link } from './resources.ts';
 import { Display, FnLimits, Operations, ProgressDecl, TimeInfo, UserInfo } from './run.ts';
 import { StatusTemplates } from './status.ts';
 import { ConnectDecl, ConnectKey, FnConnectKey } from './connections.ts';
+import { CapabilityName } from './capabilities.ts';
+import { SourceKindDecls } from './source-kinds.ts';
 import { SystemProviderDecl } from './system-providers.ts';
 import { FnValidation } from './validation.ts';
 import { FnApproval } from './approvals.ts';
@@ -503,6 +505,13 @@ export const Manifest = z.object({
   providers: z.array(SystemProviderDecl).optional(),
   /** A per-person system: each person connects their own account on its page. */
   connect: ConnectDecl.optional(),
+  /** Kinds of context source it offers (`source-systems.ts`), by kind: the hub lists and reads them through it. */
+  sources: SourceKindDecls.optional(),
+  /**
+   * A capability the hub must have on to install or turn it on (an edition's, `context.sources-company`); absent: every
+   * hub. Without it the hub refuses the system and shows it as locked.
+   */
+  capability: CapabilityName.optional(),
   /** Registries it hosts, which systems contribute entries to from their client bundles. */
   registries: z.array(RegistryDecl).optional(),
   /** Entries it adds to registries (its own or another system's). */

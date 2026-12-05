@@ -5,7 +5,7 @@
  */
 import { implement, reject, server, type Server } from '@ayepi/core';
 import {
-  ArgsCheckAnswer, ClaimsAnswer, CostEstimate, EXPORT_NOT_READY, FlagsAnswer, systemLinkSpec, type ArgsCheckRequest, type ClaimsRequest, type KindEstimateAnswer, type KindEstimateRequest, type MentionRequestId,
+  ArgsCheckAnswer, ClaimsAnswer, CONNECTION_NEEDED, ConnectionNeeded, CostEstimate, EXPORT_NOT_READY, isConnectionNeeded, SOURCE_INLINE_MAX, type SourceReadAnswer, type SourceWatchRequest, FlagsAnswer, systemLinkSpec, type ArgsCheckRequest, type ClaimsRequest, type KindEstimateAnswer, type KindEstimateRequest, type MentionRequestId,
   type ActorId, type ConfigValue, type DeliveryId, type HookBlock, type Json, type KindDescription, type MentionHover,
   type MentionOption as WireMentionOption, type ResourceRead, type ResourceUri, type RunId, type RunInfo, type Section, type SessionId,
   type InstanceConnect, type StopReason, type SystemEvent, type SystemLinkSpec, type TimeInfo, type UndoOutcome, type UserInfo, type ValidateAnswer, type ValidateRequest, type PreviewAnswer, type PreviewRequest,
@@ -32,6 +32,7 @@ import { adminNotices, fleets, fnSearch, instanceConnects, proposals, resultUpda
 import { ownerRuns } from './owner-runs.ts';
 import { LinkState, stateRecordType } from './state.ts';
 import type { SystemTable } from './table.ts';
+import type { SourceFile, SourceImpl, SourceWatchCtx } from '../sources.ts';
 import { decode, decodeOrThrow, encodeOrThrow, messageOf, thrownError, withTimeout } from './wire.ts';
 
 /** The system's config: every version the hub sent that is still kept, so a run keeps the value it started with. */
@@ -279,6 +280,15 @@ export class SystemRuntime<C extends ContractShape> {
       connectStart: async ({ data, signal }) => { await held(signal); return this.#connect().start(data, this.systemCtx(signal)); },
       connectFinish: async ({ data, signal }) => { await held(signal); return this.#connect().finish(data, this.systemCtx(signal)); },
       disconnect: ({ data, signal }) => this.#connect().disconnect(data, this.systemCtx(signal)),
+      sourceList: async ({ data, signal }) => { await held(signal); return sourceCall(() => this.#source(data.kind).list(data, this.systemCtx(signal))); },
+      sourceRead: async ({ data, signal }) => { await held(signal); return sourceCall(async () => this.#sourceBytes(await this.#source(data.kind).read(data, this.systemCtx(signal)))); },
+      sourceChoices: async ({ data, signal }) => {
+        await held(signal);
+        const choices = this.#source(data.kind).choices;
+        if (choices === undefined) { throw reject(404, 'NOT_FOUND', `${data.kind} offers no choices.`); }
+        return sourceCall(async () => ({ options: await choices(data, this.systemCtx(signal)) }));
+      },
+      sourceWatch: async ({ data, signal }) => { await held(signal); await sourceCall(() => this.#sourceWatch(data)); },
       storeProbe: async ({ data }) => ({ problems: await this.#mover().probe(data.to) }),
       storeMove: ({ data }) => this.#mover().copy(data.move, data.from, data.to),
       storeMoveEnd: async ({ data }) => ({ backups: await this.#mover().end(data.move, data.outcome, data.from, data.to) }),
@@ -534,6 +544,52 @@ export class SystemRuntime<C extends ContractShape> {
     return impl({ ...args }, ctx);
   }
 
+  /** A declared source kind's implementation, or 404. */
+  #source(kind: string): SourceImpl {
+    const impl: unknown = (this.#parts.table.impl as { readonly sources?: Readonly<Record<string, SourceImpl>> }).sources?.[kind]; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- `sources` is typed per contract; any contract's is a record of these
+    if (impl === undefined || !Object.hasOwn(this.#parts.table.contract.defs.sources, kind)) { throw reject(404, 'NOT_FOUND', `${this.#parts.env.system} offers no ${kind} sources.`); }
+    return impl as SourceImpl; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- read from the implementation's `sources` just above
+  }
+
+  /** A read's bytes on the wire: inline when small, else held here for the hub to fetch with `content`. */
+  #sourceBytes(file: SourceFile): SourceReadAnswer {
+    const mime = file.mime ?? 'application/octet-stream';
+    if (file.bytes.length <= SOURCE_INLINE_MAX) { return { mime, bytes: { inline: Buffer.from(file.bytes).toString('base64') } }; }
+    return { mime, bytes: { ref: this.#parts.content.put(file.bytes, mime) } };
+  }
+
+  /** Start or stop a source's watch (one per source); its changes and token asks go to the hub over the link. */
+  async #sourceWatch(request: SourceWatchRequest): Promise<void> {
+    const key = `source:${request.source.id}`;
+    this.#watches.get(key)?.();
+    this.#watches.delete(key);
+    if (!request.on) { return; }
+    const watch = this.#source(request.kind).watch;
+    if (watch === undefined) { throw reject(404, 'NOT_FOUND', `${request.kind} sources can't be watched.`); }
+    const env = this.#parts.env;
+    const controller = new AbortController();
+    const source = request.source.id;
+    const ctx: SourceWatchCtx = {
+      ...this.systemCtx(controller.signal),
+      changed: () => {
+        const hub = env.hub.now();
+        if (hub === undefined) { env.log.warn('sources.change-dropped', { source }); return; }
+        hub.call('sourceChanged', { source }).catch((error: unknown) => { env.log.warn('sources.report-failed', { error: messageOf(error) }); });
+      },
+      token: async () => {
+        const hub = await env.hub.ready(controller.signal);
+        try {
+          return await hub.call('sourceToken', { source });
+        } catch (error) {
+          if (isConnectionNeeded(error)) { throw new ConnectionNeeded(messageOf(error)); }
+          throw error;
+        }
+      },
+    };
+    const stop = await watch(request, ctx);
+    this.#watches.set(key, () => { controller.abort(); stop(); });
+  }
+
   #connect(): NonNullable<SystemTable['impl']['connect']> {
     const connect = this.#parts.table.impl.connect;
     if (connect === undefined) { throw reject(404, 'NOT_FOUND', `${this.#parts.env.system} is not a per-person system.`); }
@@ -653,3 +709,13 @@ const withoutRun: Pick<ActionCtx<object>, 'attach' | 'link' | 'setting' | 'vault
   link: () => { throw new Error('link needs a run; this action was not sent from a run\'s renderer.'); },
   setting: () => Promise.reject(new Error('Reading a setting needs a run; this action was not sent from a run\'s renderer.')),
 };
+
+/** Run a source call, answering `CONNECTION_NEEDED` (401) when it threw `ConnectionNeeded`, so the hub pauses the source. */
+async function sourceCall<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof ConnectionNeeded) { throw reject(401, CONNECTION_NEEDED, error.message); }
+    throw error;
+  }
+}

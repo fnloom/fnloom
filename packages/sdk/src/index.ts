@@ -51,6 +51,7 @@ export { ResultBlock, ResultBlockType, ResultColumnInfo, ResultFn, NextPage } fr
 export type { CheckImpl, FnImpl } from './impl.ts';
 export type { ProvidedBytes, ProvidedRead, ResourceProvider } from './resources.ts';
 export { provider, providerDecl, type ProviderDef, type ProviderInput, type ProviderImpl } from './providers.ts';
+export { ConnectionNeeded, type SourceCtx, type SourceFile, type SourceImpl, type SourceWatchCtx } from './sources.ts';
 export {
   store, type StoreDb, type StoreMigrationRow, type StoreTransaction, type StoreTransactionBuilder, type StoreVectors, type SystemStore, type VectorHit,
 } from './store.ts';

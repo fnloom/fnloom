@@ -4,6 +4,7 @@
  * so it reads the implementation through `ImplTable`, the same functions with their contexts widened to what the
  * runtime builds. `implTable` is the one place that bridge is made.
  */
+import type { SourceImpl } from '../sources.ts';
 import type {
   AllowedOperations, ApprovedRun, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, UndoOutcome, Usd,
 } from '@fnloom/core';
@@ -148,6 +149,7 @@ export interface ImplTable {
   readonly resources?: ResourceProvider;
   readonly providers?: Readonly<Record<string, (ctx: SystemCtx) => Provider>>;
   readonly connect?: RuntimeConnectImpl;
+  readonly sources?: Readonly<Record<string, SourceImpl>>;
   readonly events?: { readonly [E in SystemEvent['type']]?: (event: Extract<SystemEvent, { type: E }>, ctx: SystemCtx) => Promise<void> };
   readonly lifecycle?: RuntimeLifecycle;
 }
@@ -169,6 +171,7 @@ type RuntimeSection<K extends keyof ImplTable> = Erased<Exclude<ImplTable[K], un
 type AuthorSection<T> = Erased<{ readonly [local: string]: T }>;
 
 expectType<Equal<keyof ImplTable, keyof SystemImpl<ContractShape>>>(true);
+expectType<Equal<RuntimeSection<'sources'>, AuthorSection<SourceImpl<unknown>>>>(true);
 expectType<Equal<RuntimeSection<'fns'>, AuthorSection<FnImpl<FnTypes, object>>>>(true);
 expectType<Equal<RuntimeSection<'types'>, AuthorSection<{ readonly [method: string]: MethodImpl<unknown, FnTypes, object> }>>>(true);
 expectType<Equal<RuntimeSection<'kinds'>, AuthorSection<KindImpl<unknown, object>>>>(true);

@@ -14,6 +14,8 @@ import { ProtocolRange } from './updates.ts';
 import { AutoPairGrant, AutoPairProof } from './auto-pair.ts';
 import { FnShare, FnUsable } from './access.ts';
 import { ConnectFinish, ConnectResult, ConnectStart, ConnectionUpdate, InstanceConnect, RunConnection } from './connections.ts';
+import { ProviderToken } from './connect-providers.ts';
+import { SourceChanged, SourceChoicesAnswer, SourceChoicesRequest, SourceListAnswer, SourceListRequest, SourceReadAnswer, SourceReadRequest, SourceTokenRequest, SourceWatchRequest } from './source-systems.ts';
 import { ProviderChat, ProviderChunk, ProviderDecide, ProviderDecideResult, ProviderEmbed, ProviderEmbedResult, ProviderModels, ProviderModelsResult } from './system-providers.ts';
 import { ValidateAnswer, ValidateRequest } from './validation.ts';
 import { ApprovedRun, ArgsCheckAnswer, ArgsCheckRequest, PairingGrant, PairingGrantRequest, PreviewRequest, ProposeRun, ProposedRun } from './approvals.ts';
@@ -356,6 +358,13 @@ const linked = use(linkTel, linkSession).group({
   log: { body: LogLine, ws: 'lg' },
   /** Refreshed credentials for a person's connection, or that it expired. */
   connectionUpdate: { body: ConnectionUpdate, ws: 'cu' },
+  /** A source this system watches (`sourceWatch`) changed at the service: the hub syncs it soon. */
+  sourceChanged: { body: SourceChanged, ws: 'sch' },
+  /**
+   * A fresh token for a source this system watches (its connection's, refreshed by the hub). Refused unless the source
+   * is of a kind this system offers and the hub asked it to watch; `CONNECTION_NEEDED` when the person must sign in again.
+   */
+  sourceToken: { body: SourceTokenRequest, response: ProviderToken, ws: 'stk' },
   /** Build 9: how people connect to this instance now (an instance-scoped `connect` system), sent on start and on every config change. */
   instanceConnect: { body: InstanceConnect, ws: 'ic' },
   /** A running fn gives a fn of its system (one it added) to its run's person, with who else may use it. */
@@ -580,6 +589,15 @@ export const systemLinkSpec = spec({
     connectFinish: endpoint({ body: ConnectFinish, response: ConnectResult, ws: 'cn' }),
     /** The person disconnected: revoke the credentials at the provider where it can. */
     disconnect: endpoint({ body: RunConnection.pick({ id: true, owner: true, credentials: true }), ws: 'dc' }),
+    // Source kinds a system offers (manifest `sources`, `source-systems.ts`)
+    /** One page of a source's files; ask again with `next` until there is none. */
+    sourceList: endpoint({ body: SourceListRequest, response: SourceListAnswer, ws: 'sls' }),
+    /** One file's bytes: inline when small, else a content ref the hub fetches with `content`. */
+    sourceRead: endpoint({ body: SourceReadRequest, response: SourceReadAnswer, ws: 'srd' }),
+    /** The values to pick from for one of a kind's location fields (the add-source wizard). */
+    sourceChoices: endpoint({ body: SourceChoicesRequest, response: SourceChoicesAnswer, ws: 'sco' }),
+    /** Start or stop watching a source's change feed; while on, the system sends `sourceChanged`. */
+    sourceWatch: endpoint({ body: SourceWatchRequest, ws: 'swa' }),
     // Build 8
     /** Which sensitive files a run of a fn with `flags` would touch (`sensitivity.ts`), asked before the mode gate. */
     flags: endpoint({ body: PreviewRequest, response: FlagsAnswer, ws: 'fg' }),
