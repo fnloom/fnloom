@@ -38,7 +38,7 @@ const DEV_DATABASE = {
   audience: { visibility: 'private', with: [] },
 } as const satisfies NonNullable<StackOptions['systems']['databases']>[string];
 
-const COLOURS = { web: 36, hub: 35, worker: 90, fs: 33, embedder: 32, 'web-system': 34, input: 94, widgets: 92, artifacts: 32, images: 95, code: 93, api: 90, calendar: 95, database: 96, claude: 91, ollama: 97, schedule: 37 } as const satisfies Record<ComponentName, number>;
+const COLOURS = { web: 36, hub: 35, worker: 90, fs: 33, embedder: 32, 'web-system': 34, input: 94, widgets: 92, artifacts: 32, images: 95, code: 93, api: 90, calendar: 95, outlook: 94, database: 96, claude: 91, ollama: 97, schedule: 37 } as const satisfies Record<ComponentName, number>;
 const isComponent = (name: string): name is ComponentName => COMPONENTS.some((c) => c === name);
 
 /**
@@ -61,6 +61,10 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
   // the calendar connects people through an OAuth client; without one it can't, so it isn't started
   const google = settings.GOOGLE_CLIENT_ID === undefined || settings.GOOGLE_CLIENT_SECRET === undefined ? undefined : { clientId: settings.GOOGLE_CLIENT_ID, clientSecret: settings.GOOGLE_CLIENT_SECRET };
   if (google === undefined && only.delete('calendar')) { console.info(`${mode.name}.calendar.skipped`, { reason: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set' }); }
+  // the Outlook calendar likewise needs its Microsoft Entra app
+  const microsoft = settings.MICROSOFT_CLIENT_ID === undefined || settings.MICROSOFT_CLIENT_SECRET === undefined ? undefined
+    : { clientId: settings.MICROSOFT_CLIENT_ID, clientSecret: settings.MICROSOFT_CLIENT_SECRET, ...(settings.MICROSOFT_TENANT === undefined ? {} : { tenant: settings.MICROSOFT_TENANT }) };
+  if (microsoft === undefined && only.delete('outlook')) { console.info(`${mode.name}.outlook.skipped`, { reason: 'MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET are not set' }); }
   // the ollama system runs an Ollama or talks to one; until one is named it isn't started (never one on this machine by surprise)
   const ollama = settings.FNLOOM_DEV_OLLAMA === undefined ? undefined
     : settings.FNLOOM_DEV_OLLAMA === 'managed' ? { server: { mode: 'managed' as const, autoStart: false } } : { server: { mode: 'url' as const, url: settings.FNLOOM_DEV_OLLAMA } };
@@ -87,6 +91,7 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
       // indexing a person's folder is opt-in (FNLOOM_DEV_INDEX); this repository in development is indexed whole
       fs: settings.FNLOOM_DEV_ROOT === undefined ? fsConfig(ROOT, undefined, settings.FNLOOM_DEV_INDEX ?? 'all') : fsConfig(settings.FNLOOM_DEV_ROOT, rootNameOf(settings.FNLOOM_DEV_ROOT), settings.FNLOOM_DEV_INDEX ?? 'none'), embedder: { url: settings.FNLOOM_EMBEDDER_URL },
       ...(google === undefined ? {} : { calendar: { ...google, hubUrl: `http://127.0.0.1:${settings.FNLOOM_PORT}` } }),
+      ...(microsoft === undefined ? {} : { outlook: { ...microsoft, hubUrl: `http://127.0.0.1:${settings.FNLOOM_PORT}` } }),
       ...(ollama === undefined ? {} : { ollama }),
       ...(only.has('database') ? { databases: { main: DEV_DATABASE } } : {}),
     },

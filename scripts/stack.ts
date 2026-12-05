@@ -1,6 +1,7 @@
 /**
  * Boots the whole harness on this machine: builds the web app, starts the hub (which serves the build), signs in as
  * the single admin account, pairs the fs, embedder, web, input, widgets, code, api, claude, (when its OAuth client is given) google-calendar,
+ * (when its Microsoft Entra app is given) outlook-calendar,
  * (when its config is given) ollama, (when listed) schedule and
  * (one process per configured database instance) database systems with one-time pairing tokens the first time, starts them, and configures
  * each with its config. `npm run dev` and the e2e tests both use it; `stop()` stops every process it started. With
@@ -21,6 +22,7 @@ import type { EmbedderContract } from '../systems/embedder/shared/index.ts';
 import type { fs } from '../systems/fs/shared/index.ts';
 import type { CalendarContract } from '../systems/google-calendar/shared/index.ts';
 import type { OllamaConfigInput } from '../systems/ollama/shared/index.ts';
+import type { OutlookContract } from '../systems/outlook-calendar/shared/index.ts';
 import type { WebContract } from '../systems/web/shared/index.ts';
 import { logCrash, Supervisor, type SuperviseOptions } from './supervise.ts';
 import { signIn, waitFor, type Credentials, type SignedIn } from './hub-client.ts';
@@ -43,6 +45,8 @@ export interface StackSystems {
   readonly web?: ConfigOf<WebContract['defs']>;
   /** The Google Calendar system's OAuth client; absent, it isn't started (it can't connect anyone without one). */
   readonly calendar?: ConfigOf<CalendarContract['defs']>;
+  /** The Outlook Calendar system's Microsoft Entra app; absent, it isn't started (it can't connect anyone without one). */
+  readonly outlook?: ConfigOf<OutlookContract['defs']>;
   /** The Ollama system's config (where its Ollama runs); absent, it isn't started. */
   readonly ollama?: OllamaConfigInput;
   /** The database fleet: one process per instance (by instance name), each with its database's config; absent, none runs. */
@@ -50,7 +54,7 @@ export interface StackSystems {
 }
 
 /** The process each system runs as: its own name, but `web-system` for the web system (`web` is the app's build). */
-export const SYSTEM_COMPONENTS = { fs: 'fs', embedder: 'embedder', web: 'web-system', input: 'input', widgets: 'widgets', artifacts: 'artifacts', images: 'images', code: 'code', api: 'api', calendar: 'calendar', database: 'database', claude: 'claude', ollama: 'ollama', schedule: 'schedule' } as const satisfies Record<Exclude<keyof StackSystems, 'databases'> | 'input' | 'widgets' | 'artifacts' | 'images' | 'code' | 'api' | 'database' | 'claude' | 'schedule', string>;
+export const SYSTEM_COMPONENTS = { fs: 'fs', embedder: 'embedder', web: 'web-system', input: 'input', widgets: 'widgets', artifacts: 'artifacts', images: 'images', code: 'code', api: 'api', calendar: 'calendar', outlook: 'outlook', database: 'database', claude: 'claude', ollama: 'ollama', schedule: 'schedule' } as const satisfies Record<Exclude<keyof StackSystems, 'databases'> | 'input' | 'widgets' | 'artifacts' | 'images' | 'code' | 'api' | 'database' | 'claude' | 'schedule', string>;
 
 /** A process the stack runs (`worker`: each of the hub's local workers). */
 export type ComponentName = 'web' | 'hub' | 'worker' | (typeof SYSTEM_COMPONENTS)[keyof typeof SYSTEM_COMPONENTS];
@@ -71,7 +75,7 @@ export interface StackOptions {
    * Never watched.
    */
   readonly pinned?: { readonly hub: string; readonly web: string };
-  /** Which of hub, fs, embedder, web-system, input, widgets, artifacts, images, code, api, claude, calendar, ollama, schedule and database to run (`web` is the build step). */
+  /** Which of hub, fs, embedder, web-system, input, widgets, artifacts, images, code, api, claude, calendar, outlook, ollama, schedule and database to run (`web` is the build step). */
   readonly only: ReadonlySet<ComponentName>;
   readonly systems: StackSystems;
   /** Extra environment for the hub (models, tunables). */
@@ -426,6 +430,9 @@ export async function startStack(options: StackOptions): Promise<Stack> {
       { name: 'schedule', entry: entryOf('schedule'), config: configOf('schedule', 'schedule', {}) },
       ...(options.systems.calendar === undefined ? [] : [{
         name: 'calendar', system: 'google-calendar', entry: entryOf('google-calendar'), config: configOf('google-calendar', 'googleCalendar', options.systems.calendar),
+      } as const]),
+      ...(options.systems.outlook === undefined ? [] : [{
+        name: 'outlook', system: 'outlook-calendar', entry: entryOf('outlook-calendar'), config: configOf('outlook-calendar', 'outlookCalendar', options.systems.outlook),
       } as const]),
       ...(options.systems.ollama === undefined ? [] : [{
         name: 'ollama', entry: entryOf('ollama'), config: configOf('ollama', 'ollama', options.systems.ollama),

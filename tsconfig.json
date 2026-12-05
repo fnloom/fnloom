@@ -38,6 +38,9 @@
       "path": "systems/google-calendar"
     },
     {
+      "path": "systems/outlook-calendar"
+    },
+    {
       "path": "systems/input"
     },
     {
