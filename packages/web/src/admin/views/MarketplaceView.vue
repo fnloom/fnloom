@@ -13,9 +13,9 @@ import { ROUTES, links } from '../../app/routes.ts';
 import { useRouteQuery } from '../../app/url.ts';
 import { useStores } from '../../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCodeBlock, UiEmpty, UiInput } from '../../ui/index.ts';
-import { commandLineOf, listingAction, listingVersion, lockedText } from '../state/marketplace.ts';
+import { commandLineOf, editionUrl, hasLicense, listingAction, listingVersion, lockedNote } from '../state/marketplace.ts';
 
-const { marketplace: market, toasts } = useStores();
+const { marketplace: market, license, toasts } = useStores();
 const router = useRouter();
 const query = useRouteQuery(ROUTES.marketplace);
 const words = query.text('q');
@@ -27,7 +27,9 @@ watch(typed, (value) => {
   timer = setTimeout(() => { words.value = value.trim(); }, 300);
 });
 watch(words, (value) => { void market.search(value); });
-onMounted(() => { void market.search(words.value); });
+onMounted(() => { void market.search(words.value); void license.load(); });
+// a hub without Settings › License (or where it can't be read) counts as having no license
+const licensed = computed(() => hasLicense(license.view.value));
 
 const listings = computed(() => market.view.value?.listings ?? []);
 const problems = computed(() => market.view.value?.problems ?? []);
@@ -84,8 +86,9 @@ async function install(listing: MarketplaceListingView): Promise<void> {
         <p class="description">{{ listing.description }}</p>
         <div class="actions">
           <template v-if="listingAction(listing) === 'locked'">
-            <span class="locked">{{ lockedText(listing) }}</span>
-            <UiButton icon="key" @click="router.push(links.settings('license'))">Enter a license</UiButton>
+            <span class="locked" data-testid="locked-note">{{ lockedNote(listing, licensed).text }}</span>
+            <UiButton v-if="lockedNote(listing, licensed).action === 'enter-license'" icon="key" @click="router.push(links.settings('license'))">Enter a license</UiButton>
+            <a v-else class="edition" :href="editionUrl(listing)" target="_blank" rel="noopener noreferrer" data-testid="edition-link">{{ listing.edition === 'enterprise' ? 'About Enterprise' : 'About Pro' }}</a>
           </template>
           <template v-else-if="listingAction(listing) === 'command-line'">
             <span class="hint">Not packaged for the marketplace yet. Install it from the command line:</span>

@@ -3,7 +3,7 @@
  * A paid system shows locked until the hub has its license; one nobody packaged shows how to install it from the
  * command line. The hub checks every package (size, SHA-256, the marketplace's signature) before it installs it.
  */
-import type { MarketplaceListingView, MarketplaceSearchView } from '@fnloom/core';
+import type { HubLicenseView, MarketplaceListingView, MarketplaceSearchView } from '@fnloom/core';
 import { SystemName } from '@fnloom/core';
 import { ref, shallowRef } from 'vue';
 import { Task, type Outcome } from '../../state/loaded.ts';
@@ -30,6 +30,28 @@ export function commandLineOf(listing: MarketplaceListingView): string | undefin
 /** What a locked listing needs, in words. */
 export function lockedText(listing: MarketplaceListingView): string {
   return listing.edition === 'enterprise' ? 'Comes with fnloom Enterprise' : 'Comes with fnloom Pro';
+}
+
+/** Where to get the edition a locked listing needs. */
+export function editionUrl(listing: MarketplaceListingView): string {
+  return listing.edition === 'enterprise' ? 'https://fnloom.com/enterprise/' : 'https://fnloom.com/pro/';
+}
+
+/**
+ * What a locked listing says on this hub: with no license, it comes with an edition and a license is entered in
+ * Settings › License; with a license that doesn't cover it, it isn't in that license, with what it needs and where to
+ * get it.
+ */
+export function lockedNote(listing: MarketplaceListingView, licensed: boolean): { readonly text: string; readonly action: 'enter-license' | 'get-edition' } {
+  const edition = listing.edition === 'enterprise' ? 'fnloom Enterprise' : 'fnloom Pro';
+  return licensed
+    ? { text: `Not in your license: it needs ${edition}`, action: 'get-edition' }
+    : { text: lockedText(listing), action: 'enter-license' };
+}
+
+/** Whether this hub has a license (entered here and good, or set in the hub's settings). */
+export function hasLicense(view: HubLicenseView | undefined): boolean {
+  return view !== undefined && (view.fromSettings || view.license?.state === 'good');
 }
 
 /** The version a listing would install. */

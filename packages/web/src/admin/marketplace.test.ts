@@ -3,7 +3,8 @@ import { InstanceName, SystemName, type MarketplaceListingView, type Marketplace
 import { describe, expect, it } from 'vitest';
 import type { MarketplaceApi } from '../api/marketplace.ts';
 import { fakeCaller } from '../test/fakes.ts';
-import { commandLineOf, listingAction, listingVersion, lockedText, MarketplaceStore } from './state/marketplace.ts';
+import { commandLineOf, editionUrl, hasLicense, listingAction, listingVersion, lockedNote, lockedText, MarketplaceStore } from './state/marketplace.ts';
+import { LICENSE_VIEW } from '../test/fakes.ts';
 
 const base: MarketplaceListingView = {
   name: SystemName.parse('notes'), description: 'Notes.', verifiedPublisher: false, reviewed: false, categories: [], downloads: 0, source: 'public', update: false,
@@ -24,6 +25,28 @@ describe('a listing on this hub', () => {
     expect(lockedText({ ...base, edition: 'pro' })).toBe('Comes with fnloom Pro');
     expect(listingVersion(base)).toBe('1.1.0');
     expect(listingVersion({ ...npm, version: '2.0.0' })).toBe('2.0.0');
+  });
+});
+
+describe('a paid system on this hub', () => {
+  const pro: MarketplaceListingView = { ...base, blocked: 'locked', edition: 'pro', capability: 'context.sources', install: { type: 'license', edition: 'pro' } };
+  const enterprise: MarketplaceListingView = { ...pro, edition: 'enterprise', capability: 'context.sources-company', install: { type: 'license', edition: 'enterprise' } };
+
+  it('asks for a license on a hub without one, and says what is missing on a hub whose license does not cover it', () => {
+    expect(lockedNote(pro, false)).toEqual({ text: 'Comes with fnloom Pro', action: 'enter-license' });
+    expect(lockedNote(enterprise, true)).toEqual({ text: 'Not in your license: it needs fnloom Enterprise', action: 'get-edition' });
+    expect(lockedNote(pro, true).text).toBe('Not in your license: it needs fnloom Pro');
+    expect(editionUrl(pro)).toBe('https://fnloom.com/pro/');
+    expect(editionUrl(enterprise)).toBe('https://fnloom.com/enterprise/');
+  });
+
+  it('counts a good license entered here, or one set in the hub settings, as a license', () => {
+    expect(hasLicense(undefined)).toBe(false);
+    expect(hasLicense(LICENSE_VIEW)).toBe(false);
+    expect(hasLicense({ ...LICENSE_VIEW, fromSettings: true })).toBe(true);
+    const entered = { customer: 'A', seats: 1, issued: '', expires: '', forever: true, edition: 'pro', people: 1, updatesUntil: '', licenseId: 'l', updates: 'on', text: 'fl1.x' } as const;
+    expect(hasLicense({ ...LICENSE_VIEW, license: { ...entered, state: 'good' } })).toBe(true);
+    expect(hasLicense({ ...LICENSE_VIEW, license: { ...entered, state: 'revoked' } })).toBe(false);
   });
 });
 
