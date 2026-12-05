@@ -99,6 +99,16 @@ export interface StoreConnection {
   /** Make the indexes' own tables (inside `migrate`'s transaction); the embedders whose vectors were dropped and remade. */
   migrateIndexes(scope: Scope): Promise<{ readonly embedders: readonly string[]; readonly rebuiltVectors: readonly string[] }>;
   /**
+   * The scope `migrate` makes and changes tables in, when that isn't `root`'s connection (Postgres with row-level
+   * security: the tables' owner, while the hub reads and writes as a role that owns nothing). Absent: `root`.
+   */
+  readonly migrationRoot?: Scope;
+  /**
+   * Checks once `migrate` has committed, on the hub's own connection (Postgres: that the hub's role is kept apart by
+   * row-level security as set up). A rejection stops the hub's start. Absent: none.
+   */
+  afterMigrate?(): Promise<void>;
+  /**
    * Bring the planner's statistics up to date after `migrate` (SQLite: `PRAGMA optimize`, which analyzes the tables
    * that never were or have grown much since, a bounded sample of each). Without them SQLite guesses every index alike,
    * and prefers walking the key to reading a small index of the few rows a filter wants. Absent for a database that
