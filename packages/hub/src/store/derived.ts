@@ -59,31 +59,41 @@ export function derivedOf<K extends TableName>(name: K): Derived<RowOf<K>> | und
  * Write the derived columns of context rows stored before they existed (or before a derivation changed), a page at
  * a time with a turn of the event loop between pages. Idempotent. Returns how many rows it wrote.
  */
-export async function fillContextWork(store: HubStore): Promise<number> {
-  const table = store.table('context');
-  let written = 0;
-  for (;;) {
-    // each page written fills its rows, so the next read starts past them
-    const page = await table.find({ where: { inReview: { exists: false } }, limit: FILL_PAGE });
-    if (page.items.length === 0) return written;
-    await table.putAll(page.items);
-    written += page.items.length;
-    await yieldToLoop();
-  }
+export function fillContextWork(store: HubStore): Promise<number> {
+  return fillContext(store, 'inReview');
 }
 
 /**
  * Write the scope columns of context rows stored before them (`contextScope`), a page at a time. Idempotent: a row
  * written once has `originType`, so the next page starts past it. Returns how many rows it wrote.
  */
-export async function fillContextScope(store: HubStore): Promise<number> {
+export function fillContextScope(store: HubStore): Promise<number> {
+  return fillContext(store, 'originType');
+}
+
+/**
+ * Write the derived columns (and a missing home group) of the context rows whose `unfilled` column is empty, a page at
+ * a time. Only those columns, and only on a row still as it was read (its `unfilled` column still empty and its
+ * `updatedAt` the same): a write made since (by this hub, which fills them itself, or an older one) is never undone.
+ * A row changed since stays empty for the next page; a page that writes nothing ends it (the next run picks them up).
+ */
+async function fillContext(store: HubStore, unfilled: 'inReview' | 'originType'): Promise<number> {
   const table = store.table('context');
+  const derived = TABLE_DERIVED.context;
+  if (derived === undefined) return 0;
   let written = 0;
   for (;;) {
-    const page = await table.find({ where: { originType: { exists: false } }, limit: FILL_PAGE });
-    if (page.items.length === 0) return written;
-    await table.putAll(page.items);
-    written += page.items.length;
+    // each row written has its columns, so the next read starts past it
+    const page = await table.find({ where: { [unfilled]: { exists: false } }, limit: FILL_PAGE });
+    let wrote = 0;
+    for (const row of page.items) {
+      const filled: Record<string, unknown> = derived.fill(row);
+      const set: Record<string, unknown> = Object.fromEntries([...derived.columns].map((column) => [column, filled[column]]));
+      if (row.group === undefined) set['group'] = filled['group'];
+      wrote += await table.updateWhere({ name: row.name, [unfilled]: { exists: false }, updatedAt: row.updatedAt }, set);
+    }
+    written += wrote;
+    if (wrote === 0) return written;
     await yieldToLoop();
   }
 }
