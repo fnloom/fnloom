@@ -418,6 +418,7 @@ export class UpdateService {
       const seen = await this.#feedSeen();
       const result = await checkFeed({
         baseUrl: this.#baseUrl(), keys: this.#keys(), version: this.#o.version, channel, now,
+        cosign: askPolicy(this.#policy(), (p) => p.source().cosign ?? [], ['(unreadable policy)'], (e) => { this.#o.log.warn('updates.policy.failed', {}, e); }) ?? [],
         ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }),
         ...(seen[channel] === undefined ? {} : { seen: seen[channel] }),
       });

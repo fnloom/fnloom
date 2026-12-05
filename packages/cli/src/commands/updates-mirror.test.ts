@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { checkFeed } from '@fnloom/hub/updates';
 import { testIo } from '../testing.ts';
 import { mirroredArtifact, updatesMirrorCommand } from './updates-mirror.ts';
 
@@ -57,6 +58,21 @@ describe('fnloom updates mirror', () => {
     expect(existsSync(join(to, 'releases', '1.1.0', 'check.mjs'))).toBe(true);
     expect(existsSync(join(to, 'releases', '1.1.0', 'manifest.json.sig'))).toBe(true);
     expect(existsSync(join(to, 'channels', 'stable.json.sig'))).toBe(true);
+  });
+
+  it("co-signs what it copies with the organization's key, which a hub that requires it then accepts", async () => {
+    const { url, keys } = feed();
+    const org = generateKeyPairSync('ed25519');
+    const dir = mkdtempSync(join(tmpdir(), 'fnloom-mirror-org-'));
+    writeFileSync(join(dir, 'org.pem'), org.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString());
+    const to = join(dir, 'mirror');
+    const io = testIo({ env: { FNLOOM_UPDATES_KEYS: keys } });
+    expect(await updatesMirrorCommand.run({ positionals: [], values: { to, channel: 'stable', from: url, 'cosign-key': join(dir, 'org.pem'), 'cosign-id': 'acme' } }, io)).toBe(0);
+    const trusted = [...JSON.parse(readFileSync(keys, 'utf8')) as Array<{ keyId: string; publicKey: string }>, { keyId: 'acme', publicKey: org.publicKey.export({ type: 'spki', format: 'pem' }).toString() }];
+    const options = { baseUrl: pathToFileURL(to).href, keys: trusted, version: '1.0.0', channel: 'stable' as const, now: Date.now(), cosign: ['acme'] };
+    expect((await checkFeed(options)).found?.combined.to).toBe('1.1.0');
+    await expect(checkFeed({ ...options, baseUrl: url })).rejects.toThrow('approved by your organization');
+    await expect(checkFeed({ ...options, cosign: ['other'] })).rejects.toThrow('approved by your organization');
   });
 
   it('copies nothing from a list of versions it can’t trust', async () => {

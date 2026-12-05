@@ -30,6 +30,28 @@ export interface FeedOptions {
   readonly timeout?: number;
   /** What earlier checks of this channel saw (sticky revocations, the newest index). */
   readonly seen?: FeedSeen;
+  /**
+   * An organization's own signatures required as well as fnloom's: the index and each manifest must also carry a
+   * co-signature (`<file>.cosig`) by one of these keys (found in `keys`), which the organization adds after its review.
+   */
+  readonly cosign?: readonly string[];
+}
+
+/** A file's co-signatures (`<file>.cosig`): each key's base64 Ed25519 signature over the file's exact bytes. */
+export const CoSignatures = z.array(z.object({ keyId: z.string().min(1), signature: z.string().min(1) }));
+
+/** Why a file lacks the co-signature an organization requires, or undefined (none required, or one is good). */
+export async function cosignProblem(url: string, bytes: Buffer, options: FeedOptions): Promise<string | undefined> {
+  const required = options.cosign ?? [];
+  if (required.length === 0) return undefined;
+  let list: z.infer<typeof CoSignatures>;
+  try {
+    list = CoSignatures.parse(JSON.parse((await fetchBytes(`${url}.cosig`, options)).toString('utf8')));
+  } catch {
+    return 'it has no co-signature from your organization';
+  }
+  const good = list.some((one) => required.includes(one.keyId) && signatureProblem(bytes, one.signature, one.keyId, options.keys, { now: options.now }) === undefined);
+  return good ? undefined : "its co-signature isn't from a key your organization requires";
 }
 
 /** What a hub remembers of a channel's index between checks. */
@@ -75,6 +97,8 @@ export async function fetchManifest(version: string, options: FeedOptions, revok
   const problem = signatureProblem(bytes, signature, manifest.keyId, options.keys, { revoked, now: options.now });
   if (problem !== undefined) throw new Error(`fnloom ${version}'s release notes can't be trusted: ${problem}`);
   if (manifest.version !== version) throw new Error(`the release notes for ${version} are for ${manifest.version}`);
+  const cosigned = await cosignProblem(url, bytes, options);
+  if (cosigned !== undefined) throw new Error(`fnloom ${version}'s release notes aren't approved by your organization: ${cosigned}`);
   return { manifest, bytes, signature, sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
@@ -94,6 +118,8 @@ export async function checkFeed(options: FeedOptions): Promise<FeedResult> {
   const now = Date.parse(index.generatedAt);
   const then = before?.generatedAt === undefined ? Number.NaN : Date.parse(before.generatedAt);
   const older = (!Number.isNaN(now) && !Number.isNaN(then) && now < then) || (before?.latest !== undefined && compareVersions(index.latest, before.latest) < 0);
+  const cosigned = await cosignProblem(url, bytes, options);
+  if (cosigned !== undefined) throw new Error(`the list of versions isn't approved by your organization: ${cosigned}`);
   if (older) throw new Error('the list of versions is older than one this hub has already seen, so it isn\'t used');
   const seen: FeedSeen = { revokedKeys: revoked, generatedAt: index.generatedAt, latest: index.latest };
   if (compareVersions(index.latest, options.version) <= 0) return { index, seen };

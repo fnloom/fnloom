@@ -98,8 +98,11 @@ export interface UpdatePolicy {
   approval(): { readonly required: boolean; readonly dryRunFirst: boolean };
   /** Ask the policy's approvers. The hub waits; the policy calls `decide` (from the context) when they answer. */
   requestApproval(request: UpdateApprovalRequest): Promise<void>;
-  /** Where updates come from (undefined: the hub's setting) and more keys to trust. */
-  source(): { readonly baseUrl?: string; readonly extraKeys: readonly TrustedKey[] };
+  /**
+   * Where updates come from (undefined: the hub's setting), more keys to trust, and the organization's keys one of
+   * which must also have co-signed each release (`<file>.cosig`) before it is offered.
+   */
+  source(): { readonly baseUrl?: string; readonly extraKeys: readonly TrustedKey[]; readonly cosign?: readonly string[] };
   /** An update event happened. */
   record?(event: UpdateEvent): void;
   /** How the database is backed up when the hub can't copy it itself (Postgres); absent: the deployment's own. */
