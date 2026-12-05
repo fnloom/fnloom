@@ -43,6 +43,11 @@ const SYSTEM_ENV = {
    * Postgres or SQL Server: a store that opens there loads them from it when the system has none of its own.
    */
   storeDrivers: 'FNLOOM_STORE_DRIVERS',
+  /**
+   * `worker`: this process is a worker replica of the system, an extra copy the hub sends only the fns its contract
+   * routes to replicas (`routing: { to: 'replicas' }`). Give each replica its own `FNLOOM_INSTANCE`.
+   */
+  role: 'FNLOOM_SYSTEM_ROLE',
 } as const;
 ```
 

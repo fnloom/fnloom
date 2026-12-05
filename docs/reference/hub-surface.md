@@ -691,7 +691,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-327 endpoints and 3 event channels; 126 endpoints are for admins only, and 130 are also hub fns.
+342 endpoints and 3 event channels; 139 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1261,6 +1261,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `installUpdate` | POST | signed in, admin | `{ version: string, allowData?: boolean, dryRun?: boolean }` | `UpdatesView` |  | Install the update found (`allowData`: yes to an installer that reads or changes data directly). |
 | `answerUpdateAsk` | POST | signed in, admin | `{ ask: string, answer: Json }` | `UpdatesView` |  | Answer an installer's question (checked against its type). |
 | `stopUpdateWork` | POST | signed in, admin | `{ run: RunId }` | `UpdatesView` |  | Stop one run an update is waiting for. |
+| `moveUpdateWork` | POST | signed in, admin | `{ run: RunId }` | `UpdatesView` |  | Move one agent run from the old version to the new one now, at its step (a rolling update). |
+| `finishUpdateDrain` | POST | signed in, admin | `{}` | `UpdatesView` |  | Stop everything left on the old version: what can move moves now, the rest stops (a rolling update). |
 | `updateActionDone` | POST | signed in, admin | `{ id: string, skip?: boolean }` | `UpdatesView` |  | Mark a required action done, or skip one that doesn't block. |
 | `rollbackUpdate` | POST | signed in, admin | `{}` | `UpdatesView` |  | Go back to the version before (a short stop). |
 | `restoreUpdateBackup` | POST | signed in, admin | `{}` | `UpdatesView` |  | Put back the copy of the data made before the update that brought this version, and go back to the version before it (when going back alone is refused). |
@@ -1297,6 +1299,13 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `updateStatus` | POST | signed in | `{}` | `UpdateStatus` | `hub/update_status` | This hub's version, an update found (admins) or under way, the last one, and things left to do (admins). |
 | `updateNotes` | POST | signed in | `UpdateNotesQuery` | `UpdateNotesView` | `hub/update_notes` | Release notes: one version's, or every version's after one. |
+
+### `marketplace`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `marketplaceSearch` | POST | signed in, admin | `{ text?: string, limit?: number }` | `MarketplaceSearchView` |  | Listings matching the words (every listing when empty), from every source that is on, with what is installed here. |
+| `marketplaceInstall` | POST | signed in, admin | `MarketplaceInstallRequest` | `{ system: SystemName, instance: InstanceName, version: string }` |  | Download, check and install a listing (or upgrade the installed instance to its newer version). |
 
 ### `events`
 
