@@ -5,13 +5,17 @@
  *
  * Page loads go to the network first, always: the app and its data are never served from a cache, so nothing is ever
  * stale. Only when the network fails does a page load get the offline page ("Can't reach your hub"), kept with the
- * mark at install (`OFFLINE_CACHE`), instead of the browser's error. Everything else (the API, sockets, files,
+ * mark at install (`OFFLINE_CACHE`), instead of the browser's error; it says "fnloom is updating" instead when a page
+ * load shortly before was answered by the launcher's "updating" page (an update's short stop). Everything else (the API, sockets, files,
  * scripts) passes straight through.
  */
 import { ALSO_ACTION, clickedPath, pushTag, pushTargets, PushPayload } from '../src/state/push-payload.ts';
-import { OFFLINE_CACHE, OFFLINE_FILES, OFFLINE_PAGE, offlineFallback } from '../src/state/offline.ts';
+import { OFFLINE_CACHE, OFFLINE_FILES, OFFLINE_PAGE, offlineFallback, type UpdatingSeen } from '../src/state/offline.ts';
 
 declare const self: ServiceWorkerGlobalScope;
+
+/** The last page load answered "fnloom is updating" (while the worker runs): a failed one soon after says "Updating". */
+const updating: { value: UpdatingSeen | undefined; now: () => number } = { value: undefined, now: () => Date.now() };
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -30,7 +34,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.mode !== 'navigate' || event.request.method !== 'GET') { return; }
-  event.respondWith(offlineFallback(() => fetch(event.request), async () => (await caches.match(OFFLINE_PAGE, { cacheName: OFFLINE_CACHE })) ?? Response.error()));
+  event.respondWith(offlineFallback(() => fetch(event.request), async () => (await caches.match(OFFLINE_PAGE, { cacheName: OFFLINE_CACHE })) ?? Response.error(), updating));
 });
 
 self.addEventListener('push', (event) => {

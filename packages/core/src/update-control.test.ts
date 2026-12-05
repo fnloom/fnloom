@@ -35,7 +35,7 @@ describe('update control', () => {
     expect(ControlResponse.parse({ id: '1', ok: false, error: { code: 'X', message: 'no' } }).ok).toBe(false);
     expect(CapabilityClaims.parse({ v: 1, update: 'u', caps: ['read'], iat: 1, exp: 2 }).instances).toEqual(['*']);
     expect(Probe.parse({ id: 'p', op: 'count', table: 'runs' }).timeoutMs).toBe(2000);
-    expect(UpdateSettings.parse({})).toEqual({ check: true, autoInstall: false, channel: 'stable' });
+    expect(UpdateSettings.parse({})).toEqual({ check: true, autoInstall: false, channel: 'stable', when: 'idle', quietHours: { start: '02:00', end: '05:00' }, dataChanges: 'ask' });
     expect(RuntimeDescriptor.parse({ format: 1, version: '1.0.0' }).env).toEqual({});
     expect(CheckFacts.parse({ hub: { version: '1.0.0', node: '24.0.0', platform: 'linux', arch: 'x64' } }).systems).toEqual([]);
     expect(UpdateAsk.parse({ id: 'a', update: 'u', title: 'Go?', type: { name: 'boolean' }, createdAt: 1 }).status).toBe('open');

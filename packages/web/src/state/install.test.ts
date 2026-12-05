@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeApi, fakeInstall, HTTPS_VIEW } from '../test/fakes.ts';
 import { HttpsStore, plainTwin } from './https.ts';
 import { BrowserInstall, InstallStore, registerWorker } from './install.ts';
-import { OFFLINE_CACHE, OFFLINE_FILES, OFFLINE_PAGE, offlineFallback } from './offline.ts';
+import { OFFLINE_CACHE, OFFLINE_FILES, OFFLINE_PAGE, offlineFallback, UPDATING_FOR, UPDATING_HEADER, type UpdatingSeen } from './offline.ts';
 
 describe('the install store', () => {
   it('keeps the browser\'s prompt for its own Install item, shows it once, and stops offering once installed', async () => {
@@ -133,6 +133,24 @@ describe('the offline page', () => {
     expect(await (await offlineFallback(() => Promise.reject(new TypeError('Failed to fetch')), offline)).text()).toBe('offline');
     expect(OFFLINE_FILES).toEqual([OFFLINE_PAGE]);
     expect(OFFLINE_CACHE).toMatch(/^harness-offline-v\d+$/);
+  });
+
+  it('says fnloom is updating when a page load shortly before was answered "updating"', async () => {
+    let now = 1_000;
+    const seen: { value: UpdatingSeen | undefined; now: () => number } = { value: undefined, now: () => now };
+    const offline = (): Promise<Response> => Promise.resolve(new Response('<html lang="en"><body>page</body></html>'));
+    const failed = (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'));
+    expect(await (await offlineFallback(failed, offline, seen)).text()).not.toContain('data-updating');
+    const answer = await offlineFallback(() => Promise.resolve(new Response('updating', { status: 503, headers: { [UPDATING_HEADER]: '1.2.3' } })), offline, seen);
+    expect(answer.status).toBe(503);
+    expect(seen.value).toEqual({ at: 1_000, version: '1.2.3' });
+    expect(await (await offlineFallback(failed, offline, seen)).text()).toContain('<html lang="en" data-updating="1.2.3">');
+    now += UPDATING_FOR + 1;
+    expect(await (await offlineFallback(failed, offline, seen)).text()).not.toContain('data-updating');
+    // a normal answer forgets it
+    now = 2_000;
+    await offlineFallback(() => Promise.resolve(new Response('app')), offline, seen);
+    expect(seen.value).toBeUndefined();
   });
 });
 

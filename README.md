@@ -239,7 +239,8 @@ fnloom system store <system>        # a system's own store; store move --to hub|
 fnloom system check --against <version> [dir]  # check a system against a release, with no hub
 fnloom test [dir] [--previews]      # run a system's tests (vitest), optionally shooting the preview gallery
 fnloom mcp <slug>                   # bridge a hub MCP to stdio (secret in FNLOOM_MCP_SECRET)
-fnloom update [status|check|install|rollback]  # see, check for, install or roll back an fnloom update
+fnloom update [status|check|install|rollback|restore]  # see, check for, install or roll back an fnloom update
+fnloom updates mirror --to <dir>    # copy checked update files into a folder hubs can update from
 ```
 
 Commands that talk to a hub take `--hub <url>` (or `FNLOOM_URL`) and sign in with `FNLOOM_TOKEN`, `--token -` (the

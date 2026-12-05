@@ -18,12 +18,13 @@ import { packCommand } from './commands/pack.ts';
 import { startHarnessCommand } from './commands/start.ts';
 import { testCommand } from './commands/test.ts';
 import { systemCheckCommand, updateCommand } from './commands/update.ts';
+import { updatesMirrorCommand } from './commands/updates-mirror.ts';
 import { CLI_NAME } from './local.ts';
 
 /** Every command, in the order help lists them. */
 export const COMMANDS = [
   startHarnessCommand, availableCommand, newCommand, buildCommand, testCommand, packCommand, installCommand, exportDataCommand, listCommand, startCommand, stopCommand, upgradeCommand, uninstallCommand,
-  storeCommand, storeMoveCommand, storeAnswerCommand, mcpCommand, updateCommand, systemCheckCommand,
+  storeCommand, storeMoveCommand, storeAnswerCommand, mcpCommand, updateCommand, systemCheckCommand, updatesMirrorCommand,
 ] as const satisfies readonly CliCommand[];
 
 /** A command's call as people type it: `harness system build [dir] [--skip-typecheck]`. */

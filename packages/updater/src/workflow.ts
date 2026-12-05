@@ -22,13 +22,22 @@ import { z } from 'zod';
 import { UpdateStop, type UpdaterContext } from './context.ts';
 import { rollingWorkflow } from './rolling.ts';
 
-/** Hooks a release adds to the default workflow (`beforeSwitch` and `afterDrain` run only in the rolling one). */
+/**
+ * Hooks a release adds to the default workflow, at the manifest's hook points. With the brief stop the new version
+ * migrates as it starts, so `afterMigrate` runs once it is up (with `afterSwitch`), and `afterDrain`/`beforeSwitch` run
+ * once the old version has finished its work, before it stops. `later` names data steps the new version ships, run
+ * by the new hub once no older hub can still use the data (after the probation, `later.schedule`): contract steps and
+ * clean-ups. The rolling workflow (`rolling.ts`) runs `afterDrain` and `beforeSwitch` at its own points.
+ */
 export interface WorkflowHooks {
   readonly beforeBackup?: (u: UpdaterContext) => Promise<void>;
   readonly beforeMigrate?: (u: UpdaterContext) => Promise<void>;
-  readonly beforeSwitch?: (u: UpdaterContext) => Promise<void>;
-  readonly afterSwitch?: (u: UpdaterContext) => Promise<void>;
   readonly afterDrain?: (u: UpdaterContext) => Promise<void>;
+  readonly beforeSwitch?: (u: UpdaterContext) => Promise<void>;
+  readonly afterMigrate?: (u: UpdaterContext) => Promise<void>;
+  readonly afterSwitch?: (u: UpdaterContext) => Promise<void>;
+  /** Data step ids for the new version to run later. */
+  readonly later?: readonly string[];
 }
 
 /** How the default workflow polls. */
@@ -49,6 +58,8 @@ export interface WorkflowOutcome {
 const Staged = z.object({ path: z.string().min(1) });
 const Drain = z.object({ settled: z.boolean(), left: z.number().int().min(0) });
 const Started = z.object({ ok: z.boolean(), reason: z.string().optional(), restored: z.boolean().optional() });
+/** A container platform's answer: it starts the new version itself (`platform.ts` in the hub). */
+const Platform = z.object({ status: z.literal('platform'), request: z.unknown() });
 
 /** Read an answer a step needs; one that isn't stops the update. */
 function answer<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
@@ -74,12 +85,12 @@ export async function defaultWorkflow(u: UpdaterContext, options: WorkflowOption
       return made;
     }));
     report = checked;
-    if (checked.verdict === 'block') {
-      const blocking = checked.items.filter((item) => item.level === 'block').map((item) => item.title);
+    if (checked.verdict === 'block' || (plan.blockOnWarn && checked.verdict === 'warn')) {
+      const blocking = checked.items.filter((item) => item.level === 'block' || (plan.blockOnWarn && item.level === 'warn')).map((item) => item.title);
       throw new UpdateStop('failed', `It can't be installed yet: ${blocking.join('; ')}`);
     }
 
-    if (plan.combined.destructive.length > 0 || checked.verdict === 'warn') {
+    if (!plan.confirmed && (plan.combined.destructive.length > 0 || checked.verdict === 'warn')) {
       const answer = await u.step('confirm', async () => u.ask({
         id: 'go-ahead', to: 'installer',
         title: `Install fnloom ${plan.to} now?`,
@@ -97,7 +108,13 @@ export async function defaultWorkflow(u: UpdaterContext, options: WorkflowOption
     const stagedAnswer = await u.step('stage', () => u.command('hub', 'runtime.stage', { version: plan.to }));
     const runtime = plan.dryRun ? '' : answer(Staged, stagedAnswer, 'getting the new version ready').path;
     await options.hooks?.beforeBackup?.(u);
-    await u.step('backup', () => u.command('hub', 'backup.make', {}));
+    const backup = await u.step('backup', () => u.command('hub', 'backup.make', {}));
+    // a database the organization backs up itself: an admin confirms a backup exists before anything changes
+    const confirm = z.object({ confirm: z.string() }).safeParse(backup);
+    if (!plan.dryRun && confirm.success) {
+      const yes = await u.step('backup-confirmed', () => u.waitFor(confirm.data.confirm));
+      if (yes !== true) throw new UpdateStop('cancelled', 'Not installed: nobody confirmed a backup of the database.');
+    }
     await options.hooks?.beforeMigrate?.(u);
 
     // the old hub takes no new work and finishes what it runs, up to drainSoft; past it, what is left goes the way a
@@ -117,10 +134,25 @@ export async function defaultWorkflow(u: UpdaterContext, options: WorkflowOption
       }
     });
 
+    await options.hooks?.afterDrain?.(u);
+    await options.hooks?.beforeSwitch?.(u);
     const startedAnswer = await u.step('switch', () => u.command('launcher', 'instance.start', {
       runtime, version: plan.to, mode: 'active', replace: 'active', start: plan.timeouts.start, ready: plan.timeouts.ready,
     }));
-    if (!plan.dryRun) {
+    const platform = Platform.safeParse(startedAnswer);
+    if (!plan.dryRun && platform.success) {
+      // a container platform starts the new version (Helm, GitOps): wait for a hub of it to say it runs
+      await u.step('platform', async () => {
+        await u.progress('platform', `Waiting for the platform to start fnloom ${plan.to}`);
+        const until = u.now() + plan.timeouts.start;
+        for (;;) {
+          const hubs = z.array(z.object({ version: z.string() }).loose()).safeParse(await u.command('hub', 'instances.list', {}).catch(() => []));
+          if (hubs.success && hubs.data.some((hub) => hub.version === plan.to)) return { running: plan.to };
+          if (u.now() >= until) throw new UpdateStop('failed', `fnloom ${plan.to} didn't appear within ${String(Math.round(plan.timeouts.start / 60_000))} minutes: apply the upgrade (${JSON.stringify(platform.data.request)}) and try again.`);
+          await u.sleep(every);
+        }
+      });
+    } else if (!plan.dryRun) {
       const started = answer(Started, startedAnswer, 'the launcher, asked to start the new version,');
       if (!started.ok) {
         const reason = started.reason ?? 'no reason given';
@@ -133,7 +165,10 @@ export async function defaultWorkflow(u: UpdaterContext, options: WorkflowOption
     // the version that starts from now on, before anything else that might fail
     await u.step('current', () => u.command('launcher', 'runtime.current', { version: plan.to }));
     current = true;
+    await options.hooks?.afterMigrate?.(u);
     await options.hooks?.afterSwitch?.(u);
+    const later = options.hooks?.later ?? [];
+    if (later.length > 0) await u.step('later', () => u.command('hub', 'later.schedule', { steps: [...later] }));
     const outcome = plan.dryRun ? `A dry run: nothing was changed. It would update to ${plan.to} with a short stop.` : `Updated to ${plan.to}.`;
     await u.step('finish', () => u.command('hub', 'update.finish', { state: 'done', outcome }));
     return { state: 'done', outcome, report };

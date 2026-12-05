@@ -32,6 +32,8 @@ export type { StoreDriver } from './store/driver.ts';
 export type { FilesBackend } from './resources/storage.ts';
 export type { QueueBackend } from './execution/queue-backends.ts';
 export type { ExtensionHubFn, HubFnCall, HubFnImplementation } from './extensions/hub-fns.ts';
+export type { BackupMethod, PolicyAnswer, PolicyWindow, UpdateApprovalDecision, UpdateApprovalRequest, UpdateEvent, UpdateEventName, UpdatePolicy, UpdatePolicyHooks } from './updates/policy.ts';
+export type { TrustedKey } from './updates/keys.ts';
 export type { FnDef, FnTypes, EndpointLike, EndpointExample, EndpointResult } from '@fnloom/sdk';
 
 export { clearCookie, HANDOFF_TTL, safeNext, setCookie, SIGN_IN_REDEEM_PATH, SignInHandoffs, signInPage, type IssuedHandoff, type RouteCookie } from './api/handoff.ts';

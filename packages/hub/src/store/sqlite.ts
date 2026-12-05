@@ -22,6 +22,7 @@ import { PORT_PREFIX, type RawPorts, ScopedPorts } from './ports.ts';
 import { SqliteTextIndex, createTextTables } from './text.ts';
 import { SqliteVectorIndex, createVectorTables } from './vectors.ts';
 import { VectorReader } from './vector-thread.ts';
+import { sqliteUpdateSql } from './update-sql.ts';
 
 export { SQLITE_SQL };
 
@@ -82,6 +83,13 @@ export function connectSqlite(options: StoreOptions): StoreConnection {
         mkdirSync(dirname(file), { recursive: true });
         await rootScope.exclusive(() => { database.prepare('VACUUM INTO ?').run(file); });
       },
+    } : {}),
+    ...(onDisk ? {
+      updateSql: sqliteUpdateSql(options.file, (sql, params) => rootScope.exclusive(() => {
+        // one statement, in a transaction, with everything else the hub writes waiting
+        const statement = database.prepare(sql);
+        return { changes: database.transaction(() => statement.run(...params).changes)() };
+      })),
     } : {}),
     close: async () => {
       // what this connection's reads showed would gain from fresh statistics, as SQLite advises before closing

@@ -467,13 +467,19 @@ nothing about your hub or its license, and offline everything keeps working with
   start, the old one starts again and nothing is lost. If an update asks you something, the question waits on the page
   and in your inbox. An update whose installer reads or changes your data directly says so and why, and installs only
   with **Allow and install now**. **Go back** returns to the version before, unless the update changed your data in a
-  way the version before can't read: then the page says so and where the copy made before it is. **Install updates
-  automatically** only saves your choice for now; automatic installs come in a later version. **Beta versions** gets
-  versions before they are released to everyone. A hub that can't reach fnloom.com can check a mirror instead
-  (`FNLOOM_UPDATES_URL`, an internal web server or a `file:///` folder with the same layout; every file is still checked
-  against the release keys). Installing from the app
-  needs the hub to run under `fnloom start` or the desktop app; `fnloom update [status|check|install|rollback]` does the
-  same from a terminal.
+  way the version before can't read: then the page says so and offers **Restore backup**: it shows what was made since
+  the copy, puts the copy back (the data as it is now is kept beside it, not deleted) and starts the version before.
+  **Install updates automatically** (off until you turn it on) installs new versions by itself: when you're not using
+  fnloom, as soon as they're ready, or only during the quiet hours you choose (2:00–5:00 by default); an update that
+  needs a short stop or reloads open windows waits for the quiet hours. It waits for you, and tells you why in your
+  inbox, when the check warns or blocks, something needs doing first, the installer asks for more than usual or asks you
+  something, or the update changes your data (unless **Updates that change data** is set to install them too; a copy is
+  always made first). **Beta versions** gets versions before they are released to everyone. A hub that can't reach
+  fnloom.com can check a mirror instead (`FNLOOM_UPDATES_URL`, an internal web server or a `file:///` folder with the
+  same layout; every file is still checked against the release keys). `fnloom updates mirror --to <folder>
+  [--platforms linux-x64,win32-x64] [--since <version>]` fills such a folder, checking every file first. Installing
+  from the app needs the hub to run under `fnloom start` or the desktop app; `fnloom update
+  [status|check|install|rollback|restore]` does the same from a terminal.
   The new version is kept in `runtimes` in your data folder, and `fnloom start` runs it from then on.
 - Check a system you made against a release before it comes out: `fnloom system check --against <version> [folder]`
   (`--json` for CI; exit code 1 when it wouldn't work, 2 for warnings with `--strict`).

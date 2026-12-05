@@ -30,7 +30,8 @@
  * ends (a Windows checkout's CRLF would break the command's `#!` line), and every staged tree is checked for secrets
  * before it is packed. `.release/release.json` lists every tarball, in publishing order, for the release workflow.
  *
- * `--skip-build` packs the web build already in `packages/web/dist`; `--out <dir>` puts the tarballs elsewhere.
+ * `--skip-build` packs the web build already in `packages/web/dist`; `--out <dir>` puts the tarballs elsewhere;
+ * `--version <x.y.z>` packs under that version instead of package.json's (tests that need two versions of one checkout).
  *
  * Every shipped `package.json` carries the release's day (`released`, `YYYY-MM-DD`): the day of the commit packed (so
  * the npm job and a desktop build run later agree), or `--released <day>`. The hub reads it (`HUB_INFO.released`):
@@ -117,8 +118,9 @@ function walk(dir: string, base = dir): string[] {
   });
 }
 
-const { values } = parseArgs({ options: { 'skip-build': { type: 'boolean', default: false }, out: { type: 'string' }, released: { type: 'string' } } });
-const config = releaseConfig();
+const { values } = parseArgs({ options: { 'skip-build': { type: 'boolean', default: false }, out: { type: 'string' }, released: { type: 'string' }, version: { type: 'string' } } });
+// `--version` packs under another version than package.json's (the update tests pack two versions of one checkout)
+const config = values.version === undefined ? releaseConfig() : { ...releaseConfig(), version: z.string().regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/).parse(values.version) };
 /** The release's day: given, or the day of the commit packed. */
 const released = values.released ?? execFileSync('git', ['log', '-1', '--format=%cs'], { cwd: REPO, encoding: 'utf8' }).trim();
 if (!/^\d{4}-\d{2}-\d{2}$/.test(released)) { throw new Error(`the release's day (${released}) isn't YYYY-MM-DD: give --released <day>`); }

@@ -40,6 +40,7 @@ export const KNOWN_CAPABILITIES = {
   'files.s3': 'Content kept in S3-compatible storage.',
   'queue.store': 'Jobs queued in the hub\'s own database.',
   'queue.shared': 'Jobs queued in a store several hubs share (Redis, SQS, Postgres).',
+  'updates.policy': 'An organization\'s update policy: versions allowed, maintenance windows, approvals and locked settings.',
 } as const satisfies Readonly<Record<string, string>>;
 
 /** A capability fnloom itself reads. */

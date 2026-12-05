@@ -168,8 +168,9 @@ Every command, read from the CLI itself:
 | `harness system store move <system> --to hub\|system\|external [--engine postgres\|sqlserver --url <url\|-> --schema <name>] [--instance <name>] [--cancel-runs \| --keep-waiting]` | Move a system’s store to the hub, the system, or an external database, and follow the move until it ends. |
 | `harness system store answer <system> cancel\|wait [--instance <name>]` | Answer a store move waiting on runs still going: cancel them, or keep waiting until they finish. |
 | `harness mcp <slug> [--hub <url>] (the secret in FNLOOM_MCP_SECRET)` | Bridge a hub MCP to stdin and stdout, for MCP clients that speak stdio only. |
-| `harness update [status\|check\|install\|rollback] [--dry-run] [--allow-data]` | See, check for, install or roll back fnloom updates on a hub. |
+| `harness update [status\|check\|install\|rollback\|restore] [--dry-run] [--allow-data]` | See, check for, install or roll back fnloom updates on a hub. |
 | `harness system check --against <version> [folder] [--json] [--strict]` | Check a system folder against a fnloom release with that release’s own checker (no hub needed). |
+| `harness updates mirror --to <folder> [--channel stable\|beta] [--platforms linux-x64,win32-x64] [--since <version>] [--from <url>]` | Copy fnloom’s update files (checked against the release keys) into a folder hubs can update from. |
 
 `harness system new` fills the name in everywhere the template has `template`: as is in strings and paths, in camel
 case in identifiers (`templateEnv` becomes `notesDbEnv`) and Pascal case in type names (`TemplateDeps` becomes

@@ -15,6 +15,7 @@ export function updatesApi(hub: Hub) {
     finishUpdateDrain: hub.caller('finishUpdateDrain'),
     updateActionDone: hub.caller('updateActionDone'),
     rollbackUpdate: hub.caller('rollbackUpdate'),
+    restoreUpdateBackup: hub.caller('restoreUpdateBackup'),
   };
 }
 

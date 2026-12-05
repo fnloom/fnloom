@@ -47,6 +47,13 @@ export const UpdaterPlan = z.object({
   timeouts: z.object({ drainSoft: z.number(), drainHard: z.number(), start: z.number(), ready: z.number(), probation: z.number().default(300_000) }),
   /** Start the new version beside the running one and move work over (the hub decided it can); false: a short stop. */
   rolling: z.boolean().default(false),
+  /**
+   * Already agreed to before the installer started: an automatic install whose settings allow its data changes, or an
+   * install an organization approved after its dry run. The workflow asks nobody to go ahead.
+   */
+  confirmed: z.boolean().default(false),
+  /** The organization's policy treats a check's warnings like its blocks. */
+  blockOnWarn: z.boolean().default(false),
 });
 export type UpdaterPlan = z.infer<typeof UpdaterPlan>;
 
@@ -136,6 +143,16 @@ export class UpdaterContext {
     const asked = Asked.parse(await this.command('hub', 'person.ask', question));
     for (;;) {
       const state = AskState.parse(await this.#channel.call('hub', 'person.answer', { ask: asked.id }, {}));
+      if (state.status === 'answered') return state.answer ?? null;
+      if (state.status === 'cancelled') throw new UpdateStop('cancelled', 'The question was cancelled.');
+      await this.#sleep(every);
+    }
+  }
+
+  /** Wait for the answer to a question the hub asked itself (its id), as `ask` waits for its own. */
+  async waitFor(ask: string, every = 2_000): Promise<unknown> {
+    for (;;) {
+      const state = AskState.parse(await this.#channel.call('hub', 'person.answer', { ask }, {}));
       if (state.status === 'answered') return state.answer ?? null;
       if (state.status === 'cancelled') throw new UpdateStop('cancelled', 'The question was cancelled.');
       await this.#sleep(every);

@@ -173,7 +173,7 @@ export function fakeApi() {
     updates: {
       updates: fakeCaller<'updates'>(() => Promise.resolve(UPDATES_VIEW)),
       checkUpdates: fakeCaller<'checkUpdates'>(() => Promise.resolve(UPDATES_VIEW)),
-      setUpdateSettings: fakeCaller<'setUpdateSettings'>((change) => Promise.resolve({ ...UPDATES_VIEW, settings: { check: change?.check ?? true, autoInstall: change?.autoInstall ?? false, channel: change?.channel ?? 'stable' } })),
+      setUpdateSettings: fakeCaller<'setUpdateSettings'>((change) => Promise.resolve({ ...UPDATES_VIEW, settings: { ...UPDATES_VIEW.settings, ...Object.fromEntries(Object.entries(change ?? {}).filter(([, v]) => v !== undefined)) } })),
       checkCompatibility: fakeCaller<'checkCompatibility'>(() => Promise.resolve(UPDATES_VIEW)),
       installUpdate: fakeCaller<'installUpdate'>(() => Promise.resolve(UPDATES_VIEW)),
       answerUpdateAsk: fakeCaller<'answerUpdateAsk'>(() => Promise.resolve(UPDATES_VIEW)),
@@ -182,6 +182,7 @@ export function fakeApi() {
       finishUpdateDrain: fakeCaller<'finishUpdateDrain'>(() => Promise.resolve(UPDATES_VIEW)),
       updateActionDone: fakeCaller<'updateActionDone'>(() => Promise.resolve(UPDATES_VIEW)),
       rollbackUpdate: fakeCaller<'rollbackUpdate'>(() => Promise.resolve(UPDATES_VIEW)),
+      restoreUpdateBackup: fakeCaller<'restoreUpdateBackup'>(() => Promise.resolve(UPDATES_VIEW)),
     },
     license: {
       hubLicense: fakeCaller<'hubLicense'>(() => Promise.resolve(LICENSE_VIEW)),
@@ -235,7 +236,7 @@ export function fakePush(options: { supported?: boolean; answer?: NotificationPe
 
 /** What the fake hub says about its updates: up to date, nothing in progress. */
 export const UPDATES_VIEW = {
-  version: '1.0.0', settings: { check: true, autoInstall: false, channel: 'stable' as const }, install: { ok: true }, asks: [], actions: [], history: [], activity: [],
+  version: '1.0.0', settings: { check: true, autoInstall: false, channel: 'stable' as const, when: 'idle' as const, quietHours: { start: '02:00', end: '05:00' }, dataChanges: 'ask' as const }, install: { ok: true }, asks: [], actions: [], history: [], activity: [],
 };
 
 /** What the fake hub says about its license: none entered, nothing installed. */

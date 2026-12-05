@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, nextIndex, readNotes } from './manifest.ts';
-import { newKeyPair, repositoryOf, signBytes, verifyBytes } from './sign.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { newKeyPair, repositoryOf, signBytes, signFile, untrusted, verifyBytes } from './sign.ts';
 
 const current = snapshot('0.9.0');
 
@@ -159,6 +160,33 @@ describe('signatures', () => {
     expect(verifyBytes(new TextEncoder().encode('{"version":"0.9.1"}'), signature, pair.publicKey)).toBe(false);
     expect(verifyBytes(bytes, signature, other.publicKey)).toBe(false);
     expect(verifyBytes(bytes, 'not a signature', pair.publicKey)).toBe(false);
+  });
+
+  it('a release is checked against the keys hubs trust: the right key, the named key, a signature at all', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'trusted-'));
+    try {
+      const pair = newKeyPair();
+      const other = newKeyPair();
+      const keys = [{ keyId: 'throwaway', publicKey: pair.publicKey }, { keyId: 'second', publicKey: other.publicKey }];
+      const manifest = join(dir, 'manifest.json');
+      writeFileSync(manifest, JSON.stringify({ version: '1.0.0', keyId: 'throwaway' }));
+      expect(untrusted(manifest, keys)).toMatch(/no signature/);
+      signFile(manifest, pair.privateKey);
+      expect(untrusted(manifest, keys)).toBeUndefined();
+      // signed by a trusted key, but not the one it names
+      signFile(manifest, other.privateKey);
+      expect(untrusted(manifest, keys)).toMatch(/wrong/);
+      const index = join(dir, 'stable.json');
+      writeFileSync(index, JSON.stringify({ latest: '1.0.0' }));
+      signFile(index, other.privateKey);
+      expect(untrusted(index, keys)).toBeUndefined();
+      signFile(index, newKeyPair().privateKey);
+      expect(untrusted(index, keys)).toMatch(/no key hubs trust/);
+      // the real list: a throwaway key is never one of them
+      expect(untrusted(index)).toMatch(/no key hubs trust/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

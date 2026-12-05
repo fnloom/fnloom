@@ -14,6 +14,7 @@
  * (`HubExtension.storeDrivers`) and chosen with `FNLOOM_STORE`; it needs its capability (`store.<name>`) on.
  */
 import type { CapabilityName, FilterValue } from '@fnloom/core';
+import type { UpdateSql } from './update-sql.ts';
 import type { ColumnDefinitionBuilder, CreateTableBuilder, RawBuilder, SqlBool } from 'kysely';
 import type { Db, Scope, StoredRow } from './db.ts';
 import type { AyepiPorts, StoreOptions, TextIndex, VectorIndex } from './index.ts';
@@ -120,6 +121,8 @@ export interface StoreConnection {
    * whose database the hub can't copy itself (Postgres: the deployment's own backup does it, before an update).
    */
   backup?(file: string): Promise<void>;
+  /** SQL an update's installer may send (`update-sql.ts`), when the driver serves it. */
+  readonly updateSql?: UpdateSql;
   close(): Promise<void>;
 }
 

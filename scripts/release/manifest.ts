@@ -20,7 +20,7 @@
  *   release needs `FNLOOM_SECOND_REVIEW=approved` (set by the job only after that review).
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ChannelIndex, compareVersions, ReleaseManifest, type ReleaseArtifact, type ReleaseNoteItem, type ReleaseNotes } from '@fnloom/core';
 import { z } from 'zod';
@@ -102,6 +102,7 @@ export function buildManifest(out: string, date: string = new Date().toISOString
       mirrors: [`${config.release.repository}/releases/download/v${version}/${name}`], ...hashes(file),
     });
   }
+  artifacts.push(...runtimeArtifacts(join(out, 'runtimes'), version, `${config.release.repository}/releases/download/v${version}`));
   const manifest = ReleaseManifest.parse({
     format: 1, product: 'fnloom', version, channel: version.includes('-') ? 'beta' : 'stable', date, keyId: RELEASE_KEY_ID,
     notes: readNotes(version, existsSync(notesFile) ? readFileSync(notesFile, 'utf8') : undefined),
@@ -109,6 +110,32 @@ export function buildManifest(out: string, date: string = new Date().toISOString
     artifacts,
   });
   return { manifest, report };
+}
+
+/** The Node.js the runtime bundles carry (`packages/desktop/scripts/prepare-runtime.mjs` `NODE_VERSION`). */
+export function bundledNode(): string {
+  const text = readFileSync(join(REPO, 'packages', 'desktop', 'scripts', 'prepare-runtime.mjs'), 'utf8');
+  const found = /export const NODE_VERSION = '([^']+)'/.exec(text)?.[1];
+  if (found === undefined) throw new Error('prepare-runtime.mjs names no NODE_VERSION');
+  return found;
+}
+
+/**
+ * The runtime bundles in a folder (`fnloom-runtime-<version>-<platform>-<arch>.tar.gz`, made by the desktop jobs with
+ * `runtime-bundle.mjs`), as artifacts `runtime-<platform>-<arch>` downloaded from the release (`base`). A bundle of
+ * another version is an error: it would install the wrong hub.
+ */
+export function runtimeArtifacts(dir: string, version: string, base: string, node: string = bundledNode()): Array<ReleaseArtifact & { url: string }> {
+  if (!existsSync(dir)) return [];
+  const found: Array<ReleaseArtifact & { url: string }> = [];
+  for (const name of readdirSync(dir).sort()) {
+    const match = /^fnloom-runtime-(.+)-(win32|darwin|linux)-(x64|arm64)\.tar\.gz$/.exec(name);
+    if (match === null) continue;
+    const [, of, platform, arch] = match;
+    if (of !== version) throw new Error(`${name} is a runtime bundle of ${String(of)}, not ${version}`);
+    found.push({ id: `runtime-${String(platform)}-${String(arch)}`, name, url: `${base}/${name}`, mirrors: [], platform, arch, node, ...hashes(join(dir, name)) });
+  }
+  return found;
 }
 
 /** The channel index with this release added to the previous one (none: a new index). */

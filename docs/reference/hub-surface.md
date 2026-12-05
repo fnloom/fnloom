@@ -187,7 +187,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-177 fns: 62 for admins only, 84 tagged `read`, 4 never shown to the model.
+179 fns: 62 for admins only, 86 tagged `read`, 4 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -676,6 +676,13 @@ The MCP servers the hub offers other tools, and their tokens.
 | `hub/preview_mcp` | What draft hub MCP rules would expose now, with warnings, before they are saved. | admins | yes, unless a policy allows | the model and people | `obj{ rules … }` |
 | `hub/mcps_list` | The hub MCPs: what each exposes, for whom, and whether it is on. | admins | no (`read`) | the model and people | `obj` |
 | `hub/mcp_sessions_list` | The clients connected to one hub MCP now. | admins | no (`read`) | the model and people | `obj{/* mcp id */ mcp: text}` |
+
+### general (`general`, 2)
+
+| Fn | What it does | Who may run it | Asks first | Shown to | Args |
+|---|---|---|---|---|---|
+| `hub/update_status` | This fnloom's version, an update under way, the last update and how it ended; for admins also a newer version found and things left to do after an update. | anyone who sees it | no (`read`) | the model and people | `obj` |
+| `hub/update_notes` | Release notes (what is new, better, fixed and removed) for one version, or for every version after one. | anyone who sees it | no (`read`) | the model and people | `obj{version?: text, since?: text}` |
 
 ## 3. The web API (browser)
 
@@ -1248,13 +1255,14 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `updates` | POST | signed in, admin | `{}` | `UpdatesView` |  | Settings › Updates: the version, settings, what was found, the update in progress, history and what it waits for. |
 | `checkUpdates` | POST | signed in, admin | `{}` | `UpdatesView` |  | Check for new versions now. |
-| `setUpdateSettings` | POST | signed in, admin | `{ check?: boolean, autoInstall?: boolean, channel?: ReleaseChannel }` | `UpdatesView` |  | Change the update settings. |
+| `setUpdateSettings` | POST | signed in, admin | `{ check?: boolean, autoInstall?: boolean, channel?: ReleaseChannel, when?: AutoInstallWhen, quietHours?: { start, end }, dataChanges?: 'ask' \| 'install' }` | `UpdatesView` |  | Change the update settings. |
 | `checkCompatibility` | POST | signed in, admin | `{}` | `UpdatesView` |  | Check that the update found works with this hub's data, systems and computer (read-only). |
 | `installUpdate` | POST | signed in, admin | `{ version: string, allowData?: boolean, dryRun?: boolean }` | `UpdatesView` |  | Install the update found (`allowData`: yes to an installer that reads or changes data directly). |
 | `answerUpdateAsk` | POST | signed in, admin | `{ ask: string, answer: Json }` | `UpdatesView` |  | Answer an installer's question (checked against its type). |
 | `stopUpdateWork` | POST | signed in, admin | `{ run: RunId }` | `UpdatesView` |  | Stop one run an update is waiting for. |
 | `updateActionDone` | POST | signed in, admin | `{ id: string, skip?: boolean }` | `UpdatesView` |  | Mark a required action done, or skip one that doesn't block. |
 | `rollbackUpdate` | POST | signed in, admin | `{}` | `UpdatesView` |  | Go back to the version before (a short stop). |
+| `restoreUpdateBackup` | POST | signed in, admin | `{}` | `UpdatesView` |  | Put back the copy of the data made before the update that brought this version, and go back to the version before it (when going back alone is refused). |
 
 ### `workers`
 
@@ -1274,6 +1282,13 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `hubLicenseReleases` | POST | signed in, admin | `{}` | `LicenseReleasesView` |  | What the license's issuer offers for it, and the release this hub would install. |
 | `installHubExtension` | POST | signed in, admin | `{ version?: string }` | `HubLicenseView` |  | Download, check and install a release (the one picked when none is named), then start the hub again when it can. |
 | `restartHub` | POST | signed in, admin | `{}` | `HubLicenseView` |  | Start the hub again, so an installed package is loaded (a short stop). |
+
+### `updateInfo`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `updateStatus` | POST | signed in | `{}` | `UpdateStatus` | `hub/update_status` | This hub's version, an update found (admins) or under way, the last one, and things left to do (admins). |
+| `updateNotes` | POST | signed in | `UpdateNotesQuery` | `UpdateNotesView` | `hub/update_notes` | Release notes: one version's, or every version's after one. |
 
 ### `events`
 

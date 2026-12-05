@@ -17,7 +17,7 @@ import type { Logger } from '@ayepi/log';
 import { createPluginHost } from '@ayepi/plugin';
 import { updown, type Component } from '@ayepi/updown';
 import { extensionSystems } from '../extensions/systems.ts';
-import { mintId, readOnlyCapabilities, systemLinkSpec, type ActorId, type CapabilityName, type SystemActor } from '@fnloom/core';
+import { mintId, readOnlyCapabilities, SystemName, systemLinkSpec, type ActorId, type CapabilityName, type SystemActor } from '@fnloom/core';
 import { ModelCallHooks } from '../execution/model-hooks.ts';
 import { ModelDefaults } from '../execution/model-defaults.ts';
 import { KeySignIns } from '../api/key-sign-ins.ts';
@@ -35,12 +35,19 @@ import { HubMeta } from '../store/hub-meta.ts';
 import { backupBeforeMigrate } from '../updates/backup.ts';
 import { HubHost, NamedLeases } from '../updates/ownership.ts';
 import { hubUiInfo } from '../updates/version.ts';
+import { claimPort } from '../updates/handoff.ts';
 import { UpdateService } from '../updates/service.ts';
 import { HubDrain } from '../updates/drain.ts';
 import { Handover } from '../updates/handover.ts';
+import { HubFns } from '../execution/executors.ts';
+import { HUB_READ_ENDPOINTS, hub as sdkHub } from '@fnloom/sdk';
+import type { UpdatePolicy } from '../updates/policy.ts';
+import { HubAlive } from '../updates/ownership.ts';
+import { systemFacts } from '../updates/system-facts.ts';
+import { runDataSteps, updateDataSteps } from '../store/data-steps.ts';
 import { QueueView } from '../execution/queue-view.ts';
 import { AGENT_KIND } from '../execution/index.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { Marketplace, publicIndexSource } from '../marketplace/index.ts';
 import { createTelemetry } from '../telemetry/index.ts';
 import { instrumentHub, observeHttp } from '../telemetry/instrument.ts';
@@ -296,11 +303,29 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       },
       cancelRun: (run, by) => hub.execution.runs.cancel(run, by),
     });
+    // an organization's update policy (an extension's, while `updates.policy` is on), made once, on first use
+    const policyMakers = extensions.loaded.filter((one) => one.extension.updatePolicy !== undefined);
+    if (policyMakers.length > 1) log.warn('extension.update-policy.many', { using: policyMakers.at(-1)?.extension.name });
+    let madePolicy: UpdatePolicy | undefined;
+    const updatePolicy = (): UpdatePolicy | undefined => {
+      const maker = policyMakers.at(-1);
+      if (maker === undefined || !capabilities.has('updates.policy')) return undefined;
+      madePolicy ??= maker.extension.updatePolicy?.(contextOf(maker, hub), { decide: (id, decision) => updates.decide(id, decision) });
+      return madePolicy;
+    };
+    // when a person last did something in an open window (presence), for automatic installs' "when I'm not using it"
+    let lastPresence = 0;
+    const stopPresence = bus.subscribe('presence', ({ presence }) => { if (presence.focused) lastPresence = Math.max(lastPresence, presence.lastActiveAt); });
     const updates = new UpdateService({
       store, log, clock, data: settings.hubEnv.FNLOOM_DATA, version: HUB_INFO.version, boot: hubHost.boot, intake,
       settings: {
         baseUrl: updatesEnv.FNLOOM_UPDATES_URL, keysFile: updatesEnv.FNLOOM_UPDATES_KEYS, checkEvery: updatesEnv.FNLOOM_UPDATE_CHECK_EVERY, drainSoft: updatesEnv.FNLOOM_UPDATE_DRAIN,
         holdFor: updatesEnv.FNLOOM_UPDATE_HOLD, controlPath: updatesEnv.FNLOOM_CONTROL_PATH, launcher: updatesEnv.FNLOOM_LAUNCHER_CONTROL,
+        ...(updatesEnv.FNLOOM_PLATFORM === 'kubernetes' ? { platform: 'kubernetes' as const } : {}),
+        // a cluster's control port, with mutual TLS: only when its port and all three certificate files are set
+        controlPort: updatesEnv.FNLOOM_CONTROL_PORT > 0 && updatesEnv.FNLOOM_CONTROL_TLS_CERT !== '' && updatesEnv.FNLOOM_CONTROL_TLS_KEY !== '' && updatesEnv.FNLOOM_CONTROL_TLS_CA !== ''
+          ? { port: updatesEnv.FNLOOM_CONTROL_PORT, host: updatesEnv.FNLOOM_CONTROL_HOST, tls: { cert: readFileSync(updatesEnv.FNLOOM_CONTROL_TLS_CERT, 'utf8'), key: readFileSync(updatesEnv.FNLOOM_CONTROL_TLS_KEY, 'utf8'), ca: readFileSync(updatesEnv.FNLOOM_CONTROL_TLS_CA, 'utf8') } }
+          : undefined,
         probation: updatesEnv.FNLOOM_UPDATE_PROBATION,
       },
       handover: {
@@ -317,6 +342,33 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
         return 'queueView' in execution && execution.queueView instanceof QueueView ? execution.queueView.summary() : { leased: 0, byType: {} };
       },
       backup: store.backup === undefined ? undefined : (file) => store.backup?.(file) ?? Promise.resolve(false),
+      steps: { list: () => updateDataSteps(store, log), run: (steps) => runDataSteps(store, log, steps, { version: HUB_INFO.version, clock }) },
+      instances: async () => {
+        const kv = store.ports.work.store;
+        const boots = [hubHost.boot, ...await hubHost.others()];
+        const alive = await Promise.all(boots.map(async (boot) => {
+          const text = await kv.get(`hub:alive:${boot}`).catch(() => undefined);
+          const parsed = typeof text === 'string' ? HubAlive.safeParse(JSON.parse(text)) : undefined;
+          return parsed?.success === true ? [{ boot, version: parsed.data.version }] : boot === hubHost.boot ? [{ boot, version: HUB_INFO.version }] : [];
+        }));
+        return alive.flat();
+      },
+      systems: {
+        list: async () => (await hub.link.supervisor.list()).map((system) => ({ name: system.name, version: system.version })),
+        stop: (name) => hub.link.supervisor.stop(SystemName.parse(name), 'upgrade'),
+        update: (name, version) => hub.link.supervisor.upgrade(SystemName.parse(name), version),
+      },
+      policy: updatePolicy,
+      usage: async () => {
+        const now = clock();
+        // a person's run started in the last 2 minutes and still going, or an answer being written, is someone using it
+        const running = await hub.store.table('runs').find({ where: { status: 'running' }, limit: 200 });
+        const people = new Set((await hub.store.table('actors').find({ where: { kind: 'user' }, limit: 1000 })).items.map((actor) => actor.id));
+        const personRun = running.items.some((run) => people.has(run.caller) && now - run.createdAt < 120_000);
+        const execution: object = hub.execution;
+        const calls = 'queueView' in execution && execution.queueView instanceof QueueView ? (await execution.queueView.summary()).byType['llm'] ?? 0 : 0;
+        return { idle: now - lastPresence >= 600_000 && !personRun && calls === 0, active: now - lastPresence < 120_000 || personRun };
+      },
       facts: async () => {
         const facts = await meta?.facts();
         const systems = await hub.store.table('systems').find({ limit: 500 });
@@ -325,12 +377,38 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
             version: HUB_INFO.version, ...(facts?.schema === undefined ? {} : { epoch: facts.schema.epoch }), steps: (facts?.steps ?? []).map((step) => step.id),
             driver: settings.extensionsEnv.FNLOOM_STORE, node: process.versions.node, platform: process.platform, arch: process.arch, launcher: false,
           },
-          systems: systems.items.map((system) => ({ name: system.name, version: system.version, source: 'unknown' as const, connected: system.status === 'connected', calls: [], capabilities: [] })),
+          systems: await (async () => {
+            // what each system called on the hub in the last 30 days, its install, and the folder of one fnloom ships
+            const installed = new Map((await hub.link.supervisor.list()).map((one) => [one.name, one]));
+            const since = clock() - 30 * 86_400_000;
+            const recent = (await hub.store.table('runs').find({ where: { createdAt: { gt: since } }, order: [['createdAt', 'desc']], limit: 5_000 })).items;
+            return systems.items.map((system) => {
+              const calls = recent.filter((run) => run.caller === system.actor && run.fn.startsWith('hub/')).map((run) => run.fn);
+              const bundled = join(HUB_PACKAGE_DIR, '..', '..', 'systems', system.name);
+              const one = installed.get(system.name);
+              return systemFacts({
+                name: system.name, version: system.version, connected: system.status === 'connected', calls,
+                ...(one === undefined ? {} : { installed: { source: one.source, dir: one.dir } }),
+                ...(existsSync(join(bundled, 'system.json')) ? { bundledDir: bundled } : {}),
+              });
+            });
+          })(),
           extensions: extensions.loaded.map((one) => ({ name: one.extension.name, version: one.extension.version })),
         };
       },
     });
+    // the chat fns about updates (`hub/update_status`, `hub/update_notes`) read what Settings › Updates reads
+    {
+      const execution: object = hub.execution;
+      if ('hubFns' in execution && execution.hubFns instanceof HubFns) {
+        execution.hubFns.register(sdkHub.fns.update_status, async (_args, ctx) => updates.status(ctx.request.run.user.role === 'admin'));
+        execution.hubFns.register(sdkHub.fns.update_notes, (args) => Promise.resolve(updates.notes(HUB_READ_ENDPOINTS.update_notes.cfg.body.parse(args))));
+      }
+    }
     jobs.add({ name: 'update.check', every: updatesEnv.FNLOOM_UPDATE_CHECK_EVERY, run: () => updates.check() });
+    // automatic installs (and approved ones waiting for their window), and clean-ups an update left for later
+    jobs.add({ name: 'update.auto', every: 60_000, run: () => updates.autoTick() });
+    jobs.add({ name: 'update.later', every: 300_000, run: () => updates.runLater() });
     // a standby hub (started beside another) takes no work until it is activated
     if (standby) { intake.hold(); log.info('hub.standby', {}); }
     let stopRelay: (() => void) | undefined;
@@ -469,6 +547,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
         post: async () => {
           stopRelay?.();
           stopPeers();
+          stopPresence();
           await hubHost.stop();
           for (const stop of stopAudit) stop();
           stopInstruments();
@@ -495,6 +574,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       {
         name: COMPONENTS.http, deps: [COMPONENTS.work],
         up: async () => {
+          // the launcher may be answering "updating" on the port while this hub starts (an update's short stop): it lets go first
+          if (settings.updatesEnv.FNLOOM_PORT_HANDOFF !== '') await claimPort(port, settings.hubEnv.FNLOOM_HOST, settings.updatesEnv.FNLOOM_PORT_HANDOFF);
           port = await front.listen(port, settings.hubEnv.FNLOOM_HOST);
           if (options.preHost !== true) await hubHost.start(port);
           stopRelay = relay.start();

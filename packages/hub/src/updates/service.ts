@@ -19,6 +19,7 @@
  * - **Going back** (`rollback`) is refused, with the reason, when the update that brought this version changed data
  *   the version before can't read (a data change or a removal); the copy made before it is named.
  */
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID, type KeyObject } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,23 +27,29 @@ import { z } from 'zod';
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
-  ActorId, artifactFileName, FRONT_DOOR_PROTOCOL, RunId, UpdateActivityItem, CheckReport, compareVersions, CONTROL_PROTOCOL, DATA_CAPABILITIES, DEFAULT_UPDATER_CAPABILITIES, DRAIN_HARD, FINISHED_STATES, Json, ReleaseArtifact, ReleaseManifest, RequiredAction, UpdateAsk, UpdateSettings, commandRule,
-  grantCapabilities, isDeniedTable, Probe, type GinTypeDef, type AvailableUpdate, type CheckFacts, type CombinedUpdate, type ControlRequest, type ControlResponse,
-  type ProbeAnswer, type UpdateRecord, type UpdateState, type UpdatesView,
+  ActorId, artifactFileName, FRONT_DOOR_PROTOCOL, HUB_ONLY_COMMANDS, CheckReport, compareVersions, CONTROL_PROTOCOL, DATA_CAPABILITIES, DEFAULT_UPDATER_CAPABILITIES, DRAIN_HARD, FINISHED_STATES, Json, ReleaseArtifact, ReleaseManifest, RequiredAction, UpdateAsk, UpdateSettings, commandRule,
+  grantCapabilities, isDeniedTable, LockedUpdateSettings, Probe, UpdateCapability, compareVersions as compare, type GinTypeDef, type AvailableUpdate, type CheckFacts, type CombinedUpdate, type ControlRequest, type ControlResponse,
+  type ProbeAnswer, RunId, type UpdateActionRecord, type UpdateNotesQuery, type UpdateNotesView, type UpdateStatus, UpdateActivityItem, type UpdateRecord, type UpdateState, type UpdatesView,
 } from '@fnloom/core';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import type { NotificationInput } from '../chat/index.ts';
 import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
 import { isTableName } from '../store/schema.ts';
+import { autoDecision, type AutoDecision } from './auto.ts';
 import { backupBeforeMigrate } from './backup.ts';
 import type { HubDrain } from './drain.ts';
+import { platformAnswer } from './platform.ts';
+import { askPolicy, effectiveSettings, type UpdateApprovalDecision, type UpdateEvent, type UpdatePolicy } from './policy.ts';
+import { lostSince, readRestoredNote, removeRestoredNote } from './restore.ts';
+import { sqlProblem } from '../store/update-sql.ts';
+import type { DataStep } from '../store/hub-meta.ts';
 import { checkFeed, FeedSeen, type Fetcher, type VerifiedManifest } from './feed.ts';
 import { signatureProblem, trustedKeys, type TrustedKey } from './keys.ts';
 import { runChecker } from './sandbox.ts';
 import { downloadVerified, readCurrent, runtimesDir, stageRuntime } from './stage.ts';
 import { loadControlKey, mintToken, verifyToken } from './tokens.ts';
-import { callControl, controlAddress, serveControl } from './wire.ts';
+import { callControl, controlAddress, serveControl, serveControlTls, type ControlTls } from './wire.ts';
 
 /** What the update service works with. */
 export interface UpdateServiceOptions {
@@ -57,6 +64,10 @@ export interface UpdateServiceOptions {
     readonly controlPath: string; readonly launcher: string;
     /** How long an update watches the new version after the old one stopped (ms). */
     readonly probation?: number;
+    /** `kubernetes`: no launcher; the platform (Helm, GitOps) starts and stops hubs (`platform.ts`). */
+    readonly platform?: 'kubernetes' | undefined;
+    /** A cluster's control port with mutual TLS (0 or no certificates: off). */
+    readonly controlPort?: { readonly port: number; readonly host: string; readonly tls: ControlTls } | undefined;
   };
   /** This hub's intake (holding stops it taking work). */
   readonly intake: { hold(): void; resume(): void; held(): boolean };
@@ -84,7 +95,54 @@ export interface UpdateServiceOptions {
     /** The hub's own actor (who stops what can't move when no person asked). */
     readonly hubActor: ActorId;
   };
+  /**
+   * Data steps the running version ships that an installer may run by id (`hub.run_step`), and how they run (recorded
+   * in `_hub`, skipped once done). Absent: none.
+   */
+  readonly steps?: { list(): readonly DataStep[]; run(steps: readonly DataStep[]): Promise<Record<string, number>> };
+  /** The hubs running on this data now, with their versions (for contract steps). */
+  readonly instances?: () => Promise<ReadonlyArray<{ readonly boot: string; readonly version: string }>>;
+  /** This hub's systems, for an installer with `systems` (moving one between hubs is the handover's). */
+  readonly systems?: {
+    list(): Promise<ReadonlyArray<{ readonly name: string; readonly version?: string | undefined; readonly status?: string | undefined }>>;
+    stop(name: string): Promise<void>;
+    update(name: string, version?: string): Promise<{ from: string; to: string }>;
+    move?(name: string): Promise<unknown>;
+  };
+  /** The organization's update policy, when one is on (asked each time: a capability can turn off). */
+  readonly policy?: () => UpdatePolicy | undefined;
+  /** Whether a person is using fnloom: `active` now, `idle` (nobody for 10 minutes, no person's run just started). */
+  readonly usage?: () => Promise<{ readonly idle: boolean; readonly active: boolean }>;
 }
+
+/** What starting an install takes. */
+export interface InstallInput {
+  readonly version: string;
+  /** A person said yes to the installer reading or changing data directly. */
+  readonly allowData: boolean;
+  readonly dryRun: boolean;
+  /** Already agreed to (an automatic install the settings allow): nobody is asked to go ahead. */
+  readonly confirmed?: boolean;
+  /** The organization's approvers approved it (after its dry run). */
+  readonly approved?: boolean;
+  /** Started by a cluster's update Job, which runs the installer itself (no launcher): its token is handed back. */
+  readonly platform?: boolean;
+}
+
+/** An install waiting for the organization's approval (`_hub` `updates.approvals`). */
+const Approval = z.object({
+  /** The dry run's update id. */
+  id: z.string(),
+  version: z.string(),
+  by: z.string(),
+  allowData: z.boolean(),
+  status: z.enum(['dry-run', 'pending', 'approved', 'refused', 'installed']),
+  decidedBy: z.string().optional(),
+  why: z.string().optional(),
+  at: z.number(),
+});
+type Approval = z.infer<typeof Approval>;
+const APPROVALS_KEY = 'updates.approvals';
 
 /** An update found, with what installing it needs. */
 interface Found {
@@ -112,6 +170,10 @@ const StoredPlan = z.object({
   timeouts: z.object({ drainSoft: z.number(), drainHard: z.number(), start: z.number(), ready: z.number(), probation: z.number().default(300_000) }),
   /** Install beside the running version and move work over (the hub decided, §5.5); false: a short stop. */
   rolling: z.boolean().default(false),
+  /** Agreed to before the installer started (an automatic install the settings allow, or an approved one): nobody is asked to go ahead. */
+  confirmed: z.boolean().default(false),
+  /** The organization's policy treats a check's warnings like its blocks. */
+  blockOnWarn: z.boolean().default(false),
 });
 type StoredPlan = z.infer<typeof StoredPlan>;
 
@@ -126,6 +188,14 @@ function toJson(value: unknown): Json {
 /** The settings key in `_hub`. */
 const SETTINGS_KEY = 'updates.settings';
 const LAST_CHECK_KEY = 'updates.lastCheck';
+/** The token a precheck Job sends on the control port: the client certificate is what lets it in, for reads only. */
+export const CLUSTER_TOKEN = 'mtls';
+/** fnloom's own update site (anything else is a mirror). */
+const DEFAULT_UPDATES_URL = 'https://fnloom.com/updates/v1';
+/** Steps an update scheduled for later (`later.schedule`). */
+const LATER_KEY = 'updates.later';
+/** How long after an update its new version is on probation: no clean-up runs before, and an older version that ran within it still counts. */
+const PROBATION = 300_000;
 /** What earlier checks saw of each channel (sticky revocations, the newest index). */
 const FEED_SEEN_KEY = 'updates.feedSeen';
 /** The Updates page's state of a step, by the default workflow's step names. */
@@ -135,6 +205,7 @@ const STEP_STATES: Readonly<Record<string, UpdateState>> = {
 const STEP_WORDS: Readonly<Record<string, string>> = {
   plan: 'Checking it works with this hub', confirm: 'Waiting for your go-ahead', stage: 'Downloading and checking the new version', backup: 'Making a copy of your data',
   hold: 'Letting running work finish', drain: 'Letting running work finish', switch: 'Stopping, updating and starting again', standby: 'Starting the new version beside this one', current: 'Starting the new version', finish: 'Finishing',
+  later: 'Setting clean-ups to run later',
 };
 
 /** A hash of some arguments, for the audit. */
@@ -146,6 +217,10 @@ function argsHash(args: unknown): string {
 export class UpdateService {
   readonly #o: UpdateServiceOptions;
   #found: Found | undefined;
+  /** What the next automatic install waits for. */
+  #auto: { why?: string; at?: number } | undefined;
+  /** What admins were last told an automatic install waits for (they are told once). */
+  #toldWaiting = '';
   #report: CheckReport | undefined;
   #lastCheck: { at: number; ok: boolean; error?: string | undefined } | undefined;
   #settings = UpdateSettings.parse({});
@@ -153,6 +228,9 @@ export class UpdateService {
   #drain: { update: string; startedAt: number } | undefined;
   #key: { privateKey: KeyObject; publicKey: KeyObject } | undefined;
   #server: { readonly address: string; close(): Promise<void> } | undefined;
+  #tlsServer: { readonly address: string; close(): Promise<void> } | undefined;
+  /** Tokens of installs a cluster's update Job started, handed to it once. */
+  readonly #platformTokens = new Map<string, string>();
   #watchdog: NodeJS.Timeout | undefined;
   #heldByUs = false;
   /** One install at a time in this hub (the check for one under way and the new row are one step). */
@@ -161,6 +239,11 @@ export class UpdateService {
 
   constructor(options: UpdateServiceOptions) {
     this.#o = options;
+  }
+
+  /** Where this hub serves its cluster control port (`host:port`), when it does. */
+  get controlPortAddress(): string | undefined {
+    return this.#tlsServer?.address;
   }
 
   /** Where this hub serves the control channel (once started). */
@@ -178,28 +261,87 @@ export class UpdateService {
     this.#key = loadControlKey(this.#o.data);
     const address = this.#o.settings.controlPath === '' ? controlAddress(this.#o.data, 'hub') : this.#o.settings.controlPath;
     this.#server = await serveControl(address, (request) => this.handle(request));
+    const port = this.#o.settings.controlPort;
+    if (port !== undefined) {
+      this.#tlsServer = await serveControlTls(port, (request) => (request.token === CLUSTER_TOKEN ? this.#handleCluster(request) : this.handle(request)));
+      this.#o.log.info('updates.control.port', { address: this.#tlsServer.address });
+    }
     this.#watchdog = setInterval(() => { this.lapse(); }, 5_000);
     this.#watchdog.unref();
     this.#o.log.info('updates.control.listening', { address });
+    // where a deployment's one-shot commands find this hub (`drain --wait`)
+    try {
+      mkdirSync(join(this.#o.data, 'run'), { recursive: true });
+      writeFileSync(join(this.#o.data, 'run', 'hub.json'), `${JSON.stringify({ address: this.#server.address, pid: process.pid, boot: this.#o.boot, version: this.#o.version })}\n`);
+    } catch (error) {
+      this.#o.log.warn('updates.control.note.failed', {}, error);
+    }
     // rows an installer no longer runs (a stop during an update, a launcher that restarted) end as interrupted
     void this.reconcile().catch((error: unknown) => { this.#o.log.warn('updates.reconcile.failed', {}, error); });
+    // a restore the launcher made before this hub started: recorded in this database's history
+    void this.#recordRestore().catch((error: unknown) => { this.#o.log.warn('updates.restore.record.failed', {}, error); });
   }
 
   async stop(): Promise<void> {
     this.#stopping = true;
     clearInterval(this.#watchdog);
     await this.#server?.close();
+    await this.#tlsServer?.close();
+  }
+
+  /**
+   * A read-only command from a client the control port's authority vouched for (a cluster's precheck Job), with no
+   * token: what it needs to check an upgrade against the live hub (its facts, probes, instances), nothing that changes.
+   */
+  async #handleCluster(request: ControlRequest): Promise<ControlResponse> {
+    const fail = (code: string, message: string): ControlResponse => ({ id: request.id, ok: false, error: { code, message } });
+    try {
+      switch (request.command) {
+        case 'facts.read': return { id: request.id, ok: true, result: toJson(await this.facts()) };
+        case 'db.probe': return { id: request.id, ok: true, result: toJson(await this.probe(Probe.parse(request.args))) };
+        case 'instance.health': return { id: request.id, ok: true, result: { ok: true, version: this.#o.version, boot: this.#o.boot } };
+        case 'instances.list': return { id: request.id, ok: true, result: toJson(await this.#o.instances?.() ?? [{ boot: this.#o.boot, version: this.#o.version }]) };
+        case 'update.begin': {
+          // a cluster's update Job (Helm's pre-upgrade hook) starts the install it runs: the found update, as the policy allows
+          if (this.#o.settings.platform !== 'kubernetes') return fail('FORBIDDEN', 'only a hub on a container platform starts updates for a Job');
+          await this.check(true);
+          const version = typeof request.args['version'] === 'string' ? request.args['version'] : this.#found?.view.version;
+          if (version === undefined) return fail('NOTHING_FOUND', 'there is no update to install');
+          const approval = askPolicy(this.#policy(), (p) => p.approval().required, true, () => undefined);
+          if (approval === true) {
+            const approved = (await this.#approvals()).some((a) => a.version === version && a.status === 'approved');
+            if (!approved) return fail('NEEDS_APPROVAL', `fnloom ${version} needs your organization's approval first (Admin › Updates)`);
+          }
+          const row = await this.install({ version, allowData: false, dryRun: false, confirmed: true, approved: true, platform: true }, 'automatically');
+          const token = this.#platformTokens.get(row.id) ?? '';
+          this.#platformTokens.delete(row.id);
+          return { id: request.id, ok: true, result: { update: row.id, token, to: version } };
+        }
+        default: return fail('FORBIDDEN', `the control port answers only reads without a token, not ${request.command}`);
+      }
+    } catch (error) {
+      return fail('FAILED', error instanceof Error ? error.message : String(error));
+    }
   }
 
   // ─── Settings and the page ──────────────────────────────────────────────────
 
-  /** The settings. */
-  get settings(): UpdateSettings {
-    return this.#settings;
+  /** The organization's policy, when one is on. */
+  #policy(): UpdatePolicy | undefined {
+    return this.#o.policy?.();
   }
 
-  /** Change the settings (admins). */
+  /** The settings as they apply: the saved ones with what the organization's policy forces. */
+  get settings(): UpdateSettings {
+    return effectiveSettings(this.#settings, this.#policy());
+  }
+
+  /** Change the settings (admins); a setting the organization locked can't be changed. */
   async setSettings(change: { readonly [K in keyof UpdateSettings]?: UpdateSettings[K] | undefined }): Promise<void> {
+    const locked = askPolicy(this.#policy(), (p) => p.settings().locked.locked, [], (e) => { this.#o.log.warn('updates.policy.failed', {}, e); }) ?? [];
+    const changing = Object.entries(change).filter(([, value]) => value !== undefined).map(([name]) => name);
+    const refused = changing.filter((name) => locked.some((l) => l === name));
+    if (refused.length > 0) throw reject(403, 'LOCKED', `Set by your organization: ${refused.join(', ')}.`);
     this.#settings = UpdateSettings.parse({ ...this.#settings, ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)) });
     await this.#o.store.meta?.set(SETTINGS_KEY, JSON.stringify(this.#settings));
   }
@@ -213,7 +355,7 @@ export class UpdateService {
     const actions = (await allRows(this.#o.store.table('updateActions'), { where: { status: 'open' } }));
     const runtime = readCurrent(this.#o.data);
     return {
-      version: this.#o.version, settings: this.#settings,
+      version: this.#o.version, settings: this.settings,
       ...(this.#lastCheck === undefined ? {} : { lastCheck: { at: this.#lastCheck.at, ok: this.#lastCheck.ok, ...(this.#lastCheck.error === undefined ? {} : { error: this.#lastCheck.error }) } }),
       ...(this.#found === undefined ? {} : { available: this.#found.view }),
       ...(this.#report === undefined ? {} : { report: this.#report }),
@@ -221,7 +363,93 @@ export class UpdateService {
       install: this.#o.settings.launcher === '' ? { ok: false, why: 'Installing needs fnloom start (or the desktop app). This hub can still check for updates.' } : { ok: true },
       asks, actions, history, activity: await this.activity(), ...(runtime === undefined ? {} : { runtime }),
       ...(runtime?.previous === undefined ? {} : { rollback: { version: runtime.previous.version, ...await this.#canGoBack(runtime.previous.version) } }),
+      ...await this.#restoreView(runtime?.previous?.version),
+      ...this.#policyView(),
+      ...(this.#auto === undefined || !this.settings.autoInstall ? {} : { auto: { waiting: this.#auto.why, ...(this.#auto.at === undefined ? {} : { at: this.#auto.at }) } }),
     };
+  }
+
+  /** What the organization's policy sets, for the page. */
+  #policyView(): Pick<UpdatesView, 'policy'> {
+    const policy = this.#policy();
+    if (policy === undefined) return {};
+    const now = this.#o.clock();
+    const warn = (error: unknown): void => { this.#o.log.warn('updates.policy.failed', {}, error); };
+    const locked = askPolicy(policy, (p) => p.settings().locked, LockedUpdateSettings.parse({ locked: ['check', 'autoInstall', 'channel', 'when', 'quietHours', 'dataChanges'] }), warn);
+    const window = askPolicy(policy, (p) => p.window(now), { open: false, why: "Your organization's update policy couldn't be read." }, warn);
+    const approval = askPolicy(policy, (p) => p.approval().required, true, warn);
+    const allowed = this.#found === undefined ? undefined : askPolicy(policy, (p) => p.allows(this.#found?.view.version ?? '', now), { ok: false as const, why: "Your organization's update policy couldn't be read." }, warn);
+    return {
+      policy: {
+        locked: locked ?? LockedUpdateSettings.parse({}),
+        window: { open: window?.open ?? true, ...(window?.next === undefined ? {} : { next: window.next }), ...(window?.why === undefined ? {} : { why: window.why }) },
+        approval: approval ?? false,
+        ...(allowed === undefined || allowed.ok ? {} : { notAllowed: allowed.why }),
+      },
+    };
+  }
+
+  /**
+   * Restore backup, when going back is refused because the data changed: the update that changed it, its copy (still
+   * on disk), and what would be lost.
+   */
+  async #restoreView(previous: string | undefined): Promise<Pick<UpdatesView, 'restore'>> {
+    const found = await this.#restorable(previous);
+    if (found === undefined) return {};
+    return { restore: { backup: found.backup, version: found.version, madeAt: found.madeAt, lost: await lostSince(this.#o.store, found.madeAt) } };
+  }
+
+  /** The copy made before the update that brought this version, when going back to `previous` is refused and the copy is still there. */
+  async #restorable(previous: string | undefined): Promise<{ backup: string; version: string; madeAt: number; update: string } | undefined> {
+    if (previous === undefined) return undefined;
+    const allowed = await this.#canGoBack(previous);
+    if (allowed.ok) return undefined;
+    const rows = (await allRows(this.#o.store.table('updates'), { where: { to: this.#o.version } }))
+      .filter((row) => (row.state === 'done' || row.state === 'done-with-problems') && !row.dryRun && row.backup !== undefined && row.from === previous)
+      .sort((a, b) => b.startedAt - a.startedAt);
+    const row = rows[0];
+    if (row?.backup === undefined || !existsSync(row.backup)) return undefined;
+    return { backup: row.backup, version: row.from, madeAt: Math.floor(statSync(row.backup).mtimeMs), update: row.id };
+  }
+
+/** What anyone may ask in chat (`hub/update_status`): admins also see what was found and what is left to do. */
+  async status(admin: boolean): Promise<UpdateStatus> {
+    const history = (await this.#o.store.table('updates').find({ limit: 20, order: [['startedAt', 'desc']] })).items.filter((row) => !row.dryRun);
+    const current = history.find((row) => !FINISHED_STATES.includes(row.state));
+    const last = history.find((row) => FINISHED_STATES.includes(row.state) && row.endedAt !== undefined);
+    const found = this.#found?.view;
+    const actions = admin ? (await allRows(this.#o.store.table('updateActions'), { where: { status: 'open' } })).map((a) => a.action.text) : [];
+    return {
+      version: this.#o.version, automatic: this.settings.autoInstall, actions,
+      ...(admin && found !== undefined ? {
+        available: {
+          version: found.version, title: found.notes[0]?.notes.title ?? `fnloom ${found.version}`, installsWithoutStop: false,
+          windowsReload: found.frontendRefresh === 'required', changesData: found.destructive.length > 0,
+        },
+      } : {}),
+      ...(current === undefined ? {} : { inProgress: { to: current.to, ...(current.step === undefined ? {} : { step: current.step }) } }),
+      ...(last?.endedAt === undefined ? {} : { last: { from: last.from, to: last.to, at: last.endedAt, ...(last.outcome === undefined ? {} : { outcome: last.outcome }) } }),
+    };
+  }
+
+  /** Release notes this hub has (the verified manifests it keeps): one version's, or every version's after `since`, newest first. */
+  notes(query: UpdateNotesQuery): UpdateNotesView {
+    const dir = join(this.#o.data, 'updates', 'manifests');
+    const known = (existsSync(dir) ? readdirSync(dir) : []).filter((name) => name.endsWith('.json')).flatMap((name) => {
+      try {
+        const manifest = ReleaseManifest.parse(JSON.parse(readFileSync(join(dir, name), 'utf8')));
+        return [{ version: manifest.version, notes: manifest.notes }];
+      } catch {
+        return [];
+      }
+    }).sort((a, b) => compareVersions(b.version, a.version));
+    if (query.since !== undefined) {
+      const since = query.since;
+      const upTo = query.version;
+      return { notes: known.filter((n) => compareVersions(n.version, since) > 0 && (upTo === undefined || compareVersions(n.version, upTo) <= 0)) };
+    }
+    const version = query.version ?? this.#o.version;
+    return { notes: known.filter((n) => n.version === version) };
   }
 
   /** What this hub is still running (the Update panel lists it, each run with a stop). */
@@ -289,18 +517,28 @@ export class UpdateService {
   // ─── Finding updates ────────────────────────────────────────────────────────
 
   #keys(): readonly TrustedKey[] {
-    return this.#o.keys ?? trustedKeys(this.#o.settings.keysFile);
+    const extra = askPolicy(this.#policy(), (p) => p.source().extraKeys, [], (e) => { this.#o.log.warn('updates.policy.failed', {}, e); }) ?? [];
+    return [...(this.#o.keys ?? trustedKeys(this.#o.settings.keysFile)), ...extra];
+  }
+
+  /** Where updates come from: the organization's mirror, or the hub's setting. */
+  #baseUrl(): string {
+    // a policy that can't be read checks nowhere (never the public site behind a locked mirror's back)
+    const url = askPolicy(this.#policy(), (p) => p.source().baseUrl ?? this.#o.settings.baseUrl, '', (e) => { this.#o.log.warn('updates.policy.failed', {}, e); }) ?? this.#o.settings.baseUrl;
+    if (url === '') throw new Error("your organization's update policy couldn't be read");
+    return url;
   }
 
   /** Check the channel for a newer version; `force` checks even when the setting is off (Check now). */
   async check(force = false): Promise<void> {
-    if (!force && !this.#settings.check) return;
+    if (!force && !this.settings.check) return;
     const now = this.#o.clock();
     try {
-      const channel = this.#settings.channel;
+      const channel = this.settings.channel;
       const seen = await this.#feedSeen();
       const result = await checkFeed({
-        baseUrl: this.#o.settings.baseUrl, keys: this.#keys(), version: this.#o.version, channel, now,
+        baseUrl: this.#baseUrl(), keys: this.#keys(), version: this.#o.version, channel, now,
+        cosign: askPolicy(this.#policy(), (p) => p.source().cosign ?? [], ['(unreadable policy)'], (e) => { this.#o.log.warn('updates.policy.failed', {}, e); }) ?? [],
         ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }),
         ...(seen[channel] === undefined ? {} : { seen: seen[channel] }),
       });
@@ -317,6 +555,7 @@ export class UpdateService {
         this.#found = { combined, target, view: this.#available(combined, now) };
         if (this.#report?.to !== combined.to) this.#report = undefined;
         if (before !== combined.to) await this.#tellAdmins(combined);
+        await this.#beforeActions(combined);
       }
     } catch (error) {
       this.#lastCheck = { at: now, ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -381,7 +620,7 @@ export class UpdateService {
     const db = join(this.#o.data, 'hub.sqlite');
     const running = (await this.activity()).length;
     return {
-      ...base, hub: { ...base.hub, launcher: this.#o.settings.launcher !== '', ...(this.#o.handover?.frontDoor === true ? { frontDoorProtocol: FRONT_DOOR_PROTOCOL } : {}) },
+      ...base, hub: { ...base.hub, launcher: this.#o.settings.launcher !== '', deployment: this.#o.settings.platform === 'kubernetes' ? 'kubernetes' : 'machine', ...(this.#o.handover?.frontDoor === true ? { frontDoorProtocol: FRONT_DOOR_PROTOCOL } : {}) },
       data: { tables: [], ...(existsSync(db) ? { dbBytes: statSync(db).size } : {}), ...(freeBytes === undefined ? {} : { freeBytes }) },
       settings: [...(base.settings ?? Object.keys(process.env).filter((name) => name.startsWith('FNLOOM_')))],
       activity: { runs: running, systems: base.systems.filter((s) => s.connected).length },
@@ -408,12 +647,25 @@ export class UpdateService {
     }
   }
 
+/**
+   * An artifact as this hub downloads it: from a mirror (`FNLOOM_UPDATES_URL` or the organization's, not fnloom.com)
+   * first, at `<base>/releases/<version>/<name>` (`fnloom updates mirror` writes that layout), then where the release
+   * says. The hashes in the signed manifest are checked whichever copy comes.
+   */
+  #viaMirror(artifact: ReleaseArtifact, version: string): ReleaseArtifact {
+    let base: string;
+    try { base = this.#baseUrl(); } catch { return artifact; }
+    if (base === DEFAULT_UPDATES_URL) return artifact;
+    const copy = `${base.replace(/\/+$/, '')}/releases/${version}/${artifactFileName(artifact)}`;
+    return { ...artifact, url: copy, mirrors: [...(artifact.url === undefined ? [] : [artifact.url]), ...artifact.mirrors] };
+  }
+
   /** An artifact of the target, downloaded and verified into the update folder. */
   async #artifact(id: string, dir: string, found: Found): Promise<string> {
     const artifact = found.target.manifest.artifacts.find((a) => a.id === id);
     if (artifact === undefined) throw reject(409, 'NO_ARTIFACT', `fnloom ${found.combined.to} has no ${id}`);
     const file = join(dir, id === 'checker' ? 'check.mjs' : id === 'updater' ? 'updater.mjs' : artifactFileName(artifact));
-    await downloadVerified(artifact, file, { version: this.#o.version, ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }) });
+    await downloadVerified(this.#viaMirror(artifact, found.combined.to), file, { version: this.#o.version, ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }) });
     return file;
   }
 
@@ -439,7 +691,10 @@ export class UpdateService {
     const open = (await allRows(this.#o.store.table('updates'), {})).filter((row) => !FINISHED_STATES.includes(row.state));
     for (const row of open) {
       let running: boolean;
-      if (this.#o.settings.launcher === '') {
+      if (this.#o.settings.platform === 'kubernetes') {
+        // a cluster's update Jobs run it, across the rollout: it is left over only once its token can no longer work
+        running = this.#o.clock() < row.startedAt + DRAIN_HARD + 2 * 3_600_000;
+      } else if (this.#o.settings.launcher === '') {
         running = false;
       } else {
         try {
@@ -454,20 +709,22 @@ export class UpdateService {
   }
 
   /** Start installing the update found: verify its updater and hand it to the launcher with a token. */
-  install(input: { readonly version: string; readonly allowData: boolean; readonly dryRun: boolean }, by: string): Promise<UpdateRecord> {
+  install(input: InstallInput, by: string): Promise<UpdateRecord> {
     // the check for an update under way and the new row are one step: two clicks never start two
     const next = this.#installing.then(() => this.#install(input, by), () => this.#install(input, by));
     this.#installing = next.catch(() => undefined);
     return next;
   }
 
-  async #install(input: { readonly version: string; readonly allowData: boolean; readonly dryRun: boolean }, by: string): Promise<UpdateRecord> {
+  async #install(input: InstallInput, by: string): Promise<UpdateRecord> {
     const found = this.#found;
     if (found?.combined.to !== input.version) throw reject(409, 'NOT_FOUND', `fnloom ${input.version} isn't the update found here; check again.`);
-    if (this.#o.settings.launcher === '') throw reject(409, 'NO_LAUNCHER', 'Installing needs fnloom start (or the desktop app).');
+    if (this.#o.settings.launcher === '' && input.platform !== true) throw reject(409, 'NO_LAUNCHER', 'Installing needs fnloom start (or the desktop app).');
     await this.reconcile();
     const open = (await allRows(this.#o.store.table('updates'), {})).find((row) => !FINISHED_STATES.includes(row.state));
     if (open !== undefined) throw reject(409, 'IN_PROGRESS', `An update to ${open.to} is already under way.`);
+    const blockingBefore = (await this.#openBefore(found.combined)).filter((row) => row.action.blocking);
+    if (!input.dryRun && blockingBefore.length > 0) throw reject(409, 'BEFORE_ACTIONS', `Before installing: ${blockingBefore.map((row) => row.action.text).join(' ')}`);
     if (found.combined.updater.controlProtocol.min > CONTROL_PROTOCOL) throw reject(409, 'TOO_OLD', `fnloom ${input.version} needs a newer installer channel: update to ${found.combined.steppingStones[0] ?? 'an earlier version'} first.`);
     // the default updater runs the standard workflow, so it gets the standard set; a release asks for anything beyond it
     const { updater } = found.combined;
@@ -475,7 +732,20 @@ export class UpdateService {
     // reading or changing data directly needs the release's own reason, and a person's yes (allowData)
     const data = asked.filter((c) => DATA_CAPABILITIES.some((d) => d === c));
     if (data.length > 0 && (updater.why === null || updater.why.trim() === '')) throw reject(409, 'CAPABILITIES', `This update's installer asks to work on your data directly (${data.join(', ')}) without saying why, so it isn't installed.`);
-    const { granted, refused } = grantCapabilities(asked, { allowData: input.allowData });
+    // an organization's policy: the version, the window, the ceiling, and its approval of a dry run first
+    const policy = this.#policy();
+    const now0 = this.#o.clock();
+    const warn = (error: unknown): void => { this.#o.log.warn('updates.policy.failed', {}, error); };
+    const allowed = askPolicy(policy, (p) => p.allows(input.version, now0), { ok: false as const, why: "your organization's update policy couldn't be read" }, warn);
+    if (allowed !== undefined && !allowed.ok) throw reject(409, 'NOT_ALLOWED', `Your organization doesn't allow fnloom ${input.version} here: ${allowed.why}`);
+    if (!input.dryRun) {
+      const window = askPolicy(policy, (p) => p.window(now0), { open: false, why: "your organization's update policy couldn't be read" }, warn);
+      if (window !== undefined && !window.open) throw reject(409, 'OUTSIDE_WINDOW', `Updates install only in your organization's maintenance window${window.next === undefined ? '' : ` (next: ${new Date(window.next).toISOString()})`}${window.why === undefined ? '' : `: ${window.why}`}.`);
+      const approval = askPolicy(policy, (p) => p.approval(), { required: true, dryRunFirst: true }, warn);
+      if (approval?.required === true && input.approved !== true) return this.#askApproval(input, by);
+    }
+    const ceiling = askPolicy(policy, (p) => p.capabilities(), [], warn);
+    const { granted, refused } = grantCapabilities(asked, { allowData: input.allowData, ...(ceiling === undefined ? {} : { ceiling }) });
     if (refused.length > 0) throw reject(409, 'CAPABILITIES', `This update's installer asks for more than it may have: ${refused.join(', ')}.`);
     const now = this.#o.clock();
     const id = `upd_${randomUUID()}`;
@@ -488,6 +758,7 @@ export class UpdateService {
       ...(this.#report?.to === input.version ? { report: this.#report } : {}),
     };
     await this.#o.store.table('updates').insert(row);
+    if (!input.dryRun) this.#record({ name: 'update.started', update: id, from: row.from, to: row.to, by, at: now });
     // the old version finishes its work for up to an hour (or what the release or this hub's setting says), never past
     // the fixed hard limit
     const drainHard = DRAIN_HARD;
@@ -497,11 +768,15 @@ export class UpdateService {
     const plan: StoredPlan = {
       update: id, from: this.#o.version, to: input.version, combined: found.combined, artifacts: found.target.manifest.artifacts, manifestSha256: found.target.sha256, dryRun: input.dryRun,
       timeouts: { drainSoft, drainHard, start: 600_000, ready: 120_000, probation: this.#o.settings.probation ?? 300_000 }, rolling,
+      confirmed: input.confirmed === true || input.approved === true,
+      blockOnWarn: askPolicy(policy, (p) => p.blockOnWarn(), true, warn) ?? false,
     };
     writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
     try {
       await this.#artifact('updater', dir, found);
       const token = this.mint(id, granted, now + drainHard + 2 * 3_600_000);
+      // a cluster's update Job runs the installer itself: it gets the token
+      if (input.platform === true) { this.#platformTokens.set(id, token); return row; }
       // the launcher finds the installer and its hash in the update's folder; the request only says which update
       await callControl(this.#o.settings.launcher, { id: 'run', token: this.#hubToken(id, ['read', 'instances']), command: 'updater.run', args: { update: id, token } });
     } catch (error) {
@@ -509,6 +784,204 @@ export class UpdateService {
       throw error;
     }
     return row;
+  }
+
+  // ─── Approvals (an organization's policy) ───────────────────────────────────
+
+  async #approvals(): Promise<Approval[]> {
+    const saved = await this.#o.store.meta?.get(APPROVALS_KEY);
+    if (saved === undefined) return [];
+    const parsed = z.array(Approval).safeParse(JSON.parse(saved));
+    return parsed.success ? parsed.data : [];
+  }
+
+  async #saveApproval(approval: Approval): Promise<void> {
+    const kept = (await this.#approvals()).filter((a) => a.id !== approval.id).slice(-49);
+    await this.#o.store.meta?.set(APPROVALS_KEY, JSON.stringify([...kept, approval]));
+  }
+
+  /** The dry run the organization's approvers will see; the install starts once they approve it. */
+  async #askApproval(input: InstallInput, by: string): Promise<UpdateRecord> {
+    const waiting = (await this.#approvals()).find((a) => a.version === input.version && (a.status === 'dry-run' || a.status === 'pending'));
+    if (waiting !== undefined) throw reject(409, 'AWAITING_APPROVAL', `fnloom ${input.version} is waiting for your organization's approval.`);
+    const row = await this.#install({ ...input, dryRun: true }, by);
+    await this.#saveApproval({ id: row.id, version: input.version, by, allowData: input.allowData, status: 'dry-run', at: this.#o.clock() });
+    await this.#log(row.id, 'Your organization approves updates first: this dry run is what its approvers see.');
+    return row;
+  }
+
+  /** A dry run ended: one made for an approval goes to the approvers when it finished, else the approval ends. */
+  async #dryRunEnded(row: UpdateRecord, state: UpdateState, outcome: string): Promise<void> {
+    const approval = (await this.#approvals()).find((a) => a.id === row.id && a.status === 'dry-run');
+    const policy = this.#policy();
+    if (approval === undefined || policy === undefined) return;
+    if (state !== 'done') {
+      await this.#saveApproval({ ...approval, status: 'refused', why: `The dry run didn't finish: ${outcome}` });
+      return;
+    }
+    await this.#saveApproval({ ...approval, status: 'pending' });
+    const found = this.#found;
+    const ended = await this.#o.store.table('updates').get(row.id) ?? row;
+    const { updater } = found?.combined ?? { updater: undefined };
+    const capabilities = updater === undefined ? [...DEFAULT_UPDATER_CAPABILITIES] : (updater.kind === 'default' ? [...new Set([...DEFAULT_UPDATER_CAPABILITIES, ...updater.capabilities])] : [...updater.capabilities])
+      .flatMap((c) => { const parsed = UpdateCapability.safeParse(c); return parsed.success ? [parsed.data] : []; });
+    try {
+      if (found === undefined) throw new Error('the update found is gone; check again');
+      await policy.requestApproval({
+        id: row.id, from: row.from, to: row.to, update: found.view, dryRun: ended, ...(ended.report === undefined ? {} : { report: ended.report }), capabilities, by: approval.by,
+        data: capabilities.some((c) => DATA_CAPABILITIES.includes(c)),
+      });
+      this.#record({ name: 'update.approval-asked', update: row.id, from: row.from, to: row.to, by: approval.by, at: this.#o.clock() });
+    } catch (error) {
+      this.#o.log.warn('updates.approval.ask.failed', {}, error);
+      await this.#saveApproval({ ...approval, status: 'refused', why: `Your organization's approvers couldn't be asked: ${error instanceof Error ? error.message : String(error)}` });
+    }
+  }
+
+  /** The organization's approvers decided (the policy calls this). An approved install starts now, or when the window opens. */
+  async decide(id: string, decision: UpdateApprovalDecision): Promise<void> {
+    const approval = (await this.#approvals()).find((a) => a.id === id);
+    if (approval?.status !== 'pending') throw reject(409, 'NOT_PENDING', 'That update isn\'t waiting for an approval.');
+    const now = this.#o.clock();
+    await this.#saveApproval({ ...approval, status: decision.approved ? 'approved' : 'refused', decidedBy: decision.by, ...(decision.why === undefined ? {} : { why: decision.why }), at: now });
+    this.#record({ name: decision.approved ? 'update.approved' : 'update.refused', update: id, from: this.#o.version, to: approval.version, by: decision.by, at: now, ...(decision.why === undefined ? {} : { detail: decision.why }) });
+    const users = approval.by === 'automatically' ? await this.#admins() : [ActorId.parse(approval.by)];
+    for (const user of users) {
+      await this.#o.notify({
+        user, reason: 'update', title: decision.approved ? `fnloom ${approval.version} was approved` : `fnloom ${approval.version} wasn't approved`,
+        body: decision.why ?? (decision.approved ? 'It installs in your organization\'s next maintenance window.' : 'Your organization\'s approvers said no.'), link: { updates: 'settings' }, key: 'update:available',
+      }).catch(() => undefined);
+    }
+    if (decision.approved) await this.#installApproved();
+  }
+
+  /** Approved installs whose window is open start now. */
+  async #installApproved(): Promise<void> {
+    for (const approval of (await this.#approvals()).filter((a) => a.status === 'approved')) {
+      const window = askPolicy(this.#policy(), (p) => p.window(this.#o.clock()), { open: false }, () => undefined);
+      if (window !== undefined && !window.open) return;
+      if (this.#found?.view.version !== approval.version) continue;
+      try {
+        await this.install({ version: approval.version, allowData: approval.allowData, dryRun: false, approved: true }, approval.by);
+        await this.#saveApproval({ ...approval, status: 'installed' });
+      } catch (error) {
+        this.#o.log.warn('updates.approved.install.failed', { version: approval.version }, error);
+      }
+    }
+  }
+
+  /** Tell the organization's policy (its audit log) what happened. */
+  #record(event: UpdateEvent): void {
+    try { this.#policy()?.record?.(event); } catch (error) { this.#o.log.warn('updates.policy.record.failed', { event: event.name }, error); }
+  }
+
+  // ─── Automatic installs ─────────────────────────────────────────────────────
+
+  /**
+   * Every minute (`update.auto`): approved installs whose window opened start; with "Install updates automatically"
+   * on, the update found installs when `autoDecision` says so, else the page says what it waits for (admins are told
+   * once when only a person can move it on).
+   */
+  async autoTick(): Promise<void> {
+    await this.#installApproved();
+    const settings = this.settings;
+    const found = this.#found;
+    if (!settings.autoInstall || found === undefined) { this.#auto = undefined; return; }
+    const open = (await allRows(this.#o.store.table('updates'), {})).find((row) => !FINISHED_STATES.includes(row.state));
+    if (open !== undefined) return;
+    if (this.#report?.to !== found.view.version && this.canRestart()) {
+      await this.checkCompatibility().catch((error: unknown) => { this.#o.log.warn('updates.auto.check.failed', {}, error); });
+    }
+    const now = this.#o.clock();
+    const warn = (error: unknown): void => { this.#o.log.warn('updates.policy.failed', {}, error); };
+    const policy = this.#policy();
+    const usage = await this.#o.usage?.().catch(() => undefined) ?? { idle: false, active: true };
+    const decision: AutoDecision = autoDecision({
+      now, settings, found: found.view, report: this.#report, idle: usage.idle, active: usage.active, canInstall: this.canRestart(),
+      blockingBefore: (await this.#openBefore(found.combined)).filter((row) => row.action.blocking).length,
+      // installing without a stop needs the launcher's handover (its instances say their role); else a short stop
+      rolling: found.view.rolling && this.#o.handover?.frontDoor === true && await this.#launcherHandsOver(),
+      ...(policy === undefined ? {} : {
+        policy: {
+          allows: askPolicy(policy, (p) => p.allows(found.view.version, now), { ok: false as const, why: 'your organization\'s update policy couldn\'t be read' }, warn) ?? { ok: true as const },
+          window: askPolicy(policy, (p) => p.window(now), { open: false }, warn) ?? { open: true },
+          blockOnWarn: askPolicy(policy, (p) => p.blockOnWarn(), true, warn) ?? false,
+        },
+      }),
+    });
+    if (decision.go) {
+      this.#auto = undefined;
+      this.#o.log.info('updates.auto.install', { version: found.view.version });
+      await this.install({ version: found.view.version, allowData: false, dryRun: false, confirmed: true }, 'automatically')
+        .catch((error: unknown) => { this.#auto = { why: error instanceof Error ? error.message : String(error) }; this.#o.log.warn('updates.auto.install.failed', {}, error); });
+      return;
+    }
+    this.#auto = { why: decision.why, ...(decision.at === undefined ? {} : { at: decision.at }) };
+    const told = `${found.view.version}|${decision.why}`;
+    if (decision.person && this.#toldWaiting !== told) {
+      this.#toldWaiting = told;
+      for (const user of await this.#admins()) {
+        await this.#o.notify({ user, reason: 'update', title: `fnloom ${found.view.version} is waiting for you`, body: decision.why, link: { updates: 'settings' }, key: 'update:available' }).catch(() => undefined);
+      }
+    }
+  }
+
+/** Whether the launcher can start a new version beside this one (phase 2's front door: its instances carry a role). */
+  async #launcherHandsOver(): Promise<boolean> {
+    if (this.#o.settings.launcher === '') return false;
+    try {
+      const answer = await callControl(this.#o.settings.launcher, { id: 'instances', token: this.#hubToken('upd_auto', ['read']), command: 'launcher.instances', args: {} }, 10_000);
+      return Array.isArray(answer) && answer.some((one) => typeof one === 'object' && one !== null && !Array.isArray(one) && typeof one['role'] === 'string');
+    } catch {
+      return false;
+    }
+  }
+
+  // ─── Restore backup ─────────────────────────────────────────────────────────
+
+  /**
+   * Put the copy made before the update that brought this version back, and go back to the version that made it: what
+   * a person may do when going back is refused because the data changed. Everything made since the copy is set aside
+   * (the replaced database is kept beside it), so the page shows what would be lost before anyone confirms.
+   */
+  async restore(by: string): Promise<void> {
+    if (this.#o.settings.launcher === '') throw reject(409, 'NO_LAUNCHER', 'Restoring a backup needs fnloom start (or the desktop app).');
+    const current = readCurrent(this.#o.data);
+    const found = await this.#restorable(current?.previous?.version);
+    if (found === undefined) throw reject(409, 'NO_BACKUP', 'There is no copy to put back here: going back is possible without one, or the copy is gone.');
+    await this.reconcile();
+    const open = (await allRows(this.#o.store.table('updates'), {})).find((row) => !FINISHED_STATES.includes(row.state));
+    if (open !== undefined) throw reject(409, 'IN_PROGRESS', `An update to ${open.to} is already under way.`);
+    const now = this.#o.clock();
+    const id = `upd_${randomUUID()}`;
+    await this.#o.store.table('updates').insert({
+      id, from: this.#o.version, to: found.version, path: [found.version], state: 'starting', step: 'Putting the copy of your data back', rolling: false, by, startedAt: now, dryRun: false,
+      backup: found.backup, log: [{ at: now, text: `Putting back the copy made before updating to ${this.#o.version}, and going back to ${found.version}.` }],
+    });
+    this.#record({ name: 'update.restored', update: id, from: this.#o.version, to: found.version, by, at: now, detail: found.backup });
+    try {
+      await callControl(this.#o.settings.launcher, { id: 'restore', token: this.#hubToken(id, ['read', 'instances', 'backup', 'progress']), command: 'backup.restore', args: { update: id, backup: found.backup, by } });
+    } catch (error) {
+      if (this.#stopping) return;
+      const message = error instanceof Error ? error.message : String(error);
+      await this.#finish(id, 'failed', `Couldn't put the copy back: ${message}. Nothing was changed.`);
+      throw reject(409, 'RESTORE_FAILED', `Couldn't put the copy back: ${message}`);
+    }
+  }
+
+  /** A restore the launcher made: recorded as a finished update in this (restored) database's history. */
+  async #recordRestore(): Promise<void> {
+    const note = readRestoredNote(this.#o.data);
+    if (note === undefined) return;
+    const id = `upd_${randomUUID()}`;
+    const text = `The copy of your data from ${new Date(statSync(note.backup).mtimeMs).toISOString()} was put back, and fnloom went back to ${note.to}. The data from before that is kept at ${note.replaced}.`;
+    await this.#o.store.table('updates').insert({
+      id, from: note.from, to: note.to, path: [note.to], state: 'done', step: text, rolling: false, by: note.by, startedAt: note.at, endedAt: this.#o.clock(), dryRun: false,
+      backup: note.backup, outcome: text, log: [{ at: note.at, text }],
+    });
+    removeRestoredNote(this.#o.data);
+    const users = note.by === 'automatically' ? await this.#admins() : [ActorId.parse(note.by)];
+    for (const user of users) await this.#o.notify({ user, reason: 'update', title: `Back on fnloom ${note.to}`, body: text, link: { updates: 'settings' }, key: 'update:available', tone: 'ok' }).catch(() => undefined);
   }
 
   /** Mint a capability token for an update. */
@@ -610,6 +1083,8 @@ export class UpdateService {
     const problems = await this.#o.checkType(ask.type, answer);
     if (problems.length > 0) throw reject(422, 'ANSWER_INVALID', problems.join('; '));
     await table.update(askId, { status: 'answered', answer, answeredBy: by, answeredAt: this.#o.clock() });
+    // an admin confirming the organization's own backup: the update has its backup
+    if (askId.startsWith('ask_backup_') && answer === true) await this.#o.store.table('updates').update(ask.update, { backup: `confirmed by ${by} at ${new Date(this.#o.clock()).toISOString()}` });
     await this.#log(ask.update, `Answered: ${ask.title}`);
   }
 
@@ -628,11 +1103,21 @@ export class UpdateService {
   async handle(request: ControlRequest): Promise<ControlResponse> {
     const fail = (code: string, message: string): ControlResponse => ({ id: request.id, ok: false, error: { code, message } });
     const rule = commandRule(request.command);
+    // on a container platform there is no launcher: the hub answers its commands with what the platform must do
+    if (rule?.endpoint === 'launcher' && this.#o.settings.platform === 'kubernetes' && this.#key !== undefined) {
+      const checked = verifyToken(this.#key.publicKey, request.token, this.#o.clock());
+      if (!checked.ok) return fail('FORBIDDEN', checked.why);
+      if (!checked.claims.caps.includes(rule.capability)) return fail('FORBIDDEN', `this installer may not ${request.command} (it needs ${rule.capability})`);
+      return { id: request.id, ok: true, result: toJson(platformAnswer(request.command, request.args, { version: this.#o.version, boot: this.#o.boot })) };
+    }
     if (rule?.endpoint !== 'hub') return fail('UNKNOWN_COMMAND', `this hub has no command ${request.command}`);
     if (this.#key === undefined) return fail('NOT_READY', 'not started');
     const verified = verifyToken(this.#key.publicKey, request.token, this.#o.clock());
     if (!verified.ok) return fail('FORBIDDEN', verified.why);
     const { claims } = verified;
+    if (HUB_ONLY_COMMANDS.some((name) => name === request.command) && !claims.hub) return fail('FORBIDDEN', `only the hub's own tools may ask for ${request.command}`);
+    // a deployment's drain before it stops this hub belongs to no update
+    if (request.command === 'hub.drain' && claims.caps.includes('drain')) return this.#drainForStop(request, claims.update);
     if (!claims.caps.includes(rule.capability)) return this.#audit(request, claims.update, rule.capability, fail('FORBIDDEN', `this installer may not ${request.command} (it needs ${rule.capability})`));
     const row = await this.#o.store.table('updates').get(claims.update);
     if (row === undefined) return fail('NO_UPDATE', 'no such update');
@@ -654,6 +1139,19 @@ export class UpdateService {
       response = fail(typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : 'FAILED', error instanceof Error ? error.message : String(error));
     }
     return rule.mutates || !response.ok ? this.#audit(request, claims.update, rule.capability, response) : response;
+  }
+
+/** `hub.drain`: hold intake for good (this hub is stopping) and answer once nothing runs, or the wait is up. */
+  async #drainForStop(request: ControlRequest, by: string): Promise<ControlResponse> {
+    const wait = Math.min(Math.max(Number(request.args['wait'] ?? 0), 0), DRAIN_HARD);
+    if (!this.#o.intake.held()) { this.#o.intake.hold(); this.#heldByUs = false; }
+    this.#o.log.info('updates.drain.stop', { by, wait });
+    const until = this.#o.clock() + wait;
+    for (;;) {
+      const left = (await this.activity()).filter((item) => item.kind === 'run').length;
+      if (left === 0 || this.#o.clock() >= until || this.#stopping) return { id: request.id, ok: true, result: { settled: left === 0, left } };
+      await new Promise((resolve) => { setTimeout(resolve, 1_000).unref(); });
+    }
   }
 
   async #audit(request: ControlRequest, update: string, capability: string, response: ControlResponse): Promise<ControlResponse> {
@@ -706,6 +1204,64 @@ export class UpdateService {
       case 'db.probe': return this.probe(Probe.parse(args));
       case 'policy.read': return { capabilities: [...DEFAULT_UPDATER_CAPABILITIES], drainSoft: this.#o.settings.drainSoft };
       case 'update.heartbeat': return { ok: true };
+      case 'hub.run_step': return this.#runStep(row, typeof args['step'] === 'string' ? args['step'] : '');
+      case 'later.schedule': {
+        const steps = Array.isArray(args['steps']) ? args['steps'].filter((s): s is string => typeof s === 'string') : [];
+        const known = new Set((this.#o.steps?.list() ?? []).map((s) => s.header.id));
+        const unknown = steps.filter((s) => !known.has(s));
+        if (unknown.length > 0) throw Object.assign(new Error(`this version has no data step ${unknown.join(', ')}`), { code: 'NO_STEP' });
+        const later = await this.#later();
+        const added = steps.filter((s) => !later.some((l) => l.step === s)).map((step) => ({ step, update: row.id, since: row.to, at: now }));
+        await this.#o.store.meta?.set(LATER_KEY, JSON.stringify([...later, ...added]));
+        await this.#log(row.id, `${String(added.length)} clean-up step${added.length === 1 ? '' : 's'} will run once no older version can still use the data.`);
+        return { scheduled: added.map((a) => a.step) };
+      }
+      case 'db.query': {
+        const sqlText = typeof args['sql'] === 'string' ? args['sql'] : '';
+        const problem = sqlProblem(sqlText);
+        if (problem !== undefined) throw Object.assign(new Error(problem), { code: 'SQL_REFUSED' });
+        const updateSql = this.#o.store.updateSql;
+        if (updateSql === undefined) throw Object.assign(new Error('this database is read by its deployment\'s own tools, not by an update'), { code: 'UNSUPPORTED' });
+        const params = Array.isArray(args['params']) ? args['params'] : [];
+        const timeoutMs = Math.min(Math.max(Number(args['timeoutMs'] ?? 10_000), 100), 30_000);
+        const maxRows = Math.min(Math.max(Number(args['maxRows'] ?? 1_000), 1), 10_000);
+        const read = await updateSql.read(sqlText, params, { timeoutMs, maxRows });
+        await this.#log(row.id, `The installer read your data directly (${String(read.rows.length)} rows).`);
+        return read;
+      }
+      case 'db.exec': {
+        const sqlText = typeof args['sql'] === 'string' ? args['sql'] : '';
+        const problem = sqlProblem(sqlText);
+        if (problem !== undefined) throw Object.assign(new Error(problem), { code: 'SQL_REFUSED' });
+        // only after a copy of the data made in this update
+        const fresh = await this.#o.store.table('updates').get(row.id);
+        if (fresh?.backup === undefined) throw Object.assign(new Error('a copy of your data must be made in this update before the installer may change data directly'), { code: 'NO_BACKUP' });
+        const updateSql = this.#o.store.updateSql;
+        if (updateSql === undefined) throw Object.assign(new Error('this database is changed by its deployment\'s own tools, not by an update'), { code: 'UNSUPPORTED' });
+        const result = await updateSql.write(sqlText, Array.isArray(args['params']) ? args['params'] : []);
+        await this.#log(row.id, `The installer changed your data directly (${String(result.changes)} row${result.changes === 1 ? '' : 's'}).`);
+        return result;
+      }
+      case 'systems.list': return (await this.#o.systems?.list()) ?? [];
+      case 'system.stop': {
+        const systems = this.#systems();
+        const name = typeof args['system'] === 'string' ? args['system'] : '';
+        await systems.stop(name);
+        await this.#log(row.id, `The installer stopped the system ${name}.`);
+        return { stopped: name };
+      }
+      case 'system.update': {
+        const systems = this.#systems();
+        const name = typeof args['system'] === 'string' ? args['system'] : '';
+        const changed = await systems.update(name, typeof args['version'] === 'string' ? args['version'] : undefined);
+        await this.#log(row.id, `The installer updated the system ${name} from ${changed.from} to ${changed.to}.`);
+        return changed;
+      }
+      case 'system.move': {
+        const systems = this.#systems();
+        if (systems.move === undefined) throw Object.assign(new Error('moving a system to another hub needs the side-by-side handover, which this hub has not got'), { code: 'UNSUPPORTED' });
+        return systems.move(typeof args['system'] === 'string' ? args['system'] : '');
+      }
       case 'intake.hold': {
         const what = typeof args['what'] === 'string' ? args['what'] : 'work';
         this.#holds.set(`${row.id}:${what}`, { update: row.id, what, expires: now + this.#o.settings.holdFor });
@@ -743,7 +1299,7 @@ export class UpdateService {
         return { settled: left === 0, left, since: this.#drain?.startedAt ?? now };
       }
       case 'backup.make': {
-        if (this.#o.backup === undefined) return { made: false, why: 'This database is backed up by its deployment.' };
+        if (this.#o.backup === undefined) return this.#backupByPolicy(row);
         const file = await backupBeforeMigrate({
           backup: this.#o.backup, dir: join(this.#o.data, 'backups'), from: row.from, to: row.to, keep: 3, days: 14, clock: this.#o.clock, log: this.#o.log,
         });
@@ -759,11 +1315,13 @@ export class UpdateService {
         const version = typeof args['version'] === 'string' ? args['version'] : plan.to;
         if (version !== plan.to) throw Object.assign(new Error(`only ${plan.to} is in this update's verified release notes`), { code: 'NOT_IN_MANIFEST' });
         // the manifest is read again from disk and checked again: the runtime is staged only from verified notes
+        // on a container platform the new image is the platform's to roll out: nothing to stage here
+        if (this.#o.settings.platform === 'kubernetes') return { path: 'platform', version };
         const manifest = await this.#manifestFromDisk(version);
         const platform = `runtime-${process.platform}-${process.arch}`;
         const artifact = manifest.manifest.artifacts.find((a) => a.id === platform);
         if (artifact === undefined) throw Object.assign(new Error(`fnloom ${version} has no ready-made version for this computer`), { code: 'NO_RUNTIME' });
-        const path = await stageRuntime({ data: this.#o.data, version, artifact, manifestSha256: manifest.sha256, hubVersion: this.#o.version, ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }) });
+        const path = await stageRuntime({ data: this.#o.data, version, artifact: this.#viaMirror(artifact, version), manifestSha256: manifest.sha256, hubVersion: this.#o.version, ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }) });
         await this.#log(row.id, `The new version was downloaded and checked (${artifact.name}).`);
         return { path, version };
       }
@@ -810,6 +1368,124 @@ export class UpdateService {
     }
   }
 
+/**
+   * A backup the hub can't make itself (Postgres), the way the organization's policy says: its command, its webhook, or
+   * an admin confirming one exists (asked like an installer's question; the installer waits for the answer). The
+   * update records what was made, so data changes after it are allowed.
+   */
+  async #backupByPolicy(row: UpdateRecord): Promise<unknown> {
+    const method = askPolicy(this.#policy(), (p) => p.backup?.(), undefined, (e) => { this.#o.log.warn('updates.policy.failed', {}, e); });
+    if (method === undefined) return { made: false, why: 'This database is backed up by its deployment.' };
+    const stamp = new Date(this.#o.clock()).toISOString().replace(/[:.]/g, '-');
+    if (method.kind === 'confirm') {
+      const ask = UpdateAsk.parse({
+        id: `ask_backup_${randomUUID()}`, update: row.id, to: 'admins', title: 'Is there a backup of the database?',
+        why: `fnloom ${row.to} changes the database, and your organization backs it up itself. Say yes once a backup from now exists.`,
+        type: { name: 'boolean' }, status: 'open', createdAt: this.#o.clock(),
+      });
+      await this.#o.store.table('updateAsks').insert(ask);
+      for (const user of await this.#admins()) await this.#o.notify({ user, reason: 'update', title: ask.title, body: ask.why, link: { updates: 'settings' }, key: `update-ask:${ask.id}` }).catch(() => undefined);
+      await this.#setState(row.id, 'asking', ask.title);
+      return { made: false, confirm: ask.id };
+    }
+    let made: string;
+    if (method.kind === 'command') {
+      const file = join(this.#o.data, 'backups', `hub-${row.from}-to-${row.to}-${stamp}.dump`);
+      mkdirSync(join(this.#o.data, 'backups'), { recursive: true });
+      const args = method.args.map((arg) => arg.split('{file}').join(file));
+      const out = await new Promise<string>((resolve, fail) => {
+        execFile(method.command, args, { timeout: method.timeoutMs ?? 1_800_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) => { if (error === null) resolve(stdout); else fail(new Error(`the backup command failed: ${error.message}`)); });
+      });
+      const last = out.trim().split('\n').at(-1)?.trim() ?? '';
+      made = last === '' ? file : last;
+    } else {
+      const response = await fetch(method.url, {
+        method: 'POST', headers: { 'content-type': 'application/json', ...method.headers }, body: JSON.stringify({ update: row.id, from: row.from, to: row.to }),
+        signal: AbortSignal.timeout(method.timeoutMs ?? 1_800_000),
+      });
+      if (!response.ok) throw Object.assign(new Error(`the backup service answered ${String(response.status)}`), { code: 'BACKUP_FAILED' });
+      const id = z.object({ id: z.string().min(1) }).safeParse(await response.json().catch(() => ({})));
+      if (!id.success) throw Object.assign(new Error('the backup service gave no backup id'), { code: 'BACKUP_FAILED' });
+      made = `snapshot ${id.data.id}`;
+    }
+    await this.#o.store.table('updates').update(row.id, { backup: made });
+    await this.#log(row.id, `A backup of the database was made (${made}).`);
+    return { made: true, file: made };
+  }
+
+  #systems(): NonNullable<UpdateServiceOptions['systems']> {
+    const systems = this.#o.systems;
+    if (systems === undefined) throw Object.assign(new Error('this hub runs no systems an installer can reach'), { code: 'UNSUPPORTED' });
+    return systems;
+  }
+
+  /** Run a data step this version ships, by id (recorded once done; a contract step only once no older hub can use the data). */
+  async #runStep(row: UpdateRecord, id: string): Promise<unknown> {
+    const step = this.#o.steps?.list().find((s) => s.header.id === id);
+    if (step === undefined) throw Object.assign(new Error(`this version has no data step ${id}`), { code: 'NO_STEP' });
+    if (step.header.kind === 'contract') {
+      const why = await this.#contractWait(step.header.since);
+      if (why !== undefined) throw Object.assign(new Error(`${id} removes data an older version may still use: ${why}`), { code: 'TOO_EARLY' });
+    }
+    const ran = await this.#o.steps?.run([step]) ?? {};
+    await this.#log(row.id, ran[id] === undefined ? `The data step ${id} had already run.` : `The data step ${id} ran (${String(ran[id])} changed).`);
+    return { step: id, ran: ran[id] !== undefined, changed: ran[id] ?? 0 };
+  }
+
+  /** Why a contract step from `since` must still wait (a hub older than it runs on the data, or ran lately), or undefined. */
+  async #contractWait(since: string): Promise<string | undefined> {
+    const running = await this.#o.instances?.() ?? [];
+    const older = running.filter((hub) => compare(hub.version, since) < 0);
+    if (older.length > 0) return `fnloom ${older.map((h) => h.version).join(', ')} still runs on this data`;
+    const versions = await this.#versionsSeen();
+    const recent = versions.filter((v) => compare(v.version, since) < 0 && this.#o.clock() - v.lastAt < PROBATION);
+    if (recent.length > 0) return `fnloom ${recent.map((v) => v.version).join(', ')} ran on this data in the last few minutes`;
+    return undefined;
+  }
+
+  /** The versions that have run on this data (`_hub`). */
+  async #versionsSeen(): Promise<Array<{ version: string; lastAt: number }>> {
+    const rows = await this.#o.store.meta?.list('version:') ?? [];
+    return rows.flatMap((r) => {
+      try { const v = z.object({ version: z.string(), lastAt: z.number() }).parse(JSON.parse(r.value)); return [v]; } catch { return []; }
+    });
+  }
+
+  /** Steps waiting to run later. */
+  async #later(): Promise<Array<{ step: string; update: string; since: string; at: number }>> {
+    const saved = await this.#o.store.meta?.get(LATER_KEY);
+    if (saved === undefined) return [];
+    const parsed = z.array(z.object({ step: z.string(), update: z.string(), since: z.string(), at: z.number() })).safeParse(JSON.parse(saved));
+    return parsed.success ? parsed.data : [];
+  }
+
+  /**
+   * Run the steps scheduled for later (`later.schedule`) whose time has come: past the probation after the update that
+   * scheduled them, and, for a contract step, once no older hub runs on the data or ran lately. Each runs once; one that
+   * fails stays for the next try. Called every few minutes (`update.later`).
+   */
+  async runLater(): Promise<void> {
+    const later = await this.#later();
+    if (later.length === 0) return;
+    const now = this.#o.clock();
+    const left: typeof later = [];
+    for (const item of later) {
+      const step = this.#o.steps?.list().find((s) => s.header.id === item.step);
+      if (step === undefined) { this.#o.log.warn('updates.later.unknown', { step: item.step }); continue; }
+      if (now - item.at < PROBATION) { left.push(item); continue; }
+      if (step.header.kind === 'contract' && await this.#contractWait(step.header.since) !== undefined) { left.push(item); continue; }
+      try {
+        const ran = await this.#o.steps?.run([step]) ?? {};
+        this.#o.log.info('updates.later.ran', { step: item.step, changed: ran[item.step] ?? 0 });
+        await this.#log(item.update, `The clean-up step ${item.step} ran.`);
+      } catch (error) {
+        this.#o.log.warn('updates.later.failed', { step: item.step }, error);
+        left.push(item);
+      }
+    }
+    await this.#o.store.meta?.set(LATER_KEY, JSON.stringify(left));
+  }
+
   async #manifestFromDisk(version: string): Promise<VerifiedManifest> {
     const dir = join(this.#o.data, 'updates', 'manifests');
     const bytes = readFileSync(join(dir, `${version}.json`));
@@ -844,6 +1520,12 @@ export class UpdateService {
       if (ask.status === 'open') await this.#o.store.table('updateAsks').update(ask.id, { status: 'cancelled' });
     }
     if (state === 'done' && !row.dryRun) await this.#afterActions(row);
+    if (row.dryRun) await this.#dryRunEnded(row, state, outcome);
+    // a dry run changes nothing: only real installs are recorded
+    if (!row.dryRun) this.#record({
+      name: state === 'done' || state === 'done-with-problems' ? 'update.done' : state === 'rolled-back' ? 'update.rolled-back' : state === 'cancelled' || state === 'interrupted' ? 'update.stopped' : 'update.failed',
+      update, from: row.from, to: row.to, by: row.by, at: now, detail: outcome,
+    });
     const users = row.by === 'automatically' ? await this.#admins() : [ActorId.parse(row.by)];
     for (const user of users) {
       await this.#o.notify({
@@ -854,6 +1536,42 @@ export class UpdateService {
   }
 
   /** A release's actions for after the update: one row each, and an inbox item for the people they are for. */
+/**
+   * A path's actions to do before installing: one row each (`<version>:<id>`), made when the update is found, with an
+   * inbox item for the admins. They show on the Updates page with Done (and Skip for those that don't block); an open
+   * blocking one keeps the update from installing, by hand or automatically.
+   */
+  async #beforeActions(combined: CombinedUpdate): Promise<void> {
+    for (const { version, action } of this.#beforeOf(combined)) {
+      const id = `${version}:${action.id}`;
+      if (await this.#o.store.table('updateActions').get(id) !== undefined) continue;
+      await this.#o.store.table('updateActions').insert({ id, version, action, status: 'open' });
+      for (const user of await this.#admins()) {
+        await this.#o.notify({ user, reason: 'update', title: `Before installing fnloom ${combined.to}`, body: action.text, link: { updates: 'settings' }, key: `update-action:${id}` }).catch(() => undefined);
+      }
+    }
+  }
+
+  /** The path's before-actions, each with the version that asks for it. */
+  #beforeOf(combined: CombinedUpdate): Array<{ version: string; action: RequiredAction }> {
+    return combined.actions.flatMap((raw) => {
+      const action = RequiredAction.parse(raw);
+      if (action.when !== 'before') return [];
+      // keyed by the target: the path's actions are combined (a later one replaces an earlier one with the same id)
+      return [{ version: combined.to, action }];
+    });
+  }
+
+  /** The path's before-actions still open. */
+  async #openBefore(combined: CombinedUpdate): Promise<UpdateActionRecord[]> {
+    const open: UpdateActionRecord[] = [];
+    for (const { version, action } of this.#beforeOf(combined)) {
+      const row = await this.#o.store.table('updateActions').get(`${version}:${action.id}`);
+      if (row === undefined || row.status === 'open') open.push(row ?? { id: `${version}:${action.id}`, version, action, status: 'open' });
+    }
+    return open;
+  }
+
   async #afterActions(row: UpdateRecord): Promise<void> {
     const plan = existsSync(join(this.#o.data, 'updates', row.id, 'plan.json')) ? this.#plan(row.id) : undefined;
     for (const raw of plan?.combined.actions ?? []) {

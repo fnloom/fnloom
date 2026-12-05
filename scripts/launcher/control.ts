@@ -27,7 +27,8 @@ import { forkSandboxed } from '../../packages/hub/src/updates/sandbox.ts';
 import { readCurrent, runtimeLaunch, runtimesDir, writeCurrent, type RuntimeLaunch } from '../../packages/hub/src/updates/stage.ts';
 import { loadControlPublicKey, verifyToken } from '../../packages/hub/src/updates/tokens.ts';
 import { callControl, controlAddress, serveControl } from '../../packages/hub/src/updates/wire.ts';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
+import { removeRestoredNote, swapInBackup, undoSwap, writeRestoredNote } from '../../packages/hub/src/updates/restore.ts';
 
 /** An update id as the hub makes them (`upd_<uuid>`): it names a folder, so nothing else is taken. */
 const UPDATE_ID = /^upd_[A-Za-z0-9-]{1,80}$/;
@@ -384,6 +385,46 @@ export class LauncherControl {
         })();
         return { started: true, version: previous.version };
       }
+      case 'backup.restore': {
+        // a copy the hub made in its backups folder, and nothing else
+        const backup = resolve(typeof args['backup'] === 'string' ? args['backup'] : '');
+        const backups = resolve(this.#o.data, 'backups');
+        if (!backup.startsWith(backups + sep) || !backup.endsWith('.sqlite') || !existsSync(backup)) throw new Error("only a copy in the data folder's backups can be put back");
+        const current = readCurrent(this.#o.data);
+        if (current?.previous === undefined) throw new Error('there is no earlier version kept on this computer to go back to');
+        const { previous } = current;
+        if (this.#rollingBack.size > 0) throw new Error('it is already going back');
+        const launch = previous.path === '' ? undefined : runtimeLaunch(this.#stagedRuntime(previous.path, previous.version), this.#o.node);
+        if (launch === undefined && previous.version !== this.#own) throw new Error(`this launcher's own hub is ${this.#own}, not ${previous.version}`);
+        const db = join(this.#o.data, 'hub.sqlite');
+        const by = typeof args['by'] === 'string' ? args['by'] : 'automatically';
+        let replaced = '';
+        this.#rollingBack.add(update);
+        void (async () => {
+          try {
+            const at = this.#clock();
+            const swapped = await this.#swap(launch, previous.version, 600_000, {
+              between: () => { replaced = swapInBackup({ db, backup, at }); writeRestoredNote(this.#o.data, { from: current.version, to: previous.version, backup, replaced, by, at }); },
+              undo: () => { if (replaced !== '') undoSwap({ db, replaced }); removeRestoredNote(this.#o.data); },
+            });
+            if (swapped.ok) {
+              writeCurrent(this.#o.data, { version: previous.version, path: previous.path, manifestSha256: previous.path === '' ? '' : verifiedHash(previous.path), since: this.#clock(), previous: { version: current.version, path: current.path } });
+              this.#o.log('launcher.restored', { update, backup, replaced, version: previous.version });
+            } else {
+              // the database the update's row is in is back: the hub there records how it ended
+              const outcome = swapped.restored === false
+                ? `Couldn't put the copy back (${swapped.reason ?? ''}), and ${current.version} didn't start again either.`
+                : `Couldn't put the copy back: ${previous.version} didn't start (${swapped.reason ?? ''}). Nothing was changed.`;
+              await callControl(this.#o.slot.controlPath, { id: 'restore', token, command: 'update.finish', args: { state: 'failed', outcome } }).catch(() => undefined);
+            }
+          } catch (error) {
+            this.#o.log('launcher.restore.failed', { update, error: error instanceof Error ? error.message : String(error) });
+          } finally {
+            this.#rollingBack.delete(update);
+          }
+        })();
+        return { started: true, version: previous.version };
+      }
       default: throw new Error(`${command} isn't served here yet`);
     }
   }
@@ -556,14 +597,18 @@ export class LauncherControl {
   }
 
   /** The brief stop: stop the hub, start the other runtime, keep it only once it is ready; else start the old one again. */
-  #swap(launch: RuntimeLaunch | undefined, version: string, timeout: number): Promise<Swapped> {
+  #swap(launch: RuntimeLaunch | undefined, version: string, timeout: number, around: { readonly between?: () => void; readonly undo?: () => void } = {}): Promise<Swapped> {
     const swap = async (): Promise<Swapped> => {
       const slot = this.#o.slot;
       const before = slot.current;
       this.#o.log('launcher.swap', { from: before.version, to: version });
       await slot.stop();
       let reason: string;
+      let between = false;
       try {
+        // what must change while no hub runs (a restore swaps the database here)
+        around.between?.();
+        between = true;
         await slot.start(launch, version);
         if (await slot.ready(timeout)) return { ok: true, version };
         reason = `it wasn't ready within ${String(Math.round(timeout / 1000))} seconds or it stopped`;
@@ -575,6 +620,7 @@ export class LauncherControl {
       let back = false;
       try {
         await slot.stop();
+        if (between) around.undo?.();
         await slot.start(before.launch, before.version);
         back = await slot.ready(timeout);
       } catch (error) {
@@ -602,7 +648,8 @@ export class LauncherControl {
         ? this.handle(request)
         : message.to?.startsWith('instance:') === true && instance === undefined
           ? Promise.resolve<ControlResponse>({ id: request.id, ok: false, error: { code: 'NO_INSTANCE', message: `there is no running hub ${message.to.slice('instance:'.length)}` } })
-          : callControl(instance?.control ?? this.#o.slot.controlPath, request, 120_000).then((result): ControlResponse => ({ id: request.id, ok: true, result }), (error: unknown): ControlResponse => ({
+          // a command that changes something may take long (downloading and unpacking a runtime, a backup): half an hour
+          : callControl(instance?.control ?? this.#o.slot.controlPath, request, commandRule(request.command)?.mutates === true ? 1_800_000 : 120_000).then((result): ControlResponse => ({ id: request.id, ok: true, result }), (error: unknown): ControlResponse => ({
           id: request.id, ok: false, error: { code: typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'FAILED', message: error instanceof Error ? error.message : String(error) },
         }));
       void answer.then((response) => { if (child.connected) child.send({ type: 'fnloom.control.result', ...response }); });

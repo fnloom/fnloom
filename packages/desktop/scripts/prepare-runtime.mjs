@@ -1,7 +1,7 @@
 /**
  * `npm run runtime -w …` / `node scripts/prepare-runtime.mjs [--platform win32|darwin|linux] [--arch x64|arm64]
- * [--tarball <fnloom-x.y.z.tgz>]`: stages what the installed app runs the hub with, in
- * `build/runtime/<platform>-<arch>/` (electron-builder copies it into the app's resources as `runtime/`):
+ * [--tarball <fnloom-x.y.z.tgz>] [--out <folder>]`: stages what the installed app runs the hub with, in
+ * `build/runtime/<platform>-<arch>/` (electron-builder copies it into the app's resources as `runtime/`), or `--out`:
  *
  *   node/     the official Node.js build (NODE_VERSION) for that platform, checked against nodejs.org's SHASUMS256
  *   fnloom/   the `fnloom` npm package (`npm run release:pack` makes the tarball in `.release/`), with its
@@ -27,14 +27,14 @@ export const NODE_VERSION = '24.22.3';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const repo = join(root, '..', '..');
-const { values } = parseArgs({ options: { platform: { type: 'string' }, arch: { type: 'string' }, tarball: { type: 'string' } } });
+const { values } = parseArgs({ options: { platform: { type: 'string' }, arch: { type: 'string' }, tarball: { type: 'string' }, out: { type: 'string' } } });
 const platform = values.platform ?? process.platform;
 const arch = values.arch ?? process.arch;
 if (!['win32', 'darwin', 'linux'].includes(platform)) { throw new Error(`unsupported platform ${platform}`); }
 if (!['x64', 'arm64'].includes(arch)) { throw new Error(`unsupported arch ${arch}`); }
 
 const cache = join(root, '.cache');
-const out = join(root, 'build', 'runtime', `${platform}-${arch}`);
+const out = values.out === undefined ? join(root, 'build', 'runtime', `${platform}-${arch}`) : resolve(values.out);
 mkdirSync(cache, { recursive: true });
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });

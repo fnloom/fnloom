@@ -149,13 +149,15 @@ export function evaluate(facts: CheckFacts, answers: readonly ProbeAnswer[], tar
   }
 
   // runtime: this computer needs its bundle (it carries its own Node.js)
-  const runtime = runtimeArtifact(target.artifacts, facts.hub.platform, facts.hub.arch);
-  if (runtime === undefined) {
+  const runtime = facts.hub.deployment === 'kubernetes' ? undefined : runtimeArtifact(target.artifacts, facts.hub.platform, facts.hub.arch);
+  if (facts.hub.deployment === 'kubernetes') {
+    items.push({ id: 'runtime.platform', level: 'pass', area: 'runtime', title: `The platform rolls out ${combined.to}'s image` });
+  } else if (runtime === undefined) {
     items.push({ id: 'runtime.bundle', level: 'block', area: 'runtime', title: `${combined.to} has no ready-made version for this computer (${facts.hub.platform} ${facts.hub.arch})`, fix: { text: 'Update with npm (npm i -g fnloom) instead' } });
   } else {
     items.push({ id: 'runtime.bundle', level: 'pass', area: 'runtime', title: 'A ready-made version for this computer is available' });
   }
-  if (!facts.hub.launcher) {
+  if (!facts.hub.launcher && facts.hub.deployment !== 'kubernetes') {
     items.push({ id: 'runtime.launcher', level: 'block', area: 'runtime', title: 'This hub was started without fnloom start, so it can only be checked here', fix: { text: 'Start the hub with fnloom start (or the desktop app) to install updates' } });
   }
 

@@ -8,10 +8,14 @@ import { z } from 'zod';
 import type { NotificationInput } from '../chat/index.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { memoryLog, testStore } from '../testing.ts';
-import { UpdateService } from './service.ts';
+import { CLUSTER_TOKEN, UpdateService, type UpdateServiceOptions } from './service.ts';
+import type { DataStep } from '../store/hub-meta.ts';
+import type { BackupMethod, PolicyAnswer, UpdateApprovalRequest, UpdatePolicy } from './policy.ts';
+import { createServer } from 'node:http';
 import { writeCurrent } from './stage.ts';
 import { packTarGz } from './tar.ts';
-import { callControl, serveControl } from './wire.ts';
+import { callControl, callControlTls, serveControl } from './wire.ts';
+import { makeAuthority, makeHubCertificate } from '../api/tls.ts';
 
 const pair = generateKeyPairSync('ed25519');
 const KEY = { keyId: 'unit-test-key', publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }).toString() };
@@ -20,7 +24,7 @@ const signedFile = (path: string, bytes: Buffer): void => { mkdirSync(join(path,
 const hashes = (bytes: Buffer) => ({ size: bytes.length, sha512: createHash('sha512').update(bytes).digest('base64') });
 
 /** A feed folder with one version, its runtime bundle and a stand-in installer. */
-function feed(version: string, extra: { destructive?: boolean; updater?: Record<string, Json> } = {}): string {
+function feed(version: string, extra: { destructive?: boolean; updater?: Record<string, Json>; before?: boolean } = {}): string {
   const dir = temp('svc-feed');
   const bundle = temp('svc-bundle');
   writeFileSync(join(bundle, 'runtime.json'), JSON.stringify({ format: 1, version }));
@@ -35,7 +39,7 @@ function feed(version: string, extra: { destructive?: boolean; updater?: Record<
     format: 1, product: 'fnloom', version, channel: 'stable', date: 'x', keyId: KEY.keyId, notes: { title: 'New things' },
     update: {
       fromAtLeast: '1.0.0', rolling: true, frontendRefresh: 'soft', apiEpoch: 1, apiAccepts: [1], schema: { epoch: 1, readsFrom: 0, minReader: 1 }, systems: { protocol: { min: 1, max: 2 } },
-      runtime: { nodeRange: '>=22' }, actions: [{ id: 'after', when: 'after', who: 'admin', text: 'Look around.' }],
+      runtime: { nodeRange: '>=22' }, actions: [{ id: 'after', when: 'after', who: 'admin', text: 'Look around.' }, ...(extra.before === true ? [{ id: 'export', when: 'before', who: 'admin', blocking: true, text: 'Export your old notes.' }] : [])],
       destructive: extra.destructive === true ? [{ id: 'd', what: 'Something goes.' }] : [],
       ...(extra.updater === undefined ? {} : { updater: extra.updater }),
     },
@@ -54,7 +58,7 @@ const Backup = z.object({ made: z.boolean(), file: z.string() });
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of closers.splice(0)) await close(); });
 
-async function service(options: { feedUrl: string; launcher?: boolean; version?: string; answer?: (command: string, args: Record<string, Json>) => Json | Error }) {
+async function service(options: { feedUrl: string; launcher?: boolean; version?: string; answer?: (command: string, args: Record<string, Json>) => Json | Error; extra?: Partial<UpdateServiceOptions> }) {
   const data = temp('svc-data');
   const store = await testStore();
   const { log, records } = memoryLog();
@@ -80,11 +84,12 @@ async function service(options: { feedUrl: string; launcher?: boolean; version?:
     store, log, clock: () => Date.now(), data, version: options.version ?? '1.0.0', boot: 'boot_1', intake,
     settings: { baseUrl: options.feedUrl, keysFile: '', checkEvery: 60_000, drainSoft: 1_000, holdFor: 5_000, controlPath: '', launcher: launcher?.address ?? '' },
     notify: (input) => { notified.push(input); return Promise.resolve(); },
-    checkType: (_type, value) => Promise.resolve(value === 'install' || value === 'cancel' ? [] : ['not one of the choices']),
+    checkType: (_type, value) => Promise.resolve(value === 'install' || value === 'cancel' || typeof value === 'boolean' ? [] : ['not one of the choices']),
     cancelRun: (run) => { cancelled.push(run); return Promise.resolve(); },
     backup: (file) => { writeFileSync(file, 'copy'); return Promise.resolve(true); },
     facts: () => Promise.resolve({ hub: { version: '1.0.0', steps: [], driver: 'sqlite', node: process.versions.node, platform: process.platform, arch: process.arch, launcher: false }, systems: [], extensions: [], settings: [] }),
     keys: [KEY], queue: () => Promise.resolve(queued),
+    ...options.extra,
   });
   await updates.start();
   closers.push(() => updates.stop());
@@ -118,7 +123,7 @@ describe('the update service', () => {
     expect(view.install.ok).toBe(false);
     expect(notified.filter((n) => n.key === 'update:available')).toHaveLength(1);
     await updates.setSettings({ check: false, channel: 'beta' });
-    expect(updates.settings).toEqual({ check: false, autoInstall: false, channel: 'beta' });
+    expect(updates.settings).toEqual({ check: false, autoInstall: false, channel: 'beta', when: 'idle', quietHours: { start: '02:00', end: '05:00' }, dataChanges: 'ask' });
     await updates.check();
   });
 
@@ -323,5 +328,209 @@ describe('the update service', () => {
     expect(await updates.activity()).toEqual([]);
     Object.assign(queued, { leased: 1, byType: { llm: 2 } });
     expect(await updates.activity()).toEqual([{ kind: 'model-call', id: 'model-calls', label: '2 model calls', stoppable: false }]);
+  });
+
+  it('runs a data step by id, sets clean-ups for later, and holds a contract step back while an older hub runs', async () => {
+    let now = Date.now();
+    let running = [{ boot: 'boot_1', version: '1.1.0' }, { boot: 'boot_0', version: '1.0.0' }];
+    const ran: string[] = [];
+    const step = (id: string, kind: 'data' | 'contract'): DataStep => ({ header: { id, rev: 1, kind, since: '1.1.0' }, run: () => { ran.push(id); return Promise.resolve(3); } });
+    const steps = [step('test.notes-move', 'data'), step('test.notes-drop', 'contract')];
+    const { updates } = await service({
+      feedUrl: feed('1.1.0'), launcher: true,
+      extra: { clock: () => now, steps: { list: () => steps, run: async (list) => Object.fromEntries(await Promise.all(list.map(async (s) => [s.header.id, await s.run()] as const))) }, instances: () => Promise.resolve(running) },
+    });
+    await updates.check();
+    const row = await updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN);
+    const token = updates.mint(row.id, ['read', 'migrate', 'progress'], now + 600_000);
+    const send = (command: string, args: Record<string, Json> = {}): Promise<Json> => callControl(updates.address ?? '', { id: '1', token, command, args });
+    expect(await send('hub.run_step', { step: 'test.notes-move' })).toEqual({ step: 'test.notes-move', ran: true, changed: 3 });
+    await expect(send('hub.run_step', { step: 'nope' })).rejects.toThrow('no data step nope');
+    await expect(send('hub.run_step', { step: 'test.notes-drop' })).rejects.toThrow('1.0.0 still runs');
+    await expect(send('later.schedule', { steps: ['nope'] })).rejects.toThrow('no data step');
+    expect(await send('later.schedule', { steps: ['test.notes-drop'] })).toEqual({ scheduled: ['test.notes-drop'] });
+    // not before the probation, and not while the older hub runs
+    await updates.runLater();
+    now += 600_000;
+    await updates.runLater();
+    expect(ran).toEqual(['test.notes-move']);
+    running = [{ boot: 'boot_1', version: '1.1.0' }];
+    await updates.runLater();
+    expect(ran).toEqual(['test.notes-move', 'test.notes-drop']);
+    await updates.runLater();
+    expect(ran).toHaveLength(2);
+  });
+
+  it('reads and changes data directly only with the capability, after a copy, and never a denied table', async () => {
+    const { updates, store } = await service({ feedUrl: feed('1.1.0'), launcher: true });
+    const sent: string[] = [];
+    Object.defineProperty(store, 'updateSql', {
+      value: {
+        read: (sql: string) => { sent.push(sql); return Promise.resolve({ columns: ['n'], rows: [{ n: 1 }], truncated: false }); },
+        write: (sql: string) => { sent.push(sql); return Promise.resolve({ changes: 2 }); },
+      },
+    });
+    await updates.check();
+    const row = await updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN);
+    const token = updates.mint(row.id, ['read', 'backup', 'db.read', 'db.write', 'progress'], Date.now() + 600_000);
+    const send = (command: string, args: Record<string, Json> = {}, with_ = token): Promise<Json> => callControl(updates.address ?? '', { id: '1', token: with_, command, args });
+    await expect(send('db.query', { sql: 'select * from vaultValues' })).rejects.toThrow("can't be read");
+    await expect(send('db.query', { sql: 'select 1; drop table runs' })).rejects.toThrow('one statement');
+    expect(await send('db.query', { sql: 'select count(*) as n from sessions' })).toEqual({ columns: ['n'], rows: [{ n: 1 }], truncated: false });
+    await expect(send('db.exec', { sql: "update sessions set title = 'x'" })).rejects.toThrow('copy of your data');
+    await send('backup.make');
+    expect(await send('db.exec', { sql: "update sessions set title = 'x'" })).toEqual({ changes: 2 });
+    await expect(send('db.exec', { sql: 'delete from runs' }, updates.mint(row.id, ['read', 'db.read'], Date.now() + 60_000))).rejects.toThrow('needs db.write');
+    expect(sent).toEqual(['select count(*) as n from sessions', "update sessions set title = 'x'"]);
+    const audit = (await store.table('updateCommands').find({ limit: 100 })).items;
+    expect(audit.some((c) => c.command === 'db.exec' && c.ok)).toBe(true);
+  });
+
+  it('lets an installer list, stop and update systems, and says moving one needs the handover', async () => {
+    const did: string[] = [];
+    const { updates } = await service({
+      feedUrl: feed('1.1.0'), launcher: true,
+      extra: { systems: { list: () => Promise.resolve([{ name: 'shop', version: '1.0.0' }]), stop: (name) => { did.push(`stop ${name}`); return Promise.resolve(); }, update: (name, version) => { did.push(`update ${name} ${version ?? ''}`); return Promise.resolve({ from: '1.0.0', to: version ?? '1.1.0' }); } } },
+    });
+    await updates.check();
+    const row = await updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN);
+    const token = updates.mint(row.id, ['read', 'systems', 'progress'], Date.now() + 600_000);
+    const send = (command: string, args: Record<string, Json> = {}): Promise<Json> => callControl(updates.address ?? '', { id: '1', token, command, args });
+    expect(await send('systems.list')).toEqual([{ name: 'shop', version: '1.0.0' }]);
+    expect(await send('system.stop', { system: 'shop' })).toEqual({ stopped: 'shop' });
+    expect(await send('system.update', { system: 'shop', version: '1.4.0' })).toEqual({ from: '1.0.0', to: '1.4.0' });
+    await expect(send('system.move', { system: 'shop' })).rejects.toThrow('handover');
+    expect(did).toEqual(['stop shop', 'update shop 1.4.0']);
+  });
+
+  it("follows the organization's policy: locked settings, versions, the window, the ceiling, and an approval after a dry run", async () => {
+    let allows: PolicyAnswer = { ok: true };
+    let open = false;
+    const asked: UpdateApprovalRequest[] = [];
+    const events: string[] = [];
+    const policy: UpdatePolicy = {
+      name: 'test',
+      settings: () => ({ forced: { autoInstall: true }, locked: { locked: ['channel', 'autoInstall'], by: 'Set by IT' } }),
+      allows: () => allows,
+      window: () => (open ? { open: true } : { open: false, next: 1_900_000_000_000, why: 'Saturdays only' }),
+      capabilities: () => undefined,
+      blockOnWarn: () => true,
+      approval: () => ({ required: true, dryRunFirst: true }),
+      requestApproval: (request) => { asked.push(request); return Promise.resolve(); },
+      source: () => ({ extraKeys: [] }),
+      record: (event) => { events.push(event.name); },
+    };
+    const { updates, launcher, store } = await service({ feedUrl: feed('1.1.0'), launcher: true, extra: { policy: () => policy } });
+    expect(updates.settings.autoInstall).toBe(true);
+    await expect(updates.setSettings({ channel: 'beta' })).rejects.toThrow('Set by your organization: channel');
+    await updates.setSettings({ check: true });
+    await updates.check();
+    const view = await updates.view();
+    expect(view.policy).toMatchObject({ locked: { locked: ['channel', 'autoInstall'], by: 'Set by IT' }, window: { open: false, why: 'Saturdays only' }, approval: true });
+    allows = { ok: false, why: 'pinned to 1.0.x' };
+    expect((await updates.view()).policy?.notAllowed).toBe('pinned to 1.0.x');
+    await expect(updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN)).rejects.toThrow('pinned to 1.0.x');
+    allows = { ok: true };
+    await expect(updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN)).rejects.toThrow('maintenance window');
+    open = true;
+    // a dry run first; the approvers see it once it finishes
+    const dry = await updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN);
+    expect(dry.dryRun).toBe(true);
+    await expect(updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN)).rejects.toThrow('under way');
+    const token = installerToken(launcher?.requests.find((r) => r.command === 'updater.run'));
+    const plan = await callControl(updates.address ?? '', { id: '1', token, command: 'plan.read' });
+    expect(plan).toMatchObject({ dryRun: true, blockOnWarn: true, confirmed: false });
+    await callControl(updates.address ?? '', { id: '1', token, command: 'update.finish', args: { state: 'done', outcome: 'A dry run.' } });
+    expect(asked.map((a) => a.id)).toEqual([dry.id]);
+    await expect(updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN)).rejects.toThrow('waiting for your organization');
+    await updates.decide(dry.id, { approved: true, by: ADMIN });
+    const real = (await store.table('updates').find({ limit: 10 })).items.find((r) => !r.dryRun);
+    expect(real?.state).toBe('approved');
+    const realPlan = await callControl(updates.address ?? '', { id: '1', token: installerToken(launcher?.requests.filter((r) => r.command === 'updater.run')[1]), command: 'plan.read' });
+    expect(realPlan).toMatchObject({ dryRun: false, confirmed: true });
+    await expect(updates.decide(dry.id, { approved: true, by: ADMIN })).rejects.toThrow("isn't waiting");
+    expect(events).toEqual(['update.approval-asked', 'update.approved', 'update.started']);
+  });
+
+  it('offers Restore backup when going back is refused, with what would be lost, and asks the launcher to put it back', async () => {
+    const { updates, store, data, launcher } = await service({ feedUrl: feed('1.1.0'), launcher: true });
+    writeCurrent(data, { version: '1.0.0', path: join(data, 'runtimes', '1.0.0'), manifestSha256: 'm', since: 1, previous: { version: '0.9.0', path: '' } });
+    await pastUpdate(store, data, '0.9.0', '1.0.0', true);
+    mkdirSync(join(data, 'backups'), { recursive: true });
+    writeFileSync(join(data, 'backups', 'before.sqlite'), 'copy');
+    const view = await updates.view();
+    expect(view.rollback?.ok).toBe(false);
+    expect(view.restore).toMatchObject({ backup: join(data, 'backups', 'before.sqlite'), version: '0.9.0' });
+    await updates.restore(ADMIN);
+    const asked = launcher?.requests.find((r) => r.command === 'backup.restore');
+    expect(asked?.args).toMatchObject({ backup: join(data, 'backups', 'before.sqlite'), by: ADMIN });
+  });
+
+  it('keeps an update with an open blocking before-action from installing until it is done', async () => {
+    const { updates, notified } = await service({ feedUrl: feed('1.1.0', { before: true }), launcher: true });
+    await updates.check();
+    const view = await updates.view();
+    expect(view.actions.map((a) => [a.id, a.status])).toEqual([['1.1.0:export', 'open']]);
+    expect(notified.some((n) => n.key === 'update-action:1.1.0:export')).toBe(true);
+    await expect(updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN)).rejects.toThrow('Export your old notes.');
+    await expect(updates.actionDone('1.1.0:export', true, ADMIN)).rejects.toThrow('needs doing');
+    await updates.actionDone('1.1.0:export', false, ADMIN);
+    await updates.check();
+    expect((await updates.view()).actions).toEqual([]);
+    expect((await updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN)).to).toBe('1.1.0');
+  });
+
+  it("backs up a database it can't copy itself the organization's way: a command, a webhook, or an admin's yes", async () => {
+    let method: BackupMethod | undefined = { kind: 'command', command: process.execPath, args: ['-e', 'console.log("snapshot-7")'] };
+    const policy: UpdatePolicy = {
+      name: 'backups', settings: () => ({ forced: {}, locked: { locked: [], by: 'IT' } }), allows: () => ({ ok: true }), window: () => ({ open: true }),
+      capabilities: () => undefined, blockOnWarn: () => false, approval: () => ({ required: false, dryRunFirst: false }), requestApproval: () => Promise.resolve(),
+      source: () => ({ extraKeys: [] }), backup: () => method,
+    };
+    const hooks = createServer((request, response) => { response.writeHead(request.method === 'POST' ? 200 : 405, { 'content-type': 'application/json' }).end(JSON.stringify({ id: 'rds-42' })); });
+    await new Promise<void>((resolve) => hooks.listen(0, '127.0.0.1', resolve));
+    closers.push(() => new Promise<void>((resolve) => { hooks.close(() => { resolve(); }); }));
+    const address = hooks.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const { updates, store } = await service({ feedUrl: feed('1.1.0'), launcher: true, extra: { backup: undefined, policy: () => policy } });
+    await updates.check();
+    const row = await updates.install({ version: '1.1.0', allowData: false, dryRun: false }, ADMIN);
+    const token = updates.mint(row.id, ['read', 'backup', 'ask', 'progress'], Date.now() + 600_000);
+    const send = (command: string, args: Record<string, Json> = {}): Promise<Json> => callControl(updates.address ?? '', { id: '1', token, command, args });
+    expect(await send('backup.make')).toEqual({ made: true, file: 'snapshot-7' });
+    method = { kind: 'webhook', url: `http://127.0.0.1:${String(port)}/snap` };
+    expect(await send('backup.make')).toEqual({ made: true, file: 'snapshot rds-42' });
+    method = { kind: 'confirm' };
+    const asked = z.object({ made: z.literal(false), confirm: z.string() }).parse(await send('backup.make'));
+    await updates.answer(asked.confirm, true, ADMIN);
+    expect(await send('person.answer', { ask: asked.confirm })).toEqual({ status: 'answered', answer: true });
+    expect((await store.table('updates').get(row.id))?.backup).toContain(`confirmed by ${ADMIN}`);
+    method = undefined;
+    expect(await send('backup.make')).toMatchObject({ made: false });
+  });
+
+  it('answers reads on the control port to a client its authority vouched for, and nothing to anyone else', async () => {
+    const ca = makeAuthority('localhost');
+    const server = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] });
+    const client = makeHubCertificate(ca, { ips: ['127.0.0.1'], names: ['localhost'] }, Date.now(), true);
+    const { updates } = await service({ feedUrl: feed('1.1.0'), extra: { settings: { baseUrl: '', keysFile: '', checkEvery: 60_000, drainSoft: 1_000, holdFor: 5_000, controlPath: '', launcher: '', controlPort: { port: 0, host: '127.0.0.1', tls: { ...server, ca: ca.cert } } } } });
+    const address = updates.controlPortAddress ?? '';
+    const tls = { ...client, ca: ca.cert };
+    expect(await callControlTls(address, tls, { id: '1', token: CLUSTER_TOKEN, command: 'instance.health' })).toMatchObject({ ok: true, version: '1.0.0' });
+    expect(await callControlTls(address, tls, { id: '1', token: CLUSTER_TOKEN, command: 'facts.read' })).toMatchObject({ hub: { version: '1.0.0' } });
+    await expect(callControlTls(address, tls, { id: '1', token: CLUSTER_TOKEN, command: 'intake.hold' })).rejects.toThrow('only reads');
+    const stranger = makeAuthority('localhost');
+    const strangerCert = makeHubCertificate(stranger, { ips: ['127.0.0.1'], names: ['localhost'] }, Date.now(), true);
+    await expect(callControlTls(address, { ...strangerCert, ca: ca.cert }, { id: '1', token: CLUSTER_TOKEN, command: 'instance.health' }, 5_000)).rejects.toThrow();
+  });
+
+  it('answers what anyone may ask in chat: the version, an update found (admins), and release notes', async () => {
+    const { updates } = await service({ feedUrl: feed('1.1.0') });
+    await updates.check();
+    expect(await updates.status(false)).toEqual({ version: '1.0.0', automatic: false, actions: [] });
+    expect((await updates.status(true)).available).toMatchObject({ version: '1.1.0', title: 'New things', changesData: false });
+    expect(updates.notes({ version: '1.1.0' }).notes.map((n) => n.version)).toEqual(['1.1.0']);
+    expect(updates.notes({ since: '1.0.0' }).notes.map((n) => n.version)).toEqual(['1.1.0']);
+    expect(updates.notes({}).notes).toEqual([]);
   });
 });

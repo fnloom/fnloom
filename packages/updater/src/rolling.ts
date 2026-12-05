@@ -67,11 +67,11 @@ export async function rollingWorkflow(u: UpdaterContext, options: WorkflowOption
       return made;
     }));
     report = checked;
-    if (checked.verdict === 'block') {
-      const blocking = checked.items.filter((item) => item.level === 'block').map((item) => item.title);
+    if (checked.verdict === 'block' || (plan.blockOnWarn && checked.verdict === 'warn')) {
+      const blocking = checked.items.filter((item) => item.level === 'block' || (plan.blockOnWarn && item.level === 'warn')).map((item) => item.title);
       throw new UpdateStop('failed', `It can't be installed yet: ${blocking.join('; ')}`);
     }
-    if (plan.combined.destructive.length > 0 || checked.verdict === 'warn') {
+    if (!plan.confirmed && (plan.combined.destructive.length > 0 || checked.verdict === 'warn')) {
       const chosen = await u.step('confirm', async () => u.ask({
         id: 'go-ahead', to: 'installer',
         title: `Install fnloom ${plan.to} now?`,
@@ -89,7 +89,13 @@ export async function rollingWorkflow(u: UpdaterContext, options: WorkflowOption
     const stagedAnswer = await u.step('stage', () => u.command('hub', 'runtime.stage', { version: plan.to }));
     const runtime = dry ? '' : answer(Staged, stagedAnswer, 'getting the new version ready').path;
     await options.hooks?.beforeBackup?.(u);
-    await u.step('backup', () => u.command('hub', 'backup.make', {}));
+    const backup = await u.step('backup', () => u.command('hub', 'backup.make', {}));
+    // a database the organization backs up itself: an admin confirms a backup exists before anything changes
+    const confirm = z.object({ confirm: z.string() }).safeParse(backup);
+    if (!dry && confirm.success) {
+      const yes = await u.step('backup-confirmed', () => u.waitFor(confirm.data.confirm));
+      if (yes !== true) throw new UpdateStop('cancelled', 'Not installed: nobody confirmed a backup of the database.');
+    }
     await options.hooks?.beforeMigrate?.(u);
 
     // the hub running now, by the launcher's name for it
@@ -116,6 +122,8 @@ export async function rollingWorkflow(u: UpdaterContext, options: WorkflowOption
       const why = [gate.reason, failing.length > 0 ? `Not ready: ${failing.join(', ')}.` : undefined].filter((one) => one !== undefined).join(' ');
       if (!gate.ready) throw new UpdateStop('failed', `The new version wasn't ready, so nothing changed: you're still on ${plan.from}.${why === '' ? '' : ` ${why}`}`);
     }
+    // the new version migrated as it started
+    await options.hooks?.afterMigrate?.(u);
 
     await options.hooks?.beforeSwitch?.(u);
     await u.step('switch', async () => {
@@ -148,6 +156,9 @@ export async function rollingWorkflow(u: UpdaterContext, options: WorkflowOption
 
     await u.step('retire', () => u.command('launcher', 'instance.stop', { id: oldId ?? '' }));
     retired = true;
+    // data steps for the new version to run once no older hub can still use the data
+    const later = options.hooks?.later ?? [];
+    if (later.length > 0) await u.step('later', () => u.command('hub', 'later.schedule', { steps: [...later] }));
 
     const probation = await u.step('probation', async () => {
       if (dry) return { ok: true };

@@ -13,6 +13,7 @@
  * a code or an auto-pair secret, is rate limited by it (`PairingLimits`), and the gate (`LinkGate`) hears of each
  * hello and of each socket linked.
  */
+import { rememberHello } from '../updates/system-facts.ts';
 import { reject as refuse, spec, type HandlerFor, type ImplFor, type WsConn } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import { telemetry } from '@ayepi/otel/server';
@@ -255,6 +256,8 @@ export class LinkHandshake {
       log.warn('link.prove.refused', { system: hello.name, instance: ref.instance });
       throw refuse(401, 'BAD_SIGNATURE', 'the signature does not match the paired key');
     }
+    // what it speaks, for the update check's facts
+    rememberHello(hello.name, hello);
     let autoPair: AutoPairGrant | undefined;
     if (challenge.autoPair === undefined) {
       autoPair = await autoPairs.deliver(ref, hello.autoPair);

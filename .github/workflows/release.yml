@@ -14,7 +14,8 @@
 #   installer that reads or changes data directly (release/update/<version>.json `updater`), first needs a second
 #   review: `update-review` finds out, and `second-review` waits in the `release-review` environment (its own required
 #   reviewer) before `manifest` may run.
-# - `desktop-windows` and `desktop-linux` build the desktop app's installers on the self-hosted Windows runner (Linux
+# - `desktop-windows` and `desktop-linux` build the desktop app's installers (and each its platform's runtime bundle,
+#   `runtime-bundle.mjs`: the hub installed hubs update to, listed in the manifest) on the self-hosted Windows runner (Linux
 #   in Docker containers there) and attach them to the tag's release. `desktop-macos` is the other GitHub-hosted job (macOS, an approved exception): it builds the
 #   Mac app, smoke-tests it and attaches it. No other job may use a GitHub-hosted runner.
 #
@@ -175,7 +176,10 @@ jobs:
       - run: echo "Second review given for a release with a custom installer or data access."
 
   manifest:
-    needs: [pack, update-review, second-review]
+    # it waits for the desktop jobs too: each makes its platform's runtime bundle (the hub as installed hubs download it
+    # to update themselves). A desktop job turned off (DESKTOP_WINDOWS / DESKTOP_LINUX `off`) or failed only leaves its
+    # bundle out; hubs on that platform are then told there is no ready-made version for them.
+    needs: [pack, update-review, second-review, desktop-windows, desktop-linux, desktop-macos]
     # runs when the second review was given, or wasn't needed (then `second-review` is skipped)
     if: >-
       always() && github.ref_type == 'tag' && needs.pack.result == 'success' && needs.update-review.result == 'success' &&
@@ -219,6 +223,13 @@ jobs:
           else
             gh release download "$found" --repo "$GITHUB_REPOSITORY" --pattern "$channel.json" --dir .release/previous
           fi
+      - name: The runtime bundles the desktop jobs made
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: runtime-*
+          merge-multiple: true
+          path: .release/runtimes
       - name: Build the installer and the checker
         shell: bash
         run: npx tsx scripts/release/updater.ts --out .release
@@ -236,6 +247,8 @@ jobs:
             echo "::warning::FNLOOM_RELEASE_KEY is not set in the release-sign environment: the manifest is attached unsigned"
           else
             npx tsx scripts/release/sign.ts sign .release/manifest.json ".release/channels/$CHANNEL.json"
+            # a secret that isn't the private half of a key hubs trust would ship files no hub accepts: fail instead
+            npx tsx scripts/release/sign.ts verify-trusted .release/manifest.json ".release/channels/$CHANNEL.json"
           fi
       - name: Attach to the release
         shell: bash
@@ -287,12 +300,20 @@ jobs:
           FNLOOM_AZURE_SIGN_ACCOUNT: ${{ vars.FNLOOM_AZURE_SIGN_ACCOUNT }}
           FNLOOM_AZURE_SIGN_PROFILE: ${{ vars.FNLOOM_AZURE_SIGN_PROFILE }}
           FNLOOM_WIN_PUBLISHER: ${{ vars.FNLOOM_WIN_PUBLISHER }}
+      - name: The runtime bundle (the hub installed hubs update to)
+        run: node packages/desktop/scripts/runtime-bundle.mjs --platform win32 --arch x64 --out packages/desktop/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-win32-x64
+          path: packages/desktop/release/fnloom-runtime-*-win32-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
       - name: Attach to the release
         if: github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: packages/desktop/scripts/attach-release.sh "$GITHUB_REF_NAME" packages/desktop/release/*.exe packages/desktop/release/*.blockmap packages/desktop/release/latest*.yml
+        run: packages/desktop/scripts/attach-release.sh "$GITHUB_REF_NAME" packages/desktop/release/*.exe packages/desktop/release/*.blockmap packages/desktop/release/latest*.yml packages/desktop/release/fnloom-runtime-*-win32-x64.tar.gz
 
   # macOS runs on a GitHub-hosted runner (Apple silicon), an exception the owner approved so the Mac app can follow
   # quickly; every other desktop job stays on self-hosted runners. It builds two apps, Apple silicon and Intel
@@ -345,6 +366,27 @@ jobs:
           path: ${{ runner.temp }}/smoke-shots
           if-no-files-found: ignore
           retention-days: 7
+      - name: The runtime bundles (Apple silicon and Intel)
+        run: |
+          node packages/desktop/scripts/runtime-bundle.mjs --platform darwin --arch arm64 --out packages/desktop/runtime-bundles
+          node packages/desktop/scripts/runtime-bundle.mjs --platform darwin --arch x64 --out packages/desktop/runtime-bundles
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-darwin-arm64
+          path: packages/desktop/runtime-bundles/fnloom-runtime-*-darwin-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-darwin-x64
+          path: packages/desktop/runtime-bundles/fnloom-runtime-*-darwin-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - name: Attach the runtime bundles to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packages/desktop/scripts/attach-release.sh "$GITHUB_REF_NAME" packages/desktop/runtime-bundles/*.tar.gz
       - name: Mark an unsigned build
         id: assets
         run: |
@@ -403,9 +445,15 @@ jobs:
           path: packages/desktop/release/linux-smoke
           if-no-files-found: ignore
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-linux-x64
+          path: packages/desktop/release/fnloom-runtime-*-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
       - name: Attach to the release
         if: github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: packages/desktop/scripts/attach-release.sh "$GITHUB_REF_NAME" packages/desktop/release/*.AppImage packages/desktop/release/*.deb packages/desktop/release/latest-linux.yml
+        run: packages/desktop/scripts/attach-release.sh "$GITHUB_REF_NAME" packages/desktop/release/*.AppImage packages/desktop/release/*.deb packages/desktop/release/latest-linux.yml packages/desktop/release/fnloom-runtime-*-linux-x64.tar.gz

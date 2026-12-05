@@ -43,4 +43,6 @@ export class UpdatesStore {
   finishDrain(): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.finishUpdateDrain.call({}), "Couldn't stop what was left."); }
   done(id: string, skip: boolean): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.updateActionDone.call({ id, skip }), "Couldn't save it."); }
   rollback(): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.rollbackUpdate.call({}), "Couldn't go back."); }
+  /** Put back the copy made before the last update, and go back to the version before it. */
+  restore(): Promise<Outcome<UpdatesView>> { return this.#act(() => this.#api.restoreUpdateBackup.call({}), "Couldn't put the copy back."); }
 }

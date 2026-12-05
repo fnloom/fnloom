@@ -175,8 +175,8 @@ export interface Addresses {
   readonly names: readonly string[];
 }
 
-/** A certificate for the hub from `ca`, for these addresses; 397 days. */
-export function makeHubCertificate(ca: KeyPair, want: Addresses, now: number = Date.now()): KeyPair {
+/** A certificate for the hub from `ca`, for these addresses; 397 days. `client`: for a client too (the update control port's Jobs). */
+export function makeHubCertificate(ca: KeyPair, want: Addresses, now: number = Date.now(), client = false): KeyPair {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const caCert = new X509Certificate(ca.cert);
   const ips = want.ips.flatMap((ip) => { const b = ipBytes(ip); return b === undefined ? [] : [tlv(0x87, b)]; });
@@ -189,8 +189,8 @@ export function makeHubCertificate(ca: KeyPair, want: Addresses, now: number = D
       ext('2.5.29.19', true, seq()),
       // digitalSignature
       ext('2.5.29.15', true, bits(Buffer.from([0x80]), 7)),
-      // serverAuth
-      ext('2.5.29.37', false, seq(oid('1.3.6.1.5.5.7.3.1'))),
+      // serverAuth (and clientAuth)
+      ext('2.5.29.37', false, client ? seq(oid('1.3.6.1.5.5.7.3.1'), oid('1.3.6.1.5.5.7.3.2')) : seq(oid('1.3.6.1.5.5.7.3.1'))),
       ext('2.5.29.17', false, san),
     ],
   });

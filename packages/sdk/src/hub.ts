@@ -10,7 +10,7 @@
  */
 import {
   ADMIN_TAG, adminSlice, AgentInjected, chatSlice, CONTENT_HASH_PATTERN, ChatModeConfig, contextorSlice, contextInsightSlice, contextOwnersSlice, contextReviewSlice, contextSlice, ContextorConfig, type ModelRole, DETAIL_LEVELS, ERROR_CLASSES,
-  graphSlice, injectionsSlice, versionsSlice, dataSlice, ContributionView, ReadTableArgs, ResultTable, RowActionsQuery, RowActionOption, mcpsSlice, metricsSlice, accessSlice, autoPairSlice, connectionsSlice, explorerSlice, suggestionsSlice, MintMcpTokenArgs, modelsSlice, OWN_TAG, packagingSlice, READ_TAG, resourcesSlice, ResourceOutlineArgs, ResourceSendArgs, ImageReadArgs, ImageReadResult, RUN_STATUSES, runsSlice,
+  graphSlice, injectionsSlice, updateInfoSlice, versionsSlice, dataSlice, ContributionView, ReadTableArgs, ResultTable, RowActionsQuery, RowActionOption, mcpsSlice, metricsSlice, accessSlice, autoPairSlice, connectionsSlice, explorerSlice, suggestionsSlice, MintMcpTokenArgs, modelsSlice, OWN_TAG, packagingSlice, READ_TAG, resourcesSlice, ResourceOutlineArgs, ResourceSendArgs, ImageReadArgs, ImageReadResult, RUN_STATUSES, runsSlice,
   FnLive, GinTypeDef, LlmFnLimits, LlmFnSpec, LlmFnSaved, LlmFnTry, LlmFnTryArgs, MakeLlmArgs, LIST_NAMES, querySlice, Section, settingsSlice, systemsSlice, LlmContentPart, ModelLimits, LINK_TARGET_KINDS, type Display,
   FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, NameRefusal, ShareRule, type RegistryEffect,
   ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, SubagentArgs, SubagentResult,
@@ -61,6 +61,9 @@ export const HUB_READ_ENDPOINTS = {
   graph: graphSlice.endpoints.graph,
   /** Build 8: any item's version history (fns, types, context, kinds, commands, components, ...). */
   item_versions: versionsSlice.endpoints.itemVersions,
+  /** Updates: the version, one found (admins) or under way, and release notes. */
+  update_status: updateInfoSlice.endpoints.updateStatus,
+  update_notes: updateInfoSlice.endpoints.updateNotes,
 } as const satisfies Record<string, EndpointLike>;
 
 /** A hub read fn's name. */
@@ -395,6 +398,18 @@ const readFns = {
       { args: { system: 'input', section: 'fns', name: 'input/project', limit: 5 }, note: 'The last five versions of a saved form.' },
       { args: { system: 'fs', section: 'context', name: 'fs/authoring' }, note: 'How a guide changed over time.' },
     ],
+  ),
+  update_status: readFn(
+    "This fnloom's version, an update under way, the last update and how it ended; for admins also a newer version found and things left to do after an update.",
+    "Use it when the person asks whether fnloom is up to date, whether an update is available or running, or what happened in the last update. Say the version plainly. When a newer version is found, say what it is called and whether it installs without stopping, reloads open windows or changes data; installing it is done in Settings › Updates. People who aren't admins only see the version and an update under way.",
+    HUB_READ_ENDPOINTS.update_status,
+    [{ args: {}, note: 'Is there an update?' }],
+  ),
+  update_notes: readFn(
+    'Release notes (what is new, better, fixed and removed) for one version, or for every version after one.',
+    "Use it when the person asks what changed in a version or in the last update. Give `version` for one version (none: the version running now), or `since` for every version after it (the version they had before) up to `version`. Quote the notes in plain words, newest first. Only versions this fnloom has seen are known.",
+    HUB_READ_ENDPOINTS.update_notes,
+    [{ args: {}, note: 'What is new in this version.' }, { args: { since: '0.9.1' }, note: 'Everything that changed since 0.9.1.' }],
   ),
 } satisfies Record<HubReadFnName, unknown>;
 

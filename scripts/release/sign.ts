@@ -7,12 +7,17 @@
  *
  * `npx tsx scripts/release/sign.ts sign <file>…` signs with `FNLOOM_RELEASE_KEY` (PKCS#8 PEM);
  * `npx tsx scripts/release/sign.ts verify <file> <public key PEM file>` checks one;
- * `npx tsx scripts/release/sign.ts keygen <folder>` makes a key pair (the private half goes into the secret, never a
- * repository; the public half into the hub's trusted keys).
+ * `npx tsx scripts/release/sign.ts verify-trusted <file>…` checks each `<file>.sig` against the keys hubs trust
+ * (`TRUSTED_RELEASE_KEYS`, compiled into the hub): the release job runs it after signing, so a secret that isn't one of
+ * those keys fails the release instead of shipping files no hub accepts;
+ * `npm run release:keygen -- <folder>` (`sign.ts keygen`) makes a key pair in a folder outside every repository: the
+ * private half (`release-key.pem`) goes into the secret, the public half into `TRUSTED_RELEASE_KEYS` (in a release signed
+ * with the old key, when it replaces one). It never prints the private key.
  */
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { signatureProblem, signedByAny, TRUSTED_RELEASE_KEYS, type TrustedKey } from '../../packages/hub/src/updates/keys.ts';
 
 /** The signature of some bytes, base64. */
 export function signBytes(bytes: Uint8Array, privateKeyPem: string): string {
@@ -46,6 +51,24 @@ export function repositoryOf(dir: string): string | undefined {
   }
 }
 
+/**
+ * Why a signed file isn't one hubs would trust, or undefined when it is: its `.sig` must be a trusted key's signature
+ * over its bytes, and a file that names its key (`keyId`, a manifest) must be signed by that key.
+ */
+export function untrusted(file: string, keys: readonly TrustedKey[] = TRUSTED_RELEASE_KEYS, now: number = Date.now()): string | undefined {
+  const sigFile = `${file}.sig`;
+  if (!existsSync(sigFile)) return `${file} has no signature`;
+  const bytes = readFileSync(file);
+  const signature = readFileSync(sigFile, 'utf8');
+  let keyId: unknown;
+  try { const parsed: unknown = JSON.parse(bytes.toString('utf8')); keyId = typeof parsed === 'object' && parsed !== null && 'keyId' in parsed ? parsed.keyId : undefined; } catch { keyId = undefined; }
+  if (typeof keyId === 'string') {
+    const problem = signatureProblem(bytes, signature, keyId, keys, { now });
+    return problem === undefined ? undefined : `${file}: ${problem}`;
+  }
+  return signedByAny(bytes, signature, keys, { now }) === undefined ? `${file}: no key hubs trust signed it` : undefined;
+}
+
 /** A new Ed25519 key pair, as PEM. */
 export function newKeyPair(): { readonly publicKey: string; readonly privateKey: string } {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -63,6 +86,11 @@ if (process.argv[1]?.endsWith('sign.ts') === true) {
     const ok = verifyBytes(readFileSync(file), readFileSync(`${file}.sig`, 'utf8'), readFileSync(keyFile, 'utf8'));
     console.info(ok ? `${file}: good signature` : `${file}: BAD signature`);
     process.exit(ok ? 0 : 1);
+  } else if (command === 'verify-trusted' && args.length > 0) {
+    const problems = args.map((file) => untrusted(file)).filter((problem) => problem !== undefined);
+    for (const problem of problems) console.error(`problem: ${problem}`);
+    if (problems.length === 0) console.info(`${String(args.length)} file(s) signed by a key hubs trust`);
+    process.exit(problems.length === 0 ? 0 : 1);
   } else if (command === 'keygen' && args.length === 1) {
     const [dir = ''] = args;
     const repository = repositoryOf(dir);
@@ -73,7 +101,7 @@ if (process.argv[1]?.endsWith('sign.ts') === true) {
     writeFileSync(join(dir, 'release-key.pem'), pair.privateKey, { mode: 0o600 });
     console.info(`wrote ${join(dir, 'release-key.pub.pem')} and ${join(dir, 'release-key.pem')} (keep the private one out of every repository)`);
   } else {
-    console.error('usage: sign.ts sign <file>… | verify <file> <public key PEM> | keygen <folder>');
+    console.error('usage: sign.ts sign <file>… | verify <file> <public key PEM> | verify-trusted <file>… | keygen <folder>');
     process.exit(2);
   }
 }
