@@ -275,7 +275,7 @@ export class MarketplaceInstaller {
       ...(permissions.length === 0 ? [] : ['', `Asks to: ${permissions.join(', ')}.`]),
       ...(external.length === 0 ? [] : ['', `Installs outside npm packages: ${external.join(', ')}.`]),
       ...(grants?.network === undefined || grants.network.length === 0 ? [] : ['', `Reaches: ${grants.network.join(', ')}.`]),
-      ...(grants?.files === undefined ? [] : ['', `Reads and writes files: ${[...(grants.files.read ?? []), ...(grants.files.write ?? [])].join(', ') || 'its own folders'}.`]),
+      ...(grants?.files === undefined ? [] : ['', `Reads and writes files: ${[...grants.files.read, ...grants.files.write].join(', ') || 'its own folders'}.`]),
       ...(contract === undefined ? ['', 'It carries no contract (`contract.json`): what it adds shows when it connects, for review before it goes live.']
         : fns.length === 0 ? [] : ['', 'Fns:', ...fns.slice(0, 40).map((fn) => `- \`${fn.name}\`: ${(fn.description.split('\n')[0] ?? '').slice(0, 160)}`), ...(fns.length > 40 ? [`- and ${String(fns.length - 40)} more`] : [])]),
       '', 'Once installed it pairs and starts; what its contract adds waits for your review on its page before anyone can use it.',

@@ -3,7 +3,7 @@
  * before the hub's own: a malicious marketplace or mirror (a bad signature, a tampered or swapped package, path
  * traversal inside a signed archive, an oversized or lying download) never reaches the installer.
  */
-import { MAIN_INSTANCE, SystemName, signPackage, sha256Of, type CapabilityName, type ContentRef, type InstanceRecord, type Manifest, type MarketplaceInstallRequest, type MarketplaceListingInput } from '@fnloom/core';
+import { MAIN_INSTANCE, SystemName, signPackage, sha256Of, type CapabilityName, type ContentRef, InstanceRecord, type Manifest, type MarketplaceInstallRequest, type MarketplaceListingInput } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { ActorId, FnDecl } from '@fnloom/core';
 import { testManifest } from '../api/testing/rig.ts';
@@ -317,14 +317,15 @@ describe('the review before an install', () => {
 
   it('says which paired instance it would take over, and takes it over only when asked to replace it', async () => {
     const { source } = await oneListing();
-    const paired = {
+    const paired = InstanceRecord.parse({
       system: SystemName.parse('notes'), instance: MAIN_INSTANCE, description: 'On a laptop.', status: 'connected', keyFingerprint: 'f', publicKey: 'k', version: '0.9.0', manifestHash: 'm',
-    } as InstanceRecord;
+    });
     const rig = rigOf([source], { paired: { 'notes/main': paired } });
     const review = await rig.installer.review({ source: 'public', name: SystemName.parse('notes') });
     expect(review.replaces).toEqual({ version: '0.9.0', status: 'connected' });
     expect(review.preview.title).toBe('Replace notes@main 0.9.0 with notes 1.0.0');
-    expect(review.preview.parts[0]).toMatchObject({ type: 'text', text: expect.stringContaining('**Replaces notes@main**') });
+    const first = review.preview.parts[0];
+    expect(first?.type === 'text' ? first.text : '').toContain('**Replaces notes@main**');
     const request = { source: 'public', name: SystemName.parse('notes'), ...(review.sha256 === undefined ? {} : { sha256: review.sha256 }) };
     await expect(rig.installer.install(request, ADMIN)).rejects.toMatchObject({ status: 409, code: 'ALREADY_PAIRED' });
     expect(rig.installs).toEqual([]);
@@ -373,6 +374,8 @@ describe('the public feed', () => {
     const huge = 'x'.repeat(MAX_FEED_ANSWER + 10);
     const fake: typeof fetch = () => Promise.resolve(new Response(`{"systems":[],"pad":"${huge}"}`));
     const rig = rigOf([publicMarketplaceSource({ url: 'https://market.example/hub/v1', fetch: fake, ttl: 0 })]);
-    expect((await rig.installer.search('', 10)).problems).toEqual([{ source: 'public', problem: expect.stringContaining('more than') }]);
+    const { problems } = await rig.installer.search('', 10);
+    expect(problems.map((one) => one.source)).toEqual(['public']);
+    expect(problems[0]?.problem).toContain('more than');
   });
 });
