@@ -247,7 +247,11 @@ not counted.
 (`routing: { to: 'replicas' }`, for stateless heavy work such as rendering) can run extra copies started with
 `FNLOOM_SYSTEM_ROLE=worker` and an instance name of their own (`FNLOOM_INSTANCE=render-2`), here or on another
 machine, paired like any instance. Those calls go to the least busy copy; nothing else is sent to them, and with none
-connected the calls go to the system as before.
+connected the calls go to the system as before. The premade systems route their heaviest calls this way: drawing
+and exporting artifacts, transforming pictures, and taking pictures of web pages. For an installed system, Admin ›
+Workers › Extra copies of systems keeps as many copies as you ask for (each paired, given the system's settings, and
+upgraded with it); `fnloom start` runs copies of premade systems with `FNLOOM_SYSTEM_REPLICAS` (`web=2,artifacts=2`).
+A copy reads the system's store but never changes it.
 
 The rest (`FNLOOM_WORKER_*`) are in `.env.example`.
 

@@ -677,7 +677,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-326 endpoints and 3 event channels; 130 endpoints are for admins only, and 130 are also hub fns.
+327 endpoints and 3 event channels; 131 endpoints are for admins only, and 130 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1254,6 +1254,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `addWorkerToken` | POST | signed in, admin | `WorkerTokenInput` | `WorkerTokenMade` |  | Make a join token for remote workers: the token is in the answer, once. |
 | `revokeWorkerToken` | POST | signed in, admin | `{ id: WorkerTokenId }` | `WorkersView` |  | Revoke a join token: no new worker joins with it, and workers connected with a reusable one are let go. |
 | `removeRemoteWorker` | POST | signed in, admin | `{ id: RemoteWorkerId }` | `WorkersView` |  | Remove a remote worker that joined: its key is no longer let in, and its connection is closed. |
+| `setSystemReplicas` | POST | signed in, admin | `{ system: SystemName, instance?: InstanceName, count: number }` | `WorkersView` |  | Keep this many worker replicas of an installed system's instance (0 removes them): extra copies serving its heavy fns. |
 
 ### `hubLicense`
 
