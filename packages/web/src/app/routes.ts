@@ -50,6 +50,8 @@ export const ROUTES = {
   /** The admin area's frame (`/admin`, its nav over each admin page): extensions add admin pages under it by this name. */
   adminArea: 'admin-area',
   systems: 'systems',
+  /** Browse systems: the marketplace sources' listings, to install from. */
+  marketplace: 'marketplace',
   system: 'system',
   review: 'review',
   instance: 'instance',
@@ -143,6 +145,7 @@ export const QUERIES = {
   /** The search and filter, and a notification to open (a push's click), by its main link or its second (`via=also`, a push's action). */
   [ROUTES.inbox]: z.object({ q: z.string(), filter: InboxFilter, [OPEN_KEY]: NotificationId, [VIA_KEY]: NoticeVia }).partial(),
   [ROUTES.systems]: z.object({ pairing: PairingId, q: z.string() }).partial(),
+  [ROUTES.marketplace]: z.object({ q: z.string() }).partial(),
   /** The section the Parts tab shows, and the Graph tab's filters. */
   [ROUTES.system]: GraphUrl.extend({ part: PartTab.optional() }),
   [ROUTES.review]: GraphUrl.extend({ part: PartTab.optional() }),
@@ -213,6 +216,8 @@ export const links = {
   inbox: (filter: InboxFilter = 'all'): RouteLocationRaw => ({ name: ROUTES.inbox, ...queryOf(ROUTES.inbox, filter === 'all' ? {} : { filter }) }),
   /** The systems page; `pairing` picks out a pairing request. */
   systems: (query: RouteQuery<typeof ROUTES.systems> = {}): RouteLocationRaw => ({ name: ROUTES.systems, ...queryOf(ROUTES.systems, query) }),
+  /** Browse systems, with words searched for. */
+  marketplace: (query: RouteQuery<typeof ROUTES.marketplace> = {}): RouteLocationRaw => ({ name: ROUTES.marketplace, ...queryOf(ROUTES.marketplace, query) }),
   /** A system's page, on one of its tabs (the overview's URL has no tab). */
   system: (name: SystemName, tab: SystemTab = 'overview'): RouteLocationRaw => ({ name: ROUTES.system, params: tab === 'overview' ? { name } : { name, tab } }),
   /** A system's review (build 7): what it declares, before it goes live or when changes wait (the fns tab's URL has no tab). */
@@ -412,6 +417,7 @@ export const routes: RouteRecordRaw[] = [
     children: [
       { path: '', name: ROUTES.admin, redirect: { name: ROUTES.systems } },
       { path: 'systems', name: ROUTES.systems, component: () => import('../admin/views/SystemsView.vue'), meta: { title: 'Systems' } },
+      { path: 'browse-systems', name: ROUTES.marketplace, component: () => import('../admin/views/MarketplaceView.vue'), meta: { title: 'Browse systems' } },
       { path: `systems/:name/review/:tab(${tabs(ReviewTab)})?`, name: ROUTES.review, component: () => import('../admin/views/ReviewView.vue'), meta: { title: 'Review' } },
       { path: `systems/:name/:tab(${tabs(SystemTab)})?`, name: ROUTES.system, component: () => import('../admin/views/SystemView.vue'), meta: { title: 'System' } },
       { path: `systems/:name/instances/:instance/:tab(${tabs(InstanceTab)})?`, name: ROUTES.instance, component: () => import('../admin/views/InstanceView.vue'), meta: { title: 'Instance' } },

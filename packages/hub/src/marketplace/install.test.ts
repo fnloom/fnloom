@@ -90,6 +90,16 @@ describe('the Browse systems page', () => {
     expect(view.listings[0]).toMatchObject({ source: 'public', verifiedPublisher: true, downloads: 12 });
   });
 
+  it('searches and installs only from an exclusive source while one is on', async () => {
+    let only = true;
+    const company: MarketplaceSource = { name: 'company', capability: 'marketplace.private', exclusive: () => only, search: () => Promise.resolve([]) };
+    const { installer } = rigOf([publicOver([], new Map(), []), company]);
+    expect((await installer.search('', 10)).sources.map((one) => one.name)).toEqual(['company']);
+    await expect(installer.install({ source: 'public', name: SystemName.parse('notes') }, ADMIN)).rejects.toMatchObject({ code: 'NO_SOURCE' });
+    only = false;
+    expect((await installer.search('', 10)).sources.map((one) => one.name)).toEqual(['public', 'company']);
+  });
+
   it('says which source failed and still lists the others', async () => {
     const broken: MarketplaceSource = { name: 'company', capability: 'marketplace.private', search: () => Promise.reject(new Error('offline')) };
     const { installer } = rigOf([publicOver([], new Map(), []), broken]);

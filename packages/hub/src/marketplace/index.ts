@@ -5,10 +5,10 @@
  * each listing says how it installs (`MarketplaceInstall`, in @fnloom/core). A source with a capability is left out
  * while it is off; a listing with a capability is shown locked while it is off.
  */
-import { MarketplaceListing, type CapabilityName, type MarketplaceListingInput } from '@fnloom/core';
+import { MARKETPLACE_KEYS, MarketplaceListing, type CapabilityName, type MarketplaceListingInput } from '@fnloom/core';
 import { z } from 'zod';
 
-export { MarketplaceListing };
+export { MARKETPLACE_KEYS, MarketplaceListing };
 
 /** A listing with the source it came from. */
 export type SourcedListing = MarketplaceListing & { readonly source: string };
@@ -27,14 +27,13 @@ export interface MarketplaceSource {
   readonly fetch?: typeof fetch;
   /** The bytes of one of its `bundled` listings; the hub checks them against the listing's SHA-256. */
   bundled?(name: string, version: string, signal?: AbortSignal): Promise<Uint8Array>;
+  /**
+   * Whether this source wants to be the only one (a company's "install only from our private marketplace" policy):
+   * while any source that is on answers true, only such sources are searched and installed from.
+   */
+  exclusive?(): boolean;
 }
 
-/**
- * The Ed25519 public keys of the public marketplace's package signer (32 raw bytes, base64url). `FNLOOM_MARKETPLACE_KEYS`
- * adds more (a mirror, a test). Until the first key is set here, packages from the public marketplace install only on a
- * hub that names the key in that setting.
- */
-export const MARKETPLACE_KEYS: readonly string[] = [];
 
 /** The hub feed's answer to a search. */
 const FeedAnswer = z.object({ systems: z.array(z.unknown()) });
@@ -96,9 +95,11 @@ export class Marketplace {
     this.#sources.push(source);
   }
 
-  /** The sources that are on. */
+  /** The sources that are on: only the exclusive ones while any is (`MarketplaceSource.exclusive`). */
   sources(): readonly MarketplaceSource[] {
-    return this.#sources.filter((one) => this.#has(one.capability));
+    const on = this.#sources.filter((one) => this.#has(one.capability));
+    const exclusive = on.filter((one) => one.exclusive?.() === true);
+    return exclusive.length > 0 ? exclusive : on;
   }
 
   /** A source that is on, by name. */

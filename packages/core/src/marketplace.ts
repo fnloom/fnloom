@@ -18,6 +18,13 @@ import { InstanceName, SystemName } from './primitives.ts';
 
 const ED25519 = { name: 'Ed25519' } as const;
 
+/**
+ * The Ed25519 public keys of the public marketplace's package signer (32 raw bytes, base64url). The hub's
+ * `FNLOOM_MARKETPLACE_KEYS` adds more (a mirror, a test). Until the first key is set here, packages from the public
+ * marketplace install only on a hub that names the key in that setting.
+ */
+export const MARKETPLACE_KEYS: readonly string[] = [];
+
 /** The first line of every package signature's message: nothing else fnloom signs starts with it. */
 export const PACKAGE_SIGNATURE_HEADING = 'fnloom-system-package';
 
