@@ -95,6 +95,28 @@ async function saveGpu(): Promise<void> {
   if (result.ok) { toasts.ok('GPU models saved'); }
 }
 
+// ─── Compute prices ──────────────────────────────────────────────────────────
+
+const compute = ref({ cpuHour: '', gpuHour: '' });
+watch(() => view.value?.value.compute, (value) => {
+  compute.value = { cpuHour: value?.cpuHour === undefined ? '' : String(value.cpuHour), gpuHour: value?.gpuHour === undefined ? '' : String(value.gpuHour) };
+}, { immediate: true });
+
+/** A price typed in: a number of dollars, or nothing. */
+function price(text: string): number | undefined {
+  const value = Number(text);
+  return text.trim() === '' || !Number.isFinite(value) || value < 0 ? undefined : value;
+}
+
+async function saveCompute(): Promise<void> {
+  const current = view.value?.value;
+  if (current === undefined) { return; }
+  const cpuHour = price(compute.value.cpuHour);
+  const gpuHour = price(compute.value.gpuHour);
+  const result = await store.save({ ...current, compute: { ...(cpuHour === undefined ? {} : { cpuHour }), ...(gpuHour === undefined ? {} : { gpuHour }) } });
+  if (result.ok) { toasts.ok('Compute prices saved'); }
+}
+
 // ─── Remote workers: join tokens ─────────────────────────────────────────────
 
 const adding = ref(false);
@@ -262,6 +284,16 @@ function tokenWords(token: WorkerTokenView): string {
             <UiInput v-model="gpu.fallback" label="Fallback model" placeholder="None" hint="provider/model; empty: calls keep waiting their turn instead." data-testid="workers-gpu-fallback" />
           </div>
           <div><UiButton size="sm" variant="primary" :loading="store.saving.busy.value" data-testid="workers-gpu-save" @click="saveGpu">Save GPU models</UiButton></div>
+        </section>
+
+        <section class="card" aria-labelledby="workers-compute" data-testid="workers-compute">
+          <h2 id="workers-compute" class="title">What compute costs</h2>
+          <p class="note">Set a price and each task workers do for someone counts as spend, like model calls: budgets limit it, and Activity shows it. CPU work is priced by the processor time it used, GPU work (pools named gpu) by how long it ran. Empty: compute is free and not counted.</p>
+          <div class="form">
+            <UiInput v-model="compute.cpuHour" type="number" label="Per CPU hour ($)" placeholder="Not counted" data-testid="workers-compute-cpu" />
+            <UiInput v-model="compute.gpuHour" type="number" label="Per GPU hour ($)" placeholder="Not counted" data-testid="workers-compute-gpu" />
+          </div>
+          <div><UiButton size="sm" variant="primary" :loading="store.saving.busy.value" data-testid="workers-compute-save" @click="saveCompute">Save prices</UiButton></div>
         </section>
 
         <section class="card" aria-labelledby="workers-queue" data-testid="workers-queue">

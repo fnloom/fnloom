@@ -32,7 +32,7 @@ import type { EngineModel as ModelView, ExecutionBase, LlmEngine, RunCosts } fro
 import type { CallReceipts, HubCallContext, HubCallMetadata, LlmCallScope } from './scope.ts';
 import { stripRequestPictures } from './picture-privacy.ts';
 import { guardStream, type StreamGuardOptions } from './stream-guard.ts';
-import { ModelCallHooks, ModelCallRefused, type ModelCallEnd, type ModelCallHook, type ModelCallVerdict, type ModelCallView } from './model-hooks.ts';
+import { BUILT_IN_MODEL_HOOKS, ModelCallHooks, ModelCallRefused, type ModelCallEnd, type ModelCallHook, type ModelCallVerdict, type ModelCallView } from './model-hooks.ts';
 import type { EventBus } from '../bus.ts';
 import type { ColdGpuModels } from '../models/cold-gpu.ts';
 import { routedProvider, type ModelPools, type PoolLease } from '../models/pools.ts';
@@ -232,6 +232,29 @@ export class HubAiHooks {
     this.#open.set(ctx, { scope, receipts: ctx.receipts, media, model, held, view, ...opened });
   }
 
+  /**
+   * Whether the added hooks that run before the budget hold (a model policy among them) let this call go to another
+   * model: the reason one refuses, or undefined. Nothing is held or recorded; a cold GPU model's call asks before it
+   * moves to the admin's fallback (`models/cold-gpu.ts`).
+   */
+  async allows(ctx: object & HubCallContext, request: BaseRequest, model: CallModel): Promise<string | undefined> {
+    const scope = ctx.call;
+    const media: MediaRequest | undefined = ctx.media ?? (isChatRequest(request) ? { modality: 'chat', request } : undefined);
+    if (media === undefined) return undefined;
+    const view: ModelCallView = {
+      modality: media.modality, request, model: { id: model.id, provider: model.provider }, estimate: 0,
+      ...(scope === undefined
+        ? compact({ actor: ctx.actor, session: ctx.session, purpose: ctx.purpose ?? HUB_PURPOSE })
+        : compact({ run: scope.run, actor: scope.actor, system: scope.system, fn: scope.fn, session: scope.session, purpose: ctx.purpose })),
+    };
+    for (const step of (this.#deps.hooks ?? NO_HOOKS).steps()) {
+      if (!('hook' in step) || step.order >= BUILT_IN_MODEL_HOOKS.budget) continue;
+      const verdict = await this.#ask(step.hook, view);
+      if (verdict !== undefined) return verdict.refuse;
+    }
+    return undefined;
+  }
+
   /** An added hook's verdict on a call. */
   async #ask(hook: ModelCallHook, view: ModelCallView): Promise<ModelCallVerdict> {
     return hook.before === undefined ? undefined : hook.before(view);
@@ -350,7 +373,7 @@ export class HubAiHooks {
 /** What the hub AI is made from. */
 export interface HubAiInput {
   readonly providers: Providers;
-  readonly hooks: Pick<HubAiHooks, 'before' | 'after' | 'failed'> & Partial<Pick<HubAiHooks, 'moved'>>;
+  readonly hooks: Pick<HubAiHooks, 'before' | 'after' | 'failed'> & Partial<Pick<HubAiHooks, 'moved' | 'allows'>>;
   /**
    * The model pools (`models/pools.ts`): a chat or decision call to a member of a pool is spread over the pool's
    * instances and moves to another when one fails. None: every call goes to the provider picked.
@@ -360,7 +383,7 @@ export interface HubAiInput {
    * Models served by GPU pools that scale (`models/cold-gpu.ts`): a call waits for a GPU worker to answer and says so,
    * up to the admin's limit; while one is cold, calls someone waits on go to the admin's fallback model.
    */
-  readonly cold?: Pick<ColdGpuModels, 'isGpu' | 'fallbackFor' | 'wrap'> | undefined;
+  readonly cold?: Pick<ColdGpuModels, 'isGpu' | 'fallbackFor' | 'fallbackModel' | 'wrap'> | undefined;
   /** The models selection can pick from; defaults to `@aeye/models`. */
   readonly models?: ModelInfo[];
   readonly log: ExecutionBase['log'];
@@ -406,7 +429,7 @@ export function createHubAi(input: HubAiInput) {
     .providers(input.providers)
     .create({ models: input.models ?? knownModels, ...(input.zdr === true ? { defaultMetadata: { zdr: true } } : {}) })
     .withHooks({
-      onModelSelected: (ctx, _request, selected) => {
+      onModelSelected: (ctx, request, selected) => {
         const picked = ((): typeof selected | undefined => {
         const pinned = ctx.metadata?.provider;
         let chosen = selected;
@@ -443,7 +466,20 @@ export function createHubAi(input: HubAiInput) {
         const result = picked ?? selected;
         // a model a GPU pool serves: its calls wait for a GPU worker to answer and say so (an estimate never waits)
         if (cold === undefined || ctx.estimating !== undefined || !cold.isGpu(result.model.provider, result.model.id)) return picked;
-        const call = { run: ctx.call?.run, aborted: () => ctx.signal?.aborted === true };
+        const call = {
+          run: ctx.call?.run, aborted: () => ctx.signal?.aborted === true,
+          // past the limit, the call itself goes to the admin's fallback model, when the hub's checks allow it for this call
+          fallback: async () => {
+            const id = cold.fallbackModel(result.model.provider, result.model.id);
+            const model = id === undefined ? undefined : ctx.ai.registry.getModel(id);
+            const provider = model === undefined ? undefined : ctx.ai.registry.getProvider(model.provider);
+            if (model === undefined || provider === undefined) return undefined;
+            const refused = await hooks.allows?.(ctx, request, { id: model.id, provider: model.provider });
+            if (refused !== undefined) return { refused };
+            hooks.moved?.(ctx, model.provider);
+            return { provider, model, price: (usage: Usage) => ctx.ai.calculateCost(model, usage) };
+          },
+        };
         return { ...result, provider: cold.wrap(result.provider, { provider: result.model.provider, model: result.model.id }, call) };
       },
       beforeRequest: (ctx, request, selected, usage, estimate) => {

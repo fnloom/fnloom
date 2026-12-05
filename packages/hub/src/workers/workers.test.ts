@@ -12,12 +12,12 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { memoryPubSub, memoryQueue, memoryStore } from '@ayepi/work';
-import { ActorId, type WorkerRemotes } from '@fnloom/core';
+import { ActorId, QualifiedName, RunId, SystemName, type WorkerRemotes } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { memoryLog } from '../testing.ts';
 import { WorkerBroker } from './broker.ts';
-import { poolMetrics } from './create.ts';
+import { computeLine, gpuPool, poolMetrics } from './create.ts';
 import { workersEnv } from './env.ts';
 import { HubTasks, TaskFailed } from './hub-tasks.ts';
 import { LeaseTokens } from './leases.ts';
@@ -495,6 +495,25 @@ describe('the pools\' depth for an autoscaler', () => {
     writeFileSync(join(dir, 'Not A Pool'), 'a-token-long-enough-but-badly-named-0123');
     expect(readPoolTokenDir(dir)).toEqual([{ pool: 'cpu', hash: tokenHash('a-cpu-pool-token-long-enough-0123456789') }]);
     expect(readPoolTokenDir(join(dir, 'missing'))).toEqual([]);
+  });
+});
+
+describe('compute in the spend ledger', () => {
+  const run = { id: RunId.parse('run_compute1'), actor: ActorId.parse('act_alice'), fn: QualifiedName.parse('hub/test'), system: SystemName.parse('hub'), session: undefined };
+  it('is off until the admin prices it', () => {
+    expect(computeLine({ task: 'hub/convert', pool: 'cpu', wallMs: 4_000, cpuMs: 3_600 }, undefined)).toBeUndefined();
+    expect(computeLine({ task: 'hub/convert', pool: 'cpu', wallMs: 4_000, cpuMs: 3_600 }, { gpuHour: 2 })).toBeUndefined();
+  });
+
+  it('prices a CPU pool’s task by its CPU time and a GPU pool’s by its running time, charged to the run’s person', () => {
+    expect(computeLine({ task: 'hub/convert', pool: 'cpu', wallMs: 4_000, cpuMs: 3_600_000, run: run.id }, { cpuHour: 0.05 }, run)).toMatchObject({
+      cost: 0.05, tokens: 0, actor: 'act_alice', purpose: 'compute', computeMs: 3_600_000, model: 'compute:cpu', run: run.id, fn: 'hub/test',
+    });
+    expect(computeLine({ task: 'test/render', pool: 'gpu-render', wallMs: 1_800_000, cpuMs: 10 }, { cpuHour: 0.05, gpuHour: 2 })).toMatchObject({
+      cost: 1, actor: 'act_hub', computeMs: 1_800_000, model: 'compute:gpu-render',
+    });
+    expect(gpuPool('gpu')).toBe(true);
+    expect(gpuPool('gpuish')).toBe(false);
   });
 });
 

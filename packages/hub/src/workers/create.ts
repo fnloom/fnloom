@@ -14,7 +14,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import {
-  RunId, WORKERS_DEFAULT, WORKERS_OPTION, WorkersSetting, type ActorId, type WorkerPoolView, type WorkersView,
+  RunId, WORKERS_DEFAULT, WORKERS_OPTION, type ComputePrices, type LedgerEntry, type Run, WorkersSetting, type ActorId, type WorkerPoolView, type WorkersView,
 } from '@fnloom/core';
 import type { ModuleFactory } from '../boot/index.ts';
 import { HUB_INFO } from '../boot/info.ts';
@@ -25,6 +25,7 @@ import { DEAD_QUEUE, HubTasks, WORKER_QUEUE } from './hub-tasks.ts';
 import type { WorkersServices } from './index.ts';
 import { LeaseTokens, leaseSecret } from './leases.ts';
 import { HashOutput } from './tasks.ts';
+import { HUB_WORK_ACTOR } from '../execution/ai.ts';
 import { ensureWorkerToken, poolFile, workerChannel } from './paths.ts';
 import { hubOptionsRemoteStore, parsePoolTokens, readPoolTokenDir, RemoteWorkers, workersUpgrade, WORKERS_PATH } from './remote.ts';
 
@@ -73,6 +74,36 @@ export function poolMetrics(pools: readonly WorkerPoolView[], models: Readonly<R
   // every model with calls, at zero when none runs, so an autoscaler always has a number
   gauge('fnloom_llm_in_flight', 'Model calls running now, per model.', byModel(Object.fromEntries(Object.keys({ ...models, ...running }).map((model) => [model, running[model] ?? 0]))));
   return `${lines.join('\n')}\n`;
+}
+
+/** A finished task, as metering reports it. */
+export interface ComputeTask {
+  readonly task: string;
+  readonly pool: string;
+  readonly wallMs: number;
+  readonly cpuMs?: number | undefined;
+  readonly run?: string | undefined;
+}
+
+/** Whether a pool's workers are GPU workers (priced by their running time): `gpu`, `gpu-…`, `gpu.…`. */
+export function gpuPool(pool: string): boolean {
+  return pool === 'gpu' || pool.startsWith('gpu-') || pool.startsWith('gpu.');
+}
+
+/**
+ * A finished task as a compute line for the spend ledger, when the admin priced compute: a GPU pool's by its running
+ * time, a CPU pool's by its CPU time (its running time when it ran in the hub). Charged to the run's person, or the hub
+ * for its own work; undefined when that kind of compute has no price.
+ */
+export function computeLine(event: ComputeTask, prices: ComputePrices | undefined, run?: Pick<Run, 'id' | 'actor' | 'fn' | 'system' | 'session'>): Omit<LedgerEntry, 'id' | 'at'> | undefined {
+  const gpu = gpuPool(event.pool);
+  const perHour = gpu ? prices?.gpuHour : prices?.cpuHour;
+  if (perHour === undefined || perHour === 0) return undefined;
+  const computeMs = gpu ? event.wallMs : event.cpuMs ?? event.wallMs;
+  return {
+    cost: (computeMs / 3_600_000) * perHour, tokens: 0, actor: run?.actor ?? HUB_WORK_ACTOR, purpose: 'compute', computeMs, model: `compute:${event.pool}`,
+    ...(run === undefined ? {} : { run: run.id, fn: run.fn, system: run.system, ...(run.session === undefined ? {} : { session: run.session }) }),
+  };
 }
 
 /** Builds the workers module. */
@@ -124,12 +155,25 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
     dead: ports.queue(DEAD_QUEUE),
     events: {
       poisoned: (event) => { hub.bus.publish('worker.task.poisoned', event); },
-      task: (event) => { hub.bus.publish('worker.task', event); },
+      task: (event) => {
+        hub.bus.publish('worker.task', event);
+        void chargeCompute(event).catch((error: unknown) => { log.warn('workers.compute.failed', { task: event.task, error: error instanceof Error ? error.message : String(error) }); });
+      },
     },
     runProgress: (run, report) => { void hub.execution.runs.progress(RunId.parse(run), report).catch(() => undefined); },
   });
   holder.tasks = tasks;
   const hubTasks = tasks;
+  /**
+   * A finished task as a compute line in the spend ledger, when the admin priced compute: a GPU pool's by its running
+   * time, a CPU pool's by its CPU time (its running time when it ran in the hub). Charged to the run's person, or the
+   * hub for its own work, and counted by their budgets like model spend.
+   */
+  const chargeCompute = async (event: ComputeTask): Promise<void> => {
+    const run = event.run === undefined ? undefined : await hub.execution.runs.get(RunId.parse(event.run));
+    const line = computeLine(event, setting.value.compute, run);
+    if (line !== undefined) await hub.execution.ledger.record(line);
+  };
   /** The switch as it was last applied (the local pool parked when it went off). */
   let applied: boolean | undefined;
   const apply = (): void => {

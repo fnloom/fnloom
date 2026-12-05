@@ -34,8 +34,21 @@ export const GpuModelsSetting = z.object({
 });
 export type GpuModelsSetting = z.infer<typeof GpuModelsSetting>;
 
-/** The admin's switch: whether the hub hands its heavy work to workers, the pools paused (their tasks wait), and GPU models. */
-export const WorkersSetting = z.object({ enabled: z.boolean(), paused: z.array(WorkerPoolName).max(64).optional(), gpu: GpuModelsSetting.optional() });
+/**
+ * What worker compute costs, in US dollars per hour: a CPU pool's tasks by the CPU time they used, a GPU pool's (`gpu`,
+ * `gpu-…`) by their running time. Set, each task a run asked for is a compute line in the spend ledger, charged to the
+ * run's person (the hub's own work to the hub), counted by their budgets like model spend. Unset: off.
+ */
+export const ComputePrices = z.object({
+  cpuHour: z.number().min(0).max(1_000).optional(),
+  gpuHour: z.number().min(0).max(10_000).optional(),
+});
+export type ComputePrices = z.infer<typeof ComputePrices>;
+
+/** The admin's switch: whether the hub hands its heavy work to workers, the pools paused (their tasks wait), GPU models and compute prices. */
+export const WorkersSetting = z.object({
+  enabled: z.boolean(), paused: z.array(WorkerPoolName).max(64).optional(), gpu: GpuModelsSetting.optional(), compute: ComputePrices.optional(),
+});
 export type WorkersSetting = z.infer<typeof WorkersSetting>;
 
 /** Before any admin chose: on (work falls back to the hub when no worker answers, so it can't make things worse). */

@@ -234,9 +234,14 @@ another worker. `fnloom worker` options: `--pool`, `--labels`, `--slots` (tasks 
 
 **GPU models that start and stop as needed.** Under Admin › Workers › GPU models, list the models your GPU workers
 serve (`provider/model`). While none of them is running, a call to one waits and the chat says "Starting a GPU worker,
-usually 2–5 minutes", up to the longest wait you set (5 minutes unless you change it). After that, calls someone is
-waiting on go to the fallback model, if you set one and the model policy allows it, until a GPU worker answers again;
-background work just waits.
+usually 2–5 minutes", up to the longest wait you set (5 minutes unless you change it). After that, the call goes to the
+fallback model, if you set one and the model policy allows it, and so do the calls after it until a GPU worker answers
+again; background work just waits.
+
+**What compute costs.** Under Admin › Workers › What compute costs, a price per CPU hour and per GPU hour makes each
+task workers do for someone a line of spend, like a model call: their budgets count it, and Activity shows it. CPU work
+is priced by the processor time it used, GPU work (pools named `gpu`, `gpu-…`) by how long it ran. Unset, compute is
+not counted.
 
 **Extra copies of a system for its heavy calls.** A system whose contract routes a fn to replicas
 (`routing: { to: 'replicas' }`, for stateless heavy work such as rendering) can run extra copies started with

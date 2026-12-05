@@ -107,6 +107,18 @@ describe('Admin › Workers', () => {
     expect(admin.api.setWorkers.calls.at(-1)?.[0]).toEqual({ enabled: true, gpu: { models: ['ollama/qwen3:32b', 'vllm/llama-4'], waitMs: 480_000, fallback: 'openai/gpt-5-mini' } });
   });
 
+  it('prices compute per CPU and GPU hour, so tasks count as spend', async () => {
+    const { admin } = await open();
+    const input = document.body.querySelector<HTMLInputElement>('[data-testid="workers-compute-gpu"] input');
+    if (input === null) throw new Error('no GPU price field');
+    input.value = '2.5';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[data-testid="workers-compute-save"]')?.click();
+    await flushPromises();
+    expect(admin.api.setWorkers.calls.at(-1)?.[0]).toEqual({ enabled: true, compute: { gpuHour: 2.5 } });
+  });
+
   it('says so when the hub was started with no workers, and the switch stays put', async () => {
     const api = { ...fakeAdminApi(), workers: fakeCaller<'workers'>(() => Promise.resolve(workersView({ mode: 'off', local: 0, workers: [] }))) };
     await open(fakeAdmin({ api }));

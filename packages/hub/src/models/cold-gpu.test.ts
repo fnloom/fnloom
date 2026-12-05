@@ -79,3 +79,31 @@ describe('cold GPU models', () => {
     expect(bad.seen.calls).toBe(1);
   });
 });
+
+describe('a call past the limit', () => {
+  const fallbackModel = { provider: 'openai', id: 'gpt-5-mini', name: 'GPT-5 mini', capabilities: new Set(), tier: 'efficient', contextWindow: 1, pricing: {} } as const;
+  it('goes to the fallback itself, priced as the fallback, when the hub\'s checks allow it', async () => {
+    const cold = tracker(SETTING);
+    const gpu = server(1_000);
+    const seen: unknown[] = [];
+    const other: Provider = {
+      name: 'openai', config: {}, checkHealth: () => Promise.resolve(true),
+      createExecutor: () => (_request, _context, metadata) => { seen.push(metadata); return Promise.resolve({ ...ANSWER, model: 'gpt-5-mini', usage: { text: { input: 10, output: 5 } } }); },
+    };
+    const wrapped = cold.wrap(gpu.provider, KEY, {
+      run: 'run_1', aborted: () => false,
+      fallback: () => Promise.resolve({ provider: other, model: fallbackModel, price: () => 0.002 }),
+    });
+    const answer = await call(wrapped);
+    expect(answer.model).toBe('gpt-5-mini');
+    expect(answer.usage?.cost).toBe(0.002);
+    expect(seen).toEqual([expect.objectContaining({ model: fallbackModel })]);
+    expect(cold.cold('gpu', 'qwen3:32b')).toBe(true);
+  });
+
+  it('fails saying why when the hub\'s checks refuse the fallback for it', async () => {
+    const cold = tracker(SETTING);
+    const wrapped = cold.wrap(server(1_000).provider, KEY, { run: 'run_1', aborted: () => false, fallback: () => Promise.resolve({ refused: 'the model policy allows only local models' }) });
+    await expect(call(wrapped)).rejects.toThrow(/fallback model can't be used for it: the model policy allows only local models/);
+  });
+});
