@@ -250,7 +250,7 @@ export const claude = system(CLAUDE_SYSTEM, {
           '2. claude/start_session with the folder and the whole task as `prompt` (Claude does not see this chat), for example {"folder":"C:/code/shop","prompt":"Fix the failing checkout test and explain the cause.","wait":false}.',
           '3. Tell the person it started and that it keeps working on its own. The tools Claude wants and the questions it asks come to the person as cards in the chat and their inbox: never answer them yourself.',
           '',
-          'Later: claude/transcript reads what a session did (page with `offset`), claude/send gives it another message (a closed session is resumed), claude/control interrupts or stops it, or changes its permission mode (a mode that lets it do more on its own asks the person first).',
+          'To follow up on a session: claude/transcript reads what a session did (page with `offset`), claude/send gives it another message (a closed session is resumed), claude/control interrupts or stops it, or changes its permission mode (a mode that lets it do more on its own asks the person first).',
         ].join('\n'),
         fns: [fns.start_session, fns.send, fns.control, fns.transcript],
         tags: ['claude'],
