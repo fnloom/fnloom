@@ -9,7 +9,7 @@
  */
 import { contextHomeGroup, type RowOf, type TableName } from '@fnloom/core';
 import { contextWork } from '../questions/pending.ts';
-import type { HubStore, ScalarPatch } from './index.ts';
+import type { HubStore } from './index.ts';
 import type { FnNameMigrationStep } from './migrate-fn-names.ts';
 import { yieldToLoop } from './rows.ts';
 
@@ -90,7 +90,7 @@ async function fillContext(store: HubStore, unfilled: 'inReview' | 'originType')
       const filled: Record<string, unknown> = derived.fill(row);
       const set: Record<string, unknown> = Object.fromEntries([...derived.columns].map((column) => [column, filled[column]]));
       if (row.group === undefined) set['group'] = filled['group'];
-      wrote += await table.updateWhere({ name: row.name, [unfilled]: { exists: false }, updatedAt: row.updatedAt }, set as ScalarPatch<RowOf<'context'>>);
+      wrote += await table.updateWhere({ name: row.name, [unfilled]: { exists: false }, updatedAt: row.updatedAt }, set);
     }
     written += wrote;
     if (wrote === 0) return written;
