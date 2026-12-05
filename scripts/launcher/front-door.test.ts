@@ -38,8 +38,8 @@ function ask(port: number, keep?: (socket: Socket) => void): Promise<string> {
 const closers: Array<() => Promise<void> | void> = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 
-async function door(holdFor = 30_000): Promise<{ door: FrontDoor; port: number }> {
-  const made = new FrontDoor({ host: '127.0.0.1', port: 0, log: () => undefined, holdFor });
+async function door(holdFor = 30_000, extra: Partial<ConstructorParameters<typeof FrontDoor>[0]> = {}): Promise<{ door: FrontDoor; port: number }> {
+  const made = new FrontDoor({ host: '127.0.0.1', port: 0, log: () => undefined, holdFor, ...extra });
   const port = await made.listen();
   closers.push(() => made.close());
   return { door: made, port };
@@ -113,6 +113,35 @@ describe('the front door', () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     d.switch(b.port);
     expect(await pending).toMatch(/^b\|/);
+  });
+
+  it("sends the launcher's key on the line after the PROXY line", async () => {
+    const got: string[] = [];
+    const hub = createServer((socket) => { let seen = ''; socket.on('data', (chunk: Buffer) => { seen += chunk.toString('latin1'); if (seen.includes('ping')) { got.push(seen); socket.end('ok\n'); } }); });
+    await new Promise<void>((resolve) => hub.listen(0, '127.0.0.1', resolve));
+    closers.push(() => { hub.close(); });
+    const address = hub.address();
+    const { door: d, port } = await door(30_000, { proxyKey: 'k'.repeat(64) });
+    d.switch(typeof address === 'object' && address !== null ? address.port : 0);
+    expect(await ask(port)).toBe('ok');
+    expect(got[0]?.split('\r\n').slice(1, 3)).toEqual([`FNLOOM-KEY ${'k'.repeat(64)}`, 'ping\n']);
+  });
+
+  it('keeps how many connections wait, and how much each one keeps, within bounds', async () => {
+    const { door: d, port } = await door(30_000, { maxHeld: 2, maxHeldBytes: 1_000 });
+    d.hold('9.9.9');
+    const sockets = [connect(port, '127.0.0.1'), connect(port, '127.0.0.1')];
+    for (const socket of sockets) { socket.on('error', () => undefined); closers.push(() => { socket.destroy(); }); }
+    // one of them sends far more than the door keeps while it waits
+    sockets[0]?.write(Buffer.alloc(200_000, 120));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(d.counts().waiting).toBe(2);
+    expect(d.counts().heldBytes).toBeLessThan(200_000);
+    // a third is turned away at once
+    const third = connect(port, '127.0.0.1');
+    third.on('error', () => undefined);
+    await new Promise<void>((resolve) => { third.on('close', () => { resolve(); }); });
+    expect(d.counts().waiting).toBe(2);
   });
 
   it('names IPv4-mapped clients as IPv4', () => {
