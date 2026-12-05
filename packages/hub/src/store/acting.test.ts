@@ -25,6 +25,7 @@ describe('who the store reads for', () => {
       page: async () => { readers.push(acting()?.actor); return { items: [], total: 0 }; },
       values: async () => { readers.push(acting()?.actor); return []; },
     };
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the service reads only these two lists' page and values
     const query = new HubQuery({ runs: source, contexts: source } as unknown as ListSources);
     await query.page('runs', {}, { id: ann, role: 'member' });
     await query.values({ list: 'runs', field: 'fn' }, { id: bob, role: 'member' });
