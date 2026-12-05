@@ -46,6 +46,34 @@ export interface ViewerRules {
   readonly hiddenContext?: readonly string[];
 }
 
+/**
+ * The viewer as SQL the database works out for itself, in place of values bound for one request: what a row-level
+ * security policy reads from the connection's settings (an extension's store driver writes it). With claims, a
+ * `Viewer`'s `actor` and `groups` are not read, and `admin` and `rules` should be left out: a policy is the structural
+ * rule, never narrower than the app's (the per-request extras only narrow, so they stay in the app).
+ */
+export interface ViewerClaims {
+  /** The person, as text. */
+  readonly actor: RawBuilder<unknown>;
+  /** The person as the dialect compares a value read from inside JSON (`StoreSql.cell(…, true)`). */
+  readonly actorJson: RawBuilder<unknown>;
+  /** A text value is the person or one of their groups. */
+  peopleIn(value: RawBuilder<unknown>): Condition;
+  /**
+   * A text value is the person, one of their groups, or `also` (everyone's grant), as one `= any(…)` an index on the
+   * value serves (an `or` of two made Postgres read every grant).
+   */
+  peopleOrIn(value: RawBuilder<unknown>, also: string): Condition;
+  /** A value read from inside JSON is the person or one of their groups. */
+  peopleJsonIn(value: RawBuilder<unknown>): Condition;
+  /** The person's own context group, `people/<person>`, as text. */
+  readonly personGroup: RawBuilder<unknown>;
+  /** A session id, read from inside JSON, is a chat the person reads (a session memory's chat). */
+  chatJsonIn(value: RawBuilder<unknown>): Condition;
+  /** A session id, as text, is a chat the person reads. */
+  chatIn(value: RawBuilder<unknown>): Condition;
+}
+
 /** Who is looking. */
 export interface Viewer {
   readonly actor: ActorId;
@@ -55,11 +83,33 @@ export interface Viewer {
   /** The chat a memory is asked from (a session memory shows only there). */
   readonly session?: string | undefined;
   readonly rules?: ViewerRules | undefined;
+  /** The viewer as SQL the database works out (a row-level security policy), instead of `actor` and `groups`. */
+  readonly claims?: ViewerClaims | undefined;
 }
 
 /** The person and their groups: who a rule naming people can name for them. */
 function people(viewer: Viewer): string[] {
   return [viewer.actor, ...viewer.groups];
+}
+
+/** A text value is the viewer or one of their groups. */
+function peopleIn(viewer: Viewer, value: RawBuilder<unknown>): Condition {
+  return viewer.claims === undefined ? inList(value, people(viewer)) : viewer.claims.peopleIn(value);
+}
+
+/** A value read from inside JSON is the viewer or one of their groups. */
+function peopleJsonIn(dialect: StoreSql, viewer: Viewer, value: RawBuilder<unknown>): Condition {
+  return viewer.claims === undefined ? jsonIn(dialect, value, people(viewer)) : viewer.claims.peopleJsonIn(value);
+}
+
+/** The viewer, as text. */
+function actorOf(viewer: Pick<Viewer, 'actor' | 'claims'>): RawBuilder<unknown> {
+  return viewer.claims === undefined ? sql`${viewer.actor}` : viewer.claims.actor;
+}
+
+/** The viewer, as the dialect compares a value read from inside JSON. */
+function actorJson(dialect: StoreSql, viewer: Viewer): RawBuilder<unknown> {
+  return viewer.claims === undefined ? sql`${dialect.cell(viewer.actor, true)}` : viewer.claims.actorJson;
 }
 
 /** `value in (…)` over a bound list (false for an empty one). */
@@ -85,7 +135,9 @@ const GRANTS = sql.table('contextGroupGrants');
 
 /** The groups whose `rule` lets one of the viewer's principals in (themselves, their groups, everyone), by the grants' index. */
 function granted(viewer: Viewer, rule: 'view' | 'manage'): RawBuilder<unknown> {
-  return sql`select gr.${sql.ref('group')} from ${GRANTS} as gr where gr.${sql.ref('who')} in (${sql.join([GRANT_EVERYONE, ...people(viewer)])}) and gr.${sql.ref('rule')} = ${rule}`;
+  const who = sql.ref('gr.who');
+  const lets = viewer.claims === undefined ? sql<SqlBool>`${who} in (${sql.join([GRANT_EVERYONE, ...people(viewer)])})` : viewer.claims.peopleOrIn(who, GRANT_EVERYONE);
+  return sql`select gr.${sql.ref('group')} from ${GRANTS} as gr where ${lets} and gr.${sql.ref('rule')} = ${rule}`;
 }
 
 /** The groups the viewer manages: those with a group from them up whose `manage` rule lets them in. */
@@ -134,7 +186,7 @@ export function contextGroupVisible(viewer: Viewer, group: RawBuilder<unknown>):
   const people = sql`${WELL_KNOWN_GROUPS.people}`;
   const systemsViewed = sql<SqlBool>`(${viewsKnown(viewer, systems)} or not ${known(systems)})`;
   const defaults = sql<SqlBool>`(${inList(group, TOP_LEVEL)}
-    or (${startsWith(group, 'people/')} and (${group} = ${`people/${viewer.actor}`} or ${people} in (${managedGroups(viewer)})))
+    or (${startsWith(group, 'people/')} and (${group} = ${viewer.claims === undefined ? sql`${`people/${viewer.actor}`}` : viewer.claims.personGroup} or ${people} in (${managedGroups(viewer)})))
     or (${startsWith(group, 'systems/')} and ${systemsViewed}))`;
   return sql<SqlBool>`(${viewsKnown(viewer, group)} or (not ${known(group)} and ${defaults}))`;
 }
@@ -146,9 +198,9 @@ export function contextGroupVisible(viewer: Viewer, group: RawBuilder<unknown>):
 export function sharingLetsIn(dialect: StoreSql, viewer: Viewer, column: RawBuilder<unknown>): Condition {
   const visibility = dialect.jsonValue(column, '$.visibility');
   const owner = dialect.jsonValue(column, '$.owner');
-  const named = dialect.anyElement(column, '$.with', (who) => jsonIn(dialect, who, people(viewer)));
+  const named = dialect.anyElement(column, '$.with', (who) => peopleJsonIn(dialect, viewer, who));
   // each part true or false, never null (an absent owner or visibility), so `not` of it is too
-  return sql<SqlBool>`(coalesce(${visibility} = ${dialect.cell('public', true)}, 1 = 0) or coalesce(${owner} = ${dialect.cell(viewer.actor, true)}, 1 = 0)
+  return sql<SqlBool>`(coalesce(${visibility} = ${dialect.cell('public', true)}, 1 = 0) or coalesce(${owner} = ${actorJson(dialect, viewer)}, 1 = 0)
     or (coalesce(${visibility} = ${dialect.cell('shared', true)}, 1 = 0) and ${named}))`;
 }
 
@@ -187,23 +239,84 @@ export function systemVisible(viewer: Viewer, system: RawBuilder<unknown>): Cond
  * Its system seen; its owner (stored, else a memory's author, else whoever made it) being them or a group of theirs, or
  * its home group viewed; a memory in its scope; a resource-made item's root seen.
  */
-export function contextVisible(dialect: StoreSql, viewer: Viewer, table = 'context'): Condition {
+export function contextVisible(dialect: StoreSql, viewer: Viewer, table = 'context', options: { readonly unfilled?: 'json' | 'pass' } = {}): Condition {
+  // a row's origin and memory scope from its columns (`store/derived.ts`), or from its JSON for a row written before
+  // them (until the data step fills it): the same rule either way. `pass` lets such a row through instead (a
+  // row-level security policy, which the app's own filter backs while the step runs, kept half the size to plan)
+  const filled = sql<SqlBool>`${col(table, 'originType')} is not null`;
+  const fromColumns = contextRule(viewer, table, columnOrigin(dialect, viewer, table));
+  if (options.unfilled === 'pass') return sql<SqlBool>`(not ${filled} or ${fromColumns})`;
+  const fromJson = contextRule(viewer, table, jsonOrigin(dialect, viewer, table));
+  return sql<SqlBool>`((${filled} and ${fromColumns}) or (not ${filled} and ${fromJson}))`;
+}
+
+/** What `contextVisible` asks of a row's origin, as SQL. */
+interface OriginParts {
+  readonly isMemory: Condition;
+  readonly isResource: Condition;
+  /** The memory's author is the viewer / one of the viewer's principals. */
+  readonly byMe: Condition;
+  readonly byMine: Condition;
+  /** The memory's scope is `everyone`; `user` and the viewer; `session` and a chat the viewer reads from. */
+  readonly forEveryone: Condition;
+  readonly forMe: Condition;
+  readonly inChat: Condition;
+  /** A resource-made item's URI is seen through its roots. */
+  readonly uriSeen: Condition;
+}
+
+/** The origin parts from the derived columns. */
+function columnOrigin(dialect: StoreSql, viewer: Viewer, table: string): OriginParts {
+  const type = col(table, 'originType');
+  const to = col(table, 'memoryTo');
+  const target = col(table, 'memoryFor');
+  const author = col(table, 'memoryAuthor');
+  const me = actorOf(viewer);
+  const inChat = viewer.claims !== undefined ? sql<SqlBool>`(${to} = 'session' and ${viewer.claims.chatIn(target)})`
+    : viewer.session === undefined ? FALSE : sql<SqlBool>`(${to} = 'session' and ${target} = ${viewer.session})`;
+  return {
+    isMemory: sql<SqlBool>`${type} = 'memory'`, isResource: sql<SqlBool>`${type} = 'resource'`,
+    byMe: sql<SqlBool>`${author} = ${me}`, byMine: peopleIn(viewer, author),
+    forEveryone: sql<SqlBool>`${to} = 'everyone'`, forMe: sql<SqlBool>`(${to} = 'user' and ${target} = ${me})`, inChat,
+    // only resource-made items have a URI, inside their JSON (read only for them, and only when a root narrows)
+    uriSeen: uriOf(dialect, viewer, table),
+  };
+}
+
+/** The origin parts from the row's JSON (a row written before the columns). */
+function jsonOrigin(dialect: StoreSql, viewer: Viewer, table: string): OriginParts {
   const origin = col(table, 'origin');
   const type = sql`coalesce(${dialect.jsonValue(origin, '$.type')}, ${dialect.cell('system', true)})`;
-  const isMemory = sql<SqlBool>`${type} = ${dialect.cell('memory', true)}`;
   const author = dialect.jsonValue(origin, '$.author');
   const to = dialect.jsonValue(origin, '$.scope.to');
-  const me = dialect.cell(viewer.actor, true);
+  const me = actorJson(dialect, viewer);
+  const session = dialect.jsonValue(origin, '$.scope.session');
+  // the chat a memory is asked from; with claims, any chat the viewer reads (the app narrows it to the one asked from)
+  const inChat = viewer.claims !== undefined ? sql<SqlBool>`(${to} = ${dialect.cell('session', true)} and ${viewer.claims.chatJsonIn(session)})`
+    : viewer.session === undefined ? FALSE : sql<SqlBool>`(${to} = ${dialect.cell('session', true)} and ${session} = ${dialect.cell(viewer.session, true)})`;
+  return {
+    isMemory: sql<SqlBool>`${type} = ${dialect.cell('memory', true)}`, isResource: sql<SqlBool>`${type} = ${dialect.cell('resource', true)}`,
+    byMe: sql<SqlBool>`${author} = ${me}`, byMine: peopleJsonIn(dialect, viewer, author),
+    forEveryone: sql<SqlBool>`${to} = ${dialect.cell('everyone', true)}`,
+    forMe: sql<SqlBool>`(${to} = ${dialect.cell('user', true)} and ${dialect.jsonValue(origin, '$.scope.user')} = ${me})`, inChat,
+    uriSeen: uriOf(dialect, viewer, table),
+  };
+}
+
+/** A resource-made item's URI seen through its roots (true when no root narrows the viewer's view). */
+function uriOf(dialect: StoreSql, viewer: Viewer, table: string): Condition {
+  const uri = jsonTextOf(dialect, col(table, 'origin'), '$.uri');
+  return uriVisible(viewer, uri.value, uri.quoted);
+}
+
+/** `seesContextAs` in SQL over one reading of the origin (`OriginParts`). */
+function contextRule(viewer: Viewer, table: string, o: OriginParts): Condition {
   // a memory: always its author; else as its scope says
-  const scoped = sql<SqlBool>`(not ${isMemory} or ${author} = ${me} or ${to} = ${dialect.cell('everyone', true)}
-    or (${to} = ${dialect.cell('user', true)} and ${dialect.jsonValue(origin, '$.scope.user')} = ${me})
-    ${viewer.session === undefined ? sql`` : sql`or (${to} = ${dialect.cell('session', true)} and ${dialect.jsonValue(origin, '$.scope.session')} = ${dialect.cell(viewer.session, true)})`})`;
+  const scoped = sql<SqlBool>`(not ${o.isMemory} or ${o.byMe} or ${o.forEveryone} or ${o.forMe} or ${o.inChat})`;
   if (viewer.admin) return scoped;
   const owner = col(table, 'owner');
-  const mine = people(viewer);
-  const owned = sql<SqlBool>`(${inList(owner, mine)} or (${owner} is null and ((${isMemory} and ${jsonIn(dialect, author, mine)}) or (not ${isMemory} and ${inList(col(table, 'createdBy'), mine)}))))`;
-  const uri = jsonTextOf(dialect, origin, '$.uri');
-  const resource = sql<SqlBool>`(${type} <> ${dialect.cell('resource', true)} or ${uriVisible(viewer, uri.value, uri.quoted)})`;
+  const owned = sql<SqlBool>`(${peopleIn(viewer, owner)} or (${owner} is null and ((${o.isMemory} and ${o.byMine}) or (not ${o.isMemory} and ${peopleIn(viewer, col(table, 'createdBy'))}))))`;
+  const resource = sql<SqlBool>`(not ${o.isResource} or ${o.uriSeen})`;
   const hidden = viewer.rules?.hiddenContext ?? [];
   const ownRow = hidden.length === 0 ? TRUE : sql<SqlBool>`${col(table, 'name')} not in (${sql.join([...hidden])})`;
   return sql<SqlBool>`(${systemVisible(viewer, col(table, 'system'))} and ${ownRow} and (${owned} or ${contextGroupVisible(viewer, col(table, 'group'))}) and ${scoped} and ${resource})`;
@@ -222,15 +335,25 @@ export function resourceVisible(viewer: Viewer, table = 'resources'): Condition 
   return sql<SqlBool>`(${systemVisible(viewer, col(table, 'system'))} and ${uriVisible(viewer, col(table, 'uri'))})`;
 }
 
+/**
+ * Whether the viewer sees a vault entry (`vaultEntries`), as `VaultService.#visible`: its owner, or its `use` or `change`
+ * rule lets them in (each with the entry's owner, which the owner column already covers).
+ */
+export function vaultEntryVisible(dialect: StoreSql, viewer: Viewer, table = 'vaultEntries'): Condition {
+  if (viewer.admin) return TRUE;
+  return sql<SqlBool>`(${col(table, 'owner')} = ${actorOf(viewer)} or ${sharingLetsIn(dialect, viewer, col(table, 'use'))} or ${sharingLetsIn(dialect, viewer, col(table, 'change'))})`;
+}
+
 /** The chats a person has in their list: their own, and those shared with them (`sessionShares`). */
-export function sessionVisible(viewer: Pick<Viewer, 'actor'>, table = 'sessions'): Condition {
-  return sql<SqlBool>`(${col(table, 'owner')} = ${viewer.actor}
-    or ${col(table, 'id')} in (select sh.${sql.ref('session')} from ${sql.table('sessionShares')} as sh where sh.${sql.ref('user')} = ${viewer.actor}))`;
+export function sessionVisible(viewer: Pick<Viewer, 'actor' | 'claims'>, table = 'sessions'): Condition {
+  const me = actorOf(viewer);
+  return sql<SqlBool>`(${col(table, 'owner')} = ${me}
+    or ${col(table, 'id')} in (select sh.${sql.ref('session')} from ${sql.table('sessionShares')} as sh where sh.${sql.ref('user')} = ${me}))`;
 }
 
 /** The rows of a person's own chats (a member's model calls): `session in (their chats)`, the chats read by the database. */
-export function ownSessionsOnly(viewer: Pick<Viewer, 'actor'>, table: string): Condition {
-  return sql<SqlBool>`${col(table, 'session')} in (select os.${sql.ref('id')} from ${sql.table('sessions')} as os where os.${sql.ref('owner')} = ${viewer.actor})`;
+export function ownSessionsOnly(viewer: Pick<Viewer, 'actor' | 'claims'>, table: string): Condition {
+  return sql<SqlBool>`${col(table, 'session')} in (select os.${sql.ref('id')} from ${sql.table('sessions')} as os where os.${sql.ref('owner')} = ${actorOf(viewer)})`;
 }
 
 /**

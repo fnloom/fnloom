@@ -17,6 +17,7 @@ import {
 import type { Catalog } from '../catalog/index.ts';
 import type { Indexer, Search } from '../index/index.ts';
 import type { HubStore } from '../store/index.ts';
+import { actingAs } from '../store/acting.ts';
 import { RECORD_FIELD } from '../store/records.ts';
 import type { DataEnv } from './env.ts';
 import type { PeopleRules } from '../access/people.ts';
@@ -113,12 +114,13 @@ export class StoreDataService implements DataService {
     const { filters, sort } = this.#checked(stored, list.filters ?? [], list.sort ?? []);
     const text = [query.search, list.text].filter((t): t is string => t !== undefined && t.trim() !== '').join(' ');
     const ranked = text === '' ? undefined : await this.#searched(stored, text, asker);
-    const found = await this.#deps.store.recordQueries.find({
-      type: stored.type.name, owner: this.#ownOnly(stored.type, asker) ? asker.actor : undefined,
+    const ownOnly = this.#ownOnly(stored.type, asker);
+    const found = await this.#asAsker(ownOnly, asker, () => this.#deps.store.recordQueries.find({
+      type: stored.type.name, owner: ownOnly ? asker.actor : undefined,
       ids: ranked, filters, sort,
       // a search with no sort of its own is read in rank order below, so it pages over the whole ranked set
       offset: ranked !== undefined && sort.length === 0 ? 0 : offset, limit: ranked !== undefined && sort.length === 0 ? ranked.length || 1 : limit,
-    });
+    }));
     const items = ranked !== undefined && sort.length === 0
       ? [...found.items].sort((a, b) => ranked.indexOf(a.id) - ranked.indexOf(b.id)).slice(offset, offset + limit)
       : found.items;
@@ -128,7 +130,7 @@ export class StoreDataService implements DataService {
 
   async get(query: RecordGet, asker: DataAsker): Promise<DataRecord | undefined> {
     const stored = await this.#stored(query.type, asker);
-    const record = await this.#deps.store.table('records').get(query.id);
+    const record = await this.#asAsker(this.#ownOnly(stored.type, asker), asker, () => this.#deps.store.table('records').get(query.id));
     return record === undefined || !this.#sees(record, stored, asker) ? undefined : record;
   }
 
@@ -271,6 +273,14 @@ export class StoreDataService implements DataService {
     // a system keeps the records of its own types outside a run (a session's status as it changes): it reads and
     // writes all of them, and a save keeps each record's owner
     return !(asker.system !== undefined && asker.run === undefined && asker.system === type.system);
+  }
+
+  /**
+   * A read of a person-owned type's records made for the person reading (`store/acting.ts`), so a database that keeps
+   * rows apart by person (Postgres row-level security) returns only theirs; any other read as the hub.
+   */
+  #asAsker<T>(ownOnly: boolean, asker: DataAsker, read: () => Promise<T>): Promise<T> {
+    return ownOnly ? actingAs({ actor: asker.actor }, read) : read();
   }
 
   /** Whether the asker sees a record of a stored type. */

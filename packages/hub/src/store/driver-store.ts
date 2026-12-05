@@ -202,7 +202,9 @@ export class DriverStore implements HubStore {
 
   async migrate(): Promise<void> {
     const { log, sql, connection, tables } = this.#shared;
-    const { changes, indexes } = await this.#scope.atomic(async (scope) => {
+    // the tables' owner when the driver has one apart from the hub's own connection (a transaction's store migrates in it)
+    const root = this.#scope.inTransaction ? this.#scope : connection.migrationRoot ?? this.#scope;
+    const { changes, indexes } = await root.atomic(async (scope) => {
       await ensureMeta(scope.db, sql);
       const changes: TableChange[] = [];
       for (const name of TABLE_NAMES) {
@@ -214,6 +216,7 @@ export class DriverStore implements HubStore {
       return { changes: changes.filter(isChange), indexes: await connection.migrateIndexes(scope) };
     });
     await connection.optimize?.();
+    await connection.afterMigrate?.();
     for (const change of changes) {
       log.info('store.table.migrated', {
         table: change.table, created: change.created, rebuilt: change.rebuilt, added: change.added, retired: change.retired,

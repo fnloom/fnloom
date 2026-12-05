@@ -63,6 +63,7 @@ import { migrateWidgets } from '../tables/migrate.ts';
 import { dataStep, fnNamesStep, HUB_DATA_STEPS, runDataSteps } from '../store/data-steps.ts';
 import { rebuildGroupTree } from '../store/context-tree.ts';
 import { fillChangeGroups, fillFeedbackItems, fillSyncSpend } from '../store/column-fills.ts';
+import { fillContextScope } from '../store/derived.ts';
 import { connectionsModule } from '../connections/create.ts';
 import { fnsModule } from '../fns/create.ts';
 import { workersModule } from '../workers/create.ts';
@@ -148,6 +149,7 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           dataStep(HUB_DATA_STEPS.changeGroups, () => fillChangeGroups(store)),
           dataStep(HUB_DATA_STEPS.feedbackItems, () => fillFeedbackItems(store)),
           dataStep(HUB_DATA_STEPS.syncSpend, () => fillSyncSpend(store)),
+          dataStep(HUB_DATA_STEPS.contextScope, () => fillContextScope(store)),
         ], { version: HUB_INFO.version, clock });
         await catalog.indexStoredFns();
         await importHubContract(catalog, context.hub.log, context.extensionFns?.decls() ?? []);

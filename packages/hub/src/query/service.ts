@@ -5,6 +5,7 @@
  */
 import { reject } from '@ayepi/core';
 import { fieldOf, queryProblems, sortOf, type ContextListItem, type ContextListSearch, type SearchFiltered, type ListField, type FieldValueOption, type Json, type ListName, type ListQuery, type ListValuesQuery, type Page, type QueryFnArgs, type QueryFnResult } from '@fnloom/core';
+import { actingAs } from '../store/acting.ts';
 import type { QueryService, QueryViewer } from './index.ts';
 import type { ListRows, ListSources } from './sources.ts';
 
@@ -33,14 +34,14 @@ export class HubQuery implements QueryService {
     const problems = queryProblems(list, query);
     if (problems.length > 0) { throw reject(422, 'BAD_QUERY', problems.join(' ')); }
     const source: ListSources[L] = this.#sources[list];
-    return source.page(query, viewer);
+    return asViewer(viewer, () => source.page(query, viewer));
   }
 
   /** The context list's page, with how its text is searched beyond the list's query (`ContextListSearch`). */
   async contexts(query: ListQuery, viewer: QueryViewer, search: ContextListSearch | undefined): Promise<Page<ContextListItem> & { filtered?: SearchFiltered[]; decision?: 'decision' | 'llm' }> {
     const problems = queryProblems('contexts', query);
     if (problems.length > 0) { throw reject(422, 'BAD_QUERY', problems.join(' ')); }
-    return this.#sources.contexts.page(query, viewer, { search });
+    return asViewer(viewer, () => this.#sources.contexts.page(query, viewer, { search }));
   }
 
   async query(args: QueryFnArgs, viewer: QueryViewer): Promise<QueryFnResult> {
@@ -58,8 +59,16 @@ export class HubQuery implements QueryService {
   async #values<L extends ListName>(list: L, field: string, prefix: string | undefined, limit: number, viewer: QueryViewer): Promise<FieldValueOption[]> {
     if (!isField(list, field)) { throw reject(422, 'BAD_QUERY', `${list} has no field "${field}".`); }
     const source: ListSources[L] = this.#sources[list];
-    return source.values(field, prefix, limit, viewer);
+    return asViewer(viewer, () => source.values(field, prefix, limit, viewer));
   }
+}
+
+/**
+ * A list's reads, made for the person who asked (`store/acting.ts`): a database that keeps rows apart by person
+ * (Postgres row-level security) returns only their rows, whatever the list's own filter says.
+ */
+function asViewer<T>(viewer: QueryViewer, read: () => Promise<T>): Promise<T> {
+  return actingAs({ actor: viewer.id, admin: viewer.role === 'admin' }, read);
 }
 
 /** How many values `listValues` answers when not asked. */

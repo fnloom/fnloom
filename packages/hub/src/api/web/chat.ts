@@ -17,6 +17,7 @@ import type { authPlugin } from './auth.ts';
 import { dictationOf } from '../../models/roles.ts';
 import { visibleMade } from '../../resources/context.ts';
 import type { HubReads } from '../reads.ts';
+import { readingFor } from '../../store/acting.ts';
 
 /** Whether a session lets a system's contributions in. */
 const allows = (systems: readonly SystemName[] | 'all', system: SystemName): boolean => systems === 'all' || systems.includes(system);
@@ -109,7 +110,8 @@ export function chatPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
       modelCategoryList: async () => (await allRows(hub.store.table('modelCategories'))).map(({ name, description, models }) => ({ name, description, models })),
       types: ({ data, user }) => reads.types_get(data, user),
       sessions: ({ data, user }) => reads.sessions_list(data, user),
-      session: ({ data, user }) => visibleSession(hub, data.session, user),
+      // read as the person (`store/acting.ts`): a plain read of the chat row
+      session: ({ data, user }) => readingFor(user, () => visibleSession(hub, data.session, user)),
       createSession: ({ data, user }) => person.session_create(data, user),
       updateSession: ({ data, user }) => person.session_update(data, user),
       deleteSession: ({ data, user }) => person.session_delete(data, user),

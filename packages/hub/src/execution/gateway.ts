@@ -16,6 +16,7 @@ import type { Request } from '@aeye/core';
 import { retry } from '@ayepi/core/retry';
 import { isSettled, MAIN_INSTANCE, SystemName, type ActorId, type InstanceName, type LlmForward, type LlmForwardChunk, type LlmRequest, type ModelChoice, type Priority, type RunId, type TurnId } from '@fnloom/core';
 import type { ModelSite, SiteAttribution } from '../models/index.ts';
+import { actingAsHub } from '../store/acting.ts';
 import { Channel } from './channel.ts';
 import { BudgetRefused, causeOf, fnError, LlmRateLimited, messageOf } from './errors.ts';
 import type { Listened, LlmGateway, Recorded, RunService } from './index.ts';
@@ -190,7 +191,12 @@ export class HubLlmGateway implements LlmGateway {
    * One non-chat call: paid by its run when it has one (refused when a system names a run that isn't its own, or none),
    * on the LLM queue at the run's priority (the hub's own work waits as background), with its record read back.
    */
-  async #call<T>(site: ModelSite, signal: AbortSignal, call: (ctx: HubCallContext) => Promise<T>, priority?: Priority): Promise<Recorded<T>> {
+  #call<T>(site: ModelSite, signal: AbortSignal, call: (ctx: HubCallContext) => Promise<T>, priority?: Priority): Promise<Recorded<T>> {
+    // the call's budget checks and records are the hub's, even inside a person's read (a search's query embedding)
+    return actingAsHub(() => this.#recorded(site, signal, call, priority));
+  }
+
+  async #recorded<T>(site: ModelSite, signal: AbortSignal, call: (ctx: HubCallContext) => Promise<T>, priority?: Priority): Promise<Recorded<T>> {
     const system = 'system' in site ? site.system : undefined;
     // a system's call outside any run is its own work: a run of it, charged to its budgets and recorded as its
     const work = system !== undefined && site.run === undefined ? await this.#deps.runs.systemWork(system, ('instance' in site ? site.instance : undefined) ?? MAIN_INSTANCE) : undefined;

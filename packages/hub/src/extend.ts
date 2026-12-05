@@ -66,3 +66,7 @@ export { DriverStore, storeOn } from './store/driver-store.ts';
 export { chunks, prefixRange, similarity, vectorTable } from './store/vectors.ts';
 export { queryWords } from './store/text.ts';
 export { PORT_PREFIX } from './store/ports.ts';
+// row-level security in a driver's database: who the store's reads are made for, and the access rules as SQL a
+// policy writes with the viewer read from the connection (`ViewerClaims`)
+export { acting, actingAs, actingAsHub, type ActingPerson } from './store/acting.ts';
+export { contextGroupVisible, contextVisible, ownSessionsOnly, sessionVisible, vaultEntryVisible, type Viewer, type ViewerClaims } from './store/visibility.ts';
