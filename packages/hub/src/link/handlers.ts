@@ -141,7 +141,7 @@ export class LinkHandshake {
       manifest: async ({ data, link }) => {
         if (data.name !== link.system) { throw refuse(403, 'WRONG_SYSTEM', `this link is ${link.system}, not ${data.name}`); }
         // a system of an edition this hub doesn't have (Pro, Enterprise) isn't taken in: its kinds and pages stay locked
-        if (data.capability !== undefined && this.#options.has?.(data.capability) === false) {
+        if (data.capability !== undefined && this.#options.has?.(data.capability) !== true) {
           this.#options.log.warn('link.system.locked', { system: link.system, capability: data.capability });
           throw refuse(403, 'EDITION_NEEDED', `${data.name} needs ${data.capability}, which this hub's edition doesn't include. Add the license that turns it on in Settings › License.`);
         }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HubOption } from './suggestions.ts';
-import { HttpUrl, OUTSIDE_IMAGES_DEFAULT, isHttpUrl } from './urls.ts';
+import { HttpUrl, OUTSIDE_IMAGES_DEFAULT, SecureBaseUrl, isHttpUrl } from './urls.ts';
 import { systemLinkSpec } from './link.ts';
 import { Link } from './resources.ts';
 import { ResourceSource } from './resource-forms.ts';
@@ -34,5 +34,16 @@ describe('HttpUrl (H2)', () => {
     expect(OUTSIDE_IMAGES_DEFAULT).toBe('ask');
     expect(HubOption.safeParse({ key: 'outsideImages', value: 'always', setBy: 'act_a', updatedAt: 1 }).success).toBe(true);
     expect(HubOption.safeParse({ key: 'outsideImages', value: 'sometimes', setBy: 'act_a', updatedAt: 1 }).success).toBe(false);
+  });
+});
+
+describe('SecureBaseUrl', () => {
+  it('takes https anywhere and http only on this computer', () => {
+    for (const url of ['https://git.example.com', 'https://10.0.0.5:8443/gitlab', 'http://localhost:8080', 'http://127.0.0.1', 'http://127.8.0.1:9', 'http://[::1]:3000']) {
+      expect(SecureBaseUrl.safeParse(url).success).toBe(true);
+    }
+    for (const url of ['http://git.example.com', 'http://192.168.1.5', 'http://127.example.com', 'http://localhost.evil.test', 'javascript:alert(1)', 'ftp://localhost']) {
+      expect(SecureBaseUrl.safeParse(url).success).toBe(false);
+    }
   });
 });

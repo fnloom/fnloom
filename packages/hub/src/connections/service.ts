@@ -8,7 +8,7 @@ import { reject } from '@ayepi/core';
 import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
-import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
+import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, SecureBaseUrl, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
 import { SignInProblem, type PendingSignIn, type ProviderSignIns, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
 import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
@@ -237,6 +237,8 @@ export class StoreConnectionService implements ConnectionService {
   async connectToken(asker: ActorId, system: SystemName, kind: SourceKind, token: string, baseUrl?: string): Promise<ConnectionView> {
     const connect = await this.#sourceConnect(system, kind);
     if (connect.tokenPaste !== true) { throw reject(422, 'NO_TOKEN_PASTE', `${kind} sources sign in through ${PROVIDER_LABELS[connect.provider]}'s page, not a pasted token`); }
+    // the token goes to this address: never in the clear across a network
+    if (baseUrl !== undefined && !SecureBaseUrl.safeParse(baseUrl).success) { throw reject(400, 'INSECURE_ADDRESS', 'Use an https address for the server (http only on this computer).'); }
     const signIns = this.#signIns();
     let account: string | undefined;
     try {
@@ -283,6 +285,8 @@ export class StoreConnectionService implements ConnectionService {
 
   async setSignInApp(input: SignInAppInput, by: ActorId): Promise<SignInAppView[]> {
     if (this.#deps.ownApps === undefined) { throw reject(503, 'NO_SIGN_IN_APPS', 'This hub keeps no sign-in apps.'); }
+    // the client secret and people's tokens go to this address: never in the clear across a network
+    if (input.baseUrl !== undefined && !SecureBaseUrl.safeParse(input.baseUrl).success) { throw reject(400, 'INSECURE_ADDRESS', 'Use an https address for the server (http only on this computer).'); }
     await this.#deps.ownApps.set(input.provider, input, by);
     await this.#switched(input.provider, 'its own app');
     return this.signInApps();
@@ -786,8 +790,11 @@ export class StoreConnectionService implements ConnectionService {
       return failed;
     }
     const secret = await this.#store(row, result.credentials);
+    // a self-hosted server's host, kept plain so the system's process may be let reach it (`CONNECTION_SERVERS`)
+    const provider = ProviderCredentials.safeParse(result.credentials);
+    const server = provider.success && provider.data.baseUrl !== undefined ? new URL(provider.data.baseUrl).hostname : undefined;
     const connected = await this.#table().update(row.id, {
-      status: 'connected', account: result.account, credentials: secret, problem: undefined, updatedAt: now,
+      status: 'connected', account: result.account, credentials: secret, problem: undefined, updatedAt: now, server,
       ...(result.expiresAt === undefined ? {} : { expiresAt: result.expiresAt }),
     }).catch(async (error: unknown) => {
       // the row went (a new sign-in replaced it): its secret must not outlive it

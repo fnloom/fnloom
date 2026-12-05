@@ -20,6 +20,8 @@ describe('installing a carried system', () => {
     const on = { capabilities: { has: () => true } };
     expect(await installSource(on, { carried: SystemName.parse('drive-files') })).toEqual({ path: dir });
     await expect(installSource({ capabilities: { has: () => false } }, { carried: SystemName.parse('drive-files') })).rejects.toMatchObject({ status: 403, code: 'EDITION_NEEDED' });
+    // a hub that can't say what it has: refused, never let through
+    await expect(installSource({}, { carried: SystemName.parse('drive-files') })).rejects.toMatchObject({ status: 403, code: 'EDITION_NEEDED' });
     await expect(installSource(on, { carried: SystemName.parse('nothing-here') })).rejects.toMatchObject({ status: 404, code: 'NOT_CARRIED' });
   });
 

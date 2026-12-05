@@ -177,7 +177,7 @@ export async function addSource(
   // one an extension package carries (Pro, Enterprise): only while its capability is on
   const carried = extensionSystems.get(system);
   if (carried === undefined) throw reject(404, 'NOT_BUNDLED', `${system} is not a bundled system, and no instance of it is installed here`);
-  if (carried.capability !== undefined && hub.capabilities?.has(carried.capability) === false) {
+  if (carried.capability !== undefined && hub.capabilities?.has(carried.capability) !== true) {
     throw reject(403, 'EDITION_NEEDED', `${system} needs ${carried.capability}, which this hub's edition doesn't include. Add the license that turns it on in Settings › License.`);
   }
   return { path: carried.dir };
@@ -192,7 +192,7 @@ export async function installSource(hub: { readonly capabilities?: Pick<Capabili
   if ('carried' in source) {
     const carried = extensionSystems.get(source.carried);
     if (carried === undefined) throw reject(404, 'NOT_CARRIED', `no installed extension package carries ${source.carried}`);
-    if (carried.capability !== undefined && hub.capabilities?.has(carried.capability) === false) {
+    if (carried.capability !== undefined && hub.capabilities?.has(carried.capability) !== true) {
       throw reject(403, 'EDITION_NEEDED', `${source.carried} needs ${carried.capability}, which this hub's edition doesn't include. Add the license that turns it on in Settings › License.`);
     }
     return { path: carried.dir };
