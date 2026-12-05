@@ -2,7 +2,7 @@
  * Rolling updates through the product (`npm run test:updates`): a hub run by the launcher (`fnloom start`'s front door
  * and hub processes) updates to the next version beside itself, with no stop, while people use it. The runtimes run
  * this checkout's hub under other version numbers with a model that needs no network (`handover-hub.ts`), so this
- * proves the handover's mechanics, not a real older release. Ports 4941–4942, a temporary data folder.
+ * proves the handover's mechanics, not a real older release. Ports 4941–4942 (or `FNLOOM_TEST_PORT_BASE` + 9 and 10), a temporary data folder.
  *
  * While it updates to B: a window watches a chat whose agent waits on a slow fn call, a long hub run goes on, a
  * scheduled job fires every 2 seconds and a system (input) is connected. The test proves: the port answered all along;
@@ -30,9 +30,10 @@ import { buildUpdater } from '../../scripts/release/updater.ts';
 import { clientInfo, finished as runFinished, SessionWatch, textOf } from '../../scripts/session.ts';
 import { fsConfig, startStack, type Stack } from '../../scripts/stack.ts';
 import { packTarGz } from '../../packages/hub/src/updates/tar.ts';
+import { testPort } from './ports.ts';
 
-const FEED_PORT = 4941;
-const HUB_PORT = 4942;
+const FEED_PORT = testPort(4941, 9);
+const HUB_PORT = testPort(4942, 10);
 const ADMIN = { email: 'handover@example.com', password: 'handover-password' };
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const TSX = join(REPO, 'node_modules', 'tsx', 'dist', 'cli.mjs');
