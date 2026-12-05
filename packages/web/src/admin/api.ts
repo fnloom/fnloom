@@ -128,15 +128,6 @@ export function adminApi(hub: Hub) {
     setAutoClassifier: hub.caller('setAutoClassifier'),
     zdr: hub.caller('zdr', { dedupe: true }),
     setZdr: hub.caller('setZdr'),
-    // the hub's workers: the switch, the pool, the queue and the event loop
-    workers: hub.caller('workers', { lastOnly: true }),
-    setWorkers: hub.caller('setWorkers'),
-    pauseWorkerPool: hub.caller('pauseWorkerPool'),
-    retryWorkerTask: hub.caller('retryWorkerTask'),
-    dropWorkerTask: hub.caller('dropWorkerTask'),
-    addWorkerToken: hub.caller('addWorkerToken'),
-    revokeWorkerToken: hub.caller('revokeWorkerToken'),
-    removeRemoteWorker: hub.caller('removeRemoteWorker'),
     // where the index embeds pictures: off, the text model's space, or a model of their own
     imageEmbedding: hub.caller('imageEmbedding', { dedupe: true }),
     setImageEmbedding: hub.caller('setImageEmbedding'),
@@ -152,8 +143,25 @@ export function adminApi(hub: Hub) {
   };
 }
 
+/**
+ * Admin › Workers' callers: the switch, the pools, dead letters, join tokens and the event loop (apart from
+ * `adminApi`, whose type is already as large as the compiler writes out).
+ */
+export function workersApi(hub: Hub) {
+  return {
+    workers: hub.caller('workers', { lastOnly: true }),
+    setWorkers: hub.caller('setWorkers'),
+    pauseWorkerPool: hub.caller('pauseWorkerPool'),
+    retryWorkerTask: hub.caller('retryWorkerTask'),
+    dropWorkerTask: hub.caller('dropWorkerTask'),
+    addWorkerToken: hub.caller('addWorkerToken'),
+    revokeWorkerToken: hub.caller('revokeWorkerToken'),
+    removeRemoteWorker: hub.caller('removeRemoteWorker'),
+  };
+}
+
 /** The admin callers. */
-export type AdminApi = ReturnType<typeof adminApi>;
+export type AdminApi = ReturnType<typeof adminApi> & ReturnType<typeof workersApi>;
 
 /** Listen to one installed system's new output lines; returns the function that stops listening. */
 export type SystemLogEvents = (system: SystemName, listener: (line: OutputLine) => void) => () => void;

@@ -6719,7 +6719,132 @@ export const manifest = {
       "p": [],
       "q": [],
       "b": [
-        "enabled"
+        "enabled",
+        "paused"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "pauseWorkerPool": {
+      "method": "POST",
+      "path": "/pauseWorkerPool",
+      "ws": "pauseWorkerPool",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "pool",
+        "paused"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "retryWorkerTask": {
+      "method": "POST",
+      "path": "/retryWorkerTask",
+      "ws": "retryWorkerTask",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "id"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "dropWorkerTask": {
+      "method": "POST",
+      "path": "/dropWorkerTask",
+      "ws": "dropWorkerTask",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "id"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "addWorkerToken": {
+      "method": "POST",
+      "path": "/addWorkerToken",
+      "ws": "addWorkerToken",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "name",
+        "pool",
+        "labels",
+        "reusable"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "revokeWorkerToken": {
+      "method": "POST",
+      "path": "/revokeWorkerToken",
+      "ws": "revokeWorkerToken",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "id"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "removeRemoteWorker": {
+      "method": "POST",
+      "path": "/removeRemoteWorker",
+      "ws": "removeRemoteWorker",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "id"
       ],
       "f": [],
       "hasBody": true,

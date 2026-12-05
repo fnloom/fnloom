@@ -9428,6 +9428,11 @@ const SYSTEM_ENV = {
    * Postgres or SQL Server: a store that opens there loads them from it when the system has none of its own.
    */
   storeDrivers: 'FNLOOM_STORE_DRIVERS',
+  /**
+   * `worker`: this process is a worker replica of the system, an extra copy the hub sends only the fns its contract
+   * routes to replicas (`routing: { to: 'replicas' }`). Give each replica its own `FNLOOM_INSTANCE`.
+   */
+  role: 'FNLOOM_SYSTEM_ROLE',
 } as const;
 ```
 
@@ -14623,6 +14628,7 @@ Every command, read from the CLI itself:
 | Command | What it does |
 |---|---|
 | `harness start [--port <n>] [--data <dir>] [--root <dir>] [--systems <list>]` | Start the hub and the default systems here (data in ~/.fnloom), printing where to open it and how to sign in. |
+| `harness worker (--local [--data <dir>] [--port <n>] \| --hub <url> [--join <token>] [--pool <name>] [--labels <a,b>] [--home <dir>] [--ca <file>] [--health-port <n>]) [--slots <n>] [--id <name>]` | Run a worker here that does a hub's heavy work: --local for the hub on this machine, or --hub <url> --join <token> for one elsewhere. |
 | `harness system available` | List the premade systems this copy of fnloom carries, which ones start runs, and how to install the others. |
 | `harness system new <name> [--dir <parent folder>] [--from <template folder>] [--instances one\|many]` | Make a system folder from the template, with its name filled in. |
 | `harness system build [dir] [--skip-typecheck] [--hub <url>] [--token <token>]` | Typecheck a system, check its name and context, and bundle its server and client into dist/. |
@@ -22491,6 +22497,8 @@ type PreviewAnswer = {
         instance: InstanceName;
       } | {
         to: "any";
+      } | {
+        to: "replicas";
       } | undefined;
       connectKey?: ConnectKey | {
         arg: string;
@@ -22895,6 +22903,7 @@ type Hello = {
     id: string;
     secret: string;
   } | undefined;
+  role?: "worker" | undefined;
 };
 ```
 
@@ -23677,6 +23686,8 @@ type FnDecl = {
     instance: InstanceName;
   } | {
     to: "any";
+  } | {
+    to: "replicas";
   } | undefined;
   connectKey?: ConnectKey | {
     arg: string;
@@ -23791,6 +23802,8 @@ type FnRouting = {
   instance: InstanceName;
 } | {
   to: "any";
+} | {
+  to: "replicas";
 };
 ```
 
@@ -24173,6 +24186,8 @@ type Manifest = {
       instance: InstanceName;
     } | {
       to: "any";
+    } | {
+      to: "replicas";
     } | undefined;
     connectKey?: ConnectKey | {
       arg: string;
@@ -24680,6 +24695,8 @@ type ManifestPatch = {
         instance: InstanceName;
       } | {
         to: "any";
+      } | {
+        to: "replicas";
       } | undefined;
       connectKey?: ConnectKey | {
         arg: string;
@@ -26474,6 +26491,8 @@ type FnRecord = {
       instance: InstanceName;
     } | {
       to: "any";
+    } | {
+      to: "replicas";
     } | undefined;
     connectKey?: ConnectKey | {
       arg: string;

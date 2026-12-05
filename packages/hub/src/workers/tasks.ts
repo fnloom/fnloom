@@ -203,7 +203,7 @@ const sectionTask: WorkerTaskDef = {
       text: new TextDecoder().decode(text), stat: parsed.stat, ...(parsed.form === undefined ? {} : { form: parsed.form }),
       ...(version === undefined ? {} : { version: ConvertedVersion.parse(JSON.parse(new TextDecoder().decode(version))) }),
     });
-    return Promise.resolve({ output: { sections }, blobs: [] });
+    return Promise.resolve({ output: { sections } as unknown as Json, blobs: [] });
   },
 };
 

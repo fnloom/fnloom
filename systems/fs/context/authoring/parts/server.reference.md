@@ -7,7 +7,7 @@ summary: "Signatures and options for the server: serve and the implementation."
 question: "What are the exact signatures and options in the API of the server: serve and the implementation?"
 when: "When writing code for the server: serve and the implementation and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-11-30"
+lastModified: "2026-12-05"
 parent: "fs/authoring.server"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -331,6 +331,11 @@ const SYSTEM_ENV = {
    * Postgres or SQL Server: a store that opens there loads them from it when the system has none of its own.
    */
   storeDrivers: 'FNLOOM_STORE_DRIVERS',
+  /**
+   * `worker`: this process is a worker replica of the system, an extra copy the hub sends only the fns its contract
+   * routes to replicas (`routing: { to: 'replicas' }`). Give each replica its own `FNLOOM_INSTANCE`.
+   */
+  role: 'FNLOOM_SYSTEM_ROLE',
 } as const;
 ```
 

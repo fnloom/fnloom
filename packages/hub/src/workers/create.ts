@@ -89,12 +89,12 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
     if (Date.now() - fromDir.at > TOKEN_DIR_EVERY) fromDir = { at: Date.now(), tokens: readPoolTokenDir(dir) };
     return [...fromSetting, ...fromDir.tokens];
   };
-  const remote = new RemoteWorkers({
+  const remote: RemoteWorkers = new RemoteWorkers({
     store: hub.store, clock: () => hub.clock(), log, poolTokens, hubUrl: settings.hubEnv.FNLOOM_URL,
-    broker: () => broker,
+    broker: (): WorkerBroker | undefined => broker,
   });
   let tasks: HubTasks | undefined;
-  const broker = tuning.FNLOOM_WORKERS === 'off' ? undefined : new WorkerBroker({
+  const broker: WorkerBroker | undefined = tuning.FNLOOM_WORKERS === 'off' ? undefined : new WorkerBroker({
     log, clock: () => hub.clock(), token: ensureWorkerToken(data), version: HUB_INFO.version, grace: tuning.FNLOOM_WORKER_CANCEL_GRACE,
     leases: () => leases, load: (hash) => contentBytes(hub.api.content, hash), contentDir,
     remote: tuning.FNLOOM_WORKERS_REMOTE === 'on' ? remote : undefined, reconnectGrace: tuning.FNLOOM_WORKER_RECONNECT_GRACE,

@@ -102,8 +102,8 @@ async function hub(options: {
   const content = options.content ?? memoryContent();
   const leases = new LeaseTokens(Buffer.from(SECRET).toString('base64url'));
   let tasks: HubTasks | undefined;
-  const remote = new RemoteWorkers({ store: memoryOptions(), clock: Date.now, log, poolTokens: options.poolTokens ?? [], hubUrl: 'http://127.0.0.1', broker: () => broker });
-  const broker = new WorkerBroker({
+  const remote: RemoteWorkers = new RemoteWorkers({ store: memoryOptions(), clock: Date.now, log, poolTokens: options.poolTokens ?? [], hubUrl: 'http://127.0.0.1', broker: (): WorkerBroker => broker });
+  const broker: WorkerBroker = new WorkerBroker({
     log, clock: Date.now, token: ensureWorkerToken(data), version: TASK_VERSION, grace: options.grace ?? 300, kill: () => undefined,
     leases: () => leases, load: (hash) => content.bytes(hash), contentDir: options.contentDir, remote, reconnectGrace: options.tuning?.FNLOOM_WORKER_RECONNECT_GRACE ?? 2_000, startupWait: options.startupWait ?? 0,
     onOrphan: (item, result) => tasks?.keepOrphan(item, result) ?? Promise.resolve(false),
@@ -466,8 +466,7 @@ describe('the pools\' depth for an autoscaler', () => {
 
   it('take pool tokens from a folder of one file per pool (a mounted Secret), passing over what isn’t one', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fnloom-pool-tokens-'));
-    writeFileSync(join(dir, 'cpu'), 'a-cpu-pool-token-long-enough-0123456789
-');
+    writeFileSync(join(dir, 'cpu'), 'a-cpu-pool-token-long-enough-0123456789\n');
     writeFileSync(join(dir, 'gpu'), 'short');
     writeFileSync(join(dir, 'Not A Pool'), 'a-token-long-enough-but-badly-named-0123');
     expect(readPoolTokenDir(dir)).toEqual([{ pool: 'cpu', hash: tokenHash('a-cpu-pool-token-long-enough-0123456789') }]);

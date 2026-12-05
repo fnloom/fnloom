@@ -7,7 +7,7 @@ summary: "Core types: Manifest."
 question: "What fields does the core type Manifest have?"
 when: "When code uses the core type Manifest."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-05"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifestpatch"
 suggest: "none"
@@ -185,6 +185,8 @@ type Manifest = {
       instance: InstanceName;
     } | {
       to: "any";
+    } | {
+      to: "replicas";
     } | undefined;
     connectKey?: ConnectKey | {
       arg: string;

@@ -677,7 +677,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-319 endpoints and 3 event channels; 123 endpoints are for admins only, and 130 are also hub fns.
+325 endpoints and 3 event channels; 129 endpoints are for admins only, and 130 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1246,7 +1246,13 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
 | `workers` | POST | signed in, admin | `{}` | `WorkersView` |  | The Workers page: the switch, the connected workers, the queue and the event loop's numbers. |
-| `setWorkers` | POST | signed in, admin | `WorkersSetting` | `WorkersView` |  | Turn handing heavy work to workers on or off; off, the hub does it itself, as before. |
+| `setWorkers` | POST | signed in, admin | `WorkersSetting` | `WorkersView` |  | Turn handing heavy work to workers on or off; off, the hub does it itself, as before, and the local workers end. |
+| `pauseWorkerPool` | POST | signed in, admin | `{ pool: WorkerPoolName, paused: boolean }` | `WorkersView` |  | Pause a pool (its queued tasks wait; a person waiting has theirs done in the hub) or let it run again. |
+| `retryWorkerTask` | POST | signed in, admin | `{ id: string }` | `WorkersView` |  | Try a dead letter again (queued afresh), or drop it. |
+| `dropWorkerTask` | POST | signed in, admin | `{ id: string }` | `WorkersView` |  |  |
+| `addWorkerToken` | POST | signed in, admin | `WorkerTokenInput` | `WorkerTokenMade` |  | Make a join token for remote workers: the token is in the answer, once. |
+| `revokeWorkerToken` | POST | signed in, admin | `{ id: WorkerTokenId }` | `WorkersView` |  | Revoke a join token: no new worker joins with it, and workers connected with a reusable one are let go. |
+| `removeRemoteWorker` | POST | signed in, admin | `{ id: RemoteWorkerId }` | `WorkersView` |  | Remove a remote worker that joined: its key is no longer let in, and its connection is closed. |
 
 ### `hubLicense`
 

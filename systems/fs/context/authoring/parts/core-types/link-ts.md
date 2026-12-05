@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/link.ts."
 question: "Which core types does packages/core/src/link.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/link.ts."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-05"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.llm-fns-ts"
 suggest: "none"
@@ -70,6 +70,7 @@ type Hello = {
     id: string;
     secret: string;
   } | undefined;
+  role?: "worker" | undefined;
 };
 ```
 

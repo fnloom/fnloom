@@ -7,7 +7,7 @@ summary: "Core types: PreviewAnswer."
 question: "What fields does the core type PreviewAnswer have?"
 when: "When code uses the core type PreviewAnswer."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-05"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.link-ts"
 suggest: "none"
@@ -356,6 +356,8 @@ type PreviewAnswer = {
         instance: InstanceName;
       } | {
         to: "any";
+      } | {
+        to: "replicas";
       } | undefined;
       connectKey?: ConnectKey | {
         arg: string;

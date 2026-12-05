@@ -1,6 +1,6 @@
 /** Every caller the app uses, grouped by area, made once from the one client. */
 import type { ActorId } from '@fnloom/core';
-import { adminApi, systemLogEvents, type AdminApi, type SystemLogEvents } from '../admin/api.ts';
+import { adminApi, systemLogEvents, workersApi, type AdminApi, type SystemLogEvents } from '../admin/api.ts';
 import { chatApi, sessionEvents, type ChatApi, type SessionEvents } from '../chat/api.ts';
 import { authApi, type AuthApi } from './auth.ts';
 import { identityApi, type IdentityApi } from './identity.ts';
@@ -75,7 +75,7 @@ export function createApi(hub: Hub, me: () => ActorId | undefined): Api {
     userEvents: events,
     chat: chatApi(hub),
     sessionEvents: sessionEvents(hub),
-    admin: adminApi(hub),
+    admin: { ...adminApi(hub), ...workersApi(hub) },
     systemLogs: systemLogEvents(hub),
     resources: resourcesApi(hub),
     resourceEvents: resourceEvents(events),
