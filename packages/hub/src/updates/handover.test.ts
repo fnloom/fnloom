@@ -11,7 +11,7 @@ const stops: Array<() => void> = [];
 afterEach(() => { for (const stop of stops.splice(0)) stop(); });
 
 /** A handover beside another hub, with a key/value store and a supervisor whose first start of `shop` fails. */
-function rig(failures: number) {
+function rig(failures: number, slow = 0) {
   const kv = new Map<string, string>();
   const started: string[] = [];
   let left = failures;
@@ -24,7 +24,7 @@ function rig(failures: number) {
       start: (name) => {
         if (left > 0) { left -= 1; return Promise.reject(new Error('port in use')); }
         started.push(name);
-        return Promise.resolve();
+        return new Promise<void>((resolve) => { setTimeout(resolve, slow); });
       },
       stop: () => Promise.resolve(),
     },
@@ -65,5 +65,22 @@ describe('the systems in a handover', () => {
     await handover.startSystems();
     await settle(200);
     expect(started).toEqual(['shop']);
+  });
+
+  it('never starts a system twice while its start is still under way', async () => {
+    const { handover, started } = rig(0, 150);
+    await handover.startSystems();
+    // released once the rounds are going: a start takes longer than a round
+    await handover.release('shop', 'default');
+    await settle(400);
+    expect(started).toEqual(['shop']);
+  });
+
+  it('leaves a system that keeps failing stopped after a few tries', async () => {
+    const { handover, started, others } = rig(100);
+    others.splice(0);
+    await handover.startSystems();
+    await settle(400);
+    expect(started).toEqual([]);
   });
 });

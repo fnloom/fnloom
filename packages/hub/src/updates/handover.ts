@@ -22,6 +22,9 @@ import type { HubKeyValue, HubPubSub } from '../store/index.ts';
 export const HANDOVER_KIND = 'fnloom.handover';
 const Handed = z.object({ kind: z.literal(HANDOVER_KIND), from: z.string(), run: RunId, to: z.string() });
 
+/** How many times a system's start is tried before it is left stopped. */
+const START_TRIES = 5;
+
 /** How long a released system's word lasts (the drain's hard limit and then some). */
 const RELEASED_TTL = 3 * 3_600_000;
 
@@ -50,8 +53,10 @@ export class Handover {
   #unsubscribe: (() => void) | undefined;
   #systemsTimer: NodeJS.Timeout | undefined;
   readonly #started = new Set<string>();
-  /** Systems whose start failed (said once each; tried again each round). */
-  readonly #failed = new Set<string>();
+  /** Systems being started now (a round never starts one twice). */
+  readonly #starting = new Set<string>();
+  /** Systems whose start failed, and how many times (said once each; tried again each round, up to `START_TRIES`). */
+  readonly #failed = new Map<string, number>();
   #othersBefore = 0;
 
   constructor(options: HandoverOptions) {
@@ -123,7 +128,8 @@ export class Handover {
   /**
    * One round of starting; true once every system was started (no other hub runs). A system is marked started, and the
    * old hub's word that it released it taken off, only once it did start: one that fails keeps the word and is tried
-   * again next round, so it is never lost between the two hubs.
+   * again next round (up to `START_TRIES` times), so it is never lost between the two hubs. A start still under way
+   * (a round runs every second, a start can take longer) is never begun twice.
    */
   async #startOnce(): Promise<boolean> {
     const alone = (await this.#o.others()).length === 0;
@@ -131,13 +137,20 @@ export class Handover {
     for (const one of await this.#o.supervisor.list()) {
       const label = `${one.name}@${one.instance}`;
       if (!one.autoStart || one.status === 'disabled' || this.#started.has(label)) continue;
+      if (this.#starting.has(label)) { all = false; continue; }
       if (!alone && await this.#o.kv.get(releasedKey(one.name, one.instance)) === undefined) continue;
+      this.#starting.add(label);
       try {
         await this.#o.supervisor.start(one.name, one.instance);
       } catch (error) {
-        all = false;
-        if (!this.#failed.has(label)) { this.#failed.add(label); this.#o.log.warn('handover.system.start.failed', { system: one.name, instance: one.instance }, error); }
+        const tries = (this.#failed.get(label) ?? 0) + 1;
+        this.#failed.set(label, tries);
+        if (tries === 1) this.#o.log.warn('handover.system.start.failed', { system: one.name, instance: one.instance }, error);
+        // given up on after a few tries: it stays stopped (as a failed start always did), and the rest go on
+        if (tries >= START_TRIES) this.#started.add(label); else all = false;
         continue;
+      } finally {
+        this.#starting.delete(label);
       }
       this.#started.add(label);
       this.#failed.delete(label);
