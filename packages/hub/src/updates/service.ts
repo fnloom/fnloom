@@ -766,8 +766,8 @@ export class UpdateService {
     const decision: AutoDecision = autoDecision({
       now, settings, found: found.view, report: this.#report, idle: usage.idle, active: usage.active, canInstall: this.canRestart(),
       blockingBefore: found.view.actions.filter((a) => a.when === 'before' && a.blocking).length,
-      // installing without a stop needs the launcher's handover; until it offers one, every install is a short stop
-      rolling: false,
+      // installing without a stop needs the launcher's handover (its instances say their role); else a short stop
+      rolling: found.view.rolling && await this.#launcherHandsOver(),
       ...(policy === undefined ? {} : {
         policy: {
           allows: askPolicy(policy, (p) => p.allows(found.view.version, now), { ok: false as const, why: 'your organization\'s update policy couldn\'t be read' }, warn) ?? { ok: true as const },
@@ -790,6 +790,17 @@ export class UpdateService {
       for (const user of await this.#admins()) {
         await this.#o.notify({ user, reason: 'update', title: `fnloom ${found.view.version} is waiting for you`, body: decision.why, link: { updates: 'settings' }, key: 'update:available' }).catch(() => undefined);
       }
+    }
+  }
+
+/** Whether the launcher can start a new version beside this one (phase 2's front door: its instances carry a role). */
+  async #launcherHandsOver(): Promise<boolean> {
+    if (this.#o.settings.launcher === '') return false;
+    try {
+      const answer = await callControl(this.#o.settings.launcher, { id: 'instances', token: this.#hubToken('upd_auto', ['read']), command: 'launcher.instances', args: {} }, 10_000);
+      return Array.isArray(answer) && answer.some((one) => typeof one === 'object' && one !== null && !Array.isArray(one) && typeof one['role'] === 'string');
+    } catch {
+      return false;
     }
   }
 
