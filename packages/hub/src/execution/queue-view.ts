@@ -13,7 +13,7 @@
 import type { Queue, QueueListOptions } from '@ayepi/work';
 import { ActorId, RunId, SessionId } from '@fnloom/core';
 import type { ExecutionQueues } from './queues.ts';
-import { readTag, tag, TYPE_TAG } from './queue-tags.ts';
+import { MODEL_TAG, readTag, tag, TYPE_TAG } from './queue-tags.ts';
 
 /** This hub, for telling its leased items from other hubs'. */
 export interface QueueViewHost {
@@ -132,6 +132,15 @@ export class QueueView {
   /** Items per work type: `{ run: 3, llm: 1 }`. */
   async byType(): Promise<Record<string, number>> {
     return byId(await this.#countBy(TYPE_TAG), TYPE_TAG);
+  }
+
+  /**
+   * Model calls per model id (`{ 'qwen3:8b': 3 }`), queued or running, on every hub on the queue: an agent run's model
+   * calls carry the model they go to (`model:` tags). Calls queued before the tag, or with automatic selection, aren't
+   * counted.
+   */
+  async byModel(): Promise<Record<string, number>> {
+    return byId(await this.#countBy(MODEL_TAG), MODEL_TAG);
   }
 
   /** Items per chat. */

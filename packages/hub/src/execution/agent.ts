@@ -40,7 +40,7 @@ import { AGENT_KIND, type AgentKind, type AgentLoop, type RunInput } from './ind
 import type { ModelResolver } from './models.ts';
 import type { ControlAnswer, Conversation, ExecutionDeps, ExecutionJob, LlmEngine, RunExecutor } from './ports.ts';
 import { transientDelay, type ExecutionQueues } from './queues.ts';
-import { runTags } from './queue-tags.ts';
+import { runTags, tag } from './queue-tags.ts';
 import { DECLINED_CODE, isSubagentAgent, PROPOSED_KEY, selfCallsOf, settledOf, type HubRunService } from './runs.ts';
 import { LlmCallScope, type HubCallContext, type HubCallMetadata } from './scope.ts';
 import { stepWaits } from './claims.ts';
@@ -331,7 +331,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   async execute(job: ExecutionJob): Promise<'detached'> {
     const state = stateOf(job.run);
     if (state.pending.length === 0) {
-      this.#queue(job.run, state.iteration);
+      this.#queue(job.run, state.iteration, await this.#modelOf(job.run));
     } else {
       const waiting = await this.#deps.store.table('runs').update(job.run.id, { status: 'waiting', ...(this.#deps.host === undefined ? {} : { host: this.#deps.host.boot }) });
       void this.#await(waiting, state);
@@ -700,7 +700,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
         await conversation.append([{ role: 'user', content: `Your answer does not fit the result type. Fix these and answer again:\n${misfit.map((line) => `- ${line}`).join('\n')}` }]);
         const next: AgentState = { ...state, iteration: state.iteration + 1, refusals: (state.refusals ?? 0) + 1, ...this.#saved(conversation) };
         await store.table('runs').update(run.id, { resume: Json.parse(next) });
-        this.#queue(run, next.iteration);
+        this.#queue(run, next.iteration, model);
         return 'waiting-for-tools';
       }
       const failed = fnError('retry', `${run.fn}'s answer did not fit its result type after ${String((state.refusals ?? 0) + 1)} tries: ${misfit.join(' ')}`, OUTPUT_INVALID);
@@ -713,7 +713,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       await conversation.append([{ role: 'user', content: `Your answer was not accepted: ${refused.reason}` }]);
       const next: AgentState = { ...state, iteration: state.iteration + 1, refusals: (state.refusals ?? 0) + 1, ...this.#saved(conversation) };
       await store.table('runs').update(run.id, { resume: Json.parse(next) });
-      this.#queue(run, next.iteration);
+      this.#queue(run, next.iteration, model);
       return 'waiting-for-tools';
     }
     if (refused !== undefined) {
@@ -1001,14 +1001,35 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       }
     }
     const current = await runs.get(run.id);
-    if (current?.status === 'waiting' && stateOf(current).iteration === state.iteration) this.#queue(current, state.iteration);
+    if (current?.status === 'waiting' && stateOf(current).iteration === state.iteration) this.#queue(current, state.iteration, await this.#modelOf(current));
   }
 
-  #queue(run: Run, iteration: number): void {
+  /**
+   * Queue a run's next model call, tagged with the model it goes to (`model:<id>`, when one is named rather than picked
+   * by weights), so model calls are counted per model across hubs (`QueueView.byModel`).
+   */
+  #queue(run: Run, iteration: number, model?: string): void {
     if (this.#stopping.has(run.id)) return;
     this.#jobs.set(run.id, this.#deps.queues.enqueueLlm({
       run: run.id, turn: run.turn, iteration, priority: run.priority, ...(run.session === undefined ? {} : { session: run.session }),
-    }, { tags: runTags(run) }));
+    }, { tags: [...runTags(run), ...(model === undefined || model === AUTO_MODEL ? [] : [tag.model(model)])] }));
+  }
+
+  /**
+   * The model a run's next model call goes to, as its iteration resolves it (the chat's own choice, else its agent fn's,
+   * else the person's default or the chat role); undefined when it can't be told now (the call still runs untagged).
+   */
+  async #modelOf(run: Run): Promise<string | undefined> {
+    try {
+      const fn = await this.#deps.catalog.fn(run.fn);
+      if (fn === undefined) return undefined;
+      const payload = parseValue(LlmPayloadType, fn.decl.payload);
+      const session = await this.#session(run);
+      const turn = await this.#deps.store.table('turns').get(run.turn);
+      return (await this.#deps.models.resolve(session?.model ?? ModelChoice.optional().parse(payload.model), turn?.user.id)).model;
+    } catch {
+      return undefined;
+    }
   }
 
   /**

@@ -26,6 +26,7 @@ import type {
 import type { AgentLoop, Ledger, LimitResolver, LlmGateway, PolicyEngine, ProviderService, RunService } from '../execution/index.ts';
 import type { HubCompactor } from '../execution/compaction.ts';
 import type { Intake, RunHosts } from '../execution/ports.ts';
+import type { ModelPoolService } from '../models/pools.ts';
 import type { Embedders, Indexer, Search, Suggester } from '../index/index.ts';
 import type { ImageEmbeddingSettings } from '../index/image-setting.ts';
 import type { EmbedderSettings } from '../index/embedder-setting.ts';
@@ -103,6 +104,8 @@ export interface HubServices {
     readonly compaction: HubCompactor;
     /** Holding and resuming the run and model-call queues (several hubs on one queue). */
     readonly intake: Intake;
+    /** The model pools (instances of one model sharing its calls) and the model-call queue's depth per model. */
+    readonly pools: ModelPoolService;
   };
   readonly chat: {
     readonly sessions: SessionService; readonly turns: TurnService; readonly reply: ReplyRule; readonly enrich: MessageEnricher;
