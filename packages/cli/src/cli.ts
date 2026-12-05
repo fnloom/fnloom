@@ -35,7 +35,7 @@ export function usageOf(definition: Pick<CliCommand, 'path' | 'usage'>): string 
 export function helpText(): string {
   const width = Math.max(...COMMANDS.map((c) => usageOf(c).length));
   return [
-    `${CLI_NAME}: run the harness here (${CLI_NAME} start), and make, build, test, pack and install its systems.`,
+    `${CLI_NAME}: run fnloom here (${CLI_NAME} start), and make, build, test, pack and install its systems.`,
     '',
     ...COMMANDS.map((c) => `  ${usageOf(c).padEnd(width)}  ${c.summary}`),
     '',
