@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { checkFeed } from './feed.ts';
 import { signatureProblem, signedByAny, trustedKeys, type TrustedKey } from './keys.ts';
 import { damage, isVerified, readCurrent, runtimeLaunch, stageRuntime, writeCurrent } from './stage.ts';
-import { packTarGz, unpackTarGz } from './tar.ts';
+import { packTarGz, unpackTarGz, unpackTarGzFile } from './tar.ts';
 import { loadControlKey, loadControlPublicKey, mintToken, verifyToken } from './tokens.ts';
 import { callControl, controlAddress, ControlError, serveControl } from './wire.ts';
 
@@ -71,6 +71,32 @@ describe('tar', () => {
     };
     expect(() => unpackTarGz(gzipSync(header('../evil.txt', '0')), temp('tar-bad'))).toThrow('outside');
     expect(() => unpackTarGz(gzipSync(header('link', '2')), temp('tar-link'))).toThrow('not allowed');
+  });
+
+  it('unpacks a file as a stream, by the same rules', async () => {
+    const src = temp('tar-stream-src');
+    const long = 'b'.repeat(70);
+    mkdirSync(join(src, long, long), { recursive: true });
+    writeFileSync(join(src, long, long, 'file.txt'), 'deep');
+    writeFileSync(join(src, 'big.bin'), Buffer.alloc(3 * 1024 * 1024, 7));
+    writeFileSync(join(src, 'empty.txt'), '');
+    const archive = join(temp('tar-stream-file'), 'a.tar.gz');
+    writeFileSync(archive, packTarGz(src));
+    const out = temp('tar-stream-out');
+    expect(await unpackTarGzFile(archive, out)).toBe(3);
+    expect(readFileSync(join(out, long, long, 'file.txt'), 'utf8')).toBe('deep');
+    expect(readFileSync(join(out, 'big.bin')).length).toBe(3 * 1024 * 1024);
+    const evil = join(temp('tar-stream-evil'), 'e.tar.gz');
+    const block = Buffer.alloc(512);
+    block.write('../evil.txt', 0);
+    block.write('0000644\0', 100);
+    block.write('00000000000\0', 124);
+    block.write('0', 156);
+    writeFileSync(evil, gzipSync(Buffer.concat([block, Buffer.alloc(1024)])));
+    await expect(unpackTarGzFile(evil, temp('tar-stream-bad'))).rejects.toThrow('outside');
+    const bomb = join(temp('tar-stream-bomb'), 'b.tar.gz');
+    writeFileSync(bomb, gzipSync(Buffer.alloc(8 * 1024 * 1024)));
+    await expect(unpackTarGzFile(bomb, temp('tar-stream-bomb-out'), 1024 * 1024)).rejects.toThrow(/unpacks to more than 1 MB/);
   });
 
   it('refuses an archive that unpacks to more than its limit', () => {

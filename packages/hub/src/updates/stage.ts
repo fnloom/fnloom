@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { artifactFileName, CurrentRuntime, RuntimeDescriptor, type ReleaseArtifact } from '@fnloom/core';
 import { z } from 'zod';
 import type { Fetcher } from './feed.ts';
-import { unpackTarGz } from './tar.ts';
+import { unpackTarGzFile } from './tar.ts';
 
 /** The runtimes folder. */
 export function runtimesDir(data: string): string {
@@ -242,11 +242,12 @@ export async function stageRuntime(options: {
   const final = join(dir, options.version);
   if (existsSync(final) && isVerified(final, options.manifestSha256)) return final;
   const download = join(options.data, 'updates', 'downloads', artifactFileName(options.artifact));
-  const bytes = await downloadVerified(options.artifact, download, { version: options.hubVersion, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) });
+  await downloadVerified(options.artifact, download, { version: options.hubVersion, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) });
   const staging = join(dir, `${options.version}.staging`);
   removeRuntime(staging);
   try {
-    unpackTarGz(bytes, staging);
+    // streamed, so the hub keeps answering while a large runtime unpacks
+    await unpackTarGzFile(download, staging);
     const descriptor = readDescriptor(staging);
     if (descriptor.version !== options.version) throw new Error(`the bundle is for ${descriptor.version}, not ${options.version}`);
     removeRuntime(final);
