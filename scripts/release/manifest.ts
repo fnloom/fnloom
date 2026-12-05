@@ -125,9 +125,9 @@ export function bundledNode(): string {
  * `runtime-bundle.mjs`), as artifacts `runtime-<platform>-<arch>` downloaded from the release (`base`). A bundle of
  * another version is an error: it would install the wrong hub.
  */
-export function runtimeArtifacts(dir: string, version: string, base: string, node: string = bundledNode()): ReleaseArtifact[] {
+export function runtimeArtifacts(dir: string, version: string, base: string, node: string = bundledNode()): Array<ReleaseArtifact & { url: string }> {
   if (!existsSync(dir)) return [];
-  const found: ReleaseArtifact[] = [];
+  const found: Array<ReleaseArtifact & { url: string }> = [];
   for (const name of readdirSync(dir).sort()) {
     const match = /^fnloom-runtime-(.+)-(win32|darwin|linux)-(x64|arm64)\.tar\.gz$/.exec(name);
     if (match === null) continue;
