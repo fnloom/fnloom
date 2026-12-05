@@ -196,8 +196,9 @@ and the desktop app, on a personal hub too.
 ## The points
 
 Each point lives beside the code it extends. Factories that take an `ExtensionContext` get `{ hub, capabilities,
-settings, log }`: `hub` is every service, read inside methods (modules are built on first use), and `settings` are
-the extension's own, parsed, by slice name.
+settings, log, enteredLicense, licenseRevoked }`: `hub` is every service, read inside methods (modules are built on
+first use), `settings` are the extension's own, parsed, by slice name, `enteredLicense()` is the license entered in
+Settings › License (above), and `licenseRevoked(token)` says why its issuer took a license back, if it did.
 
 ### Modules (`modules`, `replaceModules`)
 
@@ -230,6 +231,8 @@ interface StoreSql {
   readonly columnTypes: Record<ColumnKind, ColumnType>;   // text, integer, real, bool, json: text/integer; text/bigint/jsonb; nvarchar(max)/bigint/bit
   cell(value: FilterValue, json: boolean): FilterCell;    // how a filter value compares with a column, or (json) with a value inside JSON (SQLite: booleans as 1 and 0; Postgres: jsonb)
   jsonValue(column, path): RawBuilder;                    // json_extract; ->> / #>>; JSON_VALUE
+  jsonText?(column, path): RawBuilder;                    // optional: the value as plain text, a string unquoted (Postgres: #>>); absent: the JSON value cast to text
+  readonly clusterByKey?: RawBuilder;                     // optional: ends a `create table` kept in key order with no row id (SQLite: without rowid)
   anyElement(column, path, match): RawBuilder<SqlBool>;   // exists over json_each; jsonb_array_elements; OPENJSON
   containsText(value, needle, json): RawBuilder<SqlBool>; // case-insensitive contains: instr(lower(..)); strpos(lower(..)); charindex
   columns(db, table): Promise<Set<string>>;               // pragma_table_info; information_schema.columns
@@ -303,7 +306,13 @@ where `ContentFilesOptions` is `{ at, dir, database, store?, busyTimeout, clock,
 `QueueBackend` (`execution/queue-backends.ts`): `{ name, capability, open({ store, settings, log }): { ports, close? } }`,
 where `ports` are the `@ayepi/work` queue, key/value store and pub/sub plus a rate store (`AyepiPorts`).
 `FNLOOM_QUEUE` names it; the public `store` (`queue.store`) is the store's own ports. The hub's run and model-call
-queues run on it, with the Vault's guard in front of every job.
+queues run on it, with the Vault's guard in front of every job, and so do the workers' tasks (`worker.cpu`).
+
+Every item is pushed with its run's priority rank (urgent 3, interactive 2, normal 1, background 0) and tags
+(`type:<work>`, and for a run's work `run:`, `root:`, `session:` and `actor:`; `execution/queue-tags.ts`). A backend's
+queue should lease by priority, so every hub takes chat work before background work, and remove queued items by tag,
+so deleting a chat or stopping a run takes its waiting work off the queue on every hub. A queue that can't remove by
+tag still works: those runs are then cancelled one by one.
 
 ### Identity providers (`identityProviders`)
 
@@ -476,7 +485,9 @@ Pairing a system (a phone scanning its code, an admin approving it) signs no per
 
 `ScheduledJob` (`jobs/index.ts`): `{ name, every, runAtStart?, onHold?, run(signal, { key, attempt }) }`. Jobs run
 from when the hub listens until it stops taking requests; a run never overlaps the last; one that throws is logged.
-The hub's own are `content.uploads.sweep`, `license.check` and `context.sources.sync` (context sources that are due). The
+The hub's own are `content.uploads.sweep`, `auth.sessions.sweep` (sign-ins that can no longer be refreshed),
+`license.check`, `context.sources.sync` (context sources that are due) and `update.check` (new versions,
+`FNLOOM_UPDATE_CHECK_EVERY`). The
 scheduler is `RunningHub.extensions.jobs`.
 
 Jobs run on the job queue backend's ports, so when several hubs share the data (an update starting the new version
@@ -490,14 +501,25 @@ recorded as done for its key. `runNow` runs nothing while the hub holds.
 
 ### Context source kinds (`sourceKinds`)
 
-`SourceKindDriver` (`sources/kinds.ts`, exported from `fnloom/extend`): a kind of context source the hub lists itself,
-such as a cloud drive. `{ kind, label, about, listing: 'hub', schedules, capability?, open(source, { upload, cursor,
-read }, signal), watch?(source, changed) }`. `open` returns a session: `list(signal)` yields pages of `{ path, dir?,
-size, modified?, hash?, externalId? }` and the change token to keep (`cursor`); `incremental: true` says the listing
-holds only changes, so nothing unlisted is taken as gone; `read(file, signal)` gives a file's bytes. `watch` (live
-sync) subscribes to the service's change feed and calls `changed` on each change. The ledger, the rules, deciding,
-imports, removal and permissions are the hub's: a driver only lists and reads. A kind with a `capability` is offered
-only while that capability is on; the built-in kinds are `zip`, `files` and `local-folder`.
+`SourceKindDriver` (`sources/kinds.ts`; the types `SourceKindDriver`, `SourceSession`, `SourceListingPage` and
+`SourceOpenInput` from `@fnloom/hub/extend`): a kind of context source, such as a cloud drive. `{ kind, label, about,
+listing, schedules, capability?, open?(source, input, signal), watch?(source, changed) }`:
+
+- `listing: 'client'` kinds are listed by the browser, which uploads the files decided in, and need no `open`;
+  `listing: 'hub'` kinds open a session the hub lists and reads. A cloud kind is `'hub'`.
+- `schedules` are the ones it offers: `manual`, `periodic` and (with `watch`) `live`.
+- `open` is given `{ upload?, cursor?, read(ref), maxBytes, maxTotalBytes }` (a zip's upload, the change token kept
+  from the last sync, the content store's reader, and the most bytes one file and one session may read) and returns a
+  session: `list(signal)` yields pages of `{ files, cursor? }`, each file `{ path, dir?, size, modified?, hash?,
+  externalId? }` (`ListedFile`), with the change token to keep; `incremental: true` says the listing holds only
+  changes, so nothing unlisted is taken as gone; `read(file, signal)` answers `{ bytes, mime }`, stopping once a file
+  passes `maxBytes`; `close?()` ends it.
+- `watch` (live sync) subscribes to the service's change feed, calls `changed` on each change, and returns the stop.
+
+The ledger, the rules, deciding, imports, removal and permissions are the hub's: a driver only lists and reads. A kind
+with a `capability` is offered only while that capability is on. The built-in kinds are `zip` (listed by the hub),
+`files` and `local-folder` (listed by the browser); `google-drive`, `dropbox`, `gitlab` and `sharepoint` show in "Add
+a source" as not available until a driver for them is registered (below, "Context sources by edition").
 
 ### Web API slices (`apiSlices`)
 
@@ -667,7 +689,8 @@ top of the admin area (with the hub's notices). The rest of the app carries on.
 
 Each takes an `id` (lower case, digits, dashes; unique per kind), an optional `order` (lower first, ties in registration
 order) and an optional `capability` (added only while it is on); a page takes `component` or `load` (imported on first
-visit). `api.capabilities`, `api.stores`, `api.hub` and `api.routeName(kind, id)` are there for the bundle's own code,
+visit). `api.extension` (its name and version as the hub listed it), `api.capabilities`, `api.stores`, `api.hub` and
+`api.routeName(kind, id)` are there for the bundle's own code,
 and:
 
 - `api.components`: the app's own components, the ones system pages get (`SharedComponents` and `AppPartComponents`
@@ -702,7 +725,8 @@ edition with a link.
 
 **Slots** (`<ExtensionSlot name bind>`; nothing registered draws nothing, no wrapper): `admin.top` (under the admin nav),
 `people.page` (under the People page's tab, `tab`), `settings.hub` and `settings.account` (the end of those sections),
-`context.group-dialog` (the Context group dialog after its rules, `group` and `parent`).
+`settings.license` (Settings › License, under the license entered, for admins: an extension's own view of its
+license), `context.group-dialog` (the Context group dialog after its rules, `group` and `parent`).
 
 **Capabilities in the UI:** `useCapabilities()` gives `has(name)`, `all(...)`, `any(...)`, `list()`, `seats`, and
 `can(...)`, a computed for a `v-if`. Without extensions (or a provider, as in a component test) it is the public build's set.
