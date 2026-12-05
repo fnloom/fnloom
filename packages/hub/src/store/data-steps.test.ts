@@ -37,6 +37,8 @@ describe('the data steps', () => {
 
   it('run the fn-names migration again after another version started, and fingerprint text, not formatting', () => {
     expect(HUB_DATA_STEPS.fnNames.onVersionChange).toBe(true);
+    // an older hub writes context without its scope columns: filled again after it ran
+    expect(HUB_DATA_STEPS.contextScope.onVersionChange).toBe(true);
     const a = function step(): number { return 1; };
     const b = function step(): number { return 2; };
     expect(stepFingerprint([a])).toBe(stepFingerprint([a]));

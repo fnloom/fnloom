@@ -53,8 +53,11 @@ export const HUB_DATA_STEPS = {
   feedbackItems: { id: 'store.context-feedback-items', rev: 1, kind: 'data', since: '0.9.0' },
   /** Syncs stored before they kept their spend as columns, so a source's budget is added up in SQL. */
   syncSpend: { id: 'store.source-sync-spend', rev: 1, kind: 'data', since: '0.9.0' },
-  /** Context stored before its origin and memory scope were columns (`derived.ts`), so who sees an item is SQL on columns. */
-  contextScope: { id: 'store.context-scope', rev: 1, kind: 'data', since: '0.10.0' },
+  /**
+   * Context stored before its origin and memory scope were columns (`derived.ts`), so who sees an item is SQL on columns.
+   * Again after any other version started on the data: an older hub writes items without them.
+   */
+  contextScope: { id: 'store.context-scope', rev: 1, kind: 'data', since: '0.10.0', onVersionChange: true },
   /** Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above). */
   fnNames: { id: 'store.fn-names', rev: 1, kind: 'data', since: '0.0.0', onVersionChange: true },
 } as const satisfies Record<string, DataStepHeader>;

@@ -239,13 +239,12 @@ export function systemVisible(viewer: Viewer, system: RawBuilder<unknown>): Cond
  * Its system seen; its owner (stored, else a memory's author, else whoever made it) being them or a group of theirs, or
  * its home group viewed; a memory in its scope; a resource-made item's root seen.
  */
-export function contextVisible(dialect: StoreSql, viewer: Viewer, table = 'context', options: { readonly unfilled?: 'json' | 'pass' } = {}): Condition {
+export function contextVisible(dialect: StoreSql, viewer: Viewer, table = 'context'): Condition {
   // a row's origin and memory scope from its columns (`store/derived.ts`), or from its JSON for a row written before
-  // them (until the data step fills it): the same rule either way. `pass` lets such a row through instead (a
-  // row-level security policy, which the app's own filter backs while the step runs, kept half the size to plan)
+  // them (an older hub's write, until the data step fills it): the same rule either way. Row-level security's policy
+  // is this too, so a row the step hasn't reached is checked by its JSON, never let through
   const filled = sql<SqlBool>`${col(table, 'originType')} is not null`;
   const fromColumns = contextRule(viewer, table, columnOrigin(dialect, viewer, table));
-  if (options.unfilled === 'pass') return sql<SqlBool>`(not ${filled} or ${fromColumns})`;
   const fromJson = contextRule(viewer, table, jsonOrigin(dialect, viewer, table));
   return sql<SqlBool>`((${filled} and ${fromColumns}) or (not ${filled} and ${fromJson}))`;
 }
