@@ -1,7 +1,7 @@
 /**
  * An update through the product (`npm run test:updates`): a hub run by the launcher (`fnloom start`'s updatable hub) at
  * version A finds version B on a local update server (signed with a test key made here, never a real one), checks it,
- * downloads and verifies its runtime, asks the person who installs it through the app, backs up, stops briefly, and
+ * downloads and verifies its runtime, asks the person who installs it through the app, backs up, stops briefly (its releases say they can't roll), and
  * comes back on B with its data intact. And the ways it must not go wrong, each leaving the hub on A: a bad signature,
  * a damaged download, a check that blocks, and a new version that doesn't start. Then going back: refused from B to A
  * (B changed data A can't read), and done from C to B (C changed none), B's runtime starting again.
@@ -73,7 +73,7 @@ async function publish(version: string, options: { runtime?: 'ok' | 'fails' | 'n
     format: 1, product: 'fnloom', version, channel: 'stable', date: '2026-12-04T00:00:00Z', keyId: KEY_ID,
     notes: { title: `Test release ${version}`, summary: 'For the update test.', items: [{ kind: 'new', text: 'Something new.' }] },
     update: {
-      fromAtLeast: A, rolling: true, frontendRefresh: 'soft', apiEpoch: 1, apiAccepts: [1], schema: { epoch: 1, readsFrom: 0, minReader: 1 },
+      fromAtLeast: A, rolling: false, rollingWhy: 'The update test checks the short stop.', frontendRefresh: 'soft', apiEpoch: 1, apiAccepts: [1], schema: { epoch: 1, readsFrom: 0, minReader: 1 },
       destructive: options.destructive === true ? [{ id: 'old-notes', what: 'Old notes become documents.', probe: 'sessions.count', keepsCopy: 'A copy is kept.' }] : [],
       actions: [{ id: 'look', when: 'after', who: 'admin', text: 'Have a look at what changed.' }],
       systems: { protocol: { min: 1, max: 2 } }, runtime: { nodeRange: '>=22' },
@@ -82,7 +82,7 @@ async function publish(version: string, options: { runtime?: 'ok' | 'fails' | 'n
     artifacts,
   };
   signed(join(feed, 'releases', version, 'manifest.json'), Buffer.from(JSON.stringify(manifest)));
-  const index = { format: 1, channel: 'stable', latest: version, versions: [{ version, date: '2026-12-04', fromAtLeast: A, rolling: true, frontendRefresh: 'soft', destructive: false, actions: 1, title: version }], generatedAt: '2026-12-04' };
+  const index = { format: 1, channel: 'stable', latest: version, versions: [{ version, date: '2026-12-04', fromAtLeast: A, rolling: false, frontendRefresh: 'soft', destructive: false, actions: 1, title: version }], generatedAt: '2026-12-04' };
   signed(join(feed, 'channels', 'stable.json'), Buffer.from(JSON.stringify(index)), options.badIndex !== true);
 }
 
