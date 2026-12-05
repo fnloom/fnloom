@@ -54,6 +54,7 @@
     "systems/template",
     "systems/input",
     "systems/google-calendar",
+    "systems/outlook-calendar",
     "systems/database",
     "systems/widgets",
     "systems/mcp",

@@ -76,10 +76,12 @@ describe('premade systems', () => {
     expect(startComponents({ GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's', FNLOOM_EMBEDDER_URL: 'http://e' })).toEqual(['hub', 'fs', 'input', 'code', 'schedule', 'api', 'calendar', 'embedder']);
     // ollama is added from the UI when an admin sets up local search, never started by default
     expect(startComponents({ GOOGLE_CLIENT_ID: 'id' })).not.toContain('calendar');
+    expect(startComponents({ MICROSOFT_CLIENT_ID: 'id', MICROSOFT_CLIENT_SECRET: 's' })).toContain('outlook');
     // the heavy ones and widgets (which goes with database) are installed, never started
     for (const name of ['database', 'web', 'claude', 'widgets', 'artifacts', 'images']) { expect(startedWhen(name)).toBeUndefined(); }
     expect(packagedSystems().sort()).toEqual(['artifacts', 'claude', 'database', 'images', 'web']);
     expect(systemOfComponent('calendar')).toBe('google-calendar');
+    expect(systemOfComponent('outlook')).toBe('outlook-calendar');
     expect(systemOfComponent('web-system')).toBe('web');
     expect(systemOfComponent('fs')).toBe('fs');
   });

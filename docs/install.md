@@ -150,7 +150,7 @@ for your review.
 | `--data <dir>` | `FNLOOM_DATA` | `~/.fnloom` (`~/.harness` when a version before 0.8.0 made only that one) | the database, files, keys, logs and installed systems |
 | `--root <dir>` | `FNLOOM_DEV_ROOT` | the folder you start in | the folder the fs system serves |
 | | `FNLOOM_DEV_INDEX` | `none` | how much of that folder is indexed for search when fs is first set up: `all` (every file, kept current), `on-read` (a file once something reads it) or `none`. Indexing is opt-in: turn it on later in Admin › Systems › fs (the root's Index) |
-| `--systems <list>` | `FNLOOM_DEV_ONLY` | see below | what to run: `hub` plus lightweight system names (`fs`, `input`, `code`, `schedule`, `api`, `widgets`, `calendar`, `embedder`); `--systems hub` runs no systems. The heavy ones (database, web, claude) are installed instead, and then start with the hub |
+| `--systems <list>` | `FNLOOM_DEV_ONLY` | see below | what to run: `hub` plus lightweight system names (`fs`, `input`, `code`, `schedule`, `api`, `widgets`, `calendar`, `outlook`, `embedder`); `--systems hub` runs no systems. The heavy ones (database, web, claude) are installed instead, and then start with the hub |
 | | `FNLOOM_ADMIN_EMAIL`, `FNLOOM_ADMIN_PASSWORD` | made on the first start | your own admin account instead of the generated one (set before the first start) |
 | | `OPENAI_API_KEY` | none | configures the OpenAI provider on the first start |
 | | `ANTHROPIC_API_KEY` | none | configures the Anthropic provider (Claude) on the first start |
@@ -225,6 +225,7 @@ machine that never installs web never downloads puppeteer's Chrome. `fnloom syst
 | `schedule` | always | fns that run on a schedule (every day at 9, once next Friday) |
 | `api` | always | fns that call web APIs, written from a service's OpenAPI document |
 | `google-calendar` | when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set | each person's own Google Calendar |
+| `outlook-calendar` | when `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` are set (`--systems` name `outlook`) | each person's own Outlook calendar (Microsoft 365 or Outlook.com) |
 | `embedder` | when `FNLOOM_EMBEDDER_URL` is set | embeddings from an EmbeddingGemma service, for search and suggestions |
 | `database` | no: install it (brings `widgets`; fetches the SQLite driver built for your machine) | SQL databases (SQLite, Postgres, SQL Server): tables as types, kept queries as fns |
 | `widgets` | no: comes with `database` | charts and tables drawn from database queries, saved as widgets |
@@ -297,6 +298,20 @@ The config each one takes:
 - **google-calendar**: a Google OAuth client (a "Web application" client) with `<hub>/connect/callback` among its
   redirect URIs: `{ "clientId": "…", "clientSecret": "…", "hubUrl": "http://127.0.0.1:4300" }`. Each person then
   connects their own calendar on the Calendar page.
+- **outlook-calendar**: an app registered in Microsoft Entra (**Azure portal › Microsoft Entra ID › App
+  registrations › New registration**). For who may connect, pick *Accounts in any organizational directory and
+  personal Microsoft accounts* (or fewer: then set `tenant` to match). Under **Authentication**, add the platform
+  **Web** with the redirect URI `<hub>/connect/callback`, where `<hub>` is the hub's address exactly as `FNLOOM_URL`
+  says (`http://localhost:4300/connect/callback` by default; Microsoft takes `http` only for `localhost`, so any other
+  hub address must be https). Under **API permissions**, add the Microsoft Graph delegated permissions
+  `Calendars.ReadWrite` and `offline_access`. Under **Certificates & secrets**, make a client secret. Then:
+  `{ "clientId": "<Application (client) ID>", "clientSecret": "…", "hubUrl": "http://localhost:4300" }`, with
+  `"tenant"` when the app isn't for every account type (`organizations`, `consumers`, or your tenant id). `fnloom
+  start` sets it up from `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` and `MICROSOFT_TENANT`. Each person then
+  connects their own calendar on the Outlook Calendar page; in an organization that limits which apps people may
+  approve, an admin grants consent for the app once. Microsoft has no way for an app to give up one person's access,
+  so disconnecting deletes fnloom's copy of the tokens; to remove the app's access entirely, remove it at
+  myapps.microsoft.com (work or school) or account.live.com/consent/Manage (personal).
 - **embedder**: an EmbeddingGemma service: `{ "url": "http://127.0.0.1:8760" }`. Search by meaning, suggestions
   and plans (`hub/ctx_plan`) need an embedder: this system, ollama with an embedding model, or an embedding model of a
   provider set up under **Models** (OpenAI `text-embedding-3-small`, Gemini, OpenRouter's embedding models: any whose

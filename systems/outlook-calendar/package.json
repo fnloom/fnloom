@@ -1,0 +1,18 @@
+{
+  "name": "@fnloom/system-outlook-calendar",
+  "private": true,
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Development only: system.json holds this system's name, version and entries.",
+  "exports": {
+    ".": "./shared/index.ts",
+    "./server": "./server/index.ts"
+  },
+  "dependencies": {
+    "@ayepi/env": "^0.8.0",
+    "@fnloom/core": "*",
+    "@fnloom/sdk": "*",
+    "zod": "^4.6.7"
+  }
+}

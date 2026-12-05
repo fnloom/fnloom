@@ -3,6 +3,16 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+- **Outlook calendars.** A new outlook-calendar system does for Outlook (Microsoft 365, Exchange Online and
+  Outlook.com) what google-calendar does for Google: each person connects their own Microsoft account on the Outlook
+  Calendar page and picks which calendars the chat reads, where new events go, which fns are on and which ask first.
+  The chat can list, search, read, add, change and delete events, sees each occurrence of a repeating event (and can
+  change one occurrence or the whole series), and reads times in the person's own time zone. An admin registers an app
+  in Microsoft Entra once (docs/install.md); `fnloom start` runs it when `MICROSOFT_CLIENT_ID` and
+  `MICROSOFT_CLIENT_SECRET` are set.
+
 ## 0.9.1 (2026-12-05)
 
 Updates in the app, chats that stay quick under background work, subagents, shared chats, and context you can bring in
