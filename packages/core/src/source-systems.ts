@@ -58,6 +58,8 @@ export type SourceListAnswer = z.infer<typeof SourceListAnswer>;
 export const SourceReadRequest = SourceCall.extend({
   file: z.object({ path: z.string().min(1).max(2000), externalId: z.string().max(500).optional() }),
   maxBytes: z.number().int().min(1),
+  /** What this sync may still read in all; the hub stops the sync past it (it counts every read itself). */
+  maxTotalBytes: z.number().int().min(0).optional(),
 });
 export type SourceReadRequest = z.infer<typeof SourceReadRequest>;
 
@@ -77,10 +79,16 @@ export const SourceChoicesRequest = z.object({
   field: z.string().min(1).max(60),
   location: SourceLocation,
   connection: ProviderToken.optional(),
+  /** A tree's level: the `value` of the choice opened (a folder); absent: the top. */
+  parent: z.string().max(2000).optional(),
 });
 export type SourceChoicesRequest = z.infer<typeof SourceChoicesRequest>;
 
-export const SourceChoicesAnswer = z.object({ options: z.array(PickOption).max(1000) });
+/** One value to pick; `more`: it has values inside (a folder with folders), which the wizard opens with it as `parent`. */
+export const SourceChoice = PickOption.extend({ more: z.boolean().optional() });
+export type SourceChoice = z.infer<typeof SourceChoice>;
+
+export const SourceChoicesAnswer = z.object({ options: z.array(SourceChoice).max(1000) });
 export type SourceChoicesAnswer = z.infer<typeof SourceChoicesAnswer>;
 
 /** Hub → system: start or stop watching a source's change feed (a kind that offers `live`). */

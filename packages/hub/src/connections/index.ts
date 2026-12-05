@@ -9,7 +9,9 @@
 import type {
   ActorId, ConnectionChange, ConnectionId, ConnectionUpdate, ConnectionView, ConnectKey, ConnectPage, InstanceName, Json, RunConnection, SystemName, UserConnection,
 } from '@fnloom/core';
+import type { ConnectProvider, ProviderToken, SourceKind } from '@fnloom/core';
 import type { ConnectionGate, FnRef } from '../access/index.ts';
+import type { SignInOptions } from './service.ts';
 
 /** Where the redirect sends the person back to (`/connect/<system>`), with the problem when it failed. */
 export interface CallbackAnswer {
@@ -17,6 +19,8 @@ export interface CallbackAnswer {
   readonly problem?: string | undefined;
   /** The binding cookie to clear, once the sign-in it tied is used up. */
   readonly clear?: string | undefined;
+  /** The app page to go back to (a provider sign-in started from another page, the add-source wizard); absent: the system's connect page. */
+  readonly returnTo?: string | undefined;
 }
 
 /**
@@ -61,7 +65,23 @@ export interface ConnectionService {
    * (`InstanceConnect`); a shared one is connected by an admin, for everyone. A key-scoped system connects to one `key`
    * (an API service), the way its record says.
    */
-  connect(asker: ActorId, system: SystemName, form?: Json, instance?: InstanceName, key?: ConnectKey): Promise<ConnectStart>;
+  connect(asker: ActorId, system: SystemName, form?: Json, instance?: InstanceName, key?: ConnectKey, options?: SignInOptions): Promise<ConnectStart>;
+  /**
+   * Sign the person in to the provider a source kind of `system` names (manifest `sources[kind].connect`), for their
+   * own sources: through fnloom Connect or the hub's own client. The connection is theirs only.
+   */
+  connectSource(asker: ActorId, system: SystemName, kind: SourceKind, options?: SignInOptions): Promise<ConnectStart>;
+  /** A pasted token for a source kind that takes one (`tokenPaste`), checked with the provider (at `baseUrl` for a self-hosted one). */
+  connectToken(asker: ActorId, system: SystemName, kind: SourceKind, token: string, baseUrl?: string): Promise<ConnectionView>;
+  /** Which ways a person can sign in to a provider on this hub now. */
+  signInWays(provider: ConnectProvider): Promise<{ fnloom: boolean; hub: boolean }>;
+  /** The asker's connected provider sign-ins to a system (for picking one for a source). */
+  providerConnections(asker: ActorId, system: SystemName): Promise<ConnectionView[]>;
+  /**
+   * A fresh access token for a provider connection `owner` owns, refreshed first when it is about to run out. Throws
+   * `ConnectionNeeded` (and marks the connection expired) when the person must sign in again.
+   */
+  providerToken(connection: ConnectionId, owner: ActorId): Promise<ProviderToken>;
   /**
    * The provider sent the person back to `/connect/callback` with these query params; `cookies` are the browser's and
    * must hold the binding `connect` set. Each sign-in finishes once: a replay changes nothing.

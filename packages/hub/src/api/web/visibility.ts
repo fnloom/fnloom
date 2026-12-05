@@ -5,7 +5,7 @@
  */
 import { reject } from '@ayepi/core';
 import { plugin } from '@ayepi/plugin';
-import { accessSlice, connectionsSlice } from '@fnloom/core';
+import { accessSlice, connectionsSlice, type SourceKind, type SystemName } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { personOperations } from '../person-ops.ts';
 import { CONNECT_CALLBACK_PATH } from '../../connections/service.ts';
@@ -34,14 +34,34 @@ export function connectionsPlugin(hub: HubServices, systems: ReturnType<typeof s
       },
       connect: async ({ data, user, cookie }) => {
         if (!(await hub.access.scope(user.id)).seesSystem(data.system)) { throw reject(404, 'NOT_FOUND', `${data.system} has no per-person connections`); }
-        const started = await hub.connections.connect(user.id, data.system, data.form, data.instance, data.key);
+        const started = await hub.connections.connect(user.id, data.system, data.form, data.instance, data.key, { via: data.via, returnTo: data.returnTo });
         if (!('binding' in started)) return started;
         // ties the provider's sign-in to this browser: the callback finishes only where this cookie is
         const { binding } = started;
         cookie(binding.cookie, binding.value, { path: CONNECT_CALLBACK_PATH, maxAge: binding.maxAge, httpOnly: true, sameSite: 'Lax', secure: binding.secure });
         return { url: started.url };
       },
+      connectSource: async ({ data, user, cookie }) => {
+        const started = await hub.connections.connectSource(user.id, systemOfKind(hub, data.kind), data.kind, { via: data.via, returnTo: data.returnTo });
+        if (!('binding' in started)) throw reject(500, 'NO_SIGN_IN', 'the sign-in gave no address to open');
+        const { binding } = started;
+        cookie(binding.cookie, binding.value, { path: CONNECT_CALLBACK_PATH, maxAge: binding.maxAge, httpOnly: true, sameSite: 'Lax', secure: binding.secure });
+        return { url: started.url };
+      },
+      connectToken: ({ data, user }) => hub.connections.connectToken(user.id, systemOfKind(hub, data.kind), data.kind, data.token, data.baseUrl),
+      signInWays: ({ data }) => hub.connections.signInWays(data.provider),
+      sourceConnections: ({ data, user }) => {
+        const system = hub.resources.sources.kinds.get(data.kind)?.system;
+        return system === undefined ? Promise.resolve([]) : hub.connections.providerConnections(user.id, system);
+      },
       updateConnection: ({ data, user }) => person.connection_update(data, user),
       disconnect: ({ data, user }) => person.connection_disconnect(data, user),
     }));
+}
+
+/** The system that offers a source kind on this hub now, or 404. */
+function systemOfKind(hub: HubServices, kind: SourceKind): SystemName {
+  const system = hub.resources.sources.kinds.get(kind)?.system;
+  if (system === undefined) { throw reject(404, 'NOT_FOUND', `no system offers ${kind} sources on this hub`); }
+  return system;
 }

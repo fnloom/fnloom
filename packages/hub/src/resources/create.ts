@@ -6,7 +6,8 @@
  */
 import { PeopleRules } from '../access/people.ts';
 import { ApiError } from '@ayepi/core';
-import type { QualifiedName, ResolvedRole, ResourceUri } from '@fnloom/core';
+import { ConnectionId, type QualifiedName, type ResolvedRole, type ResourceUri } from '@fnloom/core';
+import { allRows } from '../store/rows.ts';
 import { ContextOwnership } from '../context-owners/service.ts';
 import { ContextSweeper } from '../context-owners/sweep.ts';
 import { ContextFolders } from '../context-owners/folder.ts';
@@ -33,6 +34,8 @@ import { FormReader } from './reader.ts';
 import { badges, isHubUri } from './rules.ts';
 import { InlineImportQueue } from '../sources/imports.ts';
 import { SourceKinds } from '../sources/kinds.ts';
+import { SystemSourceKinds } from '../sources/system-kinds.ts';
+import { sourcesLinkPlugin, watchLiveSources } from '../sources/system-link.ts';
 import { SourcePicker } from '../sources/pick.ts';
 import { AbsoluteRemoval } from '../sources/removal.ts';
 import { ContextSources } from '../sources/service.ts';
@@ -98,6 +101,19 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
     },
     settings: { nearest: settings.FNLOOM_CONTEXT_SWEEP_NEAREST, max: settings.FNLOOM_CONTEXT_SWEEP_MAX, minChars: settings.FNLOOM_CONTEXT_MIN_CHARS },
   });
+  // context source kinds: built in, extensions' (added at start), and those systems offer (manifest `sources`)
+  const sourceKinds = new SourceKinds((capability) => hub.capabilities.has(capability));
+  const systemKinds = new SystemSourceKinds({
+    systems: async () => {
+      const records = (await allRows(store.table('systems'))).filter((record) => record.status !== 'removed');
+      return Promise.all(records.map(async (record) => ({ name: record.name, manifest: await hub.catalog.manifest(record.name) })));
+    },
+    link: (system) => hub.link.connections.connection(system),
+    token: (connection, owner) => hub.connections.providerToken(ConnectionId.parse(connection), owner),
+    has: (capability) => hub.capabilities.has(capability),
+    log,
+  });
+  sourceKinds.useSystems(systemKinds);
   // context sources: their file picker by the Source file picker role (else Decisions), an LLM by the metadata role's model
   const sources = new ContextSources({
     store, clock, log, bus, hubActor, owners: () => owners, library: () => library, forms: () => forms, context: () => context, content,
@@ -110,7 +126,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
     }),
     removal: new AbsoluteRemoval({ store, graph: () => hub.contextor.graph, indexer: () => hub.index.indexer, content, clock, log, onContext }),
     queue: new InlineImportQueue(log, settings.FNLOOM_SOURCE_IMPORTS),
-    kinds: new SourceKinds((capability) => hub.capabilities.has(capability)),
+    kinds: sourceKinds,
     models: () => hub.execution.llm.models(),
     notify: (input) => hub.chat.notifications.notify(input), ledger: { record: (entry, shares) => hub.execution.ledger.record(entry, shares) },
     settings: { maxFiles: settings.FNLOOM_SOURCE_MAX_FILES, maxBytes: settings.FNLOOM_SOURCE_MAX_BYTES, zipMaxBytes: settings.FNLOOM_SOURCE_ZIP_MAX_BYTES },
@@ -152,6 +168,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
   let stopSweep: (() => void) | undefined;
   let stopDrafts: (() => void) | undefined;
   let pruneTraces: ReturnType<typeof setInterval> | undefined;
+  let stopSourceSystems: (() => void) | undefined;
   return {
     services: {
       library, forms, reader, context, questions, owners, sweep, folders: new ContextFolders({ store, owners: () => owners, clock }), insight, sources,
@@ -159,6 +176,7 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
       content: new FormMessageContent({ forms, reader, content, log, answersImages: async () => (await models.model('description')) !== undefined, tasks: () => hub.workers.tasks }),
       images: new HubImageQuestions({ forms, content, models, tasks: () => hub.workers.tasks }),
     },
+    linkPlugins: [sourcesLinkPlugin({ kinds: systemKinds, store })],
     hooks: {
       work: {
         up: () => {
@@ -166,9 +184,11 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
           // saved context traces past their keeping, removed every few hours
           pruneTraces = setInterval(() => { void insight.tracer.prune().catch((error: unknown) => { log.warn('context.traces.prune-failed', { error: String(error) }); }); }, 6 * 3_600_000);
           pruneTraces.unref();
+          // the kinds systems offer follow the catalog; live sources of those kinds are watched through their system
+          stopSourceSystems = watchLiveSources({ kinds: systemKinds, sourceKinds, sources, store, bus, log });
           return Promise.resolve();
         },
-        pre: () => { stop?.(); stopQuestions?.(); stopSweep?.(); stopDrafts?.(); clearInterval(pruneTraces); return Promise.resolve(); },
+        pre: () => { stop?.(); stopQuestions?.(); stopSweep?.(); stopDrafts?.(); stopSourceSystems?.(); clearInterval(pruneTraces); return Promise.resolve(); },
       },
     },
   };

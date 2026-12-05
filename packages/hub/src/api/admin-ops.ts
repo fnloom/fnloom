@@ -23,6 +23,8 @@ import { userInfo } from './web/access.ts';
 import { refusalReply } from './web/review.ts';
 import { timeInfo } from '../execution/time.ts';
 import { bundledSystemsDir } from '../boot/info.ts';
+import { extensionSystems } from '../extensions/systems.ts';
+import type { Capabilities } from '@fnloom/core';
 import type { Supervisor } from '../link/index.ts';
 import type { PackagingEnv } from '../link/env.ts';
 import { secretRefsRefusal } from '../link/config-secrets.ts';
@@ -164,15 +166,21 @@ export async function viaHost(
  * from (so the fleet runs one version), else its folder among the bundled systems (`FNLOOM_BUNDLED_SYSTEMS`).
  */
 export async function addSource(
-  hub: { readonly settings: { readonly packagingEnv: Pick<PackagingEnv, 'FNLOOM_BUNDLED_SYSTEMS'> }; readonly link: { readonly supervisor: Pick<Supervisor, 'list'> } },
+  hub: { readonly settings: { readonly packagingEnv: Pick<PackagingEnv, 'FNLOOM_BUNDLED_SYSTEMS'> }; readonly link: { readonly supervisor: Pick<Supervisor, 'list'> }; readonly capabilities?: Pick<Capabilities, 'has'> },
   system: SystemName,
 ): Promise<InstallSource> {
   const sibling = (await hub.link.supervisor.list()).find((installed) => installed.name === system);
   if (sibling !== undefined) return sibling.source;
   const folder = join(bundledSystemsDir(hub.settings.packagingEnv.FNLOOM_BUNDLED_SYSTEMS), system);
   const found = await stat(join(folder, 'system.json')).then(() => true, () => false);
-  if (!found) throw reject(404, 'NOT_BUNDLED', `${system} is not a bundled system, and no instance of it is installed here`);
-  return { path: folder };
+  if (found) return { path: folder };
+  // one an extension package carries (Pro, Enterprise): only while its capability is on
+  const carried = extensionSystems.get(system);
+  if (carried === undefined) throw reject(404, 'NOT_BUNDLED', `${system} is not a bundled system, and no instance of it is installed here`);
+  if (carried.capability !== undefined && hub.capabilities?.has(carried.capability) === false) {
+    throw reject(403, 'EDITION_NEEDED', `${system} needs ${carried.capability}, which this hub's edition doesn't include. Add the license that turns it on in Settings › License.`);
+  }
+  return { path: carried.dir };
 }
 
 /**

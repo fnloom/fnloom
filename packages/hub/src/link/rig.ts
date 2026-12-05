@@ -162,7 +162,7 @@ export class FakeSystem {
       },
       run: notHere, control: notHere, undo: notHere, handler: notHere, child: notHere, context: notHere, hook: notHere, mentions: notHere,
       mentionHover: notHere, mentionText: notHere, action: notHere, form: notHere, restart: notHere,
-      validate: notHere, preview: notHere, flags: notHere, claims: notHere, checkArgs: notHere, estimate: notHere, providerChat: notHere, providerDecide: notHere, connectStart: notHere, connectFinish: notHere, disconnect: notHere,
+      validate: notHere, preview: notHere, flags: notHere, claims: notHere, checkArgs: notHere, estimate: notHere, providerChat: notHere, providerDecide: notHere, connectStart: notHere, connectFinish: notHere, disconnect: notHere, sourceList: notHere, sourceRead: notHere, sourceChoices: notHere, sourceWatch: notHere,
       storeProbe: notHere, storeMove: notHere, storeMoveEnd: notHere, storeDiscard: notHere,
     })]);
     const ws: ClientWs = {

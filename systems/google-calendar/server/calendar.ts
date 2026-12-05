@@ -3,7 +3,7 @@
  * refuses them, each refresh handed back to the hub), their settings, and the event operations the fns run, with
  * Google's events turned into this system's `Event` values and the fns' args into Google's fields.
  */
-import { Json, type ActorId, type ConnectionUpdate, type RunConnection } from '@fnloom/core';
+import { Json, ProviderToken, type ActorId, type ConnectionUpdate, type RunConnection } from '@fnloom/core';
 import { parseValue } from '@fnloom/sdk';
 import { z } from 'zod';
 import { ConnectionSettings, type ConnectionSettingsValue, type EventValue } from '../shared/index.ts';
@@ -84,7 +84,8 @@ export function writeOf(args: { title?: string | undefined; description?: string
 /** What a calendar session is built from. */
 export interface CalendarSessionDeps {
   readonly api: GoogleApi;
-  readonly client: OAuthClient;
+  /** The admin's own OAuth client, for connections made before the hub signed people in itself; absent: none. */
+  readonly client: OAuthClient | undefined;
   readonly connection: RunConnection;
   /** The person the run is for: anyone but the connection's owner reaches only the calendars the owner chose. */
   readonly caller: ActorId;
@@ -99,14 +100,23 @@ export interface CalendarSessionDeps {
 export class CalendarSession {
   readonly settings: ConnectionSettingsValue;
   readonly #deps: CalendarSessionDeps;
-  #credentials: Credentials;
+  #credentials: Credentials | { readonly accessToken: string; readonly expiresAt?: number | undefined; readonly refreshToken?: undefined };
 
-  /** Throws `GoogleProblem` (`expired`) when the connection's credentials aren't this system's. */
+  /**
+   * Throws `GoogleProblem` (`expired`) when the connection's credentials are neither a fresh token from the hub (a
+   * sign-in the hub made: `ProviderToken`, refreshed by the hub) nor this system's own (an older connection).
+   */
   constructor(deps: CalendarSessionDeps) {
     this.#deps = deps;
+    const token = ProviderToken.safeParse(deps.connection.credentials);
     const credentials = Credentials.safeParse(deps.connection.credentials);
-    if (!credentials.success) { throw new GoogleProblem('expired', 'This connection has no usable tokens; connect your calendar again.'); }
-    this.#credentials = credentials.data;
+    if (token.success && token.data.provider === 'google') {
+      this.#credentials = { accessToken: token.data.token, expiresAt: token.data.expiresAt };
+    } else if (credentials.success) {
+      this.#credentials = credentials.data;
+    } else {
+      throw new GoogleProblem('expired', 'This connection has no usable tokens; connect your calendar again.');
+    }
     this.settings = settingsOf(deps.connection.settings);
   }
 
@@ -141,7 +151,8 @@ export class CalendarSession {
 
   /** Run a Google call with a fresh token; a refused token is refreshed once and the call tried again. */
   async call<T>(work: (accessToken: string) => Promise<T>): Promise<T> {
-    if (this.#credentials.expiresAt - this.#deps.skew <= this.#deps.now()) { await this.#refresh(); }
+    const expiresAt = this.#credentials.expiresAt;
+    if (expiresAt !== undefined && expiresAt - this.#deps.skew <= this.#deps.now()) { await this.#refresh(); }
     try {
       return await work(this.#credentials.accessToken);
     } catch (error) {
@@ -153,8 +164,11 @@ export class CalendarSession {
 
   async #refresh(): Promise<void> {
     const { api, client, connection, now, update } = this.#deps;
+    const refreshToken = this.#credentials.refreshToken;
+    // a token the hub handed over is the hub's to refresh: it gave one valid for minutes, so a refusal means connect again
+    if (refreshToken === undefined || client === undefined) { throw new GoogleProblem('expired', 'Google no longer accepts this connection; connect your calendar again.'); }
     try {
-      this.#credentials = credentialsOf(await api.refresh(client, this.#credentials.refreshToken), now(), this.#credentials.refreshToken);
+      this.#credentials = credentialsOf(await api.refresh(client, refreshToken), now(), refreshToken);
     } catch (error) {
       if (error instanceof GoogleProblem && error.code === 'expired') { await update({ connection: connection.id, update: { expired: error.message } }); }
       throw error;

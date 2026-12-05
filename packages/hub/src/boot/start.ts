@@ -16,6 +16,7 @@ import { mountFiles } from '@ayepi/files/server';
 import type { Logger } from '@ayepi/log';
 import { createPluginHost } from '@ayepi/plugin';
 import { updown, type Component } from '@ayepi/updown';
+import { extensionSystems } from '../extensions/systems.ts';
 import { mintId, readOnlyCapabilities, systemLinkSpec, type ActorId, type CapabilityName, type SystemActor } from '@fnloom/core';
 import { ModelCallHooks } from '../execution/model-hooks.ts';
 import { ModelDefaults } from '../execution/model-defaults.ts';
@@ -343,6 +344,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       },
     });
     for (const kind of added.sourceKinds) hub.resources.sources.kinds.add(kind);
+    // the systems extension packages carry (the paid source systems), added like bundled ones
+    for (const one of extensions.loaded) extensionSystems.add(one.extension.systems ?? []);
     for (const job of added.jobs) jobs.add(job);
 
     const { FNLOOM_ADMIN_EMAIL: email, FNLOOM_ADMIN_PASSWORD: password } = settings.authEnv;

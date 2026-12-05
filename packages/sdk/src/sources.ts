@@ -15,7 +15,7 @@
  * the hub refreshes it. When the service refuses it, throw `ConnectionNeeded`: the source pauses and its owner is
  * asked to sign in again.
  */
-import type { PickOption, ProviderToken, SourceChoicesRequest, SourceListAnswer, SourceListRequest, SourceReadRequest, SourceWatchRequest } from '@fnloom/core';
+import type { SourceChoice, ProviderToken, SourceChoicesRequest, SourceListAnswer, SourceListRequest, SourceReadRequest, SourceWatchRequest } from '@fnloom/core';
 import type { AnyOwn, Own, SystemCtx } from './ctx.ts';
 
 export { ConnectionNeeded } from '@fnloom/core';
@@ -45,10 +45,17 @@ export interface SourceImpl<Cfg = unknown, O extends AnyOwn = Own> {
    * listing's), list only what changed and say `incremental`; on the last page give the new `cursor`.
    */
   list(request: SourceListRequest, ctx: SourceCtx<Cfg, O>): Promise<SourceListAnswer>;
-  /** One file's bytes; refuse (throw) one larger than `request.maxBytes` rather than cut it. */
+  /**
+   * One file's bytes; refuse (throw) one larger than `request.maxBytes` rather than cut it. `request.maxTotalBytes` is
+   * what the sync may still read in all (the hub counts and stops the sync past it).
+   */
   read(request: SourceReadRequest, ctx: SourceCtx<Cfg, O>): Promise<SourceFile>;
-  /** The values to pick from for a location field marked `pick` (folders, repositories, branches), given the fields before it. */
-  choices?(request: SourceChoicesRequest, ctx: SourceCtx<Cfg, O>): Promise<PickOption[]>;
+  /**
+   * The values to pick from for a location field marked `pick` (folders, repositories, branches), given the fields
+   * before it. A tree (folders): answer one level, `request.parent` (a value you gave) or the top, and mark a value that
+   * has more inside with `more: true`; the wizard opens it with that value as `parent`.
+   */
+  choices?(request: SourceChoicesRequest, ctx: SourceCtx<Cfg, O>): Promise<SourceChoice[]>;
   /**
    * Watch the service's change feed for one source (a kind with `live`); call `ctx.changed()` on a change. Returns
    * the stop. The hub stops it when the source is paused, removed or set to another schedule.

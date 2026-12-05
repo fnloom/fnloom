@@ -1,0 +1,351 @@
+/**
+ * Signing people in to well-known providers (`connect-providers.ts` in core) from the hub itself: through fnloom
+ * Connect (the relay at fnloom.com, `FNLOOM_CONNECT_SERVICE`) or the hub's own OAuth client for the provider
+ * (`FNLOOM_OAUTH_<PROVIDER>_CLIENT_ID` and `_SECRET`), the account's name once signed in, and refreshing tokens.
+ *
+ * fnloom Connect: the hub makes a one-time X25519 key pair (`seal.ts`) and sends the browser to the relay's start with
+ * the public half, its signed state and its own callback. The relay trades the code with its client secret, seals the
+ * tokens to the hub's key, keeps only the sealed text for minutes under a one-time handle, and sends the browser back
+ * with the handle. The hub claims the handle over its own connection to the relay and opens it. A refresh goes through
+ * the relay too (the provider wants the client secret). The relay keeps nothing after the claim.
+ *
+ * The hub's own client: the usual code flow with PKCE, redirecting to `<hub>/connect/callback`.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import { z } from 'zod';
+import { ConnectionNeeded, PROVIDER_LABELS, type ConnectProvider, type ConnectVia, type ProviderCredentials } from '@fnloom/core';
+import { open, sealKeys, type SealKeys } from './seal.ts';
+
+/** Where a provider's OAuth and account endpoints are. */
+export interface ProviderEndpoints {
+  readonly auth: string;
+  readonly token: string;
+  /** Who signed in: a GET (POST for Dropbox) with the access token. */
+  readonly account: string;
+  /** Extra authorize parameters (offline access, the account chooser). */
+  readonly extra: Readonly<Record<string, string>>;
+  /** Scopes always asked for, so the account can be named and the token refreshed. */
+  readonly always: readonly string[];
+}
+
+/** The providers' own addresses (the hub's own client; a self-managed GitLab replaces `https://gitlab.com`). */
+export function providerEndpoints(provider: ConnectProvider, base?: string): ProviderEndpoints {
+  switch (provider) {
+    case 'google': return {
+      auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', account: 'https://openidconnect.googleapis.com/v1/userinfo',
+      extra: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' }, always: ['openid', 'email'],
+    };
+    case 'microsoft': return {
+      auth: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', account: 'https://graph.microsoft.com/v1.0/me',
+      extra: { prompt: 'select_account' }, always: ['openid', 'email', 'offline_access', 'User.Read'],
+    };
+    case 'dropbox': return {
+      auth: 'https://www.dropbox.com/oauth2/authorize', token: 'https://api.dropboxapi.com/oauth2/token', account: 'https://api.dropboxapi.com/2/users/get_current_account',
+      extra: { token_access_type: 'offline' }, always: ['account_info.read'],
+    };
+    case 'github': {
+      const web = (base ?? 'https://github.com').replace(/\/+$/, '');
+      const api = base === undefined ? 'https://api.github.com' : `${web}/api/v3`;
+      return { auth: `${web}/login/oauth/authorize`, token: `${web}/login/oauth/access_token`, account: `${api}/user`, extra: {}, always: ['read:user'] };
+    }
+    case 'gitlab': {
+      const web = (base ?? 'https://gitlab.com').replace(/\/+$/, '');
+      return { auth: `${web}/oauth/authorize`, token: `${web}/oauth/token`, account: `${web}/api/v4/user`, extra: {}, always: ['read_user'] };
+    }
+  }
+}
+
+/** The hub's own OAuth client for a provider. */
+export interface OwnClient {
+  readonly clientId: string;
+  readonly clientSecret: string;
+  /** A self-managed GitLab or GitHub Enterprise Server address; absent: the provider's own. */
+  readonly baseUrl?: string | undefined;
+}
+
+/** How the hub signs people in. */
+export interface ProviderSettings {
+  /** fnloom Connect's address (`https://fnloom.com/api/connect`), or undefined when it is off. */
+  readonly service: string | undefined;
+  /** The hub's own clients, by provider. */
+  readonly clients: Readonly<Partial<Record<ConnectProvider, OwnClient>>>;
+}
+
+/** A sign-in started and not yet back: kept in memory only (a restart means connecting again). */
+export interface PendingSignIn {
+  readonly provider: ConnectProvider;
+  readonly via: Exclude<ConnectVia, 'token'>;
+  readonly scopes: readonly string[];
+  /** fnloom Connect: the one-time key pair the tokens are sealed to. */
+  readonly keys?: SealKeys;
+  /** The hub's own client: the PKCE verifier. */
+  readonly verifier?: string;
+  readonly baseUrl?: string | undefined;
+}
+
+/** A token endpoint's answer. */
+const TokenAnswer = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z.string().min(1).optional(),
+  expires_in: z.coerce.number().optional(),
+  scope: z.string().optional(),
+});
+
+/** What fnloom Connect seals for the hub. */
+const SealedTokens = z.object({
+  provider: z.string(),
+  accessToken: z.string().min(1),
+  refreshToken: z.string().min(1).optional(),
+  expiresIn: z.coerce.number().optional(),
+  scope: z.string().optional(),
+});
+
+/** fnloom Connect's answer to a refresh. */
+const RelayRefresh = z.object({
+  accessToken: z.string().min(1),
+  refreshToken: z.string().min(1).optional(),
+  expiresIn: z.coerce.number().optional(),
+  scope: z.string().optional(),
+});
+
+/** fnloom Connect's list of providers it is set up for. */
+const RelayStatus = z.object({ providers: z.record(z.string(), z.boolean()) });
+
+/** A failed sign-in step, in words a person can act on. */
+export class SignInProblem extends Error {
+  override readonly name = 'SignInProblem';
+}
+
+/** Sign-ins to providers: start, finish, refresh, the account's name, and which ways are open. */
+export class ProviderSignIns {
+  readonly #settings: ProviderSettings;
+  readonly #fetch: typeof fetch;
+  readonly #clock: () => number;
+  readonly #timeout: number;
+  #status: { at: number; providers: Readonly<Record<string, boolean>> | undefined } | undefined;
+
+  constructor(settings: ProviderSettings, options: { fetch?: typeof fetch; clock?: () => number; timeout?: number } = {}) {
+    this.#settings = settings;
+    this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
+    this.#clock = options.clock ?? (() => Date.now());
+    this.#timeout = options.timeout ?? 20_000;
+  }
+
+  /** The ways a person can sign in to a provider on this hub now: fnloom Connect (when on and set up there), the hub's own client. */
+  async ways(provider: ConnectProvider): Promise<{ fnloom: boolean; hub: boolean }> {
+    return { fnloom: await this.#relayHas(provider), hub: this.#settings.clients[provider] !== undefined };
+  }
+
+  /** The way to use when the person didn't choose: the hub's own client when it has one, else fnloom Connect. */
+  async defaultWay(provider: ConnectProvider): Promise<Exclude<ConnectVia, 'token'>> {
+    const ways = await this.ways(provider);
+    if (ways.hub) return 'hub';
+    if (this.#settings.service !== undefined) return 'fnloom';
+    throw new SignInProblem(`This hub has no ${PROVIDER_LABELS[provider]} sign-in: an admin sets FNLOOM_OAUTH_${provider.toUpperCase()}_CLIENT_ID and _SECRET, or turns fnloom Connect back on (FNLOOM_CONNECT_SERVICE).`);
+  }
+
+  /** Where to send the person, and what to keep until they come back. `redirect` is the hub's `/connect/callback`. */
+  begin(provider: ConnectProvider, via: Exclude<ConnectVia, 'token'>, scopes: readonly string[], redirect: string, state: string): { url: string; pending: PendingSignIn } {
+    if (via === 'fnloom') {
+      const service = this.#settings.service;
+      if (service === undefined) throw new SignInProblem('fnloom Connect is turned off on this hub.');
+      const keys = sealKeys();
+      const url = new URL(`${service.replace(/\/+$/, '')}/${provider}/start`);
+      url.searchParams.set('return', redirect);
+      url.searchParams.set('state', state);
+      url.searchParams.set('key', keys.publicKey);
+      url.searchParams.set('scopes', [...new Set([...providerEndpoints(provider).always, ...scopes])].join(' '));
+      return { url: url.href, pending: { provider, via, scopes, keys } };
+    }
+    const client = this.#client(provider);
+    const endpoints = providerEndpoints(provider, client.baseUrl);
+    const verifier = randomBytes(32).toString('base64url');
+    const url = new URL(endpoints.auth);
+    const params: Record<string, string> = {
+      client_id: client.clientId, redirect_uri: redirect, response_type: 'code', state,
+      scope: [...new Set([...endpoints.always, ...scopes])].join(' '),
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...endpoints.extra,
+    };
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+    return { url: url.href, pending: { provider, via, scopes, verifier, baseUrl: client.baseUrl } };
+  }
+
+  /** The person came back (the callback's query): the tokens, or a `SignInProblem`. */
+  async finish(pending: PendingSignIn, params: Readonly<Record<string, string>>, redirect: string): Promise<ProviderCredentials> {
+    const refused = params['error'];
+    if (refused !== undefined) {
+      throw new SignInProblem(refused === 'access_denied' ? `You didn't allow access at ${PROVIDER_LABELS[pending.provider]}.` : `${PROVIDER_LABELS[pending.provider]} said: ${params['error_description'] ?? refused}.`);
+    }
+    if (pending.via === 'fnloom') {
+      const handle = params['handle'];
+      if (handle === undefined || pending.keys === undefined) throw new SignInProblem('fnloom Connect sent nothing back; connect again.');
+      const sealed = await this.#relayCall<{ sealed: string }>(`${pending.provider}/claim`, { handle, key: pending.keys.publicKey });
+      let tokens: z.infer<typeof SealedTokens>;
+      try {
+        tokens = SealedTokens.parse(JSON.parse(open(sealed.sealed, pending.keys, pending.provider)));
+      } catch {
+        throw new SignInProblem('The answer from fnloom Connect couldn\'t be opened; connect again.');
+      }
+      if (tokens.provider !== pending.provider) throw new SignInProblem('fnloom Connect answered for another provider; connect again.');
+      return this.#credentials(pending, 'fnloom', tokens.accessToken, tokens.refreshToken, tokens.expiresIn, tokens.scope);
+    }
+    const code = params['code'];
+    if (code === undefined || code === '' || pending.verifier === undefined) throw new SignInProblem(`${PROVIDER_LABELS[pending.provider]} sent no code back; connect again.`);
+    const client = this.#client(pending.provider);
+    const answer = await this.#tokenCall(pending.provider, client, {
+      grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: pending.verifier, client_id: client.clientId, client_secret: client.clientSecret,
+    });
+    return this.#credentials(pending, 'hub', answer.access_token, answer.refresh_token, answer.expires_in, answer.scope);
+  }
+
+  /** Fresh tokens for stored ones (through the way they were made). Throws `ConnectionNeeded` when the provider refuses. */
+  async refresh(credentials: ProviderCredentials): Promise<ProviderCredentials> {
+    const refreshToken = credentials.refreshToken;
+    if (credentials.via === 'token' || refreshToken === undefined) throw new ConnectionNeeded(`The ${PROVIDER_LABELS[credentials.provider]} sign-in ran out; connect again.`);
+    const now = this.#clock();
+    if (credentials.via === 'fnloom') {
+      const answer = RelayRefresh.parse(await this.#relayCall(`${credentials.provider}/refresh`, { refreshToken }));
+      return { ...credentials, accessToken: answer.accessToken, refreshToken: answer.refreshToken ?? refreshToken, ...expiry(now, answer.expiresIn), ...(answer.scope === undefined ? {} : { scopes: answer.scope.split(/[\s,]+/).filter(Boolean) }) };
+    }
+    const client = this.#client(credentials.provider);
+    const answer = await this.#tokenCall(credentials.provider, client, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: client.clientId, client_secret: client.clientSecret });
+    return { ...credentials, accessToken: answer.access_token, refreshToken: answer.refresh_token ?? refreshToken, ...expiry(now, answer.expires_in), ...(answer.scope === undefined ? {} : { scopes: answer.scope.split(/[\s,]+/).filter(Boolean) }) };
+  }
+
+  /** The signed-in account's name (an email address, a user name), best effort: undefined when the provider won't say. */
+  async account(provider: ConnectProvider, token: string, baseUrl?: string): Promise<string | undefined> {
+    const endpoints = providerEndpoints(provider, baseUrl);
+    try {
+      const response = await this.#fetch(endpoints.account, {
+        method: provider === 'dropbox' ? 'POST' : 'GET',
+        headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': 'fnloom-hub' },
+        signal: AbortSignal.timeout(this.#timeout),
+      });
+      if (response.status === 401) throw new ConnectionNeeded(`${PROVIDER_LABELS[provider]} refused the token.`);
+      if (!response.ok) return undefined;
+      const body: unknown = await response.json();
+      return accountName(provider, body);
+    } catch (error) {
+      if (error instanceof ConnectionNeeded) throw error;
+      return undefined;
+    }
+  }
+
+  #client(provider: ConnectProvider): OwnClient {
+    const client = this.#settings.clients[provider];
+    if (client === undefined) throw new SignInProblem(`This hub has no ${PROVIDER_LABELS[provider]} client of its own.`);
+    return client;
+  }
+
+  #credentials(pending: PendingSignIn, via: Exclude<ConnectVia, 'token'>, accessToken: string, refreshToken: string | undefined, expiresIn: number | undefined, scope: string | undefined): ProviderCredentials {
+    return {
+      kind: 'provider', provider: pending.provider, via, accessToken, ...(refreshToken === undefined ? {} : { refreshToken }), ...expiry(this.#clock(), expiresIn),
+      scopes: scope === undefined ? [...pending.scopes] : scope.split(/[\s,]+/).filter(Boolean), ...(pending.baseUrl === undefined ? {} : { baseUrl: pending.baseUrl }),
+    };
+  }
+
+  async #tokenCall(provider: ConnectProvider, client: OwnClient, fields: Record<string, string>): Promise<z.infer<typeof TokenAnswer>> {
+    let response: Response;
+    try {
+      response = await this.#fetch(providerEndpoints(provider, client.baseUrl).token, {
+        method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams(fields).toString(), signal: AbortSignal.timeout(this.#timeout),
+      });
+    } catch {
+      throw new SignInProblem(`Couldn't reach ${PROVIDER_LABELS[provider]}; try again.`);
+    }
+    const text = await response.text();
+    if (response.status === 400 || response.status === 401) {
+      if (fields['grant_type'] === 'refresh_token') throw new ConnectionNeeded(`${PROVIDER_LABELS[provider]} no longer accepts this sign-in; connect again.`);
+      throw new SignInProblem(`${PROVIDER_LABELS[provider]} refused the sign-in (${String(response.status)}); connect again.`);
+    }
+    if (!response.ok) throw new SignInProblem(`${PROVIDER_LABELS[provider]} is busy (${String(response.status)}); try again.`);
+    const parsed = TokenAnswer.safeParse(safeJson(text));
+    // GitHub answers a refused code with 200 and an `error` field
+    if (!parsed.success) {
+      if (fields['grant_type'] === 'refresh_token') throw new ConnectionNeeded(`${PROVIDER_LABELS[provider]} no longer accepts this sign-in; connect again.`);
+      throw new SignInProblem(`${PROVIDER_LABELS[provider]} refused the sign-in; connect again.`);
+    }
+    return parsed.data;
+  }
+
+  /** A POST to fnloom Connect: its JSON, `ConnectionNeeded` when a refresh is refused, a `SignInProblem` otherwise. */
+  async #relayCall<T>(path: string, body: Record<string, string>): Promise<T> {
+    const service = this.#settings.service;
+    if (service === undefined) throw new SignInProblem('fnloom Connect is turned off on this hub.');
+    let response: Response;
+    try {
+      response = await this.#fetch(`${service.replace(/\/+$/, '')}/${path}`, {
+        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(this.#timeout),
+      });
+    } catch {
+      throw new SignInProblem('Couldn\'t reach fnloom Connect; try again.');
+    }
+    const answer = safeJson(await response.text());
+    const error = typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'error') : undefined;
+    if (path.endsWith('/refresh') && response.status === 400 && error === 'expired') throw new ConnectionNeeded('The sign-in ran out at the provider; connect again.');
+    if (!response.ok) {
+      const message = typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'message') ?? error : undefined;
+      throw new SignInProblem(typeof message === 'string' ? message : `fnloom Connect refused (${String(response.status)}); connect again.`);
+    }
+    return answer as T; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- each caller parses or reads the one field it needs
+  }
+
+  /** Whether fnloom Connect is on and set up for a provider (its list, asked at most every 10 minutes; unknown counts as yes). */
+  async #relayHas(provider: ConnectProvider): Promise<boolean> {
+    const service = this.#settings.service;
+    if (service === undefined) return false;
+    const now = this.#clock();
+    if (this.#status === undefined || now - this.#status.at > 10 * 60_000) {
+      let providers: Readonly<Record<string, boolean>> | undefined;
+      try {
+        const response = await this.#fetch(service.replace(/\/+$/, ''), { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(3_000) });
+        providers = response.ok ? RelayStatus.parse(await response.json()).providers : undefined;
+      } catch {
+        providers = undefined;
+      }
+      this.#status = { at: now, providers };
+    }
+    return this.#status.providers === undefined ? true : this.#status.providers[provider] === true;
+  }
+}
+
+/** When an access token runs out, from its lifetime in seconds. */
+function expiry(now: number, expiresIn: number | undefined): { expiresAt?: number } {
+  return expiresIn === undefined || !Number.isFinite(expiresIn) || expiresIn <= 0 ? {} : { expiresAt: now + expiresIn * 1000 };
+}
+
+function safeJson(text: string): unknown {
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
+/** The account's name in a provider's answer. */
+function accountName(provider: ConnectProvider, body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null) return undefined;
+  const read = (key: string): string | undefined => { const value: unknown = Reflect.get(body, key); return typeof value === 'string' && value !== '' ? value : undefined; };
+  switch (provider) {
+    case 'google': return read('email') ?? read('name');
+    case 'microsoft': return read('mail') ?? read('userPrincipalName') ?? read('displayName');
+    case 'dropbox': return read('email');
+    case 'github': return read('login');
+    case 'gitlab': return read('username') ?? read('email');
+  }
+}
+
+/** The settings from the connections env (`FNLOOM_CONNECT_SERVICE`, `FNLOOM_OAUTH_*`). */
+export function providerSettings(env: {
+  readonly FNLOOM_CONNECT_SERVICE: string;
+  readonly [key: string]: unknown;
+}): ProviderSettings {
+  const service = env.FNLOOM_CONNECT_SERVICE.trim();
+  const clients: Partial<Record<ConnectProvider, OwnClient>> = {};
+  for (const provider of ['google', 'microsoft', 'dropbox', 'github', 'gitlab'] as const) {
+    const upper = provider.toUpperCase();
+    const id = env[`FNLOOM_OAUTH_${upper}_CLIENT_ID`];
+    const secret = env[`FNLOOM_OAUTH_${upper}_CLIENT_SECRET`];
+    const base = env[`FNLOOM_OAUTH_${upper}_URL`];
+    if (typeof id === 'string' && id !== '' && typeof secret === 'string' && secret !== '') {
+      clients[provider] = { clientId: id, clientSecret: secret, ...(typeof base === 'string' && base !== '' ? { baseUrl: base } : {}) };
+    }
+  }
+  return { service: service === '' || service.toLowerCase() === 'off' ? undefined : service, clients };
+}

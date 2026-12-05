@@ -5,6 +5,7 @@ import { plugin } from '@ayepi/plugin';
 import { hubLinkSpec } from '@fnloom/core';
 import type { ModuleFactory } from '../boot/index.ts';
 import { StoreConnectionService } from './service.ts';
+import { ProviderSignIns, providerSettings } from './providers.ts';
 
 /** The slice of `hubLinkSpec` this module answers. */
 export const CONNECTIONS_LINK_SPEC = spec({ endpoints: { connectionUpdate: hubLinkSpec.endpoints.connectionUpdate } });
@@ -16,6 +17,7 @@ export const connectionsModule: ModuleFactory<'connections'> = ({ hub }) => {
     catalog: { manifest: (system) => hub.catalog.manifest(system), check: (system, type, value) => hub.catalog.check(system, type, value), fn: (name) => hub.catalog.fn(name) },
     link: { connection: (system, instance) => hub.link.connections.connection(system, instance) },
     secrets: hub.api.secrets, people: new PeopleRules({ store: hub.store, capabilities: hub.capabilities }),
+    signIns: new ProviderSignIns(providerSettings(hub.settings.connectionsEnv), { timeout: hub.settings.connectionsEnv.FNLOOM_CONNECT_TIMEOUT }),
   });
   return {
     services: service,

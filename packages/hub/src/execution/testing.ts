@@ -311,6 +311,7 @@ export class TestSystem {
       providerDecide: ({ data }) => { this.decisions.push(data); return this.behaviour.providerDecide(data); },
       providerModels: ({ data }) => this.behaviour.providerModels(data),
       connectStart: ({ data }) => this.behaviour.connectStart(data),
+      sourceList: notHere, sourceRead: notHere, sourceChoices: notHere, sourceWatch: notHere,
       connectFinish: ({ data }) => this.behaviour.connectFinish(data),
       disconnect: ({ data }) => { this.behaviour.disconnect(data); },
     })]);

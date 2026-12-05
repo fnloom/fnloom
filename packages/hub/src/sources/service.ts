@@ -23,6 +23,7 @@
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
+  CONNECTION_NEEDED, isConnectionNeeded,
   byModel, byPerson, ContextReceiptId, ContextSourceAddArgs, ContextSourceUpdateArgs, contextLevels, DEFAULT_SOURCE_RULES, extensionOf, fileFamilyOf, groupLineage, levelReaches, LISTING_PAGE_MAX, mintId,
   NO_COUNTS, normalSourcePath, sourceCostColumns, SOURCE_LLM_BATCH, parentDirs, ruledOutBy, scheduleMinutes, SOURCE_FILE_VERSIONS, SOURCE_KINDS, SourceDecide, SourceRules, type SourceSyncId, type SourceRulesPatch, underDir, defaultGroup,
   type ActorId, type ContentRef, type ContextGroupId, type ContextGroupRecord, type ContextSourceId, type ContextSourceRecord, type ContextSourceRemoved, type ContextSourcesQuery,
@@ -240,6 +241,7 @@ export class ContextSources {
     const now = this.#deps.clock();
     const record: ContextSourceRecord = {
       id: mintId('contextSource', this.#deps.random), name: args.name, group: args.group, owner: who.actor, kind: args.kind, location: args.location ?? {}, schedule,
+      ...(args.connection === undefined ? {} : { connection: args.connection }),
       rules: this.#rules(args.rules), decide: SourceDecide.parse(args.decide ?? {}), ...(args.newStatus === undefined ? {} : { newStatus: args.newStatus }),
       ...(args.budget === undefined ? {} : { budget: args.budget }), personalData: args.personalData ?? 'hold', state: 'idle', version: 0, createdBy: who.actor, createdAt: now, updatedAt: now,
     };
@@ -260,9 +262,10 @@ export class ContextSources {
     }
     const rules = args.rules === undefined ? source.rules : this.#rules({ ...source.rules, ...args.rules });
     const decide = args.decide === undefined ? source.decide : SourceDecide.parse({ ...source.decide, ...args.decide });
-    const { newStatus: _status, budget: _budget, ...rest } = source;
+    const { newStatus: _status, budget: _budget, connection: _connection, ...rest } = source;
+    const connection = args.connection === null ? undefined : args.connection ?? source.connection;
     const updated: ContextSourceRecord = {
-      ...rest, name: args.name ?? source.name, schedule: args.schedule ?? source.schedule, rules, decide, personalData: args.personalData ?? source.personalData,
+      ...rest, ...(connection === undefined ? {} : { connection }), name: args.name ?? source.name, schedule: args.schedule ?? source.schedule, rules, decide, personalData: args.personalData ?? source.personalData,
       location: args.location ?? source.location,
       ...(args.newStatus === null ? {} : args.newStatus !== undefined ? { newStatus: args.newStatus } : source.newStatus === undefined ? {} : { newStatus: source.newStatus }),
       ...(args.budget === null ? {} : args.budget !== undefined ? { budget: args.budget } : source.budget === undefined ? {} : { budget: source.budget }),
@@ -308,7 +311,10 @@ export class ContextSources {
     const upload = input.upload === undefined ? undefined : await this.#handedOver(input.upload, who);
     if (input.dryRun === true) {
       if (driver.listing === 'client') return { preview: { ...this.#emptyPreview(source), problem: 'The browser lists this source: send its names to previewSourceList.' } };
-      const session = await this.#open(source, upload);
+      const session = await this.#open(source, upload).catch((error: unknown) => {
+        if (isConnectionNeeded(error)) throw reject(409, CONNECTION_NEEDED, error instanceof Error ? error.message : 'Sign in again.');
+        throw error;
+      });
       try {
         const files: ListedFile[] = [];
         for await (const page of session.list(AbortSignal.timeout(10 * 60_000))) files.push(...page.files);
@@ -729,12 +735,35 @@ export class ContextSources {
     const dropping: SourceFileRecord[] = [];
     // folders decided out (by anyone) rule out what is under them without asking
     const outDirs = (await allRows(table, { where: { source: source.id, decision: 'excluded' } })).filter((row) => row.dir);
+    let goneCount = 0;
+    let goneRemoved = 0;
+    let renamed = 0;
     for (const file of listed) {
       const path = normalSourcePath(file.path);
       if (path === undefined) continue;
+      if (file.gone === true) {
+        // an incremental listing's removal: the file (or a folder and all under it) went away at the source
+        const went = await this.#gone(source, file.externalId, path);
+        goneCount += went.gone;
+        goneRemoved += went.removed;
+        continue;
+      }
       counts.listed = (counts.listed ?? 0) + 1;
-      const existing = await table.get({ source: source.id, path });
-      const seen = { path, source: source.id, dir: file.dir === true, size: file.size, ...(file.modified === undefined ? {} : { modified: file.modified }), ...(file.hash === undefined ? {} : { hash: file.hash }), ...(file.externalId === undefined ? {} : { externalId: file.externalId }), seen: sync.number, seenAt: now };
+      let existing = await table.get({ source: source.id, path });
+      if (existing === undefined && file.externalId !== undefined) {
+        // the service's id at a new path: the same file, renamed or moved; it keeps its decision, content and items
+        const [was] = await allRows(table, { where: { source: source.id, externalId: file.externalId } });
+        if (was !== undefined && was.path !== path) {
+          existing = { ...was, path, reason: `${was.reason ?? ''} Renamed from ${was.path}.`.trim() };
+          await table.remove(was);
+          if (was.resource !== undefined) await this.#deps.library().rename(was.resource, path.slice(path.lastIndexOf('/') + 1), { actor: source.owner }).catch(() => undefined);
+          renamed += 1;
+        }
+      }
+      const seen = {
+        path, source: source.id, dir: file.dir === true, size: file.size, ...(file.modified === undefined ? {} : { modified: file.modified }), ...(file.hash === undefined ? {} : { hash: file.hash }),
+        ...(file.externalId === undefined ? {} : { externalId: file.externalId }), ...(file.sharing === undefined ? {} : { sharing: file.sharing }), seen: sync.number, seenAt: now,
+      };
       let rule = ruledOutBy({ path, dir: file.dir === true, size: file.size }, source.rules);
       if (rule === undefined && file.dir !== true && kept >= maxFiles && existing === undefined) rule = `over the source's limit of ${String(maxFiles)} files`;
       if (existing === undefined) {
@@ -784,11 +813,36 @@ export class ContextSources {
     if (out.length > 0) await table.putAll(out);
     let removed = 0;
     for (const row of dropping) removed += await this.#removeFile(source, row, this.#deps.hubActor, `the rules drop it now: ${row.reason ?? ''}`);
-    await this.#count(sync.id, { ...counts, removed });
+    await this.#count(sync.id, { ...counts, removed: removed + goneRemoved, ...(goneCount === 0 ? {} : { gone: goneCount }), ...(renamed === 0 ? {} : { renamed }) });
     const decided = out.filter((row) => row.found === sync.number && row.decision !== 'pending');
     if (decided.length > 0) await this.#tellDecided(source, decided);
     if (wanted.length > 0) await this.#tell(source, { type: 'wanted', sync: sync.id, paths: wanted.slice(0, LISTING_PAGE_MAX) });
     return { wanted };
+  }
+
+  /**
+   * A file an incremental listing says went away (by the service's id, else its path; a folder takes everything under
+   * it): marked gone, and its context and content removed, as a full listing that missed it would.
+   */
+  async #gone(source: ContextSourceRecord, externalId: string | undefined, path: string): Promise<{ gone: number; removed: number }> {
+    const table = this.#deps.store.table('sourceFiles');
+    const byId = externalId === undefined ? [] : await allRows(table, { where: { source: source.id, externalId } });
+    const top = byId[0] ?? await table.get({ source: source.id, path });
+    const at = top?.path ?? path;
+    const under = top?.dir === true || top === undefined ? (await allRows(table, { where: { source: source.id } })).filter((row) => underDir(row.path, at)) : [];
+    const rows = [...(top === undefined ? [] : [top]), ...under.filter((row) => row.path !== top?.path)].filter((row) => row.goneAt === undefined);
+    const now = this.#deps.clock();
+    let removed = 0;
+    for (const row of rows) {
+      const { import: importing, ...rest } = row;
+      const marked: SourceFileRecord = { ...rest, goneAt: now, ...(importing === undefined || importing === 'wanted' ? {} : { import: importing }) };
+      if (row.items.length > 0 || row.resource !== undefined) {
+        removed += await this.#removeFile(source, marked, this.#deps.hubActor, 'It went away at the source.', 'gone');
+      } else {
+        await table.put(marked);
+      }
+    }
+    return { gone: rows.length, removed };
   }
 
   /**
@@ -1126,8 +1180,19 @@ export class ContextSources {
     const source = await this.#deps.store.table('contextSources').get(sync.source);
     if (source === undefined) return;
     const { syncing: _syncing, ...rest } = source;
-    await this.#deps.store.table('contextSources').put({ ...rest, state: source.paused === undefined ? 'error' : 'paused', error: message.slice(0, 2000), updatedAt: this.#deps.clock() });
+    const stored = await this.#deps.store.table('contextSources').put({ ...rest, state: source.paused === undefined ? 'error' : 'paused', error: message.slice(0, 2000), updatedAt: this.#deps.clock() });
+    // the person must sign in again: the source pauses (why `connection`) and its owner is asked to reconnect
+    if (isConnectionNeeded(error) && stored.paused === undefined) await this.#needsConnection(stored, message);
     await this.#progress(sync.source);
+  }
+
+  /** A source whose sign-in ran out or was refused: paused with why `connection`, and its owner told. */
+  async #needsConnection(source: ContextSourceRecord, message: string): Promise<void> {
+    await this.#pauseOne(source, { why: 'connection', by: this.#deps.hubActor, at: this.#deps.clock(), note: message.slice(0, 500) });
+    await this.#deps.notify?.({
+      user: source.owner, reason: 'input-needed', tone: 'info', title: `"${source.name}" needs you to sign in again`,
+      body: `${message} Connect it again on the Sources tab, then resume it.`, link: { source: source.id }, key: `source-connection:${source.id}`,
+    }).catch((error: unknown) => { this.#deps.log.warn('sources.connection.notify-failed', { source: source.id, error: error instanceof Error ? error.message : String(error) }); });
   }
 
   /** Remove a file's context and content absolutely, keep the one-line note, and record the file without them. */
