@@ -301,6 +301,8 @@ export const web = system('web', {
           { args: { url: 'example.com/pricing', width: 390, height: 844, fullPage: true }, note: 'The whole page as a phone shows it.' },
         ],
         effects: KEEPS_WHAT_IT_READS,
+        // a browser per call is heavy and needs nothing of this instance: extra copies of the system share the load
+        routing: { to: 'replicas' },
         status: {
           active: { one: 'Taking a picture of {args.url}…', many: 'Taking pictures of {n} web pages…' },
           retry: { one: 'Taking a picture of {args.url} again…', many: 'Retrying {n} web page pictures…' },
@@ -338,7 +340,9 @@ export const web = system('web', {
           /** What the page wrote to its console as errors or warnings, and its uncaught errors. */
           console: g.list(g.text()),
         }),
-        // other systems draw with it; people and the LLM use web/read
+        // other systems draw with it; people and the LLM use web/read. Heavy, and needs nothing of this instance: on
+        // the system's worker replicas when it has some
+        routing: { to: 'replicas' },
         visibility: 'none',
         display: 'hidden',
         tags: ['read', 'web'],

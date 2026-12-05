@@ -153,6 +153,8 @@ describe('routing a call to an instance', () => {
     await instance(two, 'worker');
     expect(rig.router.connected(FS)).toEqual(['laptop']);
     expect(rig.router.replicas(FS)).toEqual(['worker-1', 'worker-2']);
+    // replicas serve no resources: only the ordinary instance's root is known
+    expect(rig.resources.roots().map((r) => r.instance)).toEqual(['laptop']);
     // an ordinary call has one choice still: the replicas don't count
     expect(await rig.router.route({ system: FS, args: {} })).toEqual({ instance: { system: FS, instance: 'laptop' } });
     const picked = [];

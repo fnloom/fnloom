@@ -17,7 +17,7 @@ import { reject as refuse, spec, type HandlerFor, type ImplFor, type WsConn } fr
 import type { Logger } from '@ayepi/log';
 import { telemetry } from '@ayepi/otel/server';
 import { plugin } from '@ayepi/plugin';
-import { agreedProtocol, hubLinkSpec, LINK_PROTOCOLS, linkSession, protocolText, linkTel, type AutoPairGrant, type Hello, type InstanceRef, type LinkLimits, type LinkSession, type Welcome } from '@fnloom/core';
+import { MAIN_INSTANCE, agreedProtocol, hubLinkSpec, LINK_PROTOCOLS, linkSession, protocolText, linkTel, type AutoPairGrant, type Hello, type InstanceRef, type LinkLimits, type LinkSession, type Welcome } from '@fnloom/core';
 import type { Catalog } from '../catalog/index.ts';
 import { messageOf } from '../catalog/scope.ts';
 import type { StoreConfigService } from './config.ts';
@@ -276,7 +276,9 @@ export class LinkHandshake {
     });
     // a system that says how many copies it runs (`system.json`) keeps it on its row, for the admin pages
     const system = await instances.syncSystem(ref.system, hello.instances === undefined ? {} : { instances: hello.instances });
-    const current = sendManifest ? await config.current(ref.system, ref.instance) : await config.applyPending(ref, system.actor);
+    const own = sendManifest ? await config.current(ref.system, ref.instance) : await config.applyPending(ref, system.actor);
+    // a worker replica with no config of its own runs on the system's default instance's
+    const current = own ?? (hello.role === 'worker' ? await config.current(ref.system, await instances.defaultOf(ref.system) ?? MAIN_INSTANCE) : undefined);
     return {
       instance: ref.instance,
       ...(current === undefined ? {} : { config: current }),

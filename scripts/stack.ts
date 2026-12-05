@@ -98,6 +98,8 @@ export interface StackOptions {
    * replaced itself after its share of tasks, else after a short delay, logged as a crash).
    */
   readonly workers?: { readonly count: number; readonly memoryMb?: number; readonly recycle?: number; readonly sandbox?: boolean };
+  /** Worker replicas to start per premade system (`{ web: 2 }`): extra copies serving only its fns routed to replicas. */
+  readonly replicas?: Readonly<Record<string, number>>;
 }
 
 /** A running stack. */
@@ -530,7 +532,13 @@ export async function startStack(options: StackOptions): Promise<Stack> {
         name: 'database', instance: InstanceName.parse(instance), entry: entryOf('database'), config: configOf('database', 'database', config),
       } as const)),
     ] as const satisfies ReadonlyArray<{ name: keyof typeof SYSTEM_COMPONENTS; system?: string; instance?: InstanceName; entry: string; config: () => Promise<Json> }>;
-    for (const system of systems) {
+    // worker replicas (`FNLOOM_SYSTEM_REPLICAS`): extra copies of a system that serve only its fns routed to replicas,
+    // each an instance of its own (`worker-1`, ...), paired and configured like the system
+    const withReplicas = systems.flatMap((system) => [
+      { ...system, role: undefined },
+      ...('instance' in system ? [] : Array.from({ length: options.replicas?.[system.name] ?? 0 }, (_, i) => ({ ...system, instance: InstanceName.parse(`worker-${i + 1}`), role: 'worker' as const }))),
+    ]);
+    for (const system of withReplicas) {
       const component = SYSTEM_COMPONENTS[system.name];
       if (!options.only.has(component)) { continue; }
       const name = SystemName.parse('system' in system ? system.system : system.name);
@@ -545,6 +553,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
         [SYSTEM_ENV.hub]: link, [SYSTEM_ENV.state]: join(data, 'dev-systems', instance === undefined ? system.name : `${system.name}-${instance}`),
         ...(instance === undefined ? {} : { [SYSTEM_ENV.instance]: instance }),
         ...(token === undefined ? {} : { [SYSTEM_ENV.pairingToken]: token }),
+        ...(system.role === undefined ? {} : { [SYSTEM_ENV.role]: system.role }),
         ...options.systemEnv,
       }, async () => {
         const status = (await instanceOf(checked, name, instance))?.status;
