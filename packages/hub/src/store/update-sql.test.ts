@@ -28,6 +28,47 @@ describe('what an update may send', () => {
     expect(sqlProblem("attach database 'x' as y")).toContain("isn't allowed");
     expect(sqlProblem('  ')).toContain('empty');
   });
+
+  it('refuses the vault, providers, MCP servers and extensions\' rows (the company\'s update policy) for reads and writes', () => {
+    for (const table of ['extensionRows', 'providers', 'mcps', 'vaultEntries', 'vaultValues', 'credentials', 'pairings']) {
+      expect(sqlProblem(`select * from ${table}`)).toContain("can't be read");
+      expect(sqlProblem(`update "${table}" set x = 1 where id = 'a'`, 'write')).toContain("can't be");
+    }
+  });
+
+  it('lets an update read its own records and the people, but never change them', () => {
+    for (const table of ['updates', 'updateCommands', 'updateAsks', 'updateActions', 'hubOptions', 'actors', 'access', 'memberships', 'policies']) {
+      expect(sqlProblem(`select * from ${table}`)).toBeUndefined();
+      expect(sqlProblem(`update ${table} set result = 'forged' where id = 'x'`, 'write')).toContain("can't be changed");
+      expect(sqlProblem(`insert into ${table} (id) values ('x')`, 'write')).toContain("can't be changed");
+    }
+  });
+
+  it('refuses SQLite\'s raw pages, space use and pragma functions', () => {
+    expect(sqlProblem('select * from sqlite_dbpage')).toContain("can't be read");
+    expect(sqlProblem("update sqlite_dbpage set data = x'00' where pgno = 1", 'write')).toContain("can't be");
+    expect(sqlProblem('select * from dbstat')).toContain("can't be read");
+    expect(sqlProblem("select * from pragma_table_info('sessions')")).toContain("isn't allowed");
+  });
+
+  it('refuses anything that changes the database\'s shape, and a transaction of its own', () => {
+    for (const sql of ['create table x (a)', 'drop table sessions', 'alter table sessions add column b', 'create trigger t after insert on sessions begin select 1; end', 'reindex', 'begin', 'commit', 'savepoint s']) {
+      expect(sqlProblem(sql, 'write')).toBeDefined();
+    }
+    expect(sqlProblem('drop table sessions', 'write')).toContain("isn't allowed");
+    // CASE … END is not a transaction's end
+    expect(sqlProblem("select case when id = 'a' then 1 else 0 end from sessions")).toBeUndefined();
+  });
+
+  it('refuses an update or delete without a top-level where', () => {
+    expect(sqlProblem('delete from sessions', 'write')).toContain('needs a where');
+    expect(sqlProblem("update sessions set title = 'x'", 'write')).toContain('needs a where');
+    expect(sqlProblem("update sessions set title = (select title from sessions where id = 'a')", 'write')).toContain('needs a where');
+    expect(sqlProblem("with old as (select id from sessions where title = 'x') delete from sessions", 'write')).toContain('needs a where');
+    expect(sqlProblem("delete from sessions where id = 'a'", 'write')).toBeUndefined();
+    expect(sqlProblem("with old as (select id from sessions) update sessions set title = 'y' where id in (select id from old)", 'write')).toBeUndefined();
+    expect(sqlProblem("insert into sessions (id, title) values ('d', 'Four') on conflict (id) do update set title = 'Four'", 'write')).toBeUndefined();
+  });
 });
 
 describe('reading in a thread', () => {

@@ -1231,7 +1231,7 @@ export class UpdateService {
       }
       case 'db.exec': {
         const sqlText = typeof args['sql'] === 'string' ? args['sql'] : '';
-        const problem = sqlProblem(sqlText);
+        const problem = sqlProblem(sqlText, 'write');
         if (problem !== undefined) throw Object.assign(new Error(problem), { code: 'SQL_REFUSED' });
         // only after a copy of the data made in this update
         const fresh = await this.#o.store.table('updates').get(row.id);
