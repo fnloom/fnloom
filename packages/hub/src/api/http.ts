@@ -55,6 +55,8 @@ export interface HttpFrontOptions {
   readonly mcp: { fetch(request: Request): Promise<Response> };
   /** File routes tried in order for requests no server takes. */
   readonly files: readonly FileRoute[];
+  /** More socket routes by path (remote workers' `/workers`), beside the browser's and the systems'. */
+  readonly upgrades?: Readonly<Record<string, UpgradeHandler>>;
   /** Told when each HTTP request is answered (telemetry): its method, path, status and how long it took, in ms. */
   readonly observe?: (request: { readonly method: string; readonly path: string; readonly status: number; readonly ms: number }) => void;
   readonly health: Health;
@@ -123,9 +125,9 @@ export class HttpFront {
     const gate = options.linkGate;
     const systems = upgradeHandler(options.link, { heartbeat: options.heartbeat, maxPayload: options.maxMessage.link, ...(gate === undefined ? {} : { admit: (req: Request) => gate.admit(req) }) });
     gate?.bind((conn, code, reason) => { systems.close(conn, code, reason); });
-    this.#sockets = [browser, systems];
+    this.#sockets = [browser, systems, ...Object.values(options.upgrades ?? {})];
     this.#dual = dualServer((req, res) => { this.#observed(req, res); void this.#request(req, res); }, options.tls, (side) => {
-      routeUpgrades(side, { [WS_PATH]: browser, [LINK_PATH]: systems });
+      routeUpgrades(side, { ...options.upgrades, [WS_PATH]: browser, [LINK_PATH]: systems });
     }, options.clock, { proxyHeader: options.proxyHeader === true });
     this.#server = this.#dual.server;
   }

@@ -80,8 +80,9 @@ export class PeerResourceRouter implements ResourceRouter {
     const ref: InstanceRef = { system: connection.system, instance: connection.instance };
     const key = instanceLabel(ref);
     const manifest = await catalog.manifest(ref.system);
-    // before its first manifest nothing is known; importing the manifest refreshes again when it serves resources
-    if (manifest?.resources !== true) { this.#roots.delete(key); return; }
+    // before its first manifest nothing is known; importing the manifest refreshes again when it serves resources; a
+    // worker replica serves no resources (it only runs the fns routed to replicas)
+    if (manifest?.resources !== true || connection.role === 'worker') { this.#roots.delete(key); return; }
     const asked = (this.#asked.get(key) ?? 0) + 1;
     this.#asked.set(key, asked);
     try {

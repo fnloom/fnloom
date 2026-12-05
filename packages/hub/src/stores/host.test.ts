@@ -9,7 +9,7 @@ import { ApiError } from '@ayepi/core';
 import { InstanceName, SystemName, type InstanceRef } from '@fnloom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memoryLog } from '../testing.ts';
-import { SystemStoreHost } from './host.ts';
+import { isVectorSearch, SystemStoreHost } from './host.ts';
 
 const NOTES: InstanceRef = { system: SystemName.parse('notes'), instance: InstanceName.parse('main') };
 const OTHER: InstanceRef = { system: SystemName.parse('notes'), instance: InstanceName.parse('laptop') };
@@ -192,5 +192,30 @@ describe('the store host', () => {
     expect((await run(NOTES, 'select count(*) as c from child')).rows).toEqual([{ c: 0 }]);
     const next = await host.begin(NOTES);
     await host.commit(NOTES, next.lease);
+  });
+});
+
+describe('vector searches in the stores the hub keeps', () => {
+  it('are told apart from other reads and from writes', () => {
+    expect(isVectorSearch('select id, distance from items where embedding match ? and k = 3')).toBe(true);
+    expect(isVectorSearch('SELECT id, vec_distance_cosine(embedding, ?) AS d FROM items ORDER BY d LIMIT 5')).toBe(true);
+    expect(isVectorSearch('select * from notes')).toBe(false);
+    expect(isVectorSearch('insert into items(embedding) select embedding from other where embedding match ?')).toBe(false);
+  });
+
+  it('answer the same on their own thread as on the store\'s connection, reading what is committed', async () => {
+    const threaded = host;
+    const plain = new SystemStoreHost({ dir, log: memoryLog().log, clock: Date.now, lease: 1_000, vectorThread: false });
+    await threaded.open(NOTES);
+    await run(NOTES, 'create virtual table items using vec0(embedding float[3])');
+    for (const vector of ['[1,0,0]', '[0,1,0]', '[0.9,0.1,0]']) await run(NOTES, 'insert into items(embedding) values (?)', [vector]);
+    const search = 'select rowid, distance from items where embedding match ? and k = 2 order by distance';
+    const onThread = await run(NOTES, search, ['[1,0,0]']);
+    expect(onThread.rows.map((row) => row['rowid'])).toEqual([1, 3]);
+    await threaded.close(NOTES);
+    await plain.open(NOTES);
+    const onConnection = await plain.run(NOTES, { sql: search, params: ['[1,0,0]'] });
+    expect(onConnection.rows).toEqual(onThread.rows);
+    await plain.closeAll();
   });
 });

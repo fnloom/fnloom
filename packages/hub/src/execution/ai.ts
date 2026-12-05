@@ -32,8 +32,10 @@ import type { EngineModel as ModelView, ExecutionBase, LlmEngine, RunCosts } fro
 import type { CallReceipts, HubCallContext, HubCallMetadata, LlmCallScope } from './scope.ts';
 import { stripRequestPictures } from './picture-privacy.ts';
 import { guardStream, type StreamGuardOptions } from './stream-guard.ts';
-import { ModelCallHooks, ModelCallRefused, type ModelCallEnd, type ModelCallHook, type ModelCallVerdict, type ModelCallView } from './model-hooks.ts';
+import { BUILT_IN_MODEL_HOOKS, ModelCallHooks, ModelCallRefused, type ModelCallEnd, type ModelCallHook, type ModelCallVerdict, type ModelCallView } from './model-hooks.ts';
 import type { EventBus } from '../bus.ts';
+import type { ColdGpuModels } from '../models/cold-gpu.ts';
+import { routedProvider, type ModelPools, type PoolLease } from '../models/pools.ts';
 import { requestToWire, responseToWire, tokensOf, usageToWire } from './wire.ts';
 
 /** The model a call went to, as the hooks see it. */
@@ -60,6 +62,8 @@ interface OpenCall {
   readonly interaction: LlmInteractionId | undefined;
   /** The call as the model-call hooks see it. */
   readonly view: ModelCallView;
+  /** The provider that answered, when a model pool moved the call off the one it started on (`moved`). */
+  served?: string;
 }
 
 /** The chain with only the built-in hooks. */
@@ -228,6 +232,29 @@ export class HubAiHooks {
     this.#open.set(ctx, { scope, receipts: ctx.receipts, media, model, held, view, ...opened });
   }
 
+  /**
+   * Whether the added hooks that run before the budget hold (a model policy among them) let this call go to another
+   * model: the reason one refuses, or undefined. Nothing is held or recorded; a cold GPU model's call asks before it
+   * moves to the admin's fallback (`models/cold-gpu.ts`).
+   */
+  async allows(ctx: object & HubCallContext, request: BaseRequest, model: CallModel): Promise<string | undefined> {
+    const scope = ctx.call;
+    const media: MediaRequest | undefined = ctx.media ?? (isChatRequest(request) ? { modality: 'chat', request } : undefined);
+    if (media === undefined) return undefined;
+    const view: ModelCallView = {
+      modality: media.modality, request, model: { id: model.id, provider: model.provider }, estimate: 0,
+      ...(scope === undefined
+        ? compact({ actor: ctx.actor, session: ctx.session, purpose: ctx.purpose ?? HUB_PURPOSE })
+        : compact({ run: scope.run, actor: scope.actor, system: scope.system, fn: scope.fn, session: scope.session, purpose: ctx.purpose })),
+    };
+    for (const step of (this.#deps.hooks ?? NO_HOOKS).steps()) {
+      if (!('hook' in step) || step.order >= BUILT_IN_MODEL_HOOKS.budget) continue;
+      const verdict = await this.#ask(step.hook, view);
+      if (verdict !== undefined) return verdict.refuse;
+    }
+    return undefined;
+  }
+
   /** An added hook's verdict on a call. */
   async #ask(hook: ModelCallHook, view: ModelCallView): Promise<ModelCallVerdict> {
     return hook.before === undefined ? undefined : hook.before(view);
@@ -260,6 +287,17 @@ export class HubAiHooks {
     const call = this.#take(ctx);
     if (call === undefined) return;
     await this.#finish(call, { status: complete ? 'done' : aborted ? 'aborted' : 'failed', response, cost, usage });
+  }
+
+  /**
+   * A pooled call moved to another instance of its model (`models/pools.ts`): its `ModelCall`, receipt and event name
+   * the provider that answered.
+   */
+  moved(ctx: object, provider: string): void {
+    const call = this.#open.get(ctx);
+    if (call === undefined) return;
+    call.served = provider;
+    call.record.moved?.(provider);
   }
 
   /** A call failed before `after` could run (a non-streaming call, or a refused one): release what it held. */
@@ -306,7 +344,7 @@ export class HubAiHooks {
       await record.failed(end.error ?? (end.status === 'aborted' ? 'stopped by its caller' : 'the call ended early'), end.status === 'aborted', call.interaction);
     }
     if (scope !== undefined && call.interaction !== undefined) scope.record({ interaction: call.interaction, modelCall: record.id, model: call.model.id, cost: end.cost, usage: wire });
-    call.receipts?.record({ modelCall: record.id, model: call.model.id, cost: end.cost, provider: call.model.provider });
+    call.receipts?.record({ modelCall: record.id, model: call.model.id, cost: end.cost, provider: call.served ?? call.model.provider });
     this.#deps.log.info('llm.settled', {
       run: scope?.run ?? null, modality, call: record.id, interaction: call.interaction ?? null, model: call.model.id, status: end.status, cost: end.cost, tokens,
     });
@@ -320,7 +358,7 @@ export class HubAiHooks {
       }
     }
     this.#deps.bus?.publish('model.call', {
-      call: record.id, modality, provider: call.model.provider, model: call.model.id, status: end.status, cost: end.cost, tokens,
+      call: record.id, modality, provider: call.served ?? call.model.provider, model: call.model.id, status: end.status, cost: end.cost, tokens,
       ...compact({ run: scope?.run, purpose: call.view.purpose, refused: end.refused }),
     });
   }
@@ -335,7 +373,17 @@ export class HubAiHooks {
 /** What the hub AI is made from. */
 export interface HubAiInput {
   readonly providers: Providers;
-  readonly hooks: Pick<HubAiHooks, 'before' | 'after' | 'failed'>;
+  readonly hooks: Pick<HubAiHooks, 'before' | 'after' | 'failed'> & Partial<Pick<HubAiHooks, 'moved' | 'allows'>>;
+  /**
+   * The model pools (`models/pools.ts`): a chat or decision call to a member of a pool is spread over the pool's
+   * instances and moves to another when one fails. None: every call goes to the provider picked.
+   */
+  readonly pools?: Pick<ModelPools, 'of'> | undefined;
+  /**
+   * Models served by GPU pools that scale (`models/cold-gpu.ts`): a call waits for a GPU worker to answer and says so,
+   * up to the admin's limit; while one is cold, calls someone waits on go to the admin's fallback model.
+   */
+  readonly cold?: Pick<ColdGpuModels, 'isGpu' | 'fallbackFor' | 'fallbackModel' | 'wrap'> | undefined;
   /** The models selection can pick from; defaults to `@aeye/models`. */
   readonly models?: ModelInfo[];
   readonly log: ExecutionBase['log'];
@@ -372,20 +420,67 @@ export function pricedImageUsage(model: Pick<ModelInfo, 'pricing'>, usage: Usage
 
 /** Make the hub's aeye `AI` with its hooks installed. */
 export function createHubAi(input: HubAiInput) {
-  const { hooks, log } = input;
+  const { hooks, log, pools, cold } = input;
+  /** Each pooled call's first lease, by its context, so a call refused before it reached its member releases it. */
+  const leases = new WeakMap<object, PoolLease>();
   const settle = (promise: Promise<void>, what: string): Promise<void> =>
     promise.catch((error: unknown) => { log.error('llm.hook-failed', { hook: what, error: messageOf(error) }); });
   return AI.with<HubCallContext, Pick<HubCallMetadata, 'provider'>>()
     .providers(input.providers)
     .create({ models: input.models ?? knownModels, ...(input.zdr === true ? { defaultMetadata: { zdr: true } } : {}) })
     .withHooks({
-      onModelSelected: (ctx, _request, selected) => {
+      onModelSelected: (ctx, request, selected) => {
+        const picked = ((): typeof selected | undefined => {
         const pinned = ctx.metadata?.provider;
-        if (pinned === undefined || selected.model.provider === pinned) return undefined;
-        const provider = ctx.ai.registry.getProvider(pinned);
-        if (provider === undefined) throw new Error(`The provider ${pinned} is not set up.`);
-        // the pinned provider's own record of the model when it lists one (its prices), else the same model under it
-        return { ...selected, model: ctx.ai.registry.getModel(`${pinned}/${selected.model.id}`) ?? { ...selected.model, provider: pinned }, provider };
+        let chosen = selected;
+        // a cold GPU-pool model (no worker started within the admin's limit): a call someone waits on goes to the
+        // admin's fallback model, when there is one (the hub's checks, the model policy among them, see that model)
+        const fallback = cold === undefined || ctx.call === undefined || ctx.estimating !== undefined ? undefined : cold.fallbackFor(chosen.model.provider, chosen.model.id);
+        const fallbackModel = fallback === undefined ? undefined : ctx.ai.registry.getModel(fallback);
+        const fallbackProvider = fallbackModel === undefined ? undefined : ctx.ai.registry.getProvider(fallbackModel.provider);
+        if (fallbackModel !== undefined && fallbackProvider !== undefined) {
+          log.info('models.gpu.fallback', { from: `${chosen.model.provider}/${chosen.model.id}`, to: fallback });
+          return { ...chosen, model: fallbackModel, provider: fallbackProvider };
+        }
+        if (pinned !== undefined && selected.model.provider !== pinned) {
+          const provider = ctx.ai.registry.getProvider(pinned);
+          if (provider === undefined) throw new Error(`The provider ${pinned} is not set up.`);
+          // the pinned provider's own record of the model when it lists one (its prices), else the same model under it
+          chosen = { ...selected, model: ctx.ai.registry.getModel(`${pinned}/${selected.model.id}`) ?? { ...selected.model, provider: pinned }, provider };
+        }
+        // a chat or decision call to an instance of a pooled model goes to the instance that should answer soonest, and
+        // moves to another if that one fails before answering (an estimate only prices, so it never takes a member)
+        const modality = ctx.media?.modality ?? 'chat';
+        const pool = pools === undefined || ctx.estimating !== undefined || (modality !== 'chat' && modality !== 'decide') ? undefined : pools.of(chosen.model.provider, chosen.model.id);
+        const first = pool?.choose();
+        if (pool === undefined || first === undefined) return chosen === selected ? undefined : chosen;
+        // the member counts the call from now, so calls chosen at once spread; a call that never reaches it lets it go
+        const lease = pool.begin(first);
+        leases.set(ctx, lease);
+        const routed = routedProvider({
+          pool, first, log, lease, provider: (key) => ctx.ai.registry.getProvider(key), moved: (to) => { hooks.moved?.(ctx, to); }, aborted: () => ctx.signal?.aborted === true,
+        });
+        const model = first === chosen.model.provider ? chosen.model : ctx.ai.registry.getModel(`${first}/${chosen.model.id}`) ?? { ...chosen.model, provider: first };
+        return { ...chosen, model, provider: routed };
+        })();
+        const result = picked ?? selected;
+        // a model a GPU pool serves: its calls wait for a GPU worker to answer and say so (an estimate never waits)
+        if (cold === undefined || ctx.estimating !== undefined || !cold.isGpu(result.model.provider, result.model.id)) return picked;
+        const call = {
+          run: ctx.call?.run, aborted: () => ctx.signal?.aborted === true,
+          // past the limit, the call itself goes to the admin's fallback model, when the hub's checks allow it for this call
+          fallback: async () => {
+            const id = cold.fallbackModel(result.model.provider, result.model.id);
+            const model = id === undefined ? undefined : ctx.ai.registry.getModel(id);
+            const provider = model === undefined ? undefined : ctx.ai.registry.getProvider(model.provider);
+            if (model === undefined || provider === undefined) return undefined;
+            const refused = await hooks.allows?.(ctx, request, { id: model.id, provider: model.provider });
+            if (refused !== undefined) return { refused };
+            hooks.moved?.(ctx, model.provider);
+            return { provider, model, price: (usage: Usage) => ctx.ai.calculateCost(model, usage) };
+          },
+        };
+        return { ...result, provider: cold.wrap(result.provider, { provider: result.model.provider, model: result.model.id }, call) };
       },
       beforeRequest: (ctx, request, selected, usage, estimate) => {
         // a picture priced under another quality or size than asked: priced as the model prices it (`pricedImageUsage`)
@@ -400,6 +495,7 @@ export function createHubAi(input: HubAiInput) {
         return settle(hooks.after(ctx, response, complete, ctx.signal?.aborted === true, priced, settled), 'afterRequest');
       },
       onError: (type, message, error, ctx) => {
+        if (ctx !== undefined) leases.get(ctx)?.release();
         if (error instanceof EstimateTaken) return;
         log.warn('llm.error', { type, message });
         void settle(hooks.failed(ctx, error ?? message), 'onError');

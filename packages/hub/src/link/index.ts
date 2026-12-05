@@ -30,6 +30,8 @@ export interface SystemConnection {
   readonly peer: Peer<SystemLinkSpec>;
   /** Aborts when the connection closes. */
   readonly signal: AbortSignal;
+  /** `worker`: a worker replica, which serves only the fns routed to replicas. */
+  readonly role?: 'worker' | undefined;
 }
 
 /** An instance connected or went away. */
@@ -118,6 +120,8 @@ export interface Supervisor {
   upgrade(system: SystemName, version?: string): Promise<{ from: string; to: string }>;
   /** Stop and forget installed instances; the package goes with the last one, and data folders stay. */
   uninstall(system: SystemName, instance?: InstanceName): Promise<void>;
+  /** Keep `count` worker replicas of an installed instance (see `ProcessSupervisor.replicas`); the replicas kept. */
+  replicas(system: SystemName, instance: InstanceName, count: number, by: ActorId): Promise<InstanceName[]>;
   /** Start every installed instance with `autoStart`. */
   startAll(): Promise<void>;
   stopAll(reason: StopReason): Promise<void>;

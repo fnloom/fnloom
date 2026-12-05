@@ -4,7 +4,9 @@
  * args (`file://laptop/…`); the session's pinned instance (`/on laptop`); the system's default instance when it is
  * connected. With none connected, the call goes to the system's default instance (`InstanceKeeper.defaultOf`). Otherwise the call is refused as invalid input naming the choices, which an agent retries with `on`.
  * A fn's own routing comes first (build 5): `instance` always goes to that instance; `any` takes the first of `on`, the
- * pin, the default instance and any connected one, and is never refused as ambiguous.
+ * pin, the default instance and any connected one, and is never refused as ambiguous; `replicas` goes to the least
+ * busy of the system's worker replicas (connections whose hello said `role: 'worker'`), else as `any`. Worker
+ * replicas are never picked for anything else.
  */
 import {
   MAIN_INSTANCE, ResourceUri, type InstanceName, type InstanceRef, type InvalidInput, type Json, type SessionId, type SystemName,
@@ -12,6 +14,9 @@ import {
 import type { HubStore } from '../store/index.ts';
 import type { InstancePin, InstanceRouter, LinkService, ResourceRouter, RouteAsk } from './index.ts';
 import type { InstanceKeeper } from './status.ts';
+
+/** How long a call routed to a replica counts against it, at most (most heavy calls end well within it). */
+const REPLICA_HOLD = 30_000;
 
 /** The most strings of a call's args looked at for resource URIs. */
 const MAX_URIS = 64;
@@ -63,7 +68,22 @@ export class FleetRouter implements InstanceRouter {
   }
 
   connected(system: SystemName): readonly InstanceName[] {
-    return this.#links.connections(system).map((c) => c.instance);
+    return this.#links.connections(system).filter((c) => c.role !== 'worker').map((c) => c.instance);
+  }
+
+  /** The system's worker replicas connected now. */
+  replicas(system: SystemName): readonly InstanceName[] {
+    return this.#links.connections(system).filter((c) => c.role === 'worker').map((c) => c.instance);
+  }
+
+  /** Calls picked for each replica and not yet settled (as far as the router can tell: `settled` ends one). */
+  readonly #busy = new Map<string, number>();
+
+  /** A call routed to a replica settled (its slot is free again). */
+  settled(instance: InstanceRef): void {
+    const key = `${instance.system}/${instance.instance}`;
+    const busy = (this.#busy.get(key) ?? 0) - 1;
+    if (busy > 0) this.#busy.set(key, busy); else this.#busy.delete(key);
   }
 
   pin(session: SessionId, pin: InstancePin): void {
@@ -79,6 +99,21 @@ export class FleetRouter implements InstanceRouter {
     // a fn an instance owns always runs there, waiting for it like the default instance when it is away
     if (input.routing?.to === 'instance') { return pick(input.routing.instance); }
     if (input.routing?.to === 'any') { return pick(await this.#first(system, choices, input)); }
+    if (input.routing?.to === 'replicas') {
+      const replicas = this.replicas(system);
+      if (replicas.length === 0) { return pick(await this.#first(system, choices, input)); }
+      // the least busy, in turn on a tie
+      let chosen = replicas[0] ?? MAIN_INSTANCE;
+      let load = Infinity;
+      for (const replica of replicas) {
+        const busy = this.#busy.get(`${system}/${replica}`) ?? 0;
+        if (busy < load) { chosen = replica; load = busy; }
+      }
+      this.#busy.set(`${system}/${chosen}`, load + 1);
+      // a replica's count eases with time too, for calls whose end the router never hears of
+      setTimeout(() => { this.settled({ system, instance: chosen }); }, REPLICA_HOLD).unref();
+      return pick(chosen);
+    }
     if (input.on !== undefined) { return choices.includes(input.on) || choices.length === 0 ? pick(input.on) : { invalid: ambiguous(system, choices, input.on) }; }
     const only = choices.length === 1 ? choices[0] : undefined;
     if (only !== undefined) { return pick(only); }

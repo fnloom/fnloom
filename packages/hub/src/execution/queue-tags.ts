@@ -8,6 +8,8 @@
  * - `session:<id>`: the chat it belongs to, when it belongs to one;
  * - `actor:<id>`: the person (or agent) it runs as;
  * - `cancellable`: the run may be cancelled, so deleting its chat may take its queued work away;
+ * - `model:<id>`: the model an agent run's model call goes to (the id the chat, its agent or the chat role names), so
+ *   queued model calls are counted per model (`QueueView.byModel`), what a cluster scales model servers on;
  * - `job:<name>`: a scheduled job's firing.
  *
  * Tags hold ids only: no names, addresses, arguments or secrets. A tag is one string, so ids that hold a colon stay
@@ -23,6 +25,9 @@ import { z } from 'zod';
 /** The tag a hub-wide `countBy` groups work types by. */
 export const TYPE_TAG = 'type:';
 
+/** The tag model calls are counted per model by. */
+export const MODEL_TAG = 'model:';
+
 export const tag = {
   type: (type: string): string => `${TYPE_TAG}${type}`,
   run: (run: string): string => `run:${run}`,
@@ -30,6 +35,7 @@ export const tag = {
   session: (session: string): string => `session:${session}`,
   actor: (actor: string): string => `actor:${actor}`,
   job: (name: string): string => `job:${name}`,
+  model: (id: string): string => `${MODEL_TAG}${id}`,
   /** Context work (`core/context-costs.ts`): its group, its source and its kind, so a source's queued work is listed and cancelled by tag. */
   group: (group: string): string => `group:${group}`,
   source: (source: string): string => `source:${source}`,

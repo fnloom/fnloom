@@ -152,6 +152,7 @@ Every command, read from the CLI itself:
 | Command | What it does |
 |---|---|
 | `harness start [--port <n>] [--data <dir>] [--root <dir>] [--systems <list>]` | Start the hub and the default systems here (data in ~/.fnloom), printing where to open it and how to sign in. |
+| `harness worker (--local [--data <dir>] [--port <n>] \| --hub <url> [--join <token>] [--pool <name>] [--labels <a,b>] [--home <dir>] [--ca <file>] [--health-port <n>]) [--slots <n>] [--id <name>]` | Run a worker here that does a hub's heavy work: --local for the hub on this machine, or --hub <url> --join <token> for one elsewhere. |
 | `harness system available` | List the premade systems this copy of fnloom carries, which ones start runs, and how to install the others. |
 | `harness system new <name> [--dir <parent folder>] [--from <template folder>] [--instances one\|many]` | Make a system folder from the template, with its name filled in. |
 | `harness system build [dir] [--skip-typecheck] [--hub <url>] [--token <token>]` | Typecheck a system, check its name and context, and bundle its server and client into dist/. |

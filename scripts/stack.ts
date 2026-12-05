@@ -8,7 +8,7 @@
  * `restart`, each process is supervised: restarted when it crashes or stops answering, with why in the crash log.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { networkInterfaces } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -103,7 +103,9 @@ export interface StackOptions {
    * not the hub's children, so a hub restart doesn't end them. Each is started again when it exits (at once after it
    * replaced itself after its share of tasks, else after a short delay, logged as a crash).
    */
-  readonly workers?: { readonly count: number; readonly memoryMb?: number; readonly recycle?: number };
+  readonly workers?: { readonly count: number; readonly memoryMb?: number; readonly recycle?: number; readonly sandbox?: boolean };
+  /** Worker replicas to start per premade system (`{ web: 2 }`): extra copies serving only its fns routed to replicas. */
+  readonly replicas?: Readonly<Record<string, number>>;
 }
 
 /** A running stack. */
@@ -180,41 +182,128 @@ export async function halt(child: Child, grace: number): Promise<void> {
 /** The exit code of a worker that replaced itself after its share of tasks (`packages/hub/src/workers/worker-main.ts`). */
 export const WORKER_RECYCLE_EXIT = 75;
 
+/** The exit code of a local worker the admin switched off: none is started until the switch is on again. */
+export const WORKER_PARKED_EXIT = 76;
+
+/** What `keepWorker` is told. */
+export interface KeepWorkerOptions {
+  readonly delay: number;
+  readonly crashLog: string;
+  readonly recent: () => readonly string[];
+  /** Whether a worker may run now (the admin's switch, `<data>/workers/pool.json`); default always. */
+  readonly allowed?: () => boolean;
+  /** How often `allowed` is looked at again while it says no. */
+  readonly poll?: number;
+}
+
 /**
  * Keep one local worker running: started again whenever it exits until `stop()`. A worker that replaced itself
- * (`WORKER_RECYCLE_EXIT`) starts again at once; any other exit is a crash, logged with its last lines, and waits `delay`.
+ * (`WORKER_RECYCLE_EXIT`) starts again at once; one the admin switched off (`WORKER_PARKED_EXIT`), or any worker while
+ * `allowed` says no, waits until it says yes; any other exit is a crash, logged with its last lines, and waits `delay`.
  * `restart()` starts a fresh one at once and stops the old one (after an update put the hub on another version, so the
  * workers run the same version as the hub).
  */
-export function keepWorker(start: () => Child, options: { readonly delay: number; readonly crashLog: string; readonly recent: () => readonly string[] }): { stop(): Promise<void>; restart(): Promise<void>; readonly child: () => Child } {
+export function keepWorker(start: () => Child, options: KeepWorkerOptions): { stop(): Promise<void>; restart(): Promise<void>; readonly child: () => Child | undefined } {
   let stopped = false;
   const isStopped = (): boolean => stopped;
-  let child = start();
+  const allowed = options.allowed ?? (() => true);
+  let child: Child | undefined;
+  /** The wait while the switch is off, if waiting. */
+  let parked: ReturnType<typeof setInterval> | undefined;
+  const launch = (): void => {
+    if (stopped || child !== undefined || parked !== undefined) return;
+    if (!allowed()) {
+      parked = setInterval(() => {
+        if (stopped || !allowed()) return;
+        clearInterval(parked);
+        parked = undefined;
+        launch();
+      }, options.poll ?? 2_000);
+      parked.unref();
+      return;
+    }
+    const current = start();
+    child = current;
+    watch(current);
+  };
   const watch = (current: Child): void => {
     void current.exited.then(async (code) => {
       if (stopped || current !== child) return;
-      if (code !== WORKER_RECYCLE_EXIT) {
+      if (code !== WORKER_RECYCLE_EXIT && code !== WORKER_PARKED_EXIT) {
         logCrash(options.crashLog, current.name, `it exited with code ${String(code)}`, options.recent());
         await new Promise((done) => setTimeout(done, options.delay));
       }
       // stopped, or restarted while it waited: a fresh one already runs, so this one isn't replaced twice
       if (isStopped() || current !== child) return;
-      child = start();
-      watch(child);
+      child = undefined;
+      launch();
     });
   };
-  watch(child);
+  launch();
   return {
     child: () => child,
-    stop: async () => { stopped = true; await halt(child, 10_000); },
+    stop: async () => {
+      stopped = true;
+      clearInterval(parked);
+      if (child !== undefined) await halt(child, 10_000);
+    },
     restart: async () => {
       if (stopped) return;
       const old = child;
-      child = start();
-      watch(child);
-      await halt(old, 10_000);
+      child = undefined;
+      launch();
+      if (old !== undefined) await halt(old, 10_000);
     },
   };
+}
+
+/** The admin's switch as the hub wrote it for the launcher (`<data>/workers/pool.json`); on when there is none yet. */
+export function poolSwitch(data: string): { readonly enabled: boolean; readonly contentDir?: string } {
+  try {
+    const read: unknown = JSON.parse(readFileSync(join(data, 'workers', 'pool.json'), 'utf8'));
+    if (typeof read !== 'object' || read === null) return { enabled: true };
+    const enabled = 'enabled' in read ? read.enabled !== false : true;
+    const contentDir = 'contentDir' in read && typeof read.contentDir === 'string' ? read.contentDir : undefined;
+    return { enabled, ...(contentDir === undefined ? {} : { contentDir }) };
+  } catch {
+    return { enabled: true };
+  }
+}
+
+/** Whether this Node runs TypeScript itself (type stripping: 22.18 and later), which a sandboxed worker needs. */
+export function stripsTypes(versions: { readonly node: string } = process.versions, features: object = process.features): boolean {
+  if ('typescript' in features) return features.typescript === 'strip' || features.typescript === 'transform';
+  const [major = 0, minor = 0] = versions.node.split('.').map(Number);
+  return major > 22 || (major === 22 && minor >= 18);
+}
+
+/**
+ * The Node flags that run a worker under the permission model: it may read fnloom's own code and packages and the
+ * folders in `reads` (a local worker: its data folder's `workers` folder, with its token, and the content folder, for
+ * inputs handed to it by path), write only `writes` (a remote worker: its home, with its key), and start no processes
+ * or threads.
+ */
+export function workerSandbox(root: string, extraReads: readonly string[], writes: readonly string[] = []): string[] {
+  const reads = new Set<string>([resolve(root), ...extraReads.map((path) => resolve(path)), ...writes.map((path) => resolve(path))]);
+  // packages linked from elsewhere (workspaces, a checkout whose node_modules are links): their real folders
+  const modules = join(root, 'node_modules');
+  for (const name of safeList(modules)) {
+    const entries = name.startsWith('@') ? safeList(join(modules, name)).map((one) => join(name, one)) : [name];
+    for (const entry of entries) {
+      const real = safeReal(join(modules, entry));
+      if (real === undefined || real.startsWith(resolve(root))) continue;
+      reads.add(dirname(name.startsWith('@') ? dirname(real) : real));
+    }
+  }
+  return ['--permission', ...[...reads].map((path) => `--allow-fs-read=${path}`), ...writes.map((path) => `--allow-fs-write=${resolve(path)}`)];
+}
+
+function safeList(dir: string): string[] {
+  try { return readdirSync(dir).filter((name) => !name.startsWith('.')); } catch { return []; }
+}
+
+function safeReal(path: string): string | undefined {
+  try { return realpathSync(path); } catch { return undefined; }
 }
 
 /** Whether an error is the hub shedding load (503), which passes once its startup work (indexing catch-up) settles. */
@@ -356,8 +445,12 @@ export async function startStack(options: StackOptions): Promise<Stack> {
       const entry = join(ROOT, 'packages', 'hub', 'src', 'main.ts');
       const own = options.pinned !== undefined ? [options.pinned.hub, 'worker'] : options.watch ? [TSX, 'watch', entry, 'worker'] : [TSX, entry, 'worker'];
       const memory = options.workers?.memoryMb;
+      // under Node's permission model when this Node runs TypeScript itself (no loader, which would need more rights)
+      const sandboxed = options.workers?.sandbox !== false && options.pinned === undefined && !options.watch && stripsTypes();
       const env = {
         FNLOOM_DATA: data, FNLOOM_PORT: String(options.port), FNLOOM_WORKER_ID: `local-${i}`,
+        // it ends when this launcher is gone, however it went
+        FNLOOM_WORKER_PARENT: String(process.pid),
         ...(options.workers?.recycle === undefined ? {} : { FNLOOM_WORKER_RECYCLE: String(options.workers.recycle) }),
         ...(memory === undefined ? {} : { NODE_OPTIONS: `--max-old-space-size=${memory}` }),
       };
@@ -365,11 +458,16 @@ export async function startStack(options: StackOptions): Promise<Stack> {
       // reads no .env of its own (main.ts takes only the worker's settings from one)
       const worker = keepWorker(() => {
         const runtime = hubRuntime;
-        return runtime === undefined
-          ? runComponent('worker', own, { cwd: options.hubCwd ?? ROOT, env, output, bare: true })
-          : runComponent('worker', [...runtime.args, 'worker'], { cwd: options.hubCwd ?? ROOT, env: { ...runtime.env, ...env }, output, node: runtime.node, bare: true });
+        // the content folder it may read (the hub says where, once it has run; else the default under the data folder)
+        const content = poolSwitch(data).contentDir ?? resolve(options.hubEnv?.['FNLOOM_FILES_DIR'] ?? join(data, 'files'), 'content');
+        const started = { ...env, FNLOOM_WORKER_CONTENT: content };
+        if (runtime !== undefined) return runComponent('worker', [...runtime.args, 'worker'], { cwd: options.hubCwd ?? ROOT, env: { ...runtime.env, ...started }, output, node: runtime.node, bare: true });
+        if (sandboxed) return runComponent('worker', [...workerSandbox(ROOT, [join(data, 'workers'), content]), entry, 'worker'], { cwd: options.hubCwd ?? ROOT, env: started, output, bare: true });
+        return runComponent('worker', own, { cwd: options.hubCwd ?? ROOT, env: started, output, bare: true });
       }, {
         delay: options.restart?.delay ?? 1_000, crashLog, recent: () => recent.get('worker') ?? [],
+        // the admin switched the pool off: no local workers until it is on again
+        allowed: () => poolSwitch(data).enabled,
       });
       pool.push(worker);
       children.push(worker);
@@ -443,7 +541,13 @@ export async function startStack(options: StackOptions): Promise<Stack> {
         name: 'database', instance: InstanceName.parse(instance), entry: entryOf('database'), config: configOf('database', 'database', config),
       } as const)),
     ] as const satisfies ReadonlyArray<{ name: keyof typeof SYSTEM_COMPONENTS; system?: string; instance?: InstanceName; entry: string; config: () => Promise<Json> }>;
-    for (const system of systems) {
+    // worker replicas (`FNLOOM_SYSTEM_REPLICAS`): extra copies of a system that serve only its fns routed to replicas,
+    // each an instance of its own (`worker-1`, ...), paired and configured like the system
+    const withReplicas = systems.flatMap((system) => [
+      { ...system, role: undefined },
+      ...('instance' in system ? [] : Array.from({ length: options.replicas?.[system.name] ?? 0 }, (_, i) => ({ ...system, instance: InstanceName.parse(`worker-${i + 1}`), role: 'worker' as const }))),
+    ]);
+    for (const system of withReplicas) {
       const component = SYSTEM_COMPONENTS[system.name];
       if (!options.only.has(component)) { continue; }
       const name = SystemName.parse('system' in system ? system.system : system.name);
@@ -458,6 +562,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
         [SYSTEM_ENV.hub]: link, [SYSTEM_ENV.state]: join(data, 'dev-systems', instance === undefined ? system.name : `${system.name}-${instance}`),
         ...(instance === undefined ? {} : { [SYSTEM_ENV.instance]: instance }),
         ...(token === undefined ? {} : { [SYSTEM_ENV.pairingToken]: token }),
+        ...(system.role === undefined ? {} : { [SYSTEM_ENV.role]: system.role }),
         ...options.systemEnv,
       }, async () => {
         const status = (await instanceOf(checked, name, instance))?.status;

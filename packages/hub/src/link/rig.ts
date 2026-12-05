@@ -113,6 +113,8 @@ export class FakeSystem {
   autoPair: AutoPairProof | undefined;
   /** How many instances it says it runs (its `system.json`), in every hello; absent says nothing. */
   instances: InstanceMode | undefined;
+  /** `worker`: it says it is a worker replica. */
+  role: 'worker' | undefined;
   /** The link protocols and SDK version it says in its hello (default: this code's protocol, no range, no SDK). */
   speaks: { protocol?: number; protocols?: { min: number; max: number }; sdk?: string } = {};
   readonly configured: Array<ConfigValue & { previous?: unknown }> = [];
@@ -204,7 +206,7 @@ export class FakeSystem {
     return this.sdk.call('hello', {
       protocol: LINK_PROTOCOL, ...this.speaks, name: this.name, version: this.version, instance: this.instance, boot: this.boot, publicKey: this.keys.publicKey,
       manifestHash: this.manifest.hash, contractHash: this.manifest.hash, ...(pairingToken === undefined ? {} : { pairingToken }), ...(this.autoPair === undefined ? {} : { autoPair: this.autoPair }),
-      ...(this.instances === undefined ? {} : { instances: this.instances }),
+      ...(this.instances === undefined ? {} : { instances: this.instances }), ...(this.role === undefined ? {} : { role: this.role }),
     });
   }
 

@@ -251,7 +251,7 @@ through each other's implementation files. Each module's handlers are installed 
 | `link/` | `LinkService`, `SystemConnection`, `PairingService`, `ConfigService`, `Supervisor` (build 6: `reads.ts`, the link reads checked as the run's person, and `grantPairing`) | `@ayepi/core` peers, `@ayepi/node`, `@ayepi/updown` |
 | `execution/` | `RunService`, `PolicyEngine`, `LimitResolver`, `Ledger`, `LlmGateway`, `AgentLoop` | `@ayepi/work`, `@ayepi/rate`, `@aeye/core` (`Prompt`, `PromptSuspend`), `@aeye/ai`, the provider packages (`@aeye/openai`, `@aeye/anthropic`, `@aeye/google`, `@aeye/openrouter`, `@aeye/aws`, `@aeye/ollama`), `@aeye/models` |
 | `chat/` | `SessionService`, `TurnService`, `ReplyRule`, `MessageEnricher`, `StateService`, `DeliveryService`, `UndoService`, `SuggestionDecider` (`suggestions.ts`, build 3: picks the suggested fns and context by score or the decision model, and records the ones not used with a reason) | core records |
-| `index/` | `Embedder`, `Embedders` (the embedders connected now, pooled), `EmbedPool` (`pool.ts`: one embedder served by several instances, batched, ordered and failed over), `EmbedderSettings` (`embedder-setting.ts`: the admin's embedder pair, `hubOptions['embedder']`, env as the first default), `Indexer` (builds a new space when the document embedder changes), `Search`, `Suggester` | `@ayepi/work` batches, `@aeye/resources` |
+| `index/` | `Embedder`, `Embedders` (the embedders connected now, pooled), `EmbedPool` (`pool.ts`: one embedder served by several instances, batched, ordered and failed over; its instances are `models/pool-members.ts`, shared with the model pools), `EmbedderSettings` (`embedder-setting.ts`: the admin's embedder pair, `hubOptions['embedder']`, env as the first default), `Indexer` (builds a new space when the document embedder changes), `Search`, `Suggester` | `@ayepi/work` batches, `@aeye/resources` |
 | `api/` | `PasswordHasher`, `Authenticator`, `ContentStore`, `PushService`, `EventRelay` | `@ayepi/auth`, `@ayepi/files`, `@ayepi/otel`, `@ayepi/cache`, `@ayepi/rate` (sign-in), `@ayepi/push` |
 | `boot/` | `HubServices`, `RunningHub`, `StartHub`, `COMPONENTS`; env slices in `env.ts`, merged as `HUB_SETTINGS` (`mergeEnvs`; `.env.example` is generated from it by `scripts/env-example.ts`); the hub fns (`hub-fns.ts`) and the admin fns (`admin-fns.ts`), which run the same `AdminOperations` (`api/admin-ops.ts`) as the web admin endpoints | `@ayepi/env`, `@ayepi/log`, `@ayepi/updown`, `@ayepi/codec` |
 | `graph/` (build 7) | the system and global graph (`graph.ts`): nodes and edges from stored rows through the hub database's queries, filters, focus with hops, collapse, the cap with `GraphMore`, the asker's visibility; served by `api/web/graph.ts` and the hub fn `hub/graph` | core `graph.ts` |
@@ -323,7 +323,7 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
   Either way, work runs in the hub as it always did.
 - **Leasing through the hub.** Workers never open the database. A task is queued on the job queue's ports
   (`worker.cpu`, a named queue in the same store), with the run queue's priority rank and tags (`type:worker`,
-  `task:`, `kind:cpu`, `pool:local`, and the caller's `run:` tag); a hub leases it and hands it to an idle worker over
+  `task:`, `kind:cpu`, `pool:<pool>`, and the caller's `run:` tag); a hub leases it and hands it to an idle worker over
   the local channel (`workers/broker.ts`: a named pipe or Unix socket per data folder and port, `workers/paths.ts`;
   the worker proves itself with a token file in the data folder), with only the bytes it names. Inputs are content by
   hash (any hub on the data can run the task) or bytes in memory (only the hub that has them; another defers it while
@@ -339,11 +339,56 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
   why at once (`TaskRefused`, its error's name kept). A cancelled run cancels its tasks by its `run:` tag on every hub
   and its running ones on this hub; a worker that can't stop within `FNLOOM_WORKER_CANCEL_GRACE` is ended, and the
   launcher starts another. A worker replaces itself after `FNLOOM_WORKER_RECYCLE` tasks.
-- **Handover.** A held hub (a stop, an update's handover, `standby`) leases no tasks, as it leases no runs; tasks it
-  had leased go back to the queue when it stops or its lease lapses, and run again on the hub that takes over.
+- **Handover and resuming.** A held hub (a stop, an update's handover, `standby`) leases no tasks, as it leases no
+  runs. A stopping hub lets its workers go first (`WorkerReleased`: the task goes back on the queue without spending
+  an attempt), and the workers keep running what they had. Leases are tokens the hub signs with a secret every hub on
+  the data shares (`workers/leases.ts`, kept in the work store), naming the queue item: a worker that reconnects says
+  which leases it holds (`hello.holding`), and the hub that leases that item takes it over (`WorkerBroker.adopt`, also
+  for callers already waiting when the worker joins) instead of running it again. A result that arrives first is kept
+  for the item (`HubTasks.keepOrphan`, the work store plus content) and taken when the item is leased. A hub that just
+  started waits a few seconds for its workers before running their work itself. A worker resends answers until the hub
+  says `took` (or `late`).
+- **Remote workers** (`workers/remote.ts`) connect to `/workers` on the hub's port (a WebSocket, one frame per
+  message, the same protocol as the local channel). The hub challenges each; it proves itself with a one-time join
+  token and the Ed25519 key it will sign with from then on, with that key, or with a reusable token (an admin's, or
+  `FNLOOM_WORKER_POOL_TOKENS`). Tokens are stored as their sha-256 in the `workerRemotes` hub option. A remote worker
+  that drops keeps its leases for `FNLOOM_WORKER_RECONNECT_GRACE`; a cancelled task that won't stop ends the remote
+  worker process (`STUCK_EXIT`), and whoever runs it starts it again.
+- **Pools and slots.** A worker serves the pools its token names (`cpu`: the hub's own tasks) and runs up to its
+  `slots` tasks at once; the hub leases from the queue only as many tasks as its workers have slots (`cappedDoer`).
+  Pausing a pool holds the `pool:<name>` tag on the queue (every hub); a person's task in a paused pool runs in the hub.
+  Tasks that fail for good (poison, the last attempt, a worker's refusal) go to the `worker.dead` named queue as dead
+  letters, listed and tried again from Admin › Workers (only those whose input is content by hash).
+- **Data access.** A local worker started under the permission model may read the content folder; the hub hands it
+  the path of a content file instead of its bytes (`TaskFile`), and it reads only inside that folder. Remote workers
+  get the bytes over their connection (`FNLOOM_WORKER_MAX_INPUT_MB`).
+- **Sandbox and lifetime.** The launcher starts each local worker with plain Node (type stripping, no loader) under
+  `--permission`, reading only fnloom's code and packages, its data folder's `workers` folder and the content folder
+  (`scripts/stack.ts` `workerSandbox`); a remote worker (`fnloom worker --hub`, `scripts/worker.ts`) may also write
+  its home (its key). A worker ends when its launcher's process is gone (`FNLOOM_WORKER_PARENT`), and, switched off
+  by the admin (`<data>/workers/pool.json`), when it has finished what it runs (`PARKED_EXIT`); the launcher starts
+  none until the switch is on again. SIGTERM drains a worker.
+- **Progress, hashing, sectioning.** A worker's `progress` reaches the caller (`onProgress`) and a run's progress.
+  `hub/hash` hashes content of `FNLOOM_WORKER_HASH_MIN` and more for the content store (`direct`: never queued, so a
+  task settling never waits behind the queue); `hub/section` cuts texts of `FNLOOM_WORKER_MIN_BYTES` and more with the
+  hub's own sectioners. Store vector searches the hub keeps for systems (`stores/host.ts`) run on a read-only thread too.
+- **Scaling.** `/internal/workers/depth` and `/internal/workers/metrics` (with `FNLOOM_WORKERS_METRICS_TOKEN`) give a
+  pool's queued tasks, oldest wait, tasks in flight and workers, for an autoscaler; the hub never scales anything.
 - **Vector search** on a SQLite database file runs on a read-only connection in a thread of its own
   (`store/vector-thread.ts`, `FNLOOM_VECTOR_THREAD`), not as a task: it needs the database and answers in
   milliseconds. Inside a transaction it stays on the hub's connection.
+- **Model pools.** No hub code runs on a GPU: a GPU is a model server, and several of them serving one model are a
+  pool. Every connected instance of the same model (one system, the same model id and `version`, Ollama's digest) of
+  a chat or decision model is one `ModelPool` (`models/pools.ts`, worked out again from the hub AI's providers on each
+  reload). When the provider a call is going to (a role's pinned one, or aeye's pick) is a member, `onModelSelected`
+  (`execution/ai.ts`) hands the call to the member that should finish soonest (calls in flight plus one, times its
+  measured time per call) and to a routed provider (`routedProvider`) that moves a chat (streamed or not) or decision
+  to another member when one fails before anything came back; the `ModelCall` names the member that answered
+  (`HubAiHooks.moved`). A failed member is backed off (`FNLOOM_MODEL_POOL_BACKOFF`, doubling to
+  `FNLOOM_MODEL_POOL_BACKOFF_MOST`) and probed with one call; the request's own faults and calls their caller stopped
+  don't count. The members' bookkeeping (`models/pool-members.ts`) is the embedding pool's (`index/pool.ts`).
+  An agent run's queued model call carries `model:<id>`, so `QueueView.byModel` (and `hub.execution.pools.queueDepth()`)
+  counts model calls per model on every hub. Admin › Models › Pools reads `modelPools`.
 - **Measuring.** `LoopWatch` (`metrics/loop.ts`) keeps the event loop's delay per minute and hour
   (`monitorEventLoopDelay`) and logs every stretch over `FNLOOM_LOOP_HELD` that held the loop as `hub.loop.held`, with
   what was running (code that may hold the loop names itself with `during(label, work)`). Admin › Workers shows both,

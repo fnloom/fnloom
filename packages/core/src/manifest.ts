@@ -127,6 +127,11 @@ export type HandlerDecl = z.infer<typeof HandlerDecl>;
 export const FnRouting = z.discriminatedUnion('to', [
   z.object({ to: z.literal('instance'), instance: InstanceName }),
   z.object({ to: z.literal('any') }),
+  /**
+   * A stateless, heavy fn (a render, a picture transform, a build): it runs on the system's worker replicas when any
+   * are connected (the least busy one), spreading the load over processes or machines; with none, as `any`.
+   */
+  z.object({ to: z.literal('replicas') }),
 ]);
 export type FnRouting = z.infer<typeof FnRouting>;
 

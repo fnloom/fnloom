@@ -29,7 +29,7 @@ export const ReviewTab = z.enum(['fns', 'context', 'types', 'parts', 'graph', 'g
 export type ReviewTab = z.infer<typeof ReviewTab>;
 
 /** The providers and models page's tabs. */
-export const ModelsTab = z.enum(['providers', 'models', 'categories', 'roles', 'limits']);
+export const ModelsTab = z.enum(['providers', 'models', 'categories', 'roles', 'limits', 'pools']);
 export type ModelsTab = z.infer<typeof ModelsTab>;
 
 /** The limits page's tabs. */

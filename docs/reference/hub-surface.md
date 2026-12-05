@@ -986,6 +986,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `modelRoles` | POST | signed in, admin | `{}` | `ModelRoleView[]` | `hub/model_roles` | Which model (and provider) the hub uses for each job: chat, transcription, dictation, speech, describing images, reading text in them. |
 | `setModelRole` | POST | signed in, admin | `RoleChoice` | `ModelRoleView` | `hub/set_model_role` | Choose the model (and provider) for a job: chat, transcription, dictation (or the browser's own), speech, describing images, reading text in them. |
 | `clearModelRole` | POST | signed in, admin | `{ role: ModelRole }` | `ModelRoleView` | `hub/clear_model_role` | Clear a job's model choice, so it falls back to the hub's default (or is off). |
+| `modelPools` | POST | signed in, admin | `{}` | `ModelPoolView[]` |  | The model pools: models served by two or more instances of one system, each instance with its calls in flight and whether it is backed off. |
 
 ### `metrics`
 
@@ -1269,7 +1270,14 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
 | `workers` | POST | signed in, admin | `{}` | `WorkersView` |  | The Workers page: the switch, the connected workers, the queue and the event loop's numbers. |
-| `setWorkers` | POST | signed in, admin | `WorkersSetting` | `WorkersView` |  | Turn handing heavy work to workers on or off; off, the hub does it itself, as before. |
+| `setWorkers` | POST | signed in, admin | `WorkersSetting` | `WorkersView` |  | Turn handing heavy work to workers on or off; off, the hub does it itself, as before, and the local workers end. |
+| `pauseWorkerPool` | POST | signed in, admin | `{ pool: WorkerPoolName, paused: boolean }` | `WorkersView` |  | Pause a pool (its queued tasks wait; a person waiting has theirs done in the hub) or let it run again. |
+| `retryWorkerTask` | POST | signed in, admin | `{ id: string }` | `WorkersView` |  | Try a dead letter again (queued afresh), or drop it. |
+| `dropWorkerTask` | POST | signed in, admin | `{ id: string }` | `WorkersView` |  |  |
+| `addWorkerToken` | POST | signed in, admin | `WorkerTokenInput` | `WorkerTokenMade` |  | Make a join token for remote workers: the token is in the answer, once. |
+| `revokeWorkerToken` | POST | signed in, admin | `{ id: WorkerTokenId }` | `WorkersView` |  | Revoke a join token: no new worker joins with it, and workers connected with a reusable one are let go. |
+| `removeRemoteWorker` | POST | signed in, admin | `{ id: RemoteWorkerId }` | `WorkersView` |  | Remove a remote worker that joined: its key is no longer let in, and its connection is closed. |
+| `setSystemReplicas` | POST | signed in, admin | `{ system: SystemName, instance?: InstanceName, count: number }` | `WorkersView` |  | Keep this many worker replicas of an installed system's instance (0 removes them): extra copies serving its heavy fns. |
 
 ### `hubLicense`
 

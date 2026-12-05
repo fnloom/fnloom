@@ -7,16 +7,25 @@
  *   as the JSON the forms store keeps, with its kind, converter, length and tokens. `declined` when no converter takes it.
  * - `hub/pdf-pictures`: the picture of each page of a scanned PDF (`pdf-pages.ts`), one blob per page that has one.
  * - `hub/zip` and `hub/unzip`: system packages and data exports (`link/package/zip.ts`).
+ * - `hub/hash`: the content hash (sha-256) of large bytes the hub stores (`FNLOOM_WORKER_HASH_MIN` and up).
+ * - `hub/section`: a resource's converted text cut into sections by one of the hub's sectioners (`index/sectioners.ts`).
+ *
+ * A task may say how far it has got (`progress`): the hub passes it on to whoever waits (a run shows it).
  *
  * A task that can't be done with its input (a damaged zip) throws `TaskRefused`: it is not tried again, and the caller
  * gets the message, with the error's name (`ZipError`) so it can say what it always said.
  */
-import { CONVERTED_VERSION_MIME, type ConvertedVersion, type Json } from '@fnloom/core';
+import { createHash } from 'node:crypto';
+import { CONVERTED_VERSION_MIME, ConvertedVersion, FormKind, ResourceStat, type Json } from '@fnloom/core';
 import { versionText } from '@aeye/resources/versions';
 import { z } from 'zod';
+
+/** A value checked as JSON (what a task's output is). */
+const JsonValue = z.json();
 import { HUB_INFO } from '../boot/info.ts';
 import { unzip, zip, ZipError } from '../link/package/zip.ts';
 import { RegistryConverters } from '../resources/converters.ts';
+import { hubSectioners } from '../index/sectioners.ts';
 import { pdfPictures } from '../resources/pdf-pages.ts';
 import { estimateTokens } from '../resources/rules.ts';
 import type { Blob } from './protocol.ts';
@@ -30,10 +39,13 @@ export interface TaskOutput {
   readonly blobs: readonly Blob[];
 }
 
+/** How a task says how far it has got: `done` of `total`, and what it is doing now. */
+export type TaskProgressFn = (done: number, total?: number, note?: string) => void;
+
 /** One worker task. */
 export interface WorkerTaskDef {
   readonly name: string;
-  run(input: unknown, blobs: readonly Uint8Array[], signal: AbortSignal): Promise<TaskOutput>;
+  run(input: unknown, blobs: readonly Uint8Array[], signal: AbortSignal, progress: TaskProgressFn): Promise<TaskOutput>;
 }
 
 /** The input can't be done (a damaged file): not tried again; `kind` is the error's name the caller can tell apart. */
@@ -92,12 +104,14 @@ export function convertedForm(version: ConvertedVersion, converter: string): { r
 
 const convertTask: WorkerTaskDef = {
   name: 'hub/convert',
-  run: async (input, blobs) => {
+  run: async (input, blobs, _signal, progress) => {
     const parsed = ConvertInput.parse(input);
+    progress(0, 1, `reading ${parsed.name}`);
     const made = await convertersFor(parsed.maxRows).convert({
       bytes: one(blobs, 'hub/convert'), type: parsed.type, location: parsed.location, name: parsed.name, ...(parsed.mime === undefined ? {} : { mime: parsed.mime }),
     });
     if (made === undefined) return { output: { declined: true }, blobs: [] };
+    progress(1, 1, `read ${parsed.name}`);
     const form = convertedForm(made.version, made.converter);
     return { output: form.output, blobs: [form.blob] };
   },
@@ -112,8 +126,8 @@ export type PicturesOutput = z.infer<typeof PicturesOutput>;
 
 const picturesTask: WorkerTaskDef = {
   name: 'hub/pdf-pictures',
-  run: (_input, blobs) => {
-    const found = pdfPictures(one(blobs, 'hub/pdf-pictures'));
+  run: (_input, blobs, _signal, progress) => {
+    const found = pdfPictures(one(blobs, 'hub/pdf-pictures'), (page, pages) => { progress(page, pages, `page ${page} of ${pages}`); });
     const out: Blob[] = [];
     const images = found.images.map((image) => {
       if (image === undefined) return null;
@@ -155,8 +169,55 @@ const unzipTask: WorkerTaskDef = {
   },
 };
 
-/** Every hub task, by name. */
-export const HUB_TASKS: ReadonlyMap<string, WorkerTaskDef> = new Map([convertTask, picturesTask, zipTask, unzipTask].map((task) => [task.name, task]));
+/** `hub/hash`'s output: the content hash of its one input (sha-256, hex), as the content store names bytes. */
+export const HashOutput = z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/), size: z.number().int().min(0) });
+
+const hashTask: WorkerTaskDef = {
+  name: 'hub/hash',
+  run: (_input, blobs) => {
+    const bytes = one(blobs, 'hub/hash');
+    return Promise.resolve({ output: { hash: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }, blobs: [] });
+  },
+};
+
+/**
+ * `hub/section`'s input: which of the hub's sectioners, the section shape, and the resource it cuts. Its blobs are the
+ * text (UTF-8) and, when the form has one, its converted version (JSON).
+ */
+export const SectionTaskInput = z.object({
+  sectioner: z.string(),
+  minChars: z.number().int().min(0),
+  maxChars: z.number().int().min(1),
+  stat: ResourceStat,
+  form: FormKind.optional(),
+});
+export type SectionTaskInput = z.infer<typeof SectionTaskInput>;
+
+const sectionTask: WorkerTaskDef = {
+  name: 'hub/section',
+  run: (input, blobs, _signal, progress) => {
+    const parsed = SectionTaskInput.parse(input);
+    const [text, version] = blobs;
+    if (text === undefined || blobs.length > 2) throw new TaskRefused(`hub/section takes the text and its version, not ${blobs.length} inputs`, 'BadInput');
+    const sectioner = hubSectioners({ minChars: parsed.minChars, maxChars: parsed.maxChars }).find((one) => one.name === parsed.sectioner);
+    if (sectioner === undefined) throw new TaskRefused(`the hub has no sectioner ${parsed.sectioner}`, 'BadInput');
+    progress(0, 1, `cutting ${parsed.stat.name}`);
+    const sections = sectioner.sections({
+      text: new TextDecoder().decode(text), stat: parsed.stat, ...(parsed.form === undefined ? {} : { form: parsed.form }),
+      ...(version === undefined ? {} : { version: ConvertedVersion.parse(JSON.parse(new TextDecoder().decode(version))) }),
+    });
+    return Promise.resolve({ output: JsonValue.parse({ sections }), blobs: [] });
+  },
+};
+
+/** Every hub task, by name (and those a test registers). */
+const TASKS = new Map([convertTask, picturesTask, zipTask, unzipTask, hashTask, sectionTask].map((task) => [task.name, task]));
+export const HUB_TASKS: ReadonlyMap<string, WorkerTaskDef> = TASKS;
+
+/** Register a task under `test/<name>` (tests: a slow task, one that fails), in the table workers read too. */
+export function registerTask(def: WorkerTaskDef & { readonly name: `test/${string}` }): void {
+  TASKS.set(def.name, def);
+}
 
 /** A hub task's name. */
-export type HubTaskName = 'hub/convert' | 'hub/pdf-pictures' | 'hub/zip' | 'hub/unzip';
+export type HubTaskName = 'hub/convert' | 'hub/pdf-pictures' | 'hub/zip' | 'hub/unzip' | 'hub/hash' | 'hub/section';

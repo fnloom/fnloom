@@ -25,7 +25,17 @@ import {
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import { z } from 'zod';
+import { during } from '../metrics/loop.ts';
+import { VectorReader } from '../store/vector-thread.ts';
 import { statementProblem } from './guard.ts';
+
+/** A read that searches vectors: a `vec0` KNN (`match` on an embedding) or a distance function, and nothing that writes. */
+export function isVectorSearch(sql: string): boolean {
+  const text = sql.trim().toLowerCase();
+  const reads = text.startsWith('select') || text.startsWith('with');
+  const searches = /\bmatch\b/.test(text) || /\bvec_distance_(l2|cosine|hamming)\s*\(/.test(text);
+  return reads && searches && !/\b(insert|update|delete|replace|create|drop|alter|attach|pragma)\b/.test(text);
+}
 
 /** What the host is built with. */
 export interface StoreHostOptions {
@@ -42,6 +52,11 @@ export interface StoreHostOptions {
   readonly leaseMax?: number;
   /** How many snapshots of each store are kept. */
   readonly snapshots?: number;
+  /**
+   * Run a store's vector searches (KNN over its `vec0` tables) on a read-only connection in a thread of their own
+   * (`FNLOOM_VECTOR_THREAD`), so a big search never holds the hub. Default on.
+   */
+  readonly vectorThread?: boolean;
 }
 
 /** A store's file and its snapshots, for the Storage panel. */
@@ -67,6 +82,8 @@ interface OpenStore {
   /** The statement or lease that has the file now, which the next one waits for. */
   turn: Promise<void>;
   lease: Lease | undefined;
+  /** Its vector searches' thread, once one ran. */
+  reader: VectorReader | undefined;
 }
 
 /** The time as a snapshot's name (sorts oldest first), with a few random letters to keep it unique. */
@@ -76,6 +93,7 @@ function snapshotName(now: number): string {
 
 /** Refusals, each with a code the SDK can tell apart. */
 const refused = {
+  readOnly: () => reject(403, 'STORE_READ_ONLY', 'A worker replica only reads its instance\'s store: this statement would change it.'),
   notOpen: (ref: InstanceRef) => reject(409, 'STORE_NOT_OPEN', `${instanceLabel(ref)}'s store isn't open on the hub: ask storeOpen first`),
   statement: (problem: string) => reject(422, 'STATEMENT_REFUSED', `The store refused the statement: ${problem}.`),
   lease: (lease: string) => reject(409, 'LEASE_LAPSED', `Transaction ${lease} is no longer open: it was rolled back after going quiet, or it ended.`),
@@ -111,7 +129,7 @@ export class SystemStoreHost {
     if (!this.#open.has(key)) {
       const file = this.fileOf(ref);
       await mkdir(join(this.#options.dir, ref.system), { recursive: true });
-      this.#open.set(key, { ref, database: this.#connect(file), turn: Promise.resolve(), lease: undefined });
+      this.#open.set(key, { ref, database: this.#connect(file), turn: Promise.resolve(), lease: undefined, reader: undefined });
       this.#options.log.info('stores.opened', { system: ref.system, instance: ref.instance });
     }
     return { bytes: await this.#bytes(this.fileOf(ref)) };
@@ -125,6 +143,7 @@ export class SystemStoreHost {
     this.#open.delete(key);
     if (store.lease !== undefined) { this.#lapse(store, store.lease, 'closed'); }
     await store.turn.catch(() => undefined);
+    await store.reader?.close();
     store.database.close();
     this.#options.log.info('stores.closed', { system: ref.system, instance: ref.instance });
   }
@@ -227,10 +246,12 @@ export class SystemStoreHost {
    * Run one statement: inside its lease's transaction when it carries one (renewing it), else on its own once the
    * file is free. Refused by the guard, or when its lease is gone.
    */
-  async run(ref: InstanceRef, statement: StoreStatement): Promise<StoreResult> {
+  async run(ref: InstanceRef, statement: StoreStatement, options: { readonly readOnly?: boolean } = {}): Promise<StoreResult> {
     const store = this.#store(ref);
     const problem = statementProblem(statement.sql);
     if (problem !== undefined) { throw refused.statement(problem); }
+    // a worker replica's statement: reads only, outside any transaction
+    if (options.readOnly === true && (statement.lease !== undefined || !this.#reads(store, statement.sql))) throw refused.readOnly();
     if (statement.lease !== undefined) {
       const lease = store.lease;
       if (lease?.id !== statement.lease) { throw refused.lease(statement.lease); }
@@ -240,6 +261,20 @@ export class SystemStoreHost {
       }
       this.#renew(store, lease);
       return this.#execute(store, statement);
+    }
+    // a vector search outside a transaction reads what is committed, on its own thread, beside the file's writer
+    if (this.#options.vectorThread !== false && isVectorSearch(statement.sql) && store.lease === undefined) {
+      const reader = store.reader ?? new VectorReader({ file: this.fileOf(ref), log: this.#options.log });
+      store.reader = reader;
+      if (reader.working()) {
+        try {
+          const rows = await during('store vector search', () => reader.all({ sql: statement.sql, parameters: statement.params.map(cellValue) }));
+          return { rows: rows.map(encodeRow) };
+        } catch (error) {
+          if (!reader.working()) this.#options.log.warn('stores.vectors.thread.off', { system: ref.system, instance: ref.instance });
+          else throw reject(400, 'STATEMENT_FAILED', error instanceof Error ? error.message : String(error));
+        }
+      }
     }
     return this.#exclusive(store, () => this.#execute(store, statement));
   }
@@ -303,6 +338,9 @@ export class SystemStoreHost {
       // the copy is made beside the file first, so a failed copy leaves the live file as it was, and open
       const staged = `${file}.restoring`;
       await copyFile(from, staged);
+      // the search thread reads the old file: it goes too (the next search starts another)
+      await store.reader?.close();
+      store.reader = undefined;
       store.database.close();
       try {
         await rm(`${file}-wal`, { force: true });
@@ -361,6 +399,15 @@ export class SystemStoreHost {
     database.pragma('journal_mode = WAL');
     database.pragma('synchronous = NORMAL');
     return database;
+  }
+
+  /** Whether a statement only reads (SQLite says so as it prepares it). */
+  #reads(store: OpenStore, sql: string): boolean {
+    try {
+      return store.database.prepare(sql).reader;
+    } catch {
+      return false;
+    }
   }
 
   #store(ref: InstanceRef): OpenStore {

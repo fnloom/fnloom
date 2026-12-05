@@ -136,6 +136,11 @@ export class RemoteProvider implements Provider<SystemProviderDecl> {
     this.#link = link;
   }
 
+  /** The system that brings it (model pools group its models with the same system's other providers). */
+  get system(): SystemName {
+    return this.#system;
+  }
+
   /**
    * Zero data retention (`zdr.ts`): a system's model keeps nothing only when the system declares it so (the `zdr`
    * capability, which the admin reviewed with the rest of the declaration). The hub can't see past the system.

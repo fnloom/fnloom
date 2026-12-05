@@ -28,6 +28,7 @@
  * - `claims`: parallel claims, what a fn's calls operate on so an agent's clashing calls run one after another.
  * - `image-embeddings`: where the index embeds images (a second vector space, or the text one).
  * - `embedders`: the embedder setting, the space being built, and embedding pools.
+ * - `model-pools`: pools of instances of one model for chat, decisions and describing pictures.
  * - `auto-pair`: auto-pair secrets.
  * - `access`, `connections`, `system-providers`, `validation`, `pickers`: build 4.
  * - `registries`: registries, contributions, visual fits and result tables.
@@ -114,6 +115,7 @@ export * from './suggestions.ts';
 export * from './claims.ts';
 export * from './image-embeddings.ts';
 export * from './embedders.ts';
+export * from './model-pools.ts';
 export * from './zdr.ts';
 export * from './workers.ts';
 export * from './auto-pair.ts';

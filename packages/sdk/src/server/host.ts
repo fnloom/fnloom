@@ -522,6 +522,8 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
         manifestHash: await this.#manifestState().hash(),
         contractHash: await contractHash(await this.#manifestState().current()),
         ...(this.#pairingToken === undefined ? {} : { pairingToken: this.#pairingToken }),
+        // a worker replica: the hub sends it only the fns routed to replicas
+        ...(this.#env[SYSTEM_ENV.role] === undefined ? {} : { role: this.#env[SYSTEM_ENV.role] }),
         // the hub uses it only when it doesn't know this key (lost, or forgotten there)
         ...(autoPair === undefined ? {} : { autoPair: { id: autoPair.id, secret: autoPair.secret } }),
       });

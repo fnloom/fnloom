@@ -6,10 +6,10 @@
 import type { ChildProcess } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, parse, sep } from 'node:path';
+import { join, parse, resolve, sep } from 'node:path';
 import { InstanceName, SystemName } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import { bareEnv, fsConfig, instanceIn, keepWorker, rootNameOf, shared, type Child, type SystemSeen } from './stack.ts';
+import { bareEnv, fsConfig, instanceIn, keepWorker, rootNameOf, shared, stripsTypes, WORKER_PARKED_EXIT, workerSandbox, type Child, type SystemSeen } from './stack.ts';
 
 /** A pretend worker process: `exit(code)` ends it. */
 function fakeWorker(): Child & { exit(code: number): void } {
@@ -34,6 +34,39 @@ describe('the local workers the stack keeps', () => {
     expect(started).toHaveLength(2);
     expect(kept.child()).toBe(started[1]);
     await kept.stop();
+  });
+
+  it('starts none while the admin has the pool switched off, and none again after one ended because it was', async () => {
+    const started: Array<ReturnType<typeof fakeWorker>> = [];
+    let on = false;
+    const kept = keepWorker(() => { const w = fakeWorker(); started.push(w); return w; }, {
+      delay: 50, crashLog: join(mkdtempSync(join(tmpdir(), 'fnloom-keep-')), 'crashes.log'), recent: () => [], allowed: () => on, poll: 20,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(started).toHaveLength(0);
+    on = true;
+    await expect.poll(() => started.length).toBe(1);
+    // the hub parked it: it ends, and no other starts while the switch is off
+    on = false;
+    started[0]?.exit(WORKER_PARKED_EXIT);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(started).toHaveLength(1);
+    expect(kept.child()).toBeUndefined();
+    on = true;
+    await expect.poll(() => started.length).toBe(2);
+    await kept.stop();
+  });
+
+  it('runs a worker under the permission model: fnloom’s code, its token’s folder and the content folder to read, nothing to write', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fnloom-root-'));
+    const flags = workerSandbox(root, [join(root, 'data', 'workers'), join(root, 'data', 'files', 'content')]);
+    expect(flags[0]).toBe('--permission');
+    expect(flags).toContain(`--allow-fs-read=${resolve(root)}`);
+    expect(flags).toContain(`--allow-fs-read=${resolve(root, 'data', 'files', 'content')}`);
+    expect(flags.some((flag) => flag.startsWith('--allow-fs-write') || flag.startsWith('--allow-child-process') || flag.startsWith('--allow-worker'))).toBe(false);
+    expect(workerSandbox(root, [], [join(root, 'home')])).toContain(`--allow-fs-write=${resolve(root, 'home')}`);
+    expect(stripsTypes({ node: '22.20.0' }, {})).toBe(true);
+    expect(stripsTypes({ node: '22.11.0' }, {})).toBe(false);
   });
 
   it('gives a worker only what Node.js and the system need, none of the launcher settings', () => {

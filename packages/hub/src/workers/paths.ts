@@ -15,6 +15,14 @@ export function workerChannel(data: string, port: number, platform: NodeJS.Platf
   return platform === 'win32' ? `\\\\.\\pipe\\fnloom-workers-${id}-${port}` : join(tmpdir(), `fnloom-workers-${id}-${port}.sock`);
 }
 
+/**
+ * The admin's switch as the launcher reads it: `<data>/workers/pool.json` (`{ enabled, contentDir }`), written by the
+ * hub whenever it changes. Switched off, the launcher starts no local workers until it is on again.
+ */
+export function poolFile(data: string): string {
+  return join(data, 'workers', 'pool.json');
+}
+
 /** The token file in a data folder. */
 export function workerTokenFile(data: string): string {
   return join(data, 'workers', 'token');

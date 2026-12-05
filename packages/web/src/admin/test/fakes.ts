@@ -3,7 +3,7 @@
  * and a schema change breaks the fixtures), fake admin callers answering from in-memory lists, live channels a test
  * pushes into, and the admin store built on them. The mock hub's admin data is made from the same builders.
  */
-import { DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, SignInLimits, type SignInAppView } from '@fnloom/core';
+import { ActorId, DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, SignInLimits, type SignInAppView } from '@fnloom/core';
 import {
   Actor, ActorSetting, AutoClassifier, FnRecord, ImportReport, ModelCategory, PairingRequest, Policy, PriorityRule, ResourceRecord, SystemView,
   InjectionView, InstanceName, QualifiedName, SystemName, type LlmInteraction, type SystemCounts, type UserEvent,
@@ -190,11 +190,20 @@ export function workersView(over: Partial<WorkersView> = {}): WorkersView {
   return {
     value: { enabled: true }, mode: 'auto', local: 2,
     workers: [
-      { id: 'local-1', placement: 'local', pid: 101, version: '0.9.0', current: true, state: 'busy', task: 'hub/convert', done: 3, failed: 0, memoryMb: 180, connectedAt: T0, lastSeenAt: T0 },
-      { id: 'local-2', placement: 'local', pid: 102, version: '0.9.0', current: true, state: 'idle', done: 5, failed: 1, memoryMb: 120, connectedAt: T0, lastSeenAt: T0 },
+      { id: 'local-1', name: 'local-1', placement: 'local', pid: 101, version: '0.9.0', current: true, state: 'busy', task: 'hub/convert', running: 1, slots: 1, pools: ['cpu'], labels: [], done: 3, failed: 0, memoryMb: 180, connectedAt: T0, lastSeenAt: T0 },
+      { id: 'local-2', name: 'local-2', placement: 'local', pid: 102, version: '0.9.0', current: true, state: 'idle', running: 0, slots: 1, pools: ['cpu'], labels: [], done: 5, failed: 1, memoryMb: 120, connectedAt: T0, lastSeenAt: T0 },
+      { id: 'desk', name: 'Desk GPU', placement: 'remote', pid: 4242, version: '0.9.0', current: true, state: 'idle', running: 0, slots: 2, pools: ['cpu'], labels: [], address: '192.0.2.10', host: 'desk', cpus: 16, done: 12, failed: 0, memoryMb: 300, connectedAt: T0, lastSeenAt: T0 },
     ],
-    tasks: { queued: 1, running: 1, onWorkers: 8, inHub: 2, failed: 1, cancelled: 0, retried: 1, refused: 0 },
+    tasks: { queued: 1, running: 1, onWorkers: 8, inHub: 2, failed: 1, cancelled: 0, retried: 1, refused: 0, resumed: 0 },
     loop: { minute: window, hour: window, held: [{ at: T0, ms: 2_100, during: ['hub/convert'] }], threshold: 100 },
+    pools: [{ name: 'cpu', queued: 1, oldestWaitMs: 1_500, inFlight: 1, workers: 3, slots: 4, used: 1, paused: false }],
+    replicas: [],
+    dead: [{ id: 'dead-1', task: 'hub/convert', label: 'budget.xlsx', pool: 'cpu', error: 'This couldn’t be done: running hub/convert ended its worker 2 times.', kind: 'Poison', at: T0, attempts: 2, retryable: true }],
+    remote: {
+      on: true,
+      tokens: [{ id: 'wjt_desk-gpu-token', name: 'Desk GPU', pool: 'cpu', labels: [], reusable: false, createdBy: ActorId.parse('act_admin'), createdAt: T0, usedAt: T0, fromSettings: false }],
+      workers: [{ id: 'rw_desk-gpu-worker', name: 'Desk GPU', pool: 'cpu', labels: [], fingerprint: '0123456789abcdef', token: 'wjt_desk-gpu-token', workerId: 'desk', joinedAt: T0, connected: true }],
+    },
     ...over,
   };
 }
@@ -270,9 +279,22 @@ export function fakeAdminApi() {
     setZdr: fakeCaller<'setZdr'>((value) => Promise.resolve({ value, problems: [] })),
     workers: fakeCaller<'workers'>(() => Promise.resolve(workersView())),
     setWorkers: fakeCaller<'setWorkers'>((value) => Promise.resolve(workersView({ value }))),
+    pauseWorkerPool: fakeCaller<'pauseWorkerPool'>(({ pool, paused }) => Promise.resolve(workersView({
+      value: { enabled: true, paused: paused ? [pool] : [] }, pools: [{ name: pool, queued: 1, oldestWaitMs: 1_500, inFlight: 1, workers: 3, slots: 4, used: 1, paused }],
+    }))),
+    retryWorkerTask: fakeCaller<'retryWorkerTask'>(() => Promise.resolve(workersView({ dead: [] }))),
+    dropWorkerTask: fakeCaller<'dropWorkerTask'>(() => Promise.resolve(workersView({ dead: [] }))),
+    addWorkerToken: fakeCaller<'addWorkerToken'>((input) => Promise.resolve({
+      token: 'fwj_secret-token', command: 'npx fnloom worker --hub https://hub.example:4300 --join fwj_secret-token',
+      view: { id: 'wjt_made-token-1', name: input.name, pool: input.pool ?? 'cpu', labels: [], reusable: input.reusable ?? false, createdBy: ActorId.parse('act_admin'), createdAt: T0, fromSettings: false },
+    })),
+    revokeWorkerToken: fakeCaller<'revokeWorkerToken'>(() => Promise.resolve(workersView())),
+    removeRemoteWorker: fakeCaller<'removeRemoteWorker'>(() => Promise.resolve(workersView())),
+    setSystemReplicas: fakeCaller<'setSystemReplicas'>(({ system, instance, count }) => Promise.resolve(workersView({ replicas: [{ system, instance: instance ?? 'main', count }] }))),
     imageEmbedding: fakeCaller<'imageEmbedding'>(() => Promise.resolve(IMAGE_VIEW)),
     setImageEmbedding: fakeCaller<'setImageEmbedding'>((value) => Promise.resolve({ ...IMAGE_VIEW, value })),
     embedder: fakeCaller<'embedder'>(() => Promise.resolve(EMBEDDER_VIEW)),
+    modelPools: fakeCaller<'modelPools'>(() => Promise.resolve([])),
     setEmbedder: fakeCaller<'setEmbedder'>((value) => Promise.resolve({ ...EMBEDDER_VIEW, value, from: 'setting' as const })),
     previewSuggestions: fakeCaller<'previewSuggestions'>(() => Promise.resolve({ by: 'score' as const, threshold: 0.5, items: [] })),
     runs: fakeCaller<'runs'>(() => Promise.resolve({ items: [run({ id: 'run_a' }), run({ id: 'run_b', status: 'failed' })] })),

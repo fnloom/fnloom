@@ -18,7 +18,7 @@ import { reject as refuse, spec, type HandlerFor, type ImplFor, type WsConn } fr
 import type { Logger } from '@ayepi/log';
 import { telemetry } from '@ayepi/otel/server';
 import { plugin } from '@ayepi/plugin';
-import { agreedProtocol, hubLinkSpec, LINK_PROTOCOLS, linkSession, protocolText, linkTel, type AutoPairGrant, type CapabilityName, type Hello, type InstanceRef, type LinkLimits, type LinkSession, type Welcome } from '@fnloom/core';
+import { MAIN_INSTANCE, agreedProtocol, hubLinkSpec, type InstanceRecord, LINK_PROTOCOLS, linkSession, protocolText, linkTel, type AutoPairGrant, type CapabilityName, type Hello, type InstanceRef, type LinkLimits, type LinkSession, type Welcome } from '@fnloom/core';
 import type { Catalog } from '../catalog/index.ts';
 import { messageOf } from '../catalog/scope.ts';
 import type { StoreConfigService } from './config.ts';
@@ -81,7 +81,7 @@ export interface LinkHandlerOptions {
   /** Counts and times sockets until they are linked. */
   readonly gate?: Pick<LinkGate, 'helloed' | 'linked'>;
   /** Where each instance's store lives, told in its welcome. */
-  readonly stores?: Pick<SystemStores, 'welcome'>;
+  readonly stores?: Pick<SystemStores, 'welcome' | 'welcomeReplica'>;
   /** Whether this hub has a capability on; a manifest that needs one it hasn't (`Manifest.capability`) is refused. */
   readonly has?: (capability: CapabilityName) => boolean;
 }
@@ -276,8 +276,9 @@ export class LinkHandshake {
     const sendManifest = manifest === undefined || record.manifestHash !== hello.manifestHash;
     const session: LinkSession = { ...ref, boot: hello.boot };
     // where its store lives, kept for the connection before it can ask to open one
-    const store = await this.#options.stores?.welcome(record);
-    links.establish(conn, session);
+    // a worker replica reads the store of the instance it is a replica of
+    const store = hello.role === 'worker' ? await this.#replicaStore(record) : await this.#options.stores?.welcome(record);
+    links.establish(conn, session, hello.role);
     this.#options.gate?.linked(conn);
     const protocol = agreedProtocol(hello);
     await instances.sync(ref, {
@@ -286,7 +287,9 @@ export class LinkHandshake {
     });
     // a system that says how many copies it runs (`system.json`) keeps it on its row, for the admin pages
     const system = await instances.syncSystem(ref.system, hello.instances === undefined ? {} : { instances: hello.instances });
-    const current = sendManifest ? await config.current(ref.system, ref.instance) : await config.applyPending(ref, system.actor);
+    const own = sendManifest ? await config.current(ref.system, ref.instance) : await config.applyPending(ref, system.actor);
+    // a worker replica with no config of its own runs on the system's default instance's
+    const current = own ?? (hello.role === 'worker' ? await config.current(ref.system, await instances.defaultOf(ref.system) ?? MAIN_INSTANCE) : undefined);
     return {
       instance: ref.instance,
       ...(current === undefined ? {} : { config: current }),
@@ -298,6 +301,15 @@ export class LinkHandshake {
       ...(store === undefined ? {} : { store }),
       ...(protocol === undefined ? {} : { protocol }),
     };
+  }
+
+  /** A worker replica's store: the one of the instance it is a replica of (its installed `replicaOf`, else the default). */
+  async #replicaStore(record: InstanceRecord) {
+    const { instances, stores } = this.#options;
+    if (stores === undefined) return undefined;
+    const of = record.installed?.replicaOf ?? await instances.defaultOf(record.system) ?? MAIN_INSTANCE;
+    const base = of === record.instance ? undefined : await instances.get({ system: record.system, instance: of });
+    return base === undefined ? stores.welcome(record) : stores.welcomeReplica(record, base);
   }
 
   /**

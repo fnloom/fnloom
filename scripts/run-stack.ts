@@ -85,7 +85,9 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
     ...(mode.name === 'start' ? { updates: { version: HUB_INFO.version } } : {}),
     restart: { delay: settings.FNLOOM_DEV_RESTART_DELAY, every: settings.FNLOOM_DEV_CHECK_EVERY, misses: settings.FNLOOM_DEV_CHECK_MISSES },
     // the hub's local pool: on by default (2 workers, 1 on a machine with 4 cores or fewer); FNLOOM_WORKERS=off runs none
-    workers: { count: settings.FNLOOM_WORKERS === 'off' ? 0 : settings.FNLOOM_WORKERS_LOCAL, memoryMb: settings.FNLOOM_WORKER_MEMORY, recycle: settings.FNLOOM_WORKER_RECYCLE },
+    workers: { count: settings.FNLOOM_WORKERS === 'off' ? 0 : settings.FNLOOM_WORKERS_LOCAL, memoryMb: settings.FNLOOM_WORKER_MEMORY, recycle: settings.FNLOOM_WORKER_RECYCLE, sandbox: settings.FNLOOM_WORKER_SANDBOX === 'on' },
+    // worker replicas of premade systems (FNLOOM_SYSTEM_REPLICAS, `web=2`)
+    replicas: Object.fromEntries(settings.FNLOOM_SYSTEM_REPLICAS.split(',').filter((pair) => pair !== '').map((pair) => { const [name = '', count = '0'] = pair.split('='); return [name, Number(count)]; })),
     systems: {
       // a folder given (`fnloom start` always gives one) names its root; this repository's stays `harness`
       // indexing a person's folder is opt-in (FNLOOM_DEV_INDEX); this repository in development is indexed whole

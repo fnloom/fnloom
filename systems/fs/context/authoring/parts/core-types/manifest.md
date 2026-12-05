@@ -185,6 +185,8 @@ type Manifest = {
       instance: InstanceName;
     } | {
       to: "any";
+    } | {
+      to: "replicas";
     } | undefined;
     connectKey?: ConnectKey | {
       arg: string;

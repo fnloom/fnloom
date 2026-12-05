@@ -125,6 +125,8 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
       }),
       // package zips and data exports are packed and unpacked by the hub's workers (in the hub when none answers)
       zips: () => taskZips(() => hub.workers.tasks),
+      // big texts are cut into sections by the hub's workers too (here when they are small, or none answers)
+      sectionTasks: { tasks: () => hub.workers.tasks, minChars: hub.settings.workersEnv.FNLOOM_WORKER_MIN_BYTES },
     });
     builds.set(context, built);
     return built;

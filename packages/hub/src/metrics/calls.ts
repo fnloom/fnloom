@@ -39,6 +39,8 @@ class OpenCall implements OpenModelCall {
   readonly #modality: Modality;
   readonly #startedAt: number;
   #firstByte: number | undefined;
+  /** The provider a pooled call moved to, recorded when it ends. */
+  #movedTo: string | undefined;
   #closed = false;
 
   constructor(deps: ModelCallLogDeps, id: ModelCallId, modality: Modality, startedAt: number) {
@@ -50,6 +52,10 @@ class OpenCall implements OpenModelCall {
 
   firstByte(at?: number): void {
     this.#firstByte ??= Math.max(this.#startedAt, at ?? this.#deps.clock());
+  }
+
+  moved(provider: string): void {
+    if (!this.#closed) this.#movedTo = provider;
   }
 
   async done(input: { units: ModelUnits; cost: Usd; sent: number; received: number; interaction?: ModelCall['interaction'] }): Promise<ModelCall> {
@@ -72,6 +78,7 @@ class OpenCall implements OpenModelCall {
     const now = this.#deps.clock();
     const row = await table.update(this.id, {
       ...patch,
+      ...(this.#movedTo === undefined ? {} : { provider: this.#movedTo }),
       endedAt: now,
       total: Math.max(0, now - this.#startedAt),
       ...(this.#firstByte === undefined ? {} : { firstByte: this.#firstByte - this.#startedAt }),

@@ -110,13 +110,19 @@ export interface FileContentOptions {
 /** Content refs on a file store. */
 export class FileContentStore implements ContentStore {
   readonly #o: FileContentOptions;
+  /** Hashes big bytes elsewhere (the hub's workers); undefined: here. */
+  #hasher: ((bytes: Uint8Array) => Promise<string | undefined>) | undefined;
 
   constructor(options: FileContentOptions) {
     this.#o = options;
   }
 
+  useHasher(hash: (bytes: Uint8Array) => Promise<string | undefined>): void {
+    this.#hasher = hash;
+  }
+
   async put(bytes: Uint8Array, mime: string): Promise<ContentRef> {
-    const hash = contentHash(bytes);
+    const hash = (await this.#hasher?.(bytes).catch(() => undefined)) ?? contentHash(bytes);
     if ((await this.#o.files.head(contentKey(hash))) === undefined) {
       await this.#o.files.put(contentKey(hash), bytes, { contentType: mime });
     }

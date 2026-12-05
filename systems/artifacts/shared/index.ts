@@ -290,6 +290,9 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDOC0000000000000000000', page: 2 } }],
         status: phases('Rendering {args.id}…', 'Rendered {args.id}', 'Rendering {args.id} failed', 'Rendering artifacts'),
         effects: { mode: 'read', reads: ['artifacts/Artifact'], keeps: ['resources'] },
+        // heavy (drawing, rendering) and needs nothing of this instance (artifacts are hub records, files hub resources):
+        // on the system's worker replicas when it has some
+        routing: { to: 'replicas' },
         tags: ['artifacts', 'read'],
       }),
       export: fn({
@@ -312,6 +315,9 @@ export const artifacts = system('artifacts', {
         examples: [{ args: { id: 'rec_01JDOC0000000000000000000', format: 'pdf' } }, { args: { id: 'rec_01JDIA0000000000000000000', format: 'svg' } }, { args: { id: 'rec_01JSHE0000000000000000000', format: 'xlsx' } }, { args: { id: 'rec_01JDEC0000000000000000000', format: 'pptx' } }],
         status: phases('Exporting {args.id} as {args.format}…', 'Exported {output.name}', 'Exporting {args.id} failed', 'Exporting artifacts'),
         effects: { mode: 'read', reads: ['artifacts/Artifact'], keeps: ['resources'] },
+        // heavy (drawing, rendering) and needs nothing of this instance (artifacts are hub records, files hub resources):
+        // on the system's worker replicas when it has some
+        routing: { to: 'replicas' },
         tags: ['artifacts', 'read'],
       }),
       import: fn({

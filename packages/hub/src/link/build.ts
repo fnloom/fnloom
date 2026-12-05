@@ -20,7 +20,7 @@ import { OfferedProviders, offeredBy } from '../models/remote.ts';
 import type { IndexTuning } from '../index/env.ts';
 import { StoreIndexer } from '../index/indexer.ts';
 import { IndexSearch } from '../index/search.ts';
-import { Sectioning } from '../index/sectioning.ts';
+import { Sectioning, type SectionOffload } from '../index/sectioning.ts';
 import { IndexSuggester } from '../index/suggester.ts';
 import type { StoreTuning } from '../store/env.ts';
 import { HybridSearch } from '../store/hybrid.ts';
@@ -65,7 +65,7 @@ export interface SystemsSettings {
   readonly packaging: PackagingEnv;
   readonly model: Pick<HubSettings['modelEnv'], 'FNLOOM_EMBEDDER_DOCUMENT' | 'FNLOOM_EMBEDDER_QUERY' | 'FNLOOM_EMBED_BATCH'>;
   readonly index: IndexTuning;
-  readonly search: Pick<StoreTuning, 'FNLOOM_SEARCH_RRF_K' | 'FNLOOM_SEARCH_DEPTH'>;
+  readonly search: Pick<StoreTuning, 'FNLOOM_SEARCH_RRF_K' | 'FNLOOM_SEARCH_DEPTH'> & Partial<Pick<StoreTuning, 'FNLOOM_VECTOR_THREAD'>>;
   readonly review: ReviewEnv;
 }
 
@@ -103,6 +103,8 @@ export interface SystemsOptions {
   readonly zips?: () => ZipWork;
   /** Whether this hub has a capability on: a system whose manifest needs one it hasn't (an edition's) is refused. Absent: every system. */
   readonly has?: (capability: CapabilityName) => boolean;
+  /** Where big texts are cut into sections with the hub's sectioners (worker tasks, looked up when used); here when absent. */
+  readonly sectionTasks?: SectionOffload;
 }
 
 /** The link URL systems connect to, from the hub's public URL. */
@@ -152,7 +154,8 @@ export function buildSystems(options: SystemsOptions) {
   // the Postgres and SQL Server drivers, installed when a store is placed in one (the base package leaves them out)
   const drivers = new StoreDrivers({ dir: settings.hub.FNLOOM_STORE_DRIVERS_DIR, installer: options.driverInstaller ?? npmInstaller, log });
   // system stores: the files the hub keeps for stores placed on it, each instance's store state, and holding calls
-  const storeHost = new SystemStoreHost({ dir: settings.hub.FNLOOM_STORES_DIR, log, clock, lease: settings.packaging.FNLOOM_STORE_LEASE });
+  // vector searches in the stores the hub keeps run on a read-only connection in a thread of their own, as the hub's do
+  const storeHost = new SystemStoreHost({ dir: settings.hub.FNLOOM_STORES_DIR, log, clock, lease: settings.packaging.FNLOOM_STORE_LEASE, vectorThread: settings.search.FNLOOM_VECTOR_THREAD ?? true });
   const stores = new SystemStores({
     host: storeHost, catalog, instances, links: connections, vault: options.secrets, log, clock, hold: settings.packaging.FNLOOM_STORE_HOLD, drivers,
   });
@@ -197,7 +200,10 @@ export function buildSystems(options: SystemsOptions) {
     embedders, log, size: settings.model.FNLOOM_EMBED_BATCH, wait: settings.index.FNLOOM_EMBED_WAIT, poll: settings.index.FNLOOM_EMBED_POLL,
     concurrency: { interactive: settings.index.FNLOOM_EMBED_INTERACTIVE, background: settings.index.FNLOOM_EMBED_BACKGROUND },
   });
-  const sectioning = new Sectioning({ store, catalog, router: resources, shape: { minChars: settings.index.FNLOOM_SECTION_MIN_CHARS, maxChars: settings.index.FNLOOM_SECTION_MAX_CHARS } });
+  const sectioning = new Sectioning({
+    store, catalog, router: resources, shape: { minChars: settings.index.FNLOOM_SECTION_MIN_CHARS, maxChars: settings.index.FNLOOM_SECTION_MAX_CHARS },
+    ...(options.sectionTasks === undefined ? {} : { offload: options.sectionTasks }),
+  });
   const indexer = new StoreIndexer({ store, bus, log, clock, catalog, embedders, batcher, router: resources, sectioning, document, maxText: settings.index.FNLOOM_INDEX_MAX_TEXT, maxCrawl: settings.index.FNLOOM_INDEX_CRAWL_MAX,
     // a chunk is one embed call: a bigger one would be split into calls that keep running after the first fails
     chunk: Math.min(settings.index.FNLOOM_INDEX_EMBED_BATCH, settings.model.FNLOOM_EMBED_BATCH),

@@ -445,6 +445,11 @@ indexes, and its rows don't carry the extension's and collection's names in ever
 | `model.call` | a model call ended, or a hook refused it | `call` (absent when refused before its records), `modality`, `provider`, `model`, `status` (`done`, `failed`, `aborted`, `refused`), `cost`, `tokens`, `run`, `purpose`, `refused` |
 | `mcp.call` | an MCP client called a fn | `mcp`, `fn`, `actor`, `run` or `refused` |
 | `context.decision` | context proposals decided, or items' status set | `by`, `on` (`proposals`, `status`), `decision` (`accept`, `reject`, `approve`, `hide`, `restore`, `confirm_removal`), `items` |
+| `worker.joined` | a worker joined: one of the launcher's on this machine (`local`), or another machine (`remote`) with a token or key | `worker` (its name), `id`, `placement`, `identity` (`local`, `key:<fingerprint>`, `token:<id>`, `pool:<name>`), `pools`, `version`, `address` |
+| `worker.left` | a worker's connection closed | `worker`, `id`, `placement`, `identity` |
+| `worker.refused` | a worker was refused (a wrong token or key, an old protocol, too many tries from its address) | `id`, `placement`, `why`, `address` |
+| `worker.task.poisoned` | a task ended its worker twice and is not tried again | `task`, `item`, `pool`, `error`, `run` |
+| `worker.task` | a worker task finished (metering) | `task`, `pool`, `ranOn` (`worker`, `hub`), `worker`, `placement`, `wallMs`, `cpuMs` (on a worker), `bytesIn`, `bytesOut`, `run` |
 | `source.audit` | a context source was created, changed, synced, re-evaluated, paused, resumed, rolled back or removed; a person included or excluded files; or files were removed | `id`, `source`, `at`, `by`, `action`, `path`, `note` (one line) |
 
 Pairing a system (a phone scanning its code, an admin approving it) signs no person in: the admin's approval is an

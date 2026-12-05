@@ -10,14 +10,14 @@ import type { Hub } from '../api/client.ts';
 import type { OutputLine } from '@fnloom/core';
 
 /**
- * The admin callers, in two halves (systems; and everything else), each named by its own type: written out as one,
- * the type is past what the compiler will serialize.
+ * The admin callers, in parts (systems; Admin › Workers; and everything else), each named by its own type: written out
+ * as one, the type is past what the compiler will serialize.
  */
-export interface AdminApi extends ReturnType<typeof systemCallers>, ReturnType<typeof hubCallers> {}
+export interface AdminApi extends ReturnType<typeof systemCallers>, ReturnType<typeof hubCallers>, ReturnType<typeof workersApi> {}
 
 /** Make the admin callers. */
 export function adminApi(hub: Hub): AdminApi {
-  return { ...systemCallers(hub), ...hubCallers(hub) };
+  return { ...systemCallers(hub), ...hubCallers(hub), ...workersApi(hub) };
 }
 
 /** The systems' callers: pairing, review, switches, storage, starting and stopping, and what each added. */
@@ -98,6 +98,8 @@ function hubCallers(hub: Hub) {
     // model roles and limits
     modelRoles: hub.caller('modelRoles', { dedupe: true }),
     setModelRole: hub.caller('setModelRole'),
+    /** The model pools: models served by two or more instances, each instance with its calls and state (read fresh). */
+    modelPools: hub.caller('modelPools', { lastOnly: true }),
     clearModelRole: hub.caller('clearModelRole'),
     modelLimits: hub.caller('modelLimits', { dedupe: true }),
     setModelLimits: hub.caller('setModelLimits'),
@@ -145,9 +147,6 @@ function hubCallers(hub: Hub) {
     setAutoClassifier: hub.caller('setAutoClassifier'),
     zdr: hub.caller('zdr', { dedupe: true }),
     setZdr: hub.caller('setZdr'),
-    // the hub's workers: the switch, the pool, the queue and the event loop
-    workers: hub.caller('workers', { lastOnly: true }),
-    setWorkers: hub.caller('setWorkers'),
     // where the index embeds pictures: off, the text model's space, or a model of their own
     imageEmbedding: hub.caller('imageEmbedding', { dedupe: true }),
     setImageEmbedding: hub.caller('setImageEmbedding'),
@@ -167,6 +166,22 @@ function hubCallers(hub: Hub) {
   };
 }
 
+/**
+ * Admin › Workers' callers: the switch, the pools, dead letters, join tokens and the event loop.
+ */
+export function workersApi(hub: Hub) {
+  return {
+    workers: hub.caller('workers', { lastOnly: true }),
+    setWorkers: hub.caller('setWorkers'),
+    pauseWorkerPool: hub.caller('pauseWorkerPool'),
+    retryWorkerTask: hub.caller('retryWorkerTask'),
+    dropWorkerTask: hub.caller('dropWorkerTask'),
+    addWorkerToken: hub.caller('addWorkerToken'),
+    revokeWorkerToken: hub.caller('revokeWorkerToken'),
+    removeRemoteWorker: hub.caller('removeRemoteWorker'),
+    setSystemReplicas: hub.caller('setSystemReplicas'),
+  };
+}
 
 /** Listen to one installed system's new output lines; returns the function that stops listening. */
 export type SystemLogEvents = (system: SystemName, listener: (line: OutputLine) => void) => () => void;

@@ -396,6 +396,26 @@ describe('the hub\'s stores service', () => {
     expect(stores.onHub(LINK)).toEqual(REF);
   });
 
+  it('lets a worker replica read its instance’s store on the hub, and nothing more', async () => {
+    const { stores, records } = storesOver(DECL);
+    await stores.place(REF, { placement: 'hub' }, ADMIN);
+    const base = records.get('notes@main');
+    if (base === undefined) { throw new Error('the instance'); }
+    await stores.welcome(base);
+    const replica = { system: REF.system, instance: InstanceName.parse('main-worker-1') };
+    expect(await stores.welcomeReplica(replica, base)).toEqual({ placement: 'hub' });
+    const link = { ...replica, boot: 'r1' };
+    expect(stores.reader(link)).toBe(true);
+    expect(stores.onHub(link)).toEqual(REF);
+    expect(stores.reader(LINK)).toBe(false);
+    // the host takes its reads and refuses its writes
+    await storeHost.open(REF);
+    await storeHost.run(REF, { sql: 'create table notes (id text primary key)', params: [] });
+    await storeHost.run(REF, { sql: 'insert into notes values (?)', params: ['a'] });
+    expect((await storeHost.run(REF, { sql: 'select id from notes', params: [] }, { readOnly: true })).rows).toEqual([{ id: 'a' }]);
+    await expect(storeHost.run(REF, { sql: 'insert into notes values (?)', params: ['b'] }, { readOnly: true })).rejects.toMatchObject({ code: 'STORE_READ_ONLY' });
+  });
+
   it('shows the store: what it holds, where, its last status and its file on the hub', async () => {
     const { stores, records, connect } = storesOver(DECL);
     await stores.place(REF, { placement: 'hub' }, ADMIN);

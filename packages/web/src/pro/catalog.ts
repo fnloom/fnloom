@@ -205,6 +205,12 @@ export const FEATURES: readonly ProFeature[] = [
     real: { capabilities: ['deploy.cluster'] },
   },
   {
+    id: 'autoscaled-workers', name: 'Autoscaled workers', icon: 'server', edition: 'enterprise', status: 'available',
+    does: 'Worker pools in your cluster, CPU and GPU, that grow and shrink with the work waiting, so heavy work never slows the hub.',
+    place: { kind: 'list' },
+    real: { capabilities: ['workers.autoscale'] },
+  },
+  {
     id: 'support-bundle', name: 'Support bundle', icon: 'download', edition: 'enterprise', status: 'available',
     does: 'One download for fnloom support, with every secret removed.',
     place: { kind: 'list' },

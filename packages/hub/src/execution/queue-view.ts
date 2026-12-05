@@ -13,7 +13,7 @@
 import type { Queue, QueueListOptions } from '@ayepi/work';
 import { ActorId, RunId, SessionId } from '@fnloom/core';
 import type { ExecutionQueues } from './queues.ts';
-import { readTag, tag, TYPE_TAG } from './queue-tags.ts';
+import { MODEL_TAG, readTag, tag, TYPE_TAG } from './queue-tags.ts';
 
 /** This hub, for telling its leased items from other hubs'. */
 export interface QueueViewHost {
@@ -132,6 +132,38 @@ export class QueueView {
   /** Items per work type: `{ run: 3, llm: 1 }`. */
   async byType(): Promise<Record<string, number>> {
     return byId(await this.#countBy(TYPE_TAG), TYPE_TAG);
+  }
+
+  /**
+   * Model calls per model id (`{ 'qwen3:8b': 3 }`), queued or running, on every hub on the queue: an agent run's model
+   * calls carry the model they go to (`model:` tags). Calls queued before the tag, or with automatic selection, aren't
+   * counted.
+   */
+  async byModel(): Promise<Record<string, number>> {
+    return byId(await this.#countBy(MODEL_TAG), MODEL_TAG);
+  }
+
+  /**
+   * Model calls running now (leased) per model: what a model server is busy with, beside the waiting ones, so a
+   * model-server pool can scale on demand. Reads up to `limit` leased items.
+   */
+  async inFlightByModel(limit = 2_000): Promise<Record<string, number>> {
+    const queue = this.#queue;
+    if (queue.list === undefined) return {};
+    const out: Record<string, number> = {};
+    let after: string | undefined;
+    let read = 0;
+    while (read < limit) {
+      const page = await queue.list({ leased: true, limit: Math.min(500, limit - read), ...(after === undefined ? {} : { after }) });
+      for (const item of page) {
+        const tag = item.tags.find((one) => one.startsWith(MODEL_TAG));
+        if (tag !== undefined) out[tag.slice(MODEL_TAG.length)] = (out[tag.slice(MODEL_TAG.length)] ?? 0) + 1;
+      }
+      read += page.length;
+      if (page.length < 500) break;
+      after = page.at(-1)?.id;
+    }
+    return out;
   }
 
   /** Items per chat. */

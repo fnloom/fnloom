@@ -5,14 +5,15 @@
  */
 import { memoryBackend, type Queue } from '@ayepi/work';
 import { QualifiedName, RunId, TurnId, type LlmJob, type Priority, type RunJob } from '@fnloom/core';
-import { fn, g } from '@fnloom/sdk';
+import { agent, fn, g } from '@fnloom/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import { memoryLog } from '../testing.ts';
 import { LlmRateLimited } from './errors.ts';
 import { classifyEnvelope, readTag, runTags, tag } from './queue-tags.ts';
 import { ExecutionQueues, type QueueHandlers } from './queues.ts';
 import { QueueView } from './queue-view.ts';
-import { ALICE, executionRig, SESSION, testSettings, until, type ExecutionRig } from './testing.ts';
+import { AGENT, ALICE, executionRig, says, SESSION, testSettings, until, type ExecutionRig } from './testing.ts';
+import { AGENT_KIND } from './index.ts';
 
 const read = fn({ description: 'Read a file.', args: g.obj({ path: g.text() }), returns: g.text(), tags: ['read'] });
 
@@ -110,6 +111,19 @@ describe('the run and model-call queue', () => {
     expect(await b.cancelRun(RunId.parse('run_3'), 'cancel')).toBe(false);
   });
 
+  it('counts model calls per model by their model tags', async () => {
+    const work = memoryBackend();
+    const queues = hubOn(work, { run: () => Promise.resolve(), llm: () => Promise.resolve() });
+    const view = new QueueView(queues);
+    const call = (run: string): LlmJob => ({ run: RunId.parse(run), turn: TurnId.parse('trn_t'), iteration: 0, priority: 'interactive' });
+    queues.enqueueLlm(call('run_1'), { tags: [tag.run('run_1'), tag.model('qwen3:8b')] });
+    queues.enqueueLlm(call('run_2'), { tags: [tag.run('run_2'), tag.model('qwen3:8b')] });
+    queues.enqueueLlm(call('run_3'), { tags: [tag.run('run_3'), tag.model('gpt-4o')] });
+    queues.enqueueLlm(call('run_4'), { tags: [tag.run('run_4')] });
+    await until(async () => (await view.count()) === 4, 'four queued');
+    expect(await view.byModel()).toEqual({ 'qwen3:8b': 2, 'gpt-4o': 1 });
+  });
+
   it('counts and lists the queue by type, run and chat, and holds a tag until released', async () => {
     const work = memoryBackend();
     const ran: string[] = [];
@@ -141,6 +155,33 @@ describe('the run and model-call queue', () => {
 describe('a chat\'s queued runs', () => {
   let rig: ExecutionRig | undefined;
   afterEach(async () => { await rig?.module.stop(); rig = undefined; });
+
+  it("tag an agent's model call with the model it goes to, counted per model on the hub's services", async () => {
+    const r = await executionRig();
+    rig = r;
+    r.catalog.add('tools', 'helper', agent({ description: 'Helps.', args: g.obj({}), returns: g.text(), instructions: 'Be helpful.' }));
+    await r.module.start();
+    await r.session();
+    const turn = await r.turn({ session: SESSION });
+    // while the model answers, its call is on the queue (leased): what the queue says of it then
+    const seen: { depth?: Record<string, number>; running?: Record<string, number>; tags?: readonly string[] | undefined } = {};
+    r.provider.script(async () => {
+      seen.depth = await r.module.pools.queueDepth();
+      seen.running = await r.module.pools.inFlight();
+      seen.tags = (await tagsOn(r.work.queue)).find((tags) => tags.includes('type:llm'));
+      return says('Done.');
+    });
+    const { run } = await r.module.agents.start({
+      kind: AGENT_KIND, fn: QualifiedName.parse('tools/helper'), args: {}, turn: turn.id, session: SESSION, key: 'answer', actor: ALICE, caller: AGENT, priority: 'interactive', background: false, handlers: [],
+    });
+    expect(await r.module.runs.wait(run)).toMatchObject({ status: 'done' });
+    expect(seen.depth).toEqual({ 'test-model': 1 });
+    expect(seen.running).toEqual({ 'test-model': 1 });
+    expect(seen.tags).toContain('model:test-model');
+    expect(seen.tags).toContain(`run:${run}`);
+    await until(async () => Object.keys(await r.module.pools.queueDepth()).length === 0, 'the answered call off the queue');
+    expect(r.module.pools.list()).toEqual([]);
+  });
 
   it('carry its tags, and deleting the chat cancels them on the queue while each run still settles cancelled', async () => {
     const r = await executionRig();
