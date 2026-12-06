@@ -20,6 +20,10 @@ export const MAX_CHAT_SUGGESTIONS = 10;
 /** The longest one suggestion may be, in characters; a longer one is dropped. */
 export const MAX_CHAT_SUGGESTION_CHARS = 200;
 
+/** How much of the end of the conversation the model may read, in characters: at least, and at most (it bounds each call's spend). */
+export const MIN_CHAT_SUGGESTIONS_READ = 256;
+export const MAX_CHAT_SUGGESTIONS_READ = 32_768;
+
 /**
  * The admin's setting: whether suggestions are offered (`enabled`), at most how many per turn (`count`; 0 offers none),
  * and how many characters of the end of the conversation the model reads (`chars`).
@@ -27,7 +31,7 @@ export const MAX_CHAT_SUGGESTION_CHARS = 200;
 export const ChatSuggestionsSetting = z.object({
   enabled: z.boolean(),
   count: z.number().int().min(0).max(MAX_CHAT_SUGGESTIONS),
-  chars: z.number().int().min(256).max(65_536),
+  chars: z.number().int().min(MIN_CHAT_SUGGESTIONS_READ).max(MAX_CHAT_SUGGESTIONS_READ),
 });
 export type ChatSuggestionsSetting = z.infer<typeof ChatSuggestionsSetting>;
 

@@ -26,7 +26,7 @@ import type { StoreCompareService } from './compare.ts';
 import type { StreamBuffer, StreamedText } from './streams.ts';
 import { allowsFn, allowsSystem, clip, participantOf, peopleOf, refuseViewer, unansweredMessages, unmark } from './support.ts';
 import { allRows } from '../store/rows.ts';
-import { clearChatSuggestions, type ChatSuggester } from './chat-suggestions.ts';
+import { dropChatSuggestions, type ChatSuggester } from './chat-suggestions.ts';
 import { timeInfo } from '../execution/time.ts';
 
 /** The words of a message a person would read: its text, mention labels and commands. Used for titles, hooks and suggestions. */
@@ -126,14 +126,16 @@ export class StoreTurnService implements TurnService {
     const covers = answerers.length > 0 ? (await unansweredMessages(this.#deps.store, session.id)).map((earlier) => earlier.id) : [];
     const message: ChatMessage = { ...draft, answerers: [...answerers], ...(covers.length === 0 ? {} : { covers }) };
     const record = this.#turn({ id: turn, session, message: message.id, user, actor: asker.actor, client: input.client, limits, running: answerers.length > 0 || variants !== undefined });
-    await this.#deps.store.tx(async (store) => {
+    // the next message clears the suggestions offered before it, in the transaction that adds it and from the row read
+    // there: suggestions kept while this message was being made are cleared too (`chat/chat-suggestions.ts`)
+    const cleared = await this.#deps.store.tx(async (store) => {
       await store.table('turns').insert(record);
       await store.table('messages').insert(message);
+      return dropChatSuggestions(store, session.id);
     });
     this.#deps.log.info('chat.turn.sent', { session: session.id, turn, message: message.id, answerers: answerers.length, parts: message.parts.length });
     this.#deps.bus.publish('message', { message });
-    // the next message clears the suggestions offered before it
-    if (session.chatSuggestions !== undefined) { await clearChatSuggestions(this.#deps.store, this.#deps.bus, session.id); }
+    if (cleared) { this.#deps.bus.publish('chat.suggestions', { session: session.id, texts: [] }); }
     const saved = await this.#parts.sessions.save(session.id, {
       ...this.#sessionAfterSend(session, message, text, await this.#loads(session, extraParts, access, parts), commanded),
       // what the model now knows about the systems (`chat/announce.ts`)
@@ -216,13 +218,14 @@ export class StoreTurnService implements TurnService {
       id: messageId, session: session.id, turn, author: input.author, role: 'user', parts: [{ type: 'invocation', run, fn: input.fn }], runs: [run], status: 'done',
       replyAll: false, answerers: [], createdAt: this.#deps.clock(),
     };
-    await this.#deps.store.tx(async (store) => {
+    const cleared = await this.#deps.store.tx(async (store) => {
       await store.table('turns').update(turn, { root: run });
       await store.table('messages').insert(message);
+      return dropChatSuggestions(store, session.id);
     });
     this.#deps.log.info('chat.turn.invoked', { session: session.id, turn, fn: input.fn, run });
     this.#deps.bus.publish('message', { message });
-    if (session.chatSuggestions !== undefined) { await clearChatSuggestions(this.#deps.store, this.#deps.bus, session.id); }
+    if (cleared) { this.#deps.bus.publish('chat.suggestions', { session: session.id, texts: [] }); }
     await this.#parts.sessions.save(session.id, { status: 'running' });
     this.#settleWith(turn, run, settled).catch((error: unknown) => { this.#deps.log.error('chat.turn.settle.failed', { turn, error: messageOf(error) }); });
     return { turn, run };

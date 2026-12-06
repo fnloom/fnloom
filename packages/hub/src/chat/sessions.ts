@@ -16,6 +16,7 @@ import type { PresenceTracker, SessionService } from './index.ts';
 import type { People } from './people.ts';
 import type { StreamBuffer } from './streams.ts';
 import { agentActorId, participantOf, peopleOf, refuseViewer } from './support.ts';
+import { dropChatSuggestions } from './chat-suggestions.ts';
 import { allRows } from '../store/rows.ts';
 import { selectOf } from '../store/index.ts';
 import { AGENT_KIND } from '../execution/index.ts';
@@ -123,7 +124,7 @@ export class StoreSessionService implements SessionService {
     const now = clock();
     // the participants are worked out from the row as it is inside the transaction, never from the one read above: two
     // shares at once both stay, and an unshare is never undone by a write that read the chat before it
-    const updated = await store.tx(async (tx) => {
+    const { updated, unsuggested } = await store.tx(async (tx) => {
       const row = await tx.table('sessions').get(id);
       if (row === undefined) { throw new ChatError('not-found', 'No such session.'); }
       const before = participantOf(row, user);
@@ -133,8 +134,13 @@ export class StoreSessionService implements SessionService {
       const saved = await tx.table('sessions').update(id, { participants });
       if (access === 'none') { await tx.table('sessionShares').remove({ session: id, user }); }
       else { await tx.table('sessionShares').put({ session: id, user, access, by, at: now } satisfies SessionShare); }
-      return saved;
+      // chat suggestions are offered in a person's own chat only: the ones kept go once it has a second person
+      if (peopleOf(saved).length > 1 && await dropChatSuggestions(tx, id)) {
+        return { updated: (await tx.table('sessions').get(id)) ?? saved, unsuggested: true };
+      }
+      return { updated: saved, unsuggested: false };
     });
+    if (unsuggested) { bus.publish('chat.suggestions', { session: id, texts: [] }); }
     // someone who may no longer send here stops working here: what they started (and its subagents) is cancelled, and
     // its approvals with it, which nobody else could answer
     if (access !== 'send') { await this.#stopWorkOf(id, user, by); }
