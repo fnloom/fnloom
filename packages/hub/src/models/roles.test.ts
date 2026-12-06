@@ -81,7 +81,7 @@ describe('model roles', () => {
     expect(await service.resolve('transcribe')).toEqual({ model: 'gpt-4o', provider: 'openai' });
     expect(await service.clear('transcribe', ADMIN)).toMatchObject({ from: 'env', resolved: { model: 'whisper-1' } });
     expect(changed()).toBe(2);
-    expect((await service.list()).map((r) => r.role)).toEqual(['chat', 'transcribe', 'dictate', 'speak', 'describe', 'ocr', 'decide', 'metadata', 'plan', 'sweep_check', 'sweep_write', 'compact', 'image', 'source_pick']);
+    expect((await service.list()).map((r) => r.role)).toEqual(['chat', 'transcribe', 'dictate', 'speak', 'describe', 'ocr', 'decide', 'metadata', 'plan', 'sweep_check', 'sweep_write', 'compact', 'image', 'source_pick', 'action_messages']);
   });
 
   it('keep the decide role to decision models, with its threshold, and resolve a job’s own choice the same way', async () => {
@@ -107,7 +107,7 @@ describe('model roles', () => {
     // clearing a role with nothing stored changes nothing, so it announces nothing
     await service.clear('decide', ADMIN);
     // the metadata role falls back to the decide role's model, the sweep's roles to those two and the source file picker to decide, so they follow each change of it
-    expect(roleChanges).toEqual(['decide', 'metadata', 'sweep_check', 'source_pick', 'sweep_write', 'decide', 'metadata', 'sweep_check', 'source_pick', 'sweep_write']);
+    expect(roleChanges).toEqual(['decide', 'metadata', 'sweep_check', 'source_pick', 'sweep_write', 'action_messages', 'decide', 'metadata', 'sweep_check', 'source_pick', 'sweep_write', 'action_messages']);
   });
 
   it('give the metadata role the decide model when it can chat, else the chat model, and say which and why', async () => {
@@ -127,6 +127,17 @@ describe('model roles', () => {
     // a metadata model of its own borrows nothing
     await service.set({ role: 'metadata', model: { model: 'gpt-4o' } }, ADMIN);
     expect((await service.get('metadata')).fallback).toBeUndefined();
+  });
+
+  it('give action messages the metadata model until a model of their own is set', async () => {
+    const off = await roles({ FNLOOM_DEFAULT_MODEL: '', FNLOOM_TRANSCRIBE_MODEL: '' });
+    expect(await off.service.get('action_messages')).toEqual({ role: 'action_messages', from: 'none' });
+    const { service } = await roles({ FNLOOM_DEFAULT_MODEL: 'gpt-4o', FNLOOM_TRANSCRIBE_MODEL: '', FNLOOM_METADATA_MODEL: 'openai/gpt-4o-mini' });
+    const reason: unknown = expect.stringContaining('Context metadata');
+    expect(await service.get('action_messages')).toMatchObject({ from: 'env', resolved: { model: 'openai/gpt-4o-mini' }, fallback: { role: 'metadata', reason } });
+    expect(await service.isSet('action_messages')).toBe(true);
+    await service.set({ role: 'action_messages', model: { model: 'gpt-4o' } }, ADMIN);
+    expect(await service.resolve('action_messages')).toEqual({ model: 'gpt-4o', provider: 'openai' });
   });
 
   it('take the metadata model from FNLOOM_METADATA_MODEL, and stay off without it or a decide model', async () => {

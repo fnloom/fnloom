@@ -3,12 +3,13 @@
  * The MCP servers the hub connects to, each an instance of this system: its name, where it is (a URL or a command),
  * how it signs in, its state with its server, what it mirrors (tools, prompts, resources) and how many tools mapped
  * only loosely; each opens its page. "Add MCP server" (`?add=1`) adds one: the hub installs, pairs, configures and
- * starts it.
+ * starts it. Under the list, the action message switches (`ActionMessagesCard`).
  */
 import { InstanceName } from '@fnloom/core';
 import { AddServiceDialog, authSummary, ServiceRows, usePageHost, type PathProblems, type ServiceRow } from '@fnloom/sdk/client-ui';
 import { computed, onMounted, ref, watch } from 'vue';
 import { countsText, mcpServerConfig, mcpServerDraft, readMcpServer, serverLook, serverPath, transportText } from './logic.ts';
+import ActionMessagesCard from './ActionMessagesCard.vue';
 import McpServerForm from './McpServerForm.vue';
 import type { McpServersStore } from './state.ts';
 
@@ -67,6 +68,7 @@ async function save(): Promise<void> {
       </template>
       <ServiceRows :rows="rows" icon="braces" testid="mcp-servers" />
     </component>
+    <ActionMessagesCard :store="store" />
     <AddServiceDialog
       v-model:open="adding" v-model:instance="instance" title="Add MCP server" description="The hub connects to it and mirrors its tools, prompts and resources."
       :label="draft.label" name-hint="Its fns are named after it (linear_create_issue); it can't change later." :name-error="nameError"

@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/link.ts."
 question: "Which core types does packages/core/src/link.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/link.ts."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-06"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.llm-fns-ts"
 suggest: "none"
@@ -303,7 +303,7 @@ type RunRequest = {
         grants?: {
           hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
           models?: {
-            roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick")[] | undefined;
+            roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "action_messages")[] | undefined;
             models?: string[] | undefined;
             perRun?: number | undefined;
             perDay?: number | undefined;

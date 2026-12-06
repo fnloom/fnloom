@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/run.ts."
 question: "Which core types does packages/core/src/run.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/run.ts."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-06"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.sensitivity-ts"
 suggest: "none"
@@ -333,6 +333,13 @@ type RunUpdate = {
     one: string;
     many: string;
   } | undefined;
+} | {
+  type: "text";
+  text: {
+    phase: "done" | "failed" | "active" | "retry";
+    one: string;
+    many: string;
+  };
 } | {
   type: "progress";
   progress: {

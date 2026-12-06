@@ -6,7 +6,8 @@
  */
 import type { ModelInfo, Providers } from '@aeye/ai';
 import { plugin } from '@ayepi/plugin';
-import { hubLinkSpec, RunId, WORKERS_OPTION, ZDR_OPTION, type ActorId } from '@fnloom/core';
+import { hubLinkSpec, Json, RunId, WORKERS_OPTION, ZDR_OPTION, type ActorId } from '@fnloom/core';
+import { ActionMessages } from './action-messages.ts';
 import { COLD_GPU_WAIT, ColdGpuModels, type GpuSetting } from '../models/cold-gpu.ts';
 import { spec } from '@ayepi/core';
 import type { HubServices, ModuleContext, ModuleFactory } from '../boot/index.ts';
@@ -171,6 +172,13 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
   runs.use('hub', hubFns);
   runs.use('agent', agents);
   const llm = new HubLlmGateway({ ...input, runs, queues, llm: engine, models });
+  // outside actions' words (MCP tools), written by the Action messages role's model when an admin turns it on
+  const actionMessages = new ActionMessages({
+    store: input.store, clock: input.clock, log: input.log, catalog: input.catalog, llm: () => llm,
+    argsSchema: async (fn) => Json.parse((await input.catalog.signature(fn)).argsJsonSchema),
+    model: () => input.roles.resolve('action_messages'),
+  });
+  runs.wordWith(actionMessages);
   const handlers = new HandlerRelay({ ...input, runs });
   const relay = new ChildRelay(input);
   const stops: Array<() => void> = [];
@@ -207,7 +215,7 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
   };
 
   return {
-    runs, agents, llm, limits, ledger, policies, handlers, hubFns, providers, compaction: agents.compaction,
+    runs, agents, llm, limits, ledger, policies, handlers, hubFns, providers, compaction: agents.compaction, actionMessages,
     queueView,
     pools: { list: () => pools.list(), queueDepth: () => queueView.byModel(), inFlight: () => queueView.inFlightByModel() },
     linkHandlers: executionLinkHandlers({ ...input, runs, gateway: llm, handlers }),

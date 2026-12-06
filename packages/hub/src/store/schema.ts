@@ -137,6 +137,8 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   sourceFiles: [['source', 'decision'], ['source', 'import'], ['source', 'hash'], ['import']],
   sourceSyncs: [['source', 'number'], ['source', 'startedAt']],
   sourceAudit: [['source', 'at']],
+  // an outside action's status templates by its fn (each version), and an MCP server's actions
+  actionTemplates: [['fn'], ['system', 'instance']],
   // an extension's collection by time, and by entry id (the audit log's number order)
   extensionRows: [['extension', 'collection', 'at'], ['extension', 'collection', 'id']],
   updates: [['startedAt']],

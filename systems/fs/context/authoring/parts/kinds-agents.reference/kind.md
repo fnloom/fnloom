@@ -7,7 +7,7 @@ summary: "Kinds and agents: reference: kind, KindDef, KindImpl, KindEstimateInpu
 question: "What are the exact signatures and options of kind, KindDef, KindImpl, KindEstimateInput, KindCheckCtx, KindRunCtx and 20 more?"
 when: "When code uses kind, KindDef, KindImpl, KindEstimateInput, KindCheckCtx, KindRunCtx and 20 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-11-30"
+lastModified: "2026-12-06"
 parent: "fs/authoring.kinds-agents.reference"
 next: "fs/authoring.kinds-agents.reference.authoringsession"
 suggest: "none"
@@ -25,7 +25,7 @@ Declare a kind. `estimates: true` says its implementation has an `estimate` hook
 payload (a query is free; a form costs nothing until it asks a model), which the hub shows before a run.
 
 ```ts
-function kind<P>(def: { description: string; applicability: string; payload: GinType<P>; approveChanges?: boolean; status?: StatusTemplates; estimates?: boolean; }): KindDef<P>;
+function kind<P>(def: { description: string; applicability: string; payload: GinType<P>; approveChanges?: boolean; status?: StatusTemplates; estimates?: boolean; outside?: boolean; }): KindDef<P>;
 ```
 
 #### `KindDef`
@@ -46,6 +46,11 @@ interface KindDef<P> {
   readonly status: StatusTemplates | undefined;
   /** Its implementation's `estimate` works out what a fn of this kind costs from its payload (`FnFacts.cost`, basis `payload`). */
   readonly estimates: boolean;
+  /**
+   * Its fns mirror actions from outside fnloom (an MCP server's tools) whose status words nobody wrote, so the hub may
+   * have a model write them (action messages). Core's `KindDecl.outside` says what payload fields the model reads.
+   */
+  readonly outside?: boolean;
 }
 ```
 

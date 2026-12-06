@@ -43,6 +43,7 @@ import { identityPlugin } from './identity.ts';
 import { imageEmbeddingPlugin } from './images.ts';
 import { embedderPlugin } from './embedders.ts';
 import { outsideImagesPlugin } from './outside-images.ts';
+import { actionMessagesPlugin } from './action-messages.ts';
 import { compactionPlugin } from './compaction.ts';
 import { httpsPlugin } from './https.ts';
 import { updateInfoPlugin, updatesPlugin } from '../../updates/api.ts';
@@ -156,6 +157,7 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     imageEmbeddingPlugin(hub, systems),
     embedderPlugin(hub, systems),
     outsideImagesPlugin(hub, systems),
+    actionMessagesPlugin(hub, systems),
     compactionPlugin(hub, systems),
     extensionsPlugin(hub, auth, options.extensions ?? (() => [])),
     httpsPlugin(hub, systems),

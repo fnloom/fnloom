@@ -73,6 +73,8 @@ export function applyRunUpdate(run: RunView, update: RunUpdate, now: number): Ru
       const next: RunView = { ...open, status: update.status, attempt, ...(startedAt === undefined ? {} : { startedAt }), ...(update.text === undefined ? {} : { text: update.text }) };
       return isSettled(update.status) ? { ...next, endedAt: endedAt ?? now } : next;
     }
+    // words a model wrote later for the same phase (action messages)
+    case 'text': return { ...run, text: update.text };
     case 'progress': return { ...run, progress: update.progress };
     case 'allowed': return { ...run, allowed: update.operations };
     case 'cost': return { ...run, cost: update.cost, totalCost: update.total };

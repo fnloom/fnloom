@@ -194,6 +194,8 @@ describe('the mcp system', () => {
     expect(add.kind).toBe(MCP_TOOL_KIND);
     expect(add.routing).toEqual({ to: 'instance', instance: 'main' });
     expect(add.description).toBe('Fixture: Add two numbers.');
+    // the payload names the server, for the model that may write the tool's status words (action messages)
+    expect(McpToolSpec.parse(add.payload).server).toMatchObject({ label: 'Fixture', name: 'fixture', instructions: 'Use add for sums.' });
 
     const [summarize] = contextSent(test);
     expect(summarize?.command).toEqual({ name: 'main_summarize', args: [{ name: 'topic', hint: 'What to summarize', required: true }] });

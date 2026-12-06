@@ -19,6 +19,7 @@
  * - `context-graph`: context origins and weighted links; `context-questions`: context as questions (statuses, duplicate and contradiction flags, metadata, splits); `context-plan`: `hub/ctx_plan`'s decision trees (limits, answers, what is ruled out, the markdown export); `people-only`: fields only a person sets, by hand; `context-owners`: context owners, groups and their levels, proposals, history and the sweep. `context-fit`: whether a piece of context is worth keeping (real content, a title, a source).
  * - `resource-forms`: raw content, converted and made forms, sources, families; `media-types`: what content is, from its bytes then its name.
  * - `model-calls`: every model call of every modality, and model roles.
+ * - `action-messages`: status words a model writes for actions that don't come from fns (MCP tools): settings, templates, checks.
  * - `markup`: marks on a picture (`hub/Markup`), the mask and marked copy an image edit reads, and the notes a model reads.
  * - `metrics`: fn metrics.
  * - `package`: system packages, instances, pairing info, data exports.
@@ -69,6 +70,7 @@ export * from './context-insight.ts';
 export * from './context-fit.ts';
 export * from './context-plan.ts';
 export * from './context-sources.ts';
+export * from './action-messages.ts';
 export * from './source-kinds.ts';
 export * from './source-systems.ts';
 export * from './connect-providers.ts';

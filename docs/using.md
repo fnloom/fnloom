@@ -163,6 +163,21 @@ happens, each message with who wrote it.
   what they need until a license is entered.
 - **MCP servers:** **Admin › Systems › MCP servers** (the mcp system's own page, there while it is installed) adds
   one (stdio, HTTP or SSE); its tools become fns.
+- **Action messages:** MCP actions show generic messages while they run ("Calling linear create issue…"). Under the
+  list of MCP servers, **Action messages** has a model write clearer ones (the **Action messages** model role under
+  Admin › Models › Roles; without one it uses the Context metadata model):
+  - **Written once per action:** on an action's first call the model reads its name, description, input schema and
+    server, and writes its messages for every state (running, trying again, done, failed; one call and several). They
+    use the same placeholders fns' status messages do (`{args.title}`, `{args.team|a team}`, `{n}`), and each is
+    checked: one that names a field the action does not have, or does not parse, is dropped and the generic words stay
+    for it. They are kept per action and version, so they are written once and written again only when the action's
+    description or schema changes. A server's **Messages** tab shows them, with what was dropped and why; **Edit**,
+    **Reset** (back to the model's) and **Write again** change them.
+  - **Written live for each call:** the model reads the call's own input (fields named like a token, password, key,
+    secret or authorization are taken out) and writes a short running message, then a short result message from the
+    result (plain text keeps its last characters, 1,500 by default; JSON is shortened). The call never waits: the
+    usual message shows first and the live one replaces it when it comes, or is given up on after the timeout
+    (10 seconds by default). Each call's cost goes to the person who made it.
 - **Web APIs:** **Admin › Systems › API services** (the api system's page), or ask the agent to connect a service from
   its API description.
 - **Context:** the **Context** page holds guides, rules and memories. The right ones are picked for each message.

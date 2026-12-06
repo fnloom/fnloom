@@ -107,6 +107,13 @@ export const KindDecl = z.object({
   approveChanges: z.boolean(),
   /** The status words of its fns that declare none. */
   status: StatusTemplates.optional(),
+  /**
+   * Its fns mirror actions from outside fnloom (an MCP server's tools) whose status words nobody wrote: the hub may
+   * have a model write them (action messages, `action-messages.ts`). The fn's payload may carry `tool` (the action's
+   * own name), `description`, `inputSchema` and `outputSchema` (JSON schemas) and `server` (`{ label, name, version,
+   * instructions }`), which the model is given.
+   */
+  outside: z.boolean().optional(),
   /** Its system answers `estimate` on the link, working out a fn's cost from its payload and args. */
   estimates: z.boolean().optional(),
   /** How every fn of this kind asks before it runs; the hub copies it onto each fn saved of the kind. */

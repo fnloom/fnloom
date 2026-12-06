@@ -3,7 +3,7 @@
  * One MCP server (`servers/<instance>/<tab>`), its tab in the URL: the overview (its state with its server and why,
  * what the server said about itself, where it is and how it signs in, what it mirrors, with links to its resources,
  * its instance and its sign-ins page when people sign in to it), its tools (the fns it mirrors, the loosely mapped ones
- * marked), its prompts (context items with `/commands`) and its settings (saved as the instance's config; kept secrets
+ * marked), its prompts (context items with `/commands`), its actions' status messages (Messages) and its settings (saved as the instance's config; kept secrets
  * stay unless replaced). Removing it removes the instance.
  */
 import type { InstanceName } from '@fnloom/core';
@@ -14,6 +14,7 @@ import { mcpRootOf } from '../shared/servers.ts';
 import {
   APPROVAL_WORDS, commandText, countsText, isDegraded, MCP, mcpServerConfig, mcpServerDraft, readMcpServer, serverLook, serverPath, ServerTab, TRANSPORT_WORDS, transportText,
 } from './logic.ts';
+import ActionMessagesTab from './ActionMessagesTab.vue';
 import McpServerForm from './McpServerForm.vue';
 import type { McpServersStore } from './state.ts';
 
@@ -37,6 +38,7 @@ const tabs = computed<readonly TabChoice[]>(() => [
   { value: 'overview', label: 'Overview' },
   { value: 'tools', label: 'Tools', count: tools.value.length },
   { value: 'prompts', label: 'Prompts', count: prompts.value.length },
+  { value: 'messages', label: 'Messages' },
   { value: 'settings', label: 'Settings' },
 ]);
 const tab = computed({
@@ -152,6 +154,8 @@ async function remove(): Promise<void> {
             </ul>
           </component>
         </template>
+
+        <ActionMessagesTab v-else-if="tab === 'messages'" :store="store" />
 
         <form v-else class="settings" novalidate data-testid="server-settings" @submit.prevent="save">
           <component :is="Card" compact>

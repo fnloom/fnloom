@@ -29,6 +29,7 @@ import { CompareChoose, CompareStart, CompareView } from './compare.ts';
 import { Actor, ActorSetting, Approval, Remember, UserView, type AccessClaims } from './records/actors.ts';
 import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, SessionPerson, SessionSummary } from './records/chat.ts';
 import { Compaction, CompactionCheck, CompactionSettings, CompactionsView, ResolvedCompaction } from './records/compaction.ts';
+import { ActionMessagesSettings, ActionMessagesView, ActionTemplateProblem, ActionTemplates, ActionTemplatesView } from './action-messages.ts';
 import { ModelChoice } from './llm.ts';
 import { StreamedCite } from './records/citations.ts';
 import { Notification, PushSubscription, ResourceRecord } from './records/content.ts';
@@ -1107,6 +1108,30 @@ export const outsideImagesSlice = mergeSpecs(
   }),
 );
 
+/** An admin's edit of an action's templates: saved when every template passes its check, else the problems and nothing saved. */
+export const ActionTemplatesEdit = z.object({ view: ActionTemplatesView, problems: z.array(ActionTemplateProblem) });
+export type ActionTemplatesEdit = z.infer<typeof ActionTemplatesEdit>;
+
+/**
+ * Action messages (admins): whether a model writes the status words of actions that don't come from fns (MCP tools),
+ * once per action as templates or per call as live words; and one MCP server's actions with their templates, which an
+ * admin edits, resets to what the model wrote, or has written again.
+ */
+export const actionMessagesSlice = spec({
+  endpoints: use(tel, hubAuth, adminOnly).group({
+    actionMessages: { body: z.object({}), response: ActionMessagesView, ws: 'actionMessages' },
+    setActionMessages: { body: z.object({ value: ActionMessagesSettings }), response: ActionMessagesView, ws: 'setActionMessages' },
+    /** The outside actions of a system's instance (an MCP server), each with its current templates when written. */
+    actionTemplates: { body: z.object({ system: SystemName, instance: InstanceName.optional() }), response: z.array(ActionTemplatesView), ws: 'actionTemplates' },
+    /** Save an admin's templates for an action's current version (each form left out uses the generic words). */
+    editActionTemplates: { body: z.object({ fn: QualifiedName, templates: ActionTemplates }), response: ActionTemplatesEdit, ws: 'editActionTemplates' },
+    /** Drop an admin's edits: what the model wrote is used again. */
+    resetActionTemplates: { body: z.object({ fn: QualifiedName }), response: ActionTemplatesView, ws: 'resetActionTemplates' },
+    /** Have the model write an action's templates again now (an admin's edits go). Refused (409) without a model. */
+    rewriteActionTemplates: { body: z.object({ fn: QualifiedName }), response: ActionTemplatesView, ws: 'rewriteActionTemplates' },
+  }),
+});
+
 /** HTTPS on the hub's port: everyone signed in reads it (Settings › App shows how to use it on a phone); admins switch it. */
 export const httpsSlice = mergeSpecs(
   spec({
@@ -1599,7 +1624,7 @@ export type HubWebSlices = readonly [
   typeof contextSlice, typeof contextReviewSlice, typeof contextOwnersSlice, typeof contextSourcesSlice, typeof contextPlanSlice,
   typeof contextInsightSlice, typeof contextorSlice, typeof modelsSlice, typeof metricsSlice, typeof mcpsSlice,
   typeof packagingSlice, typeof querySlice, typeof suggestionsSlice, typeof autoPairSlice,
-  typeof imageEmbeddingSlice, typeof embedderSlice, typeof outsideImagesSlice, typeof httpsSlice,
+  typeof imageEmbeddingSlice, typeof embedderSlice, typeof outsideImagesSlice, typeof actionMessagesSlice, typeof httpsSlice,
   typeof compactionSlice, typeof accessSlice, typeof connectionsSlice, typeof pickerSlice, typeof approvalsSlice,
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
@@ -1611,7 +1636,7 @@ export type HubWebSlices = readonly [
 export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   authSlice, chatSlice, runsSlice, findSlice, inboxSlice, contentSlice, systemsSlice, settingsSlice, adminSlice, eventsSlice,
   resourcesSlice, contextSlice, contextReviewSlice, contextOwnersSlice, contextSourcesSlice, contextPlanSlice, contextInsightSlice, contextorSlice, modelsSlice, metricsSlice, mcpsSlice, packagingSlice,
-  querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, httpsSlice, compactionSlice,
+  querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, compactionSlice,
   accessSlice, connectionsSlice, pickerSlice,
   approvalsSlice, registriesSlice, fnsSlice,
   explorerSlice,

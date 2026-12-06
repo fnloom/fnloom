@@ -7,7 +7,7 @@ summary: "Core types: ContextDecl, FnDecl, FnEffects, FnExample, FnLive, FnMode,
 question: "What fields do the core types ContextDecl, FnDecl, FnEffects, FnExample, FnLive, FnMode and 6 more have?"
 when: "When code uses the core types ContextDecl, FnDecl, FnEffects, FnExample, FnLive, FnMode and 6 more."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-06"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifest"
 suggest: "none"
@@ -207,7 +207,7 @@ type FnDecl = {
   promptExamples?: number | undefined;
   group?: string | undefined;
   flags?: boolean | undefined;
-  roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick")[] | undefined;
+  roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "action_messages")[] | undefined;
   live?: {
     every: number;
   } | undefined;

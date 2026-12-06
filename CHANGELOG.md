@@ -3,6 +3,27 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+### MCP actions
+
+- **Action messages.** MCP actions no longer have to say only "Calling linear create issue…". Under the list of MCP
+  servers, an admin can have a model write clearer status messages, with a new model role to pick it (Action
+  messages; without one it uses the Context metadata model):
+  - **Written once per action:** on an action's first call the model writes its messages for every state (running,
+    trying again, done, failed; one call and several) from the action's name, description, input schema and server.
+    They use the placeholders fns' status messages use, and each is checked: one naming a field the action does not
+    have, or that does not parse, is dropped and the generic words stay. They are kept per action and version, so they
+    are written again only when the action changes. Each server's new **Messages** tab shows them, with what was
+    dropped and why, and lets an admin edit them, reset them to the model's, or have them written again.
+  - **Written live for each call:** a short running message from the call's own input, then a short result message
+    from its result (plain text keeps its last 1,500 characters by default; JSON is shortened). The call never waits:
+    the usual message shows first and the live one replaces it when it comes, within a timeout (10 seconds by default).
+    Each call's cost goes to the person who made it.
+  - Fields whose names look secret (token, password, key, secret, authorization) are taken out of what the model reads.
+- A system's fn kind can say its fns mirror outside actions (`kind({ outside: true })`), so the hub offers them action
+  messages too; the mcp system's tools do, and their payload now names the server they come from.
+
 ## 0.10.1 (2026-12-05)
 
 Sources and sign-ins through fnloom Connect, updates with no downtime and automatic installs, workers, the marketplace,

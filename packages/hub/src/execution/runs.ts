@@ -30,6 +30,7 @@ import type { ExecutionQueues } from './queues.ts';
 import { runTags, tag } from './queue-tags.ts';
 import { timeInfo } from './time.ts';
 import { RunWording } from './wording.ts';
+import type { ActionMessages } from './action-messages.ts';
 import type { FnModeGate, ModeVerdict } from '../fns/index.ts';
 import { fnMode } from '../link/review-summary.ts';
 import type { AccessScope } from '../access/index.ts';
@@ -259,7 +260,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
 
   constructor(deps: RunServiceDeps) {
     this.#deps = deps;
-    this.#wording = new RunWording(deps.catalog);
+    this.#wording = new RunWording(deps.catalog, { store: deps.store, bus: deps.bus });
     this.#deadlines = new DeadlineTimers(deps.clock);
     // a waiting run looks again when its fn's availability changes: a system that connects is written connected (and
     // `system.status` sends its runs) before the catalog works out what that makes available (`catalog.changed`)
@@ -285,6 +286,11 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     this.onSettled((run) => {
       void secrets.release(run).catch((error: unknown) => { this.#deps.log.error('run.arg-secrets.release-failed', { run: run.id, error: messageOf(error) }); });
     });
+  }
+
+  /** Word outside actions' runs (MCP tools) with the words a model writes for them (`action-messages.ts`). */
+  wordWith(actions: ActionMessages): void {
+    this.#wording.use(actions);
   }
 
   /** Set the executor for one kind of target. */
@@ -424,6 +430,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     this.#handlers.set(id, handlers);
     const settled = this.#waitFor(run);
     this.#publish(run, statusUpdate('queued', text));
+    this.#wording.after(run, text);
     this.#deps.log.info('run.created', { run: id, fn: fn.name, turn: input.turn, parent: input.parent ?? null, key: input.key });
     // what a call under an args check calls is held to the same rules, until it settles
     if (checking !== undefined) this.#underCheck(id, settled);
@@ -1693,6 +1700,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const host = this.#deps.host === undefined || isSettled(patch.status) ? {} : { host: this.#deps.host.boot };
     const updated = await this.#deps.store.table('runs').update(run.id, text === undefined ? { ...patch, ...host } : { ...patch, ...host, text });
     this.#publish(updated, statusUpdate(updated.status, text));
+    this.#wording.after(updated, text);
     return updated;
   }
 

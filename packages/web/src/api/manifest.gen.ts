@@ -4896,6 +4896,126 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "actionMessages": {
+      "method": "POST",
+      "path": "/actionMessages",
+      "ws": "actionMessages",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setActionMessages": {
+      "method": "POST",
+      "path": "/setActionMessages",
+      "ws": "setActionMessages",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "value"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "actionTemplates": {
+      "method": "POST",
+      "path": "/actionTemplates",
+      "ws": "actionTemplates",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "system",
+        "instance"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "editActionTemplates": {
+      "method": "POST",
+      "path": "/editActionTemplates",
+      "ws": "editActionTemplates",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "fn",
+        "templates"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "resetActionTemplates": {
+      "method": "POST",
+      "path": "/resetActionTemplates",
+      "ws": "resetActionTemplates",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "fn"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "rewriteActionTemplates": {
+      "method": "POST",
+      "path": "/rewriteActionTemplates",
+      "ws": "rewriteActionTemplates",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "fn"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "https": {
       "method": "POST",
       "path": "/https",

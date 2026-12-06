@@ -234,9 +234,11 @@ export type ImageForwardEvent = z.infer<typeof ImageForwardEvent>;
  * when the chat's prompt cache is likely cold: `records/compaction.ts`); it has no default. `image`: making and editing
  * pictures (systems' image calls; a call's own `model` wins); fns that need it are unavailable, with why, while it is
  * unset. `source_pick`: the Source file picker, a decision model that decides from file names which files a context
- * source imports (`context-sources.ts`); without a model of its own it uses the decide role's.
+ * source imports (`context-sources.ts`); without a model of its own it uses the decide role's. `action_messages`: writes the
+ * status words of actions that don't come from fns (an MCP server's tools: `action-messages.ts`); without a model of
+ * its own it uses the metadata role's.
  */
-export const MODEL_ROLES = ['chat', 'transcribe', 'dictate', 'speak', 'describe', 'ocr', 'decide', 'metadata', 'plan', 'sweep_check', 'sweep_write', 'compact', 'image', 'source_pick'] as const;
+export const MODEL_ROLES = ['chat', 'transcribe', 'dictate', 'speak', 'describe', 'ocr', 'decide', 'metadata', 'plan', 'sweep_check', 'sweep_write', 'compact', 'image', 'source_pick', 'action_messages'] as const;
 export const ModelRole = z.enum(MODEL_ROLES);
 export type ModelRole = z.infer<typeof ModelRole>;
 
@@ -246,7 +248,7 @@ export type ModelRole = z.infer<typeof ModelRole>;
  */
 export const ROLE_CAPABILITY = {
   chat: 'chat', transcribe: 'hearing', dictate: 'hearing', speak: 'audio', describe: 'vision', ocr: 'vision', decide: 'decision', metadata: 'chat', plan: 'chat',
-  sweep_check: 'decision', sweep_write: 'chat', compact: 'chat', image: 'image', source_pick: 'decision',
+  sweep_check: 'decision', sweep_write: 'chat', compact: 'chat', image: 'image', source_pick: 'decision', action_messages: 'chat',
 } as const satisfies Record<ModelRole, string>;
 
 /** A model for a role, optionally pinned to one configured provider (when several serve the same model). */

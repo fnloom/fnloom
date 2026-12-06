@@ -7,7 +7,10 @@
  * (context items with `/commands`, by the hub's `contexts` list) and its resources (under `mcp://<instance>/`, browsed
  * in the resource browser).
  */
-import { ContextRecord, QualifiedName, type FnRecord, type InstanceName, type InstanceRef, type InstanceView, type JsonObject } from '@fnloom/core';
+import {
+  ContextRecord, QualifiedName, type ActionMessagesSettings, type ActionMessagesView, type ActionTemplateProblem, type ActionTemplates, type ActionTemplatesView, type FnRecord,
+  type InstanceName, type InstanceRef, type InstanceView, type JsonObject,
+} from '@fnloom/core';
 import type { HubClient } from '@fnloom/sdk';
 import { Loaded, problemText, Task, type Outcome } from '@fnloom/sdk/client-ui/state';
 import { shallowRef } from 'vue';
@@ -38,6 +41,13 @@ export class McpServersStore {
   readonly open = shallowRef<InstanceName | undefined>(undefined);
   readonly tools = new Loaded<readonly FnRecord[]>();
   readonly prompts = new Loaded<readonly ContextRecord[]>();
+  /** The admin's action message switches (`actionMessages`). */
+  readonly messages = new Loaded<ActionMessagesView>();
+  readonly savingMessages = new Task();
+  /** The open server's actions with their status templates. */
+  readonly actions = new Loaded<readonly ActionTemplatesView[]>();
+  /** Saving, resetting or rewriting one action's templates. */
+  readonly changingAction = new Task();
 
   constructor(hub: Pick<HubClient, 'caller'>) {
     this.#hub = hub;
@@ -91,6 +101,7 @@ export class McpServersStore {
         const page = await this.#hub.caller('query').call(promptsQuery(instance));
         return promptsOf(ContextRecord.array().parse(page.items), instance);
       }, "Couldn't load its prompts.", same),
+      this.loadActions(instance, same),
     ]);
   }
 
@@ -98,6 +109,50 @@ export class McpServersStore {
     this.open.value = undefined;
     this.tools.reset();
     this.prompts.reset();
+    this.actions.reset();
+  }
+
+  /** Read the action message switches. */
+  async loadMessages(quiet = false): Promise<void> {
+    await this.messages.load(() => this.#hub.caller('actionMessages').call({}), "Couldn't load the action message settings.", quiet);
+  }
+
+  /** Save the action message switches. */
+  async saveMessages(value: ActionMessagesSettings): Promise<boolean> {
+    const result = await this.savingMessages.run(() => this.#hub.caller('setActionMessages').call({ value }), "Couldn't save the action message settings.");
+    if (result.ok) { this.messages.set(result.value); }
+    return result.ok;
+  }
+
+  /** Read a server's actions with their status templates. */
+  async loadActions(instance: InstanceName, quiet = false): Promise<void> {
+    await this.actions.load(() => this.#hub.caller('actionTemplates').call({ system: MCP, instance }), "Couldn't load its action messages.", quiet);
+  }
+
+  /** Save an admin's templates for an action: the problems when one fails its check (nothing is saved then). */
+  async editAction(fn: QualifiedName, templates: ActionTemplates): Promise<{ readonly ok: boolean; readonly problems: readonly ActionTemplateProblem[] }> {
+    const result = await this.changingAction.run(() => this.#hub.caller('editActionTemplates').call({ fn, templates }), "Couldn't save its messages.");
+    if (!result.ok) { return { ok: false, problems: [] }; }
+    if (result.value.problems.length === 0) { this.#replace(result.value.view); }
+    return { ok: result.value.problems.length === 0, problems: result.value.problems };
+  }
+
+  /** Drop an admin's edits of an action's templates. */
+  async resetAction(fn: QualifiedName): Promise<boolean> {
+    const result = await this.changingAction.run(() => this.#hub.caller('resetActionTemplates').call({ fn }), "Couldn't reset its messages.");
+    if (result.ok) { this.#replace(result.value); }
+    return result.ok;
+  }
+
+  /** Have the model write an action's templates again. */
+  async rewriteAction(fn: QualifiedName): Promise<boolean> {
+    const result = await this.changingAction.run(() => this.#hub.caller('rewriteActionTemplates').call({ fn }), "Couldn't write its messages again.");
+    if (result.ok) { this.#replace(result.value); }
+    return result.ok;
+  }
+
+  #replace(view: ActionTemplatesView): void {
+    this.actions.set((this.actions.value.value ?? []).map((one) => (one.fn === view.fn ? view : one)));
   }
 
   /** Add a server as an instance with its config; the list is read again after. */

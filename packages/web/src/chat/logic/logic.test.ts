@@ -65,6 +65,17 @@ describe('runs', () => {
     expect(view.endedAt).toBeUndefined();
   });
 
+  it('takes words a model wrote later for the same phase (action messages), running and settled', () => {
+    let view = emptyRun(RunId.parse('run_m'), 'mcp/tracker_create_item');
+    view = applyRunUpdate(view, { type: 'status', status: 'running', text: { phase: 'active', one: 'Calling tracker create item…', many: 'Calling tracker create item…' } }, T0);
+    expect(runText({ ...view, status: 'running' })).toBe('Calling tracker create item…');
+    view = applyRunUpdate(view, { type: 'text', text: { phase: 'active', one: 'Creating “Fix login” in Tracker…', many: 'Creating {n} items…' } }, T0 + 10);
+    expect([view.status, view.startedAt, runText(view)]).toEqual(['running', T0, 'Creating “Fix login” in Tracker…']);
+    view = applyRunUpdate(view, { type: 'status', status: 'done', text: { phase: 'done', one: 'Called tracker create item', many: 'Called tracker create item' } }, T0 + 20);
+    view = applyRunUpdate(view, { type: 'text', text: { phase: 'done', one: 'Created “Fix login”', many: 'Called tracker create item' } }, T0 + 30);
+    expect([view.endedAt, runText(view)]).toEqual([T0 + 20, 'Created “Fix login”']);
+  });
+
   it('says what a run is doing in plain words', () => {
     const base = { fn: 'fs/read_file' as const, attempt: 1 };
     expect(runText({ ...base, status: 'running' })).toBe('Read file…');

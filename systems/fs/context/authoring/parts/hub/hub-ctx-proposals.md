@@ -7,7 +7,7 @@ summary: "The hub contract: hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hu
 question: "What do the hub fns hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hub/ctx_export, hub/ctx_import, hub/ctx_review and 44 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hub/ctx_export, hub/ctx_import, hub/ctx_review and 44 more."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-06"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-suggest-decision-set"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -377,7 +377,8 @@ niche: "developer"
       sweep_write,
       compact,
       image,
-      source_pick
+      source_pick,
+      action_messages
     }
   }) => obj{ role, choice?, from, resolved?, fallback? … }
   ```

@@ -45,6 +45,10 @@ export const ROLE_WORDS = {
     label: 'Source file picker', about: 'Decides from file names which files a context source imports, following each source’s decision instructions. When not set it uses the Decisions model.',
     can: 'decide',
   },
+  action_messages: {
+    label: 'Action messages', about: 'Writes the status messages of MCP actions, once per action or live for each call, when they are turned on in MCP servers. A small, fast model is enough. When not set it uses the Context metadata model.',
+    can: 'chat',
+  },
 } as const satisfies Record<ModelRole, { label: string; about: string; can: string }>;
 
 /** Where a role's setting came from, in words. */

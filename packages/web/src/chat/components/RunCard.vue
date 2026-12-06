@@ -138,6 +138,8 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
 }
 .summary:focus-visible { outline: none; box-shadow: inset var(--ring); }
 .lead { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; min-width: 0; max-width: 55%; padding-left: var(--space-3); }
+/* a long fn name (an MCP action's) shortens with an ellipsis inside the lead, never over the line's summary */
+.lead :deep(.fn-pill) { min-width: 0; }
 .about { flex: 1; min-width: 0; color: var(--text-dim); font-size: var(--text-sm); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .error-text { color: var(--danger); font-family: var(--font); }
 .retried-text { color: var(--text-faint); font-family: var(--font); font-style: italic; }
