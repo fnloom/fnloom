@@ -15,6 +15,7 @@ import {
   ModelCallId, PageRequest, PairingId, Priority, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId, page,
 } from './primitives.ts';
 import { HttpUrl, OutsideImages, OutsideImagesView, SecureBaseUrl } from './urls.ts';
+import { ChatSuggestionsSetting, ChatSuggestionsView } from './chat-suggestions.ts';
 import { HttpsView } from './https.ts';
 import { UpdateNotesQuery, UpdateNotesView, UpdateSettings, UpdatesView, UpdateStatus } from './update-control.ts';
 import { CapabilitiesView, ExtensionView } from './capabilities.ts';
@@ -267,6 +268,8 @@ export const SessionEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('compare'), turn: TurnId }),
   /** A compaction of this chat started, finished, failed or was undone: the thread draws (or redraws) its line. */
   z.object({ type: z.literal('compaction'), compaction: Compaction }),
+  /** The next messages offered to the person after an agent's turn (chat suggestions); empty when they are cleared. */
+  z.object({ type: z.literal('chat-suggestions'), texts: z.array(z.string()), turn: TurnId.optional() }),
 ]);
 export type SessionEvent = z.infer<typeof SessionEvent>;
 
@@ -1107,6 +1110,25 @@ export const outsideImagesSlice = mergeSpecs(
   }),
 );
 
+/**
+ * Chat suggestions after an agent's turn: everyone signed in reads the setting; admins set it (on or off, how many, and
+ * how many characters of the conversation the Chat suggestions role's model reads).
+ */
+export const chatSuggestionsSlice = mergeSpecs(
+  spec({
+    endpoints: use(tel, hubAuth).group({
+      /** The chat suggestions setting, with who set it. */
+      chatSuggestions: { body: z.object({}), response: ChatSuggestionsView, ws: 'chatSuggestions' },
+    }),
+  }),
+  spec({
+    endpoints: use(tel, hubAuth, adminOnly).group({
+      /** Set chat suggestions: on or off, at most how many per turn (0 offers none), and how much of the conversation the model reads. */
+      setChatSuggestions: { body: z.object({ value: ChatSuggestionsSetting }), response: ChatSuggestionsView, ws: 'setChatSuggestions' },
+    }),
+  }),
+);
+
 /** HTTPS on the hub's port: everyone signed in reads it (Settings › App shows how to use it on a phone); admins switch it. */
 export const httpsSlice = mergeSpecs(
   spec({
@@ -1599,7 +1621,7 @@ export type HubWebSlices = readonly [
   typeof contextSlice, typeof contextReviewSlice, typeof contextOwnersSlice, typeof contextSourcesSlice, typeof contextPlanSlice,
   typeof contextInsightSlice, typeof contextorSlice, typeof modelsSlice, typeof metricsSlice, typeof mcpsSlice,
   typeof packagingSlice, typeof querySlice, typeof suggestionsSlice, typeof autoPairSlice,
-  typeof imageEmbeddingSlice, typeof embedderSlice, typeof outsideImagesSlice, typeof httpsSlice,
+  typeof imageEmbeddingSlice, typeof embedderSlice, typeof outsideImagesSlice, typeof httpsSlice, typeof chatSuggestionsSlice,
   typeof compactionSlice, typeof accessSlice, typeof connectionsSlice, typeof pickerSlice, typeof approvalsSlice,
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
@@ -1611,7 +1633,7 @@ export type HubWebSlices = readonly [
 export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   authSlice, chatSlice, runsSlice, findSlice, inboxSlice, contentSlice, systemsSlice, settingsSlice, adminSlice, eventsSlice,
   resourcesSlice, contextSlice, contextReviewSlice, contextOwnersSlice, contextSourcesSlice, contextPlanSlice, contextInsightSlice, contextorSlice, modelsSlice, metricsSlice, mcpsSlice, packagingSlice,
-  querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, httpsSlice, compactionSlice,
+  querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, httpsSlice, chatSuggestionsSlice, compactionSlice,
   accessSlice, connectionsSlice, pickerSlice,
   approvalsSlice, registriesSlice, fnsSlice,
   explorerSlice,

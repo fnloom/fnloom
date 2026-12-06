@@ -4934,6 +4934,44 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "chatSuggestions": {
+      "method": "POST",
+      "path": "/chatSuggestions",
+      "ws": "chatSuggestions",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setChatSuggestions": {
+      "method": "POST",
+      "path": "/setChatSuggestions",
+      "ws": "setChatSuggestions",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "value"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "compactions": {
       "method": "POST",
       "path": "/compactions",

@@ -7,7 +7,7 @@ summary: "Core types: Manifest."
 question: "What fields does the core type Manifest have?"
 when: "When code uses the core type Manifest."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-06"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifestpatch"
 suggest: "none"
@@ -216,7 +216,7 @@ type Manifest = {
     promptExamples?: number | undefined;
     group?: string | undefined;
     flags?: boolean | undefined;
-    roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick")[] | undefined;
+    roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest")[] | undefined;
     live?: {
       every: number;
     } | undefined;
@@ -512,7 +512,7 @@ type Manifest = {
   grants?: {
     hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
     models?: {
-      roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick")[] | undefined;
+      roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest")[] | undefined;
       models?: string[] | undefined;
       perRun?: number | undefined;
       perDay?: number | undefined;

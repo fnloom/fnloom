@@ -10,6 +10,9 @@
  * paste images, or take a photo on a phone, which opens the markup component first); dictation;
  * reply-all; and Send, with the run control beside it (Stop while a turn runs, Resume while it is paused; it can pick
  * which running fns to pause, resume or cancel). Under it, who will answer when that isn't the usual agent. It draws what it is given and reports what the person does.
+ *
+ * A chat suggestion (`suggestion`, the one next message offered after the last answer) is the placeholder while the box
+ * is empty: Enter (or Send) sends it as it is, Tab puts it in the box to change first.
  */
 import type { RunId, SessionControls } from '@fnloom/core';
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue';
@@ -60,7 +63,9 @@ const props = withDefaults(defineProps<{
   canMark?: boolean;
   /** "Screenshot a page" is offered (the web system's `web/screenshot` can run here). */
   canScreenshot?: boolean;
-}>(), { caretRequest: undefined, controls: undefined, immediateStop: false, hint: undefined, reply: undefined, editing: false, note: '', canMark: false, canScreenshot: false });
+  /** The one chat suggestion offered after the last answer: the placeholder while the box is empty. */
+  suggestion?: string | undefined;
+}>(), { suggestion: undefined, caretRequest: undefined, controls: undefined, immediateStop: false, hint: undefined, reply: undefined, editing: false, note: '', canMark: false, canScreenshot: false });
 
 const emit = defineEmits<{
   input: [text: string, caret: number];
@@ -90,6 +95,8 @@ const emit = defineEmits<{
   voiceDismiss: [];
   recall: [];
   focus: [focused: boolean];
+  /** Use the chat suggestion: send it as it is, or put it in the box to change first. */
+  suggestion: [text: string, how: 'send' | 'fill'];
 }>();
 
 const id = useId();
@@ -119,6 +126,8 @@ const segments = computed(() => {
 });
 
 const recording = computed(() => props.voice.state === 'recording');
+/** The chat suggestion, while the box is empty and holds nothing else to send. */
+const offered = computed(() => (props.suggestion !== undefined && props.suggestion !== '' && props.text === '' && !props.canSend && !props.editing ? props.suggestion : undefined));
 const activeId = computed(() => (props.picker.open && props.picker.items.length > 0 ? `${id}-picker-${props.picker.active}` : undefined));
 
 function fit(): void {
@@ -165,6 +174,16 @@ function onKey(event: KeyboardEvent): void {
     if (props.editing) { emit('cancelEdit'); } else { emit('clearReply'); }
     return;
   }
+  if (offered.value !== undefined && event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    emit('suggestion', offered.value, 'fill');
+    return;
+  }
+  if (offered.value !== undefined && enterSends(event, props.touch)) {
+    event.preventDefault();
+    if (!props.sending) { emit('suggestion', offered.value, 'send'); }
+    return;
+  }
   if (event.key === 'ArrowUp' && props.text === '' && !event.shiftKey) {
     event.preventDefault();
     emit('recall');
@@ -174,6 +193,12 @@ function onKey(event: KeyboardEvent): void {
     event.preventDefault();
     if (props.canSend && !props.sending) { emit('send'); }
   }
+}
+
+/** Send: the draft, or the chat suggestion while the box is empty. */
+function onSend(): void {
+  if (offered.value !== undefined) { emit('suggestion', offered.value, 'send'); return; }
+  emit('send');
 }
 
 function onPaste(event: ClipboardEvent): void {
@@ -271,12 +296,16 @@ defineExpose({ focus: () => { area.value?.focus(); } });
       <div class="field">
         <div ref="mirror" class="mirror" aria-hidden="true"><template v-for="(segment, i) in segments" :key="i"><mark v-if="segment.chip" class="chip">{{ segment.text }}</mark><template v-else>{{ segment.text }}</template></template>&#8203;</div>
         <textarea
-          ref="area" class="input" :value="text" rows="1" :placeholder="placeholder" aria-label="Message" :aria-expanded="picker.open ? 'true' : 'false'"
+          ref="area" class="input" :class="{ suggested: offered !== undefined }" :value="text" rows="1" :placeholder="offered ?? placeholder" aria-label="Message"
+          :aria-describedby="offered === undefined ? undefined : `${id}-suggestion`" :aria-expanded="picker.open ? 'true' : 'false'"
           role="combobox" aria-autocomplete="list" :aria-controls="picker.open ? `${id}-picker` : undefined" :aria-activedescendant="activeId"
           enterkeyhint="send" data-testid="composer-input"
           @input="onInput" @keydown="onKey" @keyup="onCaret" @click="onCaret" @select="onCaret" @paste="onPaste" @scroll="fit"
           @focus="emit('focus', true)" @blur="emit('focus', false)"
         />
+        <span v-if="offered !== undefined" :id="`${id}-suggestion`" class="sr-only" data-testid="composer-suggestion">
+          Suggested message: {{ offered }}. {{ touch ? 'Send sends it.' : 'Enter sends it; Tab puts it in the box to change first.' }}
+        </span>
       </div>
       <div class="tools">
         <div class="left">
@@ -309,8 +338,9 @@ defineExpose({ focus: () => { area.value?.focus(); } });
         <div class="right">
           <RunControl :controls="controls" :running="running" :paused="paused" :stopping="stopping" :immediate="immediateStop" @control="(verb, runs) => emit('control', verb, runs)" />
           <UiIconButton
-            class="send" :class="{ ready: canSend }" icon="arrow-up" :label="editing ? 'Save and resend' : touch ? 'Send' : 'Send (Enter; Shift+Enter for a new line)'" :disabled="!canSend || sending"
-            data-testid="send" @click="emit('send')"
+            class="send" :class="{ ready: canSend || offered !== undefined }" icon="arrow-up" :disabled="(!canSend && offered === undefined) || sending"
+            :label="offered !== undefined ? `Send the suggestion: ${offered}` : editing ? 'Save and resend' : touch ? 'Send' : 'Send (Enter; Shift+Enter for a new line)'"
+            data-testid="send" @click="onSend"
           />
         </div>
       </div>
@@ -351,6 +381,8 @@ defineExpose({ focus: () => { area.value?.focus(); } });
 .input { position: relative; min-height: 40px; max-height: 50vh; max-height: 50dvh; max-height: min(50dvh, 30cqh); resize: none; overflow-y: auto; background: transparent; color: var(--text); caret-color: var(--accent); }
 .input:focus { outline: none; }
 .input::placeholder { color: var(--text-faint); }
+/* a chat suggestion stands out from the usual hint a little, so it reads as something to send */
+.input.suggested::placeholder { color: var(--text-dim); }
 .tools { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
 .left, .right { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .left { flex-wrap: wrap; }

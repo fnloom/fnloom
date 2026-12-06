@@ -45,6 +45,10 @@ export const ROLE_WORDS = {
     label: 'Source file picker', about: 'Decides from file names which files a context source imports, following each source’s decision instructions. When not set it uses the Decisions model.',
     can: 'decide',
   },
+  chat_suggest: {
+    label: 'Chat suggestions', about: 'Offers a few short messages a person might send next when an agent answers (switch them on in Settings › Hub). When not set it uses the Chat model.',
+    can: 'chat',
+  },
 } as const satisfies Record<ModelRole, { label: string; about: string; can: string }>;
 
 /** Where a role's setting came from, in words. */

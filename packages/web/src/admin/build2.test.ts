@@ -90,7 +90,7 @@ describe('model roles', () => {
     const result = await admin.roles.setRole({ role: 'dictate', engine: { engine: 'browser' }, language: 'fr-FR' });
     expect(result.ok).toBe(true);
     expect(admin.roles.role('dictate')?.from).toBe('setting');
-    expect(admin.roles.roles.value.value).toHaveLength(14);
+    expect(admin.roles.roles.value.value).toHaveLength(15);
     await admin.roles.clearRole('dictate');
     expect(api.clearModelRole.calls).toEqual([[{ role: 'dictate' }]]);
     await admin.roles.loadLimits();

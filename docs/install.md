@@ -165,7 +165,9 @@ for your review.
 | | `FNLOOM_EMBEDDER_DOCUMENT`, `FNLOOM_EMBEDDER_QUERY` | `embedder/document`, `embedder/query` | the embedding models for what is stored and for searches (`<system or provider>/<model>`); an admin changes them under **Search meaning** |
 
 Each of these is only the starting choice: an admin can change any of them under **Admin › Models › Roles**, which
-also shows which fallback a role is using and why.
+also shows which fallback a role is using and why. Roles with no setting of their own here borrow another's model: the
+**Chat suggestions** role (the short replies offered after each answer, switched on in **Settings › Hub › Chat
+suggestions**, off by default) uses the chat model until one is set.
 
 Settings can be in the environment or in a `.env` file in the folder you start in. Every other hub setting is listed
 in `.env.example` in the repository.

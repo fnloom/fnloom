@@ -21,7 +21,13 @@ export function roleView(role: ModelRole, overrides: Loose<ModelRoleView> = {}):
       ? { role, choice: { role, model: { model: 'openai/whisper-1' } }, from: 'env', resolved: { model: 'openai/whisper-1', provider: 'openai' } }
       : role === 'chat'
         ? { role, choice: { role, model: { model: 'openai/gpt-oss-20b:free' } }, from: 'env', resolved: { model: 'openai/gpt-oss-20b:free', provider: 'openrouter' } }
-        : { role, from: 'none' };
+        // chat suggestions borrow the Chat model until one of their own is set
+        : role === 'chat_suggest'
+          ? {
+            role, choice: { role, model: { model: 'openai/gpt-oss-20b:free' } }, from: 'env', resolved: { model: 'openai/gpt-oss-20b:free', provider: 'openrouter' },
+            fallback: { role: 'chat', reason: 'No model is set for this role, so it uses the Chat model (openai/gpt-oss-20b:free).' },
+          }
+          : { role, from: 'none' };
   return ModelRoleView.parse({ ...base, ...overrides });
 }
 

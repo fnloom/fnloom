@@ -12,7 +12,7 @@ import type { Catalog } from '../catalog/index.ts';
 import type { AgentLoop, LimitResolver, LlmGateway, RunService } from '../execution/index.ts';
 import type { Search, Suggester } from '../index/index.ts';
 import type { LinkService } from '../link/index.ts';
-import type { Decider } from '../models/index.ts';
+import type { Decider, ModelRoles } from '../models/index.ts';
 import type { HubStore } from '../store/index.ts';
 import type { ChatEnv } from './env.ts';
 
@@ -43,6 +43,8 @@ export interface ChatDeps {
   readonly llm: Pick<LlmGateway, 'chat'>;
   /** The hub's own decision calls (suggestions picked by a decision model), split by the model's `maxQuestions`. */
   readonly decider: Pick<Decider, 'model' | 'ask'>;
+  /** The model each role uses: chat suggestions ask the Chat suggestions role's. Absent (some tests): no chat suggestions. */
+  readonly roles?: Pick<ModelRoles, 'resolve'>;
   readonly push: Pick<PushService, 'send'>;
   /** The hub's own actor: the author of notes the hub writes into a session. */
   readonly hubActor: ActorId;

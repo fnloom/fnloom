@@ -32,6 +32,8 @@ export interface HubEvents {
   'turn.compare': { session: SessionId; turn: TurnId };
   /** A chat's compaction started, finished, failed or was undone (`execution/compaction.ts`). */
   'compaction': { compaction: Compaction };
+  /** A chat's suggested next messages changed: offered after `turn`, or cleared (`texts` empty). */
+  'chat.suggestions': { session: SessionId; texts: readonly string[]; turn?: TurnId };
   'run.update': { run: RunId; fn: QualifiedName; session?: SessionId; update: RunUpdate };
   /** A run sent its person a notice (`ctx.notify`): it and the runs above it, nearest first (the settled run event's `notified`). */
   'run.notified': { runs: RunId[] };

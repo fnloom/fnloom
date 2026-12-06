@@ -3,6 +3,21 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+### Chat
+
+- **Suggested replies.** With chat suggestions on, each time the agent finishes an answer a model offers a few short
+  messages you might send next, in your own words and language. One shows as the message box's placeholder: Enter on
+  the empty box sends it, Tab puts it in the box to change first (Send on a phone). Several show as buttons under the
+  answer that send with a tap. They go away once you send anything and come back after a reload. None are offered
+  after an answer that failed or was stopped, or in a chat shared with other people.
+- **Settings › Hub › Chat suggestions** (admins, off by default) turns them on and sets at most how many per answer
+  (0 offers none) and how many characters of the end of the conversation the model reads (4096). The model reads only
+  the words of the messages and answers, never fn calls. A new model role, **Chat suggestions**, picks the model; until
+  it is set it uses the Chat model. The call runs after the answer is done and counts toward the person's spend and
+  budgets (purpose `chat_suggest`, its own line under Hub work).
+
 ## 0.10.1 (2026-12-05)
 
 Sources and sign-ins through fnloom Connect, updates with no downtime and automatic installs, workers, the marketplace,

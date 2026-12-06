@@ -214,6 +214,8 @@ const chatModule: ModuleFactory<'chat'> = ({ hub, hubActor }) => {
     search: hub.index.search, suggest: hub.index.suggest, llm: hub.execution.llm, push: hub.api.push, hubActor, access: { scope: (actor) => hub.access.scope(actor) },
     // the models module is read when a decision is made, never while chat is built
     decider: { model: (choice) => hub.models.decider.model(choice), ask: (request) => hub.models.decider.ask(request) },
+    // chat suggestions ask the Chat suggestions role's model when a turn ends
+    roles: { resolve: (role) => hub.models.roles.resolve(role) },
     // a sent message's files become hub resources the model reads in one call (`chat/files.ts`)
     files: resourceFiles(() => hub.resources, () => hub.api.content),
     // the contextor's flexible budget for the message, so context a chooser loads into it is sized to the room left

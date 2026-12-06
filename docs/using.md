@@ -82,6 +82,26 @@ back:
 Each dictation is one model call (purpose `dictation`) with its cost, under the same budgets and privacy rules as every
 other call.
 
+### Suggested replies
+
+With **chat suggestions** on, each time the agent finishes an answer a model offers a few short messages you might send
+next, written as you would write them:
+
+- **One suggestion** is the message box's placeholder. Press **Enter** on the empty box to send it, or **Tab** to put
+  it in the box and change it first. On a phone, tap **Send** on the empty box.
+- **Several** show as buttons under the answer. Tap or click one to send it as your message.
+
+They go away once you send anything, and they come back if you reload the chat before you do. None are offered after an
+answer that failed or that you stopped, or in a chat shared with other people.
+
+An admin turns them on in **Settings › Hub › Chat suggestions**: whether they are offered, at most how many per answer
+(0 offers none; the model may offer fewer, or none) and how many characters of the end of the conversation the model
+reads (4096 unless changed). It reads only the words of your messages and the answers, never what fns were called with
+or returned. The model is the **Chat suggestions** role under **Admin › Models › Roles**; until one is set it uses the
+Chat model, so a small, fast model there saves time and money. The model is asked after the answer is done, so it never
+holds the answer up. Each time it is one model call (purpose `chat_suggest`) that counts toward your spend and budgets,
+listed as **Chat suggestions** on the **Hub work** line of **Admin › Models › Budgets**.
+
 ### Long chats
 
 When a chat grows past a share of its model's window (80 % unless changed), it is **compacted** the next time you

@@ -26,6 +26,7 @@ import type { StoreCompareService } from './compare.ts';
 import type { StreamBuffer, StreamedText } from './streams.ts';
 import { allowsFn, allowsSystem, clip, participantOf, peopleOf, refuseViewer, unansweredMessages, unmark } from './support.ts';
 import { allRows } from '../store/rows.ts';
+import { clearChatSuggestions, type ChatSuggester } from './chat-suggestions.ts';
 import { timeInfo } from '../execution/time.ts';
 
 /** The words of a message a person would read: its text, mention labels and commands. Used for titles, hooks and suggestions. */
@@ -80,6 +81,8 @@ export interface TurnParts {
   readonly presence: PresenceTracker;
   readonly streams: StreamBuffer;
   readonly compare: StoreCompareService;
+  /** Chat suggestions after an agent's turn; absent: none are offered. */
+  readonly suggester?: ChatSuggester;
 }
 
 /** Turns on the store. */
@@ -129,6 +132,8 @@ export class StoreTurnService implements TurnService {
     });
     this.#deps.log.info('chat.turn.sent', { session: session.id, turn, message: message.id, answerers: answerers.length, parts: message.parts.length });
     this.#deps.bus.publish('message', { message });
+    // the next message clears the suggestions offered before it
+    if (session.chatSuggestions !== undefined) { await clearChatSuggestions(this.#deps.store, this.#deps.bus, session.id); }
     const saved = await this.#parts.sessions.save(session.id, {
       ...this.#sessionAfterSend(session, message, text, await this.#loads(session, extraParts, access, parts), commanded),
       // what the model now knows about the systems (`chat/announce.ts`)
@@ -217,6 +222,7 @@ export class StoreTurnService implements TurnService {
     });
     this.#deps.log.info('chat.turn.invoked', { session: session.id, turn, fn: input.fn, run });
     this.#deps.bus.publish('message', { message });
+    if (session.chatSuggestions !== undefined) { await clearChatSuggestions(this.#deps.store, this.#deps.bus, session.id); }
     await this.#parts.sessions.save(session.id, { status: 'running' });
     this.#settleWith(turn, run, settled).catch((error: unknown) => { this.#deps.log.error('chat.turn.settle.failed', { turn, error: messageOf(error) }); });
     return { turn, run };
@@ -369,6 +375,8 @@ export class StoreTurnService implements TurnService {
     const session = running === 0 ? await this.#parts.sessions.save(turn.session, { status: 'idle' }) : await this.#deps.store.table('sessions').get(turn.session);
     this.#deps.bus.publish('session.controls', { session: turn.session, controls: await this.#parts.sessions.controls(turn.session) });
     if (session !== undefined) { await this.#notifyFinished(session, turn, status); }
+    // the next messages to offer, after the turn has settled, so they never hold up the answer (`chat/chat-suggestions.ts`)
+    if (running === 0 && this.#parts.suggester !== undefined) { void this.#parts.suggester.afterTurn(id, status); }
   }
 
   /** End an invoked turn the way its run ends; a run that can't report back fails the turn. */

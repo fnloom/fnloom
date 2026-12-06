@@ -174,6 +174,11 @@ export class ThreadStore {
   #stopLooking: (() => void) | undefined;
 
   readonly session = shallowRef<Session | undefined>(undefined);
+  /**
+   * The next messages offered after the last agent turn (chat suggestions), best first: one is the composer's
+   * placeholder, several are buttons under the answer. Sending anything clears them.
+   */
+  readonly chatSuggestions = shallowRef<readonly string[]>([]);
   /** Oldest first. */
   readonly messages = shallowRef<readonly ChatMessage[]>([]);
   /**
@@ -305,6 +310,7 @@ export class ThreadStore {
       this.#deps.api.messages.call({ session: this.id, limit: this.#settings.page }),
     ]);
     this.session.value = session;
+    this.chatSuggestions.value = session.chatSuggestions?.texts ?? [];
     this.#deps.changed(summaryOf(session));
     let merged = [...page.items].reverse();
     for (const live of this.messages.value) { merged = upsertMessage(merged, live); }
@@ -484,6 +490,7 @@ export class ThreadStore {
         ...(outgoing.replyTo === undefined ? {} : { replyTo: outgoing.replyTo }), ...(outgoing.replyAll === true ? { replyAll: true } : {}),
       });
       this.messages.value = upsertMessage(this.messages.value, sent.message);
+      this.chatSuggestions.value = [];
       this.awaiting.value = sent.turn;
       this.#newTurn();
       this.reportPresence({ typing: false });
@@ -502,6 +509,7 @@ export class ThreadStore {
     try {
       const started = await this.#deps.api.invoke.call({ session: this.id, fn, args, ...(on === undefined ? {} : { on }), client: this.#deps.client() });
       this.#upsertRun(this.runs.value.get(started.run) ?? emptyRun(started.run, fn));
+      this.chatSuggestions.value = [];
       this.awaiting.value = started.turn;
       this.#newTurn();
       void this.#fetchRuns([started.run], true);
@@ -919,6 +927,8 @@ export class ThreadStore {
         this.#pendingTokens.delete(event.message.id);
         const message = buffered !== undefined && event.message.status === 'streaming' ? appendToken(event.message, buffered) : event.message;
         this.#liveRuns(message);
+        // someone said something new: what was suggested before it no longer follows
+        if (message.role === 'user' && !this.messages.value.some((m) => m.id === message.id)) { this.chatSuggestions.value = []; }
         this.messages.value = upsertMessage(this.messages.value, message);
         if (message.role === 'assistant' && message.turn === this.awaiting.value) { this.awaiting.value = undefined; }
         void this.#fetchRuns(message.runs);
@@ -988,6 +998,7 @@ export class ThreadStore {
       // an A/B compare follows itself (`CompareStore`); its user message says it is compared, and a chosen answer comes as messages
       case 'compare': return;
       case 'compaction': this.#onCompaction(event.compaction); return;
+      case 'chat-suggestions': this.chatSuggestions.value = event.texts; return;
       case 'state': this.#applyState(event.system, event.fields); return;
       case 'session': {
         const current = this.session.value;

@@ -163,6 +163,9 @@ function hubCallers(hub: Hub) {
     signInApps: hub.caller('signInApps', { dedupe: true }),
     setSignInApp: hub.caller('setSignInApp'),
     clearSignInApp: hub.caller('clearSignInApp'),
+    // chat suggestions after an agent's turn: on or off, how many, how much of the conversation the model reads
+    chatSuggestions: hub.caller('chatSuggestions', { dedupe: true }),
+    setChatSuggestions: hub.caller('setChatSuggestions'),
   };
 }
 
