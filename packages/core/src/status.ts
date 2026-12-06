@@ -27,8 +27,12 @@ export type StatusForms = z.infer<typeof StatusForms>;
 export const StatusTemplates = z.object({ active: StatusForms, retry: StatusForms, done: StatusForms, failed: StatusForms });
 export type StatusTemplates = z.infer<typeof StatusTemplates>;
 
-/** A run's resolved status text: its phase, its own words, and the group form with `{n}` left for the count. */
-export const RunText = z.object({ phase: RunPhase, one: z.string(), many: z.string() });
+/**
+ * A run's resolved status text: its phase, its own words, and the group form with `{n}` left for the count. `written`:
+ * a model wrote them for an outside action (action messages: its templates or a call's live words), so a finished
+ * card's line shows its done words in place of its input, which moves to the line's hover.
+ */
+export const RunText = z.object({ phase: RunPhase, one: z.string(), many: z.string(), written: z.literal(true).optional() });
 export type RunText = z.infer<typeof RunText>;
 
 /** The words every fn falls back to. They use only `{fn}` and `{n}`, so they always resolve. */

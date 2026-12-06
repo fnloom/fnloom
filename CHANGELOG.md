@@ -34,6 +34,9 @@ same version.
     the usual message shows first and the live one replaces it when it comes, within a timeout (10 seconds by default).
     Each call's cost goes to the person who made it.
   - Fields whose names look secret (token, password, key, secret, authorization) are taken out of what the model reads.
+  - Once a call is done, its card shows these done words on its line ("Filed “Login fails on Safari” as WEB-142"),
+    and what it was called with moves to the line's tooltip (shown on keyboard focus too, and in the card's details
+    on a phone). Other fns' cards keep what they were called with on the line.
 - A system's fn kind can say its fns mirror outside actions (`kind({ outside: true })`), so the hub offers them action
   messages too; the mcp system's tools do, and their payload now names the server they come from.
 

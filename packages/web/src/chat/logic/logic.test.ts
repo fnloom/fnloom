@@ -10,7 +10,7 @@ import { messageContent, taggedBlocks, toolCallSlip, treeCalls, treeRuns, treeSi
 import { isTyping, shortcutFor } from './keys.ts';
 import { agentName, confirmVerb, fnLabel, humanize, localName, lowerFirst, systemOf } from './labels.ts';
 import {
-  applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
+  applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
 } from './runs.ts';
 import { abilities, contextText, findModels, isFree, priceText, type ModelQuery } from './models.ts';
 import { agentOptions, budgetMeter, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
@@ -48,6 +48,21 @@ describe('format', () => {
 });
 
 describe('runs', () => {
+  it('gives a finished outside action’s model-written done words to its card line, and nothing else', () => {
+    const written = { phase: 'done', one: 'Created issue ENG-42', many: 'Created {n} issues', written: true } as const;
+    expect(lineDoneWords({ status: 'done', text: written })).toBe('Created issue ENG-42');
+    // generic words (no model wrote them), another phase, a run not done, or empty words keep the input on the line
+    expect(lineDoneWords({ status: 'done', text: { phase: 'done', one: 'Called linear create issue', many: 'Called {n}' } })).toBeUndefined();
+    expect(lineDoneWords({ status: 'done', text: { ...written, phase: 'active' } })).toBeUndefined();
+    expect(lineDoneWords({ status: 'running', text: written })).toBeUndefined();
+    expect(lineDoneWords({ status: 'failed', text: { ...written, phase: 'failed' } })).toBeUndefined();
+    expect(lineDoneWords({ status: 'done', text: { ...written, one: ' ' } })).toBeUndefined();
+    expect(lineDoneWords({ status: 'done' })).toBeUndefined();
+    // live result words that come later (a text update) keep the flag
+    const view = applyRunUpdate({ ...emptyRun(RunId.parse('run_w'), 'mcp/linear_create_issue', 'done'), text: written }, { type: 'text', text: { ...written, one: 'Filed ENG-42 for Web' } }, T0);
+    expect(lineDoneWords(view)).toBe('Filed ENG-42 for Web');
+  });
+
   it('follows live updates: started, cost, progress, settled', () => {
     let view = emptyRun(RunId.parse('run_a'), 'fs/read_file');
     view = applyRunUpdate(view, { type: 'status', status: 'running' }, T0);

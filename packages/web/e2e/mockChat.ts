@@ -736,7 +736,8 @@ export class MockChat {
     this.sessions.set(chat.id, { ...chat, updatedAt: now - 4 * DAY });
     const turn = mintId('turn');
     this.#add(chat.id, { turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 4 * DAY - 100_000, parts: [{ type: 'text', text: 'Check Linear for login bugs, then file the Safari one and assign it to me.' }] });
-    const words = (phase: 'active' | 'done', one: string, many: string) => ({ phase, one, many });
+    // words a model wrote (action messages): a finished card shows its done words on the line, its input on hover
+    const words = (phase: 'active' | 'done', one: string, many: string) => ({ phase, one, many, written: true as const });
     const search = this.#run(chat.id, turn, QualifiedName.parse('mcp/linear_search_issues'), { query: 'login', team: 'Web' }, AGENT);
     const file = this.#run(chat.id, turn, QualifiedName.parse('mcp/linear_create_issue'), { title: 'Login fails on Safari', team: 'Web', apiKey: '[redacted]' }, AGENT);
     const assign = this.#run(chat.id, turn, QualifiedName.parse('mcp/linear_update_issue'), { id: 'WEB-142', assignee: 'me' }, AGENT);

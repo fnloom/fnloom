@@ -60,7 +60,8 @@ export class RunWording {
       fn: run.fn, args: run.args, ...(outcome?.status === 'done' ? { output: outcome.result } : {}),
     });
     const live = run.id === undefined || !actions ? undefined : this.#actions?.liveText(run.id, phase, attempt);
-    return live === undefined ? text : { ...text, one: live };
+    if (live !== undefined) return { ...text, one: live, written: true };
+    return written === undefined ? text : { ...text, written: true };
   }
 
   /** After a run was worded and stored: what action messages write for it comes later, and is set on it then. */
@@ -76,7 +77,7 @@ export class RunWording {
     const run = await deps.store.table('runs').get(id);
     if (run?.text === undefined || run.text.phase !== phase || phaseOf(run.status, run.attempt) !== phase) return;
     const text = make(run.text);
-    if (text === undefined || (text.one === run.text.one && text.many === run.text.many)) return;
+    if (text === undefined || (text.one === run.text.one && text.many === run.text.many && text.written === run.text.written)) return;
     const updated = await deps.store.table('runs').update(id, { text });
     deps.bus.publish('run.update', { run: id, fn: updated.fn, update: { type: 'text', text }, ...(updated.session === undefined ? {} : { session: updated.session }) });
   }

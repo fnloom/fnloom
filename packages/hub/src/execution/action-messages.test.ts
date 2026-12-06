@@ -151,7 +151,7 @@ describe('template mode', () => {
     const run = await start(r, runOf(r));
     expect(run.text?.one).toBe('Calling tracker create item…');
     await until(async () => (await textOf(r, run.id)) === 'Creating Fix login…', 'the templates');
-    expect(textUpdates(r, run.id)).toEqual([{ type: 'text', text: { phase: 'active', one: 'Creating Fix login…', many: 'Creating {n} items…' } }]);
+    expect(textUpdates(r, run.id)).toEqual([{ type: 'text', text: { phase: 'active', one: 'Creating Fix login…', many: 'Creating {n} items…', written: true } }]);
     const written = await r.actions.current(r.fn);
     expect(written?.model).toBe('small-model');
     // the template naming a field the action does not have is dropped, and the generic words stand in for it
@@ -257,7 +257,10 @@ describe('live mode', () => {
 
     const done = await move(r, waiting, { status: 'done', outcome: { status: 'done', result: { text: `${'progress line\n'.repeat(500)}Created item 42` } } });
     expect(done.text?.one).toBe('Called tracker create item');
+    // the generic words aren't a model's: the card keeps the input on its line until the live words come
+    expect(done.text?.written).toBeUndefined();
     await until(async () => (await textOf(r, run.id)) === 'Created "Fix login"', 'the live result words');
+    expect((await r.store.table('runs').get(run.id))?.text).toMatchObject({ phase: 'done', written: true });
     const result = r.model.asked.find((ask) => ask.system === LIVE_RESULT_PROMPT);
     // plain text keeps its end, within the setting
     expect(result?.user).toContain('Created item 42');

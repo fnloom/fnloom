@@ -431,7 +431,7 @@ export class ActionMessages {
     const words = line;
     // the result words are set on the settled run and needed no more; running words stay for the steps of their phase
     if (!ended) this.#live.set(key, line);
-    await apply(run.id, phase, (current) => ({ ...current, one: words }));
+    await apply(run.id, phase, (current) => ({ ...current, one: words, written: true }));
     if (ended) this.#asked.delete(key);
   }
 

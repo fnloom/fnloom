@@ -8,14 +8,16 @@
  * summary; a call that went back to the model (its args didn't fit) reads "Thinking harder · no bearing on the result", quietly, as a dashed card, never red. The body is the fn's own renderer when its system has one,
  * else, once it is done, its system's result renderer (`client({ results })`, by fn or kind: a widget proposal is the
  * widgets system's), else rows in the result view, else the result in brief. The card
- * collapses to its one line; clicking the line (past the pill) opens the run's details.
+ * collapses to its one line; clicking the line (past the pill) opens the run's details. A finished outside action (an MCP
+ * action whose words a model wrote) shows its done words on the line instead: its input summary is the line's tooltip
+ * and description (shown on keyboard focus too), and, on a device without hover, a line of its expanded details.
  */
-import { computed } from 'vue';
+import { computed, useId } from 'vue';
 import { UiIcon, UiIconButton } from '../../ui/index.ts';
 import { formatCost, formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
 import { MAIN_INSTANCE, isSettled } from '@fnloom/core';
-import { argSummary, invalidLine, invalidSummary, isBusy, lastLines, repeatsArgs, resultBrief, runElapsed, runError, runInvalid, runDeclined, runResult, runStopped, runText, shownStatus, type RunView } from '../logic/runs.ts';
+import { argSummary, invalidLine, invalidSummary, isBusy, lastLines, lineDoneWords, repeatsArgs, resultBrief, runElapsed, runError, runInvalid, runDeclined, runResult, runStopped, runText, shownStatus, type RunView } from '../logic/runs.ts';
 import RendererHost from './RendererHost.vue';
 import TableResult from '../../components/tables/TableResult.vue';
 import { showsRows } from '../../components/tables/tables.ts';
@@ -47,6 +49,14 @@ const summary = computed(() => argSummary(props.run.args));
 /** The args summary on the line: left out while the fn's renderer or a result renderer (a widget's, with its chips), open below, show them. */
 const about = computed(() => ((props.view !== undefined || resultView.value !== undefined) && !props.collapsed ? '' : summary.value));
 const words = computed(() => runText(props.run));
+/** A finished outside action's done words, shown on the line in place of its input summary. */
+const doneWords = computed(() => lineDoneWords(props.run));
+/** Its input summary while the done words have the line: the line's tooltip and description. */
+const inputHint = computed(() => (doneWords.value !== undefined && summary.value !== '' ? `Input: ${summary.value}` : undefined));
+const inputId = `run-input-${useId()}`;
+/** A device without hover (a phone) can't show the tooltip, so the input goes into the expanded details. */
+const noHover = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
+const showInput = computed(() => inputHint.value !== undefined && noHover);
 /** Why its fn's output hook stopped it: said as a stop, not an error. */
 const stopped = computed(() => runStopped(props.run));
 const error = computed(() => (stopped.value === undefined ? runError(props.run) : undefined));
@@ -68,7 +78,7 @@ const showResult = computed(() => props.view === undefined && resultView.value =
 const showNotice = computed(() => props.notice !== '' && !isSettled(props.run.status));
 /** The last two lines an agent run (a saved llm fn) has written so far, while it runs. */
 const streamed = computed(() => (isSettled(props.run.status) ? [] : lastLines(props.run.streamed, 2)));
-const hasBody = computed(() => showStatus.value || showNotice.value || streamed.value.length > 0 || (props.run.progress !== undefined && !isSettled(props.run.status)) || props.view !== undefined || resultView.value !== undefined || rows.value || showResult.value);
+const hasBody = computed(() => showStatus.value || showInput.value || showNotice.value || streamed.value.length > 0 || (props.run.progress !== undefined && !isSettled(props.run.status)) || props.view !== undefined || resultView.value !== undefined || rows.value || showResult.value);
 /** The instance it ran on, shown when the system runs as a fleet (anything but its main instance). */
 const instance = computed(() => (props.run.instance === undefined || props.run.instance === MAIN_INSTANCE ? undefined : props.run.instance));
 const canBackground = computed(() => props.run.allowed?.background === true && !props.run.background && !isSettled(props.run.status));
@@ -82,12 +92,15 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
     <header class="line">
       <!-- its fn is a pill that opens the fn; the rest of the line opens the run -->
       <span class="lead"><RunDot :status="status" /><FnPill :name="run.fn" /></span>
-      <button type="button" class="summary" :title="byline === '' ? undefined : byline" :aria-label="`Open ${label}: ${words}`" :aria-expanded="collapsed ? 'false' : 'true'" @click="emit('open')">
+      <button type="button" class="summary" :class="{ 'has-hint': inputHint !== undefined }" :title="byline === '' ? undefined : byline" :aria-describedby="inputHint === undefined ? undefined : inputId" :aria-label="`Open ${label}: ${words}`" :aria-expanded="collapsed ? 'false' : 'true'" @click="emit('open')">
         <span v-if="stopped !== undefined" class="about stopped-text" data-testid="run-stopped" :title="stopped">Stopped · {{ stopped }}</span>
         <span v-else-if="error" class="about error-text" :title="error.message">{{ error.message }}</span>
         <span v-else-if="declined !== undefined" class="about" data-testid="run-declined" :title="declined">{{ declined }}</span>
         <span v-else-if="invalid" class="about retried-text" data-testid="run-retried" :title="invalidLine(invalid)">{{ invalidSummary(invalid) }}</span>
+        <span v-else-if="doneWords !== undefined" class="about done-text" data-testid="run-done-words" :title="inputHint">{{ doneWords }}</span>
         <span v-else-if="about !== ''" class="about" :title="about">{{ about }}</span>
+        <!-- the input summary of an action whose done words have the line: its description, and a tooltip on keyboard focus -->
+        <span v-if="inputHint !== undefined" :id="inputId" class="input-hint" role="tooltip" data-testid="run-input-hint">{{ inputHint }}</span>
       </button>
       <span class="metrics">
         <span v-if="run.background" class="tag" data-testid="background-tag" title="Running in the background"><UiIcon name="arrow-right" :size="12" /> background</span>
@@ -101,6 +114,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
       <UiIconButton v-if="hasBody" size="sm" :icon="collapsed ? 'chevron-down' : 'chevron-up'" :label="collapsed ? 'Expand' : 'Collapse'" @click="emit('toggle', !collapsed)" />
     </header>
     <div v-if="!collapsed && hasBody" class="body">
+      <p v-if="showInput" class="input" data-testid="run-input">{{ inputHint }}</p>
       <p v-if="showStatus" class="status" data-testid="run-status"><span :class="{ shimmer: active }">{{ words }}</span></p>
       <p v-if="showNotice" class="notice" data-testid="run-notice"><UiIcon name="clock" :size="13" /><span>{{ notice }}</span></p>
       <div v-if="streamed.length > 0" class="streamed" data-testid="run-streamed" aria-live="polite">
@@ -142,6 +156,18 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
 .lead :deep(.fn-pill) { min-width: 0; }
 .about { flex: 1; min-width: 0; color: var(--text-dim); font-size: var(--text-sm); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .error-text { color: var(--danger); font-family: var(--font); }
+/* an outside action's done words are plain words, not args */
+.done-text { color: var(--text); font-family: var(--font); }
+.summary.has-hint { position: relative; }
+/* the input summary: read as the line's description; seen as a tooltip when the line has keyboard focus (hover has the title) */
+.input-hint {
+  position: absolute; left: var(--space-1); top: calc(100% + 2px); z-index: 2; max-width: min(60ch, 100%); padding: 2px var(--space-2);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-dim);
+  font-family: var(--mono); font-size: var(--text-xs); overflow-wrap: anywhere; white-space: normal; pointer-events: none;
+  clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden;
+}
+.summary:focus-visible .input-hint { clip-path: none; width: auto; height: auto; overflow: visible; }
+.input { margin: 0; color: var(--text-dim); font-family: var(--mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .retried-text { color: var(--text-faint); font-family: var(--font); font-style: italic; }
 .metrics { display: flex; align-items: center; gap: var(--space-2); flex: none; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .attempt { color: var(--warn); }

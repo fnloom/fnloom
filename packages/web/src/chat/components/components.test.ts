@@ -58,6 +58,41 @@ describe('RunCard', () => {
     expect(card.get('.summary').find('[data-testid=fn-pill]').exists()).toBe(false);
   });
 
+  it('shows a finished MCP action’s done words on its line, with its input as the tooltip and description', () => {
+    const args = { title: 'Fix the login page', team: 'web' };
+    const done = run({ fn: 'mcp/linear_create_issue', status: 'done', args, outcome: { status: 'done', result: 'ENG-42' }, text: { phase: 'done', one: 'Created issue ENG-42 for the web team', many: 'Created {n} issues', written: true } });
+    const card = mount(RunCard, { props: { run: done, now: T0, collapsed: true } });
+    const words = card.get('[data-testid=run-done-words]');
+    expect(words.text()).toBe('Created issue ENG-42 for the web team');
+    expect(words.attributes('title')).toMatch(/^Input: .*Fix the login page/);
+    // the input is the line's description, reachable by keyboard focus on the line's button
+    const hint = card.get('[data-testid=run-input-hint]');
+    expect(hint.attributes('role')).toBe('tooltip');
+    expect(card.get('.summary').attributes('aria-describedby')).toBe(hint.attributes('id'));
+    expect(hint.text()).toBe(words.attributes('title'));
+    // a device with hover keeps its details as they were
+    expect(card.find('[data-testid=run-input]').exists()).toBe(false);
+    // a regular fn's finished card keeps its input on the line
+    const plain = mount(RunCard, { props: { run: run({ status: 'done', outcome: { status: 'done', result: 'text' }, text: { phase: 'done', one: 'Read harness.md', many: 'Read {n} files' } }), now: T0, collapsed: true } });
+    expect(plain.find('[data-testid=run-done-words]').exists()).toBe(false);
+    expect(plain.find('[data-testid=run-input-hint]').exists()).toBe(false);
+    expect(plain.get('.summary .about').text()).toContain('docs/harness.md');
+    // while it runs, the action's input stays on the line
+    const running = mount(RunCard, { props: { run: { ...done, status: 'running', outcome: undefined, text: { phase: 'active', one: 'Creating an issue…', many: 'Creating {n} issues…', written: true } }, now: T0, collapsed: true } });
+    expect(running.find('[data-testid=run-done-words]').exists()).toBe(false);
+    expect(running.get('.summary .about').text()).toContain('Fix the login page');
+  });
+
+  it('puts a finished MCP action’s input in its expanded details on a device without hover', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(hover: none)', media: query, onchange: null, addListener: () => undefined, removeListener: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false }));
+    try {
+      const done = run({ fn: 'mcp/linear_create_issue', status: 'done', args: { title: 'Fix the login page' }, outcome: { status: 'done', result: 'ENG-42' }, text: { phase: 'done', one: 'Created issue ENG-42', many: 'Created {n} issues', written: true } });
+      const card = mount(RunCard, { props: { run: done, now: T0, collapsed: false } });
+      expect(card.get('[data-testid=run-input]').text()).toMatch(/^Input: .*Fix the login page/);
+      expect(card.get('[data-testid=run-done-words]').text()).toBe('Created issue ENG-42');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('puts a failure in place of its summary, collapses, opens and moves to the background', async () => {
     const failed = run({ status: 'failed', outcome: { status: 'failed', error: { class: 'caller', message: 'No such file' } } });
     const card = mount(RunCard, { props: { run: failed, now: T0, collapsed: true } });

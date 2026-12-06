@@ -47,6 +47,7 @@ type SystemEvent = {
       phase: "done" | "failed" | "active" | "retry";
       one: string;
       many: string;
+      written?: true | undefined;
     } | undefined;
   } | {
     type: "text";
@@ -54,6 +55,7 @@ type SystemEvent = {
       phase: "done" | "failed" | "active" | "retry";
       one: string;
       many: string;
+      written?: true | undefined;
     };
   } | {
     type: "progress";

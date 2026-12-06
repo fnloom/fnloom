@@ -52,8 +52,28 @@ export const build9: Scenario = {
       }
       await page.waitForSelector('[data-testid="run-card"][data-fn="mcp/linear_update_issue"] [data-testid="run-status"]');
       check((await page.$eval('[data-testid="run-card"][data-fn="mcp/linear_update_issue"] [data-testid="run-status"]', (el) => el.textContent)).includes('Assigning WEB-142 to you'), 'a running MCP call should show the words a model wrote');
+      // a finished MCP call shows its done words on the card's line; its input is the line's tooltip and description
+      const filed = '[data-testid="run-card"][data-fn="mcp/linear_create_issue"]';
+      check((await page.$eval(`${filed} [data-testid="run-done-words"]`, (el) => el.textContent)).includes('Filed “Login fails on Safari” as WEB-142'), 'a finished MCP call should show its done words on its line');
+      check((await page.$eval(`${filed} [data-testid="run-done-words"]`, (el) => el.getAttribute('title') ?? '')).includes('Login fails on Safari'), 'its input should be the line\'s tooltip');
+      check(await page.$eval(`${filed} .summary`, (el) => { const id = el.getAttribute('aria-describedby'); return id !== null && (document.getElementById(id)?.textContent ?? '').includes('Login fails on Safari'); }), 'its input should be the line\'s description');
       await settle(page, 400);
       await shot('mcp-action-chat');
+      if (ctx.viewport === 'desktop') {
+        // keyboard focus on the line shows the input as a tooltip
+        await page.focus(`${filed} [data-testid="fn-pill"]`);
+        await page.keyboard.press('Tab');
+        check(await page.$eval(`${filed} .summary`, (el) => el === document.activeElement), 'Tab from the pill should reach the line');
+        check(await page.$eval(`${filed} [data-testid="run-input-hint"]`, (el) => el.getBoundingClientRect().width > 20), 'keyboard focus on the line should show its input');
+        await shot('mcp-action-focus');
+      } else {
+        // no hover on a touch device: the input is in the card's expanded details
+        // (open already when an earlier viewport opened it: the chat keeps a card's open state)
+        if (await page.$(`${filed} [aria-label="Expand"]`) !== null) await page.click(`${filed} [aria-label="Expand"]`);
+        await page.waitForSelector(`${filed} [data-testid="run-input"]`);
+        check((await page.$eval(`${filed} [data-testid="run-input"]`, (el) => el.textContent)).includes('Login fails on Safari'), 'a touch device should show the input in the expanded card');
+        await shot('mcp-action-details');
+      }
       // an old link leads to the same place
       await adminPage(ctx, '/admin/mcp-servers/linear/settings', '[data-testid="server-settings"]');
       check(new URL(page.url()).pathname === '/admin/s/mcp/servers/linear/settings', 'the old MCP server link should lead to its new page');

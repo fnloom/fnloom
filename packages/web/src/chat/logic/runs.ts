@@ -277,6 +277,15 @@ export function runWords(run: Pick<RunView, 'fn' | 'attempt' | 'args' | 'text'> 
   return run.text?.phase === phase ? run.text : resolveStatus([], phase, { fn: run.fn, args: run.args ?? null });
 }
 
+/**
+ * The done words a finished outside action's card shows on its line (an MCP action's, written by a model: its live
+ * result words, else its template's), or undefined for any other run, which keeps its input summary there.
+ */
+export function lineDoneWords(run: Pick<RunView, 'status' | 'text'>): string | undefined {
+  const text = run.text;
+  return run.status === 'done' && text?.phase === 'done' && text.written === true && text.one.trim() !== '' ? text.one : undefined;
+}
+
 /** A run whose call went back to the model, once it is over: "Thinking harder", never the retry phase's words. */
 export const INVALID_TEXT = THINKING_HARDER;
 
