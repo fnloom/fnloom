@@ -101,7 +101,7 @@ export function resolvedText(resolved: ResolvedLimits): ResolvedText {
 const WORK_NAME: Readonly<Record<string, string>> = {
   search: 'Search (query embeddings)', 'fns-search': 'Search decisions (fns)', 'context-search': 'Search decisions (context)', suggestions: 'Suggestions',
   index: 'Indexing', dictation: 'Dictation', 'context-metadata': 'Context metadata', 'context-duplicates': 'Context duplicates', ctx_plan: 'Context planning',
-  ctx_crawl: 'Context crawl', 'auto-mode': 'Auto mode', decide: 'Decisions for systems', hub: 'Other hub work',
+  ctx_crawl: 'Context crawl', 'auto-mode': 'Auto mode', decide: 'Decisions for systems', chat_suggest: 'Chat suggestions', hub: 'Other hub work',
 };
 
 /** One line of the hub's own spend: a purpose (or all of them), what it spent today and in 30 days. */

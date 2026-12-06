@@ -4,7 +4,6 @@
  * to the run, and every hit kept when the model fails.
  */
 import { ActorId, IDS, QualifiedName, SystemName, type FnSearchHit, type FnSearchPage, type FnSearchQuery } from '@fnloom/core';
-import type { LlmGateway } from '../execution/index.ts';
 import type { ModelSite } from '../models/index.ts';
 import { describe, expect, it } from 'vitest';
 import { FixtureDecisions, FixtureLlm } from '../chat/testing.ts';
@@ -38,14 +37,8 @@ class SitedDecisions extends FixtureDecisions {
   }
 }
 
-/** An LLM fixture that records each call's site. */
-class SitedLlm extends FixtureLlm {
-  readonly sites: ModelSite[] = [];
-  override chat(input: Parameters<LlmGateway['chat']>[0], site?: ModelSite): ReturnType<FixtureLlm['chat']> {
-    if (site !== undefined) this.sites.push(site);
-    return super.chat(input);
-  }
-}
+/** An LLM fixture that records each call's site (`FixtureLlm.sites`). */
+class SitedLlm extends FixtureLlm {}
 
 async function world() {
   const store = await testStore();

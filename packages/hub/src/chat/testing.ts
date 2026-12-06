@@ -356,9 +356,12 @@ export class FixtureIndex implements Search, Suggester {
 export class FixtureLlm implements Pick<LlmGateway, 'chat'> {
   answers: Array<string | Error> = [];
   readonly asked: Array<Parameters<LlmGateway['chat']>[0]> = [];
+  /** Where each call was made from (its purpose, and who and which chat it is for). */
+  readonly sites: Array<Parameters<LlmGateway['chat']>[1]> = [];
 
-  async chat(input: Parameters<LlmGateway['chat']>[0]): Promise<Recorded<string>> {
+  async chat(input: Parameters<LlmGateway['chat']>[0], site: Parameters<LlmGateway['chat']>[1]): Promise<Recorded<string>> {
     this.asked.push(input);
+    this.sites.push(site);
     const answer = this.answers.shift() ?? new Error('no answer');
     if (answer instanceof Error) { return Promise.reject(answer); }
     return Promise.resolve({ value: answer, call: IDS.modelCall.parse(`mdl_${this.asked.length}`), cost: 0.0001, model: 'fixture' });

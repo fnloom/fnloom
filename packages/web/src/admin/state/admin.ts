@@ -33,6 +33,7 @@ import { ModelsStore } from './models.ts';
 import { PoliciesStore } from './policies.ts';
 import { SignInLimitsStore } from './sign-in-limits.ts';
 import { SignInAppsStore } from './sign-in-apps.ts';
+import { ChatSuggestionsStore } from './chat-suggestions.ts';
 import { ModelRolesStore } from './roles.ts';
 import { ActorSettingsStore } from './settings.ts';
 import { ReviewStore } from './review.ts';
@@ -107,6 +108,8 @@ export class AdminStore {
   readonly signInLimits: SignInLimitsStore;
   /** How sign-ins to well-known providers are made (Settings › Hub). */
   readonly signInApps: SignInAppsStore;
+  /** Chat suggestions after an agent's turn (Settings › Hub). */
+  readonly chatSuggestions: ChatSuggestionsStore;
 
   constructor(deps: AdminDeps) {
     const { api } = deps;
@@ -145,6 +148,7 @@ export class AdminStore {
     this.autoPairs = new AutoPairStore(api);
     this.signInLimits = new SignInLimitsStore(api);
     this.signInApps = new SignInAppsStore(api);
+    this.chatSuggestions = new ChatSuggestionsStore(api);
     this.fns = new Paged({
       fetch: (query, cursor, limit) => api.fns.call({ ...query, limit, ...(cursor === undefined ? {} : { cursor }) }),
       key: (fn) => fn.name,

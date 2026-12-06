@@ -17,7 +17,7 @@ import type { Listened } from '../execution/index.ts';
 import type { HubZdr } from './zdr.ts';
 import type {
   ActorId, AttributionShare, ContextAttribution, DecisionInput, DecisionQuestions, ImageEstimate, ImageForward, ImageForwardEvent, InstanceName, ModelCallId, ModelForward, ModelForwardResult, ModelRole, ModelRoleView, ResolvedRole, RoleChoice, RoleModel,
-  RoleResolution, RunId, SystemName, TurnId, Usd,
+  RoleResolution, RunId, SessionId, SystemName, TurnId, Usd,
 } from '@fnloom/core';
 
 /** Which model each role uses. */
@@ -71,7 +71,7 @@ export interface Decider {
  * Where a model call is made: a system's run (or its own work), or the hub's own work (`purpose`), inside a run that
  * pays when one is given, else charged to `actor`, the person it serves (the one `serving` names when absent), or the hub.
  */
-export type ModelSite = ({ readonly system: SystemName; readonly instance?: InstanceName; readonly run?: RunId; readonly turn?: TurnId } | { readonly purpose: string; readonly run?: RunId; readonly actor?: ActorId }) & SiteAttribution;
+export type ModelSite = ({ readonly system: SystemName; readonly instance?: InstanceName; readonly run?: RunId; readonly turn?: TurnId } | { readonly purpose: string; readonly run?: RunId; readonly actor?: ActorId; readonly session?: SessionId }) & SiteAttribution;
 
 /**
  * What context work a call is for (`core/context-costs.ts`): kept on its `ModelCall` and ledger line, and split into

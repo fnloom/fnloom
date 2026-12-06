@@ -112,6 +112,7 @@ export * from './system-events.ts';
 export * from './admin.ts';
 export * from './query.ts';
 export * from './suggestions.ts';
+export * from './chat-suggestions.ts';
 export * from './claims.ts';
 export * from './image-embeddings.ts';
 export * from './embedders.ts';

@@ -37,6 +37,7 @@ import ChatScroller from '../components/ChatScroller.vue';
 import Composer from '../components/Composer.vue';
 import ComposerMeta from '../components/ComposerMeta.vue';
 import DraftSuggestions from '../components/DraftSuggestions.vue';
+import ChatSuggestions from '../components/ChatSuggestions.vue';
 import HandlerCard from '../components/HandlerCard.vue';
 import HoverCard from '../components/HoverCard.vue';
 import InvocationForm from '../components/InvocationForm.vue';
@@ -461,6 +462,17 @@ const starters: readonly Starter[] = [
   { key: 'g:fns', title: 'What can you do here?', text: 'What can you do in this chat? List the fns and context you can use.', icon: 'fn' },
 ];
 
+/** The chat suggestions offered after the last answer, while nothing runs and the person may send. */
+const offered = computed(() => (thread.running.value || !thread.maySend.value ? [] : thread.chatSuggestions.value));
+/** One is the composer's placeholder; several are buttons under the answer. */
+const oneSuggestion = computed(() => (offered.value.length === 1 ? offered.value[0] : undefined));
+
+/** Use a chat suggestion: send it as the person's message, or put it in the box to change first. */
+async function useChatSuggestion(text: string, how: 'send' | 'fill'): Promise<void> {
+  composer.replace(text);
+  if (how === 'send') { await send(); }
+}
+
 async function start(starter: Starter): Promise<void> {
   if (starter.text.endsWith(' ')) { composer.replace(starter.text); return; }
   composer.replace(starter.text);
@@ -762,6 +774,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           :continuable="lastVerbs.includes('continue')" :retryable="lastVerbs.includes('retry')"
           @retry="retryLast" @continue="continueLast" @fresh="emit('newChat')"
         />
+        <ChatSuggestions v-if="offered.length > 1" :texts="offered" :disabled="thread.sending.value" @pick="useChatSuggestion($event, 'send')" />
         <p v-if="thread.typing.value.length > 0" class="typing-others" data-testid="others-typing">{{ thread.typing.value.length === 1 ? `${nameOf(thread.typing.value[0]?.user ?? '')} is typing…` : 'Several people are typing…' }}</p>
       </template>
     </ChatScroller>
@@ -789,6 +802,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           :stopping="thread.stopping.value" :controls="thread.controls.value" :picker="picker" :hint="composer.hint.value" :files="composer.uploads.items.value"
           :reply="replyView" :editing="composer.editing.value !== undefined" :reply-all="{ shown: replyAllShown, on: composer.replyAll.value }" :answerers="answerers"
           :can-attach="caps.can.value.upload" :voice="voiceView" :now="now" :touch="touch" :note="note" :can-mark="imageController !== undefined" :can-screenshot="canScreenshot"
+          :suggestion="oneSuggestion" @suggestion="useChatSuggestion"
           @input="onInput" @caret="composer.moveCaret($event)" @send="send()" @control="control"
           @picker-move="composer.movePicker($event)" @picker-hover="composer.pickerActive.value = $event" @pick="composer.pick($event)" @picker-dismiss="composer.dismissPicker()"
           @attach="composer.uploads.add($event)" @remove-file="composer.uploads.remove($event)" @retry-file="composer.uploads.retry($event)"

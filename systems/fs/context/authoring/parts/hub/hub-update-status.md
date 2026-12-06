@@ -7,7 +7,7 @@ summary: "The hub contract: hub/update_status, hub/update_notes, hub/resource_co
 question: "What do the hub fns hub/update_status, hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete and 41 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/update_status, hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete and 41 more."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-06"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-ctx-proposals"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -117,12 +117,12 @@ niche: "developer"
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, compactionSettings?, messagesIndexed?, addressedOnly?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it.
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, compactionSettings?, messagesIndexed?, addressedOnly?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 

@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/model-calls.ts."
 question: "Which core types does packages/core/src/model-calls.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/model-calls.ts."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-06"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.model-names-ts"
 suggest: "none"
@@ -368,5 +368,5 @@ type ModelForwardResult = ({
 const, type · declared in `packages/core/src/model-calls.ts`
 
 ```ts
-type ModelRole = "metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick";
+type ModelRole = "metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest";
 ```

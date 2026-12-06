@@ -81,7 +81,22 @@ describe('model roles', () => {
     expect(await service.resolve('transcribe')).toEqual({ model: 'gpt-4o', provider: 'openai' });
     expect(await service.clear('transcribe', ADMIN)).toMatchObject({ from: 'env', resolved: { model: 'whisper-1' } });
     expect(changed()).toBe(2);
-    expect((await service.list()).map((r) => r.role)).toEqual(['chat', 'transcribe', 'dictate', 'speak', 'describe', 'ocr', 'decide', 'metadata', 'plan', 'sweep_check', 'sweep_write', 'compact', 'image', 'source_pick']);
+    expect((await service.list()).map((r) => r.role)).toEqual(['chat', 'transcribe', 'dictate', 'speak', 'describe', 'ocr', 'decide', 'metadata', 'plan', 'sweep_check', 'sweep_write', 'compact', 'image', 'source_pick', 'chat_suggest']);
+  });
+
+  it('give chat suggestions the Chat model until one of their own is set, and follow a change of it', async () => {
+    const { service, roleChanges } = await roles({ FNLOOM_DEFAULT_MODEL: 'openai/gpt-4o-mini', FNLOOM_TRANSCRIBE_MODEL: '' });
+    const borrowed = await service.get('chat_suggest');
+    expect(borrowed).toMatchObject({ role: 'chat_suggest', from: 'env', choice: { role: 'chat_suggest', model: { model: 'openai/gpt-4o-mini' } }, resolved: { model: 'openai/gpt-4o-mini', provider: 'openrouter' } });
+    expect(borrowed.fallback).toEqual({ role: 'chat', reason: 'No model is set for this role, so it uses the Chat model (openai/gpt-4o-mini).' });
+    expect(await service.isSet('chat_suggest')).toBe(true);
+    await service.set({ role: 'chat', model: { model: 'gpt-4o' } }, ADMIN);
+    expect(roleChanges).toContain('chat_suggest');
+    await service.set({ role: 'chat_suggest', model: { model: 'openai/gpt-4o-mini' } }, ADMIN);
+    expect(await service.get('chat_suggest')).toMatchObject({ from: 'setting', resolved: { model: 'openai/gpt-4o-mini' } });
+    expect((await service.get('chat_suggest')).fallback).toBeUndefined();
+    // a role that can't chat isn't taken
+    expect(await service.set({ role: 'chat_suggest', model: { model: 'judge' } }, ADMIN)).toMatchObject({ resolved: { problem: "judge can't do chat, which chat_suggest needs." } });
   });
 
   it('keep the decide role to decision models, with its threshold, and resolve a job’s own choice the same way', async () => {

@@ -21,6 +21,7 @@ import { StoreTurnService } from './turns.ts';
 import { RunUndoService } from './undo.ts';
 import { StoreCompareService } from './compare.ts';
 import { StoreSubagentService } from './subagents.ts';
+import { ChatSuggester } from './chat-suggestions.ts';
 
 /** The chat module's services. The first seven are `HubServices['chat']`; the rest are what the web API and execution also use. */
 export interface ChatModule {
@@ -63,7 +64,9 @@ export function createChat(given: ChatDeps): ChatModule {
   const state = new TableStateService(deps);
   const deliveries = new LinkDeliveryService(deps, people);
   const compare = new StoreCompareService(deps, { sessions, people, streams });
-  const turns = new StoreTurnService(deps, { sessions, people, mentions, enricher: enrich, reply, notifications, presence, streams, compare });
+  const roles = deps.roles;
+  const suggester = roles === undefined ? undefined : new ChatSuggester({ ...deps, roles });
+  const turns = new StoreTurnService(deps, { sessions, people, mentions, enricher: enrich, reply, notifications, presence, streams, compare, ...(suggester === undefined ? {} : { suggester }) });
   const undo = new RunUndoService(deps, sessions, state, compare);
   const subagents = new StoreSubagentService(deps, people, turns);
   return {

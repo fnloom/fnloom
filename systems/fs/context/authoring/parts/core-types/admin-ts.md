@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/admin.ts."
 question: "Which core types does packages/core/src/admin.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/admin.ts."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-06"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.api-index-ts"
 suggest: "none"
@@ -32,7 +32,7 @@ type HubModelInfo = {
   name: string;
   capabilities: string[];
   tier: "flagship" | "efficient" | "legacy" | "experimental";
-  roles: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick")[];
+  roles: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest")[];
   contextWindow?: number | undefined;
   pricing?: {
     input: number;

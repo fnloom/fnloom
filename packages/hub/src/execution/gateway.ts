@@ -14,7 +14,7 @@
 import type { DecisionResponse } from '@aeye/ai';
 import type { Request } from '@aeye/core';
 import { retry } from '@ayepi/core/retry';
-import { isSettled, MAIN_INSTANCE, SystemName, type ActorId, type InstanceName, type LlmForward, type LlmForwardChunk, type LlmRequest, type ModelChoice, type Priority, type RunId, type TurnId } from '@fnloom/core';
+import { isSettled, MAIN_INSTANCE, SystemName, type ActorId, type InstanceName, type LlmForward, type LlmForwardChunk, type LlmRequest, type ModelChoice, type Priority, type RunId, type SessionId, type TurnId } from '@fnloom/core';
 import type { ModelSite, SiteAttribution } from '../models/index.ts';
 import { actingAsHub } from '../store/acting.ts';
 import { Channel } from './channel.ts';
@@ -204,7 +204,9 @@ export class HubLlmGateway implements LlmGateway {
     // the hub's own work is charged to the person it serves: named by its site, or by the work in progress (`serving`)
     const actor = 'purpose' in site ? site.actor ?? servedPerson() : undefined;
     const attributed = { attribution: site.attribution, shares: site.shares };
-    if (work === undefined) return this.#callIn(site.run, system, purpose, signal, call, priority, actor, attributed);
+    // the chat the hub's own work is for, kept on its record (chat suggestions)
+    const session = 'purpose' in site ? site.session : undefined;
+    if (work === undefined) return this.#callIn(site.run, system, purpose, signal, call, priority, actor, attributed, session);
     try {
       const recorded = await this.#callIn(work.id, system, purpose, signal, call, priority, undefined, attributed);
       await this.#deps.runs.settle(work.id, { status: 'done', result: null });
@@ -218,13 +220,14 @@ export class HubLlmGateway implements LlmGateway {
   /** One call in a run's scope (none for the hub's own calls). */
   async #callIn<T>(
     run: RunId | undefined, system: SystemName | undefined, purpose: string | undefined, signal: AbortSignal, call: (ctx: HubCallContext) => Promise<T>, priority?: Priority, actor?: ActorId,
-    attributed?: SiteAttribution,
+    attributed?: SiteAttribution, session?: SessionId,
   ): Promise<Recorded<T>> {
     const scope = run === undefined ? undefined : await this.#scope(run, system);
     if (typeof scope === 'string') throw new Error(scope);
     const receipts = new CallReceipts();
     const ctx: HubCallContext = {
       receipts, ...(scope === undefined ? {} : { call: scope }), ...(purpose === undefined ? {} : { purpose }), ...(scope === undefined && actor !== undefined ? { actor } : {}),
+      ...(scope === undefined && session !== undefined ? { session } : {}),
       ...(attributed?.attribution === undefined ? {} : { attribution: attributed.attribution }), ...(attributed?.shares === undefined ? {} : { shares: attributed.shares }),
     };
     if (signal.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('stopped');

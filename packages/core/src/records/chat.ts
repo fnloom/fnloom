@@ -18,6 +18,7 @@ import { CompareFork, KeptVariant, SessionSettings } from './compare.ts';
 import { Citation, CitationsTold } from './citations.ts';
 import { CompactionSettings, SessionCompacted } from './compaction.ts';
 import { SubagentScope } from '../subagent.ts';
+import { ChatSuggestions } from '../chat-suggestions.ts';
 
 export * from './announced.ts';
 export * from './citations.ts';
@@ -127,6 +128,11 @@ export const Session = z.object({
    * replies to one of its messages, is sent with Reply all, or names it with `@` (`addressesAgent`).
    */
   addressedOnly: z.boolean().optional(),
+  /**
+   * The next messages offered after the last agent turn (chat suggestions, `chat-suggestions.ts`), kept so a reload
+   * shows them; the next message clears them.
+   */
+  chatSuggestions: ChatSuggestions.optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   archived: z.boolean(),

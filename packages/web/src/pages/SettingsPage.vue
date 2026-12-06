@@ -23,6 +23,7 @@ import UpdatesSection from '../updates/UpdatesSection.vue';
 import LicenseSection from '../license/LicenseSection.vue';
 import SignInLimitsCards from '../admin/components/SignInLimitsCards.vue';
 import SignInAppsCard from '../admin/components/SignInAppsCard.vue';
+import ChatSuggestionsCard from '../admin/components/ChatSuggestionsCard.vue';
 import ThemePicker from '../components/ThemePicker.vue';
 import InstallCard from '../components/InstallCard.vue';
 import PhoneCard from '../components/PhoneCard.vue';
@@ -213,6 +214,7 @@ async function rename(name: string | null): Promise<void> {
             />
             <UiBanner v-if="outsideImages.saving.problem.value !== ''" tone="danger">{{ outsideImages.saving.problem.value }}</UiBanner>
           </UiCard>
+          <ChatSuggestionsCard />
           <UiCard title="Chat compaction" subtitle="When a chat nears its model's window, the model summarizes it and reads that in place of the earlier messages. A person's own settings and a chat's own win over these." data-testid="hub-compaction-card">
             <CompactionSettingsForm
               :value="compaction.hub.value?.value" :resolved="compaction.hub.value?.defaults" :busy="compaction.savingHub.busy.value" :problem="compaction.savingHub.problem.value"

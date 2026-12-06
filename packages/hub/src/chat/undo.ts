@@ -128,7 +128,7 @@ export class RunUndoService implements UndoService {
       if (session === undefined) { return undefined; }
       const loaded = [...session.tools, ...session.context];
       const before = [...start.tools, ...start.context];
-      const { selection: _selection, suggested: _suggested, announcedSystems: _announced, citationsTold: _told, compacted: _compacted, ...rest } = session;
+      const { selection: _selection, suggested: _suggested, announcedSystems: _announced, citationsTold: _told, compacted: _compacted, chatSuggestions: _suggestions, ...rest } = session;
       // compactions made since the turn started covered it: they are undone with it, and the one in force then is back
       const since = (await tx.table('compactions').find({ where: { session: id, createdAt: { gte: turn.createdAt } }, order: [['createdAt', 'asc']], limit: 500 })).items
         .filter((one) => !one.undone && one.status === 'done');
@@ -149,6 +149,8 @@ export class RunUndoService implements UndoService {
     });
     if (rewound === undefined) { return undefined; }
     for (const compaction of compactions) { this.#deps.bus.publish('compaction', { compaction }); }
+    // the suggestions offered after the last turn went with the rewind
+    this.#deps.bus.publish('chat.suggestions', { session: id, texts: [] });
     this.#sessions.changed(rewound.session);
     return rewound.report;
   }

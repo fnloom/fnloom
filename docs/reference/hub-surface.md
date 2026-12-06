@@ -686,7 +686,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-343 endpoints and 3 event channels; 140 endpoints are for admins only, and 132 are also hub fns.
+345 endpoints and 3 event channels; 141 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1068,6 +1068,13 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `https` | POST | signed in | `{}` | `HttpsView` |  | HTTPS on the hub's port as Settings shows it: whether it is on and who switched it, and the certificate in use. |
 | `setHttps` | POST | signed in, admin | `{ on: boolean }` | `HttpsView` |  | Switch HTTPS on the hub's port on or off; it applies to the next connection, with no restart. |
+
+### `chatSuggestions`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `chatSuggestions` | POST | signed in | `{}` | `ChatSuggestionsView` |  | The chat suggestions setting, with who set it. |
+| `setChatSuggestions` | POST | signed in, admin | `{ value: ChatSuggestionsSetting }` | `ChatSuggestionsView` |  | Set chat suggestions: on or off, at most how many per turn (0 offers none), and how much of the conversation the model reads. |
 
 ### `compaction`
 

@@ -3,7 +3,7 @@
  * and a schema change breaks the fixtures), fake admin callers answering from in-memory lists, live channels a test
  * pushes into, and the admin store built on them. The mock hub's admin data is made from the same builders.
  */
-import { ActorId, DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, SignInLimits, type SignInAppView } from '@fnloom/core';
+import { ActorId, CHAT_SUGGESTIONS_DEFAULT, DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, SignInLimits, type ChatSuggestionsView, type SignInAppView } from '@fnloom/core';
 import {
   Actor, ActorSetting, AutoClassifier, FnRecord, ImportReport, ModelCategory, PairingRequest, Policy, PriorityRule, ResourceRecord, SystemView,
   InjectionView, InstanceName, QualifiedName, SystemName, type LlmInteraction, type SystemCounts, type UserEvent,
@@ -310,6 +310,16 @@ export function fakeAdminApi() {
     setProxyTrust: fakeCaller<'setProxyTrust'>((trust) => Promise.resolve(ProxyTrust.parse(trust))),
     // how sign-ins to providers are made
     ...fakeSignInAppsApi(),
+    ...fakeChatSuggestionsApi(),
+  };
+}
+
+/** Fake chat suggestions callers: off until set; setting it keeps it. */
+export function fakeChatSuggestionsApi() {
+  let view: ChatSuggestionsView = { value: CHAT_SUGGESTIONS_DEFAULT };
+  return {
+    chatSuggestions: fakeCaller<'chatSuggestions'>(() => Promise.resolve(view)),
+    setChatSuggestions: fakeCaller<'setChatSuggestions'>(({ value }) => { view = { value, setBy: ActorId.parse('act_admin'), updatedAt: 1 }; return Promise.resolve(view); }),
   };
 }
 

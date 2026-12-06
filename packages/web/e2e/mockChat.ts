@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { FS_CLIENT, INSTALL_PREVIEW, INSTALL_RESULT, MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import {
   splitName, Approval, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
-  QualifiedName, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type SessionId, type SessionSummary, type TreeNode, type TurnId,
+  QualifiedName, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type SessionId, type SessionSummary, type TreeNode, type TurnId,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import { summaryOf as summary } from '../src/chat/state/sessions.ts';
@@ -125,6 +125,8 @@ export class MockChat {
   readonly #owner: () => ActorId;
   #emit: EmitSession = () => undefined;
   readonly sessions = new Map<SessionId, Session>();
+  /** Chat suggestions after each answer (the admin's setting, off as on a new hub). */
+  chatSuggestions: ChatSuggestionsSetting = CHAT_SUGGESTIONS_DEFAULT;
   readonly messages = new Map<SessionId, ChatMessage[]>();
   readonly runs = new Map<RunId, Run>();
   readonly calls = new Map<string, LlmInteraction>();
@@ -259,6 +261,7 @@ export class MockChat {
       ...(replyTo === undefined ? {} : { replyTo }),
     });
     const retried = /bad args/i.test(text);
+    this.#suggest(id, [], turn);
     setTimeout(() => { this.#answer(id, turn, scriptFor(text), retried); }, 250);
     return { turn, message };
   }
@@ -511,6 +514,22 @@ export class MockChat {
     this.calls.set(call.id, { ...call, status: 'done', endedAt: this.#now(), response: { content: REPLY.join(''), finishReason: 'stop' }, usage: { input: 2_140, output: 312 }, cost: 0.0031 });
     this.#setStatus(id, 'idle');
     this.#emit(id, { type: 'controls', controls: { pause: false, cancel: false, uncancellable: [], undoLastTurn: true } });
+    // chat suggestions after the answer, when on: one when the question asks for "one", else up to the count
+    const setting = this.chatSuggestions;
+    if (done === undefined || !setting.enabled || setting.count === 0) { return; }
+    const asked = this.messages.get(id)?.find((m) => m.turn === done.turn && m.role === 'user')?.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ') ?? '';
+    const texts = /\bone\b/i.test(asked) ? ['Yes, go ahead'] : ['Show me the rest of the README', 'Summarize it in three bullet points', 'What should I change first?'].slice(0, setting.count);
+    setTimeout(() => { this.#suggest(id, texts, done.turn); }, 400);
+  }
+
+  /** Keep a chat's suggestions (none: clear them) and tell its browsers. */
+  #suggest(id: SessionId, texts: readonly string[], turn: TurnId): void {
+    const current = this.sessions.get(id);
+    if (current === undefined) { return; }
+    const { chatSuggestions: old, ...rest } = current;
+    if (texts.length === 0 && old === undefined) { return; }
+    this.sessions.set(id, texts.length === 0 ? rest : { ...rest, chatSuggestions: { texts: [...texts], turn, at: this.#now() } });
+    this.#emit(id, { type: 'chat-suggestions', texts: [...texts], turn });
   }
 
   #update(id: SessionId, run: RunId, update: RunUpdate): void {

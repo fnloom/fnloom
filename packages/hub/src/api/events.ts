@@ -61,6 +61,7 @@ export const ROUTES: { readonly [E in HubEventName]?: Route<E> } = {
   'session.controls': ({ session, controls }, to) => { to.session(session, { type: 'controls', controls }); },
   'turn.compare': ({ session, turn }, to) => { to.session(session, { type: 'compare', turn }); },
   'compaction': ({ compaction }, to) => { to.session(compaction.session, { type: 'compaction', compaction }); },
+  'chat.suggestions': ({ session, texts, turn }, to) => { to.session(session, { type: 'chat-suggestions', texts: [...texts], ...(turn === undefined ? {} : { turn }) }); },
   'budget.reached': ({ session, run, budget, reason }, to) => {
     if (session !== undefined && run !== undefined) { to.session(session, { type: 'budget', run, budget, reason }); }
   },
