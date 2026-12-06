@@ -90,6 +90,10 @@ jobs:
       - name: The packages hold no internal notes or extension code
         run: npx tsx scripts/no-enterprise.ts --check
 
+      # installed from the tarball as a user would, `fnloom start` must come up (the desktop app runs the same command)
+      - name: The packed fnloom starts
+        run: npx tsx scripts/release/start-check.ts --tarball ".release/fnloom-${{ steps.version.outputs.version }}.tgz"
+
       - uses: actions/upload-artifact@v4
         with:
           name: tarballs

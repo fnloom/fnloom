@@ -3,10 +3,14 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
-## 0.10.0 (2026-12-05)
+## 0.10.1 (2026-12-05)
 
 Sources and sign-ins through fnloom Connect, updates with no downtime and automatic installs, workers, the marketplace,
 and row-level security for fnloom Enterprise.
+
+0.10.0 was tagged but never published: its package left out the launcher's front door, so `fnloom start` and the
+desktop app never started the hub. 0.10.1 is 0.10.0 with that fixed, and the release now installs the packed
+`fnloom` and starts it before anything is published.
 
 ### Systems and sources
 

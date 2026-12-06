@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "version": "0.10.0",
+  "version": "0.10.1",
   "schema": {
     "epoch": 1,
     "minReader": 1,

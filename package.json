@@ -1,7 +1,7 @@
 {
   "name": "fnloom-repo",
   "private": true,
-  "version": "0.10.0",
+  "version": "0.10.1",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -103,6 +103,7 @@
     "bench:heavy": "tsx scripts/bench-heavy.ts",
     "release:pack": "npm run build && tsx scripts/release/pack.ts --skip-build",
     "release:version": "tsx scripts/release/version.ts",
+    "release:start-check": "tsx scripts/release/start-check.ts",
     "release:flags": "tsx scripts/release/manifest.ts --check",
     "release:manifest": "tsx scripts/release/manifest.ts",
     "release:sign": "tsx scripts/release/sign.ts sign",
