@@ -43,7 +43,7 @@ import type { ModelCallHooks } from './model-hooks.ts';
 import type { ModelDefaults } from './model-defaults.ts';
 import { QueueView } from './queue-view.ts';
 import { ModelPools } from '../models/pools.ts';
-import { ModelCatalog } from '../models/sync.ts';
+import { loadKeptModels, ModelCatalog } from '../models/sync.ts';
 
 /** The model data the hub AI is built with: a list, or the daily-updated catalog's list read at each build (`models/sync.ts`). */
 export type ModelList = ModelInfo[] | (() => ModelInfo[]);
@@ -222,15 +222,18 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
     for (const system of systems) await runs.resend(system, foreign);
   };
 
+  const modelCatalog = input.modelCatalog ?? new ModelCatalog();
   return {
     runs, agents, llm, limits, ledger, policies, handlers, hubFns, providers, compaction: agents.compaction, actionMessages,
-    modelCatalog: input.modelCatalog ?? new ModelCatalog(),
+    modelCatalog,
     queueView,
     pools: { list: () => pools.list(), queueDepth: () => queueView.byModel(), inFlight: () => queueView.inFlightByModel() },
     linkHandlers: executionLinkHandlers({ ...input, runs, gateway: llm, handlers }),
     async start() {
       // the index's embedders hear that the hub AI now has a system's provider (they wait for it before embedding)
       const reload = async (): Promise<void> => { await providers.reload(); input.bus.publish('capabilities.changed', {}); };
+      // the daily model list the store keeps goes in before the first build, so the hub AI is built once with it
+      await loadKeptModels(input.store, modelCatalog, input.log).catch((error: unknown) => { input.log.warn('models.sync.kept-copy-failed', { error: messageOf(error) }); });
       await reload();
       stops.push(watchProviders(() => {
         void reload().catch((error: unknown) => { input.log.error('providers.reload-failed', { error: messageOf(error) }); });

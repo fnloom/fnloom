@@ -22,10 +22,16 @@ export const MODELS_SYNC_OPTION = 'modelsSync';
 export const ModelsSyncSetting = z.object({ enabled: z.boolean() });
 export type ModelsSyncSetting = z.infer<typeof ModelsSyncSetting>;
 
-/** The hub option keyed `modelsFeed`: the hub's last pull and the copy it keeps. */
+/** The hub option keyed `modelsFeed`: the hub's last pull, and what the copy it keeps says of itself. */
 export const MODELS_FEED_OPTION = 'modelsFeed';
 
-/** The newest model data the hub pulled and verified: the file as served, and what it says of itself. */
+/**
+ * The hub option keyed `modelsFeedData`: the copy itself, in a row of its own (reading the pull state doesn't carry
+ * it, and a failed pull never rewrites it).
+ */
+export const MODELS_FEED_DATA_OPTION = 'modelsFeedData';
+
+/** What the newest model data the hub pulled and verified says of itself. */
 export const ModelsFeedCopy = z.object({
   /** The file's SHA-256 (hex); the copy's ETag. */
   sha256: z.string(),
@@ -35,10 +41,17 @@ export const ModelsFeedCopy = z.object({
   aeyeVersion: z.string(),
   models: z.number().int().min(0),
   deprecated: z.number().int().min(0),
+});
+export type ModelsFeedCopy = z.infer<typeof ModelsFeedCopy>;
+
+/** The kept copy's file, as served (its SHA-256 is checked again when it is loaded). */
+export const ModelsFeedData = z.object({
+  /** The file's SHA-256 (hex), as checked when it was pulled. */
+  sha256: z.string(),
   /** The file itself (JSON). */
   data: z.string(),
 });
-export type ModelsFeedCopy = z.infer<typeof ModelsFeedCopy>;
+export type ModelsFeedData = z.infer<typeof ModelsFeedData>;
 
 /** The hub's pull state. */
 export const ModelsFeedState = z.object({
@@ -64,14 +77,17 @@ export const ModelsSyncView = z.object({
   lastSuccessAt: Timestamp.optional(),
   /** The last pull failed: why. */
   lastError: z.string().optional(),
-  /** When the list the hub uses now was made (the pulled copy's, or the installed one's when that is newer). */
+  /** When the pulled list the hub uses now was made (ISO 8601; absent while the installed list is used). */
   generatedAt: z.string().optional(),
   /** The list in use: `pulled` from fnloom.com, or `installed` with the hub (never pulled, or the installed one is newer). */
   using: z.enum(['pulled', 'installed']),
   /** How many models the list in use has, and how many of them are deprecated. */
   models: z.number().int().min(0),
   deprecated: z.number().int().min(0),
-  /** No pull has worked in over a day. */
+  /**
+   * The list in use is out of date: the pulled one was made over `MODELS_LIST_STALE_MS` ago, or, while the installed
+   * one is used, no pull has worked in over a day.
+   */
   stale: z.boolean(),
   /** When the next daily pull runs, while it is on. */
   nextAt: Timestamp.optional(),
@@ -80,5 +96,11 @@ export const ModelsSyncView = z.object({
 });
 export type ModelsSyncView = z.infer<typeof ModelsSyncView>;
 
-/** How long a pulled list stays fresh: after this the page offers to sync and the hub pulls on start. */
+/** How long a pull stays fresh: after this the hub pulls on start. */
 export const MODELS_SYNC_FRESH_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How old the list in use (by its own date) may be before Admin › Models calls it out of date and offers to sync: a
+ * day, plus the hours from the list's making (midnight Eastern) to the end of the daily pull's window (7am), plus one.
+ */
+export const MODELS_LIST_STALE_MS = 32 * 60 * 60 * 1000;

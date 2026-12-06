@@ -5,15 +5,20 @@
  * - `ModelCatalog`: the list the hub AI is built with. It starts as the data the hub was installed with
  *   (`@aeye/models`) and takes a pulled list over it model by model (by provider and id): a model the pulled list
  *   has replaces the installed one, a model only one of them has is kept. The newer list wins: a pulled list made in
- *   an older `@aeye/models` version than the installed one is set aside until a newer one arrives. Only this data
- *   changes; what an admin set (limits, roles, categories) and the models providers list themselves are untouched.
- * - `HubModelsSync`: pulls `/api/models/v1` once a day at a time between 4 and 7am Eastern picked once per hub (spread so
- *   hubs don't all ask at once), and on start when the last pull worked over a day ago, unless an admin turned it off
- *   (the `modelsSync` option) or `FNLOOM_MODELS_SYNC=off`. Each file is checked before it is used: its SHA-256 and
- *   its Ed25519 signature by aeye's daily scrape (the public key below), its format and its models. A good one is kept
- *   in the store (the `modelsFeed` option) with when the pull worked; a failed pull keeps the last good list and says
- *   why, which Admin › Models shows as a warning. Hubs sharing one store share the copy: each loads a newer stored copy
- *   before it asks fnloom.com.
+ *   an older `@aeye/models` version than the installed one is set aside until a newer one arrives, and a pulled list
+ *   made before the one in use (its `generatedAt`) is refused. Only this data changes; what an admin set (limits,
+ *   roles, categories) and the models providers list themselves are untouched.
+ * - `HubModelsSync`: pulls `/api/models/v1` once a day at a time between 4 and 7am Eastern picked once per hub (spread
+ *   so hubs don't all ask at once), and on start when the last pull worked over a day ago, unless an admin turned it
+ *   off (the `modelsSync` option) or `FNLOOM_MODELS_SYNC=off` (which refuses Sync now too). A timer that fires outside
+ *   the window (the machine slept through it) waits for the next window, unless the last pull worked over a day ago
+ *   (the same catch-up as on start). Each file is checked before it is used: its size (`MAX_FEED_BYTES` at most), its
+ *   SHA-256 and its Ed25519 signature by aeye's daily scrape (the public key below), its format and its models. A good
+ *   one is kept in the store: the file in a row of its own (the `modelsFeedData` option, hashed again whenever it is
+ *   loaded) and the pull state beside it (`modelsFeed`). A failed pull keeps the last good list, rewrites only the
+ *   state, and says why, which Admin › Models shows as a warning. Hubs sharing one store share the copy: each loads a
+ *   newer stored copy before it asks fnloom.com. The execution loads the kept copy before the hub AI's first build
+ *   (`loadKeptModels`), so starting never waits on a second build.
  */
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -21,8 +26,10 @@ import { dirname, join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import type { ModelInfo } from '@aeye/ai';
 import { models as installedModels } from '@aeye/models';
+import { reject } from '@ayepi/core';
 import {
-  ActorId, MODELS_FEED_OPTION, MODELS_SYNC_FRESH_MS, MODELS_SYNC_OPTION, ModelsFeedState, ModelsSyncSetting, type ModelsFeedCopy, type ModelsSyncView,
+  ActorId, MODELS_FEED_DATA_OPTION, MODELS_FEED_OPTION, MODELS_LIST_STALE_MS, MODELS_SYNC_FRESH_MS, MODELS_SYNC_OPTION, ModelsFeedData, ModelsFeedState,
+  ModelsSyncSetting, type ModelsFeedCopy, type ModelsSyncView,
 } from '@fnloom/core';
 import type { Logger } from '@ayepi/log';
 import type { HubStore } from '../store/index.ts';
@@ -48,6 +55,9 @@ const WINDOW_MINUTES = 180;
 
 /** A pull that takes longer is given up. */
 const PULL_TIMEOUT_MS = 60_000;
+
+/** The largest list the hub reads (the whole catalog is a few MiB). */
+export const MAX_FEED_BYTES = 32 * 1024 * 1024;
 
 /**
  * A pull made this recently counts as this one: hubs sharing a store share the window's offset, so the first to wake
@@ -105,6 +115,8 @@ export function deprecatedSince(model: Pick<ModelInfo, 'metadata'>): string | un
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const sha256Of = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
+
 /** Whether a model from the list has what aeye's `ModelInfo` needs (its sets restored first). */
 function isModel(model: Record<string, unknown>): model is Record<string, unknown> & ModelInfo {
   const { id, provider, name, capabilities, tier, pricing, contextWindow } = model;
@@ -129,12 +141,15 @@ export interface FeedHeaders {
   readonly keyId?: string | null | undefined;
 }
 
+/** A checked list, with how many of its rows weren't models (skipped), or why it was refused. */
+export type FeedCheck = { ok: true; pulled: PulledModels; malformed: number } | { ok: false; problem: string };
+
 /**
  * The model list in some bytes, checked: the SHA-256 the server sent matches them, aeye's signature of it verifies,
  * the format is known and it has models. A problem in words otherwise.
  */
-export function checkFeed(bytes: Uint8Array, headers: FeedHeaders, publicKey = MODELS_FEED_PUBLIC_KEY): { ok: true; pulled: PulledModels } | { ok: false; problem: string } {
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
+export function checkFeed(bytes: Uint8Array, headers: FeedHeaders, publicKey = MODELS_FEED_PUBLIC_KEY): FeedCheck {
+  const sha256 = sha256Of(bytes);
   if (headers.sha256 === undefined || headers.sha256 === null || headers.signature === undefined || headers.signature === null) return { ok: false, problem: 'the list came without its signature' };
   if (headers.keyId !== undefined && headers.keyId !== null && headers.keyId !== MODELS_FEED_KEY_ID) return { ok: false, problem: `the list is signed with a key this hub doesn't know (${headers.keyId})` };
   if (headers.sha256 !== sha256) return { ok: false, problem: 'the list arrived damaged (its checksum does not match)' };
@@ -150,8 +165,8 @@ export function checkFeed(bytes: Uint8Array, headers: FeedHeaders, publicKey = M
   return parseFeed(Buffer.from(bytes).toString('utf8'), sha256);
 }
 
-/** A stored or served list's JSON as models. */
-export function parseFeed(text: string, sha256: string): { ok: true; pulled: PulledModels } | { ok: false; problem: string } {
+/** A stored or served list's JSON as models; rows that aren't models are skipped and counted. */
+export function parseFeed(text: string, sha256: string): FeedCheck {
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -161,9 +176,10 @@ export function parseFeed(text: string, sha256: string): { ok: true; pulled: Pul
   if (!record(json) || json['format'] !== FEED_FORMAT) return { ok: false, problem: 'the list is in a format this hub doesn\'t read; an update of fnloom reads it' };
   const { generatedAt, aeyeVersion, models } = json;
   if (typeof generatedAt !== 'string' || typeof aeyeVersion !== 'string' || !Array.isArray(models)) return { ok: false, problem: 'the list is missing its date, version or models' };
+  if (Number.isNaN(Date.parse(generatedAt))) return { ok: false, problem: 'the list\'s date can\'t be read' };
   const parsed = models.map(modelOf).filter((m): m is ModelInfo => m !== undefined);
   if (parsed.length === 0) return { ok: false, problem: 'the list has no models' };
-  return { ok: true, pulled: { sha256, generatedAt, aeyeVersion, models: parsed } };
+  return { ok: true, pulled: { sha256, generatedAt, aeyeVersion, models: parsed }, malformed: models.length - parsed.length };
 }
 
 /** The installed models with the pulled ones over them, by provider and id. */
@@ -201,12 +217,20 @@ export class ModelCatalog {
     return this.#pulled;
   }
 
+  /** Why a pulled list can't replace the one in use (it was made before it), or undefined when it can. */
+  older(pulled: PulledModels): string | undefined {
+    const inUse = this.#pulled;
+    if (inUse === undefined || inUse.sha256 === pulled.sha256) return undefined;
+    return Date.parse(pulled.generatedAt) < Date.parse(inUse.generatedAt) ? `it was made ${pulled.generatedAt}, before the list in use (${inUse.generatedAt})` : undefined;
+  }
+
   /**
-   * Take a pulled list over the installed one, unless it was made in an older `@aeye/models` than the hub has (the
-   * installed one is newer then). Whether the list in use changed.
+   * Take a pulled list over the installed one, unless it was made before the pulled list in use (that one is kept), or
+   * in an older `@aeye/models` than the hub has (the installed one is newer then). Whether the list in use changed.
    */
   use(pulled: PulledModels): boolean {
     if (this.#pulled?.sha256 === pulled.sha256) return false;
+    if (this.older(pulled) !== undefined) return false;
     if (this.#version !== undefined && compareVersions(pulled.aeyeVersion, this.#version) < 0) {
       const changed = this.#pulled !== undefined;
       this.#pulled = undefined;
@@ -217,6 +241,32 @@ export class ModelCatalog {
     this.#list = mergeModels(this.#installed, pulled.models);
     return true;
   }
+}
+
+/**
+ * Put the copy the store keeps in the catalog when it isn't there yet (hashed again first); whether the list in use
+ * changed. The execution calls it before the hub AI's first build; the daily pull before each pull.
+ */
+export async function loadKeptModels(store: HubStore, catalog: ModelCatalog, log: Logger): Promise<boolean> {
+  const state = await store.table('hubOptions').get(MODELS_FEED_OPTION);
+  const copy = state?.key === MODELS_FEED_OPTION ? state.value.copy : undefined;
+  if (copy === undefined || catalog.pulled?.sha256 === copy.sha256) return false;
+  const row = await store.table('hubOptions').get(MODELS_FEED_DATA_OPTION);
+  const kept = row?.key === MODELS_FEED_DATA_OPTION ? row.value : undefined;
+  if (kept === undefined || kept.sha256 !== copy.sha256) {
+    log.warn('models.sync.kept-copy-missing', { sha256: copy.sha256 });
+    return false;
+  }
+  if (sha256Of(kept.data) !== kept.sha256) {
+    log.warn('models.sync.kept-copy-damaged', { sha256: kept.sha256 });
+    return false;
+  }
+  const parsed = parseFeed(kept.data, kept.sha256);
+  if (!parsed.ok) {
+    log.warn('models.sync.kept-copy-unreadable', { problem: parsed.problem });
+    return false;
+  }
+  return catalog.use(parsed.pulled);
 }
 
 /** The local date and time parts of a moment in a time zone. */
@@ -249,9 +299,40 @@ export function nextPullAt(now: number, offset: number, zone = ZONE): number {
   return now + 24 * 60 * 60 * 1000;
 }
 
+/** Whether `now` is inside the daily pull's window (4 to 7am in the zone). */
+export function inWindow(now: number, zone = ZONE): boolean {
+  const { y, m, d } = zoned(now, zone);
+  return now >= atLocal(y, m, d, WINDOW_START_MINUTES, zone) && now < atLocal(y, m, d, WINDOW_START_MINUTES + WINDOW_MINUTES, zone);
+}
+
 /** A hub's offset into the window, picked once at random. */
 export function pickOffset(random: () => number = Math.random): number {
   return Math.min(WINDOW_MINUTES - 1, Math.floor(random() * WINDOW_MINUTES));
+}
+
+/** A served list's body, read up to `cap` bytes; over it (by its content-length, or as it streams) it throws. */
+export async function readCapped(response: Response, cap: number): Promise<Uint8Array> {
+  const tooLarge = () => new Error(`the list is larger than ${Math.round(cap / (1024 * 1024))} MiB`);
+  const length = Number(response.headers.get('content-length') ?? '');
+  if (Number.isFinite(length) && length > cap) {
+    await response.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+  if (response.body === null) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > cap) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
 }
 
 /** Timers, swappable in tests: `set` answers how to clear what it set. */
@@ -281,7 +362,11 @@ export interface ModelsSyncDeps {
   readonly random?: () => number;
   readonly timers?: SyncTimers;
   readonly publicKey?: string;
+  /** The largest list read (`MAX_FEED_BYTES` when absent). */
+  readonly maxBytes?: number;
 }
+
+type PullReason = 'start' | 'daily' | 'late' | 'admin';
 
 /** The hub's daily pull of the model list. */
 export class HubModelsSync {
@@ -290,6 +375,7 @@ export class HubModelsSync {
   #timer: { clear(): void } | undefined;
   #nextAt: number | undefined;
   #running: Promise<void> | undefined;
+  #rebuilding: Promise<void> | undefined;
   #stopped = true;
 
   constructor(deps: ModelsSyncDeps) {
@@ -302,14 +388,23 @@ export class HubModelsSync {
     return this.#running;
   }
 
+  /** A rebuild of the hub AI started in the background, if one was (tests wait on it). */
+  get rebuilding(): Promise<void> | undefined {
+    return this.#rebuilding;
+  }
+
   /**
-   * Load the kept list (the hub AI is rebuilt with it), schedule the daily pull, and pull now when it is on and the last
-   * pull worked over a day ago (in the background: starting never waits on fnloom.com).
+   * Load the kept list when the execution hasn't (the hub AI is rebuilt with it in the background), schedule the daily
+   * pull, and pull now when it is on and the last pull worked over a day ago (in the background too: starting never
+   * waits on fnloom.com or on a rebuild).
    */
   async start(): Promise<void> {
     this.#stopped = false;
     const state = await this.#state();
-    if (this.#load(state)) await this.#reload();
+    if (await this.#load()) {
+      const rebuilding = this.#reload().finally(() => { this.#rebuilding = undefined; });
+      this.#rebuilding = rebuilding;
+    }
     this.#schedule(state.offset);
     if (await this.#enabled() && !this.#fresh(state, MODELS_SYNC_FRESH_MS)) {
       void this.#pull('start');
@@ -330,6 +425,8 @@ export class HubModelsSync {
     const { catalog, env, clock } = this.#deps;
     const pulled = catalog.pulled;
     const list = catalog.list();
+    // the list's own age when a pulled one is in use; while the installed one is, how long since a pull worked
+    const stale = pulled === undefined ? !this.#fresh(state, MODELS_SYNC_FRESH_MS) : clock() - Date.parse(pulled.generatedAt) > MODELS_LIST_STALE_MS;
     return {
       enabled, envOff: env.FNLOOM_MODELS_SYNC === 'off', source: env.FNLOOM_MODELS_URL,
       ...(state.lastAttemptAt === undefined ? {} : { lastAttemptAt: state.lastAttemptAt }),
@@ -338,7 +435,7 @@ export class HubModelsSync {
       ...(pulled === undefined ? {} : { generatedAt: pulled.generatedAt }),
       using: pulled === undefined ? 'installed' : 'pulled',
       models: list.length, deprecated: list.filter(isDeprecated).length,
-      stale: state.lastSuccessAt === undefined || clock() - state.lastSuccessAt > MODELS_SYNC_FRESH_MS,
+      stale,
       ...(enabled && this.#nextAt !== undefined ? { nextAt: this.#nextAt } : {}),
       syncing: this.#running !== undefined,
     };
@@ -353,8 +450,15 @@ export class HubModelsSync {
     return this.view();
   }
 
-  /** Pull now (an admin's "Sync now", whether or not the daily pull is on), and say how it went. */
+  /**
+   * Pull now (an admin's "Sync now", whether or not the daily pull is on), and say how it went. Refused while
+   * `FNLOOM_MODELS_SYNC=off`: the hub's operator turned every pull off.
+   */
   async syncNow(by: ActorId): Promise<ModelsSyncView> {
+    if (this.#deps.env.FNLOOM_MODELS_SYNC === 'off') {
+      this.#deps.log.info('models.sync.now-refused', { by });
+      throw reject(409, 'MODELS_SYNC_OFF', 'Model list updates are turned off for this hub (FNLOOM_MODELS_SYNC=off), so it can\'t sync. Whoever runs the hub can turn them back on.');
+    }
     this.#deps.log.info('models.sync.now', { by });
     await this.#pull('admin');
     return this.view();
@@ -366,7 +470,7 @@ export class HubModelsSync {
     return row?.key === MODELS_SYNC_OPTION ? row.value.enabled : true;
   }
 
-  /** The stored pull state, made (with this hub's offset into the window) the first time. */
+  /** The stored pull state (without the copy's file), made (with this hub's offset into the window) the first time. */
   async #state(): Promise<ModelsFeedState> {
     const row = await this.#deps.store.table('hubOptions').get(MODELS_FEED_OPTION);
     if (row?.key === MODELS_FEED_OPTION) return row.value;
@@ -384,15 +488,8 @@ export class HubModelsSync {
   }
 
   /** Put the stored copy in the catalog when it isn't there yet; whether the list in use changed. */
-  #load(state: ModelsFeedState): boolean {
-    const copy = state.copy;
-    if (copy === undefined || this.#deps.catalog.pulled?.sha256 === copy.sha256) return false;
-    const parsed = parseFeed(copy.data, copy.sha256);
-    if (!parsed.ok) {
-      this.#deps.log.warn('models.sync.kept-copy-unreadable', { problem: parsed.problem });
-      return false;
-    }
-    return this.#deps.catalog.use(parsed.pulled);
+  #load(): Promise<boolean> {
+    return loadKeptModels(this.#deps.store, this.#deps.catalog, this.#deps.log);
   }
 
   async #reload(): Promise<void> {
@@ -411,14 +508,25 @@ export class HubModelsSync {
     return !this.#stopped;
   }
 
-  /** The daily pull's time came: pull when it is on (another hub sharing the store may have pulled already). */
+  /**
+   * The daily pull's time came: pull when it is on (another hub sharing the store may have pulled already). A timer
+   * that fires outside the window (the machine slept through it) only reschedules, unless the last pull worked over a
+   * day ago: then it catches up as a start would.
+   */
   async #tick(): Promise<void> {
     if (this.#stopped) return;
     try {
       const state = await this.#state();
       if (await this.#enabled()) {
-        if (this.#load(state)) await this.#reload();
-        if (!this.#fresh(state, SHARED_FRESH_MS)) await this.#pull('daily');
+        if (await this.#load()) await this.#reload();
+        const now = this.#deps.clock();
+        if (inWindow(now)) {
+          if (!this.#fresh(state, SHARED_FRESH_MS)) await this.#pull('daily');
+        } else if (!this.#fresh(state, MODELS_SYNC_FRESH_MS)) {
+          await this.#pull('late');
+        } else {
+          this.#deps.log.info('models.sync.woke-outside-window', { at: now });
+        }
       }
       if (this.#live()) this.#schedule((await this.#state()).offset);
     } catch (error) {
@@ -428,18 +536,20 @@ export class HubModelsSync {
   }
 
   /** One pull at a time: a second ask waits on the one running. */
-  #pull(why: 'start' | 'daily' | 'admin'): Promise<void> {
+  #pull(why: PullReason): Promise<void> {
     if (this.#running !== undefined) return this.#running;
     const running = this.#pullOnce(why).finally(() => { this.#running = undefined; });
     this.#running = running;
     return running;
   }
 
-  async #pullOnce(why: 'start' | 'daily' | 'admin'): Promise<void> {
-    const { log, clock, env } = this.#deps;
+  async #pullOnce(why: PullReason): Promise<void> {
+    const { log, clock, env, store } = this.#deps;
     const fetcher = this.#deps.fetch ?? fetch;
+    const host = hostOf(env.FNLOOM_MODELS_URL);
     const state = await this.#state();
     const now = clock();
+    // only the state is rewritten: a new copy's file is written (before it) only after a pull that worked
     const done = async (next: Partial<ModelsFeedState>, problem?: string): Promise<void> => {
       const { lastError: _dropped, ...kept } = state;
       await this.#save({ ...kept, ...next, lastAttemptAt: now, ...(problem === undefined ? {} : { lastError: problem }) });
@@ -453,36 +563,46 @@ export class HubModelsSync {
         signal: AbortSignal.timeout(PULL_TIMEOUT_MS),
       });
     } catch (error) {
-      await done({}, `Couldn't reach ${hostOf(env.FNLOOM_MODELS_URL)}: ${error instanceof Error ? error.message : String(error)}`);
+      await done({}, `Couldn't reach ${host}: ${error instanceof Error ? error.message : String(error)}`);
       return;
     }
     if (response.status === 304 && state.copy !== undefined) {
+      await response.body?.cancel().catch(() => undefined);
       await done({ lastSuccessAt: now });
       return;
     }
     if (!response.ok) {
-      await done({}, `${hostOf(env.FNLOOM_MODELS_URL)} answered ${response.status}${response.status === 503 ? ' (no list yet)' : ''}`);
+      await response.body?.cancel().catch(() => undefined);
+      await done({}, `${host} answered ${response.status}${response.status === 503 ? ' (no list yet)' : ''}`);
       return;
     }
     let bytes: Uint8Array;
     try {
-      bytes = new Uint8Array(await response.arrayBuffer());
+      bytes = await readCapped(response, this.#deps.maxBytes ?? MAX_FEED_BYTES);
     } catch (error) {
-      await done({}, `The list from ${hostOf(env.FNLOOM_MODELS_URL)} stopped arriving: ${error instanceof Error ? error.message : String(error)}`);
+      await done({}, `The list from ${host} stopped arriving: ${error instanceof Error ? error.message : String(error)}`);
       return;
     }
     const checked = checkFeed(bytes, {
       sha256: response.headers.get('x-models-sha256'), signature: response.headers.get('x-models-signature'), keyId: response.headers.get('x-models-key-id'),
     }, this.#deps.publicKey);
     if (!checked.ok) {
-      await done({}, `The list from ${hostOf(env.FNLOOM_MODELS_URL)} was refused: ${checked.problem}`);
+      await done({}, `The list from ${host} was refused: ${checked.problem}`);
       return;
     }
-    const { pulled } = checked;
+    const { pulled, malformed } = checked;
+    if (malformed > 0) log.warn('models.sync.malformed-rows', { why, malformed, models: pulled.models.length });
+    const older = this.#deps.catalog.older(pulled);
+    if (older !== undefined) {
+      await done({}, `The list from ${host} was refused: ${older}`);
+      return;
+    }
     const copy: ModelsFeedCopy = {
       sha256: pulled.sha256, generatedAt: pulled.generatedAt, aeyeVersion: pulled.aeyeVersion,
-      models: pulled.models.length, deprecated: pulled.models.filter(isDeprecated).length, data: Buffer.from(bytes).toString('utf8'),
+      models: pulled.models.length, deprecated: pulled.models.filter(isDeprecated).length,
     };
+    const data = ModelsFeedData.parse({ sha256: pulled.sha256, data: Buffer.from(bytes).toString('utf8') });
+    await store.table('hubOptions').put({ key: MODELS_FEED_DATA_OPTION, value: data, setBy: HUB_ACTOR, updatedAt: now });
     await done({ lastSuccessAt: now, copy });
     if (this.#deps.catalog.use(pulled)) await this.#reload();
   }

@@ -20,9 +20,10 @@ const OLD: ModelInfo = { id: 'openai/gpt-4', provider: 'openrouter', name: 'GPT-
 const NEW: ModelInfo = { id: 'openai/gpt-6', provider: 'openrouter', name: 'GPT-6', capabilities: ['chat'] };
 
 describe('the daily model list in words', () => {
-  it('says when the list was last updated, and asks for nothing when it is fresh', () => {
+  it('says how old the list is by its own date, and asks for nothing when it is fresh', () => {
     const words = modelsSyncWords(view(), NOW);
-    expect(words.updated).toBe('Model list updated 3h ago from fnloom.com (1300 models, 40 deprecated).');
+    expect(words.updated).toBe('Model list made 10h ago, from fnloom.com (1300 models, 40 deprecated). Last checked 3h ago.');
+    expect(words.blocked).toBeUndefined();
     expect(words.warning).toBeUndefined();
     expect(words.urge).toBe(false);
   });
@@ -31,7 +32,7 @@ describe('the daily model list in words', () => {
     const words = modelsSyncWords(view({ lastError: 'Couldn\'t reach fnloom.com: timeout', stale: true, lastSuccessAt: NOW - 30 * HOUR }), NOW);
     expect(words.warning).toBe('Couldn’t update the model list: Couldn\'t reach fnloom.com: timeout. The hub keeps using the list it has.');
     expect(words.urge).toBe(true);
-    expect(words.updated).toMatch(/updated yesterday/);
+    expect(words.updated).toMatch(/Last checked yesterday/);
     expect(modelsSyncWords(view({ stale: true }), NOW).urge).toBe(true);
   });
 
@@ -52,9 +53,12 @@ describe('ModelsSyncCard', () => {
     expect(card.emitted('enabled')?.[0]).toEqual([false]);
   });
 
-  it('can\'t be switched on when the env turned it off', () => {
-    const card = mount(ModelsSyncCard, { props: { view: view({ enabled: false, envOff: true }), now: NOW } });
+  it('can\'t be switched on or synced when the env turned it off, and says why', () => {
+    const card = mount(ModelsSyncCard, { props: { view: view({ enabled: false, envOff: true, stale: true }), now: NOW } });
     expect(card.get('[data-testid=models-sync-switch] [role=switch]').attributes('disabled')).toBeDefined();
+    expect(card.get('[data-testid=models-sync-now]').attributes('disabled')).toBeDefined();
+    expect(card.get('[data-testid=models-sync-blocked]').text()).toContain('FNLOOM_MODELS_SYNC=off');
+    expect(modelsSyncWords(view({ envOff: true, stale: true }), NOW).urge).toBe(false);
     expect(card.find('[data-testid=models-sync-warning]').exists()).toBe(false);
   });
 });
