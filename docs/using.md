@@ -37,6 +37,21 @@ and the admins get an inbox item listing every model in use that can't, with a l
 to its zero-data-retention endpoints by itself; OpenAI, Anthropic and Amazon Bedrock keep nothing only for an account
 with their arrangement, which you switch on when adding the provider; Google's Gemini API offers none.
 
+**The model list stays up to date by itself.** Once a day, at a time between 4 and 7am Eastern picked for your hub,
+the hub fetches the newest model list from fnloom.com: new models, prices, context sizes and limits, read from the
+providers every night. When it starts, it fetches the list if the last update was over a day ago. Each list is signed,
+and the hub checks the signature before using it. It is merged over the list fnloom came with, and the newer of the
+two wins. Your own settings stay as they are: model limits, roles, categories, and models your providers list
+themselves, such as Ollama's. **Admin › Models › Models** shows when the list was last updated. It warns you when
+fnloom.com couldn't be reached, and the hub keeps using the list it has. **Sync now** fetches the list straight away.
+The switch below it turns the daily update off, and `FNLOOM_MODELS_SYNC=off` in the hub's environment turns it off for
+good.
+
+A model its provider no longer lists isn't removed, so a role or chat that uses it keeps working while the provider
+still serves it. It is marked **Deprecated** everywhere models are shown: the model pickers, Admin › Models and the
+role settings. When a role uses one, the roles list says so; when a chat uses one, its model chip in the composer turns
+to a warning. Pick another model before it stops working. The mark goes away if the provider lists the model again.
+
 ## Search by meaning
 
 Search, suggestions, memory recall and plans find things by what they mean (not only by their words) once an

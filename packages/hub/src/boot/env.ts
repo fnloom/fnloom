@@ -122,6 +122,8 @@ export const modelEnv = env({
   FNLOOM_EMBED_BATCH: z.number().int().min(1).default(32).describe('Most texts in one embed batch.'),
   FNLOOM_SUGGESTIONS: z.number().int().min(0).default(6).describe('How many fns and context the composer suggests.'),
   FNLOOM_IMAGE_MAX_INPUT: z.number().int().min(1_024).default(20 * 1024 * 1024).describe('The largest picture, in bytes, the hub sends to an image model (a picture to edit, its mask, a reference); a bigger one is refused with why, so it can be made smaller first.'),
+  FNLOOM_MODELS_SYNC: z.enum(['on', 'off']).default('on').describe('Pull the newest model list (prices, limits, new and deprecated models) from fnloom.com once a day, at a time between 4 and 7am Eastern, and on start when the last pull was over a day ago. Admins can turn it off under Models; off here turns it off for good.'),
+  FNLOOM_MODELS_URL: z.url().default('https://fnloom.com/api/models/v1').describe('Where the daily model list is pulled from. It must be the signed list fnloom.com serves (or a copy of it): the hub checks its signature.'),
   FNLOOM_DECIDE_PARALLEL: z.number().int().min(1).default(2).describe('How many calls one decision split over several calls (a crawl level, judging a search) makes at once; each still waits its turn on the LLM queue (FNLOOM_LLM_CONCURRENCY). 1 asks them one after another.'),
 });
 

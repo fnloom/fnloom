@@ -62,6 +62,7 @@ import { agentName, fnLabel, humanize, localName } from '../logic/labels.ts';
 import { DEFAULT_FN_MODE, FN_MODE_WORDS } from '../logic/modes.ts';
 import { STATUS_LINE, statusLine, type RunView } from '../logic/runs.ts';
 import { agentOptions, budgetMeter, messageSuggestions, modelLabel, whoAnswers, type SuggestionItem } from '../logic/session.ts';
+import { chosenModel, deprecatedText } from '../logic/models.ts';
 import { messageText, threadItems, type MentionPart } from '../logic/thread.ts';
 import { sendDraft } from '../state/send.ts';
 import { keptCount, type BudgetAsk } from '../state/thread.ts';
@@ -107,6 +108,8 @@ let noteTimer: ReturnType<typeof setTimeout> | undefined;
 
 const me = computed(() => auth.user.value?.id);
 const record = computed(() => thread.session.value);
+/** The chat's own model, when it is deprecated: the model chip warns (its provider no longer lists it). */
+const modelWarning = computed(() => { const choice = record.value?.model; return choice !== undefined && 'model' in choice ? deprecatedText(chosenModel(choice, caps.value.value?.models ?? [])) : undefined; });
 /** The person owns this chat (its settings, title, archive and delete are theirs); false for a chat shared with them. */
 const owned = computed(() => record.value === undefined || record.value.owner === me.value);
 const agent = computed(() => (record.value === undefined ? 'Agent' : agentName(record.value.agent)));
@@ -812,7 +815,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           @focus="(focused) => thread.reportPresence({ typing: focused && composer.text.value !== '' })"
         />
         <ComposerMeta
-          v-if="thread.maySend.value" :owner="owned" :agent="agent" :agents="agents" :model="modelLabel(record?.model, caps.value.value?.models ?? [])" :systems="systems" :background="thread.background.value.length" :spent="thread.spent.value" :meter="meter" :compact="compact || narrow"
+          v-if="thread.maySend.value" :owner="owned" :agent="agent" :agents="agents" :model="modelLabel(record?.model, caps.value.value?.models ?? [])" :model-warning="modelWarning" :systems="systems" :background="thread.background.value.length" :spent="thread.spent.value" :meter="meter" :compact="compact || narrow"
           :fn-mode="record?.fnMode ?? DEFAULT_FN_MODE" @fn-mode="setFnMode"
           @compare="comparing = true" @settings="emit('panel', 'settings')" @model="emit('panel', 'model')" @agent="switchAgent" @background="thread.background.value[0] && emit('run', thread.background.value[0].id)"
         />

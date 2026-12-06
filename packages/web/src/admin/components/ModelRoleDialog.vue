@@ -8,6 +8,7 @@
 import type { ModelInfo, ModelRoleView, ProviderId, RoleChoice } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import ModelPicker from '../../chat/components/ModelPicker.vue';
+import { deprecatedText } from '../../chat/logic/models.ts';
 import type { ModelPick } from '../../chat/logic/session.ts';
 import { UiBanner, UiButton, UiDialog, UiField, UiInput, UiSegmented, UiSelect, UiSwitch, type SegmentOption, type SelectOption } from '../../ui/index.ts';
 import { PROVIDER_NAME } from '../logic/forms.ts';
@@ -77,6 +78,7 @@ function save(): void {
           <div class="model" data-testid="role-model">
             <p class="chosen" data-testid="role-chosen"><span class="dim">Chosen:</span> {{ chosenText }}</p>
             <p v-if="streaming !== undefined" class="dim" data-testid="role-streaming">{{ streaming }}</p>
+            <UiBanner v-if="deprecatedText(chosen)" tone="warn" data-testid="role-deprecated-warning">{{ deprecatedText(chosen) }}</UiBanner>
             <ModelPicker :models="pickable" :current="picked" :own-choice="false" :limit="100" list-height="min(300px, 40vh)" @pick="pick" />
             <UiSwitch
               v-if="sorted.other.length > 0 && sorted.able.length > 0" v-model="everyModel" label="Show every model"

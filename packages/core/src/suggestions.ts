@@ -16,6 +16,7 @@ import { CHAT_SUGGESTIONS_OPTION, ChatSuggestionsSetting } from './chat-suggesti
 import { HTTPS_OPTION } from './https.ts';
 import { NEW_CONTEXT_STATUS_OPTION, NewContextStatus } from './context-questions.ts';
 import { ZDR_OPTION, ZdrSetting } from './zdr.ts';
+import { MODELS_FEED_OPTION, MODELS_SYNC_OPTION, ModelsFeedState, ModelsSyncSetting } from './models-sync.ts';
 import { WORKER_REMOTES_OPTION, WORKERS_OPTION, WorkerRemotes, WorkersSetting } from './workers.ts';
 import { COMPACTION_OPTION, CompactionSettings } from './records/compaction.ts';
 import { ACTION_MESSAGES_OPTION, ActionMessagesSettings } from './action-messages.ts';
@@ -254,5 +255,9 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(ACTION_MESSAGES_OPTION), value: ActionMessagesSettings, setBy: ActorId, updatedAt: Timestamp }),
   /** The admins' own OAuth apps by provider (`connect-providers.ts`); a provider with one never goes through fnloom Connect. */
   z.object({ key: z.literal(SIGN_IN_APPS_OPTION), value: SignInApps, setBy: ActorId, updatedAt: Timestamp }),
+  /** Whether the hub pulls the model list from fnloom.com each day (`models-sync.ts`). */
+  z.object({ key: z.literal(MODELS_SYNC_OPTION), value: ModelsSyncSetting, setBy: ActorId, updatedAt: Timestamp }),
+  /** The hub's last pull of the model list and the copy it keeps (`models-sync.ts`). */
+  z.object({ key: z.literal(MODELS_FEED_OPTION), value: ModelsFeedState, setBy: ActorId, updatedAt: Timestamp }),
 ]);
 export type HubOption = z.infer<typeof HubOption>;

@@ -99,3 +99,19 @@ export function contextText(model: ChatModel): string {
 export function abilities(model: ChatModel): string[] {
   return SHOWN_ABILITIES.filter((ability) => model.capabilities.includes(ability));
 }
+
+/**
+ * Why a model is marked deprecated, in words for its chip's tooltip, or undefined when it isn't: its provider no longer
+ * lists it (since a day, when known), so it may stop working.
+ */
+export function deprecatedText(model: Pick<ChatModel, 'deprecated' | 'deprecatedSince'> | undefined): string | undefined {
+  if (model?.deprecated !== true) { return undefined; }
+  const since = model.deprecatedSince === undefined ? '' : ` since ${model.deprecatedSince}`;
+  return `Deprecated: its provider no longer lists it${since}. It may stop working; pick another model.`;
+}
+
+/** The model a choice names among the hub's models, when it names one model (not a category or automatic). */
+export function chosenModel(choice: { readonly model: string; readonly provider?: string | undefined } | undefined, models: readonly ChatModel[]): ChatModel | undefined {
+  if (choice === undefined) { return undefined; }
+  return models.find((m) => m.id === choice.model && (choice.provider === undefined || m.provider === choice.provider)) ?? models.find((m) => m.id === choice.model);
+}

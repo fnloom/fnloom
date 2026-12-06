@@ -147,6 +147,9 @@ function hubCallers(hub: Hub) {
     setAutoClassifier: hub.caller('setAutoClassifier'),
     zdr: hub.caller('zdr', { dedupe: true }),
     setZdr: hub.caller('setZdr'),
+    modelsSync: hub.caller('modelsSync', { dedupe: true }),
+    setModelsSync: hub.caller('setModelsSync'),
+    updateModels: hub.caller('updateModels'),
     // where the index embeds pictures: off, the text model's space, or a model of their own
     imageEmbedding: hub.caller('imageEmbedding', { dedupe: true }),
     setImageEmbedding: hub.caller('setImageEmbedding'),

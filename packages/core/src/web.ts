@@ -22,6 +22,7 @@ import { CapabilitiesView, ExtensionView } from './capabilities.ts';
 import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
 import { MarketplaceInstallRequest, MarketplaceReview, MarketplaceReviewRequest, MarketplaceSearchView } from './marketplace.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
+import { ModelsSyncSetting, ModelsSyncView } from './models-sync.ts';
 import { RemoteWorkerId, WorkerPoolName, WorkerTokenId, WorkerTokenInput, WorkerTokenMade, WorkersSetting, WorkersView } from './workers.ts';
 import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, ContentRef } from './resources.ts';
 import { ClientInfo, RunUpdate } from './run.ts';
@@ -623,6 +624,10 @@ export const settingsSlice = spec({
     setProxyTrust: { body: ProxyTrust, response: ProxyTrust, ws: 'setProxyTrust' },
     /** Require zero data retention on every model call, or stop requiring it; the hub AI is rebuilt with it. */
     setZdr: { body: ZdrSetting, response: ZdrView, ws: 'setZdr' },
+    /** Turn the daily pull of the model list on or off (`models-sync.ts`). */
+    setModelsSync: { body: ModelsSyncSetting, response: ModelsSyncView, ws: 'setModelsSync' },
+    /** Pull the model list from fnloom.com now; the view says how it went. */
+    updateModels: { body: z.object({}), response: ModelsSyncView, ws: 'updateModels' },
   }),
 });
 
@@ -639,6 +644,8 @@ export const adminSlice = spec({
     models: { body: z.object({ provider: ProviderId.optional() }), response: z.array(ModelInfo), ws: 'models' },
     /** Whether zero data retention is required, and the models in use that can't keep it. */
     zdr: { body: z.object({}), response: ZdrView, ws: 'zdr' },
+    /** The daily pull of the model list: when it last worked, whether fnloom.com could be reached, when it runs next. */
+    modelsSync: { body: z.object({}), response: ModelsSyncView, ws: 'modelsSync' },
     /** How many password sign-ins the hub takes, and how many proxies in front of it say where requests come from. */
     signInLimits: { body: z.object({}), response: z.object({ limits: SignInLimits, proxy: ProxyTrust }), ws: 'signInLimits' },
     /** Every model category: a named, ordered list of models. */

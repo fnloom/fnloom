@@ -37,6 +37,19 @@ same version.
 - A system's fn kind can say its fns mirror outside actions (`kind({ outside: true })`), so the hub offers them action
   messages too; the mcp system's tools do, and their payload now names the server they come from.
 
+### Models
+
+- **The model list updates every day.** Each running hub fetches the newest model list from fnloom.com once a day, at
+  a time between 4 and 7am Eastern picked for that hub. It also fetches when it starts, if the last update was over a
+  day ago. The list brings new models, prices, context sizes and limits, read from the providers every night. The
+  hub checks its signature and merges it over the list fnloom came with, and the newer of the two wins. Your model
+  limits, roles and categories stay as you set them. **Admin › Models › Models** shows when the list was last updated
+  and warns when fnloom.com couldn't be reached. **Sync now** fetches the list straight away, and a switch turns the
+  daily update off (`FNLOOM_MODELS_SYNC=off` turns it off for good; `FNLOOM_MODELS_URL` says where the list comes
+  from).
+- **Deprecated models.** A model its provider no longer lists stays usable, with a **Deprecated** chip in the model
+  pickers, Admin › Models and the role settings. A role that uses one says so, and so does a chat's model chip.
+
 ## 0.10.1 (2026-12-05)
 
 Sources and sign-ins through fnloom Connect, updates with no downtime and automatic installs, workers, the marketplace,

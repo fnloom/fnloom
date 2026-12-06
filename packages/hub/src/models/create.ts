@@ -12,6 +12,7 @@ import { HubDecider } from './decide.ts';
 import { HubModelGateway } from './gateway.ts';
 import { StoreModelRoles } from './roles.ts';
 import { HubZdr } from './zdr.ts';
+import { HubModelsSync } from './sync.ts';
 
 /** The slice of the hub link the models module serves: the same endpoint object, so its types are the spec's. */
 export const MODELS_LINK_SPEC = spec({
@@ -65,11 +66,21 @@ export const modelsModule: ModuleFactory<'models'> = ({ hub }) => {
     store: hub.store, bus: hub.bus, clock: () => hub.clock(), log: hub.log, roles,
     models: () => hub.execution.llm.models(), reload: () => hub.execution.providers.reload(),
   });
+  // the daily model list: a newer one rebuilds the hub AI, and pages re-read what models there are
+  const sync = new HubModelsSync({
+    store: hub.store, clock: () => hub.clock(), log: hub.log, catalog: hub.execution.modelCatalog, env: hub.settings.modelEnv,
+    reload: async () => { await hub.execution.providers.reload(); hub.bus.publish('capabilities.changed', {}); },
+  });
   let stopZdr: (() => void) | undefined;
   return {
-    services: { roles, gateway, decider, zdr },
+    services: { roles, gateway, decider, zdr, sync },
     // the models in use that can't keep zero data retention are checked as the hub starts and when they change
-    hooks: { work: { up: () => { stopZdr = zdr.start(); return Promise.resolve(); }, pre: () => { stopZdr?.(); stopZdr = undefined; return Promise.resolve(); } } },
+    hooks: {
+      work: {
+        up: async () => { stopZdr = zdr.start(); await sync.start(); },
+        pre: () => { stopZdr?.(); stopZdr = undefined; sync.stop(); return Promise.resolve(); },
+      },
+    },
     linkPlugins: [plugin({ name: 'models', spec: MODELS_LINK_SPEC }).handlers(() => ({
       // a system's call is paid by its own run; the gateway refuses a run that isn't the system's
       model: ({ data, link, signal }): Promise<ModelForwardResult> => gateway.forward(data, { system: link.system, instance: link.instance, ...(data.run === undefined ? {} : { run: data.run }) }, signal),

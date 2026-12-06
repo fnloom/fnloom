@@ -15,6 +15,7 @@
 import type { DecisionAnswer } from '@aeye/ai';
 import type { Listened } from '../execution/index.ts';
 import type { HubZdr } from './zdr.ts';
+import type { HubModelsSync } from './sync.ts';
 import type {
   ActorId, AttributionShare, ContextAttribution, DecisionInput, DecisionQuestions, ImageEstimate, ImageForward, ImageForwardEvent, InstanceName, ModelCallId, ModelForward, ModelForwardResult, ModelRole, ModelRoleView, ResolvedRole, RoleChoice, RoleModel,
   RoleResolution, RunId, SessionId, SystemName, TurnId, Usd,
@@ -111,4 +112,6 @@ export interface ModelServices {
   readonly decider: Decider;
   /** Zero data retention: the admin's setting and the models in use that can't keep it (`zdr.ts`). */
   readonly zdr: HubZdr;
+  /** The daily pull of the model list from fnloom.com (`sync.ts`). */
+  readonly sync: HubModelsSync;
 }

@@ -43,14 +43,18 @@ import type { ModelCallHooks } from './model-hooks.ts';
 import type { ModelDefaults } from './model-defaults.ts';
 import { QueueView } from './queue-view.ts';
 import { ModelPools } from '../models/pools.ts';
+import { ModelCatalog } from '../models/sync.ts';
+
+/** The model data the hub AI is built with: a list, or the daily-updated catalog's list read at each build (`models/sync.ts`). */
+export type ModelList = ModelInfo[] | (() => ModelInfo[]);
 
 /**
  * How the module reaches models: the stored provider records (the hub), fixed providers for the hub AI (tests and
  * live checks), or (in tests) an engine built on the hooks.
  */
 export type LlmSource =
-  | { readonly stored: ProviderSource; readonly models?: ModelInfo[] }
-  | { readonly providers: Providers; readonly models?: ModelInfo[] }
+  | { readonly stored: ProviderSource; readonly models?: ModelList }
+  | { readonly providers: Providers; readonly models?: ModelList }
   | { readonly engine: (hooks: HubAiHooks) => LlmEngine };
 
 /**
@@ -71,10 +75,12 @@ function engineOf(source: LlmSource, hooks: HubAiHooks, input: Pick<ExecutionInp
   const { log, settings } = input;
   const still = (): (() => void) => () => {};
   if ('engine' in source) return { engine: source.engine(hooks), providers: { reload: () => Promise.resolve() }, watch: still };
-  const models = source.models === undefined ? {} : { models: source.models };
+  const list = source.models;
+  // read at each build: a newer daily model list rebuilds the AI through `providers.reload()`
+  const models = (): { models?: ModelInfo[] } => list === undefined ? {} : { models: typeof list === 'function' ? list() : list };
   const zdr = { required: false };
   const initial = 'providers' in source ? source.providers : {};
-  const engine = new SwitchingLlm((providers) => new AeyeLlm(createHubAi({ providers, hooks, log, zdr: zdr.required, pools, ...(cold === undefined ? {} : { cold }), ...models }), { blankRun: settings.execution.FNLOOM_STREAM_BLANK_RUN }), initial);
+  const engine = new SwitchingLlm((providers) => new AeyeLlm(createHubAi({ providers, hooks, log, zdr: zdr.required, pools, ...(cold === undefined ? {} : { cold }), ...models() }), { blankRun: settings.execution.FNLOOM_STREAM_BLANK_RUN }), initial);
   pools.setProviders(initial);
   const readZdr = async (): Promise<void> => { zdr.required = await zdrRequired(input.store).catch(() => zdr.required); };
   // the model pools follow the providers the hub AI is built with (a member that left is no longer offered calls)
@@ -104,6 +110,8 @@ export interface ExecutionInput extends ExecutionDeps, Pick<AgentLoopDeps, 'enri
   readonly remoteBus?: Pick<EventBus, 'subscribe'> | undefined;
   /** Extensions' default models per person (`model-defaults.ts`); none when absent. */
   readonly modelDefaults?: Pick<ModelDefaults, 'choose'> | undefined;
+  /** The model data the hub AI is built with, kept fresh daily (`models/sync.ts`); the installed data when absent. */
+  readonly modelCatalog?: ModelCatalog | undefined;
 }
 
 /** The execution services every other module sees. */
@@ -216,6 +224,7 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
 
   return {
     runs, agents, llm, limits, ledger, policies, handlers, hubFns, providers, compaction: agents.compaction, actionMessages,
+    modelCatalog: input.modelCatalog ?? new ModelCatalog(),
     queueView,
     pools: { list: () => pools.list(), queueDepth: () => queueView.byModel(), inFlight: () => queueView.inFlightByModel() },
     linkHandlers: executionLinkHandlers({ ...input, runs, gateway: llm, handlers }),
@@ -397,12 +406,15 @@ export function executionModule(options: {
   readonly hubFns?: (module: ExecutionModule, hub: HubServices, extensionFns: ModuleContext['extensionFns']) => void;
 } = {}): ModuleFactory<'execution'> {
   return ({ hub, hubActor, modelHooks, modelDefaults, jobQueue, extensionFns, hubHost, remoteBus }) => {
+    // the model data, with the daily-pulled list over the installed one once the models module loads it
+    const modelCatalog = new ModelCatalog();
     const settings = { queue: hub.settings.queueEnv, model: hub.settings.modelEnv, execution: hub.settings.executionEnv };
     const module = createExecution({
       settings,
       hubActor,
       modelHooks,
       modelDefaults,
+      modelCatalog,
       log: hub.log,
       clock: () => hub.clock(),
       store: hub.store,
@@ -427,7 +439,7 @@ export function executionModule(options: {
       media: new ConversationMedia({ content: () => hub.resources.content, models: () => hub.execution.llm.models(), maxChars: hub.settings.resourcesEnv.FNLOOM_READ_CHARS }),
       // the job queue backend's ports (`FNLOOM_QUEUE`), the store's own by default
       ports: jobQueue ?? hub.store.ports,
-      llm: options.llm?.(hub) ?? { stored: new JoinedProviderSource([storedProviders(hub, hubActor), systemProviders(hub)]) },
+      llm: options.llm?.(hub) ?? { stored: new JoinedProviderSource([storedProviders(hub, hubActor), systemProviders(hub)]), models: () => modelCatalog.list() },
       // several hubs on the same data: runs carry this hub's boot, and recovery takes only its own or a gone hub's
       host: hubHost,
       standby: hub.settings.updatesEnv.FNLOOM_HANDOVER === 'standby',

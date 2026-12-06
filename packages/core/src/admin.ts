@@ -74,6 +74,13 @@ export const ModelInfo = z.object({
    */
   batchOnly: z.boolean().optional(),
   batchOf: z.string().optional(),
+  /**
+   * Its provider no longer lists it, or says it is deprecated (aeye's model data, `metadata.lifecycle`): it works while
+   * the provider still serves it, but may stop. `deprecatedSince` is the day it was first missing, when known. Pickers,
+   * the models list and role settings show it, and a role or chat that uses one says so (`models-sync.ts`).
+   */
+  deprecated: z.boolean().optional(),
+  deprecatedSince: z.string().optional(),
 });
 export type ModelInfo = z.infer<typeof ModelInfo>;
 

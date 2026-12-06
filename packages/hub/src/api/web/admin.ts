@@ -52,6 +52,7 @@ export function adminPlugin(hub: HubServices, systems: ReturnType<typeof systems
         return record === undefined ? [] : models.filter((model) => model.provider === record.config.provider);
       },
       zdr: () => hub.models.zdr.view(),
+      modelsSync: () => hub.models.sync.view(),
       signInLimits: async () => ({ limits: await signInLimits(hub.store), proxy: await proxyTrust(hub.store) }),
       modelCategories: () => all(hub, 'modelCategories'),
       budgets: async () => {

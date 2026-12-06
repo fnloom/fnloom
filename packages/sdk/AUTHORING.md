@@ -20919,6 +20919,8 @@ type HubModelInfo = {
   blocked?: string | undefined;
   batchOnly?: boolean | undefined;
   batchOf?: string | undefined;
+  deprecated?: boolean | undefined;
+  deprecatedSince?: string | undefined;
   maxOutputTokens?: number | undefined;
 };
 ```

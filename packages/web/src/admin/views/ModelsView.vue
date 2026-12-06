@@ -34,6 +34,8 @@ import LoadState from '../components/LoadState.vue';
 import ModelLimitsDialog from '../components/ModelLimitsDialog.vue';
 import ModelRoleDialog from '../components/ModelRoleDialog.vue';
 import ModelTable from '../components/ModelTable.vue';
+import ModelsSyncCard from '../components/ModelsSyncCard.vue';
+import { deprecatedText } from '../../chat/logic/models.ts';
 import ModelPools from '../components/ModelPools.vue';
 import ProviderDialog from '../components/ProviderDialog.vue';
 import RuleList from '../components/RuleList.vue';
@@ -58,6 +60,18 @@ const zdrProblems = computed(() => zdr.setting.value.value?.problems ?? []);
 /** A ZDR problem's link to where its model is set. */
 const zdrLink = (fix: Readonly<Record<string, string>>) => { const { tab: to, ...rest } = fix; return links.models(ModelsTab.safeParse(to).data ?? 'roles', rest); };
 
+/** Pull the model list now: a newer one rebuilds the hub AI, so the models and roles are read again. */
+async function syncModels(): Promise<void> {
+  const result = await modelsSync.sync();
+  if (!result.ok) { toasts.error(modelsSync.syncing.problem.value); return; }
+  void models.load(true);
+  void roles.loadRoles(true);
+  if (result.value.lastError === undefined) { toasts.ok('Model list updated', `${result.value.models} models${result.value.deprecated > 0 ? `, ${result.value.deprecated} deprecated` : ''}.`); }
+}
+async function setModelsSync(enabled: boolean): Promise<void> {
+  const result = await modelsSync.save({ enabled });
+  if (result.ok) { toasts.ok(enabled ? 'The model list updates daily' : 'Daily model list updates off'); }
+}
 async function setZdr(required: boolean): Promise<void> {
   const result = await zdr.save({ required });
   if (!result.ok) { return; }
@@ -70,10 +84,15 @@ const localSearch = admin.localSearch;
 /** The confirmation before the Ollama system is added (the admin's say-so). */
 const addOllamaOpen = ref(false);
 const models = admin.models;
+const modelsSync = admin.modelsSync;
+/** The model a role resolves to now, among the hub's models. */
+function roleModel(row: ModelRoleView): ModelInfo | undefined {
+  const resolved = row.resolved !== undefined && 'model' in row.resolved ? row.resolved : undefined;
+  return resolved === undefined ? undefined : (models.models.value.value ?? []).find((m) => m.id === resolved.model && m.provider === resolved.provider);
+}
 /** A role's row: what it resolves to, and for a hearing role how its model streams. */
 function roleDetail(row: ModelRoleView): string {
-  const resolved = row.resolved !== undefined && 'model' in row.resolved ? row.resolved : undefined;
-  const model = resolved === undefined ? undefined : (models.models.value.value ?? []).find((m) => m.id === resolved.model && m.provider === resolved.provider);
+  const model = roleModel(row);
   const streaming = streamingText(row.role, model);
   return streaming === undefined ? resolvedText(row) : `${resolvedText(row)} · ${streaming}`;
 }
@@ -139,8 +158,8 @@ const now = ref(Date.now());
 
 onMounted(() => { void models.load(ready.value); void zdr.load(zdr.setting.value.value !== undefined); });
 watch(tab, (current) => {
-  if (current === 'roles') { void roles.loadRoles(roles.roles.value.value !== undefined); void suggestions.load(suggestions.decision.value.value !== undefined); void suggestions.loadSearch(suggestions.search.value.value !== undefined); void classifier.load(classifier.setting.value.value !== undefined); void images.load(images.setting.value.value !== undefined); void embedder.load(embedder.setting.value.value !== undefined); }
-  if (current === 'models') { void roles.loadRoles(roles.roles.value.value !== undefined); }
+  if (current === 'roles') { void models.load(true); void roles.loadRoles(roles.roles.value.value !== undefined); void suggestions.load(suggestions.decision.value.value !== undefined); void suggestions.loadSearch(suggestions.search.value.value !== undefined); void classifier.load(classifier.setting.value.value !== undefined); void images.load(images.setting.value.value !== undefined); void embedder.load(embedder.setting.value.value !== undefined); }
+  if (current === 'models') { now.value = Date.now(); void roles.loadRoles(roles.roles.value.value !== undefined); void modelsSync.load(modelsSync.view.value.value !== undefined); }
   if (current === 'limits') { void roles.loadLimits(roles.limits.value.value !== undefined); }
   clearInterval(poolsTimer);
   poolsTimer = undefined;
@@ -321,6 +340,10 @@ async function confirmRemove(): Promise<void> {
         </UiBanner>
       </section>
 
+      <ModelsSyncCard
+        v-if="tab === 'models' && modelsSync.view.value.value" :view="modelsSync.view.value.value" :now="now" :busy="modelsSync.syncing.busy.value"
+        :saving="modelsSync.saving.busy.value" @sync="syncModels" @enabled="setModelsSync"
+      />
       <ModelTable v-if="tab === 'models'" v-model:query="modelQuery" :models="models.models.value.value ?? []" :provider-name="providerName" :roles="modelRoles" />
 
       <template v-if="tab === 'categories'">
@@ -347,6 +370,7 @@ async function confirmRemove(): Promise<void> {
             <template #badges>
               <UiBadge :tone="row.from === 'setting' ? 'accent' : 'neutral'">{{ ROLE_FROM_WORDS[row.from] }}</UiBadge>
               <UiBadge v-if="row.from !== 'none'" :tone="roleWorks(row) ? 'ok' : 'warn'">{{ roleWorks(row) ? 'Works' : 'Needs attention' }}</UiBadge>
+              <UiBadge v-if="deprecatedText(roleModel(row))" tone="warn" data-testid="role-deprecated" :title="deprecatedText(roleModel(row))">Deprecated model</UiBadge>
               <UiBadge v-if="row.fallback" data-testid="role-fallback">Uses the {{ ROLE_WORDS[row.fallback.role].label }} model</UiBadge>
               <UiBadge v-if="row.choice?.role === 'dictate'">{{ row.choice.engine.engine === 'browser' ? 'In the browser' : 'By a model' }}</UiBadge>
               <UiBadge v-if="roleLanguage(row)">{{ roleLanguage(row) }}</UiBadge>
