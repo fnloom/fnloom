@@ -19,7 +19,7 @@ function adminOnlyEndpoints(): string[] {
 const READS = [
   'actorSettings', 'actors', 'autoClassifier', 'autoPairs', 'budgets', 'checkCompatibility', 'embedder', 'exportSystemData', 'fnMetrics', 'fnMetricsDays', 'fns',
   'hubLicense', 'hubLicenseReleases', 'hubWork', 'imageEmbedding', 'indexStatus', 'injections', 'instances', 'llmCalls', 'marketplaceReview', 'marketplaceSearch', 'mcp', 'mcpSessions', 'mcps', 'modelCall', 'modelCalls', 'modelCategories', 'modelPools',
-  'modelRoles', 'models', 'newContextStatus', 'pairing', 'pairings', 'policies', 'previewMcp', 'previewPrompt', 'previewSuggestions', 'priorityRules',
+  'modelRoles', 'models', 'modelsSync', 'newContextStatus', 'pairing', 'pairings', 'policies', 'previewMcp', 'previewPrompt', 'previewSuggestions', 'priorityRules',
   'providers', 'refusals', 'resolveLimits', 'resources', 'runs', 'searchDecisions', 'signInApps', 'signInLimits', 'suggestDecision', 'system', 'systemFns',
   'systemLogs', 'systemParts', 'systemReview', 'systemStore', 'systemStoreBackups', 'systemStoreMoveState', 'systems', 'updates', 'workers', 'zdr',
 ].sort();

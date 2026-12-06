@@ -16,6 +16,7 @@ import {
   type LiveTranscriptionRequest, type ModelInfo, type Providers, type SpeechRequest, type TranscriptionRequest,
 } from '@aeye/ai';
 import { models as knownModels } from '@aeye/models';
+import { deprecatedSince, isDeprecated } from '../models/sync.ts';
 import { ActorId, compact, ModelProvider, zdrBlocked, type CacheSupport, type LlmInteractionId, type ReservationId, type Usd } from '@fnloom/core';
 import { limiter, type Limiter } from '@ayepi/rate';
 import type { ModelCallLog, OpenModelCall } from '../metrics/index.ts';
@@ -418,6 +419,16 @@ export function pricedImageUsage(model: Pick<ModelInfo, 'pricing'>, usage: Usage
   return output.some((entry, index) => entry !== outputs[index]) ? { ...usage, image: { ...usage.image, output } } : usage;
 }
 
+/**
+ * A model aeye's data marks deprecated (its provider no longer lists it, or says so; `models/sync.ts`), with the day it
+ * was first missing when known.
+ */
+export function deprecationOf(model: Pick<ModelInfo, 'metadata'>): Pick<ModelView, 'deprecated' | 'deprecatedSince'> {
+  if (!isDeprecated(model)) return {};
+  const since = deprecatedSince(model);
+  return { deprecated: true, ...(since === undefined ? {} : { deprecatedSince: since }) };
+}
+
 /** Make the hub's aeye `AI` with its hooks installed. */
 export function createHubAi(input: HubAiInput) {
   const { hooks, log, pools, cold } = input;
@@ -787,6 +798,7 @@ export class AeyeLlm implements RefreshableEngine {
         ...(embeddingOf(model) === undefined ? {} : { embedding: embeddingOf(model) }),
         ...(model.capabilities.has('hearing') ? { transcription: transcriptionStreaming(model) } : {}),
         ...zdrOf(this.#ai.registry.zdrRefusalFor(model, true), required),
+        ...deprecationOf(model),
       }];
     });
   }

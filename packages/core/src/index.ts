@@ -117,6 +117,7 @@ export * from './image-embeddings.ts';
 export * from './embedders.ts';
 export * from './model-pools.ts';
 export * from './zdr.ts';
+export * from './models-sync.ts';
 export * from './workers.ts';
 export * from './auto-pair.ts';
 export * from './web.ts';

@@ -3,7 +3,7 @@
  * and a schema change breaks the fixtures), fake admin callers answering from in-memory lists, live channels a test
  * pushes into, and the admin store built on them. The mock hub's admin data is made from the same builders.
  */
-import { ActorId, DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, SignInLimits, type SignInAppView } from '@fnloom/core';
+import { ActorId, DEFAULT_PROXY_TRUST, DEFAULT_SIGN_IN_LIMITS, ProxyTrust, SignInLimits, type ModelsSyncView, type SignInAppView } from '@fnloom/core';
 import {
   Actor, ActorSetting, AutoClassifier, FnRecord, ImportReport, ModelCategory, PairingRequest, Policy, PriorityRule, ResourceRecord, SystemView,
   InjectionView, InstanceName, QualifiedName, SystemName, type LlmInteraction, type SystemCounts, type UserEvent,
@@ -208,6 +208,9 @@ export function workersView(over: Partial<WorkersView> = {}): WorkersView {
   };
 }
 
+/** The daily model list as a hub that never pulled one shows it. */
+const syncView: ModelsSyncView = { enabled: true, envOff: false, source: 'https://fnloom.com/api/models/v1', using: 'installed', models: 3, deprecated: 0, stale: true, syncing: false };
+
 export function fakeAdminApi() {
   return {
     systems: fakeCaller<'systems'>(() => Promise.resolve([systemView(), systemView({ name: 'notes', status: 'needs-config', needsConfig: true, config: undefined })])),
@@ -277,6 +280,9 @@ export function fakeAdminApi() {
     setAutoClassifier: fakeCaller<'setAutoClassifier'>((value) => Promise.resolve({ value: AutoClassifier.parse(value) })),
     zdr: fakeCaller<'zdr'>(() => Promise.resolve({ value: { required: false }, problems: [] })),
     setZdr: fakeCaller<'setZdr'>((value) => Promise.resolve({ value, problems: [] })),
+    modelsSync: fakeCaller<'modelsSync'>(() => Promise.resolve(syncView)),
+    setModelsSync: fakeCaller<'setModelsSync'>((value) => Promise.resolve({ ...syncView, enabled: value.enabled })),
+    updateModels: fakeCaller<'updateModels'>(() => Promise.resolve({ ...syncView, lastSuccessAt: T0 })),
     workers: fakeCaller<'workers'>(() => Promise.resolve(workersView())),
     setWorkers: fakeCaller<'setWorkers'>((value) => Promise.resolve(workersView({ value }))),
     pauseWorkerPool: fakeCaller<'pauseWorkerPool'>(({ pool, paused }) => Promise.resolve(workersView({

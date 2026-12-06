@@ -5,12 +5,12 @@
  * choice. Each row shows the model's provider, price, context size and abilities. Picking emits; the chat saves it.
  * The admin's model role editor uses it too, over the models able to do the role and without the agent's-choice row.
  * A model that keeps no data at its provider says so (ZDR); while the hub requires zero data retention, a model that
- * can't is shown disabled with why (`blocked`), never picked.
+ * can't is shown disabled with why (`blocked`), never picked. A model its provider no longer lists has a Deprecated chip.
  */
 import { computed, ref } from 'vue';
 import { UiBadge, UiIcon, UiInput, UiSegmented, type SegmentOption } from '../../ui/index.ts';
 import {
-  abilities, contextText, FILTER_LOOK, findModels, MODEL_FILTERS, MODEL_SORTS, priceText, SORT_LOOK, isFree, type ChatModel, type ModelFilter, type ModelSort,
+  abilities, contextText, deprecatedText, FILTER_LOOK, findModels, MODEL_FILTERS, MODEL_SORTS, priceText, SORT_LOOK, isFree, type ChatModel, type ModelFilter, type ModelSort,
 } from '../logic/models.ts';
 import type { ModelPick } from '../logic/session.ts';
 
@@ -80,7 +80,8 @@ const pickOf = (model: ChatModel): ModelPick => `model:${model.id}`;
               <span :class="{ free: isFree(model) }">{{ priceText(model) }}</span>
               <span v-if="contextText(model) !== ''"> · {{ contextText(model) }}</span>
             </span>
-            <span v-if="abilities(model).length > 0 || model.zdr === true" class="badges">
+            <span v-if="abilities(model).length > 0 || model.zdr === true || model.deprecated === true" class="badges">
+              <UiBadge v-if="model.deprecated === true" tone="warn" data-testid="model-deprecated" :title="deprecatedText(model)">Deprecated</UiBadge>
               <UiBadge v-for="ability in abilities(model)" :key="ability">{{ ability }}</UiBadge>
               <UiBadge v-if="model.zdr === true" tone="ok" data-testid="model-zdr">ZDR</UiBadge>
             </span>

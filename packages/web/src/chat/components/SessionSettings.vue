@@ -11,9 +11,10 @@ import {
   PRIORITIES, type ChatCapabilities, type ChatModeConfig, type CompactionSettings, type CompactionsView, type ContextorConfig, type NotifyChoice, type Priority, type QualifiedName, type SelectionReport, type Session, type SystemName,
 } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
-import { UiBadge, UiButton, UiSegmented, UiSelect, UiSwitch, UiTextarea, type SegmentOption, type SelectOption } from '../../ui/index.ts';
+import { UiBadge, UiBanner, UiButton, UiSegmented, UiSelect, UiSwitch, UiTextarea, type SegmentOption, type SelectOption } from '../../ui/index.ts';
 import { humanize } from '../logic/labels.ts';
 import { agentOptions, modelLabel } from '../logic/session.ts';
+import { chosenModel, deprecatedText } from '../logic/models.ts';
 import { CONTEXTOR_CHOICES, contextorFrom, defaultContextor, defaultMode, MODE_CHOICES, modeFrom } from '../logic/modes.ts';
 import ChatModeSettings from './ChatModeSettings.vue';
 import SelectionPreview from './SelectionPreview.vue';
@@ -75,6 +76,8 @@ function savePrompt(): void { emit('instructions', prompt.value.trim() === '' ? 
 const agentChoices = computed<SelectOption<QualifiedName>[]>(() => agentOptions(props.agents, props.session.agent).map((a) => ({ value: a.fn, label: a.name })));
 const agentAbout = computed(() => agentOptions(props.agents, props.session.agent)[0]?.description ?? '');
 const model = computed(() => modelLabel(props.session.model, props.models));
+/** The warning when this chat's model is deprecated (its provider no longer lists it). */
+const deprecated = computed(() => { const choice = props.session.model; return choice !== undefined && 'model' in choice ? deprecatedText(chosenModel(choice, props.models)) : undefined; });
 
 const PRIORITY: readonly SegmentOption<Priority>[] = PRIORITIES.map((p) => ({ value: p, label: humanize(p) }));
 
@@ -105,6 +108,7 @@ function toggle(name: SystemName, on: boolean): void {
         <UiButton size="sm" icon="cpu" data-testid="change-model" @click="emit('pickModel')">Change</UiButton>
       </div>
       <p class="dim">The agent answers with this model here. Budgets and an admin's rules still apply.</p>
+      <UiBanner v-if="deprecated" tone="warn" data-testid="session-model-deprecated">{{ deprecated }}</UiBanner>
     </section>
     <section class="section" data-testid="session-prompt">
       <h3 class="heading">Chat mode</h3>

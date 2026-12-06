@@ -20,6 +20,8 @@ const props = withDefaults(defineProps<{
   fnMode: ChatFnMode;
   /** The model the agent answers with, in words. */
   model?: string;
+  /** Why the model needs a look (it is deprecated): the chip turns to a warning with this as its tooltip. */
+  modelWarning?: string | undefined;
   systems: { readonly total: number; readonly offline: number };
   background: number;
   spent: number;
@@ -27,7 +29,7 @@ const props = withDefaults(defineProps<{
   compact: boolean;
   /** The person owns the chat, so its settings are theirs to change. */
   owner?: boolean;
-}>(), { agents: () => [], model: '', meter: undefined, owner: true });
+}>(), { agents: () => [], model: '', modelWarning: undefined, meter: undefined, owner: true });
 
 const emit = defineEmits<{ settings: []; model: []; background: []; agent: [fn: QualifiedName]; fnMode: [mode: ChatFnMode]; compare: [] }>();
 
@@ -77,8 +79,11 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
           </button>
         </template>
       </UiMenu>
-      <button v-if="model !== '' && !compact" type="button" class="item model" :title="`Answers with ${model}`" data-testid="model-chip" @click="emit('model')">
-        <UiIcon name="cpu" :size="14" />
+      <button
+        v-if="model !== '' && (!compact || modelWarning !== undefined)" type="button" class="item model" :class="{ warn: modelWarning !== undefined }"
+        :title="modelWarning ?? `Answers with ${model}`" data-testid="model-chip" :data-deprecated="modelWarning !== undefined || undefined" @click="emit('model')"
+      >
+        <UiIcon :name="modelWarning === undefined ? 'cpu' : 'warning'" :size="14" />
         <span class="text">{{ model }}</span>
       </button>
       <button type="button" class="item" :class="{ warn: systems.offline > 0 }" :title="`${systems.total} systems, ${systems.offline} offline`" @click="emit('settings')">

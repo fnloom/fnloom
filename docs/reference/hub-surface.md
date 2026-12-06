@@ -686,7 +686,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-343 endpoints and 3 event channels; 140 endpoints are for admins only, and 132 are also hub fns.
+346 endpoints and 3 event channels; 143 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -820,6 +820,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `setSignInLimits` | POST | signed in, admin | `SignInLimits` | `SignInLimits` | `hub/set_sign_in_limits` | How many password sign-ins the hub takes, per email and per address. |
 | `setProxyTrust` | POST | signed in, admin | `ProxyTrust` | `ProxyTrust` | `hub/set_proxy_trust` | How many proxies in front of the hub say where requests come from (0: none, the socket's address counts). |
 | `setZdr` | POST | signed in, admin | `ZdrSetting` | `ZdrView` |  | Require zero data retention on every model call, or stop requiring it; the hub AI is rebuilt with it. |
+| `setModelsSync` | POST | signed in, admin | `ModelsSyncSetting` | `ModelsSyncView` |  | Turn the daily pull of the model list on or off (`models-sync.ts`). |
+| `updateModels` | POST | signed in, admin | `{}` | `ModelsSyncView` |  | Pull the model list from fnloom.com now; the view says how it went. |
 
 ### `admin`
 
@@ -830,6 +832,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `systemLogs` | POST | signed in, admin | `{ system: SystemName, limit?: number }` | `OutputLine[]` | `hub/system_logs` | The end of a system's output, oldest first; new lines arrive on `systemLog`. |
 | `models` | POST | signed in, admin | `{ provider?: ProviderId }` | `ModelInfo[]` |  | Every model the hub can use, or only those of one configured provider. |
 | `zdr` | POST | signed in, admin | `{}` | `ZdrView` |  | Whether zero data retention is required, and the models in use that can't keep it. |
+| `modelsSync` | POST | signed in, admin | `{}` | `ModelsSyncView` |  | The daily pull of the model list: when it last worked, whether fnloom.com could be reached, when it runs next. |
 | `signInLimits` | POST | signed in, admin | `{}` | `{ limits: SignInLimits, proxy: ProxyTrust }` |  | How many password sign-ins the hub takes, and how many proxies in front of it say where requests come from. |
 | `modelCategories` | POST | signed in, admin | `{}` | `ModelCategory[]` |  | Every model category: a named, ordered list of models. |
 | `budgets` | POST | signed in, admin | `{}` | `BudgetView[]` | `hub/budgets_list` | Every budget rule with what it has spent so far. |

@@ -2,13 +2,13 @@
 /**
  * The models the providers offer, narrowed as the person types: name and id, what it can do, which provider, how much
  * it can read at once, and its price per million tokens in and out, with the hub roles it fills now (what systems'
- * `ctx.ai()` is told beside it). The columns are one grid, so they line up from row to row; a number the provider
+ * `ctx.ai()` is told beside it), and a Deprecated chip on a model its provider no longer lists. The columns are one grid, so they line up from row to row; a number the provider
  * doesn't give shows a dash. A model one provider lists twice shows once.
  */
 import type { ModelInfo, ModelRole } from '@fnloom/core';
 import { computed } from 'vue';
 import { formatCost } from '../../chat/logic/format.ts';
-import { contextSize, findModels, isFree } from '../../chat/logic/models.ts';
+import { contextSize, deprecatedText, findModels, isFree } from '../../chat/logic/models.ts';
 import { UiBadge, UiEmpty, UiInput } from '../../ui/index.ts';
 import { modelKey, ROLE_WORDS } from '../logic/roles.ts';
 
@@ -41,6 +41,7 @@ const price = (model: ModelInfo): string => {
           <code class="id">{{ model.id }}</code>
         </div>
         <div class="chips">
+          <UiBadge v-if="model.deprecated" tone="warn" data-testid="model-deprecated" :title="deprecatedText(model)">Deprecated</UiBadge>
           <UiBadge v-for="role in rolesOf(model)" :key="role" tone="accent" data-testid="model-role" :title="ROLE_WORDS[role].about">{{ ROLE_WORDS[role].label }} role</UiBadge>
           <UiBadge v-for="capability in model.capabilities" :key="capability">{{ capability }}</UiBadge>
         </div>

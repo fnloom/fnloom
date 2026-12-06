@@ -159,8 +159,9 @@ function testDataFolder(): string {
 export function testSettings(): HubSettings {
   const settings = parseHubSettings();
   const data = testDataFolder();
-  // systems in tests go live as they pair, and what they do past their grants is only logged, unless a test says so
-  return { ...settings, hubEnv: { ...settings.hubEnv, FNLOOM_DATA: data }, authEnv: { ...settings.authEnv, FNLOOM_PASSWORD_COST: 10 }, reviewEnv: { ...settings.reviewEnv, FNLOOM_REVIEW_SYSTEMS: false, FNLOOM_GRANTS: 'log' } };
+  // systems in tests go live as they pair, and what they do past their grants is only logged, unless a test says so;
+  // test hubs never pull the daily model list from fnloom.com
+  return { ...settings, modelEnv: { ...settings.modelEnv, FNLOOM_MODELS_SYNC: 'off' }, hubEnv: { ...settings.hubEnv, FNLOOM_DATA: data }, authEnv: { ...settings.authEnv, FNLOOM_PASSWORD_COST: 10 }, reviewEnv: { ...settings.reviewEnv, FNLOOM_REVIEW_SYSTEMS: false, FNLOOM_GRANTS: 'log' } };
 }
 
 /** Every hub service: real base and api services, fakes for the other modules. */
@@ -252,7 +253,7 @@ export function fakeServices(fakes: Fakes = {}): Pick<HubServices, ModuleKey> {
       // every /link upgrade is taken
       gate: { admit: () => Promise.resolve(true), bind: () => undefined, helloed: () => undefined, linked: () => undefined, ...fakes.link?.gate },
     }),
-    execution: group('execution', keysOf<HubServices['execution']>({ runs: true, agents: true, llm: true, limits: true, ledger: true, policies: true, handlers: true, providers: true, compaction: true, intake: true, handover: true, pools: true }), {
+    execution: group('execution', keysOf<HubServices['execution']>({ runs: true, agents: true, llm: true, limits: true, ledger: true, policies: true, handlers: true, providers: true, compaction: true, intake: true, handover: true, pools: true, modelCatalog: true }), {
       // a stopping hub holds its queues first: the fake takes no work anyway
       intake: { hold: () => undefined, resume: () => undefined, held: () => false, activate: () => Promise.resolve() },
       ...fakes.execution,
@@ -265,7 +266,7 @@ export function fakeServices(fakes: Fakes = {}): Pick<HubServices, ModuleKey> {
     resources: group('resources', keysOf<HubServices['resources']>({ library: true, forms: true, reader: true, content: true, context: true, questions: true, images: true, owners: true, sweep: true, folders: true, insight: true, sources: true }), fakes.resources),
     mcp: group('mcp', keysOf<HubServices['mcp']>({ registry: true, scopes: true, endpoints: true, tokens: true }), fakes.mcp),
     metrics: group('metrics', keysOf<HubServices['metrics']>({ calls: true, fns: true }), fakes.metrics),
-    models: group('models', keysOf<HubServices['models']>({ roles: true, gateway: true, decider: true, zdr: true }), fakes.models),
+    models: group('models', keysOf<HubServices['models']>({ roles: true, gateway: true, decider: true, zdr: true, sync: true }), fakes.models),
     access: fake<HubServices['access']>('access', { scope: (actor) => Promise.resolve(openScope(actor)), ...fakes.access }),
     connections: fake<HubServices['connections']>('connections', fakes.connections),
     fns: group('fns', keysOf<HubServices['fns']>({ search: true, decisions: true, examples: true, facts: true, gate: true, classifier: true, clientLogs: true }), fakes.fns),

@@ -25,5 +25,7 @@ export function settingsPlugin(hub: HubServices, systems: ReturnType<typeof syst
       setSignInLimits: ({ data, user }) => ops.set_sign_in_limits(data, user.id),
       setProxyTrust: ({ data, user }) => ops.set_proxy_trust(data, user.id),
       setZdr: ({ data, user }) => hub.models.zdr.set(data, user.id),
+      setModelsSync: ({ data, user }) => hub.models.sync.set(data, user.id),
+      updateModels: ({ user }) => hub.models.sync.syncNow(user.id),
     }));
 }

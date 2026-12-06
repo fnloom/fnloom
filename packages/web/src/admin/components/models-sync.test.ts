@@ -1,0 +1,87 @@
+import type { ModelInfo, ModelsSyncView } from '@fnloom/core';
+import { mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it } from 'vitest';
+import ComposerMeta from '../../chat/components/ComposerMeta.vue';
+import ModelPicker from '../../chat/components/ModelPicker.vue';
+import { chosenModel, deprecatedText } from '../../chat/logic/models.ts';
+import { modelsSyncWords } from '../logic/models-sync.ts';
+import ModelsSyncCard from './ModelsSyncCard.vue';
+import ModelTable from './ModelTable.vue';
+
+afterEach(() => { document.body.innerHTML = ''; });
+
+const NOW = Date.parse('2026-12-06T15:00:00Z');
+const HOUR = 60 * 60 * 1000;
+const view = (over: Partial<ModelsSyncView> = {}): ModelsSyncView => ({
+  enabled: true, envOff: false, source: 'https://fnloom.com/api/models/v1', using: 'pulled', models: 1300, deprecated: 40, stale: false, syncing: false,
+  lastSuccessAt: NOW - 3 * HOUR, lastAttemptAt: NOW - 3 * HOUR, generatedAt: '2026-12-06T05:00:00.000Z', nextAt: NOW + 15 * HOUR, ...over,
+});
+const OLD: ModelInfo = { id: 'openai/gpt-4', provider: 'openrouter', name: 'GPT-4', capabilities: ['chat'], deprecated: true, deprecatedSince: '2026-12-01' };
+const NEW: ModelInfo = { id: 'openai/gpt-6', provider: 'openrouter', name: 'GPT-6', capabilities: ['chat'] };
+
+describe('the daily model list in words', () => {
+  it('says when the list was last updated, and asks for nothing when it is fresh', () => {
+    const words = modelsSyncWords(view(), NOW);
+    expect(words.updated).toBe('Model list updated 3h ago from fnloom.com (1300 models, 40 deprecated).');
+    expect(words.warning).toBeUndefined();
+    expect(words.urge).toBe(false);
+  });
+
+  it('warns when fnloom.com couldn\'t be reached, and urges a sync once the list is a day old', () => {
+    const words = modelsSyncWords(view({ lastError: 'Couldn\'t reach fnloom.com: timeout', stale: true, lastSuccessAt: NOW - 30 * HOUR }), NOW);
+    expect(words.warning).toBe('Couldn’t update the model list: Couldn\'t reach fnloom.com: timeout. The hub keeps using the list it has.');
+    expect(words.urge).toBe(true);
+    expect(words.updated).toMatch(/updated yesterday/);
+    expect(modelsSyncWords(view({ stale: true }), NOW).urge).toBe(true);
+  });
+
+  it('says when the installed list is in use, and when the daily update is off', () => {
+    expect(modelsSyncWords(view({ using: 'installed', lastSuccessAt: undefined, deprecated: 0 }), NOW).updated).toBe('Using the model list installed with fnloom (1300 models); it hasn’t been updated from fnloom.com yet.');
+    expect(modelsSyncWords(view({ enabled: false, nextAt: undefined }), NOW).schedule).toMatch(/^Off:/);
+    expect(modelsSyncWords(view({ enabled: false, envOff: true }), NOW).schedule).toMatch(/FNLOOM_MODELS_SYNC=off/);
+  });
+});
+
+describe('ModelsSyncCard', () => {
+  it('shows the warning, makes Sync now the main action, and switches the daily update', async () => {
+    const card = mount(ModelsSyncCard, { props: { view: view({ lastError: 'fnloom.com answered 503', stale: true }), now: NOW } });
+    expect(card.get('[data-testid=models-sync-warning]').text()).toContain('fnloom.com answered 503');
+    await card.get('[data-testid=models-sync-now]').trigger('click');
+    expect(card.emitted('sync')).toHaveLength(1);
+    await card.get('[data-testid=models-sync-switch] [role=switch]').trigger('click');
+    expect(card.emitted('enabled')?.[0]).toEqual([false]);
+  });
+
+  it('can\'t be switched on when the env turned it off', () => {
+    const card = mount(ModelsSyncCard, { props: { view: view({ enabled: false, envOff: true }), now: NOW } });
+    expect(card.get('[data-testid=models-sync-switch] [role=switch]').attributes('disabled')).toBeDefined();
+    expect(card.find('[data-testid=models-sync-warning]').exists()).toBe(false);
+  });
+});
+
+describe('the deprecated chip', () => {
+  it('reads why a model is deprecated', () => {
+    expect(deprecatedText(OLD)).toBe('Deprecated: its provider no longer lists it since 2026-12-01. It may stop working; pick another model.');
+    expect(deprecatedText(NEW)).toBeUndefined();
+    expect(chosenModel({ model: 'openai/gpt-4' }, [NEW, OLD])).toBe(OLD);
+  });
+
+  it('shows in Admin › Models and in the model picker', () => {
+    const table = mount(ModelTable, { props: { models: [OLD, NEW], providerName: () => 'OpenRouter' } });
+    expect(table.findAll('[data-testid=model-deprecated]')).toHaveLength(1);
+    const picker = mount(ModelPicker, { props: { models: [OLD, NEW], current: 'default' } });
+    const chip = picker.get('[data-testid=model-deprecated]');
+    expect(chip.text()).toBe('Deprecated');
+    expect(chip.attributes('title')).toContain('no longer lists it');
+  });
+
+  it('turns the chat\'s model chip into a warning', () => {
+    const systems = { total: 1, offline: 0 };
+    const meta = mount(ComposerMeta, { props: { agent: 'Chat', fnMode: 'read', model: 'GPT-4', modelWarning: deprecatedText(OLD), systems, background: 0, spent: 0, compact: false } });
+    const chip = meta.get('[data-testid=model-chip]');
+    expect(chip.classes()).toContain('warn');
+    expect(chip.attributes('title')).toContain('Deprecated');
+    const fine = mount(ComposerMeta, { props: { agent: 'Chat', fnMode: 'read', model: 'GPT-6', systems, background: 0, spent: 0, compact: false } });
+    expect(fine.get('[data-testid=model-chip]').classes()).not.toContain('warn');
+  });
+});

@@ -27,6 +27,7 @@ import type { AgentLoop, Ledger, LimitResolver, LlmGateway, PolicyEngine, Provid
 import type { HubCompactor } from '../execution/compaction.ts';
 import type { ExecutionHandover, Intake, RunHosts } from '../execution/ports.ts';
 import type { ModelPoolService } from '../models/pools.ts';
+import type { ModelCatalog } from '../models/sync.ts';
 import type { Embedders, Indexer, Search, Suggester } from '../index/index.ts';
 import type { ImageEmbeddingSettings } from '../index/image-setting.ts';
 import type { EmbedderSettings } from '../index/embedder-setting.ts';
@@ -108,6 +109,8 @@ export interface HubServices {
     readonly handover?: ExecutionHandover;
     /** The model pools (instances of one model sharing its calls) and the model-call queue's depth per model. */
     readonly pools: ModelPoolService;
+    /** The model data the hub AI is built with: the installed list with the daily-pulled one over it (`models/sync.ts`). */
+    readonly modelCatalog: ModelCatalog;
   };
   readonly chat: {
     readonly sessions: SessionService; readonly turns: TurnService; readonly reply: ReplyRule; readonly enrich: MessageEnricher;
