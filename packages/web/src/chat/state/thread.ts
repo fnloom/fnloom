@@ -268,6 +268,16 @@ export class ThreadStore {
   readonly undone = computed(() => undoneTurns(this.messages.value));
   /** The latest turn that still stands, for Undo. */
   readonly lastTurn = computed(() => [...this.messages.value].reverse().find((m) => m.role !== 'note' && !this.undone.value.has(m.turn))?.turn);
+  /**
+   * Whether chat suggestions heard live still follow the chat: a clear always does; new ones only when they follow the
+   * newest turn shown, and nothing is being sent (a late event for an earlier turn is ignored).
+   */
+  #followsNewest(event: { texts: readonly string[]; turn?: TurnId | undefined }): boolean {
+    if (event.texts.length === 0) { return true; }
+    if (this.sending.value || (this.awaiting.value !== undefined && this.awaiting.value !== event.turn)) { return false; }
+    const newest = this.lastTurn.value;
+    return newest === undefined || newest === event.turn;
+  }
   /** Whether the last turn may be undone. */
   readonly canUndo = computed(() => this.controls.value?.undoLastTurn ?? (this.lastTurn.value !== undefined && !this.running.value));
   /** Whether the last turn can carry on where its agent stopped (its step limit, or a cancel): the hub's controls say. */
@@ -479,7 +489,7 @@ export class ThreadStore {
   }
 
   /** Send a message. A second send while one is in flight is refused, so a double tap sends once. */
-  async send(outgoing: Outgoing): Promise<boolean> {
+  async send(outgoing: Outgoing, failed = "Couldn't send that. Your message is back in the box."): Promise<boolean> {
     if (this.sending.value || outgoing.parts.length === 0) { return false; }
     this.sending.value = true;
     this.pending.value = { parts: outgoing.parts, at: this.#deps.clock() };
@@ -496,7 +506,7 @@ export class ThreadStore {
       this.reportPresence({ typing: false });
       return true;
     } catch (error) {
-      this.problem.value = problemText(error, "Couldn't send that. Your message is back in the box.");
+      this.problem.value = problemText(error, failed);
       return false;
     } finally {
       this.sending.value = false;
@@ -998,7 +1008,7 @@ export class ThreadStore {
       // an A/B compare follows itself (`CompareStore`); its user message says it is compared, and a chosen answer comes as messages
       case 'compare': return;
       case 'compaction': this.#onCompaction(event.compaction); return;
-      case 'chat-suggestions': this.chatSuggestions.value = event.texts; return;
+      case 'chat-suggestions': if (this.#followsNewest(event)) { this.chatSuggestions.value = event.texts; } return;
       case 'state': this.#applyState(event.system, event.fields); return;
       case 'session': {
         const current = this.session.value;
