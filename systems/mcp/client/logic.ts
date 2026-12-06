@@ -18,7 +18,7 @@ import {
 export const MCP = SystemName.parse(MCP_SYSTEM);
 
 /** One server's tabs. */
-export const ServerTab = z.enum(['overview', 'tools', 'prompts', 'settings']);
+export const ServerTab = z.enum(['overview', 'tools', 'prompts', 'messages', 'settings']);
 export type ServerTab = z.infer<typeof ServerTab>;
 
 /** Where the page's URL points: the list, or one server on a tab. */

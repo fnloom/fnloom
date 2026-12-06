@@ -18,6 +18,7 @@ import { NEW_CONTEXT_STATUS_OPTION, NewContextStatus } from './context-questions
 import { ZDR_OPTION, ZdrSetting } from './zdr.ts';
 import { WORKER_REMOTES_OPTION, WORKERS_OPTION, WorkerRemotes, WorkersSetting } from './workers.ts';
 import { COMPACTION_OPTION, CompactionSettings } from './records/compaction.ts';
+import { ACTION_MESSAGES_OPTION, ActionMessagesSettings } from './action-messages.ts';
 import { ActorId, ModelCallId, QualifiedName, Timestamp } from './primitives.ts';
 
 /** Who chose: the score threshold (no model picks), the decision model (or an LLM), or the graph contextor's selection. */
@@ -249,6 +250,8 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(WORKER_REMOTES_OPTION), value: WorkerRemotes, setBy: ActorId, updatedAt: Timestamp }),
   /** The admin's chat compaction defaults (`records/compaction.ts`); a person's and a chat's own win over them. */
   z.object({ key: z.literal(COMPACTION_OPTION), value: CompactionSettings, setBy: ActorId, updatedAt: Timestamp }),
+  /** Whether a model writes the status words of actions that don't come from fns, such as MCP tools (`action-messages.ts`). */
+  z.object({ key: z.literal(ACTION_MESSAGES_OPTION), value: ActionMessagesSettings, setBy: ActorId, updatedAt: Timestamp }),
   /** The admins' own OAuth apps by provider (`connect-providers.ts`); a provider with one never goes through fnloom Connect. */
   z.object({ key: z.literal(SIGN_IN_APPS_OPTION), value: SignInApps, setBy: ActorId, updatedAt: Timestamp }),
 ]);

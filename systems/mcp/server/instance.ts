@@ -393,14 +393,15 @@ export class McpInstance {
 
   async #mirrorOnce(link: ServerLink): Promise<void> {
     const config = this.#config;
-    const { tools, prompts, resources } = await link.use(async (client) => {
+    const { tools, prompts, resources, about } = await link.use(async (client) => {
       const offers = client.server.capabilities;
+      const about = { name: client.server.serverInfo.name, version: client.server.serverInfo.version, instructions: client.server.instructions };
       const listedTools: McpTool[] = offers.tools === undefined ? [] : await client.listTools();
       const listedPrompts = offers.prompts === undefined || !config.prompts ? [] : await this.#prompts(client);
       const listedResources = offers.resources === undefined || !config.resources ? 0 : (await client.listResources()).length;
-      return { tools: listedTools, prompts: listedPrompts, resources: listedResources };
+      return { tools: listedTools, prompts: listedPrompts, resources: listedResources, about };
     });
-    const mirrored = mirrorTools(this.instance, config, tools);
+    const mirrored = mirrorTools(this.instance, config, tools, about);
     const fns = this.#sentFns.changed(mirrored.fns);
     const context = this.#sentPrompts.changed(prompts);
     const roots = !this.#mirrored && resources > 0;

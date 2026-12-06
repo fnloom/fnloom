@@ -303,7 +303,7 @@ type RunRequest = {
         grants?: {
           hub: ("search" | "embed" | "fns" | "settings" | "state" | "resources" | "approvals" | "connections" | "decide" | "data" | "runs" | "ai" | "vault")[];
           models?: {
-            roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest")[] | undefined;
+            roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
             models?: string[] | undefined;
             perRun?: number | undefined;
             perDay?: number | undefined;

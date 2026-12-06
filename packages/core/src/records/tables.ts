@@ -39,6 +39,7 @@ import { ContextReceipt, ContextSpendDay, ModelCallShare } from '../context-cost
 import { ContextTrace } from '../context-trace.ts';
 import { ContextFeedbackItem, ContextFeedbackRecord, ContextTestRecord, ContextUsageDay } from '../context-insight.ts';
 import { ContextSourceRecord, SourceAuditRecord, SourceFileRecord, SourceSyncRecord } from '../context-sources.ts';
+import { ActionTemplatesRecord } from '../action-messages.ts';
 
 /** A stored section: a resource's section at one version, with the hash of its text. */
 export const SectionRow = Section.extend({ uri: ResourceUri, version: z.string(), hash: z.string() });
@@ -184,6 +185,7 @@ export const HUB_TABLES = {
   sourceFiles: byFields(SourceFileRecord, 'source', 'path'),
   sourceSyncs: byField(SourceSyncRecord, 'id'),
   sourceAudit: byField(SourceAuditRecord, 'id'),
+  actionTemplates: byFields(ActionTemplatesRecord, 'fn', 'hash'),
   // chat compaction: every compaction of a chat, kept whether it worked or not, undone or not
   compactions: byField(Compaction, 'id'),
   // what extensions keep in the hub's database (`extension-rows.ts`): rows by extension, collection and id

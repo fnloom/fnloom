@@ -32,6 +32,28 @@ export const build9: Scenario = {
       await shot('mcp-server');
       await adminPage(ctx, '/admin/s/mcp/servers/linear/settings', '[data-testid="server-settings"] [data-testid="remote-auth"]');
       await shot('mcp-server-settings');
+
+      // action messages: the switches under the list, a server's Messages tab and its editor, and a chat's MCP calls in the words a model wrote
+      await adminPage(ctx, '/admin/s/mcp/servers', '[data-testid="action-messages"] [data-testid="action-messages-save"]');
+      await page.$eval('[data-testid="action-messages"]', (el) => { el.scrollIntoView({ block: 'start' }); });
+      await settle(page, 300);
+      await shot('mcp-action-messages');
+      await adminPage(ctx, '/admin/s/mcp/servers/linear/messages', '[data-testid="action-text-create_issue-active-one"]');
+      check((await page.$eval('[data-testid="action-text-create_issue-active-one"]', (el) => el.textContent)).includes('{args.title}'), 'the Messages tab should show the written messages');
+      await shot('mcp-messages');
+      await page.click('[data-testid="action-edit-create_issue"]');
+      await page.waitForSelector('[data-testid="action-field-active-one"] input');
+      await settle(page, 300);
+      await shot('mcp-messages-edit');
+      await signedIn(ctx, '/chat');
+      await page.waitForSelector('[data-testid="session-row"] .open');
+      for (const row of await page.$$('[data-testid="session-row"] .open')) {
+        if ((await row.evaluate((el) => el.textContent)).includes('File the login bug')) { await row.click(); break; }
+      }
+      await page.waitForSelector('[data-testid="run-card"][data-fn="mcp/linear_update_issue"] [data-testid="run-status"]');
+      check((await page.$eval('[data-testid="run-card"][data-fn="mcp/linear_update_issue"] [data-testid="run-status"]', (el) => el.textContent)).includes('Assigning WEB-142 to you'), 'a running MCP call should show the words a model wrote');
+      await settle(page, 400);
+      await shot('mcp-action-chat');
       // an old link leads to the same place
       await adminPage(ctx, '/admin/mcp-servers/linear/settings', '[data-testid="server-settings"]');
       check(new URL(page.url()).pathname === '/admin/s/mcp/servers/linear/settings', 'the old MCP server link should lead to its new page');

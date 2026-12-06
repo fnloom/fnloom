@@ -124,16 +124,21 @@ export interface KindDef<P> {
   readonly status: StatusTemplates | undefined;
   /** Its implementation's `estimate` works out what a fn of this kind costs from its payload (`FnFacts.cost`, basis `payload`). */
   readonly estimates: boolean;
+  /**
+   * Its fns mirror actions from outside fnloom (an MCP server's tools) whose status words nobody wrote, so the hub may
+   * have a model write them (action messages). Core's `KindDecl.outside` says what payload fields the model reads.
+   */
+  readonly outside?: boolean;
 }
 
 /**
  * Declare a kind. `estimates: true` says its implementation has an `estimate` hook that works out a fn's cost from its
  * payload (a query is free; a form costs nothing until it asks a model), which the hub shows before a run.
  */
-export function kind<P>(def: { description: string; applicability: string; payload: GinType<P>; approveChanges?: boolean; status?: StatusTemplates; estimates?: boolean }): KindDef<P> {
+export function kind<P>(def: { description: string; applicability: string; payload: GinType<P>; approveChanges?: boolean; status?: StatusTemplates; estimates?: boolean; outside?: boolean }): KindDef<P> {
   return {
     description: def.description, applicability: def.applicability, payload: def.payload, approveChanges: def.approveChanges ?? true, status: def.status,
-    estimates: def.estimates ?? false,
+    estimates: def.estimates ?? false, ...(def.outside === true ? { outside: true } : {}),
   };
 }
 

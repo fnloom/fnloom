@@ -301,6 +301,13 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
       setOutsideImages: ({ data }) => { state.outsideImages = data.value; return { value: data.value, setBy: state.account?.user.id, updatedAt: Date.now() }; },
       chatSuggestions: () => ({ value: chat.chatSuggestions }),
       setChatSuggestions: ({ data }) => { chat.chatSuggestions = data.value; return { value: data.value, setBy: state.account?.user.id, updatedAt: Date.now() }; },
+      // action messages: both on, the Linear server's actions with the messages a model wrote
+      actionMessages: () => build9.actionMessages(),
+      setActionMessages: ({ data }) => build9.setActionMessages(data.value),
+      actionTemplates: ({ data }) => build9.actionTemplates(data.instance),
+      editActionTemplates: ({ data }) => build9.editActionTemplates(data.fn, data.templates),
+      resetActionTemplates: ({ data }) => build9.resetActionTemplates(data.fn),
+      rewriteActionTemplates: ({ data }) => build9.rewriteActionTemplates(data.fn),
       sessions: ({ data }) => {
         const { search, archived } = SessionPage.parse(legacyOf(data));
         return { items: chat.list(search, archived ?? false) };
@@ -618,7 +625,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
     'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'me', 'account', 'notifications', 'readNotifications',
-    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
+    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',

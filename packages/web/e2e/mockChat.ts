@@ -541,7 +541,8 @@ export class MockChat {
         : update.type === 'cost' ? { ...current, cost: update.cost, totalCost: update.total }
           : update.type === 'background' ? { ...current, background: true }
             : update.type === 'result' ? { ...current, resultRevision: update.revision }
-              : update.type === 'stream' ? current : { ...current, allowed: update.operations };
+              : update.type === 'stream' ? current
+                : update.type === 'text' ? { ...current, text: update.text } : { ...current, allowed: update.operations };
     this.runs.set(run, next);
     this.#emit(id, { type: 'run', run, fn: current.fn, update });
   }
@@ -726,6 +727,25 @@ export class MockChat {
     if (seeded !== undefined) { this.sessions.set(chat.id, { ...seeded, updatedAt: now + 60_000 }); }
   }
 
+  /**
+   * Action messages: a chat whose MCP action runs (Linear's tools) show the words a model wrote for them, a template's
+   * for the search and live words for the issue it filed, with one call still running on its live running words.
+   */
+  #seedActions(now: number): void {
+    const chat = this.create('File the login bug in Linear');
+    this.sessions.set(chat.id, { ...chat, updatedAt: now - 4 * DAY });
+    const turn = mintId('turn');
+    this.#add(chat.id, { turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 4 * DAY - 100_000, parts: [{ type: 'text', text: 'Check Linear for login bugs, then file the Safari one and assign it to me.' }] });
+    const words = (phase: 'active' | 'done', one: string, many: string) => ({ phase, one, many });
+    const search = this.#run(chat.id, turn, QualifiedName.parse('mcp/linear_search_issues'), { query: 'login', team: 'Web' }, AGENT);
+    const file = this.#run(chat.id, turn, QualifiedName.parse('mcp/linear_create_issue'), { title: 'Login fails on Safari', team: 'Web', apiKey: '[redacted]' }, AGENT);
+    const assign = this.#run(chat.id, turn, QualifiedName.parse('mcp/linear_update_issue'), { id: 'WEB-142', assignee: 'me' }, AGENT);
+    this.runs.set(search.id, { ...search, kind: 'mcp/tool', status: 'done', startedAt: now - 4 * DAY - 90_000, endedAt: now - 4 * DAY - 89_200, outcome: { status: 'done', result: { text: '3 issues' } }, text: words('done', 'Searched Linear issues for “login”', 'Searched issues {n} times') });
+    this.runs.set(file.id, { ...file, kind: 'mcp/tool', status: 'done', startedAt: now - 4 * DAY - 88_000, endedAt: now - 4 * DAY - 86_500, outcome: { status: 'done', result: { text: 'Created WEB-142' } }, text: words('done', 'Filed “Login fails on Safari” as WEB-142 for the Web team', 'Created {n} issues') });
+    this.runs.set(assign.id, { ...assign, kind: 'mcp/tool', status: 'running', startedAt: now - 4 * DAY - 85_000, text: words('active', 'Assigning WEB-142 to you…', 'Updating {n} issues…') });
+    this.#add(chat.id, { turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 4 * DAY - 80_000, runs: [search.id, file.id, assign.id], parts: [{ type: 'text', text: 'Three login issues are open; I filed the Safari one as **WEB-142** and am assigning it to you.' }] });
+  }
+
   /** The chart gallery: results the widgets system's chart families draw in every style (the browser check draws each, at each width and theme). */
   #seedCharts(now: number): void {
     const chat = this.create('Chart gallery');
@@ -828,6 +848,7 @@ export class MockChat {
     this.#seedWidgets(now);
     this.#seedCharts(now);
     this.#seedChanges(now);
+    this.#seedActions(now);
     const turn = mintId('turn');
     const refused = this.#refused(router.id, turn, 'fs/read_file', RunId.parse('run_agent'));
     this.runs.set(refused.id, { ...refused, startedAt: now - DAY - 62_000, endedAt: now - DAY - 62_000 });

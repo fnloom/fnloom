@@ -215,6 +215,7 @@ export function manifestBody(contract: AnyContract, options: ManifestOptions): O
       name, description: def.description, applicability: def.applicability, payload: wireType(def.payload), approveChanges: def.approveChanges,
       ...(def.status === undefined ? {} : { status: def.status }),
       ...(def.estimates ? { estimates: true } : {}),
+      ...(def.outside === true ? { outside: true } : {}),
     })),
     fns: checkedFnNames(contract.name, fns),
     context: entriesOf(defs.context).map(([name, def]) => contextDecl(name, def)),

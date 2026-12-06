@@ -6,7 +6,7 @@
  */
 import type { McpPrompt, McpPromptResult, McpTool, McpToolResult } from '@ayepi/mcp';
 import { Json, ResourceUri, type ContextDecl, type FnApproval, type FnDecl, type FnExample, type FnEffects, type FnMode, type InstanceName } from '@fnloom/core';
-import { mcpRootOf, mcpToolFnName, type McpServerConfig, type McpToolSpec } from '../shared/servers.ts';
+import { MCP_SERVER_INSTRUCTIONS_MAX, mcpRootOf, mcpToolFnName, type McpServerConfig, type McpToolServer, type McpToolSpec } from '../shared/servers.ts';
 import { fnDecl, sampleArgs, type GinType } from '@fnloom/sdk';
 import { z } from 'zod';
 import { mcp, ToolOutputType, type ToolOutput } from '../shared/index.ts';
@@ -47,13 +47,28 @@ export function readTool(tool: McpTool): ReadTool {
   return { spec, args: input.type, returns: typed?.type ?? ToolOutputType };
 }
 
-/** The server's tools as fns of this instance, sorted by name and cut at `maxTools`. */
-export function mirrorTools(instance: InstanceName, config: Pick<McpServerConfig, 'label' | 'maxTools'>, tools: readonly McpTool[]): MirroredTools {
+/** What a server said about itself at `initialize`, as a tool's payload keeps it. */
+export interface ServerAbout {
+  readonly name: string;
+  readonly version: string;
+  readonly instructions?: string | undefined;
+}
+
+/**
+ * The server's tools as fns of this instance, sorted by name and cut at `maxTools`. Each payload names the server
+ * (its label, and what it said about itself when given), for the model that may write the tool's status words.
+ */
+export function mirrorTools(instance: InstanceName, config: Pick<McpServerConfig, 'label' | 'maxTools'>, tools: readonly McpTool[], about?: ServerAbout): MirroredTools {
   const sorted = [...tools].sort((a, b) => a.name.localeCompare(b.name));
   const read = sorted.slice(0, config.maxTools).map(readTool);
+  const server: McpToolServer = {
+    label: config.label,
+    ...(about === undefined ? {} : { name: about.name, version: about.version }),
+    ...(about?.instructions === undefined || about.instructions.trim() === '' ? {} : { instructions: about.instructions.slice(0, MCP_SERVER_INSTRUCTIONS_MAX) }),
+  };
   const fns = read.map(({ spec, args, returns }) => fnDecl(mcpToolFnName(instance, spec.tool), mcp.kinds.tool.fn({
     description: `${config.label}: ${spec.description}`,
-    payload: spec,
+    payload: { ...spec, server },
     args,
     returns,
     routing: { to: 'instance', instance },

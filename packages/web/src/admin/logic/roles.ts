@@ -49,6 +49,10 @@ export const ROLE_WORDS = {
     label: 'Chat suggestions', about: 'Offers a few short messages a person might send next when an agent answers (switch them on in Settings › Hub). When not set it uses the Chat model.',
     can: 'chat',
   },
+  action_messages: {
+    label: 'Action messages', about: 'Writes the status messages of MCP actions, once per action or live for each call, when they are turned on in MCP servers. A small, fast model is enough. When not set it uses the Context metadata model.',
+    can: 'chat',
+  },
 } as const satisfies Record<ModelRole, { label: string; about: string; can: string }>;
 
 /** Where a role's setting came from, in words. */

@@ -28,7 +28,7 @@ import type { ModelRoles } from './index.ts';
 /** The roles in words, for where a model is used. */
 const ROLE_NAMES: Record<ModelRole, string> = {
   chat: 'Chat', transcribe: 'Transcription', dictate: 'Dictation', speak: 'Speech', describe: 'Image descriptions', ocr: 'Text in images',
-  decide: 'Decisions', metadata: 'Context metadata', plan: 'Plans', sweep_check: 'Context sweep checks', sweep_write: 'Context sweep writing', source_pick: 'Source file picker', chat_suggest: 'Chat suggestions',
+  decide: 'Decisions', metadata: 'Context metadata', plan: 'Plans', sweep_check: 'Context sweep checks', sweep_write: 'Context sweep writing', source_pick: 'Source file picker', chat_suggest: 'Chat suggestions', action_messages: 'Action messages',
   compact: 'Compaction', image: 'Pictures',
 };
 

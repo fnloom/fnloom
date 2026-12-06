@@ -256,6 +256,11 @@ export const ACTIVE_RUN_STATUSES: readonly ActiveRunStatus[] = RUN_STATUSES.filt
 export const RunUpdate = z.discriminatedUnion('type', [
   /** `text` is the run's status words for its new phase; absent for statuses the chat words itself (see `phaseOf`). */
   z.object({ type: z.literal('status'), status: RunStatus, text: RunText.optional() }),
+  /**
+   * The run's status words changed within its phase: words a model wrote for it arrived (action messages, the
+   * templates written on an action's first call or a call's own live words). Shown in place of what was there.
+   */
+  z.object({ type: z.literal('text'), text: RunText }),
   z.object({ type: z.literal('progress'), progress: ProgressWire }),
   z.object({ type: z.literal('allowed'), operations: AllowedOperations }),
   z.object({ type: z.literal('cost'), cost: Usd, total: Usd }),

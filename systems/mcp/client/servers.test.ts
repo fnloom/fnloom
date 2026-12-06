@@ -3,7 +3,7 @@
  * store's calls through the hub client (checked against the hub's own spec), a server's status and look, the form,
  * and the page itself moving between the list and one server's tabs.
  */
-import { InstanceName, InstanceView, SECRET_KEPT, type ContextRecord, type Json } from '@fnloom/core';
+import { ACTION_MESSAGES_DEFAULTS, InstanceName, SystemName, InstanceView, SECRET_KEPT, type ActionTemplatesView, type ContextRecord, type Json } from '@fnloom/core';
 import { ClientRuntime } from '@fnloom/sdk/client';
 import { authCandidate, authDraft, instanceNameOf, withoutKept } from '@fnloom/sdk/client-ui';
 import { fakeHost, fakeHub } from '@fnloom/sdk/client-ui/testing';
@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { MCP_SERVERS_PAGE, type McpServerStatus } from '../shared/index.ts';
 import mcpClient from './index.ts';
 import { countsText, mcpServerConfig, mcpServerDraft, mirrorPrefix, promptsOf, promptsQuery, serverLook, serverPath, serversAt } from './logic.ts';
+import { actionDraft, actionLook, draftTemplates, messagesDraft, problemsByForm, readMessagesDraft } from './messages.ts';
 import McpServerForm from './McpServerForm.vue';
 import { McpServersStore } from './state.ts';
 
@@ -77,6 +78,7 @@ describe('remote service configs', () => {
     expect(serversAt([])).toEqual({ kind: 'list' });
     expect(serversAt(['linear'])).toEqual({ kind: 'server', instance: 'linear', tab: 'overview' });
     expect(serversAt(['linear', 'tools'])).toEqual({ kind: 'server', instance: 'linear', tab: 'tools' });
+    expect(serversAt(['linear', 'messages'])).toEqual({ kind: 'server', instance: 'linear', tab: 'messages' });
     expect(serversAt(['linear', 'nope'])).toEqual({ kind: 'missing' });
     expect(serversAt(['Not A Name'])).toEqual({ kind: 'missing' });
     expect(serverPath(linear)).toEqual(['linear']);
@@ -86,9 +88,31 @@ describe('remote service configs', () => {
   });
 });
 
+/** One action of the server, its messages written by the model (one dropped) and not edited. */
+const ACTION: ActionTemplatesView = {
+  fn: 'mcp/linear_create_issue', action: 'create_issue', fields: ['title', 'team'],
+  record: {
+    fn: 'mcp/linear_create_issue', hash: 'h1', system: SystemName.parse('mcp'), instance: linear, action: 'create_issue', model: 'small-model', createdAt: 1, updatedAt: 1,
+    written: { active: { one: 'Creating {args.title}…', many: 'Creating {n} issues…' }, retry: {}, done: { one: 'Created {args.title}' }, failed: {} },
+    dropped: [{ phase: 'failed', form: 'one', template: 'Could not file {args.nope}', problem: '{args.nope}: the action has no input field nope.' }],
+  },
+};
+
 /** The hub as the store sees it: one server, its status, its tools and prompts, and what adding, saving and removing answer. */
 function world(status: () => unknown = () => STATUS) {
   return fakeHub({
+    actionMessages: () => ({ value: ACTION_MESSAGES_DEFAULTS }),
+    setActionMessages: (body) => ({ value: z.object({ value: z.unknown() }).parse(body).value, updatedAt: 2 }),
+    actionTemplates: () => [ACTION],
+    editActionTemplates: (body) => {
+      const templates = z.object({ templates: z.record(z.string(), z.record(z.string(), z.string())) }).parse(body).templates;
+      if (JSON.stringify(templates).includes('{args.nope}')) {
+        return { view: ACTION, problems: [{ phase: 'active', form: 'one', template: 'Making {args.nope}', problem: '{args.nope}: the action has no input field nope.' }] };
+      }
+      return { view: { ...ACTION, record: { ...ACTION.record, edited: templates, editedBy: 'act_ada' } }, problems: [] };
+    },
+    resetActionTemplates: () => ACTION,
+    rewriteActionTemplates: () => ACTION,
     instances: () => [VIEW],
     readFn: () => status(),
     system: () => { throw new Error('not asked'); },
@@ -143,6 +167,27 @@ describe('MCP servers store', () => {
     expect(store.tools.value.value).toEqual([]);
     store.close();
     expect(store.open.value).toBeUndefined();
+  });
+});
+
+describe('action messages', () => {
+  it('reads and checks the switches as the form edits them', () => {
+    expect(messagesDraft()).toEqual({ templates: false, live: false, resultChars: '1500', liveSeconds: '10' });
+    expect(readMessagesDraft({ templates: true, live: true, resultChars: '800', liveSeconds: '4.5' })).toEqual({ ok: true, value: { templates: true, live: true, resultChars: 800, liveTimeoutMs: 4500 } });
+    const bad = readMessagesDraft({ templates: true, live: false, resultChars: '5', liveSeconds: '600' });
+    expect(!bad.ok && bad.problems).toEqual({ resultChars: 'A whole number from 100 to 20000.', liveSeconds: 'From 1 to 60 seconds.' });
+  });
+
+  it('edits an action as a draft of every form, and sends only the filled ones', () => {
+    const draft = actionDraft(ACTION);
+    expect(draft['active.one']).toBe('Creating {args.title}…');
+    expect(draft['failed.one']).toBe('');
+    expect(draftTemplates({ ...draft, 'failed.one': '  Could not create {args.title}  ' })).toEqual({
+      active: { one: 'Creating {args.title}…', many: 'Creating {n} issues…' }, retry: {}, done: { one: 'Created {args.title}' }, failed: { one: 'Could not create {args.title}' },
+    });
+    expect(problemsByForm([{ phase: 'done', form: 'many', template: 'x', problem: 'why' }])).toEqual({ 'done.many': 'why' });
+    expect(actionLook(ACTION).word).toBe('Written');
+    expect(actionLook({ ...ACTION, record: undefined }).word).toBe('Not written yet');
   });
 });
 
@@ -221,6 +266,40 @@ describe('the MCP servers page', () => {
     await flushPromises();
     expect(calls['removeInstance']?.[0]).toEqual({ system: 'mcp', instance: 'linear' });
     expect(moves.at(-1)).toEqual({ path: [] });
+  });
+
+  it('saves the action message switches from the list', async () => {
+    const { wrapper, calls, notes } = await page();
+    const card = wrapper.find('[data-testid="action-messages"]');
+    expect(card.text()).toContain('Action messages');
+    await card.find('[data-testid="action-messages-templates"] input[type="checkbox"]').setValue(true);
+    await card.find('[data-testid="action-messages-chars"] input').setValue('900');
+    await card.find('form').trigger('submit');
+    await flushPromises();
+    expect(calls['setActionMessages']?.[0]).toEqual({ value: { templates: true, live: false, resultChars: 900, liveTimeoutMs: 10_000 } });
+    expect(notes.map((n) => n.title)).toContain('Action messages saved');
+  });
+
+  it('shows an action\'s messages on the Messages tab, refuses a bad edit with why, and saves a good one', async () => {
+    const { wrapper, calls } = await page(['linear', 'messages']);
+    expect(calls['actionTemplates']?.[0]).toEqual({ system: 'mcp', instance: 'linear' });
+    const tab = wrapper.find('[data-testid="server-messages"]');
+    expect(tab.find('[data-testid="messages-off"]').exists()).toBe(true);
+    expect(tab.find('[data-testid="action-text-create_issue-active-one"]').text()).toBe('Creating {args.title}…');
+    expect(tab.text()).toContain('Generic words');
+    expect(tab.text()).toContain('One message was dropped');
+    await tab.find('[data-testid="action-edit-create_issue"]').trigger('click');
+    await wrapper.find('[data-testid="action-field-active-one"] input').setValue('Making {args.nope}');
+    await wrapper.find('[data-testid="server-messages"] form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="action-field-active-one"]').attributes('error')).toContain('no input field nope');
+    await wrapper.find('[data-testid="action-field-active-one"] input').setValue('Filing {args.title}…');
+    await wrapper.find('[data-testid="server-messages"] form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="action-text-create_issue-active-one"]').text()).toBe('Filing {args.title}…');
+    await wrapper.find('[data-testid="action-rewrite-create_issue"]').trigger('click');
+    await flushPromises();
+    expect(calls['rewriteActionTemplates']?.[0]).toEqual({ fn: 'mcp/linear_create_issue' });
   });
 
   it('says so for a path that is no server', async () => {

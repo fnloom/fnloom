@@ -686,7 +686,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-345 endpoints and 3 event channels; 141 endpoints are for admins only, and 132 are also hub fns.
+351 endpoints and 3 event channels; 147 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1061,6 +1061,17 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `outsideImages` | POST | signed in | `{}` | `OutsideImagesView` |  | Whether the chat loads images from other hosts at once or asks first, with who set it. |
 | `setOutsideImages` | POST | signed in, admin | `{ value: OutsideImages }` | `OutsideImagesView` |  | Set whether the chat loads images from other hosts at once (`always`) or asks first (`ask`). |
+
+### `actionMessages`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `actionMessages` | POST | signed in, admin | `{}` | `ActionMessagesView` |  |  |
+| `setActionMessages` | POST | signed in, admin | `{ value: ActionMessagesSettings }` | `ActionMessagesView` |  |  |
+| `actionTemplates` | POST | signed in, admin | `{ system: SystemName, instance?: InstanceName }` | `ActionTemplatesView[]` |  | The outside actions of a system's instance (an MCP server), each with its current templates when written. |
+| `editActionTemplates` | POST | signed in, admin | `{ fn: QualifiedName, templates: ActionTemplates }` | `ActionTemplatesEdit` |  | Save an admin's templates for an action's current version (each form left out uses the generic words). |
+| `resetActionTemplates` | POST | signed in, admin | `{ fn: QualifiedName }` | `ActionTemplatesView` |  | Drop an admin's edits: what the model wrote is used again. |
+| `rewriteActionTemplates` | POST | signed in, admin | `{ fn: QualifiedName }` | `ActionTemplatesView` |  | Have the model write an action's templates again now (an admin's edits go). Refused (409) without a model. |
 
 ### `https`
 

@@ -104,6 +104,20 @@ export const McpToolAnnotations = z.object({
 });
 export type McpToolAnnotations = z.infer<typeof McpToolAnnotations>;
 
+/** The server a tool is from, as its payload says it (for the model that writes the tool's status words). */
+export const McpToolServer = z.object({
+  /** The name people see (the config's label). */
+  label: z.string(),
+  /** What the server said about itself at `initialize`. */
+  name: z.string().optional(),
+  version: z.string().optional(),
+  instructions: z.string().optional(),
+});
+export type McpToolServer = z.infer<typeof McpToolServer>;
+
+/** The most characters of a server's instructions a tool's payload keeps. */
+export const MCP_SERVER_INSTRUCTIONS_MAX = 2000;
+
 /** The payload of a fn of kind `mcp/tool`: the mirror of the remote declaration. The kind derives the rest. */
 export const McpToolSpec = z.object({
   /** The tool's name on the server. */
@@ -117,6 +131,8 @@ export const McpToolSpec = z.object({
   returns: GinTypeDef.optional(),
   annotations: McpToolAnnotations.optional(),
   degraded: z.string().optional(),
+  /** The server it is from (absent on tools mirrored before it was kept). */
+  server: McpToolServer.optional(),
 });
 export type McpToolSpec = z.infer<typeof McpToolSpec>;
 

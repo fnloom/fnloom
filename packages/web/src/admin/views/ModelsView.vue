@@ -107,7 +107,7 @@ const imageWorks = computed(() => spaceText(images.setting.value.value?.state).w
 const limitsOpen = computed({ get: () => openModel.value !== '', set: (isOpen) => { if (!isOpen) { openModel.value = ''; } } });
 const editingRole = computed(() => (openRole.value === undefined ? undefined : roles.role(openRole.value)));
 const editingLimits = computed(() => roles.limits.value.value?.find((l) => l.model === openModel.value));
-const ROLE_ICON = { chat: 'chat', transcribe: 'file', dictate: 'mic', speak: 'music', describe: 'image', ocr: 'eye', decide: 'sparkles', metadata: 'book', plan: 'tree', sweep_check: 'filter', sweep_write: 'edit', compact: 'layers', image: 'image', source_pick: 'folder', chat_suggest: 'chat' } as const satisfies Record<ModelRole, IconName>;
+const ROLE_ICON = { chat: 'chat', transcribe: 'file', dictate: 'mic', speak: 'music', describe: 'image', ocr: 'eye', decide: 'sparkles', metadata: 'book', plan: 'tree', sweep_check: 'filter', sweep_write: 'edit', compact: 'layers', image: 'image', source_pick: 'folder', chat_suggest: 'chat', action_messages: 'sparkles' } as const satisfies Record<ModelRole, IconName>;
 const providerOpen = ref(false);
 /** The saved provider open in the dialog to edit; undefined when adding one. */
 const editingProvider = shallowRef<ProviderRow | undefined>(undefined);

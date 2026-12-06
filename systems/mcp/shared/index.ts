@@ -79,7 +79,9 @@ const declared = system(MCP_SYSTEM, {
         payload: ginAs(McpToolSpec),
         // the instance adds and changes its tools as the server lists them; calls still ask by the server's policy
         approveChanges: false,
+        // the generic words; with action messages on, a model writes each tool's own (the hub's `action-messages.ts`)
         status: status('Calling {fn}…', 'Called {fn}', '{fn} failed'),
+        outside: true,
       }),
     },
     fns: {

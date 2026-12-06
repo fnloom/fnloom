@@ -61,15 +61,20 @@ export function defaultChoice(role: ModelRole, defaults: RoleDefaults): RoleChoi
     // the sweep's roles borrow the decide and metadata roles' models when they have none of their own (`StoreModelRoles.get`)
     // compaction uses the chat's own model unless this role is set (`execution/compaction.ts`)
     // pictures are made and edited only once an admin picks a model: image fns are unavailable, with why, until then
-    // the source file picker borrows the decide role's model, and chat suggestions the chat role's, when they have none of their own (`StoreModelRoles.get`)
-    case 'speak': case 'describe': case 'ocr': case 'sweep_check': case 'sweep_write': case 'compact': case 'image': case 'source_pick': case 'chat_suggest': return undefined;
+    // the source file picker borrows the decide role's model, chat suggestions the chat role's, and action messages the
+    // metadata role's, when they have none of their own (`StoreModelRoles.get`)
+    case 'speak': case 'describe': case 'ocr': case 'sweep_check': case 'sweep_write': case 'compact': case 'image': case 'source_pick': case 'chat_suggest': case 'action_messages': return undefined;
   }
 }
 
 /** The role a sweep role borrows its model from when it has none of its own. */
 export const SWEEP_BORROWS = { sweep_check: 'decide', sweep_write: 'metadata' } as const satisfies Partial<Record<ModelRole, ModelRole>>;
-/** Every role that borrows another's model when it has none of its own: the sweep's, the source file picker (the Decisions role's) and chat suggestions (the Chat role's). */
-export const ROLE_BORROWS = { ...SWEEP_BORROWS, source_pick: 'decide', chat_suggest: 'chat' } as const satisfies Partial<Record<ModelRole, ModelRole>>;
+/**
+ * Every role that borrows another's model when it has none of its own: the sweep's, the source file picker (the
+ * Decisions role's), chat suggestions (the Chat role's) and action messages (the Context metadata role's: a small chat
+ * model).
+ */
+export const ROLE_BORROWS = { ...SWEEP_BORROWS, source_pick: 'decide', chat_suggest: 'chat', action_messages: 'metadata' } as const satisfies Partial<Record<ModelRole, ModelRole>>;
 /** A role that borrows another's model. */
 type BorrowingRole = keyof typeof ROLE_BORROWS;
 const borrows = (role: ModelRole): role is BorrowingRole => Object.hasOwn(ROLE_BORROWS, role);
@@ -229,7 +234,10 @@ export class StoreModelRoles implements ModelRoles {
     if (role === 'decide' || role === 'chat') this.#deps.bus.publish('model.role.changed', { role: 'metadata' });
     if (role === 'chat') this.#deps.bus.publish('model.role.changed', { role: 'chat_suggest' });
     if (role === 'decide') { this.#deps.bus.publish('model.role.changed', { role: 'sweep_check' }); this.#deps.bus.publish('model.role.changed', { role: 'source_pick' }); }
-    if (role === 'metadata' || role === 'decide' || role === 'chat') this.#deps.bus.publish('model.role.changed', { role: 'sweep_write' });
+    if (role === 'metadata' || role === 'decide' || role === 'chat') {
+      this.#deps.bus.publish('model.role.changed', { role: 'sweep_write' });
+      this.#deps.bus.publish('model.role.changed', { role: 'action_messages' });
+    }
   }
 
   /** A role's own choice: stored, else its env default (never another role's). */

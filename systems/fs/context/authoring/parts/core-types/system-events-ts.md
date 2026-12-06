@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/system-events.ts."
 question: "Which core types does packages/core/src/system-events.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/system-events.ts."
 askedBy: "system"
-lastModified: "2026-12-01"
+lastModified: "2026-12-06"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.system-pages-ts"
 suggest: "none"
@@ -48,6 +48,13 @@ type SystemEvent = {
       one: string;
       many: string;
     } | undefined;
+  } | {
+    type: "text";
+    text: {
+      phase: "done" | "failed" | "active" | "retry";
+      one: string;
+      many: string;
+    };
   } | {
     type: "progress";
     progress: {

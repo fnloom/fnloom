@@ -25,6 +25,7 @@ import type {
 } from '../chat/index.ts';
 import type { AgentLoop, Ledger, LimitResolver, LlmGateway, PolicyEngine, ProviderService, RunService } from '../execution/index.ts';
 import type { HubCompactor } from '../execution/compaction.ts';
+import type { ActionMessages } from '../execution/action-messages.ts';
 import type { ExecutionHandover, Intake, RunHosts } from '../execution/ports.ts';
 import type { ModelPoolService } from '../models/pools.ts';
 import type { Embedders, Indexer, Search, Suggester } from '../index/index.ts';
@@ -102,6 +103,8 @@ export interface HubServices {
     readonly policies: PolicyEngine; readonly handlers: HandlerAnswers; readonly providers: ProviderService;
     /** Chat compaction (`execution/compaction.ts`). */
     readonly compaction: HubCompactor;
+    /** Status words a model writes for outside actions such as MCP tools (`execution/action-messages.ts`). */
+    readonly actionMessages: ActionMessages;
     /** Holding and resuming the run and model-call queues (several hubs on one queue). */
     readonly intake: Intake;
     /** Moving work between hubs during an update (absent in tests that build a hub by hand). */

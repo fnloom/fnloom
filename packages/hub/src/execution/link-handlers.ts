@@ -134,6 +134,8 @@ export class ChildRelay {
   /** Start relaying; returns the stop. */
   start(): () => void {
     return this.#deps.bus.subscribe('run.update', ({ run, update }) => {
+      // words a model wrote later (action messages) are for people, not the system that made the call
+      if (update.type === 'text') return;
       void this.#relay(run, update.type === 'status' && update.status === 'queued' ? undefined : update).catch((error: unknown) => {
         this.#deps.log.warn('run.child-relay-failed', { run, error: messageOf(error) });
       });

@@ -378,7 +378,8 @@ niche: "developer"
       compact,
       image,
       source_pick,
-      chat_suggest
+      chat_suggest,
+      action_messages
     }
   }) => obj{ role, choice?, from, resolved?, fallback? … }
   ```

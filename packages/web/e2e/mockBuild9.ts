@@ -7,6 +7,8 @@
  * waiting on them, with a running workflow), and a session's transcript (`readFn` of `claude/transcript`).
  */
 import {
+  ACTION_MESSAGES_DEFAULTS, checkActionTemplates, type ActionMessagesSettings, type ActionMessagesView, type ActionTemplates, type ActionTemplatesEdit, type ActionTemplatesRecord,
+  type ActionTemplatesView, ActorId, QualifiedName,
   ConnectDecl, DataRecord, InstanceName, Json, mintId, SECRET_KEPT, qualify, SystemName, type AddInstance, type ApprovalPreview,
   type ConnectPage, type InstanceRef, type InstanceView, type ProposalAsk, type ReadTableArgs, type RecordPage, type RecordQuery, type RunId, type SessionId,
 } from '@fnloom/core';
@@ -60,6 +62,30 @@ const TRANSCRIPT: readonly ClaudeTranscriptItem[] = [
   { type: 'assistant', uuid: 'a1', text: 'The total skips the **delivery fee** when the cart has a coupon. Two configs set the fee; I need to know which database the checkout reads before I change it.' },
 ];
 
+/** The Linear server's actions as the mock lists them: their input schemas, and the messages the model wrote for two. */
+const LINEAR_ACTIONS: ReadonlyArray<{ readonly action: string; readonly input: Record<string, unknown>; readonly written?: ActionTemplates; readonly dropped?: ActionTemplatesRecord['dropped'] }> = [
+  {
+    action: 'create_issue', input: { type: 'object', properties: { title: { type: 'string' }, team: { type: 'string' }, description: { type: 'string' } }, required: ['title', 'team'] },
+    written: {
+      active: { one: 'Filing {args.title} for the {args.team} team…', many: 'Filing {n} issues…' },
+      retry: { one: 'Filing {args.title} again…', many: 'Filing {n} issues again…' },
+      done: { one: 'Filed {args.title}', many: 'Filed {n} issues' },
+      failed: { many: '{n} issues could not be filed' },
+    },
+    dropped: [{ phase: 'failed', form: 'one', template: 'Could not file {args.name}', problem: '{args.name}: the action has no input field name.' }],
+  },
+  {
+    action: 'search_issues', input: { type: 'object', properties: { query: { type: 'string' }, team: { type: 'string' } }, required: ['query'] },
+    written: {
+      active: { one: 'Searching Linear issues for {args.query}…', many: 'Running {n} issue searches…' },
+      retry: { one: 'Searching for {args.query} again…', many: 'Retrying {n} issue searches…' },
+      done: { one: 'Searched Linear issues for {args.query}', many: 'Ran {n} issue searches' },
+      failed: { one: 'Searching for {args.query} failed', many: '{n} issue searches failed' },
+    },
+  },
+  { action: 'update_issue', input: { type: 'object', properties: { id: { type: 'string' }, assignee: { type: 'string' }, state: { type: 'string' } }, required: ['id'] } },
+];
+
 /** The MCP servers, API services and Claude sessions, in memory. */
 export class MockBuild9 {
   readonly #now: () => number;
@@ -85,6 +111,71 @@ export class MockBuild9 {
       system: API, instance: 'github', description: 'GitHub REST', version: '0.1.0', dirs: undefined,
       config: { value: { label: 'GitHub', baseUrl: 'https://api.github.com', auth: { kind: 'bearer', per: 'shared', token: SECRET_KEPT }, headers: { Accept: 'application/vnd.github+json' }, timeout: 60_000, maxBody: 2 * 1024 * 1024 }, version: 1, setBy: 'act_ada', setAt: at },
     })]);
+  }
+
+  /** The action message switches (both on in the mock, so its pages show them working). */
+  #messages: ActionMessagesView = { value: { ...ACTION_MESSAGES_DEFAULTS, templates: true, live: true }, updatedAt: 0 };
+  /** The Linear server's actions' messages, by fn. */
+  readonly #actions = new Map<QualifiedName, ActionTemplatesRecord>();
+
+  actionMessages(): ActionMessagesView {
+    return this.#messages;
+  }
+
+  setActionMessages(value: ActionMessagesSettings): ActionMessagesView {
+    this.#messages = { value, setBy: ActorId.parse('act_ada'), updatedAt: this.#now() };
+    return this.#messages;
+  }
+
+  /** An MCP server's actions with their messages (only Linear has any). */
+  actionTemplates(instance: InstanceName | undefined): ActionTemplatesView[] {
+    if (instance !== undefined && instance !== 'linear') return [];
+    return LINEAR_ACTIONS.map((one) => this.#actionView(one.action));
+  }
+
+  #actionView(action: string): ActionTemplatesView {
+    const fn = QualifiedName.parse(`mcp/linear_${action}`);
+    const spec = LINEAR_ACTIONS.find((one) => one.action === action);
+    if (spec?.written !== undefined && !this.#actions.has(fn)) {
+      this.#actions.set(fn, {
+        fn, hash: 'mock', system: MCP, instance: InstanceName.parse('linear'), action, written: spec.written, dropped: [...(spec.dropped ?? [])], model: 'openai/gpt-5-nano',
+        createdAt: this.#now() - 86_400_000, updatedAt: this.#now() - 86_400_000,
+      });
+    }
+    const record = this.#actions.get(fn);
+    const properties = spec?.input['properties'];
+    const fields = typeof properties === 'object' && properties !== null ? Object.keys(properties) : [];
+    return { fn, action, ...(record === undefined ? {} : { record }), fields };
+  }
+
+  #actionOf(fn: QualifiedName): string {
+    return fn.replace(/^mcp\/linear_/, '');
+  }
+
+  editActionTemplates(fn: QualifiedName, templates: ActionTemplates): ActionTemplatesEdit {
+    const action = this.#actionOf(fn);
+    const spec = LINEAR_ACTIONS.find((one) => one.action === action);
+    const checked = checkActionTemplates(templates, { input: Json.parse(spec?.input ?? {}) });
+    if (checked.dropped.length > 0) return { view: this.#actionView(action), problems: checked.dropped };
+    const view = this.#actionView(action);
+    const now = this.#now();
+    const base: ActionTemplatesRecord = view.record ?? { fn, hash: 'mock', system: MCP, instance: InstanceName.parse('linear'), action, written: { active: {}, retry: {}, done: {}, failed: {} }, dropped: [], createdAt: now, updatedAt: now };
+    this.#actions.set(fn, { ...base, edited: checked.templates, editedBy: ActorId.parse('act_ada'), updatedAt: now });
+    return { view: this.#actionView(action), problems: [] };
+  }
+
+  resetActionTemplates(fn: QualifiedName): ActionTemplatesView {
+    const kept = this.#actions.get(fn);
+    if (kept !== undefined) {
+      const { edited: _edited, editedBy: _by, ...rest } = kept;
+      this.#actions.set(fn, rest);
+    }
+    return this.#actionView(this.#actionOf(fn));
+  }
+
+  rewriteActionTemplates(fn: QualifiedName): ActionTemplatesView {
+    this.#actions.delete(fn);
+    return this.#actionView(this.#actionOf(fn));
   }
 
   /** Whether the mock keeps this system's fleet. */
