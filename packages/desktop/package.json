@@ -2,7 +2,7 @@
   "name": "fnloom-desktop",
   "productName": "fnloom",
   "private": true,
-  "version": "0.9.1",
+  "version": "0.10.0",
   "license": "Apache-2.0",
   "description": "fnloom on the desktop: runs your own hub on this computer, or connects to one elsewhere.",
   "author": "fnloom",

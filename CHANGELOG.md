@@ -3,7 +3,10 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
-## Unreleased
+## 0.10.0 (2026-12-05)
+
+Sources and sign-ins through fnloom Connect, updates with no downtime and automatic installs, workers, the marketplace,
+and row-level security for fnloom Enterprise.
 
 ### Systems and sources
 
