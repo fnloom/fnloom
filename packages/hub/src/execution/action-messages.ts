@@ -7,15 +7,20 @@
  *   until they come, then the run is worded again). They are checked, kept per fn and version (a hash of the action's
  *   description and schemas), and used for every later call like a fn's own. A changed action gets new ones.
  * - Live: with the `live` switch on, each call gets its own running words and, once it is done or failed, its own result
- *   words, written by the same model from the call's args (secrets taken out) and a shortened result. They replace the
- *   words shown when they come, if the run is still in the phase they were written for, and are given up on after the
- *   admin's timeout. Each call is paid by the person whose run it is.
+ *   words, written by the same model from the call's args and its result or error (secrets taken out of each, then
+ *   shortened). The running words are asked only once a call has run for a moment (`LIVE_DELAY_MS`) and is still
+ *   running, so a quick call never pays for words nobody would see; at most `LIVE_CONCURRENCY` are asked at once per
+ *   hub (more are skipped: the template or generic words stay). They replace the words shown when they come, if the run
+ *   is still in the phase they were written for, and are given up on after the admin's timeout. Each call is paid by
+ *   the person whose run it is.
+ * - Edits: an admin's edits of an action's templates win over what the model wrote, even when the model's write
+ *   failed. While edits are kept a failed write is not retried; only an explicit "Write again" replaces them.
  */
 import { createHash } from 'node:crypto';
 import { a } from '@aeye/schema';
 import {
   ACTION_LIVE_PURPOSE, ACTION_MESSAGES_DEFAULTS, ACTION_MESSAGES_OPTION, ACTION_TEMPLATES_PURPOSE, actionStatus, ActionMessagesSettings, checkActionTemplates,
-  DEFAULT_STATUS, isSettled, Json, liveLine, NO_ACTION_TEMPLATES, phaseOf, redactArgs, schemaFields, shortenResult, templatesInUse,
+  DEFAULT_STATUS, isSettled, Json, liveLine, NO_ACTION_TEMPLATES, phaseOf, redactArgs, redactResult, redactText, schemaFields, shortenResult, templatesInUse,
   type ActionMessagesView, type ActionTemplates, type ActionTemplatesRecord, type ActionTemplatesView, type ActorId, type FnRecord, type InstanceName, type KindRecord, type QualifiedName,
   type ResolvedRole, type Run, type RunId, type RunPhase, type RunText, type StatusTemplates, type SystemName,
 } from '@fnloom/core';
@@ -34,6 +39,12 @@ const ABOUT_MAX = 4_000;
 const SCHEMA_MAX = 8_000;
 /** The most characters of a call's args the live words are written from. */
 const ARGS_MAX = 2_000;
+/** How long a call runs before its running words are asked for: a quicker call never asks. */
+export const LIVE_DELAY_MS = 1_500;
+/** The most live words asked for at once on a hub; more are skipped. */
+export const LIVE_CONCURRENCY = 4;
+/** The most runs whose live words are remembered (and asks marked) at once; the oldest go first. */
+const LIVE_KEPT_MAX = 2_000;
 
 /** What the model reads about an action, from its fn and its payload. */
 export interface ActionInfo {
@@ -94,9 +105,13 @@ function canonical(value: unknown): string {
   return JSON.stringify(value === undefined ? null : value);
 }
 
-/** The version of an action its templates are written for: a hash of its name, description, instructions and schemas. */
-export function actionHash(info: Pick<ActionInfo, 'action' | 'description' | 'instructions' | 'input' | 'output'>): string {
-  const what = { action: info.action, description: info.description, instructions: info.instructions ?? '', input: info.input, output: info.output ?? null };
+/**
+ * The version of an action its templates are written for: a hash of everything the model reads of it (its name,
+ * description, instructions and schemas, and its server's label, name, version and instructions).
+ */
+export function actionHash(info: Pick<ActionInfo, 'action' | 'description' | 'instructions' | 'input' | 'output' | 'server'>): string {
+  const server = info.server === undefined ? null : { label: info.server.label ?? '', name: info.server.name ?? '', version: info.server.version ?? '', instructions: info.server.instructions ?? '' };
+  const what = { action: info.action, description: info.description, instructions: info.instructions ?? '', input: info.input, output: info.output ?? null, server };
   return createHash('sha256').update(canonical(what)).digest('hex').slice(0, 32);
 }
 
@@ -201,6 +216,10 @@ export interface ActionMessagesDeps {
   readonly llm: () => Pick<LlmGateway, 'chat'>;
   /** The Action messages role's model (else the one it borrows), or undefined when none is set. */
   readonly model: () => Promise<ResolvedRole | undefined>;
+  /** How long a call runs before its running words are asked for (`LIVE_DELAY_MS`; tests shorten it). */
+  readonly liveDelayMs?: number | undefined;
+  /** The most live words asked for at once (`LIVE_CONCURRENCY`). */
+  readonly liveConcurrency?: number | undefined;
 }
 
 /** Words that changed for a run: stored on it and sent to whoever shows it. */
@@ -215,6 +234,8 @@ export class ActionMessages {
   /** Live words per run and phase (`<run>:<phase>:<attempt>`), and the ones asked for. */
   readonly #live = new Map<string, string>();
   readonly #asked = new Set<string>();
+  /** Live words being asked for now. */
+  #liveAsking = 0;
   /** Each fn version's info and hash, so a run's every step doesn't hash its schema again. */
   readonly #infos = new Map<string, { readonly info: ActionInfo; readonly hash: string }>();
 
@@ -271,8 +292,15 @@ export class ActionMessages {
     const settings = await this.settings();
     if (!settings.value.templates) return undefined;
     const kept = await this.current(record);
-    if (kept === undefined || kept.problem !== undefined) return undefined;
+    if (kept === undefined) return undefined;
+    // an admin's edits win, even over a write that failed
+    if (kept.edited === undefined && kept.problem !== undefined) return undefined;
     return actionStatus(templatesInUse(kept), kind?.decl.status ?? DEFAULT_STATUS);
+  }
+
+  /** How many runs' live asks and words are remembered now, and how many asks are under way (for checks). */
+  liveState(): { readonly asked: number; readonly kept: number; readonly asking: number } {
+    return { asked: this.#asked.size, kept: this.#live.size, asking: this.#liveAsking };
   }
 
   /** A run's live words for its phase, once written. */
@@ -286,6 +314,8 @@ export class ActionMessages {
    * when they come. Never throws.
    */
   after(run: Run, text: RunText | undefined, apply: ApplyText, reword: (run: RunId) => Promise<void>): void {
+    // a settled run with no words of its own (cancelled, undone) is forgotten too
+    if (isSettled(run.status)) this.#forget(run.id);
     if (text === undefined) return;
     void this.#after(run, text, apply, reword).catch((error: unknown) => {
       this.#deps.log.warn('action-messages.failed', { run: run.id, fn: run.fn, error: error instanceof Error ? error.message : String(error) });
@@ -293,7 +323,6 @@ export class ActionMessages {
   }
 
   async #after(run: Run, text: RunText, apply: ApplyText, reword: (run: RunId) => Promise<void>): Promise<void> {
-    if (isSettled(run.status)) this.#forget(run.id);
     // the settings first (read from memory): with both off nothing more is looked up
     const { value: settings } = await this.settings();
     if (!settings.templates && !settings.live) return;
@@ -305,7 +334,8 @@ export class ActionMessages {
     if (settings.templates) {
       work.push((async () => {
         const kept = await this.current(record);
-        const stale = kept?.problem !== undefined && this.#deps.clock() - kept.updatedAt >= TEMPLATE_RETRY_MS;
+        // a failed write is tried again after a while, unless an admin's edits are in use (only "Write again" replaces them)
+        const stale = kept?.problem !== undefined && kept.edited === undefined && this.#deps.clock() - kept.updatedAt >= TEMPLATE_RETRY_MS;
         if (kept !== undefined && !stale) return;
         const written = await this.write(record, run.actor);
         // the run is worded again with them (unless live words already took its place)
@@ -318,7 +348,8 @@ export class ActionMessages {
 
   /**
    * Write an action's templates now (once per version: a write under way is shared), keep them, and drop the
-   * action's older versions. Undefined when there is no model. The model call is paid by `actor`.
+   * action's older versions. Undefined when there is no model. The model call is paid by `actor`. An admin's edits are
+   * kept, except when `force` (the admin's "Write again"), which replaces them with what the model writes.
    */
   async write(record: FnRecord, actor: ActorId, force = false): Promise<ActionTemplatesRecord | undefined> {
     const { info, hash } = await this.info(record);
@@ -340,6 +371,7 @@ export class ActionMessages {
     const base = {
       fn: info.fn, hash, system: info.system, ...(info.instance === undefined ? {} : { instance: info.instance }), action: info.action,
       createdAt: existing?.createdAt ?? now, updatedAt: now,
+      ...(force || existing?.edited === undefined ? {} : { edited: existing.edited, ...(existing.editedBy === undefined ? {} : { editedBy: existing.editedBy }) }),
     };
     let row: ActionTemplatesRecord;
     try {
@@ -400,39 +432,91 @@ export class ActionMessages {
     return { fn: record.name, action: info.action, ...(kept === undefined ? {} : { record: kept }), fields: schemaFields(info.input) };
   }
 
-  /** Live words for a run's phase: asked once per run, phase and attempt; set on the run if it is still in that phase. */
+  /**
+   * Live words for a run's phase: asked once per run, phase and attempt; set on the run if it is still in that phase.
+   * Running words wait `liveDelayMs` first and are asked only if the run is still in that phase then. Skipped while
+   * `liveConcurrency` asks are under way.
+   */
   async #liveFor(run: Run, phase: RunPhase, record: FnRecord, settings: ActionMessagesSettings, apply: ApplyText): Promise<void> {
     // the queued and running steps are one phase: asked once
     const key = liveKey(run.id, phase, run.attempt);
-    if (this.#asked.has(key)) return;
-    this.#asked.add(key);
-    const model = await this.#deps.model();
-    if (model === undefined) return;
-    const { info } = await this.info(record);
+    if (this.#asked.has(key) || this.#live.has(key)) return;
+    this.#mark(key);
     const ended = phase === 'done' || phase === 'failed';
-    const parts = [actionBrief(info), `<input>\n${liveArgs(run.args)}\n</input>`];
-    if (ended) {
-      const outcome = run.outcome;
-      if (outcome?.status === 'done') parts.push(`<result>\n${shortenResult(outcome.result, settings.resultChars)}\n</result>`);
-      else parts.push(`<failed>\n${shortenResult(failure(outcome), settings.resultChars)}\n</failed>`);
-    }
-    let line: string | undefined;
+    let asking = false;
     try {
-      const answer = await this.#deps.llm().chat({
-        request: { messages: [{ role: 'system', content: ended ? LIVE_RESULT_PROMPT : LIVE_RUNNING_PROMPT }, { role: 'user', content: parts.join('\n') }], maxTokens: 200 },
-        model: { model: model.model }, ...(model.provider === '' ? {} : { provider: model.provider }), priority: 'interactive',
-      }, { purpose: ACTION_LIVE_PURPOSE, actor: run.actor }, AbortSignal.timeout(settings.liveTimeoutMs));
-      line = liveLine(answer.value);
-    } catch (error) {
-      this.#deps.log.info('action-messages.live-skipped', { run: run.id, phase, why: error instanceof Error ? error.message : String(error) });
-      return;
+      if (!ended) {
+        const delay = this.#deps.liveDelayMs ?? LIVE_DELAY_MS;
+        if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+        // a call that finished (or moved on) meanwhile needs no running words
+        if (!(await this.#stillIn(run.id, phase))) return;
+      }
+      if (this.#liveAsking >= (this.#deps.liveConcurrency ?? LIVE_CONCURRENCY)) {
+        this.#deps.log.info('action-messages.live-skipped', { run: run.id, phase, why: 'too many at once' });
+        return;
+      }
+      this.#liveAsking += 1;
+      asking = true;
+      const model = await this.#deps.model();
+      if (model === undefined) return;
+      const { info } = await this.info(record);
+      const parts = [actionBrief(info), `<input>\n${liveArgs(run.args)}\n</input>`];
+      if (ended) {
+        const outcome = run.outcome;
+        // secrets out first, then shortened
+        if (outcome?.status === 'done') parts.push(`<result>\n${shortenResult(redactResult(outcome.result), settings.resultChars)}\n</result>`);
+        else parts.push(`<failed>\n${shortenResult(redactText(failure(outcome)), settings.resultChars)}\n</failed>`);
+      }
+      let line: string | undefined;
+      try {
+        const answer = await this.#deps.llm().chat({
+          request: { messages: [{ role: 'system', content: ended ? LIVE_RESULT_PROMPT : LIVE_RUNNING_PROMPT }, { role: 'user', content: parts.join('\n') }], maxTokens: 200 },
+          model: { model: model.model }, ...(model.provider === '' ? {} : { provider: model.provider }), priority: 'interactive',
+        }, { purpose: ACTION_LIVE_PURPOSE, actor: run.actor }, AbortSignal.timeout(settings.liveTimeoutMs));
+        line = liveLine(answer.value);
+      } catch (error) {
+        this.#deps.log.info('action-messages.live-skipped', { run: run.id, phase, why: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+      if (line === undefined) return;
+      const words = line;
+      // the result words are set on the settled run and needed no more; running words stay for the steps of their phase
+      if (!ended) this.#keep(key, words);
+      await apply(run.id, phase, (current) => ({ ...current, one: words, written: true }));
+    } finally {
+      if (asking) this.#liveAsking -= 1;
+      // a result is asked once and done with; running words are let go once the run left their phase
+      if (ended || !(await this.#stillIn(run.id, phase).catch(() => false))) {
+        this.#asked.delete(key);
+        this.#live.delete(key);
+      }
     }
-    if (line === undefined) return;
-    const words = line;
-    // the result words are set on the settled run and needed no more; running words stay for the steps of their phase
-    if (!ended) this.#live.set(key, line);
-    await apply(run.id, phase, (current) => ({ ...current, one: words, written: true }));
-    if (ended) this.#asked.delete(key);
+  }
+
+  /** Whether a stored run is still (unsettled) in a phase. */
+  async #stillIn(id: RunId, phase: RunPhase): Promise<boolean> {
+    const stored = await this.#deps.store.table('runs').get(id);
+    return stored !== undefined && !isSettled(stored.status) && phaseOf(stored.status, stored.attempt) === phase;
+  }
+
+  /** Mark a live ask, letting the oldest marks go past the cap. */
+  #mark(key: string): void {
+    this.#asked.add(key);
+    while (this.#asked.size > LIVE_KEPT_MAX) {
+      const oldest = this.#asked.values().next().value;
+      if (oldest === undefined) break;
+      this.#asked.delete(oldest);
+    }
+  }
+
+  /** Keep a run's running words, letting the oldest go past the cap. */
+  #keep(key: string, line: string): void {
+    this.#live.set(key, line);
+    while (this.#live.size > LIVE_KEPT_MAX) {
+      const oldest = this.#live.keys().next().value;
+      if (oldest === undefined) break;
+      this.#live.delete(oldest);
+    }
   }
 
   /** Forget a settled run's running words and which were asked for (a result asked for now is still to come). */

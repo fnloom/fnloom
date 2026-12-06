@@ -3,6 +3,7 @@
  * see "Read file", never a raw id. Pure and frontend-safe, so the hub's status text and the web app use the same words.
  */
 import { splitName, type Json, type QualifiedName } from './primitives.ts';
+import { isSecretName, REDACTED, redactText } from './redact.ts';
 
 /**
  * Words people read as initialisms, written in capitals wherever they turn up in a name: `user_id` → "User ID",
@@ -80,17 +81,27 @@ const TELLING_KEYS = ['path', 'file', 'uri', 'query', 'command', 'url', 'name', 
 
 /**
  * A one-line summary of a fn's args: the most telling value ("harness.md", "sleep 20; echo never"), clamped. Empty
- * when there are none. The chat's run cards and the hub's notifications say what a run is about the same way.
+ * when there are none. The chat's run cards and the hub's notifications say what a run is about the same way. A field
+ * whose name says it holds a secret is never shown, and secret-shaped text in the value shown is replaced (`redact.ts`).
  */
 export function argSummary(args: Json | undefined, max = 60): string {
   if (args === undefined || args === null) { return ''; }
-  if (typeof args === 'string') { return clamp(args, max); }
+  if (typeof args === 'string') { return clamp(shown(args), max); }
   if (typeof args === 'number' || typeof args === 'boolean') { return String(args); }
   if (Array.isArray(args)) { return args.length === 0 ? '' : `${args.length} item${args.length === 1 ? '' : 's'}`; }
+  // a telling key can't be secret-named; its value can still hold a token
   const telling = TELLING_KEYS.map((key) => args[key]).find((value) => typeof value === 'string' && value !== '');
-  if (typeof telling === 'string') { return clamp(telling, max); }
+  if (typeof telling === 'string') { return clamp(shown(telling), max); }
   for (const [key, value] of Object.entries(args)) {
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') { return clamp(`${key}: ${String(value)}`, max); }
+    if (isSecretName(key)) { continue; }
+    if (typeof value === 'string') { return clamp(`${key}: ${shown(value)}`, max); }
+    if (typeof value === 'number' || typeof value === 'boolean') { return clamp(`${key}: ${String(value)}`, max); }
   }
   return '';
+}
+
+/** A value as a summary shows it: secret-shaped parts replaced, and a value that is only a secret said as such. */
+function shown(text: string): string {
+  const scrubbed = redactText(text);
+  return scrubbed.trim() === REDACTED ? REDACTED : scrubbed;
 }

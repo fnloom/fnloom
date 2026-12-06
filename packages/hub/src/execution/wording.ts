@@ -56,12 +56,15 @@ export class RunWording {
     const kind = record === undefined || record.decl.kind === 'native' ? undefined : await this.#catalog.kind(record.decl.kind);
     const outcome = step.outcome ?? run.outcome;
     const written = actions ? await this.#actions?.templates(record, kind) : undefined;
-    const text = resolveStatus([record?.decl.status, written, kind?.decl.status], phase, {
-      fn: run.fn, args: run.args, ...(outcome?.status === 'done' ? { output: outcome.result } : {}),
-    });
+    const values = { fn: run.fn, args: run.args, ...(outcome?.status === 'done' ? { output: outcome.result } : {}) };
+    const text = resolveStatus([record?.decl.status, written, kind?.decl.status], phase, values);
     const live = run.id === undefined || !actions ? undefined : this.#actions?.liveText(run.id, phase, attempt);
     if (live !== undefined) return { ...text, one: live, written: true };
-    return written === undefined ? text : { ...text, written: true };
+    if (written === undefined) return text;
+    // written only when the action's own templates filled the line: a missing form, or one whose field the call didn't
+    // give, leaves the generic words, which are not a model's
+    const generic = resolveStatus([record?.decl.status, kind?.decl.status], phase, values);
+    return text.one === generic.one && text.many === generic.many ? text : { ...text, written: true };
   }
 
   /** After a run was worded and stored: what action messages write for it comes later, and is set on it then. */

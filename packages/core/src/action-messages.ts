@@ -5,19 +5,23 @@
  *
  * - **Templates** (`templates`): on an action's first call, the Action messages role's model writes the action's
  *   status templates for every phase (running, again, done, failed; one run and several), in the same `{args.path}`
- *   syntax fns use. Each is checked (`checkActionTemplates`): one that does not parse, or names a field the action's
- *   input does not have, is dropped and the kind's generic words stand in for it. They are kept per action and version
- *   (`ActionTemplatesRecord`, keyed by the fn and a hash of its description and schema), so they are written once and
- *   again only when the action changes. Admins see, edit and reset them on the MCP servers page.
+ *   syntax fns use. Each is checked (`checkActionTemplates`): one that does not parse, names a field the action's
+ *   input does not have, or names a field that may hold a secret, is dropped and the kind's generic words stand in
+ *   for it. They are kept per action and version (`ActionTemplatesRecord`, keyed by the fn and a hash of the action
+ *   and its server), so they are written once and again only when the action changes. Admins see, edit and reset them
+ *   on the MCP servers page; an edit wins over what the model wrote until it is reset or the model is asked to write
+ *   them again.
  * - **Live** (`live`): for each call a small model reads the action and the call's own args (secrets taken out,
- *   `redactArgs`) and writes a short running message, then a short result message from a shortened result
- *   (`shortenResult`). It never holds the call up: the template or generic words show first and the live words replace
- *   them when they come, within `liveTimeoutMs`. The calls are paid by the person whose call it is.
+ *   `redactArgs`) and writes a short running message, then a short result message from the result or error with its
+ *   secrets taken out too (`redactResult`, `redactText`) and shortened (`shortenResult`). It never holds the call up:
+ *   the template or generic words show first and the live words replace them when they come, within `liveTimeoutMs`.
+ *   The calls are paid by the person whose call it is.
  *
  * Settings are the hub option `actionMessages`; both are off until an admin turns them on.
  */
 import { z } from 'zod';
 import { ActorId, InstanceName, Json, QualifiedName, SystemName, Timestamp } from './primitives.ts';
+import { isSecretName, redactJson } from './redact.ts';
 import { RunPhase, RUN_PHASES, TEMPLATE_TOKEN, type StatusForms, type StatusTemplates } from './status.ts';
 
 /** The hub option the admin's action message settings are kept under. */
@@ -218,6 +222,8 @@ function tokenProblem(name: string, phase: RunPhase, form: StatusForm, shape: Ac
   if (root !== 'args' && root !== 'output') return `{${name}}: not a placeholder (use {fn}, {args.field}, {output.field} or {n}).`;
   if (path.length === 0 || path.some((step) => step === '')) return `{${name}}: name a field, as {args.field}.`;
   if (path.length > MAX_PATH) return `{${name}}: it reaches more than ${String(MAX_PATH)} fields deep.`;
+  const secret = path.find((step) => isSecretName(step));
+  if (secret !== undefined) return `{${name}}: ${secret} may hold a secret, such as a password, token or key, so no message may show it.`;
   if (root === 'args') return schemaHasPath(shape.input, path) ? undefined : `{${name}}: the action has no input field ${path.join('.')}.`;
   if (phase !== 'done') return `{${name}}: only the done words may name the result.`;
   return shape.output !== undefined && schemaHasPath(shape.output, path) ? undefined : `{${name}}: the action's result has no field ${path.join('.')}.`;
@@ -244,29 +250,17 @@ export function checkActionTemplates(raw: unknown, shape: ActionShape): { readon
 
 // ─── What a model may read of a call ────────────────────────────────────────
 
-/** The words of a field name that mark a secret: the value is never shown to a model. */
-const SECRET_WORDS = new Set(['token', 'tokens', 'password', 'passwd', 'pwd', 'passphrase', 'key', 'keys', 'apikey', 'secret', 'secrets', 'authorization', 'auth', 'cookie', 'cookies', 'credential', 'credentials', 'bearer', 'otp', 'pin']);
-
-/** What a secret's value is replaced with. */
-export const REDACTED = '[redacted]';
-
-/** Whether a field name looks like it holds a secret (`apiKey`, `access_token`, `Authorization`, `client-secret`). */
-export function isSecretName(name: string): boolean {
-  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter((word) => word !== '');
-  if (words.some((word) => SECRET_WORDS.has(word))) return true;
-  // run together: `apikey`, `accesstoken`, `clientsecret`
-  const joined = words.join('');
-  return /(apikey|token|password|secret|authorization|credential)$/.test(joined);
+/** A call's args as a model may read them: secret fields and secret-shaped text taken out (`redact.ts`). */
+export function redactArgs(value: Json): Json {
+  return redactJson(value);
 }
 
-/** A value with every field whose name looks secret replaced (`REDACTED`), and bearer-looking strings too. */
-export function redactArgs(value: Json): Json {
-  if (typeof value === 'string') return /^\s*(bearer|basic)\s+\S{8,}/i.test(value) ? REDACTED : value;
-  if (Array.isArray(value)) return value.map(redactArgs);
-  if (value === null || typeof value !== 'object') return value;
-  const out: Record<string, Json> = {};
-  for (const [key, field] of Object.entries(value)) out[key] = isSecretName(key) ? REDACTED : redactArgs(field);
-  return out;
+/**
+ * A call's result as a model may read it: secret fields (in JSON, and in a text result that is JSON) and secret-shaped
+ * text taken out, before it is shortened (`shortenResult`).
+ */
+export function redactResult(result: Json | undefined): Json | undefined {
+  return result === undefined ? undefined : redactJson(result);
 }
 
 /** How far `shortenJson` cuts a value down. */

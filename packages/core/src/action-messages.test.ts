@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  actionStatus, checkActionTemplates, isSecretName, liveLine, redactArgs, REDACTED, schemaFields, schemaHasPath, shortenJson, shortenResult, tailOf, templateProblem,
+  actionStatus, checkActionTemplates, liveLine, redactArgs, redactResult, schemaFields, schemaHasPath, shortenJson, shortenResult, tailOf, templateProblem,
   type ActionShape,
 } from './action-messages.ts';
+import { argSummary } from './labels.ts';
+import { isSecretName, REDACTED, redactText } from './redact.ts';
 import { DEFAULT_STATUS, resolveStatus } from './status.ts';
 import { QualifiedName } from './primitives.ts';
 
@@ -66,6 +68,14 @@ describe('templateProblem', () => {
     expect(templateProblem('Doing {whatever}', 'active', 'one', shape)).toContain('not a placeholder');
   });
 
+  it('refuses a field that may hold a secret, with why', () => {
+    const secretShape: ActionShape = { input: { type: 'object', properties: { apiKey: { type: 'string' }, auth: { type: 'object', properties: { password: { type: 'string' } } }, title: { type: 'string' } } } };
+    expect(templateProblem('Using {args.apiKey}…', 'active', 'one', secretShape)).toContain('may hold a secret');
+    expect(templateProblem('Signing in as {args.auth.password}…', 'active', 'one', secretShape)).toContain('may hold a secret');
+    expect(templateProblem('Made {args.title}', 'done', 'one', secretShape)).toBeUndefined();
+    expect(checkActionTemplates({ active: { one: 'Using {args.apiKey}…' } }, secretShape).dropped).toEqual([expect.objectContaining({ phase: 'active', form: 'one' })]);
+  });
+
   it('refuses output fields when the action declares no output schema', () => {
     expect(templateProblem('Made {output.id}', 'done', 'one', { input: shape.input })).toContain('no field id');
   });
@@ -104,7 +114,10 @@ describe('redaction', () => {
     for (const name of ['token', 'apiKey', 'api_key', 'access_token', 'Authorization', 'client-secret', 'password', 'PASSWD', 'x-api-key', 'refreshToken', 'privateKey']) {
       expect(isSecretName(name), name).toBe(true);
     }
-    for (const name of ['keyword', 'title', 'monkey', 'tokenizer_name', 'author']) {
+    for (const name of ['signature', 'sessionId', 'session', 'sid', 'refresh', 'cookie', 'credentials', 'private_key', 'otp', 'pin', 'ssn', 'cvv', 'passcode', 'x-csrf-token']) {
+      expect(isSecretName(name), name).toBe(true);
+    }
+    for (const name of ['keyword', 'title', 'monkey', 'tokenizer_name', 'author', 'description', 'spinner', 'considered']) {
       expect(isSecretName(name), name).toBe(false);
     }
   });
@@ -113,6 +126,56 @@ describe('redaction', () => {
     expect(redactArgs({ title: 'a', auth: { token: 'abc', user: 'me' }, list: [{ password: 'p' }], header: 'Bearer abcdefghijkl' })).toEqual({
       title: 'a', auth: REDACTED, list: [{ password: REDACTED }], header: REDACTED,
     });
+  });
+});
+
+describe('secret-shaped values', () => {
+  const SHAPES = {
+    openai: 'sk-proj-abcdefghijklmnop1234567890',
+    github: 'ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+    slack: 'xoxb-1234567890-abcdefghijk',
+    aws: 'AKIAIOSFODNN7EXAMPLE',
+    jwt: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U',
+    base64: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+    hex: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+  };
+
+  it('replaces each kind of secret inside any text', () => {
+    for (const [what, secret] of Object.entries(SHAPES)) {
+      const text = redactText(`it said ${secret} and stopped`);
+      expect(text, what).toBe(`it said ${REDACTED} and stopped`);
+    }
+    expect(redactText('Authorization: Bearer abcdef123456')).not.toContain('abcdef123456');
+    expect(redactText('login failed: password=hunter22 for user me')).toBe(`login failed: password=${REDACTED} for user me`);
+    expect(redactText(['-----BEGIN RSA PRIVATE KEY-----', 'MIIEpAIBAAKCAQEA', '-----END RSA PRIVATE KEY-----'].join('\n'))).toBe(REDACTED);
+  });
+
+  it('leaves ordinary text alone', () => {
+    for (const text of ['Created item 42 in project Apollo', 'E:/GitHub/harness/packages/core/src/redact.ts', 'max_tokens: 4096', 'the-quick-brown-fox-jumps-over-the-lazy-dog-today', '550e8400-e29b-41d4-a716-446655440000']) {
+      expect(redactText(text), text).toBe(text);
+    }
+  });
+
+  it('checks the values of args too, not only their names', () => {
+    expect(redactArgs({ note: `use ${SHAPES.github} please`, list: [SHAPES.openai] })).toEqual({ note: `use ${REDACTED} please`, list: [REDACTED] });
+  });
+
+  it('takes secrets out of results: JSON fields, JSON held in text, and plain text', () => {
+    const result = redactResult({ text: JSON.stringify({ id: 7, access_token: 'abc.def.ghi', session: { cookie: 'c=1' }, note: `key ${SHAPES.aws}` }), meta: { refreshToken: 'zzz' } });
+    const shown = JSON.stringify(result);
+    for (const leaked of ['abc.def.ghi', 'c=1', SHAPES.aws, 'zzz']) expect(shown).not.toContain(leaked);
+    expect(shown).toContain('7');
+    expect(redactResult(`done; token=${SHAPES.slack}`)).not.toContain(SHAPES.slack);
+    // redacted before it is shortened, so a cut can't leave half a secret behind
+    expect(shortenResult(redactResult(`${'x '.repeat(20)}${SHAPES.github}`), 30)).not.toContain('ghp_');
+  });
+
+  it('keeps secret-named args and secret-shaped values out of the one-line summary', () => {
+    expect(argSummary({ token: SHAPES.github, project: 'Apollo' })).toBe('project: Apollo');
+    expect(argSummary({ apiKey: 'plain-looking', count: 3 })).toBe('count: 3');
+    expect(argSummary({ query: `find ${SHAPES.openai}` })).toBe(`find ${REDACTED}`);
+    expect(argSummary({ header: `Bearer ${SHAPES.jwt}` })).toBe(`header: ${REDACTED}`);
+    expect(argSummary({ title: 'Fix login' })).toBe('Fix login');
   });
 });
 

@@ -4,12 +4,12 @@
  * failed; for one call and for several), as the model wrote them or an admin edited them. A form with no message uses
  * the generic words. Dropped messages (one that named a field the action does not have, or did not parse) are listed
  * with why. An admin edits them (each checked; nothing is saved while one fails), resets edits to what the model
- * wrote, or has the model write them again.
+ * wrote, or has the model write them again (which replaces the edits). Each action says which words are in use.
  */
 import type { ActionTemplateProblem, ActionTemplatesView, QualifiedName } from '@fnloom/core';
 import { usePageHost, useParts } from '@fnloom/sdk/client-ui';
 import { computed, onMounted, ref } from 'vue';
-import { actionDraft, actionLook, draftTemplates, FORM_WORDS, formText, PHASE_WORDS, PHASES, problemsByForm, type ActionDraft, type FormKey } from './messages.ts';
+import { actionDraft, actionLook, draftTemplates, FORM_WORDS, formText, PHASE_WORDS, PHASES, problemsByForm, wordsInUse, type ActionDraft, type FormKey } from './messages.ts';
 import type { McpServersStore } from './state.ts';
 
 const props = defineProps<{ store: McpServersStore }>();
@@ -79,9 +79,10 @@ const fieldsText = (view: ActionTemplatesView): string => (view.fields.length ==
             <template v-if="editing !== view.fn">
               <component :is="Button" size="sm" variant="ghost" icon="edit" :data-testid="`action-edit-${view.action}`" @click="edit(view)">Edit</component>
               <component :is="Button" v-if="view.record?.edited" size="sm" variant="ghost" icon="undo" :loading="store.changingAction.busy.value" @click="reset(view)">Reset</component>
-              <component :is="Button" size="sm" variant="ghost" icon="sparkles" :loading="store.changingAction.busy.value" :data-testid="`action-rewrite-${view.action}`" @click="rewrite(view)">Write again</component>
+              <component :is="Button" size="sm" variant="ghost" icon="sparkles" :loading="store.changingAction.busy.value" :title="view.record?.edited ? 'Replaces the edited messages with new ones from the model' : undefined" :data-testid="`action-rewrite-${view.action}`" @click="rewrite(view)">Write again</component>
             </template>
           </div>
+          <p class="dim in-use" :data-testid="`action-in-use-${view.action}`">{{ wordsInUse(view) }}</p>
           <p v-if="view.record?.problem" class="problem">The model could not write them: {{ view.record.problem }}</p>
 
           <form v-if="editing === view.fn && draft" class="editor" novalidate @submit.prevent="save(view)">
@@ -126,6 +127,7 @@ const fieldsText = (view: ActionTemplatesView): string => (view.fields.length ==
 .name { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 .grow { flex: 1; }
 .dim { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
+.in-use { margin-top: var(--space-2); }
 .problem { margin: var(--space-2) 0 0; color: var(--danger); font-size: var(--text-sm); }
 .grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: var(--space-3) 0 0; }
 .grid dt { color: var(--text-dim); font-size: var(--text-sm); }
