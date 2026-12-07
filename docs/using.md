@@ -104,18 +104,20 @@ next, written as you would write them:
 
 - **One suggestion** is the message box's placeholder. Press **Enter** on the empty box to send it, or **Tab** to put
   it in the box and change it first. On a phone, tap **Send** on the empty box.
-- **Several** show as buttons under the answer. Tap or click one to send it as your message.
+- **Several** show as buttons under the answer. Tap or click one to send it as your message; whatever you were typing
+  stays in the box.
 
 They go away once you send anything, and they come back if you reload the chat before you do. None are offered after an
-answer that failed or that you stopped, or in a chat shared with other people.
+answer that failed or that you stopped, or in a chat shared with other people (sharing a chat clears them).
 
 An admin turns them on in **Settings › Hub › Chat suggestions**: whether they are offered, at most how many per answer
 (0 offers none; the model may offer fewer, or none) and how many characters of the end of the conversation the model
-reads (4096 unless changed). It reads only the words of your messages and the answers, never what fns were called with
+reads (4096 unless changed, at most 32768). It reads only the words of your messages and the answers, never what fns were called with
 or returned. The model is the **Chat suggestions** role under **Admin › Models › Roles**; until one is set it uses the
 Chat model, so a small, fast model there saves time and money. The model is asked after the answer is done, so it never
-holds the answer up. Each time it is one model call (purpose `chat_suggest`) that counts toward your spend and budgets,
-listed as **Chat suggestions** on the **Hub work** line of **Admin › Models › Budgets**.
+holds the answer up, and waits behind other work. Each time it is one model call (purpose `chat_suggest`) that counts toward your spend and budgets,
+listed as **Chat suggestions** on the **Hub work** line of **Admin › Models › Budgets**. None are offered once the
+answer's limits or your budgets are used up.
 
 ### Long chats
 

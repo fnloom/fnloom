@@ -470,10 +470,15 @@ const offered = computed(() => (thread.running.value || !thread.maySend.value ? 
 /** One is the composer's placeholder; several are buttons under the answer. */
 const oneSuggestion = computed(() => (offered.value.length === 1 ? offered.value[0] : undefined));
 
-/** Use a chat suggestion: send it as the person's message, or put it in the box to change first. */
+/**
+ * Use a chat suggestion: send it as the person's message, as it is, or put it in the box to change first. Sending it
+ * leaves the box alone: whatever the person typed there, and the message they were replying to, stay for later.
+ */
 async function useChatSuggestion(text: string, how: 'send' | 'fill'): Promise<void> {
-  composer.replace(text);
-  if (how === 'send') { await send(); }
+  if (how === 'fill') { composer.replace(text); return; }
+  scroller.value?.toBottom();
+  if (!(await thread.send({ parts: [{ type: 'text', text }] }, "Couldn't send that suggestion."))) { toasts.error("Couldn't send", thread.problem.value); return; }
+  scroller.value?.toBottom();
 }
 
 async function start(starter: Starter): Promise<void> {

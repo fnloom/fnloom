@@ -9,7 +9,7 @@ import type { HubSettings } from '../boot/env.ts';
 import type { EventBus } from '../bus.ts';
 import type { AccessService } from '../access/index.ts';
 import type { Catalog } from '../catalog/index.ts';
-import type { AgentLoop, LimitResolver, LlmGateway, RunService } from '../execution/index.ts';
+import type { AgentLoop, Ledger, LimitResolver, LlmGateway, RunService } from '../execution/index.ts';
 import type { Search, Suggester } from '../index/index.ts';
 import type { LinkService } from '../link/index.ts';
 import type { Decider, ModelRoles } from '../models/index.ts';
@@ -45,6 +45,8 @@ export interface ChatDeps {
   readonly decider: Pick<Decider, 'model' | 'ask'>;
   /** The model each role uses: chat suggestions ask the Chat suggestions role's. Absent (some tests): no chat suggestions. */
   readonly roles?: Pick<ModelRoles, 'resolve'>;
+  /** What a turn's limits have left: chat suggestions make their extra call only while something is. Absent (some tests): not checked. */
+  readonly ledger?: Pick<Ledger, 'remaining'>;
   readonly push: Pick<PushService, 'send'>;
   /** The hub's own actor: the author of notes the hub writes into a session. */
   readonly hubActor: ActorId;

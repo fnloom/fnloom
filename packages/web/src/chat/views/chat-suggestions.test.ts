@@ -39,7 +39,7 @@ async function start(stored: readonly string[] = []) {
   mounted.push(app);
   await flushPromises();
   const sent = (): string[] => api.send.calls.map(([body]) => body.parts.map((part) => (part.type === 'text' ? part.text : '')).join(''));
-  return { ...fakes, app, api, sent, push: (texts: string[]) => { fakes.chat.sessionEvents.push(S1, { type: 'chat-suggestions', texts, turn: TURN }); } };
+  return { ...fakes, app, api, sent, push: (texts: string[], turn: TurnId = TURN) => { fakes.chat.sessionEvents.push(S1, { type: 'chat-suggestions', texts, turn }); } };
 }
 
 const key = (el: Element, k: string, over: KeyboardEventInit = {}): void => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...over })); };
@@ -80,6 +80,27 @@ describe('several chat suggestions', () => {
     await flushPromises();
     expect(sent()).toEqual(['Something else']);
     expect(app.find('[data-testid=chat-suggestions]').exists()).toBe(false);
+  });
+
+  it('send the one clicked without touching what you were typing', async () => {
+    const { app, push, sent } = await start();
+    await app.get('[data-testid=composer-input]').setValue('my half-written thought');
+    push(['Yes, add it', 'Make it lighter']);
+    await flushPromises();
+    await app.findAll('[data-testid=chat-suggestion]')[1]?.trigger('click');
+    await flushPromises();
+    expect(sent()).toEqual(['Make it lighter']);
+    expect(box(app).value).toBe('my half-written thought');
+  });
+
+  it('are ignored when they arrive late, for a turn that is no longer the newest', async () => {
+    const { app, push } = await start();
+    push(['Old one', 'Old two'], TurnId.parse('trn_0'));
+    await flushPromises();
+    expect(app.find('[data-testid=chat-suggestions]').exists()).toBe(false);
+    push(['New one', 'New two']);
+    await flushPromises();
+    expect(app.findAll('[data-testid=chat-suggestion]').map((b) => b.text())).toEqual(['New one', 'New two']);
   });
 
   it('go away when the hub clears them', async () => {
