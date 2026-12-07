@@ -3,7 +3,9 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
-## Unreleased
+## 0.11.0 (2026-12-06)
+
+Suggested replies in the chat, clearer status messages for MCP actions, and a model list that updates every day.
 
 ### Chat
 
@@ -33,7 +35,8 @@ same version.
     from its result (plain text keeps its last 1,500 characters by default; JSON is shortened). The call never waits:
     the usual message shows first and the live one replaces it when it comes, within a timeout (10 seconds by default).
     Each call's cost goes to the person who made it.
-  - Fields whose names look secret (token, password, key, secret, authorization) are taken out of what the model reads.
+  - Fields whose names look secret (token, password, key, secret, authorization) and values that look like secrets
+    (bearer tokens, API keys, private keys) are taken out of what the model reads.
   - Once a call is done, its card shows these done words on its line ("Filed “Login fails on Safari” as WEB-142"),
     and what it was called with moves to the line's tooltip (shown on keyboard focus too, and in the card's details
     on a phone). Other fns' cards keep what they were called with on the line.

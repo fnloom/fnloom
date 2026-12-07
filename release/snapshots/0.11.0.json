@@ -1,0 +1,3047 @@
+{
+  "format": 1,
+  "version": "0.11.0",
+  "schema": {
+    "epoch": 1,
+    "minReader": 1,
+    "tables": {
+      "access": {
+        "columns": {
+          "key": "text",
+          "scoped": "bool",
+          "setBy": "text",
+          "sharing": "json",
+          "target": "json",
+          "updatedAt": "integer"
+        },
+        "indexes": [
+          [
+            "scoped"
+          ]
+        ]
+      },
+      "actionTemplates": {
+        "columns": {
+          "action": "text",
+          "createdAt": "integer",
+          "dropped": "json",
+          "edited": "json",
+          "editedBy": "text",
+          "fn": "text",
+          "hash": "text",
+          "instance": "text",
+          "model": "text",
+          "problem": "text",
+          "system": "text",
+          "updatedAt": "integer",
+          "written": "json"
+        },
+        "indexes": [
+          [
+            "fn"
+          ],
+          [
+            "system",
+            "instance"
+          ]
+        ]
+      },
+      "actorSettings": {
+        "columns": {
+          "actor": "text",
+          "run": "text",
+          "setBy": "text",
+          "setting": "text",
+          "updatedAt": "integer",
+          "value": "json"
+        },
+        "indexes": [
+          [
+            "actor"
+          ]
+        ]
+      },
+      "actors": {
+        "columns": {
+          "about": "text",
+          "createdAt": "integer",
+          "disabled": "bool",
+          "email": "text",
+          "fn": "text",
+          "id": "text",
+          "kind": "text",
+          "mcp": "text",
+          "name": "text",
+          "role": "text",
+          "system": "text",
+          "timeZone": "text"
+        },
+        "indexes": [
+          [
+            "kind",
+            "email"
+          ],
+          [
+            "kind",
+            "name"
+          ],
+          [
+            "kind",
+            "disabled"
+          ]
+        ]
+      },
+      "approvals": {
+        "columns": {
+          "approver": "json",
+          "ask": "json",
+          "createdAt": "integer",
+          "decisions": "json",
+          "fn": "text",
+          "id": "text",
+          "policy": "text",
+          "preview": "json",
+          "proposed": "bool",
+          "run": "text",
+          "status": "text",
+          "variant": "json"
+        },
+        "indexes": [
+          [
+            "run"
+          ],
+          [
+            "status",
+            "createdAt"
+          ]
+        ]
+      },
+      "authSessions": {
+        "columns": {
+          "actingAs": "text",
+          "createdAt": "integer",
+          "device": "text",
+          "id": "text",
+          "lastSeenAt": "integer",
+          "refreshHash": "text",
+          "rotatedHashes": "json",
+          "user": "text",
+          "version": "integer"
+        },
+        "indexes": [
+          [
+            "user"
+          ],
+          [
+            "lastSeenAt"
+          ]
+        ]
+      },
+      "autoPairSecrets": {
+        "columns": {
+          "createdAt": "integer",
+          "createdBy": "text",
+          "expiresAt": "integer",
+          "id": "text",
+          "instance": "text",
+          "lastUsedAt": "integer",
+          "previousHash": "text",
+          "revokedAt": "integer",
+          "secretHash": "text",
+          "system": "text",
+          "uses": "integer"
+        },
+        "indexes": []
+      },
+      "budgets": {
+        "columns": {
+          "id": "text",
+          "maxCalls": "integer",
+          "maxCost": "real",
+          "maxTime": "integer",
+          "maxTokens": "integer",
+          "onLimit": "text",
+          "period": "json",
+          "setBy": "text",
+          "share": "text",
+          "target": "json"
+        },
+        "indexes": []
+      },
+      "compactions": {
+        "columns": {
+          "before": "text",
+          "by": "text",
+          "cached": "integer",
+          "cost": "real",
+          "createdAt": "integer",
+          "cutShort": "bool",
+          "endedAt": "integer",
+          "error": "text",
+          "id": "text",
+          "maxOutput": "integer",
+          "model": "text",
+          "modelCall": "text",
+          "previous": "text",
+          "provider": "text",
+          "run": "text",
+          "session": "text",
+          "status": "text",
+          "summary": "text",
+          "target": "integer",
+          "tokensAfter": "integer",
+          "tokensBefore": "integer",
+          "trigger": "text",
+          "turn": "text",
+          "undone": "bool",
+          "undoneAt": "integer",
+          "undoneBy": "text",
+          "upTo": "integer",
+          "why": "text",
+          "whyText": "text",
+          "window": "integer"
+        },
+        "indexes": [
+          [
+            "session",
+            "createdAt"
+          ]
+        ]
+      },
+      "connections": {
+        "columns": {
+          "account": "json",
+          "createdAt": "integer",
+          "credentials": "text",
+          "expiresAt": "integer",
+          "fns": "json",
+          "id": "text",
+          "instance": "text",
+          "key": "text",
+          "owner": "text",
+          "problem": "text",
+          "provider": "text",
+          "server": "text",
+          "settings": "json",
+          "share": "json",
+          "status": "text",
+          "system": "text",
+          "updatedAt": "integer"
+        },
+        "indexes": [
+          [
+            "owner"
+          ]
+        ]
+      },
+      "context": {
+        "columns": {
+          "askedBy": "text",
+          "checked": "json",
+          "contradiction": "json",
+          "createdBy": "text",
+          "decl": "json",
+          "declaredBy": "text",
+          "disabled": "bool",
+          "duplicate": "json",
+          "group": "text",
+          "inReview": "bool",
+          "lastModified": "integer",
+          "memoryAuthor": "text",
+          "memoryFor": "text",
+          "memoryTo": "text",
+          "mentions": "json",
+          "metadata": "json",
+          "name": "text",
+          "notDuplicates": "json",
+          "origin": "json",
+          "originType": "text",
+          "owner": "text",
+          "split": "json",
+          "stale": "bool",
+          "status": "text",
+          "statusHistory": "json",
+          "statusReason": "text",
+          "system": "text",
+          "systemOff": "bool",
+          "tokens": "json",
+          "updatedAt": "integer",
+          "validUntil": "integer",
+          "version": "text",
+          "wantsCheck": "bool",
+          "wantsMetadata": "bool"
+        },
+        "indexes": [
+          [
+            "system"
+          ],
+          [
+            "updatedAt"
+          ],
+          [
+            "wantsMetadata",
+            "updatedAt"
+          ],
+          [
+            "wantsCheck",
+            "updatedAt"
+          ],
+          [
+            "inReview"
+          ],
+          [
+            "group"
+          ],
+          [
+            "owner"
+          ]
+        ]
+      },
+      "contextChanges": {
+        "columns": {
+          "action": "text",
+          "at": "integer",
+          "by": "text",
+          "group": "text",
+          "id": "text",
+          "name": "text",
+          "number": "integer",
+          "proposal": "text",
+          "reason": "text",
+          "run": "text",
+          "snapshot": "json"
+        },
+        "indexes": [
+          [
+            "name",
+            "number"
+          ],
+          [
+            "run"
+          ],
+          [
+            "at"
+          ],
+          [
+            "action",
+            "name"
+          ],
+          [
+            "group",
+            "at"
+          ]
+        ]
+      },
+      "contextFeedback": {
+        "columns": {
+          "at": "integer",
+          "by": "text",
+          "id": "text",
+          "items": "json",
+          "note": "text",
+          "reviewed": "bool",
+          "session": "text",
+          "turn": "text",
+          "vote": "text"
+        },
+        "indexes": [
+          [
+            "turn"
+          ],
+          [
+            "at"
+          ],
+          [
+            "vote",
+            "at"
+          ]
+        ]
+      },
+      "contextFeedbackItems": {
+        "columns": {
+          "feedback": "text",
+          "item": "text"
+        },
+        "indexes": [
+          [
+            "item"
+          ]
+        ]
+      },
+      "contextGroupGrants": {
+        "columns": {
+          "group": "text",
+          "rule": "text",
+          "who": "text"
+        },
+        "indexes": [
+          [
+            "who",
+            "rule",
+            "group"
+          ],
+          [
+            "group"
+          ]
+        ]
+      },
+      "contextGroupTree": {
+        "columns": {
+          "ancestor": "text",
+          "depth": "integer",
+          "group": "text",
+          "open": "bool"
+        },
+        "indexes": [
+          [
+            "group",
+            "depth"
+          ],
+          [
+            "ancestor"
+          ],
+          [
+            "open",
+            "ancestor"
+          ]
+        ]
+      },
+      "contextGroups": {
+        "columns": {
+          "about": "text",
+          "add": "json",
+          "createdAt": "integer",
+          "createdBy": "text",
+          "id": "text",
+          "manage": "json",
+          "name": "text",
+          "newStatus": "text",
+          "owner": "text",
+          "parent": "text",
+          "sweep": "json",
+          "updatedAt": "integer",
+          "view": "json"
+        },
+        "indexes": [
+          [
+            "parent"
+          ]
+        ]
+      },
+      "contextLinks": {
+        "columns": {
+          "by": "text",
+          "from": "text",
+          "relation": "text",
+          "source": "text",
+          "to": "json",
+          "toKey": "text",
+          "updatedAt": "integer",
+          "uses": "real",
+          "weight": "real"
+        },
+        "indexes": [
+          [
+            "from"
+          ],
+          [
+            "toKey"
+          ]
+        ]
+      },
+      "contextProposals": {
+        "columns": {
+          "applied": "json",
+          "by": "text",
+          "changes": "json",
+          "created": "json",
+          "createdAt": "integer",
+          "decidedAt": "integer",
+          "decidedBy": "text",
+          "decider": "text",
+          "evidence": "json",
+          "expiresAt": "integer",
+          "group": "text",
+          "id": "text",
+          "items": "json",
+          "kind": "text",
+          "merge": "json",
+          "note": "text",
+          "parts": "json",
+          "reason": "text",
+          "run": "text",
+          "status": "text",
+          "sweep": "bool"
+        },
+        "indexes": [
+          [
+            "status",
+            "createdAt"
+          ],
+          [
+            "group",
+            "status"
+          ],
+          [
+            "createdAt"
+          ],
+          [
+            "decidedAt"
+          ]
+        ]
+      },
+      "contextReceipts": {
+        "columns": {
+          "by": "text",
+          "byOp": "json",
+          "calls": "integer",
+          "computeMs": "real",
+          "cost": "real",
+          "endedAt": "integer",
+          "files": "json",
+          "group": "text",
+          "id": "text",
+          "kind": "text",
+          "note": "text",
+          "source": "text",
+          "startedAt": "integer",
+          "status": "text"
+        },
+        "indexes": [
+          [
+            "group",
+            "startedAt"
+          ],
+          [
+            "source",
+            "startedAt"
+          ],
+          [
+            "startedAt"
+          ]
+        ]
+      },
+      "contextSources": {
+        "columns": {
+          "budget": "json",
+          "connection": "text",
+          "createdAt": "integer",
+          "createdBy": "text",
+          "cursor": "text",
+          "decide": "json",
+          "error": "text",
+          "group": "text",
+          "id": "text",
+          "kind": "text",
+          "lastSync": "integer",
+          "location": "json",
+          "name": "text",
+          "newStatus": "text",
+          "nextSync": "integer",
+          "owner": "text",
+          "paused": "json",
+          "personalData": "text",
+          "rules": "json",
+          "schedule": "json",
+          "state": "text",
+          "syncing": "text",
+          "updatedAt": "integer",
+          "version": "integer"
+        },
+        "indexes": [
+          [
+            "group"
+          ],
+          [
+            "nextSync"
+          ]
+        ]
+      },
+      "contextSpendDaily": {
+        "columns": {
+          "actor": "text",
+          "calls": "integer",
+          "computeMs": "real",
+          "cost": "real",
+          "day": "text",
+          "group": "text",
+          "model": "text",
+          "op": "text",
+          "owner": "text",
+          "source": "text",
+          "tokens": "real",
+          "updatedAt": "integer"
+        },
+        "indexes": [
+          [
+            "day"
+          ],
+          [
+            "group",
+            "day"
+          ],
+          [
+            "source",
+            "day"
+          ],
+          [
+            "owner",
+            "day"
+          ]
+        ]
+      },
+      "contextTests": {
+        "columns": {
+          "before": "json",
+          "by": "text",
+          "crawl": "bool",
+          "createdAt": "integer",
+          "expected": "json",
+          "group": "text",
+          "id": "text",
+          "last": "json",
+          "question": "text"
+        },
+        "indexes": [
+          [
+            "group"
+          ]
+        ]
+      },
+      "contextTraces": {
+        "columns": {
+          "args": "json",
+          "asPerson": "text",
+          "at": "integer",
+          "by": "text",
+          "calls": "json",
+          "cost": "real",
+          "crawl": "json",
+          "error": "text",
+          "explainCost": "real",
+          "explained": "bool",
+          "group": "text",
+          "id": "text",
+          "justThisGroup": "bool",
+          "kind": "text",
+          "label": "text",
+          "ms": "real",
+          "nodes": "json",
+          "run": "text",
+          "search": "json",
+          "session": "text",
+          "status": "text",
+          "text": "text",
+          "tokens": "integer",
+          "turn": "text",
+          "until": "integer"
+        },
+        "indexes": [
+          [
+            "at"
+          ],
+          [
+            "by",
+            "at"
+          ],
+          [
+            "run"
+          ],
+          [
+            "turn"
+          ],
+          [
+            "session",
+            "at"
+          ],
+          [
+            "group",
+            "at"
+          ],
+          [
+            "until"
+          ]
+        ]
+      },
+      "contextUsageDaily": {
+        "columns": {
+          "cited": "integer",
+          "crawled": "integer",
+          "day": "text",
+          "disliked": "integer",
+          "group": "text",
+          "injected": "integer",
+          "item": "text",
+          "lastAt": "integer",
+          "liked": "integer",
+          "loaded": "integer",
+          "searched": "integer"
+        },
+        "indexes": [
+          [
+            "day"
+          ],
+          [
+            "item",
+            "day"
+          ]
+        ]
+      },
+      "credentials": {
+        "columns": {
+          "createdAt": "integer",
+          "kind": "text",
+          "secretHash": "text",
+          "user": "text"
+        },
+        "indexes": [
+          [
+            "user"
+          ]
+        ]
+      },
+      "deliveries": {
+        "columns": {
+          "actor": "text",
+          "attempts": "integer",
+          "createdAt": "integer",
+          "deliveredAt": "integer",
+          "doneAt": "integer",
+          "error": "json",
+          "expiresAt": "integer",
+          "id": "text",
+          "kind": "json",
+          "result": "json",
+          "run": "text",
+          "session": "text",
+          "status": "text",
+          "system": "text"
+        },
+        "indexes": [
+          [
+            "session",
+            "createdAt"
+          ],
+          [
+            "status"
+          ]
+        ]
+      },
+      "extensionRows": {
+        "columns": {
+          "at": "integer",
+          "collection": "text",
+          "data": "json",
+          "extension": "text",
+          "id": "text"
+        },
+        "indexes": [
+          [
+            "extension",
+            "collection",
+            "at"
+          ],
+          [
+            "extension",
+            "collection",
+            "id"
+          ]
+        ]
+      },
+      "externalIdentities": {
+        "columns": {
+          "email": "text",
+          "issuer": "text",
+          "lastSignInAt": "integer",
+          "linkedAt": "integer",
+          "provider": "text",
+          "sub": "text",
+          "user": "text"
+        },
+        "indexes": [
+          [
+            "user"
+          ]
+        ]
+      },
+      "fnExamples": {
+        "columns": {
+          "addedBy": "text",
+          "args": "json",
+          "createdAt": "integer",
+          "fn": "text",
+          "id": "text",
+          "key": "text",
+          "note": "text",
+          "order": "integer",
+          "result": "json",
+          "source": "text",
+          "system": "text",
+          "text": "text"
+        },
+        "indexes": [
+          [
+            "fn",
+            "order"
+          ]
+        ]
+      },
+      "fnFacts": {
+        "columns": {
+          "fn": "text",
+          "free": "bool",
+          "instance": "text",
+          "kind": "text",
+          "mode": "text",
+          "reads": "json",
+          "registry": "json",
+          "system": "text",
+          "updatedAt": "integer",
+          "uses": "json",
+          "writes": "json"
+        },
+        "indexes": [
+          [
+            "system"
+          ],
+          [
+            "kind"
+          ],
+          [
+            "mode"
+          ]
+        ]
+      },
+      "fnLinks": {
+        "columns": {
+          "fn": "text",
+          "link": "text",
+          "system": "text",
+          "to": "text"
+        },
+        "indexes": [
+          [
+            "to",
+            "link"
+          ],
+          [
+            "fn"
+          ]
+        ]
+      },
+      "fnMetrics": {
+        "columns": {
+          "approval": "json",
+          "cost": "real",
+          "day": "text",
+          "fn": "text",
+          "modelCalls": "integer",
+          "outcomes": "json",
+          "queued": "json",
+          "ran": "json",
+          "retries": "integer",
+          "system": "text",
+          "tokens": "integer",
+          "updatedAt": "integer"
+        },
+        "indexes": []
+      },
+      "fnSignatureTypes": {
+        "columns": {
+          "fn": "text",
+          "kind": "text",
+          "system": "text",
+          "type": "text"
+        },
+        "indexes": [
+          [
+            "type"
+          ],
+          [
+            "fn"
+          ],
+          [
+            "system"
+          ]
+        ]
+      },
+      "fnTypes": {
+        "columns": {
+          "fn": "text",
+          "type": "text",
+          "use": "text"
+        },
+        "indexes": [
+          [
+            "type",
+            "use"
+          ],
+          [
+            "fn"
+          ]
+        ]
+      },
+      "fnUses": {
+        "columns": {
+          "fn": "text",
+          "uses": "text"
+        },
+        "indexes": [
+          [
+            "uses"
+          ],
+          [
+            "fn"
+          ]
+        ]
+      },
+      "fnVersions": {
+        "columns": {
+          "decl": "json",
+          "fn": "text",
+          "id": "text",
+          "number": "integer",
+          "savedAt": "integer",
+          "savedBy": "text"
+        },
+        "indexes": [
+          [
+            "fn",
+            "number"
+          ]
+        ]
+      },
+      "fns": {
+        "columns": {
+          "addedBy": "text",
+          "available": "json",
+          "decl": "json",
+          "disabled": "bool",
+          "name": "text",
+          "origin": "text",
+          "paused": "bool",
+          "stats": "json",
+          "system": "text",
+          "updatedAt": "integer",
+          "version": "text"
+        },
+        "indexes": [
+          [
+            "system"
+          ],
+          [
+            "name"
+          ]
+        ]
+      },
+      "forms": {
+        "columns": {
+          "call": "text",
+          "chars": "integer",
+          "content": "json",
+          "converter": "text",
+          "createdAt": "integer",
+          "hash": "text",
+          "kind": "text",
+          "tokens": "integer"
+        },
+        "indexes": []
+      },
+      "handlerCalls": {
+        "columns": {
+          "answerer": "json",
+          "args": "json",
+          "createdAt": "integer",
+          "decl": "json",
+          "handler": "text",
+          "id": "text",
+          "result": "json",
+          "run": "text",
+          "status": "text"
+        },
+        "indexes": [
+          [
+            "run"
+          ],
+          [
+            "status"
+          ]
+        ]
+      },
+      "hubOptions": {
+        "columns": {
+          "key": "text",
+          "setBy": "text",
+          "updatedAt": "integer",
+          "value": "json"
+        },
+        "indexes": []
+      },
+      "index": {
+        "columns": {
+          "embedder": "text",
+          "embedText": "text",
+          "hash": "text",
+          "image": "text",
+          "key": "text",
+          "kind": "text",
+          "parent": "text",
+          "system": "text",
+          "text": "text",
+          "updatedAt": "integer",
+          "vectorHash": "text"
+        },
+        "indexes": [
+          [
+            "kind"
+          ],
+          [
+            "system"
+          ],
+          [
+            "embedder"
+          ],
+          [
+            "embedder",
+            "kind",
+            "parent"
+          ]
+        ]
+      },
+      "injectionSettings": {
+        "columns": {
+          "agent": "text",
+          "at": "integer",
+          "by": "text",
+          "context": "text",
+          "on": "bool",
+          "order": "integer"
+        },
+        "indexes": [
+          [
+            "context"
+          ]
+        ]
+      },
+      "instances": {
+        "columns": {
+          "address": "text",
+          "config": "json",
+          "connect": "json",
+          "description": "text",
+          "dirs": "json",
+          "host": "json",
+          "installed": "json",
+          "instance": "text",
+          "keyFingerprint": "text",
+          "lastSeenAt": "integer",
+          "manifestHash": "text",
+          "pairedAt": "integer",
+          "pairedBy": "text",
+          "protocol": "integer",
+          "publicKey": "text",
+          "sdk": "text",
+          "status": "text",
+          "store": "json",
+          "system": "text",
+          "version": "text"
+        },
+        "indexes": []
+      },
+      "itemSwitches": {
+        "columns": {
+          "at": "integer",
+          "by": "text",
+          "name": "text",
+          "section": "text",
+          "system": "text"
+        },
+        "indexes": [
+          [
+            "system"
+          ],
+          [
+            "section"
+          ]
+        ]
+      },
+      "itemVersions": {
+        "columns": {
+          "change": "text",
+          "decl": "json",
+          "declaredBy": "text",
+          "hash": "text",
+          "id": "text",
+          "instance": "text",
+          "name": "text",
+          "number": "integer",
+          "savedAt": "integer",
+          "savedBy": "text",
+          "section": "text",
+          "system": "text"
+        },
+        "indexes": [
+          [
+            "system",
+            "section",
+            "name",
+            "number"
+          ]
+        ]
+      },
+      "kinds": {
+        "columns": {
+          "decl": "json",
+          "name": "text",
+          "system": "text"
+        },
+        "indexes": [
+          [
+            "system"
+          ]
+        ]
+      },
+      "ledger": {
+        "columns": {
+          "actor": "text",
+          "at": "integer",
+          "attribution": "json",
+          "computeMs": "real",
+          "cost": "real",
+          "fn": "text",
+          "id": "text",
+          "llmCall": "text",
+          "model": "text",
+          "modelCall": "text",
+          "purpose": "text",
+          "run": "text",
+          "session": "text",
+          "system": "text",
+          "tokens": "integer"
+        },
+        "indexes": [
+          [
+            "at"
+          ],
+          [
+            "actor",
+            "at"
+          ],
+          [
+            "session",
+            "at"
+          ],
+          [
+            "run"
+          ],
+          [
+            "system",
+            "at"
+          ],
+          [
+            "fn",
+            "at"
+          ],
+          [
+            "model",
+            "at"
+          ]
+        ]
+      },
+      "llmInteractions": {
+        "columns": {
+          "cost": "real",
+          "endedAt": "integer",
+          "error": "text",
+          "firstTokenAt": "integer",
+          "id": "text",
+          "iteration": "integer",
+          "model": "text",
+          "modelCall": "text",
+          "priority": "text",
+          "provider": "text",
+          "queuedAt": "integer",
+          "request": "json",
+          "response": "json",
+          "run": "text",
+          "selection": "json",
+          "session": "text",
+          "startedAt": "integer",
+          "status": "text",
+          "system": "text",
+          "turn": "text",
+          "usage": "json"
+        },
+        "indexes": [
+          [
+            "queuedAt"
+          ],
+          [
+            "turn"
+          ],
+          [
+            "run"
+          ],
+          [
+            "session",
+            "queuedAt"
+          ],
+          [
+            "status"
+          ]
+        ]
+      },
+      "manifests": {
+        "columns": {
+          "importedAt": "integer",
+          "manifest": "json",
+          "system": "text"
+        },
+        "indexes": []
+      },
+      "mcps": {
+        "columns": {
+          "actor": "text",
+          "createdAt": "integer",
+          "createdBy": "text",
+          "enabled": "bool",
+          "grantees": "json",
+          "id": "text",
+          "instructions": "text",
+          "name": "text",
+          "origins": "json",
+          "rules": "json",
+          "secretDigest": "text",
+          "slug": "text",
+          "toolMode": "text",
+          "updatedAt": "integer",
+          "user": "text"
+        },
+        "indexes": []
+      },
+      "memberships": {
+        "columns": {
+          "addedAt": "integer",
+          "addedBy": "text",
+          "group": "text",
+          "provider": "text",
+          "user": "text"
+        },
+        "indexes": [
+          [
+            "user"
+          ],
+          [
+            "group"
+          ]
+        ]
+      },
+      "messages": {
+        "columns": {
+          "answerers": "json",
+          "author": "text",
+          "cacheMiss": "json",
+          "citations": "json",
+          "compared": "bool",
+          "covers": "json",
+          "createdAt": "integer",
+          "id": "text",
+          "parts": "json",
+          "replyAll": "bool",
+          "replyTo": "text",
+          "role": "text",
+          "runs": "json",
+          "session": "text",
+          "status": "text",
+          "suggestions": "json",
+          "turn": "text"
+        },
+        "indexes": [
+          [
+            "session",
+            "createdAt"
+          ],
+          [
+            "turn"
+          ]
+        ]
+      },
+      "modelCalibration": {
+        "columns": {
+          "model": "text",
+          "ratio": "real",
+          "samples": "integer",
+          "updatedAt": "integer"
+        },
+        "indexes": []
+      },
+      "modelCallShares": {
+        "columns": {
+          "actor": "text",
+          "at": "integer",
+          "call": "text",
+          "computeMs": "real",
+          "cost": "real",
+          "group": "text",
+          "id": "text",
+          "item": "text",
+          "ledger": "text",
+          "model": "text",
+          "op": "text",
+          "owner": "text",
+          "receipt": "text",
+          "share": "real",
+          "source": "text",
+          "sourceFile": "text",
+          "tokens": "real"
+        },
+        "indexes": [
+          [
+            "at"
+          ],
+          [
+            "group",
+            "at"
+          ],
+          [
+            "source",
+            "at"
+          ],
+          [
+            "owner",
+            "at"
+          ],
+          [
+            "item",
+            "at"
+          ],
+          [
+            "actor",
+            "at"
+          ],
+          [
+            "ledger"
+          ],
+          [
+            "call"
+          ],
+          [
+            "receipt"
+          ]
+        ]
+      },
+      "modelCalls": {
+        "columns": {
+          "attribution": "json",
+          "cost": "real",
+          "endedAt": "integer",
+          "error": "text",
+          "firstByte": "integer",
+          "fn": "text",
+          "id": "text",
+          "interaction": "text",
+          "modality": "text",
+          "model": "text",
+          "priority": "text",
+          "provider": "text",
+          "purpose": "text",
+          "queued": "integer",
+          "received": "integer",
+          "run": "text",
+          "sent": "integer",
+          "session": "text",
+          "startedAt": "integer",
+          "status": "text",
+          "system": "text",
+          "total": "integer",
+          "turn": "text",
+          "units": "json"
+        },
+        "indexes": [
+          [
+            "startedAt"
+          ],
+          [
+            "run"
+          ],
+          [
+            "session",
+            "startedAt"
+          ],
+          [
+            "system",
+            "startedAt"
+          ]
+        ]
+      },
+      "modelCategories": {
+        "columns": {
+          "description": "text",
+          "id": "text",
+          "models": "json",
+          "name": "text"
+        },
+        "indexes": []
+      },
+      "modelFnNameHistory": {
+        "columns": {
+          "fn": "text",
+          "model": "text",
+          "until": "integer"
+        },
+        "indexes": []
+      },
+      "modelFnNames": {
+        "columns": {
+          "fn": "text",
+          "model": "text",
+          "system": "text"
+        },
+        "indexes": [
+          [
+            "fn"
+          ],
+          [
+            "system"
+          ]
+        ]
+      },
+      "modelLimits": {
+        "columns": {
+          "limits": "json",
+          "model": "text",
+          "setBy": "text",
+          "updatedAt": "integer"
+        },
+        "indexes": []
+      },
+      "modelRoles": {
+        "columns": {
+          "choice": "json",
+          "setBy": "text",
+          "updatedAt": "integer"
+        },
+        "indexes": []
+      },
+      "notifications": {
+        "columns": {
+          "also": "json",
+          "body": "text",
+          "createdAt": "integer",
+          "id": "text",
+          "key": "text",
+          "link": "json",
+          "pushed": "bool",
+          "read": "bool",
+          "reason": "text",
+          "resolved": "text",
+          "title": "text",
+          "tone": "text",
+          "user": "text"
+        },
+        "indexes": [
+          [
+            "user",
+            "createdAt"
+          ],
+          [
+            "user",
+            "read"
+          ],
+          [
+            "user",
+            "key",
+            "read"
+          ]
+        ]
+      },
+      "pairingTokens": {
+        "columns": {
+          "autoPair": "json",
+          "boundTo": "json",
+          "createdBy": "text",
+          "expiresAt": "integer",
+          "id": "text",
+          "name": "text",
+          "tokenHash": "text",
+          "usedAt": "integer"
+        },
+        "indexes": [
+          [
+            "expiresAt"
+          ]
+        ]
+      },
+      "pairings": {
+        "columns": {
+          "address": "text",
+          "code": "text",
+          "configSecrets": "json",
+          "configType": "json",
+          "createdAt": "integer",
+          "description": "text",
+          "expiresAt": "integer",
+          "id": "text",
+          "instance": "text",
+          "keyFingerprint": "text",
+          "method": "text",
+          "name": "text",
+          "publicKey": "text",
+          "replaces": "text",
+          "status": "text",
+          "store": "json",
+          "version": "text"
+        },
+        "indexes": [
+          [
+            "name"
+          ],
+          [
+            "status",
+            "createdAt"
+          ]
+        ]
+      },
+      "policies": {
+        "columns": {
+          "createdAt": "integer",
+          "createdBy": "text",
+          "decision": "json",
+          "description": "text",
+          "expiresAt": "integer",
+          "id": "text",
+          "priority": "integer",
+          "subject": "json",
+          "target": "json",
+          "yields": "bool"
+        },
+        "indexes": [
+          [
+            "priority"
+          ]
+        ]
+      },
+      "priorityRules": {
+        "columns": {
+          "default": "text",
+          "id": "text",
+          "max": "text",
+          "setBy": "text",
+          "target": "json"
+        },
+        "indexes": []
+      },
+      "providers": {
+        "columns": {
+          "config": "json",
+          "createdAt": "integer",
+          "id": "text"
+        },
+        "indexes": []
+      },
+      "pushSubscriptions": {
+        "columns": {
+          "createdAt": "integer",
+          "device": "text",
+          "endpoint": "text",
+          "id": "text",
+          "keys": "json",
+          "user": "text"
+        },
+        "indexes": [
+          [
+            "user"
+          ]
+        ]
+      },
+      "recordVersions": {
+        "columns": {
+          "at": "integer",
+          "by": "text",
+          "bySystem": "text",
+          "change": "text",
+          "id": "text",
+          "number": "integer",
+          "record": "text",
+          "run": "text",
+          "type": "text",
+          "value": "json"
+        },
+        "indexes": [
+          [
+            "record",
+            "number"
+          ]
+        ]
+      },
+      "records": {
+        "columns": {
+          "createdAt": "integer",
+          "id": "text",
+          "owner": "text",
+          "run": "text",
+          "title": "text",
+          "type": "text",
+          "updatedAt": "integer",
+          "updatedBy": "text",
+          "updatedBySystem": "text",
+          "value": "json",
+          "version": "integer"
+        },
+        "indexes": [
+          [
+            "type",
+            "updatedAt"
+          ],
+          [
+            "owner"
+          ]
+        ]
+      },
+      "refusals": {
+        "columns": {
+          "at": "integer",
+          "attempt": "text",
+          "detail": "text",
+          "fn": "text",
+          "id": "text",
+          "instance": "text",
+          "rule": "text",
+          "run": "text",
+          "system": "text"
+        },
+        "indexes": [
+          [
+            "system",
+            "at"
+          ],
+          [
+            "at"
+          ],
+          [
+            "rule",
+            "at"
+          ]
+        ]
+      },
+      "reservations": {
+        "columns": {
+          "budgets": "json",
+          "createdAt": "integer",
+          "estimate": "real",
+          "id": "text",
+          "settled": "json",
+          "tokens": "integer"
+        },
+        "indexes": [
+          [
+            "createdAt"
+          ]
+        ]
+      },
+      "resources": {
+        "columns": {
+          "forms": "json",
+          "indexedVersion": "text",
+          "links": "json",
+          "primary": "text",
+          "raw": "json",
+          "sectioner": "text",
+          "seenAt": "integer",
+          "source": "json",
+          "stat": "json",
+          "system": "text",
+          "uri": "text"
+        },
+        "indexes": [
+          [
+            "system"
+          ],
+          [
+            "seenAt"
+          ]
+        ]
+      },
+      "runs": {
+        "columns": {
+          "actor": "text",
+          "allowed": "json",
+          "approvedAt": "integer",
+          "args": "json",
+          "attempt": "integer",
+          "awaitingSystem": "bool",
+          "background": "bool",
+          "caller": "text",
+          "connection": "text",
+          "cost": "real",
+          "createdAt": "integer",
+          "endedAt": "integer",
+          "errors": "json",
+          "fn": "text",
+          "fnVersion": "text",
+          "host": "text",
+          "id": "text",
+          "instance": "text",
+          "key": "text",
+          "kind": "text",
+          "llmCall": "text",
+          "outcome": "json",
+          "parent": "text",
+          "priority": "text",
+          "progress": "json",
+          "repairs": "json",
+          "resultRevision": "integer",
+          "resultUpdatedAt": "integer",
+          "resultUpdatedBy": "text",
+          "resume": "json",
+          "root": "text",
+          "session": "text",
+          "startedAt": "integer",
+          "stateChanges": "json",
+          "status": "text",
+          "system": "text",
+          "test": "bool",
+          "text": "json",
+          "tokens": "integer",
+          "toolCallId": "text",
+          "totalCost": "real",
+          "turn": "text",
+          "undo": "json",
+          "vaultMasked": "json"
+        },
+        "indexes": [
+          [
+            "createdAt"
+          ],
+          [
+            "actor",
+            "createdAt"
+          ],
+          [
+            "turn",
+            "createdAt"
+          ],
+          [
+            "parent"
+          ],
+          [
+            "root"
+          ],
+          [
+            "session",
+            "createdAt"
+          ],
+          [
+            "status"
+          ],
+          [
+            "fn",
+            "createdAt"
+          ]
+        ]
+      },
+      "secrets": {
+        "columns": {
+          "ciphertext": "text",
+          "createdAt": "integer",
+          "id": "text",
+          "name": "text",
+          "owner": "text"
+        },
+        "indexes": []
+      },
+      "sectionRules": {
+        "columns": {
+          "id": "text",
+          "match": "json",
+          "sectioner": "text",
+          "setBy": "text"
+        },
+        "indexes": []
+      },
+      "sections": {
+        "columns": {
+          "embedText": "text",
+          "end": "integer",
+          "form": "text",
+          "hash": "text",
+          "key": "text",
+          "path": "json",
+          "start": "integer",
+          "title": "text",
+          "uri": "text",
+          "version": "text"
+        },
+        "indexes": [
+          [
+            "uri",
+            "version"
+          ]
+        ]
+      },
+      "sessionShares": {
+        "columns": {
+          "access": "text",
+          "at": "integer",
+          "by": "text",
+          "session": "text",
+          "user": "text"
+        },
+        "indexes": [
+          [
+            "user"
+          ]
+        ]
+      },
+      "sessions": {
+        "columns": {
+          "addressedOnly": "bool",
+          "agent": "text",
+          "announcedSystems": "json",
+          "archived": "bool",
+          "chatSuggestions": "json",
+          "citations": "bool",
+          "citationsTold": "json",
+          "compacted": "json",
+          "compactionSettings": "json",
+          "context": "json",
+          "contextor": "json",
+          "createdAt": "integer",
+          "fixed": "json",
+          "fnMode": "text",
+          "fork": "json",
+          "forkOf": "text",
+          "id": "text",
+          "instructions": "text",
+          "loadDetails": "json",
+          "messagesIndexed": "json",
+          "mode": "json",
+          "model": "json",
+          "owner": "text",
+          "participants": "json",
+          "selection": "json",
+          "status": "text",
+          "subagent": "json",
+          "subagentOf": "text",
+          "suggested": "json",
+          "systems": "json",
+          "title": "text",
+          "tools": "json",
+          "transcript": "json",
+          "updatedAt": "integer"
+        },
+        "indexes": [
+          [
+            "owner",
+            "updatedAt"
+          ],
+          [
+            "updatedAt"
+          ],
+          [
+            "forkOf"
+          ]
+        ]
+      },
+      "sourceAudit": {
+        "columns": {
+          "action": "text",
+          "at": "integer",
+          "by": "text",
+          "id": "text",
+          "note": "text",
+          "path": "text",
+          "source": "text"
+        },
+        "indexes": [
+          [
+            "source",
+            "at"
+          ]
+        ]
+      },
+      "sourceFiles": {
+        "columns": {
+          "call": "text",
+          "content": "json",
+          "decidedAt": "integer",
+          "decidedBy": "text",
+          "decidedIn": "integer",
+          "decision": "text",
+          "dir": "bool",
+          "externalId": "text",
+          "failure": "text",
+          "found": "integer",
+          "goneAt": "integer",
+          "hash": "text",
+          "import": "text",
+          "importedAt": "integer",
+          "importedIn": "integer",
+          "items": "json",
+          "modified": "integer",
+          "path": "text",
+          "personal": "text",
+          "probability": "real",
+          "reason": "text",
+          "resource": "text",
+          "seen": "integer",
+          "seenAt": "integer",
+          "sharing": "json",
+          "size": "integer",
+          "source": "text",
+          "versions": "json"
+        },
+        "indexes": [
+          [
+            "source",
+            "decision"
+          ],
+          [
+            "source",
+            "import"
+          ],
+          [
+            "source",
+            "hash"
+          ],
+          [
+            "import"
+          ]
+        ]
+      },
+      "sourceSyncs": {
+        "columns": {
+          "askSpent": "real",
+          "by": "text",
+          "calls": "integer",
+          "cost": "json",
+          "counts": "json",
+          "error": "text",
+          "finishedAt": "integer",
+          "id": "text",
+          "listed": "bool",
+          "mode": "text",
+          "number": "integer",
+          "receipt": "text",
+          "source": "text",
+          "spent": "real",
+          "spentByDay": "json",
+          "startedAt": "integer",
+          "status": "text",
+          "to": "integer",
+          "upload": "json"
+        },
+        "indexes": [
+          [
+            "source",
+            "number"
+          ],
+          [
+            "source",
+            "startedAt"
+          ]
+        ]
+      },
+      "stateFields": {
+        "columns": {
+          "def": "json",
+          "name": "text",
+          "session": "text",
+          "system": "text",
+          "type": "text",
+          "updatedAt": "integer",
+          "updatedBy": "json",
+          "value": "json",
+          "version": "integer"
+        },
+        "indexes": [
+          [
+            "session",
+            "system"
+          ]
+        ]
+      },
+      "systemReviews": {
+        "columns": {
+          "checks": "json",
+          "declined": "json",
+          "live": "json",
+          "pending": "json",
+          "system": "text",
+          "updatedAt": "integer"
+        },
+        "indexes": []
+      },
+      "systems": {
+        "columns": {
+          "about": "text",
+          "actor": "text",
+          "address": "text",
+          "config": "json",
+          "defaultInstance": "text",
+          "description": "text",
+          "enabled": "json",
+          "instances": "text",
+          "keyFingerprint": "text",
+          "lastSeenAt": "integer",
+          "manifestHash": "text",
+          "name": "text",
+          "pairedAt": "integer",
+          "pairedBy": "text",
+          "publicKey": "text",
+          "stage": "text",
+          "status": "text",
+          "version": "text"
+        },
+        "indexes": []
+      },
+      "turns": {
+        "columns": {
+          "actor": "text",
+          "client": "json",
+          "compare": "json",
+          "continuedAt": "integer",
+          "cost": "real",
+          "createdAt": "integer",
+          "endedAt": "integer",
+          "errors": "json",
+          "id": "text",
+          "limits": "json",
+          "message": "text",
+          "parentTurn": "text",
+          "root": "text",
+          "session": "text",
+          "start": "json",
+          "status": "text",
+          "time": "json",
+          "user": "json"
+        },
+        "indexes": [
+          [
+            "session",
+            "createdAt"
+          ],
+          [
+            "status"
+          ],
+          [
+            "parentTurn"
+          ]
+        ]
+      },
+      "typeVersions": {
+        "columns": {
+          "decl": "json",
+          "id": "text",
+          "instance": "text",
+          "number": "integer",
+          "savedAt": "integer",
+          "type": "text"
+        },
+        "indexes": []
+      },
+      "types": {
+        "columns": {
+          "audience": "json",
+          "declaredBy": "text",
+          "def": "json",
+          "description": "text",
+          "display": "json",
+          "instance": "text",
+          "meta": "json",
+          "name": "text",
+          "records": "json",
+          "references": "json",
+          "system": "text",
+          "updatedAt": "integer",
+          "version": "text"
+        },
+        "indexes": [
+          [
+            "system"
+          ],
+          [
+            "name"
+          ]
+        ]
+      },
+      "updateActions": {
+        "columns": {
+          "action": "json",
+          "doneAt": "integer",
+          "doneBy": "text",
+          "id": "text",
+          "status": "text",
+          "version": "text"
+        },
+        "indexes": [
+          [
+            "version"
+          ],
+          [
+            "status"
+          ]
+        ]
+      },
+      "updateAsks": {
+        "columns": {
+          "answer": "json",
+          "answeredAt": "integer",
+          "answeredBy": "text",
+          "createdAt": "integer",
+          "default": "json",
+          "id": "text",
+          "onTimeout": "text",
+          "status": "text",
+          "timeout": "integer",
+          "title": "text",
+          "to": "text",
+          "type": "json",
+          "update": "text",
+          "why": "text"
+        },
+        "indexes": [
+          [
+            "update"
+          ],
+          [
+            "status"
+          ]
+        ]
+      },
+      "updateCommands": {
+        "columns": {
+          "argsHash": "text",
+          "at": "integer",
+          "by": "text",
+          "capability": "text",
+          "command": "text",
+          "dryRun": "bool",
+          "error": "text",
+          "id": "text",
+          "key": "text",
+          "ok": "bool",
+          "result": "json",
+          "took": "real",
+          "update": "text"
+        },
+        "indexes": [
+          [
+            "update",
+            "at"
+          ],
+          [
+            "key"
+          ]
+        ]
+      },
+      "updates": {
+        "columns": {
+          "backup": "text",
+          "by": "text",
+          "dryRun": "bool",
+          "endedAt": "integer",
+          "from": "text",
+          "id": "text",
+          "log": "json",
+          "outcome": "text",
+          "path": "json",
+          "report": "json",
+          "rolling": "bool",
+          "startedAt": "integer",
+          "state": "text",
+          "step": "text",
+          "to": "text"
+        },
+        "indexes": [
+          [
+            "startedAt"
+          ]
+        ]
+      },
+      "vaultEntries": {
+        "columns": {
+          "change": "json",
+          "createdAt": "integer",
+          "description": "text",
+          "hostRequests": "json",
+          "hosts": "json",
+          "label": "text",
+          "name": "text",
+          "origin": "json",
+          "owner": "text",
+          "per": "text",
+          "rotateEvery": "integer",
+          "secret": "bool",
+          "see": "json",
+          "type": "json",
+          "updatedAt": "integer",
+          "use": "json"
+        },
+        "indexes": [
+          [
+            "owner"
+          ]
+        ]
+      },
+      "vaultUses": {
+        "columns": {
+          "action": "text",
+          "actor": "text",
+          "at": "integer",
+          "entry": "text",
+          "fn": "text",
+          "host": "text",
+          "id": "text",
+          "last4": "text",
+          "reason": "text",
+          "run": "text",
+          "scope": "text",
+          "system": "text"
+        },
+        "indexes": [
+          [
+            "entry",
+            "at"
+          ],
+          [
+            "run"
+          ],
+          [
+            "at"
+          ]
+        ]
+      },
+      "vaultValues": {
+        "columns": {
+          "entry": "text",
+          "last4": "text",
+          "scope": "text",
+          "sealed": "text",
+          "setAt": "integer",
+          "setBy": "text",
+          "value": "json",
+          "version": "integer"
+        },
+        "indexes": [
+          [
+            "entry"
+          ],
+          [
+            "scope"
+          ]
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "id": "catalog.fn-versions-history",
+      "rev": 1,
+      "kind": "data",
+      "since": "0.0.0"
+    },
+    {
+      "id": "tables.widgets-to-widgets-system",
+      "rev": 1,
+      "kind": "data",
+      "since": "0.0.0"
+    },
+    {
+      "id": "store.fn-names",
+      "rev": 1,
+      "kind": "data",
+      "since": "0.0.0"
+    },
+    {
+      "id": "link.legacy-instances",
+      "rev": 1,
+      "kind": "data",
+      "since": "0.0.0"
+    },
+    {
+      "id": "store.context-group-tree",
+      "rev": 2,
+      "kind": "expand",
+      "since": "0.9.0"
+    },
+    {
+      "id": "store.context-change-groups",
+      "rev": 1,
+      "kind": "data",
+      "since": "0.9.0"
+    },
+    {
+      "id": "store.context-feedback-items",
+      "rev": 1,
+      "kind": "data",
+      "since": "0.9.0"
+    },
+    {
+      "id": "store.source-sync-spend",
+      "rev": 1,
+      "kind": "data",
+      "since": "0.9.0"
+    },
+    {
+      "id": "store.context-scope",
+      "rev": 1,
+      "kind": "data",
+      "since": "0.10.0"
+    }
+  ],
+  "api": {
+    "epoch": 1,
+    "accepts": [
+      1
+    ],
+    "endpoints": [
+      "access",
+      "accessInfo",
+      "account",
+      "act",
+      "actionMessages",
+      "actionTemplates",
+      "actorSettings",
+      "actors",
+      "addContextGroup",
+      "addContextSource",
+      "addInstance",
+      "addWorkerToken",
+      "answer",
+      "answerPlan",
+      "answerUpdateAsk",
+      "approvals",
+      "approve",
+      "approvePairing",
+      "approveReview",
+      "autoClassifier",
+      "autoPairs",
+      "background",
+      "browseResources",
+      "budgets",
+      "capabilities",
+      "chatSuggestions",
+      "checkCompatibility",
+      "checkHubLicense",
+      "checkUpdates",
+      "chooseVariant",
+      "clearContextBudget",
+      "clearModelRole",
+      "clearSignInApp",
+      "clientLogs",
+      "compact",
+      "compactionCheck",
+      "compactions",
+      "compare",
+      "compareView",
+      "configureProvider",
+      "configureSystem",
+      "connect",
+      "connectPages",
+      "connectSource",
+      "connectToken",
+      "contextActivity",
+      "contextContributors",
+      "contextCosts",
+      "contextFeedback",
+      "contextFromResource",
+      "contextGroups",
+      "contextHealth",
+      "contextHistory",
+      "contextItem",
+      "contextMetadata",
+      "contextPlan",
+      "contextPlans",
+      "contextPrefs",
+      "contextProposals",
+      "contextReview",
+      "contextSource",
+      "contextSources",
+      "contextTests",
+      "contextTrace",
+      "contextTraces",
+      "contextUsage",
+      "contexts",
+      "continueTurn",
+      "contributions",
+      "control",
+      "controls",
+      "convertResource",
+      "createAdmin",
+      "createMcp",
+      "createPairingToken",
+      "createSession",
+      "dataSets",
+      "decideProposals",
+      "decideReview",
+      "decideSourceFiles",
+      "deleteMcp",
+      "deleteResource",
+      "deleteSession",
+      "dictate",
+      "disconnect",
+      "downloadResource",
+      "dropWorkerTask",
+      "editActionTemplates",
+      "editContext",
+      "embedder",
+      "enableSystem",
+      "enterHubLicense",
+      "exploreList",
+      "exploreRead",
+      "exploreRoots",
+      "export",
+      "exportContextDataset",
+      "exportContextGroup",
+      "exportSystemData",
+      "extensions",
+      "feedbackReviewed",
+      "finishUpdateDrain",
+      "fnExamples",
+      "fnFacts",
+      "fnMetrics",
+      "fnMetricsDays",
+      "fns",
+      "fnsOfModelNames",
+      "forget",
+      "goLive",
+      "graph",
+      "https",
+      "hubCapabilities",
+      "hubCompaction",
+      "hubLicense",
+      "hubLicenseReleases",
+      "hubWork",
+      "identity",
+      "imageEmbedding",
+      "importContextGroup",
+      "importResource",
+      "indexStatus",
+      "injections",
+      "installHubExtension",
+      "installPackage",
+      "installSystem",
+      "installUpdate",
+      "instances",
+      "invoke",
+      "itemVersions",
+      "limits",
+      "linkContext",
+      "listValues",
+      "llmCall",
+      "llmCalls",
+      "llmFnGet",
+      "llmFnRemove",
+      "llmFnRun",
+      "llmFnSave",
+      "llmFnTry",
+      "marketplaceInstall",
+      "marketplaceReview",
+      "marketplaceSearch",
+      "mcp",
+      "mcpSessions",
+      "mcps",
+      "me",
+      "mentionHover",
+      "mentions",
+      "mergeContext",
+      "messages",
+      "modelCall",
+      "modelCalls",
+      "modelCategories",
+      "modelCategoryList",
+      "modelLimits",
+      "modelPools",
+      "modelRoles",
+      "models",
+      "modelsSync",
+      "moveContext",
+      "moveUpdateWork",
+      "myCompaction",
+      "myFns",
+      "newContextStatus",
+      "notDuplicate",
+      "notifications",
+      "outsideImages",
+      "pairing",
+      "pairings",
+      "pauseContextSources",
+      "pauseWorkerPool",
+      "pick",
+      "policies",
+      "presence",
+      "previewMcp",
+      "previewPrompt",
+      "previewSelection",
+      "previewSourceList",
+      "previewSuggestions",
+      "priorityRules",
+      "providers",
+      "pushKey",
+      "query",
+      "readFn",
+      "readNotifications",
+      "readResource",
+      "record",
+      "recordTable",
+      "recordVersions",
+      "records",
+      "redeemSignIn",
+      "reevaluateSource",
+      "reextractContext",
+      "refresh",
+      "refusals",
+      "reimport",
+      "rejectReview",
+      "releaseSourceFile",
+      "remember",
+      "removeContextGroup",
+      "removeContextSource",
+      "removeContextTest",
+      "removeHubLicense",
+      "removeInstance",
+      "removeRecord",
+      "removeRemoteWorker",
+      "removeRule",
+      "removeSystem",
+      "renameResource",
+      "resetActionTemplates",
+      "resolveLimits",
+      "resource",
+      "resourceForms",
+      "resources",
+      "restartHub",
+      "restartSystem",
+      "restoreUpdateBackup",
+      "retryWorkerTask",
+      "revertContext",
+      "revokeAutoPair",
+      "revokeWorkerToken",
+      "rewriteActionTemplates",
+      "rollbackSource",
+      "rollbackUpdate",
+      "rotateMcpSecret",
+      "rowActions",
+      "run",
+      "runContextTests",
+      "runTranscript",
+      "runs",
+      "saveContextTest",
+      "saveRecord",
+      "searchDecisions",
+      "searchFns",
+      "send",
+      "session",
+      "sessionPeople",
+      "sessions",
+      "setAccess",
+      "setActionMessages",
+      "setActorSetting",
+      "setAutoClassifier",
+      "setBudget",
+      "setChatSuggestions",
+      "setContextBudget",
+      "setContextOwner",
+      "setContextPrefs",
+      "setContextStatus",
+      "setEmbedder",
+      "setHttps",
+      "setHubCompaction",
+      "setHubName",
+      "setImageEmbedding",
+      "setInjection",
+      "setModelCategory",
+      "setModelLimits",
+      "setModelRole",
+      "setModelsSync",
+      "setMyCompaction",
+      "setNewContextStatus",
+      "setOutsideImages",
+      "setPolicy",
+      "setPriority",
+      "setProxyTrust",
+      "setSearchDecision",
+      "setSignInApp",
+      "setSignInLimits",
+      "setSuggestDecision",
+      "setSystemReplicas",
+      "setUpdateSettings",
+      "setWorkers",
+      "setZdr",
+      "setup",
+      "shareSession",
+      "signIn",
+      "signInApps",
+      "signInLimits",
+      "signInWays",
+      "signOut",
+      "sourceAudit",
+      "sourceChoices",
+      "sourceConnections",
+      "sourceFileReady",
+      "sourceFiles",
+      "sourceKinds",
+      "sourceListPage",
+      "sourceSyncs",
+      "sourceWanted",
+      "startSystem",
+      "state",
+      "stopSystem",
+      "stopUpdateWork",
+      "submit",
+      "subscribePush",
+      "suggest",
+      "suggestDecision",
+      "sweepContext",
+      "switchItem",
+      "switchPart",
+      "syncContextSource",
+      "system",
+      "systemFns",
+      "systemInstances",
+      "systemLogs",
+      "systemPages",
+      "systemParts",
+      "systemReview",
+      "systemStore",
+      "systemStoreBackupDelete",
+      "systemStoreBackups",
+      "systemStoreMove",
+      "systemStoreMoveAnswer",
+      "systemStoreMoveState",
+      "systems",
+      "testCall",
+      "testProvider",
+      "traceContext",
+      "transcribe",
+      "tree",
+      "types",
+      "undoCompaction",
+      "undoTurn",
+      "unlinkContext",
+      "updateActionDone",
+      "updateConnection",
+      "updateContextGroup",
+      "updateContextSource",
+      "updateMcp",
+      "updateMemory",
+      "updateModels",
+      "updateNotes",
+      "updateRecord",
+      "updateSession",
+      "updateStatus",
+      "updates",
+      "upgradeSystem",
+      "upload",
+      "uploaded",
+      "vaultClear",
+      "vaultDeclare",
+      "vaultFnNeeds",
+      "vaultGet",
+      "vaultHostDecide",
+      "vaultList",
+      "vaultRemove",
+      "vaultReveal",
+      "vaultSet",
+      "vaultShare",
+      "vaultUses",
+      "voteAnswer",
+      "waiting",
+      "workers",
+      "zdr"
+    ]
+  },
+  "link": {
+    "min": 1,
+    "max": 1
+  },
+  "settings": [
+    "ANTHROPIC_API_KEY",
+    "FNLOOM_ACCESS_TTL",
+    "FNLOOM_ACTIVE_WINDOW",
+    "FNLOOM_ADMIN_EMAIL",
+    "FNLOOM_ADMIN_PASSWORD",
+    "FNLOOM_AGENT_MAX_DEPTH",
+    "FNLOOM_AGENT_MAX_OUTPUT",
+    "FNLOOM_AGENT_TOOL_FAILURES",
+    "FNLOOM_ARGS_CHECK_TIMEOUT",
+    "FNLOOM_AUTOLOAD_ROOM_SHARE",
+    "FNLOOM_AUTOLOAD_TOKENS",
+    "FNLOOM_AUTO_CLASSIFIER_WAIT",
+    "FNLOOM_AUTO_PAIR_EXPIRY",
+    "FNLOOM_AUTO_PAIR_LIMIT",
+    "FNLOOM_AUTO_PAIR_WINDOW",
+    "FNLOOM_BACKUPS",
+    "FNLOOM_BACKUP_DAYS",
+    "FNLOOM_BACKUP_KEEP",
+    "FNLOOM_BUDGET_MARGIN",
+    "FNLOOM_BUDGET_OVERRUN",
+    "FNLOOM_BUDGET_RECHECK",
+    "FNLOOM_BUNDLED_SYSTEMS",
+    "FNLOOM_CACHE_LOOKBACK",
+    "FNLOOM_CHOOSER_MIN_CANDIDATES",
+    "FNLOOM_CITE_HOLD_CHARS",
+    "FNLOOM_CITE_VALUE_CHARS",
+    "FNLOOM_CLIENT_LOG_MAX_BYTES",
+    "FNLOOM_CLIENT_LOG_QUIET",
+    "FNLOOM_COMPACT_AT",
+    "FNLOOM_COMPACT_MAX_TOKENS",
+    "FNLOOM_COMPACT_MIN_TOKENS",
+    "FNLOOM_COMPACT_OLD_MINUTES",
+    "FNLOOM_COMPACT_SHARE",
+    "FNLOOM_CONFIG_NOTICE_GRACE",
+    "FNLOOM_CONNECT_SERVICE",
+    "FNLOOM_CONNECT_TIMEOUT",
+    "FNLOOM_CONNECT_WINDOW",
+    "FNLOOM_CONTENT_AT",
+    "FNLOOM_CONTEXT_DUPLICATE_NEAREST",
+    "FNLOOM_CONTEXT_METADATA_BATCH",
+    "FNLOOM_CONTEXT_METADATA_INTERVAL",
+    "FNLOOM_CONTEXT_MIN_CHARS",
+    "FNLOOM_CONTEXT_PARALLEL",
+    "FNLOOM_CONTEXT_PIECE_TOKENS",
+    "FNLOOM_CONTEXT_PROPOSAL_DAYS",
+    "FNLOOM_CONTEXT_SPLIT_MAX",
+    "FNLOOM_CONTEXT_SWEEP_MAX",
+    "FNLOOM_CONTEXT_SWEEP_NEAREST",
+    "FNLOOM_CONTEXT_TRACE_DAYS",
+    "FNLOOM_CONTROL_HOST",
+    "FNLOOM_CONTROL_PATH",
+    "FNLOOM_CONTROL_PORT",
+    "FNLOOM_CONTROL_TLS_CA",
+    "FNLOOM_CONTROL_TLS_CERT",
+    "FNLOOM_CONTROL_TLS_KEY",
+    "FNLOOM_DATA",
+    "FNLOOM_DATA_SET_PAGE",
+    "FNLOOM_DB_BUSY_TIMEOUT",
+    "FNLOOM_DB_FILE",
+    "FNLOOM_DECIDE_MODEL",
+    "FNLOOM_DECIDE_PARALLEL",
+    "FNLOOM_DEFAULT_CONTEXT_WINDOW",
+    "FNLOOM_DEFAULT_MAX_OUTPUT",
+    "FNLOOM_DEFAULT_MODEL",
+    "FNLOOM_DEFAULT_PRIORITY",
+    "FNLOOM_DELIVERY_TIMEOUT",
+    "FNLOOM_DESCRIBE_ON_INDEX",
+    "FNLOOM_DICTATION_MODEL",
+    "FNLOOM_DOCS",
+    "FNLOOM_DRAFT_HOURS",
+    "FNLOOM_DYNAMIC_CONTEXT_CACHE",
+    "FNLOOM_DYNAMIC_CONTEXT_TIMEOUT",
+    "FNLOOM_DYNAMIC_CONTEXT_TTL",
+    "FNLOOM_EARLIER_TOKENS",
+    "FNLOOM_EMBEDDER_DOCUMENT",
+    "FNLOOM_EMBEDDER_QUERY",
+    "FNLOOM_EMBED_BACKGROUND",
+    "FNLOOM_EMBED_BATCH",
+    "FNLOOM_EMBED_INTERACTIVE",
+    "FNLOOM_EMBED_POLL",
+    "FNLOOM_EMBED_POOL_ATTEMPTS",
+    "FNLOOM_EMBED_POOL_BACKOFF",
+    "FNLOOM_EMBED_POOL_BACKOFF_MOST",
+    "FNLOOM_EMBED_POOL_CONCURRENCY",
+    "FNLOOM_EMBED_WAIT",
+    "FNLOOM_EXPORT_MAX_ROWS",
+    "FNLOOM_EXPORT_PAGE",
+    "FNLOOM_EXTENSIONS",
+    "FNLOOM_FETCH_PRIVATE",
+    "FNLOOM_FETCH_REDIRECTS",
+    "FNLOOM_FETCH_TIMEOUT",
+    "FNLOOM_FILES_DIR",
+    "FNLOOM_FILES_SECRET",
+    "FNLOOM_FILE_INLINE_CHARS",
+    "FNLOOM_FLOOR_RESULT_CHARS",
+    "FNLOOM_FN_ESTIMATE_TIMEOUT",
+    "FNLOOM_FN_EXAMPLES_PAGE",
+    "FNLOOM_FN_FACTS_DEPTH",
+    "FNLOOM_FN_HISTORY_DAYS",
+    "FNLOOM_FN_LONG_RUNNING",
+    "FNLOOM_FN_PROMPT_EXAMPLES",
+    "FNLOOM_FN_SEARCH_CANDIDATES",
+    "FNLOOM_FN_SEARCH_LIMIT",
+    "FNLOOM_FN_SEARCH_NICHE_WEIGHT",
+    "FNLOOM_FORM_CONCURRENCY",
+    "FNLOOM_GRANTS",
+    "FNLOOM_GRAPH_LIMIT",
+    "FNLOOM_GRAPH_POOL",
+    "FNLOOM_HANDOVER",
+    "FNLOOM_HEADLESS_RESULT_ROWS",
+    "FNLOOM_HEARTBEAT",
+    "FNLOOM_HOST",
+    "FNLOOM_HTTPS",
+    "FNLOOM_HUB_LEASE",
+    "FNLOOM_HUB_MCP_ASK_TIMEOUT",
+    "FNLOOM_HUB_MCP_IDLE_TIMEOUT",
+    "FNLOOM_HUB_MCP_MAX_BODY",
+    "FNLOOM_HUB_MCP_RATE",
+    "FNLOOM_HUB_MCP_RUN_TIMEOUT",
+    "FNLOOM_HUB_MCP_TOKEN_TTL",
+    "FNLOOM_IMAGE_MAX_INPUT",
+    "FNLOOM_IMPORT_MAX",
+    "FNLOOM_INDEX_CRAWL_MAX",
+    "FNLOOM_INDEX_EMBED_BATCH",
+    "FNLOOM_INDEX_IMAGE_MAX",
+    "FNLOOM_INDEX_MAX_TEXT",
+    "FNLOOM_INDEX_RETRY",
+    "FNLOOM_INDEX_RETRY_MOST",
+    "FNLOOM_INJECTED_SHARE",
+    "FNLOOM_INJECTED_STEPS",
+    "FNLOOM_JWT_SECRET",
+    "FNLOOM_KEYS_FILE",
+    "FNLOOM_KV_SWEEP_EVERY",
+    "FNLOOM_LAUNCHER_CONTROL",
+    "FNLOOM_LICENSE_KEYS",
+    "FNLOOM_LICENSE_REVOCATIONS",
+    "FNLOOM_LICENSE_SERVICE",
+    "FNLOOM_LINK_HALF_LIFE",
+    "FNLOOM_LINK_HELLO_TIMEOUT",
+    "FNLOOM_LINK_MAX_UPLOADS",
+    "FNLOOM_LINK_UNLINKED_MAX",
+    "FNLOOM_LINK_UNLINKED_PER_ADDRESS",
+    "FNLOOM_LISTEN_PORT",
+    "FNLOOM_LLM_CONCURRENCY",
+    "FNLOOM_LLM_RATE_LIMIT",
+    "FNLOOM_LLM_RATE_WINDOW",
+    "FNLOOM_LOADED_TURNS",
+    "FNLOOM_LOG_DIR",
+    "FNLOOM_LOG_FILES",
+    "FNLOOM_LOG_JSON",
+    "FNLOOM_LOG_KEEP",
+    "FNLOOM_LOG_LEVEL",
+    "FNLOOM_LOOP_HELD",
+    "FNLOOM_MARKETPLACE_KEYS",
+    "FNLOOM_MARKETPLACE_URL",
+    "FNLOOM_MAX_CHUNK",
+    "FNLOOM_MAX_FRAME",
+    "FNLOOM_MAX_RESELECTS",
+    "FNLOOM_MAX_UPLOAD",
+    "FNLOOM_MEMORY_WEIGHT",
+    "FNLOOM_MENTION_REQUEST_TTL",
+    "FNLOOM_MENTION_SEARCH_TIMEOUT",
+    "FNLOOM_MENTION_TIMEOUT",
+    "FNLOOM_MESSAGE_PAGE",
+    "FNLOOM_METADATA_MODEL",
+    "FNLOOM_METRIC_AGE_K",
+    "FNLOOM_METRIC_AGE_TARGET",
+    "FNLOOM_METRIC_AGE_WEIGHT",
+    "FNLOOM_METRIC_EMBEDDING_K",
+    "FNLOOM_METRIC_EMBEDDING_TARGET",
+    "FNLOOM_METRIC_EMBEDDING_WEIGHT",
+    "FNLOOM_METRIC_SELECTED_BEFORE_K",
+    "FNLOOM_METRIC_SELECTED_BEFORE_TARGET",
+    "FNLOOM_METRIC_SELECTED_BEFORE_WEIGHT",
+    "FNLOOM_METRIC_TURNS_AGO_K",
+    "FNLOOM_METRIC_TURNS_AGO_TARGET",
+    "FNLOOM_METRIC_TURNS_AGO_WEIGHT",
+    "FNLOOM_METRIC_USED_K",
+    "FNLOOM_METRIC_USED_TARGET",
+    "FNLOOM_METRIC_USED_WEIGHT",
+    "FNLOOM_METRIC_WORDS_K",
+    "FNLOOM_METRIC_WORDS_TARGET",
+    "FNLOOM_METRIC_WORDS_WEIGHT",
+    "FNLOOM_MIN_RESULT_CHARS",
+    "FNLOOM_MODELS_SYNC",
+    "FNLOOM_MODELS_URL",
+    "FNLOOM_MODEL_POOL_BACKOFF",
+    "FNLOOM_MODEL_POOL_BACKOFF_MOST",
+    "FNLOOM_MODEL_PROBE_TTL",
+    "FNLOOM_MODEL_RATE_LIMIT",
+    "FNLOOM_NAME",
+    "FNLOOM_NPM",
+    "FNLOOM_OAUTH_DROPBOX_CLIENT_ID",
+    "FNLOOM_OAUTH_DROPBOX_CLIENT_SECRET",
+    "FNLOOM_OAUTH_GITHUB_CLIENT_ID",
+    "FNLOOM_OAUTH_GITHUB_CLIENT_SECRET",
+    "FNLOOM_OAUTH_GITHUB_URL",
+    "FNLOOM_OAUTH_GITLAB_CLIENT_ID",
+    "FNLOOM_OAUTH_GITLAB_CLIENT_SECRET",
+    "FNLOOM_OAUTH_GITLAB_URL",
+    "FNLOOM_OAUTH_GOOGLE_CLIENT_ID",
+    "FNLOOM_OAUTH_GOOGLE_CLIENT_SECRET",
+    "FNLOOM_OAUTH_MICROSOFT_CLIENT_ID",
+    "FNLOOM_OAUTH_MICROSOFT_CLIENT_SECRET",
+    "FNLOOM_OAUTH_MICROSOFT_TENANT",
+    "FNLOOM_OLD_RESULT_CHARS",
+    "FNLOOM_OLLAMA_DEFAULT_CTX",
+    "FNLOOM_PACKAGE_MAX",
+    "FNLOOM_PAIRING_GRANT_TTL",
+    "FNLOOM_PAIRING_LIMIT",
+    "FNLOOM_PAIRING_LIMIT_TOTAL",
+    "FNLOOM_PAIRING_TIMEOUT",
+    "FNLOOM_PAIRING_WINDOW",
+    "FNLOOM_PASSWORD_COST",
+    "FNLOOM_PICK_LIMIT",
+    "FNLOOM_PICK_SCAN",
+    "FNLOOM_PLAN_MODEL",
+    "FNLOOM_PLATFORM",
+    "FNLOOM_PORT",
+    "FNLOOM_PRESIGN_TTL",
+    "FNLOOM_PROCESS_OUTPUT_TAIL",
+    "FNLOOM_PROMPT_MARGIN",
+    "FNLOOM_PROXY_HEADER",
+    "FNLOOM_PROXY_KEY",
+    "FNLOOM_PUBLIC_URL",
+    "FNLOOM_PUBSUB_POLL",
+    "FNLOOM_QUERY_PAGE",
+    "FNLOOM_QUERY_SCAN",
+    "FNLOOM_QUEUE",
+    "FNLOOM_QUEUE_POLL",
+    "FNLOOM_QUIET_READ_TIMEOUT",
+    "FNLOOM_READ_CHARS",
+    "FNLOOM_RECALL_MEMORIES",
+    "FNLOOM_RECALL_THRESHOLD",
+    "FNLOOM_RECORD_PAGE",
+    "FNLOOM_RECORD_SEARCH_DEPTH",
+    "FNLOOM_REFRESH_TTL",
+    "FNLOOM_REFUSALS_PAUSE",
+    "FNLOOM_REFUSALS_WINDOW",
+    "FNLOOM_RESTARTS_PER_HOUR",
+    "FNLOOM_RESTART_BACKOFF",
+    "FNLOOM_RESTART_BACKOFF_MAX",
+    "FNLOOM_REVIEW_SYSTEMS",
+    "FNLOOM_RUN_CONCURRENCY",
+    "FNLOOM_RUN_RETRY_BASE",
+    "FNLOOM_RUN_SYSTEM_RECHECK",
+    "FNLOOM_RUN_SYSTEM_WAIT",
+    "FNLOOM_SEARCH_DECISION_TIMEOUT",
+    "FNLOOM_SEARCH_DEPTH",
+    "FNLOOM_SEARCH_EMBED_WAIT",
+    "FNLOOM_SEARCH_LOAD_MAX",
+    "FNLOOM_SEARCH_OVERFETCH",
+    "FNLOOM_SEARCH_RRF_K",
+    "FNLOOM_SECRET_KEY",
+    "FNLOOM_SECRET_KEY_PREVIOUS",
+    "FNLOOM_SECTION_MAX_CHARS",
+    "FNLOOM_SECTION_MIN_CHARS",
+    "FNLOOM_SESSION_PAGE",
+    "FNLOOM_SHED_RECOVER",
+    "FNLOOM_SHED_SUSTAINED",
+    "FNLOOM_SHED_THRESHOLD",
+    "FNLOOM_SHUTDOWN_TIMEOUT",
+    "FNLOOM_SNAPSHOT_MAX",
+    "FNLOOM_SOURCE_IMPORTS",
+    "FNLOOM_SOURCE_MAX_BYTES",
+    "FNLOOM_SOURCE_MAX_FILES",
+    "FNLOOM_SOURCE_ZIP_MAX_BYTES",
+    "FNLOOM_STOP_TIMEOUT",
+    "FNLOOM_STORE",
+    "FNLOOM_STORES_DIR",
+    "FNLOOM_STORE_DRIVERS_DIR",
+    "FNLOOM_STORE_HOLD",
+    "FNLOOM_STORE_LEASE",
+    "FNLOOM_STORE_MOVE_DRAIN",
+    "FNLOOM_STREAM_BLANK_RUN",
+    "FNLOOM_SUBAGENT_MAX_DEPTH",
+    "FNLOOM_SUGGESTIONS",
+    "FNLOOM_SUGGEST_DECISION_TIMEOUT",
+    "FNLOOM_SUGGEST_THRESHOLD",
+    "FNLOOM_SYSTEMS_DIR",
+    "FNLOOM_SYSTEM_REPLICAS",
+    "FNLOOM_TABLE_ROWS",
+    "FNLOOM_TITLE_LENGTH",
+    "FNLOOM_TLS_CERT",
+    "FNLOOM_TLS_KEY",
+    "FNLOOM_TOOL_RESULT_ROWS",
+    "FNLOOM_TOOL_TIMEOUT",
+    "FNLOOM_TRANSCRIBE_MODEL",
+    "FNLOOM_TRANSIENT_TRIES",
+    "FNLOOM_TURN_COST",
+    "FNLOOM_TURN_ERRORS",
+    "FNLOOM_TURN_TIME",
+    "FNLOOM_UNDO_RUNS",
+    "FNLOOM_UPDATES_KEYS",
+    "FNLOOM_UPDATES_URL",
+    "FNLOOM_UPDATE_CHECK_EVERY",
+    "FNLOOM_UPDATE_DRAIN",
+    "FNLOOM_UPDATE_HOLD",
+    "FNLOOM_UPDATE_PROBATION",
+    "FNLOOM_URL",
+    "FNLOOM_USED_WINDOW",
+    "FNLOOM_VALIDATE_RETRIES",
+    "FNLOOM_VAPID_PRIVATE",
+    "FNLOOM_VAPID_PUBLIC",
+    "FNLOOM_VAPID_SUBJECT",
+    "FNLOOM_VAULT_AUDIT_DAYS",
+    "FNLOOM_VAULT_MIN_NEEDLE",
+    "FNLOOM_VECTOR_THREAD",
+    "FNLOOM_WEB_DIST",
+    "FNLOOM_WEB_PREVIOUS",
+    "FNLOOM_WORKERS",
+    "FNLOOM_WORKERS_LOCAL",
+    "FNLOOM_WORKERS_METRICS_TOKEN",
+    "FNLOOM_WORKERS_REMOTE",
+    "FNLOOM_WORKER_ATTEMPTS",
+    "FNLOOM_WORKER_CANCEL_GRACE",
+    "FNLOOM_WORKER_HASH_MIN",
+    "FNLOOM_WORKER_INLINE_AFTER",
+    "FNLOOM_WORKER_MAX_INPUT_MB",
+    "FNLOOM_WORKER_MEMORY",
+    "FNLOOM_WORKER_MIN_BYTES",
+    "FNLOOM_WORKER_POOL_TOKENS",
+    "FNLOOM_WORKER_POOL_TOKENS_DIR",
+    "FNLOOM_WORKER_RECONNECT_GRACE",
+    "FNLOOM_WORKER_RECYCLE",
+    "FNLOOM_WORKER_SANDBOX",
+    "FNLOOM_WORKER_TASKS",
+    "FNLOOM_WORKER_TASK_TIMEOUT",
+    "FNLOOM_WS_HEARTBEAT",
+    "FNLOOM_WS_MAX_MESSAGE",
+    "FNLOOM_WS_TOKEN_MARGIN",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENAI_API_KEY",
+    "OPENROUTER_API_KEY"
+  ],
+  "control": {
+    "protocol": 1,
+    "commands": [
+      "backup.list",
+      "backup.make",
+      "backup.restore",
+      "db.exec",
+      "db.probe",
+      "db.query",
+      "drain.finish",
+      "drain.start",
+      "drain.status",
+      "facts.read",
+      "frontdoor.back",
+      "frontdoor.hold",
+      "frontdoor.release",
+      "frontdoor.switch",
+      "hub.activate",
+      "hub.drain",
+      "hub.run_step",
+      "instance.activate",
+      "instance.activity",
+      "instance.health",
+      "instance.ready",
+      "instance.start",
+      "instance.stop",
+      "instances.list",
+      "intake.hold",
+      "intake.resume",
+      "later.schedule",
+      "launcher.instances",
+      "person.answer",
+      "person.ask",
+      "person.notify",
+      "plan.read",
+      "policy.read",
+      "progress.report",
+      "run.handover",
+      "runtime.current",
+      "runtime.rollback",
+      "runtime.stage",
+      "system.move",
+      "system.stop",
+      "system.update",
+      "systems.list",
+      "update.finish",
+      "update.heartbeat",
+      "updater.run",
+      "updater.status"
+    ]
+  }
+}
