@@ -206,15 +206,20 @@ happens, each message with who wrote it.
   - **Written once per action:** on an action's first call the model reads its name, description, input schema and
     server, and writes its messages for every state (running, trying again, done, failed; one call and several). They
     use the same placeholders fns' status messages do (`{args.title}`, `{args.team|a team}`, `{n}`), and each is
-    checked: one that names a field the action does not have, or does not parse, is dropped and the generic words stay
-    for it. They are kept per action and version, so they are written once and written again only when the action's
-    description or schema changes. A server's **Messages** tab shows them, with what was dropped and why; **Edit**,
-    **Reset** (back to the model's) and **Write again** change them.
-  - **Written live for each call:** the model reads the call's own input (fields named like a token, password, key,
-    secret or authorization are taken out) and writes a short running message, then a short result message from the
-    result (plain text keeps its last characters, 1,500 by default; JSON is shortened). The call never waits: the
-    usual message shows first and the live one replaces it when it comes, or is given up on after the timeout
-    (10 seconds by default). Each call's cost goes to the person who made it.
+    checked: one that names a field the action does not have, names a field that may hold a secret (a password, token
+    or key), or does not parse, is dropped and the generic words stay for it. They are kept per action and version, so
+    they are written once and written again only when the action or its server changes. A server's **Messages** tab
+    shows them, which words are in use, and what was dropped and why; **Edit**, **Reset** (back to the model's) and
+    **Write again** change them. Edited messages are used from then on, even if the model could not write its own;
+    only **Write again** replaces them.
+  - **Written live for each call:** the model reads the call's own input and writes a short running message, then a
+    short result message from the result or error (plain text keeps its last characters, 1,500 by default; JSON is
+    shortened). Secrets are taken out of all of these first: fields named like a token, password, key, secret,
+    session, cookie or signature, and text shaped like one (bearer credentials, provider keys, JWTs, long random
+    strings). The running message is asked for only when a call is still running after a moment, so quick calls cost
+    nothing, and a hub asks for at most a few at once. The call never waits: the usual message shows first and the
+    live one replaces it when it comes, or is given up on after the timeout (10 seconds by default). Each call's cost
+    goes to the person who made it.
 - **Web APIs:** **Admin › Systems › API services** (the api system's page), or ask the agent to connect a service from
   its API description.
 - **Context:** the **Context** page holds guides, rules and memories. The right ones are picked for each message.

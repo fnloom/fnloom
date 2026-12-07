@@ -6,7 +6,7 @@ import { fn, fnDecl, g } from '@fnloom/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import { memoryLog, RecordingBus, testStore } from '../testing.ts';
 import type { HubStore } from '../store/index.ts';
-import { ActionMessages, actionBrief, actionHash, actionInfo, LIVE_RESULT_PROMPT, LIVE_RUNNING_PROMPT, TEMPLATES_PROMPT } from './action-messages.ts';
+import { ActionMessages, actionBrief, actionHash, actionInfo, LIVE_RESULT_PROMPT, LIVE_RUNNING_PROMPT, TEMPLATE_RETRY_MS, TEMPLATES_PROMPT } from './action-messages.ts';
 import { RunWording } from './wording.ts';
 import { until } from './testing.ts';
 
@@ -22,14 +22,14 @@ const GENERIC: StatusTemplates = {
 
 const INPUT = { type: 'object', properties: { title: { type: 'string' }, apiKey: { type: 'string' }, body: { type: 'string' } }, required: ['title'] };
 
-function toolFn(schema: Json = INPUT, description = 'Create an item in the tracker.'): FnRecord {
+function toolFn(schema: Json = INPUT, description = 'Create an item in the tracker.', server: Json = { label: 'Tracker', name: 'tracker-mcp', version: '1.2.0', instructions: 'Items live in projects.' }): FnRecord {
   return {
     // the hub versions a fn by its declaration's hash: a changed schema or description is a new version
-    name: FN, system: SystemName.parse('mcp'), version: `v-${JSON.stringify(schema)}-${description}`, origin: 'runtime', available: true, paused: false, disabled: false, stats: noFnStats(), updatedAt: 0,
+    name: FN, system: SystemName.parse('mcp'), version: `v-${JSON.stringify(schema)}-${description}-${JSON.stringify(server)}`, origin: 'runtime', available: true, paused: false, disabled: false, stats: noFnStats(), updatedAt: 0,
     decl: {
       ...fnDecl('tracker_create_item', fn({ description: `Tracker: ${description}`, args: g.obj({}), returns: g.text() })),
       kind: KIND,
-      payload: { tool: 'create_item', description, inputSchema: schema, server: { label: 'Tracker', name: 'tracker-mcp', version: '1.2.0', instructions: 'Items live in projects.' } },
+      payload: { tool: 'create_item', description, inputSchema: schema, server },
       routing: { to: 'instance', instance: InstanceName.parse('tracker') },
     },
   };
@@ -72,20 +72,22 @@ interface Rig {
   readonly wording: RunWording;
   fn: FnRecord;
   noModel: boolean;
+  /** Added to the clock, to pass time. */
+  later: number;
 }
 
 const rigs: HubStore[] = [];
 afterEach(async () => { for (const store of rigs.splice(0)) await store.close(); });
 
-async function rig(settings: Partial<typeof ACTION_MESSAGES_DEFAULTS> = {}): Promise<Rig> {
+async function rig(settings: Partial<typeof ACTION_MESSAGES_DEFAULTS> = {}, live: { readonly delay?: number; readonly concurrency?: number } = {}): Promise<Rig> {
   const store = await testStore();
   rigs.push(store);
   const bus = new RecordingBus();
   const model = new FakeModel();
-  const state = { fn: toolFn(), noModel: false };
+  const state = { fn: toolFn(), noModel: false, later: 0 };
   const catalog = { fn: (name: QualifiedName) => Promise.resolve(name === state.fn.name ? state.fn : undefined), kind: () => Promise.resolve(outsideKind) };
   const actions = new ActionMessages({
-    store, clock: () => Date.now(), log: memoryLog().log, catalog,
+    store, clock: () => Date.now() + state.later, log: memoryLog().log, catalog, liveDelayMs: live.delay ?? 0, liveConcurrency: live.concurrency,
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the fake answers the one method used
     llm: () => ({ chat: model.chat }) as never,
     model: () => Promise.resolve(state.noModel ? undefined : { model: 'small-model', provider: 'openrouter' }),
@@ -132,6 +134,11 @@ describe('action info', () => {
     expect(actionHash(info)).toBe(actionHash(actionInfo(toolFn(), undefined)));
     expect(actionHash(actionInfo(toolFn({ ...INPUT, properties: { ...INPUT.properties, due: { type: 'string' } } }), undefined))).not.toBe(actionHash(info));
     expect(actionHash(actionInfo(toolFn(INPUT, 'Make an item.'), undefined))).not.toBe(actionHash(info));
+    // the server is part of what the model reads, so part of the version too
+    for (const server of [{ label: 'Tracker', name: 'tracker-mcp', version: '2.0.0', instructions: 'Items live in projects.' }, { label: 'Other', name: 'tracker-mcp', version: '1.2.0', instructions: 'Items live in projects.' },
+      { label: 'Tracker', name: 'other-mcp', version: '1.2.0', instructions: 'Items live in projects.' }, { label: 'Tracker', name: 'tracker-mcp', version: '1.2.0', instructions: 'Items live in boards.' }]) {
+      expect(actionHash(actionInfo(toolFn(INPUT, 'Create an item in the tracker.', server), undefined)), JSON.stringify(server)).not.toBe(actionHash(info));
+    }
     const brief = actionBrief(info);
     expect(brief).toContain('tracker-mcp 1.2.0');
     expect(brief).toContain('Items live in projects.');
@@ -235,6 +242,61 @@ describe('template mode', () => {
   });
 });
 
+describe('admin edits', () => {
+  const EDIT = { active: { one: 'Filing {args.title}…' }, retry: {}, done: {}, failed: {} };
+
+  it('win even when the model could not write the templates', async () => {
+    const r = await rig({ templates: true });
+    r.model.templates = 'not json';
+    await start(r, runOf(r));
+    await until(async () => (await r.actions.current(r.fn))?.problem !== undefined, 'the failed write');
+    await r.actions.edit(r.fn, EDIT, ALICE);
+    const run = await start(r, runOf(r));
+    expect(run.text).toMatchObject({ one: 'Filing Fix login…', written: true });
+  });
+
+  it('are kept when a failed write is tried again, and the edited action is not retried', async () => {
+    const r = await rig({ templates: true });
+    r.model.templates = 'not json';
+    await r.actions.write(r.fn, ALICE);
+    await r.actions.edit(r.fn, EDIT, ALICE);
+    // an hour on, the next call does not ask again: the edits are in use
+    r.later = TEMPLATE_RETRY_MS + 1;
+    const asked = r.model.asked.length;
+    await start(r, runOf(r));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(r.model.asked).toHaveLength(asked);
+    // a retry of the write (as a reset action's next call would make) keeps the edits
+    r.model.templates = new FakeModel().templates;
+    const again = await r.actions.write(r.fn, ALICE);
+    expect(again?.problem).toBeUndefined();
+    expect(again?.edited).toEqual(EDIT);
+    expect(again?.editedBy).toBe(ALICE);
+    expect((await start(r, runOf(r))).text?.one).toBe('Filing Fix login…');
+    // only an explicit "Write again" replaces them
+    const forced = await r.actions.write(r.fn, ALICE, true);
+    expect(forced?.edited).toBeUndefined();
+    expect((await start(r, runOf(r))).text?.one).toBe('Creating Fix login…');
+  });
+});
+
+describe('wording', () => {
+  it('marks words as written only when the action\'s own template filled the line', async () => {
+    const r = await rig({ templates: true });
+    await r.actions.edit(r.fn, { active: { one: 'Filing {args.title}…' }, retry: {}, done: {}, failed: {} }, ALICE);
+    const run = await start(r, runOf(r));
+    expect(run.text).toMatchObject({ one: 'Filing Fix login…', written: true });
+    // no done form: the generic words, not a model's
+    const done = await move(r, run, { status: 'done', outcome: { status: 'done', result: 'ok' } });
+    expect(done.text?.one).toBe('Called tracker create item');
+    expect(done.text?.written).toBeUndefined();
+    // a form whose field the call didn't give falls back to the generic words too
+    const bare = await start(r, runOf(r, { args: {} }));
+    expect(bare.text?.one).toBe('Calling tracker create item…');
+    expect(bare.text?.written).toBeUndefined();
+  });
+});
+
 describe('live mode', () => {
   it('never holds the call: the generic words first, then the live running words, then the result words', async () => {
     const r = await rig({ live: true });
@@ -291,5 +353,60 @@ describe('live mode', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await textOf(r, done.id)).toBe('Created "Fix login"');
   });
-});
 
+  it('takes secrets out of results and errors before the model reads them', async () => {
+    const r = await rig({ live: true });
+    const run = await start(r, runOf(r, { status: 'done', outcome: { status: 'done', result: { text: JSON.stringify({ id: 42, access_token: 'tok-value-1', owner: { password: 'pw-value-2' } }), note: 'token=ghp_abcdefghijklmnopqrstuvwxyz0123456789' } } }));
+    await until(() => r.model.asked.length === 1, 'the result words');
+    const asked = r.model.asked[0]?.user ?? '';
+    for (const leaked of ['tok-value-1', 'pw-value-2', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789', 'sk-secret-value']) expect(asked).not.toContain(leaked);
+    expect(asked).toContain('42');
+    const failed = await start(r, runOf(r, { status: 'failed', outcome: { status: 'failed', error: { code: 'x', message: 'Auth failed for Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLXZhbHVl', class: 'caller' } } }));
+    await until(() => r.model.asked.length === 2, 'the failed words');
+    expect(r.model.asked[1]?.user).not.toContain('eyJhbGciOiJIUzI1NiJ9');
+    expect(r.model.asked[1]?.user).toContain('Auth failed');
+    expect(LIVE_RESULT_PROMPT).toContain('[redacted]');
+    await until(async () => (await textOf(r, failed.id)) === 'Created "Fix login"');
+    expect(run.id).not.toBe(failed.id);
+  });
+
+  it('never asks for running words when the call finishes within the delay', async () => {
+    const r = await rig({ live: true }, { delay: 100 });
+    const run = await start(r, runOf(r));
+    await move(r, run, { status: 'done', outcome: { status: 'done', result: 'ok' } });
+    await until(async () => (await textOf(r, run.id)) === 'Created "Fix login"', 'the result words');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(r.model.asked.map((ask) => ask.system)).toEqual([LIVE_RESULT_PROMPT]);
+    // a call still running after the delay does ask
+    const slow = await start(r, runOf(r));
+    await until(async () => (await textOf(r, slow.id)) === 'Creating "Fix login" in Tracker…', 'the running words');
+  });
+
+  it('asks at most a few at once, skipping the rest', async () => {
+    const r = await rig({ live: true }, { concurrency: 2 });
+    let release: () => void = () => undefined;
+    r.model.hold = new Promise((resolve) => { release = resolve; });
+    await Promise.all([start(r, runOf(r)), start(r, runOf(r)), start(r, runOf(r)), start(r, runOf(r))]);
+    await until(() => r.model.asked.length === 2, 'two asks');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(r.model.asked).toHaveLength(2);
+    expect(r.actions.liveState().asking).toBe(2);
+    release();
+    await until(() => r.actions.liveState().asking === 0, 'the asks to end');
+  });
+
+  it('forgets what it asked once runs end, however they end', async () => {
+    const r = await rig({ live: true });
+    const runs = await Promise.all([start(r, runOf(r)), start(r, runOf(r)), start(r, runOf(r))]);
+    for (const run of runs) await until(async () => (await textOf(r, run.id)) === 'Creating "Fix login" in Tracker…');
+    expect(r.actions.liveState().kept).toBe(3);
+    const [a, b, c] = runs;
+    await move(r, a, { status: 'done', outcome: { status: 'done', result: 'ok' } });
+    await move(r, b, { status: 'failed', outcome: { status: 'failed', error: { code: 'x', message: 'nope', class: 'caller' } } });
+    // a cancelled run has no words of its own
+    await move(r, c, { status: 'cancelled' });
+    await until(() => r.model.asked.length === 5, 'the result words');
+    await until(() => r.actions.liveState().asking === 0);
+    expect(r.actions.liveState()).toEqual({ asked: 0, kept: 0, asking: 0 });
+  });
+});

@@ -100,3 +100,19 @@ export function actionLook(view: ActionTemplatesView): { readonly tone: 'neutral
 export function formText(view: ActionTemplatesView, phase: RunPhase, form: 'one' | 'many'): string | undefined {
   return view.record === undefined ? undefined : templatesInUse(view.record)[phase][form];
 }
+
+/**
+ * Which words an action's runs use, said plainly: an admin's edits win over what the model wrote (even when its write
+ * failed), until they are reset or the model is asked to write them again.
+ */
+export function wordsInUse(view: ActionTemplatesView): string {
+  const record = view.record;
+  if (record === undefined) return "In use: the generic words, until the model writes this action's messages.";
+  if (record.edited !== undefined) {
+    return record.problem === undefined
+      ? "In use: the edited messages. The model's are kept for a reset; Write again replaces the edits."
+      : 'In use: the edited messages. The model could not write its own; Write again replaces the edits.';
+  }
+  if (record.problem !== undefined) return 'In use: the generic words. The model could not write them; it tries again later.';
+  return "In use: the model's messages.";
+}

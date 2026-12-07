@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { MCP_SERVERS_PAGE, type McpServerStatus } from '../shared/index.ts';
 import mcpClient from './index.ts';
 import { countsText, mcpServerConfig, mcpServerDraft, mirrorPrefix, promptsOf, promptsQuery, serverLook, serverPath, serversAt } from './logic.ts';
-import { actionDraft, actionLook, draftTemplates, messagesDraft, problemsByForm, readMessagesDraft } from './messages.ts';
+import { actionDraft, actionLook, draftTemplates, messagesDraft, problemsByForm, readMessagesDraft, wordsInUse } from './messages.ts';
 import McpServerForm from './McpServerForm.vue';
 import { McpServersStore } from './state.ts';
 
@@ -188,6 +188,18 @@ describe('action messages', () => {
     expect(problemsByForm([{ phase: 'done', form: 'many', template: 'x', problem: 'why' }])).toEqual({ 'done.many': 'why' });
     expect(actionLook(ACTION).word).toBe('Written');
     expect(actionLook({ ...ACTION, record: undefined }).word).toBe('Not written yet');
+  });
+
+  it('says which words are in use: edits win, even over a failed write', () => {
+    const record = ACTION.record;
+    if (record === undefined) throw new Error('no record');
+    const edited = { ...record, edited: { active: { one: 'Filing {args.title}…' }, retry: {}, done: {}, failed: {} } };
+    expect(wordsInUse(ACTION)).toBe("In use: the model's messages.");
+    expect(wordsInUse({ ...ACTION, record: undefined })).toContain('generic words');
+    expect(wordsInUse({ ...ACTION, record: edited })).toContain('the edited messages');
+    expect(wordsInUse({ ...ACTION, record: { ...edited, problem: 'timed out' } })).toContain('the edited messages');
+    expect(wordsInUse({ ...ACTION, record: { ...record, problem: 'timed out' } })).toContain('the generic words');
+    expect(actionDraft({ ...ACTION, record: { ...edited, problem: 'timed out' } })['active.one']).toBe('Filing {args.title}…');
   });
 });
 

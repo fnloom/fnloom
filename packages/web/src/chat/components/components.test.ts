@@ -83,6 +83,17 @@ describe('RunCard', () => {
     expect(running.get('.summary .about').text()).toContain('Fix the login page');
   });
 
+  it('never shows a token in a finished MCP action’s input hover', () => {
+    const token = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+    const done = run({ fn: 'mcp/github_create_issue', status: 'done', args: { token, repo: 'web' }, outcome: { status: 'done', result: 'ok' }, text: { phase: 'done', one: 'Opened an issue', many: 'Opened {n} issues', written: true } });
+    const card = mount(RunCard, { props: { run: done, now: T0, collapsed: true } });
+    expect(card.get('[data-testid=run-done-words]').attributes('title')).toBe('Input: repo: web');
+    expect(card.html()).not.toContain(token);
+    const shaped = mount(RunCard, { props: { run: { ...done, args: { query: `issues by Bearer ${token}` } }, now: T0, collapsed: true } });
+    expect(shaped.get('[data-testid=run-input-hint]').text()).toBe('Input: issues by [redacted]');
+    expect(shaped.html()).not.toContain(token);
+  });
+
   it('puts a finished MCP action’s input in its expanded details on a device without hover', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(hover: none)', media: query, onchange: null, addListener: () => undefined, removeListener: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false }));
     try {
