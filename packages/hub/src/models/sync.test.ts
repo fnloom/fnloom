@@ -1,10 +1,10 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import type { ModelInfo } from '@aeye/ai';
-import { ActorId } from '@fnloom/core';
+import { ActorId, MODELS_FEED_DATA_OPTION, MODELS_FEED_OPTION } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { deprecationOf } from '../execution/ai.ts';
 import { memoryLog, testStore } from '../testing.ts';
-import { checkFeed, compareVersions, HubModelsSync, mergeModels, ModelCatalog, nextPullAt, pickOffset, type SyncTimers } from './sync.ts';
+import { checkFeed, compareVersions, HubModelsSync, inWindow, loadKeptModels, mergeModels, ModelCatalog, nextPullAt, parseFeed, pickOffset, readCapped, type SyncTimers } from './sync.ts';
 
 const ADMIN = ActorId.parse('act_admin');
 const URL = 'https://fnloom.test/api/models/v1';
@@ -133,18 +133,20 @@ function manualTimers() {
   return { timers, pending };
 }
 
-async function setup(options: { fetch: typeof fetch; now?: number; env?: 'on' | 'off'; store?: Awaited<ReturnType<typeof testStore>> }) {
+async function setup(options: { fetch: typeof fetch; now?: number; env?: 'on' | 'off'; store?: Awaited<ReturnType<typeof testStore>>; reload?: () => Promise<void>; maxBytes?: number }) {
   const store = options.store ?? await testStore();
   let now = options.now ?? Date.parse('2026-12-06T15:00:00Z');
   let reloads = 0;
   const catalog = new ModelCatalog(INSTALLED, '0.14.0');
   const { timers, pending } = manualTimers();
+  const { log, records } = memoryLog();
   const sync = new HubModelsSync({
-    store, clock: () => now, log: memoryLog().log, catalog, timers, random: () => 0.5, publicKey: PUBLIC, fetch: options.fetch,
+    store, clock: () => now, log, catalog, timers, random: () => 0.5, publicKey: PUBLIC, fetch: options.fetch,
     env: { FNLOOM_MODELS_SYNC: options.env ?? 'on', FNLOOM_MODELS_URL: URL },
-    reload: () => { reloads += 1; return Promise.resolve(); },
+    reload: () => { reloads += 1; return options.reload?.() ?? Promise.resolve(); },
+    ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }),
   });
-  return { store, sync, catalog, pending, reloads: () => reloads, advance: (ms: number) => { now += ms; } };
+  return { store, sync, catalog, pending, records, log, reloads: () => reloads, advance: (ms: number) => { now += ms; }, at: (ms: number) => { now = ms; } };
 }
 
 /** A fetch that answers with the list, a 304 for its own ETag, and counts the asks. */
@@ -187,6 +189,7 @@ describe('the daily pull', () => {
     const b = await setup({ fetch: again.fetcher, store: a.store, now: Date.parse('2026-12-06T20:00:00Z') });
     await b.sync.start();
     await b.sync.pending;
+    await b.sync.rebuilding;
     expect(again.asks).toHaveLength(0);
     expect(b.catalog.pulled?.sha256).toBe(served(PULLED).sha256);
     expect(b.reloads()).toBe(1);
@@ -196,10 +199,12 @@ describe('the daily pull', () => {
     const c = await setup({ fetch: later.fetcher, store: a.store, now: Date.parse('2026-12-08T20:00:00Z') });
     await c.sync.start();
     await c.sync.pending;
-    // asked with the kept list's ETag: nothing new, and the pull counts as worked
+    // asked with the kept list's ETag: nothing new, and the pull counts as worked, but the list itself is two days old
     expect(later.asks).toHaveLength(1);
     expect(later.asks[0]?.['if-none-match']).toBe(`"${served(PULLED).sha256}"`);
-    expect(await c.sync.view()).toMatchObject({ stale: false, using: 'pulled' });
+    const view = await c.sync.view();
+    expect(view).toMatchObject({ stale: true, using: 'pulled', lastSuccessAt: Date.parse('2026-12-08T20:00:00Z') });
+    expect(view.lastError).toBeUndefined();
     c.sync.stop();
   });
 
@@ -254,6 +259,9 @@ describe('the daily pull', () => {
     const b = await setup({ fetch: fetcher, env: 'off' });
     await b.sync.start();
     expect(await b.sync.view()).toMatchObject({ enabled: false, envOff: true });
+    // Sync now is refused too: the operator turned every pull off
+    await expect(b.sync.syncNow(ADMIN)).rejects.toMatchObject({ status: 409 });
+    expect(asks).toHaveLength(1);
     b.sync.stop();
   });
 
@@ -277,6 +285,142 @@ describe('the daily pull', () => {
     expect(a.pending).toHaveLength(1);
     // fired again right after (another hub on the same data, or this one, pulled a moment ago): it doesn't ask
     await fire(0);
+    expect(asks).toHaveLength(2);
+    a.sync.stop();
+  });
+});
+
+describe('the review fixes', () => {
+  const pulledOf = (s: ReturnType<typeof served>) => {
+    const checked = checkFeed(s.bytes, headersOf(s), PUBLIC);
+    if (!checked.ok) throw new Error(checked.problem);
+    return checked.pulled;
+  };
+
+  it('refuses a list made before the one in use, even when the installed version is unknown', () => {
+    const catalog = new ModelCatalog(INSTALLED, undefined);
+    const newer = pulledOf(served(PULLED, '0.14.0', '2026-12-06T05:00:00.000Z'));
+    const older = pulledOf(served([A_PULLED], '0.14.0', '2026-12-05T05:00:00.000Z'));
+    expect(catalog.use(newer)).toBe(true);
+    expect(catalog.older(older)).toMatch(/before the list in use/);
+    expect(catalog.use(older)).toBe(false);
+    expect(catalog.pulled?.sha256).toBe(newer.sha256);
+  });
+
+  it('refuses an older list from fnloom.com and keeps the copy it has', async () => {
+    const a = await setup({ fetch: serving().fetcher });
+    await a.sync.syncNow(ADMIN);
+    const older = served([A_PULLED], '0.14.0', '2026-12-01T05:00:00.000Z');
+    const b = await setup({ fetch: answering(() => Promise.resolve(new Response(older.bytes, { status: 200, headers: older.headers }))), store: a.store });
+    await b.sync.start();
+    await b.sync.rebuilding;
+    const view = await b.sync.syncNow(ADMIN);
+    expect(view.lastError).toMatch(/refused: it was made 2026-12-01/);
+    expect(view.generatedAt).toBe('2026-12-06T05:00:00.000Z');
+    const data = await a.store.table('hubOptions').get(MODELS_FEED_DATA_OPTION);
+    expect(data?.key === MODELS_FEED_DATA_OPTION ? data.value.sha256 : '').toBe(served(PULLED).sha256);
+    b.sync.stop();
+  });
+
+  it('judges staleness by the list\'s own date', async () => {
+    const old = served(PULLED, '0.14.0', '2026-12-04T05:00:00.000Z');
+    const s = await setup({ fetch: answering(() => Promise.resolve(new Response(old.bytes, { status: 200, headers: old.headers }))) });
+    const view = await s.sync.syncNow(ADMIN);
+    // pulled just now, but the list itself is two days old
+    expect(view).toMatchObject({ using: 'pulled', stale: true, generatedAt: '2026-12-04T05:00:00.000Z', lastSuccessAt: Date.parse('2026-12-06T15:00:00Z') });
+  });
+
+  it('caps the body: by its content-length, and as it streams', async () => {
+    const big = new Response('x'.repeat(100), { headers: { 'content-length': '100' } });
+    await expect(readCapped(big, 10)).rejects.toThrow(/larger than/);
+    const stream = new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < 5; i++) c.enqueue(new Uint8Array(8)); c.close(); } });
+    await expect(readCapped(new Response(stream), 20)).rejects.toThrow(/larger than/);
+    expect((await readCapped(new Response('abc'), 10)).byteLength).toBe(3);
+    const s = await setup({ fetch: serving().fetcher, maxBytes: 64 });
+    expect((await s.sync.syncNow(ADMIN)).lastError).toMatch(/stopped arriving: the list is larger than/);
+  });
+
+  it('never waits on the hub AI\'s rebuild as it starts, and the execution loads the kept copy first', async () => {
+    const a = await setup({ fetch: serving().fetcher });
+    await a.sync.syncNow(ADMIN);
+    // a rebuild that never finishes: start still returns
+    const b = await setup({ fetch: serving().fetcher, store: a.store, reload: () => new Promise<void>(() => undefined) });
+    await b.sync.start();
+    expect(b.catalog.pulled?.sha256).toBe(served(PULLED).sha256);
+    b.sync.stop();
+    // loaded before the first build: start then has nothing to rebuild
+    const c = await setup({ fetch: serving().fetcher, store: a.store });
+    expect(await loadKeptModels(a.store, c.catalog, c.log)).toBe(true);
+    await c.sync.start();
+    expect(c.sync.rebuilding).toBeUndefined();
+    expect(c.reloads()).toBe(0);
+    c.sync.stop();
+  });
+
+  it('hashes the kept copy again when it loads it', async () => {
+    const a = await setup({ fetch: serving().fetcher });
+    await a.sync.syncNow(ADMIN);
+    const row = await a.store.table('hubOptions').get(MODELS_FEED_DATA_OPTION);
+    if (row?.key !== MODELS_FEED_DATA_OPTION) throw new Error('no copy');
+    await a.store.table('hubOptions').put({ ...row, value: { ...row.value, data: row.value.data.replace('gpt-new', 'gpt-bad') } });
+    const b = await setup({ fetch: serving().fetcher, store: a.store });
+    expect(await loadKeptModels(a.store, b.catalog, b.log)).toBe(false);
+    expect(b.catalog.pulled).toBeUndefined();
+    expect(b.records.some((r) => r.msg === 'models.sync.kept-copy-damaged')).toBe(true);
+  });
+
+  it('keeps the copy in its own row, and a failed pull rewrites only the state', async () => {
+    const a = await setup({ fetch: serving().fetcher });
+    await a.sync.syncNow(ADMIN);
+    const state = await a.store.table('hubOptions').get(MODELS_FEED_OPTION);
+    expect(state?.key === MODELS_FEED_OPTION ? Object.keys(state.value.copy ?? {}) : []).not.toContain('data');
+    const before = await a.store.table('hubOptions').get(MODELS_FEED_DATA_OPTION);
+    const down = await setup({ fetch: answering(() => Promise.reject(new Error('offline'))), store: a.store });
+    down.advance(60_000);
+    expect((await down.sync.syncNow(ADMIN)).lastError).toMatch(/offline/);
+    expect(await a.store.table('hubOptions').get(MODELS_FEED_DATA_OPTION)).toEqual(before);
+  });
+
+  it('counts and logs rows that aren\'t models', async () => {
+    const bytes = JSON.stringify({ format: 1, generatedAt: '2026-12-06T05:00:00.000Z', aeyeVersion: '0.14.0', models: [{ ...A_PULLED, capabilities: ['chat'] }, { id: 'broken' }, 7] });
+    const parsed = parseFeed(bytes, 'x');
+    expect(parsed.ok && parsed.malformed).toBe(2);
+    const list = served([A_PULLED]);
+    const json = JSON.parse(list.bytes.toString()) as { models: unknown[] };
+    json.models.push({ id: 'broken' });
+    const bad = served([]);
+    const raw = Buffer.from(JSON.stringify({ ...JSON.parse(bad.bytes.toString()), models: json.models }));
+    const sha = createHash('sha256').update(raw).digest('hex');
+    const headers = { 'x-models-sha256': sha, 'x-models-signature': sign(null, Buffer.from(`aeye-models-v1:${sha}`), privateKey).toString('base64') };
+    const s = await setup({ fetch: answering(() => Promise.resolve(new Response(raw, { status: 200, headers }))) });
+    await s.sync.syncNow(ADMIN);
+    expect(s.records.find((r) => r.msg === 'models.sync.malformed-rows')).toMatchObject({ malformed: 1 });
+  });
+
+  it('knows the window, and a timer that fires after a sleep waits for the next one unless a day has passed', async () => {
+    expect(inWindow(Date.parse('2026-12-06T09:30:00Z'))).toBe(true); // 4:30am EST
+    expect(inWindow(Date.parse('2026-12-06T12:00:00Z'))).toBe(false); // 7am EST
+    expect(inWindow(Date.parse('2026-07-01T08:00:00Z'))).toBe(true); // 4am EDT
+    const { fetcher, asks } = serving();
+    const a = await setup({ fetch: fetcher });
+    await a.sync.start();
+    await a.sync.pending;
+    expect(asks).toHaveLength(1);
+    const fire = async () => {
+      const next = a.pending[0];
+      if (next === undefined) throw new Error('nothing scheduled');
+      next.run();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await a.sync.pending;
+    };
+    // woke at 2pm the next day (slept through the window), the pull 23h old: no ask, the next window is scheduled
+    a.at(Date.parse('2026-12-07T14:00:00Z'));
+    await fire();
+    expect(asks).toHaveLength(1);
+    expect((await a.sync.view()).nextAt).toBe(Date.parse('2026-12-08T10:30:00.000Z'));
+    // woke outside the window with the pull over a day old: it catches up, as a start would
+    a.at(Date.parse('2026-12-08T16:00:00Z'));
+    await fire();
     expect(asks).toHaveLength(2);
     a.sync.stop();
   });
