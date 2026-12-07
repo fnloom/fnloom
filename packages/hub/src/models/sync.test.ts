@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import type { ModelInfo } from '@aeye/ai';
 import { ActorId, MODELS_FEED_DATA_OPTION, MODELS_FEED_OPTION } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { deprecationOf } from '../execution/ai.ts';
 import { memoryLog, testStore } from '../testing.ts';
 import { checkFeed, compareVersions, HubModelsSync, inWindow, loadKeptModels, mergeModels, ModelCatalog, nextPullAt, parseFeed, pickOffset, readCapped, type SyncTimers } from './sync.ts';
@@ -386,7 +387,7 @@ describe('the review fixes', () => {
     const parsed = parseFeed(bytes, 'x');
     expect(parsed.ok && parsed.malformed).toBe(2);
     const list = served([A_PULLED]);
-    const json = JSON.parse(list.bytes.toString()) as { models: unknown[] };
+    const json = z.object({ models: z.array(z.unknown()) }).parse(JSON.parse(list.bytes.toString()));
     json.models.push({ id: 'broken' });
     const bad = served([]);
     const raw = Buffer.from(JSON.stringify({ ...JSON.parse(bad.bytes.toString()), models: json.models }));
