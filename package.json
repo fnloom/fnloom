@@ -101,6 +101,7 @@
     "mock:serve": "tsx scripts/mock-serve.ts",
     "test:stack": "tsx scripts/test-stack.ts",
     "bench:heavy": "tsx scripts/bench-heavy.ts",
+    "marketplace:first-party": "tsx scripts/release/publish-first-party.ts",
     "release:pack": "npm run build && tsx scripts/release/pack.ts --skip-build",
     "release:version": "tsx scripts/release/version.ts",
     "release:start-check": "tsx scripts/release/start-check.ts",
