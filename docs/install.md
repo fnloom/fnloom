@@ -432,6 +432,12 @@ to a hub somewhere else (a server, say), run it there:
 fnloom system run fs --hub https://hub.example.com
 ```
 
+A hub that runs on a server (`FNLOOM_RUNS_ON=server`; a desktop or `fnloom start` hub is `computer`, the default)
+doesn't install systems that work with the computer they run on (`runsOn: "machine"` in their `system.json`: fs and
+claude) from the marketplace: its install dialog and Browse systems page show them with this command, with the hub's
+own URL filled in, to copy. `fnloom system install` and installing by name still put one beside the hub when an admin
+means to.
+
 It takes a premade system's name, a system folder or a package zip, like `system install`. A zip is unpacked once,
 with the npm packages it needs; a later run of the same version starts straight away. It keeps its folders in
 `~/.fnloom/remote/<hub>/<system>/<instance>/` (`state`, `data` and `cache`), or under `--data <dir>`. The state folder

@@ -14756,6 +14756,14 @@ must equal `name`. Its schema (`SystemPackageManifest` in `@fnloom/core`, as JSO
         }
       }
     },
+    "runsOn": {
+      "default": "anywhere",
+      "type": "string",
+      "enum": [
+        "anywhere",
+        "machine"
+      ]
+    },
     "title": {
       "type": "string",
       "minLength": 1,
@@ -14807,6 +14815,12 @@ must equal `name`. Its schema (`SystemPackageManifest` in `@fnloom/core`, as JSO
   the bundle (native addons), by version range, which the installer installs; `server.node`: the Node versions it runs on.
 - `client.entry`: `client/index.ts`, when it has renderers.
 - `instances`: `one` (a single instance named `main`) or `many` (a fleet).
+- `runsOn`: where it belongs. `anywhere` (the default) for a system that works on its own or through the network (an
+  API, a model, a store), which any hub can install and run beside itself. `machine` for one that works with the
+  computer it runs on (its files, programs or tools, as `fs` and `claude` do): it belongs on a person's own computer.
+  A hub that runs on a server (`FNLOOM_RUNS_ON=server`) shows it in the marketplace with the command that runs it on
+  your own computer, connected to that hub (`fnloom system run <name> --hub <url>`), and doesn't install it from the
+  marketplace; a hub on a person's computer installs it like any other.
 - `files`: the sha-256 of every packed file, written by `pack` and checked by install. Never write it by hand.
 - For the marketplace listing (all optional): `title` (its friendly name), `icon` (a PNG or SVG in the package, such as
   `marketplace/icon.png`, 256 KB at most), `categories` (up to three of `data`, `code`, `knowledge`, `files`,
@@ -26055,9 +26069,6 @@ type PairingInfo = {
 
 const, type · declared in `packages/core/src/package.ts`
 
-`system.json`: what a system package is. The one source of truth for a system's name, version and entries; its
-contract's name must equal `name` (`harness system build` and `serve()` check it).
-
 ```ts
 type SystemPackageManifest = {
   format: 1;
@@ -26071,6 +26082,7 @@ type SystemPackageManifest = {
     node?: string | undefined;
   };
   instances: "one" | "many";
+  runsOn: "anywhere" | "machine";
   hub?: string | undefined;
   client?: {
     entry: string;
