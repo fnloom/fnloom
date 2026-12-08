@@ -1,13 +1,15 @@
 <script setup lang="ts">
 /**
- * Installing a system for the hub to keep and run: from a package zip (`harness system pack`, uploaded from here), an
- * npm package, a folder or a git repository, and whether it starts with the hub. The source fields come from the
- * install source schema, so a new kind of source shows up here. Where the system keeps its own data (its store) is
+ * Installing a system for the hub to keep and run: from the marketplace (the first choice, and the one it opens on for
+ * a new system: `MarketplacePicker`, the same listings and review → install flow as Browse systems), a package zip
+ * (`harness system pack`, uploaded from here), an npm package, a folder or a git repository, and whether it starts
+ * with the hub. The source fields come from the install source schema, so a new kind of source shows up here. Where the system keeps its own data (its store) is
  * asked too (`StorePlacementStep`): with the system unless the admin picks the hub or an external database. A system
  * the hub knows keeps no store isn't asked.
  */
 import type { InstallSource, StoreDecl, StorePlacementInput } from '@fnloom/core';
 import type { PackageOptions } from '../state/packages.ts';
+import MarketplacePicker from './MarketplacePicker.vue';
 import PackageDrop from './PackageDrop.vue';
 import StorePlacementStep from './StorePlacementStep.vue';
 import { computed, ref, watch } from 'vue';
@@ -20,7 +22,7 @@ const props = withDefaults(defineProps<{
   problem?: string;
   /** How far a package zip's upload is (0 to 1). */
   progress?: number;
-  /** What the dialog opens on. */
+  /** What the dialog opens on: the marketplace for a new system, unless given. */
   from?: Choice;
   /** The system being installed, when known (another instance of one the hub has). */
   system?: string | undefined;
@@ -28,13 +30,16 @@ const props = withDefaults(defineProps<{
   store?: StoreDecl | undefined;
   /** The hub knows its contract and it keeps no store: the placement step is left out (there is nothing to place). */
   noStore?: boolean;
-}>(), { busy: false, problem: '', progress: 0, from: 'zip', system: undefined, store: undefined, noStore: false });
+}>(), { busy: false, problem: '', progress: 0, from: 'marketplace', system: undefined, store: undefined, noStore: false });
 const open = defineModel<boolean>('open', { required: true });
 const emit = defineEmits<{ install: [source: InstallSource, autoStart: boolean, store: StorePlacementInput | undefined]; installZip: [zip: File, options: PackageOptions] }>();
 
-/** A package zip is uploaded here, so it is a choice of its own beside the install sources typed in. */
-type Choice = InstallKind | 'zip';
-const KIND_LABEL = { zip: 'Zip', package: 'npm', path: 'Folder', git: 'Git' } as const satisfies Record<Choice, string>;
+/**
+ * A package zip is uploaded here, so it is a choice of its own beside the install sources typed in; the marketplace is
+ * searched here. The marketplace installs a new system (as `main`), so it isn't offered for another instance of one.
+ */
+type Choice = InstallKind | 'zip' | 'marketplace';
+const KIND_LABEL = { marketplace: 'Marketplace', zip: 'Zip', package: 'npm', path: 'Folder', git: 'Git' } as const satisfies Record<Choice, string>;
 const FIELD = {
   package: { label: 'Package', placeholder: '@fnloom/system-notes' },
   version: { label: 'Version', placeholder: '1.2.0' },
@@ -45,8 +50,11 @@ const FIELD = {
   file: { label: 'File name', placeholder: 'notes-1.0.0.zip' },
 } as const satisfies Record<InstallField, { label: string; placeholder: string }>;
 
-const choice = ref<Choice>(props.from);
-const kind = computed<InstallKind>(() => (choice.value === 'zip' ? 'package' : choice.value));
+/** The choice the dialog opens on: `from`, but never the marketplace for another instance of a system. */
+const opening = (): Choice => (props.from === 'marketplace' && props.system !== undefined ? 'zip' : props.from);
+const choice = ref<Choice>(opening());
+const kind = computed<InstallKind>(() => (choice.value === 'zip' || choice.value === 'marketplace' ? 'package' : choice.value));
+const fromMarketplace = computed(() => choice.value === 'marketplace');
 const zip = ref<File | undefined>(undefined);
 const data = ref<File | undefined>(undefined);
 const instance = ref('');
@@ -63,13 +71,17 @@ const systemName = computed(() => {
   return typed === '' ? undefined : typed;
 });
 const tried = ref(false);
-const kinds: SegmentOption<Choice>[] = [{ value: 'zip', label: KIND_LABEL.zip }, ...INSTALL_KINDS.map((k): SegmentOption<Choice> => ({ value: k, label: KIND_LABEL[k] }))];
+const kinds = computed<SegmentOption<Choice>[]>(() => [
+  ...(props.system === undefined ? [{ value: 'marketplace' as const, label: KIND_LABEL.marketplace }] : []),
+  { value: 'zip', label: KIND_LABEL.zip },
+  ...INSTALL_KINDS.map((k): SegmentOption<Choice> => ({ value: k, label: KIND_LABEL[k] })),
+]);
 const shown = computed(() => installFields(kind.value));
 const checked = computed(() => installSource({ kind: kind.value, fields: fields.value }));
 const errorOf = (field: InstallField): string => (tried.value && !checked.value.ok ? checked.value.problems[field] ?? '' : '');
 
 watch(open, (isOpen) => {
-  if (isOpen) { choice.value = props.from; fields.value = {}; tried.value = false; zip.value = undefined; data.value = undefined; instance.value = ''; zipProblem.value = ''; placement.value = emptyPlacement(); }
+  if (isOpen) { choice.value = opening(); fields.value = {}; tried.value = false; zip.value = undefined; data.value = undefined; instance.value = ''; zipProblem.value = ''; placement.value = emptyPlacement(); }
 });
 
 function set(field: InstallField, value: string): void {
@@ -77,6 +89,7 @@ function set(field: InstallField, value: string): void {
 }
 
 function install(): void {
+  if (fromMarketplace.value) { return; }
   tried.value = true;
   const store = placed.value;
   // a system that keeps no store is given no place for one
@@ -91,10 +104,11 @@ function install(): void {
 </script>
 
 <template>
-  <UiDialog v-model:open="open" title="Install a system" description="The hub keeps it on disk, pairs it and starts it." width="520px">
+  <UiDialog v-model:open="open" title="Install a system" description="The hub keeps it on disk, pairs it and starts it." :width="fromMarketplace ? '640px' : '520px'">
     <form class="form" novalidate data-testid="install-form" @submit.prevent="install">
       <UiSegmented v-model="choice" :options="kinds" label="From" data-testid="install-from" />
-      <template v-if="choice === 'zip'">
+      <MarketplacePicker v-if="fromMarketplace" @leave="open = false" />
+      <template v-else-if="choice === 'zip'">
         <PackageDrop v-model:zip="zip" v-model:data="data" v-model:instance="instance" :busy="busy" :progress="progress" />
         <p v-if="zipProblem !== ''" class="problem" role="alert">{{ zipProblem }}</p>
       </template>
@@ -104,13 +118,15 @@ function install(): void {
           :error="errorOf(field)" required @update:model-value="set(field, $event)"
         />
       </div>
-      <StorePlacementStep v-if="!noStore" v-model="placement" :system="systemName" :decl="store" :tried="tried" />
-      <UiSwitch v-model="autoStart" label="Start with the hub" description="Restarted if it crashes." />
-      <UiBanner v-if="problem !== ''" tone="danger">{{ problem }}</UiBanner>
+      <template v-if="!fromMarketplace">
+        <StorePlacementStep v-if="!noStore" v-model="placement" :system="systemName" :decl="store" :tried="tried" />
+        <UiSwitch v-model="autoStart" label="Start with the hub" description="Restarted if it crashes." />
+        <UiBanner v-if="problem !== ''" tone="danger">{{ problem }}</UiBanner>
+      </template>
     </form>
     <template #footer>
-      <UiButton variant="ghost" @click="open = false">Cancel</UiButton>
-      <UiButton variant="primary" icon="plus" :loading="busy" data-testid="install-submit" @click="install">Install</UiButton>
+      <UiButton variant="ghost" @click="open = false">{{ fromMarketplace ? 'Close' : 'Cancel' }}</UiButton>
+      <UiButton v-if="!fromMarketplace" variant="primary" icon="plus" :loading="busy" data-testid="install-submit" @click="install">Install</UiButton>
     </template>
   </UiDialog>
 </template>
