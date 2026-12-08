@@ -193,7 +193,7 @@ export { placeFolders, RESTART_CODE, sdkEnv, SYSTEM_ENV, systemFields, systemSta
 export { contentHash, contentHasher, type ContentHasher } from './content.ts';
 export { AUTO_PAIR_FILE, FileKeyStore, isPublicKey, KEY_FILE, makeKeyPair, MemoryKeyStore, signNonce, StoredKeyPair, verifyNonce } from './keys.ts';
 export { FileJournal, MemoryJournal, type OutcomeJournal } from './journal.ts';
-export { WsLinkTransport, type HubAccess, type HubLink, type LinkSocket, type LinkTransport } from './link.ts';
+export { WsLinkTransport, linkUrl, type HubAccess, type HubLink, type LinkSocket, type LinkTransport } from './link.ts';
 export {
   HarnessProvider, HubLlm, HubLlmError, HubModelLink, HubModels, aeyeModelOf, harnessAi, harnessAiOf, hubAiOf, hubModelId, roleModelId, wireRequest, HUB_MODEL,
   type HarnessAi, type HarnessMetadata, type HarnessProviderConfig, type ModelLink,

@@ -122,20 +122,21 @@ function signInFromFile(settings: CliSettings, options: { token?: string | undef
   return admin === undefined || (fromFile.has('FNLOOM_ADMIN_EMAIL') && fromFile.has('FNLOOM_ADMIN_PASSWORD'));
 }
 
-/** A secret option: its flag, the setting that gives it instead, and whether `-` reads it from stdin. */
+/** A secret option: its flag, the setting (or environment variable) that gives it instead, and whether `-` reads it from stdin. */
 export interface SecretFlag {
   readonly flag: string;
-  readonly env: CliSetting;
+  readonly env: string;
   readonly stdin: boolean;
 }
 
 /**
  * A secret option as given: `-` reads it from the first line of stdin (where the command allows); a value on the
  * command line is used, with a warning (other programs on this machine can see it) naming the ways to give it instead.
+ * An empty one (`--token ""`) is none.
  */
 export async function secretOption(given: string | undefined, io: { stdin(): AsyncIterable<string>; readonly out: { warn(text: string): void } }, secret: SecretFlag): Promise<string | undefined> {
   const { flag, env, stdin } = secret;
-  if (given === undefined) return undefined;
+  if (given === undefined || given.trim() === '') return undefined;
   if (given === '-' && !stdin) throw new Error(`${flag} - can't read from stdin here: set ${env}.`);
   if (given !== '-') {
     io.out.warn(`${flag} on the command line can be seen by other programs on this machine. Set ${env} instead${stdin ? `, or pass ${flag} - and give it on stdin` : ''}.`);

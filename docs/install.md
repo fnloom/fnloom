@@ -423,6 +423,36 @@ The config each one takes:
 - **mcp**: nothing to install by hand: add each MCP server under **Admin › Systems › MCP servers** (the mcp system's own
   page, `/admin/s/mcp/servers`; stdio, HTTP or SSE), and the hub runs one instance of the mcp system for it.
 
+### Running a system on another machine
+
+`fnloom system install` asks the hub to run a system beside itself. To run one on your own computer instead, connected
+to a hub somewhere else (a server, say), run it there:
+
+```sh
+fnloom system run fs --hub https://hub.example.com
+```
+
+It takes a premade system's name, a system folder or a package zip, like `system install`. A zip is unpacked once,
+with the npm packages it needs; a later run of the same version starts straight away. It keeps its folders in
+`~/.fnloom/remote/<hub>/<system>/<instance>/` (`state`, `data` and `cache`), or under `--data <dir>`. The state folder
+keeps the key it paired with, so the next run reconnects without pairing again.
+
+The first time, it has to pair:
+
+- **With a code:** it prints a pairing code (and a QR code, on a terminal). An admin approves the pairing on the hub
+  with that code.
+- **With a token:** an admin makes a one-time pairing token on the hub, and you start it with `--token -` (the token on
+  stdin) or `FNLOOM_PAIRING_TOKEN`. `--token <token>` works too, but other programs on the machine can see it.
+
+Then, on the hub, an admin reviews what it adds and puts it live under **Admin › Systems**.
+
+It runs until Ctrl+C (or SIGTERM, or the terminal closing). A system that hasn't stopped 10 seconds later is ended, and
+a second Ctrl+C ends it at once. When the system asks to restart, it starts again, waiting a little longer each time;
+after 10 restarts in 10 minutes it stops instead. It needs no terminal, so a service or a container can run it. `--instance <name>` runs another copy of a system that allows several.
+
+It runs as you, with your access to the network and your files, like anything else you start on your computer. The
+hub still decides what it may do there.
+
 ### A system's own store
 
 Some systems keep a small database of their own (a **store**: schedule's timers, for one). Where it lives is chosen

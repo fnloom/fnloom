@@ -7,11 +7,13 @@ import { join, resolve, sep } from 'node:path';
 import { client } from '@ayepi/core/client';
 import type { CallReturn, ClientData } from '@ayepi/core';
 import { hubWebSpec, Manifest, type SystemTestReport, type ContentRef, type HubWebSpec } from '@fnloom/core';
-import { sha256 } from '@fnloom/hub/package';
+import { PackageError, checkManifest, sha256, unzip } from '@fnloom/hub/package';
+import type { SystemPackage } from '@fnloom/hub/installer';
 import type { CliIo } from './command.ts';
 import { summaryOfManifest, type ContractSummary, type SystemBuilder, type SystemTestRunner, type TestRunOptions } from '@fnloom/build';
 import type { CliFiles, FileStat } from './files.ts';
 import type { StartOptions, WorkerOptions } from './local.ts';
+import type { MachineIo, RunCommand, RunningChild, StopSignal } from './machine.ts';
 import { linesOf } from './commands/mcp.ts';
 import { cliEnv, type HubSession } from './hub.ts';
 
@@ -165,6 +167,92 @@ export class FakeHub implements HubSession {
   }
 }
 
+/**
+ * How a fake process that runs until stopped ends: with `onStop` when a stop is passed on (`'ignore'`: it keeps
+ * running), and with `killed` (137 by default) when it is ended outright.
+ */
+export interface FakeRun {
+  readonly onStop: number | 'ignore';
+  readonly killed?: number;
+}
+
+/**
+ * A machine with no processes: systems are read from memory files, a zip is unpacked into them, and each launch records
+ * its command and exits with the next of `exits`: a number at once (0 when there are none left), or a `FakeRun` (or
+ * `'hold'`, which exits 0 when stopped) once stopped or killed. Timers (`later`) fire at once, their waits recorded.
+ */
+export class FakeMachine implements MachineIo {
+  readonly launched: RunCommand[] = [];
+  readonly stops: StopSignal[] = [];
+  readonly folders: string[] = [];
+  readonly unpacked: string[] = [];
+  readonly waits: number[] = [];
+  kills = 0;
+  exits: Array<number | 'hold' | FakeRun> = [];
+  /** Timers never fire (a test that sends a second signal before the grace period ends). */
+  timersHeld = false;
+  /** Called with each command as it is launched, before it runs. */
+  onLaunch: ((command: RunCommand) => void) | undefined;
+  readonly #files: MemoryFiles;
+  #handler: ((signal: StopSignal) => void) | undefined;
+
+  constructor(files: MemoryFiles) {
+    this.#files = files;
+  }
+
+  async describe(dir: string): Promise<SystemPackage> {
+    const { manifest, problems } = checkManifest(await this.#files.read(join(dir, 'system.json')));
+    if (manifest === undefined || problems.length > 0) { throw new PackageError(problems); }
+    return { manifest, entry: join(dir, ...manifest.server.entry.split('/')), dir };
+  }
+
+  unpack(zip: Uint8Array, dir: string): Promise<SystemPackage> {
+    this.unpacked.push(dir);
+    for (const entry of unzip(zip, 1_000_000)) { this.#files.put(join(dir, ...entry.path.split('/')), entry.bytes); }
+    return this.describe(dir);
+  }
+
+  makeFolders(paths: readonly string[]): Promise<void> {
+    this.folders.push(...paths);
+    return Promise.resolve();
+  }
+
+  launch(command: RunCommand): RunningChild {
+    this.launched.push(command);
+    this.onLaunch?.(command);
+    const next = this.exits.shift() ?? 0;
+    const kill = () => { this.kills += 1; };
+    if (typeof next === 'number') { return { exited: Promise.resolve(next), stop: (signal) => { this.stops.push(signal); }, kill }; }
+    const run = next === 'hold' ? { onStop: 0 } : next;
+    let done: (code: number) => void = () => undefined;
+    const exited = new Promise<number>((resolve) => { done = resolve; });
+    return {
+      exited,
+      stop: (signal) => { this.stops.push(signal); if (run.onStop !== 'ignore') { done(run.onStop); } },
+      kill: () => { kill(); done(run.killed ?? 137); },
+    };
+  }
+
+  onStop(handler: (signal: StopSignal) => void): () => void {
+    this.#handler = handler;
+    return () => { this.#handler = undefined; };
+  }
+
+  /** Runs `fn` at once (on a microtask), recording `ms` in `waits`, unless cancelled first. */
+  later(ms: number, fn: () => void): () => void {
+    this.waits.push(ms);
+    let cancelled = false;
+    if (!this.timersHeld) { void Promise.resolve().then(() => { if (!cancelled) { fn(); } }); }
+    return () => { cancelled = true; };
+  }
+
+  /** Ctrl+C or SIGTERM, as the process would get it; false when nothing listens. */
+  signal(signal: StopSignal): boolean {
+    this.#handler?.(signal);
+    return this.#handler !== undefined;
+  }
+}
+
 /** What a test's io recorded. */
 export interface TestIo extends CliIo {
   readonly lines: string[];
@@ -172,6 +260,7 @@ export interface TestIo extends CliIo {
   readonly memory: MemoryFiles;
   readonly built: FakeBuilder;
   readonly tests: FakeTests;
+  readonly machine: FakeMachine;
   /** What `harness start` was asked, in order. */
   readonly started: Array<Omit<StartOptions, 'out'>>;
   /** What `harness worker` was asked, in order. */
@@ -198,10 +287,11 @@ export function testIo(options: { hub?: FakeHub; cwd?: string; stdin?: readonly 
   cliEnv.set({});
   const settings = { ...cliEnv.parse(), fromFile: new Set<never>() };
   const built = new FakeBuilder(memory);
+  const machine = new FakeMachine(memory);
   const started: Array<Omit<StartOptions, 'out'>> = [];
   const workers: Array<Omit<WorkerOptions, 'out'>> = [];
   return {
-    lines, warnings, memory, built, builder: built, tests: new FakeTests(), started, workers,
+    lines, warnings, memory, built, builder: built, tests: new FakeTests(), started, workers, machine,
     start: ({ out: _out, ...options }) => { started.push(options); return Promise.resolve(0); },
     worker: ({ out: _out, ...options }) => { workers.push(options); return Promise.resolve(0); },
     out: { line: (text) => { lines.push(text); }, warn: (text) => { warnings.push(text); } },
