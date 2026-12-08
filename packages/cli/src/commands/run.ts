@@ -152,10 +152,10 @@ async function unpacked(io: Pick<CliIo, 'out' | 'files' | 'machine'>, bytes: Uin
 /** What the admin does next, said once the system is about to start. */
 export function nextSteps(how: 'paired' | 'token' | 'code'): string {
   if (how === 'paired') { return 'It has paired with this hub before, so it reconnects with its key.'; }
-  const live = 'review what it adds and put it live under Admin › Systems.';
+  const live = 'an admin reviews what it adds and puts it live under Admin › Systems.';
   return how === 'token'
     ? `It pairs with the token. Then, on the hub, ${live}`
-    : `It shows a pairing code below (a QR code too, on a terminal). On the hub, an admin approves the pairing with that code, then ${live}`;
+    : `It shows a pairing code below (a QR code too, on a terminal). On the hub, an admin approves the pairing with that code; then ${live}`;
 }
 
 export const systemRunCommand = command({
