@@ -62,6 +62,15 @@ export type SystemPermissions = z.infer<typeof SystemPermissions>;
  * `system.json`: what a system package is. The one source of truth for a system's name, version and entries; its
  * contract's name must equal `name` (`harness system build` and `serve()` check it).
  */
+/**
+ * Where a system belongs. `anywhere`: it works on its own or through the network (an API, a model, a store), so a hub
+ * on a server can install and run it beside itself. `machine`: it works with the computer it runs on (its files,
+ * programs or tools), so it belongs on a person's own computer: a hub on a server doesn't install it from the
+ * marketplace, and the person runs it on their computer with `fnloom system run <name> --hub <url>`.
+ */
+export const RunsOn = z.enum(['anywhere', 'machine']);
+export type RunsOn = z.infer<typeof RunsOn>;
+
 export const SystemPackageManifest = z.object({
   format: z.literal(PACKAGE_FORMAT),
   name: SystemName,
@@ -94,6 +103,11 @@ export const SystemPackageManifest = z.object({
    * processes or workers.
    */
   permissions: SystemPermissions.partial().optional(),
+  /**
+   * Where it belongs (`RunsOn`): `machine` for a system that works with the computer it runs on (its files, programs
+   * or tools), which a hub on a server doesn't install from the marketplace; `anywhere` (the default) otherwise.
+   */
+  runsOn: RunsOn.default('anywhere'),
   /** Its friendly name, for the marketplace and the Systems page (`Google Calendar` for `google-calendar`). */
   title: z.string().min(1).max(60).optional(),
   /** A square picture in the package (`marketplace/icon.png`), PNG or SVG, shown beside its listing. */

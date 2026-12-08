@@ -10,7 +10,7 @@ const WORK = resolve(sep, 'work');
 const NOTES = join(WORK, 'notes');
 const MANIFEST: SystemPackageManifest = {
   format: PACKAGE_FORMAT, name: SystemName.parse('notes'), version: '1.2.0', description: 'Keep notes and find them again.', protocol: LINK_PROTOCOL,
-  server: { entry: 'server/main.ts', external: {} }, instances: 'one', title: 'Notes', categories: ['knowledge'], homepage: 'https://example.com/notes',
+  server: { entry: 'server/main.ts', external: {} }, instances: 'one', runsOn: 'anywhere', title: 'Notes', categories: ['knowledge'], homepage: 'https://example.com/notes',
 };
 
 function ioWith(manifest: SystemPackageManifest, env: Record<string, string> = {}, answer?: (request: Request) => Response) {

@@ -12,6 +12,7 @@
   },
   "client": { "entry": "client/index.ts" },
   "instances": "many",
+  "runsOn": "machine",
   "permissions": {
     "childProcess": true
   }

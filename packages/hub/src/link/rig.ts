@@ -276,7 +276,7 @@ export class MemoryContent implements PackageContent {
 export function systemJson(name: string, version: string, extra: Partial<SystemPackageManifest> = {}): SystemPackageManifest {
   return {
     format: 1, name: SystemName.parse(name), version, description: `The ${name} system.`, protocol: LINK_PROTOCOL,
-    server: { entry: 'server/main.ts', external: {} }, instances: 'one', ...extra,
+    server: { entry: 'server/main.ts', external: {} }, instances: 'one', runsOn: 'anywhere', ...extra,
   };
 }
 

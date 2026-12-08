@@ -15,7 +15,7 @@
 import { z } from 'zod';
 import { ApprovalPreview } from './approvals.ts';
 import { CapabilityName } from './capabilities.ts';
-import { SemVer } from './package.ts';
+import { RunsOn, SemVer } from './package.ts';
 import { InstanceName, SystemName } from './primitives.ts';
 
 const ED25519 = { name: 'Ed25519' } as const;
@@ -86,6 +86,11 @@ export const MarketplaceListing = z.object({
   capability: CapabilityName.optional(),
   /** The edition it comes with, for a paid system. */
   edition: z.enum(['pro', 'enterprise']).optional(),
+  /**
+   * Where it belongs (its `system.json`'s `runsOn`): `machine` for one that works with the computer it runs on, which a
+   * hub on a server doesn't install (`ListingBlock` `machine`); `anywhere` otherwise.
+   */
+  runsOn: RunsOn.default('anywhere'),
   install: MarketplaceInstall,
 });
 export type MarketplaceListing = z.infer<typeof MarketplaceListing>;
@@ -109,6 +114,11 @@ export const ListingBlock = z.enum([
   'locked',
   /** Nobody packaged it: install it from the command line. */
   'source-only',
+  /**
+   * It works with the computer it runs on (`runsOn: machine`) and this hub runs on a server (`FNLOOM_RUNS_ON`): it runs
+   * on a person's own computer instead, with `fnloom system run <name> --hub <this hub's URL>`.
+   */
+  'machine',
 ]);
 export type ListingBlock = z.infer<typeof ListingBlock>;
 
@@ -124,6 +134,22 @@ export const MarketplaceListingView = MarketplaceListing.extend({
 });
 export type MarketplaceListingView = z.infer<typeof MarketplaceListingView>;
 
+/**
+ * Where a hub runs (`FNLOOM_RUNS_ON`): on a person's own `computer` (a desktop or `fnloom start` hub), or on a
+ * `server` (fnloom Enterprise's container), where systems that work with the computer they run on aren't installed
+ * from the marketplace.
+ */
+export const HubRunsOn = z.enum(['computer', 'server']);
+export type HubRunsOn = z.infer<typeof HubRunsOn>;
+
+/** This hub, as the marketplace pages need it: where it runs, and the URL a system on another computer reaches it at. */
+export const MarketplaceHubView = z.object({
+  runsOn: HubRunsOn,
+  /** The hub's public URL (`FNLOOM_PUBLIC_URL`, else `FNLOOM_URL`), for `fnloom system run <name> --hub <url>`. */
+  url: z.string(),
+});
+export type MarketplaceHubView = z.infer<typeof MarketplaceHubView>;
+
 /** A source as the page shows it. */
 export const MarketplaceSourceView = z.object({ name: z.string(), capability: CapabilityName });
 export type MarketplaceSourceView = z.infer<typeof MarketplaceSourceView>;
@@ -133,6 +159,8 @@ export const MarketplaceSearchView = z.object({
   listings: z.array(MarketplaceListingView),
   sources: z.array(MarketplaceSourceView),
   problems: z.array(z.object({ source: z.string(), problem: z.string() })),
+  /** This hub: where it runs and its URL (absent from a hub older than `runsOn`). */
+  hub: MarketplaceHubView.optional(),
 });
 export type MarketplaceSearchView = z.infer<typeof MarketplaceSearchView>;
 

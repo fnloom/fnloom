@@ -63,7 +63,7 @@ class FakeBuilds implements SystemBuilds {
     const version = dir.length > 0 ? '0.1.0' : '';
     return Promise.resolve({
       built: {
-        manifest: { format: 1, name: SystemName.parse('random'), version, description: 'Random numbers.', protocol: 1, server: { entry: 'server/main.js', external: {} }, instances: 'one' },
+        manifest: { format: 1, name: SystemName.parse('random'), version, description: 'Random numbers.', protocol: 1, server: { entry: 'server/main.js', external: {} }, instances: 'one', runsOn: 'anywhere' },
         manifestHash: `m-${this.fns.join(',')}`, bundleHash: `b-${this.source}`, entry: join(outDir, 'server', 'main.js'),
         fns: this.fns, adds: [], scan: { size: 2048, builtins: [], concerns: [], urls: [], hosts: [] },
         grants: this.grants,

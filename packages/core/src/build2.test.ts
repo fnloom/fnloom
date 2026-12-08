@@ -3,6 +3,7 @@ import {
   ChatModeConfig, ContextorConfig, ContextorType, ChatModeType, DeclaredLink, FormKind, GinExprDef, GinTypeDef, HUB_TABLES, InstanceName, InstanceRef, MAIN_INSTANCE,
   ModelForward, NameGlob, OutcomeCounts, OutcomeWire, PackagePath, RESERVED_SYSTEM_NAMES, RoleChoice, RunOutcome, SystemPackageManifest, familyOf,
   FnStats, ModelCall, ModelCallId, ModelRoleRecord, runCount, usageFor, instanceLabel, isConvertedKind, isGinExprDef, isGinTypeDef, isReservedSystemName, linkTargetKey, phaseOf, RUN_STATUS_WORDS, ModelLimits, ResolvedModelLimits,
+  HubRunsOn, ListingBlock, MarketplaceListing, MarketplaceSearchView,
 } from './index.ts';
 
 describe('modes and contextors', () => {
@@ -99,7 +100,22 @@ describe('instances, names and packages', () => {
     const manifest = SystemPackageManifest.parse({ format: 1, name: 'notes', version: '0.1.0', description: 'Notes.', protocol: 1, server: { entry: 'server/main.js' } });
     expect(manifest.instances).toBe('one');
     expect(manifest.server.external).toEqual({});
+    expect(manifest.runsOn).toBe('anywhere');
     expect(SystemPackageManifest.safeParse({ ...manifest, version: 'one' }).success).toBe(false);
+  });
+
+  it('says where a system belongs: anywhere unless it works with the computer it runs on', () => {
+    const json = { format: 1, name: 'fs', version: '0.1.0', description: 'Files.', protocol: 1, server: { entry: 'server/main.js' } };
+    expect(SystemPackageManifest.parse({ ...json, runsOn: 'machine' }).runsOn).toBe('machine');
+    expect(SystemPackageManifest.safeParse({ ...json, runsOn: 'phone' }).success).toBe(false);
+    const listing = { name: 'fs', install: { type: 'npm', spec: '@fnloom/system-fs' } };
+    expect(MarketplaceListing.parse(listing).runsOn).toBe('anywhere');
+    expect(MarketplaceListing.parse({ ...listing, runsOn: 'machine' }).runsOn).toBe('machine');
+    expect(ListingBlock.options).toContain('machine');
+    expect(HubRunsOn.options).toEqual(['computer', 'server']);
+    const search = MarketplaceSearchView.parse({ listings: [], sources: [], problems: [] });
+    expect(search.hub).toBeUndefined();
+    expect(MarketplaceSearchView.parse({ ...search, hub: { runsOn: 'server', url: 'https://hub.example' } }).hub).toEqual({ runsOn: 'server', url: 'https://hub.example' });
   });
 });
 
