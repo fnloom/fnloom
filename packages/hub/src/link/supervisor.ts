@@ -22,7 +22,7 @@
  */
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { reject as refuse } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
@@ -42,7 +42,7 @@ import type { StoreConfigService } from './config.ts';
 import type { SystemGrantGuard } from './grants.ts';
 import type { InstallInput, LinkService, PairingService, Supervisor } from './index.ts';
 import { KEY_FILE, makeKeyPair, randomToken } from './keys.ts';
-import type { Installer, SystemPackage } from './process.ts';
+import { packageHome, type Installer, type SystemPackage } from './process.ts';
 import type { InstanceKeeper } from './status.ts';
 import type { SystemStores } from '../stores/service.ts';
 
@@ -560,6 +560,10 @@ export class ProcessSupervisor implements Supervisor {
 
   /** How to run an instance: Node on its server entry, told where its hub, name, instance and folders are. */
   #command(pkg: SystemPackage, ref: InstanceRef, dirs: InstanceDirs, role?: 'worker'): InstalledSystem['command'] {
+    // a fetched package (in its version folder) runs with the home its npm installs had (`packageHome`); a folder
+    // source (a checkout, the premade systems the harness carries as source) keeps the hub's
+    const version = this.#versionDir(ref.system, pkg.manifest.version);
+    const fetched = pkg.dir === version || pkg.dir.startsWith(version + sep);
     return {
       run: process.execPath,
       args: ['--import', TSX_LOADER, '--import', NETWORK_GUARD_LOADER, pkg.entry],
@@ -568,6 +572,7 @@ export class ProcessSupervisor implements Supervisor {
         [SYSTEM_ENV.state]: dirs.state, [SYSTEM_ENV.data]: dirs.data, [SYSTEM_ENV.cache]: dirs.cache,
         [SYSTEM_ENV.supervised]: 'true', [SYSTEM_ENV.restartCode]: String(RESTART_CODE),
         ...(role === undefined ? {} : { [SYSTEM_ENV.role]: role }),
+        ...(fetched ? { HOME: packageHome(version) } : {}),
       },
       cwd: pkg.dir,
     };

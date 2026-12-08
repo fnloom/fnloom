@@ -4,7 +4,7 @@
  * (`SystemPackageManifest`, the one source of a system's name, version and entries).
  */
 import { execFile } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { LINK_PROTOCOLS, PACKAGE_MANIFEST_FILE, type InstallSource, type InstalledSystem, type ProtocolRange, type SystemPackageManifest } from '@fnloom/core';
@@ -40,6 +40,16 @@ export interface ZipSource {
 
 const run = promisify(execFile);
 
+/**
+ * The home folder a fetched system's npm installs and its process share, inside the system's own folder (its version
+ * folder, or the drivers folder): a dependency that keeps files under the home at install, such as puppeteer's Chrome
+ * in `~/.cache/puppeteer`, finds them there when the system runs. The hub's own home may be read-only (a container)
+ * or another account's. On Windows Node reads the home from USERPROFILE, not HOME, so there both stay the account's.
+ */
+export function packageHome(dir: string): string {
+  return join(dir, '.home');
+}
+
 /** Read and check a folder's `system.json`: it parses and speaks this hub's link protocol. */
 export async function readManifest(dir: string, protocol: number | ProtocolRange = LINK_PROTOCOLS): Promise<SystemPackageManifest> {
   const { manifest, problems } = checkManifest(new Uint8Array(await readFile(join(dir, PACKAGE_MANIFEST_FILE))), protocol);
@@ -70,12 +80,12 @@ export class NodeInstaller implements Installer {
   async fetch(source: InstallSource, dir: string): Promise<SystemPackage> {
     if ('path' in source) { return this.describe(resolve(source.path)); }
     if ('package' in source) {
-      await run(this.#npm, ['install', '--prefix', dir, '--omit=dev', '--no-save', `${source.package}@${source.version}`], { shell: process.platform === 'win32' });
+      await run(this.#npm, ['install', '--prefix', dir, '--omit=dev', '--no-save', `${source.package}@${source.version}`], await this.#npmOptions(dir));
       return this.describe(join(dir, 'node_modules', ...source.package.split('/')));
     }
     if ('zip' in source) { return this.#unpack(source.zip, dir); }
     await run(this.#git, ['clone', '--depth', '1', '--branch', source.ref, source.git, dir]);
-    await run(this.#npm, ['install', '--omit=dev'], { cwd: dir, shell: process.platform === 'win32' });
+    await run(this.#npm, ['install', '--omit=dev'], { cwd: dir, ...await this.#npmOptions(dir) });
     return this.describe(dir);
   }
 
@@ -105,6 +115,13 @@ export class NodeInstaller implements Installer {
    */
   async installPackages(dir: string, specs: readonly string[]): Promise<void> {
     if (specs.length === 0) { return; }
-    await run(this.#npm, ['install', '--prefix', dir, '--omit=dev', '--no-save', '--no-package-lock', ...specs], { shell: process.platform === 'win32' });
+    await run(this.#npm, ['install', '--prefix', dir, '--omit=dev', '--no-save', '--no-package-lock', ...specs], await this.#npmOptions(dir));
+  }
+
+  /** How npm runs for a folder: HOME is the folder's own (`packageHome`), made first. */
+  async #npmOptions(dir: string): Promise<{ shell: boolean; env: NodeJS.ProcessEnv }> {
+    const home = packageHome(dir);
+    await mkdir(home, { recursive: true });
+    return { shell: process.platform === 'win32', env: { ...process.env, HOME: home } };
   }
 }

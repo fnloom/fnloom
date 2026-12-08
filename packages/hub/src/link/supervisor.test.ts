@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, manifestFor, shop, vectors } from '../catalog/fixtures.ts';
 import { settle } from '../testing.ts';
 import { StoredKeyPair } from './keys.ts';
-import { NodeInstaller, readManifest, type Installer, type SystemPackage } from './process.ts';
+import { NodeInstaller, packageHome, readManifest, type Installer, type SystemPackage } from './process.ts';
 import { FakeLauncher, FakeNetwork, FakeSystem, RIG_SETTINGS, linkRig, systemJson, type LinkRig } from './rig.ts';
 import { RESTART_CODE, SYSTEM_ENV } from '@fnloom/sdk/server';
 import { ProcessSupervisor } from './supervisor.ts';
@@ -127,6 +127,12 @@ describe('installing', () => {
     expect(isAbsolute(launcher.last.command.args.at(-1) ?? '')).toBe(true);
   });
 
+  it('runs a fetched package with the home its npm installs had, in its version folder', async () => {
+    const sup = supervisor('shop', 2, new FakeInstaller('shop'), relative(process.cwd(), dir));
+    await sup.install({ source: { package: '@x/shop', version: '1.0.0' }, by: ADMIN });
+    expect(launcher.last.command.env['HOME']).toBe(packageHome(join(dir, 'shop', 'versions', '1.0.0')));
+  });
+
   it('tells every process it starts where the hub keeps its database drivers, as an absolute folder', async () => {
     const sup = supervisor('shop', 2, new FakeInstaller('shop'), dir, 50, relative(process.cwd(), join(dir, 'store-drivers')));
     await sup.install({ source: { package: '@x/shop', version: '1.0.0' }, by: ADMIN });
@@ -140,6 +146,8 @@ describe('installing', () => {
     const sup = supervisor();
     const installed = await sup.install({ source: { path: folder }, autoStart: false, by: ADMIN });
     expect(installed.command).toMatchObject({ args: ['--import', expect.stringContaining('tsx'), '--import', expect.stringContaining('hosted-network-guard'), join(folder, 'main.ts')], cwd: folder });
+    // a folder runs with the hub's own home: nothing is written into a checkout
+    expect(installed.command.env['HOME']).toBeUndefined();
     expect(installed.status).toBe('stopped');
   });
 });
