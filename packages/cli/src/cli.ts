@@ -4,7 +4,7 @@
  * code (1 for a failed command, 2 for bad usage).
  */
 import { ApiError } from '@ayepi/core';
-import { UsageError, parseCommand, type CliCommand, type CliIo } from './command.ts';
+import { ADMIN_TOKEN, UsageError, parseCommand, type CliCommand, type CliIo } from './command.ts';
 import { secretOption } from './hub.ts';
 import { availableCommand } from './commands/available.ts';
 import { buildCommand } from './commands/build.ts';
@@ -16,6 +16,7 @@ import { mcpCommand } from './commands/mcp.ts';
 import { newCommand } from './commands/new.ts';
 import { packCommand } from './commands/pack.ts';
 import { publishCommand } from './commands/publish.ts';
+import { systemRunCommand } from './commands/run.ts';
 import { startHarnessCommand } from './commands/start.ts';
 import { testCommand } from './commands/test.ts';
 import { workerCommand } from './commands/worker.ts';
@@ -25,7 +26,7 @@ import { CLI_NAME } from './local.ts';
 
 /** Every command, in the order help lists them. */
 export const COMMANDS = [
-  startHarnessCommand, workerCommand, availableCommand, newCommand, buildCommand, testCommand, packCommand, publishCommand, installCommand, exportDataCommand, listCommand, startCommand, stopCommand, upgradeCommand, uninstallCommand,
+  startHarnessCommand, workerCommand, availableCommand, newCommand, buildCommand, testCommand, packCommand, publishCommand, installCommand, systemRunCommand, exportDataCommand, listCommand, startCommand, stopCommand, upgradeCommand, uninstallCommand,
   storeCommand, storeMoveCommand, storeAnswerCommand, mcpCommand, updateCommand, systemCheckCommand, updatesMirrorCommand,
 ] as const satisfies readonly CliCommand[];
 
@@ -79,10 +80,10 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   }
 }
 
-/** Parse and run one command; a `--token` it takes is read from stdin when given as `-`. */
+/** Parse and run one command; a `--token` it takes is read from stdin when given as `-` (the admin token, unless the command names its own). */
 async function runParsed<C extends CliCommand>(definition: C, argv: readonly string[], io: CliIo): Promise<number> {
   const parsed = parseCommand(definition, argv);
   const given = parsed.values['token'];
-  const token = typeof given === 'string' ? await secretOption(given, io, { flag: '--token', env: 'FNLOOM_TOKEN', stdin: true }) : given;
+  const token = typeof given === 'string' ? await secretOption(given, io, definition.token ?? ADMIN_TOKEN) : given;
   return definition.run(token === given ? parsed : { ...parsed, values: { ...parsed.values, token } }, io);
 }

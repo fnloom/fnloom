@@ -14849,6 +14849,7 @@ Every command, read from the CLI itself:
 | `harness system pack [dir] [--out <file>] [--skip-typecheck]` | Build if needed, then zip dist/ with every file hashed into a package the hub installs. |
 | `harness system publish [dir] [--dry-run] [--skip-typecheck] (the publisher token in FNLOOM_MARKETPLACE_TOKEN)` | Pack a system and publish it to the public marketplace (--dry-run: only check it). |
 | `harness system install <zip \| folder \| premade-name \| npm-spec> [--config <file.json>] [--instance <name>] [--data <export.zip>] [--no-start] [--wait <ms>] [--store system\|hub\|external [--store-engine postgres\|sqlserver --store-url-env <VAR> \| --store-url <url> --store-schema <schema>]]` | Install a package zip, a folder, a premade system by name or an npm package on a hub, which pairs, configures and starts it. |
+| `harness system run <name \| folder \| zip> --hub <url> [--instance <name>] [--token <pairing token> \| --token -] [--data <dir>]` | Run a system on this machine, connected to a hub elsewhere: a premade name, a folder or a package zip. Stays in the foreground. |
 | `harness system export-data <system> [--instance <name>] [--out <file>] [--with-secrets --yes]` | Download an installed instance’s data folder as a zip (its config too, with --with-secrets --yes). |
 | `harness system list` | List the hub’s systems and their instances. |
 | `harness system start <system> [--instance <name>]` | Start an installed system (every instance, or one with --instance). |
@@ -15111,7 +15112,7 @@ matches the repository's). A system sends it in its hello, and `harness system b
 system is built for from it, so the hub and its update check know which SDK built each system.
 
 ```ts
-const SDK_VERSION: "0.10.1";
+const SDK_VERSION: "0.11.0";
 ```
 
 #### `hubRangeFor`
@@ -19660,6 +19661,18 @@ class WsLinkTransport implements LinkTransport {
   constructor(tuning: WsLinkTuning);
   open(url: string): LinkSocket;
 }
+```
+
+#### `linkUrl`
+
+function · `import { linkUrl } from '@fnloom/sdk/server'`
+
+The link URL for a hub address as a person gives it: the hub's own page (`http://hub:4300`, `https://hub`) becomes
+its link (`ws://hub:4300/link`, `wss://hub/link`), and a `ws(s)` URL with no path gets `/link`. A `ws(s)` URL with a
+path is kept as it is. Throws for a URL that isn't http(s) or ws(s).
+
+```ts
+function linkUrl(hub: string): string;
 ```
 
 #### `HubAccess`

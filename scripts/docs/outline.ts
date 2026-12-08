@@ -193,7 +193,7 @@ export const OUTLINE: readonly Topic[] = [
       'ProviderServer', 'ProviderServerParts', 'providerErrorKind',
       'KeyStore', 'FileKeyStore', 'StoredKeyPair', 'KEY_FILE', 'AUTO_PAIR_FILE', 'makeKeyPair', 'signNonce', 'verifyNonce', 'isPublicKey',
       'OutcomeJournal', 'FileJournal', 'contentHash', 'contentHasher', 'ContentHasher', 'StateConflict', 'LinkGap', 'InvalidValue',
-      'LinkTransport', 'LinkSocket', 'WsLinkTransport', 'HubAccess', 'HubLink', 'NodeFiles', 'FilesFactory', 'FilesScope', 'fileUri', 'uriInstance', 'mimeOf', 'NodeProcess', 'ProcessControl',
+      'LinkTransport', 'LinkSocket', 'WsLinkTransport', 'linkUrl', 'HubAccess', 'HubLink', 'NodeFiles', 'FilesFactory', 'FilesScope', 'fileUri', 'uriInstance', 'mimeOf', 'NodeProcess', 'ProcessControl',
       'NodeStarter', 'NodeStarterOptions', 'ProcessStarter', 'ProcessCommand', 'ProcessExit', 'SupervisedProcess', 'scrubbedEnv', 'BASIC_ENV', 'SHARED_ENV', 'permissionArgs', 'ProcessGrants', 'CrashPolicy', 'CrashPolicyOptions', 'ExitDecision', 'STATUS_LOG', 'statusOfLine',
       'AccessDeniedReader', 'AccessDenied', 'AllowlistProxy', 'AllowlistProxyOptions', 'ProxyRefusal', 'hostAllowed', 'proxyEnv', 'NETWORK_GUARD', 'NETWORK_GUARD_FILES', 'guardedEnv', 'NetworkGate', 'NETWORK_ALLOW_VAR', 'endpointOf', 'endpointText', 'endpointsText', 'guardNetwork', 'hostKey', 'networkRefusedLine', 'parseEndpoints', 'refusedOfLine', 'Endpoint', 'GuardOptions', 'Refused',
       'McpFace', 'McpLimits', 'readClientBundle', 'CLIENT_ENTRY', 'ClientBundle',

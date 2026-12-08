@@ -7,7 +7,7 @@ summary: "How the runtime works inside: the link, runs and replays."
 question: "How does the SDK's runtime work inside?"
 when: "Only when debugging the SDK itself: the link, runs and replays."
 askedBy: "system"
-lastModified: "2026-11-30"
+lastModified: "2026-12-08"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.core-types"
 suggest: "none"
@@ -16,10 +16,10 @@ niche: "developer"
 choices:
   - to: "fs/authoring.internals.manifestof"
     when: "Pick this for manifestOf, manifestBody, fnDecl, validationOf, providerDecl, canonicalJson, contractHash, sha256, ManifestOptions, ProviderServer, ProviderServerParts, providerErrorKind, KeyStore,…"
-  - to: "fs/authoring.internals.permissionargs"
-    when: "Pick this for permissionArgs, ProcessGrants, CrashPolicy, CrashPolicyOptions, ExitDecision, STATUS_LOG, statusOfLine, AccessDeniedReader, AccessDenied, AllowlistProxy, AllowlistProxyOptions,…"
-  - to: "fs/authoring.internals.usagetowire"
-    when: "Pick this for usageToWire, usageFromWire, chunkToWire, chunkFromWire, ChunkWriter, ChunkReader, responseToWire, decisionInputToWire, decisionInputFromWire, addressVerdict, followRedirects,…"
+  - to: "fs/authoring.internals.shared-env"
+    when: "Pick this for SHARED_ENV, permissionArgs, ProcessGrants, CrashPolicy, CrashPolicyOptions, ExitDecision, STATUS_LOG, statusOfLine, AccessDeniedReader, AccessDenied, AllowlistProxy,…"
+  - to: "fs/authoring.internals.answerdecoder"
+    when: "Pick this for AnswerDecoder, usageToWire, usageFromWire, chunkToWire, chunkFromWire, ChunkWriter, ChunkReader, responseToWire, decisionInputToWire, decisionInputFromWire, addressVerdict,…"
   - to: "fs/authoring.core-types"
     when: "Pick this to go on in order: Core types."
 ---
@@ -38,6 +38,6 @@ back (`refusedOfLine`) and reports to the hub; `setAllowed` changes what a runni
 
 This part is in 3 pieces; load the one you need:
 
-- [manifestOf … SHARED_ENV](context:fs/authoring.internals.manifestof)
-- [permissionArgs … AnswerDecoder](context:fs/authoring.internals.permissionargs)
-- [usageToWire … fileHash](context:fs/authoring.internals.usagetowire)
+- [manifestOf … BASIC_ENV](context:fs/authoring.internals.manifestof)
+- [SHARED_ENV … plannedOf](context:fs/authoring.internals.shared-env)
+- [AnswerDecoder … fileHash](context:fs/authoring.internals.answerdecoder)

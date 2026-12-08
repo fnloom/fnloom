@@ -5,6 +5,7 @@ import { ViteBuilder, VitestRunner } from '@fnloom/build';
 import { scrubbedEnv } from '@fnloom/sdk/server';
 import { linesOf } from './commands/mcp.ts';
 import { NodeFiles } from './files.ts';
+import { nodeMachine } from './machine.ts';
 import { cliSettings, connectHub, hubTarget, withSavedAdmin } from './hub.ts';
 import { dataFolder, isStartScript, isWorkerScript, readAdminFile, START_SCRIPT, WORKER_SCRIPT } from './local.ts';
 
@@ -20,6 +21,7 @@ export function nodeIo(cwd: string, environment: Readonly<Record<string, string 
     builder: new ViteBuilder({ probeTimeout: settings.FNLOOM_CLI_PROBE_TIMEOUT, probeEnv: scrubbedEnv(environment) }),
     tests: new VitestRunner(files),
     settings,
+    machine: nodeMachine(environment),
     sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
     stdin: () => linesOf(process.stdin),
     hub: (options) => connectHub(withSavedAdmin(hubTarget(settings, options), readAdminFile(dataFolder(cwd, settings.FNLOOM_DATA, {})))),

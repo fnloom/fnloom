@@ -15,7 +15,7 @@ import { PREMADE, startedWhen } from '../premade.ts';
 const SystemJson = z.object({ name: z.string(), description: z.string().default(''), instances: z.enum(['one', 'many']).default('one') });
 
 /** The largest premade package zip read for its `system.json`. */
-const MAX_ZIP = 256 * 1024 * 1024;
+export const MAX_ZIP = 256 * 1024 * 1024;
 
 /** A premade system: its folder name, where it is (a folder, or a package zip), and what its `system.json` says. */
 export interface BundledSystem {

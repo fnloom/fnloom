@@ -6,8 +6,9 @@
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import type { CliFiles } from './files.ts';
-import type { CliSettings, HubSession } from './hub.ts';
+import type { CliSettings, HubSession, SecretFlag } from './hub.ts';
 import type { StartOptions, WorkerOptions } from './local.ts';
+import type { MachineIo } from './machine.ts';
 import type { SystemBuilder, SystemTestRunner } from '@fnloom/build';
 
 /** Where a command's output goes. */
@@ -38,6 +39,8 @@ export interface CliIo {
   stdin(): AsyncIterable<string>;
   /** A signed-in connection to a hub (`--hub`, `--token` override the settings), made when a command needs it. */
   hub(options: HubOptions): Promise<HubSession>;
+  /** This machine, for running a system here (`harness system run`). */
+  readonly machine: MachineIo;
   /** Start the hub and the default systems on this machine (`harness start`); resolves with the exit code once they are up. */
   start(options: StartOptions): Promise<number>;
   /** Run a worker here until Ctrl+C (`harness worker`); resolves with the exit code. */
@@ -53,6 +56,9 @@ export const HUB_OPTIONS = {
   /** An admin access token, or `-` to read it from stdin; default `FNLOOM_TOKEN`, else the admin account from `.env`. */
   token: z.string().optional(),
 } as const;
+
+/** How the `--token` of a command that signs in to a hub is read. */
+export const ADMIN_TOKEN: SecretFlag = { flag: '--token', env: 'FNLOOM_TOKEN', stdin: true };
 
 /** The hub options as parsed. */
 export type HubOptions = { readonly hub?: string | undefined; readonly token?: string | undefined };
@@ -78,6 +84,8 @@ export interface CliCommand<S extends ArgsSchema = ArgsSchema> {
   /** How it is called: `<dir>` and the like, after its path. */
   readonly usage: string;
   readonly args: S;
+  /** How its `--token` is read when it is not the hub admin token (`ADMIN_TOKEN`): its flag, the variable that gives it instead, and whether `-` reads stdin. */
+  readonly token?: SecretFlag;
   /** Run it; resolves with the process exit code. */
   run(args: z.infer<S>, io: CliIo): Promise<number>;
 }

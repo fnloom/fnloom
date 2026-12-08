@@ -122,10 +122,10 @@ function signInFromFile(settings: CliSettings, options: { token?: string | undef
   return admin === undefined || (fromFile.has('FNLOOM_ADMIN_EMAIL') && fromFile.has('FNLOOM_ADMIN_PASSWORD'));
 }
 
-/** A secret option: its flag, the setting that gives it instead, and whether `-` reads it from stdin. */
+/** A secret option: its flag, the setting (or environment variable) that gives it instead, and whether `-` reads it from stdin. */
 export interface SecretFlag {
   readonly flag: string;
-  readonly env: CliSetting;
+  readonly env: string;
   readonly stdin: boolean;
 }
 

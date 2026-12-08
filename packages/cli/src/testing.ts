@@ -7,11 +7,13 @@ import { join, resolve, sep } from 'node:path';
 import { client } from '@ayepi/core/client';
 import type { CallReturn, ClientData } from '@ayepi/core';
 import { hubWebSpec, Manifest, type SystemTestReport, type ContentRef, type HubWebSpec } from '@fnloom/core';
-import { sha256 } from '@fnloom/hub/package';
+import { PackageError, checkManifest, sha256, unzip } from '@fnloom/hub/package';
+import type { SystemPackage } from '@fnloom/hub/installer';
 import type { CliIo } from './command.ts';
 import { summaryOfManifest, type ContractSummary, type SystemBuilder, type SystemTestRunner, type TestRunOptions } from '@fnloom/build';
 import type { CliFiles, FileStat } from './files.ts';
 import type { StartOptions, WorkerOptions } from './local.ts';
+import type { MachineIo, RunCommand, RunningChild, StopSignal } from './machine.ts';
 import { linesOf } from './commands/mcp.ts';
 import { cliEnv, type HubSession } from './hub.ts';
 
@@ -165,6 +167,61 @@ export class FakeHub implements HubSession {
   }
 }
 
+/**
+ * A machine with no processes: systems are read from memory files, a zip is unpacked into them, and each launch records
+ * its command and exits with the next of `exits` (0 when there are none left; `'hold'` runs until a stop is passed on).
+ */
+export class FakeMachine implements MachineIo {
+  readonly launched: RunCommand[] = [];
+  readonly stops: StopSignal[] = [];
+  readonly folders: string[] = [];
+  readonly unpacked: string[] = [];
+  exits: Array<number | 'hold'> = [];
+  readonly #files: MemoryFiles;
+  #handler: ((signal: StopSignal) => void) | undefined;
+
+  constructor(files: MemoryFiles) {
+    this.#files = files;
+  }
+
+  async describe(dir: string): Promise<SystemPackage> {
+    const { manifest, problems } = checkManifest(await this.#files.read(join(dir, 'system.json')));
+    if (manifest === undefined || problems.length > 0) { throw new PackageError(problems); }
+    return { manifest, entry: join(dir, ...manifest.server.entry.split('/')), dir };
+  }
+
+  unpack(zip: Uint8Array, dir: string): Promise<SystemPackage> {
+    this.unpacked.push(dir);
+    for (const entry of unzip(zip, 1_000_000)) { this.#files.put(join(dir, ...entry.path.split('/')), entry.bytes); }
+    return this.describe(dir);
+  }
+
+  makeFolders(paths: readonly string[]): Promise<void> {
+    this.folders.push(...paths);
+    return Promise.resolve();
+  }
+
+  launch(command: RunCommand): RunningChild {
+    this.launched.push(command);
+    const next = this.exits.shift() ?? 0;
+    if (next !== 'hold') { return { exited: Promise.resolve(next), stop: (signal) => { this.stops.push(signal); } }; }
+    let done: (code: number) => void = () => undefined;
+    const exited = new Promise<number>((resolve) => { done = resolve; });
+    return { exited, stop: (signal) => { this.stops.push(signal); done(0); } };
+  }
+
+  onStop(handler: (signal: StopSignal) => void): () => void {
+    this.#handler = handler;
+    return () => { this.#handler = undefined; };
+  }
+
+  /** Ctrl+C or SIGTERM, as the process would get it; false when nothing listens. */
+  signal(signal: StopSignal): boolean {
+    this.#handler?.(signal);
+    return this.#handler !== undefined;
+  }
+}
+
 /** What a test's io recorded. */
 export interface TestIo extends CliIo {
   readonly lines: string[];
@@ -172,6 +229,7 @@ export interface TestIo extends CliIo {
   readonly memory: MemoryFiles;
   readonly built: FakeBuilder;
   readonly tests: FakeTests;
+  readonly machine: FakeMachine;
   /** What `harness start` was asked, in order. */
   readonly started: Array<Omit<StartOptions, 'out'>>;
   /** What `harness worker` was asked, in order. */
@@ -198,10 +256,11 @@ export function testIo(options: { hub?: FakeHub; cwd?: string; stdin?: readonly 
   cliEnv.set({});
   const settings = { ...cliEnv.parse(), fromFile: new Set<never>() };
   const built = new FakeBuilder(memory);
+  const machine = new FakeMachine(memory);
   const started: Array<Omit<StartOptions, 'out'>> = [];
   const workers: Array<Omit<WorkerOptions, 'out'>> = [];
   return {
-    lines, warnings, memory, built, builder: built, tests: new FakeTests(), started, workers,
+    lines, warnings, memory, built, builder: built, tests: new FakeTests(), started, workers, machine,
     start: ({ out: _out, ...options }) => { started.push(options); return Promise.resolve(0); },
     worker: ({ out: _out, ...options }) => { workers.push(options); return Promise.resolve(0); },
     out: { line: (text) => { lines.push(text); }, warn: (text) => { warnings.push(text); } },

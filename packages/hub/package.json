@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./package": "./src/link/package/index.ts",
+    "./installer": "./src/link/process.ts",
     "./stores/testing": "./src/stores/testing.ts",
     "./extend": "./src/extend.ts",
     "./extend/testing": "./src/extend-testing.ts",
