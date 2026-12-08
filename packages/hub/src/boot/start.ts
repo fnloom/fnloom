@@ -246,6 +246,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     const marketplace = new Marketplace([publicMarketplaceSource({ url: settings.extensionsEnv.FNLOOM_MARKETPLACE_URL, keys: marketplaceKeys, clock }), ...added.marketplaceSources], has);
     const marketplaceInstaller = new MarketplaceInstaller({
       marketplace, log, maxUnpacked: settings.packagingEnv.FNLOOM_PACKAGE_MAX,
+      runsOn: settings.hubEnv.FNLOOM_RUNS_ON, hubUrl: settings.packagingEnv.FNLOOM_PUBLIC_URL ?? settings.hubEnv.FNLOOM_URL,
       put: (bytes, mime) => hub.api.content.put(bytes, mime),
       installZip: (input) => hub.link.packages.installZip(input),
       // a paid system an extension package carries: the one install of carried systems (`installSystem` with `{ carried }`)

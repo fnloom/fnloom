@@ -541,8 +541,9 @@ hub's own routes and before the web app's fallback. A `/metrics` endpoint, a web
 
 `MarketplaceSource` (`marketplace/index.ts`): `{ name, capability, search({ text, limit }, signal) }` answering
 listings (`MarketplaceListing` in `@fnloom/core`: `name`, `title`, `description`, `version`, `publisher`,
-`verifiedPublisher`, `reviewed`, `categories`, `downloads`, `capability`, `edition`, and `install`). `install` says how
-it installs:
+`verifiedPublisher`, `reviewed`, `categories`, `downloads`, `capability`, `edition`, `runsOn`, and `install`). `runsOn`
+is the system's `system.json` `runsOn`: `machine` for one that works with the computer it runs on (fs, claude),
+`anywhere` (the default) otherwise. `install` says how it installs:
 
 - `package`: a sealed zip at a URL with its `size`, `sha256` and an Ed25519 `signature` over `packageMessage` (name,
   version, SHA-256, size). The hub checks all four, and that the package's `system.json` is the listed system and
@@ -555,15 +556,21 @@ it installs:
   the capability again). Browse systems' Install calls that install; so does the hub's marketplace install.
 - `npm` / `git`: listed only; the Browse systems page shows the command line that installs it.
 
-A listing with a `capability` that is off shows locked. `exclusive()` answering true makes a source the only one
+A listing with a `capability` that is off shows locked. On a hub that runs on a server (`FNLOOM_RUNS_ON=server`), a
+`machine` listing shows blocked (`ListingBlock` `machine`) with the command that runs it on a person's own computer,
+connected to the hub (`fnloom system run <name> --hub <url>`, the URL being `FNLOOM_PUBLIC_URL` or else `FNLOOM_URL`,
+which `marketplaceSearch` answers as `hub`), and `marketplaceReview` and `marketplaceInstall` refuse it (409
+`RUNS_ON_MACHINE`), as they do a package whose own `system.json` says `machine`; a hub on a computer (the default)
+installs it like any other. Installing by name (`installSystem`, `fnloom system install`) is not limited. `exclusive()` answering true makes a source the only one
 searched and installed from while it does (a company's "only our own marketplace" policy). The public source asks
 the marketplace's hub feed (`FNLOOM_MARKETPLACE_URL`, `/systems?q=&limit=`, and `/systems/<name>` for one listing
 by its exact name) and trusts `MARKETPLACE_KEYS` plus `FNLOOM_MARKETPLACE_KEYS`. A source may answer `listing(name)`
 itself; without it the hub searches for the name and takes the exact match. `RunningHub.extensions.marketplace.search`
 asks every source that is on; the web API's `marketplaceSearch`, `marketplaceReview` and `marketplaceInstall`
-(admins) are the Browse systems page. A package installs only after its review (what it is, what it asks for, what
-its `contract.json` adds, the scan of every script in it, a paired instance it would replace), and only as the bytes
-reviewed (`sha256`); taking over a paired instance the hub doesn't run needs `replace`.
+(admins) are the Browse systems page and the install dialog's Marketplace choice. A package installs only after its
+review (what it is, what it asks for, what its `contract.json` adds, the scan of every script in it, a paired instance
+it would replace), and only as the bytes reviewed (`sha256`); taking over a paired instance the hub doesn't run needs
+`replace`.
 
 ### Hub fns (`hubFns`)
 

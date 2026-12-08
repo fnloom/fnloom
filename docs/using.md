@@ -194,10 +194,15 @@ happens, each message with who wrote it.
 - **More systems:** `fnloom system available` lists the premade ones; `fnloom system install database` (with widgets),
   `web`, `claude` and the rest add databases and charts, web search and reading, and Claude Code sessions. Manage
   them under **Admin › Systems**.
-- **The marketplace:** **Admin › Systems › Browse systems** lists the systems people publish. **Install** downloads one,
-  checks it carries the marketplace's signature and hasn't been changed, and installs it; review what it adds on its
-  page, then press Go live. A newer version shows **Update**. Systems that come with fnloom Pro or Enterprise show
-  what they need until a license is entered.
+- **The marketplace:** **Admin › Systems › Browse systems** lists the systems people publish, and so does the
+  **Marketplace** choice of **Admin › Systems › Install**, the one the install dialog opens on (beside Zip, npm, Folder
+  and Git). **Install** downloads one, checks it carries the marketplace's signature and hasn't been changed, shows what
+  it is and what it can do, and installs it once you confirm; review what it adds on its page, then press Go live. A
+  newer version shows **Update**. Systems that come with fnloom Pro or Enterprise show what they need until a license
+  is entered (**Enter a license**), or that your license doesn't include them. On a hub that runs on a server, systems
+  that work with the computer they run on (fs, claude) show **Runs on your own computer** and the command that runs
+  one on your computer, connected to the hub (`fnloom system run fs --hub https://hub.example.com`). Systems nobody
+  packaged show the command line that installs them.
 - **MCP servers:** **Admin › Systems › MCP servers** (the mcp system's own page, there while it is installed) adds
   one (stdio, HTTP or SSE); its tools become fns.
 - **Action messages:** MCP actions show generic messages while they run ("Calling linear create issue…"). Under the

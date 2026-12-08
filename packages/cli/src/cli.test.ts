@@ -18,7 +18,7 @@ const WORK = resolve(sep, 'work');
 const NOTES = join(WORK, 'notes');
 const MANIFEST: SystemPackageManifest = {
   format: PACKAGE_FORMAT, name: SystemName.parse('notes'), version: '1.2.0', description: 'Notes.', protocol: LINK_PROTOCOL,
-  server: { entry: 'server/main.ts', external: { 'better-sqlite3': '^12.0.0' } }, client: { entry: 'client/index.ts' }, instances: 'many',
+  server: { entry: 'server/main.ts', external: { 'better-sqlite3': '^12.0.0' } }, client: { entry: 'client/index.ts' }, instances: 'many', runsOn: 'anywhere',
 };
 const text = (s: string) => new TextEncoder().encode(s);
 

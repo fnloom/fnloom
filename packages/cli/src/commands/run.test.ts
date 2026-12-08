@@ -13,7 +13,7 @@ import { RUN_POLICY, hubFolder, nextSteps, restartWait, runEnv, runFolders, runS
 const WORK = resolve(sep, 'work');
 const manifest = (name: string, version = '1.0.0'): SystemPackageManifest => ({
   format: PACKAGE_FORMAT, name: SystemName.parse(name), version, description: '', protocol: LINK_PROTOCOL,
-  server: { entry: 'server/main.js', external: { 'better-sqlite3': '^12.0.0' } }, instances: 'many',
+  server: { entry: 'server/main.js', external: { 'better-sqlite3': '^12.0.0' } }, instances: 'many', runsOn: 'anywhere',
 });
 const text = (s: string) => new TextEncoder().encode(s);
 /** A package zip as `system pack` makes one. */

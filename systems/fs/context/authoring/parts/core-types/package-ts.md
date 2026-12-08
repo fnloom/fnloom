@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/package.ts."
 question: "Which core types does packages/core/src/package.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/package.ts."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-08"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.primitives-ts"
 suggest: "none"
@@ -64,9 +64,6 @@ type PairingInfo = {
 
 const, type · declared in `packages/core/src/package.ts`
 
-`system.json`: what a system package is. The one source of truth for a system's name, version and entries; its
-contract's name must equal `name` (`harness system build` and `serve()` check it).
-
 ```ts
 type SystemPackageManifest = {
   format: 1;
@@ -80,6 +77,7 @@ type SystemPackageManifest = {
     node?: string | undefined;
   };
   instances: "one" | "many";
+  runsOn: "anywhere" | "machine";
   hub?: string | undefined;
   client?: {
     entry: string;

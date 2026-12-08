@@ -12,7 +12,7 @@ const text = (s: string) => new TextEncoder().encode(s);
 const entry = (path: string, body: string): ZipEntry => ({ path, bytes: text(body) });
 const MANIFEST: SystemPackageManifest = {
   format: PACKAGE_FORMAT, name: SystemName.parse('notes'), version: '1.2.0', description: 'Notes.', protocol: LINK_PROTOCOL,
-  server: { entry: 'server/main.js', external: {} }, client: { entry: 'client' }, instances: 'many',
+  server: { entry: 'server/main.js', external: {} }, client: { entry: 'client' }, instances: 'many', runsOn: 'anywhere',
 };
 const FILES = [entry('server/main.js', 'console.log(1)'), entry('client/index.js', 'export {}'), entry('client/style.css', 'a{}')];
 

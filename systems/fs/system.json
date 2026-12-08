@@ -15,5 +15,6 @@
     }
   },
   "client": { "entry": "client/index.ts" },
-  "instances": "many"
+  "instances": "many",
+  "runsOn": "machine"
 }

@@ -13,6 +13,13 @@
  *   `{ carried }`, which checks the capability again), the same install the Browse systems page calls.
  * - `npm` / `git`: nobody packaged or signed it: the page shows how to install it from the command line instead.
  *
+ * Where a system belongs: one that works with the computer it runs on (`runsOn: machine` on its listing or in its
+ * package's `system.json`: fs, claude) isn't installed by a hub that runs on a server (`FNLOOM_RUNS_ON=server`):
+ * the page shows it blocked (`machine`) with the command that runs it on a person's own computer, connected to this hub
+ * (`fnloom system run <name> --hub <url>`), and review and install refuse it (409 `RUNS_ON_MACHINE`). A hub on a
+ * person's computer installs it like any other. Installing by name (`installSystem`, the CLI) is unchanged: an admin
+ * can still put fs beside a server hub on purpose.
+ *
  * Nothing installs unseen: `review` checks the package and says what installing it would do, as an install approval
  * card does (what it is and where it came from, what it asks to do, what its contract adds over the one the hub has,
  * the scan of every script in it, and the paired instance it would take over); `install` then takes only the bytes
@@ -26,7 +33,7 @@ import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
   MAIN_INSTANCE, Manifest, instanceLabel, sha256Of, verifyPackage, type ActorId, type ApprovalPreview, type ContentRef, type InstanceName, type InstanceRecord,
-  type InstanceRef, type MarketplaceInstallRequest, type MarketplaceListingView, type MarketplaceReview, type MarketplaceReviewRequest, type MarketplaceSearchView,
+  type HubRunsOn, type InstanceRef, type MarketplaceInstallRequest, type MarketplaceListingView, type MarketplaceReview, type MarketplaceReviewRequest, type MarketplaceSearchView,
   type PreviewPart, type QualifiedName, type ScanReport, type SystemName, type SystemPackageManifest,
 } from '@fnloom/core';
 import { pairedInstance } from '../link/install.ts';
@@ -67,6 +74,18 @@ export interface MarketplaceInstallerDeps {
   readonly maxUnpacked: number;
   /** The most bytes downloaded for one package. */
   readonly maxDownload?: number;
+  /**
+   * Where this hub runs (`FNLOOM_RUNS_ON`; `computer` when absent). On a `server`, a listing or package that works with
+   * the computer it runs on (`runsOn: machine`) is blocked (`machine`) and refused.
+   */
+  readonly runsOn?: HubRunsOn;
+  /** The hub's public URL (`FNLOOM_PUBLIC_URL`, else `FNLOOM_URL`), for `fnloom system run <name> --hub <url>`. */
+  readonly hubUrl?: string;
+}
+
+/** The command that runs a system on a person's own computer, connected to this hub. */
+export function runCommand(name: string, hubUrl: string): string {
+  return `fnloom system run ${name} --hub ${hubUrl}`;
 }
 
 /** The version a listing installs, when it installs one. */
@@ -141,7 +160,8 @@ export class MarketplaceInstaller {
       const version = versionOf(listing);
       const blocked = listing.capability !== undefined && !marketplace.has(listing.capability) ? 'locked' as const
         : listing.install.type === 'npm' || listing.install.type === 'git' ? 'source-only' as const
-          : undefined;
+          : this.#onServer() && listing.runsOn === 'machine' ? 'machine' as const
+            : undefined;
       return {
         ...listing,
         ...(installed === undefined ? {} : { installed }),
@@ -149,7 +169,21 @@ export class MarketplaceInstaller {
         ...(blocked === undefined ? {} : { blocked }),
       };
     }));
-    return { listings, sources: marketplace.sources().map((one) => ({ name: one.name, capability: one.capability })), problems: [...found.problems] };
+    return {
+      listings, sources: marketplace.sources().map((one) => ({ name: one.name, capability: one.capability })), problems: [...found.problems],
+      hub: { runsOn: this.#deps.runsOn ?? 'computer', url: this.#deps.hubUrl ?? '' },
+    };
+  }
+
+  /** Whether this hub runs on a server, where systems that work with the computer they run on aren't installed. */
+  #onServer(): boolean {
+    return this.#deps.runsOn === 'server';
+  }
+
+  /** Refused on a server hub: a system that works with the computer it runs on, with how to run it on one's own. */
+  #refuseMachine(name: string, title: string): never {
+    const url = this.#deps.hubUrl ?? '';
+    throw reject(409, 'RUNS_ON_MACHINE', `${title} works with the computer it runs on, and this hub runs on a server, so it isn't installed here. Run it on your own computer, connected to this hub: ${runCommand(name, url === '' ? '<this hub\'s URL>' : url)}`);
   }
 
   /** What installing a listing would do, for the admin to confirm (see the module comment). Installs nothing. */
@@ -230,6 +264,7 @@ export class MarketplaceInstaller {
     if (listing.install.type === 'npm' || listing.install.type === 'git') {
       throw reject(422, 'SOURCE_ONLY', `${listing.name} isn't packaged; install it from the command line: ${commandLine(listing) ?? ''}`);
     }
+    if (this.#onServer() && listing.runsOn === 'machine') this.#refuseMachine(listing.name, listing.title ?? listing.name);
     return { source, listing };
   }
 
@@ -337,6 +372,8 @@ export class MarketplaceInstaller {
     if (manifest.name !== listing.name || (version !== undefined && manifest.version !== version)) {
       throw reject(422, 'BAD_PACKAGE', `the package is ${manifest.name} ${manifest.version}, not the ${listing.name} ${version ?? ''} listed`);
     }
+    // the package's own word counts too: a listing that leaves runsOn out doesn't install a machine system on a server
+    if (this.#onServer() && manifest.runsOn === 'machine') this.#refuseMachine(manifest.name, manifest.title ?? listing.title ?? manifest.name);
     return checked;
   }
 }

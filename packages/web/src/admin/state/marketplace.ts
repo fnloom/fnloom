@@ -6,6 +6,8 @@
  * confirms; the install then takes only the package reviewed. A
  * paid system (`license`) comes with an extension package: Install adds it by name through the hub's one install of
  * carried systems (`installSystem` with `{ carried }`, which checks its capability), and Update upgrades it in place.
+ * On a hub that runs on a server, a system that works with the computer it runs on (`runsOn: machine`: fs, claude)
+ * shows the command that runs it on a person's own computer, connected to this hub, instead of Install.
  */
 import type { HubLicenseView, MarketplaceListingView, MarketplaceReview, MarketplaceSearchView } from '@fnloom/core';
 import { MAIN_INSTANCE, SystemName } from '@fnloom/core';
@@ -14,12 +16,13 @@ import { Task, type Outcome } from '../../state/loaded.ts';
 import type { MarketplaceApi } from '../../api/marketplace.ts';
 
 /** What a listing's button does here. */
-export type ListingAction = 'install' | 'update' | 'installed' | 'locked' | 'command-line';
+export type ListingAction = 'install' | 'update' | 'installed' | 'locked' | 'command-line' | 'machine';
 
 /** The action a listing offers on this hub. */
 export function listingAction(listing: MarketplaceListingView): ListingAction {
   if (listing.blocked === 'locked') return 'locked';
   if (listing.blocked === 'source-only') return 'command-line';
+  if (listing.blocked === 'machine') return 'machine';
   if (listing.installed !== undefined) return listing.update ? 'update' : 'installed';
   return 'install';
 }
@@ -29,6 +32,24 @@ export function commandLineOf(listing: MarketplaceListingView): string | undefin
   if (listing.install.type === 'npm') return `fnloom system install ${listing.install.spec}`;
   if (listing.install.type === 'git') return `fnloom system install ${listing.install.url}`;
   return undefined;
+}
+
+/**
+ * The command that runs a system that works with the computer it runs on (`runsOn: machine`) on a person's own
+ * computer, connected to this hub, for a hub on a server (which doesn't install it). The hub's URL is the one it says
+ * (`MarketplaceSearchView.hub.url`), else the address the page was opened at.
+ */
+export function runCommandOf(listing: MarketplaceListingView, hubUrl: string | undefined, here?: string): string {
+  const url = hubUrl !== undefined && hubUrl !== '' ? hubUrl : (here ?? '<this hub\'s URL>');
+  return `fnloom system run ${listing.name} --hub ${url}`;
+}
+
+/** A source's name in words. */
+export function sourceLabel(source: string): string {
+  if (source === 'public') return 'Public marketplace';
+  if (source === 'company') return 'Your company';
+  if (source === 'licensed') return 'License package';
+  return source;
 }
 
 /** What a locked listing needs, in words. */

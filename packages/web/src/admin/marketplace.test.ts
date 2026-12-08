@@ -3,11 +3,11 @@ import { InstanceName, SystemName, type MarketplaceListingView, type Marketplace
 import { describe, expect, it } from 'vitest';
 import type { MarketplaceApi } from '../api/marketplace.ts';
 import { fakeCaller } from '../test/fakes.ts';
-import { commandLineOf, editionUrl, hasLicense, listingAction, listingVersion, lockedNote, lockedText, MarketplaceStore } from './state/marketplace.ts';
+import { commandLineOf, editionUrl, hasLicense, listingAction, listingVersion, lockedNote, lockedText, MarketplaceStore, runCommandOf } from './state/marketplace.ts';
 import { LICENSE_VIEW } from '../test/fakes.ts';
 
 const base: MarketplaceListingView = {
-  name: SystemName.parse('notes'), description: 'Notes.', verifiedPublisher: false, reviewed: false, categories: [], downloads: 0, source: 'public', update: false,
+  name: SystemName.parse('notes'), description: 'Notes.', verifiedPublisher: false, reviewed: false, categories: [], downloads: 0, source: 'public', update: false, runsOn: 'anywhere',
   install: { type: 'package', version: '1.1.0', url: 'https://market.example/p.zip', sha256: 'a'.repeat(64), size: 10, signature: 'sig' },
 };
 
@@ -25,6 +25,17 @@ describe('a listing on this hub', () => {
     expect(lockedText({ ...base, edition: 'pro' })).toBe('Comes with fnloom Pro');
     expect(listingVersion(base)).toBe('1.1.0');
     expect(listingVersion({ ...npm, version: '2.0.0' })).toBe('2.0.0');
+  });
+
+  it('on a hub that runs on a server, shows the command that runs a system that works with the computer it runs on', () => {
+    const fs: MarketplaceListingView = { ...base, name: SystemName.parse('fs'), runsOn: 'machine', blocked: 'machine' };
+    expect(listingAction(fs)).toBe('machine');
+    expect(runCommandOf(fs, 'https://hub.example.com')).toBe('fnloom system run fs --hub https://hub.example.com');
+    // a hub that doesn't say its URL: the address the page was opened at
+    expect(runCommandOf(fs, '', 'https://here.example')).toBe('fnloom system run fs --hub https://here.example');
+    expect(runCommandOf(fs, undefined)).toBe('fnloom system run fs --hub <this hub\'s URL>');
+    // a hub that runs on a computer doesn't block it: it installs like any other
+    expect(listingAction({ ...fs, blocked: undefined })).toBe('install');
   });
 });
 

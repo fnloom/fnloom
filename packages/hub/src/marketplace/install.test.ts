@@ -3,7 +3,7 @@
  * before the hub's own: a malicious marketplace or mirror (a bad signature, a tampered or swapped package, path
  * traversal inside a signed archive, an oversized or lying download) never reaches the installer.
  */
-import { MAIN_INSTANCE, SystemName, signPackage, sha256Of, type CapabilityName, type ContentRef, InstanceRecord, type Manifest, type MarketplaceInstallRequest, type MarketplaceListingInput } from '@fnloom/core';
+import { MAIN_INSTANCE, SystemName, signPackage, sha256Of, type CapabilityName, type ContentRef, InstanceRecord, type Manifest, type MarketplaceInstallRequest, type MarketplaceListingInput, type HubRunsOn, type SystemPackageManifest } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { ActorId, FnDecl } from '@fnloom/core';
 import { testManifest } from '../api/testing/rig.ts';
@@ -23,8 +23,8 @@ async function keyPair(): Promise<{ privateKey: CryptoKey; publicKey: string }> 
 }
 
 /** A sealed package of `name` at `version`. */
-function packageOf(name: string, version: string, files: ZipEntry[] = [{ path: 'server/main.js', bytes: text(`// ${version}`) }]): Uint8Array {
-  return zip(sealPackage(systemJson(name, version, { server: { entry: 'server/main.js', external: {} } }), files));
+function packageOf(name: string, version: string, files: ZipEntry[] = [{ path: 'server/main.js', bytes: text(`// ${version}`) }], extra: Partial<SystemPackageManifest> = {}): Uint8Array {
+  return zip(sealPackage(systemJson(name, version, { server: { entry: 'server/main.js', external: {} }, ...extra }), files));
 }
 
 /** A package listing for bytes, signed with a key (as the marketplace signs, or as an attacker does with another key). */
@@ -67,7 +67,7 @@ interface Rig {
   stored: Uint8Array[];
 }
 
-function rigOf(sources: MarketplaceSource[], options: { capabilities?: CapabilityName[]; installed?: Record<string, string>; paired?: Record<string, InstanceRecord>; manifests?: Record<string, Manifest> } = {}): Rig {
+function rigOf(sources: MarketplaceSource[], options: { capabilities?: CapabilityName[]; installed?: Record<string, string>; paired?: Record<string, InstanceRecord>; manifests?: Record<string, Manifest>; runsOn?: HubRunsOn } = {}): Rig {
   const on = new Set<CapabilityName>(['marketplace.public', 'marketplace.private', ...(options.capabilities ?? [])]);
   const marketplace = new Marketplace(sources, (name) => on.has(name));
   const installs: Rig['installs'] = [];
@@ -75,6 +75,7 @@ function rigOf(sources: MarketplaceSource[], options: { capabilities?: Capabilit
   const carried: Rig['carried'] = [];
   const installer = new MarketplaceInstaller({
     marketplace, log: memoryLog().log, maxUnpacked: 10_000_000,
+    ...(options.runsOn === undefined ? {} : { runsOn: options.runsOn, hubUrl: 'https://hub.example' }),
     put: (bytes, mime) => { stored.push(bytes); return Promise.resolve({ hash: String(stored.length).padStart(64, '0'), size: bytes.byteLength, mime }); },
     installZip: (input) => { installs.push(input); return Promise.resolve({ system: SystemName.parse(stored.length > 0 ? 'notes' : 'none'), instance: input.instance ?? MAIN_INSTANCE }); },
     installCarried: (input) => { carried.push({ system: input.system, ...(input.instance === undefined ? {} : { instance: input.instance }) }); return Promise.resolve({ name: input.system, version: '1.0.0' }); },
@@ -123,6 +124,55 @@ describe('the Browse systems page', () => {
     const broken: MarketplaceSource = { name: 'company', capability: 'marketplace.private', search: () => Promise.reject(new Error('offline')) };
     const { installer } = rigOf([publicOver([], new Map(), []), broken]);
     expect((await installer.search('x', 10)).problems).toEqual([{ source: 'company', problem: 'offline' }]);
+  });
+});
+
+describe('a system that works with the computer it runs on', () => {
+  async function machineRig(runsOn: HubRunsOn | undefined, listingSays: 'machine' | undefined, packageSays: 'machine' | undefined = listingSays) {
+    const market = await keyPair();
+    const bytes = packageOf('notes', '1.0.0', undefined, packageSays === undefined ? {} : { runsOn: packageSays });
+    const listing = await listed('notes', '1.0.0', bytes, market.privateKey, listingSays === undefined ? {} : { runsOn: listingSays });
+    return rigOf([publicOver([listing], new Map([['https://market.example/p/notes-1.0.0.zip', { body: bytes }]]), [market.publicKey])], runsOn === undefined ? {} : { runsOn });
+  }
+
+  it('is blocked on a hub that runs on a server, which says where it runs and its URL', async () => {
+    const { installer } = await machineRig('server', 'machine');
+    const view = await installer.search('', 10);
+    expect(view.hub).toEqual({ runsOn: 'server', url: 'https://hub.example' });
+    expect(view.listings.map((one) => [one.name, one.runsOn, one.blocked])).toEqual([['notes', 'machine', 'machine']]);
+  });
+
+  it('is refused for review and install on a server hub, with the command that runs it on your own computer', async () => {
+    const rig = await machineRig('server', 'machine');
+    const message: unknown = expect.stringContaining('fnloom system run notes --hub https://hub.example');
+    const refusal = { status: 409, code: 'RUNS_ON_MACHINE', message };
+    await expect(rig.installer.review({ source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject(refusal);
+    await expect(rig.installer.install({ source: 'public', name: SystemName.parse('notes'), sha256: 'a'.repeat(64) }, ADMIN)).rejects.toMatchObject(refusal);
+    expect(rig.installs).toEqual([]);
+  });
+
+  it('is refused on a server hub when only its package says so', async () => {
+    const rig = await machineRig('server', undefined, 'machine');
+    expect((await rig.installer.search('', 10)).listings[0]?.blocked).toBeUndefined();
+    await expect(rig.installer.review({ source: 'public', name: SystemName.parse('notes') })).rejects.toMatchObject({ status: 409, code: 'RUNS_ON_MACHINE' });
+    expect(rig.installs).toEqual([]);
+  });
+
+  it('installs like any other on a hub that runs on a computer, the default', async () => {
+    for (const runsOn of ['computer', undefined] as const) {
+      const rig = await machineRig(runsOn, 'machine');
+      const view = await rig.installer.search('', 10);
+      expect(view.hub?.runsOn).toBe('computer');
+      expect(view.listings[0]?.blocked).toBeUndefined();
+      await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).resolves.toEqual({ system: 'notes', instance: 'main', version: '1.0.0' });
+      expect(rig.installs).toHaveLength(1);
+    }
+  });
+
+  it('installs a system that runs anywhere on a server hub', async () => {
+    const rig = await machineRig('server', undefined);
+    expect((await rig.installer.search('', 10)).listings[0]).toMatchObject({ runsOn: 'anywhere' });
+    await expect(reviewed(rig.installer, { source: 'public', name: SystemName.parse('notes') })).resolves.toMatchObject({ system: 'notes' });
   });
 });
 

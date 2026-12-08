@@ -4,7 +4,7 @@
  * so a bad value fails start-up with one aggregated error.
  */
 import { env, mergeEnvs } from '@ayepi/env';
-import { HUB_PORT, PRIORITIES } from '@fnloom/core';
+import { HUB_PORT, HubRunsOn, PRIORITIES } from '@fnloom/core';
 import { z } from 'zod';
 import { chatEnv } from '../chat/env.ts';
 import { connectionsEnv } from '../connections/env.ts';
@@ -29,6 +29,7 @@ export const hubEnv = env({
   FNLOOM_HOST: z.string().default('0.0.0.0').describe('The address the hub binds to.'),
   FNLOOM_NAME: z.string().optional().describe('The name people see for this hub (the brand, sign-in page, tab title, install name, notifications). An admin\'s setting in the app wins; unset: "fnloom".'),
   FNLOOM_DATA: z.string().default('.harness').describe('The data folder: database, files, installed systems, logs.'),
+  FNLOOM_RUNS_ON: HubRunsOn.default('computer').describe('Where this hub runs: `computer` (someone\'s own computer: a desktop or `fnloom start` hub) or `server`. On a server, the marketplace doesn\'t install systems that work with the computer they run on (`runsOn: "machine"` in their system.json, such as fs and claude): people run those on their own computer with `fnloom system run <name> --hub <this hub\'s URL>`.'),
 }).add({
   FNLOOM_URL: (e) => z.string().default(`http://localhost:${e.FNLOOM_PORT}`).describe('The public URL, for pairing links and push. Defaults to this machine on `FNLOOM_PORT`.'),
   FNLOOM_DB_FILE: (e) => z.string().default(`${e.FNLOOM_DATA}/hub.sqlite`).describe('The SQLite database file.'),

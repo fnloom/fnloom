@@ -75,9 +75,33 @@ export const mockHubEnv = env({
 /** Browse systems' one listing: a signed package from the public marketplace. */
 const MARKET_LISTING: MarketplaceListingView = {
   name: SystemName.parse('notes'), title: 'Notes', description: 'Quick notes your agents can read and write.', version: '1.2.0', publisher: 'acme', verifiedPublisher: true,
-  reviewed: false, categories: ['knowledge'], downloads: 42, source: 'public', update: false,
+  reviewed: false, categories: ['knowledge'], downloads: 42, source: 'public', update: false, runsOn: 'anywhere',
   install: { type: 'package', version: '1.2.0', url: 'https://fnloom.com/p/notes-1.2.0.zip', sha256: 'a'.repeat(64), size: 20480, signature: 'sig' },
 };
+
+/** A signed package listing's install, at a version. */
+function packageAt(name: string, version: string): MarketplaceListingView['install'] {
+  return { type: 'package', version, url: `https://fnloom.com/p/${name}-${version}.zip`, sha256: 'a'.repeat(64), size: 20480, signature: 'sig' };
+}
+
+/**
+ * Every listing the mock's marketplace answers, as a hub that runs on a server sees them: the package above, a paid
+ * system without a license, fs (it works with the computer it runs on: run it on your own), one nobody packaged and
+ * one installed.
+ */
+const MARKET_LISTINGS: MarketplaceListingView[] = [
+  MARKET_LISTING,
+  {
+    ...MARKET_LISTING, name: SystemName.parse('github'), title: 'GitHub', description: 'Repositories, issues and pull requests as context.', publisher: 'fnloom', reviewed: true,
+    downloads: 0, edition: 'pro', capability: 'context.sources', blocked: 'locked', install: { type: 'license', edition: 'pro' },
+  },
+  {
+    ...MARKET_LISTING, name: SystemName.parse('fs'), title: 'Files', description: 'Files and a shell over chosen folders.', version: '0.2.0', publisher: 'fnloom', reviewed: true,
+    downloads: 0, runsOn: 'machine', blocked: 'machine', install: packageAt('fs', '0.2.0'),
+  },
+  { ...MARKET_LISTING, name: SystemName.parse('crm'), title: 'CRM', description: 'Contacts and deals.', publisher: 'acme', verifiedPublisher: false, downloads: 3, blocked: 'source-only', install: { type: 'npm', spec: '@acme/fnloom-crm' } },
+  { ...MARKET_LISTING, name: SystemName.parse('web'), title: 'Web', description: 'Search the web and read pages.', version: '0.3.0', publisher: 'fnloom', reviewed: true, downloads: 0, installed: '0.3.0', install: packageAt('web', '0.3.0') },
+];
 
 /** What installing it would do, as the hub's review says. */
 const MARKET_REVIEW: MarketplaceReview = {
@@ -617,7 +641,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
       vaultReveal: ({ data }) => vault.vaultReveal.call(data),
       vaultFnNeeds: ({ data }) => vault.vaultFnNeeds.call(data),
       // Browse systems: one signed package from the public marketplace, its review, and its install
-      marketplaceSearch: () => ({ listings: [MARKET_LISTING], sources: [{ name: 'public', capability: 'marketplace.public' }], problems: [] }),
+      marketplaceSearch: () => ({ listings: MARKET_LISTINGS, sources: [{ name: 'public', capability: 'marketplace.public' }], problems: [], hub: { runsOn: 'server' as const, url: 'https://hub.example.com' } }),
       marketplaceReview: () => MARKET_REVIEW,
       marketplaceInstall: () => ({ system: SystemName.parse('notes'), instance: InstanceName.parse('main'), version: '1.2.0' }),
     });
