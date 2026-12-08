@@ -446,8 +446,9 @@ The first time, it has to pair:
 
 Then, on the hub, an admin reviews what it adds and puts it live under **Admin › Systems**.
 
-It runs until Ctrl+C (or SIGTERM), and starts itself again when the system asks to restart. It needs no terminal, so a
-service or a container can run it. `--instance <name>` runs another copy of a system that allows several.
+It runs until Ctrl+C (or SIGTERM, or the terminal closing). A system that hasn't stopped 10 seconds later is ended, and
+a second Ctrl+C ends it at once. When the system asks to restart, it starts again, waiting a little longer each time;
+after 10 restarts in 10 minutes it stops instead. It needs no terminal, so a service or a container can run it. `--instance <name>` runs another copy of a system that allows several.
 
 It runs as you, with your access to the network and your files, like anything else you start on your computer. The
 hub still decides what it may do there.

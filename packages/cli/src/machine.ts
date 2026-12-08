@@ -2,15 +2,15 @@
  * What `harness system run` needs of this machine (`MachineIo`), and the real one: systems read and package zips
  * unpacked by the hub's own installer (`NodeInstaller`: the zip checked, written out, and its `server.external` npm
  * packages installed into its folder, as the hub does for a package it installs), folders on disk, the system's
- * process started with this one's output, and Ctrl+C and SIGTERM. Tests use `FakeMachine` (`testing.ts`).
+ * process started with this one's output, and the signals that stop it. Tests use `FakeMachine` (`testing.ts`).
  */
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { NodeInstaller, type SystemPackage } from '@fnloom/hub/installer';
 import { sha256 } from '@fnloom/hub/package';
 
-/** The signals passed on to the running system. */
-export type StopSignal = 'SIGINT' | 'SIGTERM';
+/** The signals that stop the running system: Ctrl+C, a stop asked for, and the terminal (or console window) going away. */
+export type StopSignal = 'SIGINT' | 'SIGTERM' | 'SIGHUP';
 
 /** How to start the system's process: the program, its arguments, its folder and its whole environment. */
 export interface RunCommand {
@@ -24,8 +24,10 @@ export interface RunCommand {
 export interface RunningChild {
   /** Settles once, with its exit code (-1 when it never started). */
   readonly exited: Promise<number>;
-  /** Pass a signal on to it. */
+  /** Ask it to stop, as gracefully as this platform allows. */
   stop(signal: StopSignal): void;
+  /** End it now (it didn't stop when asked). */
+  kill(): void;
 }
 
 /** What `system run` needs of this machine: reading and unpacking systems, folders, a process and the stop signals. */
@@ -38,12 +40,26 @@ export interface MachineIo {
   makeFolders(paths: readonly string[]): Promise<void>;
   /** Start a process, its output going to this one's. */
   launch(command: RunCommand): RunningChild;
-  /** Call `handler` on Ctrl+C and SIGTERM until the returned function is called. */
+  /** Call `handler` on each stop signal until the returned function is called. */
   onStop(handler: (signal: StopSignal) => void): () => void;
+  /** Call `fn` after `ms`, unless the returned function is called first (which a caller does once it no longer waits). */
+  later(ms: number, fn: () => void): () => void;
 }
 
 /** The largest package zip unpacked, unpacked (the hub's `FNLOOM_PACKAGE_MAX` default). */
 const PACKAGE_MAX = 200_000_000;
+
+/**
+ * How a stop reaches the system's process. The SDK stops cleanly on SIGINT and SIGTERM (and SIGBREAK), not on SIGHUP,
+ * so a hang-up is passed on as SIGTERM. On Windows there are no signals to send: `child.kill()` with any signal ends
+ * the process at once (TerminateProcess). The child shares this process's console (its stdio is inherited), so Ctrl+C,
+ * Ctrl+Break and the console closing reach it there by themselves, and it stops cleanly on its own; nothing is sent,
+ * and `runSystem` ends it with `kill` only if it is still there after the grace period.
+ */
+export function stopSignalFor(signal: StopSignal, platform: NodeJS.Platform = process.platform): NodeJS.Signals | undefined {
+  if (platform === 'win32') { return undefined; }
+  return signal === 'SIGHUP' ? 'SIGTERM' : signal;
+}
 
 /** This machine. `environment` gives `FNLOOM_NPM`, the npm that installs a zip's externals (as on the hub). */
 export function nodeMachine(environment: Readonly<Record<string, string | undefined>>): MachineIo {
@@ -66,14 +82,29 @@ export function nodeMachine(environment: Readonly<Record<string, string | undefi
         child.once('error', (error) => { process.stderr.write(`${error.message}\n`); done(-1); });
         child.once('exit', (code, signal) => { done(code ?? (signal === null ? 0 : 1)); });
       });
-      return { exited, stop: (signal) => { child.kill(signal); } };
+      return {
+        exited,
+        stop: (signal) => {
+          const sent = stopSignalFor(signal);
+          if (sent !== undefined) { child.kill(sent); }
+        },
+        kill: () => { child.kill('SIGKILL'); },
+      };
     },
     onStop: (handler) => {
-      const onInt = () => { handler('SIGINT'); };
-      const onTerm = () => { handler('SIGTERM'); };
-      process.on('SIGINT', onInt);
-      process.on('SIGTERM', onTerm);
-      return () => { process.off('SIGINT', onInt); process.off('SIGTERM', onTerm); };
+      const listeners: Array<[NodeJS.Signals, () => void]> = [
+        ['SIGINT', () => { handler('SIGINT'); }],
+        ['SIGTERM', () => { handler('SIGTERM'); }],
+        ['SIGHUP', () => { handler('SIGHUP'); }],
+      ];
+      // Ctrl+Break on Windows: a stop like Ctrl+C
+      if (process.platform === 'win32') { listeners.push(['SIGBREAK', () => { handler('SIGINT'); }]); }
+      for (const [signal, listener] of listeners) { process.on(signal, listener); }
+      return () => { for (const [signal, listener] of listeners) { process.off(signal, listener); } };
+    },
+    later: (ms, fn) => {
+      const timer = setTimeout(fn, ms);
+      return () => { clearTimeout(timer); };
     },
   };
 }

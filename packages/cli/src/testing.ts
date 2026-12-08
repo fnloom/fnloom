@@ -168,15 +168,31 @@ export class FakeHub implements HubSession {
 }
 
 /**
+ * How a fake process that runs until stopped ends: with `onStop` when a stop is passed on (`'ignore'`: it keeps
+ * running), and with `killed` (137 by default) when it is ended outright.
+ */
+export interface FakeRun {
+  readonly onStop: number | 'ignore';
+  readonly killed?: number;
+}
+
+/**
  * A machine with no processes: systems are read from memory files, a zip is unpacked into them, and each launch records
- * its command and exits with the next of `exits` (0 when there are none left; `'hold'` runs until a stop is passed on).
+ * its command and exits with the next of `exits`: a number at once (0 when there are none left), or a `FakeRun` (or
+ * `'hold'`, which exits 0 when stopped) once stopped or killed. Timers (`later`) fire at once, their waits recorded.
  */
 export class FakeMachine implements MachineIo {
   readonly launched: RunCommand[] = [];
   readonly stops: StopSignal[] = [];
   readonly folders: string[] = [];
   readonly unpacked: string[] = [];
-  exits: Array<number | 'hold'> = [];
+  readonly waits: number[] = [];
+  kills = 0;
+  exits: Array<number | 'hold' | FakeRun> = [];
+  /** Timers never fire (a test that sends a second signal before the grace period ends). */
+  timersHeld = false;
+  /** Called with each command as it is launched, before it runs. */
+  onLaunch: ((command: RunCommand) => void) | undefined;
   readonly #files: MemoryFiles;
   #handler: ((signal: StopSignal) => void) | undefined;
 
@@ -203,16 +219,31 @@ export class FakeMachine implements MachineIo {
 
   launch(command: RunCommand): RunningChild {
     this.launched.push(command);
+    this.onLaunch?.(command);
     const next = this.exits.shift() ?? 0;
-    if (next !== 'hold') { return { exited: Promise.resolve(next), stop: (signal) => { this.stops.push(signal); } }; }
+    const kill = () => { this.kills += 1; };
+    if (typeof next === 'number') { return { exited: Promise.resolve(next), stop: (signal) => { this.stops.push(signal); }, kill }; }
+    const run = next === 'hold' ? { onStop: 0 } : next;
     let done: (code: number) => void = () => undefined;
     const exited = new Promise<number>((resolve) => { done = resolve; });
-    return { exited, stop: (signal) => { this.stops.push(signal); done(0); } };
+    return {
+      exited,
+      stop: (signal) => { this.stops.push(signal); if (run.onStop !== 'ignore') { done(run.onStop); } },
+      kill: () => { kill(); done(run.killed ?? 137); },
+    };
   }
 
   onStop(handler: (signal: StopSignal) => void): () => void {
     this.#handler = handler;
     return () => { this.#handler = undefined; };
+  }
+
+  /** Runs `fn` at once (on a microtask), recording `ms` in `waits`, unless cancelled first. */
+  later(ms: number, fn: () => void): () => void {
+    this.waits.push(ms);
+    let cancelled = false;
+    if (!this.timersHeld) { void Promise.resolve().then(() => { if (!cancelled) { fn(); } }); }
+    return () => { cancelled = true; };
   }
 
   /** Ctrl+C or SIGTERM, as the process would get it; false when nothing listens. */
