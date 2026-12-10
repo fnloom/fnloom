@@ -414,6 +414,21 @@ describe('AssistantAnswer groups (Phase 3 items 1 and 13)', () => {
     expect(answer.findAll('[data-testid=run-group] [data-testid=reasoning]')).toHaveLength(2);
   });
 
+  it('keeps a group streamed in one message to that message: another message with the same piece keys groups as usual', async () => {
+    const r1 = run({ id: 'run_1', fn: 'fs/read', status: 'running' });
+    const r2 = run({ id: 'run_2', fn: 'fs/bash', status: 'done' });
+    const first = message({ id: 'msg_one', role: 'assistant', author: 'act_agent', status: 'streaming', parts: [], runs: ['run_1'] });
+    const live = [{ kind: 'runs' as const, runs: [RunId.parse('run_1')] }];
+    const answer = mount(AssistantAnswer, { props: props({ messages: [first], streaming: true, runsOf: (m: ChatMessage) => (m.id === first.id ? [r1] : [r2]), liveOf: (m: ChatMessage) => (m.id === first.id ? live : undefined) }) });
+    expect(answer.findAll('[data-testid=run-group]')).toHaveLength(1);
+    // the second iteration's one call, settled, sits at the same piece key ("s0") as the first's group
+    const second = message({ id: 'msg_two', role: 'assistant', author: 'act_agent', status: 'done', parts: [{ type: 'text', text: 'Done.' }], runs: ['run_2'] });
+    await answer.setProps({ streaming: false, messages: [{ ...first, status: 'done' }, second], runsOf: (m: ChatMessage) => (m.id === first.id ? [{ ...r1, status: 'done' as const }] : [r2]) });
+    expect(answer.findAll('[data-testid=run-group]')).toHaveLength(1);
+    expect(answer.find('[data-testid=run-card][data-run=run_2]').exists()).toBe(true);
+    expect(answer.find('[data-testid=run-group] [data-testid=run-card][data-run=run_2]').exists()).toBe(false);
+  });
+
   it('leaves reasoning out when the person hides it', () => {
     const m = message({ role: 'assistant', author: 'act_agent', parts: [{ type: 'reasoning', text: 'Because.' }, { type: 'text', text: 'Hi.' }] });
     const answer = mount(AssistantAnswer, { props: props({ messages: [m], streaming: false, runsOf: () => [], hideReasoning: true }) });

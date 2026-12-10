@@ -111,18 +111,29 @@ const runsIn = (ids: readonly RunId[]): RunView[] => ids.flatMap((id) => { const
 const showOf = (run: RunView): Display => runShows(run, props.displayOf(run));
 /** The runs of a piece that show at all. */
 const shownIn = (ids: readonly RunId[]): RunView[] => runsIn(ids).filter((run) => showOf(run) !== 'hidden');
-/** The groups drawn while their message streamed, by key: they stay groups once it settles (no reflow at the end). */
-const keptGroups = new Set<string>();
+/**
+ * The groups drawn while their message streamed, by message and piece key (piece keys repeat from message to message):
+ * they stay groups once it settles (no reflow at the end). Only this answer's messages are kept.
+ */
+const keptGroups = new Map<string, Set<string>>();
 /**
  * Each message's pieces with its stretches of fn calls folded into groups (when grouping is on). While a message
  * streams, its last stretch is a group from its first call with the reasoning after it inside (`groupPieces`, live).
  */
-const groupedPieces = computed(() => new Map(props.messages.map((m) => {
-  const live = m.status === 'streaming';
-  const pieces = groupPieces(piecesOf(m), props.grouped, (piece) => placedIn(piece.runs), (piece) => shownIn(piece.runs).some((run) => showsRows(runResult(run))), { live, kept: keptGroups });
-  if (live) { for (const piece of pieces) { if (piece.kind === 'group') { keptGroups.add(piece.key); } } }
-  return [m.id, pieces];
-})));
+const groupedPieces = computed(() => {
+  const ids = new Set(props.messages.map((m) => m.id));
+  for (const id of keptGroups.keys()) { if (!ids.has(id)) { keptGroups.delete(id); } }
+  return new Map(props.messages.map((m) => {
+    const live = m.status === 'streaming';
+    const kept = keptGroups.get(m.id) ?? new Set<string>();
+    const pieces = groupPieces(piecesOf(m), props.grouped, (piece) => placedIn(piece.runs), (piece) => shownIn(piece.runs).some((run) => showsRows(runResult(run))), { live, kept });
+    if (live) {
+      for (const piece of pieces) { if (piece.kind === 'group') { kept.add(piece.key); } }
+      if (kept.size > 0) { keptGroups.set(m.id, kept); }
+    }
+    return [m.id, pieces];
+  }));
+});
 const groupedOf = (message: ChatMessage): GroupedPiece[] => groupedPieces.value.get(message.id) ?? [];
 /** A piece's key within the answer (its message and place), which open states and the caret go by. */
 const keyOf = (message: ChatMessage, piece: { readonly key: string }): string => `${message.id}-${piece.key}`;

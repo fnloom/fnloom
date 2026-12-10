@@ -183,10 +183,6 @@ export function threadItems(messages: readonly ChatMessage[], me: ActorId | unde
   return items;
 }
 
-/**
- * A message as plain text: its words, `@label` for mentions, `/context args` for commands, a cite as `[n]` by the
- * message's `citations` (left out without them). Added parts are left out.
- */
 /** How the hub starts the line it adds to an agent's answer when its turn fails. */
 const COULD_NOT_FINISH = /^I couldn['’]t finish:\s*/;
 
@@ -204,6 +200,10 @@ export function failureReason(parts: readonly MessagePart[]): string {
   return paragraphs.length === 1 ? paragraphs[0] ?? '' : '';
 }
 
+/**
+ * A message as plain text: its words, `@label` for mentions, `/context args` for commands, a cite as `[n]` by the
+ * message's `citations` (left out without them). Added parts are left out.
+ */
 export function messageText(parts: readonly MessagePart[], citations: ChatMessage['citations'] = []): string {
   return parts.map((part) => {
     switch (part.type) {
