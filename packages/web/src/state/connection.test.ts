@@ -96,28 +96,46 @@ describe('the connection banner', () => {
     expect(t.store.state.value).toBe('online');
   });
 
-  it('(d) says "Connection unstable" once for a line that keeps dropping, until it has stayed up a while', () => {
+  it('(d) says "Connection unstable" once for a line that keeps dropping (offline, online, offline), until it stays up a while', () => {
     const t = setup();
     const seen = new Set<string>();
+    /** A drop that outlasts the grace, then back for a few seconds. */
     const flap = (): void => {
       t.socket.set('offline');
-      seen.add(t.store.shown.value);
-      vi.advanceTimersByTime(3_000);
+      vi.advanceTimersByTime(GRACE + 2_000);
       seen.add(t.store.shown.value);
       t.socket.set('online');
       seen.add(t.store.shown.value);
-      vi.advanceTimersByTime(2_000);
+      vi.advanceTimersByTime(5_000);
+      seen.add(t.store.shown.value);
     };
     flap();
-    flap();
-    expect(t.store.shown.value).toBe('online');
-    flap();
-    expect(t.store.shown.value).toBe('unstable');
+    expect([...seen]).toEqual(['offline', 'back', 'online']);
+    seen.clear();
     flap();
     flap();
-    expect([...seen]).toEqual(['online', 'unstable']);
+    flap();
+    expect([...seen]).toEqual(['unstable']);
     vi.advanceTimersByTime(STABLE_AFTER);
     expect(t.store.shown.value).toBe('online');
+    // settled: the next lasting drop takes the normal path again
+    vi.advanceTimersByTime(1_000);
+    t.socket.set('offline');
+    vi.advanceTimersByTime(GRACE);
+    expect(t.store.shown.value).toBe('offline');
+  });
+
+  it('never counts blips shorter than the grace, however many', () => {
+    const t = setup();
+    for (let i = 0; i < 5; i++) {
+      t.socket.set('offline');
+      vi.advanceTimersByTime(1_000);
+      expect(t.store.shown.value).toBe('online');
+      t.socket.set('online');
+      vi.advanceTimersByTime(1_000);
+    }
+    expect(t.store.shown.value).toBe('online');
+    expect(t.back).toHaveBeenCalledTimes(5);
   });
 
   it('counts a drop from when the page came back, not from when the socket closed while hidden', () => {
@@ -144,7 +162,8 @@ describe('the connection banner', () => {
     t.socket.set('offline');
     expect(t.store.shown.value).toBe('online');
     vi.advanceTimersByTime(GRACE);
-    expect(t.store.shown.value).toBe('offline');
+    // and a second lasting drop so soon says the line keeps dropping
+    expect(t.store.shown.value).toBe('unstable');
   });
 
   it('takes the browser’s offline event as a drop, and its online event as a cue to reconnect', () => {

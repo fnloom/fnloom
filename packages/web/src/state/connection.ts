@@ -8,8 +8,9 @@
  * have paused the socket, so coming back asks the socket to connect again at once and counts the grace from then. When
  * the grace runs out the hub is pinged first: if it answers, the line is fine and the socket is only reconnecting, so
  * the banner waits one more grace. "Back online" shows only after "Offline" did, for `BACK_ONLINE_FOR`, then fades.
- * A connection that keeps dropping (`FLAPS` drops within `FLAP_WINDOW`) shows one "Connection unstable" banner until it
- * has stayed up for `STABLE_AFTER`. Every banner can be dismissed, and stays closed for that outage.
+ * A connection that keeps dropping (`FLAPS` drops that each outlasted the grace, within `FLAP_WINDOW`: offline, online,
+ * offline) shows one "Connection unstable" banner instead of another "Offline", until it has stayed up for
+ * `STABLE_AFTER`; blips shorter than the grace never count. Every banner can be dismissed, and stays closed for that outage.
  *
  * The person picks how much of this they see, per device: always, only when offline for a while (the default), never.
  */
@@ -25,8 +26,8 @@ export const OFFLINE_AFTER = 1_500;
 export const GRACE = 8_000;
 /** How long "Back online" shows before it fades, in ms. */
 export const BACK_ONLINE_FOR = 3_000;
-/** Drops within `FLAP_WINDOW` that make the connection "unstable". */
-export const FLAPS = 3;
+/** Drops that outlasted the grace, within `FLAP_WINDOW`, that make the connection "unstable". */
+export const FLAPS = 2;
 /** The window drops are counted in, in ms. */
 export const FLAP_WINDOW = 60_000;
 /** How long an unstable connection must stay up before its banner goes, in ms. */
@@ -89,7 +90,7 @@ export class ConnectionStore {
   #socketDown = false;
   #networkDown = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
-  /** When each drop seen with the page in view began (ms), newest last, within `FLAP_WINDOW`. */
+  /** When each drop that outlasted the grace with the page in view was shown (ms), newest last, within `FLAP_WINDOW`. */
   #drops: number[] = [];
   /** Whether this outage already waited one more grace because the hub answered a ping. */
   #postponed = false;
@@ -160,16 +161,11 @@ export class ConnectionStore {
     this.down.value = true;
     this.#postponed = false;
     if (!this.#looking.now()) { return; }
-    const now = this.#clock();
-    this.#drops = [...this.#drops.filter((at) => now - at < FLAP_WINDOW), now];
     clearTimeout(this.#timer);
     // dropped again while "Back online" shows: that is no longer true
     if (this.state.value === 'back') { this.state.value = 'online'; }
-    if (this.state.value === 'unstable' || this.#drops.length >= FLAPS) {
-      // it keeps dropping: one banner says so, not a new one each time
-      this.state.value = 'unstable';
-      return;
-    }
+    // already says it keeps dropping: that banner stays, nothing new
+    if (this.state.value === 'unstable') { return; }
     this.#wait();
   }
 
@@ -199,7 +195,10 @@ export class ConnectionStore {
         return;
       }
     }
-    this.state.value = 'offline';
+    // a drop that outlasted the grace: the second within the window says the line keeps dropping, not "Offline" again
+    const now = this.#clock();
+    this.#drops = [...this.#drops.filter((at) => now - at < FLAP_WINDOW), now];
+    this.state.value = this.#drops.length >= FLAPS ? 'unstable' : 'offline';
   }
 
   #cameBack(): void {
@@ -210,7 +209,7 @@ export class ConnectionStore {
       case 'online': this.dismissed.value = false; return;
       case 'unstable':
         // the banner goes once the connection has stayed up a while
-        this.#timer = setTimeout(() => { this.#settle(); }, STABLE_AFTER);
+        this.#timer = setTimeout(() => { this.#drops = []; this.#settle(); }, STABLE_AFTER);
         return;
       case 'offline': case 'back':
         if (this.dismissed.value) { this.#settle(); return; }
