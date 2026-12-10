@@ -74,6 +74,33 @@ describe('spending', () => {
     expect(await backfillToolCosts(rig.store, rig.log, () => undefined)).toBe(0);
   });
 
+  it('estimates a known result size at the model’s price when the provider reports no usage, and marks it estimated', async () => {
+    rig = await executionRig();
+    rig.catalog.add('fs', 'read', readDef);
+    rig.catalog.add('tools', 'helper', helper);
+    await rig.module.start();
+    const fs = rig.connect('fs');
+    // 20,000 characters: 5,000 tokens at about four characters a token
+    fs.behaviour.run = () => Promise.resolve({ status: 'done', result: 'x'.repeat(20_000) });
+    await rig.session();
+    const turn = await rig.turn({ session: SESSION, text: 'Read a.txt' });
+    // the second call reports no usage: its parts stand as estimated, at the test model's $1 per million input tokens
+    rig.provider.script(calls([['fs__read', { path: 'a.txt' }]], 0.002), [{ content: 'Done.' }, { finishReason: 'stop' }]);
+    const { run } = await rig.module.agents.start(agentInput(turn));
+    expect((await rig.module.runs.wait(run)).status).toBe('done');
+    const results = (await rig.store.table('toolCostShares').find({ where: { run, part: 'result' }, limit: 5 })).items;
+    expect(results).toHaveLength(1);
+    // the tool reply carries the result as the model reads it: its 20,000 characters and nothing much else
+    expect(results[0]?.estimate).toBeGreaterThanOrEqual(5_000);
+    expect(results[0]?.estimate).toBeLessThan(5_020);
+    expect(results[0]).toMatchObject({ method: 'estimated', scale: 1, fn: 'fs/read' });
+    expect(results[0]?.inputTokens).toBe(results[0]?.estimate);
+    expect(results[0]?.cost).toBeCloseTo((results[0]?.estimate ?? 0) * 1e-6, 12);
+    const read = (await rig.store.table('runs').find({ where: { parent: run }, limit: 5 })).items.find((one) => one.fn === 'fs/read');
+    expect(read?.toolCost?.method).toBe('estimated');
+    expect(read?.toolCost?.resultTokens).toBe(results[0]?.estimate);
+  });
+
   it('adds a subagent’s chat to its parent chat’s total, and reports spend by model and provider from the same calls', async () => {
     rig = await executionRig();
     rig.catalog.add('tools', 'helper', helper);
