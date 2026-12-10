@@ -29,6 +29,6 @@ describe('a command\'s timeout', () => {
     expect(own.limit).toMatchObject({ kind: 'bash-timeout', value: 120_000, max: 600_000, changeBy: 'admin', where: { place: 'system-config', system: 'fs', setting: 'FS_COMMAND_TIMEOUT' } });
     const most = timeoutStop(commandTimeout(600_000, LIMITS, 3_600_000), LIMITS);
     expect(most.message).toMatch(/That is the most a command may run here/);
-    expect(most.limit?.where.setting).toBe('FS_COMMAND_TIMEOUT_MAX');
+    expect(most.limit.where.setting).toBe('FS_COMMAND_TIMEOUT_MAX');
   });
 });
