@@ -47,9 +47,14 @@ describe('ReceivedRow', () => {
     expect(items.filter((item) => item.kind !== 'day').map((item) => item.kind)).toEqual(['user', 'received']);
   });
 
-  it('a sent message\'s call row says where it went', () => {
-    const outcome = { status: 'done' as const, result: { key: 'ses_target', name: 'Launch checklist', delivered: 'started', message: 'msg_1', note: 'Its agent starts answering.' } };
+  it('a sent message\'s call row says where it went, and which chats the person skipped', () => {
+    const sent = (name: string, key: string) => ({ key, name, outcome: 'sent', delivered: 'started', message: 'msg_1', note: 'Its agent starts answering.' });
+    const outcome = { status: 'done' as const, result: { chats: [sent('Launch checklist', 'ses_a')], note: 'Sent to 1 chat.' } };
     expect(lineDoneWords({ fn: CHAT_SEND_FN, status: 'done', outcome })).toBe('Sent to Launch checklist');
+    const some = { status: 'done' as const, result: { chats: [sent('Launch checklist', 'ses_a'), sent('Budget', 'ses_b'), { key: 'ses_c', name: 'Old notes', outcome: 'skipped', note: 'The person chose not to send it to this chat.' }], note: '' } };
+    expect(lineDoneWords({ fn: CHAT_SEND_FN, status: 'done', outcome: some })).toBe('Sent to Launch checklist, Budget (skipped Old notes)');
+    const none = { status: 'done' as const, result: { chats: [{ key: 'ses_c', name: 'Old notes', outcome: 'refused', note: 'archived' }], note: '' } };
+    expect(lineDoneWords({ fn: CHAT_SEND_FN, status: 'done', outcome: none })).toBe('Not sent (couldn\'t send to Old notes)');
     expect(lineDoneWords({ fn: CHAT_SEND_FN, status: 'running' })).toBeUndefined();
   });
 });

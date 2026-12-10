@@ -296,13 +296,24 @@ export function runWords(run: Pick<RunView, 'fn' | 'attempt' | 'args' | 'text'> 
  * run, which keeps its input summary there.
  */
 export function lineDoneWords(run: Pick<RunView, 'status' | 'text'> & Partial<Pick<RunView, 'fn' | 'outcome'>>): string | undefined {
-  // a message sent to another chat (`hub/chat_send`): "Sent to <chat>"
+  // a message sent to other chats (`hub/chat_send`): "Sent to A, B (skipped C)"
   if (run.fn === CHAT_SEND_FN && run.status === 'done' && run.outcome?.status === 'done') {
     const sent = ChatSendResult.safeParse(run.outcome.result);
-    if (sent.success) { return `Sent to ${sent.data.name}`; }
+    if (sent.success) { return chatSendWords(sent.data); }
   }
   const text = run.text;
   return run.status === 'done' && text?.phase === 'done' && text.written === true && text.one.trim() !== '' ? text.one : undefined;
+}
+
+/** What a `hub/chat_send` did, on its line: "Sent to A, B (skipped C)", "Not sent (skipped A)". */
+export function chatSendWords(result: ChatSendResult): string {
+  const names = (outcome: ChatSendResult['chats'][number]['outcome']): string[] => result.chats.filter((one) => one.outcome === outcome).map((one) => one.name);
+  const sent = names('sent');
+  const skipped = names('skipped');
+  const refused = names('refused');
+  const rest = [...(skipped.length === 0 ? [] : [`skipped ${skipped.join(', ')}`]), ...(refused.length === 0 ? [] : [`couldn't send to ${refused.join(', ')}`])];
+  const head = sent.length === 0 ? 'Not sent' : `Sent to ${sent.join(', ')}`;
+  return rest.length === 0 ? head : `${head} (${rest.join('; ')})`;
 }
 
 /** A run whose call went back to the model, once it is over: "Thinking harder", never the retry phase's words. */

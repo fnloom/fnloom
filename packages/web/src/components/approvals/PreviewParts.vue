@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /**
  * Parts of an approval preview, in order: words (markdown), code (highlighted, full height), rows, a type's change, the
- * sensitive files the call would touch.
+ * sensitive files the call would touch, the chats a message would go to.
  */
 import type { PreviewPart } from '@fnloom/core';
 import { UiCodeBlock, UiMarkdown } from '../../ui/index.ts';
 import ResultGrid from '../results/ResultGrid.vue';
+import ChatTargets from './ChatTargets.vue';
 import SensitiveFiles from './SensitiveFiles.vue';
 import TypeDiff from './TypeDiff.vue';
 
@@ -22,6 +23,7 @@ defineProps<{ parts: readonly PreviewPart[] }>();
     </section>
     <TypeDiff v-else-if="part.type === 'type-diff'" :part="part" />
     <SensitiveFiles v-else-if="part.type === 'flags'" :flags="part.flags" />
+    <ChatTargets v-else-if="part.type === 'chats'" :chats="part.chats" />
   </template>
 </template>
 

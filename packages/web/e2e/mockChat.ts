@@ -13,7 +13,7 @@ import { PROPOSED_CHANGE, RESCAN_PREVIEW } from './mockDatabase.ts';
 import { existsSync } from 'node:fs';
 import { FS_CLIENT, INSTALL_PREVIEW, INSTALL_RESULT, MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import {
-  splitName, Approval, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
+  splitName, Approval, type ChatSendTarget, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
   QualifiedName, ContentRef, ResourceUri, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId,
 } from '@fnloom/core';
 import type { z } from 'zod';
@@ -830,25 +830,42 @@ export class MockChat {
   }
 
   /**
-   * Chats talking to chats (`hub/chat_send`): "Planning", whose agent sent a message to "Launch checklist" (its call
-   * row says Sent to Launch checklist), and "Launch checklist", which shows it as a received row, and its answer.
+   * Chats talking to chats (`hub/chat_send`): "Planning", whose agent sent a message to "Launch checklist" and "Budget
+   * review" with "Old notes" (archived) skipped on the card (its call row says "Sent to Launch checklist, Budget review
+   * (skipped Old notes)"), and "Launch checklist", which shows it as a received row, and its answer. "Coordinator" has a
+   * send waiting on its card: three chats to tick (one archived, one running) and one that can't take it.
    */
-  seedChatMessages(): { readonly sender: SessionId; readonly target: SessionId } {
+  seedChatMessages(): { readonly sender: SessionId; readonly target: SessionId; readonly asking: SessionId } {
     const now = Date.now();
     const sender = this.create('Planning');
     const target = this.create('Launch checklist');
+    const budget = this.create('Budget review');
+    const old = this.create('Old notes');
+    this.sessions.set(old.id, { ...old, archived: true, updatedAt: now - 9 * 86_400_000 });
     const sendTurn = mintId('turn');
     this.#add(sender.id, { turn: sendTurn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 200_000, parts: [{ type: 'text', text: 'Tell my launch checklist chat the launch moved to 12 March.' }] });
     const text = 'The launch moved from 5 March to 12 March. Please move the dates on the checklist and tell me which items now fall in the same week as the board review.';
-    const run = this.#run(sender.id, sendTurn, QualifiedName.parse('hub/chat_send'), { to: target.id, text }, AGENT);
+    const run = this.#run(sender.id, sendTurn, QualifiedName.parse('hub/chat_send'), { to: [target.id, budget.id], text }, AGENT);
     const received = this.#add(target.id, {
       turn: mintId('turn'), author: this.#owner(), role: 'user', status: 'done', createdAt: now - 190_000, parts: [{ type: 'text', text }],
       received: { key: sender.id, name: 'Planning', kind: 'chat', sentAt: now - 190_000, run: run.id },
     });
-    this.runs.set(run.id, { ...run, status: 'done', startedAt: now - 191_000, endedAt: now - 190_000, outcome: { status: 'done', result: { key: target.id, name: 'Launch checklist', delivered: 'started', message: received.id, note: 'Its agent starts answering your message now.' } } });
+    this.runs.set(run.id, {
+      ...run, status: 'done', startedAt: now - 191_000, endedAt: now - 190_000,
+      outcome: {
+        status: 'done', result: {
+          chats: [
+            { key: target.id, name: 'Launch checklist', outcome: 'sent', delivered: 'started', message: received.id, note: 'Its agent starts a new (paid) turn to answer your message now.' },
+            { key: budget.id, name: 'Budget review', outcome: 'sent', delivered: 'joined', note: 'Its agent is working: it reads your message at its next step.' },
+            { key: old.id, name: 'Old notes', outcome: 'skipped', note: 'The person chose not to send it to this chat.' },
+          ],
+          note: 'Sent to 2 chats; the person skipped 1.',
+        },
+      },
+    });
     this.#add(sender.id, {
       turn: sendTurn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 189_000, runs: [run.id],
-      parts: [{ type: 'call', run: run.id, fn: QualifiedName.parse('hub/chat_send') }, { type: 'text', text: 'I told your launch checklist chat; it will answer here when it has moved the dates.' }],
+      parts: [{ type: 'call', run: run.id, fn: QualifiedName.parse('hub/chat_send') }, { type: 'text', text: 'I told your launch checklist and budget chats; they will answer here when they have moved the dates.' }],
     });
     this.#add(target.id, {
       turn: received.turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 180_000,
@@ -856,7 +873,38 @@ export class MockChat {
     });
     const at = this.sessions.get(target.id);
     if (at !== undefined) { this.sessions.set(target.id, { ...at, updatedAt: now + 150_000 }); }
-    return { sender: sender.id, target: target.id };
+
+    // a send waiting on its card: the person ticks which chats get it
+    const asking = this.create('Coordinator');
+    const askTurn = mintId('turn');
+    this.#add(asking.id, { turn: askTurn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 70_000, parts: [{ type: 'text', text: 'Let my launch, budget and old notes chats know the board review moved to Friday.' }] });
+    const note = 'The board review moved from Thursday to Friday 14 March, 10:00. Please check anything you are keeping that depends on it.';
+    const keys = [target.id, budget.id, old.id, 'run_notes_digest'];
+    const asked = this.#run(asking.id, askTurn, QualifiedName.parse('hub/chat_send'), { to: keys, text: note }, AGENT, undefined, 'awaiting-approval');
+    this.runs.set(asked.id, { ...asked, createdAt: now - 60_000 });
+    const chats: ChatSendTarget[] = [
+      { key: target.id, name: 'Launch checklist', kind: 'chat', status: 'idle', updated: '3 min ago', updatedAt: now - 180_000, delivery: 'started' },
+      { key: budget.id, name: 'Budget review', kind: 'chat', status: 'running', updated: 'just now', updatedAt: now - 20_000, delivery: 'joined' },
+      { key: old.id, name: 'Old notes', kind: 'chat', status: 'idle', archived: true, updated: '9 days ago', updatedAt: now - 9 * 86_400_000, delivery: 'started' },
+      { key: 'run_notes_digest', name: 'Notes digest', cantSend: 'It isn\'t a chat: it works from its own input and has no conversation a message could join, so nothing can be sent to it.' },
+    ];
+    const values = Object.fromEntries(keys.slice(0, 3).map((key) => [key, key]));
+    const approval = fixture(Approval, {
+      id: 'apr_chat_send', run: asked.id, fn: asked.fn, approver: { by: 'turn-user' }, status: 'pending', decisions: [], createdAt: now - 60_000,
+      preview: {
+        title: 'Send a message to 3 chats?', irreversible: false,
+        parts: [
+          { type: 'chats', chats },
+          { type: 'text', text: `**Message**\n\n> ${note}` },
+          { type: 'text', text: 'One chat is archived: tick it only if you want it woken.' },
+        ],
+      },
+      ask: { type: { name: 'list', generic: { V: { name: 'enum', generic: { V: { name: 'text' } }, options: { values } } }, options: { minLength: 1 } }, into: 'to', label: 'Send to', remember: true },
+    });
+    this.approvals.set(approval.id, { approval, resume: () => { this.#settle(asking.id, asked.id, 'done'); } });
+    this.#add(asking.id, { turn: askTurn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 55_000, runs: [asked.id], parts: [{ type: 'text', text: 'Pick which chats get it: sending to an idle chat starts a paid turn there.' }] });
+    this.sessions.set(asking.id, { ...asking, updatedAt: now + 160_000 });
+    return { sender: sender.id, target: target.id, asking: asking.id };
   }
 
   seedResults(title: string, results: readonly { readonly fn: string; readonly args: Json; readonly result: Json }[]): void {
