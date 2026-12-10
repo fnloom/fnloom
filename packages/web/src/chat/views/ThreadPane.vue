@@ -775,7 +775,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
         <NoteRow v-else :message="item.message" :undone="item.undone" :flash="flash === item.message.id" />
       </template>
       <template #foot>
-        <PendingMessage v-if="thread.pending.value" :parts="thread.pending.value.parts" :command-name="commandName" :queued="connection.state.value === 'offline'" />
+        <PendingMessage v-if="thread.pending.value" :parts="thread.pending.value.parts" :command-name="commandName" :queued="connection.down.value" />
         <PendingAnswer v-if="liveTurn !== undefined && !hasAnswer && liveLine" :author-name="agent" :line="liveLine" @tree="liveTurn && emit('tree', liveTurn)" />
         <TurnNotice
           v-if="(thread.failures.value > 0 || lastVerbs.includes('continue')) && !thread.running.value" :reason="failedReason" :failures="thread.failures.value"

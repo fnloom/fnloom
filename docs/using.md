@@ -82,6 +82,18 @@ again as it was. In the run tree each step is one model call: "attempts: 3 (2 fa
 stopped it (the person, a newer message, a limit), the provider's own words, and what every try was billed together.
 The tree's summary counts the retries.
 
+The line under a working answer says what its calls are doing now. A call that failed and was tried again (the agent
+fixed its args, or ran it once more) leaves the line as soon as the next try starts; its row in the chat keeps the
+failure. A call that failed for good shows on the line for a moment, then only on its row.
+
+**Coming back to a chat** shows it as the hub has it now. Opening a chat (from the Inbox, a notification or the list)
+and returning to the page after it was hidden for a moment (a locked phone, another tab or app) read the chat again
+and listen for its updates again, so a call approved in the Inbox, or an answer that finished while you were away, is
+never shown still waiting. When the hub can't be reached, a small chip floats over the page after a few seconds
+("Offline. Reconnecting…", or "Connection unstable" when it keeps dropping) and "Back online" shows briefly once it is
+back; tap it or its X to close it. A drop of a moment, or one while the page was hidden, shows nothing. **Settings ›
+Appearance › Show connection status** chooses Always, Only when offline for a while (the default), or Never, per device.
+
 ### Dictate
 
 Tap the **mic** in the message box and speak; tap the tick to stop (or the cross to throw it away). What you said goes

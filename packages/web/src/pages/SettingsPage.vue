@@ -29,12 +29,13 @@ import InstallCard from '../components/InstallCard.vue';
 import PhoneCard from '../components/PhoneCard.vue';
 import CompactionSettingsForm from '../chat/components/CompactionSettingsForm.vue';
 import type { CompactionSettings } from '@fnloom/core';
-import { UiAvatar, UiBadge, UiBanner, UiButton, UiCard, UiSwitch, UiTabs, relativeTime, type TabItem } from '../ui/index.ts';
+import { UiAvatar, UiBadge, UiBanner, UiButton, UiCard, UiSelect, UiSwitch, UiTabs, relativeTime, type TabItem } from '../ui/index.ts';
+import { CONNECTION_SHOW_CHOICES, type ConnectionShow } from '../state/connection.ts';
 import { useNow } from '../ui/now.ts';
 import SpendingVisibilityCard from '../components/spending/SpendingVisibilityCard.vue';
 import MySpendingCard from '../components/spending/MySpendingCard.vue';
 
-const { theme, layout, session, push, toasts, identity, account, outsideImages, install, https, chat } = useStores();
+const { theme, layout, session, push, toasts, identity, account, outsideImages, install, https, chat, connection } = useStores();
 const compaction = chat.compactionSettings;
 const signOut = useSignOut();
 const section = useParamChoice('section', SettingsSection, 'appearance');
@@ -106,6 +107,7 @@ const PUSH_TEXT = {
 } as const satisfies Record<PushState, string>;
 
 const collapsed = computed({ get: () => layout.collapsed, set: (value: boolean) => { layout.collapsed = value; } });
+const connectionShow = computed({ get: () => connection.show.value, set: (value: ConnectionShow) => { connection.show.value = value; } });
 const groupRuns = computed({ get: () => layout.groupRuns, set: (value: boolean) => { layout.groupRuns = value; } });
 const user = session.user;
 const pushOn = computed({
@@ -172,6 +174,9 @@ async function rename(name: string | null): Promise<void> {
           </UiCard>
           <UiCard title="Layout">
             <UiSwitch v-model="collapsed" label="Compact sidebar" description="Show only icons in the sidebar on wide screens." />
+          </UiCard>
+          <UiCard title="Connection" subtitle="When a banner says the hub can't be reached on this device. A drop while this page is hidden never shows.">
+            <UiSelect v-model="connectionShow" :options="CONNECTION_SHOW_CHOICES" label="Show connection status" data-testid="connection-show" />
           </UiCard>
           <UiCard title="Chat">
             <UiSwitch

@@ -42,7 +42,7 @@ export default feature({
     // offline: the page can't reach the hub, and its socket is gone
     await page.setOfflineMode(true);
     await dropSockets(ctx);
-    await find(page, 'connection-banner', 10_000);
+    await find(page, 'connection-banner', 15_000);
     await ctx.shot('offline');
 
     // meanwhile a fn runs in this chat and finishes

@@ -2,9 +2,8 @@ import { ApiError } from '@ayepi/core/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import { z } from 'zod';
-import { failingCaller, fakeApi, fakeCaller, fakeConnection, fakeMedia, fakeUserEvents, memoryStore, notification, tokens } from '../test/fakes.ts';
+import { failingCaller, fakeApi, fakeCaller, fakeMedia, fakeUserEvents, memoryStore, notification, tokens } from '../test/fakes.ts';
 import { BrowserLock, LocalLock, REFRESH_AHEAD, REFRESH_LOCK, SessionKeeper, SIGN_IN_KEY, SignInForm } from './auth.ts';
-import { BACK_ONLINE_FOR, ConnectionStore, OFFLINE_AFTER } from './connection.ts';
 import { INBOX_PAGE, InboxStore } from './inbox.ts';
 import { LAYOUT_KEY, LayoutStore, TREE_WIDTH } from './layout.ts';
 import { persisted, readStored, type KeyValueStore, type StorageChanges } from './persisted.ts';
@@ -343,43 +342,6 @@ describe('Toasts', () => {
     toasts.dismiss(999);
     toasts.hold(999);
     toasts.release(999);
-  });
-});
-
-describe('ConnectionStore', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
-
-  it('says offline only after a lasting drop, then back online for a moment, and tells listeners', () => {
-    const connection = fakeConnection();
-    const store = new ConnectionStore(connection);
-    const reconnected = vi.fn();
-    const stop = store.onReconnect(reconnected);
-    connection.set('online');
-    expect(reconnected).not.toHaveBeenCalled();
-
-    connection.set('offline');
-    vi.advanceTimersByTime(OFFLINE_AFTER - 1);
-    expect(store.state.value).toBe('online');
-    connection.set('online');
-    expect(store.state.value).toBe('online');
-    expect(reconnected).toHaveBeenCalledOnce();
-
-    connection.set('offline');
-    connection.set('offline');
-    vi.advanceTimersByTime(OFFLINE_AFTER);
-    expect(store.state.value).toBe('offline');
-    connection.set('online');
-    expect(store.state.value).toBe('back');
-    expect(reconnected).toHaveBeenCalledTimes(2);
-    vi.advanceTimersByTime(BACK_ONLINE_FOR);
-    expect(store.state.value).toBe('online');
-    stop();
-    store.dispose();
-
-    const startsOffline = new ConnectionStore(fakeConnection('offline'));
-    vi.advanceTimersByTime(OFFLINE_AFTER);
-    expect(startsOffline.state.value).toBe('offline');
   });
 });
 

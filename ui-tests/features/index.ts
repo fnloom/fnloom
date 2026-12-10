@@ -67,6 +67,7 @@ import responsive from './responsive.ts';
 import runCards from './run-cards.ts';
 import runDrawer from './run-drawer.ts';
 import reconnect from './reconnect.ts';
+import connection from './connection.ts';
 import scrolling from './scrolling.ts';
 import sessionSettings from './session-settings.ts';
 import security from './security.ts';
@@ -90,7 +91,7 @@ import viewers from './viewers.ts';
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, messageDetails, reasoning, timestamps,
   runCards, runDrawer, fnDisplay, turnTree, costAndRetries, renderers, composer, mentions, commands, suggestions, people, budget, sessionSettings, modelPicker, shortcuts, accessibility,
-  inbox, settings, invoke, drawerLive, liveRuns, turnControls, chatManage, attachments, uploads, undo, reconnect, states,
+  inbox, settings, invoke, drawerLive, liveRuns, turnControls, chatManage, attachments, uploads, undo, reconnect, connection, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, qrPairing,
