@@ -72,7 +72,7 @@ function record(id: string, title: string, uri = FILE, version = 2): DataRecord 
 describe('the images client: its words', () => {
   it('says steps, costs, how marks reach a model, and links to the page', () => {
     expect(stepLabel('background')).toBe('Background removed');
-    expect([costLine(undefined), costLine(0), costLine(0.001), costLine(0.042)]).toEqual(['', 'free', 'under a cent', '$0.04']);
+    expect([costLine(undefined), costLine(0), costLine(0.001), costLine(0.042)]).toEqual(['', 'free', '$0.001', '$0.042']);
     expect(maskLabel('real')).toBe('keeps to the painted area');
     expect(libraryHref('rec_a')).toBe('/s/images/library/rec_a');
     expect(folderOf(FILE)).toBe('img_a');

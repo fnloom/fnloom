@@ -164,7 +164,7 @@ describe('models and spend', () => {
     expect(await refused(rig.grants.check(LINK, 'modelImage', { run: run.id, modality: 'image', prompt: 'a cat', drafts: 2 }))).toBe("it names no model, so it would use the image role, which it didn't declare");
     expect(await refused(rig.grants.check(LINK, 'modelEstimate', { modality: 'image', prompt: 'a cat', model: { model: 'openai/gpt-image-2' } }))).toBe("it didn't declare that it uses the model openai/gpt-image-2");
     await rig.store.table('runs').update(run.id, { totalCost: 0.6 });
-    expect(await refused(rig.grants.check(LINK, 'llm', { run: run.id, request: { messages: [] }, stream: false }))).toContain('its cap of $0.5000 per run');
+    expect(await refused(rig.grants.check(LINK, 'llm', { run: run.id, request: { messages: [] }, stream: false }))).toContain('its cap of $0.50 per run');
     // with a per-run cap, a model call must name one of its own runs
     expect(await refused(rig.grants.check(LINK, 'model', { modality: 'speech', text: 'hi' }))).toContain('must name one of its own runs');
     await rig.store.table('ledger').insert({ id: mintId('ledger'), at: rig.time.now, cost: 1.2, tokens: 10, actor: ActorId.parse('act_admin'), system: NOTES, fn: QualifiedName.parse('notes/read'), run: run.id });

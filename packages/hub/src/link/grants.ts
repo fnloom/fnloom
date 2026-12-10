@@ -17,6 +17,7 @@
 import { reject as refuse } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
+  formatCost,
   HUB_CAPABILITIES, LocalName, mintId, ModelChoice, OWN_TAG, qualify, QualifiedName, RunId, splitName,
   type hubLinkSpec, type FnMode, type FnRecord, type HubCapability, type LinkSession, type ModelRole, type RefusalRecord, type RefusalRule, type Run, type SystemGrants, type SystemName,
 } from '@fnloom/core';
@@ -321,14 +322,14 @@ export class SystemGrantGuard {
     }
     if (limits.perDay !== undefined) {
       const spent = await this.spentToday(link.system);
-      if (spent >= limits.perDay) { return { rule: 'budget', attempt: endpoint, run, detail: `it has spent $${spent.toFixed(4)} today, its cap of $${limits.perDay.toFixed(4)} per day` }; }
+      if (spent >= limits.perDay) { return { rule: 'budget', attempt: endpoint, run, detail: `it has spent ${formatCost(spent)} today, its cap of ${formatCost(limits.perDay)} per day` }; }
     }
     if (limits.perRun !== undefined) {
       // a per-run cap only holds when every model call names the run it is for
       const row = run === undefined ? undefined : await this.#ownRun(link, run);
-      if (row === undefined) { return { rule: 'budget', attempt: endpoint, run, detail: `it declares a cap of $${limits.perRun.toFixed(4)} per run, so each model call must name one of its own runs` }; }
+      if (row === undefined) { return { rule: 'budget', attempt: endpoint, run, detail: `it declares a cap of ${formatCost(limits.perRun)} per run, so each model call must name one of its own runs` }; }
       if (row.totalCost >= limits.perRun) {
-        return { rule: 'budget', attempt: endpoint, run, fn: row.fn, detail: `this run has spent $${row.totalCost.toFixed(4)}, its cap of $${limits.perRun.toFixed(4)} per run` };
+        return { rule: 'budget', attempt: endpoint, run, fn: row.fn, detail: `this run has spent ${formatCost(row.totalCost)}, its cap of ${formatCost(limits.perRun)} per run` };
       }
     }
     return undefined;

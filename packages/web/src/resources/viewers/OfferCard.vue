@@ -3,7 +3,7 @@
  * A form that doesn't exist yet but could be made (a description, the text in an image, a transcript, a converted
  * table): what it is, the model that would make it and its estimated cost, and the button that makes it now.
  */
-import type { FormOffer } from '@fnloom/core';
+import { formatCost, type FormOffer } from '@fnloom/core';
 import { computed } from 'vue';
 import { UiButton, UiEmpty } from '../../ui/index.ts';
 import { FORM_LABEL } from '../logic/formats.ts';
@@ -14,7 +14,7 @@ const emit = defineEmits<{ make: [] }>();
 const label = computed(() => FORM_LABEL[props.offer.kind]);
 const detail = computed(() => [
   props.offer.model === undefined ? '' : `with ${props.offer.model}`,
-  props.offer.estimate === undefined ? '' : `about $${props.offer.estimate.toFixed(props.offer.estimate < 0.01 ? 4 : 2)}`,
+  props.offer.estimate === undefined ? '' : `about ${formatCost(props.offer.estimate)}`,
 ].filter((s) => s !== '').join(', '));
 </script>
 

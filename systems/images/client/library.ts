@@ -5,7 +5,7 @@
  * picture's download link) and its writes (edit, revert, copy, share, remove, a saved markup layer) as the person's own
  * runs, so their approvals, cost and undo are the chat's. Every output read from the hub is parsed, never assumed.
  */
-import { QualifiedName, RecordId, ResourceUri, jsonOf, systemPagePath, type DataRecord, type Json, type Markup, type ReadFnArgs, type RecordGet, type RecordPage, type RecordQuery } from '@fnloom/core';
+import { formatCost, QualifiedName, RecordId, ResourceUri, jsonOf, systemPagePath, type DataRecord, type Json, type Markup, type ReadFnArgs, type RecordGet, type RecordPage, type RecordQuery } from '@fnloom/core';
 import type { PageHost, RunOutcome } from '@fnloom/sdk';
 import { z } from 'zod';
 import { LIBRARY_PAGE, ORIGINS, STEP_KINDS, type ImageOrigin, type StepKind } from '../shared/index.ts';
@@ -50,12 +50,11 @@ export function originLabel(origin: ImageOrigin): string {
   return ORIGIN_WORDS[origin];
 }
 
-/** A cost in dollars: "$0.04", "under a cent", "" when there is none. */
+/** A cost in dollars, as everywhere (`formatCost`): "$0.042", "<$0.0001", "free" for nothing, "" when there is none. */
 export function costLine(cost: number | undefined): string {
   if (cost === undefined) { return ''; }
   if (cost === 0) { return 'free'; }
-  if (cost < 0.005) { return 'under a cent'; }
-  return `$${cost.toFixed(2)}`;
+  return formatCost(cost);
 }
 
 /** How an edit's painted area reaches a model, in words for the picker. */

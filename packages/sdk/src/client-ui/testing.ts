@@ -7,7 +7,7 @@
  * what it said. Mount a page with `global: { provide: made.provide }`.
  */
 import { client } from '@ayepi/core/client';
-import { ActorId, hubWebSpec, type HubWebSpec, type UserView } from '@fnloom/core';
+import { ActorId, formatCost, hubWebSpec, type HubWebSpec, type UserView } from '@fnloom/core';
 import { h, reactive, type FunctionalComponent } from 'vue';
 import { APP_PARTS, type AppPartComponents, type AppParts, type AppPlace } from '../app-parts.ts';
 import { PAGE_HOST, type HubClient, type LoadStateProps, type PageHost, type PageLocation, type SharedComponents } from '../client.ts';
@@ -134,7 +134,7 @@ export function fakeHost(options: { readonly hub: HubClient; readonly system: st
     runs: () => { throw new Error('the fake host runs nothing'); },
     inbox: { byRun: () => undefined, load: () => Promise.resolve(), decide: () => Promise.resolve(true), problem: '' },
     notify: { ok: (title, detail) => { notes.push({ tone: 'ok', title, detail }); }, error: (title, detail) => { notes.push({ tone: 'error', title, detail }); } },
-    format: { cost: (usd) => `$${usd.toFixed(2)}`, relativeTime: () => 'just now', fullTime: () => 'today' },
+    format: { cost: formatCost, relativeTime: () => 'just now', fullTime: () => 'today' },
     live: () => undefined,
   };
   const parts: AppParts = {

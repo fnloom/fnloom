@@ -4,7 +4,7 @@
  * quota: it allows the call while the turn has budget left and refuses it once that is used up. Decisions are recorded
  * as the hub's own actor.
  */
-import { JudgeRequest, Verdict, type ActorId, type Approval, type QualifiedName, type Run } from '@fnloom/core';
+import { formatCost, JudgeRequest, Verdict, type ActorId, type Approval, type QualifiedName, type Run } from '@fnloom/core';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import type { Ledger, RunService } from './index.ts';
 import { rows } from '../store/rows.ts';
@@ -54,7 +54,7 @@ export class RunDeciders implements ApprovalDeciders {
     if (turn === undefined) return { approve: false, reason: `the turn of ${approval.fn} is gone` };
     const left = await this.#deps.ledger.remaining(turn.limits, { turn: turn.id, actor: run.actor });
     return left.cost > 0
-      ? { approve: true, reason: `within ${left.limitedBy} ($${left.cost.toFixed(2)} left)` }
+      ? { approve: true, reason: `within ${left.limitedBy} (${formatCost(left.cost)} left)` }
       : { approve: false, reason: `${left.limitedBy} is used up` };
   }
 }

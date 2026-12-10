@@ -14,6 +14,7 @@
  * no run. On an `ask` its features fall back while the admins are asked (once per budget per window).
  */
 import {
+  formatCost,
   BudgetId, mintId, type ActorId, type AttributionShare, type BudgetRule, type LedgerEntry, type LimitScope, type ReservationId, type ResolvedLimits, type Turn, type TurnId, type Usd,
 } from '@fnloom/core';
 import type { SiteAttribution } from '../models/index.ts';
@@ -76,7 +77,7 @@ export function overLimit(rule: Pick<BudgetRule, 'maxCost' | 'maxTokens' | 'maxC
 /** A budget's limit in words, for its refusal ("$2.00", "50,000 tokens", "100 calls"). */
 function limitText(rule: Pick<BudgetRule, 'maxCost' | 'maxTokens' | 'maxCalls'>, over: 'cost' | 'tokens' | 'calls'): string {
   switch (over) {
-    case 'cost': return `$${rule.maxCost.toFixed(2)}`;
+    case 'cost': return formatCost(rule.maxCost);
     case 'tokens': return `${(rule.maxTokens ?? 0).toLocaleString('en-US')} tokens`;
     case 'calls': return `${(rule.maxCalls ?? 0).toLocaleString('en-US')} calls`;
   }
