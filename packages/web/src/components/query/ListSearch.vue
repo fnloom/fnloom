@@ -192,10 +192,10 @@ defineExpose({ focus: () => { if (props.compact) { void openBox(); } else { box.
 .bar { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .lead { position: relative; display: flex; align-items: center; gap: var(--space-1); flex: 1 1 auto; min-width: 0; }
 .before { display: flex; flex: none; }
-.compact .before :deep(.ui-button) { width: 34px; padding: 0; }
+.compact .before :deep(.ui-button) { height: var(--control); padding: 0 var(--space-3); }
 .caption { flex: 1 1 auto; min-width: 0; padding: 0 var(--space-1); overflow: hidden; color: var(--text-faint); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .tool {
-  display: grid; place-items: center; flex: none; width: 34px; height: var(--control); padding: 0; border: 1px solid var(--border); border-radius: var(--radius);
+  display: grid; place-items: center; flex: none; width: var(--control); height: var(--control); padding: 0; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--surface); color: var(--text-dim);
 }
 .tool:hover { border-color: var(--text-faint); color: var(--text); }
@@ -207,7 +207,7 @@ defineExpose({ focus: () => { if (props.compact) { void openBox(); } else { box.
 .overlay .close { border-color: transparent; background: transparent; }
 @keyframes search-open { from { opacity: 0; clip-path: inset(0 0 0 60%); } to { opacity: 1; clip-path: inset(0); } }
 .compact > .bar > .side { flex: none; gap: var(--space-1); margin-left: 0; }
-.compact .side :deep(.ui-sort.compact), .compact .side :deep(.ui-icon-button) { width: 34px; padding: 0; }
+.compact .side :deep(.ui-sort.compact), .compact .side :deep(.ui-icon-button) { width: var(--control); height: var(--control); padding: 0; }
 .compact .overlay :deep(.text), .compact .overlay :deep(.text.typing) { min-width: 3rem; text-overflow: ellipsis; }
 .matches { flex-basis: 100%; margin: 0; color: var(--text-dim); font-size: var(--text-xs); }
 .partial { display: flex; flex-basis: 100%; align-items: center; gap: var(--space-1); margin: 0; color: var(--text-dim); font-size: var(--text-xs); }

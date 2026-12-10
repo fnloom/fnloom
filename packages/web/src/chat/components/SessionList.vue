@@ -201,7 +201,7 @@ defineExpose({ focusSearch: () => { searchBox.value?.focus(); } });
         :count="loaded ? items.length : undefined" :more="hasMore" :partial="partial" @extra="onExtra"
       >
         <template #before>
-          <UiButton variant="primary" icon="message-plus" class="new" :loading="creating" aria-label="New chat" title="New chat" data-testid="new-chat" @click="emit('create')" />
+          <UiButton variant="primary" icon-right="message-plus" class="new" :loading="creating" title="New chat" data-testid="new-chat" @click="emit('create')">Add</UiButton>
         </template>
         <UiIconButton v-if="hideable" icon="sidebar" label="Hide the chat list" data-testid="hide-list" @click="emit('hide')" />
       </ListSearch>
