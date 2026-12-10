@@ -24,6 +24,21 @@ export function shareWords(cost: RunToolCost): string {
   return `${carried}: ${formatCost(cost.cost)} (in ${formatTokens(Math.round(input))}${cost.cachedTokens > 0 ? `, ${formatTokens(Math.round(cost.cachedTokens))} cached` : ''}, out ${formatTokens(Math.round(cost.outputTokens))} tokens, ${how})`;
 }
 
+/** A fn run's own cost as facts for its details: what it cost, its tokens in and out, and per later call. */
+export function runCostFacts(cost: RunToolCost): { readonly label: string; readonly value: string }[] {
+  const mark = cost.method === 'estimated' ? '~' : '';
+  const input = Math.round(cost.inputTokens + cost.cachedTokens);
+  const facts = [
+    { label: 'Cost as a tool', value: `${mark}${formatCost(cost.cost)} (${cost.method === 'estimated' ? 'estimated' : 'scaled to actual'})` },
+    { label: 'Input tokens', value: `${formatTokens(input)}${cost.cachedTokens > 0 ? ` (${formatTokens(Math.round(cost.cachedTokens))} cached)` : ''}: its result, as the model read it` },
+    { label: 'Output tokens', value: `${formatTokens(Math.round(cost.outputTokens))}: its args, as the model wrote them` },
+  ];
+  if (cost.calls > 0) {
+    facts.push({ label: 'Result carried', value: `${String(cost.calls)} later model call${cost.calls === 1 ? '' : 's'}, ${formatTokens(Math.round(cost.resultTokens))} tokens each · ${mark}${formatCost(cost.cost / cost.calls)} a call` });
+  }
+  return facts;
+}
+
 /**
  * A run's cost line: its own model calls with its callees' (`totalCost`) plus its share as a tool (`toolCost`), "~"
  * when that share is estimated; `of` (the turn's or chat's whole cost) adds its share of it to the tooltip. Undefined

@@ -13,6 +13,7 @@ import {
   applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
 } from './runs.ts';
 import { abilities, contextText, findModels, isFree, priceText, type ModelQuery } from './models.ts';
+import { runCostFacts, runCostLine } from './costs.ts';
 import { agentOptions, budgetMeter, costBreakdown, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
 import { choosableRuns, controlPlan, toggleRun, turnVerbs } from './controls.ts';
 import {
@@ -153,6 +154,22 @@ describe('runs', () => {
     const many = ['a', 'b', 'c', 'd', 'e'].map((name) => run({ id: `run_${name}`, fn: `fs/${name}`, status: 'running' }));
     expect(statusLine(many, T0).more).toBe(2);
     expect(phaseOf({ status: 'running', attempt: 2 })).toBe('retry');
+  });
+
+  it('gives a tool row its own scaled cost for a large result, never $0, with its tokens and cost per later call', () => {
+    const toolCost = { cost: 0.0045, inputTokens: 9_800, cachedTokens: 200, outputTokens: 18, calls: 2, resultTokens: 5_000, method: 'scaled' as const };
+    const line = runCostLine({ cost: 0, totalCost: 0, toolCost }, 0.009);
+    expect(line).toMatchObject({ text: '$0.0045', estimated: false, usd: 0.0045 });
+    expect(line?.title).toContain('its args and its result in 2 later model calls: $0.0045 (in 10k, 200 cached, out 18 tokens, scaled to actual)');
+    expect(line?.title).toContain('50% of the whole');
+    expect(runCostLine({ cost: 0, totalCost: 0 })).toBeUndefined();
+    expect(runCostLine({ cost: 0, totalCost: 0, toolCost: { ...toolCost, cost: 0.00002, method: 'estimated' } })?.text).toBe('~<$0.0001');
+    // a subagent: its own model calls and its share as a tool, together
+    expect(runCostLine({ cost: 0, totalCost: 0.3, toolCost })?.text).toBe('$0.3045');
+    expect(runCostFacts(toolCost).map((fact) => `${fact.label}: ${fact.value}`)).toEqual([
+      'Cost as a tool: $0.0045 (scaled to actual)', 'Input tokens: 10k (200 cached): its result, as the model read it', 'Output tokens: 18: its args, as the model wrote them',
+      'Result carried: 2 later model calls, 5.0k tokens each · $0.0023 a call',
+    ]);
   });
 
   it('breaks a chat’s cost down two ways, each adding up to its total, turns apart as part of it', () => {
