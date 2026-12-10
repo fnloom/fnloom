@@ -15,7 +15,7 @@
  */
 import {
   formatCost,
-  BudgetId, mintId, type ActorId, type AttributionShare, type BudgetRule, type LedgerEntry, type LimitScope, type ReservationId, type ResolvedLimits, type Turn, type TurnId, type Usd,
+  BudgetId, mintId, type ActorId, type AttributionShare, type BudgetRule, type LedgerEntry, type LimitScope, type ReservationId, type ResolvedLimits, type TurnId, type Usd,
 } from '@fnloom/core';
 import type { SiteAttribution } from '../models/index.ts';
 import { contextReach, coversContext, groupReader, type ContextReach } from '../context-costs/scope.ts';
