@@ -126,6 +126,10 @@ export class ConnectionStore {
     if (this.state.value === 'back') { this.#settle(); }
   }
 
+  /**
+   * Stop watching and drop the timer. The app's store lives as long as the window (`createStores` makes it once and
+   * nothing tears the stores down), so only tests and short-lived stores call this.
+   */
   dispose(): void {
     for (const stop of this.#stops.splice(0)) { stop(); }
     clearTimeout(this.#timer);
