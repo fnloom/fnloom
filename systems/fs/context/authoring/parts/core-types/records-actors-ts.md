@@ -123,6 +123,20 @@ type Approval = {
         why: string;
         certain: boolean;
       }[];
+    } | {
+      type: "chats";
+      chats: {
+        key: string;
+        name: string;
+        kind?: "chat" | "subagent" | "llm_fn" | "agent_run" | undefined;
+        status?: "running" | "waiting" | "paused" | "done" | "stopped" | "idle" | undefined;
+        archived?: true | undefined;
+        updated?: string | undefined;
+        updatedAt?: number | undefined;
+        delivery?: "joined" | "started" | "resumed" | undefined;
+        cantSend?: string | undefined;
+        unticked?: string | undefined;
+      }[];
     })[];
     irreversible: boolean;
     subject?: {
@@ -226,6 +240,7 @@ type Approval = {
     type: TypeDef$1<any>;
     into: string;
     label?: string | undefined;
+    remember?: boolean | undefined;
   } | undefined;
   variant?: {
     turn: string;

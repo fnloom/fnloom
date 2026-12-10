@@ -16,13 +16,15 @@ import InstallSubjectView from './InstallSubjectView.vue';
 import PreviewParts from './PreviewParts.vue';
 import ReviewSummaryStrip from './ReviewSummaryStrip.vue';
 
-const props = defineProps<{ preview: ApprovalPreview }>();
+const props = withDefaults(defineProps<{ preview: ApprovalPreview; omitChats?: boolean }>(), { omitChats: false });
 
 const isCode = (part: PreviewPart): boolean => part.type === 'code';
 /** With a subject, the code parts (the scan's lines) come after it; without one, every part keeps its place. */
-const before = computed(() => (props.preview.subject === undefined ? props.preview.parts : props.preview.parts.filter((part) => !isCode(part))));
+/** The chats part is left out where the card shows it as its pick list (`omitChats`). */
+const parts = computed(() => (props.omitChats ? props.preview.parts.filter((part) => part.type !== 'chats') : props.preview.parts));
+const before = computed(() => (props.preview.subject === undefined ? parts.value : parts.value.filter((part) => !isCode(part))));
 const tests = computed(() => props.preview.checks?.tests);
-const after = computed(() => (props.preview.subject === undefined ? [] : props.preview.parts.filter(isCode)));
+const after = computed(() => (props.preview.subject === undefined ? [] : parts.value.filter(isCode)));
 </script>
 
 <template>

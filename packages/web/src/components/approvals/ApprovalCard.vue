@@ -22,6 +22,7 @@ import ApprovalAnswer from './ApprovalAnswer.vue';
 import ApprovalAsk from './ApprovalAsk.vue';
 import ApprovalPreview from './ApprovalPreview.vue';
 import ApprovalWait from './ApprovalWait.vue';
+import ChatTargets from './ChatTargets.vue';
 
 const props = withDefaults(defineProps<{
   fn: QualifiedName;
@@ -54,8 +55,16 @@ const remember = ref<Remember>('once');
 const answer = shallowRef<Json | undefined>(undefined);
 /** An optional form (an "always allow" tick) may be left as it is; Approve waits for any other form to fit. */
 const optional = computed(() => props.ask?.type.name === 'optional');
+/**
+ * A message to other chats (`hub/chat_send`): its chats with a tick each, in place of the form, whose ticked keys are
+ * the answer (the form fills `to`).
+ */
+const chatPick = computed(() => {
+  const part = props.preview?.parts.find((one) => one.type === 'chats');
+  return part?.type === 'chats' && props.ask?.into === 'to' ? part.chats : undefined;
+});
 const blocked = computed(() => props.ask !== undefined && !optional.value && answer.value === undefined);
-const approveLabel = computed(() => (props.ask === undefined || optional.value ? 'Approve' : 'Answer'));
+const approveLabel = computed(() => (props.ask === undefined || optional.value ? 'Approve' : chatPick.value !== undefined ? 'Send' : 'Answer'));
 /** A question is skipped, not denied. */
 const denyLabel = computed(() => (approveLabel.value === 'Answer' ? 'Skip' : 'Deny'));
 const title = computed(() => props.preview?.title ?? `Allow ${fnLabel(props.fn)}?`);
@@ -64,8 +73,8 @@ const subtitle = computed(() => props.description);
 const irreversible = computed(() => props.preview?.irreversible === true);
 /** A call that touches sensitive files is asked about every time: its answer is never remembered. */
 const canRemember = computed(() => props.rememberable && props.preview?.parts.some((part) => part.type === 'flags') !== true);
-/** The args show unless the preview already shows what runs (its code); with no preview they are all there is. */
-const showArgs = computed(() => props.args !== undefined && props.preview?.parts.some((part) => part.type === 'code') !== true);
+/** The args show unless the preview already shows what runs (its code, or the chats and the message); with no preview they are all there is. */
+const showArgs = computed(() => props.args !== undefined && props.preview?.parts.some((part) => part.type === 'code' || part.type === 'chats') !== true);
 
 watch(() => props.ident, () => { remember.value = 'once'; });
 
@@ -117,9 +126,10 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
     <div ref="scroller" class="scroll" :data-more="more || undefined" data-testid="approval-scroll" @scroll.passive="measure">
       <div class="body" data-testid="approval-body">
         <ArgList v-if="showArgs" :args="args" :max="4000" data-testid="approval-args" />
-        <ApprovalPreview v-if="preview" :preview="preview" />
+        <ChatTargets v-if="chatPick" :chats="chatPick" pickable :ident="ident" @change="answer = $event" />
+        <ApprovalPreview v-if="preview" :preview="preview" :omit-chats="chatPick !== undefined" />
       </div>
-      <ApprovalAsk v-if="ask" :type="ask.type" :label="ask.label" :ident="ident" @change="answer = $event" />
+      <ApprovalAsk v-if="ask && !chatPick" :type="ask.type" :label="ask.label" :ident="ident" @change="answer = $event" />
       <slot name="after" />
     </div>
     <footer class="foot">

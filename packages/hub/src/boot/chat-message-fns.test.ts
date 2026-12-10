@@ -3,20 +3,22 @@
  * (an in-memory database) and a scripted model: the list pages the chats a person can see with their status (waiting
  * on the person, a stopped subagent), never another person's private chat; a message goes into an idle chat as a new
  * turn, joins a working chat's turn (read at its next step), carries a stopped subagent on; the receiving model reads
- * it in `<received_message>`; a Read-only chat can't send; and sending asks no one.
+ * it in `<received_message>`; a Read-only chat can't send; sending always asks with each chat on the card (in Auto and
+ * Full access too), and only the ticked chats get it, unless the person said "Always" for it (an admin's deny still
+ * wins); archived chats are listed, marked and filtered; `updated` is the last activity from now, in words.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Chunk } from '@aeye/core';
 import {
-  ActorId, CHAT_SEND_FN, ChatMessage, limitHit, Run as RunRecord, MessageId, RunId, type FnRecord, type Session, ChatsListPage, ChatSendResult, mintId, PolicyId, QualifiedName, RECEIVED_MESSAGE_NOTE, receivedMessageXml, SubagentResult, SUBAGENT_KEY, type Run, SessionId, TurnId,
+  ActorId, agoWords, type Approval, CHAT_SEND_FN, CHATS_LIST_FN, type ChatSendTarget, ChatMessage, limitHit, Run as RunRecord, MessageId, RunId, type FnRecord, type Session, ChatsListPage, ChatSendResult, mintId, PolicyId, QualifiedName, RECEIVED_MESSAGE_NOTE, receivedMessageXml, SubagentResult, SUBAGENT_KEY, type Run, SessionId, TurnId,
 } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
 import { memoryLog } from '../testing.ts';
 import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL, calls, says } from '../execution/testing.ts';
-import { chainLength, listChats, NOT_A_CHAT, sendToChat } from '../chat/chat-messages.ts';
+import { chainLength, checkTarget, listChats, NOT_A_CHAT, sendTargets, sendToChat, sendToChats } from '../chat/chat-messages.ts';
 import type { Chunk as HeldChunk } from '@aeye/core';
 import { SessionModeGate } from '../fns/gate.ts';
 import { fallback } from '../execution/policies.ts';
@@ -80,6 +82,32 @@ async function runsOf(turn: TurnId, fn: QualifiedName): Promise<Run[]> {
   return (await running.services.store.table('runs').find({ where: { turn, fn }, order: [['createdAt', 'asc']], limit: 10 })).items;
 }
 
+/** Wait until a turn has settled. */
+async function settled(turn: TurnId): Promise<void> {
+  await until('the turn to settle', async () => (await running.services.store.table('turns').get(turn))?.status !== 'running');
+}
+
+/** Send a message whose agent calls hub/chat_send; resolves with its turn once the card for it waits on the person. */
+async function askedToSend(session: SessionId, text: string): Promise<{ turn: TurnId; approval: Approval }> {
+  const { chat, store } = running.services;
+  const sent = await chat.turns.send({ session, author: ADA, parts: [{ type: 'text', text }], client: CLIENT });
+  let approval: Approval | undefined;
+  await until('the chat_send card', async () => {
+    const run = (await runsOf(sent.turn, CHAT_SEND_FN))[0];
+    approval = run === undefined ? undefined : (await store.table('approvals').find({ where: { run: run.id, status: 'pending' }, limit: 1 })).items[0];
+    return approval !== undefined;
+  });
+  if (approval === undefined) throw new Error('no card');
+  return { turn: sent.turn, approval };
+}
+
+/** A chat's session record. */
+async function sessionOf(id: SessionId): Promise<Session> {
+  const session = await running.services.store.table('sessions').get(id);
+  if (session === undefined) throw new Error(`no session ${id}`);
+  return session;
+}
+
 /** A done run's result. */
 function resultOf(run: Run | undefined): unknown {
   return run?.outcome?.status === 'done' ? run.outcome.result : undefined;
@@ -130,7 +158,7 @@ describe('hub/chats_list', () => {
       expect(keys).not.toContain(bos);
       expect(keys).not.toContain(idle);
       // newest activity first
-      const times = all.chats.map((one) => one.lastActivity);
+      const times = all.chats.map((one) => one.updatedAt);
       expect([...times].sort((a, b) => b - a)).toEqual(times);
       const byKey = new Map(all.chats.map((one) => [one.key, one]));
       expect(byKey.get(waiting)).toMatchObject({ name: 'Waiting one', kind: 'chat', status: 'waiting', waiting: { on: 'approval', fn: 'hub/run_status' }, canSend: true });
@@ -176,26 +204,28 @@ describe('hub/chats_list', () => {
 });
 
 describe('hub/chat_send', () => {
-  it('starts a new turn in an idle chat, with no approval, and its model reads it in <received_message>', async () => {
-    const { store } = running.services;
+  it('starts a new turn in an idle chat once the person approves the card, and its model reads it in <received_message>', async () => {
+    const { store, execution } = running.services;
     provider.script(says('Noted.'));
     const target = await newChat('Launch checklist');
     const before = await say(target, 'Keep the launch checklist.');
     const from = provider.requests.length;
     const sender = await newChat('Planning');
     // the sending agent finds the key as a model would, from the list
-    const send = async (): Promise<Chunk[]> => calls([['hub__chat_send', { to: target, text: 'The launch moved to 12 March.' }]]);
+    const send = async (): Promise<Chunk[]> => calls([['hub__chat_send', { to: [target], text: 'The launch moved to 12 March.' }]]);
     provider.script(send, says('Done.'), says('Done.'));
-    const turn = await say(sender, 'Tell my checklist chat the launch moved.');
+    const { turn, approval } = await askedToSend(sender, 'Tell my checklist chat the launch moved.');
+    expect(approval.preview?.parts.find((part) => part.type === 'chats')).toMatchObject({ chats: [{ key: target, name: 'Launch checklist', kind: 'chat', status: 'idle', delivery: 'started' }] });
+    await execution.policies.answer(approval.id, { by: ADA, approve: true, remember: 'once', answer: [target] });
+    await settled(turn);
     const run = (await runsOf(turn, CHAT_SEND_FN))[0];
     expect(run?.status).toBe('done');
-    // nobody was asked
-    expect((await store.table('approvals').find({ where: { run: run?.id ?? 'none' }, limit: 1 })).items).toHaveLength(0);
     const result = ChatSendResult.parse(resultOf(run));
-    expect(result).toMatchObject({ key: target, name: 'Launch checklist', delivered: 'started' });
+    expect(result.chats).toMatchObject([{ key: target, name: 'Launch checklist', outcome: 'sent', delivered: 'started' }]);
+    const sent = result.chats[0];
     // a new turn in the target chat, its message marked as received from the sending chat
     await until('the new turn', async () => (await store.table('turns').find({ where: { session: target }, limit: 5 })).items.length === 2);
-    const message = await store.table('messages').get(result.message ?? 'none');
+    const message = await store.table('messages').get(sent?.message ?? 'none');
     expect(message).toMatchObject({ session: target, role: 'user', received: { key: sender, name: 'Planning', kind: 'chat', run: run?.id } });
     expect(message?.turn).not.toBe(before);
     await until('the target turn to settle', async () => (await store.table('turns').get(message?.turn ?? 'none'))?.status === 'done');
@@ -220,11 +250,15 @@ describe('hub/chat_send', () => {
       const sent = await chat.turns.send({ session: target, author: ADA, parts: [{ type: 'text', text: 'Check run_j.' }], client: CLIENT });
       await until('the approval', async () => (await store.table('approvals').find({ where: { status: 'pending', fn: QualifiedName.parse('hub/run_status') }, limit: 1 })).items.length > 0);
       const sender = await newChat('Helper chat');
-      provider.script(calls([['hub__chat_send', { to: target, text: 'Also check run_k.' }]]), says('Sent.'));
-      const turn = await say(sender, 'Tell the busy chat to check run_k too.');
-      const result = ChatSendResult.parse(resultOf((await runsOf(turn, CHAT_SEND_FN))[0]));
-      expect(result.delivered).toBe('joined');
-      const message = await store.table('messages').get(result.message ?? 'none');
+      provider.script(calls([['hub__chat_send', { to: [target], text: 'Also check run_k.' }]]), says('Sent.'));
+      const asking = await askedToSend(sender, 'Tell the busy chat to check run_k too.');
+      // the card says it joins the turn the chat is running
+      expect(asking.approval.preview?.parts.find((part) => part.type === 'chats')).toMatchObject({ chats: [{ key: target, delivery: 'joined' }] });
+      await execution.policies.answer(asking.approval.id, { by: ADA, approve: true, remember: 'once', answer: [target] });
+      await settled(asking.turn);
+      const result = ChatSendResult.parse(resultOf((await runsOf(asking.turn, CHAT_SEND_FN))[0]));
+      expect(result.chats[0]?.delivered).toBe('joined');
+      const message = await store.table('messages').get(result.chats[0]?.message ?? 'none');
       expect(message).toMatchObject({ turn: sent.turn, joined: true, received: { key: sender, kind: 'chat' } });
       const from = provider.requests.length;
       provider.script(says('run_j and run_k do not exist.'));
@@ -255,7 +289,7 @@ describe('hub/chat_send', () => {
     const result = await sendToChat(
       { store, turns: chat.turns, clock, chainMax: 6 },
       { run: fake, person: ADA, chat: await store.table('sessions').get(sender), client: CLIENT },
-      { to: sub.session, text: 'Say what you found so far.' },
+      await sessionOf(sub.session), 'Say what you found so far.',
     );
     expect(result).toMatchObject({ key: sub.session, delivered: 'resumed' });
     // its new turn starts with the message, marked as received, and its model reads it so
@@ -276,7 +310,7 @@ describe('hub/chat_send', () => {
     const target = await newChat('Somewhere');
     const reader = await newChat('Read only chat');
     await store.table('sessions').update(reader, { fnMode: 'read' });
-    provider.script(calls([['hub__chat_send', { to: target, text: 'Hello there.' }]]), says('I can\'t send from here.'));
+    provider.script(calls([['hub__chat_send', { to: [target], text: 'Hello there.' }]]), says('I can\'t send from here.'));
     const turn = await say(reader, 'Tell the other chat hello.');
     // a Read-only chat isn't given it at all (a write), so the call goes nowhere
     const refused = (await runsOf(turn, CHAT_SEND_FN))[0];
@@ -285,17 +319,17 @@ describe('hub/chat_send', () => {
     expect((await store.table('messages').find({ where: { session: target }, limit: 5 })).items).toHaveLength(0);
     // into itself, and into a chat Bo shares with Ada to read: refused with why
     const self = await newChat('Me');
-    provider.script(calls([['hub__chat_send', { to: self, text: 'Echo.' }]]), says('That is this chat.'));
+    provider.script(calls([['hub__chat_send', { to: [self], text: 'Echo.' }]]), says('That is this chat.'));
     const selfTurn = await say(self, 'Send yourself a note.');
     expect(JSON.stringify((await runsOf(selfTurn, CHAT_SEND_FN))[0]?.outcome)).toContain('chat you are in');
     const bos = await newChat('Bo reads', BO);
     await chat.sessions.share(bos, ADA, 'view', BO);
-    provider.script(calls([['hub__chat_send', { to: bos, text: 'Hi Bo.' }]]), says('Can\'t.'));
+    provider.script(calls([['hub__chat_send', { to: [bos], text: 'Hi Bo.' }]]), says('Can\'t.'));
     const viewTurn = await say(await newChat('Ada again'), 'Tell Bo\'s chat hi.');
     expect(JSON.stringify((await runsOf(viewTurn, CHAT_SEND_FN))[0]?.outcome)).toContain('read only');
     // Bo's private chat is not there at all
     const hidden = await newChat('Bo hidden', BO);
-    provider.script(calls([['hub__chat_send', { to: hidden, text: 'Psst.' }]]), says('No such chat.'));
+    provider.script(calls([['hub__chat_send', { to: [hidden], text: 'Psst.' }]]), says('No such chat.'));
     const hiddenTurn = await say(await newChat('Ada once more'), 'Message that chat.');
     expect(JSON.stringify((await runsOf(hiddenTurn, CHAT_SEND_FN))[0]?.outcome)).toContain('no chat');
     expect((await store.table('messages').find({ where: { session: hidden }, limit: 5 })).items).toHaveLength(0);
@@ -303,15 +337,16 @@ describe('hub/chat_send', () => {
 });
 
 describe('sending and the chat\'s mode', () => {
-  it('is a write: refused in a Read-only chat, through in the others, auto mode included, and no card asks', async () => {
+  it('is a write that always asks: refused in a Read-only chat, a card in every other mode, Auto and Full access included, never the classifier\'s', async () => {
     const fn: FnRecord | undefined = await running.services.catalog.fn(CHAT_SEND_FN);
     if (fn === undefined) throw new Error('no hub/chat_send');
     expect(fn.decl.effects?.mode).toBe('write');
-    expect(fallback(fn)).toEqual({ effect: 'allow' });
+    expect(fn.decl.approval).toEqual({ preview: true, remember: true });
+    expect(fallback(fn)).toEqual({ effect: 'ask', approver: { by: 'turn-user' } });
     const classified: string[] = [];
     const gate = new SessionModeGate(
       () => ({ modes: (names) => Promise.resolve(new Map(names.map((name): [QualifiedName, 'write'] => [name, 'write']))), registry: () => Promise.resolve(new Map()) }),
-      () => ({ classify: (input) => { classified.push(input.fn.name); return Promise.resolve({ allow: false, reason: 'no' }); } }),
+      () => ({ classify: (input) => { classified.push(input.fn.name); return Promise.resolve({ allow: true, reason: 'fine' }); } }),
     );
     const session = (fnMode: Session['fnMode']): Session => ({
       id: SessionId.parse(mintId('session')), title: '', owner: ADA, agent: QualifiedName.parse('hub/chat'), participants: [], systems: 'all', tools: [], context: [], status: 'idle', transcript: [],
@@ -321,9 +356,224 @@ describe('sending and the chat\'s mode', () => {
     expect(await check('read')).toBe('refuse');
     expect(await check('none')).toBe('refuse');
     expect(await check('write')).toBe('pass');
+    // Auto and Full access pass it on to its card: never allowed by the mode
     expect(await check('auto')).toBe('pass');
+    expect(await check('full')).toBe('pass');
     expect(await check(undefined)).toBe('pass');
     expect(classified).toEqual([]);
+  });
+});
+
+/** Send to some chats from a chat in a mode; resolves with the card. */
+async function cardFor(mode: Session['fnMode'], targets: readonly SessionId[], title: string): Promise<{ sender: SessionId; turn: TurnId; approval: Approval }> {
+  const sender = await newChat(title);
+  if (mode !== undefined) await running.services.store.table('sessions').update(sender, { fnMode: mode });
+  provider.script(calls([['hub__chat_send', { to: [...targets], text: 'The board review moved to Friday.' }]]), says('Asked.'));
+  return { sender, ...await askedToSend(sender, 'Tell my chats the board review moved.') };
+}
+
+/** The chats a card lists. */
+function chatsOn(approval: Approval): ChatSendTarget[] {
+  const part = approval.preview?.parts.find((one) => one.type === 'chats');
+  return part?.type === 'chats' ? part.chats : [];
+}
+
+/** The messages a chat holds that were received from a sender. */
+async function receivedIn(session: SessionId, from: SessionId): Promise<number> {
+  return (await running.services.store.table('messages').find({ where: { session }, limit: 50 })).items.filter((one) => one.received?.key === from).length;
+}
+
+describe('a message to many chats', () => {
+  it('asks with each chat on the card even in Auto and Full access, and sends only to the ones the person ticks', async () => {
+    const { store, execution } = running.services;
+    provider.script(says('Ok.'), says('Ok.'));
+    const one = await newChat('Pick one');
+    const two = await newChat('Pick two');
+    await say(one, 'Hi.');
+    await say(two, 'Hi.');
+    for (const mode of ['auto', 'full'] as const) {
+      const { sender, turn, approval } = await cardFor(mode, [one, two], `Sender ${mode}`);
+      expect(chatsOn(approval).map((chat) => [chat.key, chat.cantSend === undefined])).toEqual([[one, true], [two, true]]);
+      expect(chatsOn(approval)[0]).toMatchObject({ name: 'Pick one', kind: 'chat', status: 'idle', delivery: 'started' });
+      expect(chatsOn(approval)[0]?.updated).toBe('just now');
+      expect(approval.ask).toMatchObject({ into: 'to', remember: true });
+      expect(approval.preview?.parts.some((part) => part.type === 'text' && part.text.includes(mode === 'full' ? 'even with Full access' : 'auto mode doesn\'t decide it'))).toBe(true);
+      // the person ticks only the second
+      provider.script(says('Noted.'));
+      await execution.policies.answer(approval.id, { by: ADA, approve: true, remember: 'once', answer: [two] });
+      await settled(turn);
+      const result = ChatSendResult.parse(resultOf((await runsOf(turn, CHAT_SEND_FN))[0]));
+      expect(result.chats.map((chat) => [chat.key, chat.outcome])).toEqual([[two, 'sent'], [one, 'skipped']]);
+      expect(await receivedIn(one, sender)).toBe(0);
+      await until('the message in the ticked chat', async () => await receivedIn(two, sender) === 1);
+      await until('its turn to settle', async () => (await store.table('turns').find({ where: { session: two, status: 'running' }, limit: 1 })).items.length === 0);
+    }
+  });
+
+  it('sends to none when the person denies the card', async () => {
+    const target = await newChat('Deny target');
+    const { sender, turn, approval } = await cardFor(undefined, [target], 'Deny sender');
+    await running.services.execution.policies.answer(approval.id, { by: ADA, approve: false, remember: 'once', reason: 'Not now.' });
+    await settled(turn);
+    expect((await runsOf(turn, CHAT_SEND_FN))[0]?.status).toBe('cancelled');
+    expect(await receivedIn(target, sender)).toBe(0);
+  });
+
+  it('lists an archived chat as archived on the card, and refuses it when no card asked', async () => {
+    const { store, chat, clock } = running.services;
+    const archived = await newChat('Archived target');
+    await chat.sessions.update(archived, { archived: true }, ADA);
+    const { approval, turn } = await cardFor(undefined, [archived], 'Archive sender');
+    expect(chatsOn(approval)).toMatchObject([{ key: archived, archived: true, unticked: 'archived' }]);
+    expect(approval.preview?.parts.some((part) => part.type === 'text' && part.text.includes('archived'))).toBe(true);
+    await running.services.execution.policies.answer(approval.id, { by: ADA, approve: false, remember: 'once' });
+    await settled(turn);
+    // with no card (the person's "always allow"), an archived chat isn't woken
+    const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
+    const result = await sendToChats({ store, turns: chat.turns, clock, chainMax: 6 }, { run: fake, person: ADA, chat: undefined, client: CLIENT }, { to: [archived], text: 'Wake up.' }, undefined);
+    expect(result.chats).toMatchObject([{ key: archived, outcome: 'refused' }]);
+    expect(result.chats[0]?.note).toContain('archived');
+  });
+
+  it('skips the card when the person said "Always" for it, and an admin\'s deny still wins', async () => {
+    const { store, execution } = running.services;
+    const target = await newChat('Always target');
+    const first = await cardFor('full', [target], 'Always sender');
+    // "Always" on the card: a rule of the person's own for the fn
+    provider.script(says('Noted.'));
+    await execution.policies.answer(first.approval.id, { by: ADA, approve: true, remember: 'always', answer: [target] });
+    await settled(first.turn);
+    const own = (await store.table('policies').find({ where: { createdBy: ADA }, limit: 50 })).items.find((policy) => policy.target.fn === CHAT_SEND_FN);
+    expect(own).toMatchObject({ subject: { actor: ADA }, decision: { effect: 'allow' } });
+    try {
+      // the next send goes without a card, to every chat named
+      const sender = await newChat('Always again');
+      provider.script(calls([['hub__chat_send', { to: [target], text: 'And again.' }]]), says('Sent.'), says('Noted.'));
+      const turn = await say(sender, 'Tell it again.');
+      const run = (await runsOf(turn, CHAT_SEND_FN))[0];
+      expect(run?.status).toBe('done');
+      expect((await store.table('approvals').find({ where: { run: run?.id ?? 'none' }, limit: 1 })).items).toHaveLength(0);
+      expect(ChatSendResult.parse(resultOf(run)).chats).toMatchObject([{ key: target, outcome: 'sent' }]);
+      // an admin's deny wins over the person's own allow
+      const deny = PolicyId.parse(mintId('policy'));
+      await store.table('policies').insert({
+        id: deny, description: 'no chat messages', subject: { everyone: true }, target: { fn: CHAT_SEND_FN }, decision: { effect: 'deny', reason: 'Messages between chats are off here.' }, priority: 10, createdBy: ADA, createdAt: 1,
+      });
+      try {
+        provider.script(calls([['hub__chat_send', { to: [target], text: 'Once more.' }]]), says('Refused.'));
+        const denied = await say(await newChat('Denied sender'), 'Tell it once more.');
+        expect(JSON.stringify((await runsOf(denied, CHAT_SEND_FN))[0]?.outcome)).toContain('Messages between chats are off here.');
+      } finally {
+        await store.table('policies').remove(deny);
+      }
+    } finally {
+      if (own !== undefined) await store.table('policies').remove(own.id);
+    }
+  });
+
+  it('still asks when only an admin\'s broad allow matches (the person never said "Always")', async () => {
+    const { store, execution } = running.services;
+    const broad = PolicyId.parse(mintId('policy'));
+    await store.table('policies').insert({
+      id: broad, description: 'allow hub fns', subject: { everyone: true }, target: { fn: 'hub/*' }, decision: { effect: 'allow' }, priority: 5, createdBy: ADA, createdAt: 1,
+    });
+    try {
+      const target = await newChat('Broad target');
+      const { turn, approval } = await cardFor(undefined, [target], 'Broad sender');
+      expect(approval.status).toBe('pending');
+      await execution.policies.answer(approval.id, { by: ADA, approve: false, remember: 'once' });
+      await settled(turn);
+    } finally {
+      await store.table('policies').remove(broad);
+    }
+  });
+});
+
+describe('the card\'s ticks', () => {
+  it('starts archived chats and chats idle past the setting unticked, saying why; recent ones ticked', async () => {
+    const { store, chat } = running.services;
+    provider.script(says('Hi.'), says('Hi.'));
+    const recent = await newChat('Tick recent');
+    const idle = await newChat('Tick idle');
+    const gone = await newChat('Tick archived');
+    await say(recent, 'Hello.');
+    await say(idle, 'Hello.');
+    await chat.sessions.update(gone, { archived: true }, ADA);
+    // the idle chat's last activity is 9 days back: its messages and runs moved
+    const nineDays = 9 * 86_400_000;
+    for (const message of (await store.table('messages').find({ where: { session: idle }, limit: 10 })).items) await store.table('messages').update(message.id, { createdAt: message.createdAt - nineDays });
+    for (const run of (await store.table('runs').find({ where: { session: idle }, limit: 10 })).items) {
+      await store.table('runs').update(run.id, { createdAt: run.createdAt - nineDays, ...(run.startedAt === undefined ? {} : { startedAt: run.startedAt - nineDays }), ...(run.endedAt === undefined ? {} : { endedAt: run.endedAt - nineDays }) });
+    }
+    await store.table('sessions').update(idle, { createdAt: Date.now() - nineDays - 1_000 });
+    const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
+    const sender = { run: fake, person: ADA, chat: undefined, client: CLIENT };
+    const targets = await sendTargets({ store, chainMax: 6, clock: () => Date.now(), idleUntick: 86_400_000 }, sender, { to: [recent, idle, gone] });
+    expect(targets.map((one) => [one.key, one.unticked])).toEqual([[recent, undefined], [idle, 'idle 9 days'], [gone, 'archived']]);
+    // with the setting off, only the archived one
+    const off = await sendTargets({ store, chainMax: 6, clock: () => Date.now(), idleUntick: 0 }, sender, { to: [recent, idle, gone] });
+    expect(off.map((one) => one.unticked)).toEqual([undefined, undefined, 'archived']);
+  });
+});
+
+describe('when a chat was last active', () => {
+  it('is its last message or run, from now in words, never its creation or archiving', async () => {
+    const { store, chat } = running.services;
+    provider.script(says('Hello.'));
+    const quiet = await newChat('Quiet chat');
+    await say(quiet, 'Hi.');
+    const last = (await store.table('messages').find({ where: { session: quiet }, order: [['createdAt', 'desc']], limit: 1 })).items[0]?.createdAt ?? 0;
+    // archiving moves updatedAt; it isn't activity
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const archivedAt = Date.now();
+    await chat.sessions.update(quiet, { archived: true }, ADA);
+    const at = async (now: number) => (await listChats(store, { viewer: ADA, now }, { text: 'quiet chat' })).chats[0];
+    const base = (await at(Date.now()))?.updatedAt ?? 0;
+    // its last message (or the run that wrote it, a moment later): not the archiving
+    expect(base).toBeGreaterThanOrEqual(last);
+    expect(base).toBeLessThan(archivedAt);
+    expect((await store.table('sessions').get(quiet))?.updatedAt).toBeGreaterThanOrEqual(archivedAt);
+    expect(await at(base + 2 * 60_000)).toMatchObject({ key: quiet, archived: true, updated: '2 min ago' });
+    expect((await at(base + 3 * 3_600_000))?.updated).toBe('3 h ago');
+    expect((await at(base + 4 * 86_400_000))?.updated).toBe('4 days ago');
+    expect(agoWords(20_000)).toBe('just now');
+    expect(agoWords(86_400_000)).toBe('1 day ago');
+  });
+
+  it('lists archived chats too, or only them, or none of them', async () => {
+    const { store, chat } = running.services;
+    const kept = await newChat('Filter kept');
+    const gone = await newChat('Filter gone');
+    await chat.sessions.update(gone, { archived: true }, ADA);
+    const now = Date.now();
+    const keys = async (archived?: 'include' | 'only' | 'exclude') => (await listChats(store, { viewer: ADA, now }, { text: 'filter', ...(archived === undefined ? {} : { archived }) })).chats.map((one) => one.key).sort();
+    expect(await keys()).toEqual([kept, gone].sort());
+    expect(await keys('include')).toEqual([kept, gone].sort());
+    expect(await keys('only')).toEqual([gone]);
+    expect(await keys('exclude')).toEqual([kept]);
+    // a kept chat isn't marked
+    expect((await listChats(store, { viewer: ADA, now }, { text: 'filter kept' })).chats[0]?.archived).toBeUndefined();
+  });
+});
+
+describe('what the agent is told', () => {
+  it('says sending costs a paid turn, cold when idle, and to message only recent chats that need it', async () => {
+    const list = await running.services.catalog.fn(CHATS_LIST_FN);
+    const send = await running.services.catalog.fn(CHAT_SEND_FN);
+    for (const fn of [list, send]) {
+      const words = `${fn?.decl.description ?? ''} ${fn?.decl.instructions ?? ''}`;
+      expect(words).toContain('paid model turn');
+      expect(words).toContain('cold');
+      expect(words).toMatch(/active recently/);
+      expect(words).toMatch(/archived/);
+      expect(words).toMatch(/never send the same thing to many chats/i);
+    }
+    expect(send?.decl.instructions).toContain('always asked first');
+    const context = readFileSync(join(import.meta.dirname, '..', '..', 'context', 'earlier_chats.md'), 'utf8');
+    expect(context).toContain('paid model turn');
+    expect(context).toContain('cold');
+    expect(context).toMatch(/archived/);
+    expect(context).toMatch(/recently/);
   });
 });
 
@@ -347,7 +597,7 @@ function loopRun(fields: { fn: string; status: Run['status']; parent?: RunId; se
 
 describe('model loops that aren\'t chats', () => {
   it('are listed with their kind, status and why they take no message; sending to one is refused', async () => {
-    const { store, chat, clock } = running.services;
+    const { store } = running.services;
     const now = Date.now();
     const holder = await newChat('Notes chat');
     const working = loopRun({ fn: 'notes/summarize', status: 'running', createdAt: now + 1_000_000, background: true });
@@ -372,7 +622,7 @@ describe('model loops that aren\'t chats', () => {
     // sending to one: refused, saying why
     const sender = await store.table('sessions').get(holder);
     const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
-    await expect(sendToChat({ store, turns: chat.turns, clock, chainMax: 6 }, { run: fake, person: ADA, chat: sender, client: CLIENT }, { to: working.id, text: 'Hi.' }))
+    await expect(checkTarget({ store, chainMax: 6 }, { run: fake, person: ADA, chat: sender, client: CLIENT }, working.id))
       .rejects.toMatchObject({ code: 'not-a-chat' });
     for (const run of [working, called, capped, bos]) await store.table('runs').remove(run.id);
   });
@@ -394,7 +644,7 @@ describe('a message to a working subagent', () => {
     const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
     const result = await sendToChat(
       { store, turns: chat.turns, clock, chainMax: 6 }, { run: fake, person: ADA, chat: await store.table('sessions').get(sender), client: CLIENT },
-      { to: agent.session, text: 'Keep it short.' },
+      await sessionOf(agent.session), 'Keep it short.',
     );
     expect(result).toMatchObject({ key: agent.session, delivered: 'joined' });
     const message = await store.table('messages').get(result.message ?? 'none');
@@ -431,8 +681,8 @@ describe('two chats answering each other', () => {
     const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
     const deps = (chainMax: number) => ({ store, turns: chat.turns, clock, chainMax });
     const from = { run: fake, person: ADA, chat: await store.table('sessions').get(b), client: CLIENT };
-    await expect(sendToChat(deps(3), from, { to: a, text: 'Thanks!' })).rejects.toMatchObject({ code: 'chain' });
-    await expect(sendToChat(deps(3), from, { to: a, text: 'Thanks!' })).rejects.toThrow(/don't send more/);
+    await expect(checkTarget(deps(3), from, a)).rejects.toMatchObject({ code: 'chain' });
+    await expect(checkTarget(deps(3), from, a)).rejects.toThrow(/don't send more/);
     // the person writes in Pong: the chain starts again
     await put(b, undefined);
     expect(await chainLength(store, a, b)).toBe(0);

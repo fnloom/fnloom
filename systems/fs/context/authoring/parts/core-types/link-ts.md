@@ -249,7 +249,7 @@ type RunRequest = {
       status: "background";
       run: string;
     }>;
-    reason: "restart" | "resumed";
+    reason: "resumed" | "restart";
   } | undefined;
   connection?: {
     id: string;
@@ -326,6 +326,20 @@ type RunRequest = {
           action: "allow" | "ask" | "refuse";
           why: string;
           certain: boolean;
+        }[];
+      } | {
+        type: "chats";
+        chats: {
+          key: string;
+          name: string;
+          kind?: "chat" | "subagent" | "llm_fn" | "agent_run" | undefined;
+          status?: "running" | "waiting" | "paused" | "done" | "stopped" | "idle" | undefined;
+          archived?: true | undefined;
+          updated?: string | undefined;
+          updatedAt?: number | undefined;
+          delivery?: "joined" | "started" | "resumed" | undefined;
+          cantSend?: string | undefined;
+          unticked?: string | undefined;
         }[];
       })[];
       irreversible: boolean;

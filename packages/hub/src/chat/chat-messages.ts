@@ -2,13 +2,16 @@
  * Chats messaging chats (`hub/chats_list`, `hub/chat_send`, `core/chat-messages.ts`).
  *
  * **Listing.** The chats a person can see, as `sessions.list` finds them (their own, and those shared with them), with
- * their subagents' hidden chats too (never an A/B compare's fork), newest activity first. Each gets its status worked
+ * their subagents' hidden chats too (never an A/B compare's fork) and archived ones (filtered by `archived`), newest real
+ * activity first (`chatActivity`: the last message or run, never `updatedAt`), each with that time from now in words. Each gets its status worked
  * out from its runs: an approval or a question waiting on a person (and since when), a pause, work going on; or, when
  * nothing is going on, how its last work ended (a limit, an error, a person's stop) or idle. Filters by status and
  * name words are applied as the chats are read, so a page is `limit` matches from `offset`, read in store pages up to
  * a bound (`SCAN_MAX`).
  *
- * **Sending.** A message reaches the chat as early as it can, as a user message marked as received
+ * **Sending.** `hub/chat_send` names one or more chats and always asks the person first (`sendTargets` is its card:
+ * each chat, how it stands and what sending would do there); the chats they tick get the message, the others are
+ * skipped, and an archived chat gets it only when ticked on the card (`sendToChats`). A message reaches each chat as early as it can, as a user message marked as received
  * (`ChatMessage.received`): a chat whose agent works takes it into its turn (`TurnService.send` joins it, read at the
  * agent's next step); an idle chat starts a turn with it; a working subagent reads it at its next step; a stopped
  * subagent is carried on with it as what to do next (`StoreSubagentService.tell`, the one carry-on Continue and a person's
@@ -16,8 +19,8 @@
  * chat's person may send in are reached: their own, or one shared with them to send; never a chat shared to read.
  */
 import {
-  ACTIVE_RUN_STATUSES, CHATS_LIST_LIMIT, durationWords, fnLabel, isSettled, limitWords, SUBAGENT_KEY, RunId, SessionId,
-  type ActorId, type ChatDelivery, type ChatSendArgs, type ChatSendResult, type ChatsListArgs, type ChatsListPage, type ChatStopped, type ChatWaiting, type ClientInfo, type FnError,
+  ACTIVE_RUN_STATUSES, agoWords, CHAT_SEND_TO_MAX, CHATS_LIST_LIMIT, durationWords, fnLabel, isSettled, limitWords, SUBAGENT_KEY, RunId, SessionId,
+  type ActorId, type ChatDelivery, type ChatSendArgs, type ChatSendResult, type ChatSendTarget, type ChatSent, type ChatsListArgs, type ChatsListPage, type ChatStopped, type ChatWaiting, type ClientInfo, type FnError,
   type ListedChat, type ListedChatStatus, type QualifiedName, type ReceivedFrom, type Run, type Session,
 } from '@fnloom/core';
 import type { HubStore } from '../store/index.ts';
@@ -161,6 +164,19 @@ export async function loopStatus(store: HubStore, run: Run, now: number): Promis
   return stopped === undefined ? { status: 'done' } : { status: 'stopped', stopped };
 }
 
+/**
+ * When something last happened in a chat: its last message (sent, received or answered) or its latest run's last
+ * change; its creation when nothing has. Never `updatedAt`, which a rename, a setting or archiving moves.
+ */
+export async function chatActivity(store: HubStore, session: Pick<Session, 'id' | 'createdAt'>): Promise<number> {
+  const [message, run] = await Promise.all([
+    store.table('messages').find({ where: { session: session.id }, order: [['createdAt', 'desc']], limit: 1 }),
+    store.table('runs').find({ where: { session: session.id }, order: [['createdAt', 'desc']], limit: 1 }),
+  ]);
+  const last = run.items[0];
+  return Math.max(session.createdAt, message.items[0]?.createdAt ?? 0, last === undefined ? 0 : runActivity(last));
+}
+
 /** One instance the list may show: a chat (or subagent's chat) or a model loop, with when it was last active. */
 type Candidate = { readonly at: number; readonly session: Session; readonly self: boolean } | { readonly at: number; readonly run: Run };
 
@@ -179,26 +195,31 @@ export async function listChats(
   let cut = false;
   if (args.kind === undefined || args.kind === 'chat' || args.kind === 'subagent') {
     const kind = args.kind === 'chat' ? { subagentOf: { exists: false } } : args.kind === 'subagent' ? { subagentOf: { exists: true } } : {};
+    const archived = args.archived === 'only' ? { archived: true } : args.archived === 'exclude' ? { archived: false } : {};
     let cursor: string | undefined;
     let scanned = 0;
     do {
       const page = await store.table('sessions').find({
-        where: { archived: false, ...kind, $or: [{ owner: at.viewer }, { id: selectOf('sessionShares', 'session', { user: at.viewer }) }] },
+        where: { ...archived, ...kind, $or: [{ owner: at.viewer }, { id: selectOf('sessionShares', 'session', { user: at.viewer }) }] },
         order: [['updatedAt', 'desc']], limit: SCAN_PAGE, ...(cursor === undefined ? {} : { cursor }),
       });
+      const kept: { session: Session; self: boolean }[] = [];
       for (const session of page.items) {
         scanned++;
         if (isCompareFork(session) || !maySee(session, at.viewer)) continue;
         const self = session.id === at.self;
         if (self && args.includeSelf !== true) continue;
         if (!nameHas(session.title, args.text)) continue;
-        candidates.push({ at: session.updatedAt, session, self });
+        kept.push({ session, self });
       }
+      // ordered by its real last activity (a message or a run), never by `updatedAt`, which a rename or archiving moves
+      candidates.push(...await Promise.all(kept.map(async (one) => ({ ...one, at: await chatActivity(store, one.session) }))));
       cursor = page.cursor;
     } while (cursor !== undefined && scanned < SCAN_MAX);
     cut ||= cursor !== undefined;
   }
-  if (args.kind === undefined || args.kind === 'llm_fn' || args.kind === 'agent_run') {
+  // the model loops that aren't chats are never archived
+  if (args.archived !== 'only' && (args.kind === undefined || args.kind === 'llm_fn' || args.kind === 'agent_run')) {
     let cursor: string | undefined;
     let scanned = 0;
     do {
@@ -228,7 +249,7 @@ export async function listChats(
     matched++;
     const known = status ?? await statusOf(store, candidate, at.now);
     chats.push('session' in candidate
-      ? await listed(store, candidate.session, { ...at, status: known, self: candidate.self, names })
+      ? await listed(store, candidate.session, { ...at, status: known, self: candidate.self, names, activity: candidate.at })
       : await listedLoop(store, candidate.run, { now: at.now, status: known }));
   }
   return {
@@ -244,7 +265,8 @@ function statusOf(store: HubStore, candidate: Candidate, now: number): Promise<S
 
 /** One chat as the list gives it. */
 async function listed(
-  store: HubStore, session: Session, at: { readonly viewer: ActorId; readonly now: number; readonly status: StatusOf; readonly self: boolean; readonly names: Map<string, string> },
+  store: HubStore, session: Session,
+  at: { readonly viewer: ActorId; readonly now: number; readonly status: StatusOf; readonly self: boolean; readonly names: Map<string, string>; readonly activity: number },
 ): Promise<ListedChat> {
   const parentKey = session.subagent?.chat;
   const parent = parentKey === undefined ? undefined : await store.table('sessions').get(parentKey);
@@ -253,7 +275,8 @@ async function listed(
   return {
     key: session.id, name: session.title, kind: session.subagent === undefined ? 'chat' : 'subagent', status: at.status.status,
     ...(at.status.waiting === undefined ? {} : { waiting: at.status.waiting }), ...(at.status.stopped === undefined ? {} : { stopped: at.status.stopped }),
-    lastActivity: session.updatedAt, ago: `${durationWords(Math.max(0, at.now - session.updatedAt))} ago`,
+    ...(session.archived ? { archived: true as const } : {}),
+    updated: agoWords(at.now - at.activity), updatedAt: at.activity,
     ...(parent === undefined ? {} : { parent: { key: parent.id, name: parent.title } }),
     ...(owner === undefined ? {} : { owner }),
     canSend,
@@ -269,7 +292,7 @@ async function listedLoop(store: HubStore, run: Run, at: { readonly now: number;
   return {
     key: run.id, name: fnLabel(run.fn), kind: loopKind(run), fn: run.fn, status: at.status.status,
     ...(at.status.waiting === undefined ? {} : { waiting: at.status.waiting }), ...(at.status.stopped === undefined ? {} : { stopped: at.status.stopped }),
-    lastActivity: last, ago: `${durationWords(Math.max(0, at.now - last))} ago`,
+    updated: agoWords(at.now - last), updatedAt: last,
     ...(chat === undefined ? {} : { parent: { key: chat.id, name: chat.title } }),
     ...(run.background ? { background: true as const } : {}),
     canSend: false, cantSend: NOT_A_CHAT,
@@ -326,22 +349,35 @@ export function senderOf(sender: ChatSender, now: number): ReceivedFrom {
   return { key: chat.id, name: chat.title, kind: chat.subagent === undefined ? 'chat' : 'subagent', sentAt: now, run: sender.run.id };
 }
 
-/** Send a message into a chat by its key, as early as it can reach its agent (`hub/chat_send`). */
-export async function sendToChat(deps: ChatSendDeps, sender: ChatSender, args: ChatSendArgs): Promise<ChatSendResult> {
+/** How a message would arrive in a chat now: joining its work, starting a turn, or carrying a stopped subagent on. */
+export async function deliveryOf(store: HubStore, target: Session): Promise<ChatDelivery> {
+  if (target.subagent !== undefined) {
+    const working = await store.table('runs').find({ where: { session: target.id, key: SUBAGENT_KEY, status: { in: [...ACTIVE_RUN_STATUSES] } }, limit: 1 });
+    return working.items.length > 0 ? 'joined' : 'resumed';
+  }
+  const turn = await store.table('turns').find({ where: { session: target.id, status: 'running' }, limit: 1 });
+  return turn.items.length > 0 ? 'joined' : 'started';
+}
+
+/**
+ * The chat a key names, if a message may go there from this sender: refused (with why, for the model) when it is the
+ * sending chat, a model loop, no chat the person can see, a chat shared to read, or two chats past their chain. An
+ * archived chat is returned: whether it may get the message is the person's call on the card (`sendToChats`).
+ */
+export async function checkTarget(deps: Pick<ChatSendDeps, 'store' | 'chainMax'>, sender: ChatSender, to: string): Promise<Session> {
   const { store } = deps;
-  if (args.to === sender.chat?.id) throw new ChatSendRefused('That is the chat you are in: answer in your own words instead, or give the key of another chat.', 'self');
-  const key = SessionId.safeParse(args.to);
+  if (to === sender.chat?.id) throw new ChatSendRefused('That is the chat you are in: answer in your own words instead, or give the key of another chat.', 'self');
+  const key = SessionId.safeParse(to);
   if (!key.success) {
     // a model loop's key (a run id): listed, but it takes no messages
-    const run = RunId.safeParse(args.to).success ? await store.table('runs').get(RunId.parse(args.to)) : undefined;
-    if (run !== undefined && run.actor === sender.person && isLoopRun(run)) throw new ChatSendRefused(`${fnLabel(run.fn)} (${args.to}): ${NOT_A_CHAT}`, 'not-a-chat');
-    throw new ChatSendRefused(`There is no chat ${args.to} the person can see: take a key from hub/chats_list.`, 'not-found');
+    const run = RunId.safeParse(to).success ? await store.table('runs').get(RunId.parse(to)) : undefined;
+    if (run !== undefined && run.actor === sender.person && isLoopRun(run)) throw new ChatSendRefused(`${fnLabel(run.fn)} (${to}): ${NOT_A_CHAT}`, 'not-a-chat');
+    throw new ChatSendRefused(`There is no chat ${to} the person can see: take a key from hub/chats_list.`, 'not-found');
   }
   const target = await store.table('sessions').get(key.data);
   if (target === undefined || isCompareFork(target) || !maySee(target, sender.person)) {
-    throw new ChatSendRefused(`There is no chat ${args.to} the person can see: take a key from hub/chats_list.`, 'not-found');
+    throw new ChatSendRefused(`There is no chat ${to} the person can see: take a key from hub/chats_list.`, 'not-found');
   }
-  if (target.archived) throw new ChatSendRefused(`"${target.title}" is archived: it takes no messages.`, 'archived');
   if (!maySend(target, sender.person)) throw new ChatSendRefused(`"${target.title}" is shared with the person to read only: nothing can be sent into it.`, 'read-only');
   if (sender.chat !== undefined && deps.chainMax > 0) {
     const chain = await chainLength(store, sender.chat.id, target.id);
@@ -352,20 +388,116 @@ export async function sendToChat(deps: ChatSendDeps, sender: ChatSender, args: C
       );
     }
   }
-  const from = senderOf(sender, deps.clock());
-  const text = args.text.trim();
-  if (target.subagent !== undefined) {
-    const working = (await allRows(store.table('runs'), { where: { session: target.id, key: SUBAGENT_KEY, status: { in: [...ACTIVE_RUN_STATUSES] } } }))[0];
-    if (working === undefined) return resumeWith(deps, sender, target, from, text);
+  return target;
+}
+
+/** The keys a send names, each once, in order. */
+function keysOf(args: Pick<ChatSendArgs, 'to'>): string[] {
+  return [...new Set(args.to.map((key) => key.trim()))].slice(0, CHAT_SEND_TO_MAX);
+}
+
+/**
+ * The chats a `hub/chat_send` names, as its approval card lists them: each one that may take the message with its
+ * kind, status, whether it is archived, when it was last active and what sending would do there; each one that can't,
+ * with why (`cantSend`, never ticked).
+ */
+export async function sendTargets(
+  deps: Pick<ChatSendDeps, 'store' | 'chainMax' | 'clock'> & { readonly idleUntick?: number }, sender: ChatSender, args: Pick<ChatSendArgs, 'to'>,
+): Promise<ChatSendTarget[]> {
+  const now = deps.clock();
+  return Promise.all(keysOf(args).map(async (key): Promise<ChatSendTarget> => {
+    try {
+      const target = await checkTarget(deps, sender, key);
+      const [status, activity, delivery] = await Promise.all([chatStatus(deps.store, target, now), chatActivity(deps.store, target), deliveryOf(deps.store, target)]);
+      return {
+        key, name: target.title, kind: target.subagent === undefined ? 'chat' : 'subagent', status: status.status,
+        ...(target.archived ? { archived: true as const } : {}), updated: agoWords(now - activity), updatedAt: activity, delivery,
+        ...untickedWhy(target, status.status, now - activity, deps.idleUntick ?? 0),
+      };
+    } catch (error) {
+      if (!(error instanceof ChatSendRefused)) throw error;
+      const session = SessionId.safeParse(key).success ? await deps.store.table('sessions').get(SessionId.parse(key)) : undefined;
+      const name = session !== undefined && maySee(session, sender.person) ? session.title : key;
+      return { key, name, cantSend: error.message };
+    }
+  }));
+}
+
+/**
+ * Why the card starts a chat unticked: it is archived, or it has been idle longer than `idleUntick` (and isn't working);
+ * nothing for a running or recently active chat.
+ */
+function untickedWhy(target: Session, status: ListedChatStatus, idle: number, idleUntick: number): { unticked?: string } {
+  if (target.archived) return { unticked: 'archived' };
+  const working = status === 'running' || status === 'waiting' || status === 'paused';
+  if (!working && idleUntick > 0 && idle > idleUntick) return { unticked: `idle ${agoWords(idle).replace(/ ago$/, '')}` };
+  return {};
+}
+
+/** What a sent message does next, in words. */
+const SENT_NOTES: Record<ChatDelivery, string> = {
+  joined: 'Its agent is working: it reads your message at its next step. Any answer comes later, as a message received here.',
+  started: 'Its agent starts a new (paid) turn to answer your message now. Any answer comes later, as a message received here.',
+  resumed: 'It had stopped: it carries on now with your message as what to do next, and its answer goes back to the chat that started it.',
+};
+
+/**
+ * Send a message to the chats a `hub/chat_send` names, each as early as it can reach its agent. `approved` is the
+ * card the person answered (its chats), when one asked: the chats on it they left unticked are skipped; an archived
+ * chat gets the message only when the person ticked it there. Each chat's outcome is given, in order.
+ */
+export async function sendToChats(
+  deps: ChatSendDeps, sender: ChatSender, args: ChatSendArgs, approved: readonly ChatSendTarget[] | undefined,
+): Promise<ChatSendResult> {
+  const picked = keysOf(args);
+  const ticked = new Set(picked);
+  const chats: ChatSent[] = [];
+  for (const key of picked) {
+    try {
+      const target = await checkTarget(deps, sender, key);
+      if (target.archived && approved?.some((one) => one.key === key && one.cantSend === undefined) !== true) {
+        throw new ChatSendRefused(`"${target.title}" is archived: a message goes to an archived chat only when the person ticks it on the card.`, 'archived');
+      }
+      chats.push(await sendToChat(deps, sender, target, args.text));
+    } catch (error) {
+      if (!(error instanceof ChatSendRefused)) throw error;
+      chats.push({ key, name: approved?.find((one) => one.key === key)?.name ?? key, outcome: 'refused', note: error.message });
+    }
   }
-  const sent = await deps.turns.send({ session: target.id, author: sender.person, parts: [{ type: 'text', text }], client: sender.client, received: from });
+  // the chats the card offered that the person left unticked
+  for (const one of approved ?? []) {
+    if (one.cantSend !== undefined || ticked.has(one.key)) continue;
+    chats.push({ key: one.key, name: one.name, outcome: 'skipped', note: 'The person chose not to send it to this chat.' });
+  }
+  return { chats, note: sendNote(chats) };
+}
+
+/** What a send did, in one line: "Sent to 2 chats; the person skipped 1; 1 was refused." */
+function sendNote(chats: readonly ChatSent[]): string {
+  const count = (outcome: ChatSent['outcome']): number => chats.filter((one) => one.outcome === outcome).length;
+  const [sent, skipped, refused] = [count('sent'), count('skipped'), count('refused')];
+  const parts = [
+    sent === 0 ? 'Sent to no chat' : `Sent to ${String(sent)} chat${sent === 1 ? '' : 's'}`,
+    ...(skipped === 0 ? [] : [`the person skipped ${String(skipped)}`]),
+    ...(refused === 0 ? [] : [`${String(refused)} refused (see each one's note)`]),
+  ];
+  return `${parts.join('; ')}.${sent > 0 ? ' Any answer comes later, as a message received here: don\'t send again meanwhile.' : ''}`;
+}
+
+/**
+ * Send a message into one checked chat, as early as it can reach its agent: joining its turn, starting one, or carrying
+ * a stopped subagent on.
+ */
+export async function sendToChat(deps: ChatSendDeps, sender: ChatSender, target: Session, text: string): Promise<ChatSent> {
+  const from = senderOf(sender, deps.clock());
+  const words = text.trim();
+  if (target.subagent !== undefined) {
+    const working = (await allRows(deps.store.table('runs'), { where: { session: target.id, key: SUBAGENT_KEY, status: { in: [...ACTIVE_RUN_STATUSES] } } }))[0];
+    if (working === undefined) return resumeWith(deps, sender, target, from, words);
+  }
+  const sent = await deps.turns.send({ session: target.id, author: sender.person, parts: [{ type: 'text', text: words }], client: sender.client, received: from });
   const delivered: ChatDelivery = target.subagent !== undefined || sent.message.joined === true ? 'joined' : 'started';
-  return {
-    key: target.id, name: target.title, delivered, message: sent.message.id,
-    note: delivered === 'joined'
-      ? 'Its agent is working: it reads your message at its next step. Any answer comes later, as a message received here.'
-      : 'Its agent starts answering your message now. Any answer comes later, as a message received here.',
-  };
+  return { key: target.id, name: target.title, outcome: 'sent', delivered, message: sent.message.id, note: SENT_NOTES[delivered] };
 }
 
 /**
@@ -373,13 +505,10 @@ export async function sendToChat(deps: ChatSendDeps, sender: ChatSender, args: C
  * person's message in its chat (`StoreSubagentService.tell`, through `TurnService.send`), with its last limits and its
  * answer back to the chat that started it; the message its next turn starts with is marked as received from the sender.
  */
-async function resumeWith(deps: ChatSendDeps, sender: ChatSender, target: Session, from: ReceivedFrom, text: string): Promise<ChatSendResult> {
+async function resumeWith(deps: ChatSendDeps, sender: ChatSender, target: Session, from: ReceivedFrom, text: string): Promise<ChatSent> {
   try {
     const sent = await deps.turns.send({ session: target.id, author: sender.person, parts: [{ type: 'text', text }], client: sender.client, received: from });
-    return {
-      key: target.id, name: target.title, delivered: 'resumed', message: sent.message.id,
-      note: 'It had stopped: it carries on now with your message as what to do next, and its answer goes back to the chat that started it.',
-    };
+    return { key: target.id, name: target.title, outcome: 'sent', delivered: 'resumed', message: sent.message.id, note: SENT_NOTES.resumed };
   } catch (error) {
     // a carry-on already on its way (a Continue, or another message) stands
     if (error instanceof ChatError && error.code === 'conflict') throw new ChatSendRefused(`"${target.title}": ${error.message}`, 'busy');

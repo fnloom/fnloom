@@ -3,10 +3,12 @@ import type { Approval } from '@fnloom/core';
 
 /**
  * Whether an answer may be remembered beyond this run. A proposed run is one of a kind, and a run with a preview is a
- * write or a schema change (`FnApproval.remember: false` in this build), whose answers the hub keeps for that run only.
+ * write or a schema change (`FnApproval.remember: false` in this build), whose answers the hub keeps for that run only;
+ * except a card whose form picks among what the run would do (`ask.remember`: `hub/chat_send`'s chats), which the
+ * person may set to "Always".
  */
-export function isRememberable(approval: Pick<Approval, 'preview' | 'proposed'>): boolean {
-  return approval.proposed !== true && approval.preview === undefined;
+export function isRememberable(approval: Pick<Approval, 'preview' | 'proposed'> & { readonly ask?: Pick<NonNullable<Approval['ask']>, 'remember'> | undefined }): boolean {
+  return approval.proposed !== true && (approval.preview === undefined || approval.ask?.remember === true);
 }
 
 /**

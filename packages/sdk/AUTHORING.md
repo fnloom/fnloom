@@ -7812,24 +7812,15 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{ command, limits?, resume?, fns? … }) => obj{ answer, status, reason?, notes?, calls, steps, modelCalls, tokens, cost, time, run, session, limits … }
   ```
-- `hub/chats_list`: List the recent chats and other model loops the person can see, newest activity first: their chats, chats shared with them, subagents' chats, saved llm fns other runs called and agents started on their own, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle, done), when it was last active, the chat it works under and whether it takes messages. Paged. Tags: `read`.
+- `hub/chats_list`: List the recent chats and other model loops the person can see, newest activity first: their chats, chats shared with them, subagents' chats, saved llm fns other runs called and agents started on their own, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle, done), whether it is archived, when it was last active relative to now ("3 h ago"), the chat it works under and whether it takes messages. Paged. Tags: `read`.
 
   ```text
-  (obj{ status?, kind?, text?, includeSelf?, offset?, limit? … }) => obj{ chats, next?, note? … }
+  (obj{ status?, kind?, text?, includeSelf?, archived?, offset?, limit? … }) => obj{ chats, next?, note? … }
   ```
-- `hub/chat_send`: Send a message to another chat by its key: it reaches that chat's agent as soon as it can (the step it is on, when it is working; a new turn, when it is idle; a stopped subagent carries on with it) as a message from this chat, not from the person.
+- `hub/chat_send`: Send one message to one or more other chats by their keys, after the person picks which of them get it on a card: it reaches each chat's agent as soon as it can (the step it is on, when it is working; a new paid turn, when it is idle; a stopped subagent carries on with it) as a message from this chat, not from the person.
 
   ```text
-  (obj{
-    /* The key of the chat to send to, from hub/chats_list (or a subagent's `session`). */ to: text{minLength=1, maxLength=100},
-    /* The message, written for the agent of that chat: what you need from it or want it to know, with every fact it needs (it can't see your chat). */ text: text{minLength=1, maxLength=20000}
-  }) => obj{
-    /* session id */ key: text,
-    /* The name of the chat it went to. */ name: text,
-    delivered: enum<text>{joined, started, resumed},
-    /* The message as it was added to that chat (a resumed subagent adds it as it starts). */ message?: text,
-    /* What happens next, in words. */ note: text
-  }
+  (obj{ to, text … }) => obj{ chats, note … }
   ```
 - `hub/read_table`: Run a read fn that returns a table, as a child run of the caller, as its person, and give the table. Tags: `read`.
 
@@ -21070,6 +21061,20 @@ type ApprovalPreview = {
       why: string;
       certain: boolean;
     }[];
+  } | {
+    type: "chats";
+    chats: {
+      key: string;
+      name: string;
+      kind?: "chat" | "subagent" | "llm_fn" | "agent_run" | undefined;
+      status?: "running" | "waiting" | "paused" | "done" | "stopped" | "idle" | undefined;
+      archived?: true | undefined;
+      updated?: string | undefined;
+      updatedAt?: number | undefined;
+      delivery?: "joined" | "started" | "resumed" | undefined;
+      cantSend?: string | undefined;
+      unticked?: string | undefined;
+    }[];
   })[];
   irreversible: boolean;
   subject?: {
@@ -21246,6 +21251,20 @@ type ApprovedRun = {
         action: "allow" | "ask" | "refuse";
         why: string;
         certain: boolean;
+      }[];
+    } | {
+      type: "chats";
+      chats: {
+        key: string;
+        name: string;
+        kind?: "chat" | "subagent" | "llm_fn" | "agent_run" | undefined;
+        status?: "running" | "waiting" | "paused" | "done" | "stopped" | "idle" | undefined;
+        archived?: true | undefined;
+        updated?: string | undefined;
+        updatedAt?: number | undefined;
+        delivery?: "joined" | "started" | "resumed" | undefined;
+        cantSend?: string | undefined;
+        unticked?: string | undefined;
       }[];
     })[];
     irreversible: boolean;
@@ -21459,6 +21478,7 @@ type ProposalAsk = {
   type: TypeDef$1<any>;
   into: string;
   label?: string | undefined;
+  remember?: boolean | undefined;
 };
 ```
 
@@ -22606,6 +22626,20 @@ type PreviewAnswer = {
         why: string;
         certain: boolean;
       }[];
+    } | {
+      type: "chats";
+      chats: {
+        key: string;
+        name: string;
+        kind?: "chat" | "subagent" | "llm_fn" | "agent_run" | undefined;
+        status?: "running" | "waiting" | "paused" | "done" | "stopped" | "idle" | undefined;
+        archived?: true | undefined;
+        updated?: string | undefined;
+        updatedAt?: number | undefined;
+        delivery?: "joined" | "started" | "resumed" | undefined;
+        cantSend?: string | undefined;
+        unticked?: string | undefined;
+      }[];
     })[];
     irreversible: boolean;
     subject?: {
@@ -23236,6 +23270,7 @@ type PreviewAnswer = {
     type: TypeDef$1<any>;
     into: string;
     label?: string | undefined;
+    remember?: boolean | undefined;
   } | undefined;
 } | {
   refused: string;
@@ -23508,7 +23543,7 @@ type RunRequest = {
       status: "background";
       run: string;
     }>;
-    reason: "restart" | "resumed";
+    reason: "resumed" | "restart";
   } | undefined;
   connection?: {
     id: string;
@@ -23585,6 +23620,20 @@ type RunRequest = {
           action: "allow" | "ask" | "refuse";
           why: string;
           certain: boolean;
+        }[];
+      } | {
+        type: "chats";
+        chats: {
+          key: string;
+          name: string;
+          kind?: "chat" | "subagent" | "llm_fn" | "agent_run" | undefined;
+          status?: "running" | "waiting" | "paused" | "done" | "stopped" | "idle" | undefined;
+          archived?: true | undefined;
+          updated?: string | undefined;
+          updatedAt?: number | undefined;
+          delivery?: "joined" | "started" | "resumed" | undefined;
+          cantSend?: string | undefined;
+          unticked?: string | undefined;
         }[];
       })[];
       irreversible: boolean;
@@ -26504,6 +26553,20 @@ type Approval = {
         why: string;
         certain: boolean;
       }[];
+    } | {
+      type: "chats";
+      chats: {
+        key: string;
+        name: string;
+        kind?: "chat" | "subagent" | "llm_fn" | "agent_run" | undefined;
+        status?: "running" | "waiting" | "paused" | "done" | "stopped" | "idle" | undefined;
+        archived?: true | undefined;
+        updated?: string | undefined;
+        updatedAt?: number | undefined;
+        delivery?: "joined" | "started" | "resumed" | undefined;
+        cantSend?: string | undefined;
+        unticked?: string | undefined;
+      }[];
     })[];
     irreversible: boolean;
     subject?: {
@@ -26607,6 +26670,7 @@ type Approval = {
     type: TypeDef$1<any>;
     into: string;
     label?: string | undefined;
+    remember?: boolean | undefined;
   } | undefined;
   variant?: {
     turn: string;

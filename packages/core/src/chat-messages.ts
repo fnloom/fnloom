@@ -50,6 +50,33 @@ export const CHATS_LIST_LIMIT_MAX = 50;
 export const CHATS_LIST_LIMIT = 15;
 /** The longest message `hub/chat_send` takes. */
 export const CHAT_SEND_TEXT_MAX = 20_000;
+/** The most chats one `hub/chat_send` names. */
+export const CHAT_SEND_TO_MAX = 20;
+
+/** Whether archived chats are listed: with the others (`include`, the default), on their own (`only`), or not (`exclude`). */
+export const CHATS_ARCHIVED = ['include', 'only', 'exclude'] as const;
+export const ChatsArchived = z.enum(CHATS_ARCHIVED);
+export type ChatsArchived = z.infer<typeof ChatsArchived>;
+
+/**
+ * How long ago something happened, in plain words for the model and the card: "just now", "2 min ago", "3 h ago",
+ * "4 days ago".
+ */
+export function agoWords(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${String(minutes)} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${String(hours)} h ago`;
+  const days = Math.floor(hours / 24);
+  return `${String(days)} day${days === 1 ? '' : 's'} ago`;
+}
+
+/**
+ * What sending costs, for the fns' words and the context item: a message to a chat that isn't working starts a paid
+ * model turn there, and a long-idle chat's turn starts cold (its cached prompt has lapsed), which costs more.
+ */
+export const CHAT_SEND_COST = 'A message to a chat that isn\'t running starts a paid model turn in it, and one idle for a while starts cold (its prompt cache has lapsed), which costs more.';
 
 /** Listing the chats the person can see. */
 export const ChatsListArgs = z.object({
@@ -57,6 +84,7 @@ export const ChatsListArgs = z.object({
   kind: ListedChatKind.optional().describe('Only one kind: the person\'s chats (`chat`), subagents\' chats (`subagent`), saved llm fns another run called (`llm_fn`) or agents started on their own (`agent_run`). Leave it out for all.'),
   text: z.string().trim().min(1).max(200).optional().describe('Only chats whose name has these words (any case).'),
   includeSelf: z.boolean().optional().describe('List the chat you are in too (left out otherwise).'),
+  archived: ChatsArchived.optional().describe('Archived chats: listed with the others (`include`, when left out), only them (`only`), or not (`exclude`).'),
   offset: z.number().int().min(0).optional().describe('Skip this many chats: the `next` of the previous page.'),
   limit: z.number().int().min(1).max(CHATS_LIST_LIMIT_MAX).optional().describe(`How many chats to give (${String(CHATS_LIST_LIMIT)} when left out).`),
 });
@@ -86,8 +114,9 @@ export const ListedChat = z.object({
   status: ListedChatStatus,
   waiting: ChatWaiting.optional(),
   stopped: ChatStopped.optional(),
-  lastActivity: Timestamp.describe('When something last happened in it (ms since 1970).'),
-  ago: z.string().describe('How long ago that was, in words ("3 min ago").'),
+  archived: z.literal(true).optional().describe('The person archived it: they are done with it. Never message it unless they ask for it by name.'),
+  updated: z.string().describe('When something last happened in it (its last message or run), from now, in words ("2 min ago", "3 h ago", "4 days ago").'),
+  updatedAt: Timestamp.describe('The same, as a time (ms since 1970).'),
   parent: z.object({ key: SessionId, name: z.string() }).optional().describe('The chat it works under: a subagent\'s, or the chat whose run called an llm fn.'),
   fn: QualifiedName.optional().describe('A model loop that isn\'t a chat: the fn it runs.'),
   background: z.literal(true).optional().describe('It runs in the background.'),
@@ -107,9 +136,12 @@ export const ChatsListPage = z.object({
 });
 export type ChatsListPage = z.infer<typeof ChatsListPage>;
 
-/** Sending a message to a chat. */
+/** One chat's key, as `hub/chat_send` takes it. */
+const ChatKey = z.string().trim().min(1).max(100);
+
+/** Sending a message to one or more chats. */
 export const ChatSendArgs = z.object({
-  to: z.string().trim().min(1).max(100).describe('The key of the chat to send to, from hub/chats_list (or a subagent\'s `session`).'),
+  to: z.array(ChatKey).min(1).max(CHAT_SEND_TO_MAX).describe('The keys of the chats to send it to, from hub/chats_list (or a subagent\'s `session`). The person picks which of them get it.'),
   text: z.string().trim().min(1).max(CHAT_SEND_TEXT_MAX).describe('The message, written for the agent of that chat: what you need from it or want it to know, with every fact it needs (it can\'t see your chat).'),
 });
 export type ChatSendArgs = z.infer<typeof ChatSendArgs>;
@@ -122,15 +154,46 @@ export const CHAT_DELIVERIES = ['joined', 'started', 'resumed'] as const;
 export const ChatDelivery = z.enum(CHAT_DELIVERIES);
 export type ChatDelivery = z.infer<typeof ChatDelivery>;
 
-/** What `hub/chat_send` gives back. */
-export const ChatSendResult = z.object({
-  key: SessionId,
-  name: z.string().describe('The name of the chat it went to.'),
-  delivered: ChatDelivery,
+/** What became of the message for one chat: `sent`, `skipped` (the person left the chat unticked) or `refused` (it can't take it). */
+export const CHAT_SEND_OUTCOMES = ['sent', 'skipped', 'refused'] as const;
+export const ChatSendOutcome = z.enum(CHAT_SEND_OUTCOMES);
+export type ChatSendOutcome = z.infer<typeof ChatSendOutcome>;
+
+/** One chat's part of what `hub/chat_send` gives back. */
+export const ChatSent = z.object({
+  key: z.string(),
+  name: z.string().describe('The chat\'s name (its key, when there is no such chat).'),
+  outcome: ChatSendOutcome,
+  delivered: ChatDelivery.optional().describe('A sent message: how it arrived.'),
   message: MessageId.optional().describe('The message as it was added to that chat (a resumed subagent adds it as it starts).'),
-  note: z.string().describe('What happens next, in words.'),
+  note: z.string().describe('What happens next, why the person skipped it, or why it was refused, in words.'),
+});
+export type ChatSent = z.infer<typeof ChatSent>;
+
+/** What `hub/chat_send` gives back: each chat named, in order. */
+export const ChatSendResult = z.object({
+  chats: z.array(ChatSent),
+  note: z.string().describe('What happened, in words.'),
 });
 export type ChatSendResult = z.infer<typeof ChatSendResult>;
+
+/**
+ * One chat on `hub/chat_send`'s approval card (`PreviewPart` `chats`): what it is, how it stands, and what sending
+ * would do there; or why it can't take the message (`cantSend`, never ticked).
+ */
+export const ChatSendTarget = z.object({
+  key: z.string(),
+  name: z.string(),
+  kind: ListedChatKind.optional(),
+  status: ListedChatStatus.optional(),
+  archived: z.literal(true).optional(),
+  updated: z.string().optional().describe('"3 h ago".'),
+  updatedAt: Timestamp.optional(),
+  delivery: ChatDelivery.optional().describe('What sending does: joins its running turn, starts a new turn, or carries a stopped subagent on.'),
+  cantSend: z.string().optional(),
+  unticked: z.string().optional().describe('Why the card starts it unticked ("archived", "idle 9 days"): waking it is the person\'s choice.'),
+});
+export type ChatSendTarget = z.infer<typeof ChatSendTarget>;
 
 /** Who a received message is from (`ChatMessage.received`). */
 export const ReceivedFrom = z.object({

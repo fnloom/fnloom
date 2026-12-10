@@ -13,7 +13,7 @@ import {
 } from '@fnloom/core';
 import type { SystemConnection } from '../link/index.ts';
 import { causeOf, fnError, messageOf, RunRefused, RunStopped } from './errors.ts';
-import type { ControlAnswer, ExecutionDeps, ExecutionJob, RunExecutor, UndoJob } from './ports.ts';
+import type { ControlAnswer, ExecutionDeps, ExecutionJob, HubPreview, RunExecutor, UndoJob } from './ports.ts';
 
 /** A run's system went away while it ran; the run is sent again when the system reconnects. */
 export class SystemGone extends Error {
@@ -180,6 +180,7 @@ export class HubFns implements RunExecutor {
   readonly #undos = new Map<QualifiedName, HubUndoImpl>();
   readonly #asks = new Map<QualifiedName, (args: Json) => Approver | 'allow' | undefined>();
   readonly #refusals = new Map<QualifiedName, (user: UserInfo) => FnError | undefined>();
+  readonly #previews = new Map<QualifiedName, (run: Run, user: UserInfo) => Promise<HubPreview>>();
   /** Where hub fns' progress reports go (the run service, once it is built). */
   #progress: (run: RunId, report: ProgressReport) => void = () => undefined;
 
@@ -247,6 +248,19 @@ export class HubFns implements RunExecutor {
 
   refusal(run: Pick<Run, 'fn'>, user: UserInfo): Promise<FnError | undefined> {
     return Promise.resolve(this.#refusals.get(run.fn)?.(user));
+  }
+
+  /**
+   * Work out a hub fn's approval card (`RunExecutor.approvalPreview`): the fn declares `approval: { preview: true }`, and this
+   * says what its run would do, with any choice the card offers (`ask`), or refuses the run.
+   */
+  registerPreview(ref: { readonly name: QualifiedName }, preview: (run: Run, user: UserInfo) => Promise<HubPreview>): void {
+    this.#previews.set(ref.name, preview);
+  }
+
+  approvalPreview(run: Run, user: UserInfo): Promise<HubPreview | undefined> {
+    const preview = this.#previews.get(run.fn);
+    return preview === undefined ? Promise.resolve(undefined) : preview(run, user);
   }
 
   /** Whether a hub fn has an implementation. */
