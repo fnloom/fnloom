@@ -107,7 +107,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
         <span v-if="run.background" class="tag" data-testid="background-tag" title="Running in the background"><UiIcon name="arrow-right" :size="12" /> background</span>
         <span v-if="instance" class="instance" data-testid="run-instance" :title="`Ran on ${run.system ?? 'its system'}@${instance}`">@{{ instance }}</span>
         <span v-if="run.attempt > 1" class="attempt" :title="`Attempt ${run.attempt}`">×{{ run.attempt }}</span>
-        <ApprovalWait v-if="run.status === 'awaiting-approval' && run.createdAt !== undefined" compact :since="run.createdAt" />
+        <ApprovalWait v-if="run.status === 'awaiting-approval' && (run.raisedAt ?? run.createdAt) !== undefined" compact :since="run.raisedAt ?? run.createdAt ?? 0" :left="run.timeLeft" />
         <span v-if="elapsed !== undefined" class="elapsed" :class="{ ticking: active }">{{ formatDuration(elapsed) }}</span>
         <span v-if="run.totalCost > 0" class="cost" :title="`This run ${formatCost(run.cost)}, with everything it called ${formatCost(run.totalCost)}`">{{ formatCost(run.totalCost) }}</span>
       </span>

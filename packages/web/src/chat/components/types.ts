@@ -39,6 +39,8 @@ export interface ApprovalView {
   readonly subagent?: Approval['subagent'];
   /** When the card was raised: its wait counts from here. */
   readonly raisedAt?: number;
+  /** The time the waiting chat or subagent has left, paused while it waits. */
+  readonly timeLeft?: number | undefined;
 }
 
 /** A starter on an empty chat: what it says, and what tapping it sends. */

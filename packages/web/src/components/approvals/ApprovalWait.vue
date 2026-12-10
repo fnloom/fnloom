@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * A live "Waiting for approval · 4m 12s" (Phase 1 item 7b), counting from when the card was raised, ticking every
- * second; on hover (and in full where there is room) who it holds up and that their time limit is paused meanwhile.
+ * second; on hover (and in full where there is room) who it holds up and the time they have left, paused meanwhile.
  * `now` stands in for the clock in tests.
  */
 import { computed } from 'vue';
@@ -9,10 +9,10 @@ import { UiIcon } from '../../ui/index.ts';
 import { useNow } from '../../ui/now.ts';
 import { pausedLine, waitingLine } from './waiting.ts';
 
-const props = withDefaults(defineProps<{ since: number; asker?: string; compact?: boolean; now?: number | undefined }>(), { asker: '', compact: false, now: undefined });
+const props = withDefaults(defineProps<{ since: number; asker?: string; left?: number | undefined; compact?: boolean; now?: number | undefined }>(), { asker: '', left: undefined, compact: false, now: undefined });
 const ticking = useNow(1_000);
 const line = computed(() => waitingLine(Math.max(0, (props.now ?? ticking.value) - props.since)));
-const paused = computed(() => pausedLine(props.asker));
+const paused = computed(() => pausedLine(props.asker, props.left));
 </script>
 
 <template>

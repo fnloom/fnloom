@@ -49,6 +49,19 @@ describe('how long a call waited for approval', () => {
     expect(after.get('[data-testid=run-ran-waited]').text()).toBe('ran 30s, waited 1m 30s for approval');
   });
 
+  it('names who waits and the time it has left, paused, and counts a waiting call live in the tree (review 1, 2)', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(NOW);
+    const card = mount(ApprovalCard, { props: { fn: QualifiedName.parse('fs/bash'), description: '', args: undefined, raisedAt: RAISED, asker: 'Research the parser', timeLeft: 11 * 60_000 + 20_000 } });
+    expect(card.get('[data-testid=approval-wait]').text()).toContain('The subagent has 11m left, paused while it waits.');
+    const chatCard = mount(ApprovalCard, { props: { fn: QualifiedName.parse('fs/bash'), description: '', args: undefined, raisedAt: RAISED, timeLeft: 40_000 } });
+    expect(chatCard.get('[data-testid=approval-wait]').text()).toContain('The chat has 40s left, paused while it waits.');
+    const waiting: TreeNode = { run: { id: RunId.parse('run_w'), fn: QualifiedName.parse('fs/bash'), status: 'awaiting-approval', cost: 0, totalCost: 0 }, llmCalls: [], children: [] };
+    const tree = mount(TurnTree, { props: { tree: waiting, loading: false, live: () => undefined, waitingSince: () => RAISED } });
+    expect(tree.get('[data-testid=approval-wait]').text()).toContain('Waiting for approval · 1m 30s');
+    expect(tree.find('[data-testid=tree-waited]').exists()).toBe(false);
+  });
+
   it('shows the wait in the turn\'s tree, on the call and in the totals', () => {
     const node = (id: string, over: Partial<TreeNode['run']>, children: TreeNode[] = []): TreeNode => ({
       run: { id: RunId.parse(id), fn: QualifiedName.parse('fs/bash'), status: 'done', cost: 0, totalCost: 0, ...over }, llmCalls: [], children,

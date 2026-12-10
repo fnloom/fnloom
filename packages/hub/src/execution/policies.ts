@@ -218,6 +218,7 @@ export class HubPolicyEngine implements PolicyEngine {
       ...(input.variant === undefined ? {} : { variant: input.variant }),
       ...(ask === undefined ? {} : { ask }),
       ...(input.subagent === undefined ? {} : { subagent: input.subagent }),
+      ...(input.timeLeft === undefined ? {} : { timeLeft: input.timeLeft }),
     };
     return { effect: 'ask', approval: await this.#ask(approval, input.turnUser, input.session) };
   }
@@ -226,7 +227,7 @@ export class HubPolicyEngine implements PolicyEngine {
     // a proposal made under a subagent's run is shown live in the chat the subagent came from, as its other asks are
     return this.#ask({
       id: mintId('approval', this.#deps.random), run: input.run, fn: input.fn, approver: input.approver, status: 'pending', decisions: [],
-      createdAt: this.#deps.clock(), preview: input.preview, proposed: true, ...(input.ask === undefined ? {} : { ask: input.ask }),
+      createdAt: this.#deps.clock(), preview: input.preview, proposed: true, ...(input.ask === undefined ? {} : { ask: input.ask }), ...(input.timeLeft === undefined ? {} : { timeLeft: input.timeLeft }),
     }, input.turnUser, await this.#chatOf(input.session));
   }
 

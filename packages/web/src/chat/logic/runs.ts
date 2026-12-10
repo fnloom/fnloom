@@ -20,7 +20,7 @@ import { fnLabel, lowerFirst } from './labels.ts';
  */
 export type RunView = Pick<Run, 'id' | 'fn' | 'status' | 'cost' | 'totalCost' | 'attempt' | 'background' | 'errors'>
   & Partial<Pick<Run, 'args' | 'repairs' | 'outcome' | 'progress' | 'allowed' | 'startedAt' | 'endedAt' | 'parent' | 'turn' | 'kind' | 'system' | 'instance' | 'llmCall' | 'createdAt' | 'text' | 'waited' | 'approvedAt'>>
-  & { readonly asking?: boolean; readonly streamed?: string };
+  & { readonly asking?: boolean; readonly streamed?: string; readonly raisedAt?: number; readonly timeLeft?: number };
 
 /** How much of what an agent run writes a card keeps: enough for its last lines. */
 export const STREAMED_KEEP = 600;

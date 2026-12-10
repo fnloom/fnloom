@@ -43,7 +43,9 @@ const props = withDefaults(defineProps<{
   asker?: string;
   /** When the card was raised: a live "Waiting for approval · 4m 12s" counts from it (Phase 1 item 7b). */
   raisedAt?: number | undefined;
-}>(), { preview: undefined, rememberable: true, ident: '', bounded: false, notice: '', ask: undefined, asker: '', raisedAt: undefined });
+  /** The time the waiting chat or subagent has left, paused while it waits. */
+  timeLeft?: number | undefined;
+}>(), { preview: undefined, rememberable: true, ident: '', bounded: false, notice: '', ask: undefined, asker: '', raisedAt: undefined, timeLeft: undefined });
 /** `answer` is the filled form when the card asks for one (undefined otherwise, and on Deny). */
 const emit = defineEmits<{ decide: [approve: boolean, remember: Remember, reason: string, answer: Json | undefined] }>();
 defineSlots<{ badge?: () => unknown; after?: () => unknown; buttons?: (scope: { remember: Remember }) => unknown }>();
@@ -83,7 +85,7 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
         <h3 v-else class="title">Allow <FnPill :name="fn" class="title-fn" />?</h3>
         <p v-if="preview?.title" class="fn-line"><FnPill :name="fn" /></p>
         <p v-if="asker !== ''" class="asker" data-testid="approval-asker"><UiIcon name="sparkles" :size="13" /><span>Asked by the subagent “{{ asker }}”</span></p>
-        <p v-if="raisedAt !== undefined" class="waited"><ApprovalWait :since="raisedAt" :asker="asker" /></p>
+        <p v-if="raisedAt !== undefined" class="waited"><ApprovalWait :since="raisedAt" :asker="asker" :left="timeLeft" /></p>
         <p v-if="subtitle !== ''" class="description">{{ subtitle }}</p>
         <p v-if="notice !== ''" class="notice" data-testid="approval-notice"><UiIcon name="clock" :size="13" /><span>{{ notice }}</span></p>
       </div>

@@ -33,7 +33,7 @@ async function decide(approve: boolean, reason: string, answer: Json | undefined
   <div v-if="approval" class="pinned" data-testid="run-approval">
     <ApprovalCard
       class="card" :ident="approval.id" :data-approval="approval.id" :fn="approval.fn" description="" :args="approval.args ?? args" :preview="approval.preview"
-      :rememberable="false" :notice="noticeOf(approval.fn)" :ask="approval.ask" :asker="approval.subagent?.title ?? ''" :raised-at="approval.createdAt"
+      :rememberable="false" :notice="noticeOf(approval.fn)" :ask="approval.ask" :asker="approval.subagent?.title ?? ''" :raised-at="approval.createdAt" :time-left="approval.timeLeft"
       @decide="(approve, _remember, reason, answer) => decide(approve, reason, answer)"
     />
   </div>

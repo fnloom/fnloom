@@ -170,6 +170,8 @@ export interface PolicyEngine {
     noAsk?: string;
     /** The subagent whose call this is (its chat, title and `hub/subagent` run), named on the card (`Approval.subagent`). */
     subagent?: Approval['subagent'];
+    /** The time the waiting turn has left, paused while it waits (`Approval.timeLeft`). */
+    timeLeft?: number;
     /**
      * A "Run again" of a run the same person approved, with the same fn version, args and sensitive files: pressing it
      * was the approval, so it goes ahead unless a policy denies it.
@@ -177,7 +179,7 @@ export interface PolicyEngine {
     rerunApproved?: boolean;
   }): Promise<RunDecision>;
   /** Make the approval of a run a system proposed (`propose` on the hub link), with its preview, and tell its approvers. */
-  propose(input: { run: RunId; fn: QualifiedName; approver: Approver; preview: ApprovalPreview; turnUser: ActorId; session?: SessionId; ask?: ProposalAsk }): Promise<Approval>;
+  propose(input: { run: RunId; fn: QualifiedName; approver: Approver; preview: ApprovalPreview; turnUser: ActorId; session?: SessionId; ask?: ProposalAsk; timeLeft?: number }): Promise<Approval>;
   /**
    * End the approvals a run still waits on (`expired`), told to their approvers and chat like an answer: the run
    * settled without one (cancelled, failed), so nobody is left asked about it.

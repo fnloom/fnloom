@@ -29,7 +29,7 @@ const batches = computed(() => subagentBatches(props.items).filter((batch) => ba
     </div>
     <ApprovalCard
       v-for="item in items" :key="item.id" :data-approval="item.id" :ident="item.id" :fn="item.fn" description="" :args="item.args" :preview="item.preview"
-      :rememberable="false" :notice="noticeOf(item.fn)" :ask="item.ask" :asker="item.subagent?.title ?? ''" :raised-at="item.createdAt" @decide="(approve, _remember, reason, answer) => emit('decide', item, approve, reason, answer)"
+      :rememberable="false" :notice="noticeOf(item.fn)" :ask="item.ask" :asker="item.subagent?.title ?? ''" :raised-at="item.createdAt" :time-left="item.timeLeft" @decide="(approve, _remember, reason, answer) => emit('decide', item, approve, reason, answer)"
     />
   </section>
 </template>

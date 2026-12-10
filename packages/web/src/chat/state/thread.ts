@@ -191,6 +191,8 @@ export class ThreadStore {
   readonly runs = shallowRef<ReadonlyMap<RunId, RunView>>(new Map());
   /** Waiting on the person, oldest first. */
   readonly approvals = shallowRef<readonly Approval[]>([]);
+  /** When each run's approval card was raised, and the time its turn had left then (paused while it waits). */
+  readonly #raised = new Map<RunId, { readonly at: number; readonly left?: number }>();
   readonly handlers = shallowRef<readonly HandlerCall[]>([]);
   /** Used-up budgets runs here wait on, one per budget, until it is raised, the run goes on, or the person leaves it. */
   readonly budgets = shallowRef<readonly BudgetAsk[]>([]);
@@ -444,6 +446,7 @@ export class ThreadStore {
   async #readWaiting(): Promise<void> {
     const waiting = await this.#deps.api.waiting.call({ session: this.id });
     this.approvals.value = [...waiting.approvals].sort((a, b) => a.createdAt - b.createdAt);
+    for (const approval of waiting.approvals) { this.#raisedFor(approval); }
     const me = this.#deps.me();
     this.handlers.value = this.#ask(waiting.handlers.filter((h) => 'user' in h.answerer && h.answerer.user === me));
     void this.#fetchRuns([...waiting.approvals.map((a) => a.run), ...waiting.handlers.map((h) => h.run)]);
@@ -932,8 +935,17 @@ export class ThreadStore {
 
   #upsertRun(run: RunView): void {
     const runs = new Map(this.runs.value);
-    runs.set(run.id, run);
+    // a run waiting for approval counts its wait from its card, and says the time its turn has left (Phase 1 item 7b)
+    const raised = this.#raised.get(run.id);
+    runs.set(run.id, raised === undefined || run.status !== 'awaiting-approval' ? run : { ...run, raisedAt: raised.at, ...(raised.left === undefined ? {} : { timeLeft: raised.left }) });
     this.runs.value = runs;
+  }
+
+  /** Remember when a run's approval card was raised (and its turn's time left), and show it on the run. */
+  #raisedFor(approval: Approval): void {
+    this.#raised.set(approval.run, { at: approval.createdAt, ...(approval.timeLeft === undefined ? {} : { left: approval.timeLeft }) });
+    const known = this.runs.value.get(approval.run);
+    if (known !== undefined) { this.#upsertRun(known); }
   }
 
   #settle(delivery: DeliveryView, follower: Follower): boolean {
@@ -998,6 +1010,7 @@ export class ThreadStore {
       case 'approval': {
         const others = this.approvals.value.filter((a) => a.id !== event.approval.id);
         this.approvals.value = event.approval.status === 'pending' ? [...others, event.approval].sort((a, b) => a.createdAt - b.createdAt) : others;
+        if (event.approval.status === 'pending') { this.#raisedFor(event.approval); }
         return;
       }
       case 'handler': {

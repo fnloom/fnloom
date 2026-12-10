@@ -57,6 +57,8 @@ describe('waiting for approval (Phase 1 item 7b)', () => {
     const { r } = await started();
     const { run, turn } = await agentCallsBash(r);
     await until(() => r.bus.of('approval').length > 0, 'the approval');
+    // the card says how much time the turn has left, paused while it waits
+    expect(lastApproval(r).timeLeft).toBe(TURN_TIME);
     // 90 s on the hub's clock, and longer than the turn's whole time in real time
     r.time.now += 90_000;
     await pause(TURN_TIME + 300);

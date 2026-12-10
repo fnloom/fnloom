@@ -7,7 +7,11 @@ import { treeSize } from '../logic/inspect.ts';
 import TreeBranch from './TreeBranch.vue';
 import { ranAndWaited, treeWaited } from '../../components/approvals/waiting.ts';
 
-withDefaults(defineProps<{ tree: TreeNode | undefined; loading: boolean; problem?: string; live: (run: RunId) => RunStatus | undefined }>(), { problem: '' });
+withDefaults(defineProps<{
+  tree: TreeNode | undefined; loading: boolean; problem?: string; live: (run: RunId) => RunStatus | undefined;
+  /** When a waiting run's approval card was raised, for its live timer. */
+  waitingSince?: (run: RunId) => number | undefined;
+}>(), { problem: '', waitingSince: () => undefined });
 const emit = defineEmits<{ run: [id: RunId]; llm: [id: LlmInteractionId]; retry: [] }>();
 </script>
 
@@ -22,7 +26,7 @@ const emit = defineEmits<{ run: [id: RunId]; llm: [id: LlmInteractionId]; retry:
       <p class="summary">
         {{ treeSize(tree) }} run{{ treeSize(tree) === 1 ? '' : 's' }} · {{ formatCost(tree.run.totalCost) }} in all<span v-if="tree.run.startedAt !== undefined && tree.run.endedAt !== undefined && treeWaited(tree) > 0" data-testid="tree-ran-waited"> · {{ ranAndWaited(Math.max(0, tree.run.endedAt - tree.run.startedAt - treeWaited(tree)), treeWaited(tree)) }}</span>
       </p>
-      <ul class="root"><TreeBranch :node="tree" :live="live" @run="emit('run', $event)" @llm="emit('llm', $event)" /></ul>
+      <ul class="root"><TreeBranch :node="tree" :live="live" :waiting-since="waitingSince" @run="emit('run', $event)" @llm="emit('llm', $event)" /></ul>
     </template>
   </div>
 </template>

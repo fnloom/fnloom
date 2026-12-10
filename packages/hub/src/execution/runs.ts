@@ -633,6 +633,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       ...(mode.effect === 'ask' ? { ask: { by: 'turn-user' } } : {}),
       ...(mode.effect === 'allow' ? { autoAllowed: true } : {}),
       ...(rerun?.approved === true ? { rerunApproved: true } : {}),
+      timeLeft: this.#timeLeft(turn),
       ...(await this.#withinParent(fn, parent) ? { withinParent: true } : {}),
       // an A/B compare's variant (its session is a fork): what would change something asks in each variant
       ...(await this.#variantOf(input.session)),
@@ -883,7 +884,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const approver: Approver = person !== undefined ? { by: 'actor', actor: person } : input.approver === 'admins' ? { by: 'admins' } : { by: 'turn-user' };
     const approval = await this.#deps.policies.propose({
       run: id, fn: name, approver, preview: input.preview, turnUser: turn.user.id, ...(run.session === undefined ? {} : { session: run.session }),
-      ...(input.ask === undefined ? {} : { ask: input.ask }),
+      ...(input.ask === undefined ? {} : { ask: input.ask }), timeLeft: this.#timeLeft(turn),
     });
     // a proposal waits for a person like any approval: its turn's clock pauses meanwhile (Phase 1 item 7b)
     await this.personWaitStarted(id, `approval:${id}`);
@@ -1787,6 +1788,11 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     this.#lastWait.delete(run);
     if (longest === undefined && last !== undefined && this.#deps.clock() - last.at <= RECENT_WAIT) return { fn: last.fn, waited: last.waited };
     return longest;
+  }
+
+  /** The time a turn has left now, in ms (never below 0): its budget, less what it has used, waits for a person not counted. */
+  #timeLeft(turn: Turn): number {
+    return Math.max(0, Math.round((turn.continuedAt ?? turn.createdAt) + turn.limits.turn.time + (turn.waited ?? 0) - this.#deps.clock()));
   }
 
   /** A turn and the turns above it (a subagent's turn, then the turn that started it, ...). */

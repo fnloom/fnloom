@@ -11,9 +11,11 @@ import { formatDuration } from '../../chat/logic/format.ts';
 export type Waiting = Partial<Pick<Run, 'createdAt' | 'startedAt' | 'endedAt' | 'approvedAt' | 'waited'>> & Pick<Run, 'status'>;
 
 /** How long a run has waited for a person, in ms: the waits it finished, plus the wait for its approval going on now. */
-export function waitedFor(run: Waiting, now: number): number {
+export function waitedFor(run: Waiting & { readonly raisedAt?: number | undefined }, now: number): number {
   const done = run.waited ?? 0;
-  return run.status === 'awaiting-approval' && run.createdAt !== undefined ? done + Math.max(0, now - run.createdAt) : done;
+  // the wait counts from when its card was raised (the approval's time), the run's own start when that isn't known
+  const since = run.raisedAt ?? run.createdAt;
+  return run.status === 'awaiting-approval' && since !== undefined ? done + Math.max(0, now - since) : done;
 }
 
 /** How long a run worked, in ms: from its start to its end (or now), less the questions it waited on while it ran. */
@@ -35,9 +37,19 @@ export function ranAndWaited(ran: number, waited: number): string {
   return waited > 0 ? `ran ${formatDuration(ran)}, waited ${formatDuration(waited)} for approval` : `ran ${formatDuration(ran)}`;
 }
 
-/** Who a wait holds up, and that their time doesn't run meanwhile. */
-export function pausedLine(asker: string): string {
-  return asker === '' ? 'The chat\'s time limit is paused while it waits.' : `The subagent's time limit is paused while it waits.`;
+/**
+ * Who a wait holds up and the time it has left, paused meanwhile: "The subagent has 11m left, paused while it waits."
+ * Without a known time left, only that it is paused.
+ */
+export function pausedLine(asker: string, left?: number): string {
+  const who = asker === '' ? 'The chat' : 'The subagent';
+  if (left === undefined) { return `${who}'s time limit is paused while it waits.`; }
+  return `${who} has ${formatLeft(left)} left, paused while it waits.`;
+}
+
+/** A time left, in whole minutes once it is a minute or more: "11m", "40s". */
+export function formatLeft(ms: number): string {
+  return ms >= 60_000 ? `${String(Math.floor(ms / 60_000))}m` : `${String(Math.max(0, Math.round(ms / 1_000)))}s`;
 }
 
 /** What the calls of a turn's tree waited for a person in all, in ms (each run's own waits; children's added). */

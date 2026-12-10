@@ -191,5 +191,10 @@ export const Approval = z.object({
    * its `hub/subagent` run, so the card names it and its waiting calls can be approved together.
    */
   subagent: z.object({ session: SessionId, title: z.string(), run: RunId }).optional(),
+  /**
+   * How much time the turn that waits (the chat's, or the subagent's) had left when the card was raised, in ms. Its
+   * clock is paused while it waits, so this is what it still has.
+   */
+  timeLeft: z.number().int().optional(),
 });
 export type Approval = z.infer<typeof Approval>;

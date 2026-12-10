@@ -1163,6 +1163,8 @@ describe('one status everywhere (Phase 1 item 3)', () => {
     await fake.chat.approvals.load([RunId.parse('run_ap')]);
     expect(chat.approvals.value.map((a) => a.id)).toEqual([waiting.id]);
     expect(chat.runs.value.get(RunId.parse('run_ap'))?.status).toBe('awaiting-approval');
+    // the row's wait counts from the approval's raise time, as the card's does (review 3)
+    expect(chat.runs.value.get(RunId.parse('run_ap'))?.raisedAt).toBe(waiting.createdAt);
     expect(fake.chat.approvals.byRun.value.has(RunId.parse('run_ap'))).toBe(true);
 
     // answered somewhere else: the hub tells the person on their own channel
