@@ -17,6 +17,7 @@ export const connectionsModule: ModuleFactory<'connections'> = ({ hub }) => {
   const ownApps = new OwnApps({ store: hub.store, secrets: hub.api.secrets, clock: () => hub.clock() });
   const service = new StoreConnectionService({
     store: hub.store, bus: hub.bus, log: hub.log, clock: () => hub.clock(), settings: hub.settings.connectionsEnv, hubUrl: hub.settings.hubEnv.FNLOOM_URL,
+    httpsLinks: () => (hub.api.https.enabled() ? hub.api.https.view().links : []),
     catalog: { manifest: (system) => hub.catalog.manifest(system), check: (system, type, value) => hub.catalog.check(system, type, value), fn: (name) => hub.catalog.fn(name) },
     link: { connection: (system, instance) => hub.link.connections.connection(system, instance) },
     secrets: hub.api.secrets, people: new PeopleRules({ store: hub.store, capabilities: hub.capabilities }),

@@ -47,6 +47,14 @@ describe('the connect callback', () => {
     expect(done.headers.get('set-cookie')).toBe('harness_connect_c1=; Path=/connect/callback; Max-Age=0; HttpOnly; SameSite=Lax');
   });
 
+  it('goes back to the plain http address the sign-in started on, on the same host only', async () => {
+    const back = await serving({ system: SystemName.parse('cal'), back: 'http://127.0.0.1:4420' });
+    expect((await back.get('/connect/callback?state=s5')).headers.get('location')).toBe('http://127.0.0.1:4420/connect/cal');
+    // never another computer, whatever the state says
+    const elsewhere = await serving({ system: SystemName.parse('cal'), back: 'http://evil.example' });
+    expect((await elsewhere.get('/connect/callback?state=s6')).headers.get('location')).toBe('/connect/cal');
+  });
+
   it('sends the person home with the problem when finishing throws', async () => {
     const failed = await serving(new Error('The row went.'));
     expect((await failed.get('/connect/callback?state=s4')).headers.get('location')).toBe('/?problem=The+row+went.');

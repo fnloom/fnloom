@@ -1,0 +1,44 @@
+/**
+ * Where fnloom.com sends a person back to after they sign in to a provider through it (fnloom Connect). fnloom.com
+ * takes only an https return address, or plain http on the person's own computer (localhost, 127.0.0.1, [::1]): a
+ * hub on a home network over plain http (`http://192.168.1.20:4420`, what a phone opens) is refused there. So:
+ *
+ * 1. `FNLOOM_URL` when it is https: an admin set the hub's public address (a reverse proxy, a real certificate).
+ * 2. The address the browser started from, when it is https or this computer (the desktop app, a browser on the hub's
+ *    computer): the binding cookie set there comes back with it.
+ * 3. A browser on a plain http network address: the hub's https address on the same network (it answers https on
+ *    the same port), the one with the browser's host first, so the binding cookie (scoped to the host) comes back.
+ * 4. Nothing fits (https off, or no network address): undefined, and the person is told what to do instead.
+ */
+import { isLoopbackHost } from '@fnloom/core';
+
+/** Whether fnloom.com takes `url` as a return address: https, or http on this computer. */
+export function acceptedReturn(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The origin fnloom.com should send the person back to, or undefined when the hub has none it would take. `origin`
+ * is the hub's address as the browser that started the sign-in sees it; `httpsLinks` the hub's https addresses
+ * (empty while https is off).
+ */
+export function fnloomReturnBase(hubUrl: string, origin: string | undefined, httpsLinks: readonly string[]): string | undefined {
+  if (hubUrl.startsWith('https://')) return new URL(hubUrl).origin;
+  const from = origin ?? hubUrl;
+  if (acceptedReturn(from)) return new URL(from).origin;
+  let host: string | undefined;
+  try { host = new URL(from).hostname; } catch { host = undefined; }
+  const same = httpsLinks.find((link) => new URL(link).hostname === host);
+  const link = same ?? httpsLinks[0];
+  return link === undefined ? undefined : new URL(link).origin;
+}
+
+/** What a person on plain http is told when the hub has no return address fnloom.com takes. */
+export const NO_SECURE_RETURN = 'fnloom.com can only send you back to this hub over https, or to the hub’s own computer. '
+  + 'Turn on the hub’s secure address (Settings › Hub), open it on this device (Settings › App › Use it on your phone '
+  + 'shows it), and connect again from there. Or connect from the computer the hub runs on.';

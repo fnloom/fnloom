@@ -175,8 +175,8 @@ async function save(config: Json): Promise<void> {
 
 /** The page people connect their own account on, when this system has one (a calendar). */
 const connectPage = computed(() => (name.value === undefined ? undefined : chat.connections.page(name.value)));
-/** Where the provider sends people back to: this hub's `/connect/callback`. */
-const redirect = `${window.location.origin}/connect/callback`;
+/** Where the provider sends people back to: this hub's `/connect/callback`, as the hub builds it (not this page's address). */
+const redirect = computed(() => connectPage.value?.redirect ?? `${window.location.origin}/connect/callback`);
 
 async function enable(part: keyof SystemEnabled, on: boolean): Promise<void> {
   if (!await store.enable(part, on)) { toasts.error(store.enabling.problem.value); }

@@ -58,7 +58,7 @@ describe('per-person connections', () => {
     const row = (await store.table('connections').find({ where: { owner: ADA }, limit: 1 })).items[0];
     expect(row?.credentials).toBeDefined();
     expect(JSON.parse((await secrets.reveal(row?.credentials ?? 'sec_x')) ?? '')).toEqual({ access: 'a1', refresh: 'r1' });
-    expect(await service.pages(BEN)).toEqual([{ system: CAL, decl: DECL, ready: true, connections: [] }]);
+    expect(await service.pages(BEN)).toEqual([{ system: CAL, decl: DECL, ready: true, redirect: 'http://hub.test/connect/callback', connections: [] }]);
     // the state works once
     expect((await service.callback({ state: stateOf(started.url), code: 'again' }, browserOf(started))).problem).toMatch(/expired or was already used/);
   });

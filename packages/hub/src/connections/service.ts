@@ -24,6 +24,7 @@ import type { LinkService, SystemConnection } from '../link/index.ts';
 import type { HubStore } from '../store/index.ts';
 import type { PeopleRules } from '../access/people.ts';
 import type { ConnectionsEnv } from './env.ts';
+import { fnloomReturnBase, NO_SECURE_RETURN } from './return-address.ts';
 import type { CallbackAnswer, ConnectBinding, ConnectionService, ConnectStart, UnconnectedKey } from './index.ts';
 
 /** Where providers send people back to, under the hub's public URL. */
@@ -48,6 +49,11 @@ export interface ConnectionDeps {
   readonly settings: ConnectionsEnv;
   /** The hub's public URL (`FNLOOM_URL`): the redirect is under it. */
   readonly hubUrl: string;
+  /**
+   * The hub's https addresses (empty while https is off): where fnloom.com sends a person back to when they started
+   * on plain http on a network address, which it refuses (`return-address.ts`). Absent: none.
+   */
+  readonly httpsLinks?: () => readonly string[];
   /** Signs connect states; a new one each start (a person mid-sign-in across a restart connects again). */
   readonly stateKey?: Buffer;
   /** Sign-ins the hub makes itself (`ConnectFlow` `provider`, source kinds): fnloom Connect and the hub's own clients. Absent: none. */
@@ -70,6 +76,8 @@ export interface SignInOptions {
   readonly via?: Exclude<ConnectVia, 'token'> | undefined;
   /** A path in the web app (`/context?…`) to send the person back to; absent: the system's connect page. */
   readonly returnTo?: string | undefined;
+  /** The hub's address as the browser that starts the sign-in sees it (its request's origin). */
+  readonly origin?: string | undefined;
 }
 
 /** An access token this close to running out is refreshed before it is handed over. */
@@ -156,7 +164,7 @@ export class StoreConnectionService implements ConnectionService {
       const shown = decl.scope === 'instance' ? instancePages(instances.filter((row) => row.system === system)) : undefined;
       const entries = keys[index];
       return {
-        system, decl, ready, connections: own.sort((a, b) => b.createdAt - a.createdAt).map(connectionView),
+        system, decl, ready, redirect: this.#redirect, connections: own.sort((a, b) => b.createdAt - a.createdAt).map(connectionView),
         ...(shown === undefined ? {} : { instances: shown }), ...(entries === undefined ? {} : { keys: entries }),
       };
     });
@@ -218,7 +226,7 @@ export class StoreConnectionService implements ConnectionService {
     this.#claimed.add(row.id);
     try {
       const problem = row.provider === undefined ? await this.#complete(row, params) : await this.#completeProvider(row, params);
-      return { system: row.system, problem, clear: cookie, ...(signed?.r === undefined ? {} : { returnTo: signed.r }) };
+      return { system: row.system, problem, clear: cookie, ...(signed?.r === undefined ? {} : { returnTo: signed.r }), ...(signed?.o === undefined ? {} : { back: signed.o }) };
     } finally {
       this.#claimed.delete(row.id);
     }
@@ -405,10 +413,20 @@ export class StoreConnectionService implements ConnectionService {
     const now = this.#deps.clock();
     const window = this.#deps.settings.FNLOOM_CONNECT_WINDOW;
     const browser = randomSecret();
-    const state = this.#states.sign({ c: row.id, b: sha256Url(browser), ...(returnTo === undefined ? {} : { r: returnTo }) }, now + window);
+    // fnloom.com takes only https or this computer: a browser on plain http on the network comes back over https
+    let redirect = this.#redirect;
+    let back: string | undefined;
+    if (via === 'fnloom') {
+      const base = fnloomReturnBase(this.#deps.hubUrl, options.origin, this.#deps.httpsLinks?.() ?? []);
+      if (base === undefined) { throw reject(409, 'NO_SECURE_RETURN', NO_SECURE_RETURN); }
+      redirect = new URL(CONNECT_CALLBACK_PATH, base).toString();
+      // the app page afterwards is on the address the person started from (its sign-in is kept per address)
+      if (options.origin !== undefined && new URL(options.origin).origin !== base) { back = new URL(options.origin).origin; }
+    }
+    const state = this.#states.sign({ c: row.id, b: sha256Url(browser), ...(returnTo === undefined ? {} : { r: returnTo }), ...(back === undefined ? {} : { o: back }) }, now + window);
     let started: { url: string; pending: PendingSignIn };
     try {
-      started = await signIns.begin(provider, via, scopes, this.#redirect, state);
+      started = await signIns.begin(provider, via, scopes, redirect, state);
     } catch (error) {
       if (error instanceof SignInProblem) { throw reject(503, 'NO_SIGN_IN', error.message); }
       throw error;
@@ -417,7 +435,8 @@ export class StoreConnectionService implements ConnectionService {
     this.#pending.set(row.id, started.pending);
     const timer = setTimeout(() => { this.#pending.delete(row.id); }, window);
     timer.unref();
-    const binding: ConnectBinding = { cookie: bindingCookie(row.id), value: browser, maxAge: Math.ceil(window / 1000), secure: this.#redirect.startsWith('https:') };
+    // Secure only when the page that sets it is https: a browser drops a Secure cookie set over plain http
+    const binding: ConnectBinding = { cookie: bindingCookie(row.id), value: browser, maxAge: Math.ceil(window / 1000), secure: (options.origin ?? redirect).startsWith('https:') };
     return { url: started.url, binding };
   }
 
@@ -834,7 +853,7 @@ function keyView(entry: KeyEntry & { readonly privateTo?: ActorId | undefined })
 }
 
 /** A connect state's signed payload. */
-const StatePayload = z.object({ c: ConnectionId, b: z.string(), r: z.string().optional() });
+const StatePayload = z.object({ c: ConnectionId, b: z.string(), r: z.string().optional(), o: z.string().optional() });
 
 /** The binding cookie's name for a sign-in. */
 function bindingCookie(connection: ConnectionId): string {

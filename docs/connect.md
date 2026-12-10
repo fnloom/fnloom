@@ -38,6 +38,12 @@ turns fnloom.com off; then only "Use your own app" is offered, and the page says
 fnloom.com sends a browser straight back only to a loopback address; for any other hub address it first asks the
 person to confirm the hub they are connecting.
 
+fnloom.com takes only an https return address, or plain http on the hub's own computer (`localhost`). So the hub
+picks it per sign-in: `FNLOOM_URL` when that is https; else the address the browser is on, when it is https or
+`localhost`; else (a phone on `http://192.168.1.20:4420`) the hub's https address on that network, and back to the
+plain http page afterwards. With the hub's secure address turned off, a browser on plain http on the network is told
+to open the secure address, or to connect from the hub's own computer.
+
 ## For system authors
 
 A system that acts as a person at one of these providers declares `connect: { …, how: { flow: 'provider', provider,
