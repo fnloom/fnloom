@@ -15,6 +15,7 @@ import { STATUS_LOOK } from '../logic/runs.ts';
 import LlmMessageList from './LlmMessageList.vue';
 import RunDot from './RunDot.vue';
 import TranscriptCallOutcome from './TranscriptCallOutcome.vue';
+import ModelName from './ModelName.vue';
 
 const props = defineProps<{ transcript: RunTranscript }>();
 const emit = defineEmits<{ run: [id: RunId] }>();
@@ -23,7 +24,8 @@ const emit = defineEmits<{ run: [id: RunId] }>();
 const ROLES = { system: 'Prompt', user: 'Asked', assistant: 'Model', tool: 'Fn reply' } as const;
 
 const t = computed(() => props.transcript);
-const models = computed(() => [...new Set(t.value.llmCalls.map((call) => call.model))]);
+/** Its models, each once (a router with each model it picked); the ones the hub hides left out. */
+const models = computed(() => [...new Map(t.value.llmCalls.filter((call) => call.model !== '').map((call) => [`${call.model}/${call.routedTo ?? ''}`, call])).values()]);
 const byTool = computed(() => new Map(t.value.calls.map((call) => [call.toolCallId, call])));
 /** Fn calls no message names (the conversation isn't kept yet while it runs). */
 const named = computed(() => new Set(t.value.messages.flatMap((m) => (m.toolCalls ?? []).map((tool) => tool.id))));
@@ -46,7 +48,7 @@ function text(value: Json | undefined): string {
       <RunDot :status="t.status" :size="10" />
       <span class="word">{{ STATUS_LOOK[t.status].word }}</span>
       <span class="dim">· {{ formatCost(t.cost) }}</span>
-      <span v-if="models.length > 0" class="dim" data-testid="transcript-models">· {{ models.join(', ') }}</span>
+      <span v-if="models.length > 0" class="dim" data-testid="transcript-models">· <template v-for="(call, i) in models" :key="call.id">{{ i > 0 ? ', ' : '' }}<ModelName :model="call.model" :routed-to="call.routedTo" /></template></span>
       <span v-if="t.llmCalls.length > 0" class="dim">· {{ t.llmCalls.length }} model {{ t.llmCalls.length === 1 ? 'turn' : 'turns' }}</span>
     </div>
 

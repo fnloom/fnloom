@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * An answer's details: models, tokens in and out, cost, time to first token, duration and iterations, the fns its LLM
+ * An answer's details: models (friendly names, ids on hover; "Hidden" when the hub hides them), tokens in and out, cost, time to first token, duration and iterations, the fns its LLM
  * calls called (by name: each run is one click away in the turn's tree, its fn in the run's details), with each LLM call
  * one click away.
  */
@@ -10,11 +10,15 @@ import { fnLabel } from '../logic/labels.ts';
 import { UiBanner, UiSkeleton } from '../../ui/index.ts';
 import { formatCost, formatDuration, formatTokens } from '../logic/format.ts';
 import { turnFns, turnUsage } from '../logic/inspect.ts';
+import ModelName from './ModelName.vue';
 
 const props = withDefaults(defineProps<{ calls: readonly LlmInteraction[]; loading: boolean; problem?: string }>(), { problem: '' });
 const emit = defineEmits<{ llm: [id: LlmInteractionId] }>();
 const usage = computed(() => turnUsage(props.calls));
 const fns = computed(() => turnFns(props.calls));
+/** The models the turn used, each once (a router with each model it picked), the ones the hub hides left out. */
+const uses = computed(() => [...new Map(props.calls.filter((c) => c.model !== '').map((c) => [`${c.provider}/${c.model}/${c.routedTo ?? ''}`, { model: c.model, provider: c.provider, routedTo: c.routedTo }])).values()]);
+const providers = computed(() => usage.value.providers.filter((p) => p !== ''));
 </script>
 
 <template>
@@ -23,7 +27,12 @@ const fns = computed(() => turnFns(props.calls));
     <UiSkeleton v-if="loading && calls.length === 0" shape="lines" :lines="5" />
     <template v-else>
       <dl class="facts">
-        <dt>Models</dt><dd>{{ usage.models.join(', ') || '—' }}<span v-if="usage.providers.length > 0" class="dim"> · {{ usage.providers.join(', ') }}</span></dd>
+        <dt>Models</dt>
+        <dd data-testid="turn-models">
+          <template v-for="(use, i) in uses" :key="`${use.provider}/${use.model}/${use.routedTo ?? ''}`">{{ i > 0 ? ', ' : '' }}<ModelName :model="use.model" :provider="use.provider" :routed-to="use.routedTo" /></template>
+          <template v-if="uses.length === 0">{{ calls.length > 0 && calls.every((c) => c.model === '') ? 'Hidden' : '—' }}</template>
+          <span v-if="providers.length > 0" class="dim"> · {{ providers.join(', ') }}</span>
+        </dd>
         <dt>Tokens</dt><dd data-testid="turn-tokens">{{ formatTokens(usage.input) }} in · {{ formatTokens(usage.output) }} out<span v-if="usage.cached" class="dim"> · {{ formatTokens(usage.cached) }} cached</span><span v-if="usage.cacheWrite" class="dim"> · {{ formatTokens(usage.cacheWrite) }} written to cache</span></dd>
         <dt>Cost</dt><dd data-testid="turn-cost">{{ formatCost(usage.cost) }}</dd>
         <template v-if="usage.firstToken !== undefined"><dt>First token</dt><dd>{{ formatDuration(usage.firstToken) }}</dd></template>
@@ -35,7 +44,7 @@ const fns = computed(() => turnFns(props.calls));
       <ol class="calls">
         <li v-for="call in calls" :key="call.id">
           <button type="button" class="call" data-testid="turn-llm" @click="emit('llm', call.id)">
-            <span class="model">{{ call.model }}</span>
+            <ModelName class="model" :model="call.model" :provider="call.provider" :routed-to="call.routedTo" />
             <span class="stats">{{ call.usage ? `${formatTokens(promptTokenCount(call.usage))} → ${formatTokens(call.usage.output)}` : call.status }} · {{ formatCost(call.cost) }}</span>
           </button>
         </li>

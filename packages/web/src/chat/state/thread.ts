@@ -13,7 +13,7 @@ import {
   compositeKey, isSettled, type ActorId, type Approval, type ApprovalId, type ChatMessage, type Compaction, type CompactionCheck, type CompactionSettings, type CompactionsView, type ModelChoice, type Citation, type StreamedCite, type ClientInfo, type DeliveryId, type DeliveryView, type HandlerCall,
   type HandlerCallId, type InstanceName, type Json, type MessageId, type NotifyChoice, type OutgoingPart, type Presence, type QualifiedName, type Remember,
   type ResolvedLimits, type RunId, type Session, type SessionControls, type SessionEvent, type SessionId, type SessionSummary, type StateFieldValue,
-  type SystemName, type TurnId, type UndoReport, type ChatAccess, type SessionPerson, type SessionCost,
+  type SystemName, type TurnId, type UndoReport, type ChatAccess, type SessionPerson, type SessionCost, type AnswerModel, type ChatModelView,
 } from '@fnloom/core';
 import { computed, ref, shallowRef } from 'vue';
 import { problemText } from '../../state/problems.ts';
@@ -41,10 +41,15 @@ export type ThreadApi = Pick<ChatApi,
   // a chat shared with people: who is in it by name, and its owner sharing it
   & Partial<Pick<ChatApi, 'sessionPeople' | 'shareSession'>>
   // the chat's whole cost from the hub, for the status bar
-  & Partial<Pick<ChatApi, 'sessionCost'>>;
+  & Partial<Pick<ChatApi, 'sessionCost'>>
+  // the model the chat answers with, and the models behind its answers (`core/model-visibility.ts`)
+  & Partial<Pick<ChatApi, 'chatModel' | 'answerModels'>>;
 
 /** A used-up budget a run here waits on until someone raises it: the budget, the run, and which budget and how much in words. */
 export type BudgetAsk = Omit<Extract<SessionEvent, { type: 'budget' }>, 'type'>;
+
+/** The most answers one ask for their models covers. */
+const ANSWER_MODELS_BATCH = 100;
 
 /** The most each chat was shown to have spent on this page, so its total never goes down when it is opened again. */
 const SPENT_SHOWN = new Map<SessionId, number>();
@@ -250,6 +255,10 @@ export class ThreadStore {
    * background work) with its breakdown; undefined until read, or on a hub that can't say.
    */
   readonly cost = shallowRef<SessionCost | undefined>(undefined);
+  /** The model the next turn will use and what the last call used, from the hub (only `shown: false` when it hides model names). */
+  readonly model = shallowRef<ChatModelView | undefined>(undefined);
+  /** The models behind each settled answer, by message, as the hub said (blank names when it hides them). */
+  readonly answerModels = shallowRef<ReadonlyMap<MessageId, readonly AnswerModel[]>>(new Map());
   /** The most this chat was ever shown to have spent on this page: the total never goes down (`SPENT_SHOWN`). */
   readonly #highest = ref(0);
   /**
@@ -326,6 +335,7 @@ export class ThreadStore {
       const merged = await this.#load();
       void this.loadLimits();
       void this.loadCost();
+      void this.loadModels();
       void this.loadWaiting();
       void this.loadControls();
       void this.loadCompactions();
@@ -427,6 +437,7 @@ export class ThreadStore {
       if (this.status.value === 'error') { this.status.value = 'ready'; }
       void this.loadLimits();
       void this.loadCost();
+      void this.loadModels();
     }
   }
 
@@ -486,6 +497,7 @@ export class ThreadStore {
       this.#cursor = page.cursor;
       this.#hasOlder.value = page.cursor !== undefined;
       void this.#fetchRuns(page.items.flatMap((m) => m.runs));
+      void this.loadAnswerModels();
     } catch (error) {
       this.problem.value = problemText(error, "Couldn't load older messages.");
     } finally {
@@ -561,6 +573,38 @@ export class ThreadStore {
       this.#highest.value = highest;
     } catch {
       // the bar keeps its last reading
+    }
+  }
+
+  /** Read the chat's model (status bar) and the models behind its settled answers not yet known. */
+  async loadModels(): Promise<void> {
+    const api = this.#deps.api.chatModel;
+    if (api !== undefined) {
+      try {
+        this.model.value = await api.call({ session: this.id });
+      } catch {
+        // the bar keeps its last reading
+      }
+    }
+    await this.loadAnswerModels();
+  }
+
+  /** Ask for the models of settled answers whose models aren't known yet (the newest first, a bounded batch). */
+  async loadAnswerModels(): Promise<void> {
+    const api = this.#deps.api.answerModels;
+    if (api === undefined || this.model.value?.shown === false) { return; }
+    const known = this.answerModels.value;
+    const wanted = this.messages.value.filter((m) => m.role === 'assistant' && m.status !== 'streaming' && !known.has(m.id)).map((m) => m.id).slice(-ANSWER_MODELS_BATCH);
+    if (wanted.length === 0) { return; }
+    try {
+      const found = await api.call({ session: this.id, messages: wanted });
+      const next = new Map(this.answerModels.value);
+      for (const answer of found.answers) { next.set(answer.message, answer.models); }
+      // an answer the hub said nothing of (no model wrote it) is known too, so it isn't asked again
+      for (const id of wanted) { if (!next.has(id)) { next.set(id, []); } }
+      this.answerModels.value = next;
+    } catch {
+      // the tags wait for the next turn
     }
   }
 
@@ -927,6 +971,7 @@ export class ThreadStore {
       this.session.value = session;
       this.#deps.changed(summaryOf(session));
       if (body.priority !== undefined) { void this.loadLimits(); }
+      if ('model' in body || body.agent !== undefined) { void this.loadModels(); }
       return true;
     } catch (error) {
       this.problem.value = problemText(error, "Couldn't change this chat.");
@@ -1135,6 +1180,7 @@ export class ThreadStore {
           this.stopping.value = false;
           void this.loadLimits();
           void this.loadCost();
+          void this.loadModels();
         }
         this.#deps.changed(event.session);
         return;

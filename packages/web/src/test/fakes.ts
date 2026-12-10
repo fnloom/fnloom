@@ -43,6 +43,7 @@ import { VaultStore } from '../vault/state.ts';
 import { IdentityStore } from '../state/identity.ts';
 import { OutsideImagesStore } from '../state/outside-images.ts';
 import { SpendingStore } from '../state/spending.ts';
+import { ModelVisibilityStore } from '../state/model-visibility.ts';
 import { LimitsStore } from '../state/limits.ts';
 import { GraphStore } from '../graph/state/graph.ts';
 import { RunPageStore } from '../runs/store.ts';
@@ -202,6 +203,10 @@ export function fakeApi() {
       spending: fakeCaller<'spending'>(({ by, period }) => Promise.resolve(spendReport({ by, ...(period === undefined ? {} : { period }) }))),
       toolUsage: fakeCaller<'toolUsage'>(() => Promise.resolve(toolUsageReport())),
     },
+    modelVisibility: {
+      modelVisibility: fakeCaller<'modelVisibility'>(() => Promise.resolve({ value: { who: 'everyone' as const, except: [] }, shown: true })),
+      setModelVisibility: fakeCaller<'setModelVisibility'>(({ value }) => Promise.resolve({ value, setBy: tokens().user.id, updatedAt: 1, shown: true })),
+    },
     outsideImages: {
       outsideImages: fakeCaller<'outsideImages'>(() => Promise.resolve({ value: 'ask' as const })),
       setOutsideImages: fakeCaller<'setOutsideImages'>(({ value }) => Promise.resolve({ value, setBy: tokens().user.id, updatedAt: 1 })),
@@ -356,6 +361,7 @@ export function fakeStores(options: { signedIn?: boolean; api?: ReturnType<typeo
     identity: new IdentityStore(api.identity, events.subscribe, store),
     outsideImages: new OutsideImagesStore(api.outsideImages),
     spending: new SpendingStore(api.spending),
+    modelVisibility: new ModelVisibilityStore(api.modelVisibility),
     limits: new LimitsStore(api.limits),
     keeper: new SessionKeeper(api.auth, session),
     theme: new ThemeStore({ store, media: fakeMedia().media, root: document.documentElement }),

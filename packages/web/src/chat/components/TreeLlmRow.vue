@@ -3,13 +3,15 @@
  * One model call in a turn's tree: one agent step, with its tries folded in. The row names the model, how the step's
  * last try ended and what every try cost ("done · attempts: 3 (2 failed) · $0.07"). A failed or stopped try says why
  * ("429 · rate limited · retrying in 12s", "stopped · a newer message took over"); the tries before the last open
- * under the row, each with its reason and the provider's words. Clicking the model opens the call.
+ * under the row, each with its reason and the provider's words. The model reads by its friendly name ("Auto → Nemotron"
+ * for a router's pick), its id on hover. Clicking the model opens the call.
  */
 import type { LlmInteractionId, TreeLlmCall } from '@fnloom/core';
 import { computed, ref } from 'vue';
 import { UiIcon } from '../../ui/index.ts';
 import { formatCost } from '../logic/format.ts';
 import { attemptsText, tryReason } from '../logic/inspect.ts';
+import ModelName from './ModelName.vue';
 
 const props = defineProps<{ call: TreeLlmCall }>();
 const emit = defineEmits<{ llm: [id: LlmInteractionId] }>();
@@ -26,7 +28,7 @@ const expandable = computed(() => tries.value.length > 0 || (props.call.error !=
     <div class="row">
       <button type="button" class="llm-button" data-testid="tree-llm" @click="emit('llm', call.id)">
         <UiIcon name="sparkles" :size="13" />
-        <span class="label" :title="call.model">{{ call.model }}</span>
+        <ModelName class="label" :model="call.model" :routed-to="call.routedTo" />
         <span class="stats">
           <span :class="`status-${call.status}`">{{ call.status }}</span>
           <span v-if="attempts !== ''" class="attempts" data-testid="tree-llm-attempts">{{ attempts }}</span>

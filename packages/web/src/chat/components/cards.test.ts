@@ -261,7 +261,7 @@ describe('ComposerMeta', () => {
       },
       attachTo: document.body,
     });
-    expect(meta.get('[data-testid=model-chip]').text()).toBe('Llama (free)');
+    expect(meta.get('[data-testid=model-chip]').text()).toBe('Model: Llama (free)');
     // what the agent may do: every mode, mildest first; picking one asks for it
     expect(meta.get('[data-testid=fn-mode-picker]').text()).toBe('Auto');
     await meta.get('[data-testid=fn-mode-picker]').trigger('click');

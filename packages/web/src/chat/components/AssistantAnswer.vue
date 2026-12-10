@@ -72,7 +72,10 @@ const props = withDefaults(defineProps<{
   groupStarts?: (fallback: boolean) => boolean;
   /** Leave the model's reasoning out (the chat settings' "Hide reasoning"). */
   hideReasoning?: boolean;
+  /** The models that wrote it, as a quiet tag in its head (every model with its calls on hover); none when unknown or hidden. */
+  modelTag?: { readonly text: string; readonly title: string } | undefined;
 }>(), {
+  modelTag: undefined,
   groupStarts: (fallback: boolean): boolean => fallback, hideReasoning: false,
   citesOf: (message: ChatMessage): readonly ChatCite[] => message.citations ?? [], runOf: (): undefined => undefined, reveal: undefined,
   grouped: true, canReview: false, systemsNow: undefined, displayOf: () => (): Display => 'card', liveOf: (): undefined => undefined, statusLine: undefined, waiting: false, flash: false, navigate: undefined });
@@ -234,6 +237,7 @@ function setReasoning(id: string, open: boolean): void {
         <span class="author">{{ authorName }}</span>
         <!-- a message with no time (createdAt 0: a system page's conversation, components.Conversation) leaves it out -->
         <time v-if="first.createdAt > 0" class="time" :datetime="new Date(first.createdAt).toISOString()" :title="fullTime(first.createdAt)">{{ relativeTime(first.createdAt, now) }}</time>
+        <span v-if="modelTag" class="model" :title="modelTag.title" data-testid="answer-model"><UiIcon name="cpu" :size="12" /><span class="model-name">{{ modelTag.text }}</span></span>
         <button v-if="allRuns.length > 1" type="button" class="collapse-all" @click="emit('collapseAll', anyExpanded)">
           {{ anyExpanded ? 'Collapse all' : 'Expand all' }}
         </button>
@@ -282,6 +286,10 @@ function setReasoning(id: string, open: boolean): void {
 .head { display: flex; align-items: baseline; gap: var(--space-2); min-height: 28px; }
 .author { font-weight: var(--weight-medium); font-size: var(--text-sm); }
 .time { color: var(--text-faint); font-size: var(--text-xs); }
+/* which models wrote it: quiet, one line, cut short only past the row's width (the whole list is on hover) */
+.model { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-faint); font-size: var(--text-xs); }
+.model :deep(svg) { flex: none; }
+.model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .collapse-all { margin-left: auto; min-height: 28px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-faint); font-size: var(--text-xs); }
 .collapse-all:hover { color: var(--text); }
 .body { display: grid; gap: var(--space-3); min-width: 0; line-height: var(--leading); overflow-wrap: anywhere; }

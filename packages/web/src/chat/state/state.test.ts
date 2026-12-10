@@ -312,6 +312,36 @@ describe('ThreadStore', () => {
     await vi.waitFor(() => { expect(again.store.spent.value).toBe(6); });
   });
 
+  it('reads the chat’s model and its settled answers’ models from the hub, and asks for none it hides', async () => {
+    const api = fakeChatApi();
+    const asked: string[][] = [];
+    api.answerModels = fakeCaller<'answerModels'>(({ messages }) => {
+      asked.push([...messages]);
+      return Promise.resolve({ shown: true, answers: messages.map((m) => ({ message: m, models: [{ model: 'gpt-6', provider: 'openai', calls: 1, failed: 0, subagent: false }] })) });
+    });
+    const answer = message({ role: 'assistant', author: 'act_agent', parts: [{ type: 'text', text: 'Hi.' }] });
+    const asking = message({ parts: [{ type: 'text', text: 'Hello?' }] });
+    api.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: [answer, asking] }));
+    const t = thread(api);
+    await t.store.open();
+    await vi.waitFor(() => { expect(t.store.answerModels.value.get(answer.id)).toEqual([{ model: 'gpt-6', provider: 'openai', calls: 1, failed: 0, subagent: false }]); });
+    expect(t.store.model.value).toMatchObject({ shown: true, next: { auto: 'router' } });
+    // only answers, and each once
+    expect(asked).toEqual([[answer.id]]);
+    await t.store.loadModels();
+    expect(asked).toHaveLength(1);
+    // the hub hides model names from this person: the answers' models aren't asked for at all
+    const hiddenApi = fakeChatApi();
+    hiddenApi.chatModel = fakeCaller<'chatModel'>(() => Promise.resolve({ shown: false }));
+    let askedHidden = 0;
+    hiddenApi.answerModels = fakeCaller<'answerModels'>(() => { askedHidden += 1; return Promise.resolve({ shown: false, answers: [] }); });
+    hiddenApi.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: [answer] }));
+    const hidden = thread(hiddenApi);
+    await hidden.store.open();
+    await vi.waitFor(() => { expect(hidden.store.model.value).toEqual({ shown: false }); });
+    expect(askedHidden).toBe(0);
+  });
+
   it('streams tokens, including ones that arrive before their message', async () => {
     const t = thread();
     await t.store.open();

@@ -42,6 +42,10 @@ export function chatApi(hub: Hub) {
     limits: hub.caller('limits', { dedupe: true }),
     /** A chat's whole cost with its breakdown, read again after a pause in its runs' updates. */
     sessionCost: hub.caller('sessionCost', { debounce: 600, lastOnly: true }),
+    /** The model a chat's next turn will use and what its newest call used, read again when a turn ends or the model changes. */
+    chatModel: hub.caller('chatModel', { debounce: 300, lastOnly: true }),
+    /** The models behind some answers (their quiet tags), asked for the answers not yet known. */
+    answerModels: hub.caller('answerModels'),
     messages: hub.caller('messages', { dedupe: true }),
     send: hub.caller('send', { invalidates: [SESSIONS_TAG] }),
     invoke: hub.caller('invoke'),

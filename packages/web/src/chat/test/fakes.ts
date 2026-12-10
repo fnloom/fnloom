@@ -184,6 +184,8 @@ export function fakeChatApi() {
     limits: fakeCaller<'limits'>(() => Promise.resolve(({ priority: 'interactive', priorityFrom: { default: 'hub' }, turn: { cost: 1, time: 600_000 }, budgets: [] }))),
     sessionCost: fakeCaller<'sessionCost'>(() => Promise.resolve({ total: 0, chat: 0, subagents: 0, summaries: 0, background: 0, calls: 0, retries: 0, rest: { system: 0, history: 0, reasoning: 0, text: 0, unsplit: 0 }, byTool: [] })),
     messages: fakeCaller<'messages'>(() => Promise.resolve(({ items: [] }))),
+    chatModel: fakeCaller<'chatModel'>(() => Promise.resolve({ shown: true, next: { source: 'default' as const, model: 'openrouter/auto', auto: 'router' as const }, last: { model: 'openrouter/auto', provider: 'openrouter', routedTo: 'nvidia/nemotron-3.5-super-vl:free', at: 1 } })),
+    answerModels: fakeCaller<'answerModels'>(({ messages }) => Promise.resolve({ shown: true, answers: messages.map((m) => ({ message: m, models: [{ model: 'openrouter/auto', provider: 'openrouter', routedTo: 'nvidia/nemotron-3.5-super-vl:free', calls: 1, failed: 0, subagent: false }] })) })),
     send: fakeCaller<'send'>(({ session: id, parts }) => {
       const sent = message({ session: id, parts: parts.map((p) => (p.type === 'mention' ? { ...p, text: p.label } : p)) });
       return Promise.resolve({ turn: sent.turn, message: sent });
