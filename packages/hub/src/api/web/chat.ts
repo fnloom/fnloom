@@ -70,8 +70,14 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
     allRows(hub.store.table('systemReviews')),
   ]);
   // a system whose install or changes wait for an admin's review: the chat's "waiting for review" banners stay up only while it does
-  const pending = new Set(reviews.filter((r) => r.pending?.changes.some((c) => c.change !== 'removed') === true).map((r) => r.system));
-  const held = (s: (typeof seen)[number]): boolean => (s.stage ?? 'live') === 'installed' || pending.has(s.name);
+  const pending = new Map(reviews.flatMap((r) => (r.pending?.changes.some((c) => c.change !== 'removed') === true ? [[r.system, r.pending.hash] as const] : [])));
+  /** What a held system waits on: its install (until it goes live) or its pending change; undefined while nothing waits. */
+  const heldKey = (s: (typeof seen)[number]): string | undefined => {
+    if ((s.stage ?? 'live') === 'installed') { return `install:${s.manifestHash}`; }
+    const hash = pending.get(s.name);
+    return hash === undefined ? undefined : `pending:${hash}`;
+  };
+  const withHeld = (key: string | undefined): { held: boolean; heldKey?: string } => (key === undefined ? { held: false } : { held: true, heldKey: key });
   const fns = fnsAll.filter((f) => access.mayUse(f));
   const contexts = declared.filter((c) => access.seesContext({ name: c.name, system: c.system }));
   const made = madeAll.filter((c) => access.seesContext(c));
@@ -107,7 +113,7 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
       ...(client === undefined ? [] : [{ system, url: clientUrl(system, client.hash, client.entry), hash: client.hash }]),
       ...kept.map((entry) => ({ system, url: clientUrl(system, entry.client.hash, entry.client.entry), hash: entry.client.hash, instances: entry.instances })),
     ]),
-    systems: seen.filter((s) => allows(scope, s.name)).map((s) => ({ name: s.name, status: s.status, enabled: s.enabled.functions, held: held(s) })),
+    systems: seen.filter((s) => allows(scope, s.name)).map((s) => ({ name: s.name, status: s.status, enabled: s.enabled.functions, ...withHeld(heldKey(s)) })),
     // the picker offers models that chat: an embedding or rerank model can't answer
     models: models.filter((model) => model.capabilities.includes('chat') && !model.capabilities.some((c) => c === 'embedding' || c === 'rerank')),
   };

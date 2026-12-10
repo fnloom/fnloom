@@ -29,6 +29,12 @@ export const ChatViewPrefs = z.object({
   hideReasoning: z.boolean().optional(),
   /** Show fn signatures as gin code rather than a list of args. */
   signatureCode: z.boolean().optional(),
+  /**
+   * "Waiting for review" banners the person dismissed: per system, what it waited on then (the chat capabilities'
+   * `heldKey`). The banner stays down in every chat while the system waits on that same change, and shows again for a
+   * new one.
+   */
+  heldDismissed: z.record(z.string().max(100), z.string().max(200)).optional(),
 });
 export type ChatViewPrefs = z.infer<typeof ChatViewPrefs>;
 

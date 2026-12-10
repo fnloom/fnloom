@@ -6,7 +6,7 @@
  * system has changes (or a whole install) waiting for an admin's review. The chat shows one banner per held system on
  * that turn, from these runs alone. Pure, so it is tested alone.
  */
-import { FnBlock, FnRefusal, FnSearchHit, LoadContextResult, NameRefusal, type Json, type SystemName } from '@fnloom/core';
+import { FnRefusal, NameRefusal, type FnBlock, type Json, type SystemName, type TurnId } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
 import { z } from 'zod';
 import type { RunView } from './runs.ts';
@@ -28,18 +28,15 @@ function reader<T>(schema: z.ZodType<T>, blocks: (result: T) => readonly Blocked
   };
 }
 
-/** The hub fns whose results carry blocks, and where in each result they are. */
+/** The hub fns that load fns the agent asked for, and where in each result the refused ones are. */
 const BLOCKS_BY_FN: ReadonlyMap<string, (result: Json) => readonly Blocked[]> = new Map([
   [hub.fns.fns_load.name, reader(z.object({ refused: z.array(FnRefusal) }), (r) => r.refused.map(({ fn, ...block }) => ({ ...block, name: fn })))],
   [hub.fns.load.name, reader(z.object({ refused: z.array(NameRefusal) }), (r) => r.refused)],
-  [hub.fns.ctx_load.name, reader(LoadContextResult.pick({ fnsRefused: true }), (r) => r.fnsRefused.map(({ fn, ...block }) => ({ ...block, name: fn })))],
-  [hub.fns.fns_get.name, reader(z.object({ fn: z.string(), blocked: FnBlock.optional() }), (r) => (r.blocked === undefined ? [] : [{ ...r.blocked, name: r.fn }]))],
-  [hub.fns.fns_search.name, reader(z.object({ items: z.array(FnSearchHit.pick({ name: true, blocked: true })) }), (r) => r.items.flatMap((hit) => (hit.blocked === undefined ? [] : [{ ...hit.blocked, name: hit.name }])))],
 ]);
 
 /**
- * The blocks one run says: a hub fn that refuses and finished, by its result; a call the hub refused because its fn is
- * blocked, by its refused input's block (the fn is the run's own).
+ * The blocks one run met trying to use a fn: a load the hub answered with refusals, by its result; a call the hub
+ * refused because its fn is blocked, by its refused input's block (the fn is the run's own).
  */
 export function runBlocks(run: Pick<RunView, 'fn' | 'outcome'>): readonly Blocked[] {
   const { outcome } = run;
@@ -48,7 +45,7 @@ export function runBlocks(run: Pick<RunView, 'fn' | 'outcome'>): readonly Blocke
   return read === undefined || outcome?.status !== 'done' ? [] : read(outcome.result);
 }
 
-/** The systems a turn's runs found held for review, one entry each, in the order the runs met them. */
+/** The systems a turn's runs were refused as held for review, one entry each, in the order the runs met them. */
 export function heldSystems(runs: readonly Pick<RunView, 'fn' | 'outcome'>[]): HeldSystem[] {
   const held = new Map<SystemName, Set<string>>();
   for (const block of runs.flatMap(runBlocks)) {
@@ -63,6 +60,46 @@ export function heldSystems(runs: readonly Pick<RunView, 'fn' | 'outcome'>[]): H
 export interface SystemNow {
   readonly name: SystemName;
   readonly held?: boolean | undefined;
+  /** What it waits on (`install:…`, `pending:…`): a dismissal holds for this alone. */
+  readonly heldKey?: string | undefined;
+}
+
+/** The person's dismissed banners (`ChatViewPrefs.heldDismissed`): per system, what it waited on when dismissed. */
+export type HeldDismissed = Readonly<Partial<Record<string, string>>>;
+
+/**
+ * The person dismissed this system's banner for what it waits on now. Before the capabilities are read, any dismissal
+ * of the system holds (no flash of a banner they closed); a new change (another key) shows again.
+ */
+export function heldDismissed(system: SystemName, now: readonly SystemNow[] | undefined, dismissed: HeldDismissed | undefined): boolean {
+  const key = dismissed?.[system];
+  if (key === undefined) { return false; }
+  if (now === undefined) { return true; }
+  return (now.find((one) => one.name === system)?.heldKey ?? '') === key;
+}
+
+/** One turn's runs, for `heldBanners`. */
+export interface TurnRuns {
+  readonly turn: TurnId;
+  readonly runs: readonly Pick<RunView, 'fn' | 'outcome'>[];
+}
+
+/**
+ * The banners to show, by turn: each held system once, on the latest turn (of `turns`, oldest first) that was refused
+ * it, while the hub says it still waits and the person hasn't dismissed it for what it waits on.
+ */
+export function heldBanners(turns: readonly TurnRuns[], now: readonly SystemNow[] | undefined, dismissed?: HeldDismissed): Map<TurnId, HeldSystem[]> {
+  const latest = new Map<SystemName, { turn: TurnId; held: HeldSystem }>();
+  for (const { turn, runs } of turns) {
+    for (const held of heldSystems(runs)) { latest.set(held.system, { turn, held }); }
+  }
+  const shown = stillHeld([...latest.values()].map((one) => one.held), now).filter((held) => !heldDismissed(held.system, now, dismissed));
+  const banners = new Map<TurnId, HeldSystem[]>();
+  for (const held of shown) {
+    const turn = latest.get(held.system)?.turn;
+    if (turn !== undefined) { banners.set(turn, [...(banners.get(turn) ?? []), held]); }
+  }
+  return banners;
 }
 
 /**
@@ -79,9 +116,12 @@ export function stillHeld(held: readonly HeldSystem[], now: readonly SystemNow[]
   });
 }
 
-/** The banner's words for a held system: "database has changes waiting for review". */
-export function heldLine(held: Pick<HeldSystem, 'system'>): string {
-  return `${held.system} has changes waiting for review`;
+/**
+ * The banner's words for a held system: "database has changes waiting for review" to someone who can review them,
+ * "database waits for an admin to review its changes" to anyone else.
+ */
+export function heldLine(held: Pick<HeldSystem, 'system'>, canReview = true): string {
+  return canReview ? `${held.system} has changes waiting for review` : `${held.system} waits for an admin to review its changes`;
 }
 
 /** The words after the fns the turn was refused (the banner names them as pills): "is off until then.", "are …". */
