@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import { z } from 'zod';
 import { failingCaller, fakeApi, fakeCaller, fakeMedia, fakeUserEvents, memoryStore, notification, tokens } from '../test/fakes.ts';
-import { BrowserLock, LocalLock, REFRESH_AHEAD, REFRESH_LOCK, SessionKeeper, SIGN_IN_KEY, SignInForm } from './auth.ts';
+import { BrowserLock, LocalLock, REFRESH_AHEAD, REFRESH_LOCK, refreshRefused, SessionKeeper, SIGN_IN_KEY, SignInForm } from './auth.ts';
 import { INBOX_PAGE, InboxStore } from './inbox.ts';
 import { LAYOUT_KEY, LayoutStore, TREE_WIDTH } from './layout.ts';
 import { persisted, readStored, type KeyValueStore, type StorageChanges } from './persisted.ts';
@@ -163,9 +163,62 @@ describe('SessionKeeper', () => {
     await vi.advanceTimersByTimeAsync(5 * 60_000 - REFRESH_AHEAD - 1);
     expect(api.auth.refresh.calls).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
-    expect(api.auth.refresh.calls).toEqual([[{ refresh: 'refresh-token' }, { transport: 'http' }]]);
+    expect(api.auth.refresh.calls).toHaveLength(1);
+    expect(api.auth.refresh.calls[0]?.[0]).toEqual({ refresh: 'refresh-token' });
+    expect(api.auth.refresh.calls[0]?.[1]).toMatchObject({ transport: 'http' });
     expect(session.accessToken.value).toBe('access.fresh');
     keeper.stop();
+  });
+
+  it('gives up a refresh the hub never answers and tries again, so calls waiting on it are not stuck (a phone waking)', async () => {
+    const api = fakeApi();
+    let tries = 0;
+    api.auth.refresh = fakeCaller<'refresh'>(() => {
+      tries += 1;
+      // the first call went out on a connection that died while the phone slept: no answer, ever
+      return tries === 1 ? new Promise(() => undefined) : Promise.resolve(tokens({ access: 'access.fresh', refresh: 'refresh.2' }));
+    });
+    const session = new SessionStore(memoryStore());
+    session.keep(tokens());
+    const keeper = new SessionKeeper(api.auth, session, Date.now, new LocalLock(), { timeout: 8_000, waits: [1_000] });
+    const recovered = keeper.recover();
+    await vi.advanceTimersByTimeAsync(8_000 + 1_000);
+    expect(await recovered).toBe(true);
+    expect(tries).toBe(2);
+    expect(session.accessToken.value).toBe('access.fresh');
+  });
+
+  it("keeps the session when the hub can't be reached (or fails itself), and tries again later", async () => {
+    const api = fakeApi();
+    api.auth.refresh = failingCaller<'refresh'>(new ApiError(0, 'DISCONNECTED'));
+    const session = new SessionStore(memoryStore(), () => Date.now());
+    session.keep(tokens({ expiresIn: 5_000 }));
+    const keeper = new SessionKeeper(api.auth, session, () => Date.now(), new LocalLock(), { timeout: 8_000, waits: [1_000, 3_000], again: 15_000 });
+    const outcome = keeper.refresh('refused');
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(await outcome).toBe(false);
+    expect(api.auth.refresh.calls).toHaveLength(3);
+    expect(session.signedIn.value).toBe(true);
+    // the hub is back: the refresh tried again later gets fresh tokens
+    api.auth.refresh = fakeCaller<'refresh'>(() => Promise.resolve(tokens({ access: 'access.later', refresh: 'refresh.later' })));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(session.accessToken.value).toBe('access.later');
+    keeper.stop();
+
+    api.auth.refresh = failingCaller<'refresh'>(new ApiError(502, 'BAD_GATEWAY'));
+    const failing = new SessionKeeper(api.auth, session, () => Date.now(), new LocalLock(), { waits: [] });
+    expect(await failing.refresh('refused')).toBe(false);
+    expect(session.signedIn.value).toBe(true);
+    failing.stop();
+  });
+
+  it('tells a refusal of the refresh apart from the hub being out of reach', () => {
+    expect(refreshRefused(new ApiError(401, 'REFRESH_REFUSED'))).toBe(true);
+    expect(refreshRefused(new ApiError(400, 'BAD_REQUEST'))).toBe(true);
+    expect(refreshRefused(new ApiError(0, 'DISCONNECTED'))).toBe(false);
+    expect(refreshRefused(new ApiError(503, 'ERROR'))).toBe(false);
+    expect(refreshRefused(new ApiError(429, 'RATE_LIMITED'))).toBe(false);
+    expect(refreshRefused(new TypeError('Failed to fetch'))).toBe(false);
   });
 
   it('signs out when the refresh is refused, and on sign-out even if the hub fails', async () => {
