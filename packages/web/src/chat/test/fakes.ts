@@ -163,7 +163,7 @@ export function compaction(overrides: Loose<Compaction> = {}): Compaction {
 export function compactionsView(overrides: Loose<CompactionsView> = {}): CompactionsView {
   return CompactionsView.parse({
     compactions: [], own: {}, tokens: 62_000, window: 128_000,
-    settings: { threshold: 80, size: { share: 0.1 }, oldChatMinutes: 60, minTokens: 2_000, maxTokens: 16_000, from: { threshold: 'default', size: 'default', oldChatMinutes: 'default' } },
+    settings: { threshold: 80, size: { share: 0.1 }, oldChatMinutes: 5, alwaysCompactionModel: false, minTokens: 2_000, maxTokens: 16_000, from: { threshold: 'default', size: 'default', oldChatMinutes: 'default', alwaysCompactionModel: 'default' } },
     ...overrides,
   });
 }

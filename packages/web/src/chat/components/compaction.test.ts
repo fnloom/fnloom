@@ -63,6 +63,21 @@ describe('CompactionSettingsForm', () => {
     expect(form.text()).toContain('10 to 100');
     expect(form.get('[data-testid=compaction-settings-save]').attributes('disabled')).toBeDefined();
   });
+
+  it('saves "Always use compaction model for compaction" on, off, or left to the next level', async () => {
+    const form = mount(CompactionSettingsForm, { props: { value: {}, resolved: compactionsView().settings } });
+    expect(form.text()).toContain('Always use compaction model for compaction');
+    expect(form.text()).toContain('Off, from the hub’s default');
+    const always = (label: string) => form.get('[data-testid=compaction-settings-always]').findAll('[role=radio]').find((r) => r.text() === label);
+    await always('On')?.trigger('click');
+    await form.get('[data-testid=compaction-settings-save]').trigger('click');
+    expect(form.emitted('save')?.at(-1)).toEqual([{ alwaysCompactionModel: true }]);
+    await always('Off')?.trigger('click');
+    await form.get('[data-testid=compaction-settings-save]').trigger('click');
+    expect(form.emitted('save')?.at(-1)).toEqual([{ alwaysCompactionModel: false }]);
+    await always('Default')?.trigger('click');
+    expect(form.get('[data-testid=compaction-settings-save]').attributes('disabled')).toBeDefined();
+  });
 });
 
 describe('the chat settings’ compaction', () => {

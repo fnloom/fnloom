@@ -34,7 +34,7 @@ export const ROLE_WORDS = {
     can: 'chat',
   },
   compact: {
-    label: 'Compaction', about: 'Writes a chat’s summary when it is compacted, instead of the chat’s own model, once the chat’s last model call is older than the Old chat setting (its prompt cache is then likely cold, so a smaller model costs less). When not set the chat’s own model always writes it.',
+    label: 'Compaction', about: 'Writes a chat’s summary when it is compacted and its estimated cost is the lowest (or always, with “Always use compaction model for compaction” on). The hub estimates each way: the chat’s own model reading its prompt cache while it is warm, the chat’s own model without it, and this one. When not set the chat’s own model always writes it.',
     can: 'chat',
   },
   image: {
