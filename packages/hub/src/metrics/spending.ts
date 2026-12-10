@@ -256,7 +256,7 @@ export async function toolUsage(store: HubStore, query: ToolUsageQuery, now: num
   const row = (fn: string): ToolUsageRow => {
     const known = rows.get(fn);
     if (known !== undefined) return known;
-    const made: ToolUsageRow = { fn, calls: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, definitionCost: 0, argsCost: 0, resultCost: 0, cost: 0, share: 0, estimated: false, definitionTokens: 0, largestResult: 0, flags: [] };
+    const made: ToolUsageRow = { fn, calls: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, definitionCost: 0, argsCost: 0, resultCost: 0, resultReads: 0, cost: 0, share: 0, estimated: false, definitionTokens: 0, largestResult: 0, flags: [] };
     rows.set(fn, made);
     return made;
   };
@@ -270,7 +270,7 @@ export async function toolUsage(store: HubStore, query: ToolUsageQuery, now: num
       line.outputTokens += one.sums['outputTokens'] ?? 0;
       line.cost += cost;
       if (part === 'definition') line.definitionCost += cost;
-      else if (part === 'args') { line.argsCost += cost; line.calls += one.count; } else line.resultCost += cost;
+      else if (part === 'args') { line.argsCost += cost; line.calls += one.count; } else { line.resultCost += cost; line.resultReads += one.count; }
     }
   }
   for (const one of estimated) if (typeof one.group === 'string' && one.count > 0) row(one.group).estimated = true;

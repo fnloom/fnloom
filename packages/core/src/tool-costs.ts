@@ -267,7 +267,10 @@ export const ToolUsageRow = z.object({
   /** What its definition cost while loaded, its args, and its results while carried. */
   definitionCost: Usd,
   argsCost: Usd,
+  /** What its results cost so far, on every later call that carried them. */
   resultCost: Usd,
+  /** How many model calls read one of its results (`resultCost / resultReads` is a result's cost per later call). */
+  resultReads: z.number().int().min(0),
   cost: Usd,
   share: z.number().min(0).max(1),
   /** Whether any of its figures were estimated (no reported usage). */

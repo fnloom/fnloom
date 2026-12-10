@@ -47,10 +47,10 @@ export function mockToolUsage(now: number): ToolUsageReport {
   return {
     total: 7.3, other: { system: 0.82, history: 1.94, reasoning: 0.61, text: 0.28 },
     rows: [
-      { fn: 'fs/read', calls: 48, inputTokens: 1_820_000, outputTokens: 2_100, cachedTokens: 640_000, definitionCost: 0.04, argsCost: 0.03, resultCost: 2.08, cost: 2.15, share: 0.2945, estimated: false, definitionTokens: 260, largestResult: 38_400, flags: ['big-result'] },
-      { fn: 'fs/grep', calls: 71, inputTokens: 610_000, outputTokens: 4_300, cachedTokens: 90_000, definitionCost: 0.05, argsCost: 0.06, resultCost: 0.71, cost: 0.82, share: 0.1123, estimated: false, definitionTokens: 310, largestResult: 9_800, flags: ['big-result', 'repeated'] },
-      { fn: 'hub/ctx_search', calls: 6, inputTokens: 380_000, outputTokens: 400, cachedTokens: 300_000, definitionCost: 0.52, argsCost: 0.004, resultCost: 0.06, cost: 0.584, share: 0.08, estimated: false, definitionTokens: 1_480, largestResult: 2_200, flags: ['big-definition'] },
-      { fn: 'fs/bash', calls: 4, inputTokens: 9_000, outputTokens: 600, cachedTokens: 0, definitionCost: 0.03, argsCost: 0.009, resultCost: 0.0161, cost: 0.0551, share: 0.0075, estimated: true, definitionTokens: 420, largestResult: 1_100, flags: [] },
+      { fn: 'fs/read', calls: 48, inputTokens: 1_820_000, outputTokens: 2_100, cachedTokens: 640_000, definitionCost: 0.04, argsCost: 0.03, resultCost: 2.08, resultReads: 312, cost: 2.15, share: 0.2945, estimated: false, definitionTokens: 260, largestResult: 38_400, flags: ['big-result'] },
+      { fn: 'fs/grep', calls: 71, inputTokens: 610_000, outputTokens: 4_300, cachedTokens: 90_000, definitionCost: 0.05, argsCost: 0.06, resultCost: 0.71, resultReads: 280, cost: 0.82, share: 0.1123, estimated: false, definitionTokens: 310, largestResult: 9_800, flags: ['big-result', 'repeated'] },
+      { fn: 'hub/ctx_search', calls: 6, inputTokens: 380_000, outputTokens: 400, cachedTokens: 300_000, definitionCost: 0.52, argsCost: 0.004, resultCost: 0.06, resultReads: 14, cost: 0.584, share: 0.08, estimated: false, definitionTokens: 1_480, largestResult: 2_200, flags: ['big-definition'] },
+      { fn: 'fs/bash', calls: 4, inputTokens: 9_000, outputTokens: 600, cachedTokens: 0, definitionCost: 0.03, argsCost: 0.009, resultCost: 0.0161, resultReads: 9, cost: 0.0551, share: 0.0075, estimated: true, definitionTokens: 420, largestResult: 1_100, flags: [] },
     ],
     biggest: [
       { fn: 'fs/read', tokens: 38_400, cost: 0.1152, run: RunId.parse('run_read1'), agentRun: RunId.parse('run_agent'), at: now - 3_600_000 },

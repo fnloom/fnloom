@@ -62,6 +62,7 @@ describe('spending', () => {
     expect(usage.total).toBeCloseTo(chatCost, 12);
     const row = usage.rows.find((one) => one.fn === 'fs/read');
     expect(row?.flags).toContain('big-result');
+    expect(row?.resultReads).toBe(1);
     expect((row?.cost ?? 0) + (usage.rows.filter((one) => one.fn !== 'fs/read').reduce((sum, one) => sum + one.cost, 0)) + usage.other.system + usage.other.history + usage.other.reasoning + usage.other.text).toBeCloseTo(chatCost, 12);
     expect(usage.biggest[0]).toMatchObject({ fn: 'fs/read', run: read?.id });
 

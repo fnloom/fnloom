@@ -38,15 +38,25 @@ describe('spending panels', () => {
   });
 
   it('show tool usage: each fn’s cost, its flags with what fixes them, the rest of the cost, and the largest results', async () => {
-    const view = mount(ToolUsagePanel, withStores().options);
+    const { fakes, options } = withStores();
+    const view = mount(ToolUsagePanel, options);
     mounted.push(view);
     await flushPromises();
     const rows = view.findAll('[data-testid=tool-row]');
     expect(rows.map((row) => row.attributes('data-fn'))).toEqual(['fs/read', 'hub/ctx_search']);
     expect(rows[1]?.get('[data-testid=tool-cost]').text()).toBe('~$0.20');
+    // totals as columns, and what its results cost so far and per later call
+    expect(rows[0]?.get('[data-testid=tool-input]').text()).toBe('320k');
+    expect(rows[0]?.get('[data-testid=tool-output]').text()).toBe('600');
+    expect(rows[0]?.get('[data-testid=tool-results]').text()).toBe('$0.78');
+    expect(rows[0]?.get('[data-testid=tool-per-read]').text()).toBe('$0.02');
     expect(rows[0]?.get('[data-testid=tool-flag]').attributes('title')).toContain('trim the result, page it, or summarise it');
     expect(view.get('[data-testid=tool-rest]').text()).toContain('system prompt $0.30');
     expect(view.get('[data-testid=big-result]').text()).toBe('fs/read');
+    // narrowed to one person
+    await view.get('[data-testid=tool-person] select').setValue('act_ada');
+    await flushPromises();
+    expect(fakes.api.spending.toolUsage.calls.at(-1)?.[0]).toMatchObject({ person: 'act_ada' });
   });
 
   it('let an admin choose what people see of spending', async () => {

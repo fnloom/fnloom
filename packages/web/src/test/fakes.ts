@@ -166,8 +166,8 @@ export function toolUsageReport(): ToolUsageReport {
   return {
     total: 2, other: { system: 0.3, history: 0.4, reasoning: 0.2, text: 0.1 },
     rows: [
-      { fn: 'fs/read', calls: 12, inputTokens: 300_000, outputTokens: 600, cachedTokens: 20_000, definitionCost: 0.01, argsCost: 0.01, resultCost: 0.78, cost: 0.8, share: 0.4, estimated: false, definitionTokens: 200, largestResult: 40_000, flags: ['big-result'] },
-      { fn: 'hub/ctx_search', calls: 2, inputTokens: 90_000, outputTokens: 80, cachedTokens: 0, definitionCost: 0.19, argsCost: 0.005, resultCost: 0.005, cost: 0.2, share: 0.1, estimated: true, definitionTokens: 1_200, largestResult: 300, flags: ['big-definition'] },
+      { fn: 'fs/read', calls: 12, inputTokens: 300_000, outputTokens: 600, cachedTokens: 20_000, definitionCost: 0.01, argsCost: 0.01, resultCost: 0.78, resultReads: 39, cost: 0.8, share: 0.4, estimated: false, definitionTokens: 200, largestResult: 40_000, flags: ['big-result'] },
+      { fn: 'hub/ctx_search', calls: 2, inputTokens: 90_000, outputTokens: 80, cachedTokens: 0, definitionCost: 0.19, argsCost: 0.005, resultCost: 0.005, resultReads: 2, cost: 0.2, share: 0.1, estimated: true, definitionTokens: 1_200, largestResult: 300, flags: ['big-definition'] },
     ],
     biggest: [{ fn: 'fs/read', tokens: 40_000, cost: 0.12, agentRun: RunId.parse('run_agent'), run: RunId.parse('run_read'), at: 0 }],
   };
