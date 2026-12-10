@@ -135,6 +135,18 @@ describe('the connection banner', () => {
     expect(t.store.shown.value).toBe('offline');
   });
 
+  it('never keeps "Back online" up when the line drops again', () => {
+    const t = setup();
+    t.socket.set('offline');
+    vi.advanceTimersByTime(GRACE);
+    t.socket.set('online');
+    expect(t.store.shown.value).toBe('back');
+    t.socket.set('offline');
+    expect(t.store.shown.value).toBe('online');
+    vi.advanceTimersByTime(GRACE);
+    expect(t.store.shown.value).toBe('offline');
+  });
+
   it('takes the browser’s offline event as a drop, and its online event as a cue to reconnect', () => {
     const t = setup();
     t.network.set(false);

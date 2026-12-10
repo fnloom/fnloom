@@ -163,6 +163,8 @@ export class ConnectionStore {
     const now = this.#clock();
     this.#drops = [...this.#drops.filter((at) => now - at < FLAP_WINDOW), now];
     clearTimeout(this.#timer);
+    // dropped again while "Back online" shows: that is no longer true
+    if (this.state.value === 'back') { this.state.value = 'online'; }
     if (this.state.value === 'unstable' || this.#drops.length >= FLAPS) {
       // it keeps dropping: one banner says so, not a new one each time
       this.state.value = 'unstable';
