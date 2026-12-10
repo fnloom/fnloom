@@ -596,6 +596,8 @@ describe('inspectors', () => {
     });
     expect(meter.get('[data-testid=budget-bar]').attributes('title')).toBe('Budget used: 25% of Each turn');
     expect(meter.get('[data-testid=budget-meter]').attributes('title')).toContain('This chat has spent $5.63 in all');
+    // the status bar counts the retries when there were any
+    expect(meter.get('[data-testid=session-retries]').text()).toBe('3 retries');
     await meter.get('[data-testid=budget-meter]').trigger('click');
     await nextTick();
     const breakdown = document.querySelector('[data-testid=cost-breakdown]')?.textContent ?? '';

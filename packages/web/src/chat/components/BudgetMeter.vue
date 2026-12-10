@@ -51,6 +51,7 @@ const barText = computed(() => (budgets.value === undefined ? '' : `Budget used:
   >
     <UiIcon name="coins" :size="14" />
     <span class="cost" data-testid="session-cost">{{ formatCost(shown) }}</span>
+    <span v-if="retries > 0" class="retry-count" data-testid="session-retries" :title="`${retries} model call${retries === 1 ? ' was' : 's were'} retried or stopped in this chat`">{{ retries }} {{ retries === 1 ? 'retry' : 'retries' }}</span>
     <span v-if="budgets" class="bar" data-testid="budget-bar" :title="barText" :aria-label="barText"><span class="fill" :style="{ width }" /></span>
   </button>
   <UiPopover v-model:open="open" :anchor="anchor" side="top" align="end" label="Budget">
@@ -115,5 +116,6 @@ const barText = computed(() => (budgets.value === undefined ? '' : `Budget used:
 .dim { text-transform: none; letter-spacing: 0; font-weight: normal; }
 .breakdown li { color: var(--text-dim); }
 .retries { margin: 0; color: var(--warn); font-size: var(--text-xs); }
+.retry-count { color: var(--warn); white-space: nowrap; }
 .fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-xs); }
 </style>
