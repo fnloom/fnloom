@@ -86,6 +86,8 @@ import turnTree from './turn-tree.ts';
 import costAndRetries from './cost-and-retries.ts';
 import undo from './undo.ts';
 import uploads from './uploads.ts';
+import phone from './phone.ts';
+import phoneSignIn from './phone-sign-in.ts';
 import urlReload from './url-reload.ts';
 import urlState from './url-state.ts';
 import viewers from './viewers.ts';
@@ -98,5 +100,5 @@ export const FEATURES: readonly Feature[] = [
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, qrPairing,
   streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, approvalCards, widgetsCharts, widgetChrome, widgetDrill,
-  schedulePages, security, systemStorage, contextReview, contextTabs, contextPlans,
+  schedulePages, security, systemStorage, contextReview, contextTabs, contextPlans, phone, phoneSignIn,
 ];

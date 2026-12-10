@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { FS_CLIENT, INSTALL_PREVIEW, INSTALL_RESULT, MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import {
   splitName, Approval, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
-  QualifiedName, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId,
+  QualifiedName, ContentRef, ResourceUri, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import { summaryOf as summary } from '../src/chat/state/sessions.ts';
@@ -168,6 +168,8 @@ export class MockChat {
         // the shell (a stand-in here: `bashStandIn`), and a whole-file write whose text is the hub's LongText
         { fn: BASH, description: 'Run a bash command', args: { name: 'obj', props: { command: { type: { name: 'text', options: { minLength: 1 } } } } } },
         { fn: WRITE, description: 'Write a whole file', args: { name: 'obj', props: { path: { type: { name: 'text', options: { minLength: 1 } } }, text: { type: { name: 'hub/LongText' } } } } },
+        // "Save to files" on attachments (only with the files chat seeded, so other features' pickers stay as they were)
+        ...(this.#files ? [{ fn: 'fs/save_resource' as const, description: 'Save a resource as a file', args: { name: 'obj', props: { uri: { type: { name: 'text', options: { minLength: 1 } } }, path: { type: { name: 'text', options: { minLength: 1 } } } } } }] : []),
       ],
       // fs's client build draws the install card, and the widgets system's draws every chart, when they have been built
       clients: [
@@ -735,6 +737,41 @@ export class MockChat {
    * A chat of given run results, newest last (a script's screenshot set: `npm run charts:shots` seeds one widget result
    * per chart family and style). Each run is `fn` with `args`, done with `result`.
    */
+  /** Whether the files chat was seeded (`seedFiles`). */
+  #files = false;
+
+  /**
+   * Phone and files (plan 1208 phase 6): a chat where the person attached a PDF (kept as a hub upload, so its chip
+   * saves to files) and the agent sent back a file as a download (`fs/send_file`), with the run that sent it.
+   */
+  seedFiles(): void {
+    this.#files = true;
+    const now = Date.now();
+    const chat = this.create('Send me the build log');
+    const turn = mintId('turn');
+    const pdf = ContentRef.parse({ hash: 'f'.repeat(64), size: 182_340, mime: 'application/pdf' });
+    this.#add(chat.id, {
+      turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 100_000,
+      parts: [
+        { type: 'text', text: 'Here is the release checklist. Send me the build log too.' },
+        { type: 'file', ref: pdf, name: 'release-checklist.pdf', uri: ResourceUri.parse('hub://resources/uploads/2026-12-09/release-checklist.pdf') },
+      ],
+    });
+    const run = this.#run(chat.id, turn, QualifiedName.parse('fs/send_file'), { path: 'logs/build.log' }, AGENT);
+    const log = ContentRef.parse({ hash: 'e'.repeat(64), size: 48_213, mime: 'text/plain' });
+    this.runs.set(run.id, { ...run, status: 'done', startedAt: now - 90_000, endedAt: now - 89_000, outcome: { status: 'done', result: { name: 'build.log', mime: 'text/plain', size: 48_213 } } });
+    this.#add(chat.id, {
+      turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 80_000, runs: [run.id],
+      parts: [
+        { type: 'call', run: run.id, fn: QualifiedName.parse('fs/send_file') },
+        { type: 'text', text: 'The build log is below to download. I sent it without reading it into the chat.' },
+        { type: 'link', link: { file: log, title: 'build.log', uri: ResourceUri.parse('hub://resources/uploads/2026-12-09/build.log') } },
+      ],
+    });
+    const seeded = this.sessions.get(chat.id);
+    if (seeded !== undefined) { this.sessions.set(chat.id, { ...seeded, updatedAt: now + 120_000 }); }
+  }
+
   seedResults(title: string, results: readonly { readonly fn: string; readonly args: Json; readonly result: Json }[]): void {
     const now = Date.now();
     const chat = this.create(title);

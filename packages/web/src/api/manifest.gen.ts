@@ -105,6 +105,46 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "redeemPhoneSignIn": {
+      "method": "POST",
+      "path": "/redeemPhoneSignIn",
+      "ws": "redeemPhoneSignIn",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "token"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "phoneSignInWho": {
+      "method": "POST",
+      "path": "/phoneSignInWho",
+      "ws": "phoneSignInWho",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "token"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "signOut": {
       "method": "POST",
       "path": "/signOut",
@@ -5105,6 +5145,24 @@ export const manifest = {
       "b": [
         "on"
       ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "createPhoneSignIn": {
+      "method": "POST",
+      "path": "/createPhoneSignIn",
+      "ws": "createPhoneSignIn",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
       "f": [],
       "hasBody": true,
       "hasHeaders": false,

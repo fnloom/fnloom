@@ -644,7 +644,7 @@ async function updatableHub(options: {
       const env = {
         ...options.env, ...(launch?.env ?? {}), ...(launch?.web === undefined ? {} : { FNLOOM_WEB_DIST: launch.web }),
         // behind the door: this computer only, on its own port; FNLOOM_PORT stays the public one
-        FNLOOM_HOST: '127.0.0.1', FNLOOM_LISTEN_PORT: String(port), FNLOOM_PROXY_HEADER: 'true', FNLOOM_PROXY_KEY: proxyKey,
+        FNLOOM_HOST: '127.0.0.1', FNLOOM_LISTEN_PORT: String(port), FNLOOM_DOOR_HOST: options.host, FNLOOM_PROXY_HEADER: 'true', FNLOOM_PROXY_KEY: proxyKey,
         FNLOOM_CONTROL_PATH: control, FNLOOM_LAUNCHER_CONTROL: address, ...(standby ? { FNLOOM_HANDOVER: 'standby' } : {}),
         ...(previousWeb === undefined || previousWeb === (launch?.web ?? options.env['FNLOOM_WEB_DIST']) ? {} : { FNLOOM_WEB_PREVIOUS: previousWeb }),
       };

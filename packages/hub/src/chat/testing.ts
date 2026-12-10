@@ -483,10 +483,10 @@ export function actorId(id: string): ActorId {
 }
 
 /** The rig with the chat module built on it, the admin signed up, and a session of theirs. */
-export async function chatWorld(options: { systems?: SystemName[] | 'all' } = {}) {
+export async function chatWorld(options: { systems?: SystemName[] | 'all'; files?: ChatDeps['files'] } = {}) {
   const rig = await chatRig();
   await rig.init();
-  const chat = createChat(rig.deps);
+  const chat = createChat(options.files === undefined ? rig.deps : { ...rig.deps, files: options.files });
   const session = await chat.sessions.create({ owner: rig.admin.id, ...(options.systems === undefined ? {} : { systems: options.systems }) });
   return { ...rig, chat, session };
 }

@@ -16,7 +16,7 @@ import { dirname } from 'node:path';
 import type { Logger } from '@ayepi/log';
 import { signJwt } from '@ayepi/auth/server';
 import {
-  AccessClaims, mintId, ROTATED_KEPT, UserView, type AuthSession, type AuthSessionId, type IdRandom, type SetupState, type SignInOption, type Tokens, type UserActor,
+  AccessClaims, mintId, ROTATED_KEPT, UserView, type ActorId, type AuthSession, type AuthSessionId, type IdRandom, type SetupState, type SignInOption, type Tokens, type UserActor,
 } from '@fnloom/core';
 import type { HubStore } from '../store/index.ts';
 import type { Authenticator, ExternalLink, ExternalSignIn, PasswordHasher, PasswordSignIn } from './index.ts';
@@ -189,6 +189,27 @@ export class HubAuthenticator implements Authenticator {
     }
     const { user, ...answer } = signedIn;
     if (user !== undefined) this.#o.bus?.publish('auth.signed-in', { user: user.id, method: 'external', device, ...from });
+    return answer;
+  }
+
+  /**
+   * A sign-in someone already signed in made for this person (a one-tap phone sign-in link, `api/phone-sign-in.ts`):
+   * a session opens as a password sign-in's does. Refused for a person turned off or gone, or anyone but the owner on
+   * a one-person hub.
+   */
+  async signInAs(id: ActorId, device: string, address?: string): Promise<ExternalSignIn> {
+    const from = address === undefined ? {} : { from: address };
+    const signedIn = await this.#o.store.tx(async (store): Promise<ExternalSignIn & { user?: UserActor }> => {
+      const user = await this.#activeUser(id, store);
+      if (user === undefined) return { refused: 'That account can’t sign in now. Sign in with your password instead.' };
+      return { tokens: await this.#openSession(store, user, device), user };
+    });
+    if ('refused' in signedIn) {
+      this.#o.bus?.publish('auth.sign-in-refused', { method: 'link', reason: signedIn.refused, ...from });
+      return signedIn;
+    }
+    const { user, ...answer } = signedIn;
+    if (user !== undefined) this.#o.bus?.publish('auth.signed-in', { user: user.id, method: 'link', device, ...from });
     return answer;
   }
 

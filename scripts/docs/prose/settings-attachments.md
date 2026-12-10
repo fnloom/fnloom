@@ -20,3 +20,8 @@ it (a diff, a chart, a card). Declare it with `attachment({ description, data })
 `ctx.attach(notes.attachments.note, data, title)`, and the data is checked against the type (wrong data doesn't
 compile). Without a renderer the chat shows the data as a plain card. To attach a link instead (a resource, a URL, a
 stored file or another run), use `ctx.link({ resource })`, `{ url, title }`, `{ file, title }` or `{ run, title }`.
+
+To **send the person a file** without the model reading it (a build, a PDF, an export of any size), share it with
+the hub and link it: `ctx.link({ file: await ctx.files.share(path), title: 'report.pdf' })`. The hub keeps it as a
+resource of the person's and the chat shows it as a download; the model reads only its name, type, size and uri.
+Return those details as the fn's result, never the bytes. fs's `fs/send_file` does this for a file under its roots.

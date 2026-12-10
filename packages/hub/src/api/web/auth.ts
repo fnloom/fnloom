@@ -31,6 +31,9 @@ export interface AuthPluginOptions {
   readonly keySignIns?: KeySignIns;
 }
 
+/** What a phone is told when its sign-in link can't be used. */
+const PHONE_LINK_GONE = 'This sign-in link has expired or was used already. Make a new one on the computer: Settings › App › Use it on your phone.';
+
 /** The sign-in slice's endpoints: none of them takes a key. */
 const AUTH_ENDPOINTS: ReadonlySet<string> = new Set(Object.keys(authSlice.endpoints));
 
@@ -81,6 +84,16 @@ export function authPlugin(hub: HubServices, options: AuthPluginOptions) {
   const { authEnv } = hub.settings;
   /** A limiter for one of the admin's limits (made per try, so a changed limit applies at once; they share the store). */
   const tries = (prefix: string, rule: TryLimit) => limiter({ ...rule, algorithm: 'sliding-window', store: hub.store.ports.rate, prefix });
+  /** Count a phone sign-in try from this address (the admin's address limit), refusing past it; the address. */
+  const phoneTries = async (req: Request): Promise<string | undefined> => {
+    const [limits, from] = await Promise.all([signInLimits(hub.store), clientAddress(req, hub.store)]);
+    const checked = await tries('phone-sign-in:address', limits.address).check(limitKey(from), { now: hub.clock() });
+    if (!checked.allowed) {
+      hub.log.warn('auth.phone-sign-in.limited', { from });
+      throw reject(429, 'TOO_MANY_SIGN_INS', `Too many tries. Try again in ${Math.ceil(checked.retryAfter / 1000)} s.`);
+    }
+    return from;
+  };
   return plugin({ name: 'web.auth', spec: authSlice })
     .middleware(telemetry.server(tel, {
       logger: hub.log, logWith: (add, inner) => hub.log.logWith(add, inner), echoRequestId: true, now: hub.clock,
@@ -142,6 +155,25 @@ export function authPlugin(hub: HubServices, options: AuthPluginOptions) {
         const tokens = hub.api.handoffs.redeem(data.code, cookies[SIGN_IN_HANDOFF_COOKIE]);
         if (tokens === undefined) { throw reject(401, 'SIGN_IN_HANDOFF_REFUSED', 'That sign-in didn’t finish here. Sign in again.'); }
         return tokens;
+      },
+      phoneSignInWho: async ({ data, req, fail }) => {
+        await phoneTries(req);
+        const id = hub.api.phoneSignIns.peek(data.token);
+        const actor = id === undefined ? undefined : await hub.store.table('actors').get(id);
+        if (actor?.kind !== 'user') { return fail(401, { reason: PHONE_LINK_GONE }); }
+        return { name: actor.name, email: actor.email };
+      },
+      redeemPhoneSignIn: async ({ data, req, fail }) => {
+        const from = await phoneTries(req);
+        const user = hub.api.phoneSignIns.take(data.token);
+        if (user === undefined) {
+          hub.log.warn('auth.phone-sign-in.refused', { from });
+          return fail(401, { reason: PHONE_LINK_GONE });
+        }
+        const signedIn = await hub.api.auth.signInAs(user, deviceOf(req), from);
+        if ('refused' in signedIn) { return fail(401, { reason: signedIn.refused }); }
+        hub.log.info('auth.signed-in', { user: signedIn.tokens.user.id, method: 'link' });
+        return signedIn.tokens;
       },
       signOut: async ({ jwt, user }) => {
         await hub.api.auth.signOut(jwt);

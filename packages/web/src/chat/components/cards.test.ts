@@ -95,6 +95,12 @@ describe('LinkCard', () => {
     expect(resource.emitted('open')).toHaveLength(1);
     const file = mount(LinkCard, { props: { link: { file: { hash: 'a'.repeat(64), size: 2048, mime: 'text/plain' }, title: 'notes.txt' } } });
     expect(file.text()).toContain('text/plain · 2.0 KB');
+    // a file a fn sent the person: a download
+    const sent = mount(LinkCard, { props: { link: { file: { hash: 'b'.repeat(64), size: 4096, mime: 'application/pdf' }, title: 'report.pdf', uri: 'hub://resources/uploads/2026-12-09/report.pdf' } } });
+    expect(sent.text()).toContain('report.pdf');
+    expect(sent.text()).toContain('Download · application/pdf · 4.0 KB');
+    await sent.get('button').trigger('click');
+    expect(sent.emitted('open')).toEqual([[{ file: { hash: 'b'.repeat(64), size: 4096, mime: 'application/pdf' }, title: 'report.pdf', uri: 'hub://resources/uploads/2026-12-09/report.pdf' }]]);
     const runLink = mount(LinkCard, { props: { link: { run: RunId.parse('run_1'), title: 'The build' } } });
     expect(runLink.text()).toContain('Run details');
   });

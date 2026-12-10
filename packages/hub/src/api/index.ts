@@ -69,6 +69,8 @@ export interface Authenticator {
    * password sign-in's does; refused for a person turned off, or anyone but the owner on a one-person hub.
    */
   signInWith(link: ExternalLink, device: string, from?: string): Promise<ExternalSignIn>;
+  /** Sign this person in on another device (a one-tap phone sign-in link someone signed in made); refused as `signInWith` is. */
+  signInAs(user: ActorId, device: string, from?: string): Promise<ExternalSignIn>;
 }
 
 /** Content refs: bytes stored once by hash, read in chunks, uploaded by presigned URL. */

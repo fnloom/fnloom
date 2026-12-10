@@ -367,9 +367,23 @@ export class StoreTurnService implements TurnService {
     const latest = (await store.table('messages').find({ where: { turn: row.turn, role: 'assistant' }, order: [['createdAt', 'desc']], limit: 1 })).items[0];
     const target = latest ?? await this.#invocationCarrier(row.turn, run, row.system, row.session);
     if (target === undefined) { throw new ChatError('conflict', `Turn ${row.turn} has no assistant message to attach to yet.`); }
-    const updated = await store.table('messages').update(target.id, { parts: [...target.parts, part], runs: target.runs.includes(run) ? target.runs : [...target.runs, run] });
+    const kept = await this.#delivered(row, part);
+    const updated = await store.table('messages').update(target.id, { parts: [...target.parts, kept], runs: target.runs.includes(run) ? target.runs : [...target.runs, run] });
     bus.publish('message', { message: this.#parts.streams.overlay(updated) });
     return updated;
+  }
+
+  /**
+   * A file a fn sends the person (a `{ file }` link, `ctx.link`): kept as a hub resource of the turn's person, so the
+   * chat offers it as a download (`downloadResource`) and the model reads only its name, type, size and uri, never its
+   * contents. A link that names its resource already, or with no file kept (some tests), stays as it is.
+   */
+  async #delivered(run: Run, part: AttachedPart): Promise<AttachedPart> {
+    const files = this.#deps.files;
+    if (part.type !== 'link' || !('file' in part.link) || part.link.uri !== undefined || files === undefined || run.session === undefined) { return part; }
+    const actor = (await this.#deps.store.table('turns').get(run.turn))?.user.id ?? run.actor;
+    const { uri } = await files.keep({ ref: part.link.file, name: part.link.title }, { actor, session: run.session }, 0);
+    return { type: 'link', link: { ...part.link, uri } };
   }
 
   /**

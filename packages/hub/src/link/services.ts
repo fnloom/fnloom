@@ -187,7 +187,10 @@ export class LinkServices {
   async attach(link: LinkSession, input: { run: RunId; item: { link: Link } | { attachment: QualifiedName; data: Json; title: string } }): Promise<void> {
     const run = await this.#ownRun(link, input.run);
     if ('link' in input.item) {
-      await this.#deps.turns().attach(run.id, { type: 'link', link: input.item.link });
+      const { link: item } = input.item;
+      // a file sent to the person must be in the hub already (the system shared it first, `ctx.files.share`)
+      if ('file' in item && !(await this.#deps.content().has(item.file))) { throw refuse(404, 'NO_CONTENT', `the file ${item.title} isn't in the hub: share it first`); }
+      await this.#deps.turns().attach(run.id, { type: 'link', link: item });
       return;
     }
     const { attachment, data, title } = input.item;

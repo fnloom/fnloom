@@ -37,7 +37,7 @@ export function fakeFsSystem(online = true, starts = false): FakeFsSystem {
     online,
     send: {},
     run: {
-      read: ask('read'), write: ask('write'), save_resource: ask('save_resource'), edit: ask('edit'), list: ask('list'), glob: ask('glob'), grep: ask('grep'),
+      read: ask('read'), write: ask('write'), save_resource: ask('save_resource'), send_file: ask('send_file'), edit: ask('edit'), list: ask('list'), glob: ask('glob'), grep: ask('grep'),
       cd: ask('cd'), bash: ask('bash'), remove: ask('remove'), restart: ask('restart'), explore: ask('explore'),
       install_system: ask('install_system'), system_status: ask('system_status'), restart_system: ask('restart_system'), stop_system: ask('stop_system'),
       files_folder: ask('files_folder'), files_file: ask('files_file'), files_paths: ask('files_paths'), files_search: ask('files_search'), files_zip: ask('files_zip'), files_versions: ask('files_versions'), git_status: ask('git_status'), git_diff: ask('git_diff'), git_log: ask('git_log'), git_history: ask('git_history'), git_commit: ask('git_commit'), git_blob: ask('git_blob'), comments: ask('comments'), comment: ask('comment'), commented_files: ask('commented_files'), comment_add: ask('comment_add'), comment_photo_add: ask('comment_photo_add'), comment_photo: ask('comment_photo'), comment_reply: ask('comment_reply'), comment_resolve: ask('comment_resolve'), comment_delete: ask('comment_delete'),

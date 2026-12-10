@@ -71,6 +71,8 @@ dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: base
 code { background: var(--code); border-radius: 6px; padding: 1px 6px; font-size: 13px; overflow-wrap: anywhere; }
 .inline-actions { display: inline-flex; gap: 8px; font-size: 13px; }
 .check { display: flex; gap: 8px; align-items: center; }
+.firewall { display: grid; gap: 8px; justify-items: start; margin-left: 26px; }
+.firewall[hidden] { display: none; }
 .problem { border: 1px solid var(--bad); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
 .problem p { margin: 0; color: var(--bad); white-space: pre-wrap; }
 .problem pre { margin: 0; font-size: 12px; max-height: 160px; overflow: auto; white-space: pre-wrap; color: var(--muted); }

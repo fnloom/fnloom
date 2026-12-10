@@ -11,7 +11,9 @@ const props = withDefaults(defineProps<{
   /** What it is, for screen readers. */
   label: string;
   size?: number;
-}>(), { size: 148 });
+  /** What is written under it: the link itself unless given (a link carrying a secret shows its plain address). */
+  caption?: string | undefined;
+}>(), { size: 148, caption: undefined });
 
 const src = shallowRef('');
 watch(() => props.text, async (text) => {
@@ -25,7 +27,7 @@ watch(() => props.text, async (text) => {
 <template>
   <figure class="qr">
     <img v-if="src !== ''" :src="src" :width="size" :height="size" :alt="label" data-testid="qr-code" />
-    <figcaption class="text">{{ text }}</figcaption>
+    <figcaption class="text">{{ caption ?? text }}</figcaption>
   </figure>
 </template>
 

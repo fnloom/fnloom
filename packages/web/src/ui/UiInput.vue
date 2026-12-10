@@ -2,8 +2,8 @@
 /**
  * A one-line text input with its label, hint and error (`v-model` is the text, always a string, even for
  * `type="number"`, where Vue's own v-model would hand back a number). Optional leading icon and a clear button.
- * A password input can offer a show/hide button (`revealable`). `name` is the field's form name, which password
- * managers use to recognise a sign-in form. `focus()` is exposed for callers that move focus to it.
+ * Every password input has a show/hide button (`revealable`, on unless a caller turns it off). `name` is the field's
+ * form name, which password managers use to recognise a sign-in form. `focus()` is exposed for callers that move focus to it.
  */
 import { computed, ref } from 'vue';
 import UiField from './UiField.vue';
@@ -27,7 +27,7 @@ const props = withDefaults(defineProps<{
   autofocus?: boolean;
   size?: 'sm' | 'md';
 }>(), {
-  label: '', name: undefined, revealable: false, hint: '', error: '', type: 'text', placeholder: '', autocomplete: 'off', icon: undefined,
+  label: '', name: undefined, revealable: true, hint: '', error: '', type: 'text', placeholder: '', autocomplete: 'off', icon: undefined,
   required: false, disabled: false, clearable: false, hideLabel: false, autofocus: false, size: 'md',
 });
 

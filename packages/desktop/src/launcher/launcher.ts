@@ -29,6 +29,8 @@ interface LauncherState {
     readonly dataChosen: boolean;
     readonly rootChosen: boolean;
     readonly network: boolean;
+    /** Windows Firewall and phones (Windows, network on): `blocked` shows how to let them in. */
+    readonly firewall?: 'open' | 'blocked' | 'unknown';
     readonly recent: readonly string[];
   };
   readonly background: BackgroundState;
@@ -115,6 +117,7 @@ function render(state: LauncherState): void {
   element('reset-root').hidden = !state.local.rootChosen;
   element('reset-data').hidden = !state.local.dataChosen;
   element<HTMLInputElement>('network').checked = state.local.network;
+  element('firewall').hidden = !state.local.network || state.local.firewall !== 'blocked';
 
   // the first start's question replaces the cards until it is answered
   const asking = state.firstRun !== undefined;
@@ -177,6 +180,13 @@ element('show-log').addEventListener('click', () => { void act('show-log'); });
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-folder]')) {
   button.addEventListener('click', () => { void act(`${button.dataset['do'] ?? 'choose'}-folder`, button.dataset['folder']); });
 }
+element('allow-firewall').addEventListener('click', () => {
+  const problem = element('firewall-problem');
+  void act('allow-firewall').then((result) => {
+    problem.hidden = result?.problem === undefined;
+    problem.textContent = result?.problem ?? '';
+  });
+});
 element<HTMLInputElement>('network').addEventListener('change', (event) => { void act('network', (event.target as HTMLInputElement).checked); });
 element<HTMLInputElement>('launch-at-login').addEventListener('change', (event) => { void act('launch-at-login', (event.target as HTMLInputElement).checked); });
 element<HTMLInputElement>('close-to-tray').addEventListener('change', (event) => { void act('close-to-tray', (event.target as HTMLInputElement).checked); });

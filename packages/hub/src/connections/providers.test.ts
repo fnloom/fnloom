@@ -167,7 +167,7 @@ const DRIVE = SystemName.parse('drive-files');
 const CAL = SystemName.parse('cal');
 
 /** A connection service with a system offering a Drive source kind, and a calendar connecting through the hub. */
-async function world() {
+async function world(hub: { url?: string; httpsLinks?: readonly string[] } = {}) {
   const store = await testStore();
   const relay = fakeRelay();
   const now = { at: 1_000_000 };
@@ -195,8 +195,8 @@ async function world() {
   };
   const pasting = new ProviderSignIns(settings(), { fetch: tokenFetch, clock: () => now.at });
   const make = (ins: ProviderSignIns) => new StoreConnectionService({
-    store, catalog, secrets, bus: new RecordingBus(), log: memoryLog().log, clock: () => now.at, settings: connectionsEnv.parse(), hubUrl: 'http://127.0.0.1:4310',
-    link: { connection: () => undefined }, signIns: ins,
+    store, catalog, secrets, bus: new RecordingBus(), log: memoryLog().log, clock: () => now.at, settings: connectionsEnv.parse(), hubUrl: hub.url ?? 'http://127.0.0.1:4310',
+    link: { connection: () => undefined }, signIns: ins, ...(hub.httpsLinks === undefined ? {} : { httpsLinks: () => hub.httpsLinks ?? [] }),
   });
   return { store, relay, now, secrets, service: make(signIns), pasteService: make(pasting) };
 }
@@ -242,6 +242,39 @@ describe('provider connections', () => {
     await expect(service.providerToken(view.id, ADA)).rejects.toBeInstanceOf(ConnectionNeeded);
     expect((await store.table('connections').get(view.id))?.status).toBe('expired');
     await expect(service.providerToken(view.id, ADA)).rejects.toBeInstanceOf(ConnectionNeeded);
+  });
+
+  it('sends a phone on plain http on the network back over the hub\'s https address, then to the page it started on', async () => {
+    // the desktop app's hub: FNLOOM_URL is its plain http network address, which fnloom.com refuses
+    const links = ['https://192.168.50.115:4420/', 'https://100.64.0.10:4420/'];
+    const { service, relay } = await world({ url: 'http://192.168.50.115:4420', httpsLinks: links });
+    const phone = 'http://192.168.50.115:4420';
+    const started = await service.connectSource(ADA, DRIVE, 'google-drive', { origin: phone });
+    if (!('binding' in started)) throw new Error('expected a sign-in');
+    expect(new URL(started.url).searchParams.get('return')).toBe('https://192.168.50.115:4420/connect/callback');
+    // set over plain http: never Secure, or the phone's browser drops it
+    expect(started.binding.secure).toBe(false);
+    const answer = await service.callback(relay.approve(started.url, { accessToken: 'at-1', expiresIn: 3600 }), browserOf(started));
+    expect(answer).toMatchObject({ system: DRIVE, problem: undefined, back: phone });
+
+    // the computer's own browser on localhost goes back to localhost, which fnloom.com takes
+    const local = await service.connectSource(ADA, DRIVE, 'google-drive', { origin: 'http://localhost:4420' });
+    if (!('url' in local)) throw new Error('expected a URL');
+    expect(new URL(local.url).searchParams.get('return')).toBe('http://localhost:4420/connect/callback');
+
+    // a forged Host header names an address the hub doesn't know: neither the return nor the way back uses it
+    const forged = await service.connectSource(ADA, DRIVE, 'google-drive', { origin: 'https://evil.example' });
+    if (!('binding' in forged)) throw new Error('expected a sign-in');
+    expect(new URL(forged.url).searchParams.get('return')).toBe('https://192.168.50.115:4420/connect/callback');
+    const forgedBack = await service.callback(relay.approve(forged.url, { accessToken: 'at-2', expiresIn: 3600 }), browserOf(forged));
+    expect(forgedBack.back).toBeUndefined();
+  });
+
+  it('says what to do when the hub has no address fnloom.com takes (https off)', async () => {
+    const { service } = await world({ url: 'http://192.168.50.115:4420', httpsLinks: [] });
+    const refused = await service.connectSource(ADA, DRIVE, 'google-drive', { origin: 'http://192.168.50.115:4420' }).then(() => undefined, (error: unknown) => error);
+    expect(refused).toMatchObject({ status: 409 });
+    expect(refused instanceof Error ? refused.message : '').toContain('secure address');
   });
 
   it('refuses a return path that leaves the app, and a kind that doesn\'t sign in', async () => {

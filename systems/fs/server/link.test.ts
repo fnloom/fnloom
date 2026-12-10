@@ -18,7 +18,7 @@ import { fileUri } from './paths.ts';
 import { DiskSnapshots, LEGACY_INDEX, StoreSnapshotIndex, fsMigrations } from './snapshots.ts';
 import { FakeChanges, FakeGit, NO_IGNORES, FakeOpener, FakeRestarter, FakeShell, configFor, tempFolder } from './testing.ts';
 
-const settings = { ...fsEnv.parse(), FS_SAFE_COMMANDS: ['ls'], FS_COMMAND_TIMEOUT: 1_000 };
+const settings = { ...fsEnv.parse(), FS_SAFE_COMMANDS: ['ls'], FS_COMMAND_TIMEOUT: 1_000, FS_TRANSFER_MAX: 1_000 };
 
 function done(outcome: OutcomeWire): Json {
   if (outcome.status !== 'done') { throw new Error(`expected done, got ${JSON.stringify(outcome)}`); }
@@ -109,6 +109,41 @@ describe('fs over the link', () => {
     expect(undone.status).toBe('undone');
     expect(await readFile(`${root}/a.txt`, 'utf8')).toBe('alpha\nbeta\n');
     expect(await hub.run('fs/save_resource', { uri: 'not a uri', path: 'b.pdf' })).toMatchObject({ status: 'invalid-input' });
+    // create only: the file that is there stays
+    const kept = await hub.run('fs/save_resource', { uri: 'hub://resources/x.pdf', path: 'a.txt', replace: false });
+    expect(kept).toMatchObject({ status: 'invalid-input' });
+    expect(JSON.stringify(kept)).toContain('already exists');
+    expect(await readFile(`${root}/a.txt`, 'utf8')).toBe('alpha\nbeta\n');
+    expect(done(await hub.run('fs/save_resource', { uri: 'hub://resources/x.pdf', path: 'docs/new.pdf', replace: false }))).toEqual({ created: true, size: 7 });
+  });
+
+  it('sends a file to the person as a download, giving the model only its name, type and size', async () => {
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x00, 0xff]);
+    await mkdir(`${root}/dist`, { recursive: true });
+    await writeFile(`${root}/dist/report.pdf`, pdf);
+    const run = hub.runInfo('fs/send_file');
+    const sent = await hub.run('fs/send_file', { path: 'dist/report.pdf', name: 'Q4 report.pdf' }, { run });
+    expect(done(sent)).toEqual({ name: 'Q4 report.pdf', mime: 'application/pdf', size: pdf.byteLength });
+    // nothing of the file's contents in what the model reads
+    expect(JSON.stringify(done(sent))).not.toContain('PDF-1.7');
+    const attached = hub.attachments.at(-1);
+    expect(attached).toMatchObject({ run: run.id, item: { link: { title: 'Q4 report.pdf', file: { mime: 'application/pdf', size: pdf.byteLength } } } });
+    const item = attached?.item;
+    const ref = item !== undefined && 'link' in item && 'file' in item.link ? item.link.file : undefined;
+    // the bytes are in the hub, for the person's download
+    expect(hub.content.get(ref?.hash ?? '')).toEqual(pdf);
+    expect((await hub.run('fs/send_file', { path: '../outside.txt' })).status).not.toBe('done');
+  });
+
+  it('refuses to send or save a file over FS_TRANSFER_MAX, before reading it whole', async () => {
+    await writeFile(`${root}/big.bin`, new Uint8Array(2_000));
+    const sent = await hub.run('fs/send_file', { path: 'big.bin' });
+    expect(sent).toMatchObject({ status: 'invalid-input' });
+    expect(JSON.stringify(sent)).toContain('FS_TRANSFER_MAX');
+    const big = hub.put(new Uint8Array(2_000), 'application/octet-stream');
+    hub.onResource = (read) => Promise.resolve({ stat: { uri: read.uri, name: 'big.bin', type: 'file', mime: 'application/octet-stream', version: 'v1', size: 2_000 }, bytes: big });
+    expect(await hub.run('fs/save_resource', { uri: 'hub://resources/uploads/2026-12-09/big.bin', path: 'copy.bin' })).toMatchObject({ status: 'invalid-input' });
+    expect(existsSync(`${root}/copy.bin`)).toBe(false);
   });
 
   it('lists its store\'s drivers in system.json', async () => {

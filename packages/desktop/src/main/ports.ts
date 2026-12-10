@@ -13,6 +13,11 @@ export const FIRST_PORT = 4420;
 /** How many ports after `FIRST_PORT` are tried before asking the system for any free one. */
 const SPAN = 200;
 
+/** What the start page says when the hub's port was taken and it moved: phones that used the old one need the new address. */
+export function portMovedNotice(before: number, now: number): string {
+  return `Port ${String(before)} is in use by another program (or another hub), so your hub now uses port ${String(now)}. Phones and installed apps that used port ${String(before)} need the new address: open Settings › App › Use it on your phone and scan the QR code again.`;
+}
+
 /** Whether a port is one the app never picks. */
 export function isReserved(port: number): boolean {
   return port >= RESERVED.from && port <= RESERVED.to;

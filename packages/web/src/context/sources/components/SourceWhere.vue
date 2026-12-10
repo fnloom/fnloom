@@ -13,6 +13,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { UiBanner, UiButton, UiInput } from '../../../ui/index.ts';
 import { readLocation, withLocationField } from '../logic/sources.ts';
 import type { SignInWays, SourcesStore } from '../state/sources.ts';
+import SecureAddressHelp from '../../../components/SecureAddressHelp.vue';
 
 const props = withDefaults(defineProps<{
   store: SourcesStore;
@@ -209,6 +210,7 @@ const accountLine = (one: ConnectionView): string => [one.account?.detail, one.s
       <p v-if="waiting" class="dim" data-testid="source-signin-waiting">Finish signing in in the new tab, then come back: your sign-in shows up here.</p>
       <p v-if="ways.why" class="dim" data-testid="source-signin-why">{{ ways.why }}</p>
       <p v-if="problem !== ''" class="error" role="alert">{{ problem }}</p>
+      <SecureAddressHelp :problem="problem" />
       <p class="dim">Through fnloom.com, the sign-in is passed to this hub sealed, so only this hub can read it; fnloom.com keeps nothing.</p>
       <details v-if="connect.tokenPaste" class="paste" data-testid="source-token">
         <summary>Paste a token instead</summary>

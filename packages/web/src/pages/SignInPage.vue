@@ -15,7 +15,7 @@
  * managers look for, and after signing in with "Remember me" ticked the page also hands the browser the credential where
  * it takes one (`navigator.credentials`, secure pages only).
  */
-import { SIGN_IN_HANDOFF_KEY } from '@fnloom/core';
+import { PHONE_SIGN_IN_KEY, SIGN_IN_HANDOFF_KEY } from '@fnloom/core';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppBrand from '../app/AppBrand.vue';
@@ -39,24 +39,34 @@ const passwordOpen = ref(false);
 const next = computed(() => safeNext(route.query['next']));
 /** Why a provider sign-in was refused, as the hub's redirect back says. */
 const refused = computed(() => (typeof route.query['problem'] === 'string' ? route.query['problem'] : ''));
-const problem = computed(() => form.problem.value || refused.value);
+/** Why a sign-in link (a phone's, or a provider's hand-over) didn't sign in, kept while the form loads. */
+const linkProblem = ref('');
+const problem = computed(() => form.problem.value || linkProblem.value || refused.value);
 const providers = computed(() => (form.needsAdmin ? [] : form.options));
 const showPassword = computed(() => form.needsAdmin || providers.value.length === 0 || passwordOpen.value);
 /** An option's link: its start on the hub, coming back to where the person was going. */
 const startHref = (href: string): string => `${href}${next.value === undefined ? '' : `?${new URLSearchParams({ next: next.value }).toString()}`}`;
 
-/** The hand-over the hub's callback left in the fragment, if any. */
-function handover(): string | undefined {
-  const value = new URLSearchParams(route.hash.replace(/^#/, '')).get(SIGN_IN_HANDOFF_KEY);
+/** A value the fragment carries (a hand-over the hub's callback left, or a phone sign-in link's token), if any. */
+function fromFragment(key: string): string | undefined {
+  const value = new URLSearchParams(route.hash.replace(/^#/, '')).get(key);
   return value === null || value === '' ? undefined : value;
 }
 
 onMounted(async () => {
-  const code = handover();
+  const phone = fromFragment(PHONE_SIGN_IN_KEY);
+  if (phone !== undefined) {
+    // the token leaves the address bar (and the history entry) before anything else runs
+    await router.replace({ query: next.value === undefined ? {} : { next: next.value }, hash: '' });
+    // asked first: whose account, and a yes on this device, before the link is used
+    if (!(await form.askPhoneSignIn(phone))) { linkProblem.value = form.problem.value; }
+  }
+  const code = fromFragment(SIGN_IN_HANDOFF_KEY);
   if (code !== undefined) {
     // the code leaves the address bar (and the history entry) before anything else runs
     await router.replace({ query: next.value === undefined ? {} : { next: next.value }, hash: '' });
     if (await form.finishHandoff(code)) { await router.replace(next.value ?? links.chat()); return; }
+    linkProblem.value = form.problem.value;
   }
   void form.load();
 });
@@ -78,6 +88,17 @@ async function offerToSave(email: string, password: string): Promise<void> {
   } catch {
     // the browser said no, or the person dismissed it
   }
+}
+
+/** A phone sign-in link is waiting for the person's yes: the form steps aside. */
+const asking = computed(() => form.phoneAsk.value !== undefined);
+
+/** The person said yes to the phone sign-in link. */
+async function allowPhone(): Promise<void> {
+  const ask = form.phoneAsk.value;
+  if (ask === undefined) { return; }
+  if (await form.finishPhoneSignIn(ask.token)) { await router.replace(next.value ?? links.chat()); return; }
+  linkProblem.value = form.problem.value;
 }
 
 async function submit(): Promise<void> {
@@ -104,8 +125,16 @@ async function submit(): Promise<void> {
           <p class="lead">{{ form.needsAdmin ? 'Make the admin account. You can add people later.' : `Sign in to ${hubName}.` }}</p>
         </div>
         <UiBanner v-if="problem !== ''" tone="danger" data-testid="sign-in-problem">{{ problem }}</UiBanner>
+        <div v-if="form.phoneAsk.value" class="phone-ask" data-testid="phone-sign-in-ask">
+          <p><strong>Sign in as {{ form.phoneAsk.value.name }} on this device?</strong></p>
+          <p class="lead">{{ form.phoneAsk.value.email }} made this link on another device. Say yes only if it was you, on your own phone.</p>
+          <div class="phone-actions">
+            <UiButton variant="ghost" data-testid="phone-sign-in-decline" @click="form.declinePhoneSignIn()">Not now</UiButton>
+            <UiButton variant="primary" :loading="form.busy.value" data-testid="phone-sign-in-allow" @click="allowPhone">Allow</UiButton>
+          </div>
+        </div>
 
-        <nav v-if="providers.length > 0" class="providers" aria-label="Sign in with">
+        <nav v-if="providers.length > 0 && !asking" class="providers" aria-label="Sign in with">
           <a v-for="provider in providers" :key="provider.id" class="provider" :href="startHref(provider.href)" :data-testid="`sso-${provider.id}`">
             <UiIcon name="key" :size="18" />
             <span>Continue with {{ provider.label }}</span>
@@ -113,13 +142,13 @@ async function submit(): Promise<void> {
           </a>
         </nav>
         <button
-          v-if="providers.length > 0 && !passwordOpen" type="button" class="password-toggle" data-testid="password-toggle" :aria-expanded="passwordOpen"
+          v-if="providers.length > 0 && !passwordOpen && !asking" type="button" class="password-toggle" data-testid="password-toggle" :aria-expanded="passwordOpen"
           @click="passwordOpen = true"
         >
           Admin? Sign in with a password
         </button>
 
-        <form v-if="showPassword" class="form" method="post" action="" novalidate data-testid="sign-in-form" @submit.prevent="submit">
+        <form v-if="showPassword && !asking" class="form" method="post" action="" novalidate data-testid="sign-in-form" @submit.prevent="submit">
           <p v-if="providers.length > 0" class="divider"><span>Break-glass password</span></p>
           <UiInput
             v-if="form.needsAdmin" v-model="input.setup" label="Setup code" name="setup" autocomplete="off" required data-testid="setup-code"
@@ -158,6 +187,9 @@ async function submit(): Promise<void> {
 .titles { display: grid; gap: var(--space-1); }
 .title { margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-strong); }
 .lead { margin: 0; color: var(--text-dim); }
+.phone-ask { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius); }
+.phone-ask p { margin: 0; }
+.phone-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .providers { display: grid; gap: var(--space-2); }
 .provider {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0 var(--space-4);

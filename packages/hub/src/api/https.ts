@@ -23,9 +23,24 @@ export interface HubHttpsOptions {
   readonly files?: { readonly cert: string; readonly key: string };
   /** `FNLOOM_URL`, listed first when it is an https address. */
   readonly hubUrl: string;
+  /**
+   * The port other devices reach the hub on, when it isn't the one this process listens on: behind `fnloom start`'s
+   * front door the hub listens on a private port (`FNLOOM_LISTEN_PORT`) and the door keeps `FNLOOM_PORT`.
+   */
+  readonly publicPort?: number;
+  /** The hub (or its front door) answers this computer only: no device elsewhere can use a link, so none is listed. */
+  readonly thisComputerOnly?: boolean;
   readonly clock: () => number;
   /** A certificate that couldn't be made or read (the old one, if any, stays in use). */
   readonly onError?: (error: unknown) => void;
+}
+
+/** Where other devices reach this hub, from its settings: the front door's port and address when it runs behind one. */
+export function publicReach(env: { readonly host: string; readonly port: number; readonly listenPort: number | undefined; readonly doorHost: string }): { publicPort?: number; thisComputerOnly: boolean } {
+  const behindDoor = env.listenPort !== undefined;
+  const bound = behindDoor ? env.doorHost : env.host;
+  const local = bound === '127.0.0.1' || bound === 'localhost' || bound === '::1' || bound === '[::1]';
+  return { ...(behindDoor ? { publicPort: env.port } : {}), thisComputerOnly: local };
 }
 
 /** The hub's https: the switch, its certificate, and the view Settings shows. */
@@ -55,8 +70,8 @@ export class HubHttps implements TlsSource {
     }
   }
 
-  /** The port the hub listens on, for the links (set once it listens). */
-  listening(port: number): void { this.#port = port; }
+  /** The port the hub listens on, for the links (set once it listens); the front door's port wins when there is one. */
+  listening(port: number): void { this.#port = this.#o.publicPort ?? port; }
 
   enabled(): boolean { return this.#on; }
 
@@ -92,7 +107,8 @@ export class HubHttps implements TlsSource {
   view(): HttpsView {
     const authority = this.authority();
     return {
-      on: this.#on, source: this.source, host: this.#o.folder.host, links: this.#on ? this.#links() : [],
+      on: this.#on, source: this.source, host: this.#o.folder.host, links: this.#on && this.#o.thisComputerOnly !== true ? this.#links() : [],
+      ...(this.#o.thisComputerOnly === true ? { thisComputerOnly: true } : {}),
       ...(this.#set === undefined ? {} : { setBy: this.#set.by, updatedAt: this.#set.at }),
       ...(authority === undefined ? {} : { fingerprint: authority.fingerprint, authorityName: authority.name }),
     };

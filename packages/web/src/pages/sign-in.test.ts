@@ -58,6 +58,42 @@ describe('the sign-in page', () => {
     expect(router.currentRoute.value.hash).toBe('');
   });
 
+  it('asks "Sign in as … on this device?" for a one-tap link, and only on Allow signs the phone in and goes on', async () => {
+    const api = fakeApi();
+    const fresh: Tokens = tokens({ refresh: 'phone-session' });
+    api.auth.redeemPhoneSignIn = fakeCaller<'redeemPhoneSignIn'>(() => Promise.resolve(fresh));
+    const { router, stores } = await open('/sign-in?next=%2Finbox#phone=tok-1', { signedIn: false, api });
+    expect(router.currentRoute.value.hash).toBe('');
+    expect(api.auth.phoneSignInWho.calls[0]?.[0]).toEqual({ token: 'tok-1' });
+    expect(text('[data-testid="phone-sign-in-ask"]')).toContain('Sign in as Ada on this device?');
+    expect(api.auth.redeemPhoneSignIn.calls).toHaveLength(0);
+    document.body.querySelector<HTMLButtonElement>('[data-testid="phone-sign-in-allow"]')?.click();
+    await flushPromises();
+    expect(api.auth.redeemPhoneSignIn.calls[0]?.[0]).toEqual({ token: 'tok-1' });
+    expect(stores.session.refreshToken.value).toBe('phone-session');
+    await vi.waitFor(() => { expect(router.currentRoute.value.path).toBe('/inbox'); });
+    expect(router.currentRoute.value.hash).toBe('');
+  });
+
+  it('signs nothing in when the person says not now', async () => {
+    const api = fakeApi();
+    await open('/sign-in#phone=tok-2', { signedIn: false, api });
+    document.body.querySelector<HTMLButtonElement>('[data-testid="phone-sign-in-decline"]')?.click();
+    await flushPromises();
+    expect(api.auth.redeemPhoneSignIn.calls).toHaveLength(0);
+    expect(document.body.querySelector('[data-testid="sign-in-form"]')).not.toBeNull();
+  });
+
+  it('says what to do when a phone sign-in link has expired or was used', async () => {
+    const api = fakeApi();
+    api.auth.phoneSignInWho = fakeCaller<'phoneSignInWho'>(() => Promise.reject(Object.assign(new Error('expired'), { status: 401, body: { reason: 'This sign-in link has expired or was used already.' } })));
+    const { router } = await open('/sign-in#phone=used', { signedIn: false, api });
+    expect(router.currentRoute.value.path).toBe('/sign-in');
+    expect(router.currentRoute.value.hash).toBe('');
+    expect(document.body.querySelector('[data-testid="sign-in-form"]')).not.toBeNull();
+    expect(text('[data-testid="sign-in-problem"]')).not.toBe('');
+  });
+
   it('shows why a sign-in was refused', async () => {
     await open(`/sign-in?problem=${encodeURIComponent('This hub is for one person, and only its owner signs in.')}`, { signedIn: false });
     expect(text('[data-testid="sign-in-problem"]')).toBe('This hub is for one person, and only its owner signs in.');

@@ -81,6 +81,14 @@ void serve(fs, {
         return { status: 'undone', summary: `removed ${payload.path}` };
       },
     },
+    send_file: {
+      async run(args, ctx) {
+        const ref = await ctx.files.share(args.path);
+        const name = args.name ?? args.path;
+        ctx.link({ file: ref, title: name });
+        return ctx.done({ name, mime: ref.mime, size: ref.size });
+      },
+    },
     edit: {
       async run(args, ctx) {
         const previous = await ctx.files.share(args.path);

@@ -153,7 +153,7 @@ export const fs = system('fs', {
       read: fn({
         group: 'files',
         description: 'Read a text file under the roots, whole or a window of its lines. Gives its text, how many lines it has, and whether more follows.',
-        instructions: 'Read a file before you change it or say what is in it; never describe a file you have not read. Paths are relative to the first root (`src/app.ts`) or start with a root\'s name when there are several. For a long file read a window with `offset` (the first line, counted from 0) and `limit` (how many lines); `truncated: true` means more follows, and `partial` says which lines are here, how many were left out and how to read the rest: read on before you say what the rest holds. Binary files (PDFs, images) are refused: read those with hub/resource_read or hub/resource_send. A file attached to a chat message is not here: it is a hub resource.',
+        instructions: 'Read a file before you change it or say what is in it; never describe a file you have not read. Paths are relative to the first root (`src/app.ts`) or start with a root\'s name when there are several. For a long file read a window with `offset` (the first line, counted from 0) and `limit` (how many lines); `truncated: true` means more follows, and `partial` says which lines are here, how many were left out and how to read the rest: read on before you say what the rest holds. Binary files (PDFs, images) are refused: read those with hub/resource_read or hub/resource_send. A file attached to a chat message is not here: it is a hub resource (fs/save_resource puts a copy in the folders when the person asks).',
         examples: [
           { args: { path: 'README.md' }, note: 'The whole file.' },
           { args: { path: 'src/server/main.ts', offset: 120, limit: 60 }, note: 'Lines 121 to 180 of a long file.' },
@@ -194,11 +194,11 @@ export const fs = system('fs', {
       save_resource: fn({
         group: 'files',
         description: 'Save a resource (a hub resource such as an exported PDF, Word file or picture, or a file another system serves) as a file under the roots, creating it and its folders if needed.',
-        instructions: 'Use it only when the person asks for a file kept as a resource (an artifact\'s export, an upload) to be put in a folder on this machine. `uri` is the resource (hub://resources/…); `path` is where it goes, with its file name. It may ask the person first; a file it replaces is kept, so the save can be undone. Tell the person the path.',
+        instructions: 'Use it only when the person asks for a file kept as a resource (an artifact\'s export, a picture or file attached in the chat, which is a hub://resources/uploads/… resource) to be put in a folder on this machine. `uri` is the resource (hub://resources/…); `path` is where it goes, with its file name (starting with a root\'s name when there are several). It may ask the person first; a file it replaces is kept, so the save can be undone. `replace: false` refuses to overwrite a file that is there (say so and ask). Tell the person the path.',
         examples: [{ args: { uri: 'hub://resources/private/act_01JPERSON/artifacts/launch-plan-1a2b3c.pdf', path: 'docs/launch-plan.pdf' }, result: { created: true, size: 48213 }, note: 'An artifact\'s PDF export, put in the docs folder.' }],
         effects: { mode: 'write', free: true },
         flags: true,
-        args: g.obj({ uri: g.text({ minLength: 1 }), path: path() }),
+        args: g.obj({ uri: g.text({ minLength: 1 }), path: path(), replace: g.optional(g.bool()) }),
         dynamicClaims: true,
         returns: g.obj({ created: g.bool(), size: g.num({ min: 0, whole: true }) }),
         status: {
@@ -208,6 +208,27 @@ export const fs = system('fs', {
           failed: { one: 'Saving {args.path} failed', many: '{n} file saves failed' },
         },
         undo: Previous,
+      }),
+      send_file: fn({
+        group: 'files',
+        description: 'Send a file under the roots to the person: it shows in the chat as a download. You get only its name, type and size, never its contents.',
+        instructions: 'Use it when the person wants a file itself (to download, open on their phone, or pass on): a build, a PDF, a picture, an export, a log. Any size and any type; the file is not read into the chat, so it costs nothing to send. `name` is the name they see (the file\'s own by default). Tell them it is in the chat to download.',
+        examples: [
+          { args: { path: 'dist/report.pdf' }, result: { name: 'report.pdf', mime: 'application/pdf', size: 482113 }, note: 'A PDF the person downloads from the chat.' },
+          { args: { path: 'logs/server.log', name: 'server-log-today.txt' }, note: 'A log, under the name the person sees.' },
+        ],
+        effects: { mode: 'read', free: true },
+        // the hub asks which sensitive files a call touches first (server/sensitive.ts)
+        flags: true,
+        args: g.obj({ path: path(), name: g.optional(g.text({ minLength: 1, maxLength: 200 })) }),
+        returns: g.obj({ name: g.text(), mime: g.text(), size: g.num({ min: 0, whole: true }) }),
+        status: {
+          active: { one: 'Sending {args.path}…', many: 'Sending {n} files…' },
+          retry: { one: 'Retrying sending {args.path}…', many: 'Retrying {n} file sends…' },
+          done: { one: 'Sent {args.path}', many: 'Sent {n} files' },
+          failed: { one: 'Sending {args.path} failed', many: '{n} file sends failed' },
+        },
+        tags: ['read'],
       }),
       edit: fn({
         group: 'files',

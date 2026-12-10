@@ -16,7 +16,7 @@ import {
 } from './primitives.ts';
 import { HttpUrl, OutsideImages, OutsideImagesView, SecureBaseUrl } from './urls.ts';
 import { ChatSuggestionsSetting, ChatSuggestionsView } from './chat-suggestions.ts';
-import { HttpsView } from './https.ts';
+import { HttpsView, PhoneSignInMade } from './https.ts';
 import { ChangeLimitBody, ChangeLimitResult, LimitSettings, LimitSettingsView, RequestLimitBody } from './limits.ts';
 import { SubagentChat, SubagentView } from './subagent.ts';
 import { UpdateNotesQuery, UpdateNotesView, UpdateSettings, UpdatesView, UpdateStatus } from './update-control.ts';
@@ -329,6 +329,14 @@ export const authSlice = mergeSpecs(
        * address for tokens. Over HTTP only: the code works once, and only with the cookie set in this browser.
        */
       redeemSignIn: { body: z.object({ code: z.string().min(1) }), cookies: z.object({ [SIGN_IN_HANDOFF_COOKIE]: z.string().optional() }), response: Tokens, ws: 'redeemSignIn', httpOnly: true },
+      /**
+       * Sign in on a phone with the one-tap link an admin made on another device (`createPhoneSignIn`): the token from
+       * the link, for tokens of that admin's own. It works once, for two minutes; refused (401) after that. Tries are
+       * limited per network address (429).
+       */
+      redeemPhoneSignIn: { body: z.object({ token: z.string().min(1).max(200) }), response: Tokens, errors: { 401: z.object({ reason: z.string() }) }, ws: 'redeemPhoneSignIn' },
+      /** Whose account a phone sign-in link signs in to, without using it, for the phone to ask "Sign in as … on this device?". */
+      phoneSignInWho: { body: z.object({ token: z.string().min(1).max(200) }), response: z.object({ name: z.string(), email: z.string() }), errors: { 401: z.object({ reason: z.string() }) }, ws: 'phoneSignInWho' },
     }),
   }),
   spec({
@@ -342,6 +350,9 @@ export const authSlice = mergeSpecs(
     }),
   }),
 );
+
+/** A path in this app to go back to (`/context?signedIn=1`): one leading slash, never `//host` or `/\host`, no whitespace. */
+export const AppPath = z.string().max(500).regex(/^\/(?![/\\])[^\s\\]*$/, 'a path in the app, like /context');
 
 /** What the session list is filtered and paged by. */
 export const SessionListQuery = PageRequest.extend({ query: ListQuery.optional() });
@@ -1236,6 +1247,11 @@ export const httpsSlice = mergeSpecs(
     endpoints: use(tel, hubAuth, adminOnly).group({
       /** Switch HTTPS on the hub's port on or off; it applies to the next connection, with no restart. */
       setHttps: { body: z.object({ on: z.boolean() }), response: HttpsView, ws: 'setHttps' },
+      /**
+       * Make a one-tap sign-in link for a phone (the QR code in Settings › App): a random token that signs the admin who
+       * made it in once, within a few minutes (`redeemPhoneSignIn`). The token is in this answer only.
+       */
+      createPhoneSignIn: { body: z.object({}), response: PhoneSignInMade, ws: 'createPhoneSignIn' },
     }),
   }),
 );
@@ -1307,13 +1323,13 @@ export const connectionsSlice = mergeSpecs(spec({
         /** A sign-in the hub makes (`flow: 'provider'`): through fnloom Connect or the hub's own client (absent: its own when it has one). */
         via: z.enum(['fnloom', 'hub']).optional(),
         /** A path in the app to come back to after the sign-in; absent: the system's connect page. */
-        returnTo: z.string().max(500).optional(),
+        returnTo: AppPath.optional(),
       }),
       response: z.union([z.object({ url: HttpUrl }), z.object({ connection: ConnectionView })]), ws: 'connect', httpOnly: true,
     },
     /** Sign in for a source kind that signs in (its provider and scopes): the URL to open, tied to this browser by a cookie. */
     connectSource: {
-      body: z.object({ kind: SourceKind, via: z.enum(['fnloom', 'hub']).optional(), returnTo: z.string().max(500).optional() }),
+      body: z.object({ kind: SourceKind, via: z.enum(['fnloom', 'hub']).optional(), returnTo: AppPath.optional() }),
       response: z.object({ url: HttpUrl }), ws: 'connectSource', httpOnly: true,
     },
     /** A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. */

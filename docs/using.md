@@ -224,6 +224,13 @@ happens, each message with who wrote it.
 ## Give it more to work with
 
 - **Files:** the fs system serves the folder you started `fnloom` in. Ask about its files, or have it run commands.
+  Ask for a file itself ("send me the build log") and it comes to the chat as a download (`fs/send_file`); the model
+  never reads it. The other way, a picture or file you attached in a chat saves into those folders with **Save to
+  files** (the picture's actions, or the folder button on a file's chip): you pick a folder (starting with the files
+  folder's name when there are several) and a file name, and `fs/save_resource` saves it as your own run, so other
+  agents and systems can use it as a file. A file already there is kept unless you choose **Replace**. Every chat
+  attachment is a hub resource (`hub://resources/uploads/<day>/<name>`), and `fs/save_resource` saves any hub resource
+  under fs's folders by name, so agents use the same fn; there is no separate hub fn for it.
 - **More systems:** `fnloom system available` lists the premade ones; `fnloom system install database` (with widgets),
   `web`, `claude` and the rest add databases and charts, web search and reading, and Claude Code sessions. Manage
   them under **Admin › Systems**.
@@ -547,4 +554,5 @@ signed list of licenses taken back (the request sends nothing); offline, everyth
 ## Use it on your phone
 
 **Settings › App › Use it on your phone** shows a QR code and the steps to trust the hub's HTTPS certificate; then the
-app installs to the phone's home screen, with notifications.
+app installs to the phone's home screen, with notifications. Admins can tap **Sign in on my phone** so the QR code
+signs the phone in too, after the phone asks you to allow it; the link works once, for two minutes. Every password field has a show-password button.

@@ -29,7 +29,16 @@ export const HttpsView = z.object({
   authorityName: z.string().optional(),
   /** This computer's name, as the certificate carries it. */
   host: z.string(),
-  /** The hub's address on each network of its computer, over https (empty while off). */
+  /** The hub's address on each network of its computer, over https (empty while off, or kept to this computer). */
   links: z.array(z.string()),
+  /** The hub answers this computer only (`FNLOOM_HOST` is 127.0.0.1, or the desktop app's network choice is off). */
+  thisComputerOnly: z.boolean().optional(),
 });
 export type HttpsView = z.infer<typeof HttpsView>;
+
+/** A one-tap phone sign-in link's token (shown once, as a QR code) and when it stops working. */
+export const PhoneSignInMade = z.object({ token: z.string(), expiresAt: Timestamp });
+export type PhoneSignInMade = z.infer<typeof PhoneSignInMade>;
+
+/** The sign-in page's address fragment key that carries a phone sign-in token (never sent to a server). */
+export const PHONE_SIGN_IN_KEY = 'phone';

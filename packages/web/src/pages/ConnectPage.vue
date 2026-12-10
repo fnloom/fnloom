@@ -23,6 +23,7 @@ import GinForm from '../gin/GinForm.vue';
 import { useStores } from '../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCard, UiEmpty, UiIcon, UiSkeleton, UiVisibility, relativeTime } from '../ui/index.ts';
 import { useNow } from '../ui/now.ts';
+import SecureAddressHelp from '../components/SecureAddressHelp.vue';
 
 const { chat, session, toasts } = useStores();
 const store = chat.connections;
@@ -156,6 +157,7 @@ const share = computed({
         </ul>
         <p v-else class="none">Nothing has been added yet.</p>
         <p v-if="store.saving.problem.value !== ''" class="problem pad" role="alert">{{ store.saving.problem.value }}</p>
+        <SecureAddressHelp class="pad" :problem="store.saving.problem.value" />
       </UiCard>
 
       <UiCard v-else class="account" compact data-testid="connection-account">
@@ -199,6 +201,7 @@ const share = computed({
           @submit="connect($event)"
         />
         <p v-if="store.saving.problem.value !== ''" class="problem" role="alert">{{ store.saving.problem.value }}</p>
+        <SecureAddressHelp :problem="store.saving.problem.value" />
         <ul v-if="(mine?.shared.length ?? 0) > 0" class="shared" aria-label="Shared with you">
           <li v-for="other in mine?.shared ?? []" :key="other.id">
             <UiIcon name="users" :size="14" /> {{ other.account?.label ?? 'An account' }} · shared by {{ owners[other.owner] ?? 'someone' }}

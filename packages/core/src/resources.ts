@@ -145,11 +145,15 @@ export const SectionMatch = z.object({
 });
 export type SectionMatch = z.infer<typeof SectionMatch>;
 
-/** A link attachment: to a resource (or one of its sections), a URL, stored content, or a run. */
+/**
+ * A link attachment: to a resource (or one of its sections), a URL, stored content, or a run. A `file` link is a file
+ * a fn sends the person (`title` is its name): the hub keeps it as a resource of theirs (`uri`) that the chat offers
+ * as a download, and the model reads only its name, type, size and uri, never its contents.
+ */
 export const Link = z.union([
   z.object({ resource: ResourceUri, section: SectionKey.optional(), title: z.string().optional() }),
   z.object({ url: HttpUrl, title: z.string() }),
-  z.object({ file: ContentRef, title: z.string() }),
+  z.object({ file: ContentRef, title: z.string(), uri: ResourceUri.optional() }),
   z.object({ run: RunId, title: z.string() }),
 ]);
 export type Link = z.infer<typeof Link>;

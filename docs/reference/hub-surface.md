@@ -687,7 +687,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-366 endpoints and 3 event channels; 154 endpoints are for admins only, and 132 are also hub fns.
+369 endpoints and 3 event channels; 155 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -706,6 +706,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `signIn` | POST | open | `{ email: string, password: string }` | `Tokens` |  | Sign in with an email and password: tokens for this browser. Tries are limited per network address and per account; a wrong pair answers 401. |
 | `refresh` | POST | open | `{ refresh: string }` | `Tokens` |  | Trade a refresh token for new tokens; refused (401) when its sign-in has ended or expired. |
 | `redeemSignIn` | POST, HTTP only | open | `{ code: string }` | `Tokens` |  | Finish a sign-in through an identity provider: swap the one-time code its return left in the sign-in page's address for tokens. Over HTTP only: the code works once, and only with the cookie set in this browser. |
+| `redeemPhoneSignIn` | POST | open | `{ token: string }` | `Tokens` |  | Sign in on a phone with the one-tap link an admin made on another device (`createPhoneSignIn`): the token from the link, for tokens of that admin's own. It works once, for two minutes; refused (401) after that. Tries are limited per network address (429). |
+| `phoneSignInWho` | POST | open | `{ token: string }` | `{ name: string, email: string }` |  | Whose account a phone sign-in link signs in to, without using it, for the phone to ask "Sign in as … on this device?". |
 | `signOut` | POST | signed in |  |  |  | Sign this browser out: its sign-in ends, so its tokens stop working. |
 | `me` | GET | signed in |  | `UserView` |  | The signed-in person. |
 | `account` | GET | signed in |  | `PersonView` |  | Your own account as the People list shows it: how you sign in and the groups you are in. |
@@ -1083,6 +1085,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `https` | POST | signed in | `{}` | `HttpsView` |  | HTTPS on the hub's port as Settings shows it: whether it is on and who switched it, and the certificate in use. |
 | `setHttps` | POST | signed in, admin | `{ on: boolean }` | `HttpsView` |  | Switch HTTPS on the hub's port on or off; it applies to the next connection, with no restart. |
+| `createPhoneSignIn` | POST | signed in, admin | `{}` | `PhoneSignInMade` |  | Make a one-tap sign-in link for a phone (the QR code in Settings › App): a random token that signs the admin who made it in once, within a few minutes (`redeemPhoneSignIn`). The token is in this answer only. |
 
 ### `chatSuggestions`
 
@@ -1117,8 +1120,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
 | `connectPages` | POST | signed in | `{}` | `ConnectPage[]` |  | The per-person systems the person may see, each with their own connections to it. |
-| `connect` | POST, HTTP only | signed in | `{ system: SystemName, instance?: InstanceName, key?: ConnectKey, form?: Json, via?: 'fnloom' \| 'hub', returnTo?: string }` | `{ url: HttpUrl } \| { connection: ConnectionView }` |  | Connect the person's own account to a system: a provider sign-in URL to open (tied to this browser by a cookie), or the connection when a form is enough. |
-| `connectSource` | POST, HTTP only | signed in | `{ kind: SourceKind, via?: 'fnloom' \| 'hub', returnTo?: string }` | `{ url: HttpUrl }` |  | Sign in for a source kind that signs in (its provider and scopes): the URL to open, tied to this browser by a cookie. |
+| `connect` | POST, HTTP only | signed in | `{ system: SystemName, instance?: InstanceName, key?: ConnectKey, form?: Json, via?: 'fnloom' \| 'hub', returnTo?: AppPath }` | `{ url: HttpUrl } \| { connection: ConnectionView }` |  | Connect the person's own account to a system: a provider sign-in URL to open (tied to this browser by a cookie), or the connection when a form is enough. |
+| `connectSource` | POST, HTTP only | signed in | `{ kind: SourceKind, via?: 'fnloom' \| 'hub', returnTo?: AppPath }` | `{ url: HttpUrl }` |  | Sign in for a source kind that signs in (its provider and scopes): the URL to open, tied to this browser by a cookie. |
 | `connectToken` | POST | signed in | `{ kind: SourceKind, token: string, baseUrl?: SecureBaseUrl }` | `ConnectionView` |  | A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. |
 | `signInWays` | POST | signed in | `{ provider: ConnectProvider, scopes?: string[] }` | `{ fnloom: boolean, hub: boolean, why?: string }` |  | The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. |
 | `sourceConnections` | POST | signed in | `{ kind: SourceKind }` | `ConnectionView[]` |  | The person's own sign-ins for a source kind, to pick one for a source. |

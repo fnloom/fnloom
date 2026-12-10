@@ -185,7 +185,7 @@ describe('the text the LLM gets', () => {
       { type: 'file', ref, name: 'notes.txt' },
       { type: 'link', link: { resource: 'fs://repo/a.md', title: 'a.md' } },
       { type: 'link', link: { url: 'https://example.com/', title: 'Example' } },
-      { type: 'link', link: { file: ref, title: 'Notes' } },
+      { type: 'link', link: { file: ref, title: 'Notes', uri: 'hub://resources/uploads/2026-12-09/notes.txt' } },
       { type: 'link', link: { run: IDS.run.parse('run_2'), title: 'The run' } },
       { type: 'attachment', attachment: 'fs/diff', data: { lines: 2 }, title: 'Diff' },
     ]));
@@ -193,7 +193,7 @@ describe('the text the LLM gets', () => {
       '<command context="fs/plan" goal="ship &quot;it&quot;" two_words="x" /><invocation fn="fs/read" run="run_1" />'
         + `<file name="notes.txt" mime="text/plain" size="3" hash="${ref.hash}" /><link resource="fs://repo/a.md" title="a.md" />`
         + '<link url="https://example.com/" title="Example" />'
-        + `<link file="${ref.hash}" title="Notes" /><link run="run_2" title="The run" />`,
+        + `<link file="${ref.hash}" title="Notes" mime="text/plain" size="3" uri="hub://resources/uploads/2026-12-09/notes.txt" sent="to the person, as a download" /><link run="run_2" title="The run" />`,
       '<attachment name="fs/diff" title="Diff">{"lines":2}</attachment>',
     ].join('\n\n'));
   });

@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { SystemName } from '@fnloom/core';
+import { AppPath, SystemName } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CallbackAnswer } from '../connections/index.ts';
 import { ConnectCallbackRoute } from './connect.ts';
@@ -45,6 +45,35 @@ describe('the connect callback', () => {
     const done = await ok.get('/connect/callback?state=s3&code=c', 'GET', 'harness_connect_c1=abc%3D; other=x');
     expect(ok.cookies).toEqual([{ harness_connect_c1: 'abc=', other: 'x' }]);
     expect(done.headers.get('set-cookie')).toBe('harness_connect_c1=; Path=/connect/callback; Max-Age=0; HttpOnly; SameSite=Lax');
+  });
+
+  it('goes back to the plain http address the sign-in started on, on the same host only', async () => {
+    const back = await serving({ system: SystemName.parse('cal'), back: 'http://127.0.0.1:4420' });
+    expect((await back.get('/connect/callback?state=s5')).headers.get('location')).toBe('http://127.0.0.1:4420/connect/cal');
+    // never another computer, whatever the state says
+    const elsewhere = await serving({ system: SystemName.parse('cal'), back: 'http://evil.example' });
+    expect((await elsewhere.get('/connect/callback?state=s6')).headers.get('location')).toBe('/connect/cal');
+  });
+
+  it('goes only to a path in this app, whatever return path the answer carries', async () => {
+    for (const returnTo of ['//evil.example/x', '/\\evil.example', '/\\/evil.example', 'https://evil.example/', '/ok?x=1\\@evil.example', ' /x']) {
+      const answered = await serving({ system: SystemName.parse('cal'), returnTo });
+      expect((await answered.get('/connect/callback?state=s7')).headers.get('location')).toBe('/connect/cal');
+    }
+    const fine = await serving({ system: SystemName.parse('cal'), returnTo: '/context?signedIn=1' });
+    expect((await fine.get('/connect/callback?state=s8')).headers.get('location')).toBe('/context?signedIn=1');
+  });
+
+  it('takes only a path in this app as returnTo when a sign-in starts', () => {
+    for (const bad of ['//evil.example', '/\\evil.example', 'https://evil.example', 'evil', '/a b', '/x\\y']) { expect(AppPath.safeParse(bad).success).toBe(false); }
+    for (const good of ['/', '/context?signedIn=1', '/context/sources#add']) { expect(AppPath.safeParse(good).success).toBe(true); }
+  });
+
+  it('never goes back to an address with userinfo or on another host', async () => {
+    const tricked = await serving({ system: SystemName.parse('cal'), back: 'http://127.0.0.1:4420@evil.example' });
+    expect((await tricked.get('/connect/callback?state=s9')).headers.get('location')).toBe('/connect/cal');
+    const userinfo = await serving({ system: SystemName.parse('cal'), back: 'http://user:pw@127.0.0.1:4420' });
+    expect((await userinfo.get('/connect/callback?state=s10')).headers.get('location')).toBe('/connect/cal');
   });
 
   it('sends the person home with the problem when finishing throws', async () => {

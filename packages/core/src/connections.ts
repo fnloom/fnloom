@@ -151,6 +151,8 @@ export const ConnectPage = z.object({
   instances: z.array(z.object({ instance: InstanceName, label: z.string(), connect: InstanceConnect })).optional(),
   /** A key-scoped system: its keys people connect to, each with how, and the host its requests go to when it says. */
   keys: z.array(z.object({ key: ConnectKey, label: z.string(), connect: InstanceConnect, host: z.string().optional() })).optional(),
+  /** The address the provider sends people back to (`<FNLOOM_URL>/connect/callback`), for an admin to register with its app. */
+  redirect: z.string().optional(),
 });
 export type ConnectPage = z.infer<typeof ConnectPage>;
 

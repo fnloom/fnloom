@@ -596,6 +596,7 @@ function attributes(values: Readonly<Record<string, string | undefined>>): strin
 function linkTag(link: Link): string {
   if ('resource' in link) { return `<link${attributes({ resource: link.resource, section: link.section, title: link.title })} />`; }
   if ('url' in link) { return `<link${attributes({ url: link.url, title: link.title })} />`; }
-  if ('file' in link) { return `<link${attributes({ file: link.file.hash, title: link.title })} />`; }
+  // a file sent to the person: its name, type, size and where it is kept, never its contents
+  if ('file' in link) { return `<link${attributes({ file: link.file.hash, title: link.title, mime: link.file.mime, size: String(link.file.size), uri: link.uri, sent: 'to the person, as a download' })} />`; }
   return `<link${attributes({ run: link.run, title: link.title })} />`;
 }

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { deepLinkInArgs, parseDeepLink } from './deep-link.ts';
 import { autostartEntry, autostartFile, setLinuxAutostart } from './login-item.ts';
-import { FIRST_PORT, isReserved, pickPort, portFree } from './ports.ts';
+import { FIRST_PORT, isReserved, pickPort, portFree, portMovedNotice } from './ports.ts';
 import { dataFolder, resolveRuntime, rootFolder, stagedRuntime } from './runtime.ts';
 import { localSignIn, type Fetch } from './sign-in.ts';
 
@@ -26,6 +26,13 @@ describe('ports', () => {
     const taken = new Set([4500, FIRST_PORT, FIRST_PORT + 1]);
     expect(await pickPort(4500, (port) => Promise.resolve(!taken.has(port)))).toBe(FIRST_PORT + 2);
     expect(await pickPort(undefined, (port) => Promise.resolve(port !== FIRST_PORT))).toBe(FIRST_PORT + 1);
+  });
+
+  it('says when the port phones were given was taken, and where the hub went', () => {
+    const said = portMovedNotice(4420, 4421);
+    expect(said).toContain('Port 4420 is in use by another program (or another hub)');
+    expect(said).toContain('now uses port 4421');
+    expect(said).toContain('scan the QR code again');
   });
 
   it('asks the system for any port when the whole range is taken', async () => {

@@ -4,6 +4,7 @@
  * chat" stages a ready chip with no upload (in the open chat, or the chat the person picks outside one); Mark up puts
  * the picture and its marks in the composer; and the composer's message carries the marks and the marked copy.
  */
+import { z } from 'zod';
 import { ContentRef, Markup, QualifiedName, ResourceRecord, ResourceUri, RunId, SessionId, type Json } from '@fnloom/core';
 import type { ImageActionView } from '@fnloom/sdk';
 import type { LoadedImageAction } from '@fnloom/sdk/client';
@@ -46,7 +47,7 @@ function composer() {
 const controllerThreadResult: { value: Json } = { value: { ok: 1 } };
 
 /** The app's image actions over fakes: a chat list, composers by session, resources and a system's action. */
-function controller(options: { theirs?: LoadedImageAction[] } = {}) {
+function controller(options: { theirs?: LoadedImageAction[]; canSave?: boolean } = {}) {
   const composers = new Map<SessionId, ReturnType<typeof composer>>();
   const composerOf = (id: SessionId) => { const known = composers.get(id) ?? composer(); composers.set(id, known); return known; };
   const pushed: unknown[] = [];
@@ -78,6 +79,7 @@ function controller(options: { theirs?: LoadedImageAction[] } = {}) {
     copy: () => Promise.resolve(true),
     canCopy: () => true,
     download: vi.fn(),
+    canSaveToFiles: () => options.canSave === true,
   };
   return { images: new ImageActionsController(deps), composerOf, pushed, notes, imported, deps, invoked };
 }
@@ -85,6 +87,9 @@ function controller(options: { theirs?: LoadedImageAction[] } = {}) {
 const view = (over: Partial<ImageActionView> = {}): ImageActionView => ({ src: 'https://hub.test/dl/cat.png', name: 'cat.png', mime: 'image/png', where: 'message', uri: CAT, ref: CAT_REF, ...over });
 const context = (chat?: ImageChat): ImageActionContext => ({ open: vi.fn(), chat });
 const ids = (items: readonly ImageActionItem[]): string[] => items.map((i) => i.id);
+
+/** What "Save to files" runs `fs/save_resource` with, as far as the test reads it. */
+const SaveArgs = z.object({ path: z.string(), replace: z.boolean() });
 
 describe("the app's image actions", () => {
   it('offers Open, Add to chat, Ask, Mark up, Download and Copy on a picture, and only Open, Mark up and Download in the composer', () => {
@@ -165,6 +170,49 @@ describe("the app's image actions", () => {
     const chat: ImageChat = { session: 'ses_1', attach: () => Promise.resolve(true), ask: () => Promise.resolve(true), run: (fn, args) => { ran.push([fn, args]); return Promise.resolve({ ok: true, output: null }); } };
     await images.host({ chat }).run(QualifiedName.parse('images/edit'), { image: CAT });
     expect(ran).toHaveLength(1);
+  });
+
+  it('Save to files: offered where the person may save into the files folders, asks where, and saves as their own run', async () => {
+    expect(ids(controller().images.actions(view(), context()))).not.toContain('app:save-to-files');
+    const { images, notes } = controller({ canSave: true });
+    expect(ids(images.actions(view(), context()))).toEqual(['app:open', 'app:attach', 'app:ask', 'app:markup', 'app:download', 'app:save-to-files', 'app:copy']);
+    expect(ids(images.actions(view({ where: 'composer' }), context()))).not.toContain('app:save-to-files');
+    const ran: unknown[] = [];
+    const chat: ImageChat = { session: 'ses_1', attach: () => Promise.resolve(true), ask: () => Promise.resolve(true), run: (fn, args) => { ran.push([fn, args]); return Promise.resolve({ ok: true, output: { created: true, size: 1200 } }); } };
+    const save = images.actions(view(), context(chat)).find((item) => item.id === 'app:save-to-files');
+    const running = save?.run();
+    await flushPromises();
+    expect(images.saveRequest.value?.name).toBe('cat.png');
+    images.saveRequest.value?.resolve({ folder: '/pictures/', name: 'cat.png', replace: false });
+    await running;
+    // create only by default
+    expect(ran).toEqual([['fs/save_resource', { uri: CAT, path: 'pictures/cat.png', replace: false }]]);
+    expect(notes.at(-1)).toEqual(['Saved to pictures/cat.png', 'ok']);
+    // backing out saves nothing
+    const again = images.saveToFiles(chat, CAT, 'cat.png');
+    images.saveRequest.value?.resolve(undefined);
+    expect(await again).toBe(false);
+    expect(ran).toHaveLength(1);
+  });
+
+  it('Save to files: a file already there is kept; the person is asked again and may replace it', async () => {
+    const { images } = controller({ canSave: true });
+    const ran: Array<{ path: unknown; replace: unknown }> = [];
+    const chat: ImageChat = {
+      session: 'ses_1', attach: () => Promise.resolve(true), ask: () => Promise.resolve(true),
+      run: (_fn, args) => {
+        const given = SaveArgs.parse(args);
+        ran.push({ path: given.path, replace: given.replace });
+        return Promise.resolve(given.replace ? { ok: true, output: { created: false, size: 1 } } : { ok: false, problem: `${given.path} already exists.` });
+      },
+    };
+    const saving = images.saveToFiles(chat, CAT, 'cat.png');
+    images.saveRequest.value?.resolve({ folder: '', name: 'cat.png', replace: false });
+    await flushPromises();
+    expect(images.saveRequest.value?.exists).toBe('cat.png');
+    images.saveRequest.value?.resolve({ folder: '', name: 'cat.png', replace: true });
+    expect(await saving).toBe(true);
+    expect(ran).toEqual([{ path: 'cat.png', replace: false }, { path: 'cat.png', replace: true }]);
   });
 
   it("Screenshot a page: asks the address, takes the picture as the person's run, opens the markup on it, and stages it with its marks", async () => {

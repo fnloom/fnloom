@@ -22,6 +22,11 @@ export interface CallbackAnswer {
   readonly clear?: string | undefined;
   /** The app page to go back to (a provider sign-in started from another page, the add-source wizard); absent: the system's connect page. */
   readonly returnTo?: string | undefined;
+  /**
+   * The address the sign-in started from, when fnloom.com sent the person back to another one (the hub's https
+   * address, for a browser on plain http): the app page afterwards opens there, where the person is signed in.
+   */
+  readonly back?: string | undefined;
 }
 
 /**

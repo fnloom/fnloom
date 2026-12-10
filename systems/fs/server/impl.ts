@@ -3,6 +3,8 @@
  * declares, wired to the server's parts. `createFsImpl` takes every seam (shell, git, snapshots, documents, the
  * file manager, the restarter, the watcher, hosting and the clock), so tests run it against a temp folder with fakes.
  */
+import { stat } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { ResourceUri, flagsVerdict, limitHit, type PairingGrant, type PairingGrantRequest, type PreviewAnswer, type SensitivityFlag } from '@fnloom/core';
 import type { ClaimsCtx, FnCtx, FnTypes, HookContribution, Log, Outcome, PreviewCtx, SystemImpl, ToolClaims } from '@fnloom/sdk';
 import type { StoreSource } from '@fnloom/sdk/server';
@@ -233,6 +235,9 @@ export function createFsImpl(deps: FsDeps): FsServer {
     try { return await work(); } finally { done(); }
   };
 
+  /** Why a file is too big to send or save (`FS_TRANSFER_MAX`). */
+  const tooBig = (size: number): string => `The file is ${String(Math.ceil(size / 1_000_000))} MB; files up to ${String(Math.floor(s.FS_TRANSFER_MAX / 1_000_000))} MB can be sent or saved (FS_TRANSFER_MAX).`;
+
   const impl: SystemImpl<FsContract['defs']> = {
     fns: {
       read: {
@@ -267,13 +272,34 @@ export function createFsImpl(deps: FsDeps): FsServer {
           if (refusal !== undefined) { return ctx.invalid(refusal); }
           const uri = ResourceUri.safeParse(args.uri);
           if (!uri.success) { return ctx.invalid([{ path: 'uri', message: `"${args.uri}" is not a resource uri (hub://resources/…).` }]); }
+          // create only: a file that is there stays, and the person is asked
+          if (args.replace === false && await stat(at.path).then(() => true, () => false)) { return ctx.invalid([{ path: 'path', message: `${at.relative} already exists.` }]); }
+          // read whole into memory: refuse what is too big before reading it, and after, when its size wasn't known
+          const known = (await ctx.resources.stat(uri.data))?.size;
+          if (known !== undefined && known > s.FS_TRANSFER_MAX) { return ctx.invalid(tooBig(known)); }
           const bytes = await ctx.resources.bytes(uri.data);
+          if (bytes.byteLength > s.FS_TRANSFER_MAX) { return ctx.invalid(tooBig(bytes.byteLength)); }
           const change = await busy(at, () => files.write(at, bytes));
           index.clear();
           attachDiff(ctx, at.path, change.before, change.after, change.created ? `Created ${at.relative}` : `Wrote ${at.relative}`);
           return ctx.done({ created: change.created, size: bytes.byteLength }, { undo: { path: at.path, previous: change.previous } });
         }),
         undo: (payload, ctx) => files.restore(payload, guard(ctx.config)),
+      },
+      send_file: {
+        flags: (args, ctx) => fileFlags(ctx, args.path, 'read'),
+        run: (args, ctx) => attempt(ctx, async () => {
+          const at = guard(ctx.config).resolve(args.path, { write: false });
+          const refusal = await refused(ctx.config, [{ at, access: 'read', certain: true }], ctx.signal);
+          if (refusal !== undefined) { return ctx.invalid(refusal); }
+          // the bytes go to the hub and on to the person as a download; the model gets only these details
+          const size = (await stat(at.path)).size;
+          if (size > s.FS_TRANSFER_MAX) { return ctx.invalid(tooBig(size)); }
+          const ref = await ctx.files.share(at.path);
+          const name = args.name ?? basename(at.path);
+          ctx.link({ file: ref, title: name });
+          return ctx.done({ name, mime: ref.mime, size: ref.size });
+        }),
       },
       edit: {
         flags: (args, ctx) => fileFlags(ctx, args.path, 'write', args.replace),

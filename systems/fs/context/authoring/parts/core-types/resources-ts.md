@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/resources.ts."
 question: "Which core types does packages/core/src/resources.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/resources.ts."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-10"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.run-ts"
 suggest: "none"
@@ -45,7 +45,9 @@ type FormKind = "code" | "description" | "table" | "text" | "markdown" | "pages"
 
 const, type · declared in `packages/core/src/resources.ts`
 
-A link attachment: to a resource (or one of its sections), a URL, stored content, or a run.
+A link attachment: to a resource (or one of its sections), a URL, stored content, or a run. A `file` link is a file
+a fn sends the person (`title` is its name): the hub keeps it as a resource of theirs (`uri`) that the chat offers
+as a download, and the model reads only its name, type, size and uri, never its contents.
 
 ```ts
 type Link = {
@@ -62,6 +64,7 @@ type Link = {
     mime: string;
   };
   title: string;
+  uri?: `${string}://${string}` | undefined;
 } | {
   run: string;
   title: string;
