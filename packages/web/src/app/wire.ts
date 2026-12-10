@@ -71,7 +71,7 @@ export function createStores(win: Window): Stores {
   // a hub that moves (a rolling update) closes the socket saying so: reconnect at once, and reload when it must
   let reconnect = (): void => undefined;
   const moving = browserMovingWindow(win, () => { reconnect(); });
-  const { hub: plain, socket } = createHub({
+  const { hub: plain, socket, tokenless } = createHub({
     origin: win.location.origin, token: () => session.accessToken.value, unauthorized: () => keeper.recover(), onMoving: (where) => { moving.moved(where); },
   });
   reconnect = () => { socket.reconnect(); };
@@ -79,7 +79,7 @@ export function createStores(win: Window): Stores {
   const logs = new ClientLogs({ send: clientLogsCaller(plain), signedIn: () => session.signedIn.value, page: () => win.location.pathname });
   logs.watch(win);
   const hub = withTraffic(plain, (call) => { logs.traffic(call); });
-  const api = createApi(hub, () => session.user.value?.id);
+  const api = createApi(hub, () => session.user.value?.id, withTraffic(tokenless, (call) => { logs.traffic(call); }));
   const keeper = new SessionKeeper(api.auth, session, Date.now, new BrowserLock(win.navigator));
   // the banner: the socket, the browser's online and offline events, the page's visibility, and a ping to the hub
   const connection = new ConnectionStore(api.connection, {

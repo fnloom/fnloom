@@ -9,6 +9,7 @@
  * sign-in). So a refresh runs under a lock shared by the app's tabs (`TabLock`): one tab refreshes while the others
  * wait, and each reads the stored session again once it holds the lock, taking the tokens another tab already got.
  */
+import { ApiError } from '@ayepi/core';
 import { hubWebSpec, type SetupState, type SignInOption } from '@fnloom/core';
 import { ref, shallowRef, watch, type WatchStopHandle } from 'vue';
 import { z } from 'zod';
@@ -244,6 +245,48 @@ export class BrowserLock implements TabLock {
 /** Why a refresh is asked for: the token is due (the timer), or the hub refused it (a call answered 401). */
 export type RefreshReason = 'due' | 'refused';
 
+/**
+ * How long one refresh call may take before it is given up and tried again. A phone that wakes from sleep can send the
+ * call on a connection that died while it slept, and the browser then waits minutes for an answer that never comes;
+ * meanwhile every other call is refused with the expired token and waits on this refresh.
+ */
+export const REFRESH_TIMEOUT = 8_000;
+
+/** The waits between refresh tries when the hub can't be reached (the network still waking, the hub restarting). */
+export const REFRESH_WAITS: readonly number[] = [1_000, 3_000];
+
+/** When the hub stayed out of reach for every try, the next due refresh is tried this much later. */
+export const REFRESH_AGAIN = 15_000;
+
+/** Timing for `SessionKeeper`'s refresh, injected by tests. */
+export interface RefreshTiming {
+  readonly timeout?: number;
+  readonly waits?: readonly number[];
+  readonly again?: number;
+}
+
+/**
+ * Whether the hub answered the refresh and refused it (the sign-in ended, the refresh token was spent or is unknown),
+ * as opposed to never answering (no network, a timeout) or failing itself (5xx): only a refusal ends the session.
+ */
+export function refreshRefused(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
+}
+
+/** Settle with `work`, or reject once `ms` pass (aborting `work` through its signal). */
+async function withinTime<T>(ms: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => { abort.abort(); reject(new ApiError(0, 'DISCONNECTED', 'the refresh took too long')); }, ms);
+  });
+  try {
+    return await Promise.race([work(abort.signal), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Keeps the session's access token fresh, and signs out. */
 export class SessionKeeper {
   readonly #api: Pick<AuthApi, 'refresh' | 'signOut'>;
@@ -254,11 +297,14 @@ export class SessionKeeper {
   #stopWatch: WatchStopHandle | undefined;
   #recovering: Promise<boolean> | undefined;
 
-  constructor(api: Pick<AuthApi, 'refresh' | 'signOut'>, session: SessionStore, now: () => number = Date.now, lock: TabLock = new LocalLock()) {
+  readonly #timing: Required<RefreshTiming>;
+
+  constructor(api: Pick<AuthApi, 'refresh' | 'signOut'>, session: SessionStore, now: () => number = Date.now, lock: TabLock = new LocalLock(), timing: RefreshTiming = {}) {
     this.#api = api;
     this.#session = session;
     this.#now = now;
     this.#lock = lock;
+    this.#timing = { timeout: timing.timeout ?? REFRESH_TIMEOUT, waits: timing.waits ?? REFRESH_WAITS, again: timing.again ?? REFRESH_AGAIN };
   }
 
   /** Start refreshing whenever a token is near its end. */
@@ -276,7 +322,10 @@ export class SessionKeeper {
   /**
    * Swap the refresh token for new tokens, holding the tabs' lock. Once it holds the lock it reads the stored session
    * again: when another tab rotated the tokens meanwhile (or, for a due refresh, they are no longer due) it keeps
-   * those. A refused refresh signs out; resolves whether this tab is still signed in.
+   * those. Each call to the hub is given up after a while and tried again a few times (`RefreshTiming`), so a call
+   * lost on a dead connection never holds the lock, and every call waiting on it, for good. Only the hub refusing the
+   * refresh token signs out; when the hub can't be reached the session is kept (false for now, tried again soon).
+   * Resolves whether this tab has a fresh token.
    */
   refresh(reason: RefreshReason = 'due'): Promise<boolean> {
     const before = this.#session.refreshToken.value;
@@ -285,13 +334,25 @@ export class SessionKeeper {
       const token = this.#session.refreshToken.value;
       if (token === '') { return false; }
       if (token !== before || (reason === 'due' && !this.#due())) { return true; }
-      try {
-        this.#session.keep(await this.#api.refresh.call({ refresh: token }, BEFORE_SIGN_IN));
-        return true;
-      } catch {
-        this.#session.forget();
-        return false;
+      const { timeout, waits, again } = this.#timing;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          this.#session.keep(await withinTime(timeout, (signal) => this.#api.refresh.call({ refresh: token }, { ...BEFORE_SIGN_IN, signal })));
+          return true;
+        } catch (error) {
+          if (refreshRefused(error)) {
+            this.#session.forget();
+            return false;
+          }
+          const wait = waits[attempt];
+          if (wait === undefined) { break; }
+          await new Promise((resolve) => { setTimeout(resolve, wait); });
+        }
       }
+      // out of reach every time: keep the session, and try again a little later
+      clearTimeout(this.#timer);
+      this.#timer = setTimeout(() => { void this.refresh(); }, again);
+      return false;
     });
   }
 

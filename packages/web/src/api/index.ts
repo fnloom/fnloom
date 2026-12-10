@@ -69,11 +69,14 @@ export interface Api {
   readonly connection: Connection;
 }
 
-/** Make the app's callers; `me` is who is signed in (reactive), whose live events the app hears. */
-export function createApi(hub: Hub, me: () => ActorId | undefined): Api {
+/**
+ * Make the app's callers; `me` is who is signed in (reactive), whose live events the app hears. `tokenless` carries
+ * the refresh (`authApi`).
+ */
+export function createApi(hub: Hub, me: () => ActorId | undefined, tokenless: Hub = hub): Api {
   const events = userEvents(hub, me);
   return {
-    auth: authApi(hub),
+    auth: authApi(hub, tokenless),
     identity: identityApi(hub),
     outsideImages: outsideImagesApi(hub),
     spending: spendingApi(hub),

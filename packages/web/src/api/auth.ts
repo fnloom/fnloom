@@ -4,13 +4,16 @@
  */
 import type { Hub } from './client.ts';
 
-/** Make the sign-in callers. */
-export function authApi(hub: Hub) {
+/**
+ * Make the sign-in callers. `tokenless` (a client that never sends the access token, `createHub`) carries the refresh:
+ * the token it replaces has expired, and a refusal of the refresh must end the sign-in, not ask for another refresh.
+ */
+export function authApi(hub: Hub, tokenless: Hub = hub) {
   return {
     setup: hub.caller('setup', { cache: { ttl: 5_000 }, dedupe: true }),
     createAdmin: hub.caller('createAdmin'),
     signIn: hub.caller('signIn'),
-    refresh: hub.caller('refresh'),
+    refresh: tokenless.caller('refresh'),
     /** Finish a sign-in through an identity provider: the hand-off code for tokens (HTTP, so the hand-off cookie goes with it). */
     redeemSignIn: hub.caller('redeemSignIn'),
     /** Sign in on a phone with the one-tap link an admin made on another device. */

@@ -50,8 +50,13 @@ export async function recoverAndReconnect(recover: () => Promise<boolean>, socke
   return signedIn;
 }
 
-/** Make the client and its socket. The socket connects on the first call or subscription that needs it. */
-export function createHub(options: HubOptions): { hub: Hub; socket: WsTransport } {
+/**
+ * Make the client and its socket. The socket connects on the first call or subscription that needs it. `tokenless` is
+ * a second client, over HTTP, that never sends the access token nor recovers from a 401: the refresh goes through it,
+ * so the expired token isn't sent beside the refresh token, and a refused refresh is an answer rather than another
+ * recovery waiting on itself.
+ */
+export function createHub(options: HubOptions): { hub: Hub; socket: WsTransport; tokenless: Hub } {
   const socket = wsTransport(() => {
     const token = options.token();
     // the version handshake rides the socket's address (a browser can't set a socket's headers)
@@ -75,5 +80,6 @@ export function createHub(options: HubOptions): { hub: Hub; socket: WsTransport 
     prefer: 'ws',
     ...(refused === undefined ? {} : { unauthorized: () => recoverAndReconnect(refused, socket) }),
   });
-  return { hub, socket };
+  const tokenless = client<HubWebSpec>({ baseUrl: `${options.origin}/api`, manifest, headers: () => ({ [UI_VERSION_HEADER]: UI_HEADER_VALUE }) });
+  return { hub, socket, tokenless };
 }
