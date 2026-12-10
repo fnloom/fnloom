@@ -5,7 +5,7 @@
  * that has no models) the `chat` model role decides (`ModelRoles.resolve('chat')`, served as `provider/model`), and
  * without a role the hub's default model.
  */
-import type { ActorId, ModelChoice } from '@fnloom/core';
+import type { ActorId, ChatModelSource, ModelChoice } from '@fnloom/core';
 import type { ModelRoles } from '../models/index.ts';
 import type { ModelDefaults } from './model-defaults.ts';
 import type { ExecutionBase, ExecutionSettings } from './ports.ts';
@@ -45,9 +45,42 @@ export class ModelResolver {
     return first === undefined ? this.#fallback() : { model: first };
   }
 
+  /**
+   * Which model a chat's next turn will use, and where that comes from (for its status bar, `model-visibility.ts`): the
+   * chat's own choice, its agent fn's, else what `resolve` falls back to (an extension's default for the person, the
+   * `chat` role, the hub's default). An automatic choice says how it is made; its model is the one a category names.
+   */
+  async explain(input: { chat?: ModelChoice | undefined; agent?: ModelChoice | undefined; actor?: ActorId | undefined }): Promise<ExplainedModel> {
+    const choice = input.chat ?? input.agent;
+    const source: ChatModelSource = input.chat !== undefined ? 'chat' : 'agent';
+    if (choice !== undefined) {
+      if ('model' in choice) return { source, model: choice.model };
+      if ('auto' in choice) return { source, auto: 'weights' };
+      const metadata = await this.resolve(choice, input.actor);
+      return { source, auto: 'category', category: choice.category, ...(metadata.model === undefined ? {} : { model: metadata.model }), ...(metadata.provider === undefined ? {} : { provider: metadata.provider }) };
+    }
+    const chosen = input.actor === undefined ? undefined : await this.#deps.modelDefaults?.choose({ actor: input.actor });
+    if (chosen !== undefined) {
+      if ('provider' in chosen) return { source: 'person', model: chosen.model, provider: chosen.provider };
+      const inner = await this.explain({ chat: chosen });
+      return { ...inner, source: 'person' };
+    }
+    const chat = await this.#deps.roles.resolve('chat');
+    return chat === undefined ? { source: 'default', model: this.#deps.settings.model.FNLOOM_DEFAULT_MODEL } : { source: 'role', model: chat.model, provider: chat.provider };
+  }
+
   /** The `chat` role's model, else the hub's default. */
   async #fallback(): Promise<HubCallMetadata> {
     const chat = await this.#deps.roles.resolve('chat');
     return chat === undefined ? { model: this.#deps.settings.model.FNLOOM_DEFAULT_MODEL } : { model: chat.model, provider: chat.provider };
   }
+}
+
+/** A chat's next model and where it comes from (`ModelResolver.explain`). */
+export interface ExplainedModel {
+  readonly source: ChatModelSource;
+  readonly model?: string;
+  readonly provider?: string;
+  readonly auto?: 'weights' | 'category';
+  readonly category?: string;
 }

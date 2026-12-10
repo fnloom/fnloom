@@ -264,6 +264,8 @@ export const LlmInteraction = z.object({
   iteration: z.number().int().min(0),
   provider: z.string(),
   model: z.string(),
+  /** The model a router (`routesItself`: `openrouter/auto`) picked to answer, when the provider said. */
+  routedTo: z.string().optional(),
   request: LlmRequest,
   response: LlmResponse.optional(),
   usage: LlmUsage.optional(),
@@ -285,7 +287,7 @@ export const LlmInteraction = z.object({
 export type LlmInteraction = z.infer<typeof LlmInteraction>;
 
 /** One try of a tree's model call: a call that failed or was stopped before the step's last try. */
-export const TreeLlmAttempt = LlmInteraction.pick({ id: true, model: true, cost: true, status: true, error: true, failure: true });
+export const TreeLlmAttempt = LlmInteraction.pick({ id: true, model: true, routedTo: true, cost: true, status: true, error: true, failure: true });
 export type TreeLlmAttempt = z.infer<typeof TreeLlmAttempt>;
 
 /**
@@ -293,7 +295,7 @@ export type TreeLlmAttempt = z.infer<typeof TreeLlmAttempt>;
  * (`attempts`, oldest first: a rate limit waited out, a dropped stream, a refused schema). `cost` is every try's
  * together, what was billed.
  */
-export const TreeLlmCall = LlmInteraction.pick({ id: true, model: true, cost: true, status: true, error: true, failure: true, iteration: true }).partial({ iteration: true }).extend({
+export const TreeLlmCall = LlmInteraction.pick({ id: true, model: true, routedTo: true, cost: true, status: true, error: true, failure: true, iteration: true }).partial({ iteration: true }).extend({
   attempts: z.array(TreeLlmAttempt).optional(),
 });
 export type TreeLlmCall = z.infer<typeof TreeLlmCall>;

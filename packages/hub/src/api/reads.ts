@@ -8,7 +8,7 @@
  * `contextor/fns.ts`); `HubReadName` is every other read fn, so a new one fails to compile until it is answered here.
  */
 import { reject } from '@ayepi/core';
-import { compact, QualifiedName, type ItemSection, type ModelCall, type ModelCallId, type QueryFnArgs, type QueryFnResult, type Run } from '@fnloom/core';
+import { compact, QualifiedName, type ItemSection, type ListName, type ListQuery, type ModelCall, type ModelCallId, type QueryFnArgs, type QueryFnResult, type Run } from '@fnloom/core';
 import type { HUB_READ_ENDPOINTS, HubReadFnName } from '@fnloom/sdk';
 import type { z } from 'zod';
 import type { HubServices } from '../boot/index.ts';
@@ -25,6 +25,7 @@ import { buildTree, treeRuns } from './web/runs.ts';
 import { itemVersionsPage } from '../catalog/versions.ts';
 import { systemView } from './web/systems.ts';
 import { readingFor } from '../store/acting.ts';
+import { ModelNames } from '../chat/model-visibility.ts';
 
 /** The read fns other modules answer. */
 export type ForeignReadName = 'resource_list' | 'resource_read' | 'ctx_get' | 'model_limits' | 'update_status' | 'update_notes';
@@ -56,6 +57,21 @@ function adminOnly(who: Viewer, what: string): void {
   if (who.role !== 'admin') { throw reject(403, 'ADMIN_ONLY', `only an admin can see ${what}`); }
 }
 
+/** The lists whose rows name models (`modelCalls`, `llmCalls`): blanked for someone the hub hides model names from. */
+const MODEL_LISTS: ReadonlySet<ListName> = new Set(['modelCalls', 'llmCalls']);
+/** The fields of those lists that name a model. */
+const MODEL_FIELDS: ReadonlySet<string> = new Set(['model', 'provider', 'routedTo']);
+
+/**
+ * A query of a list that names models, by someone the hub hides model names from: refused when it searches its text or
+ * filters or sorts by a model field (which would tell the names by elimination).
+ */
+function guardModelQuery(names: ModelNames, list: ListName, query: ListQuery): void {
+  if (names.shown || !MODEL_LISTS.has(list)) { return; }
+  const named = [...(query.filters ?? []), ...(query.sort ?? [])].some((part) => MODEL_FIELDS.has(part.field));
+  if (named || (query.text ?? '') !== '') { throw reject(403, 'MODELS_HIDDEN', 'This hub doesn’t show you which models are used, so these calls can’t be searched or sorted by model.'); }
+}
+
 /** Whether a person may see one item's history: a fn, type or context item by its own sharing, the rest with their system. */
 async function seesItem(hub: HubServices, access: AccessScope, section: ItemSection, name: string): Promise<boolean> {
   const qualified = QualifiedName.safeParse(name);
@@ -79,7 +95,12 @@ export function hubReads(hub: HubServices): HubReads {
       if (!access.seesSystem(data.system) || !await seesItem(hub, access, data.section, data.name)) { throw reject(404, 'NO_SUCH_ITEM', `no item ${data.name} of ${data.system} you can see`); }
       return itemVersionsPage(store, data);
     },
-    query: (data, who) => lists.query(data, who),
+    query: async (data, who) => {
+      const names = await ModelNames.for(store, who);
+      guardModelQuery(names, data.list, data.query);
+      const found = await lists.query(data, who);
+      return MODEL_LISTS.has(data.list) ? { ...found, items: names.rows(found.items) } : found;
+    },
     types_get: async (data, who) => {
       const access = await hub.access.scope(who.id);
       return typeDefinitions(catalog, data.names, (record) => access.seesType(record));
@@ -96,22 +117,28 @@ export function hubReads(hub: HubServices): HubReads {
       const { runs, calls } = await treeRuns(store, turn.id);
       const tree = buildTree(turn, runs, calls);
       if (tree === undefined) { throw reject(404, 'TURN_HAS_NO_RUNS', 'nothing has run in this turn yet'); }
-      return tree;
+      return (await ModelNames.for(store, who)).tree(tree);
     },
     llm_call: async (data, who) => {
       const call = await store.table('llmInteractions').get(data.id);
       if (call === undefined) { throw reject(404, 'LLM_CALL_NOT_FOUND', 'no such LLM call'); }
       await visibleRun(hub, call.run, who);
-      return call;
+      return (await ModelNames.for(store, who)).interaction(call);
     },
     model_calls: async (data, who) => {
-      if (data.query !== undefined) { return lists.page('modelCalls', data.query, who); }
+      const names = await ModelNames.for(store, who);
+      if (data.query !== undefined) {
+        guardModelQuery(names, 'modelCalls', data.query);
+        const found = await lists.page('modelCalls', data.query, who);
+        return { ...found, items: found.items.map((call) => names.modelCall(call)) };
+      }
       if (who.role !== 'admin') {
         // a member reads the model calls of a run or session they can see
         if (data.run !== undefined) { await visibleRun(hub, data.run, who); }
         else { throw reject(403, 'ADMIN_ONLY', 'name a run of yours to see its model calls'); }
       }
-      return hub.metrics.calls.list(compact(data));
+      const found = await hub.metrics.calls.list(compact(data));
+      return { ...found, items: found.items.map((call) => names.modelCall(call)) };
     },
     modelCall: async (id) => {
       const call = await hub.metrics.calls.get(id);

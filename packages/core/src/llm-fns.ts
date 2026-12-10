@@ -196,7 +196,7 @@ export const RunTranscript = z.object({
   messages: z.array(LlmMessage),
   calls: z.array(TranscriptCall),
   /** Its model calls, in order, for their details. */
-  llmCalls: z.array(z.object({ id: LlmInteractionId, iteration: z.number().int(), model: z.string(), cost: Usd })),
+  llmCalls: z.array(z.object({ id: LlmInteractionId, iteration: z.number().int(), model: z.string(), routedTo: z.string().optional(), cost: Usd })),
   answer: Json.optional(),
   error: z.string().optional(),
   cost: Usd,

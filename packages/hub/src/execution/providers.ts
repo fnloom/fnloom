@@ -30,6 +30,18 @@ import type { HubStore } from '../store/index.ts';
 const APP_NAME = 'harness';
 
 /**
+ * OpenRouter, saying which model answered: each streamed chunk carries the model OpenRouter served (aeye's
+ * `Chunk.model`), so a call to a router such as `openrouter/auto` records the model it picked (`LlmInteraction.routedTo`).
+ */
+export class ServedOpenRouterProvider extends OpenRouterProvider {
+  protected override augmentChatChunk(...args: Parameters<OpenRouterProvider['augmentChatChunk']>): void {
+    super.augmentChatChunk(...args);
+    const [raw, chunk] = args;
+    if (typeof raw.model === 'string' && raw.model !== '') chunk.model = raw.model;
+  }
+}
+
+/**
  * A fetch that gives an error response with no body one that says what failed and where: aeye alone says only
  * `[google] HTTP 404 Not Found with no error message`; this adds the path (`HTTP 404 Not Found at /v1beta/models/…`),
  * which shows which model or endpoint was refused. The JSON is
@@ -68,7 +80,7 @@ export async function buildProvider(config: ProviderConfig, key: (id: SecretId) 
     case 'openai': return new OpenAIProvider({ apiKey: await key(config.apiKey), ...(config.baseURL === undefined ? {} : { baseURL: config.baseURL }), ...privacyOf(config) });
     case 'anthropic': return new AnthropicProvider({ apiKey: await key(config.apiKey), fetch: explainedFetch(), ...privacyOf(config) });
     case 'google': return new GoogleProvider({ apiKey: await key(config.apiKey), fetch: explainedFetch() });
-    case 'openrouter': return new OpenRouterProvider({ apiKey: await key(config.apiKey), defaultParams: { appName: APP_NAME } });
+    case 'openrouter': return new ServedOpenRouterProvider({ apiKey: await key(config.apiKey), defaultParams: { appName: APP_NAME } });
     // each Replicate model has its own inputs: aeye's transformers (from @aeye/models) say how each is called
     case 'replicate': return new ReplicateProvider({ apiKey: await key(config.apiKey), transformers: replicateTransformers });
     case 'ollama': return new OllamaProvider({
@@ -171,7 +183,7 @@ export async function providerSettings(config: ProviderConfig, reveal: (id: Secr
 
 /** The providers for one OpenRouter key: OpenRouter alone, or none without a key (tests and live checks). */
 export function openRouterProviders(apiKey: string | undefined): Providers {
-  return apiKey === undefined ? {} : { openrouter: new OpenRouterProvider({ apiKey, defaultParams: { appName: APP_NAME } }) };
+  return apiKey === undefined ? {} : { openrouter: new ServedOpenRouterProvider({ apiKey, defaultParams: { appName: APP_NAME } }) };
 }
 
 /** Where the hub AI's providers come from when they can change while the hub runs. */

@@ -46,6 +46,7 @@ import type { SystemLifecycle } from '../link/lifecycle.ts';
 import type { AyepiPorts, HubStore, StoreFactory } from '../store/index.ts';
 import type { ModelCallHooks } from '../execution/model-hooks.ts';
 import type { ModelDefaults } from '../execution/model-defaults.ts';
+import type { ModelResolver } from '../execution/models.ts';
 import type { Telemetry } from '../telemetry/index.ts';
 import type { HubExtensions, LoadedExtension } from '../extensions/index.ts';
 import type { ExtensionHubFns } from '../extensions/hub-fns.ts';
@@ -115,6 +116,8 @@ export interface HubServices {
     readonly pools: ModelPoolService;
     /** The model data the hub AI is built with: the installed list with the daily-pulled one over it (`models/sync.ts`). */
     readonly modelCatalog: ModelCatalog;
+    /** Which model a call uses, and a chat's next model with where it comes from (absent in tests that build a hub by hand). */
+    readonly models?: Pick<ModelResolver, 'resolve' | 'explain'>;
   };
   readonly chat: {
     readonly sessions: SessionService; readonly turns: TurnService; readonly reply: ReplyRule; readonly enrich: MessageEnricher;

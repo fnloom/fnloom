@@ -16,6 +16,7 @@ import {
 } from './primitives.ts';
 import { HttpUrl, OutsideImages, OutsideImagesView, SecureBaseUrl } from './urls.ts';
 import { ChatSuggestionsSetting, ChatSuggestionsView } from './chat-suggestions.ts';
+import { AnswerModels, AnswerModelsQuery, ChatModelView, ModelVisibility, ModelVisibilityView } from './model-visibility.ts';
 import { HttpsView, PhoneSignInMade } from './https.ts';
 import { ChangeLimitBody, ChangeLimitResult, LimitSettings, LimitSettingsView, RequestLimitBody } from './limits.ts';
 import { SubagentChat, SubagentView } from './subagent.ts';
@@ -1205,6 +1206,30 @@ export const spendingSlice = mergeSpecs(
 );
 
 /**
+ * Which model a chat uses (`model-visibility.ts`): the setting saying who sees model names, the model a chat's next
+ * turn will use, and the models behind its answers, for everyone signed in (blank for someone the setting hides them
+ * from); setting it for admins.
+ */
+export const modelVisibilitySlice = mergeSpecs(
+  spec({
+    endpoints: use(tel, hubAuth).group({
+      /** Who sees which model a chat uses, and whether the person asking does. */
+      modelVisibility: { body: z.object({}), response: ModelVisibilityView, ws: 'modelVisibility' },
+      /** The model a chat's next turn will use and what its newest model call used (only `shown: false` when the hub hides models from this person). */
+      chatModel: { body: z.object({ session: SessionId }), response: ChatModelView, ws: 'chatModel' },
+      /** The models that wrote some answers of a chat, each with its calls, failures and whether a subagent made them. */
+      answerModels: { body: AnswerModelsQuery, response: AnswerModels, ws: 'answerModels' },
+    }),
+  }),
+  spec({
+    endpoints: use(tel, hubAuth, adminOnly).group({
+      /** Set who sees which model a chat uses (admins always do). */
+      setModelVisibility: { body: z.object({ value: ModelVisibility }), response: ModelVisibilityView, ws: 'setModelVisibility' },
+    }),
+  }),
+);
+
+/**
  * Chat suggestions after an agent's turn: everyone signed in reads the setting; admins set it (on or off, how many, and
  * how many characters of the conversation the Chat suggestions role's model reads).
  */
@@ -1749,7 +1774,7 @@ export type HubWebSlices = readonly [
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
-  typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice, typeof spendingSlice, typeof limitsSlice,
+  typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice, typeof spendingSlice, typeof limitsSlice, typeof modelVisibilitySlice,
 ];
 
 /** The web API: every endpoint and event the browser uses, joined from the slices (a name used twice doesn't compile). */
@@ -1762,6 +1787,6 @@ export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   explorerSlice,
   reviewSlice, graphSlice, injectionsSlice,
   identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, llmFnsSlice, vaultSlice,
-  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice,
+  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice,
 );
 export type HubWebSpec = typeof hubWebSpec;
