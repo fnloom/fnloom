@@ -6,7 +6,7 @@
  * chat's messages.
  */
 import { agent, fn, g, handler, system } from '@fnloom/sdk';
-import { LinkSession, PolicyId, RunId, SessionId, TurnId, type Approval, type SensitivityFlag } from '@fnloom/core';
+import { ActorId, LinkSession, PolicyId, QualifiedName, RunId, SessionId, TurnId, type Approval, type SensitivityFlag } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SessionModeGate } from '../fns/gate.ts';
 import type { ClassifyInput } from '../fns/index.ts';
@@ -151,6 +151,34 @@ describe('"Run again" is the approval (Phase 1 item 4)', () => {
     await personRuns(r, 'npm test -- --watch > /tmp/t.txt', first.run);
     await until(() => r.bus.of('approval').filter((e) => e.approval.status === 'pending').length > 1, 'the changed rerun\'s approval');
     expect(lastApproval(r).preview?.parts.at(-1)).toEqual({ type: 'text', text: 'Run again: the same as the call you approved before, except that its args are different.' });
+  });
+
+  it('asks again when the earlier call was approved by someone else, was another fn or fn version, touched other files, or a policy asks', async () => {
+    const { r, fs } = await started();
+    const pending = () => r.bus.of('approval').filter((e) => e.approval.status === 'pending').length;
+    const first = await personRuns(r, 'npm test > /tmp/t.txt');
+    await until(() => pending() > 0, 'the first approval');
+    const approval = lastApproval(r);
+    await r.module.policies.answer(approval.id, { by: ALICE, approve: true, remember: 'once' });
+    await r.module.runs.wait(first.run);
+    const asksAgain = async (what: string, change: () => Promise<void>, undo: () => Promise<void>) => {
+      const before = pending();
+      await change();
+      await personRuns(r, 'npm test > /tmp/t.txt', first.run);
+      await until(() => pending() > before, what);
+      await undo();
+    };
+    const row = await r.store.table('approvals').get(approval.id);
+    if (row === undefined) throw new Error('no approval row');
+    await asksAgain('another person\'s approval', () => r.store.table('approvals').update(approval.id, { decisions: row.decisions.map((d) => ({ ...d, by: ActorId.parse('act_bob') })) }).then(() => undefined), () => r.store.table('approvals').update(approval.id, { decisions: row.decisions }).then(() => undefined));
+    await asksAgain('another fn', () => r.store.table('runs').update(first.run, { fn: QualifiedName.parse('fs/other') }).then(() => undefined), () => r.store.table('runs').update(first.run, { fn: QualifiedName.parse('fs/bash') }).then(() => undefined));
+    const version = (await r.store.table('runs').get(first.run))?.fnVersion ?? '1';
+    await asksAgain('another fn version', () => r.store.table('runs').update(first.run, { fnVersion: 'older' }).then(() => undefined), () => r.store.table('runs').update(first.run, { fnVersion: version }).then(() => undefined));
+    await asksAgain('other files', () => { fs.behaviour.flags = () => ({ flags: [flag({ path: '/tmp/other.txt' })] }); return Promise.resolve(); }, () => { fs.behaviour.flags = () => ({ flags: [flag()] }); return Promise.resolve(); });
+    await asksAgain('an admin\'s policy that asks', () => r.store.table('policies').insert({
+      id: PolicyId.parse('pol_ask_rerun'), description: 'admins approve bash', priority: 10, createdBy: ALICE, createdAt: 0,
+      subject: { everyone: true }, target: { fn: 'fs/bash' }, decision: { effect: 'ask', approver: { by: 'admins' } },
+    }).then(() => undefined), () => Promise.resolve());
   });
 });
 

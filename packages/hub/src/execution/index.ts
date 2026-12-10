@@ -65,7 +65,9 @@ export interface RunInput {
   test?: boolean;
   /**
    * Phase 1 item 4: the person pressed "Run again" on this earlier run. When they approved that run themselves and this
-   * one is the same (fn version, args, the sensitive files it touches), pressing it is the approval: no card.
+   * one is the same (fn version, args, the sensitive files it touches), pressing it is the approval: no card. The reuse
+   * is per person, whichever of their chats the earlier run was in; it stands in for their own approval only (an
+   * admin's policy that asks, or a fn that always asks, still asks).
    */
   rerunOf?: RunId;
 }

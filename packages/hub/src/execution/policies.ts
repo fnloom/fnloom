@@ -169,8 +169,9 @@ export class HubPolicyEngine implements PolicyEngine {
     const chosen = choosePolicy(await allRows(store.table('policies')), fn, actor, clock(), input.via ?? []);
     const policy = chosen?.decision ?? fallback(fn, chosen === undefined ? (await this.#facts(input.caller)).kind : undefined);
     if (policy.effect === 'deny') return policy;
-    // "Run again" of a call the person approved, unchanged: pressing it was the approval (Phase 1 item 4)
-    if (input.rerunApproved === true) return { effect: 'allow' };
+    // "Run again" of a call the person approved, unchanged: pressing it stands in for the person's own approval only,
+    // never for an admin's policy that asks, a fn that always asks, or a connection kept on 'ask first'
+    if (input.rerunApproved === true && fn.decl.approval === undefined && chosen?.decision.effect !== 'ask' && input.ask === undefined) return { effect: 'allow' };
     if (input.sensitive === true) return this.#approval(input, TURN_USER, undefined);
     // an A/B compare's variant that would change something asks its person, in each variant on its own
     if (input.variant !== undefined && !onlyReads(fn)) return this.#approval(input, TURN_USER, undefined);
