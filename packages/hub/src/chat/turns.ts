@@ -6,7 +6,7 @@
  * `finish`; `settle` closes the turn and tells people who are away.
  */
 import {
-  ACTIVE_RUN_STATUSES, CITE_MARKER, isHiddenPart, isSettled, limitWords, SUBAGENT_KEY, NOTIFICATION_BODY, type Citation, mintId, splitName, type ActorId, type CompareVariantInput, type AgentActor, type Asker, type ChatMessage, type ClientInfo, type InstanceName, type Json, type MessageId, type MessagePart, type OutgoingPart, type SuggestionRecord,
+  ACTIVE_RUN_STATUSES, CITE_MARKER, receivedMessageXml, type ReceivedFrom, isHiddenPart, isSettled, limitWords, SUBAGENT_KEY, NOTIFICATION_BODY, type Citation, mintId, splitName, type ActorId, type CompareVariantInput, type AgentActor, type Asker, type ChatMessage, type ClientInfo, type InstanceName, type Json, type MessageId, type MessagePart, type OutgoingPart, type SuggestionRecord,
   type QualifiedName, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SystemName, type Turn, type TurnId, type TurnStart, type UserInfo,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
@@ -97,6 +97,7 @@ export class StoreTurnService implements TurnService {
 
   async send(input: {
     session: SessionId; author: ActorId; parts: OutgoingPart[]; replyTo?: MessageId; replyAll?: boolean; client: ClientInfo; variants?: readonly CompareVariantInput[] | undefined;
+    received?: ReceivedFrom | undefined;
   }): Promise<{ turn: TurnId; message: ChatMessage }> {
     if (!input.parts.some((part) => part.type !== 'text' || part.text.trim() !== '')) { throw new ChatError('invalid', 'A message needs something in it.'); }
     const { session, user, asker } = await this.#begin(input.session, input.author, input.client);
@@ -122,6 +123,7 @@ export class StoreTurnService implements TurnService {
       ...(input.replyTo === undefined ? {} : { replyTo: input.replyTo }), replyAll: input.replyAll ?? false, answerers: [], createdAt: now,
       ...(suggestions === undefined ? {} : { suggestions }),
       ...(variants === undefined ? {} : { compared: true as const }),
+      ...(input.received === undefined ? {} : { received: input.received }),
     };
     const answerers = variants === undefined ? this.#parts.reply.answerers({ session, message: draft, ...(repliedTo === undefined ? {} : { repliedTo }) }) : [];
     // the messages still unanswered: this one takes over from them, and its answer covers each, by name
@@ -172,7 +174,8 @@ export class StoreTurnService implements TurnService {
     if (now !== undefined && isSettled(now.status)) {
       // it finished before it could read it: it reads it now, in a turn of its own
       const row = await store.table('sessions').get(session.id);
-      if (row !== undefined) { await store.table('sessions').update(session.id, { transcript: [...row.transcript, { role: 'user', content: plainText(message.parts) }] }); }
+      const content = message.received === undefined ? plainText(message.parts) : this.#parts.enricher.render(message);
+      if (row !== undefined) { await store.table('sessions').update(session.id, { transcript: [...row.transcript, { role: 'user', content }] }); }
       await this.followUp({ turn: busy.turn, agent: busy.caller });
     }
     return { turn: busy.turn, message };
@@ -185,7 +188,7 @@ export class StoreTurnService implements TurnService {
    * interrupted, and its answer still goes back to the chat that started it. A subagent that stopped is carried on
    * with Continue on its card instead (refused here, saying so).
    */
-  async #toSubagent(session: Session, input: { author: ActorId; parts: OutgoingPart[] }, actor: ActorId): Promise<{ turn: TurnId; message: ChatMessage }> {
+  async #toSubagent(session: Session, input: { author: ActorId; parts: OutgoingPart[]; received?: ReceivedFrom | undefined }, actor: ActorId): Promise<{ turn: TurnId; message: ChatMessage }> {
     const { store, clock, random, log, bus } = this.#deps;
     const working = (await allRows(store.table('runs'), { where: { session: session.id, key: SUBAGENT_KEY, status: { in: ACTIVE_RUN_STATUSES } } }))[0];
     if (working === undefined) { throw new ChatError('conflict', 'This subagent has stopped. Use Continue on it to carry it on, with your message as what to do next.'); }
@@ -193,10 +196,13 @@ export class StoreTurnService implements TurnService {
     const text = plainText(parts).trim();
     const message: ChatMessage = {
       id: mintId('message', random), session: session.id, turn: working.turn, author: input.author, role: 'user', parts, runs: [], status: 'done', replyAll: false, answerers: [], createdAt: clock(),
+      ...(input.received === undefined ? {} : { received: input.received }),
     };
     const person = await store.table('actors').get(input.author);
     const who = person?.kind === 'user' ? ` from="${escapeAttribute(person.name)}"` : '';
-    const note = `<person_message${who} note="The person you work for wrote this while you work: read it, and follow it before you go on.">\n${escapeBody(text)}\n</person_message>`;
+    // another chat's agent wrote it (`hub/chat_send`): it reads as that chat's, never as the person's
+    const note = input.received !== undefined ? receivedMessageXml(input.received, text)
+      : `<person_message${who} note="The person you work for wrote this while you work: read it, and follow it before you go on.">\n${escapeBody(text)}\n</person_message>`;
     await store.tx(async (tx) => {
       await tx.table('messages').insert(message);
       const row = await tx.table('sessions').get(session.id);
@@ -224,6 +230,8 @@ export class StoreTurnService implements TurnService {
     const message: ChatMessage = {
       id: mintId('message', this.#deps.random), session: session.id, turn, author: input.author, role: 'user', parts: [{ type: 'text', text: input.text }, ...extraParts], runs: [], status: 'done',
       replyAll: false, answerers: [], createdAt: this.#deps.clock(), ...(suggestions === undefined ? {} : { suggestions }),
+      // a stopped subagent carried on by another chat's message (`hub/chat_send`): this message is that one, received
+      ...(session.receiving === undefined ? {} : { received: session.receiving }),
     };
     const record: Turn = {
       ...this.#turn({ id: turn, session, message: message.id, user: input.user, actor: input.actor, client: input.client, limits: input.limits, running: true }),
@@ -237,6 +245,7 @@ export class StoreTurnService implements TurnService {
     await this.#parts.sessions.save(session.id, {
       ...this.#sessionAfterSend(session, message, input.text, await this.#loads(session, extraParts, access), []),
       ...(announcedSystems === undefined ? {} : { announcedSystems }), status: 'running',
+      ...(session.receiving === undefined ? {} : { receiving: undefined }),
     });
     this.#deps.log.info('chat.subagent.turn', { session: session.id, turn, parentTurn: input.parentTurn, parts: message.parts.length });
     return record;

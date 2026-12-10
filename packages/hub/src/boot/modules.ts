@@ -36,6 +36,7 @@ import { registerReadFns } from './read-fns.ts';
 import { registerHubFns } from './hub-fns.ts';
 import { registerChatFns } from './chat-fns.ts';
 import { registerSubagentFns } from './subagent-fns.ts';
+import { registerChatMessageFns } from './chat-message-fns.ts';
 import { ChatMessageIndex } from '../chat/message-index.ts';
 import { registerLlmFns } from './llm-fns.ts';
 import { llmFnDepsOf } from '../api/web/llm-fns.ts';
@@ -259,7 +260,7 @@ const chatModule: ModuleFactory<'chat'> = ({ hub, hubActor }) => {
 export function registerHubContract(
   module: {
     readonly hubFns: ExecutionModule['hubFns']; readonly handlers: Pick<ExecutionModule['handlers'], 'askPerson'>;
-    readonly runs?: Pick<ExecutionModule['runs'], 'sealArgsWith' | 'get' | 'wait' | 'cancel' | 'progress' | 'stream'>;
+    readonly runs?: Pick<ExecutionModule['runs'], 'sealArgsWith' | 'get' | 'wait' | 'cancel' | 'progress' | 'stream' | 'start'>;
   },
   hub: HubServices,
   extensionFns?: ModuleContext['extensionFns'],
@@ -285,6 +286,14 @@ export function registerHubContract(
     bus: () => hub.bus, maxDepth: () => hub.settings.executionEnv.FNLOOM_SUBAGENT_MAX_DEPTH, mcpScope, ledger: () => hub.execution.ledger, clock: () => hub.clock(), notify: (input) => hub.chat.notifications.notify(input),
     runs: () => {
       if (module.runs === undefined) throw new Error('hub/subagent needs the run service');
+      return module.runs;
+    },
+  });
+  // chats messaging chats: the person's chats with their status, and a message into one (`hub/chats_list`, `hub/chat_send`)
+  registerChatMessageFns(module.hubFns, {
+    store: () => hub.store, turns: () => hub.chat.turns, clock: () => hub.clock(),
+    runs: () => {
+      if (module.runs === undefined) throw new Error('hub/chat_send needs the run service');
       return module.runs;
     },
   });

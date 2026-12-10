@@ -8,7 +8,7 @@
  * (`chat/chat.ts`) builds them all from `ChatDeps`. Hooks, mention providers and actions come from the catalog's
  * manifest entries (`Catalog.entries`).
  */
-import type {
+import type { ReceivedFrom,
   ActorId, AnnouncedSystems, ChatAccess, Approver, Asker, ChatMessage, ClientInfo, DeliveryId, DeliveryRecord, HookBlock, InstanceName, Json, MentionHover, MentionOption,
   MessageId, MessagePart, Notification, NotificationId, NotificationReason, OutgoingPart, Page, Presence, QualifiedName, RunId,
   Session, SessionControls, SessionId, Suggestion, SuggestDecision, SuggestDecisionView, SuggestionRecord, SessionPatch, SessionSummary, StateFieldValue, StateOwner, SystemName, TurnId, TurnStatus, UndoReport, UserInfo,
@@ -73,6 +73,8 @@ export interface TurnService {
    */
   send(input: {
     session: SessionId; author: ActorId; parts: OutgoingPart[]; replyTo?: MessageId; replyAll?: boolean; client: ClientInfo; variants?: readonly CompareVariantInput[] | undefined;
+    /** Another chat's agent sent it (`hub/chat_send`): it is marked as received from that chat, and the chat's agent answers it. */
+    received?: ReceivedFrom | undefined;
   }): Promise<{ turn: TurnId; message: ChatMessage }>;
   invoke(input: { session: SessionId; author: ActorId; fn: QualifiedName; args: Json; on?: InstanceName | undefined; client: ClientInfo }): Promise<{ turn: TurnId; run: RunId }>;
   /** Open an assistant message for an agent's answer (from the agent loop); it streams until `finish`. */

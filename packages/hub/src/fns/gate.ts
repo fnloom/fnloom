@@ -6,7 +6,7 @@
  * mode. A session with no fn mode set leaves it all to the policies, as before. Where the mode lets a call through to
  * a card anyway, the verdict's `note` says why on the card.
  */
-import { effectsLine, flagsVerdict, type FnRecord, type Json, type RunId, type SensitivityFlag, type Session } from '@fnloom/core';
+import { CHAT_SEND_FN, effectsLine, flagsVerdict, type FnRecord, type Json, type RunId, type SensitivityFlag, type Session } from '@fnloom/core';
 import { MODE_RANK, type AutoModeClassifier, type FnFactsService, type FnModeGate, type ModeVerdict } from './index.ts';
 
 /** The words for what each mode allows. */
@@ -38,7 +38,8 @@ export class SessionModeGate implements FnModeGate {
     }
     const mode = (await this.#facts().modes([input.fn.name])).get(input.fn.name) ?? 'write';
     if (chat === 'auto') {
-      if (mode === 'read') return { effect: 'pass' };
+      // a message to another of the person's chats is never the classifier's to weigh: it goes (`policies.fallback`)
+      if (mode === 'read' || input.fn.name === CHAT_SEND_FN) return { effect: 'pass' };
       if (always) return { effect: 'pass', note: `${input.fn.name} always asks: auto mode doesn't decide it.` };
       // a call its flags make wait for the person is never the classifier's to decide (the run service asks)
       if (flagsVerdict(input.flags).effect !== 'pass') return { effect: 'pass', note: 'Auto mode doesn\'t decide calls that touch sensitive files: you do. With Full access they go ahead without asking.' };

@@ -1,0 +1,326 @@
+/**
+ * Chats messaging chats (`hub/chats_list`, `hub/chat_send`, `chat/chat-messages.ts`), on a hub with every real module
+ * (an in-memory database) and a scripted model: the list pages the chats a person can see with their status (waiting
+ * on the person, a stopped subagent), never another person's private chat; a message goes into an idle chat as a new
+ * turn, joins a working chat's turn (read at its next step), carries a stopped subagent on; the receiving model reads
+ * it in `<received_message>`; a Read-only chat can't send; and sending asks no one.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Chunk } from '@aeye/core';
+import {
+  ActorId, CHAT_SEND_FN, RunId, type FnRecord, type Session, ChatsListPage, ChatSendResult, mintId, PolicyId, QualifiedName, RECEIVED_MESSAGE_NOTE, receivedMessageXml, SubagentResult, SUBAGENT_KEY, type Run, type SessionId, type TurnId,
+} from '@fnloom/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
+import { memoryLog } from '../testing.ts';
+import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL, calls, says } from '../execution/testing.ts';
+import { listChats, sendToChat } from '../chat/chat-messages.ts';
+import { SessionModeGate } from '../fns/gate.ts';
+import { fallback } from '../execution/policies.ts';
+import type { RunningHub } from './index.ts';
+import { hubModules } from './modules.ts';
+import { startHub } from './start.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'harness-chatmsg-'));
+let running: RunningHub;
+const provider = new ScriptedProvider();
+const ADA = ActorId.parse(mintId('actor'));
+const BO = ActorId.parse(mintId('actor'));
+const CLIENT = { timeZone: 'UTC', locale: 'en', now: 0 };
+
+beforeAll(async () => {
+  const base = testSettings();
+  running = await startHub({
+    port: 0, log: memoryLog().log, pushSender: recordingPush(), signals: false,
+    keyMaker: { secret: () => TEST_KEYS.jwtSecret, vapid: () => ({ publicKey: 'pub', privateKey: 'priv' }) },
+    settings: {
+      ...base,
+      hubEnv: { ...base.hubEnv, FNLOOM_DB_FILE: ':memory:', FNLOOM_KEYS_FILE: join(dir, 'keys.json'), FNLOOM_FILES_DIR: join(dir, 'files'), FNLOOM_SYSTEMS_DIR: join(dir, 'systems') },
+      logEnv: { ...base.logEnv, FNLOOM_LOG_FILES: false },
+    },
+    modules: hubModules({ llm: () => ({ providers: { [SCRIPTED_AS]: provider }, models: [TEST_MODEL] }) }),
+  });
+  const { store } = running.services;
+  await store.table('actors').insert({ id: ADA, kind: 'user', name: 'Ada', about: '', email: 'ada@example.com', role: 'admin', createdAt: 1, disabled: false });
+  await store.table('actors').insert({ id: BO, kind: 'user', name: 'Bo', about: '', email: 'bo@example.com', role: 'member', createdAt: 1, disabled: false });
+}, 60_000);
+
+afterAll(async () => {
+  await running.stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function until(what: string, done: () => Promise<boolean>, tries = 1_000): Promise<void> {
+  for (let i = 0; i < tries; i += 1) {
+    if (await done()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+/** A new chat of a person's, titled. */
+async function newChat(title: string, owner: ActorId = ADA): Promise<SessionId> {
+  return (await running.services.chat.sessions.create({ owner, title })).id;
+}
+
+/** Send a message in a chat; resolves once its turn has settled. */
+async function say(session: SessionId, text: string, author: ActorId = ADA): Promise<TurnId> {
+  const { chat, store } = running.services;
+  const sent = await chat.turns.send({ session, author, parts: [{ type: 'text', text }], client: CLIENT });
+  await until('the turn to settle', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
+  return sent.turn;
+}
+
+/** The runs of a fn in a turn, oldest first. */
+async function runsOf(turn: TurnId, fn: QualifiedName): Promise<Run[]> {
+  return (await running.services.store.table('runs').find({ where: { turn, fn }, order: [['createdAt', 'asc']], limit: 10 })).items;
+}
+
+/** A done run's result. */
+function resultOf(run: Run | undefined): unknown {
+  return run?.outcome?.status === 'done' ? run.outcome.result : undefined;
+}
+
+/** Whether any model request so far holds the text. */
+function asked(text: string, from = 0): boolean {
+  return provider.requests.slice(from).some((request) => JSON.stringify(request.messages).includes(text));
+}
+
+/** The XML a received message reads as, JSON-escaped as it sits in a request. */
+function inRequest(xml: string): string {
+  return JSON.stringify(xml).slice(1, -1);
+}
+
+describe('hub/chats_list', () => {
+  it('pages the chats a person can see with their status: waiting on them, a stopped subagent, idle; never another person\'s private chat', async () => {
+    const { store, chat } = running.services;
+    // an idle chat, a subagent that stopped at its step limit, a chat waiting on an approval
+    provider.script(says('Hello.'));
+    const idle = await newChat('Holiday plans');
+    await say(idle, 'Hi.');
+    provider.script(calls([['hub__subagent', { command: 'Check run run_q.', limits: { maxSteps: 1 } }]]), calls([['hub__run_status', { run: 'run_q' }]]), says('The helper stopped early.'));
+    const parent = await newChat('Run checks');
+    const parentTurn = await say(parent, 'Check run_q with a helper.');
+    const call = (await runsOf(parentTurn, QualifiedName.parse('hub/subagent')))[0];
+    const sub = SubagentResult.parse(resultOf(call));
+    expect(sub.status).toBe('stopped');
+    const policy = PolicyId.parse(mintId('policy'));
+    await store.table('policies').insert({
+      id: policy, description: 'ask before run_status', subject: { everyone: true }, target: { fn: QualifiedName.parse('hub/run_status') },
+      decision: { effect: 'ask', approver: { by: 'turn-user' } }, priority: 5, createdBy: ADA, createdAt: 1,
+    });
+    try {
+      // its answer is scripted once it is approved, so no other chat takes it meanwhile
+      provider.script(calls([['hub__run_status', { run: 'run_w' }]]));
+      const waiting = await newChat('Waiting one');
+      const sent = await chat.turns.send({ session: waiting, author: ADA, parts: [{ type: 'text', text: 'Check run_w.' }], client: CLIENT });
+      await until('the approval', async () => (await store.table('approvals').find({ where: { status: 'pending', fn: QualifiedName.parse('hub/run_status') }, limit: 1 })).items.length > 0);
+      // Bo's own chat, and one Bo shares with Ada to read
+      const bos = await newChat('Bo private', BO);
+      const sharedChat = await newChat('Bo shared', BO);
+      await chat.sessions.share(sharedChat, ADA, 'view', BO);
+
+      const now = Date.now();
+      const all = await listChats(store, { viewer: ADA, self: idle, now }, { limit: 50 });
+      const keys = all.chats.map((one) => one.key);
+      expect(keys).not.toContain(bos);
+      expect(keys).not.toContain(idle);
+      // newest activity first
+      const times = all.chats.map((one) => one.lastActivity);
+      expect([...times].sort((a, b) => b - a)).toEqual(times);
+      const byKey = new Map(all.chats.map((one) => [one.key, one]));
+      expect(byKey.get(waiting)).toMatchObject({ name: 'Waiting one', kind: 'chat', status: 'waiting', waiting: { on: 'approval', fn: 'hub/run_status' }, canSend: true });
+      expect(byKey.get(waiting)?.waiting?.for).toMatch(/ms|s|min/);
+      expect(byKey.get(sub.session)).toMatchObject({ kind: 'subagent', status: 'stopped', stopped: { why: 'limit' }, parent: { key: parent, name: 'Run checks' }, canSend: true });
+      expect(byKey.get(sub.session)?.stopped?.reason).toMatch(/step/);
+      expect(byKey.get(parent)).toMatchObject({ kind: 'chat', status: 'idle' });
+      expect(byKey.get(sharedChat)).toMatchObject({ name: 'Bo shared', owner: 'Bo', canSend: false });
+      // the chat it is called from only when asked
+      expect((await listChats(store, { viewer: ADA, self: idle, now }, { includeSelf: true, limit: 50 })).chats.find((one) => one.key === idle)).toMatchObject({ self: true, canSend: false });
+      // Bo sees his own, not Ada's
+      const bo = (await listChats(store, { viewer: BO, now }, {})).chats.map((one) => one.key);
+      expect(bo).toContain(bos);
+      expect(bo).not.toContain(waiting);
+
+      // paged: two at a time, the next page from `next`
+      const first = await listChats(store, { viewer: ADA, self: idle, now }, { limit: 2 });
+      expect(first.chats).toHaveLength(2);
+      expect(first.next).toBe(2);
+      const second = await listChats(store, { viewer: ADA, self: idle, now }, { limit: 2, offset: 2 });
+      expect(second.chats.map((one) => one.key)).toEqual(keys.slice(2, 4));
+      // filtered by status, kind and name words
+      expect((await listChats(store, { viewer: ADA, now }, { status: ['waiting'] })).chats.map((one) => one.key)).toEqual([waiting]);
+      expect((await listChats(store, { viewer: ADA, now }, { kind: 'subagent' })).chats.map((one) => one.key)).toContain(sub.session);
+      expect((await listChats(store, { viewer: ADA, now }, { kind: 'subagent' })).chats.every((one) => one.kind === 'subagent')).toBe(true);
+      expect((await listChats(store, { viewer: ADA, now }, { text: 'holiday' })).chats.map((one) => one.key)).toEqual([idle]);
+
+      // the agent's own call, through the fn: no approval asked, its result the page
+      provider.script(calls([['hub__chats_list', { status: ['waiting'] }]]), says('One chat waits on you.'));
+      const asking = await newChat('Asker');
+      const turn = await say(asking, 'Which of my chats wait on me?');
+      const listed = ChatsListPage.parse(resultOf((await runsOf(turn, QualifiedName.parse('hub/chats_list')))[0]));
+      expect(listed.chats.map((one) => one.key)).toEqual([waiting]);
+      const approval = (await store.table('approvals').find({ where: { status: 'pending' }, limit: 1 })).items[0];
+      if (approval === undefined) throw new Error('the approval went away');
+      provider.script(says('run_w does not exist.'));
+      await running.services.execution.policies.answer(approval.id, { by: ADA, approve: true, remember: 'once' });
+      await until('the waiting turn to settle', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
+    } finally {
+      await store.table('policies').remove(policy);
+    }
+  });
+});
+
+describe('hub/chat_send', () => {
+  it('starts a new turn in an idle chat, with no approval, and its model reads it in <received_message>', async () => {
+    const { store } = running.services;
+    provider.script(says('Noted.'));
+    const target = await newChat('Launch checklist');
+    const before = await say(target, 'Keep the launch checklist.');
+    const from = provider.requests.length;
+    const sender = await newChat('Planning');
+    // the sending agent finds the key as a model would, from the list
+    const send = async (): Promise<Chunk[]> => calls([['hub__chat_send', { to: target, text: 'The launch moved to 12 March.' }]]);
+    provider.script(send, says('Done.'), says('Done.'));
+    const turn = await say(sender, 'Tell my checklist chat the launch moved.');
+    const run = (await runsOf(turn, CHAT_SEND_FN))[0];
+    expect(run?.status).toBe('done');
+    // nobody was asked
+    expect((await store.table('approvals').find({ where: { run: run?.id ?? 'none' }, limit: 1 })).items).toHaveLength(0);
+    const result = ChatSendResult.parse(resultOf(run));
+    expect(result).toMatchObject({ key: target, name: 'Launch checklist', delivered: 'started' });
+    // a new turn in the target chat, its message marked as received from the sending chat
+    await until('the new turn', async () => (await store.table('turns').find({ where: { session: target }, limit: 5 })).items.length === 2);
+    const message = await store.table('messages').get(result.message ?? 'none');
+    expect(message).toMatchObject({ session: target, role: 'user', received: { key: sender, name: 'Planning', kind: 'chat', run: run?.id } });
+    expect(message?.turn).not.toBe(before);
+    await until('the target turn to settle', async () => (await store.table('turns').get(message?.turn ?? 'none'))?.status === 'done');
+    // what its model read: the message in <received_message>, never as the person's words
+    if (message?.received === undefined) throw new Error('not received');
+    const xml = receivedMessageXml(message.received, 'The launch moved to 12 March.');
+    expect(xml).toBe(`<received_message from_key="${sender}" from="Planning" from_kind="chat" sent="${new Date(message.received.sentAt).toISOString()}" note="${RECEIVED_MESSAGE_NOTE}">\nThe launch moved to 12 March.\n</received_message>`);
+    // fn names in what the model reads are written as its tools spell them
+    expect(asked(inRequest(xml.replace('hub/chat_send', 'hub__chat_send')), from)).toBe(true);
+  });
+
+  it('joins a working chat\'s turn: no new turn, read at its next step', async () => {
+    const { store, chat, execution } = running.services;
+    const policy = PolicyId.parse(mintId('policy'));
+    await store.table('policies').insert({
+      id: policy, description: 'ask before run_status', subject: { everyone: true }, target: { fn: QualifiedName.parse('hub/run_status') },
+      decision: { effect: 'ask', approver: { by: 'turn-user' } }, priority: 5, createdBy: ADA, createdAt: 1,
+    });
+    try {
+      provider.script(calls([['hub__run_status', { run: 'run_j' }]]));
+      const target = await newChat('Busy one');
+      const sent = await chat.turns.send({ session: target, author: ADA, parts: [{ type: 'text', text: 'Check run_j.' }], client: CLIENT });
+      await until('the approval', async () => (await store.table('approvals').find({ where: { status: 'pending', fn: QualifiedName.parse('hub/run_status') }, limit: 1 })).items.length > 0);
+      const sender = await newChat('Helper chat');
+      provider.script(calls([['hub__chat_send', { to: target, text: 'Also check run_k.' }]]), says('Sent.'));
+      const turn = await say(sender, 'Tell the busy chat to check run_k too.');
+      const result = ChatSendResult.parse(resultOf((await runsOf(turn, CHAT_SEND_FN))[0]));
+      expect(result.delivered).toBe('joined');
+      const message = await store.table('messages').get(result.message ?? 'none');
+      expect(message).toMatchObject({ turn: sent.turn, joined: true, received: { key: sender, kind: 'chat' } });
+      const from = provider.requests.length;
+      provider.script(says('run_j and run_k do not exist.'));
+      const approval = (await store.table('approvals').find({ where: { status: 'pending', fn: QualifiedName.parse('hub/run_status') }, limit: 1 })).items[0];
+      if (approval === undefined) throw new Error('the approval went away');
+      await execution.policies.answer(approval.id, { by: ADA, approve: true, remember: 'once' });
+      await until('the busy turn to settle', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
+      // one turn; its next step read the message as received
+      expect((await store.table('turns').find({ where: { session: target }, limit: 5 })).items).toHaveLength(1);
+      expect(asked('<received_message from_key=\\"' + sender, from)).toBe(true);
+      expect(asked('Also check run_k.', from)).toBe(true);
+    } finally {
+      await store.table('policies').remove(policy);
+    }
+  });
+
+  it('carries a stopped subagent on with the message, and its answer goes back to the chat that started it', async () => {
+    const { store, chat, execution, clock } = running.services;
+    provider.script(calls([['hub__subagent', { command: 'Check run run_s.', limits: { maxSteps: 1 } }]]), calls([['hub__run_status', { run: 'run_s' }]]), says('The helper stopped early.'));
+    const parent = await newChat('Subagent parent');
+    const parentTurn = await say(parent, 'Check run_s with a helper.');
+    const sub = SubagentResult.parse(resultOf((await runsOf(parentTurn, QualifiedName.parse('hub/subagent')))[0]));
+    expect(sub.status).toBe('stopped');
+    const sender = await newChat('Another chat');
+    const from = provider.requests.length;
+    provider.script(says('run_s does not exist.'), says('Update: the helper says run_s does not exist.'));
+    const fake = { id: mintId('run'), turn: mintId('turn'), parent: undefined } as unknown as Pick<Run, 'id' | 'turn' | 'parent'>;
+    const result = await sendToChat(
+      { store, turns: chat.turns, runs: execution.runs, clock },
+      { run: fake, person: ADA, chat: await store.table('sessions').get(sender), client: CLIENT },
+      { to: sub.session, text: 'Say what you found so far.' },
+    );
+    expect(result).toMatchObject({ key: sub.session, delivered: 'resumed' });
+    // its new turn starts with the message, marked as received, and its model reads it so
+    await until('the subagent\'s new turn', async () => (await store.table('turns').find({ where: { session: sub.session }, limit: 5 })).items.length === 2);
+    const turns = (await store.table('turns').find({ where: { session: sub.session }, order: [['createdAt', 'desc']], limit: 1 })).items;
+    const first = await store.table('messages').get(turns[0]?.message ?? 'none');
+    expect(first).toMatchObject({ received: { key: sender, name: 'Another chat', kind: 'chat' } });
+    expect((await store.table('sessions').get(sub.session))?.receiving).toBeUndefined();
+    await until('the parent to hear back', async () => JSON.stringify((await store.table('sessions').get(parent))?.transcript).includes('run_s does not exist.'), 2_000);
+    expect(asked('<received_message from_key=\\"' + sender, from)).toBe(true);
+    // a second message while it carries on joins its work, or waits for it: never a second carry-on
+    const resumes = (await store.table('runs').find({ where: { fn: QualifiedName.parse('hub/subagent') }, limit: 50 })).items.filter((one) => JSON.stringify(one.args).includes(`"resume":"${sub.session}"`));
+    expect(resumes).toHaveLength(1);
+    expect(resumes[0]?.key.startsWith(`${SUBAGENT_KEY}.received.`)).toBe(true);
+  });
+
+  it('is refused from a Read-only chat, into the chat itself, and into a chat shared to read', async () => {
+    const { store, chat } = running.services;
+    const target = await newChat('Somewhere');
+    const reader = await newChat('Read only chat');
+    await store.table('sessions').update(reader, { fnMode: 'read' });
+    provider.script(calls([['hub__chat_send', { to: target, text: 'Hello there.' }]]), says('I can\'t send from here.'));
+    const turn = await say(reader, 'Tell the other chat hello.');
+    // a Read-only chat isn't given it at all (a write), so the call goes nowhere
+    const refused = (await runsOf(turn, CHAT_SEND_FN))[0];
+    expect(refused?.status).not.toBe('done');
+    expect(JSON.stringify(refused?.outcome)).toMatch(/not found|read mode/);
+    expect((await store.table('messages').find({ where: { session: target }, limit: 5 })).items).toHaveLength(0);
+    // into itself, and into a chat Bo shares with Ada to read: refused with why
+    const self = await newChat('Me');
+    provider.script(calls([['hub__chat_send', { to: self, text: 'Echo.' }]]), says('That is this chat.'));
+    const selfTurn = await say(self, 'Send yourself a note.');
+    expect(JSON.stringify((await runsOf(selfTurn, CHAT_SEND_FN))[0]?.outcome)).toContain('chat you are in');
+    const bos = await newChat('Bo reads', BO);
+    await chat.sessions.share(bos, ADA, 'view', BO);
+    provider.script(calls([['hub__chat_send', { to: bos, text: 'Hi Bo.' }]]), says('Can\'t.'));
+    const viewTurn = await say(await newChat('Ada again'), 'Tell Bo\'s chat hi.');
+    expect(JSON.stringify((await runsOf(viewTurn, CHAT_SEND_FN))[0]?.outcome)).toContain('read only');
+    // Bo's private chat is not there at all
+    const hidden = await newChat('Bo hidden', BO);
+    provider.script(calls([['hub__chat_send', { to: hidden, text: 'Psst.' }]]), says('No such chat.'));
+    const hiddenTurn = await say(await newChat('Ada once more'), 'Message that chat.');
+    expect(JSON.stringify((await runsOf(hiddenTurn, CHAT_SEND_FN))[0]?.outcome)).toContain('no chat');
+    expect((await store.table('messages').find({ where: { session: hidden }, limit: 5 })).items).toHaveLength(0);
+  });
+});
+
+describe('sending and the chat\'s mode', () => {
+  it('is a write: refused in a Read-only chat, through in the others, auto mode included, and no card asks', async () => {
+    const fn = (await running.services.catalog.fn(CHAT_SEND_FN)) as FnRecord;
+    expect(fn.decl.effects?.mode).toBe('write');
+    expect(fallback(fn)).toEqual({ effect: 'allow' });
+    const classified: string[] = [];
+    const gate = new SessionModeGate(
+      () => ({ modes: (names) => Promise.resolve(new Map(names.map((name) => [name, 'write' as const]))), registry: () => Promise.resolve(new Map()) }),
+      () => ({ classify: (input) => { classified.push(input.fn.name); return Promise.resolve({ allow: false, reason: 'no' }); } }),
+    );
+    const session = (fnMode: Session['fnMode']): Session => ({
+      id: mintId('session') as SessionId, title: '', owner: ADA, agent: QualifiedName.parse('hub/chat'), participants: [], systems: 'all', tools: [], context: [], status: 'idle', transcript: [],
+      createdAt: 0, updatedAt: 0, archived: false, ...(fnMode === undefined ? {} : { fnMode }),
+    });
+    const check = async (mode: Session['fnMode']) => (await gate.check({ session: session(mode), fn, args: {}, run: RunId.parse('run_1'), flags: [] })).effect;
+    expect(await check('read')).toBe('refuse');
+    expect(await check('none')).toBe('refuse');
+    expect(await check('write')).toBe('pass');
+    expect(await check('auto')).toBe('pass');
+    expect(await check(undefined)).toBe('pass');
+    expect(classified).toEqual([]);
+  });
+});

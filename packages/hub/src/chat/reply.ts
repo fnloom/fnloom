@@ -16,7 +16,8 @@ function wordsOf(message: Pick<ChatMessage, 'parts'>): string {
  *
  * By default every person's message is answered; with the chat's per-chat switch "Only answer when someone addresses
  * it" on (`Session.addressedOnly`), the agent answers only a message that addresses it: a reply
- * to one of its messages, a reply-all, or one that names it with `@` (`@agent`, `@chat`: `addressesAgent`).
+ * to one of its messages, a reply-all, or one that names it with `@` (`@agent`, `@chat`: `addressesAgent`). A message
+ * another chat's agent sent (`ChatMessage.received`) is always the chat's agent's to answer.
  */
 export class SessionReplyRule implements ReplyRule {
   answerers(input: { session: Session; message: ChatMessage; repliedTo?: ChatMessage }): readonly ActorId[] {
@@ -28,6 +29,8 @@ export class SessionReplyRule implements ReplyRule {
     if (addressed !== undefined) { return [addressed]; }
     const own = agentActorId(session.agent);
     const sessionAgent = agents.includes(own) ? [own] : agents.slice(0, 1);
+    // a message another chat's agent sent here (`hub/chat_send`) is for this chat's agent, addressed or not
+    if (message.received !== undefined) { return sessionAgent; }
     if (session.addressedOnly === true) { return addressesAgent(wordsOf(message), session.agent) ? sessionAgent : []; }
     if (repliedTo !== undefined && repliedTo.role === 'user' && repliedTo.author !== message.author) { return []; }
     return sessionAgent;
