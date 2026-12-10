@@ -9,7 +9,8 @@
  * the rounded corners (the safe areas).
  */
 import type { Notification } from '@fnloom/core';
-import { computed, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
+import { trackVisualViewport } from './viewport.ts';
 import { useRoute, useRouter } from 'vue-router';
 import InboxPanel from '../components/inbox/InboxPanel.vue';
 import InstallSheet from '../components/InstallSheet.vue';
@@ -114,6 +115,11 @@ async function installApp(): Promise<void> {
 async function readAll(): Promise<void> {
   if (await inbox.markAllRead()) { toasts.ok('All caught up'); }
 }
+
+// the shell follows the height on screen, so a phone's keyboard never covers the message box (`viewport.ts`)
+let stopViewport: (() => void) | undefined;
+onMounted(() => { stopViewport = trackVisualViewport(window); });
+onBeforeUnmount(() => { stopViewport?.(); });
 </script>
 
 <template>
@@ -160,7 +166,9 @@ async function readAll(): Promise<void> {
 
 <style scoped>
 .shell {
-  display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); height: 100vh; height: 100dvh;
+  /* the height on screen: the visual viewport's when known (`app/viewport.ts`, so a phone's keyboard never covers the
+     message box or the row under it), else the dynamic viewport's */
+  display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); height: 100vh; height: var(--app-height, 100dvh);
   transition: grid-template-columns var(--slow) var(--ease);
 }
 /* the safe areas at the sides (a phone held sideways) */

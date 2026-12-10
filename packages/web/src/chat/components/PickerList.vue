@@ -6,7 +6,7 @@
  * with the reason in place of its description, and can't be picked. A fn row's qualified name is a `FnPill`: clicking it
  * opens the fn modal without picking the row.
  */
-import { computed } from 'vue';
+import { computed, nextTick, watch } from 'vue';
 import FnPill from '../../fns/components/FnPill.vue';
 import { ICONS, UiIcon, UiSpinner, type IconName } from '../../ui/index.ts';
 import { fnLabel } from '../logic/labels.ts';
@@ -31,6 +31,11 @@ const rows = computed<Row[]>(() => props.items.map((item, index) => {
   }
   return { item, index, group: undefined, icon: 'fn', title: fnLabel(item.invocation.fn), hint: item.invocation.description, off: false };
 }));
+
+// the highlighted option stays in view as the arrow keys move it through a list longer than the room
+watch(() => props.active, (active) => {
+  void nextTick(() => { document.getElementById(`${props.id}-${String(active)}`)?.scrollIntoView?.({ block: 'nearest' }); });
+});
 
 const empty = computed(() => (props.kind === 'mention' ? 'Nothing matches' : props.kind === 'command' ? 'No commands match' : 'No fns match'));
 const title = computed(() => (props.kind === 'mention' ? 'Mention' : props.kind === 'command' ? 'Commands' : 'Run a fn'));
@@ -63,7 +68,8 @@ const title = computed(() => (props.kind === 'mention' ? 'Mention' : props.kind 
 </template>
 
 <style scoped>
-.picker { display: grid; max-height: min(320px, 45vh); min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); animation: ui-pop-in var(--fast) var(--ease); }
+/* as tall as the room above the message box (`UiAboveInput`'s --room), its title fixed and its list scrolling */
+.picker { display: grid; grid-template-rows: auto minmax(0, 1fr); max-height: var(--room, min(320px, 45vh)); min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); animation: ui-pop-in var(--fast) var(--ease); }
 .title { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-1); color: var(--text-faint); font-size: var(--text-xs); font-weight: var(--weight-medium); text-transform: uppercase; letter-spacing: 0.04em; }
 .list { margin: 0; padding: 0 var(--space-1) var(--space-1); overflow-y: auto; list-style: none; }
 .group { padding: var(--space-2) var(--space-2) 2px; color: var(--text-faint); font-size: var(--text-xs); }

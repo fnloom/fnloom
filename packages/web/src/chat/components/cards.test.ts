@@ -1,6 +1,6 @@
-import { BudgetRule, RunId, type ModelInfo, type Notification } from '@fnloom/core';
+import { BudgetRule, QualifiedName, RunId, type ModelInfo, type Notification } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import NotificationRow from '../../components/inbox/NotificationRow.vue';
 import { notification } from '../../test/fakes.ts';
@@ -14,6 +14,7 @@ import HandlerCard from './HandlerCard.vue';
 import HoverCard from './HoverCard.vue';
 import LinkCard from './LinkCard.vue';
 import ModelPicker from './ModelPicker.vue';
+import PickerList from './PickerList.vue';
 import RunCard from './RunCard.vue';
 import SessionRow from './SessionRow.vue';
 import SessionSettings from './SessionSettings.vue';
@@ -402,5 +403,20 @@ describe('BudgetCard', () => {
     const card = mount(BudgetCard, { props: { ask, fn: 'hub/chat', canRaise: false } });
     expect(card.find('[data-testid=budget-raise]').exists()).toBe(false);
     expect(card.get('[data-testid=budget-asked]').text()).toBe('An admin has been asked to raise it.');
+  });
+});
+
+describe('PickerList (Phase 3 item 8)', () => {
+  it('fits the room above the message box with its list scrolling, keeping the highlighted option in view', async () => {
+    const items = Array.from({ length: 14 }, (_, i) => ({ kind: 'command' as const, key: `c${String(i)}`, command: { name: `cmd${String(i)}`, context: QualifiedName.parse('hub/ctx'), args: [], description: `Command ${String(i)}` } }));
+    const seen: string[] = [];
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView' as never).mockImplementation(function (this: Element) { seen.push(this.id); } as never);
+    const list = mount(PickerList, { props: { id: 'pk', items, active: 0, loading: false, kind: 'command' }, attachTo: document.body });
+    await list.setProps({ active: 12 });
+    await nextTick();
+    expect(seen.at(-1)).toBe('pk-12');
+    expect(list.findAll('[role=option]')).toHaveLength(14);
+    scroll.mockRestore();
+    list.unmount();
   });
 });

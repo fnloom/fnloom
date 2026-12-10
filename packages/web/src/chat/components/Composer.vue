@@ -16,7 +16,7 @@
  */
 import type { RunId, SessionControls } from '@fnloom/core';
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue';
-import { UiIcon, UiIconButton } from '../../ui/index.ts';
+import { UiAboveInput, UiIcon, UiIconButton } from '../../ui/index.ts';
 import { enterSends, type CommandHint } from '../logic/composer.ts';
 import { formatDuration } from '../logic/format.ts';
 import type { PickerItem } from '../state/composer.ts';
@@ -249,12 +249,12 @@ defineExpose({ focus: () => { area.value?.focus(); } });
 
 <template>
   <div class="composer" :class="{ dragging }" data-testid="composer" @dragover.prevent="dragging = canAttach" @dragleave="dragging = false" @drop.prevent="onDrop">
-    <div v-if="picker.open && picker.kind" class="picker-slot">
+    <UiAboveInput v-if="picker.open && picker.kind" class="picker-slot" :max="360">
       <PickerList
         :id="`${id}-picker`" :items="picker.items" :active="picker.active" :loading="picker.loading" :kind="picker.kind"
         @pick="emit('pick', $event)" @hover="emit('pickerHover', $event)"
       />
-    </div>
+    </UiAboveInput>
 
     <div v-if="editing" class="strip edit" data-testid="edit-strip">
       <UiIcon name="edit" :size="14" />
@@ -351,7 +351,7 @@ defineExpose({ focus: () => { area.value?.focus(); } });
 
 <style scoped>
 .composer { position: relative; display: grid; gap: var(--space-2); min-width: 0; }
-.picker-slot { position: absolute; left: 0; right: 0; bottom: calc(100% + var(--space-2)); z-index: var(--z-popover); }
+
 .strip { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 2px 2px 2px var(--space-3); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-dim); font-size: var(--text-sm); animation: ui-rise-in var(--fast) var(--ease); }
 .strip.edit { border-left-color: var(--warn); }
 .strip.warn { border-left-color: var(--warn); color: var(--text); }
