@@ -46,7 +46,7 @@ function composer() {
 const controllerThreadResult: { value: Json } = { value: { ok: 1 } };
 
 /** The app's image actions over fakes: a chat list, composers by session, resources and a system's action. */
-function controller(options: { theirs?: LoadedImageAction[] } = {}) {
+function controller(options: { theirs?: LoadedImageAction[]; canSave?: boolean } = {}) {
   const composers = new Map<SessionId, ReturnType<typeof composer>>();
   const composerOf = (id: SessionId) => { const known = composers.get(id) ?? composer(); composers.set(id, known); return known; };
   const pushed: unknown[] = [];
@@ -78,6 +78,7 @@ function controller(options: { theirs?: LoadedImageAction[] } = {}) {
     copy: () => Promise.resolve(true),
     canCopy: () => true,
     download: vi.fn(),
+    canSaveToFiles: () => options.canSave === true,
   };
   return { images: new ImageActionsController(deps), composerOf, pushed, notes, imported, deps, invoked };
 }
@@ -164,6 +165,28 @@ describe("the app's image actions", () => {
     const ran: unknown[] = [];
     const chat: ImageChat = { session: 'ses_1', attach: () => Promise.resolve(true), ask: () => Promise.resolve(true), run: (fn, args) => { ran.push([fn, args]); return Promise.resolve({ ok: true, output: null }); } };
     await images.host({ chat }).run(QualifiedName.parse('images/edit'), { image: CAT });
+    expect(ran).toHaveLength(1);
+  });
+
+  it('Save to files: offered where the person may save into the files folders, asks where, and saves as their own run', async () => {
+    expect(ids(controller().images.actions(view(), context()))).not.toContain('app:save-to-files');
+    const { images, notes } = controller({ canSave: true });
+    expect(ids(images.actions(view(), context()))).toEqual(['app:open', 'app:attach', 'app:ask', 'app:markup', 'app:download', 'app:save-to-files', 'app:copy']);
+    expect(ids(images.actions(view({ where: 'composer' }), context()))).not.toContain('app:save-to-files');
+    const ran: unknown[] = [];
+    const chat: ImageChat = { session: 'ses_1', attach: () => Promise.resolve(true), ask: () => Promise.resolve(true), run: (fn, args) => { ran.push([fn, args]); return Promise.resolve({ ok: true, output: { created: true, size: 1200 } }); } };
+    const save = images.actions(view(), context(chat)).find((item) => item.id === 'app:save-to-files');
+    const running = save?.run();
+    await flushPromises();
+    expect(images.saveRequest.value?.name).toBe('cat.png');
+    images.saveRequest.value?.resolve('pictures/cat.png');
+    await running;
+    expect(ran).toEqual([['fs/save_resource', { uri: CAT, path: 'pictures/cat.png' }]]);
+    expect(notes.at(-1)).toEqual(['Saved to pictures/cat.png', 'ok']);
+    // backing out saves nothing
+    const again = images.saveToFiles(chat, CAT, 'cat.png');
+    images.saveRequest.value?.resolve(undefined);
+    expect(await again).toBe(false);
     expect(ran).toHaveLength(1);
   });
 

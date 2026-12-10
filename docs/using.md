@@ -192,7 +192,9 @@ happens, each message with who wrote it.
 
 - **Files:** the fs system serves the folder you started `fnloom` in. Ask about its files, or have it run commands.
   Ask for a file itself ("send me the build log") and it comes to the chat as a download (`fs/send_file`); the model
-  never reads it.
+  never reads it. The other way, a picture or file you attached in a chat saves into those folders with **Save to
+  files** (the picture's actions, or the folder button on a file's chip): you say where, and `fs/save_resource` saves
+  it as your own run, so other agents and systems can use it as a file.
 - **More systems:** `fnloom system available` lists the premade ones; `fnloom system install database` (with widgets),
   `web`, `claude` and the rest add databases and charts, web search and reading, and Claude Code sessions. Manage
   them under **Admin › Systems**.

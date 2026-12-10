@@ -5,9 +5,13 @@
  * a picture the hub kept shows as a thumbnail (with its marks) that opens large with its actions. What the hub and hooks
  * added for the model is not here: the message shows it
  * as one dimmed "Added for the model" row. It draws a stored message's parts or a message still on its way (the
- * composer's parts); its mention events carry the part as it was given.
+ * composer's parts); its mention events carry the part as it was given. A file the hub kept (not a picture: those
+ * have their own actions) saves into the files system's folders from its chip, where the person may (`saveToFiles`).
  */
-import type { MessagePart, OutgoingPart, QualifiedName, RunId } from '@fnloom/core';
+import type { MessagePart, OutgoingPart, QualifiedName, ResourceUri, RunId } from '@fnloom/core';
+import { computed, inject } from 'vue';
+import { IMAGE_CONTROLLER } from '../../images/app.ts';
+import { IMAGE_CHAT } from '../../ui/image/actions.ts';
 import { UiIcon, UiImage } from '../../ui/index.ts';
 import { formatBytes } from '../logic/format.ts';
 import { fnLabel, localName } from '../logic/labels.ts';
@@ -22,6 +26,14 @@ defineProps<{
   commandName: (context: QualifiedName) => string;
 }>();
 const emit = defineEmits<{ hover: [part: Mention, anchor: HTMLElement]; leave: []; open: [part: Mention, anchor: HTMLElement]; run: [run: RunId] }>();
+
+const images = inject(IMAGE_CONTROLLER, undefined);
+const imageChat = inject(IMAGE_CHAT, undefined);
+/** Whether a kept file's chip offers "Save to files". */
+const canSave = computed(() => images?.canSaveToFiles() === true);
+function saveFile(uri: ResourceUri, name: string): void {
+  void images?.saveToFiles(imageChat, uri, name);
+}
 </script>
 
 <template>
@@ -49,6 +61,12 @@ const emit = defineEmits<{ hover: [part: Mention, anchor: HTMLElement]; leave: [
         <UiIcon :name="part.ref.mime.startsWith('image/') ? 'image' : 'file'" :size="13" />
         <span class="file-name">{{ part.name }}</span>
         <span class="file-size">{{ formatBytes(part.ref.size) }}</span>
+        <button
+          v-if="canSave && 'uri' in part && part.uri !== undefined" type="button" class="file-save" data-testid="file-save" :aria-label="`Save ${part.name} to files`" title="Save to files"
+          @click="saveFile(part.uri, part.name)"
+        >
+          <UiIcon name="folder" :size="12" />
+        </button>
       </span>
     </template>
   </span>
@@ -68,4 +86,7 @@ const emit = defineEmits<{ hover: [part: Mention, anchor: HTMLElement]; leave: [
 .file { background: color-mix(in oklch, currentColor 10%, transparent); }
 .file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .file-size { opacity: 0.7; }
+.file-save { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: -4px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: inherit; cursor: pointer; }
+.file-save:hover { background: color-mix(in oklch, currentColor 14%, transparent); }
+.file-save:focus-visible { outline: none; box-shadow: var(--ring); }
 </style>

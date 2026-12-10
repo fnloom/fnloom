@@ -5,7 +5,7 @@
 import type { InjectionKey } from 'vue';
 import type { Router } from 'vue-router';
 import type { Stores } from '../state/stores.ts';
-import { ImageActionsController } from './controller.ts';
+import { ImageActionsController, SAVE_TO_FILES_FN } from './controller.ts';
 
 /** The controller itself, for the chat's thread (its `IMAGE_CHAT`) and the dialogs it draws. */
 export const IMAGE_CONTROLLER: InjectionKey<ImageActionsController> = Symbol('image-controller');
@@ -28,6 +28,8 @@ export function createImageActions(stores: Pick<Stores, 'chat' | 'resources' | '
     },
     upload: (blob, name) => chat.uploadFile(blob, name),
     push: (to) => router.push(to),
+    // fs offers it to this person: they may run its save with `!`
+    canSaveToFiles: () => chat.capabilities.value.value?.invocations.some((one) => one.fn === SAVE_TO_FILES_FN) === true,
     notify: (text, tone) => {
       if (tone === 'danger') { toasts.error(text); } else if (tone === 'warn') { toasts.push({ tone: 'warn', title: text }); } else { toasts.ok(text); }
     },

@@ -11,6 +11,9 @@
  *   is uploaded first, so every action but Open, Download and Copy works on a hub resource.
  * - **Add to chat** outside a chat asks which chat (the open or last one, a few recent ones, or a new chat), stages the
  *   picture in that chat's composer and goes there.
+ * - **Save to files** (where the person may run `fs/save_resource`): asks where under the files system's folders,
+ *   then saves the picture there as the person's own run (its approval and undo as any run). A file attached to a
+ *   message that isn't a picture offers the same from its chip (`saveToFiles`).
  *
  * Its two dialogs (the markup component and the chat picker) are drawn by `ImageDialogs.vue` from the requests here.
  */
@@ -41,6 +44,15 @@ export interface UrlRequest {
   resolve(url: string | undefined): void;
 }
 
+/** The fn "Save to files" runs: fs saves a hub resource as a file under its folders. */
+export const SAVE_TO_FILES_FN = 'fs/save_resource';
+
+/** Where "Save to files" asked to save, and how it answers (a path under the files system's folders). */
+export interface SaveRequest {
+  readonly name: string;
+  resolve(path: string | undefined): void;
+}
+
 /** How many recent chats the chat picker offers besides the open or last one. */
 export const RECENT_CHATS = 4;
 
@@ -63,6 +75,8 @@ export interface ImageActionsDeps {
   readonly copy?: (src: string) => Promise<boolean>;
   readonly canCopy?: () => boolean;
   readonly download?: (src: string, name: string) => void;
+  /** Whether the person may save a resource into the files system's folders (`fs/save_resource`); absent: never. */
+  readonly canSaveToFiles?: () => boolean;
 }
 
 /** The markup component, asked for by an action: the picture, the mode, and how it answers. */
@@ -97,6 +111,8 @@ export class ImageActionsController implements ImageActionsSource {
   readonly chatRequest = shallowRef<ChatRequest | undefined>(undefined);
   /** The address asked for "Screenshot a page", while it is asked. */
   readonly urlRequest = shallowRef<UrlRequest | undefined>(undefined);
+  /** Where "Save to files" saves, while it is asked. */
+  readonly saveRequest = shallowRef<SaveRequest | undefined>(undefined);
   /** The chat open now, or seen last. */
   readonly lastChat = ref<SessionId | undefined>(undefined);
 
@@ -182,6 +198,31 @@ export class ImageActionsController implements ImageActionsSource {
     return this.#stage(session, uri, { name, preview: src, ...(marks.shapes.length === 0 ? {} : { markup: marks }) });
   }
 
+  /** Ask where under the files system's folders to save `name`; undefined when the person backs out. */
+  askSavePath(name: string): Promise<string | undefined> {
+    this.saveRequest.value?.resolve(undefined);
+    return new Promise((resolve) => {
+      this.saveRequest.value = { name, resolve: (path) => { this.saveRequest.value = undefined; resolve(path === undefined || path.trim() === '' ? undefined : path.trim()); } };
+    });
+  }
+
+  /** Whether "Save to files" is offered now. */
+  canSaveToFiles(): boolean {
+    return this.#deps.canSaveToFiles?.() ?? false;
+  }
+
+  /**
+   * "Save to files": ask where, then save the hub resource there with `fs/save_resource`, as the person's own run in
+   * `chat` (else the chat they pick). Resolves whether it was saved.
+   */
+  async saveToFiles(chat: ImageChat | undefined, uri: ResourceUri, name: string): Promise<boolean> {
+    const path = await this.askSavePath(name);
+    if (path === undefined) { return false; }
+    const ended = await this.#run(chat, QualifiedName.parse(SAVE_TO_FILES_FN), { uri, path });
+    if (ended.ok) { this.#deps.notify(`Saved to ${path}`, 'ok'); } else if (ended.problem !== '') { this.#deps.notify(`Couldn't save ${name}: ${ended.problem}`, 'danger'); }
+    return ended.ok;
+  }
+
   /** Ask which chat a picture goes to: the open or last one, a few recent ones, or a new chat. */
   async pickChat(title: string): Promise<string | undefined> {
     const sessions = this.#deps.chat.sessions;
@@ -222,6 +263,16 @@ export class ImageActionsController implements ImageActionsSource {
     });
     const download = this.#deps.download ?? downloadPicture;
     items.push({ id: 'app:download', label: 'Download', icon: 'download', group: 'share', run: () => { download(view.src, view.name); } });
+    if (!composer && this.canSaveToFiles()) {
+      items.push({
+        id: 'app:save-to-files', label: 'Save to files', icon: 'folder', group: 'share',
+        run: () => this.#guard('Save to files', async () => {
+          const inHub = await this.#inHub(view);
+          if (inHub.uri === undefined) { this.#deps.notify("This picture can't be saved to files.", 'danger'); return; }
+          await this.saveToFiles(context.chat, inHub.uri, inHub.name);
+        }),
+      });
+    }
     if (!composer && (this.#deps.canCopy ?? canCopyPictures)()) {
       items.push({
         id: 'app:copy', label: 'Copy', icon: 'copy', group: 'share',

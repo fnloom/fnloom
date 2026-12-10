@@ -2,7 +2,7 @@
 /**
  * The image actions' dialogs, drawn once at the app's root: the markup component over a picture (Mark up, a system's
  * `host.markup`), and, for "Add to chat" outside a chat, the chat picker: the open or last chat, a few recent chats,
- * or a new chat; and the address "Screenshot a page" asks for.
+ * or a new chat; the address "Screenshot a page" asks for; and where "Save to files" saves.
  */
 import type { Markup } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
@@ -30,6 +30,14 @@ watch(urlRequest, (now) => { if (now !== undefined) { address.value = ''; } });
 function take(): void {
   if (address.value.trim() !== '') { urlRequest.value?.resolve(address.value); }
 }
+
+const saveRequest = computed(() => props.controller.saveRequest.value);
+const saveOpen = computed({ get: () => saveRequest.value !== undefined, set: (open: boolean) => { if (!open) { saveRequest.value?.resolve(undefined); } } });
+const savePath = ref('');
+watch(saveRequest, (now) => { if (now !== undefined) { savePath.value = now.name; } });
+function save(): void {
+  if (savePath.value.trim() !== '') { saveRequest.value?.resolve(savePath.value); }
+}
 </script>
 
 <template>
@@ -56,6 +64,18 @@ function take(): void {
       <div class="url-actions">
         <UiButton variant="ghost" @click="urlRequest.resolve(undefined)">Cancel</UiButton>
         <UiButton variant="primary" type="submit" icon="camera" :disabled="address.trim() === ''" data-testid="screenshot-take">Take the picture</UiButton>
+      </div>
+    </form>
+  </UiModal>
+
+  <UiModal v-model:open="saveOpen" label="Save to files" width="min(92vw, 460px)">
+    <form v-if="saveRequest" class="url-dialog" data-testid="save-to-files" @submit.prevent="save">
+      <h2 class="title">Save {{ saveRequest.name }} to files</h2>
+      <p class="lead">Where it goes in the files folders, with its file name. With several folders, start with the folder’s name.</p>
+      <UiInput v-model="savePath" label="Save as" placeholder="pictures/screenshot.png" icon="folder" autofocus required data-testid="save-to-files-path" />
+      <div class="url-actions">
+        <UiButton variant="ghost" @click="saveRequest.resolve(undefined)">Cancel</UiButton>
+        <UiButton variant="primary" type="submit" icon="folder" :disabled="savePath.trim() === ''" data-testid="save-to-files-go">Save</UiButton>
       </div>
     </form>
   </UiModal>
