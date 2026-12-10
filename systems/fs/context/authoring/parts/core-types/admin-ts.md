@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/admin.ts."
 question: "Which core types does packages/core/src/admin.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/admin.ts."
 askedBy: "system"
-lastModified: "2026-12-06"
+lastModified: "2026-12-10"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.api-index-ts"
 suggest: "none"
@@ -37,6 +37,7 @@ type HubModelInfo = {
   pricing?: {
     input: number;
     output: number;
+    cached?: number | undefined;
   } | undefined;
   maxQuestions?: number | undefined;
   maxRequestBytes?: number | undefined;

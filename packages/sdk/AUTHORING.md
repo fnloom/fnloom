@@ -20935,6 +20935,7 @@ type HubModelInfo = {
   pricing?: {
     input: number;
     output: number;
+    cached?: number | undefined;
   } | undefined;
   maxQuestions?: number | undefined;
   maxRequestBytes?: number | undefined;

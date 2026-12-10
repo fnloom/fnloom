@@ -211,6 +211,7 @@ type RunRequest = {
           };
           used?: number | undefined;
           max?: number | undefined;
+          from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
           waiting?: boolean | undefined;
           fn?: string | undefined;
         } | undefined;
@@ -239,6 +240,7 @@ type RunRequest = {
           };
           used?: number | undefined;
           max?: number | undefined;
+          from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
           waiting?: boolean | undefined;
           fn?: string | undefined;
         } | undefined;
@@ -318,7 +320,7 @@ type RunRequest = {
         type: "flags";
         flags: {
           path: string;
-          kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+          kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
           rule: string;
           access: "read" | "write";
           action: "allow" | "ask" | "refuse";

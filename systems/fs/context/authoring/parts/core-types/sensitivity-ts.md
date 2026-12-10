@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/sensitivity.ts."
 question: "Which core types does packages/core/src/sensitivity.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/sensitivity.ts."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-10"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.source-kinds-ts"
 suggest: "none"
@@ -27,7 +27,7 @@ The system's answer to `flags`: the files the call would touch that its rules fl
 type FlagsAnswer = {
   flags: {
     path: string;
-    kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+    kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
     rule: string;
     access: "read" | "write";
     action: "allow" | "ask" | "refuse";
@@ -46,7 +46,7 @@ One sensitive file a call would touch, and what the rule says about it.
 ```ts
 type SensitivityFlag = {
   path: string;
-  kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+  kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
   rule: string;
   access: "read" | "write";
   action: "allow" | "ask" | "refuse";

@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/approvals.ts."
 question: "Which core types does packages/core/src/approvals.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/approvals.ts."
 askedBy: "system"
-lastModified: "2026-12-06"
+lastModified: "2026-12-10"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.auto-pair-ts"
 suggest: "none"
@@ -85,7 +85,7 @@ type ApprovalPreview = {
     type: "flags";
     flags: {
       path: string;
-      kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+      kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
       rule: string;
       access: "read" | "write";
       action: "allow" | "ask" | "refuse";
@@ -262,7 +262,7 @@ type ApprovedRun = {
       type: "flags";
       flags: {
         path: string;
-        kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+        kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
         rule: string;
         access: "read" | "write";
         action: "allow" | "ask" | "refuse";

@@ -116,7 +116,7 @@ type Approval = {
       type: "flags";
       flags: {
         path: string;
-        kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+        kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
         rule: string;
         access: "read" | "write";
         action: "allow" | "ask" | "refuse";
