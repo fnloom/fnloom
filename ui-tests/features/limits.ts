@@ -20,12 +20,15 @@ export default feature({
 
     // the stopped turn names the limit and offers to carry on with more
     await find(page, 'limit-notice');
-    check((await page.$eval(tid('limit-stopped'), (el) => el.textContent)).includes('Stopped: turn time (10 min)'), 'the stopped turn names its limit');
-    check(await page.$(tid('limit-carry-on')) !== null, 'it offers Continue with more time');
+    check((await page.$eval(`${tid('turn-failed')} ${tid('limit-stopped')}`, (el) => el.textContent)).includes('Stopped: turn time (10 min)'), 'the stopped turn names its limit');
+    check(await page.$(`${tid('turn-failed')} ${tid('limit-carry-on')}`) !== null, 'it offers Continue with more time');
     await show(page, tid('turn-failed'));
     await ctx.shot('stopped-turn');
 
-    // the subagents' cards: one stopped at its time limit, one working, each with its limits and what it used
+    // the subagents' cards: one stopped at its time limit, one working, each with its limits and what it used (their
+    // calls in a row fold into one group: open it)
+    const group = await page.$(`${tid('run-group-toggle')}[aria-expanded="false"]`);
+    if (group !== null) { await group.click(); }
     await find(page, 'subagent-panel');
     await page.waitForSelector(`${tid('subagent-panel')}[data-working="yes"]`, { timeout: 10_000 });
     await show(page, tid('subagent-panel'));
