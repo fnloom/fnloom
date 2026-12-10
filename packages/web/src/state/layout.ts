@@ -46,6 +46,8 @@ const SavedLayout = z.object({
   chatListHidden: z.boolean().optional().catch(undefined),
   /** The chat list's folders folded to their heading, by name. */
   closedFolders: z.array(z.string()).optional().catch(undefined),
+  /** The chat list shows its chats flat, not under their folders' headings (grouped unless turned off). */
+  chatsUngrouped: z.boolean().optional().catch(undefined),
 });
 
 /** The width below which the sidebar becomes a drawer, in px. The shell's styles key off the class it sets. */
@@ -137,6 +139,15 @@ export class LayoutStore {
 
   set chatListHidden(chatListHidden: boolean) {
     this.#saved.value = { ...this.#saved.value, chatListHidden };
+  }
+
+  /** Whether the chat list groups its chats under their folders (on by default). */
+  get groupChats(): boolean {
+    return this.#saved.value.chatsUngrouped !== true;
+  }
+
+  set groupChats(group: boolean) {
+    this.#saved.value = { ...this.#saved.value, chatsUngrouped: !group };
   }
 
   /** Whether a chat list folder is folded to its heading (open until folded). */

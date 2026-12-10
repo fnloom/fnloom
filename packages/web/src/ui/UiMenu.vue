@@ -2,7 +2,7 @@
 /**
  * A menu of actions opened from a trigger (the `trigger` slot, given `toggle`, `open` and the ARIA attributes to bind).
  * Arrow keys, Home and End move between actions, a letter jumps to the next action starting with it, Enter chooses,
- * Escape and Tab close. Choosing emits `select` with the action's value.
+ * Escape and Tab close. Choosing emits `select` with the action's value. `show()` opens it from elsewhere.
  */
 import { nextTick, ref } from 'vue';
 import UiIcon from './UiIcon.vue';
@@ -47,6 +47,8 @@ async function show(focus: 'first' | 'last'): Promise<void> {
 function toggle(): void {
   if (open.value) { open.value = false; } else { void show('first'); }
 }
+/** Open the menu from elsewhere (a long press on what it belongs to), its first action focused. */
+defineExpose({ show: () => show('first') });
 
 function onTriggerKey(event: KeyboardEvent): void {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

@@ -28,7 +28,9 @@ const props = withDefaults(defineProps<{
   delay?: number;
   /** A data value's readable name in its pill (a session id's chat title). */
   name?: ValueNamer | undefined;
-}>(), { placeholder: 'Search or filter', format: (value: number) => String(value), values: undefined, delay: 300, name: undefined });
+  /** Show the box's own clear icon while it holds a search (off where the page closes the box with its own ×). */
+  clearable?: boolean;
+}>(), { placeholder: 'Search or filter', format: (value: number) => String(value), values: undefined, delay: 300, name: undefined, clearable: true });
 
 const model = defineModel<SearchQuery>({ required: true });
 /** The short hint beside pills, so the room left for typing reads as a place to type. */
@@ -72,7 +74,6 @@ watch(draft, (text) => {
 });
 watch(() => model.value.text, (text) => { if ((text ?? '') !== draft.value.trim() && !suggesting.value) { draft.value = text ?? ''; } });
 onBeforeUnmount(() => { clearTimeout(textTimer); clearTimeout(valuesTimer); });
-defineExpose({ focus: () => { input.value?.focus(); } });
 
 /** Ask for the values of the field being typed, or of every data-valued field for loose words. */
 async function fetchValues(values: (field: string, prefix: string) => Promise<readonly ValueOption[]>, text: string): Promise<void> {
@@ -178,9 +179,7 @@ function closeMenu(): void {
 watch(menuOpen, (open) => { if (!open) { editingAt.value = undefined; startField.value = undefined; } });
 
 function clearAll(): void {
-  clearTimeout(textTimer);
-  draft.value = '';
-  model.value = withText(withoutAll(model.value), '');
+  clear();
   input.value?.focus();
 }
 function withoutAll(query: SearchQuery): SearchQuery {
@@ -188,6 +187,21 @@ function withoutAll(query: SearchQuery): SearchQuery {
   return rest;
 }
 const hasAny = computed(() => filters.value.length > 0 || draft.value !== '');
+/** Empty the box: the words typed and every filter go, at once (no pause for typing). */
+function clear(): void {
+  clearTimeout(textTimer);
+  draft.value = '';
+  suggesting.value = false;
+  model.value = withText(withoutAll(model.value), '');
+}
+defineExpose({
+  focus: () => { input.value?.focus(); },
+  clear,
+  /** Open the filter menu, as the filter icon does. */
+  openFilters: () => { openMenu(); },
+  /** Whether anything is typed or filtered, or the filter menu is open (the box is in use). */
+  busy: () => hasAny.value || menuOpen.value,
+});
 const listId = `search-${Math.random().toString(36).slice(2, 9)}`;
 </script>
 
@@ -206,7 +220,7 @@ const listId = `search-${Math.random().toString(36).slice(2, 9)}`;
         @input="onInput" @keydown="onKey" @focus="suggesting = true" @blur="suggesting = false"
       />
     </div>
-    <button v-if="hasAny" type="button" class="icon-btn" aria-label="Clear search and filters" @click="clearAll"><UiIcon name="x" :size="14" /></button>
+    <button v-if="hasAny && clearable" type="button" class="icon-btn" aria-label="Clear search and filters" @click="clearAll"><UiIcon name="x" :size="14" /></button>
     <button type="button" class="icon-btn" :class="{ on: menuOpen }" aria-label="Add a filter" aria-haspopup="dialog" :aria-expanded="menuOpen ? 'true' : 'false'" data-testid="search-filter" @click="menuOpen ? closeMenu() : openMenu()">
       <UiIcon name="filter" :size="16" />
     </button>

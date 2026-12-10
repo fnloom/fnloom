@@ -9,12 +9,16 @@
  * (it stopped at its scan bound), the count reads as a lower bound and a line under the bar says to narrow the filters.
  * A `ranked` list (its text is the hub's one search) is best first while text is searched, unless a sort is chosen.
  *
- * `compact` keeps it to one row however narrow (the chat list's toolbar): the page's `before` slot (New chat), the box,
- * the sort as an icon with the list's own `extra` choices in its menu, then the default slot. The count leaves the row:
- * the page says it in the box's placeholder, and while a search is typed a line under the bar says how many match.
+ * `compact` keeps it to one row however narrow (the chat list's toolbar): the page's `before` slot (New chat), the
+ * `placeholder` as a small caption (the page's count, "15 chats"), a search icon and a filter icon, the sort as an icon
+ * with the list's own `extra` choices in its menu, then the default slot. The box itself stays closed until asked for:
+ * the search icon (or `focus()`, Ctrl+K in the chat) opens it over the row up to the sort, focused, so nothing below
+ * moves; the filter icon opens it with its filter menu. Its × empties it and closes it; Escape, or leaving it, closes it
+ * while it holds no search. A search in the query (typed, or from the URL) keeps it open. While a search is typed a line
+ * under the bar says how many match.
  */
 import { LIST_FIELDS, type ListName, type Sort } from '@fnloom/core';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { fieldsOf, formatFigure, valuesOf } from '../../state/query.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
 import UiIcon from '../../ui/UiIcon.vue';
@@ -48,8 +52,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ extra: [value: string] }>();
 const model = defineModel<SearchQuery>({ required: true });
 defineSlots<{ default?: () => unknown; before?: () => unknown }>();
-const box = ref<{ focus: () => void } | null>(null);
-defineExpose({ focus: () => { box.value?.focus(); } });
+const box = ref<{ focus: () => void; clear: () => void; openFilters: () => void; busy: () => boolean } | null>(null);
 
 const chat = useStoresIfAny()?.chat;
 const fields = computed(() => fieldsOf(props.list));
@@ -73,18 +76,98 @@ const rank = computed(() => (props.ranked && (model.value.text ?? '').trim() !==
 /** Whether a search is typed or filtered now (the compact bar then says how many match). */
 const searching = computed(() => (model.value.text ?? '').trim() !== '' || (model.value.filters ?? []).length > 0);
 const countText = computed(() => (props.count === undefined ? '' : `${props.count.toLocaleString()}${props.more || props.partial ? '+' : ''}`));
+
+/** Compact: whether the box is open over the row (else the search icon stands for it). */
+const open = ref(!props.compact || searching.value);
+// a search arriving from elsewhere (the URL, a link) opens the box, so it is never hidden while it filters the list
+watch(searching, (now) => { if (now) { open.value = true; } });
+/** The row's part the open box covers (New chat to the filter icon), and the search icon focus returns to. */
+const lead = ref<HTMLElement | null>(null);
+const opener = ref<HTMLButtonElement | null>(null);
+
+/** Open the box over the row and focus it; `filters` opens its filter menu too. */
+async function openBox(filters = false): Promise<void> {
+  open.value = true;
+  await nextTick();
+  box.value?.focus();
+  if (filters) { box.value?.openFilters(); }
+}
+/** Close the box (compact only), focus back on the search icon when it had it. */
+async function closeBox(refocus: boolean): Promise<void> {
+  if (!props.compact) { return; }
+  open.value = false;
+  if (!refocus) { return; }
+  await nextTick();
+  opener.value?.focus();
+}
+/** The × : empty the box and close it. */
+function clearAndClose(): void {
+  box.value?.clear();
+  void closeBox(true);
+}
+/** Whether the box holds nothing and no menu of its is open, so closing it loses nothing. */
+const idle = (): boolean => !searching.value && !(box.value?.busy() ?? false);
+/** Escape closes an idle box (after the box's own Escape, which closes its suggestions, had its turn). */
+function onKey(event: KeyboardEvent): void {
+  if (!props.compact || !open.value || event.key !== 'Escape' || event.defaultPrevented || !idle()) { return; }
+  event.preventDefault();
+  void closeBox(true);
+}
+/** Focus leaving the box (not into its own menus, which keep it busy) closes it while idle. */
+function onFocusOut(event: FocusEvent): void {
+  if (!props.compact || !open.value) { return; }
+  if (event.relatedTarget instanceof Node && lead.value?.contains(event.relatedTarget) === true) { return; }
+  setTimeout(() => {
+    if (!open.value || (document.activeElement !== null && lead.value?.contains(document.activeElement) === true)) { return; }
+    if (idle()) { void closeBox(false); }
+  }, 0);
+}
+defineExpose({ focus: () => { if (props.compact) { void openBox(); } else { box.value?.focus(); } } });
 </script>
 
 <template>
-  <div class="list-search" :class="{ compact }" data-testid="list-search">
+  <div v-if="compact" class="list-search compact" :class="{ open }" data-testid="list-search">
+    <div class="bar">
+      <div ref="lead" class="lead" @focusout="onFocusOut" @keydown="onKey">
+        <div v-if="$slots['before']" class="before"><slot name="before" /></div>
+        <span class="caption" aria-hidden="true" data-testid="list-caption">{{ placeholder }}</span>
+        <button
+          ref="opener" type="button" class="tool" :aria-label="`Search ${label}`" :title="`Search ${label}`" :aria-expanded="open ? 'true' : 'false'"
+          data-testid="search-open" @click="openBox()"
+        >
+          <UiIcon name="search" :size="16" />
+        </button>
+        <button type="button" class="tool" :aria-label="`Filter ${label}`" :title="`Filter ${label}`" data-testid="filter-open" @click="openBox(true)">
+          <UiIcon name="filter" :size="16" />
+        </button>
+        <div v-if="open" class="overlay" data-testid="search-overlay">
+          <UiSearch
+            ref="box" v-model="model" :fields="fields" :label="`Search ${label}`" :format="formatFigure" :values="values" :name="name" :clearable="false"
+            v-bind="placeholder === undefined ? {} : { placeholder }"
+          />
+          <button type="button" class="tool close" aria-label="Clear and close the search" title="Clear and close the search" data-testid="search-close" @click="clearAndClose">
+            <UiIcon name="x" :size="16" />
+          </button>
+        </div>
+      </div>
+      <div class="side">
+        <UiSort v-if="!noSort" v-model="sort" :fields="fields" :default-sort="defaultSort" :rank="rank" compact v-bind="extra === undefined ? {} : { extra }" @extra="emit('extra', $event)" />
+        <div v-if="$slots['default']" class="extra"><slot /></div>
+      </div>
+    </div>
+    <p v-if="searching && countText" class="matches" role="status" data-testid="list-count">Matching {{ label }}: {{ countText }}</p>
+    <p v-if="partial" class="partial" role="status" data-testid="list-partial">
+      <UiIcon name="info" :size="14" />More rows than scanned; narrow the filters.
+    </p>
+  </div>
+  <div v-else class="list-search" data-testid="list-search">
     <div v-if="$slots['before']" class="before"><slot name="before" /></div>
     <UiSearch ref="box" v-model="model" :fields="fields" :label="`Search ${label}`" :format="formatFigure" :values="values" :name="name" v-bind="placeholder === undefined ? {} : { placeholder }" />
     <div class="side">
-      <UiSort v-if="!noSort" v-model="sort" :fields="fields" :default-sort="defaultSort" :rank="rank" :compact="compact" v-bind="extra === undefined ? {} : { extra }" @extra="emit('extra', $event)" />
+      <UiSort v-if="!noSort" v-model="sort" :fields="fields" :default-sort="defaultSort" :rank="rank" v-bind="extra === undefined ? {} : { extra }" @extra="emit('extra', $event)" />
       <div v-if="$slots['default']" class="extra"><slot /></div>
-      <span v-if="countText && !compact" class="count" :aria-label="`${countText} ${label}`" data-testid="list-count">{{ countText }}</span>
+      <span v-if="countText" class="count" :aria-label="`${countText} ${label}`" data-testid="list-count">{{ countText }}</span>
     </div>
-    <p v-if="compact && searching && countText" class="matches" role="status" data-testid="list-count">Matching {{ label }}: {{ countText }}</p>
     <p v-if="partial" class="partial" role="status" data-testid="list-partial">
       <UiIcon name="info" :size="14" />More rows than scanned; narrow the filters.
     </p>
@@ -104,18 +187,28 @@ const countText = computed(() => (props.count === undefined ? '' : `${props.coun
   .side { flex: 1 1 100%; margin-left: 0; }
   .count { min-width: 0; text-align: left; }
 }
-/* compact: one row, the box taking what the buttons leave */
-.list-search.compact { flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-.compact > .before { display: flex; flex: none; }
-.list-search.compact > :deep(.ui-search) { flex: 1 1 0; min-width: 0; }
-.compact > .side { flex: none; gap: var(--space-1); margin-left: 0; }
-/* narrow buttons and a box that settles for less room (its words end in an ellipsis), so a 300px column holds the row */
-.compact :deep(.ui-sort.compact), .compact > .side :deep(.ui-icon-button), .compact > .before :deep(.ui-button) { width: 34px; padding: 0; }
-.list-search.compact :deep(.text), .list-search.compact :deep(.text.typing) { min-width: 3rem; text-overflow: ellipsis; }
-@container (max-width: 559px) {
-  .list-search.compact > :first-child { flex-basis: auto; }
-  .list-search.compact > :deep(.ui-search) { flex-basis: 0; }
+/* compact: one row, New chat, the caption taking what the icons leave, the icons; the open box covers it up to the sort */
+.list-search.compact { display: grid; gap: var(--space-1); }
+.bar { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.lead { position: relative; display: flex; align-items: center; gap: var(--space-1); flex: 1 1 auto; min-width: 0; }
+.before { display: flex; flex: none; }
+.compact .before :deep(.ui-button) { width: 34px; padding: 0; }
+.caption { flex: 1 1 auto; min-width: 0; padding: 0 var(--space-1); overflow: hidden; color: var(--text-faint); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.tool {
+  display: grid; place-items: center; flex: none; width: 34px; height: var(--control); padding: 0; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text-dim);
 }
+.tool:hover { border-color: var(--text-faint); color: var(--text); }
+.tool:focus-visible { outline: none; box-shadow: var(--ring); }
+/* open, what the box covers keeps its room (nothing moves) but can't be seen, tapped or tabbed to */
+.open .lead > :not(.overlay) { visibility: hidden; }
+.overlay { position: absolute; inset: 0 0 auto; z-index: 1; display: flex; align-items: flex-start; gap: var(--space-1); animation: search-open var(--fast) var(--ease); }
+.overlay > :deep(.ui-search) { flex: 1 1 0; min-width: 0; }
+.overlay .close { border-color: transparent; background: transparent; }
+@keyframes search-open { from { opacity: 0; clip-path: inset(0 0 0 60%); } to { opacity: 1; clip-path: inset(0); } }
+.compact > .bar > .side { flex: none; gap: var(--space-1); margin-left: 0; }
+.compact .side :deep(.ui-sort.compact), .compact .side :deep(.ui-icon-button) { width: 34px; padding: 0; }
+.compact .overlay :deep(.text), .compact .overlay :deep(.text.typing) { min-width: 3rem; text-overflow: ellipsis; }
 .matches { flex-basis: 100%; margin: 0; color: var(--text-dim); font-size: var(--text-xs); }
 .partial { display: flex; flex-basis: 100%; align-items: center; gap: var(--space-1); margin: 0; color: var(--text-dim); font-size: var(--text-xs); }
 .count { min-width: 2ch; color: var(--text-faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: right; }

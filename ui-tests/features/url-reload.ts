@@ -96,6 +96,8 @@ export default feature({
 
     // the chat list: its search and its Archived view (a column beside the chat from 1100px; narrower, the page itself)
     await open(ctx, hasListColumn(ctx) ? `/chat/${fixtures.session}` : '/chat', 'main');
+    // the search is an icon until asked for: it opens over the toolbar
+    await page.click('[data-testid="session-list"] [data-testid="search-open"]');
     await typeInto(page, 'Search chats', 'UI');
     await urlHas(page, 'q', 'UI', 'the chat search');
     // the box's suggestions open under it, over the sort menu's button beside it: Escape closes them, as a person would

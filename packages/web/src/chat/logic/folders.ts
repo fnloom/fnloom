@@ -5,6 +5,9 @@
  */
 import type { SessionSummary } from '@fnloom/core';
 
+/** The drag data type a chat row carries (its id), dropped on a folder's heading to file it there. */
+export const CHAT_DRAG = 'application/x-fnloom-chat';
+
 /** One folder's section: its name and its chats in the list's order. */
 export interface FolderSection<S extends Pick<SessionSummary, 'folder'>> {
   readonly name: string;
@@ -22,8 +25,12 @@ export function byFolderName(a: string, b: string): number {
   return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 }
 
-/** Split the listed chats into folder sections and the loose ones, keeping each one's order. */
-export function folderedList<S extends Pick<SessionSummary, 'folder'>>(items: readonly S[]): FolderedList<S> {
+/**
+ * Split the listed chats into folder sections and the loose ones, keeping each one's order. Not `grouped`, every chat is
+ * loose (the list shown flat).
+ */
+export function folderedList<S extends Pick<SessionSummary, 'folder'>>(items: readonly S[], grouped = true): FolderedList<S> {
+  if (!grouped) { return { folders: [], loose: [...items] }; }
   const folders = new Map<string, S[]>();
   const loose: S[] = [];
   for (const item of items) {
