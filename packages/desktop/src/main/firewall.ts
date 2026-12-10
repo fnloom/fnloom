@@ -122,3 +122,59 @@ export async function allowFirewall(program: string, port: number, run: RunComma
   await run(command, args).catch(() => undefined);
   return firewallState(program, 'win32', run);
 }
+
+// ---- the Windows installer's choice ----
+
+/**
+ * What the app remembers about the rule (`settings.local.firewall`): `wanted`, the installer's "let phones and other
+ * devices connect" box was ticked and the rule isn't added yet; `port`, the port the app's rule lets in (added by the
+ * installer's choice or the start page's button), so a hub that moved to another port gets its rule moved too.
+ */
+export interface FirewallChoice {
+  readonly wanted?: boolean | undefined;
+  readonly port?: number | undefined;
+}
+
+/** Where the hub is, for `keepFirewallRule`. */
+export interface FirewallPlace {
+  readonly program: string;
+  /** The port the hub listens on now. */
+  readonly port: number;
+  readonly platform: NodeJS.Platform;
+  /** Whether the hub listens on the network (else the rule would let nothing in). */
+  readonly network: boolean;
+  readonly run: RunCommand;
+}
+
+/**
+ * Once the hub runs (its port known, which may not be the one it had last time): add the rule the installer was asked
+ * for, or move the app's rule to the hub's new port. Windows asks for administrator rights (its UAC prompt) only then:
+ * a firewall that already lets the hub in needs nothing. A refused prompt isn't asked again (the start page's button
+ * stays for that). Answers the choice to remember, and the state read, when one was.
+ */
+export async function keepFirewallRule(choice: FirewallChoice, place: FirewallPlace): Promise<{ choice: FirewallChoice; state?: FirewallState }> {
+  if (place.platform !== 'win32' || !place.network) return { choice };
+  if (choice.port !== undefined) {
+    if (choice.port === place.port) return { choice };
+    const state = await allowFirewall(place.program, place.port, place.run);
+    return { choice: state === 'open' ? { port: place.port } : {}, state };
+  }
+  if (choice.wanted !== true) return { choice };
+  const before = await firewallState(place.program, place.platform, place.run);
+  // already open (the firewall is off, or a rule lets it in): no prompt
+  if (before === 'open') return { choice: {}, state: before };
+  const state = await allowFirewall(place.program, place.port, place.run);
+  return { choice: state === 'open' ? { port: place.port } : {}, state };
+}
+
+/**
+ * What the uninstaller runs (`build/installer.nsh`, best effort): a PowerShell, without administrator rights, that
+ * looks for the rule and only when there is one starts an elevated PowerShell (the UAC prompt) to remove it. The
+ * looking part is plain text (no `$` or double quote, which NSIS would read), so the line stays well under NSIS's
+ * 1024-character strings; the elevated part is encoded. The text in the installer is tested to be this one.
+ */
+export function removeFirewallCommandLine(): string {
+  const inner = `Remove-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} -ErrorAction SilentlyContinue`;
+  const outer = `if (Get-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} -ErrorAction SilentlyContinue) { Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList ${quoted(`-NoProfile -NonInteractive -EncodedCommand ${encoded(inner)}`)} }`;
+  return `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "${outer}"`;
+}
