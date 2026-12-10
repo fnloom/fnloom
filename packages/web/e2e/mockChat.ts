@@ -167,7 +167,7 @@ export class MockChat {
         { fn: BASH, description: 'Run a bash command', args: { name: 'obj', props: { command: { type: { name: 'text', options: { minLength: 1 } } } } } },
         { fn: WRITE, description: 'Write a whole file', args: { name: 'obj', props: { path: { type: { name: 'text', options: { minLength: 1 } } }, text: { type: { name: 'hub/LongText' } } } } },
         // "Save to files" on attachments (only with the files chat seeded, so other features' pickers stay as they were)
-        ...(this.#files ? [{ fn: 'fs/save_resource', description: 'Save a resource as a file', args: { name: 'obj', props: { uri: { type: { name: 'text', options: { minLength: 1 } } }, path: { type: { name: 'text', options: { minLength: 1 } } } } } }] : []),
+        ...(this.#files ? [{ fn: 'fs/save_resource' as const, description: 'Save a resource as a file', args: { name: 'obj', props: { uri: { type: { name: 'text', options: { minLength: 1 } } }, path: { type: { name: 'text', options: { minLength: 1 } } } } } }] : []),
       ],
       // fs's client build draws the install card, and the widgets system's draws every chart, when they have been built
       clients: [

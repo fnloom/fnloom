@@ -29,9 +29,9 @@ const props = withDefaults(defineProps<{
   signingIn?: boolean;
   signInProblem?: string;
   /** Whether an https address answers from this device (its certificate trusted); a seam for tests. */
-  probe?: (url: string) => Promise<boolean>;
+  probe?: ((url: string) => Promise<boolean>) | undefined;
   /** This page's address (a seam for tests). */
-  here?: string;
+  here?: string | undefined;
 }>(), { canSignIn: false, signIn: undefined, signingIn: false, signInProblem: '', probe: undefined, here: undefined });
 const emit = defineEmits<{ 'make-sign-in': []; 'drop-sign-in': [] }>();
 
@@ -80,47 +80,47 @@ watch(() => props.signIn !== undefined && live.value === undefined, (gone) => { 
         This device trusts the hub. <a :href="secureHere">Open this page on the secure address</a>
       </UiBanner>
       <ol class="steps">
-      <li v-if="authority !== undefined" data-testid="phone-authority">
-        <h3>Trust the hub on your phone</h3>
-        <p class="dim">Scan this with your phone’s camera, or open the link on the phone, to download the hub’s certificate. You do this once per phone.</p>
-        <div class="row">
-          <QrCode v-if="download !== undefined" :text="download" label="QR code to download the hub's certificate" />
-          <div class="how">
-            <a :href="authority" download class="download" data-testid="download-authority"><UiIcon name="download" :size="16" />Download the certificate</a>
-            <p><strong>iPhone or iPad:</strong> allow the download, then open Settings › Profile Downloaded › Install. Then go to Settings › General › About › Certificate Trust Settings and turn on full trust for “{{ view.authorityName ?? view.host }}”.</p>
-            <p><strong>Android:</strong> open the download, or go to Settings › Security › More security › Encryption &amp; credentials › Install a certificate › CA certificate, and pick it.</p>
-            <p v-if="view.fingerprint !== undefined" class="dim small">Its fingerprint, if you want to check it: <code>{{ view.fingerprint }}</code></p>
-          </div>
-        </div>
-      </li>
-      <li data-testid="phone-address">
-        <h3>Open the secure address</h3>
-        <p v-if="view.links.length === 0" class="dim">This computer isn’t on a network other devices can reach.</p>
-        <div v-else class="row">
-          <QrCode v-if="target !== undefined" :key="target" :text="target" :caption="first" :label="live === undefined ? 'QR code of the hub\'s secure address' : 'QR code that opens the hub and signs you in'" />
-          <div class="how">
-            <p class="dim">On your phone, on the same Wi-Fi (or Tailscale):</p>
-            <ul class="links">
-              <li v-for="link in view.links" :key="link"><a :href="link" data-testid="https-link">{{ link }}</a></li>
-            </ul>
-            <div v-if="canSignIn" class="sign-in" data-testid="phone-sign-in">
-              <template v-if="live !== undefined">
-                <p data-testid="phone-sign-in-live"><strong>The QR code signs you in too.</strong> It works once, until {{ clockTime(live.expiresAt) }}, and the phone asks you to allow it. Don’t share it.</p>
-                <UiButton size="sm" variant="ghost" data-testid="phone-sign-in-drop" @click="emit('drop-sign-in')">Show the plain address</UiButton>
-              </template>
-              <template v-else>
-                <p class="dim">Skip typing your password on the phone: make the QR code sign you in.</p>
-                <UiButton size="sm" icon="key" :loading="signingIn" data-testid="phone-sign-in-make" @click="emit('make-sign-in')">Sign in on my phone</UiButton>
-              </template>
-              <UiBanner v-if="signInProblem !== ''" tone="danger">{{ signInProblem }}</UiBanner>
+        <li v-if="authority !== undefined" data-testid="phone-authority">
+          <h3>Trust the hub on your phone</h3>
+          <p class="dim">Scan this with your phone’s camera, or open the link on the phone, to download the hub’s certificate. You do this once per phone.</p>
+          <div class="row">
+            <QrCode v-if="download !== undefined" :text="download" label="QR code to download the hub's certificate" />
+            <div class="how">
+              <a :href="authority" download class="download" data-testid="download-authority"><UiIcon name="download" :size="16" />Download the certificate</a>
+              <p><strong>iPhone or iPad:</strong> allow the download, then open Settings › Profile Downloaded › Install. Then go to Settings › General › About › Certificate Trust Settings and turn on full trust for “{{ view.authorityName ?? view.host }}”.</p>
+              <p><strong>Android:</strong> open the download, or go to Settings › Security › More security › Encryption &amp; credentials › Install a certificate › CA certificate, and pick it.</p>
+              <p v-if="view.fingerprint !== undefined" class="dim small">Its fingerprint, if you want to check it: <code>{{ view.fingerprint }}</code></p>
             </div>
           </div>
-        </div>
-      </li>
-      <li>
-        <h3>Install the app</h3>
-        <p class="dim"><strong>iPhone or iPad:</strong> in Safari, tap Share, then Add to Home Screen. <strong>Android:</strong> in Chrome, open the menu and tap Install app.</p>
-      </li>
+        </li>
+        <li data-testid="phone-address">
+          <h3>Open the secure address</h3>
+          <p v-if="view.links.length === 0" class="dim">This computer isn’t on a network other devices can reach.</p>
+          <div v-else class="row">
+            <QrCode v-if="target !== undefined" :key="target" :text="target" :caption="first" :label="live === undefined ? 'QR code of the hub\'s secure address' : 'QR code that opens the hub and signs you in'" />
+            <div class="how">
+              <p class="dim">On your phone, on the same Wi-Fi (or Tailscale):</p>
+              <ul class="links">
+                <li v-for="link in view.links" :key="link"><a :href="link" data-testid="https-link">{{ link }}</a></li>
+              </ul>
+              <div v-if="canSignIn" class="sign-in" data-testid="phone-sign-in">
+                <template v-if="live !== undefined">
+                  <p data-testid="phone-sign-in-live"><strong>The QR code signs you in too.</strong> It works once, until {{ clockTime(live.expiresAt) }}, and the phone asks you to allow it. Don’t share it.</p>
+                  <UiButton size="sm" variant="ghost" data-testid="phone-sign-in-drop" @click="emit('drop-sign-in')">Show the plain address</UiButton>
+                </template>
+                <template v-else>
+                  <p class="dim">Skip typing your password on the phone: make the QR code sign you in.</p>
+                  <UiButton size="sm" icon="key" :loading="signingIn" data-testid="phone-sign-in-make" @click="emit('make-sign-in')">Sign in on my phone</UiButton>
+                </template>
+                <UiBanner v-if="signInProblem !== ''" tone="danger">{{ signInProblem }}</UiBanner>
+              </div>
+            </div>
+          </div>
+        </li>
+        <li>
+          <h3>Install the app</h3>
+          <p class="dim"><strong>iPhone or iPad:</strong> in Safari, tap Share, then Add to Home Screen. <strong>Android:</strong> in Chrome, open the menu and tap Install app.</p>
+        </li>
       </ol>
     </template>
   </UiCard>

@@ -320,7 +320,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
       phoneSignInWho: ({ data, fail }) => {
         const account = state.account;
         if (account === undefined || phoneToken === undefined || data.token !== phoneToken) { return fail(401, { reason: 'This sign-in link has expired or was used already. Make a new one on the computer: Settings › App › Use it on your phone.' }); }
-        return { name: account.user.name, email: account.user.email ?? '' };
+        return { name: account.user.name, email: account.user.email };
       },
       // the hub's secure address: on, its own authority, a home network and Tailscale (FNLOOM_UI_MOCK_LOCAL_ONLY: kept to this computer)
       https: () => mockHttps(),

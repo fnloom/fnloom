@@ -28,7 +28,7 @@ export default feature({
     await find(page, 'phone-sign-in-live');
     await page.waitForSelector(`${tid('phone-address')} [data-testid="qr-code"]`, { timeout: 10_000 });
     const caption = await page.$eval(`${tid('phone-address')} figcaption`, (el) => el.textContent.trim());
-    check(caption.startsWith('https://192.168.1.20:4420/sign-in#phone='), `the QR code opens the sign-in link (${caption})`);
+    check(caption === 'https://192.168.1.20:4420/', `the QR code's caption is the plain address, never the token (${caption})`);
     await page.$eval(tid('phone-address'), (el) => { el.scrollIntoView({ block: 'start' }); });
     await settle(page);
     await ctx.shot('one-tap-sign-in');
@@ -43,5 +43,11 @@ export default feature({
     await page.click(tid('file-save'));
     await find(page, 'save-to-files');
     await ctx.shot('save-to-files');
+
+    // the phone's side of the one-tap link: whose account, and Allow
+    const made = await ctx.api.hub.call('createPhoneSignIn', {});
+    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    await open(ctx, `/sign-in#phone=${made.token}`, tid('phone-sign-in-ask'));
+    await ctx.shot('phone-allow');
   },
 });
