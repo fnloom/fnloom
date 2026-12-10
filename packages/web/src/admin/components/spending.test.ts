@@ -5,7 +5,9 @@
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { STORES } from '../../state/stores.ts';
-import { fakeStores } from '../../test/fakes.ts';
+import { fakeCaller, fakeStores } from '../../test/fakes.ts';
+import ChatCostSection from '../../chat/components/ChatCostSection.vue';
+import { SessionId } from '@fnloom/core';
 import SpendingVisibilityCard from '../../components/spending/SpendingVisibilityCard.vue';
 import { sortSpend, sparkline } from '../logic/spending.ts';
 import SpendPanel from './SpendPanel.vue';
@@ -67,6 +69,18 @@ describe('spending panels', () => {
     await view.get('[data-testid=spending-visibility] select').setValue('own');
     await flushPromises();
     expect(fakes.api.spending.setSpendingVisibility.calls.at(-1)?.[0]).toEqual({ value: 'own' });
+  });
+
+  it('show a chat’s whole cost in its settings, with what it is made of', async () => {
+    const { fakes, options } = withStores();
+    fakes.chat.api.sessionCost = fakeCaller<'sessionCost'>(() => Promise.resolve({
+      total: 2.5, chat: 1, subagents: 1.2, summaries: 0.3, background: 0, calls: 12, retries: 0, rest: { system: 0, history: 0, reasoning: 0, text: 0, unsplit: 0 }, byTool: [],
+    }));
+    const view = mount(ChatCostSection, { ...options, props: { session: SessionId.parse('ses_1') } });
+    mounted.push(view);
+    await flushPromises();
+    expect(view.get('[data-testid=session-cost-total]').text()).toBe('$2.50');
+    expect(view.text()).toContain('Subagents$1.20');
   });
 
   it('sort and draw trends', () => {
