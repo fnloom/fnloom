@@ -10,13 +10,17 @@
  *   chat's prompt would be over the new model's threshold for (by the model being switched from, which can hold it).
  * - **The call:** the request the chat's agent would send now (the same system prompt, fn declarations and messages:
  *   `HubAgentLoop.compactionRequest`), with one more user message asking for the summary (`compactionPrompt`), and the
- *   reply capped explicitly at the size and a quarter, held to the model's most. No fn is declared (`withoutFns`): the
- *   call only writes a summary, so a fn's schema a provider refuses can never stop it; the fn calls and results in the
- *   messages are written out as text. Purpose `compaction`: a run's when it runs in a turn (its turn's budgets), else the hub's own work
- *   charged to the person it serves. A reply cut at its cap is kept and marked; a refused or failed call leaves the chat
- *   as it was (its history fitted without a model, as before) and the line says why.
- * - **Which model:** the chat's own, whose cache holds the conversation; when the chat's last call is older than
- *   `oldChatMinutes` (its cache is likely cold) and the Compaction role has a model, that one (0 minutes: always it).
+ *   reply capped explicitly at the size and a quarter, held to the model's most. Purpose `compaction`: a run's when it
+ *   runs in a turn (its turn's budgets), else the hub's own work charged to the person it serves. A reply cut at its cap
+ *   is kept and marked; a refused or failed call leaves the chat as it was (its history fitted without a model, as
+ *   before) and the line says why.
+ * - **Which model, and how:** the cheapest by estimate (`#plan`, `compactionCost`) of: the chat's own model sent the
+ *   chat's own request with its fns declared but not callable (`toolChoice: 'none'`), so its provider's prompt cache
+ *   reads the prefix (`cached`: only while that cache is likely warm, the chat's last call to the same model within
+ *   `oldChatMinutes`); the chat's own model with no fn declared (`withoutFns`, the calls and results written out as
+ *   text, so a fn's schema a provider refuses can never stop it: `plain`); the Compaction role's model the same way
+ *   (`role`). `alwaysCompactionModel` makes it the role's. A refused `cached` request falls back to the next cheapest.
+ *   The record keeps each way's estimate and a line saying why.
  * - **After:** `Session.compacted` points at it; the full transcript is kept (turns' starts and undo cut it by index);
  *   the chat's fns gain `hub/chat_search` and `hub/chat_read`. A later compaction reads the summary as part of the
  *   conversation, so it folds it in. Undo puts the one before back.
@@ -25,7 +29,7 @@ import type { Message, Request, Usage } from '@aeye/core';
 import { LlmPayloadType, parseValue } from '@fnloom/sdk';
 import {
   CHAT_READ_FN, CHAT_SEARCH_FN, Json, workingTranscript, COMPACTION_OPTION, COMPACTION_PURPOSE, COMPACTION_SETTING, CompactionSettings, compactionMessage, mintId, ModelChoice, promptTokenCount,
-  type ActorId, type Compaction, type CompactionCheck, type CompactionId, type CompactionModelWhy, type CompactionsView, type CompactionTrigger, type ModelCall,
+  type ActorId, type Compaction, type CompactionCheck, type CompactionEstimate, type CompactionOption, type CompactionId, type CompactionModelWhy, type CompactionsView, type CompactionTrigger, type ModelCall,
   type ResolvedCompaction, type Run, type Session, type SessionCompacted, type SessionId, type Turn, type CompactionSettingFrom,
 } from '@fnloom/core';
 import type { PlannedPrompt, TokenEstimates } from '../contextor/index.ts';
@@ -102,10 +106,11 @@ export function resolveCompaction(levels: CompactionLevels, defaults: Compaction
   const threshold = pick('threshold', defaults.FNLOOM_COMPACT_AT);
   const size = pick('size', { share: defaults.FNLOOM_COMPACT_SHARE });
   const old = pick('oldChatMinutes', defaults.FNLOOM_COMPACT_OLD_MINUTES);
+  const always = pick('alwaysCompactionModel', false);
   const min = Math.min(defaults.FNLOOM_COMPACT_MIN_TOKENS, defaults.FNLOOM_COMPACT_MAX_TOKENS);
   return {
-    threshold: threshold.value, size: size.value, oldChatMinutes: old.value, minTokens: min, maxTokens: Math.max(min, defaults.FNLOOM_COMPACT_MAX_TOKENS),
-    from: { threshold: threshold.from, size: size.from, oldChatMinutes: old.from },
+    threshold: threshold.value, size: size.value, oldChatMinutes: old.value, alwaysCompactionModel: always.value, minTokens: min, maxTokens: Math.max(min, defaults.FNLOOM_COMPACT_MAX_TOKENS),
+    from: { threshold: threshold.from, size: size.from, oldChatMinutes: old.from, alwaysCompactionModel: always.from },
   };
 }
 
@@ -184,12 +189,93 @@ function agentChat(call: ModelCall): boolean {
   return call.modality === 'chat' && call.status === 'done' && call.system === undefined && call.purpose === undefined && call.run !== undefined;
 }
 
-/** The model a chat compacts with, and why. */
-interface Picked {
-  readonly model: string;
+/** A model's text prices, in dollars per million tokens (`cached`: prompt tokens read from its prompt cache). */
+export interface CompactionPrices {
+  readonly input: number;
+  readonly output: number;
+  readonly cached?: number | undefined;
+}
+
+/**
+ * A compaction's estimated cost: the prompt's uncached tokens at the input price, its cached ones at the cached-input
+ * price (the input price when the model has none), and the summary's size at the output price. Undefined without prices.
+ */
+export function compactionCost(estimate: Pick<CompactionEstimate, 'input' | 'cached' | 'output'>, prices: CompactionPrices | undefined): number | undefined {
+  if (prices === undefined) return undefined;
+  const cached = Math.min(estimate.cached, estimate.input);
+  return ((estimate.input - cached) * prices.input + cached * (prices.cached ?? prices.input) + estimate.output * prices.output) / 1_000_000;
+}
+
+/**
+ * The ways a compaction could be written, cheapest first: the priced ones by estimated cost (in the given order when
+ * equal), then those that couldn't be priced, in the given order (the preference when nothing is priced).
+ */
+export function byCost<T extends Pick<CompactionEstimate, 'cost'>>(estimates: readonly T[]): T[] {
+  const priced = estimates.filter((one) => one.cost !== undefined).sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0));
+  return [...priced, ...estimates.filter((one) => one.cost === undefined)];
+}
+
+/** A cost as the line says it: "$0.012", "$0.00041". */
+export function estimateText(cost: number): string {
+  return cost >= 0.01 ? `$${cost.toFixed(3)}` : `$${Number(cost.toPrecision(2))}`;
+}
+
+/** How each option reads after the model's name in the line. */
+const OPTION_WORDS = {
+  cached: 'its own request, prompt cache warm',
+  plain: 'no fns',
+  role: 'the Compaction role\'s model',
+} as const satisfies Record<CompactionOption, string>;
+
+/** One way a compaction could be written: the model, the request it would send, its estimate. */
+interface Candidate extends CompactionEstimate {
   readonly metadata: HubCallMetadata;
+  readonly sent: Request;
+  readonly target: number;
+  readonly maxOutput: number;
+}
+
+/** The ways a compaction will be tried, in order, with why the first. */
+interface Plan {
+  readonly order: readonly Candidate[];
+  readonly estimates: readonly CompactionEstimate[];
   readonly why: CompactionModelWhy;
   readonly whyText: string;
+}
+
+/** A chat's agent's last model call since the compaction in force: its model, when it ended, its prompt's tokens. */
+export interface LastCall {
+  readonly model: string;
+  readonly provider: string;
+  readonly at: number;
+  readonly prompt: number;
+}
+
+/** Whether a model call went to `model` (a bare id, or `provider/id`). */
+function sameModel(call: Pick<ModelCall, 'model' | 'provider'>, model: string): boolean {
+  return call.model === model || `${call.provider}/${call.model}` === model;
+}
+
+/** What a summary call wrote. */
+interface Written {
+  readonly summary: string;
+  readonly cutShort: boolean;
+  readonly cost: number;
+  readonly cached?: number;
+  readonly modelCall?: Compaction['modelCall'];
+}
+
+/** A candidate's estimate as the record keeps it. */
+function estimateOf(candidate: Candidate): CompactionEstimate {
+  return { option: candidate.option, model: candidate.model, input: candidate.input, cached: candidate.cached, output: candidate.output, ...(candidate.cost === undefined ? {} : { cost: candidate.cost }) };
+}
+
+/** The line a priced choice gives: "Compacted with m (no fns): cheapest (est. $0.012 vs $0.041 with the cache, $0.030 with r)". */
+function whyLine(chosen: Pick<CompactionEstimate, 'option' | 'model' | 'cost'>, estimates: readonly CompactionEstimate[], label: string): string {
+  const others = estimates.filter((one) => one.option !== chosen.option && one.cost !== undefined)
+    .map((one) => `${estimateText(one.cost ?? 0)} ${one.option === 'role' ? `with ${one.model}` : one.option === 'plain' ? 'with no fns' : 'with the cache'}`);
+  const est = chosen.cost === undefined ? '' : ` (est. ${estimateText(chosen.cost)}${others.length === 0 ? '' : ` vs ${others.join(', ')}`})`;
+  return `Compacted with ${chosen.model} (${OPTION_WORDS[chosen.option]}): ${label}${est}`;
 }
 
 /** What the compactor uses. */
@@ -278,7 +364,7 @@ export class HubCompactor {
    * The chat's prompt now: its agent's last call's, as the provider reported it, or, when a compaction is newer than
    * that call, the estimate after it; with when the chat last called a model (its agent or a compaction).
    */
-  async size(session: Pick<Session, 'id' | 'compacted'>): Promise<{ tokens: number; lastCallAt?: number }> {
+  async size(session: Pick<Session, 'id' | 'compacted'>): Promise<{ tokens: number; lastCallAt?: number; last?: LastCall }> {
     const calls = (await this.#deps.store.table('modelCalls').find({ where: { session: session.id, modality: 'chat' }, order: [['startedAt', 'desc']], limit: LOOKBACK })).items;
     const last = calls.find(agentChat);
     const warm = calls.find((call) => call.status === 'done' && (agentChat(call) || call.purpose === COMPACTION_PURPOSE));
@@ -286,7 +372,9 @@ export class HubCompactor {
     const lastCallAt = warm?.startedAt;
     if (active?.tokensAfter !== undefined && (last === undefined || last.startedAt < active.createdAt)) return { tokens: active.tokensAfter, ...(lastCallAt === undefined ? {} : { lastCallAt }) };
     const tokens = last?.units.modality === 'chat' ? promptTokenCount(last.units) : 0;
-    return { tokens, ...(lastCallAt === undefined ? {} : { lastCallAt }) };
+    // the chat's agent's last call, whose prompt (the same prefix a compaction's own request starts with) its provider may still have cached
+    const agent: LastCall | undefined = last === undefined ? undefined : { model: last.model, provider: last.provider, at: last.endedAt ?? last.startedAt, prompt: tokens };
+    return { tokens, ...(lastCallAt === undefined ? {} : { lastCallAt }), ...(agent === undefined ? {} : { last: agent }) };
   }
 
   /** The model a chat answers with: its own choice, else its agent fn's, else the chat role's. */
@@ -398,32 +486,53 @@ export class HubCompactor {
     const tokens = this.#deps.tokens;
     const settings = await this.settings(session);
     const size = await this.size(session);
-    const picked = input.trigger === 'model-switch' ? this.#own(input.chat, 'The model being switched from writes it: it can hold the whole chat, and its prompt cache has it.') : await this.#pick(input.chat, settings, size.lastCallAt);
     const continuing = input.next?.model ?? input.chat.model;
     const window = tokens === undefined ? 0 : (await tokens.forModel(continuing)).limits.contextWindow;
-    const writerMax = tokens === undefined ? 4096 : (await tokens.forModel(picked.model)).limits.maxOutputTokens;
-    const { target, maxOutput } = summaryTarget(settings, window, writerMax);
+    let plan: Plan | undefined;
+    let planned: unknown;
+    try {
+      plan = await this.#plan(input, settings, size, window);
+    } catch (error) {
+      planned = error;
+    }
+    const first = plan?.order[0];
     let record: Compaction = {
       id: mintId('compaction', this.#deps.random), session: session.id, status: 'running', trigger: input.trigger, by: input.by, upTo: input.upTo,
       ...(session.compacted === undefined ? {} : { previous: session.compacted.compaction }),
       // the line goes before the message it was made for (a send's, or a step's when its exchange stays whole), else where it was made
       ...(input.turn?.message !== undefined && (input.trigger === 'threshold' || input.upTo < session.transcript.length) ? { before: input.turn.message } : {}),
       ...(input.turn === undefined ? {} : { turn: input.turn.id }), ...(input.run === undefined ? {} : { run: input.run.id }),
-      summary: '', target, maxOutput, model: picked.model, ...(picked.metadata.provider === undefined ? {} : { provider: picked.metadata.provider }), why: picked.why, whyText: picked.whyText,
+      summary: '', target: first?.target ?? 1, maxOutput: first?.maxOutput ?? 1, model: first?.model ?? input.chat.model,
+      ...(first?.metadata.provider === undefined ? {} : { provider: first.metadata.provider }), why: plan?.why ?? 'chat-model', whyText: plan?.whyText ?? '',
+      ...(first === undefined ? {} : { option: first.option }), ...(plan === undefined ? {} : { estimates: [...plan.estimates] }),
       tokensBefore: size.tokens, window, cost: 0, cutShort: false, undone: false, createdAt: clock(),
     };
     await store.table('compactions').insert(record);
     bus.publish('compaction', { compaction: record });
-    log.info('compaction.started', { session: session.id, compaction: record.id, trigger: input.trigger, model: picked.model, why: picked.why, target, tokens: size.tokens });
+    log.info('compaction.started', { session: session.id, compaction: record.id, trigger: input.trigger, model: record.model, option: record.option ?? null, why: record.why, target: record.target, tokens: size.tokens });
     try {
-      const written = await this.#write(input, picked, maxOutput, target).catch(async (error: unknown) => {
-        // the role's model can't take the chat: its own model, which holds it, writes it instead
-        if (!(error instanceof PromptTooLarge) || picked.why === 'chat-model') throw error;
-        log.warn('compaction.role-too-small', { session: session.id, model: picked.model, error: messageOf(error) });
-        const own = this.#own(input.chat, `The Compaction role's model (${picked.model}) can't take the whole chat, so the chat's own model writes it.`);
-        record = await store.table('compactions').update(record.id, { model: own.model, why: own.why, whyText: own.whyText, ...(own.metadata.provider === undefined ? {} : { provider: own.metadata.provider }) });
-        return this.#write(input, own, maxOutput, target);
-      });
+      if (plan === undefined || first === undefined) throw planned ?? new Error('no model can write the summary');
+      let written: Written | undefined;
+      let tried = first;
+      for (const candidate of plan.order) {
+        if (candidate !== first) {
+          // the cached request was refused (as a provider may, with fns declared but none callable): the next cheapest way, with no fns
+          record = await store.table('compactions').update(record.id, {
+            model: candidate.model, option: candidate.option, target: candidate.target, maxOutput: candidate.maxOutput, why: plan.why === 'always' ? plan.why : 'cheapest',
+            whyText: `${whyLine(candidate, plan.estimates, 'next cheapest')}; ${tried.model} refused its own request with fns declared`,
+            ...(candidate.metadata.provider === undefined ? {} : { provider: candidate.metadata.provider }),
+          });
+        }
+        try {
+          written = await this.#write(input, candidate);
+          break;
+        } catch (error) {
+          if (candidate.option !== 'cached' || input.signal?.aborted === true) throw error;
+          log.warn('compaction.cached-refused', { session: session.id, model: candidate.model, error: messageOf(error) });
+          tried = candidate;
+        }
+      }
+      if (written === undefined) throw new Error('no model could write the summary');
       if (written.summary === '') throw new Error('the model wrote no summary');
       const text = compactionMessage(written.summary);
       const latest = await store.table('sessions').get(session.id);
@@ -452,31 +561,98 @@ export class HubCompactor {
     return record;
   }
 
-  /** The chat's own model, with why. */
-  #own(chat: CompactInput['chat'], whyText: string): Picked {
-    return { model: chat.model, metadata: chat.metadata, why: 'chat-model', whyText };
+  /** A model's text prices from the hub's model list, when it has them. */
+  #prices(model: string, provider: string | undefined): CompactionPrices | undefined {
+    const models = this.#deps.llm.models?.() ?? [];
+    const found = models.find((one) => (one.id === model || `${one.provider}/${one.id}` === model) && (provider === undefined || one.provider === provider))
+      ?? models.find((one) => one.id === model || `${one.provider}/${one.id}` === model);
+    return found?.pricing;
   }
 
-  /** The chat's own model (its cache holds the chat), or the Compaction role's when the chat is old or set to always. */
-  async #pick(chat: CompactInput['chat'], settings: ResolvedCompaction, lastCallAt: number | undefined): Promise<Picked> {
+  /**
+   * The ways this compaction can be written, cheapest first by estimate (`compactionCost`), and why the first:
+   * - `cached`: the chat's own model, sent the chat's own request (the same system prompt, fn declarations and messages)
+   *   with the fns declared but not callable (`toolChoice: 'none'`), so the provider's prompt cache reads the prefix it
+   *   holds. Only while that cache is likely warm: the chat's agent's last call went to the same model, within the
+   *   cache's lifetime (`oldChatMinutes`), and the model has a cached-input price (or no prices at all).
+   * - `plain`: the chat's own model with no fns, each call written out as text (`withoutFns`); its prompt is all uncached.
+   * - `role`: the Compaction role's model, the same way, when a role is set and it can take the chat.
+   * With `alwaysCompactionModel`, only `role` (when set). A request a model can't take is left out.
+   */
+  async #plan(input: CompactInput, settings: ResolvedCompaction, size: { tokens: number; last?: LastCall }, window: number): Promise<Plan> {
+    const { tokens } = this.#deps;
+    const { chat } = input;
     const role = await this.#deps.roles.resolve('compact');
-    const own = this.#own(chat, 'The chat\'s own model writes it, so its provider\'s prompt cache reads the conversation it already holds.');
-    if (role === undefined) return own;
-    const metadata: HubCallMetadata = { model: role.model, provider: role.provider };
-    if (settings.oldChatMinutes === 0) return { model: role.model, metadata, why: 'role', whyText: `The Compaction role's model (${role.model}) writes every compaction.` };
-    if (chat.model === AUTO_MODEL) return { model: role.model, metadata, why: 'role', whyText: `The chat's model is chosen per call, so the Compaction role's model (${role.model}) writes it.` };
-    const age = lastCallAt === undefined ? Number.POSITIVE_INFINITY : this.#deps.clock() - lastCallAt;
-    if (age <= settings.oldChatMinutes * 60_000) return own;
-    const ago = lastCallAt === undefined ? 'The chat has no model call to keep its cache warm' : `The chat's last model call was ${agoText(age)} ago`;
-    return { model: role.model, metadata, why: 'old-chat', whyText: `${ago}, so its prompt cache is likely cold: the Compaction role's model (${role.model}) writes it.` };
+    const now = this.#deps.clock();
+    const last = size.last;
+    const age = last === undefined ? Number.POSITIVE_INFINITY : now - last.at;
+    const sameAsLast = last !== undefined && chat.model !== AUTO_MODEL && sameModel(last, chat.model);
+    const warm = sameAsLast && settings.oldChatMinutes > 0 && age <= settings.oldChatMinutes * 60_000;
+    const draft = async (option: CompactionOption, model: string, metadata: HubCallMetadata): Promise<Candidate[]> => {
+      const writerMax = tokens === undefined ? 4096 : (await tokens.forModel(model)).limits.maxOutputTokens;
+      const { target, maxOutput } = summaryTarget(settings, window, writerMax);
+      const { request, planned } = await this.#deps.request({ session: input.session, user: input.by, model, metadata, ask: compactionPrompt(target) });
+      const prices = this.#prices(model, metadata.provider);
+      const make = (kind: CompactionOption, sent: Request, cached: number): Candidate => {
+        const estimate = { option: kind, model, input: planned.estimate, cached: Math.min(cached, planned.estimate), output: target };
+        const cost = compactionCost(estimate, prices);
+        return { ...estimate, ...(cost === undefined ? {} : { cost }), metadata, sent, target, maxOutput };
+      };
+      if (option === 'role') return [make('role', { ...withoutFns(request), maxTokens: maxOutput }, 0)];
+      const plain = make('plain', { ...withoutFns(request), maxTokens: maxOutput }, 0);
+      // the cache only pays where the model reads one: a model priced without a cached-input price reads none
+      const caches = prices === undefined || prices.cached !== undefined;
+      // the same request the chat sends, fns declared but not callable: only the ask after it is new to the cache
+      return warm && caches && last !== undefined ? [make('cached', { ...request, toolChoice: 'none', maxTokens: maxOutput }, last.prompt), plain] : [plain];
+    };
+    const roleMetadata: HubCallMetadata | undefined = role === undefined ? undefined : { model: role.model, provider: role.provider };
+    const candidates: Candidate[] = [];
+    const left: string[] = [];
+    const add = async (option: CompactionOption, model: string, metadata: HubCallMetadata): Promise<void> => {
+      try {
+        candidates.push(...await draft(option, model, metadata));
+      } catch (error) {
+        // a model that can't take the whole chat is left out
+        if (!(error instanceof PromptTooLarge)) throw error;
+        this.#deps.log.warn('compaction.too-large', { session: input.session.id, model, error: messageOf(error) });
+        left.push(model);
+      }
+    };
+    if (role !== undefined && roleMetadata !== undefined && settings.alwaysCompactionModel) {
+      await add('role', role.model, roleMetadata);
+      // the role's model can't take the chat: the chat's own, which holds it, writes it instead
+      if (candidates.length === 0) await add('plain', chat.model, chat.metadata);
+      const [only] = candidates;
+      if (only === undefined) throw new Error(`neither ${role.model} nor ${chat.model} can take the whole chat`);
+      const estimates = candidates.map(estimateOf);
+      if (only.option !== 'role') return { order: candidates, estimates, why: 'chat-model', whyText: `Compacted with ${only.model}: the Compaction role's model (${role.model}) can't take the whole chat` };
+      return { order: candidates, estimates, why: 'always', whyText: `Compacted with ${only.model}: "Always use compaction model for compaction" is on${only.cost === undefined ? '' : ` (est. ${estimateText(only.cost)})`}` };
+    }
+    // the chat's model chosen per call has no cache to read and no price to estimate
+    if (chat.model !== AUTO_MODEL || roleMetadata === undefined) await add('plain', chat.model, chat.metadata);
+    if (role !== undefined && roleMetadata !== undefined) await add('role', role.model, roleMetadata);
+    if (candidates.length === 0) throw new Error(`no model can take the whole chat (${left.join(', ')})`);
+    // the preference when nothing can be priced: the warm cache, then the role's model when the chat's cache is cold, then the chat's own
+    const rank = (candidate: Candidate): number => (candidate.option === 'cached' ? 0 : candidate.option === 'role' && !warm ? 1 : candidate.option === 'plain' ? 2 : 3);
+    const order = byCost([...candidates].sort((a, b) => rank(a) - rank(b)));
+    const estimates = candidates.map(estimateOf);
+    const [best] = order;
+    if (best === undefined) throw new Error('no model can write the summary');
+    // one way only (no role set, the cache cold): nothing to compare
+    if (order.length === 1) return { order, estimates, why: best.option === 'role' ? 'role' : 'chat-model', whyText: whyLine(best, estimates, 'the only way') };
+    if (best.cost !== undefined) return { order, estimates, why: 'cheapest', whyText: whyLine(best, estimates, 'cheapest') };
+    // nothing priced: the reason in the old terms
+    if (best.option === 'role') {
+      if (chat.model === AUTO_MODEL) return { order, estimates, why: 'role', whyText: `Compacted with ${best.model}: the chat's model is chosen per call, so the Compaction role's model writes it` };
+      const ago = last === undefined ? 'the chat has no model call to keep its cache warm' : `the chat's last model call was ${agoText(age)} ago`;
+      return { order, estimates, why: 'old-chat', whyText: `Compacted with ${best.model}: ${ago}, so its prompt cache is likely cold (no prices to compare)` };
+    }
+    return { order, estimates, why: 'chat-model', whyText: `Compacted with ${best.model} (${OPTION_WORDS[best.option]}): no prices to compare` };
   }
 
-  /** One summary call: the chat's request with the ask after it, no fn declared (`withoutFns`), the reply capped. */
-  async #write(input: CompactInput, picked: Picked, maxOutput: number, target: number): Promise<{ summary: string; cutShort: boolean; cost: number; cached?: number; modelCall?: Compaction['modelCall'] }> {
+  /** One summary call: a candidate's request (the chat's own with fns not callable, or with no fn declared), the reply capped. */
+  async #write(input: CompactInput, candidate: Candidate): Promise<Written> {
     const { session } = input;
-    const { request } = await this.#deps.request({ session, user: input.by, model: picked.model, metadata: picked.metadata, ask: compactionPrompt(target) });
-    // no fn declared: the summary needs none, and a fn schema a provider refuses can't fail it; the reply's cap is explicit
-    const sent: Request = { ...withoutFns(request), maxTokens: maxOutput };
     const receipts = new CallReceipts();
     const scope = input.run === undefined || input.turn === undefined ? undefined : new LlmCallScope({
       run: input.run.id, turn: input.run.turn, session: input.run.session, fn: input.run.fn, actor: input.run.actor, iteration: 0, priority: input.run.priority, limits: input.turn.limits,
@@ -486,11 +662,13 @@ export class HubCompactor {
     let text = '';
     let finish: string | undefined;
     let usage: Usage | undefined;
-    for await (const chunk of this.#deps.llm.streamer(sent, ctx, picked.metadata, input.signal ?? new AbortController().signal)) {
+    for await (const chunk of this.#deps.llm.streamer(candidate.sent, ctx, candidate.metadata, input.signal ?? new AbortController().signal)) {
       if (chunk.content !== undefined) text += chunk.content;
       if (chunk.finishReason !== undefined) finish = chunk.finishReason;
       if (chunk.usage !== undefined) usage = chunk.usage;
     }
+    // with fns declared, a model may still try to call one: a reply with no words is a refusal, so the next way is tried
+    if (candidate.option === 'cached' && cleanSummary(text) === '') throw new Error('the model wrote no summary');
     const last = receipts.last;
     const cached = usage?.text?.cached;
     return {

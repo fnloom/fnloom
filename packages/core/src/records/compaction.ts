@@ -5,8 +5,12 @@
  * the chat still shows every message, and the compaction can be undone.
  *
  * Settings resolve chat › person › admin › hub default: the share of the window that triggers it (`threshold`), the
- * summary's size, and how old a chat's last model call must be for its prompt cache to count as cold (`oldChatMinutes`,
- * when a set Compaction role's model is used instead of the chat's).
+ * summary's size, how long a chat's prompt cache counts as warm after its last model call (`oldChatMinutes`), and
+ * whether the Compaction role's model always writes the summary (`alwaysCompactionModel`).
+ *
+ * Which model writes it, and how, is picked by estimated cost (`CompactionOption`): the chat's own model sent the chat's
+ * own request with its fns declared but not callable, so its prompt cache is read (`cached`, only while that cache is
+ * likely warm); the chat's own model with no fns (`plain`); or the Compaction role's model with no fns (`role`).
  */
 import { z } from 'zod';
 import type { LlmMessage } from '../llm.ts';
@@ -18,11 +22,12 @@ export const CompactionTrigger = z.enum(COMPACTION_TRIGGERS);
 export type CompactionTrigger = z.infer<typeof CompactionTrigger>;
 
 /**
- * Why a compaction used the model it did: the chat's own (its prompt is cached, so most of the call is a cache read),
- * the Compaction role's because the chat's cache is likely cold (`old-chat`), or the role's because the chat's model
- * can't be told (`role`).
+ * Why a compaction used the model it did: the cheapest by estimate (`cheapest`), the Compaction role's because a
+ * setting says always (`always`), the chat's own when nothing could be priced and its cache is warm or no role is set
+ * (`chat-model`), the role's when the chat's cache is likely cold and nothing could be priced (`old-chat`), or the
+ * role's because the chat's model can't be told (`role`).
  */
-export const CompactionModelWhy = z.enum(['chat-model', 'old-chat', 'role']);
+export const CompactionModelWhy = z.enum(['cheapest', 'always', 'chat-model', 'old-chat', 'role']);
 export type CompactionModelWhy = z.infer<typeof CompactionModelWhy>;
 
 /** The fewest and most tokens a summary may be asked to be. */
@@ -39,12 +44,14 @@ export type CompactionSize = z.infer<typeof CompactionSize>;
 /**
  * Compaction settings at one level (a chat, a person, the hub): each field left out goes to the next level.
  * `threshold`: the percent of the model's window the last prompt must reach (also checked between a turn's steps).
- * `oldChatMinutes`: how long after a chat's last model call its prompt cache counts as cold.
+ * `oldChatMinutes`: how long after a chat's last model call its prompt cache counts as warm (0: never).
+ * `alwaysCompactionModel`: the Compaction role's model writes every summary, whatever the estimates say.
  */
 export const CompactionSettings = z.object({
   threshold: z.number().int().min(10).max(100).optional(),
   size: CompactionSize.optional(),
   oldChatMinutes: z.number().int().min(0).max(10_080).optional(),
+  alwaysCompactionModel: z.boolean().optional(),
 });
 export type CompactionSettings = z.infer<typeof CompactionSettings>;
 
@@ -57,10 +64,11 @@ export const ResolvedCompaction = z.object({
   threshold: z.number().int().min(10).max(100),
   size: CompactionSize,
   oldChatMinutes: z.number().int().min(0),
+  alwaysCompactionModel: z.boolean(),
   /** The least and most a `share` size is held to, in tokens. */
   minTokens: z.number().int().min(1),
   maxTokens: z.number().int().min(1),
-  from: z.object({ threshold: CompactionSettingFrom, size: CompactionSettingFrom, oldChatMinutes: CompactionSettingFrom }),
+  from: z.object({ threshold: CompactionSettingFrom, size: CompactionSettingFrom, oldChatMinutes: CompactionSettingFrom, alwaysCompactionModel: CompactionSettingFrom }),
 });
 export type ResolvedCompaction = z.infer<typeof ResolvedCompaction>;
 
@@ -111,6 +119,28 @@ export function workingTranscript(session: { readonly transcript: readonly LlmMe
   return [{ role: 'user', content: compacted.text }, ...session.transcript.slice(compacted.upTo)];
 }
 
+/**
+ * How a compaction's summary was asked for: the chat's own model with the chat's own request, its fns declared but not
+ * callable, so the provider's prompt cache reads the prefix (`cached`); the chat's own model with no fns, each call
+ * written out as text (`plain`); or the Compaction role's model with no fns (`role`).
+ */
+export const CompactionOption = z.enum(['cached', 'plain', 'role']);
+export type CompactionOption = z.infer<typeof CompactionOption>;
+
+/**
+ * One way a compaction could be written, with its estimated cost: `input` prompt tokens (of them `cached` read from the
+ * prompt cache) and `output` tokens (the summary's size) at the model's prices; no cost when its prices are unknown.
+ */
+export const CompactionEstimate = z.object({
+  option: CompactionOption,
+  model: z.string(),
+  input: z.number().int().min(0),
+  cached: z.number().int().min(0),
+  output: z.number().int().min(0),
+  cost: Usd.optional(),
+});
+export type CompactionEstimate = z.infer<typeof CompactionEstimate>;
+
 /** A compaction's state: being written, written (in force unless undone), or failed (the chat fell back). */
 export const CompactionStatus = z.enum(['running', 'done', 'failed']);
 export type CompactionStatus = z.infer<typeof CompactionStatus>;
@@ -141,8 +171,11 @@ export const Compaction = z.object({
   model: z.string(),
   provider: z.string().optional(),
   why: CompactionModelWhy,
-  /** Why, in words ("The chat's last call was 3 hours ago, so its cache is likely cold."). */
+  /** Why, in words ("Compacted with gpt-x: cheapest (est. $0.012 vs $0.041)"). */
   whyText: z.string(),
+  /** How it was asked for, and the ways it could have been with their estimated costs (absent on older records). */
+  option: CompactionOption.optional(),
+  estimates: z.array(CompactionEstimate).optional(),
   /** The prompt's size before (the last call's, as the provider reported it) and after, as estimated. */
   tokensBefore: z.number().int().min(0),
   tokensAfter: z.number().int().min(0).optional(),

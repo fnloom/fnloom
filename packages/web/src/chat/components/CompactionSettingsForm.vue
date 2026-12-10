@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Compaction settings at one level (a chat, a person, the hub): the threshold, the summary's size (a share of the
- * window or a number of tokens) and the old-chat minutes. A blank field goes to the next level; under each, what it
+ * window or a number of tokens), how long the prompt cache lasts, and "Always use compaction model for compaction". A blank field goes to the next level; under each, what it
  * resolves to now and where that comes from. Save sends the fields; the clear button sends `null` (all to the next level).
  */
 import type { CompactionSettings, ResolvedCompaction } from '@fnloom/core';
@@ -26,9 +26,11 @@ const checked = computed(() => settingsOf(draft.value));
 const words = computed(() => (props.resolved === undefined ? undefined : resolvedWords(props.resolved)));
 const changed = computed(() => JSON.stringify(settingsDraft(props.value)) !== JSON.stringify(draft.value));
 const hasOwn = computed(() => props.value !== undefined && Object.keys(props.value).length > 0);
-const oldHint = computed(() => `${words.value === undefined ? '' : `${words.value.oldChat}. `}A chat idle this long has a cold cache, so the Compaction role’s model writes its summary when one is set.`);
+const oldHint = computed(() => `${words.value === undefined ? '' : `${words.value.oldChat}. `}Within this long of a chat’s last answer, compacting can reuse its model’s prompt cache. Each compaction goes the cheapest way by estimate.`);
+const alwaysHint = computed(() => `${words.value === undefined ? '' : `${words.value.always}. `}On: the Compaction role’s model writes every summary, whatever the estimates say.`);
 
 const KINDS: readonly SegmentOption<SettingsDraft['sizeKind']>[] = [{ value: 'share', label: '% of window' }, { value: 'tokens', label: 'Tokens' }];
+const ALWAYS: readonly SegmentOption<SettingsDraft['always']>[] = [{ value: '', label: 'Default' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }];
 
 function set<K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]): void {
   draft.value = { ...draft.value, [key]: value };
@@ -57,9 +59,16 @@ function save(): void {
       />
     </div>
     <UiInput
-      :model-value="draft.oldChatMinutes" type="number" label="Old chat after (minutes)" placeholder="Default" :data-testid="`${testid}-old`" :hint="oldHint"
+      :model-value="draft.oldChatMinutes" type="number" label="Prompt cache lasts (minutes)" placeholder="Default" :data-testid="`${testid}-old`" :hint="oldHint"
       @update:model-value="set('oldChatMinutes', $event)"
     />
+    <div class="size">
+      <div class="size-head">
+        <span class="size-label" aria-hidden="true">Always use compaction model for compaction</span>
+        <UiSegmented :model-value="draft.always" :options="ALWAYS" label="Always use compaction model for compaction" :data-testid="`${testid}-always`" @update:model-value="set('always', $event)" />
+      </div>
+      <p class="hint">{{ alwaysHint }}</p>
+    </div>
     <UiBanner v-if="!checked.ok" tone="warn">{{ checked.problem }}</UiBanner>
     <UiBanner v-else-if="problem !== ''" tone="danger">{{ problem }}</UiBanner>
     <div class="actions">
@@ -74,6 +83,7 @@ function save(): void {
 .size { display: grid; gap: var(--space-1); min-width: 0; }
 .size-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .size-label { font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.hint { margin: 0; font-size: var(--text-sm); line-height: var(--leading-tight); color: var(--text-faint); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 
 </style>

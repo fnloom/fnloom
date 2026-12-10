@@ -15,6 +15,12 @@ describe('a compaction line', () => {
     });
   });
 
+  it('lists each way\'s estimate when the hub kept them', () => {
+    const facts = compactionFacts(compaction({ estimates: [{ option: 'cached', model: 'gpt-x', input: 90_000, cached: 89_000, output: 2_000, cost: 0.0123 }, { option: 'role', model: 'mini', input: 90_000, cached: 0, output: 2_000 }] }));
+    expect(facts.map((f) => f.label)).toEqual(['When', 'Prompt', 'Summary', 'Model', 'Why', 'Estimates', 'Cost']);
+    expect(facts[5]?.value).toBe('own model, cache warm (gpt-x): $0.0123 · compaction model (mini): no price');
+  });
+
   it('lists the dialog’s facts: when, the sizes against the window, the summary’s size and cap, the model, why and the cost', () => {
     const facts = compactionFacts(compaction({ trigger: 'model-switch', cached: 120_000 }));
     expect(facts.map((f) => f.label)).toEqual(['When', 'Prompt', 'Summary', 'Model', 'Why', 'Cost']);
@@ -65,20 +71,22 @@ describe('where lines sit in the thread', () => {
 
 describe('compaction settings in words and forms', () => {
   it('says what each setting resolves to and where it came from', () => {
-    const view = compactionsView({ settings: { threshold: 70, size: { tokens: 6_000 }, oldChatMinutes: 30, minTokens: 2_000, maxTokens: 16_000, from: { threshold: 'chat', size: 'person', oldChatMinutes: 'admin' } } });
-    expect(resolvedWords(view.settings)).toEqual({ threshold: '70% of the window, from this chat', size: '6.0k tokens, from your settings', oldChat: '30 minutes, from the hub’s settings' });
+    const view = compactionsView({ settings: { threshold: 70, size: { tokens: 6_000 }, oldChatMinutes: 30, alwaysCompactionModel: true, minTokens: 2_000, maxTokens: 16_000, from: { threshold: 'chat', size: 'person', oldChatMinutes: 'admin', alwaysCompactionModel: 'admin' } } });
+    expect(resolvedWords(view.settings)).toEqual({ threshold: '70% of the window, from this chat', size: '6.0k tokens, from your settings', oldChat: '30 minutes, from the hub’s settings', always: 'On, from the hub’s settings' });
     expect(resolvedWords(compactionsView().settings).size).toBe('10% of the window, between 2.0k and 16k tokens, from the hub’s default');
     expect(sizeText(62_000, 128_000)).toBe('62k of 128k tokens');
   });
 
   it('reads a form back: blank fields go to the next level, a share is a percent, and wrong numbers say why', () => {
-    expect(settingsDraft({ threshold: 75, size: { share: 0.08 } })).toEqual({ threshold: '75', sizeKind: 'share', size: '8', oldChatMinutes: '' });
-    expect(settingsOf({ threshold: '75', sizeKind: 'share', size: '8', oldChatMinutes: '' })).toEqual({ ok: true, value: { threshold: 75, size: { share: 0.08 } } });
-    expect(settingsOf({ threshold: '', sizeKind: 'tokens', size: '4000', oldChatMinutes: '0' })).toEqual({ ok: true, value: { size: { tokens: 4_000 }, oldChatMinutes: 0 } });
-    expect(settingsOf({ threshold: '', sizeKind: 'share', size: '', oldChatMinutes: '' })).toEqual({ ok: true, value: {} });
+    expect(settingsDraft({ threshold: 75, size: { share: 0.08 } })).toEqual({ threshold: '75', sizeKind: 'share', size: '8', oldChatMinutes: '', always: '' });
+    expect(settingsDraft({ alwaysCompactionModel: false }).always).toBe('off');
+    expect(settingsOf({ threshold: '75', sizeKind: 'share', size: '8', oldChatMinutes: '', always: '' })).toEqual({ ok: true, value: { threshold: 75, size: { share: 0.08 } } });
+    expect(settingsOf({ threshold: '', sizeKind: 'tokens', size: '4000', oldChatMinutes: '0', always: 'on' })).toEqual({ ok: true, value: { size: { tokens: 4_000 }, oldChatMinutes: 0, alwaysCompactionModel: true } });
+    expect(settingsOf({ threshold: '', sizeKind: 'share', size: '', oldChatMinutes: '', always: 'off' })).toEqual({ ok: true, value: { alwaysCompactionModel: false } });
+    expect(settingsOf({ threshold: '', sizeKind: 'share', size: '', oldChatMinutes: '', always: '' })).toEqual({ ok: true, value: {} });
     const range: unknown = expect.stringContaining('10 to 100');
-    expect(settingsOf({ threshold: '5', sizeKind: 'share', size: '', oldChatMinutes: '' })).toMatchObject({ ok: false, problem: range });
-    expect(settingsOf({ threshold: '', sizeKind: 'tokens', size: '10', oldChatMinutes: '' })).toMatchObject({ ok: false });
+    expect(settingsOf({ threshold: '5', sizeKind: 'share', size: '', oldChatMinutes: '', always: '' })).toMatchObject({ ok: false, problem: range });
+    expect(settingsOf({ threshold: '', sizeKind: 'tokens', size: '10', oldChatMinutes: '', always: '' })).toMatchObject({ ok: false });
   });
 
   it('says what a model switch will do', () => {

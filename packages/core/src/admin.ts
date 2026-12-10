@@ -46,7 +46,8 @@ export const ModelInfo = z.object({
   provider: ModelProvider,
   name: z.string(),
   contextWindow: z.number().int().min(0).optional(),
-  pricing: z.object({ input: Usd, output: Usd }).optional(),
+  /** Per million tokens; `cached`: the price of prompt tokens read from its prompt cache, when it has one. */
+  pricing: z.object({ input: Usd, output: Usd, cached: Usd.optional() }).optional(),
   /** What it can do: `chat`, `tools`, `vision`, `reasoning`, `embedding`, … */
   capabilities: z.array(z.string()),
   /** A decision model's most questions per call (aeye's `ModelInfo.maxQuestions`): callers split their questions by it. */
