@@ -414,7 +414,11 @@ export class MockChat {
     const share = (r: Run): Partial<TreeNode['run']> => (r.totalCost > 0 ? {} : { toolCost: { cost: 0.0045, inputTokens: 4_900, cachedTokens: 0, outputTokens: 18, calls: 2, resultTokens: 2_450, method: 'scaled' } });
     const node = (r: Run): TreeNode => ({ run: { id: r.id, fn: r.fn, status: r.status, cost: r.cost, totalCost: r.totalCost, ...share(r), ...(r.startedAt === undefined ? {} : { startedAt: r.startedAt }), ...(r.endedAt === undefined ? {} : { endedAt: r.endedAt }) }, llmCalls: [], children: [] });
     const agent: TreeNode = {
-      run: { id: root?.parent ?? RunId.parse('run_agent'), fn: 'hub/chat', status: runs.every((r) => r.status === 'done') ? 'done' : 'running', cost: 0.003, totalCost: 0.003 + runs.reduce((n, r) => n + r.totalCost, 0) },
+      // the agent's own cost is what its model calls cost, every try of them; with its callees', its total
+      run: {
+        id: root?.parent ?? RunId.parse('run_agent'), fn: 'hub/chat', status: runs.every((r) => r.status === 'done') ? 'done' : 'running',
+        cost: calls.reduce((n, c) => n + c.cost, 0), totalCost: calls.reduce((n, c) => n + c.cost, 0) + runs.reduce((n, r) => n + r.totalCost, 0),
+      },
       llmCalls: calls, children: runs.map(node),
     };
     return agent;
