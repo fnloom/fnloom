@@ -667,6 +667,19 @@ export class ThreadStore {
   }
 
   /**
+   * An approval heard on the person's own channel (it was answered elsewhere: the inbox, another tab, a run's details):
+   * a decided one leaves the queue and its run is read again, so the chat card and pills show where the run is now,
+   * never a stale "Needs approval" (Phase 1 item 3). Approvals of runs this chat doesn't hold are left alone.
+   */
+  heardApproval(approval: Approval): void {
+    const queued = this.approvals.value.some((a) => a.id === approval.id);
+    if (!queued && !this.runs.value.has(approval.run)) { return; }
+    if (approval.status === 'pending') { return; }
+    if (queued) { this.approvals.value = this.approvals.value.filter((a) => a.id !== approval.id); }
+    void this.#fetchRuns([approval.run], true);
+  }
+
+  /**
    * The person's questions to show: a yes-or-no question from a run they approved is answered yes instead (approving
    * a run is saying yes to running it, so no second "Run" button follows).
    */

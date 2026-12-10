@@ -1146,3 +1146,34 @@ describe('ChatStore', () => {
   });
 });
 
+
+describe('one status everywhere (Phase 1 item 3)', () => {
+  it('an approval answered in the inbox clears the chat\'s card and reads its run again, and the inbox drops it when answered in a chat', async () => {
+    const api = fakeChatApi();
+    const waiting = approval({ run: 'run_ap' });
+    api.waiting = fakeCaller<'waiting'>(() => Promise.resolve({ approvals: [waiting], handlers: [] }));
+    let status: 'awaiting-approval' | 'running' = 'awaiting-approval';
+    api.run = fakeCaller<'run'>(({ run: id }) => Promise.resolve(run({ id, status })));
+    api.approvals = fakeCaller<'approvals'>(() => Promise.resolve([waiting]));
+    const fake = fakeChat({ api });
+    fake.chat.start();
+    const chat = fake.chat.thread(SessionId.parse('ses_1'));
+    await chat.open();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    await fake.chat.approvals.load([RunId.parse('run_ap')]);
+    expect(chat.approvals.value.map((a) => a.id)).toEqual([waiting.id]);
+    expect(chat.runs.value.get(RunId.parse('run_ap'))?.status).toBe('awaiting-approval');
+    expect(fake.chat.approvals.byRun.value.has(RunId.parse('run_ap'))).toBe(true);
+
+    // answered somewhere else: the hub tells the person on their own channel
+    status = 'running';
+    fake.pushUser({ type: 'approval', approval: { ...waiting, status: 'approved', decisions: [{ by: ActorId.parse(ME_ID), approve: true, remember: 'once', at: T0 }] } });
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(chat.approvals.value).toEqual([]);
+    expect(chat.runs.value.get(RunId.parse('run_ap'))?.status).toBe('running');
+    expect(fake.chat.approvals.byRun.value.has(RunId.parse('run_ap'))).toBe(false);
+    fake.chat.stop();
+  });
+});
+
+const ME_ID = 'act_me';

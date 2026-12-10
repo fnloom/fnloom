@@ -40,6 +40,23 @@ export class ApprovalDesk {
     }
   }
 
+  /**
+   * An approval heard on the person's channel: a decided (or expired) one leaves, so an answer given in the chat or a
+   * run's details clears the inbox's card too; a new pending one of a run the inbox points at is shown.
+   */
+  heard(approval: Approval): void {
+    const shown = this.byRun.value.get(approval.run);
+    if (approval.status !== 'pending') {
+      if (shown?.id !== approval.id) { return; }
+      const next = new Map(this.byRun.value);
+      next.delete(approval.run);
+      this.byRun.value = next;
+      return;
+    }
+    if (!this.#asked.has(approval.run)) { return; }
+    this.byRun.value = new Map([...this.byRun.value, [approval.run, { ...shown, ...approval }]]);
+  }
+
   /** Approve (with the filled form of one that asks, `answer`) or decline once; false (with `problem` set) when the hub refused. */
   async decide(approval: Approval, approve: boolean, reason: string, answer?: Json): Promise<boolean> {
     const before = this.byRun.value;
