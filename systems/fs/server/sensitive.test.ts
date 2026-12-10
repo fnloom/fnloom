@@ -138,8 +138,8 @@ describe('rulesOf', () => {
 describe('commandPaths', () => {
   it.each([
     ['cat .env', [{ word: '.env', access: 'read' }]],
-    ['echo "KEY=1" > .env.local', [{ word: 'KEY=1', access: 'read' }, { word: '.env.local', access: 'write' }]],
-    ['rm -f secrets/a.pem && git status', [{ word: 'secrets/a.pem', access: 'write' }, { word: 'status', access: 'read' }]],
+    ['echo "KEY=1" > .env.local', [{ word: '.env.local', access: 'write' }]],
+    ['rm -f secrets/a.pem && git status', [{ word: 'secrets/a.pem', access: 'write' }]],
     ['FOO=1 node "my file.js" 2>&1 | tee out.log', [{ word: 'my file.js', access: 'read' }, { word: 'out.log', access: 'write' }]],
     ['ls *.pem $HOME https://x.y/z', [{ word: '*.pem', access: 'read', glob: true }, { word: '$HOME', access: 'read', unknown: true }]],
     ['cd sub && cat .env; cd ../b && rm x', [{ word: '.env', access: 'read', folder: 'sub' }, { word: 'x', access: 'write', folder: 'sub/../b' }]],
@@ -147,5 +147,24 @@ describe('commandPaths', () => {
     ['cd - && cat .env', [{ word: '.env', access: 'read', lost: true }]],
   ])('finds the paths in %s', (command, expected) => {
     expect(commandPaths(command)).toEqual(expected);
+  });
+});
+
+describe('commandPaths: words that are not paths', () => {
+  it.each([
+    ['git add client/src/main.js && git status', [{ word: 'client/src/main.js', access: 'read', bare: undefined }]],
+    ['echo "=== procs ===" && echo NOT IGNORED', []],
+    ['printf "%s\n" hello', []],
+    ['npm test', []],
+    ['npm run build', []],
+    ['git check-ignore -v docs/plan.md', [{ word: 'docs/plan.md', access: 'read' }]],
+  ])('finds only the real paths in %s', (command, expected) => {
+    const found = commandPaths(command).map(({ bare: _bare, ...rest }) => rest);
+    expect(found).toEqual(expected.map(({ bare: _bare, ...rest }) => rest));
+  });
+
+  it('marks a plain word as bare, so it counts only when a file of that name exists', () => {
+    expect(commandPaths('cat README')).toEqual([{ word: 'README', access: 'read', bare: true }]);
+    expect(commandPaths('node cli.ts')).toEqual([{ word: 'cli.ts', access: 'read' }]);
   });
 });

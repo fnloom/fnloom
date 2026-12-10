@@ -355,12 +355,21 @@ export interface CommandPath {
   readonly access: 'read' | 'write';
   readonly glob?: true;
   readonly unknown?: true;
+  /** A plain word (no `/`, `.`, glob or variable): a path only when a file of that name exists, as `status` is not. */
+  readonly bare?: true;
   readonly folder?: string;
   readonly lost?: true;
 }
 
 /** Commands whose path arguments are written (or removed), not only read. */
 const WRITING = new Set(['rm', 'mv', 'cp', 'touch', 'tee', 'truncate', 'chmod', 'chown', 'ln', 'dd', 'install', 'shred']);
+
+/** Commands whose arguments are text, not paths (unless the shell fills one in: `echo $KEY` prints a secret). */
+const TEXT_ONLY = new Set(['echo', 'printf']);
+
+/** Tools whose first plain word is a subcommand (`git add`, `npm test`); after `run`/`exec` the next word is a script name. */
+const SUBCOMMANDS = new Set(['git', 'npm', 'npx', 'pnpm', 'yarn', 'cargo', 'docker', 'gh', 'go', 'dotnet', 'pip', 'systemctl']);
+const RUNNERS = new Set(['run', 'run-script', 'exec', 'x', 'dlx']);
 
 /** Commands that move the shell to another folder for the rest of the line. */
 const MOVING = new Set(['cd', 'pushd']);
@@ -414,15 +423,22 @@ export function commandPaths(command: string): CommandPath[] {
   let moved = false;
   let folder: string | undefined;
   let lost = false;
+  // plain words of the current command already taken as its subcommand, and the word before
+  let sub = 0;
+  let lastWord = '';
   const place = (): Pick<CommandPath, 'folder' | 'lost'> => (lost ? { lost: true } : folder === undefined ? {} : { folder });
   const push = (word: string, access: 'read' | 'write') => {
-    if (plausiblePath(word)) { out.push({ word, access, ...(isGlob(word) ? { glob: true } : {}), ...(unknownWord(word) ? { unknown: true } : {}), ...place() }); }
+    if (plausiblePath(word)) {
+      const bare = access === 'read' && !/[\\/.*?[{$`~]/.test(word);
+      out.push({ word, access, ...(isGlob(word) ? { glob: true } : {}), ...(unknownWord(word) ? { unknown: true } : {}), ...(bare ? { bare: true } : {}), ...place() });
+    }
   };
   const endProgram = () => {
     // `cd` alone goes home, which is no folder of ours
     if (program !== undefined && MOVING.has(program) && !moved) { lost = true; }
     program = undefined;
     moved = false;
+    sub = 0;
   };
   for (const token of tokenize(command)) {
     if (token.type === 'op') {
@@ -443,6 +459,12 @@ export function commandPaths(command: string): CommandPath[] {
       folder = isAbsolute(word) || folder === undefined ? word : `${folder}/${word}`;
       continue;
     }
+    if (TEXT_ONLY.has(program) && !unknownWord(word)) { continue; }
+    if (SUBCOMMANDS.has(program) && !word.startsWith('-')) {
+      const taken = sub === 0 || (sub === 1 && RUNNERS.has(lastWord));
+      if (taken) { sub += 1; lastWord = word; continue; }
+    }
+    lastWord = word;
     push(word, WRITING.has(program) ? 'write' : 'read');
   }
   endProgram();
@@ -524,6 +546,8 @@ export async function commandFlags(check: CommandCheck, command: string): Promis
   for (const path of commandPaths(command)) {
     const where = path.lost === true || path.unknown === true ? undefined : await placed(check, path);
     const existing = await Promise.all((where ?? []).map(async (at) => ({ at, there: await check.isFile(at.path) })));
+    // a plain word (`add`, `test`) is a path only when a file of that name is there
+    if (path.bare === true && !existing.some(({ there }) => there)) { continue; }
     const judged: Judged[] = existing.filter(({ there }) => there || (path.access === 'write' && path.glob !== true)).map(({ at }) => ({
       at, access: path.access, certain: false, shown: path.glob === true ? (at.relative === '' ? at.root.name : at.relative) : path.word,
     }));
@@ -537,7 +561,7 @@ export async function commandFlags(check: CommandCheck, command: string): Promis
 
 /** The flag of a command line's path fs can't place in the roots: nothing about it can be checked, so it asks. */
 function unknownPathFlag(path: CommandPath): SensitivityFlag {
-  return { path: path.word, kind: 'unknown-path', rule: 'unknown-path', access: path.access, action: 'ask', why: 'fs can\'t tell where this path leads (a variable, ~, or a place outside its folders).', certain: false };
+  return { path: path.word, kind: 'unknown-path', rule: 'unknown-path', access: path.access, action: 'ask', why: 'fs can\'t tell where this path leads (a variable, ~, or a folder a cd moved to that it can\'t follow).', certain: false };
 }
 
 /**
