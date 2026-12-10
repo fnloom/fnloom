@@ -245,6 +245,8 @@ export class StoreNotifications implements NotificationService {
     const run = await this.#deps.store.table('runs').get(nudge.run);
     const session = run?.session === undefined ? undefined : await this.#deps.store.table('sessions').get(run.session);
     const where = session === undefined ? '' : session.subagent === undefined ? ` in “${session.title}”` : ` for the subagent “${session.title}”`;
+    // a subagent's call offers its chat, where all of that subagent's waiting calls are approved at once
+    const chat = session?.subagent?.chat;
     for (const user of nudge.users) {
       const count = [...this.#nudges.values()].filter((other) => other.users.includes(user)).length;
       await this.notify({
@@ -252,6 +254,7 @@ export class StoreNotifications implements NotificationService {
         title: count === 1 ? '1 call is waiting on you' : `${String(count)} calls are waiting on you`,
         body: `${nudge.fn}${where} has waited ${String(minutes)}m for you.`,
         link: { run: nudge.run },
+        ...(chat === undefined ? {} : { also: { label: 'Approve all of them', link: { session: chat } } }),
       });
     }
   }

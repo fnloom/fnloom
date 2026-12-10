@@ -118,6 +118,30 @@ describe('notifications from hub events', () => {
     stop();
   });
 
+  it('offers a subagent\'s chat from the reminder, where its calls are approved together (review 4)', async () => {
+    const w = await chatWorld();
+    const stop = w.chat.start();
+    const sub = IDS.session.parse('ses_sub');
+    await w.store.table('sessions').insert({
+      ...w.session, id: sub, title: 'Research the parser', subagentOf: IDS.run.parse('run_hs'),
+      subagent: { run: IDS.run.parse('run_hs'), turn: IDS.turn.parse('trn_p'), chat: w.session.id, state: w.session.id, level: 1, depthLeft: 0, maxSteps: 64, limits: { maxSpend: 1, timeout: 600_000, maxSteps: 64, depth: 0 } },
+    });
+    await w.store.table('runs').insert(makeRun({ id: IDS.run.parse('run_1'), fn: 'fs/write', turn: IDS.turn.parse('trn_s'), actor: w.admin.id, session: sub, status: 'awaiting-approval' }));
+    const timers = vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      w.bus.publish('approval', { session: w.session.id, approval: approval(), approvers: [w.admin.id], turnUser: w.admin.id });
+      await timers.advanceTimersByTimeAsync(10);
+      w.advance(120_000);
+      await timers.advanceTimersByTimeAsync(120_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    const nudge = (await w.chat.notifications.list(w.admin.id, {})).items.find((n) => n.key === 'waiting-nudge');
+    expect(nudge).toMatchObject({ body: 'fs/write for the subagent “Research the parser” has waited 2m for you.', also: { label: 'Approve all of them', link: { session: w.session.id } } });
+    stop();
+  });
+
   it('ask a person for input a run needs from them', async () => {
     const w = await chatWorld();
     const stop = w.chat.start();
