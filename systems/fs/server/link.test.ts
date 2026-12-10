@@ -111,6 +111,24 @@ describe('fs over the link', () => {
     expect(await hub.run('fs/save_resource', { uri: 'not a uri', path: 'b.pdf' })).toMatchObject({ status: 'invalid-input' });
   });
 
+  it('sends a file to the person as a download, giving the model only its name, type and size', async () => {
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x00, 0xff]);
+    await mkdir(`${root}/dist`, { recursive: true });
+    await writeFile(`${root}/dist/report.pdf`, pdf);
+    const run = hub.runInfo('fs/send_file');
+    const sent = await hub.run('fs/send_file', { path: 'dist/report.pdf', name: 'Q4 report.pdf' }, { run });
+    expect(done(sent)).toEqual({ name: 'Q4 report.pdf', mime: 'application/pdf', size: pdf.byteLength });
+    // nothing of the file's contents in what the model reads
+    expect(JSON.stringify(done(sent))).not.toContain('PDF-1.7');
+    const attached = hub.attachments.at(-1);
+    expect(attached).toMatchObject({ run: run.id, item: { link: { title: 'Q4 report.pdf', file: { mime: 'application/pdf', size: pdf.byteLength } } } });
+    const item = attached?.item;
+    const ref = item !== undefined && 'link' in item && 'file' in item.link ? item.link.file : undefined;
+    // the bytes are in the hub, for the person's download
+    expect(hub.content.get(ref?.hash ?? '')).toEqual(pdf);
+    expect((await hub.run('fs/send_file', { path: '../outside.txt' })).status).not.toBe('done');
+  });
+
   it('lists its store\'s drivers in system.json', async () => {
     const manifest = SystemPackageManifest.parse(JSON.parse(await readFile(new URL('../system.json', import.meta.url), 'utf8')));
     expect(packageProblems(fs, manifest)).toEqual([]);

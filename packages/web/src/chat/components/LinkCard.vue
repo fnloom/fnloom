@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * A link a fn added to an answer, as a card: a resource (opens the viewer), a web page, a stored file, or a run. A web
+ * A link a fn added to an answer, as a card: a resource (opens the viewer), a web page, a file a fn sent the person (a
+ * download, `Download · type · size`), or a run. A web
  * address that isn't safe to open (`safeHref`) shows as plain text, not a link.
  */
 import type { Link } from '@fnloom/core';
@@ -19,7 +20,7 @@ const look = computed<{ icon: IconName; title: string; where: string }>(() => {
   const link = props.link;
   if ('resource' in link) { return { icon: 'copy', title: link.title ?? link.resource.split('/').at(-1) ?? link.resource, where: link.resource }; }
   if ('url' in link) { return { icon: 'external', title: link.title, where: href.value === undefined ? link.url : new URL(href.value, window.location.href).host }; }
-  if ('file' in link) { return { icon: 'copy', title: link.title, where: `${link.file.mime} · ${formatBytes(link.file.size)}` }; }
+  if ('file' in link) { return { icon: link.uri === undefined ? 'copy' : 'download', title: link.title, where: `${link.uri === undefined ? '' : 'Download · '}${link.file.mime} · ${formatBytes(link.file.size)}` }; }
   return { icon: 'fn', title: link.title, where: 'Run details' };
 });
 </script>

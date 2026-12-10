@@ -3,6 +3,7 @@
  * declares, wired to the server's parts. `createFsImpl` takes every seam (shell, git, snapshots, documents, the
  * file manager, the restarter, the watcher, hosting and the clock), so tests run it against a temp folder with fakes.
  */
+import { basename } from 'node:path';
 import { ResourceUri, flagsVerdict, type PairingGrant, type PairingGrantRequest, type PreviewAnswer, type SensitivityFlag } from '@fnloom/core';
 import type { ClaimsCtx, FnCtx, FnTypes, HookContribution, Log, Outcome, PreviewCtx, SystemImpl, ToolClaims } from '@fnloom/sdk';
 import type { StoreSource } from '@fnloom/sdk/server';
@@ -274,6 +275,19 @@ export function createFsImpl(deps: FsDeps): FsServer {
           return ctx.done({ created: change.created, size: bytes.byteLength }, { undo: { path: at.path, previous: change.previous } });
         }),
         undo: (payload, ctx) => files.restore(payload, guard(ctx.config)),
+      },
+      send_file: {
+        flags: (args, ctx) => fileFlags(ctx, args.path, 'read'),
+        run: (args, ctx) => attempt(ctx, async () => {
+          const at = guard(ctx.config).resolve(args.path, { write: false });
+          const refusal = await refused(ctx.config, [{ at, access: 'read', certain: true }], ctx.signal);
+          if (refusal !== undefined) { return ctx.invalid(refusal); }
+          // the bytes go to the hub and on to the person as a download; the model gets only these details
+          const ref = await ctx.files.share(at.path);
+          const name = args.name ?? basename(at.path);
+          ctx.link({ file: ref, title: name });
+          return ctx.done({ name, mime: ref.mime, size: ref.size });
+        }),
       },
       edit: {
         flags: (args, ctx) => fileFlags(ctx, args.path, 'write', args.replace),

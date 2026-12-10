@@ -195,6 +195,15 @@ describe('state, settings and attachments for a system\'s own runs', () => {
       { type: 'attachment', attachment: 'fs/diff', data: { path: 'a' }, title: 'a' },
     ]);
   });
+
+  it('sends a file to the person only once its bytes are in the hub', async () => {
+    const { services: s, attached, content } = await services();
+    const missing = { hash: 'b'.repeat(64), size: 3, mime: 'text/plain' };
+    await expect(s.attach(FS, { run: RUN, item: { link: { file: missing, title: 'gone.txt' } } })).rejects.toMatchObject({ status: 404 });
+    const shared = await content.put(new TextEncoder().encode('hi!'), 'text/plain');
+    await s.attach(FS, { run: RUN, item: { link: { file: shared, title: 'hi.txt' } } });
+    expect(attached.map((a) => a.part)).toEqual([{ type: 'link', link: { file: shared, title: 'hi.txt' } }]);
+  });
 });
 
 describe('the link handlers', () => {

@@ -68,7 +68,7 @@ import { sendDraft } from '../state/send.ts';
 import { keptCount, type BudgetAsk } from '../state/thread.ts';
 import { turnVerbs, type ControlVerb, type TurnVerb } from '../logic/controls.ts';
 import type { ChatPanel } from '../url.ts';
-import { IMAGE_CHAT, type ImageChat } from '../../ui/image/actions.ts';
+import { downloadPicture, IMAGE_CHAT, type ImageChat } from '../../ui/image/actions.ts';
 import { IMAGE_CONTROLLER } from '../../images/app.ts';
 import { SCREENSHOT_FN } from '../../images/controller.ts';
 import { stagePicture } from '../../images/attach.ts';
@@ -433,7 +433,12 @@ function openLink(link: Link): void {
     if (href !== undefined) { window.open(href, '_blank', 'noopener,noreferrer'); }
     return;
   }
-  toasts.push({ title: link.title, body: "Files can't be opened from the chat yet." });
+  // a file a fn sent the person: kept as a resource of theirs, downloaded under its name
+  if (link.uri !== undefined) {
+    resources.pictureUrl(link.uri).then((url) => { downloadPicture(url, link.title); }, () => { toasts.error(`Couldn't download ${link.title}`); });
+    return;
+  }
+  toasts.push({ title: link.title, body: "This file can't be downloaded from the chat." });
 }
 
 /** A link inside an answer: a path in this app goes there; a resource URI opens the viewer. */

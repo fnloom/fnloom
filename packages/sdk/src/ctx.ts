@@ -323,7 +323,11 @@ export interface Services extends SystemPlace, AiSource, AdminNotices, ResultUpd
   readonly data: Data;
   /** Attach something to the assistant message this run belongs to. The data is checked. */
   attach<A>(attachment: AttachmentRef<QualifiedName, A>, data: A, title: string): void;
-  /** Attach a link to a resource, URL, file or run. */
+  /**
+   * Attach a link to a resource, URL, file or run. A file (`{ file: await ctx.files.share(path), title: 'report.pdf' }`)
+   * is sent to the person: the chat shows it as a download, kept as a hub resource of theirs, and the model reads only
+   * its name, type, size and uri, never its contents. Return those details as the fn's result, not the file.
+   */
   link(link: Link): void;
   /** The effective value of an actor setting for the run's user (merged with their groups). */
   setting<V>(setting: SettingRef<QualifiedName, V>): Promise<V | undefined>;

@@ -191,6 +191,8 @@ happens, each message with who wrote it.
 ## Give it more to work with
 
 - **Files:** the fs system serves the folder you started `fnloom` in. Ask about its files, or have it run commands.
+  Ask for a file itself ("send me the build log") and it comes to the chat as a download (`fs/send_file`); the model
+  never reads it.
 - **More systems:** `fnloom system available` lists the premade ones; `fnloom system install database` (with widgets),
   `web`, `claude` and the rest add databases and charts, web search and reading, and Claude Code sessions. Manage
   them under **Admin › Systems**.

@@ -7,9 +7,9 @@ summary: "Worked examples: systems/fs/shared/index.ts, lines 1-178."
 question: "What is in the worked example file systems/fs/shared/index.ts, lines 1-178?"
 when: "When copying from systems/fs/shared/index.ts, lines 1-178 of a working system."
 askedBy: "system"
-lastModified: "2026-11-30"
+lastModified: "2026-12-10"
 parent: "fs/authoring.examples"
-next: "fs/authoring.examples.systems-fs-shared-index-ts-lines-179-357"
+next: "fs/authoring.examples.systems-fs-shared-index-ts-lines-179-339"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
 niche: "developer"

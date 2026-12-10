@@ -206,6 +206,27 @@ export const fs = system('fs', {
         },
         undo: Previous,
       }),
+      send_file: fn({
+        group: 'files',
+        description: 'Send a file under the roots to the person: it shows in the chat as a download. You get only its name, type and size, never its contents.',
+        instructions: 'Use it when the person wants a file itself (to download, open on their phone, or pass on): a build, a PDF, a picture, an export, a log. Any size and any type; the file is not read into the chat, so it costs nothing to send. `name` is the name they see (the file\'s own by default). Tell them it is in the chat to download.',
+        examples: [
+          { args: { path: 'dist/report.pdf' }, result: { name: 'report.pdf', mime: 'application/pdf', size: 482113 }, note: 'A PDF the person downloads from the chat.' },
+          { args: { path: 'logs/server.log', name: 'server-log-today.txt' }, note: 'A log, under the name the person sees.' },
+        ],
+        effects: { mode: 'read', free: true },
+        // the hub asks which sensitive files a call touches first (server/sensitive.ts)
+        flags: true,
+        args: g.obj({ path: path(), name: g.optional(g.text({ minLength: 1, maxLength: 200 })) }),
+        returns: g.obj({ name: g.text(), mime: g.text(), size: g.num({ min: 0, whole: true }) }),
+        status: {
+          active: { one: 'Sending {args.path}…', many: 'Sending {n} files…' },
+          retry: { one: 'Retrying sending {args.path}…', many: 'Retrying {n} file sends…' },
+          done: { one: 'Sent {args.path}', many: 'Sent {n} files' },
+          failed: { one: 'Sending {args.path} failed', many: '{n} file sends failed' },
+        },
+        tags: ['read'],
+      }),
       edit: fn({
         group: 'files',
         description: 'Change part of a file: replace exact text with new text. Gives how many places were replaced.',

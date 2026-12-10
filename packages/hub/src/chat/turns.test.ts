@@ -1,4 +1,4 @@
-import { IDS, InstanceName, SystemName, type ChatMessage, type OutgoingPart, type Participant } from '@fnloom/core';
+import { IDS, InstanceName, ResourceUri, SystemName, type ChatMessage, type OutgoingPart, type Participant } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { agentActorId, INTERRUPTED } from './support.ts';
 import { CLIENT, LIMITS, chatWorld, gin, makeRun, settle } from './testing.ts';
@@ -431,6 +431,26 @@ describe('runs and attachments on an assistant message', () => {
     const finished = await w.chat.turns.finish(answer.id, [{ type: 'text', text: 'Done.' }], 'done');
     expect(finished.parts).toEqual([{ type: 'text', text: 'Done.' }, { type: 'attachment', attachment: 'fs/diff', data: { path: 'a.md' }, title: 'a.md' }]);
     expect(finished.runs).toEqual([run.id]);
+  });
+
+  it('keeps a file a fn sends the person as a resource of theirs, so the chat offers it as a download', async () => {
+    const kept: Array<{ name: string; actor: string; session: string; maxChars: number }> = [];
+    const w = await chatWorld({
+      files: { keep: (file, who, maxChars) => { kept.push({ name: file.name, actor: who.actor, session: who.session, maxChars }); return Promise.resolve({ uri: ResourceUri.parse('hub://resources/uploads/2026-12-09/report.pdf') }); } },
+    });
+    const sent = await w.chat.turns.send({ session: w.session.id, author: w.admin.id, parts: [{ type: 'text', text: 'Send me the report' }], client: CLIENT });
+    const answer = await w.chat.turns.begin({ turn: sent.turn, author: chatAgent });
+    const run = makeRun({ id: IDS.run.parse('run_send'), fn: 'fs/send_file', turn: sent.turn, actor: w.admin.id, session: w.session.id });
+    await w.store.table('runs').insert(run);
+    const file = { hash: 'a'.repeat(64), size: 4096, mime: 'application/pdf' };
+    const message = await w.chat.turns.attach(run.id, { type: 'link', link: { file, title: 'report.pdf' } });
+    expect(message.id).toBe(answer.id);
+    expect(message.parts.at(-1)).toEqual({ type: 'link', link: { file, title: 'report.pdf', uri: 'hub://resources/uploads/2026-12-09/report.pdf' } });
+    // kept for the turn's person, and never read into the chat
+    expect(kept).toEqual([{ name: 'report.pdf', actor: w.admin.id, session: w.session.id, maxChars: 0 }]);
+    // a link to a page is left as it is
+    await w.chat.turns.attach(run.id, { type: 'link', link: { url: 'https://example.com', title: 'x' } });
+    expect(kept).toHaveLength(1);
   });
 
   it('refuses to attach for a run outside a session, or before the turn has an answer', async () => {

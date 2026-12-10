@@ -5395,6 +5395,11 @@ it (a diff, a chart, a card). Declare it with `attachment({ description, data })
 compile). Without a renderer the chat shows the data as a plain card. To attach a link instead (a resource, a URL, a
 stored file or another run), use `ctx.link({ resource })`, `{ url, title }`, `{ file, title }` or `{ run, title }`.
 
+To **send the person a file** without the model reading it (a build, a PDF, an export of any size), share it with
+the hub and link it: `ctx.link({ file: await ctx.files.share(path), title: 'report.pdf' })`. The hub keeps it as a
+resource of the person's and the chat shows it as a download; the model reads only its name, type, size and uri.
+Return those details as the fn's result, never the bytes. fs's `fs/send_file` does this for a file under its roots.
+
 ### Reference: settings and attachments
 
 #### `setting`
@@ -10044,7 +10049,11 @@ interface Services extends SystemPlace, AiSource, AdminNotices, ResultUpdates {
   readonly data: Data;
   /** Attach something to the assistant message this run belongs to. The data is checked. */
   attach<A>(attachment: AttachmentRef<QualifiedName, A>, data: A, title: string): void;
-  /** Attach a link to a resource, URL, file or run. */
+  /**
+   * Attach a link to a resource, URL, file or run. A file (`{ file: await ctx.files.share(path), title: 'report.pdf' }`)
+   * is sent to the person: the chat shows it as a download, kept as a hub resource of theirs, and the model reads only
+   * its name, type, size and uri, never its contents. Return those details as the fn's result, not the file.
+   */
   link(link: Link): void;
   /** The effective value of an actor setting for the run's user (merged with their groups). */
   setting<V>(setting: SettingRef<QualifiedName, V>): Promise<V | undefined>;
@@ -18702,7 +18711,7 @@ export const fs = system('fs', {
         flags: true,
 ```
 
-#### `systems/fs/shared/index.ts`, lines 179-357
+#### `systems/fs/shared/index.ts`, lines 179-339
 
 ```ts
         args: g.obj({ path: path(), text: hub.types.LongText }),
@@ -18734,6 +18743,27 @@ export const fs = system('fs', {
           failed: { one: 'Saving {args.path} failed', many: '{n} file saves failed' },
         },
         undo: Previous,
+      }),
+      send_file: fn({
+        group: 'files',
+        description: 'Send a file under the roots to the person: it shows in the chat as a download. You get only its name, type and size, never its contents.',
+        instructions: 'Use it when the person wants a file itself (to download, open on their phone, or pass on): a build, a PDF, a picture, an export, a log. Any size and any type; the file is not read into the chat, so it costs nothing to send. `name` is the name they see (the file\'s own by default). Tell them it is in the chat to download.',
+        examples: [
+          { args: { path: 'dist/report.pdf' }, result: { name: 'report.pdf', mime: 'application/pdf', size: 482113 }, note: 'A PDF the person downloads from the chat.' },
+          { args: { path: 'logs/server.log', name: 'server-log-today.txt' }, note: 'A log, under the name the person sees.' },
+        ],
+        effects: { mode: 'read', free: true },
+        // the hub asks which sensitive files a call touches first (server/sensitive.ts)
+        flags: true,
+        args: g.obj({ path: path(), name: g.optional(g.text({ minLength: 1, maxLength: 200 })) }),
+        returns: g.obj({ name: g.text(), mime: g.text(), size: g.num({ min: 0, whole: true }) }),
+        status: {
+          active: { one: 'Sending {args.path}…', many: 'Sending {n} files…' },
+          retry: { one: 'Retrying sending {args.path}…', many: 'Retrying {n} file sends…' },
+          done: { one: 'Sent {args.path}', many: 'Sent {n} files' },
+          failed: { one: 'Sending {args.path} failed', many: '{n} file sends failed' },
+        },
+        tags: ['read'],
       }),
       edit: fn({
         group: 'files',
@@ -18845,6 +18875,11 @@ export const fs = system('fs', {
         effects: { mode: 'delete', free: true },
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
+```
+
+#### `systems/fs/shared/index.ts`, lines 340-541
+
+```ts
         args: g.obj({ command: g.text(), cwd: g.optional(g.text()), timeout: g.field(g.optional(g.duration()), { docs: `How long the command may run, in milliseconds (30000 is 30 seconds); at least ${String(COMMAND_TIMEOUT_MIN)}. Leave empty for the default.` }) }),
         returns: BashResult,
         state: Shell,
@@ -18884,11 +18919,6 @@ export const fs = system('fs', {
         },
         undo: Previous,
       }),
-```
-
-#### `systems/fs/shared/index.ts`, lines 358-545
-
-```ts
       restart: fn({
         group: 'systems',
         description: 'Restart this system so changes to its code go live. It reconnects on its own.',
@@ -19052,6 +19082,11 @@ export const fs = system('fs', {
         },
         tags: ['read', 'machine'],
       }),
+```
+
+#### `systems/fs/shared/index.ts`, lines 542-699
+
+```ts
       processes: fn({
         group: 'machine',
         description: 'The busiest processes on this machine now: the 15 using the most CPU and the 15 using the most memory, with their ids. For admins.',
@@ -19077,11 +19112,6 @@ export const fs = system('fs', {
       }),
     },
     hooks: {
-```
-
-#### `systems/fs/shared/index.ts`, lines 546-678
-
-```ts
       git: hook({
         description: 'Adds the current branch and the changed files.',
         // what `<fs_git>` means to the model: injected with fs's items into the agents that get the block
@@ -25386,6 +25416,7 @@ type MentionHover = {
       mime: string;
     };
     title: string;
+    uri?: `${string}://${string}` | undefined;
   } | {
     run: string;
     title: string;
@@ -26723,6 +26754,7 @@ type MessagePart = {
       mime: string;
     };
     title: string;
+    uri?: `${string}://${string}` | undefined;
   } | {
     run: string;
     title: string;
@@ -27498,7 +27530,9 @@ type FormKind = "code" | "description" | "table" | "text" | "markdown" | "pages"
 
 const, type · declared in `packages/core/src/resources.ts`
 
-A link attachment: to a resource (or one of its sections), a URL, stored content, or a run.
+A link attachment: to a resource (or one of its sections), a URL, stored content, or a run. A `file` link is a file
+a fn sends the person (`title` is its name): the hub keeps it as a resource of theirs (`uri`) that the chat offers
+as a download, and the model reads only its name, type, size and uri, never its contents.
 
 ```ts
 type Link = {
@@ -27515,6 +27549,7 @@ type Link = {
     mime: string;
   };
   title: string;
+  uri?: `${string}://${string}` | undefined;
 } | {
   run: string;
   title: string;
