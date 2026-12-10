@@ -70,6 +70,22 @@ describe('BackgroundStrip', () => {
     await strip.setProps({ runs: [] });
     expect(strip.find('[data-testid=background-strip]').exists()).toBe(false);
   });
+
+  it('is one chip per run with no fn pill inside, and on a phone folds several to "2 running" (Phase 3 item 3)', async () => {
+    const runs = [
+      run({ id: 'run_a', fn: 'hub/subagent', status: 'running', background: true, startedAt: T0 - 5_000 }),
+      run({ id: 'run_b', fn: 'hub/subagent', status: 'running', background: true, startedAt: T0 - 9_000 }),
+    ];
+    const desk = mount(BackgroundStrip, { props: { runs, now: T0 } });
+    expect(desk.find('[data-testid=fn-pill]').exists()).toBe(false);
+    expect(desk.findAll('[data-run]')).toHaveLength(2);
+    const phone = mount(BackgroundStrip, { props: { runs, now: T0, compact: true } });
+    expect(phone.get('[data-testid=background-folded]').text()).toContain('2 running');
+    expect(phone.find('[data-run]').exists()).toBe(false);
+    await phone.get('[data-testid=background-folded]').trigger('click');
+    await phone.get('[data-run=run_b]').trigger('click');
+    expect(phone.emitted('open')).toEqual([[RunId.parse('run_b')]]);
+  });
 });
 
 describe('AttachmentCard', () => {

@@ -3,6 +3,7 @@ import type { AnyViews } from '@fnloom/sdk';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { h, nextTick, type FunctionalComponent } from 'vue';
+import { FN_MODAL } from '../../fns/state/fn-modal.ts';
 import { statusLine } from '../logic/runs.ts';
 import { messageSuggestions } from '../logic/session.ts';
 import { fakeChatApi, llmCall, message, run, summary, T0, tree } from '../test/fakes.ts';
@@ -54,11 +55,31 @@ describe('RunCard', () => {
     expect(card.text()).toContain('$0.02');
     expect(card.text()).not.toContain('run_card');
     expect(card.classes()).toContain('active');
-    // its fn is a pill (which opens the fn), outside the button that opens the run
-    const pill = card.get('.line [data-testid=fn-pill]');
-    expect(pill.attributes('data-fn')).toBe(card.attributes('data-fn'));
-    expect(pill.text()).toBe('Read file');
-    expect(card.get('.summary').find('[data-testid=fn-pill]').exists()).toBe(false);
+    // its fn is plain words, never a pill that opens the fn (Phase 3 item 3); the fn is in the foot
+    expect(card.find('[data-testid=fn-pill]').exists()).toBe(false);
+    expect(card.get('[data-testid=run-fn]').text()).toBe('Read file');
+    expect(card.get('[data-testid=run-fn]').attributes('title')).toBe('fs/read_file');
+  });
+
+  it('opens and closes from anywhere on its line; Details opens the run and About this fn the fn window', async () => {
+    const opened: string[] = [];
+    const fnModalKey: symbol = FN_MODAL;
+    const card = mount(RunCard, {
+      props: { run: run({ status: 'done', outcome: { status: 'done', result: 'text' } }), now: T0, collapsed: true },
+      global: { provide: { [fnModalKey]: { open: (fn: string) => { opened.push(fn); } } } },
+    });
+    await card.get('[data-testid=run-line]').trigger('click');
+    await card.get('[data-testid=run-fn]').trigger('click');
+    expect(card.emitted('toggle')).toEqual([[false], [false]]);
+    expect(card.emitted('open')).toBeUndefined();
+    await card.setProps({ collapsed: false });
+    await card.get('[data-testid=run-details]').trigger('click');
+    expect(card.emitted('open')).toHaveLength(1);
+    await card.get('[data-testid=run-about-fn]').trigger('click');
+    expect(opened).toEqual(['fs/read_file']);
+    // move to background has its own icon, not an arrow
+    const live = mount(RunCard, { props: { run: run(), now: T0, collapsed: true } });
+    expect(live.get('[aria-label="Move to background"]').html()).toContain('rect');
   });
 
   it('shows a finished MCP action’s done words on its line, with its input as the tooltip and description', () => {
@@ -113,9 +134,9 @@ describe('RunCard', () => {
     expect(card.text()).toContain('No such file');
     expect(card.find('[data-testid=run-status]').exists()).toBe(false);
     await card.get('.summary').trigger('click');
-    expect(card.emitted('open')).toHaveLength(1);
-    // a settled failure has nothing below its line, so no chevron offers to open it
-    expect(card.find('[aria-label=Expand]').exists()).toBe(false);
+    expect(card.emitted('toggle')).toEqual([[false]]);
+    // every card opens (its foot has Details and About this fn)
+    expect(card.find('[aria-label=Expand]').exists()).toBe(true);
     const live = mount(RunCard, { props: { run: run(), now: T0, collapsed: false } });
     await live.get('[aria-label=Collapse]').trigger('click');
     expect(live.emitted('toggle')?.[0]).toEqual([true]);

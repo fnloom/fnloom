@@ -842,7 +842,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
 
     <div class="dock">
       <div class="dock-inner">
-        <BackgroundStrip :runs="thread.background.value" :now="now" @open="emit('run', $event)" />
+        <BackgroundStrip :runs="thread.background.value" :now="now" :compact="compact || narrow" @open="showRun" />
         <ApprovalTray :items="approvals" @decide="decide" @decide-all="(ids, approve, remember) => thread.approveAll(ids, approve, remember)" />
         <BudgetCard
           v-for="ask in thread.budgets.value" :key="ask.budget.id" :ask="ask" :fn="thread.runs.value.get(ask.run)?.fn ?? 'hub/run'"

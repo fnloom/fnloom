@@ -1,8 +1,9 @@
 /**
  * Stopping and moving work aside (chat-features 4.11, 5.2, 6.2): while a slow command runs, Stop offers what the run
  * allows (Pause when it can, Cancel always) and Cancel ends it, the card saying so; a second slow command moved to the
- * background shows in the strip above the composer and in the meta row's count, live, and opening it from the strip
- * opens its details (in the URL). A command the shell setting asks about is answered from its yes-or-no card first.
+ * background shows in the strip above the composer and in the meta row's count, live; tapping it in the strip goes to
+ * its card in the chat (lit for a moment), never the fn's window, and the card's Details open the run (in the URL). On a
+ * phone, two background runs fold to "2 running". A command the shell setting asks about is answered from its yes-or-no card first.
  * Cancelling waits for the system to stop the command, which can take until the command ends on its own.
  */
 import type { Page } from 'puppeteer';
@@ -80,7 +81,29 @@ export default feature({
     check((await page.$eval(`[data-run="${second}"]`, (el) => el.textContent)).includes('background'), 'the card is tagged as background');
     await show(page, tid('background-strip'));
     await ctx.shot('background');
+    const third = await runCommand(page, 'sleep 30; echo bg-two');
+    const toBackground2 = await page.waitForSelector(`[data-run="${third}"] [aria-label="Move to background"]`, { timeout: 10_000 });
+    check(toBackground2 !== null, 'a second running card offers to move it to the background');
+    await toBackground2.click();
+    await settle(page, 600);
+    await show(page, tid('background-strip'));
+    await ctx.shot('background-two');
+    const folded = await page.$(tid('background-folded'));
+    if (folded !== null) {
+      check((await folded.evaluate((el) => el.textContent)).includes('2 running'), 'a phone folds two background runs to "2 running"');
+      await folded.click();
+      await settle(page);
+      await ctx.shot('background-unfolded');
+    }
+    check(await page.$(`${tid('background-strip')} ${tid('fn-pill')}`) === null, 'the strip has no fn pill that opens the fn window');
     await page.click(`${tid('background-strip')} [data-run="${second}"]`);
+    await page.waitForSelector(`[data-run="${second}"].cite-target`, { timeout: 10_000 });
+    check(!new URL(page.url()).searchParams.has('fn'), 'tapping a background run never opens the fn window');
+    await ctx.shot('background-jumped');
+    // its card's Details open the run
+    const card = `[data-testid="run-card"][data-run="${second}"]`;
+    if (await page.$(`${card} [data-testid="run-details"]`) === null) { await page.click(`${card} [data-testid="run-line"]`); }
+    await page.click(`${card} [data-testid="run-details"]`);
     await page.waitForFunction((run: string) => new URL(location.href).searchParams.get('run') === run, { timeout: 10_000 }, second);
     await find(page, 'run-details');
     await settle(page);
