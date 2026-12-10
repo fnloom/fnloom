@@ -39,19 +39,19 @@ function statusOf(file: StagedFile): string {
   <ul class="files" data-testid="staged-files">
     <li v-for="file in files" :key="file.id" class="file" :class="file.status" :data-status="file.status" :data-marks="file.markup?.shapes.length ?? 0">
       <button type="button" class="open" :aria-label="`Look at ${file.name} before sending`" data-testid="staged-open" @click="opened = file.id">
-      <span class="thumb">
-        <img v-if="file.preview" :src="file.preview" alt="" width="28" height="28" />
-        <UiIcon v-else :name="file.status === 'failed' ? 'warning' : 'file'" :size="14" />
-        <span v-if="(file.markup?.shapes.length ?? 0) > 0" class="marked" aria-hidden="true"><UiIcon name="pen" :size="9" /></span>
-        <svg v-if="file.status === 'uploading'" class="ring" viewBox="0 0 22 22" aria-hidden="true">
-          <circle cx="11" cy="11" r="9" class="track" />
-          <circle cx="11" cy="11" r="9" class="bar" :stroke-dasharray="RING" :stroke-dashoffset="RING * (1 - file.progress)" />
-        </svg>
-      </span>
-      <span class="text">
-        <span class="name" :title="file.name">{{ file.name }}</span>
-        <span class="size">{{ statusOf(file) }}</span>
-      </span>
+        <span class="thumb">
+          <img v-if="file.preview" :src="file.preview" alt="" width="28" height="28" />
+          <UiIcon v-else :name="file.status === 'failed' ? 'warning' : 'file'" :size="14" />
+          <span v-if="(file.markup?.shapes.length ?? 0) > 0" class="marked" aria-hidden="true"><UiIcon name="pen" :size="9" /></span>
+          <svg v-if="file.status === 'uploading'" class="ring" viewBox="0 0 22 22" aria-hidden="true">
+            <circle cx="11" cy="11" r="9" class="track" />
+            <circle cx="11" cy="11" r="9" class="bar" :stroke-dasharray="RING" :stroke-dashoffset="RING * (1 - file.progress)" />
+          </svg>
+        </span>
+        <span class="text">
+          <span class="name" :title="file.name">{{ file.name }}</span>
+          <span class="size">{{ statusOf(file) }}</span>
+        </span>
       </button>
       <UiIconButton v-if="file.status === 'failed'" size="sm" icon="refresh" :label="`Retry ${file.name}`" @click="emit('retry', file.id)" />
       <UiIconButton
