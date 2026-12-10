@@ -67,6 +67,7 @@ import { agentName, fnLabel, humanize, localName } from '../logic/labels.ts';
 import { DEFAULT_FN_MODE, FN_MODE_WORDS } from '../logic/modes.ts';
 import { STATUS_LINE, statusLine, type RunView } from '../logic/runs.ts';
 import { agentOptions, budgetMeter, messageSuggestions, modelLabel, whoAnswers, type SuggestionItem } from '../logic/session.ts';
+import { answerModelWords, chatModelWords } from '../logic/model-names.ts';
 import { chosenModel, deprecatedText } from '../logic/models.ts';
 import { failureReason, messageText, threadItems, type MentionPart } from '../logic/thread.ts';
 import { sendDraft } from '../state/send.ts';
@@ -118,6 +119,17 @@ const me = computed(() => auth.user.value?.id);
 const record = computed(() => thread.session.value);
 /** The chat's own model, when it is deprecated: the model chip warns (its provider no longer lists it). */
 const modelWarning = computed(() => { const choice = record.value?.model; return choice !== undefined && 'model' in choice ? deprecatedText(chosenModel(choice, caps.value.value?.models ?? [])) : undefined; });
+/**
+ * The model the next turn will use, as the hub says (`chatModelWords`: "Auto → Nemotron" when it is chosen
+ * automatically); until the hub answers, the chat's own choice in words; nothing when the hub hides model names.
+ */
+const modelWords = computed(() => chatModelWords(thread.model.value, caps.value.value?.models ?? []));
+const modelText = computed(() => (thread.model.value?.shown === false ? '' : modelWords.value?.text ?? modelLabel(record.value?.model, caps.value.value?.models ?? [])));
+/** An answer's quiet model tag: the models that wrote it, as the hub said (none when it hides model names). */
+function answerTag(messages: readonly ChatMessage[]): { readonly text: string; readonly title: string } | undefined {
+  const used = messages.map((m) => thread.answerModels.value.get(m.id)).find((models) => models !== undefined && models.length > 0);
+  return answerModelWords(used, caps.value.value?.models ?? []);
+}
 /** The person owns this chat (its settings, title, archive and delete are theirs); false for a chat shared with them. */
 const owned = computed(() => record.value === undefined || record.value.owner === me.value);
 const agent = computed(() => (record.value === undefined ? 'Agent' : agentName(record.value.agent)));
@@ -902,7 +914,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
             :view-of="viewOf" :display-of="displayOf" :attachment-view="attachmentView" :actions="answerActions(item.turn)" :flash="item.messages.some((m) => m.id === flash)"
             :status-line="item.turn === liveTurn ? liveLine : undefined" :navigate="navigate" :grouped="layout.groupRuns"
             :cites-of="(m: ChatMessage) => thread.citesOf(m)" :run-of="(id: RunId) => thread.runs.value.get(id)" :reveal="revealing"
-            :can-review="auth.user.value?.role === 'admin'" :held="held.get(item.turn) ?? []" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="chat.viewPrefs.hideReasoning" @action="act($event, item.messages)"
+            :can-review="auth.user.value?.role === 'admin'" :held="held.get(item.turn) ?? []" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="chat.viewPrefs.hideReasoning" :model-tag="answerTag(item.messages)" @action="act($event, item.messages)"
             @run-open="emit('run', $event)" @run-toggle="(id, collapsed) => toggleRun(id, collapsed)"
             @collapse-all="(collapsed) => collapseAll(item.messages, collapsed)" @background="thread.toBackground($event)" @tree="emit('tree', item.turn)"
             @link="openLink" @show-run="showRun"
@@ -963,7 +975,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           @focus="(focused) => thread.reportPresence({ typing: focused && composer.text.value !== '' })"
         />
         <ComposerMeta
-          v-if="thread.maySend.value" :owner="owned" :agent="agent" :agents="agents" :model="modelLabel(record?.model, caps.value.value?.models ?? [])" :model-warning="modelWarning" :systems="systems" :background="thread.background.value.length" :spent="thread.spent.value" :meter="meter" :cost="thread.cost.value" :compact="compact || narrow"
+          v-if="thread.maySend.value" :owner="owned" :agent="agent" :agents="agents" :model="modelText" :model-title="modelWords?.title ?? ''" :model-warning="modelWarning" :systems="systems" :background="thread.background.value.length" :spent="thread.spent.value" :meter="meter" :cost="thread.cost.value" :compact="compact || narrow"
           :fn-mode="record?.fnMode ?? DEFAULT_FN_MODE" @fn-mode="setFnMode"
           @compare="comparing = true" @settings="emit('panel', 'settings')" @model="emit('panel', 'model')" @agent="switchAgent" @background="thread.background.value[0] && emit('run', thread.background.value[0].id)"
         >

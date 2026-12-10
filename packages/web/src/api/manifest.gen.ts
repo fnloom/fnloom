@@ -7929,6 +7929,85 @@ export const manifest = {
       "hasHeaders": false,
       "multi": false,
       "bodyEnc": "json"
+    },
+    "modelVisibility": {
+      "method": "POST",
+      "path": "/modelVisibility",
+      "ws": "modelVisibility",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "chatModel": {
+      "method": "POST",
+      "path": "/chatModel",
+      "ws": "chatModel",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "session"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "answerModels": {
+      "method": "POST",
+      "path": "/answerModels",
+      "ws": "answerModels",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "session",
+        "messages"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setModelVisibility": {
+      "method": "POST",
+      "path": "/setModelVisibility",
+      "ws": "setModelVisibility",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "value"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
     }
   },
   "events": {

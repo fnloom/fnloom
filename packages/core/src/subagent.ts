@@ -14,6 +14,7 @@ import type { ModelChoice } from './llm.ts';
 import { FnNameValue } from './model-names.ts';
 import { LimitFrom, LimitHit, LoweredLimit } from './limits.ts';
 import { Duration, QualifiedName, RunId, SessionId, Timestamp, TurnId, Usd } from './primitives.ts';
+import { ModelUse } from './model-visibility.ts';
 
 /** The fn that starts a subagent. */
 export const SUBAGENT_FN = QualifiedName.parse('hub/subagent');
@@ -216,6 +217,8 @@ export const SubagentView = z.object({
   reason: z.string().optional(),
   /** It stopped (a limit, a failure, the person) and can be carried on with Continue. */
   resumable: z.boolean(),
+  /** The models its agent called, in the order first used (blank names when the hub doesn't show this person models: `model-visibility.ts`). */
+  models: z.array(ModelUse).optional(),
 });
 export type SubagentView = z.infer<typeof SubagentView>;
 

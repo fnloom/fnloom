@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * A subagent on its `hub/subagent` card: its limits (time, spend, steps) and what it has used of them, live while it
- * works (steps, model calls, spend, time), with quick raises ("+10 min", "+$1") that it goes on with at once; "Open"
+ * works (steps, model calls, spend, time) and the models its agent called, with quick raises ("+10 min", "+$1") that it goes on with at once; "Open"
  * opens its chat in the chat view. When it stopped at a limit it says which and offers to carry on with more
  * (`LimitNotice`); one that stopped otherwise (an error, the person) gets Continue. Its answer still goes back to the
  * chat that started it.
@@ -15,6 +15,7 @@ import { UiButton } from '../../../ui/index.ts';
 import { bumpLabel, envSettingOf, limitFromText, mayChangeLimit, withCeiling, type LimitChoice } from '../../logic/limits.ts';
 import type { RunView } from '../../logic/runs.ts';
 import LimitNotice from './LimitNotice.vue';
+import ModelName from '../ModelName.vue';
 
 const props = withDefaults(defineProps<{ run: Pick<RunView, 'id' | 'status'> & Partial<Pick<RunView, 'progress'>>; now: number; /** Offer Open (not in its own chat). */ openable?: boolean }>(), { openable: true });
 const stores = useStoresIfAny();
@@ -57,6 +58,8 @@ const usedLine = computed(() => {
   const time = v.working ? Math.max(0, props.now - v.startedAt) : v.used.time;
   return [limitValueText(v.used.steps, 'steps'), `${String(v.used.calls)} model call${v.used.calls === 1 ? '' : 's'}`, limitValueText(v.used.cost, 'usd'), durationWords(time)].join(' · ');
 });
+/** The models its agent called (none when the hub hides model names from the person). */
+const models = computed(() => (view.value?.models ?? []).filter((use) => use.model !== ''));
 const left = computed(() => {
   const ends = view.value?.endsAt;
   return ends === undefined ? '' : `${durationWords(Math.max(0, ends - props.now))} left`;
@@ -101,6 +104,7 @@ async function request(): Promise<void> {
   <section v-if="view" class="subagent" data-testid="subagent-panel" :data-working="view.working ? 'yes' : 'no'">
     <p class="facts"><span class="dim">Limits</span> <span data-testid="subagent-limits">{{ limitsLine }}</span></p>
     <p class="facts"><span class="dim">Used</span> <span data-testid="subagent-used">{{ usedLine }}</span><span v-if="left" class="left" data-testid="subagent-left"> · {{ left }}</span></p>
+    <p v-if="models.length > 0" class="facts"><span class="dim">Model</span> <span data-testid="subagent-models"><template v-for="(use, i) in models" :key="`${use.provider}/${use.model}/${use.routedTo ?? ''}`">{{ i > 0 ? ', ' : '' }}<ModelName :model="use.model" :provider="use.provider" :routed-to="use.routedTo" /></template></span></p>
     <LimitNotice v-if="stopped && !view.working" :limit="stopped" :may-change="mayChange" :admin="admin" :busy="busy" compact @apply="apply" @request="request" />
     <p v-else-if="view.reason && !view.working" class="reason" data-testid="subagent-reason">{{ view.reason }}</p>
     <div class="ops">

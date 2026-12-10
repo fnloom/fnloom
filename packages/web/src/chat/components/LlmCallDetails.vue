@@ -19,6 +19,7 @@ import { useStoresIfAny } from '../../state/stores.ts';
 import FnPill from '../../fns/components/FnPill.vue';
 import LlmMessageList from './LlmMessageList.vue';
 import SelectionReportView from './SelectionReportView.vue';
+import ModelName from './ModelName.vue';
 
 const props = defineProps<{ call: LlmInteraction }>();
 
@@ -49,7 +50,7 @@ const offered = computed(() => (props.call.request.tools ?? []).map((tool) => to
 <template>
   <div class="call" data-testid="llm-call">
     <dl class="facts">
-      <dt>Model</dt><dd><code>{{ call.model }}</code> · {{ call.provider }}</dd>
+      <dt>Model</dt><dd data-testid="llm-call-model"><ModelName :model="call.model" :provider="call.provider" :routed-to="call.routedTo" hidden="Hidden" /><template v-if="call.model !== ''"> · <code>{{ call.routedTo === undefined ? call.model : `${call.model} → ${call.routedTo}` }}</code> · {{ call.provider }}</template></dd>
       <dt>Status</dt><dd><UiBadge :tone="call.status === 'done' ? 'ok' : call.status === 'failed' ? 'danger' : 'accent'">{{ humanize(call.status) }}</UiBadge></dd>
       <template v-if="call.usage"><dt>Tokens</dt><dd>{{ formatTokens(promptTokenCount(call.usage)) }} in · {{ formatTokens(call.usage.output) }} out<span v-if="call.usage.cached"> · {{ formatTokens(call.usage.cached) }} cached</span><span v-if="call.usage.cacheWrite"> · {{ formatTokens(call.usage.cacheWrite) }} written to cache</span><span v-if="call.usage.reasoning"> · {{ formatTokens(call.usage.reasoning) }} reasoning</span></dd></template>
       <dt>Cost</dt><dd data-testid="llm-cost">{{ formatCost(call.cost) }}</dd>

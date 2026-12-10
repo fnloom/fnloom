@@ -9,6 +9,7 @@ import { callsOf } from '../boot/subagent-fns.ts';
 import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
 import { ChatError } from './errors.ts';
+import { ModelNames, subagentModels } from './model-visibility.ts';
 
 /** How many subagent chats the chat list gets at most. */
 const LISTED = 200;
@@ -33,6 +34,8 @@ export async function subagentView(store: HubStore, at: { run?: RunId | undefine
     startedAt: start, ...(working && turn !== undefined ? { endsAt: start + turn.limits.turn.time + (turn.waited ?? 0) } : {}),
     ...(stopped === undefined ? {} : { stopped }), ...(reason === undefined ? {} : { reason }),
     resumable: agent !== undefined && (agent.status === 'failed' || agent.status === 'cancelled'),
+    // the models its agent called, for someone the hub shows model names
+    ...((await ModelNames.for(store, user)).shown ? { models: await subagentModels(store, session.id) } : {}),
   };
 }
 

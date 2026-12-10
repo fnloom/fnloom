@@ -70,9 +70,9 @@ export default feature({
     await page.waitForFunction(() => !new URL(location.href).searchParams.has('panel'));
     await settle(page, 600);
     if (hasListColumn(ctx)) {
-      // with the panel closed the meta row has room to name the model; the agent's own choice says so
+      // with the panel closed the meta row has room to name the model: what the hub says the next turn will use
       const chip = await page.$eval(tid('model-chip'), (el) => el.getAttribute('title') ?? '');
-      check(chip === 'Answers with Agent’s model', `the meta row names the model (saw "${chip}")`);
+      check(chip.startsWith('Model: '), `the meta row names the model (saw "${chip}")`);
     }
 
     // the header menu deletes the chat, after asking

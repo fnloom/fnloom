@@ -6,6 +6,7 @@ import { authApi, type AuthApi } from './auth.ts';
 import { identityApi, type IdentityApi } from './identity.ts';
 import { outsideImagesApi, type OutsideImagesApi } from './outside-images.ts';
 import { spendingApi, type SpendingApi } from './spending.ts';
+import { modelVisibilityApi, type ModelVisibilityApi } from './model-visibility.ts';
 import { limitsApi, type LimitsApi } from './limits.ts';
 import { httpsApi, type HttpsApi } from './https.ts';
 import { updatesApi, type UpdatesApi } from './updates.ts';
@@ -34,6 +35,7 @@ export interface Api {
   readonly outsideImages: OutsideImagesApi;
   /** Spending: a person's own, the setting for what people see, and admins' reports. */
   readonly spending: SpendingApi;
+  readonly modelVisibility: ModelVisibilityApi;
   /** Limits: the admin's ceilings, changing a limit, asking for more, subagents' views. */
   readonly limits: LimitsApi;
   /** https on the hub's port: its switch, and what a phone needs to use it. */
@@ -77,6 +79,7 @@ export function createApi(hub: Hub, me: () => ActorId | undefined): Api {
     identity: identityApi(hub),
     outsideImages: outsideImagesApi(hub),
     spending: spendingApi(hub),
+    modelVisibility: modelVisibilityApi(hub),
     limits: limitsApi(hub),
     https: httpsApi(hub),
     updates: updatesApi(hub),

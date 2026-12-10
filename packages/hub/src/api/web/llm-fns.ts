@@ -18,6 +18,7 @@ import { isSubagentAgent } from '../../execution/runs.ts';
 import { allRows } from '../../store/rows.ts';
 import { openPersonTurn, userInfo, visibleRun, type FullHandlers } from './access.ts';
 import type { authPlugin } from './auth.ts';
+import { ModelNames } from '../../chat/model-visibility.ts';
 
 /** The llm fns' deps, from the hub's services (read when used). */
 export function llmFnDepsOf(hub: HubServices): LlmFnDeps {
@@ -63,13 +64,14 @@ export async function runTranscript(hub: HubServices, id: RunId, user: Pick<User
       };
     });
   const outcome = run.outcome;
-  return {
+  const names = await ModelNames.for(hub.store, user);
+  return names.transcript({
     run: run.id, fn: run.fn, status: run.status, args: run.args, messages, calls: byTool, cost: run.totalCost,
     ...(system === undefined || system === '' ? {} : { prompt: system }),
-    llmCalls: ordered.map((call) => ({ id: call.id, iteration: call.iteration, model: call.model, cost: call.cost })),
+    llmCalls: ordered.map((call) => ({ id: call.id, iteration: call.iteration, model: call.model, ...(call.routedTo === undefined ? {} : { routedTo: call.routedTo }), cost: call.cost })),
     ...(outcome?.status === 'done' ? { answer: outcome.result } : {}),
     ...(outcome?.status === 'failed' ? { error: outcome.error.message } : {}),
-  };
+  });
 }
 
 /** A refusal from a run, as the web reports it. */

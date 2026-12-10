@@ -226,6 +226,7 @@ export function createExecution(input: ExecutionInput): ExecutionModule {
   return {
     runs, agents, llm, limits, ledger, policies, handlers, hubFns, providers, compaction: agents.compaction, actionMessages,
     modelCatalog,
+    models,
     queueView,
     pools: { list: () => pools.list(), queueDepth: () => queueView.byModel(), inFlight: () => queueView.inFlightByModel() },
     linkHandlers: executionLinkHandlers({ ...input, runs, gateway: llm, handlers }),

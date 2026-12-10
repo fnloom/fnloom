@@ -28,7 +28,7 @@ import {
   type ActorId, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
+import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type ModelVisibility, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -123,6 +123,10 @@ const MARKET_REVIEW: MarketplaceReview = {
 export const MOCK_ADMIN = { email: 'admin@harness.test', password: 'harness-admin-1', name: 'Ada Admin' } as const;
 
 const SECRET = 'mock-hub-secret-not-for-real-use';
+/** The model OpenRouter's router picked for the mock's answers (`chatModel`, `answerModels`): the mock's one listed model. */
+const MOCK_ROUTED = 'meta-llama/llama-3.3-8b-instruct:free';
+/** Who sees which model a chat uses, as the mock keeps it. */
+const modelVisibility: { value: ModelVisibility } = { value: { who: 'everyone', except: [] } };
 const ACCESS_FOR = 15 * 60_000;
 const NOW = Date.UTC(2026, 10, 7, 12, 0, 0);
 
@@ -433,6 +437,18 @@ export function mockHub(options: MockHubOptions): MockHub {
       // the fns catalogue: every connected system's fns, as the systems pages list them (generated records don't fit their schema)
       fns: () => ({ items: [...admin.systems.keys()].flatMap((system) => admin.fns(system)) }),
       spendingVisibility: () => ({ value: spendingState.visibility }),
+      // which model a chat uses: the hub's default (OpenRouter's router, which picked Llama last time) or the chat's own choice
+      modelVisibility: () => ({ value: modelVisibility.value, shown: true }),
+      setModelVisibility: ({ data }) => { modelVisibility.value = data.value; return { value: data.value, updatedAt: Date.now(), shown: true }; },
+      chatModel: ({ data }) => {
+        const choice = chat.session(data.session).model;
+        const last = { model: 'openrouter/auto', provider: 'openrouter', routedTo: MOCK_ROUTED, at: Date.now() - 60_000 };
+        return choice !== undefined && 'model' in choice ? { shown: true, next: { source: 'chat' as const, model: choice.model }, last } : { shown: true, next: { source: 'default' as const, model: 'openrouter/auto', auto: 'router' as const }, last };
+      },
+      answerModels: ({ data }) => ({
+        shown: true,
+        answers: data.messages.map((message) => ({ message, models: [{ model: 'openrouter/auto', provider: 'openrouter', routedTo: MOCK_ROUTED, calls: 1, failed: 0, subagent: false }] })),
+      }),
       setSpendingVisibility: ({ data }) => { spendingState.visibility = data.value; return { value: data.value, updatedAt: Date.now() }; },
       messages: ({ data }) => chat.page(data.session, data.cursor, data.limit ?? 50),
       // as the hub keeps a sent file: a hub upload the model reads by uri, a picture's marks and marked copy beside it
@@ -738,7 +754,7 @@ export function mockHub(options: MockHubOptions): MockHub {
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
     'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'account', 'notifications', 'readNotifications',
-    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'subagentChats', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
+    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'subagentChats', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',

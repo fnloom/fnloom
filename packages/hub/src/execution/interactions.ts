@@ -19,6 +19,8 @@ export interface InteractionEnd {
   failure?: ModelCallFailure | undefined;
   /** Its `ModelCall`. */
   modelCall?: ModelCallId | undefined;
+  /** The model a router picked to answer (`routesItself`). */
+  routedTo?: string | undefined;
 }
 
 /** Opens and closes `LlmInteraction` rows. */
@@ -63,6 +65,7 @@ export class InteractionRecorder {
       ...(end.failure === undefined ? {} : { failure: end.failure }),
       ...(firstTokenAt === undefined ? {} : { firstTokenAt }),
       ...(end.modelCall === undefined ? {} : { modelCall: end.modelCall }),
+      ...(end.routedTo === undefined ? {} : { routedTo: end.routedTo }),
     });
   }
 

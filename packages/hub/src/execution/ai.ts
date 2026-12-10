@@ -17,7 +17,7 @@ import {
 } from '@aeye/ai';
 import { models as knownModels } from '@aeye/models';
 import { deprecatedSince, isDeprecated } from '../models/sync.ts';
-import { ActorId, compact, ModelProvider, STOPPER_WORDS, zdrBlocked, type CacheSupport, type TextPrices, type LlmInteractionId, type ModelCallFailure, type ModelCallId, type ReservationId, type Usd } from '@fnloom/core';
+import { ActorId, compact, routesItself, ModelProvider, STOPPER_WORDS, zdrBlocked, type CacheSupport, type TextPrices, type LlmInteractionId, type ModelCallFailure, type ModelCallId, type ReservationId, type Usd } from '@fnloom/core';
 import { limiter, type Limiter } from '@ayepi/rate';
 import type { ModelCallLog, OpenModelCall } from '../metrics/index.ts';
 import { executionEnv } from './env.ts';
@@ -91,6 +91,16 @@ function isChatRequest(request: BaseRequest): request is Request {
 }
 
 /** True for a chat response. */
+/**
+ * The model a router picked (`routesItself`: `openrouter/auto`), from what the provider said answered (aeye's
+ * `Response.model`, a name when the provider gave one): undefined for any other model, or when it named none.
+ */
+export function routedModel(requested: string, response: BaseResponse): string | undefined {
+  if (!routesItself(requested)) return undefined;
+  const served = response.model;
+  return typeof served === 'string' && served !== '' && served !== requested ? served : undefined;
+}
+
 function isChatResponse(response: BaseResponse): response is Response {
   return 'content' in response && typeof response.content === 'string';
 }
@@ -366,7 +376,8 @@ export class HubAiHooks {
     }
     if (call.interaction !== undefined) {
       const response = end.response !== undefined && isChatResponse(end.response) ? responseToWire(end.response, end.status === 'done') : undefined;
-      await this.#deps.recorder.close(call.interaction, { status: end.status, response, usage: wire, cost: end.cost, error: end.error, failure: end.failure, modelCall: record.id }, scope?.firstTokenAt);
+      const routedTo = end.response === undefined ? undefined : routedModel(call.model.id, end.response);
+      await this.#deps.recorder.close(call.interaction, { status: end.status, response, usage: wire, cost: end.cost, error: end.error, failure: end.failure, modelCall: record.id, routedTo }, scope?.firstTokenAt);
       // what each part of the call (each fn's definition, args and carried results) cost of it
       if (scope !== undefined && this.#deps.store !== undefined && isChatRequest(media.request)) {
         await recordToolCosts(this.#deps.store, this.#deps.log, {

@@ -689,7 +689,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-371 endpoints and 3 event channels; 155 endpoints are for admins only, and 132 are also hub fns.
+375 endpoints and 3 event channels; 156 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1358,6 +1358,15 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `subagentView` | POST | signed in | `{ run?: RunId, session?: SessionId }` | `SubagentView` |  | A subagent as its card and opened chat show it: its limits, what it has used, how it stopped (by its call, agent run or chat). |
 | `subagentChats` | POST | signed in | `{ parent?: SessionId }` | `SubagentChat[]` |  | The subagents a person's chats started (or one chat's), newest first, for the chat list. |
 | `setLimitSettings` | POST | signed in, admin | `{ value: LimitSettings }` | `LimitSettingsView` |  | Set the turn and subagent ceilings and the subagent defaults. |
+
+### `modelVisibility`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `modelVisibility` | POST | signed in | `{}` | `ModelVisibilityView` |  | Who sees which model a chat uses, and whether the person asking does. |
+| `chatModel` | POST | signed in | `{ session: SessionId }` | `ChatModelView` |  | The model a chat's next turn will use and what its newest model call used (only `shown: false` when the hub hides models from this person). |
+| `answerModels` | POST | signed in | `AnswerModelsQuery` | `AnswerModels` |  | The models that wrote some answers of a chat, each with its calls, failures and whether a subagent made them. |
+| `setModelVisibility` | POST | signed in, admin | `{ value: ModelVisibility }` | `ModelVisibilityView` |  | Set who sees which model a chat uses (admins always do). |
 
 ### `events`
 

@@ -1,11 +1,14 @@
 <script setup lang="ts">
 /**
  * The quiet row under the composer: the agent answering (a menu switches it), how far it may go with fns (a menu of
- * the chat's fn modes: none, read, write, delete, auto), the model it answers with (opening the model picker to change it), how many systems the chat uses (and how many are offline), background work, Compare (an A/B compare of the draft), and the
+ * the chat's fn modes: none, read, write, delete, auto), the model its next turn will use ("Model: Claude Sonnet 5.5",
+ * or "Model: Auto → Nemotron" when it is chosen automatically, with the ids on hover; opening the model picker to change
+ * it; left out when the hub hides model names from the person), how many systems the chat uses (and how many are offline), background work, Compare (an A/B compare of the draft), and the
  * cost and budget meter. It keeps to one line and never cuts a word short: when the words don't fit (a phone, a narrow
  * column, a long model name), they give way to icons and numbers, each saying what it is in its tooltip and to a screen
- * reader. Someone a chat is shared with
- * (`owner` false) sees only what they may use: not the agent, fn mode, model or systems, which are its owner's.
+ * reader. A compact row (a phone, already full) leaves the model out unless it warns: each answer's tag names it there.
+ * Someone a chat is shared with (`owner` false) sees only what they may use: not the agent, fn mode or systems, which are its owner's,
+ * and the model only to read, not to change.
  */
 import type { ChatFnMode, QualifiedName, SessionCost } from '@fnloom/core';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -20,8 +23,10 @@ const props = withDefaults(defineProps<{
   agents?: readonly { readonly fn: QualifiedName; readonly name: string }[];
   /** How far the agent may go with fns here. */
   fnMode: ChatFnMode;
-  /** The model the agent answers with, in words. */
+  /** The model the next turn will use, in words (blank: none shown, as when the hub hides model names). */
   model?: string;
+  /** More about it for its tooltip: its id, and how it is chosen. */
+  modelTitle?: string;
   /** Why the model needs a look (it is deprecated): the chip turns to a warning with this as its tooltip. */
   modelWarning?: string | undefined;
   systems: { readonly total: number; readonly offline: number };
@@ -33,7 +38,7 @@ const props = withDefaults(defineProps<{
   compact: boolean;
   /** The person owns the chat, so its settings are theirs to change. */
   owner?: boolean;
-}>(), { agents: () => [], model: '', modelWarning: undefined, meter: undefined, cost: undefined, owner: true });
+}>(), { agents: () => [], model: '', modelTitle: '', modelWarning: undefined, meter: undefined, cost: undefined, owner: true });
 
 const emit = defineEmits<{ settings: []; model: []; background: []; agent: [fn: QualifiedName]; fnMode: [mode: ChatFnMode]; compare: [] }>();
 
@@ -57,20 +62,35 @@ const agentItems = computed<MenuItem<QualifiedName | 'settings'>[]>(() => [
   { value: 'settings', label: 'Chat settings…', icon: 'settings' },
 ]);
 
-/** The row, measured so its words give way to icons rather than be cut short. */
+/**
+ * The row, measured so its words give way to icons rather than be cut short, a step at a time: first every word but the
+ * model's (the agent, fn mode, systems and Compare keep their icons and tooltips), then the model's "Model:" label, then
+ * its name too.
+ */
 const row = ref<HTMLElement>();
-/** The words don't fit: icons and numbers only. */
-const dense = ref(false);
-/** The width the row needs with its words, as last measured with them shown. */
-let needs = 0;
+/** The steps: every word; only the model's ("Model: …"); only the model's name; icons and numbers only. */
+const LAST_STEP = 3;
+/** How far the words gave way (a step of `LAST_STEP`). */
+const squeeze = ref(0);
+/** The words don't fit: icons and numbers only (but for the model's name, while it fits). */
+const dense = computed(() => squeeze.value > 0);
+/** The width the row needs at each step, as last measured there. */
+const needs: number[] = [0, 0, 0];
 function fit(): void {
   const el = row.value;
   if (el === undefined) { return; }
-  if (!dense.value) {
-    needs = el.scrollWidth;
-    if (el.scrollWidth > el.clientWidth + 1) { dense.value = true; }
-  } else if (el.clientWidth >= needs) {
-    dense.value = false;
+  const level = squeeze.value;
+  if (level < LAST_STEP) {
+    needs[level] = el.scrollWidth;
+    if (el.scrollWidth > el.clientWidth + 1) {
+      squeeze.value = level + 1;
+      void nextTick(fit);
+      return;
+    }
+  }
+  // room again for the step before
+  if (level > 0 && el.clientWidth >= (needs[level - 1] ?? Infinity)) {
+    squeeze.value = level - 1;
     void nextTick(fit);
   }
 }
@@ -87,10 +107,12 @@ onMounted(() => {
 onBeforeUnmount(() => { observer?.disconnect(); });
 // new words (another agent, model or count): measure again with the words shown
 watch(() => [props.agent, props.model, props.fnMode, props.systems.total, props.systems.offline, props.background, props.compact, props.owner], () => {
-  dense.value = false;
+  squeeze.value = 0;
   void nextTick(fit);
 });
 const words = computed(() => !props.compact && !dense.value);
+/** The model chip's tooltip: the model, then its id and how it is chosen. */
+const modelTip = computed(() => [`Model: ${props.model}`, props.modelTitle].filter((part) => part !== '').join('\n'));
 
 function chooseAgent(value: QualifiedName | 'settings'): void {
   if (value === 'settings') { emit('settings'); return; }
@@ -99,7 +121,7 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
 </script>
 
 <template>
-  <div ref="row" class="meta" :class="{ compact, dense }" data-testid="composer-meta" :data-dense="dense || undefined">
+  <div ref="row" class="meta" :class="{ compact, dense }" data-testid="composer-meta" :data-dense="dense || undefined" :data-squeeze="squeeze">
     <template v-if="owner">
       <UiMenu :items="agentItems" label="Who answers" side="top" align="start" @select="chooseAgent">
         <template #trigger="{ toggle, attrs }">
@@ -122,14 +144,16 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
           </button>
         </template>
       </UiMenu>
-      <button
-        v-if="model !== '' && (!compact || modelWarning !== undefined)" type="button" class="item model" :class="{ warn: modelWarning !== undefined }"
-        :title="modelWarning ?? `Answers with ${model}`" :aria-label="modelWarning ?? `Answers with ${model}`" data-testid="model-chip" :data-deprecated="modelWarning !== undefined || undefined"
-        @click="emit('model')"
-      >
-        <UiIcon :name="modelWarning === undefined ? 'cpu' : 'warning'" :size="14" />
-        <span v-if="!dense" class="text">{{ model }}</span>
-      </button>
+    </template>
+    <component
+      :is="owner ? 'button' : 'span'" v-if="model !== '' && (!compact || modelWarning !== undefined)" :type="owner ? 'button' : undefined" class="item model" :class="{ warn: modelWarning !== undefined, still: !owner }"
+      :title="modelWarning ?? modelTip" :aria-label="modelWarning ?? modelTip" data-testid="model-chip" :data-deprecated="modelWarning !== undefined || undefined"
+      @click="owner && emit('model')"
+    >
+      <UiIcon :name="modelWarning === undefined ? 'cpu' : 'warning'" :size="14" />
+      <span v-if="squeeze < LAST_STEP" class="text"><span v-if="squeeze < 2" class="label">Model: </span>{{ model }}</span>
+    </component>
+    <template v-if="owner">
       <button
         type="button" class="item" :class="{ warn: systems.offline > 0 }" :title="`${systems.total} systems, ${systems.offline} offline`"
         :aria-label="`${systems.total} systems, ${systems.offline} offline`" data-testid="systems-count" @click="emit('settings')"
@@ -172,4 +196,7 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
 .text { min-width: 0; }
 
 .spacer { flex: 1; }
+.model .label { color: var(--text-faint); }
+.model.still { cursor: default; }
+.model.still:hover { background: transparent; color: var(--text-faint); }
 </style>
