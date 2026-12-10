@@ -5,6 +5,7 @@
 import { QualifiedName, RunId, type TreeNode } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { nextTick } from 'vue';
 import RunDetails from '../../chat/components/RunDetails.vue';
 import TurnTree from '../../chat/components/TurnTree.vue';
 import { run, T0 } from '../../chat/test/fakes.ts';
@@ -35,7 +36,7 @@ describe('how long a call waited for approval', () => {
     expect(wait.text()).toContain('Waiting for approval · 1m 30s');
     expect(wait.text()).toContain('The subagent\'s time limit is paused while it waits.');
     vi.advanceTimersByTime(2_000);
-    return card.vm.$nextTick().then(() => { expect(card.get('[data-testid=approval-wait]').text()).toContain('1m 32s'); });
+    return nextTick().then(() => { expect(card.get('[data-testid=approval-wait]').text()).toContain('1m 32s'); });
   });
 
   it('shows the wait in the run\'s details while it waits, and ran and waited apart once it is done', () => {

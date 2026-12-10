@@ -313,7 +313,7 @@ describe('RunApproval (Phase 1 item 4)', () => {
     const desk = new ApprovalDesk(api);
     const said: string[] = [];
     const stores = { chat: { approvals: desk }, toasts: { ok: (text: string) => { said.push(text); }, error: (text: string) => { said.push(text); } } };
-    const view = mount(RunApproval, { props: { run, status: 'awaiting-approval', args: undefined }, global: { provide: { [STORES as symbol]: stores } } });
+    const view = mount(RunApproval, { props: { run, status: 'awaiting-approval', args: undefined }, global: { provide: { [STORES]: stores } } });
     await flushPromises();
     expect(view.get('[data-testid=run-approval]').text()).toContain('git add README.md');
     expect(view.get('[data-testid=approval-asker]').text()).toContain('Release hitl');

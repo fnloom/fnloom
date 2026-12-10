@@ -41,7 +41,12 @@ export function pausedLine(asker: string): string {
 }
 
 /** What the calls of a turn's tree waited for a person in all, in ms (each run's own waits; children's added). */
-export function treeWaited(node: { readonly run: { readonly waited?: number | undefined }; readonly children: readonly { readonly run: { readonly waited?: number | undefined }; readonly children: readonly unknown[] }[] }): number {
-  const walk = (n: typeof node): number => (n.run.waited ?? 0) + n.children.reduce((sum, child) => sum + walk(child as typeof node), 0);
-  return walk(node);
+export function treeWaited(node: WaitNode): number {
+  return (node.run.waited ?? 0) + node.children.reduce((sum, child) => sum + treeWaited(child), 0);
+}
+
+/** A node of a turn's tree as `treeWaited` reads it. */
+export interface WaitNode {
+  readonly run: { readonly waited?: number | undefined };
+  readonly children: readonly WaitNode[];
 }
