@@ -240,7 +240,7 @@ function metadataItems(view: DataView, bytes: Uint8Array, iinf: Box): Set<number
     const id = infeVersion === 2 ? view.getUint16(infe.start + 4) : view.getUint32(infe.start + 4);
     const typeAt = infe.start + 4 + (infeVersion === 2 ? 2 : 4) + 2;
     const type = ascii(bytes, typeAt, 4);
-    const contentType = type === 'mime' ? ascii(bytes, typeAt + 4, Math.max(0, infe.end - typeAt - 4)).split(' ')[0] : '';
+    const contentType = type === 'mime' ? ascii(bytes, typeAt + 4, Math.max(0, infe.end - typeAt - 4)).split('\u0000')[0] : '';
     if (type === 'Exif' || contentType === 'application/rdf+xml') ids.add(id);
   }
   return ids;

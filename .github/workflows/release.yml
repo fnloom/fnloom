@@ -84,6 +84,9 @@ jobs:
       - name: Build (typecheck and the web app)
         run: npm run build
 
+      - name: No raw NUL bytes (source and built output)
+        run: node scripts/check-nul.mjs --built
+
       - name: Pack
         run: npx tsx scripts/release/pack.ts --skip-build
 
