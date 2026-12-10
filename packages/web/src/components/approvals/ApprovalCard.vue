@@ -14,7 +14,7 @@
  * cut; Approve waits until the form's value fits, and the value goes with the answer.
  */
 import type { ApprovalPreview as Preview, Json, ProposalAsk, QualifiedName, Remember } from '@fnloom/core';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ArgList from '../../chat/components/ArgList.vue';
 import { fnLabel } from '../../chat/logic/labels.ts';
 import FnPill from '../../fns/components/FnPill.vue';
@@ -70,6 +70,30 @@ const showArgs = computed(() => props.args !== undefined && props.preview?.parts
 
 watch(() => props.ident, () => { remember.value = 'once'; });
 
+/**
+ * Which ends of the scrolling middle have more beyond them ('' none, 'top', 'bottom', 'both'): those ends fade, so a
+ * long list of files shows that it scrolls (review 10).
+ */
+const scroller = ref<HTMLElement | null>(null);
+const more = ref<'' | 'top' | 'bottom' | 'both'>('');
+function measure(): void {
+  const el = scroller.value;
+  if (el === null) { more.value = ''; return; }
+  const top = el.scrollTop > 1;
+  const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+  more.value = top && bottom ? 'both' : top ? 'top' : bottom ? 'bottom' : '';
+}
+let observer: ResizeObserver | undefined;
+onMounted(() => {
+  measure();
+  if (typeof ResizeObserver !== 'undefined' && scroller.value !== null) {
+    observer = new ResizeObserver(measure);
+    observer.observe(scroller.value);
+    for (const child of scroller.value.children) { observer.observe(child); }
+  }
+});
+onBeforeUnmount(() => { observer?.disconnect(); });
+
 function decide(approve: boolean, remembered: Remember, reason: string): void {
   if (approve && blocked.value) { return; }
   emit('decide', approve, remembered, reason, approve && props.ask !== undefined ? answer.value : undefined);
@@ -91,7 +115,7 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
       </div>
       <slot name="badge" />
     </header>
-    <div class="scroll" data-testid="approval-scroll">
+    <div ref="scroller" class="scroll" :data-more="more || undefined" data-testid="approval-scroll" @scroll.passive="measure">
       <div class="body" data-testid="approval-body">
         <ArgList v-if="showArgs" :args="args" :max="4000" data-testid="approval-args" />
         <ApprovalPreview v-if="preview" :preview="preview" />
@@ -116,6 +140,11 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
 .approval { display: flex; flex-direction: column; max-height: min(80dvh, 760px); overflow: hidden; }
 .approval > * { flex: none; }
 .approval > .scroll { display: grid; align-content: start; gap: var(--space-3); flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* the ends with more beyond them fade, and the footer casts a shadow while there is more below */
+.scroll[data-more='bottom'] { mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent); }
+.scroll[data-more='top'] { mask-image: linear-gradient(to top, #000 calc(100% - 36px), transparent); }
+.scroll[data-more='both'] { mask-image: linear-gradient(to bottom, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+.scroll[data-more='bottom'] + .foot, .scroll[data-more='both'] + .foot { box-shadow: 0 -8px 12px -10px rgb(0 0 0 / 0.6); }
 .body { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
 .foot { padding-top: var(--space-2); border-top: 1px solid var(--border); }
 .head { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; }

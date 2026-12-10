@@ -798,7 +798,7 @@ export class MockChat {
     const id = RunId.parse(RELEASE_RUN);
     this.runs.delete(asked.id);
     this.runs.set(id, { ...asked, id, root: id, key: id, createdAt: now - 150_000 });
-    const approval = fixture(Approval, { id: 'apr_release_add', run: id, fn: asked.fn, approver: { by: 'turn-user' }, status: 'pending', decisions: [], createdAt: now - 150_000, preview: RELEASE_PREVIEW });
+    const approval = fixture(Approval, { id: 'apr_release_add', run: id, fn: asked.fn, approver: { by: 'turn-user' }, status: 'pending', decisions: [], createdAt: now - 150_000, preview: RELEASE_PREVIEW, timeLeft: 11 * 60_000 + 20_000 });
     this.approvals.set(approval.id, { approval, resume: () => { this.#settle(chat.id, id, 'done'); } });
     this.#add(chat.id, { turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 140_000, runs: [id], parts: [{ type: 'text', text: 'Staging the source changes first; this waits for you.' }] });
   }
