@@ -56,7 +56,7 @@ export async function chatToolCosts(store: HubStore, sessions: readonly SessionI
   const where: Where<ToolCostShare> = { session: { in: sessions }, fn: { exists: true } };
   const [all, estimated, runs] = await Promise.all([
     store.table('toolCostShares').totals({ where, sum: ['cost'], by: 'fn' }),
-    store.table('toolCostShares').totals({ where: { ...where, method: 'estimated' }, sum: ['cost'], by: 'fn' }),
+    store.table('toolCostShares').totals({ where: { ...where, method: { in: ['estimated', 'unpriced'] } }, sum: ['cost'], by: 'fn' }),
     store.table('runs').totals({ where: { session: { in: sessions } }, sum: [], by: 'fn' }),
   ]);
   const guessed = new Set(estimated.flatMap((row) => (typeof row.group === 'string' && row.count > 0 ? [row.group] : [])));
@@ -246,7 +246,7 @@ export async function toolUsage(store: HubStore, query: ToolUsageQuery, now: num
   const [parts, byFnPart, estimated, largest, defSize] = await Promise.all([
     store.table('toolCostShares').totals({ where, sum: ['cost'], by: 'part' }),
     Promise.all((['definition', 'args', 'result'] as const).map(async (part) => [part, await store.table('toolCostShares').totals({ where: { ...fnWhere, part }, sum: [...sums], by: 'fn' })] as const)),
-    store.table('toolCostShares').totals({ where: { ...fnWhere, method: 'estimated' }, sum: [], by: 'fn' }),
+    store.table('toolCostShares').totals({ where: { ...fnWhere, method: { in: ['estimated', 'unpriced'] } }, sum: [], by: 'fn' }),
     store.table('toolCostShares').find({ where: { ...fnWhere, part: 'result' }, order: [['estimate', 'desc']], limit: 60 }),
     store.table('toolCostShares').find({ where: { ...fnWhere, part: 'definition' }, order: [['estimate', 'desc']], limit: 200 }),
   ]);

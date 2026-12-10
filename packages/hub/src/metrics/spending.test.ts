@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AGENT_KIND, type AgentKind, type RunInput } from '../execution/index.ts';
 import { AGENT, ALICE, calls, executionRig, says, SESSION, type ExecutionRig } from '../execution/testing.ts';
 import { sessionCost, spendReport, toolUsage } from './spending.ts';
-import { backfillToolCosts } from '../execution/tool-costs.ts';
+import { backfillToolCosts, repriceToolCosts } from '../execution/tool-costs.ts';
 
 const readDef = fn({ description: 'Read a file.', args: g.obj({ path: g.text() }), returns: g.text(), tags: ['read'] });
 const files = system('fs', { description: 'Files.' }).with({ fns: { read: readDef } });
@@ -72,6 +72,18 @@ describe('spending', () => {
     const again = (await rig.store.table('toolCostShares').find({ where: { session: SESSION }, limit: 100 })).items;
     expect(again.reduce((sum, share) => sum + share.cost, 0)).toBeCloseTo(chatCost, 12);
     expect(await backfillToolCosts(rig.store, rig.log, () => undefined)).toBe(0);
+
+    // shares kept at a dollar a token (a free model's call, before the fix) are split again to the calls' real cost,
+    // and the read's own cost rolled up again; shares that already fit are left alone
+    const readCost = (await rig.store.table('runs').get(read?.id ?? run))?.toolCost?.cost ?? 0;
+    for (const share of again) await rig.store.table('toolCostShares').update(share.id, { cost: share.inputTokens + share.cachedTokens * 0.1 + share.outputTokens * 4 });
+    await rig.store.table('runs').update(read?.id ?? run, { toolCost: { cost: 15_138.7, inputTokens: 0, cachedTokens: 0, outputTokens: 0, calls: 4, resultTokens: 0, method: 'estimated' } });
+    expect(await repriceToolCosts(rig.store, rig.log, () => ({ input: 1, output: 2 }))).toBe(2);
+    const repriced = (await rig.store.table('toolCostShares').find({ where: { session: SESSION }, limit: 100 })).items;
+    expect(repriced.reduce((sum, share) => sum + share.cost, 0)).toBeCloseTo(chatCost, 12);
+    expect((await rig.store.table('runs').get(read?.id ?? run))?.toolCost).toMatchObject({ calls: 1, method: 'scaled' });
+    expect((await rig.store.table('runs').get(read?.id ?? run))?.toolCost?.cost).toBeCloseTo(readCost, 12);
+    expect(await repriceToolCosts(rig.store, rig.log, () => undefined)).toBe(0);
   });
 
   it('estimates a known result size at the model’s price when the provider reports no usage, and marks it estimated', async () => {

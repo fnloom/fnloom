@@ -31,8 +31,12 @@ const PICTURE_CHARS = 1_600;
 export const ToolCostPart = z.enum(['system', 'definition', 'history', 'result', 'reasoning', 'text', 'args']);
 export type ToolCostPart = z.infer<typeof ToolCostPart>;
 
-/** How a share's figures were found: `scaled` to the provider's reported usage and cost, or `estimated` from the text and prices alone. */
-export const ToolCostMethod = z.enum(['scaled', 'estimated']);
+/**
+ * How a share's figures were found: `scaled` to the provider's reported usage and cost, `estimated` from the text and
+ * prices alone, or `unpriced`: no usage was reported and the model has no usable price (none, negative like
+ * OpenRouter's `-1` for a router, or not a number), so its cost is unknown and kept as 0, never made up.
+ */
+export const ToolCostMethod = z.enum(['scaled', 'estimated', 'unpriced']);
 export type ToolCostMethod = z.infer<typeof ToolCostMethod>;
 
 /** One part of one model call: its tokens (input, cached input, output) and its share of the call's cost. */
@@ -193,16 +197,34 @@ function spread(weights: readonly number[], cost: number): number[] {
   return shares;
 }
 
+/** A price per million tokens that can be used: a finite number, zero or more. A router's `-1` or a variable price is none. */
+function usablePrice(price: number | undefined): number | undefined {
+  return typeof price === 'number' && Number.isFinite(price) && price >= 0 ? price : undefined;
+}
+
+/** A model's prices with every unusable one dropped (`usablePrice`). */
+export function usablePrices(prices: TextPrices | undefined): TextPrices {
+  return {
+    input: usablePrice(prices?.input), output: usablePrice(prices?.output), cached: usablePrice(prices?.cached), cacheWrite: usablePrice(prices?.cacheWrite),
+  };
+}
+
 /**
  * Split one model call's actual cost over its parts. With reported usage, each side's estimates are scaled to its
  * actual tokens; cached input is taken from the start of the prompt (system, definitions, then the conversation in
  * order) at the cached price, the rest at the input price, output at the output price, and the shares are fitted to
- * the call's real cost so they add up to it exactly. Without usage, the estimates stand at the model's prices.
+ * the call's real cost so they add up to it exactly (a free model's $0 too). Without usage, a call that still cost
+ * something is spread over its estimates; one that reported nothing is the estimates at the model's prices, or, with
+ * no usable price, unknown (`unpriced`, every share 0). Prices are never read as anything but dollars a million
+ * tokens, and one that can't be used (negative, not a number) counts as none; a share never exceeds the call's cost
+ * when it is known.
  */
 export function splitCallCost(input: { parts: readonly CostPart[]; usage?: LlmUsage | undefined; cost: number; prices?: TextPrices | undefined }): CallSplit {
-  const { parts, usage, cost } = input;
+  const { parts, usage } = input;
+  const cost = Number.isFinite(input.cost) && input.cost > 0 ? input.cost : 0;
   const perToken = (price: number | undefined): number => (price ?? 0) / 1_000_000;
-  const prices = input.prices ?? {};
+  const prices = usablePrices(input.prices);
+  const priced = prices.input !== undefined && prices.output !== undefined;
   const reported = usage !== undefined && promptTokenCount(usage) + usage.output + (usage.reasoning ?? 0) > 0;
   const inputs = parts.map((part, i) => [part, i] as const).filter(([part]) => part.side === 'input');
   const outputs = parts.map((part, i) => [part, i] as const).filter(([part]) => part.side === 'output');
@@ -231,14 +253,20 @@ export function splitCallCost(input: { parts: readonly CostPart[]; usage?: LlmUs
     row.output = outTokens[k] ?? 0;
     row.weight = row.output * perToken(prices.output);
   });
-  // no prices known: weigh by tokens, output at four times input (the usual ratio), so a real cost still spreads
+  // what the shares add up to: the call's billed cost when it reported usage or a cost (a free model's $0 too), else
+  // the estimate at its prices; with no usable price and nothing billed it is unknown, and stays 0
+  const atPrices = rows.reduce((sum, row) => sum + row.weight, 0);
+  const unpriced = !reported && cost === 0 && !priced;
+  const total = reported || cost > 0 ? cost : priced ? atPrices : 0;
+  // weights only spread that total: with no prices, by tokens, output at four times input (the usual ratio). They are
+  // never dollars themselves.
   if (rows.every((row) => row.weight === 0)) for (const row of rows) row.weight = row.input + row.cached * 0.1 + row.output * 4;
-  const total = reported && cost > 0 ? cost : rows.reduce((sum, row) => sum + row.weight, 0);
-  const shares = spread(rows.map((row) => row.weight), total);
+  // a share is never more than the call cost, nor below 0 (the spread's float remainder)
+  const shares = spread(rows.map((row) => row.weight), total).map((share) => Math.min(total, Math.max(0, share)));
   const inScale = inEstimate > 0 ? actualIn / inEstimate : 1;
   const outScale = outEstimate > 0 ? actualOut / outEstimate : 1;
   return {
-    method: reported ? 'scaled' : 'estimated',
+    method: reported ? 'scaled' : unpriced ? 'unpriced' : 'estimated',
     parts: rows.map((row, i) => ({
       ...row.part, inputTokens: row.input, cachedTokens: row.cached, outputTokens: row.output, cost: shares[i] ?? 0,
       scale: reported ? (row.part.side === 'input' ? inScale : outScale) : 1,

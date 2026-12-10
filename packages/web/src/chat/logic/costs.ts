@@ -20,8 +20,8 @@ export interface RunCostLine {
 export function shareWords(cost: RunToolCost): string {
   const carried = cost.calls === 0 ? 'its args' : `its args and its result in ${String(cost.calls)} later model call${cost.calls === 1 ? '' : 's'}`;
   const input = cost.inputTokens + cost.cachedTokens;
-  const how = cost.method === 'estimated' ? 'estimated' : 'scaled to actual';
-  return `${carried}: ${formatCost(cost.cost)} (in ${formatTokens(Math.round(input))}${cost.cachedTokens > 0 ? `, ${formatTokens(Math.round(cost.cachedTokens))} cached` : ''}, out ${formatTokens(Math.round(cost.outputTokens))} tokens, ${how})`;
+  const how = cost.method === 'unpriced' ? 'cost unknown: the model has no price' : cost.method === 'estimated' ? 'estimated' : 'scaled to actual';
+  return `${carried}: ${cost.method === 'unpriced' ? 'unknown' : formatCost(cost.cost)} (in ${formatTokens(Math.round(input))}${cost.cachedTokens > 0 ? `, ${formatTokens(Math.round(cost.cachedTokens))} cached` : ''}, out ${formatTokens(Math.round(cost.outputTokens))} tokens, ${how})`;
 }
 
 /** A fn run's own cost as facts for its details: what it cost, its tokens in and out, and per later call. */
@@ -29,12 +29,15 @@ export function runCostFacts(cost: RunToolCost): { readonly label: string; reado
   const mark = cost.method === 'estimated' ? '~' : '';
   const input = Math.round(cost.inputTokens + cost.cachedTokens);
   const facts = [
-    { label: 'Cost as a tool', value: `${mark}${formatCost(cost.cost)} (${cost.method === 'estimated' ? 'estimated' : 'scaled to actual'})` },
+    {
+      label: 'Cost as a tool',
+      value: cost.method === 'unpriced' ? 'Unknown (the model has no price and the calls reported no usage)' : `${mark}${formatCost(cost.cost)} (${cost.method === 'estimated' ? 'estimated' : 'scaled to actual'})`,
+    },
     { label: 'Input tokens', value: `${formatTokens(input)}${cost.cachedTokens > 0 ? ` (${formatTokens(Math.round(cost.cachedTokens))} cached)` : ''}: its result, as the model read it` },
     { label: 'Output tokens', value: `${formatTokens(Math.round(cost.outputTokens))}: its args, as the model wrote them` },
   ];
   if (cost.calls > 0) {
-    facts.push({ label: 'Result carried', value: `${String(cost.calls)} later model call${cost.calls === 1 ? '' : 's'}, ${formatTokens(Math.round(cost.resultTokens))} tokens each · ${mark}${formatCost(cost.cost / cost.calls)} a call` });
+    facts.push({ label: 'Result carried', value: `${String(cost.calls)} later model call${cost.calls === 1 ? '' : 's'}, ${formatTokens(Math.round(cost.resultTokens))} tokens each${cost.method === 'unpriced' ? '' : ` · ${mark}${formatCost(cost.cost / cost.calls)} a call`}` });
   }
   return facts;
 }
