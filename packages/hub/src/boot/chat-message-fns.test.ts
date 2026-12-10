@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Chunk } from '@aeye/core';
 import {
-  ActorId, CHAT_SEND_FN, RunId, type FnRecord, type Session, ChatsListPage, ChatSendResult, mintId, PolicyId, QualifiedName, RECEIVED_MESSAGE_NOTE, receivedMessageXml, SubagentResult, SUBAGENT_KEY, type Run, type SessionId, type TurnId,
+  ActorId, CHAT_SEND_FN, RunId, type FnRecord, type Session, ChatsListPage, ChatSendResult, mintId, PolicyId, QualifiedName, RECEIVED_MESSAGE_NOTE, receivedMessageXml, SubagentResult, SUBAGENT_KEY, type Run, SessionId, TurnId,
 } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
@@ -249,7 +249,7 @@ describe('hub/chat_send', () => {
     const sender = await newChat('Another chat');
     const from = provider.requests.length;
     provider.script(says('run_s does not exist.'), says('Update: the helper says run_s does not exist.'));
-    const fake = { id: mintId('run'), turn: mintId('turn'), parent: undefined } as unknown as Pick<Run, 'id' | 'turn' | 'parent'>;
+    const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
     const result = await sendToChat(
       { store, turns: chat.turns, runs: execution.runs, clock },
       { run: fake, person: ADA, chat: await store.table('sessions').get(sender), client: CLIENT },
@@ -303,16 +303,17 @@ describe('hub/chat_send', () => {
 
 describe('sending and the chat\'s mode', () => {
   it('is a write: refused in a Read-only chat, through in the others, auto mode included, and no card asks', async () => {
-    const fn = (await running.services.catalog.fn(CHAT_SEND_FN)) as FnRecord;
+    const fn: FnRecord | undefined = await running.services.catalog.fn(CHAT_SEND_FN);
+    if (fn === undefined) throw new Error('no hub/chat_send');
     expect(fn.decl.effects?.mode).toBe('write');
     expect(fallback(fn)).toEqual({ effect: 'allow' });
     const classified: string[] = [];
     const gate = new SessionModeGate(
-      () => ({ modes: (names) => Promise.resolve(new Map(names.map((name) => [name, 'write' as const]))), registry: () => Promise.resolve(new Map()) }),
+      () => ({ modes: (names) => Promise.resolve(new Map(names.map((name): [QualifiedName, 'write'] => [name, 'write']))), registry: () => Promise.resolve(new Map()) }),
       () => ({ classify: (input) => { classified.push(input.fn.name); return Promise.resolve({ allow: false, reason: 'no' }); } }),
     );
     const session = (fnMode: Session['fnMode']): Session => ({
-      id: mintId('session') as SessionId, title: '', owner: ADA, agent: QualifiedName.parse('hub/chat'), participants: [], systems: 'all', tools: [], context: [], status: 'idle', transcript: [],
+      id: SessionId.parse(mintId('session')), title: '', owner: ADA, agent: QualifiedName.parse('hub/chat'), participants: [], systems: 'all', tools: [], context: [], status: 'idle', transcript: [],
       createdAt: 0, updatedAt: 0, archived: false, ...(fnMode === undefined ? {} : { fnMode }),
     });
     const check = async (mode: Session['fnMode']) => (await gate.check({ session: session(mode), fn, args: {}, run: RunId.parse('run_1'), flags: [] })).effect;
