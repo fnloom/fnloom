@@ -23,6 +23,8 @@ export const fsEnv = env({
   FS_READ_LINES: z.number().int().min(1).default(2_000),
   /** Largest file `read`, `edit` and `grep` open, in bytes. */
   FS_FILE_MAX: z.number().int().min(1).default(5_000_000),
+  /** Largest file `send_file` sends the person and `save_resource` saves, in bytes (each is read whole into memory). */
+  FS_TRANSFER_MAX: z.number().int().min(1).default(100_000_000),
   /** A command's timeout when none is given. */
   FS_COMMAND_TIMEOUT: z.number().int().min(1).default(120_000),
   /** The longest timeout a command may ask for. */

@@ -18,7 +18,7 @@ import { fileUri } from './paths.ts';
 import { DiskSnapshots, LEGACY_INDEX, StoreSnapshotIndex, fsMigrations } from './snapshots.ts';
 import { FakeChanges, FakeGit, NO_IGNORES, FakeOpener, FakeRestarter, FakeShell, configFor, tempFolder } from './testing.ts';
 
-const settings = { ...fsEnv.parse(), FS_SAFE_COMMANDS: ['ls'], FS_COMMAND_TIMEOUT: 1_000 };
+const settings = { ...fsEnv.parse(), FS_SAFE_COMMANDS: ['ls'], FS_COMMAND_TIMEOUT: 1_000, FS_TRANSFER_MAX: 1_000 };
 
 function done(outcome: OutcomeWire): Json {
   if (outcome.status !== 'done') { throw new Error(`expected done, got ${JSON.stringify(outcome)}`); }
@@ -127,6 +127,17 @@ describe('fs over the link', () => {
     // the bytes are in the hub, for the person's download
     expect(hub.content.get(ref?.hash ?? '')).toEqual(pdf);
     expect((await hub.run('fs/send_file', { path: '../outside.txt' })).status).not.toBe('done');
+  });
+
+  it('refuses to send or save a file over FS_TRANSFER_MAX, before reading it whole', async () => {
+    await writeFile(`${root}/big.bin`, new Uint8Array(2_000));
+    const sent = await hub.run('fs/send_file', { path: 'big.bin' });
+    expect(sent).toMatchObject({ status: 'invalid-input' });
+    expect(JSON.stringify(sent)).toContain('FS_TRANSFER_MAX');
+    const big = hub.put(new Uint8Array(2_000), 'application/octet-stream');
+    hub.onResource = (read) => Promise.resolve({ stat: { uri: read.uri, name: 'big.bin', type: 'file', mime: 'application/octet-stream', version: 'v1', size: 2_000 }, bytes: big });
+    expect(await hub.run('fs/save_resource', { uri: 'hub://resources/uploads/2026-12-09/big.bin', path: 'copy.bin' })).toMatchObject({ status: 'invalid-input' });
+    expect(existsSync(`${root}/copy.bin`)).toBe(false);
   });
 
   it('lists its store\'s drivers in system.json', async () => {
