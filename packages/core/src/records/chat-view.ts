@@ -27,6 +27,8 @@ export const ChatViewPrefs = z.object({
   diffs: DiffShow.optional(),
   /** Leave the model's reasoning out of the chat. */
   hideReasoning: z.boolean().optional(),
+  /** Show fn signatures as gin code rather than a list of args. */
+  signatureCode: z.boolean().optional(),
 });
 export type ChatViewPrefs = z.infer<typeof ChatViewPrefs>;
 

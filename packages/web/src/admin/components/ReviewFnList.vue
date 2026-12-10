@@ -10,7 +10,7 @@ import type { RouteLocationRaw } from 'vue-router';
 import { ref } from 'vue';
 import { localName } from '../../chat/logic/labels.ts';
 import FnPill from '../../fns/components/FnPill.vue';
-import GinTypeView from '../../gin/GinTypeView.vue';
+import GinSignature from '../../gin/GinSignature.vue';
 import { UiBadge, UiButton, UiIcon, UiSwitch } from '../../ui/index.ts';
 import { costText, exampleCall, MODE_TONE, MODE_WORDS } from '../../fns/logic/facts.ts';
 import { timeText, type FnReview } from '../logic/review.ts';
@@ -57,10 +57,7 @@ const toggle = (name: QualifiedName): void => { open.value = open.value === name
           <h4 class="label">Instructions</h4>
           <p class="text">{{ item.decl.instructions }}</p>
         </section>
-        <section class="block sig">
-          <div class="side"><h4 class="label">Args</h4><GinTypeView :model-value="item.decl.args" readonly label="Args" /></div>
-          <div class="side"><h4 class="label">Returns</h4><GinTypeView :model-value="item.decl.returns" readonly label="Returns" /></div>
-        </section>
+        <GinSignature :fn="item.name" :args="item.decl.args" :returns="item.decl.returns" />
         <dl class="facts" data-testid="review-fn-facts">
           <div><dt>Kind</dt><dd>{{ item.facts?.kind ?? item.decl.kind }}</dd></div>
           <template v-if="item.facts">
@@ -113,8 +110,6 @@ const toggle = (name: QualifiedName): void => { open.value = open.value === name
 .block { display: grid; gap: var(--space-1); min-width: 0; }
 .label { margin: 0; color: var(--text-faint); font-size: var(--text-xs); font-weight: var(--weight-medium); text-transform: uppercase; letter-spacing: 0.04em; }
 .text { margin: 0; font-size: var(--text-sm); white-space: pre-wrap; }
-.sig { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
-.side { display: grid; gap: var(--space-1); min-width: 0; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; }
 .facts dt { color: var(--text-faint); font-size: var(--text-xs); }
 .facts dd { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; font-size: var(--text-sm); }

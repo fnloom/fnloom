@@ -1,6 +1,9 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
+import { GinTypeDef } from '@fnloom/core';
+import { fakeChat } from '../chat/test/fakes.ts';
+import { STORES } from '../state/stores.ts';
 import GinSignature from './GinSignature.vue';
 
 const SIGNATURE = [
@@ -52,5 +55,24 @@ describe('GinSignature', () => {
     const view = mount(GinSignature, { props: { signature: 'make(a: text) → {"name":"text"} and more' } });
     expect(view.find('[data-testid=signature-as-code]').exists()).toBe(false);
     expect(view.get('[data-testid=signature-code]').text()).toBe('make(a: text) → {"name":"text"} and more');
+  });
+});
+
+describe('GinSignature from types, and its switch kept with the person (Phase 3 item 9)', () => {
+  it("draws a fn's args and returns types as the same list (a system's review has no signature line)", () => {
+    const args = GinTypeDef.parse({ name: 'obj', props: { path: { type: { name: 'text' } }, limit: { type: { name: 'optional', generic: { T: { name: 'num' } } } } } });
+    const view = mount(GinSignature, { props: { fn: 'fs/read', args, returns: GinTypeDef.parse({ name: 'text' }) } });
+    expect(view.findAll('[data-testid=signature-arg]').map((a) => a.attributes('data-arg'))).toEqual(['path', 'limit']);
+    expect(view.text()).toContain('Returns');
+  });
+
+  it('keeps "Show as code" in the chat view preferences on the hub when the app has them', async () => {
+    const { chat } = fakeChat();
+    const storesKey: symbol = STORES;
+    const view = mount(GinSignature, { props: { signature: SIGNATURE }, global: { provide: { [storesKey]: { chat } } } });
+    await view.get('[data-testid=signature-as-code]').trigger('click');
+    await nextTick();
+    expect(chat.viewPrefs.prefs.value.signatureCode).toBe(true);
+    expect(view.get('[data-testid=fn-signature]').attributes('data-view')).toBe('code');
   });
 });

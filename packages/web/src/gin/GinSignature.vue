@@ -3,10 +3,14 @@
  * A fn's signature (`name(args) → returns`, as the hub writes it), the one way the app shows one: its args as a list
  * (name, type chip, "optional", the description underneath; nested objs fold) and what it returns, with a
  * "Show as code" switch to the gin itself, laid out one arg per line with each doc comment above its arg and coloured
- * by token. Nested objs start folded on a phone. The switch is remembered on this device. A signature it can't read
- * shows as coloured code.
+ * by token. Nested objs start folded on a phone. The switch is the person's, kept with their chat view preferences
+ * on the hub (on this device where the app has none). A signature it can't read shows as coloured code. It takes the
+ * hub's signature line, or a fn's name with its args and returns types (`g.parse(…).toCode()` makes the line).
  */
+import type { GinTypeDef } from '@fnloom/core';
+import { g } from '@fnloom/sdk';
 import { computed, reactive, ref, watch } from 'vue';
+import { useStoresIfAny } from '../state/stores.ts';
 import { COMPACT_QUERY } from '../state/layout.ts';
 import { UiIcon } from '../ui/index.ts';
 import { useMediaQuery } from '../ui/overlay.ts';
@@ -15,26 +19,50 @@ import SignatureFields from './components/SignatureFields.vue';
 import SignatureTokens from './components/SignatureTokens.vue';
 import { fieldsOf, highlight, layoutSignature, parseSignature, typeTokens, type SigFold } from './logic/signature.ts';
 
-const props = defineProps<{ signature: string }>();
+const props = withDefaults(defineProps<{
+  /** The hub's signature line (`name(args) → returns`). */
+  signature?: string | undefined;
+  /** Or the fn and its types, when the line isn't at hand (a system's review). */
+  fn?: string | undefined;
+  args?: GinTypeDef | undefined;
+  returns?: GinTypeDef | undefined;
+}>(), { signature: undefined, fn: undefined, args: undefined, returns: undefined });
+
+/** A type as gin code; empty when it can't be read. */
+function codeOf(def: GinTypeDef | undefined): string {
+  if (def === undefined) { return ''; }
+  try { return g.parse(def).toCode(); } catch { return ''; }
+}
+const line = computed(() => {
+  if (props.signature !== undefined) { return props.signature; }
+  const returns = codeOf(props.returns);
+  return `${props.fn ?? 'fn'}(${codeOf(props.args)})${returns === '' ? '' : ` → ${returns}`}`;
+});
 
 /** Where the "Show as code" choice is kept on this device. */
 const CODE_KEY = 'fnloom.signature.code';
 
 const phone = useMediaQuery(COMPACT_QUERY);
-const parsed = computed(() => parseSignature(props.signature));
+const parsed = computed(() => parseSignature(line.value));
 const blocks = computed(() => (parsed.value === undefined ? [] : layoutSignature(parsed.value)));
-const raw = computed(() => highlight(props.signature));
+const raw = computed(() => highlight(line.value));
 const returnFields = computed(() => (parsed.value?.returns === undefined ? undefined : fieldsOf(parsed.value.returns)));
 
 function stored(): boolean {
   try { return globalThis.localStorage.getItem(CODE_KEY) === 'true'; } catch { return false; }
 }
-const asCode = ref(stored());
-watch(asCode, (on) => { try { globalThis.localStorage.setItem(CODE_KEY, on ? 'true' : 'false'); } catch { /* private mode: kept for this page only */ } });
+const prefs = useStoresIfAny()?.chat.viewPrefs;
+const local = ref(stored());
+watch(local, (on) => { try { globalThis.localStorage.setItem(CODE_KEY, on ? 'true' : 'false'); } catch { /* private mode: kept for this page only */ } });
+/** "Show as code": the person's (on the hub, with their other chat view choices), else this device's. */
+const asCode = computed({
+  get: () => (prefs === undefined ? local.value : prefs.prefs.value.signatureCode === true),
+  set: (on: boolean) => { if (prefs === undefined) { local.value = on; } else { void prefs.save({ ...prefs.prefs.value, signatureCode: on }); } },
+});
 
 /** Folds the person opened or closed, by id; the rest start open, except nested objs on a phone. */
 const chosen = reactive(new Map<string, boolean>());
-watch(() => props.signature, () => { chosen.clear(); });
+watch(line, () => { chosen.clear(); });
 const isOpen = (id: string, depth: number): boolean => chosen.get(id) ?? !(phone.value && depth >= 1);
 const toggle = (id: string, depth: number): void => { chosen.set(id, !isOpen(id, depth)); };
 // what it returns starts open; an obj inside it folds like any other nested one
