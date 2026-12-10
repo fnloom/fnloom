@@ -49,6 +49,8 @@ export interface MenuAction<V extends string> {
   readonly icon?: IconName;
   /** A short hint at the end, such as a key. */
   readonly hint?: string;
+  /** A longer explanation, shown on hover (the item's title). */
+  readonly about?: string;
   readonly danger?: boolean;
   readonly disabled?: boolean;
 }

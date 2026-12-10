@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-68 endpoints a system calls on the hub, 48 the hub calls on a system.
+68 endpoints a system calls on the hub, 49 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -137,6 +137,7 @@ author writes the fns, hooks, resources and providers they reach rather than the
 | `undo` (`un`) | the hub | `{ run: RunInfo, fn: string, kind: FnKindName, fnPayload?: Json, payload: Json }` | `UndoOutcome` | Undo a finished run with the undo payload it registered. `run` is the run as it ran (who it was for); a fn of a kind also carries its kind and the fn's payload, since the kind's system undoes it. |
 | `handler` (`hd`) | the hub | `{ call: HandlerCallId, run: RunId, key: string, handler: string, args: Json }` | `HandlerAnswer` | Relay a handler call to the system whose run supplied the handler. `run` is that (calling) run and `key` the call key it made the call under, so concurrent calls supplying the same handler stay apart. |
 | `child` (`ch`) | the hub | `{ parent: RunId, key: string, run: RunId, update?: RunUpdate }` |  | About a child call this system made: the hub created its run (`update` absent), or the run changed. Lets `FnCall.run` resolve as soon as the child exists and `FnCall.watch` follow it. |
+| `deadline` (`dl`) | the hub | `{ run: RunId, at: Timestamp \| null }` |  | The hub moved a running run's deadline: `null` holds it (the run waits for a person, whose time doesn't count), a time sets it again, later by the wait. A system that doesn't know this endpoint keeps the request's deadline. |
 | `check` (`ck`) | the hub | `{ kind: string, payload: Json }` | `{ problems: string[], description?: KindDescription }` | Check a payload for one of this system's kinds: its problems, or, when there are none, what a fn of it takes and returns (`KindDescription`). |
 | `context` (`cx`) | the hub | `{ session?: SessionId, actor: ActorId, user: UserInfo, time: TimeInfo, name: string, args: record<string, string> }` | `{ text: string }` | Dynamic context for a `/command` or a load. `session` is absent for a load outside a session. |
 | `roots` (`ro`) | the hub |  | `ResourceRoot[]` | The resource roots this system serves. The hub asks when the system links and its manifest says it serves resources, and watches the roots marked `watch`. |
@@ -418,7 +419,7 @@ Find, read, load, drop and crawl context items, remember and forget, link contex
   agent?: text,
   context?: text,
   mode?: enum<text>{tools, static},
-  fnMode?: enum<text>{none, read, write, delete, auto}
+  fnMode?: enum<text>{none, read, write, delete, auto, full}
 }` |
 | `hub/ctx_new_status_get` | What new context from systems and from documents starts as: active (in use at once, the default), pending approval (an admin approves each item first) or hidden. Memories are always in use at once. | admins | no (`read`) | the model and people | `obj` |
 
@@ -729,7 +730,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `compare` | POST | signed in | `CompareStart` | `{ turn: TurnId, message: ChatMessage }` |  | A/B compare: send a message answered by 2 to 4 variants of the chat's settings, each in a fork of the chat, each reserved its share of the turn's budget up front. Nothing joins the chat until one is chosen. |
 | `compareView` | POST | signed in | `{ turn: TurnId }` | `CompareView` |  | A compared turn: each variant's answer, spend, tokens, time and the approvals it waits on. |
 | `chooseVariant` | POST | signed in | `CompareChoose` | `CompareView` |  | Choose a variant: its answer and what it changed join the chat; the others are discarded, with what they did listed. |
-| `invoke` | POST | signed in | `{ session: SessionId, fn: QualifiedName, args: Json, on?: InstanceName, client: ClientInfo }` | `{ turn: TurnId, run: RunId }` |  | Run a fn by hand (`!fn`); `on` names the instance of a fleet system it runs on (a claude machine). |
+| `invoke` | POST | signed in | `{ session: SessionId, fn: QualifiedName, args: Json, on?: InstanceName, client: ClientInfo, rerunOf?: RunId }` | `{ turn: TurnId, run: RunId }` |  | Run a fn by hand (`!fn`); `on` names the instance of a fleet system it runs on (a claude machine). `rerunOf`: a card's "Run again" of that run, which is the approval when nothing about the call changed. |
 | `control` | POST | signed in | `{ session: SessionId, action: SessionControlAction, runs?: RunId[] }` | `SessionControls` |  | Pause, resume or cancel the session's work: every run it applies to, or only `runs`. |
 | `controls` | POST | signed in | `{ session: SessionId }` | `SessionControls` |  | What the session's controls can do now (a chat opening reads them; changes come as `controls` events). |
 | `presence` | POST | signed in | `{ session: SessionId, focused: boolean, typing: boolean }` |  |  | Say whether the person has a session open and focused, and is typing; the hub uses it to tell whether anyone is active there. |

@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/records/actors.ts."
 question: "Which core types does packages/core/src/records/actors.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/records/actors.ts."
 askedBy: "system"
-lastModified: "2026-12-06"
+lastModified: "2026-12-10"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.records-chat-ts"
 suggest: "none"
@@ -232,6 +232,13 @@ type Approval = {
     variant: number;
     label: string;
   } | undefined;
+  args?: z.core.util.JSONType | undefined;
+  subagent?: {
+    session: string;
+    title: string;
+    run: string;
+  } | undefined;
+  timeLeft?: number | undefined;
 };
 ```
 

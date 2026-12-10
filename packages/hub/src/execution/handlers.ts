@@ -30,7 +30,7 @@ export function answererOf(parent: Run | undefined, turnUser: ActorId): HandlerA
 
 /** What the relay uses. */
 export interface HandlerRelayDeps extends Pick<ExecutionDeps, 'store' | 'bus' | 'link' | 'catalog' | 'clock' | 'random' | 'log'> {
-  readonly runs: Pick<HubRunService, 'get' | 'handlersOf'>;
+  readonly runs: Pick<HubRunService, 'get' | 'handlersOf' | 'modeAllowed' | 'personWaitStarted' | 'personWaitEnded'>;
 }
 
 /** Relays handler calls and takes people's answers. */
@@ -66,9 +66,12 @@ export class HandlerRelay implements HandlerAnswers {
       createdAt: this.#deps.clock(),
     };
     await store.table('handlerCalls').insert(call);
-    // a person who just approved this run has said yes already: its "go ahead?" question is answered for them
-    const approvedBy = 'user' in answerer && isConfirmation(decl.returns) ? await this.#approvedBy(run, answerer.user) : false;
-    if (approvedBy) this.#deps.log.info('run.handler.approved-before', { run: run.id, handler: input.handler, call: call.id });
+    // a person who just approved this run has said yes already: its "go ahead?" question is answered for them; so has
+    // a chat whose mode let the run go ahead without asking (Full access, or auto mode's model)
+    const confirmation = 'user' in answerer && isConfirmation(decl.returns);
+    const byMode = confirmation ? runs.modeAllowed(run.id) : undefined;
+    const approvedBy = byMode !== undefined || (confirmation && 'user' in answerer && await this.#approvedBy(run, answerer.user));
+    if (approvedBy) this.#deps.log.info('run.handler.approved-before', { run: run.id, handler: input.handler, call: call.id, ...(byMode === undefined ? {} : { mode: byMode }) });
     const answer: HandlerAnswer = approvedBy ? { ok: true, value: true }
       : 'system' in answerer ? await this.#ask(call, answerer, parent, signal) : await this.#wait(call, run, signal);
     await this.#record(call, run, answer);
@@ -122,24 +125,37 @@ export class HandlerRelay implements HandlerAnswers {
     }
   }
 
-  /** Show the call to the person and wait for their answer (or the run stopping). */
+  /**
+   * Show the call to the person and wait for their answer (or the run stopping). The wait pauses the turn's time, as
+   * an approval's does (Phase 1 item 7b).
+   */
   #wait(call: HandlerCall, run: Run, signal: AbortSignal): Promise<HandlerAnswer> {
+    const key = `handler:${call.id}`;
+    const failed = (error: unknown): void => { this.#deps.log.warn('run.person-wait-failed', { run: run.id, call: call.id, error: messageOf(error) }); };
+    void this.#deps.runs.personWaitStarted(run.id, key).catch(failed);
     return new Promise<HandlerAnswer>((resolve) => {
       const done = (answer: HandlerAnswer): void => {
         this.#waiting.delete(call.id);
         signal.removeEventListener('abort', stop);
-        resolve(answer);
+        void this.#deps.runs.personWaitEnded(key).catch(failed).finally(() => { resolve(answer); });
       };
       const stop = (): void => { done({ ok: false, error: fnError('fatal', 'the run stopped before the person answered', 'stopped') }); };
       this.#waiting.set(call.id, done);
       signal.addEventListener('abort', stop, { once: true });
-      this.#deps.bus.publish('handler', { call, ...(run.session === undefined ? {} : { session: run.session }) });
+      void this.#chatOf(run).catch(() => run.session).then((session) => { this.#deps.bus.publish('handler', { call, ...(session === undefined ? {} : { session }) }); });
     });
+  }
+
+  /** The chat a run's questions show in: its own, or for a subagent's run the chat the subagent was started from. */
+  async #chatOf(run: Run): Promise<Run['session']> {
+    if (run.session === undefined) return undefined;
+    return (await this.#deps.store.table('sessions').get(run.session))?.subagent?.chat ?? run.session;
   }
 
   async #record(call: HandlerCall, run: Run, answer: HandlerAnswer): Promise<void> {
     const updated = await this.#deps.store.table('handlerCalls').update(call.id, answer.ok ? { status: 'answered', result: answer.value } : { status: 'failed' });
-    this.#deps.bus.publish('handler', { call: updated, ...(run.session === undefined ? {} : { session: run.session }) });
+    const session = await this.#chatOf(run);
+    this.#deps.bus.publish('handler', { call: updated, ...(session === undefined ? {} : { session }) });
     this.#deps.log.info('run.handler', { run: run.id, handler: call.handler, call: call.id, ok: answer.ok });
   }
 }

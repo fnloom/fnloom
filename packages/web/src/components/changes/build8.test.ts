@@ -7,7 +7,7 @@ import { ChangeSet, Json, QualifiedName, SensitivityFlag, type ApprovalPreview, 
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import ApprovalCard from '../approvals/ApprovalCard.vue';
-import { flagRows, flagsHeading } from '../approvals/flags.ts';
+import { flagGroups, flagRows, flagsHeading, readsHeading } from '../approvals/flags.ts';
 import RunCard from '../../chat/components/RunCard.vue';
 import RunDetails from '../../chat/components/RunDetails.vue';
 import { run, T0 } from '../../chat/test/fakes.ts';
@@ -91,15 +91,20 @@ describe('sensitive files on an approval card', () => {
     expect(card.text()).not.toContain('Always');
   });
 
-  it('keeps every flagged file out of the cut body in the chat tray, in short form', () => {
-    const preview: ApprovalPreview = { title: 'Run a command', parts: [{ type: 'code', code: 'cat .env', language: 'bash' }, { type: 'flags', flags: FLAGS }], irreversible: false };
-    const card = mount(ApprovalCard, { props: { fn: QualifiedName.parse('fs/bash'), description: '', args: undefined, preview, bounded: true } });
-    const body = card.get('[data-testid="approval-body"]');
-    expect(body.find('[data-testid="sensitive-files"]').exists()).toBe(false);
-    const list = card.get('[data-testid="sensitive-files"]');
-    expect(list.classes()).toContain('compact');
-    expect(list.findAll('[data-testid="sensitive-file"]')).toHaveLength(2);
-    expect(list.text()).not.toContain('Env files hold keys and passwords.');
+  it('shows the call\'s command above its sensitive files, in a body that scrolls between the head and the buttons (Phase 1 item 1)', () => {
+    const preview: ApprovalPreview = { title: 'fs/bash touches sensitive files', parts: [{ type: 'flags', flags: FLAGS }], irreversible: false };
+    const command = `cd /e/GitHub/hitl && git add ${Array.from({ length: 20 }, (_, i) => `src/file${String(i)}.ts`).join(' ')}`;
+    const card = mount(ApprovalCard, { props: { fn: QualifiedName.parse('fs/bash'), description: '', args: { command }, preview, bounded: true } });
+    const scroll = card.get('[data-testid="approval-scroll"]');
+    // the whole command, not clamped behind Show more
+    expect(scroll.get('[data-testid="approval-args"]').text()).toContain(command);
+    expect(scroll.findAll('[data-testid="sensitive-file"]')).toHaveLength(2);
+    // the buttons are outside what scrolls
+    expect(scroll.find('[data-testid="approve"]').exists()).toBe(false);
+    expect(card.find('footer [data-testid="approve"]').exists()).toBe(true);
+    // a preview with its own code shows that instead of the args
+    const coded = mount(ApprovalCard, { props: { fn: QualifiedName.parse('fs/bash'), description: '', args: { command }, preview: { ...preview, parts: [{ type: 'code', code: command, language: 'sh' }] } } });
+    expect(coded.find('[data-testid="approval-args"]').exists()).toBe(false);
   });
 });
 
@@ -125,5 +130,26 @@ describe("a fn's notice", () => {
     await flushPromises();
     expect(notices.of(fn)).toBe('This usually takes about 3 minutes.');
     expect(calls).toEqual(['fs/bash']);
+  });
+});
+
+describe('sensitive files: risks apart from plain reads (Phase 1 item 2)', () => {
+  const flag = (path: string, access: 'read' | 'write', kind: string, rule: string, action = 'ask') => SensitivityFlag.parse({ path, kind, rule, access, action, why: 'Why.', certain: false });
+
+  it('puts writes and sensitive reads under the heading, and reads it couldn\'t check under their own', () => {
+    const rows = flagRows([
+      flag('/tmp/t.txt', 'read', 'unknown-path', 'outside-path'),
+      flag('/tmp/t.txt', 'write', 'unknown-path', 'outside-path'),
+      flag('$HOME/x', 'read', 'unknown-path', 'unknown-path'),
+      flag('package.json', 'read', 'runs-code', 'package-scripts', 'allow'),
+      flag('.env', 'read', 'env', 'env-files'),
+      flag('node -e', 'write', 'unknown-path', 'unchecked-code'),
+    ]);
+    const { risks, reads } = flagGroups(rows);
+    expect(risks.map((row) => `${row.verb} ${row.path} · ${row.kind}`)).toEqual(['May write /tmp/t.txt · Outside the folders', 'May write node -e · Code not checked', 'May read .env · Environment file']);
+    expect(reads.map((row) => `${row.verb} ${row.path} · ${row.kind}`)).toEqual(['May read /tmp/t.txt · Outside the folders', 'May read $HOME/x · Path not known', 'May read package.json · Runs code']);
+    expect(flagsHeading(risks)).toBe('It touches 3 sensitive files');
+    expect(readsHeading(reads, true)).toBe('It also reads 3 files');
+    expect(readsHeading(reads.slice(0, 1), false)).toBe('It reads a file');
   });
 });

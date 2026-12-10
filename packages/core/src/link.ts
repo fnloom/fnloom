@@ -528,6 +528,11 @@ export const systemLinkSpec = spec({
      * `FnCall.run` resolve as soon as the child exists and `FnCall.watch` follow it.
      */
     child: endpoint({ body: z.object({ parent: RunId, key: z.string(), run: RunId, update: RunUpdate.optional() }), ws: 'ch' }),
+    /**
+     * The hub moved a running run's deadline: `null` holds it (the run waits for a person, whose time doesn't count),
+     * a time sets it again, later by the wait. A system that doesn't know this endpoint keeps the request's deadline.
+     */
+    deadline: endpoint({ body: z.object({ run: RunId, at: Timestamp.nullable() }), ws: 'dl' }),
     /** Check a payload for one of this system's kinds: its problems, or, when there are none, what a fn of it takes and returns (`KindDescription`). */
     check: endpoint({ body: z.object({ kind: z.string(), payload: Json }), response: z.object({ problems: z.array(z.string()), description: KindDescription.optional() }), ws: 'ck' }),
     /** Dynamic context for a `/command` or a load. `session` is absent for a load outside a session. */

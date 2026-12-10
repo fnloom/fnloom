@@ -595,6 +595,7 @@ function useDraftSuggestion(item: { kind: 'fn' | 'context'; name: QualifiedName 
 
 const approvals = computed<ApprovalView[]>(() => thread.approvals.value.map((a) => ({
   id: a.id, fn: a.fn, description: caps.invocation(a.fn)?.description ?? '', args: thread.runs.value.get(a.run)?.args, preview: a.preview, rememberable: isRememberable(a), ask: a.ask,
+  subagent: a.subagent, raisedAt: a.createdAt, timeLeft: a.timeLeft,
 })));
 watch(() => thread.approvals.value.map((a) => a.run), (runs) => { for (const run of runs) { void thread.ensureRun(run); } }, { immediate: true });
 

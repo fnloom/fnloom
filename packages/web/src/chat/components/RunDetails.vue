@@ -6,7 +6,8 @@
  * the turn; for admins, its model calls). An agent run that isn't a chat's own agent (a saved llm fn: kind `hub/llm`, with a
  * parent or no session) has a Transcript tab: its prompt, model turns, fn calls with their approvals, and answer, like
  * reviewing a chat. A `hub/subagent` run says how its subagent ended, the limits it ran under and what it called, with
- * its own run and its chat to open. Live while the run is going.
+ * its own run and its chat to open. Live while the run is going. A run waiting for approval is answered here, its card
+ * pinned to the bottom (`RunApproval`), unless the page shows its own card (`approve`).
  */
 import { LLM_FN_KIND, type GinTypeDef, type Json, type LlmInteractionId, type QualifiedName, type Run, type RunId } from '@fnloom/core';
 import { computed } from 'vue';
@@ -27,6 +28,9 @@ import { changeSetOf } from '../../components/changes/changes.ts';
 import RunDot from './RunDot.vue';
 import RunProgress from './RunProgress.vue';
 import RunTranscriptPane from './RunTranscriptPane.vue';
+import RunApproval from '../../components/approvals/RunApproval.vue';
+import ApprovalWait from '../../components/approvals/ApprovalWait.vue';
+import { ranAndWaited, waitedFor, workedFor } from '../../components/approvals/waiting.ts';
 
 const props = withDefaults(defineProps<{
   run: RunView | undefined;
@@ -40,7 +44,9 @@ const props = withDefaults(defineProps<{
   argsType?: GinTypeDef | undefined;
   /** Whether "Undo the turn" is offered (a page with its own Undo, or one that can't undo it, turns it off). */
   undoable?: boolean;
-}>(), { record: undefined, problem: '', canSeeCalls: false, argsType: undefined, undoable: true });
+  /** Whether a run waiting for approval is answered here, pinned at the bottom (a page with its own card turns it off). */
+  approve?: boolean;
+}>(), { record: undefined, problem: '', canSeeCalls: false, argsType: undefined, undoable: true, approve: true });
 const emit = defineEmits<{ background: []; tree: []; undo: []; llm: [id: LlmInteractionId]; run: [id: RunId]; retry: []; calls: [id: RunId]; fn: [fn: QualifiedName] }>();
 
 /** The tab shown; a parent binds it to the URL so a refresh keeps it. */
@@ -72,6 +78,9 @@ const changes = computed(() => changeSetOf(result.value));
 /** A `hub/subagent` run's subagent, once it has ended. */
 const subagent = computed(() => (props.run === undefined ? undefined : subagentFacts(props.run.fn, result.value)));
 const elapsed = computed(() => (props.run === undefined ? undefined : runElapsed(props.run, props.now)));
+/** What it waited for a person and what it worked, apart (Phase 1 item 7b). */
+const waited = computed(() => (props.run === undefined ? 0 : waitedFor(props.run, props.now)));
+const worked = computed(() => (props.run === undefined ? undefined : workedFor(props.run, props.now)));
 /** The args and result in brief, for the overview. */
 const about = computed(() => argSummary(props.run?.args, 200));
 const brief = computed(() => resultBrief(result.value));
@@ -105,6 +114,8 @@ const json = computed(() => JSON.stringify(props.record ?? props.run ?? null, nu
         <template v-if="run.instance"><dt>Instance</dt><dd data-testid="run-instance">@{{ run.instance }}</dd></template>
         <template v-if="elapsed !== undefined"><dt>{{ isSettled(run.status) ? 'Took' : 'Running for' }}</dt><dd data-testid="run-elapsed">{{ formatDuration(elapsed) }}</dd></template>
         <template v-if="run.startedAt"><dt>Started</dt><dd>{{ fullTime(run.startedAt) }}</dd></template>
+        <template v-if="run.status === 'awaiting-approval' && (run.raisedAt ?? run.createdAt) !== undefined"><dt>Waiting</dt><dd><ApprovalWait :since="run.raisedAt ?? run.createdAt ?? 0" :left="run.timeLeft" :now="now" /></dd></template>
+        <template v-else-if="waited > 0"><dt>Time</dt><dd data-testid="run-ran-waited">{{ ranAndWaited(worked ?? 0, waited) }}</dd></template>
         <dt>Cost</dt><dd>{{ formatCost(run.cost) }}<span v-if="run.totalCost !== run.cost" class="dim"> · {{ formatCost(run.totalCost) }} with what it called</span></dd>
         <template v-if="run.toolCost"><dt>As a tool</dt><dd data-testid="run-tool-cost">{{ run.toolCost.method === 'estimated' ? '~' : '' }}{{ shareWords(run.toolCost) }}</dd></template>
         <template v-if="run.attempt > 1"><dt>Attempt</dt><dd>{{ run.attempt }}</dd></template>
@@ -172,6 +183,7 @@ const json = computed(() => JSON.stringify(props.record ?? props.run ?? null, nu
           <UiCodeBlock v-else :code="json" language="json" :max-height="480" data-testid="run-json" />
         </template>
       </UiTabs>
+      <RunApproval v-if="approve" :run="run.id" :status="run.status" :args="run.args" />
     </template>
   </div>
 </template>

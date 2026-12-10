@@ -208,9 +208,17 @@ A chat's settings (or its agent's) pick a **chat mode** and a **contextor**:
   embedded message) and **graph** (each message starts a fresh prompt from the relevant history and the context graph's
   weighted links, sized to the model's window and its output tokens; meant for small local models).
 
-A chat's **fn mode** limits which fns it may call: `none`, `read`, `write`, `delete` (each allows fns up to that mode,
-worked out from what a fn and the fns it uses do), or `auto`, where a classifier model (set system-wide in admin)
-decides each call. A fn that needs approval waits once: approving it runs it.
+A chat's **fn mode** says how far its agent goes: `none`, `read`, `write`, `delete` (each allows fns up to that mode,
+worked out from what a fn and the fns it uses do; these are limits, not approvals, so a call still asks when the
+policies say so), `auto`, where a classifier model (set system-wide in admin, and tried once when it is set) decides
+each call and the person decides the rest (calls that touch sensitive files always ask), or `full` (**Full access**),
+where every call goes ahead without asking, sensitive files included; an admin's policy that asks or denies, a fn that
+always asks (an install) and a sensitivity rule that refuses still stand. A subagent follows the mode of the chat it
+was started from, and its calls are judged with that chat's messages. A fn that needs approval waits once: approving
+it runs it, and answers its own "run this?" question too. Time a call waits for a person (its approval, or a question
+it asks while it runs) doesn't count against the turn's time limit, or a subagent's: their clocks pause meanwhile. The
+card, the call's row, its details and the run tree say how long it has waited, and after `FNLOOM_APPROVAL_NUDGE`
+(2 minutes) the person is reminded, "1 call is waiting on you", with a link to the card.
 
 A chat's settings also answer "what would a message get?" with the context and the budget a prompt would use.
 

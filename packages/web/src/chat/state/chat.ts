@@ -105,6 +105,8 @@ export class ChatStore {
   readonly #suggestions = new Map<SessionId, DraftSuggestions>();
   readonly #previews = new Map<SessionId, SelectionPreview>();
   #voice: VoiceStore | null | undefined;
+  /** Stops listening for approvals answered anywhere. */
+  #stopApprovals: (() => void) | undefined;
 
   constructor(deps: ChatDeps) {
     this.#deps = deps;
@@ -128,13 +130,24 @@ export class ChatStore {
     this.approvals = new ApprovalDesk(deps.api);
   }
 
-  /** Listen to the user channel for list and capability changes. */
+  /**
+   * Listen to the user channel for list and capability changes, and for approvals answered anywhere: every open chat
+   * and the inbox show the same status at once (Phase 1 item 3).
+   */
   start(): void {
     this.sessions.start();
     this.capabilities.start();
+    this.#stopApprovals?.();
+    this.#stopApprovals = this.#deps.userEvents((event) => {
+      if (event.type !== 'approval') { return; }
+      for (const thread of this.#threads.values()) { thread.heardApproval(event.approval); }
+      this.approvals.heard(event.approval);
+    });
   }
 
   stop(): void {
+    this.#stopApprovals?.();
+    this.#stopApprovals = undefined;
     this.sessions.stop();
     this.capabilities.stop();
     for (const thread of this.#threads.values()) { thread.close(); }

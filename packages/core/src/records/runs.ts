@@ -93,6 +93,11 @@ export const Run = z.object({
   createdAt: Timestamp,
   /** When a person approved it, so the approval wait is told apart from the queue wait. */
   approvedAt: Timestamp.optional(),
+  /**
+   * How long it waited for a person, in ms: for its approval, and for the questions it asked while it ran (fs's "run
+   * this command?"). Shown apart from the time it worked.
+   */
+  waited: z.number().int().min(0).optional(),
   startedAt: Timestamp.optional(),
   endedAt: Timestamp.optional(),
   /**
@@ -106,7 +111,7 @@ export const Run = z.object({
 export type Run = z.infer<typeof Run>;
 
 /** The parts of a run the chat shows in lists and trees. */
-export const RunSummary = Run.pick({ id: true, fn: true, status: true, cost: true, totalCost: true, toolCost: true, startedAt: true, endedAt: true });
+export const RunSummary = Run.pick({ id: true, fn: true, status: true, cost: true, totalCost: true, toolCost: true, startedAt: true, endedAt: true, waited: true });
 export type RunSummary = z.infer<typeof RunSummary>;
 
 /** One field of a system's session state, identified by its name and type together. */
@@ -225,6 +230,11 @@ export const Turn = z.object({
   createdAt: Timestamp,
   /** When a person last continued the turn after it stopped: its time budget counts from here. */
   continuedAt: Timestamp.optional(),
+  /**
+   * How long its calls (or a subagent's below it) waited for a person, in ms: its time budget pauses while one waits,
+   * so this is added to its deadline, and the totals show it apart from the time it worked.
+   */
+  waited: z.number().int().min(0).optional(),
   endedAt: Timestamp.optional(),
 });
 export type Turn = z.infer<typeof Turn>;

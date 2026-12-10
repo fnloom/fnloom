@@ -535,15 +535,20 @@ describe('chat fn mode', () => {
     if (trip === undefined) throw new Error('no fn');
     const input = { session: session('auto'), fn: trip, mode: 'write' as const, args: { to: 'Oslo' }, run: RUN };
     expect((await classifier.classify(input)).allow).toBe(false);
+    // a model that can't answer is refused when it is set, saying why (Phase 1 item 5: "jev" did nothing)
+    await expect(classifier.set({ model: { model: { model: '~typesafe/jev-latest' } }, messages: 2 }, ME)).rejects.toThrow(/can't decide for auto mode: down/);
+    expect((await classifier.setting()).value.model).toBeUndefined();
+    answers.push('{"allow": false, "reason": "Not asked."}');
     await classifier.set({ model: { model: { model: 'cheap' } }, messages: 2 }, ME);
     expect((await classifier.setting()).value.model).toEqual({ model: { model: 'cheap' } });
     answers.push('{"allow": true, "reason": "You asked to book it."}');
     expect(await classifier.classify(input)).toEqual({ allow: true, reason: 'You asked to book it.' });
     // the verdict is asked for as structured output, so no JSON is scraped out of free text
     expect(formats.at(-1)).toMatchObject({ strict: true, schema: { type: 'object', required: ['allow', 'reason'] } });
-    expect(sent[0]).toContain('books/book_trip (write)');
-    expect(sent[0]).toContain('Oslo');
-    expect((await classifier.classify(input)).allow).toBe(false);
+    expect(sent.at(-1)).toContain('books/book_trip (write)');
+    expect(sent.at(-1)).toContain('Oslo');
+    // when the model can't be asked, the card says why
+    expect(await classifier.classify(input)).toEqual({ allow: false, reason: 'The auto mode model could not be asked (down), so you decide.' });
   });
 });
 

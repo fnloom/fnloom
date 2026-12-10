@@ -1,6 +1,6 @@
 /**
  * Run deadlines, enforced by the hub. A run may take until the earlier of its turn's time budget running out
- * (`turn.createdAt + limits.turn.time`) and its fn's own timeout from when this attempt started. Systems are told the
+ * (`turn.createdAt + limits.turn.time`, plus the time its calls waited for a person, `Turn.waited`) and its fn's own timeout from when this attempt started. Systems are told the
  * deadline in the run request and the SDK stops a fn there itself, but the hub doesn't rely on it: when a deadline
  * passes the hub stops the run (its executor ends the work) and settles it as failed with code `timeout`. A fn that
  * ran past its own timeout may be tried again (`retry`); a turn whose time is spent can't give more (`fatal`).
@@ -31,9 +31,10 @@ export interface RunDeadline {
  * The deadline of an attempt that starts at `start`: the turn's (its time budget from when it began, or from when a
  * person last continued it), or the fn's timeout from `start` when that is sooner.
  */
-export function runDeadline(start: number, turn: Pick<Turn, 'createdAt' | 'continuedAt' | 'limits'>, fn: Pick<FnRecord, 'decl' | 'name'>): RunDeadline {
+export function runDeadline(start: number, turn: Pick<Turn, 'createdAt' | 'continuedAt' | 'limits' | 'waited'>, fn: Pick<FnRecord, 'decl' | 'name'>): RunDeadline {
   if (fn.name === SUBAGENT_FN) return { at: start + SUBAGENT_WAIT_MAX, by: 'subagent' };
-  const turnAt = (turn.continuedAt ?? turn.createdAt) + turn.limits.turn.time;
+  // time spent waiting for a person (approvals, questions) doesn't count: the turn's clock paused meanwhile
+  const turnAt = (turn.continuedAt ?? turn.createdAt) + turn.limits.turn.time + (turn.waited ?? 0);
   const timeout = fn.decl.limits.timeout;
   return timeout !== undefined && start + timeout < turnAt ? { at: start + timeout, by: 'fn' } : { at: turnAt, by: 'turn' };
 }

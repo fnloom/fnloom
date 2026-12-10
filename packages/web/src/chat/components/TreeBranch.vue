@@ -12,13 +12,21 @@ import { fnLabel } from '../logic/labels.ts';
 import RunDot from './RunDot.vue';
 import TreeLlmRow from './TreeLlmRow.vue';
 import RunCostTag from './RunCostTag.vue';
+import ApprovalWait from '../../components/approvals/ApprovalWait.vue';
 
-const props = withDefaults(defineProps<{ node: TreeNode; live: (run: RunId) => RunStatus | undefined; depth?: number; of?: number | undefined }>(), { depth: 0, of: undefined });
+const props = withDefaults(defineProps<{
+  node: TreeNode; live: (run: RunId) => RunStatus | undefined; depth?: number; of?: number | undefined;
+  /** When a waiting run's approval card was raised (a live timer counts from it), when the page knows. */
+  waitingSince?: (run: RunId) => number | undefined;
+}>(), { depth: 0, of: undefined, waitingSince: () => undefined });
 const emit = defineEmits<{ run: [id: RunId]; llm: [id: LlmInteractionId] }>();
 
 const open = ref(true);
 const status = computed(() => props.live(props.node.run.id) ?? props.node.run.status);
 const took = computed(() => (props.node.run.startedAt !== undefined && props.node.run.endedAt !== undefined ? formatDuration(props.node.run.endedAt - props.node.run.startedAt) : ''));
+/** What it waited for a person, apart from what it took (Phase 1 item 7b); a call waiting now counts live. */
+const since = computed(() => (status.value === 'awaiting-approval' ? props.waitingSince(props.node.run.id) : undefined));
+const waited = computed(() => (status.value === 'awaiting-approval' ? (since.value === undefined ? 'waiting for approval' : '') : (props.node.run.waited ?? 0) > 0 ? `waited ${formatDuration(props.node.run.waited ?? 0)}` : ''));
 const hasChildren = computed(() => props.node.children.length > 0 || props.node.llmCalls.length > 0);
 </script>
 
@@ -33,6 +41,8 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.node.
       <FnPill :name="node.run.fn" class="fn" />
       <button type="button" class="run" :aria-label="`Open the run of ${fnLabel(node.run.fn)}`" data-testid="tree-run" @click="emit('run', node.run.id)">
         <span class="stats">
+          <ApprovalWait v-if="since !== undefined" compact :since="since" />
+          <span v-else-if="waited !== ''" class="waited" data-testid="tree-waited">{{ waited }}</span>
           <span v-if="took !== ''">{{ took }}</span>
           <RunCostTag :run="node.run" :of="of ?? node.run.totalCost" zero />
         </span>
@@ -41,7 +51,7 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.node.
     </div>
     <ul v-if="open && hasChildren" class="children">
       <TreeLlmRow v-for="call in node.llmCalls" :key="call.id" :call="call" @llm="emit('llm', $event)" />
-      <TreeBranch v-for="child in node.children" :key="child.run.id" :node="child" :live="live" :depth="depth + 1" :of="of ?? node.run.totalCost" @run="emit('run', $event)" @llm="emit('llm', $event)" />
+      <TreeBranch v-for="child in node.children" :key="child.run.id" :node="child" :live="live" :waiting-since="waitingSince" :depth="depth + 1" :of="of ?? node.run.totalCost" @run="emit('run', $event)" @llm="emit('llm', $event)" />
     </ul>
   </li>
 </template>
@@ -63,6 +73,7 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.node.
 .run { justify-content: flex-end; }
 .go { flex: none; color: var(--text-faint); opacity: 0; transition: opacity var(--fast) var(--ease); }
 .run:hover .go, .run:focus-visible .go { opacity: 1; }
+.waited { color: var(--warn); }
 .stats { display: flex; gap: var(--space-2); flex: none; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .children { display: grid; gap: 2px; margin: 0 0 0 11px; padding: 0 0 0 var(--space-3); border-left: 1px solid var(--border); }
 </style>

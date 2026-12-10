@@ -236,6 +236,8 @@ watch(url.details, async (turn) => {
 watch(() => thread.value?.runs.value, () => { if (url.treeTurn.value !== undefined) { chat.inspector.refreshTree(); } });
 
 const liveStatus = (run: Parameters<typeof chat.inspector.openRun>[0]) => thread.value?.runs.value.get(run)?.status;
+/** When a waiting run's approval card was raised, for the tree's live timer. */
+const waitingSince = (run: Parameters<typeof chat.inspector.openRun>[0]) => thread.value?.runs.value.get(run)?.raisedAt;
 const nameOf = (p: { actor: string; role: string }): string => (p.actor === auth.user.value?.id ? (auth.user.value.name)
   : p.role === 'agent' ? (record.value === undefined ? 'Agent' : agentName(record.value.agent))
     : (thread.value?.people.value.find((one) => one.actor === p.actor)?.name ?? 'Someone'));
@@ -419,7 +421,7 @@ onBeforeUnmount(() => {
         />
         <TurnTree
           v-else-if="url.top.value === 'tree'" :tree="chat.inspector.tree.value.value" :loading="chat.inspector.tree.loading.value" :problem="chat.inspector.tree.problem.value"
-          :live="liveStatus" @run="url.open('run', $event)" @llm="url.open('llm', $event)" @retry="url.treeTurn.value && chat.inspector.openTree(url.treeTurn.value)"
+          :live="liveStatus" :waiting-since="waitingSince" @run="url.open('run', $event)" @llm="url.open('llm', $event)" @retry="url.treeTurn.value && chat.inspector.openTree(url.treeTurn.value)"
         />
         <template v-else-if="url.top.value === 'llm'">
           <LlmCallDetails v-if="llmCall" v-model:tab="callTab" :call="llmCall" />

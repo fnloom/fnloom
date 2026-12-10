@@ -169,6 +169,9 @@ export class HubPolicyEngine implements PolicyEngine {
     const chosen = choosePolicy(await allRows(store.table('policies')), fn, actor, clock(), input.via ?? []);
     const policy = chosen?.decision ?? fallback(fn, chosen === undefined ? (await this.#facts(input.caller)).kind : undefined);
     if (policy.effect === 'deny') return policy;
+    // "Run again" of a call the person approved, unchanged: pressing it stands in for the person's own approval only,
+    // never for an admin's policy that asks, a fn that always asks, or a connection kept on 'ask first'
+    if (input.rerunApproved === true && fn.decl.approval === undefined && chosen?.decision.effect !== 'ask' && input.ask === undefined) return { effect: 'allow' };
     if (input.sensitive === true) return this.#approval(input, TURN_USER, undefined);
     // an A/B compare's variant that would change something asks its person, in each variant on its own
     if (input.variant !== undefined && !onlyReads(fn)) return this.#approval(input, TURN_USER, undefined);
@@ -214,6 +217,8 @@ export class HubPolicyEngine implements PolicyEngine {
       ...(preview === undefined ? {} : { preview }),
       ...(input.variant === undefined ? {} : { variant: input.variant }),
       ...(ask === undefined ? {} : { ask }),
+      ...(input.subagent === undefined ? {} : { subagent: input.subagent }),
+      ...(input.timeLeft === undefined ? {} : { timeLeft: input.timeLeft }),
     };
     return { effect: 'ask', approval: await this.#ask(approval, input.turnUser, input.session) };
   }
@@ -222,7 +227,7 @@ export class HubPolicyEngine implements PolicyEngine {
     // a proposal made under a subagent's run is shown live in the chat the subagent came from, as its other asks are
     return this.#ask({
       id: mintId('approval', this.#deps.random), run: input.run, fn: input.fn, approver: input.approver, status: 'pending', decisions: [],
-      createdAt: this.#deps.clock(), preview: input.preview, proposed: true, ...(input.ask === undefined ? {} : { ask: input.ask }),
+      createdAt: this.#deps.clock(), preview: input.preview, proposed: true, ...(input.ask === undefined ? {} : { ask: input.ask }), ...(input.timeLeft === undefined ? {} : { timeLeft: input.timeLeft }),
     }, input.turnUser, await this.#chatOf(input.session));
   }
 

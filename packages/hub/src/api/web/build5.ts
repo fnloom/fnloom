@@ -30,10 +30,12 @@ export async function approvalsOf(hub: ApprovalsHub, runs: readonly RunId[], use
     if (run === undefined) { continue; }
     const page = await hub.store.table('approvals').find({ where: { run: id }, order: [['createdAt', 'asc']], limit: 50 });
     if (page.items.length === 0) { continue; }
-    if (await mayView(hub, user, run)) { out.push(...page.items); continue; }
+    // each with its run's args, so a card away from the chat (the inbox) shows what the call would do
+    const withArgs = (approval: Approval): Approval => ({ ...approval, args: run.args });
+    if (await mayView(hub, user, run)) { out.push(...page.items.map(withArgs)); continue; }
     const turnUser = (await hub.store.table('turns').get(run.turn))?.user.id ?? run.actor;
     for (const approval of page.items) {
-      if ((await hub.chat.approvers.approvers(approval.approver, turnUser)).includes(user.id)) { out.push(approval); }
+      if ((await hub.chat.approvers.approvers(approval.approver, turnUser)).includes(user.id)) { out.push(withArgs(approval)); }
     }
   }
   return out;

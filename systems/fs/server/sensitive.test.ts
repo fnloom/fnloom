@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import type { SensitivityRule } from '@fnloom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Located } from './index.ts';
 import { RootGuard } from './paths.ts';
-import { DEFAULT_SENSITIVITY_RULES, GIT_INTERNALS_RULE, GitIgnores, RUNS_CODE_RULES, Sensitivity, commandPaths, rulesOf } from './sensitive.ts';
+import { DEFAULT_SENSITIVITY_RULES, GIT_INTERNALS_RULE, GitIgnores, RUNS_CODE_RULES, Sensitivity, commandFlags, commandPaths, hostPath, rulesOf } from './sensitive.ts';
 import { NodeExec } from './shell.ts';
 import { NO_IGNORES, ignoring, tempFolder } from './testing.ts';
 
@@ -152,7 +152,7 @@ describe('commandPaths', () => {
 
 describe('commandPaths: words that are not paths', () => {
   it.each([
-    ['git add client/src/main.js && git status', [{ word: 'client/src/main.js', access: 'read', bare: undefined }]],
+    ['git add client/src/main.js && git status', [{ word: 'client/src/main.js', access: 'read' }]],
     ['echo "=== procs ===" && echo NOT IGNORED', []],
     ['printf "%s\n" hello', []],
     ['npm test', []],
@@ -160,11 +160,115 @@ describe('commandPaths: words that are not paths', () => {
     ['git check-ignore -v docs/plan.md', [{ word: 'docs/plan.md', access: 'read' }]],
   ])('finds only the real paths in %s', (command, expected) => {
     const found = commandPaths(command).map(({ bare: _bare, ...rest }) => rest);
-    expect(found).toEqual(expected.map(({ bare: _bare, ...rest }) => rest));
+    expect(found).toEqual(expected);
   });
 
   it('marks a plain word as bare, so it counts only when a file of that name exists', () => {
     expect(commandPaths('cat README')).toEqual([{ word: 'README', access: 'read', bare: true }]);
     expect(commandPaths('node cli.ts')).toEqual([{ word: 'cli.ts', access: 'read' }]);
+  });
+});
+
+describe('commandPaths: the commands of the approval cards that listed words as files (Phase 1 item 2)', () => {
+  it.each([
+    // s175337: the test output kept in /tmp and read back; `npm test` is a subcommand, the grep pattern no path
+    ['cd /e/GitHub/hitl && npm test 2>&1 | tail -60 > /tmp/t.txt; grep -E "pass |fail |tests " /tmp/t.txt | head -20',
+      [{ word: '/tmp/t.txt', access: 'write', folder: '/e/GitHub/hitl' }, { word: '/tmp/t.txt', access: 'read', folder: '/e/GitHub/hitl' }]],
+    // s175400 (reconstructed: the screenshot shows only the card's rows): echo text and a grep pattern are no files
+    ['tail -5 /tmp/t.txt; echo "=== procs ==="; tasklist | grep node', [{ word: '/tmp/t.txt', access: 'read' }]],
+    // s175635 (reconstructed from the card's rows): git subcommands and echo text are no files
+    ['cd /e/GitHub/hitl && ls .hitl && cat .hitl/../.gitignore; echo "=== is .hitl tracked? ==="; git check-ignore -v .hitl || echo "NOT IGNORED"; git status --short .hitl',
+      [{ word: '.hitl', access: 'read', folder: '/e/GitHub/hitl' }, { word: '.hitl/../.gitignore', access: 'read', folder: '/e/GitHub/hitl' }, { word: '.hitl', access: 'read', folder: '/e/GitHub/hitl' }, { word: '.hitl', access: 'read', folder: '/e/GitHub/hitl' }]],
+    // s175834: a here-document's text is input, not words; a commit message no file
+    ['cd /e/GitHub/hitl && cat > /tmp/msg.txt <<\'EOF\'\n0.8.0: worktrees, wherever they are\n\nEvery git worktree of a served project (another folder, another drive, ...)\nEOF\ngit commit -F /tmp/msg.txt && git commit -m "Release 0.8.0"',
+      [{ word: '/tmp/msg.txt', access: 'write', folder: '/e/GitHub/hitl' }, { word: '/tmp/msg.txt', access: 'read', folder: '/e/GitHub/hitl' }]],
+    // node -e runs code: what it touches can't be told, so it is flagged as unchecked
+    ['export PATH="/c/Users/me/AppData/Local/Programs/MinGit/cmd:$PATH" && sleep 25 && node -e "console.log(1)"', [{ word: 'node -e', access: 'write', code: true }]],
+  ])('%s', (command, expected) => {
+    expect(commandPaths(command).map(({ bare: _bare, ...rest }) => rest)).toEqual(expected);
+  });
+});
+
+describe('hostPath', () => {
+  it('reads Git Bash drives on Windows only', () => {
+    expect(hostPath('/e/GitHub/hitl', 'win32')).toBe('E:/GitHub/hitl');
+    expect(hostPath('/c', 'win32')).toBe('C:/');
+    expect(hostPath('/tmp/t.txt', 'win32')).toBe('/tmp/t.txt');
+    expect(hostPath('/e/GitHub/hitl', 'linux')).toBe('/e/GitHub/hitl');
+  });
+});
+
+describe('commandFlags on the commands of the approval cards (Phase 1 item 2)', () => {
+  let tmp: Awaited<ReturnType<typeof tempFolder>>;
+  let guard: RootGuard;
+  /** The project folder as the shell writes it: Git Bash's `/e/...` on Windows. */
+  let project: string;
+
+  beforeEach(async () => {
+    tmp = await tempFolder();
+    // the folder fs works in is the one above the project, as E:/GitHub is above E:/GitHub/hitl
+    guard = new RootGuard([{ path: tmp.path, name: 'github', writable: true, index: 'none' }]);
+    const hitl = `${tmp.path}/hitl`.replaceAll('\\', '/');
+    await mkdir(`${hitl}/client/src`, { recursive: true });
+    await mkdir(`${hitl}/.hitl`, { recursive: true });
+    for (const file of ['README.md', 'package.json', 'package-lock.json', 'client/src/changes.js', 'client/src/main.js', '.gitignore', '.hitl/notes.json']) { await writeFile(`${hitl}/${file}`, '{}\n'); }
+    project = process.platform === 'win32' ? `/${hitl[0]?.toLowerCase() ?? 'c'}${hitl.slice(2)}` : hitl;
+  });
+  afterEach(() => tmp.cleanup());
+
+  const flagsOf = async (command: string) => (await commandFlags({
+    guard, rules: new Sensitivity(DEFAULT_SENSITIVITY_RULES, NO_IGNORES), cwd: undefined, globLimit: 100,
+    isFile: (path) => stat(path).then((info) => info.isFile(), () => false),
+  }, command)).map((flag) => [flag.path, flag.access, flag.rule, flag.action]);
+
+  it('s175653: git add of files inside the folders lists no file it can check and no subcommand', async () => {
+    expect(await flagsOf(`cd ${project} && git add README.md client/src/changes.js client/src/main.js package.json package-lock.json && git status`)).toEqual([
+      ['package.json', 'read', 'package-scripts', 'allow'], ['package-lock.json', 'read', 'package-scripts', 'allow'],
+    ]);
+  });
+
+  it('s175337: a cd into the folders is followed, and /tmp is outside them, not "not known"', async () => {
+    expect(await flagsOf(`cd ${project} && npm test 2>&1 | tail -60 > /tmp/t.txt; grep -E "pass |fail |tests " /tmp/t.txt | head -20`))
+      .toEqual([['/tmp/t.txt', 'write', 'outside-path', 'ask'], ['/tmp/t.txt', 'read', 'outside-path', 'ask']]);
+  });
+
+  // reconstructed command (the screenshot shows only the card's rows)
+  it('s175400: echo text and a pattern are no files', async () => {
+    expect(await flagsOf('tail -5 /tmp/t.txt; echo "=== procs ==="; tasklist | grep node')).toEqual([['/tmp/t.txt', 'read', 'outside-path', 'ask']]);
+  });
+
+  // reconstructed command (the screenshot shows only the card's rows)
+  it('s175635: words that exist count; subcommands, echo text and words with no file do not', async () => {
+    expect(await flagsOf(`cd ${project} && ls .hitl && cat .hitl/../.gitignore; echo "=== is .hitl tracked? ==="; git check-ignore -v .hitl || echo "NOT IGNORED"; git status --short .hitl`)).toEqual([]);
+  });
+
+  it('a variable or ~ is still a path it can\'t tell, and a missing file inside the folders is nothing', async () => {
+    expect(await flagsOf('cat $HOME/notes.txt; ls ~')).toEqual([['$HOME/notes.txt', 'read', 'unknown-path', 'ask'], ['~', 'read', 'unknown-path', 'ask']]);
+    expect(await flagsOf(`cd ${project} && cat missing.txt docs/plan.md`)).toEqual([]);
+  });
+});
+
+describe('commandPaths: folder options, nested shells, code and in-place writers (review of Phase 1 item 2)', () => {
+  it.each([
+    // a folder option moves that one command; a path-like word is never taken as a subcommand
+    ['git -C /e/GitHub/hitl status --short .hitl', [{ word: '.hitl', access: 'read', folder: '/e/GitHub/hitl' }]],
+    ['npm --prefix packages/web run build && cat README.md', [{ word: 'README.md', access: 'read' }]],
+    ['npm --prefix=packages/web test -- src/a.test.ts', [{ word: 'src/a.test.ts', access: 'read', folder: 'packages/web' }]],
+    ['git ./scripts/x.sh', [{ word: './scripts/x.sh', access: 'read' }]],
+    // a shell's -c line is read for paths, under the folder it runs in
+    ['cd sub && bash -c "cat .env && rm out.log"', [{ word: '.env', access: 'read', folder: 'sub' }, { word: 'out.log', access: 'write', folder: 'sub' }]],
+    ['sh -lc "cd a && cat b.txt"', [{ word: 'b.txt', access: 'read', folder: 'a' }]],
+    // code on the line is flagged as unchecked
+    ['python3 -c "open(\'x\').write(\'y\')"', [{ word: 'python3 -c', access: 'write', code: true }]],
+    // in-place editors, find -delete and xargs rm write
+    ['sed -i "s/a/b/" src/a.ts', [{ word: 'src/a.ts', access: 'write' }]],
+    ['sed -i.bak -e "s/a/b/" src/a.ts', [{ word: 'src/a.ts', access: 'write' }]],
+    ['perl -pi -e "s/a/b/" src/a.ts', [{ word: 'perl -e', access: 'write', code: true }, { word: 'src/a.ts', access: 'write' }]],
+    ['find dist -name "*.map" -delete', [{ word: 'dist', access: 'write' }]],
+    ['find src -name "*.ts"', [{ word: 'src', access: 'read' }]],
+    ['find build -type f -exec rm {} ";"', [{ word: 'build', access: 'write' }]],
+    ['ls *.log | xargs rm -f', [{ word: '*.log', access: 'read', glob: true }, { word: 'xargs rm', access: 'write', unknown: true }]],
+  ])('%s', (command, expected) => {
+    expect(commandPaths(command).map(({ bare: _bare, ...rest }) => rest)).toEqual(expected);
   });
 });

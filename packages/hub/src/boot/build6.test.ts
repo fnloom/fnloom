@@ -35,8 +35,13 @@ describe('auto mode and fns that always ask', () => {
     );
     const session = { fnMode: 'auto' } as const satisfies Pick<Session, 'fnMode'>;
     const check = (fn: FnRecord) => gate.check({ session: { ...sessionRow(), ...session }, fn, args: {}, run: RunId.parse('run_1'), flags: [] });
-    expect(await check(fnRecord('install_system', { preview: true, remember: false, approver: 'admins' }))).toEqual({ effect: 'pass' });
+    expect(await check(fnRecord('install_system', { preview: true, remember: false, approver: 'admins' }))).toEqual({ effect: 'pass', note: 'fs/install_system always asks: auto mode doesn\'t decide it.' });
     expect(await check(fnRecord('write'))).toEqual({ effect: 'allow', reason: 'fine' });
+    expect(asked).toEqual(['fs/write']);
+    // Full access lets every call go ahead but one that always asks (Phase 1 item 5)
+    const full = (fn: FnRecord) => gate.check({ session: { ...sessionRow(), fnMode: 'full' }, fn, args: {}, run: RunId.parse('run_1'), flags: [] });
+    expect(await full(fnRecord('install_system', { preview: true, remember: false, approver: 'admins' }))).toEqual({ effect: 'pass', note: 'fs/install_system always asks, even with Full access.' });
+    expect(await full(fnRecord('write'))).toEqual({ effect: 'allow', reason: 'This chat has Full access, so it went ahead without asking.', full: true });
     expect(asked).toEqual(['fs/write']);
   });
 });

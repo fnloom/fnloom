@@ -13,7 +13,7 @@
 import {
   ARGS_CHECK_KEY_PREFIX, clip, compact, CONCISE_LIMITS, FN_MODES, type ArgRepair, type GinCheck, INVALID_INPUT_CODE, isSettled, isUnsettled, MAIN_INSTANCE, mintId, problemLine, splitName, SystemName, type ActorId, type AllowedOperations, type FnRecord, type Json, type OutcomeWire, type ProgressReport,
   type ProgressWire, type ResumeWire, type Run, type RunId, type RunInfo, type RunRequest, type RunSettled, type RunStatus, type RunText, type RunUpdate,
-  type Turn, type TurnId, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
+  type Session, type Turn, type TurnId, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
   flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type QualifiedName, qualify,
   SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal,
 } from '@fnloom/core';
@@ -175,6 +175,9 @@ export function selfCallsOf(fn: Pick<FnRecord, 'decl'>): number {
 /** How many runs up a call's tree a policy's `via` is looked for. */
 const MAX_VIA_DEPTH = 32;
 
+/** How soon before a run settles a wait of its may have ended and still be what stopped it. */
+const RECENT_WAIT = 5_000;
+
 /** The error code of a call a fn's args check may not make (not a declared check dep, or not a `read` fn). */
 export const CHECK_CALL_CODE = 'check-call';
 /** The error code of a run a policy denied or its approver declined. */
@@ -257,6 +260,19 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
    * the calls made under them until each settles (`under`: their calls must read). Neither ever waits for approval.
    */
   readonly #checking = new Map<RunId, 'check' | 'under'>();
+  /** Runs the chat's mode let go ahead without asking, with why, until they settle (`modeAllowed`). */
+  readonly #modeAllowed = new Map<RunId, string>();
+  /**
+   * Phase 1 item 7b: waiting for a person doesn't use up a turn's time. Each open wait (an approval, or a question a
+   * running call asked) with its run and the turns it pauses (its own and those above it: a subagent's waits pause the
+   * turn that started it too); each paused turn since when, and by which waits; the runs whose turn deadline is held.
+   */
+  readonly #waits = new Map<string, { readonly run: RunId; readonly fn: QualifiedName; readonly turns: readonly TurnId[]; readonly since: number }>();
+  readonly #paused = new Map<TurnId, { readonly since: number; readonly waits: Set<string> }>();
+  readonly #armedTurn = new Map<RunId, TurnId>();
+  readonly #held = new Map<RunId, TurnId>();
+  /** The last wait for a person each run had, and when it ended: a run stopped right as its wait ended says so. */
+  readonly #lastWait = new Map<RunId, { readonly fn: QualifiedName; readonly waited: number; readonly at: number }>();
 
   constructor(deps: RunServiceDeps) {
     this.#deps = deps;
@@ -578,12 +594,24 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     }
     // the preview is asked for only when an approval is made; a refusal settles the run with the system's reason
     const previewed: { refused?: OutcomeWire; ask?: ProposalAsk } = {};
-    // the flags lead the card of a call that touches sensitive files, before what the system or auto mode says
-    const flagParts: PreviewPart[] = sensitive.effect === 'ask' ? [{ type: 'flags', flags: flagged.flags }] : [];
-    const modeParts: PreviewPart[] = mode.effect === 'ask' ? [{ type: 'text', text: mode.reason }] : [];
+    // Full access lets a call go ahead without asking, the sensitive files it touches included (a refusing rule stopped it above)
+    const full = mode.effect === 'allow' && mode.full === true;
+    if (mode.effect === 'allow') this.#modeAllowed.set(id, mode.reason);
+    // "Run again" of a call the person approved is approved by pressing it, when nothing about it changed (Phase 1 item 4)
+    const rerun = input.rerunOf === undefined ? undefined : await this.#rerun(input.rerunOf, run, fn, turn.user.id, flagged.flags);
+    if (rerun?.approved === true) this.#modeAllowed.set(id, `the person pressed Run again on ${input.rerunOf ?? ''}`);
+    const asksSensitive = sensitive.effect === 'ask' && !full && rerun?.approved !== true;
+    // the flags lead the card of a call that touches sensitive files, before what the system or auto mode says; a mode
+    // that let the call through to a card anyway says why (a ceiling approves nothing, auto leaves sensitive files to you)
+    const flagParts: PreviewPart[] = asksSensitive ? [{ type: 'flags', flags: flagged.flags }] : [];
+    const modeParts: PreviewPart[] = [
+      ...(mode.effect === 'ask' ? [{ type: 'text' as const, text: mode.reason }] : mode.effect === 'pass' && mode.note !== undefined ? [{ type: 'text' as const, text: mode.note }] : []),
+      ...(rerun?.note === undefined ? [] : [{ type: 'text' as const, text: rerun.note }]),
+    ];
     const asked: ApprovalPreview | undefined = flagParts.length > 0
       ? { title: `${fn.name} touches sensitive files`, parts: [...flagParts, ...modeParts], irreversible: false }
-      : mode.effect === 'ask' ? { title: `Auto mode asks you about ${fn.name}`, parts: modeParts, irreversible: false } : undefined;
+      : mode.effect === 'ask' ? { title: `Auto mode asks you about ${fn.name}`, parts: modeParts, irreversible: false }
+        : modeParts.length > 0 ? { title: `Allow ${fn.name}?`, parts: modeParts, irreversible: false } : undefined;
     const preview = fn.decl.approval?.preview === true
       ? async (): Promise<ApprovalPreview | undefined> => {
         const answer = await this.#preview(run, fn, turn.user);
@@ -601,9 +629,11 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       fn: fn.name, actor: input.actor, turnUser: turn.user.id, args, run: id, caller: input.caller, ...(await this.#approvalSession(input.session)),
       ...(asks === 'allow' ? { autoAllowed: true } : asks === undefined ? {} : { ask: asks }),
       ...(preview === undefined ? {} : { preview, form: () => previewed.ask }),
-      ...(sensitive.effect === 'ask' ? { sensitive: true } : {}),
+      ...(asksSensitive ? { sensitive: true } : {}),
       ...(mode.effect === 'ask' ? { ask: { by: 'turn-user' } } : {}),
       ...(mode.effect === 'allow' ? { autoAllowed: true } : {}),
+      ...(rerun?.approved === true ? { rerunApproved: true } : {}),
+      timeLeft: this.#timeLeft(turn),
       ...(await this.#withinParent(fn, parent) ? { withinParent: true } : {}),
       // an A/B compare's variant (its session is a fork): what would change something asks in each variant
       ...(await this.#variantOf(input.session)),
@@ -619,10 +649,38 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       await this.settle(id, { status: 'failed', error: fnError('caller', `Not allowed: ${decision.reason}`, DECLINED_CODE) });
     } else if (decision.effect === 'ask') {
       await this.#moveTo(run, { status: 'awaiting-approval' }, fn);
+      await this.personWaitStarted(id, `approval:${id}`);
     } else {
       this.#enqueue(run);
     }
     return true;
+  }
+
+  /**
+   * Whether a "Run again" is approved by pressing it: the earlier run is of the same fn and fn version, with the same
+   * args, and the same person approved it on a card that listed the same sensitive files (or none). Otherwise the card
+   * says what is the same as before and what changed.
+   */
+  async #rerun(of: RunId, run: Run, fn: FnRecord, person: ActorId, flags: readonly SensitivityFlag[]): Promise<{ approved: boolean; note?: string }> {
+    const { store, log } = this.#deps;
+    const before = await store.table('runs').get(of);
+    if (before?.fn !== fn.name) return { approved: false };
+    const approvals = await allRows(store.table('approvals'), { where: { run: of, status: 'approved' } });
+    const approval = approvals.find((a) => a.decisions.at(-1)?.by === person);
+    const seen = (approval?.preview?.parts ?? []).flatMap((part) => (part.type === 'flags' ? part.flags : []));
+    const changed = [
+      ...(before.fnVersion === run.fnVersion ? [] : ['the fn was updated']),
+      ...(stableJson(before.args) === stableJson(run.args) ? [] : ['its args are different']),
+      ...(sameFlags(seen, flags) ? [] : ['it touches other sensitive files']),
+    ];
+    if (approval !== undefined && changed.length === 0) {
+      log.info('run.rerun-approved', { run: run.id, of, approval: approval.id });
+      return { approved: true };
+    }
+    const note = approval === undefined
+      ? 'Run again of an earlier call that you didn\'t approve on a card, so it asks you now.'
+      : `Run again: the same as the call you approved before, except that ${changed.join(' and ')}.`;
+    return { approved: false, note };
   }
 
   /** The fns of a run and the runs above it, nearest first (what a policy's `via` is matched against). */
@@ -641,10 +699,12 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
    * The chat a run's approvals belong to: its own session, or for a subagent's the chat it was started from, so the
    * person sees them there and a "this chat" answer given there counts for its subagents too.
    */
-  async #approvalSession(session: SessionId | undefined): Promise<{ session?: SessionId }> {
+  async #approvalSession(session: SessionId | undefined): Promise<{ session?: SessionId; subagent?: { session: SessionId; title: string; run: RunId } }> {
     if (session === undefined) return {};
     const row = await this.#deps.store.table('sessions').get(session);
-    return { session: row?.subagent === undefined ? session : row.subagent.chat ?? session };
+    if (row?.subagent === undefined) return { session };
+    // the card names the subagent that asks, and its calls can be approved together (Phase 1 items 7, 11)
+    return { session: row.subagent.chat ?? session, subagent: { session, title: row.title, run: row.subagent.run } };
   }
 
   /** The compare variant a session is the fork of, if it is one (`Session.fork`); a subagent's, through its chat. */
@@ -663,14 +723,29 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     return mode !== undefined && parentMode !== undefined && FN_MODES.indexOf(parentMode) >= FN_MODES.indexOf(mode);
   }
 
-  /** What the run's chat's fn mode says about it: only calls an agent makes in a session are checked. */
+  /**
+   * What the run's chat's fn mode says about it: only calls an agent makes in a session are checked. A subagent's call
+   * follows the mode of the chat it was started from as that chat is set now (changing it there reaches its running
+   * subagents), and the classifier reads that chat's messages.
+   */
   async #mode(run: Run, fn: FnRecord, parent: Run | undefined, flags: readonly SensitivityFlag[]): Promise<ModeVerdict> {
     if (this.#gate === undefined || parent?.kind !== AGENT_KIND || run.session === undefined) return { effect: 'pass' };
-    const session = await this.#deps.store.table('sessions').get(run.session);
-    if (session === undefined) return { effect: 'pass' };
-    const verdict = await this.#gate.check({ session, fn, args: run.args, run: run.id, flags });
-    if (verdict.effect !== 'pass') this.#deps.log.info('run.chat-mode', { run: run.id, fn: fn.name, mode: session.fnMode ?? null, effect: verdict.effect });
+    const own = await this.#deps.store.table('sessions').get(run.session);
+    if (own === undefined) return { effect: 'pass' };
+    const from = own.subagent?.chat === undefined ? undefined : await this.#deps.store.table('sessions').get(own.subagent.chat);
+    const { fnMode: _own, ...rest } = own;
+    const session: Session = from === undefined ? own : { ...rest, ...(from.fnMode === undefined ? {} : { fnMode: from.fnMode }) };
+    const verdict = await this.#gate.check({ session, ...(from === undefined ? {} : { chat: from }), fn, args: run.args, run: run.id, flags });
+    if (verdict.effect !== 'pass') this.#deps.log.info('run.chat-mode', { run: run.id, fn: fn.name, mode: session.fnMode ?? null, effect: verdict.effect, ...(from === undefined ? {} : { chat: from.id }) });
     return verdict;
+  }
+
+  /**
+   * Why the chat's mode let a run go ahead without asking (Full access, or auto mode's model), while it is unsettled:
+   * a confirmation the run asks for while it runs (fs's "run this command?") is answered by the same say-so.
+   */
+  modeAllowed(run: RunId): string | undefined {
+    return this.#modeAllowed.get(run);
   }
 
   /**
@@ -809,8 +884,10 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const approver: Approver = person !== undefined ? { by: 'actor', actor: person } : input.approver === 'admins' ? { by: 'admins' } : { by: 'turn-user' };
     const approval = await this.#deps.policies.propose({
       run: id, fn: name, approver, preview: input.preview, turnUser: turn.user.id, ...(run.session === undefined ? {} : { session: run.session }),
-      ...(input.ask === undefined ? {} : { ask: input.ask }),
+      ...(input.ask === undefined ? {} : { ask: input.ask }), timeLeft: this.#timeLeft(turn),
     });
+    // a proposal waits for a person like any approval: its turn's clock pauses meanwhile (Phase 1 item 7b)
+    await this.personWaitStarted(id, `approval:${id}`);
     return { run: id, approval: approval.id };
   }
 
@@ -1040,8 +1117,10 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   async settle(id: RunId, outcome: OutcomeWire): Promise<void> {
     if (this.#settling.has(id)) return;
     this.#settling.add(id);
+    this.#modeAllowed.delete(id);
     try {
-      await this.#settle(id, await this.#unattached(id, outcome));
+      const waiting = await this.#endWaitsOf(id);
+      await this.#settle(id, await this.#unattached(id, waitedOutcome(outcome, waiting)));
     } finally {
       this.#settling.delete(id);
     }
@@ -1170,7 +1249,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       if (this.#deps.host !== undefined && !await this.#deps.host.mine(run)) continue;
       const [turn, fn] = await Promise.all([store.table('turns').get(run.turn), catalog.fn(run.fn)]);
       if (turn === undefined || fn === undefined) continue;
-      this.#watch(run, turn, fn, runDeadline(run.startedAt ?? clock(), turn, fn), await this.#subagentTitle(turn));
+      this.#watch(run, turn, fn, runDeadline(this.#startOf(run, clock()), turn, fn), await this.#subagentTitle(turn));
     }
   }
 
@@ -1188,7 +1267,10 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       if (!this.#deadlines.armed(run.id)) continue;
       const fn = await catalog.fn(run.fn);
       if (fn === undefined) continue;
-      this.#watch(run, turn, fn, runDeadline(run.startedAt ?? clock(), turn, fn), title);
+      const deadline = runDeadline(this.#startOf(run, clock()), turn, fn);
+      this.#watch(run, turn, fn, deadline, title);
+      // a system run's system keeps its own timer from the run request: tell it the new deadline
+      void this.#tellDeadline(run.id, deadline.at);
       armed += 1;
     }
     this.#deps.log.info('run.turn-rearmed', { turn: id, runs: armed, time: turn.limits.turn.time });
@@ -1201,8 +1283,14 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     return (await this.#deps.store.table('sessions').get(turn.session))?.title;
   }
 
-  /** Arm a run's deadline: when it passes, the hub stops the run. */
+  /** Arm a run's deadline: when it passes, the hub stops the run. A turn deadline is held while its turn is paused. */
   #watch(run: Run, turn: Turn, fn: FnRecord, deadline: RunDeadline, subagent?: string): void {
+    this.#armedTurn.set(run.id, turn.id);
+    if ((deadline.by === 'turn' && this.#paused.has(turn.id)) || this.#waitingItself(run.id)) {
+      this.#deadlines.disarm(run.id);
+      this.#held.set(run.id, turn.id);
+      return;
+    }
     const error = deadlineError(deadline, run, turn, fn, subagent);
     this.#deadlines.arm(run.id, deadline.at, () => {
       void this.#timeOut(run.id, error).catch((thrown: unknown) => { this.#deps.log.error('run.timeout-failed', { run: run.id, error: messageOf(thrown) }); });
@@ -1410,7 +1498,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const info = await this.#info(run, turn);
     const left = await ledger.remaining(turn.limits, { turn: turn.id, actor: run.actor });
     const now = clock();
-    const turnDeadline = turn.createdAt + turn.limits.turn.time;
+    const turnDeadline = (turn.continuedAt ?? turn.createdAt) + turn.limits.turn.time + (turn.waited ?? 0);
     const reason = this.#resumes.get(run.id);
     this.#resumes.delete(run.id);
     const resume = reason === undefined ? undefined : { state: run.resume ?? null, calls: await this.#finishedCalls(run.id), reason };
@@ -1654,8 +1742,141 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     return executor;
   }
 
+  /**
+   * A call starts waiting for a person (`key`: its approval, or a question it asked while it ran): its turn and the
+   * turns above it pause, so the wait doesn't use up their time (Phase 1 item 7b, decided: the clock pauses). The
+   * deadlines of their runs are held until the last wait in each ends.
+   */
+  async personWaitStarted(run: RunId, key: string): Promise<void> {
+    if (this.#waits.has(key)) return;
+    const row = await this.get(run);
+    if (row === undefined) return;
+    const since = this.#deps.clock();
+    const turns = await this.#turnChain(row.turn);
+    this.#waits.set(key, { run, fn: row.fn, turns, since });
+    for (const turn of turns) {
+      const paused = this.#paused.get(turn) ?? { since, waits: new Set<string>() };
+      paused.waits.add(key);
+      this.#paused.set(turn, paused);
+    }
+    // the deadlines of the runs of the paused turns are held, and the waiting run's own (its fn's timeout too): the
+    // hub's timers here, and the system's own timer of a system run (`deadline` on the link)
+    for (const [held, turn] of this.#armedTurn) {
+      if ((!turns.includes(turn) && held !== run) || !this.#deadlines.armed(held)) continue;
+      this.#deadlines.disarm(held);
+      this.#held.set(held, turn);
+      void this.#tellDeadline(held, null);
+    }
+    this.#deps.log.info('run.person-wait', { run, key, turns: turns.length });
+  }
+
+  /**
+   * A wait for a person ended (answered, expired, or its run stopped): the run's `waited` grows by it, each turn no
+   * other wait holds adds its paused time to `waited` (its deadline moves on by as much) and its runs' deadlines are
+   * armed again. The ms waited, or undefined when no such wait was open.
+   */
+  async personWaitEnded(key: string): Promise<number | undefined> {
+    const wait = this.#waits.get(key);
+    if (wait === undefined) return undefined;
+    this.#waits.delete(key);
+    const { store, clock, catalog } = this.#deps;
+    const now = clock();
+    const waited = Math.max(0, now - wait.since);
+    const run = await store.table('runs').get(wait.run);
+    if (run !== undefined) await store.table('runs').update(run.id, { waited: (run.waited ?? 0) + waited });
+    for (const id of wait.turns) {
+      const paused = this.#paused.get(id);
+      if (paused === undefined) continue;
+      paused.waits.delete(key);
+      if (paused.waits.size > 0) continue;
+      this.#paused.delete(id);
+      const turn = await store.table('turns').get(id);
+      if (turn === undefined) continue;
+      const resumed = await store.table('turns').update(id, { waited: (turn.waited ?? 0) + Math.max(0, now - paused.since) });
+      const title = await this.#subagentTitle(resumed);
+      for (const [held, of] of [...this.#held]) {
+        if (of !== id || this.#waitingItself(held)) continue;
+        this.#held.delete(held);
+        const going = await this.get(held);
+        const fn = going === undefined ? undefined : await catalog.fn(going.fn);
+        if (going === undefined || fn === undefined || (going.status !== 'running' && going.status !== 'waiting')) continue;
+        const deadline = runDeadline(this.#startOf(going, now), resumed, fn);
+        this.#watch(going, resumed, fn, deadline, title);
+        void this.#tellDeadline(held, deadline.at);
+      }
+    }
+    this.#lastWait.set(wait.run, { fn: wait.fn, waited, at: now });
+    this.#deps.log.info('run.person-wait-ended', { run: wait.run, key, waited });
+    return waited;
+  }
+
+  /** Whether a run has a wait for a person of its own open (a question it asked). */
+  #waitingItself(run: RunId): boolean {
+    for (const wait of this.#waits.values()) { if (wait.run === run) return true; }
+    return false;
+  }
+
+  /**
+   * When a run's own time started, for its fn's timeout: its start, moved on by what it waited for a person while it
+   * ran (its approval's wait came before it started).
+   */
+  #startOf(run: Run, now: number): number {
+    const beforeStart = run.approvedAt === undefined ? 0 : Math.max(0, run.approvedAt - run.createdAt);
+    return (run.startedAt ?? now) + Math.max(0, (run.waited ?? 0) - beforeStart);
+  }
+
+  /**
+   * Tell a system run's system that its deadline is held (`null`) or set again: the system keeps its own timer from
+   * the run request, and a system too old to know `deadline` keeps that one (the hub's own timer still says why).
+   */
+  async #tellDeadline(id: RunId, at: number | null): Promise<void> {
+    const run = await this.get(id);
+    if (run === undefined || run.system === HUB_SYSTEM) return;
+    const connection = this.#deps.link.connection(run.system, run.instance);
+    if (connection === undefined) return;
+    try {
+      await connection.peer.call('deadline', { run: id, at });
+    } catch (error) {
+      this.#deps.log.debug('run.deadline-not-told', { run: id, system: run.system, error: messageOf(error) });
+    }
+  }
+
+  /** The waits for a person still open for a run, ended (it is settling); the longest one, with its fn. */
+  async #endWaitsOf(run: RunId): Promise<{ fn: QualifiedName; waited: number } | undefined> {
+    let longest: { fn: QualifiedName; waited: number } | undefined;
+    for (const [key, wait] of [...this.#waits]) {
+      if (wait.run !== run) continue;
+      const waited = await this.personWaitEnded(key);
+      if (waited !== undefined && (longest === undefined || waited > longest.waited)) longest = { fn: wait.fn, waited };
+    }
+    this.#armedTurn.delete(run);
+    this.#held.delete(run);
+    // a wait that ended as the run was stopped (its question gave way when the run timed out) still counts
+    const last = this.#lastWait.get(run);
+    this.#lastWait.delete(run);
+    if (longest === undefined && last !== undefined && this.#deps.clock() - last.at <= RECENT_WAIT) return { fn: last.fn, waited: last.waited };
+    return longest;
+  }
+
+  /** The time a turn has left now, in ms (never below 0): its budget, less what it has used, waits for a person not counted. */
+  #timeLeft(turn: Turn): number {
+    return Math.max(0, Math.round((turn.continuedAt ?? turn.createdAt) + turn.limits.turn.time + (turn.waited ?? 0) - this.#deps.clock()));
+  }
+
+  /** A turn and the turns above it (a subagent's turn, then the turn that started it, ...). */
+  async #turnChain(first: TurnId): Promise<TurnId[]> {
+    const chain: TurnId[] = [];
+    let id: TurnId | undefined = first;
+    for (let depth = 0; id !== undefined && depth < MAX_VIA_DEPTH && !chain.includes(id); depth++) {
+      chain.push(id);
+      id = (await this.#deps.store.table('turns').get(id))?.parentTurn;
+    }
+    return chain;
+  }
+
   /** An approval was answered: queue the run, or fail it. */
   async #approved(id: RunId, approved: boolean, decided: { by: ActorId; reason?: string | undefined } | undefined): Promise<void> {
+    await this.personWaitEnded(`approval:${id}`);
     const run = await this.get(id);
     if (run?.status !== 'awaiting-approval') return;
     if (approved) {
@@ -1735,4 +1956,31 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   #publish(run: Run, update: RunUpdate): void {
     this.#deps.bus.publish('run.update', { run: run.id, fn: run.fn, update, ...(run.session === undefined ? {} : { session: run.session }) });
   }
+}
+
+/** JSON with object keys in order, so two args that differ only in key order read the same. */
+function stableJson(value: Json): string {
+  const sorted = (v: Json): Json => {
+    if (v === null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(sorted);
+    return Object.fromEntries(Object.keys(v).sort().map((key) => [key, sorted(v[key] ?? null)]));
+  };
+  return JSON.stringify(sorted(value));
+}
+
+/** Whether two lists of sensitivity flags name the same files with the same access and action. */
+function sameFlags(a: readonly SensitivityFlag[], b: readonly SensitivityFlag[]): boolean {
+  const keys = (flags: readonly SensitivityFlag[]): string => [...new Set(flags.map((f) => `${f.access}:${f.action}:${f.path}`))].sort().join('\n');
+  return keys(a) === keys(b);
+}
+
+/**
+ * A run stopped by a time limit while it waited for a person says so: "stopped by the time limit while fs/bash waited
+ * for approval for 24m", not only that it was stopped (Phase 1 item 7b).
+ */
+function waitedOutcome(outcome: OutcomeWire, waiting: { fn: QualifiedName; waited: number } | undefined): OutcomeWire {
+  if (waiting === undefined || outcome.status !== 'failed' || outcome.error.code !== 'timeout') return outcome;
+  const minutes = Math.round(waiting.waited / 60_000);
+  const how = minutes >= 1 ? `${String(minutes)}m` : `${String(Math.round(waiting.waited / 1_000))}s`;
+  return { ...outcome, error: { ...outcome.error, message: `${outcome.error.message} It was stopped by the time limit while ${waiting.fn} waited for approval for ${how}.` } };
 }

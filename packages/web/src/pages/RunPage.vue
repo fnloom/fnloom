@@ -127,7 +127,7 @@ function openLlm(call: LlmInteractionId): void {
 
         <UiCard id="run-details" title="Details" class="part">
           <RunDetails
-            v-model:tab="tab" :run="record" :record="record" :loading="false" :now="now" :args-type="argsType" :can-see-calls="admin" :undoable="false"
+            v-model:tab="tab" :run="record" :record="record" :loading="false" :now="now" :args-type="argsType" :can-see-calls="admin" :undoable="false" :approve="false"
             @background="background" @tree="show('run-tree')" @llm="openLlm" @run="router.push(links.run($event))" @calls="router.push(links.modelCalls({ run: $event }))"
             @fn="fnModal?.open($event)" @retry="store.open(record.id)"
           />

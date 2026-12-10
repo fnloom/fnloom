@@ -63,6 +63,13 @@ export interface RunInput {
   on?: InstanceName;
   /** Build 7: an admin's test call (`testCall`): it runs although its system is installed and not yet live. */
   test?: boolean;
+  /**
+   * Phase 1 item 4: the person pressed "Run again" on this earlier run. When they approved that run themselves and this
+   * one is the same (fn version, args, the sensitive files it touches), pressing it is the approval: no card. The reuse
+   * is per person, whichever of their chats the earlier run was in; it stands in for their own approval only (an
+   * admin's policy that asks, or a fn that always asks, still asks).
+   */
+  rerunOf?: RunId;
 }
 
 /** Runs: create (after the policy check), queue, execute on the right system, control, settle and undo. */
@@ -163,9 +170,18 @@ export interface PolicyEngine {
      * denied with `noAsk` as the reason instead, and no approval is made.
      */
     noAsk?: string;
+    /** The subagent whose call this is (its chat, title and `hub/subagent` run), named on the card (`Approval.subagent`). */
+    subagent?: Approval['subagent'];
+    /** The time the waiting turn has left, paused while it waits (`Approval.timeLeft`). */
+    timeLeft?: number;
+    /**
+     * A "Run again" of a run the same person approved, with the same fn version, args and sensitive files: pressing it
+     * was the approval, so it goes ahead unless a policy denies it.
+     */
+    rerunApproved?: boolean;
   }): Promise<RunDecision>;
   /** Make the approval of a run a system proposed (`propose` on the hub link), with its preview, and tell its approvers. */
-  propose(input: { run: RunId; fn: QualifiedName; approver: Approver; preview: ApprovalPreview; turnUser: ActorId; session?: SessionId; ask?: ProposalAsk }): Promise<Approval>;
+  propose(input: { run: RunId; fn: QualifiedName; approver: Approver; preview: ApprovalPreview; turnUser: ActorId; session?: SessionId; ask?: ProposalAsk; timeLeft?: number }): Promise<Approval>;
   /**
    * End the approvals a run still waits on (`expired`), told to their approvers and chat like an answer: the run
    * settled without one (cancelled, failed), so nobody is left asked about it.

@@ -206,3 +206,20 @@ function valueOf(record: DataRecord, field: string): DataRecord['value'] {
   const value = record.value;
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value[field] ?? null : null;
 }
+
+/** The long `git add` of s175653 (Phase 1 item 1): a bash call whose card lists twenty files, too many for the screen. */
+export const RELEASE_RUN = 'run_release_add';
+export const RELEASE_FILES = [
+  'client/src/changes.js', 'client/src/files.js', 'client/src/hitl.css', 'client/src/inbox.js', 'client/src/main.js', 'client/src/worktrees.js',
+  'docs/plan.md', 'docs/SKILL.md', 'package-lock.json', 'package.json', 'README.md', 'src/cli.ts', 'src/fs/git.ts', 'src/fs/worktrees.ts',
+  'src/hub/worktrees.ts', 'src/server.ts', 'src/workspace.ts', 'test/worktrees.test.mjs', 'test/hub.test.mjs', 'test/cli.test.mjs',
+] as const;
+export const RELEASE_COMMAND = `cd /e/GitHub/hitl && git add ${RELEASE_FILES.join(' ')} && git status --short`;
+export const RELEASE_PREVIEW = ApprovalPreview.parse({
+  title: 'fs/bash touches sensitive files',
+  irreversible: false,
+  parts: [{
+    type: 'flags',
+    flags: RELEASE_FILES.map((path) => ({ path, kind: 'unknown-path', rule: 'outside-path', access: 'read', action: 'ask', why: 'It is outside the folders fs works in, so fs can\'t check what it is.', certain: false })),
+  }],
+});

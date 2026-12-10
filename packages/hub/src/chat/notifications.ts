@@ -10,7 +10,7 @@
  * past-tense note of what became of it, so the bell counts only what still needs someone.
  */
 import {
-  argSummary, isSettled, mintId, type ActorId, type Approval, type Approver, type BudgetRule, type HandlerCall, type Notification, type NotificationId, type NotificationLink, type NotificationReason,
+  argSummary, isSettled, mintId, QualifiedName, type ActorId, type Approval, type Approver, type BudgetRule, type HandlerCall, type Notification, type NotificationId, type NotificationLink, type NotificationReason,
   type Page, type PairingRequest, type RunId, type SettledRunStatus, type SystemName, type SystemStatus, type Compact, type NotificationListQuery, type ZdrUse,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
@@ -88,6 +88,11 @@ export class StoreNotifications implements NotificationService {
   readonly #seen = new RecentSet(REMEMBERED);
   /** Systems in "needs config" whose notice waits out the grace (`FNLOOM_CONFIG_NOTICE_GRACE`). */
   readonly #waiting = new Map<SystemName, ReturnType<typeof setTimeout>>();
+  /**
+   * Phase 1 item 7b: the calls waiting on a person (`approval:<id>`, `handler:<id>`), each with who it waits on, its run
+   * and fn, and its reminder's timer (`FNLOOM_APPROVAL_NUDGE`).
+   */
+  readonly #nudges = new Map<string, { readonly users: readonly ActorId[]; readonly run: RunId; readonly fn: QualifiedName; readonly reason: 'approval-needed' | 'input-needed'; readonly since: number; timer: ReturnType<typeof setTimeout> | undefined }>();
 
   constructor(deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'push' | 'log' | 'settings'>, presence: PresenceTracker) {
     this.#deps = deps;
@@ -159,6 +164,8 @@ export class StoreNotifications implements NotificationService {
       for (const stop of stops) { stop(); }
       for (const timer of this.#waiting.values()) { clearTimeout(timer); }
       this.#waiting.clear();
+      for (const nudge of this.#nudges.values()) { clearTimeout(nudge.timer); }
+      this.#nudges.clear();
     };
   }
 
@@ -206,7 +213,55 @@ export class StoreNotifications implements NotificationService {
     return run?.errors.at(-1)?.error.code === 'timeout';
   }
 
+  /** A call starts waiting on people: they are reminded once it has waited `FNLOOM_APPROVAL_NUDGE`. */
+  #waitStarted(key: string, wait: { users: readonly ActorId[]; run: RunId; fn: QualifiedName; reason: 'approval-needed' | 'input-needed' }): void {
+    const after = this.#deps.settings.chat.FNLOOM_APPROVAL_NUDGE;
+    if (after <= 0 || this.#nudges.has(key) || wait.users.length === 0) { return; }
+    const timer = setTimeout(() => {
+      const nudge = this.#nudges.get(key);
+      if (nudge === undefined) { return; }
+      nudge.timer = undefined;
+      this.#guard('nudge', this.#nudge(nudge));
+    }, after);
+    timer.unref();
+    this.#nudges.set(key, { ...wait, since: this.#deps.clock(), timer });
+  }
+
+  /** A call stopped waiting (answered, expired, its run ended): no reminder for it. */
+  #waitEnded(key: string): void {
+    const nudge = this.#nudges.get(key);
+    if (nudge === undefined) { return; }
+    clearTimeout(nudge.timer);
+    this.#nudges.delete(key);
+  }
+
+  /**
+   * Remind each person a call waits on that calls are waiting on them: how many (theirs, subagents' included), what
+   * this one is and how long it has waited, linked to its card. One reminder per person, replaced in place.
+   */
+  async #nudge(nudge: { users: readonly ActorId[]; run: RunId; fn: QualifiedName; reason: 'approval-needed' | 'input-needed'; since: number }): Promise<void> {
+    const waited = Math.max(0, this.#deps.clock() - nudge.since);
+    const minutes = Math.max(1, Math.round(waited / 60_000));
+    const run = await this.#deps.store.table('runs').get(nudge.run);
+    const session = run?.session === undefined ? undefined : await this.#deps.store.table('sessions').get(run.session);
+    const where = session === undefined ? '' : session.subagent === undefined ? ` in “${session.title}”` : ` for the subagent “${session.title}”`;
+    // a subagent's call offers its chat, where all of that subagent's waiting calls are approved at once
+    const chat = session?.subagent?.chat;
+    for (const user of nudge.users) {
+      const count = [...this.#nudges.values()].filter((other) => other.users.includes(user)).length;
+      await this.notify({
+        user, reason: nudge.reason, key: 'waiting-nudge', tone: 'info',
+        title: count === 1 ? '1 call is waiting on you' : `${String(count)} calls are waiting on you`,
+        body: `${nudge.fn}${where} has waited ${String(minutes)}m for you.`,
+        link: { run: nudge.run },
+        ...(chat === undefined ? {} : { also: { label: 'Approve all of them', link: { session: chat } } }),
+      });
+    }
+  }
+
   async #approval(approval: Approval, approvers: readonly ActorId[]): Promise<void> {
+    if (approval.status !== 'pending') { this.#waitEnded(`approval:${approval.id}`); }
+    else if (approval.approver.by !== 'judge' && approval.approver.by !== 'hub') { this.#waitStarted(`approval:${approval.id}`, { users: approvers, run: approval.run, fn: approval.fn, reason: 'approval-needed' }); }
     if (approval.status !== 'pending') {
       const outcome = approval.status === 'expired' && !(await this.#timedOut(approval.run)) ? APPROVAL_NOT_NEEDED : APPROVAL_END[approval.status];
       await this.#resolve(['approval-needed'], (link) => 'run' in link && link.run === approval.run, outcome);
@@ -223,6 +278,11 @@ export class StoreNotifications implements NotificationService {
   }
 
   async #handler(call: HandlerCall): Promise<void> {
+    if (call.status !== 'pending') { this.#waitEnded(`handler:${call.id}`); }
+    else if ('user' in call.answerer) {
+      const run = await this.#deps.store.table('runs').get(call.run);
+      this.#waitStarted(`handler:${call.id}`, { users: [call.answerer.user], run: call.run, fn: run?.fn ?? QualifiedName.parse('hub/question'), reason: 'input-needed' });
+    }
     if (call.status !== 'pending') {
       await this.#resolve(['input-needed'], (link) => 'run' in link && link.run === call.run, HANDLER_END[call.status]);
       return;

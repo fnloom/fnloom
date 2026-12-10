@@ -1,13 +1,19 @@
 /**
  * What a chat's fn mode lets its agent run. `none` runs nothing; `read`, `write` and `delete` run fns up to that mode
- * (a fn's mode is worked out deeply, `FnFacts`); `auto` runs reads and asks the classifier about the rest. A session
- * with no fn mode set leaves it all to the policies, as before.
+ * (a fn's mode is worked out deeply, `FnFacts`) and approve nothing: they are ceilings, and each call still asks when
+ * the policies say so; `auto` runs reads and asks the classifier about the rest; `full` lets every call go ahead
+ * without asking, sensitive files included. A fn that always asks (an install, a schema change) still asks in every
+ * mode. A session with no fn mode set leaves it all to the policies, as before. Where the mode lets a call through to
+ * a card anyway, the verdict's `note` says why on the card.
  */
 import { effectsLine, flagsVerdict, type FnRecord, type Json, type RunId, type SensitivityFlag, type Session } from '@fnloom/core';
 import { MODE_RANK, type AutoModeClassifier, type FnFactsService, type FnModeGate, type ModeVerdict } from './index.ts';
 
 /** The words for what each mode allows. */
 const ALLOWS = { read: 'only reads', write: 'reads and writes, but not deletes', delete: 'everything' } as const;
+
+/** The mode picker's words for the ceiling modes, for the card's note. */
+const CEILING = { read: 'Read only', write: 'Up to write', delete: 'Up to delete' } as const;
 
 /** The gate over the facts and the classifier. */
 export class SessionModeGate implements FnModeGate {
@@ -19,22 +25,34 @@ export class SessionModeGate implements FnModeGate {
     this.#classifier = classifier;
   }
 
-  async check(input: { readonly session: Session; readonly fn: FnRecord; readonly args: Json; readonly run: RunId; readonly flags: readonly SensitivityFlag[] }): Promise<ModeVerdict> {
+  async check(input: { readonly session: Session; readonly chat?: Session; readonly fn: FnRecord; readonly args: Json; readonly run: RunId; readonly flags: readonly SensitivityFlag[] }): Promise<ModeVerdict> {
     const chat = input.session.fnMode;
     if (chat === undefined) return { effect: 'pass' };
     if (chat === 'none') return { effect: 'refuse', reason: 'This chat is set to use no fns. Answer without them, or ask the person to change the chat\'s mode.' };
+    // a fn that always asks (an install, a schema change) is never let through by a mode: its approver answers
+    const always = input.fn.decl.approval !== undefined;
+    if (chat === 'full') {
+      return always
+        ? { effect: 'pass', note: `${input.fn.name} always asks, even with Full access.` }
+        : { effect: 'allow', reason: 'This chat has Full access, so it went ahead without asking.', full: true };
+    }
     const mode = (await this.#facts().modes([input.fn.name])).get(input.fn.name) ?? 'write';
     if (chat === 'auto') {
-      // a fn that always asks (an install, a schema change) is never decided by the classifier: its approver answers
-      if (mode === 'read' || input.fn.decl.approval !== undefined) return { effect: 'pass' };
+      if (mode === 'read') return { effect: 'pass' };
+      if (always) return { effect: 'pass', note: `${input.fn.name} always asks: auto mode doesn't decide it.` };
       // a call its flags make wait for the person is never the classifier's to decide (the run service asks)
-      if (flagsVerdict(input.flags).effect !== 'pass') return { effect: 'pass' };
+      if (flagsVerdict(input.flags).effect !== 'pass') return { effect: 'pass', note: 'Auto mode doesn\'t decide calls that touch sensitive files: you do. With Full access they go ahead without asking.' };
       // what it changes in the hub (build 6) is part of what the classifier weighs
       const changes = effectsLine((await this.#facts().registry([input.fn.name])).get(input.fn.name) ?? []);
-      const verdict = await this.#classifier().classify({ session: input.session, fn: input.fn, mode, args: input.args, run: input.run, ...(changes === undefined ? {} : { changes }), ...(input.flags.length === 0 ? {} : { flags: input.flags }) });
+      const verdict = await this.#classifier().classify({
+        session: input.session, ...(input.chat === undefined ? {} : { chat: input.chat }), fn: input.fn, mode, args: input.args, run: input.run,
+        ...(changes === undefined ? {} : { changes }), ...(input.flags.length === 0 ? {} : { flags: input.flags }),
+      });
       return verdict.allow ? { effect: 'allow', reason: verdict.reason } : { effect: 'ask', reason: verdict.reason };
     }
-    if (MODE_RANK[mode] <= MODE_RANK[chat]) return { effect: 'pass' };
+    if (MODE_RANK[mode] <= MODE_RANK[chat]) {
+      return { effect: 'pass', note: `This chat is set to ${CEILING[chat]}: a limit on what the agent may run, not an approval. With Full access calls like this go ahead without asking.` };
+    }
     return { effect: 'refuse', reason: `This chat is set to ${chat} mode, which allows ${ALLOWS[chat]}; ${input.fn.name} ${mode === 'delete' ? 'deletes' : 'writes'}. Tell the person what you would do, or ask them to change the chat's mode.` };
   }
 }

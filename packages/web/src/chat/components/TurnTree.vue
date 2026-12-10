@@ -5,8 +5,13 @@ import { UiBanner, UiButton, UiSkeleton } from '../../ui/index.ts';
 import { formatCost } from '../logic/format.ts';
 import { retriesText, treeRetries, treeSize } from '../logic/inspect.ts';
 import TreeBranch from './TreeBranch.vue';
+import { ranAndWaited, treeWaited } from '../../components/approvals/waiting.ts';
 
-withDefaults(defineProps<{ tree: TreeNode | undefined; loading: boolean; problem?: string; live: (run: RunId) => RunStatus | undefined }>(), { problem: '' });
+withDefaults(defineProps<{
+  tree: TreeNode | undefined; loading: boolean; problem?: string; live: (run: RunId) => RunStatus | undefined;
+  /** When a waiting run's approval card was raised, for its live timer. */
+  waitingSince?: (run: RunId) => number | undefined;
+}>(), { problem: '', waitingSince: () => undefined });
 const emit = defineEmits<{ run: [id: RunId]; llm: [id: LlmInteractionId]; retry: [] }>();
 </script>
 
@@ -19,11 +24,11 @@ const emit = defineEmits<{ run: [id: RunId]; llm: [id: LlmInteractionId]; retry:
     <UiSkeleton v-if="loading && tree === undefined" shape="lines" :lines="5" />
     <template v-else-if="tree">
       <p class="summary">
-        {{ treeSize(tree) }} run{{ treeSize(tree) === 1 ? '' : 's' }} · {{ formatCost(tree.run.totalCost) }} in all<template v-if="treeRetries(tree) > 0">
+        {{ treeSize(tree) }} run{{ treeSize(tree) === 1 ? '' : 's' }} · {{ formatCost(tree.run.totalCost) }} in all<span v-if="tree.run.startedAt !== undefined && tree.run.endedAt !== undefined && treeWaited(tree) > 0" data-testid="tree-ran-waited"> · {{ ranAndWaited(Math.max(0, tree.run.endedAt - tree.run.startedAt - treeWaited(tree)), treeWaited(tree)) }}</span><template v-if="treeRetries(tree) > 0">
           · <span class="retries" data-testid="tree-retries" title="Model calls that failed or were stopped and were tried again">{{ retriesText(treeRetries(tree)) }}</span>
         </template>
       </p>
-      <ul class="root"><TreeBranch :node="tree" :live="live" @run="emit('run', $event)" @llm="emit('llm', $event)" /></ul>
+      <ul class="root"><TreeBranch :node="tree" :live="live" :waiting-since="waitingSince" @run="emit('run', $event)" @llm="emit('llm', $event)" /></ul>
     </template>
   </div>
 </template>

@@ -133,7 +133,7 @@ function openTree(): void {
           :rememberable="false" :notice="noticeOf(approval.fn)" @decide="(approve, _remember, reason) => decide(approve, reason)"
         />
         <RunDetails
-          v-model:tab="runTab" :run="record" :record="record" :loading="runs.opened.loading.value" :problem="runs.opened.problem.value" :now="now"
+          v-model:tab="runTab" :run="record" :record="record" :approve="false" :loading="runs.opened.loading.value" :problem="runs.opened.problem.value" :now="now"
           @llm="router.push(links.llmCalls({ call: $event }))" @run="opened = $event" @tree="openTree" @background="background" @undo="undo" @retry="runs.openedId.value && runs.open(runs.openedId.value)"
           @fn="fnModal?.open($event)"
         />

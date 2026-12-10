@@ -524,7 +524,8 @@ export const manifest = {
         "fn",
         "args",
         "on",
-        "client"
+        "client",
+        "rerunOf"
       ],
       "f": [],
       "hasBody": true,

@@ -218,7 +218,7 @@ niche: "developer"
     agent?: text,
     context?: text,
     mode?: enum<text>{tools, static},
-    fnMode?: enum<text>{none, read, write, delete, auto}
+    fnMode?: enum<text>{none, read, write, delete, auto, full}
   }) => obj{ injections, targets … }
   ```
 - `hub/ctx_new_status_get`: What new context from systems and from documents starts as: active (in use at once, the default), pending approval (an admin approves each item first) or hidden. Memories are always in use at once. Tags: `admin`, `read`.

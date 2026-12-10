@@ -2,7 +2,7 @@
  * Prop and event shapes the chat's components share, and the handles their owners hold (what each exposes). They
  * live here, not in the components, so plain TypeScript (and lint) sees them.
  */
-import type { ApprovalId, ApprovalPreview, Json, ProposalAsk, QualifiedName } from '@fnloom/core';
+import type { Approval, ApprovalId, ApprovalPreview, Json, ProposalAsk, QualifiedName } from '@fnloom/core';
 import type { AnyViews } from '@fnloom/sdk';
 import type { Component } from 'vue';
 import type { IconName } from '../../ui/index.ts';
@@ -35,6 +35,12 @@ export interface ApprovalView {
   readonly rememberable: boolean;
   /** The form the approver fills (a proposal's `ask`, build 9). */
   readonly ask?: ProposalAsk | undefined;
+  /** The subagent whose call asks (its chat, title and `hub/subagent` run), named on the card. */
+  readonly subagent?: Approval['subagent'];
+  /** When the card was raised: its wait counts from here. */
+  readonly raisedAt?: number;
+  /** The time the waiting chat or subagent has left, paused while it waits. */
+  readonly timeLeft?: number | undefined;
 }
 
 /** A starter on an empty chat: what it says, and what tapping it sends. */

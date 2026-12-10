@@ -77,6 +77,11 @@ export class RunRegistry {
     return active === undefined ? Promise.resolve({ accepted: false, reason: `Run ${run} is not running here.` }) : active.control(action);
   }
 
+  /** The hub moved a running run's deadline (held while it waits for a person, then set again); a run gone is left. */
+  deadline(run: RunId, at: number | null): void {
+    this.#active.get(run)?.moveDeadline(at);
+  }
+
   /** A form submission for a waiting run. */
   form(run: RunId, value: Json): void {
     const active = this.#active.get(run);
