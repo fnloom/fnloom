@@ -808,6 +808,11 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
    * system can't be reached. An install card is checked against the hub's instances and gets its summary (`installCard`).
    */
   async #preview(run: Run, fn: FnRecord, user: UserInfo): Promise<{ preview: ApprovalPreview; ask?: ProposalAsk } | { refused: OutcomeWire }> {
+    // a hub fn's card is the hub's own (`HubFns.registerPreview`)
+    if (executorKind(fn) === 'hub') {
+      const own = await this.#executors.get('hub')?.approvalPreview?.(run, user);
+      if (own !== undefined) return own;
+    }
     // a kind fn's preview comes from its kind's system, which works it out from the payload
     const system = executingSystem(fn);
     const connection = system === run.system ? this.#deps.link.connection(run.system, run.instance) : this.#deps.link.connection(SystemName.parse(system));

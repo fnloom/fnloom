@@ -13,6 +13,7 @@
 import { z } from 'zod';
 import { GinTypeDef } from './gin.ts';
 import { ActorId, ApprovalId, FnKindName, IDS, InstanceName, InstanceRef, Json, LocalName, RunId, SessionId, SystemName, Timestamp } from './primitives.ts';
+import { ChatSendTarget } from './chat-messages.ts';
 import { InstallChecks } from './checks.ts';
 import { SystemGrants } from './grants.ts';
 import { ResultTable } from './registries.ts';
@@ -46,6 +47,11 @@ export const PreviewPart = z.discriminatedUnion('type', [
   }),
   /** Build 8: sensitive files the call would touch (`sensitivity.ts`), each with its rule's words. */
   z.object({ type: z.literal('flags'), flags: z.array(SensitivityFlag).min(1) }),
+  /**
+   * The chats a message would go to (`hub/chat_send`), each with how it stands and what sending would do there. With the
+   * approval's `ask` (into `to`) the card ticks each one that can take it, and the person picks which get it.
+   */
+  z.object({ type: z.literal('chats'), chats: z.array(ChatSendTarget).min(1) }),
 ]);
 export type PreviewPart = z.infer<typeof PreviewPart>;
 
@@ -159,7 +165,14 @@ export type ArgsCheckAnswer = z.infer<typeof ArgsCheckAnswer>;
  * Build 9: a form an approver fills before approving; its value, checked against `type`, becomes `args[into]`.
  * `label` is what the card calls it ("Your answer" when absent), such as a choice's words.
  */
-export const ProposalAsk = z.object({ type: GinTypeDef, into: LocalName, label: z.string().min(1).max(80).optional() });
+export const ProposalAsk = z.object({
+  type: GinTypeDef, into: LocalName, label: z.string().min(1).max(80).optional(),
+  /**
+   * The answer picks among what the run would do (`hub/chat_send`'s chats), not a question for this run alone: the
+   * approval may be remembered ("Always" allows the fn's later runs with everything they name).
+   */
+  remember: z.boolean().optional(),
+});
 export type ProposalAsk = z.infer<typeof ProposalAsk>;
 
 /**

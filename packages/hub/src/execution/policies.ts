@@ -12,7 +12,7 @@
  * or the hub's own rule (`ApprovalDeciders`) settles it, and a decider that fails denies it.
  */
 import {
-  CHAT_SEND_FN, mintId, OWN_TAG, READ_TAG, SUBAGENT_FN, SUBAGENT_KEY, type ActorId, type ActorKind, type ActorMatch, type Approval, type ApprovalId, type Approver, type FnMatch, type FnRecord, type Policy, type PolicyDecision, type QualifiedName,
+  mintId, OWN_TAG, READ_TAG, SUBAGENT_FN, SUBAGENT_KEY, type ActorId, type ActorKind, type ActorMatch, type Approval, type ApprovalId, type Approver, type FnMatch, type FnRecord, type Policy, type PolicyDecision, type QualifiedName,
   type Json, type Remember, type Run, type RunId, type SessionId, type Verdict, problemLine,
 } from '@fnloom/core';
 import { reject } from '@ayepi/core';
@@ -28,14 +28,11 @@ const MAX_SUBAGENT_CHATS = 64;
 
 /**
  * With no matching policy: `read` fns (tagged, or whose effects say they only read, as a saved read query's do) and
- * agents are allowed (an agent acts only through its tools, and each tool call is decided on its own), and so is a system's call of a hub fn that changes only what that system owns (`own`),
- * and a message to another of the person's chats (`hub/chat_send`); anything else asks the turn's user.
+ * agents are allowed (an agent acts only through its tools, and each tool call is decided on its own), and so is a system's call of a hub fn that changes only what that system owns (`own`);
+ * anything else asks the turn's user.
  */
 export function fallback(fn: FnRecord, caller?: ActorKind): Policy['decision'] {
   if (onlyReads(fn)) return { effect: 'allow' };
-  // a message to another of the person's chats (`hub/chat_send`) is a write (a Read-only chat can't send one), but no
-  // card asks first: it only reaches chats the person may send in, where it shows as received from this chat
-  if (fn.name === CHAT_SEND_FN) return { effect: 'allow' };
   if (fn.decl.tags.includes(OWN_TAG) && fn.system === HUB_SYSTEM && caller === 'system') return { effect: 'allow' };
   return { effect: 'ask', approver: { by: 'turn-user' } };
 }
@@ -43,6 +40,16 @@ export function fallback(fn: FnRecord, caller?: ActorKind): Policy['decision'] {
 /** Whether a fn only reads (its `read` tag or mode), or is an agent (whose own calls are decided one by one). */
 export function onlyReads(fn: FnRecord): boolean {
   return fn.decl.tags.includes(READ_TAG) || fn.decl.effects?.mode === 'read' || fn.decl.kind === AGENT_KIND;
+}
+
+/**
+ * Whether a person has said "always allow" for a fn themselves: their own allow rule for exactly that fn, as a card's
+ * "Always" answer makes (`#remember`), not expired. A fn that always asks goes ahead without its card only then (and
+ * only while the policy that decides allows it, so an admin's deny or ask still wins).
+ */
+export function ownAllow(policies: readonly Policy[], fn: QualifiedName, actor: ActorId, now: number): boolean {
+  return policies.some((policy) => policy.decision.effect === 'allow' && 'actor' in policy.subject && policy.subject.actor === actor
+    && policy.target.fn === fn && policy.target.via === undefined && policy.target.when === undefined && (policy.expiresAt === undefined || policy.expiresAt > now));
 }
 
 /** What an actor is, for matching subjects. */
@@ -169,7 +176,8 @@ export class HubPolicyEngine implements PolicyEngine {
     const fn = await catalog.fn(input.fn);
     if (fn === undefined) return { effect: 'deny', reason: `no fn ${input.fn}` };
     const actor = await this.#facts(input.actor);
-    const chosen = choosePolicy(await allRows(store.table('policies')), fn, actor, clock(), input.via ?? []);
+    const policies = await allRows(store.table('policies'));
+    const chosen = choosePolicy(policies, fn, actor, clock(), input.via ?? []);
     const policy = chosen?.decision ?? fallback(fn, chosen === undefined ? (await this.#facts(input.caller)).kind : undefined);
     if (policy.effect === 'deny') return policy;
     // "Run again" of a call the person approved, unchanged: pressing it stands in for the person's own approval only,
@@ -185,10 +193,13 @@ export class HubPolicyEngine implements PolicyEngine {
     if (input.withinParent === true && chosen === undefined && always === undefined && input.ask === undefined) return { effect: 'allow' };
     // a per-person fn kept on 'ask first' asks whatever the policies allow
     const asked = input.ask === undefined ? policy : { effect: 'ask' as const, approver: input.ask };
-    // a fn that always asks asks even when allowed, unless its approvals may be remembered and a policy allows it
+    // a fn that always asks asks even when allowed, unless its approvals may be remembered and the person said "always
+    // allow" for it (their own rule for the fn: never an admin's broad allow, nor a chat mode or the classifier)
     // with `approver: 'admins'` only an admin's decision counts, whoever a policy names
     const alwaysAsks: Approver = always?.approver === 'admins' ? { by: 'admins' } : TURN_USER;
-    const decided = always !== undefined && asked.effect === 'allow' && !(always.remember && chosen !== undefined)
+    const own = always?.remember === true && chosen?.decision.effect === 'allow' && input.ask === undefined
+      && ownAllow(policies, fn.name, input.actor, clock());
+    const decided = always !== undefined && asked.effect === 'allow' && !own
       ? { effect: 'ask' as const, approver: alwaysAsks }
       : asked;
     const decision = decided.effect === 'ask' && always?.approver === 'admins' ? { effect: 'ask' as const, approver: alwaysAsks } : decided;
@@ -277,7 +288,8 @@ export class HubPolicyEngine implements PolicyEngine {
     const flagged = approval.preview?.parts.some((part) => part.type === 'flags') === true;
     // nor is a question: its answer is for this one run (build 9, `ask`)
     // nor is an A/B compare variant's: each variant is approved on its own, and "always" there must not reach the chat
-    const once = flagged || approval.ask !== undefined || approval.variant !== undefined;
+    // (a form that picks among what the run would do, `ask.remember`, a chat_send's chats, may be remembered)
+    const once = flagged || (approval.ask !== undefined && approval.ask.remember !== true) || approval.variant !== undefined;
     const remember = once || (await this.#deps.catalog.fn(approval.fn))?.decl.approval?.remember === false ? 'once' : input.remember;
     if (input.approve && approval.ask !== undefined) await this.#fill(approval, run, input.answer);
     const { answer: _answer, ...decision } = input;

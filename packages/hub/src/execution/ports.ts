@@ -7,7 +7,7 @@ import type { Streamer } from '@aeye/core';
 import type { Logger } from '@ayepi/log';
 import type {
   ActorId, FnError, FnRecord, IdRandom, InvalidInput, Json, LlmMessage, OutcomeWire, Run, RunId, RunInfo, RunRequest, RunSettled, UndoOutcome, Usd, UserInfo,
-  ModelInfo, HubModelInfo, RunControlAction, Approver,
+  ModelInfo, HubModelInfo, RunControlAction, Approver, ApprovalPreview, ProposalAsk,
 } from '@fnloom/core';
 import type { HubSettings } from '../boot/env.ts';
 import type { EventBus } from '../bus.ts';
@@ -170,7 +170,16 @@ export interface RunExecutor {
    * undefined to leave it to the policies' fallback.
    */
   asks?(run: Pick<Run, 'fn' | 'args'>): Approver | 'allow' | undefined;
+  /**
+   * What a run of a fn that always asks with a preview (`FnDecl.approval.preview`) would do, for its card, worked out by
+   * the executor itself (a hub fn's, `HubFns.registerPreview`), with any choice the card offers (`ask`); a refusal
+   * settles the run with it. Undefined when the executor has none for the fn (a system's fn asks its system).
+   */
+  approvalPreview?(run: Run, user: UserInfo): Promise<HubPreview | undefined>;
 }
+
+/** A preview an executor worked out for a run's approval card, or why the run can't go ahead. */
+export type HubPreview = { readonly preview: ApprovalPreview; readonly ask?: ProposalAsk } | { readonly refused: OutcomeWire };
 
 /** Settling a run from outside the run worker (the agent loop). */
 export interface RunSettler {
