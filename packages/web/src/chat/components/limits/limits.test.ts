@@ -7,6 +7,7 @@ import LimitCeilings from '../../../admin/components/LimitCeilings.vue';
 import { STORES } from '../../../state/stores.ts';
 import { fakeApi, fakeCaller, fakeStores } from '../../../test/fakes.ts';
 import { run, summary } from '../../test/fakes.ts';
+import BackgroundStrip from '../BackgroundStrip.vue';
 import SessionList from '../SessionList.vue';
 import TurnNotice from '../TurnNotice.vue';
 import SubagentBar from './SubagentBar.vue';
@@ -277,5 +278,25 @@ describe('the admin\'s ceilings', () => {
     expect(fakes.api.limits.setLimitSettings.calls[0]?.[0]).toEqual({
       value: { turn: LIMITS_DEFAULT.turn, subagent: { defaults: LIMITS_DEFAULT.subagent.defaults, ceilings: { time: LIMITS_DEFAULT.subagent.ceilings.time, cost: 40 } } },
     });
+  });
+});
+
+describe('a subagent\'s background pill', () => {
+  it('opens its chat', async () => {
+    const api = fakeApi();
+    api.limits.subagentView = fakeCaller<'subagentView'>(() => Promise.resolve(SubagentView.parse({
+      call: 'run_call', session: 'ses_sub', title: 'Find it', level: 1, working: true, status: 'waiting', limits: { maxSpend: 2, timeout: 60_000, depth: 0 },
+      used: { steps: 1, calls: 1, cost: 0, time: 1 }, startedAt: 0, resumable: false,
+    })));
+    const fakes = fakeStores({ api, signedIn: true });
+    const strip = mount(BackgroundStrip, {
+      props: { runs: [run({ id: 'run_call', fn: 'hub/subagent', status: 'running', background: true }), run({ id: 'run_other', fn: 'fs/bash', status: 'running', background: true })], now: 0 },
+      global: { provide: { [STORES]: fakes.stores }, stubs: { FnPill: true, RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+    const links = strip.findAll('[data-testid=subagent-open-link]');
+    expect(links).toHaveLength(1);
+    expect(links[0]?.attributes('data-to')).toContain('ses_sub');
   });
 });

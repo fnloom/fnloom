@@ -178,16 +178,20 @@ async function scopeOf(
   const spend = withinCeiling(asked?.maxSpend, defaults.cost, ceilings.cost);
   const time = withinCeiling(asked?.timeout, defaults.time, ceilings.time);
   const steps = withinCeiling(asked?.maxSteps, defaults.steps, ceilings.steps);
+  const tokens = withinCeiling(asked?.maxTokens, defaults.tokens, ceilings.tokens);
+  const modelCalls = withinCeiling(asked?.maxCalls, defaults.calls, ceilings.calls);
   const lowered: LoweredLimit[] = [
     ...(spend.lowered === undefined ? [] : [{ limit: 'cost' as const, asked: spend.lowered, ceiling: ceilings.cost }]),
     ...(time.lowered === undefined ? [] : [{ limit: 'time' as const, asked: time.lowered, ceiling: ceilings.time }]),
     ...(steps.lowered === undefined || ceilings.steps === undefined ? [] : [{ limit: 'steps' as const, asked: steps.lowered, ceiling: ceilings.steps }]),
+    ...(tokens.lowered === undefined || ceilings.tokens === undefined ? [] : [{ limit: 'tokens' as const, asked: tokens.lowered, ceiling: ceilings.tokens }]),
+    ...(modelCalls.lowered === undefined || ceilings.calls === undefined ? [] : [{ limit: 'calls' as const, asked: modelCalls.lowered, ceiling: ceilings.calls }]),
   ];
   const limits: SubagentResolvedLimits = {
     maxSpend: spend.value ?? defaults.cost,
     timeout: time.value ?? defaults.time,
-    ...optional('maxTokens', asked?.maxTokens),
-    ...optional('maxCalls', asked?.maxCalls),
+    ...optional('maxTokens', tokens.value),
+    ...optional('maxCalls', modelCalls.value),
     ...optional('maxSteps', steps.value),
     ...(lowered.length === 0 ? {} : { lowered }),
     depth: depthLeft,
@@ -358,8 +362,8 @@ async function resultOf(
 
 /** A limit lowered to its ceiling, as the caller reads it. */
 export function loweredNote(lowered: LoweredLimit): string {
-  const unit = lowered.limit === 'cost' ? 'usd' : lowered.limit === 'time' ? 'ms' : 'steps';
-  const name = lowered.limit === 'cost' ? 'maxSpend' : lowered.limit === 'time' ? 'timeout' : 'maxSteps';
+  const unit = lowered.limit === 'cost' ? 'usd' : lowered.limit === 'time' ? 'ms' : lowered.limit;
+  const name = { cost: 'maxSpend', time: 'timeout', steps: 'maxSteps', tokens: 'maxTokens', calls: 'maxCalls' }[lowered.limit];
   return `You asked for ${name} ${limitValueText(lowered.asked, unit)}; the hub's ceiling for subagents is ${limitValueText(lowered.ceiling, unit)}, so it ran with that. An admin sets the ceilings in Admin > Models > Budgets > Turns and subagents.`;
 }
 

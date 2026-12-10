@@ -13,20 +13,28 @@ import { UiButton, UiInput } from '../../ui/index.ts';
 const { limits, toasts } = useStores();
 
 /** One row of the form: minutes, dollars and steps as typed. */
-interface Row { minutes: string; dollars: string; steps: string }
+interface Row { minutes: string; dollars: string; steps: string; tokens: string; calls: string }
 
 const rows = ref<{ turn: Row; defaults: Row; ceilings: Row }>({ turn: rowOf(LIMITS_DEFAULT.turn.ceilings), defaults: rowOf(LIMITS_DEFAULT.subagent.defaults), ceilings: rowOf(LIMITS_DEFAULT.subagent.ceilings) });
 
 function rowOf(triple: LimitTriple): Row {
-  return { minutes: String(Math.round(triple.time / 60_000)), dollars: String(triple.cost), steps: triple.steps === undefined ? '' : String(triple.steps) };
+  const text = (value: number | undefined): string => (value === undefined ? '' : String(value));
+  return { minutes: String(Math.round(triple.time / 60_000)), dollars: String(triple.cost), steps: text(triple.steps), tokens: text(triple.tokens), calls: text(triple.calls) };
 }
 
 function tripleOf(row: Row): LimitTriple | undefined {
   const minutes = Number(row.minutes);
   const dollars = Number(row.dollars);
-  const steps = row.steps.trim() === '' ? undefined : Number(row.steps);
-  if (!(minutes >= 1) || !(dollars > 0) || (steps !== undefined && !(steps >= 1 && Number.isInteger(steps)))) { return undefined; }
-  return { time: Math.round(minutes * 60_000), cost: dollars, ...(steps === undefined ? {} : { steps }) };
+  const whole = (text: string): number | undefined | false => {
+    if (text.trim() === '') { return undefined; }
+    const value = Number(text);
+    return value >= 1 && Number.isInteger(value) ? value : false;
+  };
+  const steps = whole(row.steps);
+  const tokens = whole(row.tokens);
+  const calls = whole(row.calls);
+  if (!(minutes >= 1) || !(dollars > 0) || steps === false || tokens === false || calls === false) { return undefined; }
+  return { time: Math.round(minutes * 60_000), cost: dollars, ...(steps === undefined ? {} : { steps }), ...(tokens === undefined ? {} : { tokens }), ...(calls === undefined ? {} : { calls }) };
 }
 
 const value = computed<LimitSettings | undefined>(() => {
@@ -64,6 +72,10 @@ const sections = [
         <UiInput v-model="rows[section.key].minutes" type="number" label="Time (minutes)" :data-testid="`ceiling-${section.key}-time`" />
         <UiInput v-model="rows[section.key].dollars" type="number" label="Spending ($)" :data-testid="`ceiling-${section.key}-cost`" />
         <UiInput v-model="rows[section.key].steps" type="number" :label="section.stepsHint" :data-testid="`ceiling-${section.key}-steps`" />
+        <template v-if="section.key !== 'turn'">
+          <UiInput v-model="rows[section.key].tokens" type="number" label="Tokens (empty: none)" :data-testid="`ceiling-${section.key}-tokens`" />
+          <UiInput v-model="rows[section.key].calls" type="number" label="Model calls (empty: none)" :data-testid="`ceiling-${section.key}-calls`" />
+        </template>
       </div>
     </div>
     <div class="actions">

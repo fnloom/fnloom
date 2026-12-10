@@ -273,13 +273,19 @@ describe('handing work to a subagent', () => {
     expect(defaults.limits.maxSteps).toBeUndefined();
     expect(defaults.notes).toBeUndefined();
     // an admin's ceilings: a caller asking for more gets the ceiling, and is told so
-    await setLimitSettings(store, { ...LIMITS_DEFAULT, subagent: { defaults: LIMITS_DEFAULT.subagent.defaults, ceilings: { time: 120_000, cost: 1, steps: 300 } } }, ADA, 1);
+    await setLimitSettings(store, { ...LIMITS_DEFAULT, subagent: { defaults: LIMITS_DEFAULT.subagent.defaults, ceilings: { time: 120_000, cost: 1, steps: 300, tokens: 50_000 } } }, ADA, 1);
     try {
-      provider.script(calls([['hub__subagent', { command: 'Say hi.', limits: { maxSpend: 50, maxSteps: 1_000, timeout: 60_000 } }]]), says('hi'), says('It said hi.'));
+      const asked = provider.requests.length;
+      provider.script(calls([['hub__subagent', { command: 'Say hi.', limits: { maxSpend: 50, maxSteps: 1_000, timeout: 60_000, maxTokens: 90_000 } }]]), says('hi'), says('It said hi.'));
       const big = await chat('Have a helper say hi, with lots of room.');
+      // the model read the ceilings in force, not the built-in ones
+      const request = provider.requests.at(asked);
+      const offered = JSON.stringify([request?.messages, request?.tools?.map((tool) => [tool.name, tool.description])]);
+      expect(offered).toContain("The hub's ceilings now (an admin may change them) are 2 min, $1.00 and 300 steps, 50,000 tokens.");
+      expect(offered).not.toContain('4 h, $25.00');
       const [call] = await subagentRuns(big.turn);
       const result = SubagentResult.parse(call?.outcome?.status === 'done' ? call.outcome.result : undefined);
-      expect(result.limits).toMatchObject({ maxSpend: 1, maxSteps: 300, timeout: 60_000, lowered: [{ limit: 'cost', asked: 50, ceiling: 1 }, { limit: 'steps', asked: 1_000, ceiling: 300 }] });
+      expect(result.limits).toMatchObject({ maxSpend: 1, maxSteps: 300, timeout: 60_000, maxTokens: 50_000, lowered: [{ limit: 'cost', asked: 50, ceiling: 1 }, { limit: 'steps', asked: 1_000, ceiling: 300 }, { limit: 'tokens', asked: 90_000, ceiling: 50_000 }] });
       expect(result.notes?.join(' ')).toMatch(/maxSpend \$50\.00.*ceiling.*\$1\.00/);
       expect(result.notes?.join(' ')).toMatch(/maxSteps 1,000 steps.*300 steps/);
     } finally {

@@ -35,6 +35,7 @@ import type { ContextInsight } from '../context-insight/index.ts';
 import { fnRefusal, readsAsMissing, refusalOf, unavailableBlock } from '../contextor/views.ts';
 import { itemVersionCount, latestItemVersion } from '../catalog/versions.ts';
 import { allRows } from '../store/rows.ts';
+import { instructionsFor } from '../execution/limit-settings.ts';
 
 /** How many results a search returns when the agent doesn't say. */
 const DEFAULT_LIMIT = 10;
@@ -416,7 +417,7 @@ export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
     const blocked = unavailableBlock(fn, access);
     return {
       fn: fn.name, kind: fn.decl.kind, description: fn.decl.description,
-      ...(fn.decl.instructions === undefined ? {} : { instructions: fn.decl.instructions }),
+      ...(fn.decl.instructions === undefined ? {} : { instructions: instructionsFor(fn.name, fn.decl.instructions) ?? fn.decl.instructions }),
       ...(fn.decl.payload === undefined ? {} : { payload: fn.decl.payload }),
       version: Math.max(1, versions), ...(owner === undefined ? {} : { owner }),
       ...(fn.decl.routing === undefined ? {} : { routing: fn.decl.routing }),

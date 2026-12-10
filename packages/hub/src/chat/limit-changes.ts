@@ -105,7 +105,7 @@ export class LimitChanges {
     if (turn === undefined) throw new ChatError('not-found', 'No such subagent.');
     const { limits: limitField, turn: turnField } = SUBAGENT_FIELDS[kind];
     const ceilings = (await readLimitSettings(store)).value.subagent.ceilings;
-    const ceiling = limitField === 'timeout' ? ceilings.time : limitField === 'maxSpend' ? ceilings.cost : limitField === 'maxSteps' ? ceilings.steps : undefined;
+    const ceiling = limitField === 'timeout' ? ceilings.time : limitField === 'maxSpend' ? ceilings.cost : limitField === 'maxSteps' ? ceilings.steps : limitField === 'maxTokens' ? ceilings.tokens : ceilings.calls;
     const { value, asked } = held(body.value, user.role === 'admin' ? undefined : ceiling, kind);
     const limits: SubagentResolvedLimits = { ...session.subagent.limits, [limitField]: value };
     const running = agent.status === 'running' || agent.status === 'waiting' || agent.status === 'queued' || agent.status === 'awaiting-approval';

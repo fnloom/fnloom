@@ -25,6 +25,9 @@ export const LimitTriple = z.object({
   time: Duration.min(1_000),
   cost: Usd.positive(),
   steps: z.number().int().min(1).optional(),
+  /** Tokens and model calls (a subagent's ceilings only): none unless set. */
+  tokens: z.number().int().min(1).optional(),
+  calls: z.number().int().min(1).optional(),
 });
 export type LimitTriple = z.infer<typeof LimitTriple>;
 
@@ -50,13 +53,30 @@ export const LIMITS_DEFAULT: LimitSettings = {
   },
 };
 
+/**
+ * The sentence `hub/subagent`'s instructions state its defaults and ceilings in. The SDK writes it with
+ * `LIMITS_DEFAULT`; the hub writes it again with the admin's settings wherever the instructions go to a model
+ * (`liveSubagentInstructions`), so the model reads the ceilings in force.
+ */
+export function subagentLimitsSentence(settings: LimitSettings): string {
+  const { defaults, ceilings } = settings.subagent;
+  const money = (usd: number): string => `$${usd.toFixed(2)}`;
+  const steps = (value: number | undefined, none: string): string => (value === undefined ? none : `${value.toLocaleString('en-US')} steps`);
+  return `By default it gets ${durationWords(defaults.time)}, ${money(defaults.cost)} and ${defaults.steps === undefined ? 'no step limit' : steps(defaults.steps, '')}. The hub's ceilings now (an admin may change them) are ${durationWords(ceilings.time)}, ${money(ceilings.cost)} and ${steps(ceilings.steps, 'no step ceiling')}${ceilings.tokens === undefined ? '' : `, ${ceilings.tokens.toLocaleString('en-US')} tokens`}${ceilings.calls === undefined ? '' : `, ${ceilings.calls.toLocaleString('en-US')} model calls`}.`;
+}
+
+/** `hub/subagent`'s instructions with the sentence about its limits written with the settings in force. */
+export function liveSubagentInstructions(instructions: string, settings: LimitSettings): string {
+  return instructions.replace(subagentLimitsSentence(LIMITS_DEFAULT), subagentLimitsSentence(settings));
+}
+
 /** The stored limit settings with who set them. */
 export const LimitSettingsView = z.object({ value: LimitSettings, setBy: z.string().optional(), updatedAt: z.number().optional() });
 export type LimitSettingsView = z.infer<typeof LimitSettingsView>;
 
 /** One limit a caller asked for that was over its ceiling, and what it got. */
 export const LoweredLimit = z.object({
-  limit: z.enum(['time', 'cost', 'steps']),
+  limit: z.enum(['time', 'cost', 'steps', 'tokens', 'calls']),
   asked: z.number(),
   ceiling: z.number(),
 });
