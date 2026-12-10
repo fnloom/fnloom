@@ -7,7 +7,7 @@ summary: "The hub contract: hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hu
 question: "What do the hub fns hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hub/ctx_export, hub/ctx_import, hub/ctx_review and 44 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hub/ctx_export, hub/ctx_import, hub/ctx_review and 44 more."
 askedBy: "system"
-lastModified: "2026-12-06"
+lastModified: "2026-12-10"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-suggest-decision-set"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -159,7 +159,7 @@ niche: "developer"
 - `hub/subagent`: Hand a self-contained piece of work to a subagent: a fresh chat agent that works on your command alone, with the same fns, context, suggestions and permissions as you (or only the fns you name), within limits you set, and answers back. Gives its answer, whether it finished, what it called, its steps, tokens, cost and run.
 
   ```text
-  (obj{ command, limits?, fns? … }) => obj{ answer, status, reason?, calls, steps, modelCalls, tokens, cost, time, run, session, limits … }
+  (obj{ command, limits?, resume?, fns? … }) => obj{ answer, status, reason?, notes?, calls, steps, modelCalls, tokens, cost, time, run, session, limits … }
   ```
 - `hub/read_table`: Run a read fn that returns a table, as a child run of the caller, as its person, and give the table. Tags: `read`.
 

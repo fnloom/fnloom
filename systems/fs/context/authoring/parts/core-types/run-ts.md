@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/run.ts."
 question: "Which core types does packages/core/src/run.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/run.ts."
 askedBy: "system"
-lastModified: "2026-12-06"
+lastModified: "2026-12-10"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.sensitivity-ts"
 suggest: "none"
@@ -62,6 +62,26 @@ type FnError = {
   message: string;
   code?: string | undefined;
   data?: z.core.util.JSONType | undefined;
+  limit?: {
+    kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+    value: number;
+    unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+    scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+    changeBy: "admin" | "person";
+    where: {
+      place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+      session?: string | undefined;
+      turn?: string | undefined;
+      run?: string | undefined;
+      system?: string | undefined;
+      setting?: string | undefined;
+      budget?: string | undefined;
+    };
+    used?: number | undefined;
+    max?: number | undefined;
+    waiting?: boolean | undefined;
+    fn?: string | undefined;
+  } | undefined;
 };
 ```
 
@@ -96,6 +116,26 @@ type HandlerAnswer = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   };
 };
 ```
@@ -196,6 +236,26 @@ type OutcomeWire = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   };
   undo?: z.core.util.JSONType | undefined;
   cost?: number | undefined;
@@ -209,6 +269,26 @@ type OutcomeWire = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   } | undefined;
 };
 ```
@@ -295,6 +375,26 @@ type RunSettled = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   };
 } | {
   status: "cancelled";
@@ -303,6 +403,26 @@ type RunSettled = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   } | undefined;
 } | {
   status: "background";
@@ -417,6 +537,26 @@ type UndoOutcome = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   };
 } | {
   status: "gone";

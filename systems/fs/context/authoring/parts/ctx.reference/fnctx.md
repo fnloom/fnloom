@@ -7,7 +7,7 @@ summary: "The run context and services: reference: FnCtx, Services, SystemCtx, S
 question: "What are the exact signatures and options of FnCtx, Services, SystemCtx, SystemPlace, UndoCtx, AskerCtx and 16 more?"
 when: "When code uses FnCtx, Services, SystemCtx, SystemPlace, UndoCtx, AskerCtx and 16 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-10"
 parent: "fs/authoring.ctx.reference"
 next: "fs/authoring.ctx.reference.fnsearch"
 suggest: "none"
@@ -86,13 +86,14 @@ interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extend
    * `signature`) follows the tool reply, and it stays near the top of the next selection. Applies when the run is done.
    */
   expose(fn: AnyFnRef, detail?: Detail): void;
-  fail(cls: ErrorClass, message: string, extra?: { code?: string; data?: Json; undo?: T['undo']; cost?: Usd }): Outcome<T>;
+  /** `limit`: the limit that stopped it (`core/limits.ts`), so the chat names it and links to where it is changed. */
+  fail(cls: ErrorClass, message: string, extra?: { code?: string; data?: Json; undo?: T['undo']; cost?: Usd; limit?: LimitHit }): Outcome<T>;
   pause(state: T['resume'], extra?: { cost?: Usd }): Outcome<T>;
   cancelled(extra?: { partial?: T['result']; undo?: T['undo']; cost?: Usd }): Outcome<T>;
 }
 ```
 
-Refers to: [`AllowedOperations`](context:fs/authoring.core-types.run-ts#core-allowedoperations), [`ApprovedRun`](context:fs/authoring.core-types.approvals-ts#core-approvedrun), [`ConnectionUpdate`](context:fs/authoring.core-types.connections-ts#core-connectionupdate), [`Detail`](context:fs/authoring.core-types.modes-ts#core-detail), [`ErrorClass`](context:fs/authoring.core-types.run-ts#core-errorclass), [`InputProblem`](context:fs/authoring.core-types.run-ts#core-inputproblem), [`Json`](context:fs/authoring.core-types.primitives-ts#core-json), [`RunConnection`](context:fs/authoring.core-types.connections-ts#core-runconnection), [`RunInfo`](context:fs/authoring.core-types.run-ts#core-runinfo), [`ShareRule`](context:fs/authoring.core-types.access-ts#core-sharerule), [`Usd`](context:fs/authoring.core-types.primitives-ts#core-usd).
+Refers to: [`AllowedOperations`](context:fs/authoring.core-types.run-ts#core-allowedoperations), [`ApprovedRun`](context:fs/authoring.core-types.approvals-ts#core-approvedrun), [`ConnectionUpdate`](context:fs/authoring.core-types.connections-ts#core-connectionupdate), [`Detail`](context:fs/authoring.core-types.modes-ts#core-detail), [`ErrorClass`](context:fs/authoring.core-types.run-ts#core-errorclass), [`InputProblem`](context:fs/authoring.core-types.run-ts#core-inputproblem), [`Json`](context:fs/authoring.core-types.primitives-ts#core-json), [`LimitHit`](context:fs/authoring.core-types.limits-ts#core-limithit), [`RunConnection`](context:fs/authoring.core-types.connections-ts#core-runconnection), [`RunInfo`](context:fs/authoring.core-types.run-ts#core-runinfo), [`ShareRule`](context:fs/authoring.core-types.access-ts#core-sharerule), [`Usd`](context:fs/authoring.core-types.primitives-ts#core-usd).
 
 #### `Services`
 
