@@ -101,7 +101,7 @@ desktop app, `packages/desktop`, has its own install (`npm run desktop:install`,
   [ayepi](https://github.com/ClickerMonkey/ayepi) and link them over the installed copies (`npm link …`, or links from
   `node_modules/@aeye/<name>` and `node_modules/@ayepi/<name>` to the checkouts' packages). `npm install` puts the
   published versions back. To try an unpublished aeye build without links, `npm run aeye:local [-- <aeye checkout>]`
-  (default `../aits`) packs each of its packages over `node_modules/@aeye/*`; `npm ci` puts the locked versions back.
+  (default `../aeye`) packs each of its packages over `node_modules/@aeye/*`; `npm ci` puts the locked versions back.
 - **`OPENROUTER_API_KEY`** in the environment or `.env`. It configures the openrouter provider on the hub's first
   start; the live tests and the e2e suite use it.
 - **`TAVILY_API_KEY`** (optional) for the web system's search; without it `npm run dev` and the e2e suite leave the
