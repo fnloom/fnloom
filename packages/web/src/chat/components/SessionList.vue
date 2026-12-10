@@ -4,7 +4,7 @@
  * `search`; its placeholder says how many chats are listed), and one menu that sorts the list and switches between the
  * active and the archived chats; where the list has its own column (`hideable`), a last button hides the list. Then
  * the rows (newest activity first, live): chats filed in a folder under the folder's heading, which folds (remembered
- * on this device), folders by name and then the chats in none. A row's menu moves its chat to a folder ("Move to
+ * on this device), folders by name and then the chats in none, under "Other chats" when there are folders. A row's menu moves its chat to a folder ("Move to
  * folder", `FolderDialog`). Loading shows skeleton rows, a problem shows Retry, and an empty list says how to start,
  * unless the page beside it already does (`homeShown`). "Load more" pages back.
  */
@@ -160,7 +160,8 @@ defineExpose({ focusSearch: () => { searchBox.value?.focus(); } });
           />
         </TransitionGroup>
       </section>
-      <TransitionGroup tag="ul" name="row" class="list" :aria-label="sections.folders.length > 0 ? 'Chats in no folder' : undefined">
+      <h3 v-if="sections.folders.length > 0 && sections.loose.length > 0" class="loose-head" data-testid="session-loose-head">Other chats</h3>
+      <TransitionGroup tag="ul" name="row" class="list" :aria-label="sections.folders.length > 0 ? 'Other chats' : undefined">
         <SessionRow
           v-for="session in sections.loose" :key="session.id" :session="session" :active="session.id === current" :now="now"
           @open="emit('open', session.id)" @rename="emit('rename', session.id, $event)" @archive="emit('archive', session.id, $event)" @remove="emit('remove', session.id)"
@@ -183,6 +184,8 @@ defineExpose({ focusSearch: () => { searchBox.value?.focus(); } });
 .problem { margin: 0 var(--space-3); }
 .rows { display: grid; align-content: start; gap: var(--space-1); flex: 1; min-height: 0; margin: 0; padding: 0 var(--space-2) var(--space-3); overflow-y: auto; }
 .list { display: grid; gap: 2px; margin: 0; padding: 0; }
+/* the chats in no folder, under the folders: a plain heading, styled as a folder's, that doesn't fold */
+.loose-head { display: flex; align-items: center; min-height: 32px; margin: 0; padding: 0 var(--space-2); color: var(--text-dim); font-size: var(--text-xs); font-weight: var(--weight-medium); }
 .folder { display: grid; gap: 2px; }
 .folder-head {
   display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm);

@@ -63,9 +63,13 @@ function statusOf(file: StagedFile): string {
   </ul>
   <UiImageViewer v-if="shown && shown.preview" v-model:open="pictureOpen" :src="shown.preview" :alt="shown.name">
     <template #actions>
-      <span class="facts">{{ formatBytes(shown.size) }}{{ shown.mime === '' ? '' : ` · ${shown.mime}` }}</span>
-      <UiButton size="sm" icon="refresh" data-testid="staged-replace" @click="replaceShown">Replace</UiButton>
-      <UiButton size="sm" variant="danger" icon="trash" data-testid="staged-remove" @click="removeShown">Remove</UiButton>
+      <div class="preview-actions">
+        <span class="facts preview-facts">{{ formatBytes(shown.size) }}{{ shown.mime === '' ? '' : ` · ${shown.mime}` }}</span>
+        <span class="preview-buttons">
+          <UiButton size="sm" icon="refresh" data-testid="staged-replace" @click="replaceShown">Replace</UiButton>
+          <UiButton size="sm" variant="danger" icon="trash" data-testid="staged-remove" @click="removeShown">Remove</UiButton>
+        </span>
+      </div>
     </template>
   </UiImageViewer>
   <UiModal v-if="shown" v-model:open="fileOpen" :label="shown.name" width="min(92vw, 420px)">
@@ -100,5 +104,8 @@ function statusOf(file: StagedFile): string {
 .facts { margin: 0; color: var(--text-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .file-view { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-4); text-align: center; }
 .facts-name { margin: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.preview-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; }
+.preview-facts { flex: 1 1 12ch; min-width: 0; }
+.preview-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
 .file-actions { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
 </style>

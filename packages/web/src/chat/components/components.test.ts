@@ -641,6 +641,8 @@ describe('session list and header', () => {
     expect(folders[0]?.findAll('[data-testid=session-row]').map((r) => r.attributes('data-session'))).toEqual(['ses_2', 'ses_4']);
     const titles = list.findAll('[data-testid=session-row]').map((r) => r.attributes('data-session'));
     expect(titles).toEqual(['ses_2', 'ses_4', 'ses_3', 'ses_1']);
+    // the chats in no folder get a heading of their own once there are folders
+    expect(list.get('[data-testid=session-loose-head]').text()).toBe('Other chats');
     await folders[0]?.get('[data-testid=folder-head]').trigger('click');
     expect(list.get('[data-folder=Trips] [data-testid=folder-head]').attributes('aria-expanded')).toBe('false');
     expect(list.findAll('[data-folder=Trips] [data-testid=session-row]')).toHaveLength(0);

@@ -35,18 +35,30 @@ export default feature({
       await clearComposer(page);
     }
 
-    // the keyboard up: the screen loses 40% of its height, and the message box and its status row stay on it
+    // the keyboard up, as a phone shows it: the page keeps its size and the visual viewport (what is on screen above the
+    // keyboard) shrinks by 40%; a keyboard-sized block stands in for the keyboard in the shot
     if (isPhone(ctx)) {
-      const size = page.viewport();
-      check(size !== null, 'the page has a viewport');
       await page.click(tid('composer-input'));
-      await page.setViewport({ ...size, height: Math.round(size.height * 0.6) });
+      const keyboard = await page.evaluate(() => {
+        const viewport = window.visualViewport;
+        if (viewport === null) { return 0; }
+        const height = Math.round(window.innerHeight * 0.6);
+        Object.defineProperty(viewport, 'height', { configurable: true, get: () => height });
+        viewport.dispatchEvent(new Event('resize'));
+        const keys = document.createElement('div');
+        keys.dataset['testid'] = 'fake-keyboard';
+        keys.textContent = 'keyboard';
+        Object.assign(keys.style, { position: 'fixed', left: '0', right: '0', bottom: '0', height: `${String(window.innerHeight - height)}px`, background: '#3a3f4b', color: '#aab', display: 'grid', placeItems: 'center', zIndex: '9999', font: '14px sans-serif' });
+        document.body.append(keys);
+        return height;
+      });
+      check(keyboard > 0, 'the page has a visual viewport');
       await settle(page, 600);
       const bottom = await page.$eval(tid('composer-meta'), (el) => el.getBoundingClientRect().bottom);
-      const height = await page.evaluate(() => window.visualViewport?.height ?? window.innerHeight);
-      check(bottom <= height + 1, `the status row stays above the keyboard (${String(bottom)} > ${String(height)})`);
+      check(bottom <= keyboard + 1, `the status row stays above the keyboard (${String(bottom)} > ${String(keyboard)})`);
+      const input = await page.$eval(tid('composer-input'), (el) => el.getBoundingClientRect().bottom);
+      check(input <= keyboard + 1, `the message box stays above the keyboard (${String(input)} > ${String(keyboard)})`);
       await ctx.shot('keyboard');
-      await page.setViewport(size);
     }
   },
 });
