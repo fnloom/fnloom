@@ -248,6 +248,7 @@ export function fakeServices(fakes: Fakes = {}): Pick<HubServices, ModuleKey> {
         off: () => Promise.resolve(new Set<string>()), offItems: () => Promise.resolve([]), stage: () => Promise.resolve('live'),
         // every build the catalog fake has counts as approved
         approvedClient: async (system) => (await fakes.catalog?.manifest?.(system))?.client,
+        instanceClients: () => Promise.resolve([]),
         ...fakes.link?.lifecycle,
       },
       // every /link upgrade is taken

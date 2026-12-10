@@ -5,7 +5,7 @@
  */
 import {
   ActorId, Approval, ChatCapabilities, Compaction, CompactionsView, CompareView, SelectionReport, ChatMessage, DeliveryId, HandlerCall, LlmInteraction, Run, RunId, Session, SessionSummary, SystemName, TreeNode, TurnId, UndoReport,
-  type SessionEvent, type SessionId,
+  type ChatViewPrefs, type SessionEvent, type SessionId,
 } from '@fnloom/core';
 import { fakeCaller, memoryStore } from '../../test/fakes.ts';
 import { fakeConnectionsApi } from '../../test/connections.ts';
@@ -170,6 +170,8 @@ export function compactionsView(overrides: Loose<CompactionsView> = {}): Compact
 
 export function fakeChatApi() {
   const current = session();
+  /** The person's chat view preferences as the fake hub keeps them. */
+  const chatView: { value: ChatViewPrefs } = { value: {} };
   return {
     capabilities: fakeCaller<'capabilities'>(() => Promise.resolve(capabilities())),
     types: fakeCaller<'types'>(({ names }) => Promise.resolve({ types: [], missing: names })),
@@ -238,6 +240,8 @@ export function fakeChatApi() {
     compact: fakeCaller<'compact'>(({ session: id, switchTo }) => Promise.resolve(compaction({ session: id, trigger: switchTo === undefined ? 'manual' : 'model-switch' }))),
     compactionCheck: fakeCaller<'compactionCheck'>(() => Promise.resolve({ needed: false, tokens: 1_000, window: 128_000, threshold: 102_400 })),
     undoCompaction: fakeCaller<'undoCompaction'>(({ compaction: id }) => Promise.resolve(compaction({ id, undone: true }))),
+    myChatView: fakeCaller<'myChatView'>(() => Promise.resolve(chatView.value)),
+    setMyChatView: fakeCaller<'setMyChatView'>((value = {}) => { chatView.value = value; return Promise.resolve(value); }),
     myCompaction: fakeCaller<'myCompaction'>(() => Promise.resolve({ value: {}, resolved: compactionsView().settings })),
     setMyCompaction: fakeCaller<'setMyCompaction'>(({ value }) => Promise.resolve({ value, resolved: { ...compactionsView().settings, ...(value.threshold === undefined ? {} : { threshold: value.threshold }) } })),
     hubCompaction: fakeCaller<'hubCompaction'>(() => Promise.resolve({ value: {}, defaults: compactionsView().settings })),

@@ -92,6 +92,8 @@ export function chatApi(hub: Hub) {
     /** A person's own compaction settings, and the admin's defaults (set by admins). */
     myCompaction: hub.caller('myCompaction', { dedupe: true }),
     setMyCompaction: hub.caller('setMyCompaction'),
+    myChatView: hub.caller('myChatView', { dedupe: true }),
+    setMyChatView: hub.caller('setMyChatView'),
     hubCompaction: hub.caller('hubCompaction', { dedupe: true }),
     setHubCompaction: hub.caller('setHubCompaction'),
     ...pickerApi(hub),

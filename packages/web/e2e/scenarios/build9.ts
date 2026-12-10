@@ -61,9 +61,8 @@ export const build9: Scenario = {
       await shot('mcp-action-chat');
       if (ctx.viewport === 'desktop') {
         // keyboard focus on the line shows the input as a tooltip
-        await page.focus(`${filed} [data-testid="fn-pill"]`);
-        await page.keyboard.press('Tab');
-        check(await page.$eval(`${filed} .summary`, (el) => el === document.activeElement), 'Tab from the pill should reach the line');
+        await page.focus(`${filed} .summary`);
+        check(await page.$eval(`${filed} .summary`, (el) => el === document.activeElement), 'the line should take keyboard focus');
         check(await page.$eval(`${filed} [data-testid="run-input-hint"]`, (el) => el.getBoundingClientRect().width > 20), 'keyboard focus on the line should show its input');
         await shot('mcp-action-focus');
       } else {

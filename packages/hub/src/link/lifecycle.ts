@@ -15,9 +15,10 @@ import { canonicalJson } from '@fnloom/sdk';
 import {
   DECLINED_KEPT, effectCovered, liveStatus, withStatus, FnDecl, type ClientAssets, FnKindName, Json, MANIFEST_SECTION_NAMES, qualify, QualifiedName, runtimeNames, SystemProviderDecl,
   type ActorId, type ChangeRef, type ContractChange, type DeclaredBy, type DeclinedChange, type GoLiveRequest, type ReviewDecided, type ReviewDecision, type ItemRef, type ItemSection, type LiveContract, type Manifest, type PendingReview,
-  type RegistryEffect, type RegistryThing, type SwitchPart, type SystemName, type SystemReviewRecord, type SystemStage,
+  type RegistryEffect, type RegistryThing, type SwitchPart, type InstanceName, type SystemName, type SystemReviewRecord, type SystemStage,
 } from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
+import type { InstanceKeeper } from './status.ts';
 import type { Catalog } from '../catalog/index.ts';
 import { allRows } from '../store/rows.ts';
 import { Serial } from '../catalog/serial.ts';
@@ -25,6 +26,9 @@ import { setSystemOff } from './systems.ts';
 import type { HubStore } from '../store/index.ts';
 import type { ReviewEnv } from './env.ts';
 import type { ResourceRouter } from './index.ts';
+
+/** How long the builds a system serves are kept between reads, in ms (`SystemLifecycle.servedClient`). */
+const SERVED_FOR = 2_000;
 
 /** What the lifecycle needs. */
 export interface LifecycleOptions {
@@ -36,6 +40,8 @@ export interface LifecycleOptions {
   readonly settings: Pick<ReviewEnv, 'FNLOOM_REVIEW_SYSTEMS'>;
   /** Asks a system for its resource roots again, so a system going live (or a root switched on) is indexed. */
   readonly resources?: () => Pick<ResourceRouter, 'refresh'>;
+  /** The instance rows, where each instance keeps the client build it served when approved (`noteClients`). */
+  readonly instances?: () => Pick<InstanceKeeper, 'of' | 'sync'>;
 }
 
 /** One item of a manifest as the review compares it. */
@@ -193,6 +199,12 @@ export class SystemLifecycle {
   readonly #options: LifecycleOptions;
   /** Every read-modify-write of a review row, one at a time, so two manifests or an approve at once lose nothing. */
   readonly #reviews = new Serial();
+  /**
+   * The builds each system serves (its own and those instances keep), read once per short burst: a page loading a
+   * build asks for each of its files, and each ask would otherwise read the store and manifest again. Dropped whenever
+   * a contract, review, switch or instance's build changes.
+   */
+  readonly #served = new Map<string, { readonly until: number; readonly builds: Promise<ClientAssets[]> }>();
 
   constructor(options: LifecycleOptions) {
     this.#options = options;
@@ -232,6 +244,73 @@ export class SystemLifecycle {
     const waiting = review.pending?.changes.some((change) => change.section === 'components' && change.name === name && change.change !== 'removed') === true;
     const reviewed = review.live?.hash === manifest?.hash || review.pending?.hash === manifest?.hash;
     return reviewed && !waiting ? client : undefined;
+  }
+
+  /**
+   * Keep on each instance that brought the system's current contract the client build an admin approved
+   * (`InstanceRecord.client`), or none while it waits for review. Called after a contract arrives and a review is decided. A later
+   * contract from another instance of the system replaces the system's build, but this instance keeps its own.
+   */
+  async noteClients(system: SystemName): Promise<void> {
+    this.#forgetServed(system);
+    const keeper = this.#options.instances?.();
+    if (keeper === undefined) { return; }
+    const [manifest, client] = await Promise.all([this.#options.catalog.manifest(system), this.approvedClient(system)]);
+    if (manifest === undefined) { return; }
+    for (const record of await keeper.of(system)) {
+      if (record.contract !== manifest.hash || record.client?.hash === client?.hash) { continue; }
+      // an instance that moved to a build not approved yet keeps none: its old build never stands in for the new one
+      await keeper.sync({ system, instance: record.instance }, (current) => {
+        const { client: _old, ...rest } = current;
+        return client === undefined ? rest : { ...rest, client };
+      });
+    }
+  }
+
+  /**
+   * The approved builds instances of a system keep that aren't the system's own approved build, each with the
+   * instances it belongs to, so the chat draws what an instance made with that instance's renderers. None while the
+   * system isn't live or its renderers are switched off.
+   */
+  async instanceClients(system: SystemName): Promise<Array<{ client: ClientAssets; instances: InstanceName[] }>> {
+    const keeper = this.#options.instances?.();
+    if (keeper === undefined) { return []; }
+    const { store } = this.#options;
+    const [record, switched, own] = await Promise.all([
+      store.table('systems').get(system), store.table('itemSwitches').get({ system, section: 'components', name: clientItemName(system) }), this.approvedClient(system),
+    ]);
+    if (record === undefined || (record.stage ?? 'live') !== 'live' || switched !== undefined) { return []; }
+    const byHash = new Map<string, { client: ClientAssets; instances: InstanceName[] }>();
+    const current = (await this.#options.catalog.manifest(system))?.hash;
+    for (const instance of await keeper.of(system)) {
+      const client = instance.client;
+      // only an instance still on an older contract than the system's keeps a build of its own
+      if (client === undefined || client.hash === own?.hash || instance.contract === current) { continue; }
+      const entry = byHash.get(client.hash) ?? { client, instances: [] };
+      entry.instances.push(instance.instance);
+      byHash.set(client.hash, entry);
+    }
+    return [...byHash.values()];
+  }
+
+  /** The approved build of a system with this hash: its own, or one an instance keeps (`instanceClients`). */
+  async servedClient(system: SystemName, hash: string): Promise<ClientAssets | undefined> {
+    const now = this.#options.clock();
+    let cached = this.#served.get(system);
+    if (cached === undefined || cached.until <= now) {
+      const builds = Promise.all([this.approvedClient(system), this.instanceClients(system)])
+        .then(([own, kept]) => [...(own === undefined ? [] : [own]), ...kept.map((entry) => entry.client)]);
+      // a failed read isn't kept
+      builds.catch(() => { this.#served.delete(system); });
+      cached = { until: now + SERVED_FOR, builds };
+      this.#served.set(system, cached);
+    }
+    return (await cached.builds).find((build) => build.hash === hash);
+  }
+
+  /** Forget a system's served builds, so the next ask reads them again. */
+  #forgetServed(system: SystemName): void {
+    this.#served.delete(system);
   }
 
   /** The fns, context items and parts held off by pending reviews, by section, across every system. */
@@ -276,6 +355,7 @@ export class SystemLifecycle {
 
   /** Switch one item (not a fn or context item, which have their own flag) on or off. */
   async switchPart(part: SwitchPart, by: ActorId): Promise<{ on: boolean }> {
+    this.#forgetServed(part.system);
     const { store, log, clock, catalog, bus } = this.#options;
     if (await store.table('systems').get(part.system) === undefined) { throw refuse(404, 'NO_SYSTEM', `no system ${part.system}`); }
     const table = store.table('itemSwitches');
@@ -287,6 +367,7 @@ export class SystemLifecycle {
     if (part.section === 'roots' && part.on) { await this.#refreshResources(part.system); }
     bus.publish('capabilities.changed', {});
     log.info('system.part.switched', { system: part.system, section: part.section, name: part.name, on: part.on, by });
+    this.#forgetServed(part.system);
     return { on: part.on };
   }
 
@@ -340,7 +421,7 @@ export class SystemLifecycle {
 
   /** Go live: save the reviewed contract and the items kept off, then offer everything else. */
   goLive(request: GoLiveRequest, by: ActorId): Promise<{ stage: SystemStage; hash: string }> {
-    return this.#reviews.run(() => this.#goLive(request, by));
+    return this.#reviews.run(() => this.#goLive(request, by)).then(async (done) => { await this.noteClients(request.system); return done; });
   }
 
   async #goLive(request: GoLiveRequest, by: ActorId): Promise<{ stage: SystemStage; hash: string }> {
@@ -367,7 +448,7 @@ export class SystemLifecycle {
 
   /** Approve a pending review: what waited becomes live, except the items kept off. */
   approve(request: GoLiveRequest, by: ActorId): Promise<{ hash: string }> {
-    return this.#reviews.run(() => this.#approve(request, by));
+    return this.#reviews.run(() => this.#approve(request, by)).then(async (done) => { await this.noteClients(request.system); return done; });
   }
 
   async #approve(request: GoLiveRequest, by: ActorId): Promise<{ hash: string }> {
@@ -395,7 +476,7 @@ export class SystemLifecycle {
    * recorded, and the rest keep waiting. When nothing waits after it, the reviewed version is the live one.
    */
   decide(decision: ReviewDecision, by: ActorId): Promise<ReviewDecided> {
-    return this.#reviews.run(() => this.#decide(decision, by));
+    return this.#reviews.run(() => this.#decide(decision, by)).then(async (done) => { await this.noteClients(decision.system); return done; });
   }
 
   async #decide(decision: ReviewDecision, by: ActorId): Promise<ReviewDecided> {
@@ -441,7 +522,8 @@ export class SystemLifecycle {
 
   /** Drop a pending review: the live version stays, and what waited stays off (switched off by the admin). */
   reject(system: SystemName, hash: string, by: ActorId): Promise<{ ok: boolean }> {
-    return this.#reviews.run(() => this.#reject(system, hash, by));
+    this.#forgetServed(system);
+    return this.#reviews.run(() => this.#reject(system, hash, by)).finally(() => { this.#forgetServed(system); });
   }
 
   async #reject(system: SystemName, hash: string, by: ActorId): Promise<{ ok: boolean }> {
@@ -468,7 +550,7 @@ export class SystemLifecycle {
    * fns declared are approved at once; everything else waits in its pending review, held off until approved.
    */
   contractChanged(system: SystemName, before: Manifest | undefined, after: Manifest | undefined): Promise<void> {
-    return this.#reviews.run(() => this.#contractChanged(system, before, after));
+    return this.#reviews.run(() => this.#contractChanged(system, before, after)).finally(() => { this.#forgetServed(system); });
   }
 
   async #contractChanged(system: SystemName, before: Manifest | undefined, after: Manifest | undefined): Promise<void> {

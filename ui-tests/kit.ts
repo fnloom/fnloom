@@ -198,6 +198,17 @@ export const isTouch = (ctx: FeatureContext): boolean => VIEWPORTS[ctx.viewport]
 /** Whether the chat list has its own column beside the thread here (1100px and wider, outside the compact shell). */
 export const hasListColumn = (ctx: FeatureContext): boolean => !VIEWPORTS[ctx.viewport].compact && VIEWPORTS[ctx.viewport].width >= 1100;
 
+/**
+ * Open a run's details from its card, as a person does: a tap on the card's line opens it (when closed), and its
+ * Details link opens the run. `card` is the card's selector.
+ */
+export async function openRunDetails(page: Page, card: string): Promise<void> {
+  const details = `${card} [data-testid="run-card-details"]`;
+  if (await page.$(details) === null) { await page.click(`${card} [data-testid="run-line"]`); }
+  await page.waitForSelector(details, { timeout: 10_000 });
+  await page.click(details);
+}
+
 /** The viewports a feature runs at. */
 export function viewportsOf(feature: Feature): readonly ViewportName[] {
   return feature.viewports ?? [...EVERY_FEATURE, ...(feature.also ?? [])];

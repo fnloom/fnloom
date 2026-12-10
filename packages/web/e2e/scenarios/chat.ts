@@ -65,10 +65,13 @@ export const chat: Scenario = {
     // the answer's fn calls fold into one section once they settle: open the last one
     const groups = await page.$$('[data-testid="run-group-toggle"][aria-expanded="false"]');
     await groups.at(-1)?.click();
+    // a tap on a card's line opens it; its Details link opens the run
     const cards = await page.$$('[data-testid="run-card"] .summary');
     const last = cards.at(-1);
     check(last !== undefined, 'the new answer should have a run card');
     await last?.click();
+    const details = await page.$$('[data-testid="run-card-details"]');
+    await details.at(-1)?.click();
     await page.waitForFunction(() => new URL(location.href).searchParams.has('run'));
     await page.waitForSelector('[data-testid="run-details"]');
     await settle(page);

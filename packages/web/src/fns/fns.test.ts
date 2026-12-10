@@ -31,11 +31,11 @@ describe('fn calls in a row', () => {
     expect(groupSummary(runs.slice(0, 3)).status).toBe('failed');
   });
 
-  it('opens by itself while a run in it waits for approval, so the approval is never hidden', () => {
+  it('says on its collapsed line that a run in it waits for approval, and stays as the person left it (Phase 3 item 13)', () => {
     const runs = [run({ status: 'done' }), run({ fn: 'fs/bash', status: 'awaiting-approval' })];
     const group = mount(RunGroup, { props: { steps: [{ kind: 'runs', key: 's0', runs }], now: 0, collapsed: () => true, viewOf: () => undefined, showOf: () => 'card', open: false } });
-    expect(group.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('true');
-    expect(group.findAll('[data-testid=run-card]')).toHaveLength(2);
+    expect(group.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('false');
+    expect(group.get('[data-testid=run-group-waiting]').text()).toBe('Needs you');
     expect(group.get('.run-dot').attributes('data-status')).toBe('awaiting-approval');
   });
 
@@ -95,7 +95,8 @@ describe('a fn view', () => {
       },
     });
     expect(view.get('[data-testid=fn-mode]').text()).toBe('Deletes');
-    expect(view.get('[data-testid=fn-signature]').text()).toContain('bash(command: text');
+    // the signature reads as its args (the code view is a switch away: gin/signature.test.ts)
+    expect(view.findAll('[data-testid=signature-arg]').map((arg) => arg.attributes('data-arg'))).toEqual(['command', 'timeout']);
     expect(view.get('[data-testid=fn-uses]').text()).not.toContain('Bash');
     // a fn it uses is a pill (it opens the fn modal in the app)
     expect(view.get('[data-testid=fn-uses] [data-testid=fn-pill]').attributes('data-fn')).toBe('fs/read');

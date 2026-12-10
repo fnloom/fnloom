@@ -1,5 +1,5 @@
 import { ApiError } from '@ayepi/core/client';
-import { ActorId, BudgetRule, QualifiedName, DeliveryId, MessageId, ResourceUri, RunId, SessionId, SystemName, TurnId, type ChatCapabilities, type Suggestion, type TreeNode } from '@fnloom/core';
+import { ActorId, BudgetRule, InstanceName, QualifiedName, DeliveryId, MessageId, ResourceUri, RunId, SessionId, SystemName, TurnId, type ChatCapabilities, type Suggestion, type TreeNode } from '@fnloom/core';
 import { action, attachment, client, fn, g, kind, system, type AttachmentViewOf, type FnView, type FnViewOf, type UntypedFn } from '@fnloom/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { h, nextTick } from 'vue';
@@ -9,7 +9,8 @@ import {
 } from '../test/fakes.ts';
 import { emptyRun, type RunView } from '../logic/runs.ts';
 import { CapabilitiesStore } from './capabilities.ts';
-import { COLLAPSE_KEEP, CollapseStore } from './collapse.ts';
+import { CollapseStore, fnKind } from './collapse.ts';
+import { GROUP_KIND, ViewPrefsStore } from './view-prefs.ts';
 import { ComposerStore, draftKey } from './composer.ts';
 import { Inspector } from './inspect.ts';
 import { MentionCards } from './mentions.ts';
@@ -130,6 +131,26 @@ describe('SessionListStore', () => {
     const made = await list.create();
     expect(made).toBe('ses_new');
     expect(list.items.value[0]?.id).toBe('ses_new');
+  });
+
+  it('files a chat in a folder at once and takes it out again, sending the hub the folder or null (plan 2026-12-08 Phase 4 item 3)', async () => {
+    const api = fakeChatApi();
+    api.sessions = fakeCaller<'sessions'>(() => Promise.resolve({ items: [summary({ id: 'ses_1', title: 'Trip' })] }));
+    const list = new SessionListStore(api, events().subscribe);
+    await list.load();
+    const sent: unknown[] = [];
+    api.updateSession = fakeCaller<'updateSession'>(({ session: id, folder }) => {
+      sent.push(folder);
+      return Promise.resolve(session({ id, title: 'Trip', ...(typeof folder === 'string' ? { folder } : {}) }));
+    });
+    expect(await list.move(S1, '  Trips ')).toBe(true);
+    expect(list.items.value[0]?.folder).toBe('Trips');
+    expect(await list.move(S1, null)).toBe(true);
+    expect(list.items.value[0]?.folder).toBeUndefined();
+    expect(sent).toEqual(['Trips', null]);
+    api.updateSession = failingCaller<'updateSession'>(new ApiError(500, 'boom', undefined));
+    expect(await list.move(S1, 'Work')).toBe(false);
+    expect(list.items.value[0]?.folder).toBeUndefined();
   });
 
   it("opens the blank chat there is rather than saving another, and lists blanks only while they're open", async () => {
@@ -714,6 +735,65 @@ describe('RendererHub views', () => {
     expect(hub.inputView('not a name')).toBeUndefined();
     expect(hub.inputView('log/Missing')).toBeUndefined();
   });
+
+  it("draws an attachment with the build of the instance that made it when two instances of a system have different builds", async () => {
+    // the newer build (the system's own) changed the card's data type; the older one, kept by instance `old`, did not
+    const newer = system('log', { description: 'A log.' }).with({ attachments: { card: attachment({ description: 'A card.', data: g.obj({ at: g.timestamp(), by: g.text() }) }) } });
+    const NewCard = () => h('b', 'new');
+    const loads: string[] = [];
+    const hub = new RendererHub({
+      thread: () => undefined, online: () => true,
+      load: (runtime, url) => {
+        loads.push(url);
+        if (url.includes('h2')) { runtime.register(client(newer, { attachments: { card: NewCard } })); } else { runtime.register(client(log, { fns: { stamp: Stamp }, kinds: { tail: Tail }, attachments: { card: Card } })); }
+        return Promise.resolve();
+      },
+    });
+    await hub.sync([
+      { system: SystemName.parse('log'), url: '/clients/log/h2/index.js', hash: 'h2' },
+      { system: SystemName.parse('log'), url: '/clients/log/h1/index.js', hash: 'h1', instances: [InstanceName.parse('old')] },
+    ]);
+    expect(loads.sort()).toEqual(['/clients/log/h1/index.js', '/clients/log/h2/index.js']);
+    const part = { type: 'attachment' as const, attachment: QualifiedName.parse('log/card'), title: 'Card', data: { at } };
+    // made by `old`: its own build draws it, though the system's newer build would refuse the data
+    expect(hub.attachmentView({ ...part, instance: InstanceName.parse('old') })?.component).toBe(Card);
+    // made by another instance, or before instances were named: the system's build, which can't draw it here
+    expect(hub.attachmentView(part)).toBeUndefined();
+    expect(hub.attachmentMiss(part)).toBe('unfit');
+    expect(hub.attachmentView({ ...part, data: { at, by: 'me' } })?.component).toBe(NewCard);
+    // the same capabilities again load nothing more
+    await hub.sync([
+      { system: SystemName.parse('log'), url: '/clients/log/h2/index.js', hash: 'h2' },
+      { system: SystemName.parse('log'), url: '/clients/log/h1/index.js', hash: 'h1', instances: [InstanceName.parse('old')] },
+    ]);
+    expect(loads).toHaveLength(2);
+  });
+
+  it('loads a build once when two syncs come at once, and lets go of kept builds no instance is listed with', async () => {
+    const loads: string[] = [];
+    const hub = new RendererHub({ thread: () => undefined, online: () => true, load: (runtime, url) => { loads.push(url); runtime.register(client(log, { fns: { stamp: Stamp }, kinds: { tail: Tail }, attachments: { card: Card } })); return Promise.resolve(); } });
+    const old = { system: SystemName.parse('log'), url: '/clients/log/h1/index.js', hash: 'h1', instances: [InstanceName.parse('old')] };
+    const own = { system: SystemName.parse('log'), url: '/clients/log/h2/index.js', hash: 'h2' };
+    await Promise.all([hub.sync([own, old]), hub.sync([own, old])]);
+    expect(loads.sort()).toEqual(['/clients/log/h1/index.js', '/clients/log/h2/index.js']);
+    const part = { type: 'attachment' as const, attachment: QualifiedName.parse('log/card'), title: 'Card', data: { at }, instance: InstanceName.parse('old') };
+    expect(hub.attachmentView(part)?.component).toBe(Card);
+    // the old instance is gone from the capabilities: its build is dropped, and the system's own draws what it can
+    await hub.sync([own]);
+    expect(hub.attachmentMiss({ ...part, data: {} })).toBe('unfit');
+    await hub.sync([own, old]);
+    expect(loads.filter((u) => u.includes('h1'))).toHaveLength(2);
+  });
+
+  it('says why an attachment has no renderer: no build, or a build that failed to load', async () => {
+    const hub = new RendererHub({ thread: () => undefined, online: () => true, load: () => Promise.reject(new Error('bad build')) });
+    const part = { type: 'attachment' as const, attachment: QualifiedName.parse('log/card'), title: 'Card', data: {} };
+    expect(hub.attachmentMiss(part)).toBe('no-build');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await hub.sync([{ system: SystemName.parse('log'), url: '/clients/log/h1/index.js', hash: 'h1' }]);
+    error.mockRestore();
+    expect(hub.attachmentMiss(part)).toBe('failed');
+  });
 });
 
 describe('UploadQueue', () => {
@@ -988,23 +1068,47 @@ describe('Inspector', () => {
 });
 
 describe('small stores', () => {
-  it('folds finished cards by default, remembers what the person chose, newest kept', () => {
+  it('folds finished cards by default, and remembers a toggled card for its kind, saved for the person on the hub', async () => {
+    const api = fakeChatApi();
     const store = memoryStore();
-    const collapse = new CollapseStore(store);
-    const a = { id: RunId.parse('run_a'), status: 'running' } as const;
-    const b = { id: RunId.parse('run_b'), status: 'done' } as const;
+    const prefs = new ViewPrefsStore(api, store);
+    const collapse = new CollapseStore(prefs);
+    const a = { id: RunId.parse('run_a'), fn: 'fs/bash', status: 'running' } as const;
+    const b = { id: RunId.parse('run_b'), fn: 'fs/bash', status: 'done' } as const;
     expect(collapse.isCollapsed(a)).toBe(false);
     expect(collapse.isCollapsed(b)).toBe(true);
     expect(collapse.isCollapsed({ ...b, status: 'failed' })).toBe(false);
     expect(collapse.isCollapsed({ ...b, status: 'awaiting-approval' })).toBe(false);
-    collapse.setAll([a.id, b.id], true);
-    collapse.set(b.id, false);
-    expect(new CollapseStore(store).isCollapsed(a)).toBe(true);
-    expect(new CollapseStore(store).isCollapsed(b)).toBe(false);
-    expect(collapse.choice(RunId.parse('run_none'))).toBeUndefined();
-    collapse.setAll(Array.from({ length: COLLAPSE_KEEP + 5 }, (_, i) => RunId.parse(`run_${i}`)), true);
-    expect(collapse.choice(a.id)).toBeUndefined();
-    expect(collapse.isCollapsed(a)).toBe(false);
+    // folding one Bash row folds every Bash row that wasn't touched, and the choice is the person's, on the hub
+    collapse.set(b.id, false, fnKind('fs/bash'));
+    await Promise.resolve();
+    expect(api.setMyChatView.calls.at(-1)).toEqual([{ cards: { 'fn:fs/bash': 'open' } }]);
+    expect(collapse.isCollapsed({ ...b, id: RunId.parse('run_c') })).toBe(false);
+    collapse.setAll([{ key: a.id, kind: fnKind('fs/bash') }, { key: 'group-1', kind: GROUP_KIND }], true);
+    // a call waiting on the person is never folded by its kind's choice
+    expect(collapse.isCollapsed({ ...b, id: RunId.parse('run_d'), status: 'awaiting-approval' })).toBe(false);
+    // another device: the same person's choices come from the hub
+    const elsewhere = new CollapseStore(new ViewPrefsStore(api, memoryStore()));
+    expect(elsewhere.isCollapsed({ ...b, id: RunId.parse('run_e') })).toBe(true);
+    expect(elsewhere.groupStarts(false)).toBe(false);
+    const prefsThere = new ViewPrefsStore(api, memoryStore());
+    await prefsThere.load();
+    expect(new CollapseStore(prefsThere).groupStarts(false)).toBe(true);
+    expect(new CollapseStore(prefsThere).isCollapsed({ ...a, id: RunId.parse('run_f'), status: 'failed' })).toBe(true);
+  });
+
+  it('shows a preference change at once and puts it back when the hub refuses it', async () => {
+    const api = fakeChatApi();
+    const prefs = new ViewPrefsStore(api, memoryStore());
+    // someone who never chose sees diffs collapsed to their one line
+    expect(prefs.diffs).toBe('collapsed');
+    const saving = prefs.setDiffs('summary');
+    expect(prefs.diffs).toBe('summary');
+    await saving;
+    expect(prefs.diffs).toBe('summary');
+    api.setMyChatView = failingCaller<'setMyChatView'>(new ApiError(500, 'down', undefined));
+    await prefs.setDiffs('collapsed');
+    expect(prefs.diffs).toBe('summary');
   });
 
   it('fetches a mention card once, and reads a failure as unavailable', async () => {

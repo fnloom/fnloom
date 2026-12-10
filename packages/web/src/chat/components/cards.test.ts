@@ -1,21 +1,26 @@
-import { BudgetRule, RunId, type ModelInfo, type Notification } from '@fnloom/core';
+import { BudgetRule, QualifiedName, RunId, type ModelInfo, type Notification } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
 import NotificationRow from '../../components/inbox/NotificationRow.vue';
 import { notification } from '../../test/fakes.ts';
-import { handlerCall, run, session, summary, T0 } from '../test/fakes.ts';
+import { handlerCall, run, session, summary, T0, tree } from '../test/fakes.ts';
 import AttachmentCard from './AttachmentCard.vue';
+import { CARD_FOLDS, type CardFoldState, type CardFolds, type FoldCard } from '../state/card-folds.ts';
 import BackgroundStrip from './BackgroundStrip.vue';
 import BudgetCard from './BudgetCard.vue';
 import ComposerMeta from './ComposerMeta.vue';
 import HandlerCard from './HandlerCard.vue';
 import HoverCard from './HoverCard.vue';
 import LinkCard from './LinkCard.vue';
+import FileChips from './FileChips.vue';
 import ModelPicker from './ModelPicker.vue';
+import PartList from './PartList.vue';
+import PickerList from './PickerList.vue';
 import RunCard from './RunCard.vue';
 import SessionRow from './SessionRow.vue';
 import SessionSettings from './SessionSettings.vue';
+import TreeBranch from './TreeBranch.vue';
 import TurnNotice from './TurnNotice.vue';
 
 afterEach(() => { document.body.innerHTML = ''; });
@@ -69,6 +74,22 @@ describe('BackgroundStrip', () => {
     await strip.setProps({ runs: [] });
     expect(strip.find('[data-testid=background-strip]').exists()).toBe(false);
   });
+
+  it('is one chip per run with no fn pill inside, and on a phone folds several to "2 running" (Phase 3 item 3)', async () => {
+    const runs = [
+      run({ id: 'run_a', fn: 'hub/subagent', status: 'running', background: true, startedAt: T0 - 5_000 }),
+      run({ id: 'run_b', fn: 'hub/subagent', status: 'running', background: true, startedAt: T0 - 9_000 }),
+    ];
+    const desk = mount(BackgroundStrip, { props: { runs, now: T0 } });
+    expect(desk.find('[data-testid=fn-pill]').exists()).toBe(false);
+    expect(desk.findAll('[data-run]')).toHaveLength(2);
+    const phone = mount(BackgroundStrip, { props: { runs, now: T0, compact: true } });
+    expect(phone.get('[data-testid=background-folded]').text()).toContain('2 running');
+    expect(phone.find('[data-run]').exists()).toBe(false);
+    await phone.get('[data-testid=background-folded]').trigger('click');
+    await phone.get('[data-run=run_b]').trigger('click');
+    expect(phone.emitted('open')).toEqual([[RunId.parse('run_b')]]);
+  });
 });
 
 describe('AttachmentCard', () => {
@@ -81,6 +102,54 @@ describe('AttachmentCard', () => {
     await card.get('.toggle').trigger('click');
     expect(card.get('.peek').classes()).toContain('open');
     expect(card.get('.toggle').text()).toBe('Show less');
+  });
+
+  it("draws a change it has no renderer for as a plain diff from its before and after, never as raw JSON", () => {
+    const before = ['# Plan', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'].join('\n');
+    const after = ['# Plan', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'].join('\n');
+    const card = mount(AttachmentCard, { props: { title: 'Edited plan.md', attachment: 'fs/diff', data: { path: 'docs/plan.md', before, after } } });
+    expect(card.find('.peek').exists()).toBe(false);
+    const diff = card.get('[data-testid=plain-diff]');
+    expect(diff.findAll('.added').map((l) => l.text())).toEqual(['+nine']);
+    expect(diff.find('.removed').exists()).toBe(false);
+    expect(diff.get('.gap').text()).toBe('6 unchanged lines');
+  });
+});
+
+describe('AttachmentCard folding (Phase 3 item 4)', () => {
+  const data = { path: 'docs/plan.md', before: 'a\nb\n', after: 'a\nb\nc\nd\ne\nf\ng\n' };
+  const withFolds = (state: CardFoldState) => {
+    const toggled: Array<[FoldCard, boolean]> = [];
+    const folds: CardFolds = { foldOf: () => state, toggle: (card, collapsed) => { toggled.push([card, collapsed]); } };
+    const key: symbol = CARD_FOLDS;
+    return { toggled, global: { provide: { [key]: folds } } };
+  };
+
+  it('collapses from its header to a line with the file and +5 −0, sharing its key with the call that made it', async () => {
+    const { toggled, global } = withFolds('collapsed');
+    const card = mount(AttachmentCard, { props: { title: 'Edited plan', attachment: 'fs/diff', data, run: 'run_e' }, global });
+    expect(card.find('[data-testid=plain-diff]').exists()).toBe(false);
+    expect(card.get('[data-testid=attachment-stats]').text()).toBe('plan.md+5 −0');
+    expect(card.get('[data-testid=attachment-toggle]').attributes('aria-expanded')).toBe('false');
+    await card.get('[data-testid=attachment-toggle]').trigger('click');
+    expect(toggled).toEqual([[{ key: 'run_e', kind: 'diff' }, false]]);
+  });
+
+  it('shows "summary only" diffs as one line, and any other card by its kind', async () => {
+    const summary = mount(AttachmentCard, { props: { title: 'Edited plan.md', attachment: 'fs/diff', data }, global: withFolds('summary').global });
+    expect(summary.get('[data-testid=attachment-summary]').text()).toContain('+5 −0');
+    expect(summary.find('[data-testid=attachment]').exists()).toBe(false);
+    const { toggled, global } = withFolds('open');
+    const table = mount(AttachmentCard, { props: { title: 'Rows', attachment: 'db/rows', data: { a: 1 }, viewKey: 'm1-a0' }, global });
+    await table.get('[data-testid=attachment-toggle]').trigger('click');
+    expect(toggled).toEqual([[{ key: 'card:m1-a0', kind: 'attachment:db/rows' }, true]]);
+  });
+
+  it('keeps its own state with no thread around it', async () => {
+    const card = mount(AttachmentCard, { props: { title: 'Edited', attachment: 'fs/diff', data } });
+    expect(card.find('[data-testid=plain-diff]').exists()).toBe(true);
+    await card.get('[data-testid=attachment-toggle]').trigger('click');
+    expect(card.find('[data-testid=plain-diff]').exists()).toBe(false);
   });
 });
 
@@ -159,6 +228,30 @@ describe('HoverCard', () => {
   });
 });
 
+describe('ComposerMeta fitting (Phase 3 item 5)', () => {
+  it("never cuts a word short: when the words don't fit, they give way to icons that say what they are", async () => {
+    const meta = mount(ComposerMeta, {
+      props: { agent: 'Agent’s main helper', model: 'A model with a long name', systems: { total: 3, offline: 1 }, background: 2, spent: 0, compact: false, fnMode: 'auto' },
+    });
+    expect(meta.get('[data-testid=agent-picker]').text()).toContain('Agent’s main helper');
+    expect(meta.get('[data-testid=systems-count]').text()).toBe('3 systems · 1 offline');
+    // the row is narrower than its words need
+    const row = meta.get('[data-testid=composer-meta]').element;
+    Object.defineProperty(row, 'scrollWidth', { configurable: true, value: 640 });
+    Object.defineProperty(row, 'clientWidth', { configurable: true, value: 360 });
+    await meta.setProps({ background: 3 });
+    await nextTick();
+    await nextTick();
+    expect(meta.get('[data-testid=composer-meta]').attributes('data-dense')).toBe('true');
+    expect(meta.get('[data-testid=agent-picker]').text()).toBe('');
+    expect(meta.get('[data-testid=agent-picker]').attributes('aria-label')).toBe('Agent’s main helper answers here');
+    expect(meta.get('[data-testid=fn-mode-picker]').attributes('title')).toContain('Auto');
+    expect(meta.get('[data-testid=systems-count]').text()).toBe('3 · 1');
+    expect(meta.get('[data-testid=background-count]').text()).toBe('3');
+    expect(meta.get('[data-testid=background-count]').attributes('aria-label')).toBe('3 in the background');
+  });
+});
+
 describe('ComposerMeta', () => {
   it('switches agents from its menu and shows the model, which opens the model picker', async () => {
     const meta = mount(ComposerMeta, {
@@ -218,6 +311,21 @@ describe('SessionSettings', () => {
     expect(settings.emitted('agent')).toEqual([['fs/explore']]);
     expect(settings.emitted('pickModel')).toHaveLength(1);
     expect(settings.get('[data-testid=people]').text()).toContain('Ada');
+  });
+
+  it('sets how the chat looks: group fn calls, hide reasoning and how diffs show (Phase 3 items 2 and 4)', async () => {
+    const settings = mount(SessionSettings, {
+      props: { session: session(), systems: [], notify: 'all', agent: 'Chat agent', nameOf: () => 'Ada', view: { groupRuns: true, hideReasoning: false, diffs: 'open' } },
+    });
+    const view = settings.get('[data-testid=session-view]');
+    expect(view.text()).toContain('Group fn calls');
+    expect(view.text()).toContain('Show diffs');
+    await view.get('[data-testid=view-hide-reasoning] [role=switch]').trigger('click');
+    await view.get('[data-testid=view-group-runs] [role=switch]').trigger('click');
+    await view.findAll('[data-testid=view-diffs] button').find((b) => b.text() === 'Summary only')?.trigger('click');
+    expect(settings.emitted('hideReasoning')).toEqual([[true]]);
+    expect(settings.emitted('groupRuns')).toEqual([[false]]);
+    expect(settings.emitted('diffs')).toEqual([['summary']]);
   });
 });
 
@@ -307,5 +415,78 @@ describe('BudgetCard', () => {
     const card = mount(BudgetCard, { props: { ask, fn: 'hub/chat', canRaise: false } });
     expect(card.find('[data-testid=budget-raise]').exists()).toBe(false);
     expect(card.get('[data-testid=budget-asked]').text()).toBe('An admin has been asked to raise it.');
+  });
+});
+
+describe('PickerList (Phase 3 item 8)', () => {
+  it('fits the room above the message box with its list scrolling, keeping the highlighted option in view', async () => {
+    const items = Array.from({ length: 14 }, (_, i) => ({ kind: 'command' as const, key: `c${String(i)}`, command: { name: `cmd${String(i)}`, context: QualifiedName.parse('hub/ctx'), args: [], description: `Command ${String(i)}` } }));
+    const seen: string[] = [];
+    const before = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value(this: Element) { seen.push(this.id); } });
+    const list = mount(PickerList, { props: { id: 'pk', items, active: 0, loading: false, kind: 'command' }, attachTo: document.body });
+    await list.setProps({ active: 12 });
+    await nextTick();
+    expect(seen.at(-1)).toBe('pk-12');
+    expect(list.findAll('[role=option]')).toHaveLength(14);
+    if (before === undefined) { Reflect.deleteProperty(Element.prototype, 'scrollIntoView'); } else { Object.defineProperty(Element.prototype, 'scrollIntoView', before); }
+    list.unmount();
+  });
+});
+
+describe('FileChips (Phase 3 item 12)', () => {
+  const picture = { id: 1, name: 'shot.png', size: 2048, mime: 'image/png', status: 'ready' as const, progress: 1, preview: 'blob:shot' };
+  const notes = { id: 2, name: 'notes.txt', size: 512, mime: 'text/plain', status: 'ready' as const, progress: 1 };
+
+  it('opens a picture before sending in the image viewer, with Remove and Replace', async () => {
+    const chips = mount(FileChips, { props: { files: [picture, notes] }, attachTo: document.body });
+    await chips.findAll('[data-testid=staged-open]')[0]?.trigger('click');
+    await nextTick();
+    expect(document.querySelector('[data-testid=image-viewer] img')?.getAttribute('src')).toBe('blob:shot');
+    expect(document.body.textContent).toContain('2.0 KB · image/png');
+    document.querySelector<HTMLButtonElement>('[data-testid=staged-replace]')?.click();
+    expect(chips.emitted('replace')).toEqual([[1]]);
+    chips.unmount();
+  });
+
+  it('opens any other file with its name, size and type, and removes it from there', async () => {
+    const chips = mount(FileChips, { props: { files: [picture, notes] }, attachTo: document.body });
+    await chips.findAll('[data-testid=staged-open]')[1]?.trigger('click');
+    await nextTick();
+    expect(document.querySelector('[data-testid=staged-file-view]')?.textContent).toContain('512 B · text/plain');
+    document.querySelector<HTMLButtonElement>('[data-testid=staged-remove]')?.click();
+    expect(chips.emitted('remove')).toEqual([[2]]);
+    chips.unmount();
+  });
+});
+
+describe('PartList (Phase 3 item 7)', () => {
+  it('puts files and pictures on their own row under the words, never inside a line', () => {
+    const ref = { hash: 'a'.repeat(64), size: 2048, mime: 'image/png' };
+    const list = mount(PartList, {
+      props: {
+        commandName: () => '',
+        parts: [
+          { type: 'text', text: 'Another, when keyboard is up it clips controls beneath chat input' },
+          { type: 'file', name: 'shot.png', ref },
+          { type: 'text', text: ' and more' },
+        ],
+      },
+    });
+    const parts = list.get('.parts');
+    // the words stay together, in order; the file is in the row after them
+    expect(parts.findAll('.text').map((t) => t.text())).toEqual(['Another, when keyboard is up it clips controls beneath chat input', 'and more']);
+    expect(parts.element.lastElementChild?.getAttribute('data-testid')).toBe('message-files');
+    expect(list.get('[data-testid=message-files]').text()).toContain('shot.png');
+  });
+});
+
+describe('run rows outside the answer (Phase 3 item 3)', () => {
+  it("a tree row names its fn in words and opens the run, never the fn window", async () => {
+    const branch = mount(TreeBranch, { props: { node: tree(), live: () => undefined } });
+    expect(branch.find('[data-testid=fn-pill]').exists()).toBe(false);
+    expect(branch.get('[data-testid=tree-fn]').text()).toBe('Chat');
+    await branch.get('[data-testid=tree-fn]').trigger('click');
+    expect(branch.emitted('run')).toEqual([[RunId.parse('run_1')]]);
   });
 });

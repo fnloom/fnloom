@@ -7,7 +7,7 @@ import { LlmMessage } from '../llm.ts';
 import { DICTATION_ENGINES, TranscriptionStreaming } from '../model-calls.ts';
 import { ChatModeType, Detail, GraphSelection } from '../modes.ts';
 import { CommandArg, HookBlock } from '../manifest.ts';
-import { ActorId, Json, MessageId, ModelCallId, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId } from '../primitives.ts';
+import { ActorId, InstanceName, Json, MessageId, ModelCallId, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId } from '../primitives.ts';
 import { ContentRef, Link, ResourceUri } from '../resources.ts';
 import { Markup } from '../markup.ts';
 import { SystemStatus } from './systems.ts';
@@ -66,6 +66,12 @@ export type SessionStatus = z.infer<typeof SessionStatus>;
  */
 export const FixedRegionStamp = z.object({ hash: z.string(), injected: z.array(QualifiedName), at: TurnId });
 export type FixedRegionStamp = z.infer<typeof FixedRegionStamp>;
+
+/** The longest folder name a chat can be filed under. */
+export const SESSION_FOLDER_MAX = 60;
+/** The name of a folder in the chat list (`Work`, `Trips`): one line, trimmed, never blank. */
+export const SessionFolder = z.string().trim().min(1).max(SESSION_FOLDER_MAX).refine((name) => !/[\r\n]/.test(name), 'A folder name is one line.');
+export type SessionFolder = z.infer<typeof SessionFolder>;
 
 /**
  * A chat. Its agent answers every person's message, with one person in it or several (a chat its owner shared): a
@@ -136,6 +142,11 @@ export const Session = z.object({
    * shows them; the next message clears them.
    */
   chatSuggestions: ChatSuggestions.optional(),
+  /**
+   * The folder its owner files it under in the chat list; absent for a chat in no folder. A folder is only this name:
+   * it exists while a chat is in it.
+   */
+  folder: SessionFolder.optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   archived: z.boolean(),
@@ -153,7 +164,7 @@ export function addressesAgent(text: string, agent: string): boolean {
 }
 
 /** The parts of a session a list shows, with its participants: a chat shared with others says so, and stays live. */
-export const SessionSummary = Session.pick({ id: true, title: true, owner: true, agent: true, participants: true, addressedOnly: true, status: true, createdAt: true, updatedAt: true, archived: true });
+export const SessionSummary = Session.pick({ id: true, title: true, owner: true, agent: true, participants: true, addressedOnly: true, status: true, createdAt: true, updatedAt: true, archived: true, folder: true });
 export type SessionSummary = z.infer<typeof SessionSummary>;
 
 /** What the hub adds to a message by itself. */
@@ -228,7 +239,11 @@ export const MessagePart = z.discriminatedUnion('type', [
   z.object({ type: z.literal('extra'), extra: ExtraKind, blocks: z.array(HookBlock) }),
   /** What a system's hook added. Shown dimmed; the LLM sees it tagged. */
   z.object({ type: z.literal('hook'), hook: QualifiedName, blocks: z.array(HookBlock) }),
-  z.object({ type: z.literal('attachment'), attachment: QualifiedName, data: Json, title: z.string() }),
+  /**
+   * `run`: the run that attached it (its call row and this card open and close together); `instance`: the instance of
+   * the system that ran it, so the chat draws it with that instance's build.
+   */
+  z.object({ type: z.literal('attachment'), attachment: QualifiedName, data: Json, title: z.string(), run: RunId.optional(), instance: InstanceName.optional() }),
   z.object({ type: z.literal('link'), link: Link }),
   /** The systems that went on or off since the model was last told. The chat hides it; the LLM reads it before the message. */
   z.object({ type: z.literal('systems-changed'), on: z.array(SystemChange), off: z.array(SystemChange) }),
@@ -371,7 +386,11 @@ export const ChatCapabilities = z.object({
    * (`fs/Entry.reveal`), whose args are the value as `self` plus the method's own.
    */
   methods: z.array(z.object({ type: QualifiedName, method: z.string(), fn: QualifiedName, description: z.string(), args: GinTypeDef })),
-  clients: z.array(z.object({ system: SystemName, url: z.string(), hash: z.string() })),
+  /**
+   * Systems' client builds to load. An entry with `instances` is an older approved build those instances keep: what
+   * they made (an attachment) is drawn by it. The entry without is the system's own.
+   */
+  clients: z.array(z.object({ system: SystemName, url: z.string(), hash: z.string(), instances: z.array(InstanceName).optional() })),
   systems: z.array(z.object({ name: SystemName, status: SystemStatus, enabled: z.boolean() })),
   /** The chat models the hub can call (no embedding or rerank models), with their prices, context and abilities, for the model picker. */
   models: z.array(ModelInfo),

@@ -93,13 +93,26 @@ describe('ChatView', () => {
     expect(document.body.querySelector('[data-testid=session-list]')).not.toBeNull();
   });
 
+  it('hides the chat list from its own button, remembered, and shows it again from the header (plan 2026-12-08 Phase 4 item 2)', async () => {
+    const { app, stores } = await start('/chat/ses_1');
+    expect(app.find('aside [data-testid=session-list]').exists()).toBe(true);
+    await app.get('[data-testid=hide-list]').trigger('click');
+    await flushPromises();
+    expect(app.find('aside [data-testid=session-list]').exists()).toBe(false);
+    expect(stores.layout.chatListHidden).toBe(true);
+    await app.get('[data-testid=open-sessions]').trigger('click');
+    await flushPromises();
+    expect(app.find('aside [data-testid=session-list]').exists()).toBe(true);
+    expect(stores.layout.chatListHidden).toBe(false);
+  });
+
   it('lists chats as the page at /chat on a phone, and offers one New chat on a desktop', async () => {
     const phone = await start('/chat', 390);
     expect(phone.app.find('[data-testid=session-list]').exists()).toBe(true);
     const desktop = await start('/chat');
     expect(desktop.app.find('[data-testid=chat-home]').exists()).toBe(true);
     // the list beside the empty chat has New chat, so the empty state has none of its own (build 8)
-    expect(desktop.app.findAll('button').filter((b) => b.text() === 'New chat')).toHaveLength(1);
+    expect(desktop.app.findAll('button').filter((b) => b.text() === 'New chat' || b.attributes('aria-label') === 'New chat')).toHaveLength(1);
     await desktop.app.get('[data-testid=new-chat]').trigger('click');
     await flushPromises();
     expect(desktop.router.currentRoute.value.params['session']).toBe('ses_new');

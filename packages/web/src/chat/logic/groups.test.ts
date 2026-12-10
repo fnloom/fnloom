@@ -64,3 +64,42 @@ describe('mergeReasoning', () => {
     expect(group?.kind === 'group' && shape(group.steps)).toEqual(['runs:run_1', `reasoning:a${REASONING_JOIN}b`, 'runs:run_2']);
   });
 });
+
+describe('groupPieces while an answer streams (no reflow)', () => {
+  /** The answer's shape as drawn: each top-level piece, a group as `group[<its steps>]`. */
+  const drawn = (pieces: ReturnType<typeof groupPieces>): string[] => pieces.map((p) => (p.kind === 'group' ? `group:${p.key}[${shape(p.steps).join(' ')}]` : shape([p])[0] ?? ''));
+
+  it('opens a group at the first call and keeps reasoning after it inside, so later steps only add to it', () => {
+    const shown = showing();
+    const steps: AnswerPiece[][] = [
+      [reasoning('s0', 'Plan')],
+      [reasoning('s0', 'Plan'), runs('s1', 'run_1')],
+      [reasoning('s0', 'Plan'), runs('s1', 'run_1'), reasoning('s2', 'Next')],
+      [reasoning('s0', 'Plan'), runs('s1', 'run_1'), reasoning('s2', 'Next'), runs('s3', 'run_2')],
+      [reasoning('s0', 'Plan'), runs('s1', 'run_1'), reasoning('s2', 'Next'), runs('s3', 'run_2'), reasoning('s4', 'Done')],
+    ];
+    const frames = steps.map((pieces) => drawn(groupPieces(pieces, true, shown, undefined, { live: true })));
+    expect(frames).toEqual([
+      ['reasoning:Plan'],
+      ['reasoning:Plan', 'group:s1[runs:run_1]'],
+      ['reasoning:Plan', 'group:s1[runs:run_1 reasoning:Next]'],
+      ['reasoning:Plan', 'group:s1[runs:run_1 reasoning:Next runs:run_2]'],
+      ['reasoning:Plan', 'group:s1[runs:run_1 reasoning:Next runs:run_2 reasoning:Done]'],
+    ]);
+    // what was drawn first stays first, and the group never changes its key
+    for (const [i, frame] of frames.entries()) {
+      if (i === 0) { continue; }
+      expect(frame[0]).toBe('reasoning:Plan');
+      expect(frame[1]?.startsWith('group:s1[')).toBe(true);
+    }
+  });
+
+  it('keeps a group drawn while streaming once the answer settles and words follow', () => {
+    const shown = showing();
+    const settled = [runs('s1', 'run_1'), reasoning('s2', 'So'), text('s3', 'Here it is.')];
+    // after a reload (nothing kept) one call stays a card of its own, as before
+    expect(drawn(groupPieces(settled, true, shown))).toEqual(['runs:run_1', 'reasoning:So', 'text:Here it is.']);
+    // in the view that watched it stream, the group and the reasoning inside it stay where they were
+    expect(drawn(groupPieces(settled, true, shown, undefined, { kept: new Set(['s1']) }))).toEqual(['group:s1[runs:run_1 reasoning:So]', 'text:Here it is.']);
+  });
+});

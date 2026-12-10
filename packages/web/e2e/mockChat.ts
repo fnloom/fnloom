@@ -29,6 +29,8 @@ export type EmitSession = (session: SessionId, event: SessionEvent) => void;
 
 const AGENT = 'act_agent';
 const DAY = 86_400_000;
+/** The time between the steps of the mock's thinking turn ("think step by step"), in ms. */
+const THINK_STEP = 1_200;
 /** How long a mock run takes when nothing says otherwise: four progress steps of this. */
 const STEP = 250;
 /** The fs system's shell fn, which the mock runs as a stand-in shell (`bashStandIn`). */
@@ -213,10 +215,13 @@ export class MockChat {
     mode?: Session['mode'] | null;
     contextor?: Session['contextor'] | null;
     fnMode?: Session['fnMode'] | null;
+    /** The chat list's folder; `null` takes it out. */
+    folder?: string | null;
   }): Session {
     const current = this.session(id);
-    const { notify, model, mode, contextor, fnMode, ...rest } = change;
-    const { model: _model, mode: _mode, contextor: _contextor, fnMode: _fnMode, ...kept } = current;
+    const { notify, model, mode, contextor, fnMode, folder, ...rest } = change;
+    const { model: _model, mode: _mode, contextor: _contextor, fnMode: _fnMode, folder: _folder, ...kept } = current;
+    const nextFolder = folder === undefined ? current.folder : folder ?? undefined;
     const nextModel = model === undefined ? current.model : model ?? undefined;
     const nextMode = mode === undefined ? current.mode : mode ?? undefined;
     const nextContextor = contextor === undefined ? current.contextor : contextor ?? undefined;
@@ -224,7 +229,7 @@ export class MockChat {
     const next: Session = {
       ...kept, ...rest, updatedAt: this.#now(),
       ...(nextModel === undefined ? {} : { model: nextModel }), ...(nextMode === undefined ? {} : { mode: nextMode }), ...(nextContextor === undefined ? {} : { contextor: nextContextor }),
-      ...(nextFnMode === undefined ? {} : { fnMode: nextFnMode }),
+      ...(nextFnMode === undefined ? {} : { fnMode: nextFnMode }), ...(nextFolder === undefined ? {} : { folder: nextFolder }),
       participants: notify === undefined ? current.participants : current.participants.map((p) => (p.actor === this.#owner() ? { ...p, notify } : p)),
     };
     this.sessions.set(id, next);
@@ -267,8 +272,60 @@ export class MockChat {
     });
     const retried = /bad args/i.test(text);
     this.#suggest(id, [], turn);
+    if (/think step by step/i.test(text)) {
+      setTimeout(() => { this.#thinking(id, turn); }, 250);
+      return { turn, message };
+    }
     setTimeout(() => { this.#answer(id, turn, scriptFor(text), retried); }, 250);
     return { turn, message };
+  }
+
+  /**
+   * A turn that thinks between its calls, slowly, so a test can watch the answer's shape while it streams: reasoning,
+   * a read, reasoning, a second read (one that fails), reasoning, then the words. `THINK_STEP` ms between steps.
+   */
+  #thinking(id: SessionId, turn: TurnId): void {
+    const agentRun = mintId('run');
+    this.#setStatus(id, 'running');
+    const call = this.#call(id, turn, agentRun);
+    const answer = this.#add(id, { turn, author: AGENT, role: 'assistant', status: 'streaming', parts: [], runs: [] });
+    const reason = (text: string): void => {
+      this.#emit(id, { type: 'reasoning', message: answer.id, text });
+      this.#patchMessage(id, answer.id, (m) => {
+        const last = m.parts.at(-1);
+        return { ...m, parts: last?.type === 'reasoning' ? [...m.parts.slice(0, -1), { type: 'reasoning', text: last.text + text }] : [...m.parts, { type: 'reasoning', text }] };
+      });
+    };
+    const start = (fn: QualifiedName, path: string, fails: boolean): void => {
+      const run = this.#run(id, turn, fn, { path }, AGENT, agentRun, 'running');
+      this.#patchMessage(id, answer.id, (m) => ({ ...m, runs: [...m.runs, run.id] }));
+      const shown = this.messages.get(id)?.find((m) => m.id === answer.id);
+      if (shown !== undefined) { this.#emit(id, { type: 'message', message: shown }); }
+      setTimeout(() => {
+        if (fails) {
+          const current = this.runs.get(run.id);
+          if (current !== undefined) { this.runs.set(run.id, { ...current, status: 'failed', endedAt: this.#now(), outcome: { status: 'failed', error: { class: 'fatal', message: 'No such file.' } } }); }
+          this.#update(id, run.id, { type: 'status', status: 'failed' });
+        } else {
+          this.#settle(id, run.id, 'done');
+        }
+      }, THINK_STEP);
+    };
+    const steps: Array<() => void> = [
+      () => { reason('First I should look at the plan. '); },
+      () => { reason('It names the chat view files.'); },
+      () => { start(QualifiedName.parse('fs/read_file'), 'docs/plan.md', false); },
+      () => { reason('The plan reads well. '); },
+      () => { reason('Now the component.'); },
+      () => { start(QualifiedName.parse('fs/read_file'), 'src/Missing.vue', true); },
+      () => { reason('That file is gone; I have enough.'); },
+      () => {
+        this.#emit(id, { type: 'token', message: answer.id, text: 'The plan covers the chat view.' });
+        this.#patchMessage(id, answer.id, (m) => ({ ...m, parts: [...m.parts, { type: 'text', text: 'The plan covers the chat view.' }] }));
+      },
+      () => { this.#finish(id, answer.id, call); },
+    ];
+    steps.forEach((step, i) => { setTimeout(step, (i + 1) * THINK_STEP); });
   }
 
   /**

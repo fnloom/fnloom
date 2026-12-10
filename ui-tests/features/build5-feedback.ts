@@ -6,7 +6,7 @@
  * saves; approving a run runs it (no second "Run" press).
  */
 import type { Page } from 'puppeteer';
-import { check, compose, count, feature, find, isPhone, newChat, open, openSession, sendComposer, settle, show, tid } from '../kit.ts';
+import { check, compose, count, feature, find, isPhone, newChat, open, openRunDetails, openSession, sendComposer, settle, show, tid } from '../kit.ts';
 
 /** Console messages a page logged that are errors, from now on. */
 function consoleErrors(page: Page): string[] {
@@ -86,7 +86,7 @@ export default feature({
     check(await page.$(`${tid('run-card')}[data-fn^="fs/read"]`) !== null || await page.$(tid('run-group')) !== null, 'the agent’s fs read call shows (fs/read, or the mock’s fs/read_file)');
     check(await page.$(`${tid('run-card')}[data-run="${fixtures.bashRun}"]`) !== null || await count(page, 'run-message') > 0, 'the bash run shows');
     await show(page, `${tid('run-card')}[data-run="${fixtures.bashRun}"]`);
-    await page.click(`${tid('run-card')}[data-run="${fixtures.bashRun}"] .summary`);
+    await openRunDetails(page, `${tid('run-card')}[data-run="${fixtures.bashRun}"]`);
     await find(page, 'run-details');
     // a phone's sheet slides in: click its fn link once it is still
     await settle(page);
@@ -160,7 +160,8 @@ export default feature({
       return false;
     });
     check(picked, 'the fn mode menu offers Read');
-    await page.waitForFunction(() => document.querySelector('[data-testid="fn-mode-picker"]')?.textContent.toLowerCase().includes('read') === true, { timeout: 10_000 });
+    // the chip may show only its icon when the row is narrow (its words in its tooltip): read the mode it carries
+    await page.waitForFunction(() => document.querySelector('[data-testid="fn-mode-picker"]')?.getAttribute('data-mode') === 'read', { timeout: 10_000 });
     const session = await api.hub.call('session', { session: chat });
     check(session.fnMode === 'read', `the session's fn mode is read (got ${session.fnMode ?? 'default'})`);
     await api.hub.call('updateSession', { session: chat, fnMode: null });

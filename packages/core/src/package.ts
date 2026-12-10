@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { ConfigSecrets } from './config-secrets.ts';
 import { InstanceConnect } from './connections.ts';
 import { GinTypeDef } from './gin.ts';
+import { ClientAssets } from './manifest.ts';
 import { ActorId, ApprovalId, InstanceName, InstanceRef, Json, PairingId, QualifiedName, SystemName, Timestamp } from './primitives.ts';
 import { CONTENT_HASH } from './resources.ts';
 import { InstalledSystem, InstanceConfig, InstanceMode, SystemStatus } from './records/systems.ts';
@@ -156,6 +157,13 @@ export const InstanceRecord = z.object({
   publicKey: z.string(),
   version: z.string(),
   manifestHash: z.string(),
+  /**
+   * The client build (renderers) this instance served when an admin approved it. Kept when another instance of the
+   * system sends a newer contract, so what this one made (an attachment) is still drawn by its own build.
+   */
+  client: ClientAssets.optional(),
+  /** The hash of the hub's stored contract this instance's last contract import made (`Manifest.hash`). */
+  contract: z.string().optional(),
   /** The `@fnloom/sdk` version it was built with and the link protocol it last connected with (absent before it said). */
   sdk: z.string().optional(),
   protocol: z.number().int().min(1).optional(),

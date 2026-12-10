@@ -8,6 +8,10 @@
  * names. The query is `v-model` (the page keeps it in the URL with `useListQuery`). When the hub's answer is `partial`
  * (it stopped at its scan bound), the count reads as a lower bound and a line under the bar says to narrow the filters.
  * A `ranked` list (its text is the hub's one search) is best first while text is searched, unless a sort is chosen.
+ *
+ * `compact` keeps it to one row however narrow (the chat list's toolbar): the page's `before` slot (New chat), the box,
+ * the sort as an icon with the list's own `extra` choices in its menu, then the default slot. The count leaves the row:
+ * the page says it in the box's placeholder, and while a search is typed a line under the bar says how many match.
  */
 import { LIST_FIELDS, type ListName, type Sort } from '@fnloom/core';
 import { computed, ref } from 'vue';
@@ -17,6 +21,7 @@ import UiIcon from '../../ui/UiIcon.vue';
 import UiSearch from '../../ui/UiSearch.vue';
 import UiSort from '../../ui/UiSort.vue';
 import type { SearchQuery, ValueNamer, ValueOption } from '../../ui/search.ts';
+import type { MenuItem } from '../../ui/types.ts';
 
 /** What best first is called in the sort button. */
 const BEST_MATCH = 'Best match';
@@ -35,9 +40,14 @@ const props = withDefaults(defineProps<{
   partial?: boolean;
   /** Its text search ranks best first, the default sort while text is searched (a chosen sort still applies). */
   ranked?: boolean;
-}>(), { placeholder: undefined, count: undefined, more: false, noSort: false, partial: false, ranked: false });
+  /** One row, the sort as an icon (see above). */
+  compact?: boolean;
+  /** The list's own choices in the sort's menu (`UiSort`'s `extra`). */
+  extra?: readonly MenuItem<string>[] | undefined;
+}>(), { placeholder: undefined, count: undefined, more: false, noSort: false, partial: false, ranked: false, compact: false, extra: undefined });
+const emit = defineEmits<{ extra: [value: string] }>();
 const model = defineModel<SearchQuery>({ required: true });
-defineSlots<{ default?: () => unknown }>();
+defineSlots<{ default?: () => unknown; before?: () => unknown }>();
 const box = ref<{ focus: () => void } | null>(null);
 defineExpose({ focus: () => { box.value?.focus(); } });
 
@@ -60,17 +70,21 @@ const sort = computed({
 });
 /** The words for best first while the list is ranked by its text, else none. */
 const rank = computed(() => (props.ranked && (model.value.text ?? '').trim() !== '' ? BEST_MATCH : undefined));
+/** Whether a search is typed or filtered now (the compact bar then says how many match). */
+const searching = computed(() => (model.value.text ?? '').trim() !== '' || (model.value.filters ?? []).length > 0);
 const countText = computed(() => (props.count === undefined ? '' : `${props.count.toLocaleString()}${props.more || props.partial ? '+' : ''}`));
 </script>
 
 <template>
-  <div class="list-search" data-testid="list-search">
+  <div class="list-search" :class="{ compact }" data-testid="list-search">
+    <div v-if="$slots['before']" class="before"><slot name="before" /></div>
     <UiSearch ref="box" v-model="model" :fields="fields" :label="`Search ${label}`" :format="formatFigure" :values="values" :name="name" v-bind="placeholder === undefined ? {} : { placeholder }" />
     <div class="side">
-      <UiSort v-if="!noSort" v-model="sort" :fields="fields" :default-sort="defaultSort" :rank="rank" />
+      <UiSort v-if="!noSort" v-model="sort" :fields="fields" :default-sort="defaultSort" :rank="rank" :compact="compact" v-bind="extra === undefined ? {} : { extra }" @extra="emit('extra', $event)" />
       <div v-if="$slots['default']" class="extra"><slot /></div>
-      <span v-if="countText" class="count" :aria-label="`${countText} ${label}`" data-testid="list-count">{{ countText }}</span>
+      <span v-if="countText && !compact" class="count" :aria-label="`${countText} ${label}`" data-testid="list-count">{{ countText }}</span>
     </div>
+    <p v-if="compact && searching && countText" class="matches" role="status" data-testid="list-count">Matching {{ label }}: {{ countText }}</p>
     <p v-if="partial" class="partial" role="status" data-testid="list-partial">
       <UiIcon name="info" :size="14" />More rows than scanned; narrow the filters.
     </p>
@@ -90,6 +104,19 @@ const countText = computed(() => (props.count === undefined ? '' : `${props.coun
   .side { flex: 1 1 100%; margin-left: 0; }
   .count { min-width: 0; text-align: left; }
 }
+/* compact: one row, the box taking what the buttons leave */
+.list-search.compact { flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.compact > .before { display: flex; flex: none; }
+.list-search.compact > :deep(.ui-search) { flex: 1 1 0; min-width: 0; }
+.compact > .side { flex: none; gap: var(--space-1); margin-left: 0; }
+/* narrow buttons and a box that settles for less room (its words end in an ellipsis), so a 300px column holds the row */
+.compact :deep(.ui-sort.compact), .compact > .side :deep(.ui-icon-button), .compact > .before :deep(.ui-button) { width: 34px; padding: 0; }
+.list-search.compact :deep(.text), .list-search.compact :deep(.text.typing) { min-width: 3rem; text-overflow: ellipsis; }
+@container (max-width: 559px) {
+  .list-search.compact > :first-child { flex-basis: auto; }
+  .list-search.compact > :deep(.ui-search) { flex-basis: 0; }
+}
+.matches { flex-basis: 100%; margin: 0; color: var(--text-dim); font-size: var(--text-xs); }
 .partial { display: flex; flex-basis: 100%; align-items: center; gap: var(--space-1); margin: 0; color: var(--text-dim); font-size: var(--text-xs); }
 .count { min-width: 2ch; color: var(--text-faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: right; }
 </style>

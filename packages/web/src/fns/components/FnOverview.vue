@@ -10,6 +10,7 @@ import { authorWritesExamples, type FnExampleView, type FnFacts, type FnSearchHi
 import { computed } from 'vue';
 import { localName } from '../../chat/logic/labels.ts';
 import { UiBadge, UiBanner, UiButton, UiSkeleton } from '../../ui/index.ts';
+import GinSignature from '../../gin/GinSignature.vue';
 import FnPill from './FnPill.vue';
 import { exampleCall, factFigures, jsonText, MODE_TONE, MODE_WORDS } from '../logic/facts.ts';
 
@@ -62,7 +63,7 @@ const whoAddsExamples = computed(() => {
         <UiBadge v-if="about && !about.available" tone="warn" :title="about.blocked?.reason">Not available now</UiBadge>
         <slot name="badges" />
       </div>
-      <code v-if="about?.signature" class="signature" data-testid="fn-signature">{{ about.signature }}</code>
+      <GinSignature v-if="about?.signature" :signature="about.signature" />
       <p v-if="about && !about.available && about.blocked" class="dim">{{ about.blocked.reason }}</p>
     </section>
 
@@ -123,10 +124,6 @@ const whoAddsExamples = computed(() => {
 .description { margin: 0; line-height: var(--leading); }
 .badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .badges:empty { display: none; }
-.signature {
-  display: block; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2);
-  font-size: var(--text-sm); overflow-wrap: anywhere; white-space: pre-wrap;
-}
 .dim { margin: 0; color: var(--text-faint); font-size: var(--text-sm); font-weight: normal; }
 .bad { margin: 0; color: var(--danger); font-size: var(--text-sm); }
 .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }

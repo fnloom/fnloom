@@ -48,6 +48,7 @@ import { limitsPlugin } from './limits.ts';
 import { chatSuggestionsPlugin } from './chat-suggestions.ts';
 import { actionMessagesPlugin } from './action-messages.ts';
 import { compactionPlugin } from './compaction.ts';
+import { chatViewPlugin } from './chat-view.ts';
 import { httpsPlugin } from './https.ts';
 import { updateInfoPlugin, updatesPlugin } from '../../updates/api.ts';
 import type { UpdateService } from '../../updates/service.ts';
@@ -165,6 +166,7 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     chatSuggestionsPlugin(hub, systems),
     actionMessagesPlugin(hub, systems),
     compactionPlugin(hub, systems),
+    chatViewPlugin(hub, systems),
     extensionsPlugin(hub, auth, options.extensions ?? (() => [])),
     httpsPlugin(hub, systems),
     updatesPlugin(options.updates ?? (() => { throw reject(503, 'NO_UPDATES', 'Updates are not available on this hub.'); }), systems),

@@ -3,6 +3,7 @@
  * renderer builds from. Primitives take props and emit events; none of them knows about the hub, the router or a
  * store, so systems' renderers can use them too.
  */
+export { default as UiAboveInput } from './UiAboveInput.vue';
 export { default as UiAvatar } from './UiAvatar.vue';
 export { default as UiBadge } from './UiBadge.vue';
 export { default as UiBanner } from './UiBanner.vue';

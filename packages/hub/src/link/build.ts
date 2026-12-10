@@ -133,7 +133,7 @@ export function buildSystems(options: SystemsOptions) {
     store, log, clock, rate: store.ports.rate, limit: settings.packaging.FNLOOM_AUTO_PAIR_LIMIT, window: settings.packaging.FNLOOM_AUTO_PAIR_WINDOW,
     expiry: settings.packaging.FNLOOM_AUTO_PAIR_EXPIRY,
   });
-  const lifecycle = new SystemLifecycle({ store, catalog, bus, log, clock, settings: settings.review, resources: () => resources });
+  const lifecycle = new SystemLifecycle({ store, catalog, bus, log, clock, settings: settings.review, resources: () => resources, instances: () => instances });
   const pairing = new StorePairingService({
     firstStage: () => lifecycle.firstStage, keepChecks: (system, checks) => lifecycle.setChecks(system, checks),
     store, bus, log, clock, instances, autoPairs, timeout: settings.link.FNLOOM_PAIRING_TIMEOUT, publicUrl: settings.packaging.FNLOOM_PUBLIC_URL,

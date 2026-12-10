@@ -61,6 +61,23 @@ export const WRITE_PREVIEW: ApprovalPreview = {
  * write otherwise; free for the fs system), a dozen examples to page through, the auto classifier setting, and the
  * browser's log batches counted.
  */
+/** A long signature as the hub writes it (`hub/subagent`'s) (gin's `toCode`), long doc comments and nested objs included: the fn window's test. */
+export const longSignature = (name: string): string => [
+  `${name}(obj{`,
+  "  /* The work to hand over, written as a message to a capable colleague who knows nothing of this chat: the goal, every fact, name, path or value it needs, what to leave alone, and what to give back (its answer is all you get). */ command: text{minLength=1, maxLength=20000},",
+  '  limits?: obj{',
+  '    /* The most it may spend on model calls, in US dollars (0.05 is five cents). Never more than what your own turn has left; left out, it may use what your turn has left. */ maxSpend?: num{min=0},',
+  '    /* The most tokens its model calls may use in all (prompt and answer together). */ maxTokens?: num{whole=true, min=1},',
+  '    /* The most model calls it may make in all. */ maxCalls?: num{whole=true, min=1},',
+  '    /* The most steps (rounds of fn calls) it may take. */ maxSteps?: num{whole=true, min=1, max=64},',
+  '    /* How long it may run, in milliseconds. */ timeout?: num{whole=true, min=1000}',
+  '  },',
+  '  /* Who answers: an agent fn (`hub/chat` when left out). */ agent?: text{pattern="^[a-z][a-z0-9-]*/[a-z_][a-z0-9_]*$"},',
+  '  mode?: enum<text>{read, write, delete, auto},',
+  '  files?: list<hub/LongText>{maxLength=20}',
+  '}) → obj{answer: text, finished: bool, steps: num{min=0, whole=true}, cost: nullable<num{min=0}>, run: text}',
+].join('\n');
+
 export class MockFns {
   #classifier: AutoClassifierView = { value: AutoClassifier.parse({}) };
   #logged = 0;
@@ -76,7 +93,7 @@ export class MockFns {
     return {
       items: [{
         item: 'fn', name, system, description: `${fnLabel(name)}: the mock hub's stand-in description of what it does and when to use it.`, kind: facts.kind,
-        mode: facts.mode, signature: `${local}(path: text, offset?: num, limit?: num) → { text: text, lines: num }`, available: true,
+        mode: facts.mode, signature: name === 'fs/shell' ? longSignature(name) : `${local}(path: text, offset?: num, limit?: num) → { text: text, lines: num }`, available: true,
       }],
     };
   }

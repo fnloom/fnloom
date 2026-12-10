@@ -3,9 +3,13 @@ import type { AnyViews } from '@fnloom/sdk';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { h, nextTick, type FunctionalComponent } from 'vue';
+import { FN_MODAL } from '../../fns/state/fn-modal.ts';
 import { statusLine } from '../logic/runs.ts';
 import { messageSuggestions } from '../logic/session.ts';
-import { llmCall, message, run, summary, T0, tree } from '../test/fakes.ts';
+import { fakeChatApi, llmCall, message, run, summary, T0, tree } from '../test/fakes.ts';
+import { memoryStore } from '../../test/fakes.ts';
+import { CollapseStore } from '../state/collapse.ts';
+import { ViewPrefsStore } from '../state/view-prefs.ts';
 import ApprovalTray from './ApprovalTray.vue';
 import AssistantAnswer from './AssistantAnswer.vue';
 import BudgetMeter from './BudgetMeter.vue';
@@ -51,11 +55,31 @@ describe('RunCard', () => {
     expect(card.text()).toContain('$0.02');
     expect(card.text()).not.toContain('run_card');
     expect(card.classes()).toContain('active');
-    // its fn is a pill (which opens the fn), outside the button that opens the run
-    const pill = card.get('.line [data-testid=fn-pill]');
-    expect(pill.attributes('data-fn')).toBe(card.attributes('data-fn'));
-    expect(pill.text()).toBe('Read file');
-    expect(card.get('.summary').find('[data-testid=fn-pill]').exists()).toBe(false);
+    // its fn is plain words, never a pill that opens the fn (Phase 3 item 3); the fn is in the foot
+    expect(card.find('[data-testid=fn-pill]').exists()).toBe(false);
+    expect(card.get('[data-testid=run-fn]').text()).toBe('Read file');
+    expect(card.get('[data-testid=run-fn]').attributes('title')).toBe('fs/read_file');
+  });
+
+  it('opens and closes from anywhere on its line; Details opens the run and About this fn the fn window', async () => {
+    const opened: string[] = [];
+    const fnModalKey: symbol = FN_MODAL;
+    const card = mount(RunCard, {
+      props: { run: run({ status: 'done', outcome: { status: 'done', result: 'text' } }), now: T0, collapsed: true },
+      global: { provide: { [fnModalKey]: { open: (fn: string) => { opened.push(fn); } } } },
+    });
+    await card.get('[data-testid=run-line]').trigger('click');
+    await card.get('[data-testid=run-fn]').trigger('click');
+    expect(card.emitted('toggle')).toEqual([[false], [false]]);
+    expect(card.emitted('open')).toBeUndefined();
+    await card.setProps({ collapsed: false });
+    await card.get('[data-testid=run-card-details]').trigger('click');
+    expect(card.emitted('open')).toHaveLength(1);
+    await card.get('[data-testid=run-card-about-fn]').trigger('click');
+    expect(opened).toEqual(['fs/read_file']);
+    // move to background has its own icon, not an arrow
+    const live = mount(RunCard, { props: { run: run(), now: T0, collapsed: true } });
+    expect(live.get('[aria-label="Move to background"]').html()).toContain('rect');
   });
 
   it('shows a finished MCP action’s done words on its line, with its input as the tooltip and description', () => {
@@ -110,9 +134,9 @@ describe('RunCard', () => {
     expect(card.text()).toContain('No such file');
     expect(card.find('[data-testid=run-status]').exists()).toBe(false);
     await card.get('.summary').trigger('click');
-    expect(card.emitted('open')).toHaveLength(1);
-    // a settled failure has nothing below its line, so no chevron offers to open it
-    expect(card.find('[aria-label=Expand]').exists()).toBe(false);
+    expect(card.emitted('toggle')).toEqual([[false]]);
+    // every card opens (its foot has Details and About this fn)
+    expect(card.find('[aria-label=Expand]').exists()).toBe(true);
     const live = mount(RunCard, { props: { run: run(), now: T0, collapsed: false } });
     await live.get('[aria-label=Collapse]').trigger('click');
     expect(live.emitted('toggle')?.[0]).toEqual([true]);
@@ -336,6 +360,83 @@ describe('AssistantAnswer', () => {
   });
 });
 
+describe('AssistantAnswer groups (Phase 3 items 1 and 13)', () => {
+  const props = <T extends object>(over: T) => ({
+    authorName: 'Chat agent', now: T0, failed: false, collapsed: () => true, viewOf: () => undefined, attachmentView: () => undefined, actions: [], ...over,
+  });
+
+  it('collapses a group holding a failed call, keeps the failure on its line, and remembers it for groups across a reload', async () => {
+    const api = fakeChatApi();
+    const prefs = new ViewPrefsStore(api, memoryStore());
+    const collapse = new CollapseStore(prefs);
+    const m = message({ role: 'assistant', author: 'act_agent', parts: [{ type: 'text', text: 'Done.' }], runs: ['run_a', 'run_b', 'run_c'] });
+    const runs = [run({ id: 'run_a', fn: 'fs/bash', status: 'done' }), run({ id: 'run_b', fn: 'fs/edit', status: 'failed' }), run({ id: 'run_c', fn: 'hub/resource_save', status: 'running' })];
+    const answer = mount(AssistantAnswer, { props: props({ messages: [m], streaming: false, runsOf: () => runs, groupStarts: (f: boolean) => collapse.groupStarts(f) }) });
+    await answer.get('[data-testid=run-group-toggle]').trigger('click');
+    expect(answer.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('true');
+    // a group with a failed call (and one still marked running) collapses when the person asks
+    await answer.get('[data-testid=run-group-toggle]').trigger('click');
+    expect(answer.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('false');
+    expect(answer.get('[data-testid=run-group]').text()).toContain('1 in progress');
+    const toggles = answer.emitted('groupToggle') ?? [];
+    expect(toggles.at(-1)).toEqual([true]);
+    await prefs.setCards(['group'], 'collapsed');
+    // reload on another device: the person's choice comes from the hub, and the group starts collapsed
+    const there = new ViewPrefsStore(api, memoryStore());
+    await there.load();
+    const reloaded = mount(AssistantAnswer, { props: props({ messages: [m], streaming: false, runsOf: () => runs, groupStarts: (f: boolean) => new CollapseStore(there).groupStarts(f) }) });
+    expect(reloaded.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('false');
+    expect(reloaded.get('[data-testid=run-group]').text()).toContain('fn calls');
+  });
+
+  it('draws a streaming answer without moving what is drawn: one group from the first call, open, reasoning kept inside', async () => {
+    const live = (parts: ChatMessage['parts'], ids: string[]) => message({ id: 'msg_live', role: 'assistant', author: 'act_agent', status: 'streaming', parts, runs: ids });
+    const r1 = run({ id: 'run_1', fn: 'fs/read', status: 'running' });
+    const r2 = run({ id: 'run_2', fn: 'fs/bash', status: 'running' });
+    const segs = (...kinds: Array<'r1' | 'c1' | 'r2' | 'c2' | 'r3'>) => kinds.map((k) => (k.startsWith('c') ? { kind: 'runs' as const, runs: [RunId.parse(k === 'c1' ? 'run_1' : 'run_2')] } : { kind: 'reasoning' as const, text: `Thinking ${k}` }));
+    const answer = mount(AssistantAnswer, { props: props({ messages: [live([], [])], streaming: true, runsOf: () => [r1, r2], liveOf: () => segs('r1') }) });
+    expect(answer.find('[data-testid=reasoning-slot]').exists()).toBe(false);
+    await answer.setProps({ messages: [live([], ['run_1'])], liveOf: () => segs('r1', 'c1') });
+    const group = answer.get('[data-testid=run-group]');
+    expect(group.attributes('data-runs')).toBe('1');
+    expect(answer.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('true');
+    expect(answer.find('[data-testid=reasoning-slot]').exists()).toBe(true);
+    await answer.setProps({ liveOf: () => segs('r1', 'c1', 'r2') });
+    expect(answer.findAll('[data-testid=run-group] [data-testid=reasoning]')).toHaveLength(1);
+    await answer.setProps({ messages: [live([], ['run_1', 'run_2'])], liveOf: () => segs('r1', 'c1', 'r2', 'c2', 'r3') });
+    expect(answer.findAll('[data-testid=run-group]')).toHaveLength(1);
+    expect(answer.get('[data-testid=run-group]').attributes('data-runs')).toBe('2');
+    // the first reasoning stays outside, where it was drawn first; the rest is inside the one group
+    expect(answer.findAll('.column > .body > [data-testid=reasoning]')).toHaveLength(1);
+    // the turn ends: the group stays open and keeps its reasoning
+    await answer.setProps({ streaming: false, messages: [{ ...live([], ['run_1', 'run_2']), status: 'done' }], runsOf: () => [{ ...r1, status: 'done' }, { ...r2, status: 'done' }] });
+    expect(answer.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('true');
+    expect(answer.findAll('[data-testid=run-group] [data-testid=reasoning]')).toHaveLength(2);
+  });
+
+  it('keeps a group streamed in one message to that message: another message with the same piece keys groups as usual', async () => {
+    const r1 = run({ id: 'run_1', fn: 'fs/read', status: 'running' });
+    const r2 = run({ id: 'run_2', fn: 'fs/bash', status: 'done' });
+    const first = message({ id: 'msg_one', role: 'assistant', author: 'act_agent', status: 'streaming', parts: [], runs: ['run_1'] });
+    const live = [{ kind: 'runs' as const, runs: [RunId.parse('run_1')] }];
+    const answer = mount(AssistantAnswer, { props: props({ messages: [first], streaming: true, runsOf: (m: ChatMessage) => (m.id === first.id ? [r1] : [r2]), liveOf: (m: ChatMessage) => (m.id === first.id ? live : undefined) }) });
+    expect(answer.findAll('[data-testid=run-group]')).toHaveLength(1);
+    // the second iteration's one call, settled, sits at the same piece key ("s0") as the first's group
+    const second = message({ id: 'msg_two', role: 'assistant', author: 'act_agent', status: 'done', parts: [{ type: 'text', text: 'Done.' }], runs: ['run_2'] });
+    await answer.setProps({ streaming: false, messages: [{ ...first, status: 'done' }, second], runsOf: (m: ChatMessage) => (m.id === first.id ? [{ ...r1, status: 'done' as const }] : [r2]) });
+    expect(answer.findAll('[data-testid=run-group]')).toHaveLength(1);
+    expect(answer.find('[data-testid=run-card][data-run=run_2]').exists()).toBe(true);
+    expect(answer.find('[data-testid=run-group] [data-testid=run-card][data-run=run_2]').exists()).toBe(false);
+  });
+
+  it('leaves reasoning out when the person hides it', () => {
+    const m = message({ role: 'assistant', author: 'act_agent', parts: [{ type: 'reasoning', text: 'Because.' }, { type: 'text', text: 'Hi.' }] });
+    const answer = mount(AssistantAnswer, { props: props({ messages: [m], streaming: false, runsOf: () => [], hideReasoning: true }) });
+    expect(answer.find('[data-testid=reasoning]').exists()).toBe(false);
+    expect(answer.text()).toContain('Hi.');
+  });
+});
+
 describe('ApprovalTray', () => {
   const items = [
     { id: ApprovalId.parse('apr_1'), fn: 'fs/write_file' as const, description: 'Write a file', args: { path: 'README.md', content: 'x'.repeat(400) }, rememberable: true },
@@ -515,6 +616,65 @@ describe('session list and header', () => {
     expect(list.emitted('open')?.[0]).toEqual(['ses_2']);
     await list.get('[data-testid=new-chat]').trigger('click');
     expect(list.emitted('create')).toHaveLength(1);
+  });
+
+  it('keeps New chat, search and the sort-and-show menu in one toolbar row, the count named in the box (plan 2026-12-08 Phase 4 item 1)', async () => {
+    const items = [summary({ id: 'ses_1', title: 'Router', updatedAt: T0 })];
+    const base = { items, search: '', archived: false, loading: false, loaded: true, hasMore: false, loadingMore: false, creating: false, now: T0 };
+    const list = mount(SessionList, { props: base, attachTo: document.body });
+    const bar = list.get('[data-testid=list-search]');
+    expect(bar.classes()).toContain('compact');
+    // one row: the button, the box and the menu are its children, the count is no bare number beside them
+    expect(bar.find('[data-testid=new-chat]').exists()).toBe(true);
+    expect(bar.find('[data-testid=sort]').exists()).toBe(true);
+    expect(list.find('[data-testid=list-count]').exists()).toBe(false);
+    expect(list.get('input').attributes('placeholder')).toBe('1 chat');
+    await list.setProps({ items: [...items, summary({ id: 'ses_2', title: 'Docs', updatedAt: T0 })], hasMore: true });
+    expect(list.get('input').attributes('placeholder')).toBe('2+ chats');
+    // the archive switch is in the sort's menu
+    await list.get('[data-testid=sort]').trigger('click');
+    const show = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((item) => item.textContent.includes('Show archived chats'));
+    expect(show).toBeDefined();
+    show?.click();
+    expect(list.emitted('archived')?.[0]).toEqual([true]);
+    await list.setProps({ archived: true });
+    expect(list.get('input').attributes('placeholder')).toBe('2+ archived chats');
+    await list.get('[data-testid=show-active]').trigger('click');
+    expect(list.emitted('archived')?.[1]).toEqual([false]);
+    // the hide button shows only where the list has its own column
+    expect(list.find('[data-testid=hide-list]').exists()).toBe(false);
+    await list.setProps({ hideable: true });
+    await list.get('[data-testid=hide-list]').trigger('click');
+    expect(list.emitted('hide')).toHaveLength(1);
+    list.unmount();
+  });
+
+  it('lists chats under their folders, folders by name first, which fold, and moves a chat to a folder (plan 2026-12-08 Phase 4 item 3)', async () => {
+    const items = [
+      summary({ id: 'ses_1', title: 'Router', updatedAt: T0 }), summary({ id: 'ses_2', title: 'Flights', updatedAt: T0 - 1, folder: 'Trips' }),
+      summary({ id: 'ses_3', title: 'Budget', updatedAt: T0 - 2, folder: 'Work' }), summary({ id: 'ses_4', title: 'Hotels', updatedAt: T0 - 3, folder: 'Trips' }),
+    ];
+    const list = mount(SessionList, { props: { items, search: '', archived: false, loading: false, loaded: true, hasMore: false, loadingMore: false, creating: false, now: T0 }, attachTo: document.body });
+    const folders = list.findAll('[data-testid=session-folder]');
+    expect(folders.map((f) => f.attributes('data-folder'))).toEqual(['Trips', 'Work']);
+    expect(folders[0]?.findAll('[data-testid=session-row]').map((r) => r.attributes('data-session'))).toEqual(['ses_2', 'ses_4']);
+    const titles = list.findAll('[data-testid=session-row]').map((r) => r.attributes('data-session'));
+    expect(titles).toEqual(['ses_2', 'ses_4', 'ses_3', 'ses_1']);
+    // the chats in no folder get a heading of their own once there are folders
+    expect(list.get('[data-testid=session-loose-head]').text()).toBe('Other chats');
+    await folders[0]?.get('[data-testid=folder-head]').trigger('click');
+    expect(list.get('[data-folder=Trips] [data-testid=folder-head]').attributes('aria-expanded')).toBe('false');
+    expect(list.findAll('[data-folder=Trips] [data-testid=session-row]')).toHaveLength(0);
+    // the loose chat's menu: Move to folder, then an existing folder
+    const row = list.get('[data-session=ses_1]');
+    await row.get('.menu').trigger('click');
+    [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((item) => item.textContent.includes('Move to folder'))?.click();
+    await nextTick();
+    const choices = [...document.querySelectorAll<HTMLElement>('[data-testid=folder-choice]')];
+    expect(choices.map((c) => c.textContent.trim())).toEqual(['Trips', 'Work']);
+    choices[1]?.click();
+    expect(list.emitted('folder')?.[0]).toEqual(['ses_1', 'Work']);
+    list.unmount();
   });
 
   it('leaves the empty state to the chat home when it shows beside the list', async () => {

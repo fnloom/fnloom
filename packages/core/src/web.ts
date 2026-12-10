@@ -31,8 +31,9 @@ import { ClientInfo, RunUpdate } from './run.ts';
 import { LlmFnSaved, LlmFnSpec, LlmFnTry, LlmFnTryArgs, RunTranscript } from './llm-fns.ts';
 import { CompareChoose, CompareStart, CompareView } from './compare.ts';
 import { Actor, ActorSetting, Approval, Remember, UserView, type AccessClaims } from './records/actors.ts';
-import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, SessionPerson, SessionSummary } from './records/chat.ts';
+import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, SessionFolder, SessionPerson, SessionSummary } from './records/chat.ts';
 import { Compaction, CompactionCheck, CompactionSettings, CompactionsView, ResolvedCompaction } from './records/compaction.ts';
+import { ChatViewPrefs } from './records/chat-view.ts';
 import { ActionMessagesSettings, ActionMessagesView, ActionTemplateProblem, ActionTemplates, ActionTemplatesView } from './action-messages.ts';
 import { ModelChoice } from './llm.ts';
 import { StreamedCite } from './records/citations.ts';
@@ -386,6 +387,8 @@ export const SessionPatch = Session.pick({ title: true, systems: true, agent: tr
   compactionSettings: CompactionSettings.nullable().optional(),
   /** "Only answer when someone addresses it" (`Session.addressedOnly`); its owner's. */
   addressedOnly: z.boolean().optional(),
+  /** The folder the chat is listed under in its owner's chat list; `null` takes it out of its folder. */
+  folder: SessionFolder.nullable().optional(),
 });
 export type SessionPatch = z.infer<typeof SessionPatch>;
 
@@ -1148,6 +1151,15 @@ export const limitsSlice = mergeSpecs(
   }),
 );
 
+/** Your own chat view preferences (which cards start collapsed, how diffs show, hiding reasoning), kept across devices. */
+export const chatViewSlice = spec({
+  endpoints: use(tel, hubAuth).group({
+    myChatView: { body: z.object({}), response: ChatViewPrefs, ws: 'myChatView' },
+    /** Replace your chat view preferences; answers them as saved. */
+    setMyChatView: { body: ChatViewPrefs, response: ChatViewPrefs, ws: 'setMyChatView' },
+  }),
+});
+
 /** Images from outside the hub in markdown: everyone signed in reads the setting (their chat follows it); admins set it. */
 export const outsideImagesSlice = mergeSpecs(
   spec({
@@ -1733,7 +1745,7 @@ export type HubWebSlices = readonly [
   typeof contextInsightSlice, typeof contextorSlice, typeof modelsSlice, typeof metricsSlice, typeof mcpsSlice,
   typeof packagingSlice, typeof querySlice, typeof suggestionsSlice, typeof autoPairSlice,
   typeof imageEmbeddingSlice, typeof embedderSlice, typeof outsideImagesSlice, typeof actionMessagesSlice, typeof httpsSlice, typeof chatSuggestionsSlice,
-  typeof compactionSlice, typeof accessSlice, typeof connectionsSlice, typeof pickerSlice, typeof approvalsSlice,
+  typeof compactionSlice, typeof chatViewSlice, typeof accessSlice, typeof connectionsSlice, typeof pickerSlice, typeof approvalsSlice,
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
@@ -1744,7 +1756,7 @@ export type HubWebSlices = readonly [
 export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   authSlice, chatSlice, runsSlice, findSlice, inboxSlice, contentSlice, systemsSlice, settingsSlice, adminSlice, eventsSlice,
   resourcesSlice, contextSlice, contextReviewSlice, contextOwnersSlice, contextSourcesSlice, contextPlanSlice, contextInsightSlice, contextorSlice, modelsSlice, metricsSlice, mcpsSlice, packagingSlice,
-  querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, compactionSlice,
+  querySlice, suggestionsSlice, autoPairSlice, imageEmbeddingSlice, embedderSlice, outsideImagesSlice, actionMessagesSlice, httpsSlice, chatSuggestionsSlice, compactionSlice, chatViewSlice,
   accessSlice, connectionsSlice, pickerSlice,
   approvalsSlice, registriesSlice, fnsSlice,
   explorerSlice,

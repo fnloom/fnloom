@@ -69,7 +69,7 @@ export interface LinkHandlerOptions {
   /** Where each system's lines go for the admin page. */
   readonly output: SystemOutput;
   /** Build 7: contract changes of a live system wait for review. */
-  readonly lifecycle: Pick<SystemLifecycle, 'contractChanged'>;
+  readonly lifecycle: Pick<SystemLifecycle, 'contractChanged' | 'noteClients'>;
   /** Build 7: what a system may do through the hub, checked before every endpoint. */
   readonly grants: Pick<SystemGrantGuard, 'check' | 'refused'>;
   /** Build 9: told when an instance changes how people connect to it (who may use which fns changes with it). */
@@ -317,10 +317,12 @@ export class LinkHandshake {
    * is sent again), the system's description and newest version, and apply a config waiting for the contract.
    */
   async #contractChanged(link: LinkSession, manifestHash: string, change: { description?: string; about?: string | undefined; version?: string }): Promise<void> {
-    const { instances, config } = this.#options;
-    await instances.sync(link, { manifestHash, ...(change.version === undefined ? {} : { version: change.version }) });
+    const { instances, config, catalog } = this.#options;
+    const contract = (await catalog.manifest(link.system))?.hash;
+    await instances.sync(link, { manifestHash, ...(contract === undefined ? {} : { contract }), ...(change.version === undefined ? {} : { version: change.version }) });
     const system = await instances.syncSystem(link.system, { manifestHash, ...change });
     await config.applyPending(link, system.actor);
+    await this.#options.lifecycle.noteClients(link.system);
   }
 }
 

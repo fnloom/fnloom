@@ -109,6 +109,7 @@ export * from './records/actors.ts';
 export * from './records/spend.ts';
 export * from './records/runs.ts';
 export * from './records/chat.ts';
+export * from './records/chat-view.ts';
 export * from './compare.ts';
 export * from './records/content.ts';
 export * from './owner-runs.ts';

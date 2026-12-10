@@ -154,7 +154,7 @@ const llmFields: FieldAccessors<'llmCalls', LlmSummary> = {
 
 /** The chats list's fields, off a chat or its summary alike. */
 const sessionFields: FieldAccessors<'sessions', SessionSummary> = {
-  title: (s) => s.title, agent: (s) => s.agent, status: (s) => s.status, archived: (s) => s.archived, createdAt: (s) => s.createdAt, updatedAt: (s) => s.updatedAt,
+  title: (s) => s.title, agent: (s) => s.agent, status: (s) => s.status, archived: (s) => s.archived, folder: (s) => s.folder, createdAt: (s) => s.createdAt, updatedAt: (s) => s.updatedAt,
 };
 
 /** Every list's source over the hub's services. */

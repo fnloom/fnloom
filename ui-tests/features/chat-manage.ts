@@ -36,7 +36,8 @@ export default feature({
     await settle(page, 300);
     await ctx.shot('agent-menu');
     await page.click('[role="menu"] ::-p-text(Explore agent)');
-    await page.waitForFunction(() => document.querySelector('[data-testid="agent-picker"]')?.textContent.includes('Explore agent') === true, { timeout: 10_000 });
+    // the chip names the agent in its tooltip (its words give way to its icon on a narrow row)
+    await page.waitForFunction(() => document.querySelector('[data-testid="agent-picker"]')?.getAttribute('title')?.includes('Explore agent') === true, { timeout: 10_000 });
     check((await api.hub.call('session', { session: made.id })).agent === 'fs/explore', 'the hub has the new agent');
 
     // the chat's settings name its model; Change opens the model picker, and a pick is kept by the hub and the page
@@ -70,8 +71,8 @@ export default feature({
     await settle(page, 600);
     if (hasListColumn(ctx)) {
       // with the panel closed the meta row has room to name the model; the agent's own choice says so
-      const chip = await page.$eval(tid('model-chip'), (el) => el.textContent.trim());
-      check(chip === 'Agent’s model', `the meta row names the model (saw "${chip}")`);
+      const chip = await page.$eval(tid('model-chip'), (el) => el.getAttribute('title') ?? '');
+      check(chip === 'Answers with Agent’s model', `the meta row names the model (saw "${chip}")`);
     }
 
     // the header menu deletes the chat, after asking

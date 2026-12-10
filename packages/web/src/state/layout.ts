@@ -1,7 +1,8 @@
 /**
  * The shell's layout on this device: whether the wide-screen sidebar is collapsed to icons, how wide the resource
  * tree is, how wide each kind of chat side panel is (a run, an LLM call, a tree…, each its own) and whether the chat
- * groups fn calls in a row into one collapsed section (saved), and whether the narrow-screen navigation drawer is open
+ * groups fn calls in a row into one collapsed section (saved), whether the chat list is hidden and which of its folders
+ * are folded (saved), and whether the narrow-screen navigation drawer is open
  * (not saved: it is a moment, not a place).
  */
 import { ref, type Ref } from 'vue';
@@ -41,6 +42,10 @@ const SavedLayout = z.object({
   contextTreeWidth: z.number().int().min(TREE_WIDTH.min).max(TREE_WIDTH.max).optional().catch(undefined),
   /** Each person's last "Just this group" choice on the Context page, by person id (off until they turn it on). */
   contextJust: z.record(z.string(), z.boolean()).optional().catch(undefined),
+  /** The chat list hidden by its own button (wide screens), until shown again. */
+  chatListHidden: z.boolean().optional().catch(undefined),
+  /** The chat list's folders folded to their heading, by name. */
+  closedFolders: z.array(z.string()).optional().catch(undefined),
 });
 
 /** The width below which the sidebar becomes a drawer, in px. The shell's styles key off the class it sets. */
@@ -123,6 +128,26 @@ export class LayoutStore {
 
   set groupRuns(groupRuns: boolean) {
     this.#saved.value = { ...this.#saved.value, groupRuns };
+  }
+
+  /** Whether the chat list is hidden (wide screens: the chat takes its column until it is shown again). */
+  get chatListHidden(): boolean {
+    return this.#saved.value.chatListHidden ?? false;
+  }
+
+  set chatListHidden(chatListHidden: boolean) {
+    this.#saved.value = { ...this.#saved.value, chatListHidden };
+  }
+
+  /** Whether a chat list folder is folded to its heading (open until folded). */
+  folderClosed(name: string): boolean {
+    return this.#saved.value.closedFolders?.includes(name) ?? false;
+  }
+
+  /** Fold a chat list folder, or open it. */
+  setFolderClosed(name: string, closed: boolean): void {
+    const others = (this.#saved.value.closedFolders ?? []).filter((n) => n !== name);
+    this.#saved.value = { ...this.#saved.value, closedFolders: closed ? [...others, name] : others };
   }
 
   toggleSidebar(): void {

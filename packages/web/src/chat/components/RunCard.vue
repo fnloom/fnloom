@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * One run in an answer: its status dot, its fn as a pill (`FnPill`, which opens the fn), what it is about, and what it is doing now in plain words
+ * One run in an answer: its status dot, its fn's name as plain words, what it is about, and what it is doing now in plain words
  * (only when that adds to the line), with a ticking elapsed time and its cost. Each fact shows once: expanded with its
  * fn's own renderer (or a widget whose chips show its args, or a proposal), the line drops the args summary, and who started it is the
  * line's tooltip (the card sits under their message). Progress shows as a bar or steps; an agent run (a saved llm fn) also
@@ -8,7 +8,8 @@
  * summary; a call that went back to the model (its args didn't fit) reads "Thinking harder · no bearing on the result", quietly, as a dashed card, never red. The body is the fn's own renderer when its system has one,
  * else, once it is done, its system's result renderer (`client({ results })`, by fn or kind: a widget proposal is the
  * widgets system's), else rows in the result view, else the result in brief. The card
- * collapses to its one line; clicking the line (past the pill) opens the run's details. A finished outside action (an MCP
+ * collapses to its one line; a tap anywhere on the line opens or closes it. Opened, its foot holds "Details" (the run's
+ * details) and "About this fn" (the fn's window), so the fn is one tap further, never in the way of the line. A finished outside action (an MCP
  * action whose words a model wrote) shows its done words on the line instead: its input summary is the line's tooltip
  * and description (shown on keyboard focus too), and, on a device without hover, a line of its expanded details.
  */
@@ -22,8 +23,8 @@ import RendererHost from './RendererHost.vue';
 import TableResult from '../../components/tables/TableResult.vue';
 import { showsRows } from '../../components/tables/tables.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
-import FnPill from '../../fns/components/FnPill.vue';
 import RunCostTag from './RunCostTag.vue';
+import { useFnModal } from '../../fns/state/fn-modal.ts';
 import RunDot from './RunDot.vue';
 import RunProgress from './RunProgress.vue';
 import SubagentPanel from './limits/SubagentPanel.vue';
@@ -45,6 +46,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ open: []; toggle: [collapsed: boolean]; background: [] }>();
 
 const label = computed(() => fnLabel(props.run.fn));
+/** The app's fn window ("About this fn"); none outside the app. */
+const fnModal = useFnModal();
 const stores = useStoresIfAny();
 /** Its result drawn by its system's result renderer, when there is no fn renderer and a loaded build has one. */
 const resultView = computed(() => (props.view === undefined ? stores?.chat.renderers.resultView(props.run, label.value) : undefined));
@@ -83,7 +86,6 @@ const showNotice = computed(() => props.notice !== '' && !isSettled(props.run.st
 const streamed = computed(() => (isSettled(props.run.status) ? [] : lastLines(props.run.streamed, 2)));
 /** A `hub/subagent` call: its subagent's limits, what it used, its quick raises, Open and Continue (`SubagentPanel`). */
 const subagent = computed(() => props.run.fn === SUBAGENT_FN);
-const hasBody = computed(() => subagent.value || showStatus.value || showInput.value || showNotice.value || streamed.value.length > 0 || (props.run.progress !== undefined && !isSettled(props.run.status)) || props.view !== undefined || resultView.value !== undefined || rows.value || showResult.value);
 /** The instance it ran on, shown when the system runs as a fleet (anything but its main instance). */
 const instance = computed(() => (props.run.instance === undefined || props.run.instance === MAIN_INSTANCE ? undefined : props.run.instance));
 const canBackground = computed(() => props.run.allowed?.background === true && !props.run.background && !isSettled(props.run.status));
@@ -95,9 +97,9 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
     :aria-label="`${label}: ${words}`"
   >
     <header class="line">
-      <!-- its fn is a pill that opens the fn; the rest of the line opens the run -->
-      <span class="lead"><RunDot :status="status" /><FnPill :name="run.fn" /></span>
-      <button type="button" class="summary" :class="{ 'has-hint': inputHint !== undefined }" :title="byline === '' ? undefined : byline" :aria-describedby="inputHint === undefined ? undefined : inputId" :aria-label="`Open ${label}: ${words}`" :aria-expanded="collapsed ? 'false' : 'true'" @click="emit('open')">
+      <!-- the whole line opens and closes the card; the fn is in its foot (About this fn) -->
+      <span class="lead" @click="emit('toggle', !collapsed)"><RunDot :status="status" /><span class="fn-name" :title="run.fn" data-testid="run-fn">{{ label }}</span></span>
+      <button type="button" class="summary" :class="{ 'has-hint': inputHint !== undefined }" :title="byline === '' ? undefined : byline" :aria-describedby="inputHint === undefined ? undefined : inputId" :aria-label="`${collapsed ? 'Show' : 'Hide'} ${label}: ${words}`" :aria-expanded="collapsed ? 'false' : 'true'" data-testid="run-line" @click="emit('toggle', !collapsed)">
         <span v-if="stopped !== undefined" class="about stopped-text" data-testid="run-stopped" :title="stopped">Stopped · {{ stopped }}</span>
         <!-- a failure the agent tried again after: said softly, with the failure kept in the tooltip -->
         <span v-else-if="error && run.retried === true" class="about retried-text" data-testid="run-failed-retried" :title="error.message">Failed, retried · {{ error.message }}</span>
@@ -110,18 +112,18 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
         <span v-if="inputHint !== undefined" :id="inputId" class="input-hint" role="tooltip" data-testid="run-input-hint">{{ inputHint }}</span>
       </button>
       <span class="metrics">
-        <span v-if="run.background" class="tag" data-testid="background-tag" title="Running in the background"><UiIcon name="arrow-right" :size="12" /> background</span>
+        <span v-if="run.background" class="tag" data-testid="background-tag" title="Running in the background"><UiIcon name="to-background" :size="12" /> background</span>
         <span v-if="instance" class="instance" data-testid="run-instance" :title="`Ran on ${run.system ?? 'its system'}@${instance}`">@{{ instance }}</span>
         <span v-if="run.attempt > 1" class="attempt" :title="`Attempt ${run.attempt}`">×{{ run.attempt }}</span>
         <ApprovalWait v-if="run.status === 'awaiting-approval' && (run.raisedAt ?? run.createdAt) !== undefined" compact :since="run.raisedAt ?? run.createdAt ?? 0" :left="run.timeLeft" />
         <span v-if="elapsed !== undefined" class="elapsed" :class="{ ticking: active }">{{ formatDuration(elapsed) }}</span>
         <RunCostTag class="cost" :run="run" />
       </span>
-      <UiIconButton v-if="canBackground" size="sm" icon="arrow-right" label="Move to background" @click="emit('background')" />
-      <!-- a card with nothing below its line (a settled, retried call) has nothing to open, so no chevron that says it is open -->
-      <UiIconButton v-if="hasBody" size="sm" :icon="collapsed ? 'chevron-down' : 'chevron-up'" :label="collapsed ? 'Expand' : 'Collapse'" @click="emit('toggle', !collapsed)" />
+      <UiIconButton v-if="canBackground" size="sm" icon="to-background" label="Move to background" @click="emit('background')" />
+      <!-- every card opens: at least its foot (Details, About this fn) is below its line -->
+      <UiIconButton size="sm" :icon="collapsed ? 'chevron-down' : 'chevron-up'" :label="collapsed ? 'Expand' : 'Collapse'" @click="emit('toggle', !collapsed)" />
     </header>
-    <div v-if="!collapsed && hasBody" class="body">
+    <div v-if="!collapsed" class="body">
       <p v-if="showInput" class="input" data-testid="run-input">{{ inputHint }}</p>
       <p v-if="showStatus" class="status" data-testid="run-status"><span :class="{ shimmer: active }">{{ words }}</span></p>
       <p v-if="showNotice" class="notice" data-testid="run-notice"><UiIcon name="clock" :size="13" /><span>{{ notice }}</span></p>
@@ -134,6 +136,10 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
       <RendererHost v-else-if="resultView" :view="resultView" :label="label" @inspect="emit('open')" />
       <TableResult v-else-if="rows" :value="result ?? null" :fn="run.fn" :args="run.args" :title="label" :view-key="run.id" />
       <pre v-else-if="showResult" class="brief">{{ brief }}</pre>
+      <footer class="foot">
+        <button type="button" class="foot-link" data-testid="run-card-details" @click="emit('open')"><UiIcon name="info" :size="13" />Details</button>
+        <button v-if="fnModal" type="button" class="foot-link" data-testid="run-card-about-fn" @click="fnModal.open(run.fn)"><UiIcon name="fn" :size="13" />About this fn</button>
+      </footer>
     </div>
   </article>
 </template>
@@ -162,8 +168,13 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
 }
 .summary:focus-visible { outline: none; box-shadow: inset var(--ring); }
 .lead { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; min-width: 0; max-width: 55%; padding-left: var(--space-3); }
+.lead { cursor: pointer; }
 /* a long fn name (an MCP action's) shortens with an ellipsis inside the lead, never over the line's summary */
-.lead :deep(.fn-pill) { min-width: 0; }
+.fn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.foot { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.foot-link { display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: transparent; color: var(--accent); font-size: var(--text-xs); cursor: pointer; }
+.foot-link:hover { text-decoration: underline; }
+.foot-link:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--radius-sm); }
 .about { flex: 1; min-width: 0; color: var(--text-dim); font-size: var(--text-sm); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .error-text { color: var(--danger); font-family: var(--font); }
 /* an outside action's done words are plain words, not args */

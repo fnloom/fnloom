@@ -3,16 +3,16 @@
  * The composer's one stop / pause / resume control. It reads "Stop" while work runs and "Resume" while it is paused,
  * and opens a small panel: when two or more fns run, a list of them with checkboxes ("All" by default), then Pause,
  * Resume and Cancel, each pressable only when the choice allows it. Paused with nothing to choose between, it resumes
- * at once. Each listed fn is a `FnPill`. It reports `control` with the runs to name (`undefined`: all of them).
+ * at once. Each run is named by its fn's words (never a pill that opens the fn). It reports `control` with the runs to name (`undefined`: all of them).
  *
  * `immediate` (a system page's composer): Stop cancels everything at once, and the panel opens from the small menu
  * button beside it, or from a long press / right-click on Stop, so touch and mouse both reach it.
  */
 import { RUN_STATUS_WORDS, type RunId, type SessionControls } from '@fnloom/core';
 import { computed, ref } from 'vue';
-import FnPill from '../../fns/components/FnPill.vue';
 import { UiButton, UiPopover, useLongPress } from '../../ui/index.ts';
 import { choosableRuns, controlPlan, toggleRun, type ControlVerb, type RunChoice } from '../logic/controls.ts';
+import { fnLabel } from '../logic/labels.ts';
 
 const props = withDefaults(defineProps<{ controls: SessionControls | undefined; running: boolean; paused: boolean; stopping: boolean; immediate?: boolean }>(), { immediate: false });
 const emit = defineEmits<{ control: [verb: ControlVerb, runs: readonly RunId[] | undefined] }>();
@@ -82,7 +82,7 @@ function act(verb: ControlVerb, targets: readonly RunId[] | undefined): void {
           <li v-for="run in runs" :key="run.run">
             <label class="row">
               <input type="checkbox" :checked="chosen(run.run)" :data-run="run.run" @change="choice = toggleRun(choice, run.run, runs)" />
-              <FnPill class="fn" :name="run.fn" />
+              <span class="fn" :title="run.fn">{{ fnLabel(run.fn) }}</span>
               <span class="status">{{ RUN_STATUS_WORDS[run.status] }}</span>
             </label>
           </li>

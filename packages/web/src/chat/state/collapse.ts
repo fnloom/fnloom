@@ -1,31 +1,27 @@
 /**
- * Which run cards are collapsed. A card the person hasn't touched follows `collapsedByDefault`: open while it works,
- * waits on someone or failed, folded to its one line once it finished, so a finished turn reads as the answer and not
- * its fns' raw output. A card the person opened or folded keeps that choice, saved on this device by run id so a
- * reload keeps it. "Collapse all" writes each card's own choice; there is no separate mode. The newest choices are
- * kept, up to a cap.
+ * Which cards are collapsed: fn call rows, groups of calls and result cards. A card the person hasn't touched starts as
+ * its kind was last left (`ViewPrefsStore`: kept for the person on the hub, across chats and devices), else by its own
+ * default (`collapsedByDefault` for a call row: open while it works or failed, folded to its one line once it finished).
+ * Toggling a card sets it in this view and sets its kind, so the next card of that kind starts the same way.
+ *
+ * Kinds: `group` (a group of calls), `fn:<fn>` (one fn's call rows), `attachment:<name>` (a result card), `diff` (diffs
+ * and the call rows that made them, which open and close together). "Collapse all" sets every card it covers and their
+ * kinds. A call that waits on the person (an approval, a question) is never folded by a kind's choice.
  */
-import { RunId, type Run, type RunStatus } from '@fnloom/core';
-import type { Ref } from 'vue';
-import { z } from 'zod';
-import { persisted, type KeyValueStore } from '../../state/persisted.ts';
+import type { Run, RunId, RunStatus } from '@fnloom/core';
+import { shallowRef } from 'vue';
 import { showsRows } from '../../components/tables/tables.ts';
+import { GROUP_KIND, type ViewPrefsStore } from './view-prefs.ts';
 
-export const COLLAPSE_KEY = 'harness.runCards';
 /** Fns whose finished card stays open: its result is something the person works on (a plan to answer). */
 export const OPEN_RESULT_FNS: ReadonlySet<string> = new Set(['hub/ctx_plan', 'hub/ctx_plan_expand']);
-
-/** How many choices are remembered. */
-export const COLLAPSE_KEEP = 500;
-
-/** One saved choice: the run, and whether its card is collapsed. */
-const Choice = z.tuple([RunId, z.boolean()]);
 
 /** What a card's default needs to know about its run. */
 export interface CollapsibleRun {
   readonly id: RunId;
   readonly fn?: string;
   readonly status: RunStatus;
+  readonly asking?: boolean;
   readonly outcome?: Run['outcome'] | undefined;
 }
 
@@ -40,31 +36,66 @@ export function collapsedByDefault(run: CollapsibleRun): boolean {
   return run.status === 'done' || run.status === 'undone';
 }
 
-/** Collapsed and expanded run cards. */
+/** The kind of a fn's call rows. */
+export function fnKind(fn: string): string {
+  return `fn:${fn}`;
+}
+
+/** Whether a run waits on the person, so a kind's choice never hides it. */
+function waitsOnPerson(run: CollapsibleRun): boolean {
+  return run.status === 'awaiting-approval' || (run.asking === true && run.status !== 'done' && run.status !== 'failed');
+}
+
+/** Collapsed and expanded cards. */
 export class CollapseStore {
-  readonly #saved: Ref<ReadonlyArray<z.infer<typeof Choice>>>;
+  readonly #prefs: ViewPrefsStore;
+  /** What the person set in this view, by card (a run id, a group's or a result card's key). */
+  readonly #local = shallowRef<ReadonlyMap<string, boolean>>(new Map());
 
-  constructor(store: KeyValueStore) {
-    this.#saved = persisted(store, COLLAPSE_KEY, z.array(Choice), []);
+  constructor(prefs: ViewPrefsStore) {
+    this.#prefs = prefs;
   }
 
-  /** The person's own choice for a card, if they made one. */
-  choice(run: RunId): boolean | undefined {
-    return this.#saved.value.find(([id]) => id === run)?.[1];
+  /** The person's own choice for a card in this view, if they made one. */
+  choice(key: string): boolean | undefined {
+    return this.#local.value.get(key);
   }
 
-  isCollapsed(run: CollapsibleRun): boolean {
-    return this.choice(run.id) ?? collapsedByDefault(run);
+  /** The choice last made for a kind of card, if any. */
+  kindChoice(kind: string): boolean | undefined {
+    const fold = this.#prefs.card(kind);
+    return fold === undefined ? undefined : fold === 'collapsed';
   }
 
-  set(run: RunId, collapsed: boolean): void {
-    this.setAll([run], collapsed);
+  /** Whether a call row is collapsed; `kind` is its row kind (its fn's, or `diff` for a call that made a diff). */
+  isCollapsed(run: CollapsibleRun, kind: string = fnKind(run.fn ?? '')): boolean {
+    const own = this.choice(run.id);
+    if (own !== undefined) { return own; }
+    if (waitsOnPerson(run)) { return false; }
+    return this.kindChoice(kind) ?? collapsedByDefault(run);
   }
 
-  /** Collapse or expand several cards at once. */
-  setAll(runs: readonly RunId[], collapsed: boolean): void {
-    const changing = new Set(runs);
-    const rest = this.#saved.value.filter(([id]) => !changing.has(id));
-    this.#saved.value = [...rest, ...runs.map((id): z.infer<typeof Choice> => [id, collapsed])].slice(-COLLAPSE_KEEP);
+  /** Whether a group or result card is collapsed: its own choice, else its kind's, else `fallback`. */
+  isFolded(key: string, kind: string, fallback: boolean): boolean {
+    return this.choice(key) ?? this.kindChoice(kind) ?? fallback;
+  }
+
+  /** Whether a group starts collapsed: its kind's last choice, else `fallback`. */
+  groupStarts(fallback: boolean): boolean {
+    return this.kindChoice(GROUP_KIND) ?? fallback;
+  }
+
+  /** Collapse or expand one card, and remember that for its kind. */
+  set(key: string, collapsed: boolean, kind?: string): void {
+    this.setAll([{ key, ...(kind === undefined ? {} : { kind }) }], collapsed);
+  }
+
+  /** Collapse or expand several cards at once, and remember that for their kinds. */
+  setAll(cards: ReadonlyArray<{ readonly key: string; readonly kind?: string }>, collapsed: boolean): void {
+    const next = new Map(this.#local.value);
+    for (const card of cards) { next.set(card.key, collapsed); }
+    this.#local.value = next;
+    const kinds = new Set(cards.flatMap((card) => (card.kind === undefined ? [] : [card.kind])));
+    if (kinds.size > 0) { void this.#prefs.setCards(kinds, collapsed ? 'collapsed' : 'open'); }
   }
 }

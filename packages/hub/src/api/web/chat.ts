@@ -64,7 +64,7 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
     hub.catalog.fns({ systems: [HUB_SYSTEM, ...live], available: true }),
     hub.execution.llm.models(),
     // only a client build an admin approved is loaded: none of a system still installed, waiting for review or switched off
-    Promise.all(rendering.map(async (s) => ({ system: s.name, client: await hub.link.lifecycle.approvedClient(s.name) }))),
+    Promise.all(rendering.map(async (s) => ({ system: s.name, client: await hub.link.lifecycle.approvedClient(s.name), kept: await hub.link.lifecycle.instanceClients(s.name) }))),
     hub.catalog.entries('types'),
     hub.models.roles.get('dictate'),
   ]);
@@ -98,7 +98,11 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
       const f = byName.get(qualify(t.system, `${t.decl.name}.${method}`));
       return f === undefined || !byHand(f) ? [] : [{ type: t.name, method, fn: f.name, description: f.decl.description, args: f.decl.args }];
     })),
-    clients: manifests.flatMap(({ system, client }) => (client === undefined ? [] : [{ system, url: clientUrl(system, client.hash, client.entry), hash: client.hash }])),
+    // the system's build, then the older approved builds instances keep for what they made (`instanceClients`)
+    clients: manifests.flatMap(({ system, client, kept }) => [
+      ...(client === undefined ? [] : [{ system, url: clientUrl(system, client.hash, client.entry), hash: client.hash }]),
+      ...kept.map((entry) => ({ system, url: clientUrl(system, entry.client.hash, entry.client.entry), hash: entry.client.hash, instances: entry.instances })),
+    ]),
     systems: seen.filter((s) => allows(scope, s.name)).map((s) => ({ name: s.name, status: s.status, enabled: s.enabled.functions })),
     // the picker offers models that chat: an embedding or rerank model can't answer
     models: models.filter((model) => model.capabilities.includes('chat') && !model.capabilities.some((c) => c === 'embedding' || c === 'rerank')),

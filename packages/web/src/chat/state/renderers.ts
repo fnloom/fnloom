@@ -42,7 +42,14 @@ export interface RendererDeps {
 export class RendererHub {
   readonly runtime: ClientRuntime;
   readonly #deps: RendererDeps;
+  readonly #bridge: ClientBridge;
   readonly #hashes = new Map<string, string>();
+  /**
+   * Older approved builds instances keep (capabilities entries with `instances`), each in a runtime of its own, since a
+   * runtime holds one build per system: by build hash, and which build each `system/instance` uses.
+   */
+  readonly #kept = new Map<string, { runtime: ClientRuntime; status: ClientStatus }>();
+  #byInstance = new Map<string, string>();
   #shared: Promise<void> | undefined;
 
   /** Each system's build status. */
@@ -69,27 +76,58 @@ export class RendererHub {
       },
       follow: (delivery: DeliveryId, status) => Promise.resolve().then(() => this.#thread().follow(delivery, status)),
     };
+    this.#bridge = bridge;
     this.runtime = new ClientRuntime(bridge);
   }
 
-  /** Load the builds listed in the capabilities that are new or changed. */
+  /**
+   * Load the builds listed in the capabilities that are new or changed: each system's own into the main runtime (by
+   * system), and the older builds instances keep each into a runtime of its own (by build hash, so two instances of one
+   * system with different builds never swap one for the other).
+   */
   async sync(clients: ChatCapabilities['clients']): Promise<void> {
-    const changed = clients.filter((c) => this.#hashes.get(c.system) !== c.hash);
-    if (changed.length === 0) { return; }
+    const own = clients.filter((c) => c.instances === undefined);
+    const kept = clients.filter((c) => c.instances !== undefined);
+    this.#byInstance = new Map(kept.flatMap((c) => (c.instances ?? []).map((instance) => [`${c.system}/${instance}`, c.hash] as const)));
+    // a kept build no instance is listed with any more is let go, so the page holds only builds it can still use
+    const listed = new Set(kept.map((c) => c.hash));
+    let dropped = false;
+    for (const hash of this.#kept.keys()) { if (!listed.has(hash)) { this.#kept.delete(hash); dropped = true; } }
+    if (dropped) { this.version.value++; }
+    // what to load is claimed before anything is awaited, so two syncs at once never load one build twice
+    const changed = own.filter((c) => this.#hashes.get(c.system) !== c.hash);
+    for (const c of changed) { this.#hashes.set(c.system, c.hash); this.#setStatus(c.system, 'loading'); }
+    const fresh = kept.filter((c) => !this.#kept.has(c.hash)).map((c) => {
+      const entry: { runtime: ClientRuntime; status: ClientStatus } = { runtime: new ClientRuntime(this.#bridge), status: 'loading' };
+      this.#kept.set(c.hash, entry);
+      return { c, entry };
+    });
+    if (changed.length === 0 && fresh.length === 0) { return; }
     this.#shared ??= this.#deps.share?.() ?? Promise.resolve();
     await this.#shared;
-    await Promise.all(changed.map(async (c) => {
-      this.#hashes.set(c.system, c.hash);
-      this.#setStatus(c.system, 'loading');
-      try {
-        await (this.#deps.load ?? ((runtime, url) => runtime.load(url).then(() => undefined)))(this.runtime, c.url);
-        this.#setStatus(c.system, 'ready');
+    const load = this.#deps.load ?? ((runtime, url) => runtime.load(url).then(() => undefined));
+    await Promise.all([
+      ...changed.map(async (c) => {
+        try {
+          await load(this.runtime, c.url);
+          if (this.#hashes.get(c.system) === c.hash) { this.#setStatus(c.system, 'ready'); }
+          this.version.value++;
+        } catch (error) {
+          console.error('chat.renderer.load-failed', { system: c.system, url: c.url, error });
+          if (this.#hashes.get(c.system) === c.hash) { this.#setStatus(c.system, 'failed'); }
+        }
+      }),
+      ...fresh.map(async ({ c, entry }) => {
+        try {
+          await load(entry.runtime, c.url);
+          entry.status = 'ready';
+        } catch (error) {
+          console.error('chat.renderer.load-failed', { system: c.system, instances: c.instances, url: c.url, error });
+          entry.status = 'failed';
+        }
         this.version.value++;
-      } catch (error) {
-        console.error('chat.renderer.load-failed', { system: c.system, url: c.url, error });
-        this.#setStatus(c.system, 'failed');
-      }
-    }));
+      }),
+    ]);
   }
 
   /**
@@ -141,10 +179,40 @@ export class RendererHub {
     return this.runtime.pageView(system, page, wire);
   }
 
-  /** An attachment's renderer and view, if its system's build has one and the data fits its type. */
+  /**
+   * An attachment's renderer and view, if a build has one and the data fits its type: the build of the instance that
+   * made it when that instance keeps one of its own (an older build than the system's), else the system's, and the
+   * other one when the first can't draw it.
+   */
   attachmentView(part: AttachmentPart): RenderView<'attachment'> | undefined {
     this.#track();
-    return this.runtime.attachmentView({ attachment: part.attachment, data: part.data, title: part.title });
+    const wire = { attachment: part.attachment, data: part.data, title: part.title };
+    const own = this.#instanceRuntime(part);
+    return own?.attachmentView(wire) ?? this.runtime.attachmentView(wire);
+  }
+
+  /**
+   * Why no renderer draws an attachment, for the console and the card's fallback: its system's build is still
+   * loading, failed to load, isn't offered, or the data doesn't fit the attachment's type in the build.
+   */
+  attachmentMiss(part: AttachmentPart): 'loading' | 'failed' | 'no-build' | 'unfit' {
+    this.#track();
+    const system = part.attachment.split('/')[0] ?? '';
+    const kept = part.instance === undefined ? undefined : this.#byInstance.get(`${system}/${part.instance}`);
+    const status = kept === undefined ? this.status.value.get(system) : this.#kept.get(kept)?.status;
+    if (status === 'loading') { return 'loading'; }
+    if (status === 'failed') { return 'failed'; }
+    if (status === undefined) { return 'no-build'; }
+    return 'unfit';
+  }
+
+  /** The runtime of the older build kept by the instance that made a part, when it keeps one and it loaded. */
+  #instanceRuntime(part: AttachmentPart): ClientRuntime | undefined {
+    if (part.instance === undefined) { return undefined; }
+    const system = part.attachment.split('/')[0] ?? '';
+    const hash = this.#byInstance.get(`${system}/${part.instance}`);
+    const entry = hash === undefined ? undefined : this.#kept.get(hash);
+    return entry?.status === 'ready' ? entry.runtime : undefined;
   }
 
   /** A custom input for a named type (`fs/Entry`), with its system's client and its value codec; the form adds the value and problems. */

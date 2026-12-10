@@ -269,7 +269,7 @@ Chat agents and subagents, sessions and their messages, searching and reading a 
   systems?: or<list<text>, literal<text>{value="all"}>,
   title?: text
 }` |
-| `hub/session_update` | Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, session … }` |
+| `hub/session_update` | Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out). | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, session … }` |
 | `hub/session_delete` | Delete a session and its messages. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{/* session id */ session: text}` |
 | `hub/chat_search` | Search this chat's own earlier messages (what the person asked and what was answered), including those a compaction summary stands for: by exact text, a regular expression, words or meaning. Gives each hit's message id, turn, author, time and the text around the match. | anyone who sees it | no (`read`) | the model and people | `obj{ query, mode?, role?, offset?, limit? … }` |
 | `hub/chat_read` | Read this chat's own messages around one of them, oldest first: the message, and as many before and after it as asked (each with its author, time and text). | anyone who sees it | no (`read`) | the model and people | `obj{ message, before?, after? … }` |
@@ -687,7 +687,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-369 endpoints and 3 event channels; 155 endpoints are for admins only, and 132 are also hub fns.
+371 endpoints and 3 event channels; 155 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -722,7 +722,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `sessions` | POST | signed in | `SessionListQuery` | `{ items: SessionSummary[], cursor?: string }` | `hub/sessions_list` | The person's chats (sessions), most recent first, each with its id, title and when it was last used. |
 | `session` | POST | signed in | `{ session: SessionId }` | `Session` |  | One session the person is in (404 for anyone else). |
 | `createSession` | POST | signed in | `{ agent?: QualifiedName, systems?: SystemName[] \| 'all', title?: string }` | `Session` | `hub/session_create` | Start a chat session for the person, with an agent and the systems it may use. |
-| `updateSession` | POST | signed in | `{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, session }` | `Session` | `hub/session_update` | Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it. |
+| `updateSession` | POST | signed in | `{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, session }` | `Session` | `hub/session_update` | Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out). |
 | `deleteSession` | POST | signed in | `{ session: SessionId }` | `{ deleted: boolean }` | `hub/session_delete` | Delete a session for good, with its messages and state; its owner only. Work still running in it is cancelled. |
 | `shareSession` | POST | signed in | `{ session: SessionId, user: ActorId, access: ChatAccess \| 'none' }` | `Session` |  | Share a chat with another person, its owner only, while the hub shares with named people (`sharing.people`): to read it (`view`), or to read it and send in it (`send`); `none` stops sharing it with them. They see it in their list and live from then on; stopped, it leaves their list and their open window. |
 | `sessionPeople` | POST | signed in | `{ session: SessionId }` | `SessionPerson[]` |  | Who is in a chat the person is in, by name: its owner, the people it is shared with and its agents. |
@@ -1106,6 +1106,13 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `setMyCompaction` | POST | signed in | `{ value: CompactionSettings }` | `MyCompactionView` |  |  |
 | `hubCompaction` | POST | signed in | `{}` | `HubCompactionView` |  | The admin's compaction defaults, with the hub's under them. |
 | `setHubCompaction` | POST | signed in, admin | `{ value: CompactionSettings }` | `HubCompactionView` |  | Set the hub's compaction defaults (a person's and a chat's own still win). |
+
+### `chatView`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `myChatView` | POST | signed in | `{}` | `ChatViewPrefs` |  |  |
+| `setMyChatView` | POST | signed in | `ChatViewPrefs` | `ChatViewPrefs` |  | Replace your chat view preferences; answers them as saved. |
 
 ### `access`
 

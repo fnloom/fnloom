@@ -181,3 +181,13 @@ describe('keeping controls clear of toasts', () => {
     document.body.innerHTML = '';
   });
 });
+
+describe('roomAbove (Phase 3 item 8)', () => {
+  it('is the room from a spot up to the top of what is on screen, less a margin, never under the least', async () => {
+    const { roomAbove } = await import('./room-above.ts');
+    expect(roomAbove(700, 0, 8, 120)).toBe(692);
+    // a phone's keyboard pushed the visual viewport down the page
+    expect(roomAbove(700, 300, 8, 120)).toBe(392);
+    expect(roomAbove(150, 100, 8, 120)).toBe(120);
+  });
+});
