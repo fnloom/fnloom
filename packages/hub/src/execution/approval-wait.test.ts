@@ -77,7 +77,7 @@ describe('waiting for approval (Phase 1 item 7b)', () => {
       subject: { actor: ALICE }, target: { fn: 'fs/bash' }, decision: { effect: 'allow' },
     });
     // the command isn't safe, so fs asks "run this command?" while it runs, and nobody answers
-    let asked: Promise<unknown> | undefined;
+    let asked: unknown;
     fs.behaviour.run = (request) => { asked = r.module.linkHandlers.handle(linkPayload({ run: request.run.id, handler: 'confirm', args: { command: 'npm test' } }, fsLink)); return new Promise(() => undefined); };
     const { run } = await agentCallsBash(r);
     await until(() => r.bus.of('handler').some((e) => e.call.status === 'pending'), 'the question');
