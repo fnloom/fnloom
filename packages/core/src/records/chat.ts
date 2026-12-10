@@ -18,6 +18,7 @@ import { AnnouncedSystems, SystemChange } from './announced.ts';
 import { CompareFork, KeptVariant, SessionSettings } from './compare.ts';
 import { Citation, CitationsTold } from './citations.ts';
 import { CompactionSettings, SessionCompacted } from './compaction.ts';
+import { ReceivedFrom } from '../chat-messages.ts';
 import { SubagentScope } from '../subagent.ts';
 import { ChatSuggestions } from '../chat-suggestions.ts';
 
@@ -99,6 +100,11 @@ export const Session = z.object({
    */
   subagentOf: RunId.optional(),
   subagent: SubagentScope.optional(),
+  /**
+   * A stopped subagent being carried on by a message another chat sent it (`hub/chat_send`): who sent it, until the
+   * subagent's next turn takes it, so its first message is marked as received.
+   */
+  receiving: ReceivedFrom.optional(),
   /** The agent's loaded fns and context so far. */
   tools: z.array(QualifiedName),
   context: z.array(QualifiedName),
@@ -316,6 +322,11 @@ export const ChatMessage = z.object({
    * its next step and answers it in the same turn, so it is answered when that turn's answer is.
    */
   joined: z.literal(true).optional(),
+  /**
+   * A user message another chat's agent sent here (`hub/chat_send`), not the person: who sent it. The chat shows it as
+   * one collapsed row ("Received message from …"); the model reads it in `<received_message>` (`receivedMessageXml`).
+   */
+  received: ReceivedFrom.optional(),
   createdAt: Timestamp,
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
