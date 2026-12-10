@@ -31,6 +31,31 @@ describe('the firewall check', () => {
     expect(readFirewall('{"rules":[{"action":"Allow","profile":"Any"}],"networks":["Public"],"on":["Public"]}')).toBe('open');
   });
 
+  it("counts only rules that reach the hub's TCP port", () => {
+    const on = (rules: string): string => `{"on":["Private"],"rules":${rules}}`;
+    // the app's rule from before the hub moved from 4420 to 4421
+    const old = on('{"action":"Allow","profile":"Domain, Private","protocol":"TCP","ports":"4420"}');
+    expect(readFirewall(old, 4420)).toBe('open');
+    expect(readFirewall(old, 4421)).toBe('blocked');
+    // UDP only
+    expect(readFirewall(on('{"action":"Allow","profile":"Private","protocol":"UDP","ports":"Any"}'), 4421)).toBe('blocked');
+    // ranges and lists
+    expect(readFirewall(on('{"action":"Allow","profile":"Private","protocol":"TCP","ports":["80","4400-4500"]}'), 4421)).toBe('open');
+    expect(readFirewall(on('{"action":"Allow","profile":"Private","protocol":"TCP","ports":["80","4400-4420"]}'), 4421)).toBe('blocked');
+    // a whole-program rule (any protocol, any port: what Windows' own "allow access?" adds) does let the hub in
+    expect(readFirewall(on('{"action":"Allow","profile":"Private","protocol":"Any","ports":["Any"]}'), 4421)).toBe('open');
+    // a block on another port doesn't block the hub's; one on its port does
+    expect(readFirewall(on('[{"action":"Allow","profile":"Private","protocol":"TCP","ports":"4421"},{"action":"Block","profile":"Any","protocol":"TCP","ports":"4420"}]'), 4421)).toBe('open');
+    expect(readFirewall(on('[{"action":"Allow","profile":"Private","protocol":"TCP","ports":"4421"},{"action":"Block","profile":"Any","protocol":"TCP","ports":"4421"}]'), 4421)).toBe('blocked');
+  });
+
+  it('reads each rule\'s protocol and ports, and checks them for the port asked about', async () => {
+    expect(firewallCheckScript(NODE)).toContain('Get-NetFirewallPortFilter');
+    const run: RunCommand = () => Promise.resolve({ code: 0, output: '{"on":["Private"],"rules":{"action":"Allow","profile":"Private","protocol":"TCP","ports":"4420"}}' });
+    expect(await firewallState(NODE, 'win32', run, 4420)).toBe('open');
+    expect(await firewallState(NODE, 'win32', run, 4421)).toBe('blocked');
+  });
+
   it('finds its JSON among other lines PowerShell writes', () => {
     expect(readFirewall('#< CLIXML\n{"rules":[],"on":["Private"]}\n<Objs Version="1.1.0.1"></Objs>')).toBe('blocked');
   });

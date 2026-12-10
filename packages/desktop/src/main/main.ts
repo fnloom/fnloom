@@ -104,17 +104,21 @@ function run(): void {
   /** Read it again (at start, when the network choice changes, and after the rule is added); the start page follows. */
   function checkFirewall(): void {
     if (process.platform !== 'win32' || !hubNetwork()) { firewall = undefined; pushState(); return; }
-    void firewallState(runtime.node, process.platform, runCommand).then((state) => { firewall = state; pushState(); });
+    // for the port the hub is on (or will take); a rule for a port it left doesn't let phones in
+    const port = 'port' in local.state ? local.state.port : settings.value.local.port;
+    void firewallState(runtime.node, process.platform, runCommand, port).then((state) => { firewall = state; pushState(); });
   }
   /** Keeping the rule (`keepFirewallRule`); one at a time. */
   let firewallKeeping = false;
   /**
    * The hub runs on `port`: add the rule the installer was asked for, or move the app's rule to the hub's new port
-   * (it moves when its port is taken). Nothing to do (no prompt) when neither applies.
+   * (it moves when its port is taken). Nothing to do (no prompt) when neither applies. Answers whether it went on
+   * (it reads the state itself then).
    */
-  function keepFirewall(port: number): void {
+  function keepFirewall(port: number): boolean {
     const choice = settings.value.local.firewall ?? {};
-    if (firewallKeeping || (choice.wanted !== true && (choice.port === undefined || choice.port === port))) { return; }
+    if (firewallKeeping) { return true; }
+    if (process.platform !== 'win32' || !hubNetwork() || (choice.wanted !== true && (choice.port === undefined || choice.port === port))) { return false; }
     firewallKeeping = true;
     void keepFirewallRule(choice, { program: runtime.node, port, platform: process.platform, network: hubNetwork(), run: runCommand })
       .then((kept) => {
@@ -126,6 +130,7 @@ function run(): void {
         }
       })
       .finally(() => { firewallKeeping = false; });
+    return true;
   }
   /** What the background service is doing for the app right now (shown as starting or stopping). */
   let backgroundBusy: 'turning-on' | 'turning-off' | 'stopping' | undefined;
@@ -532,7 +537,8 @@ function run(): void {
     if (state.status === 'failed') { openWhenUp = false; }
     // the hub the window showed stopped: back to the start page, which says so
     if ((state.status === 'stopped' || state.status === 'failed') && current !== undefined && current.startsWith('http://127.0.0.1:') && current === lastLocalUrl) { showLauncher(); }
-    if (state.status === 'running') { lastLocalUrl = state.url; keepFirewall(state.port); }
+    // the hub's port may have moved: read the firewall for it, then keep the app's rule on it
+    if (state.status === 'running') { lastLocalUrl = state.url; if (!keepFirewall(state.port)) { checkFirewall(); } }
     pushState();
     rebuildTray();
   });
