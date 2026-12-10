@@ -208,6 +208,13 @@ describe('runs', () => {
       'Cost as a tool: $0.0045 (scaled to actual)', 'Input tokens: 10k (200 cached): its result, as the model read it', 'Output tokens: 18: its args, as the model wrote them',
       'Result carried: 2 later model calls, 5.0k tokens each · $0.0023 a call',
     ]);
+    // a model with no price and calls that reported no usage: unknown, never a figure made up
+    const unpriced = { ...toolCost, cost: 0, method: 'unpriced' as const };
+    expect(runCostFacts(unpriced).map((fact) => `${fact.label}: ${fact.value}`)).toEqual([
+      'Cost as a tool: Unknown (the model has no price and the calls reported no usage)', 'Input tokens: 10k (200 cached): its result, as the model read it',
+      'Output tokens: 18: its args, as the model wrote them', 'Result carried: 2 later model calls, 5.0k tokens each',
+    ]);
+    expect(runCostLine({ cost: 0, totalCost: 0, toolCost: unpriced })?.title).toContain('unknown (in 10k');
   });
 
   it('breaks a chat’s cost down two ways, each adding up to its total, turns apart as part of it', () => {

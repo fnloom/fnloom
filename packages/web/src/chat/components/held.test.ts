@@ -8,13 +8,13 @@ import AssistantAnswer from './AssistantAnswer.vue';
 const stubs = { RouterLink: RouterLinkStub };
 const held = (fn: string) => ({ fn, code: 'held', reason: `${fn} changed and waits for an admin to approve it`, system: fn.split('/')[0] ?? '' });
 
-function answer(results: ReadonlyArray<{ fn: string; result: Json }>, canReview: boolean) {
+function answer(results: ReadonlyArray<{ fn: string; result: Json }>, canReview: boolean, systemsNow?: ReadonlyArray<{ name: SystemName; held?: boolean }>) {
   const runs = results.map(({ fn, result }, i) => run({ id: `run_${i}`, fn, status: 'done', outcome: { status: 'done', result } }));
   const m = message({ role: 'assistant', author: 'act_agent', turn: 'trn_a', parts: [{ type: 'text', text: 'I can\'t make the table yet.' }], runs: runs.map((r) => r.id) });
   return mount(AssistantAnswer, {
     props: {
       messages: [m], authorName: 'Chat agent', now: T0, streaming: false, failed: false, runsOf: (_: ChatMessage) => runs,
-      collapsed: () => true, viewOf: () => undefined, attachmentView: () => undefined, actions: [], canReview,
+      collapsed: () => true, viewOf: () => undefined, attachmentView: () => undefined, actions: [], canReview, systemsNow,
     },
     global: { stubs },
   });
@@ -42,6 +42,15 @@ describe('held-system banner on a turn', () => {
     const wrapper = answer(turn, false);
     expect(wrapper.find('[data-testid=held-banner]').text()).toContain('database has changes waiting for review');
     expect(wrapper.find('[data-testid=held-review]').exists()).toBe(false);
+  });
+
+  it('takes the banner down as soon as the hub says the system no longer waits (regression: approved, banner stayed)', async () => {
+    const database = SystemName.parse('database');
+    const wrapper = answer(turn, true, [{ name: database, held: true }]);
+    expect(wrapper.findAll('[data-testid=held-banner]')).toHaveLength(1);
+    // the admin approves: the hub's capabilities event reloads them with held false
+    await wrapper.setProps({ systemsNow: [{ name: database, held: false }] });
+    expect(wrapper.find('[data-testid=held-banner]').exists()).toBe(false);
   });
 
   it('shows none on a turn that hit nothing held', () => {

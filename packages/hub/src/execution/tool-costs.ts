@@ -6,7 +6,7 @@
  * (`Run.toolCost`), so a tool row shows what the fn cost without recounting on each view. `backfillToolCosts` does the
  * same once for calls recorded before.
  */
-import { callParts, splitCallCost, type LlmRequest, type LlmResponse, type LlmUsage, type ModelCallId, type LlmInteractionId, type RunId, type RunToolCost, type TextPrices, type ToolCostShare, type Usd, type ActorId, type SessionId, type TurnId } from '@fnloom/core';
+import { callParts, splitCallCost, type LlmRequest, type LlmResponse, type LlmUsage, ModelCallId, type LlmInteractionId, type RunId, type RunToolCost, type TextPrices, type ToolCostShare, type Usd, type ActorId, type SessionId, type TurnId } from '@fnloom/core';
 import type { Logger } from '@ayepi/log';
 import type { HubStore } from '../store/index.ts';
 import { allRows, rows } from '../store/rows.ts';
@@ -61,7 +61,9 @@ export function runCostOf(shares: readonly ToolCostShare[]): RunToolCost {
     outputTokens: shares.reduce((sum, share) => sum + share.outputTokens, 0),
     calls: results.length,
     resultTokens: results.reduce((most, share) => Math.max(most, share.inputTokens + share.cachedTokens), 0),
-    method: shares.some((share) => share.method === 'estimated') ? 'estimated' : 'scaled',
+    // unknown only when no share had a figure; some unknown among known ones makes the sum a guess
+    method: shares.length > 0 && shares.every((share) => share.method === 'unpriced') ? 'unpriced'
+      : shares.some((share) => share.method !== 'scaled') ? 'estimated' : 'scaled',
   };
 }
 
@@ -99,6 +101,50 @@ export async function rollUpStep(store: HubStore, agentRun: RunId, iteration: nu
 
 /** The prices a backfill splits by: the model's text prices as the hub's model list knows them. */
 export type PricesOf = (model: string) => TextPrices | undefined;
+
+/**
+ * Split again every chat call whose shares add up to more than the call cost (a one-off data step): shares kept before
+ * token weights stopped being read as dollars, which made a free model's call, or a priceless one that reported no
+ * usage, cost one dollar a token. Each such call is split from its saved request, answer, usage and cost under today's
+ * rules, its rows replaced, and the fn runs it touched rolled up again. A call estimated at its model's prices (no
+ * usage reported, nothing billed) is split again too and keeps its estimate. Idempotent. Returns how many calls it split.
+ */
+export async function repriceToolCosts(store: HubStore, log: Pick<Logger, 'warn'>, pricesOf: PricesOf): Promise<number> {
+  let split = 0;
+  const touched = new Map<RunId, { iteration: number; readonly calls: Set<string> }>();
+  const sums = await store.table('toolCostShares').totals({ sum: ['cost'], by: 'modelCall' });
+  for (const row of sums) {
+    const sum = row.sums['cost'] ?? 0;
+    if (!(sum > 0)) continue;
+    const id = ModelCallId.safeParse(row.group);
+    const call = id.success ? await store.table('modelCalls').get(id.data) : undefined;
+    const interaction = call?.interaction === undefined ? undefined : await store.table('llmInteractions').get(call.interaction);
+    if (call === undefined || interaction === undefined || sum <= interaction.cost * (1 + 1e-9) + 1e-12) continue;
+    const turn = await store.table('turns').get(interaction.turn);
+    const shares = sharesOf({
+      modelCall: call.id, interaction: interaction.id, run: interaction.run, turn: interaction.turn, session: interaction.session, actor: turn?.actor, model: interaction.model,
+      iteration: interaction.iteration, request: interaction.request, response: interaction.response, usage: interaction.usage, cost: interaction.cost,
+      prices: pricesOf(interaction.model), at: interaction.endedAt ?? call.endedAt ?? interaction.queuedAt,
+    });
+    const old = await allRows(store.table('toolCostShares'), { where: { modelCall: call.id } });
+    const kept = new Set(shares.map((share) => share.id));
+    for (const share of old) if (!kept.has(share.id)) await store.table('toolCostShares').remove(share.id);
+    // a share keeps the fn run it was already tied to
+    const runs = new Map(old.flatMap((share) => (share.fnRun === undefined ? [] : [[share.id, share.fnRun] as const])));
+    for (const share of shares) { const fnRun = runs.get(share.id); await store.table('toolCostShares').put(fnRun === undefined ? share : { ...share, fnRun }); }
+    split++;
+    const entry = touched.get(interaction.run) ?? { iteration: 0, calls: new Set<string>() };
+    for (const share of shares) if (share.toolCall !== undefined) entry.calls.add(share.toolCall);
+    entry.iteration = Math.max(entry.iteration, interaction.iteration);
+    touched.set(interaction.run, entry);
+  }
+  for (const [run, { iteration, calls }] of touched) {
+    for (const toolCall of calls) {
+      await rollUpRun(store, run, toolCall, iteration).catch((error: unknown) => { log.warn('tool-costs.reprice-roll-up-failed', { run, error: error instanceof Error ? error.message : String(error) }); });
+    }
+  }
+  return split;
+}
 
 /**
  * Keep the shares of every chat call recorded before shares were (a one-off data step): each saved interaction with a

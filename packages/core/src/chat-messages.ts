@@ -130,6 +130,11 @@ export type ListedChat = z.infer<typeof ListedChat>;
 /** A page of chats, newest activity first. */
 export const ChatsListPage = z.object({
   chats: z.array(ListedChat),
+  /**
+   * The chat the calling agent is in, when the list leaves it out (no `includeSelf`): said apart, so a model never takes
+   * a chat of `chats` for its own.
+   */
+  here: z.object({ key: z.string(), name: z.string() }).optional().describe('The chat you are in. It is not in `chats`: every chat listed there is another chat.'),
   /** The offset of the next page, when there are more. */
   next: z.number().int().min(0).optional(),
   note: z.string().optional(),

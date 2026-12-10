@@ -54,7 +54,7 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
     return available === true ? `the ${name} system has its functions switched off` : available.detail;
   };
   const rendering = seen.filter((s) => s.enabled.renderers && allows(scope, s.name));
-  const [mentions, declared, madeAll, fnsAll, models, manifests, types, dictate] = await Promise.all([
+  const [mentions, declared, madeAll, fnsAll, models, manifests, types, dictate, reviews] = await Promise.all([
     hub.catalog.entries('mentions'),
     hub.catalog.entries('context'),
     // memory and context made from resources aren't in any manifest; a person sees the ones in their reach
@@ -67,7 +67,11 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
     Promise.all(rendering.map(async (s) => ({ system: s.name, client: await hub.link.lifecycle.approvedClient(s.name), kept: await hub.link.lifecycle.instanceClients(s.name) }))),
     hub.catalog.entries('types'),
     hub.models.roles.get('dictate'),
+    allRows(hub.store.table('systemReviews')),
   ]);
+  // a system whose install or changes wait for an admin's review: the chat's "waiting for review" banners stay up only while it does
+  const pending = new Set(reviews.filter((r) => r.pending?.changes.some((c) => c.change !== 'removed') === true).map((r) => r.system));
+  const held = (s: (typeof seen)[number]): boolean => (s.stage ?? 'live') === 'installed' || pending.has(s.name);
   const fns = fnsAll.filter((f) => access.mayUse(f));
   const contexts = declared.filter((c) => access.seesContext({ name: c.name, system: c.system }));
   const made = madeAll.filter((c) => access.seesContext(c));
@@ -103,7 +107,7 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
       ...(client === undefined ? [] : [{ system, url: clientUrl(system, client.hash, client.entry), hash: client.hash }]),
       ...kept.map((entry) => ({ system, url: clientUrl(system, entry.client.hash, entry.client.entry), hash: entry.client.hash, instances: entry.instances })),
     ]),
-    systems: seen.filter((s) => allows(scope, s.name)).map((s) => ({ name: s.name, status: s.status, enabled: s.enabled.functions })),
+    systems: seen.filter((s) => allows(scope, s.name)).map((s) => ({ name: s.name, status: s.status, enabled: s.enabled.functions, held: held(s) })),
     // the picker offers models that chat: an embedding or rerank model can't answer
     models: models.filter((model) => model.capabilities.includes('chat') && !model.capabilities.some((c) => c === 'embedding' || c === 'rerank')),
   };

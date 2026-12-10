@@ -397,7 +397,11 @@ export const ChatCapabilities = z.object({
    * they made (an attachment) is drawn by it. The entry without is the system's own.
    */
   clients: z.array(z.object({ system: SystemName, url: z.string(), hash: z.string(), instances: z.array(InstanceName).optional() })),
-  systems: z.array(z.object({ name: SystemName, status: SystemStatus, enabled: z.boolean() })),
+  /**
+   * The systems the person sees here. `held` is true while the system waits for an admin's review (installed and not
+   * yet live, or changes pending): the chat's "waiting for review" banners on earlier turns go once it is false.
+   */
+  systems: z.array(z.object({ name: SystemName, status: SystemStatus, enabled: z.boolean(), held: z.boolean().optional() })),
   /** The chat models the hub can call (no embedding or rerank models), with their prices, context and abilities, for the model picker. */
   models: z.array(ModelInfo),
 });

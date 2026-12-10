@@ -16,7 +16,7 @@ import type { ChatMessage, Display, Link, MessagePart, RunId } from '@fnloom/cor
 import { computed, h, ref, watch, type VNode } from 'vue';
 import { UiAvatar, UiIcon, UiMarkdown, fullTime, relativeTime } from '../../ui/index.ts';
 import { groupPieces, mergeReasoning, type GroupedPiece } from '../logic/groups.ts';
-import { heldSystems } from '../logic/held.ts';
+import { heldSystems, stillHeld, type SystemNow } from '../logic/held.ts';
 import { lineHasNews, runResult, runShows, withRetries, type RunView, type StatusLine as Line } from '../logic/runs.ts';
 import { showsRows } from '../../components/tables/tables.ts';
 import { answerPieces, type AnswerPiece, type AnswerSegment } from '../logic/thread.ts';
@@ -60,6 +60,8 @@ const props = withDefaults(defineProps<{
   grouped?: boolean;
   /** The person can review a system's pending changes (an admin): a held-system banner links to its review. */
   canReview?: boolean;
+  /** The systems as the hub says they are now (the chat's capabilities): a banner goes once its system no longer waits. */
+  systemsNow?: readonly SystemNow[] | undefined;
   /** A message's cites: its own once settled, else those streamed so far. */
   citesOf?: (message: ChatMessage) => readonly ChatCite[];
   /** Any run the thread holds, for a cite of an earlier turn's run. */
@@ -73,7 +75,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   groupStarts: (fallback: boolean): boolean => fallback, hideReasoning: false,
   citesOf: (message: ChatMessage): readonly ChatCite[] => message.citations ?? [], runOf: (): undefined => undefined, reveal: undefined,
-  grouped: true, canReview: false, displayOf: () => (): Display => 'card', liveOf: (): undefined => undefined, statusLine: undefined, waiting: false, flash: false, navigate: undefined });
+  grouped: true, canReview: false, systemsNow: undefined, displayOf: () => (): Display => 'card', liveOf: (): undefined => undefined, statusLine: undefined, waiting: false, flash: false, navigate: undefined });
 
 const emit = defineEmits<{
   action: [action: MessageAction];
@@ -105,8 +107,8 @@ const thinking = (message: ChatMessage, piece: AnswerPiece): boolean => message.
 /** A message's runs by id, for its run pieces. */
 // a failed run tried again later in the answer is marked `retried`, so it shows as "failed, retried", not a failure
 const runsById = computed(() => new Map(withRetries(props.messages.flatMap((m) => props.runsOf(m))).map((run) => [run.id, run])));
-/** The systems this turn found held for review, one banner each. */
-const held = computed(() => heldSystems([...runsById.value.values()]));
+/** The systems this turn found held for review and still waiting now, one banner each. */
+const held = computed(() => stillHeld(heldSystems([...runsById.value.values()]), props.systemsNow));
 const runsIn = (ids: readonly RunId[]): RunView[] => ids.flatMap((id) => { const run = runsById.value.get(id); return run === undefined ? [] : [run]; });
 /** How each run shows now, by its fn's display once it is done. */
 const showOf = (run: RunView): Display => runShows(run, props.displayOf(run));

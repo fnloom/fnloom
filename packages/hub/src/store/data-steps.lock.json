@@ -30,5 +30,9 @@
   "store.tool-cost-shares": {
     "rev": 1,
     "fingerprint": "8829e9003b7d113c"
+  },
+  "store.tool-cost-shares-repriced": {
+    "rev": 1,
+    "fingerprint": "a076a8ad438589e5"
   }
 }

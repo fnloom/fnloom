@@ -201,6 +201,33 @@ describe('hub/chats_list', () => {
       await store.table('policies').remove(policy);
     }
   });
+
+  it('names the chat it is called from apart as `here`, so the other chat active just now is never taken for it (regression: "there is no other chat")', async () => {
+    const { store } = running.services;
+    const person = ActorId.parse(mintId('actor'));
+    await store.table('actors').insert({ id: person, kind: 'user', name: 'Dev', about: '', email: 'dev@example.com', role: 'admin', createdAt: 1, disabled: false });
+    // a chat answered a minute ago, one with a person's message and no run yet, and the chat that asks
+    provider.script(says('Yes, here.'));
+    const other = await newChat('You there?', person);
+    await say(other, 'You there?', person);
+    const unanswered = await newChat('Not answered yet', person);
+    await running.services.store.table('messages').insert(ChatMessage.parse({
+      id: MessageId.parse(mintId('message')), session: unanswered, role: 'user', author: person, parts: [{ type: 'text', text: 'Hello?' }], status: 'done', createdAt: Date.now(),
+      turn: TurnId.parse(mintId('turn')), runs: [], replyAll: false, answerers: [],
+    }));
+    const asking = await newChat('Hey how\'s it going', person);
+    provider.script(calls([['hub__chats_list', {}]]), says('You have two other chats.'));
+    const turn = await say(asking, 'Message my other chats.', person);
+    const listed = ChatsListPage.parse(resultOf((await runsOf(turn, CHATS_LIST_FN))[0]));
+    expect(listed.here).toEqual({ key: asking, name: 'Hey how\'s it going' });
+    expect(listed.chats.map((one) => one.key).sort()).toEqual([other, unanswered].sort());
+    expect(listed.chats.find((one) => one.key === other)).toMatchObject({ name: 'You there?', kind: 'chat', canSend: true });
+    expect(listed.chats.some((one) => one.self === true)).toBe(false);
+    // asked to include itself, it is in the list (marked) and not named apart
+    const withSelf = await listChats(store, { viewer: person, self: asking, now: Date.now() }, { includeSelf: true });
+    expect(withSelf.here).toBeUndefined();
+    expect(withSelf.chats.find((one) => one.key === asking)).toMatchObject({ self: true });
+  });
 });
 
 describe('hub/chat_send', () => {

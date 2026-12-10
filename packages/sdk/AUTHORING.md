@@ -7812,10 +7812,10 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{ command, limits?, resume?, fns? … }) => obj{ answer, status, reason?, notes?, calls, steps, modelCalls, tokens, cost, time, run, session, limits … }
   ```
-- `hub/chats_list`: List the recent chats and other model loops the person can see, newest activity first: their chats, chats shared with them, subagents' chats, saved llm fns other runs called and agents started on their own, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle, done), whether it is archived, when it was last active relative to now ("3 h ago"), the chat it works under and whether it takes messages. Paged. Tags: `read`.
+- `hub/chats_list`: List the recent chats and other model loops the person can see, newest activity first: their chats, chats shared with them, subagents' chats, saved llm fns other runs called and agents started on their own, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle, done), whether it is archived, when it was last active relative to now ("3 h ago"), the chat it works under and whether it takes messages. The chat you are in is not listed (it is given apart as `here`), so every chat listed is another chat. Paged. Tags: `read`.
 
   ```text
-  (obj{ status?, kind?, text?, includeSelf?, archived?, offset?, limit? … }) => obj{ chats, next?, note? … }
+  (obj{ status?, kind?, text?, includeSelf?, archived?, offset?, limit? … }) => obj{ chats, here?, next?, note? … }
   ```
 - `hub/chat_send`: Send one message to one or more other chats by their keys, after the person picks which of them get it on a card: it reaches each chat's agent as soon as it can (the step it is on, when it is working; a new paid turn, when it is idle; a stopped subagent carries on with it) as a message from this chat, not from the person.
 
