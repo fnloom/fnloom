@@ -261,6 +261,13 @@ describe('provider connections', () => {
     const local = await service.connectSource(ADA, DRIVE, 'google-drive', { origin: 'http://localhost:4420' });
     if (!('url' in local)) throw new Error('expected a URL');
     expect(new URL(local.url).searchParams.get('return')).toBe('http://localhost:4420/connect/callback');
+
+    // a forged Host header names an address the hub doesn't know: neither the return nor the way back uses it
+    const forged = await service.connectSource(ADA, DRIVE, 'google-drive', { origin: 'https://evil.example' });
+    if (!('binding' in forged)) throw new Error('expected a sign-in');
+    expect(new URL(forged.url).searchParams.get('return')).toBe('https://192.168.50.115:4420/connect/callback');
+    const forgedBack = await service.callback(relay.approve(forged.url, { accessToken: 'at-2', expiresIn: 3600 }), browserOf(forged));
+    expect(forgedBack.back).toBeUndefined();
   });
 
   it('says what to do when the hub has no address fnloom.com takes (https off)', async () => {

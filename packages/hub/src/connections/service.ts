@@ -24,7 +24,7 @@ import type { LinkService, SystemConnection } from '../link/index.ts';
 import type { HubStore } from '../store/index.ts';
 import type { PeopleRules } from '../access/people.ts';
 import type { ConnectionsEnv } from './env.ts';
-import { fnloomReturnBase, NO_SECURE_RETURN } from './return-address.ts';
+import { fnloomReturnBase, knownOrigin, NO_SECURE_RETURN } from './return-address.ts';
 import type { CallbackAnswer, ConnectBinding, ConnectionService, ConnectStart, UnconnectedKey } from './index.ts';
 
 /** Where providers send people back to, under the hub's public URL. */
@@ -421,7 +421,8 @@ export class StoreConnectionService implements ConnectionService {
       if (base === undefined) { throw reject(409, 'NO_SECURE_RETURN', NO_SECURE_RETURN); }
       redirect = new URL(CONNECT_CALLBACK_PATH, base).toString();
       // the app page afterwards is on the address the person started from (its sign-in is kept per address)
-      if (options.origin !== undefined && new URL(options.origin).origin !== base) { back = new URL(options.origin).origin; }
+      const from = knownOrigin(options.origin, this.#deps.hubUrl, this.#deps.httpsLinks?.() ?? []);
+      if (from !== undefined && from !== base) { back = from; }
     }
     const state = this.#states.sign({ c: row.id, b: sha256Url(browser), ...(returnTo === undefined ? {} : { r: returnTo }), ...(back === undefined ? {} : { o: back }) }, now + window);
     let started: { url: string; pending: PendingSignIn };
@@ -436,7 +437,7 @@ export class StoreConnectionService implements ConnectionService {
     const timer = setTimeout(() => { this.#pending.delete(row.id); }, window);
     timer.unref();
     // Secure only when the page that sets it is https: a browser drops a Secure cookie set over plain http
-    const binding: ConnectBinding = { cookie: bindingCookie(row.id), value: browser, maxAge: Math.ceil(window / 1000), secure: (options.origin ?? redirect).startsWith('https:') };
+    const binding: ConnectBinding = { cookie: bindingCookie(row.id), value: browser, maxAge: Math.ceil(window / 1000), secure: (knownOrigin(options.origin, this.#deps.hubUrl, this.#deps.httpsLinks?.() ?? []) ?? redirect).startsWith('https:') };
     return { url: started.url, binding };
   }
 

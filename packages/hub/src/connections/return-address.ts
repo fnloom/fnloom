@@ -29,13 +29,28 @@ export function acceptedReturn(url: string): boolean {
  */
 export function fnloomReturnBase(hubUrl: string, origin: string | undefined, httpsLinks: readonly string[]): string | undefined {
   if (hubUrl.startsWith('https://')) return new URL(hubUrl).origin;
-  const from = origin ?? hubUrl;
+  const from = knownOrigin(origin, hubUrl, httpsLinks) ?? hubUrl;
   if (acceptedReturn(from)) return new URL(from).origin;
   let host: string | undefined;
   try { host = new URL(from).hostname; } catch { host = undefined; }
   const same = httpsLinks.find((link) => new URL(link).hostname === host);
   const link = same ?? httpsLinks[0];
   return link === undefined ? undefined : new URL(link).origin;
+}
+
+/**
+ * The browser's origin when it names an address the hub knows as its own: `FNLOOM_URL`'s host, one of its https
+ * addresses' hosts, or this computer. The origin comes from the request's Host header, which anyone can set, so an
+ * unknown host is never used as a return address (undefined: the hub's own address is used instead).
+ */
+export function knownOrigin(origin: string | undefined, hubUrl: string, httpsLinks: readonly string[]): string | undefined {
+  if (origin === undefined) return undefined;
+  let url: URL;
+  try { url = new URL(origin); } catch { return undefined; }
+  if (url.username !== '' || url.password !== '' || (url.protocol !== 'http:' && url.protocol !== 'https:')) return undefined;
+  const hosts = new Set<string>();
+  for (const known of [hubUrl, ...httpsLinks]) { try { hosts.add(new URL(known).hostname); } catch { /* not an address */ } }
+  return isLoopbackHost(url.hostname) || hosts.has(url.hostname) ? url.origin : undefined;
 }
 
 /** What a person on plain http is told when the hub has no return address fnloom.com takes. */
