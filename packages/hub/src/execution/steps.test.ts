@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_STEP_LIMIT, stepsTaken, subagentSteps } from './agent.ts';
+import { awaitingReply, NO_STEP_LIMIT, stepsTaken, subagentBrief, subagentSteps, wrapUpMargin, wrapUpNote } from './agent.ts';
 
 describe('steps', () => {
   it('counts rounds of fn calls since the agent started or was continued, not its answers sent back or a call\'s retries', () => {
@@ -14,5 +14,22 @@ describe('steps', () => {
     expect(subagentSteps({ limits })).toBe(NO_STEP_LIMIT);
     expect(subagentSteps({ limits: { ...limits, maxSteps: 300 } })).toBe(300);
     expect(subagentSteps({ maxSteps: 12, limits })).toBe(12);
+  });
+});
+
+describe('a subagent near its limits', () => {
+  it('is told a minute before its time runs out (a fifth of it when it has under five minutes)', () => {
+    expect(wrapUpMargin(600_000)).toBe(60_000);
+    expect(wrapUpMargin(120_000)).toBe(24_000);
+    expect(wrapUpNote({ kind: 'subagent-time', left: 45_000 })).toMatch(/^<limit_warning>about 45 s of your time is left\. Stop calling fns now/);
+    expect(wrapUpNote({ kind: 'subagent-steps', left: 2 })).toContain('you have 2 steps left');
+    expect(wrapUpNote({ kind: 'subagent-cost', left: 0.3 })).toContain('about $0.30 of your spending left');
+  });
+
+  it('reads its limits and how to report when blocked with each message it is handed', () => {
+    const brief = subagentBrief({ limits: { maxSpend: 2, timeout: 1_800_000, depth: 0 } });
+    expect(brief).toContain('30 min of time, $2.00 to spend, no step limit');
+    expect(brief).toContain('answer right away with what you found so far and exactly what blocked you');
+    expect(awaitingReply({ fn: 'fs/bash', createdAt: 0 }, 150_000)).toMatch(/^fs\/bash is still waiting for the person's approval \(3 min so far\)/);
   });
 });

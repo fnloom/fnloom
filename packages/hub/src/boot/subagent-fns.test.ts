@@ -19,6 +19,7 @@ import type { RunningHub } from './index.ts';
 import { hubModules } from './modules.ts';
 import { startHub } from './start.ts';
 import { setLimitSettings } from '../execution/limit-settings.ts';
+import { partialAnswer } from './subagent-fns.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'harness-subagent-'));
 let running: RunningHub;
@@ -33,6 +34,10 @@ beforeAll(async () => {
     keyMaker: { secret: () => TEST_KEYS.jwtSecret, vapid: () => ({ publicKey: 'pub', privateKey: 'priv' }) },
     settings: {
       ...base,
+      // a tool stops blocking after a second (when someone is there), and a subagent whose calls all wait on approvals
+      // reports back after three
+      queueEnv: { ...base.queueEnv, FNLOOM_TOOL_TIMEOUT: 1_000 },
+      executionEnv: { ...base.executionEnv, FNLOOM_SUBAGENT_BLOCKED: 3_000 },
       hubEnv: { ...base.hubEnv, FNLOOM_DB_FILE: ':memory:', FNLOOM_KEYS_FILE: join(dir, 'keys.json'), FNLOOM_FILES_DIR: join(dir, 'files'), FNLOOM_SYSTEMS_DIR: join(dir, 'systems') },
       logEnv: { ...base.logEnv, FNLOOM_LOG_FILES: false },
     },
@@ -396,6 +401,82 @@ describe('handing work to a subagent', () => {
       off();
       await store.table('policies').remove(policy);
     }
+  });
+
+  /** Ask the person before every hub/run_status call, for the length of `body`; the asks left are denied after. */
+  async function askingForRunStatus(body: () => Promise<void>): Promise<void> {
+    const { store, execution } = running.services;
+    const policy = PolicyId.parse(mintId('policy'));
+    await store.table('policies').insert({
+      id: policy, description: 'ask before run_status', subject: { everyone: true }, target: { fn: QualifiedName.parse('hub/run_status') },
+      decision: { effect: 'ask', approver: { by: 'turn-user' } }, priority: 5, createdBy: ADA, createdAt: 1,
+    });
+    try {
+      await body();
+    } finally {
+      for (const left of (await store.table('approvals').find({ where: { status: 'pending' }, limit: 50 })).items) {
+        await execution.policies.answer(left.id, { by: ADA, approve: false, remember: 'once' }).catch(() => undefined);
+      }
+      await store.table('policies').remove(policy);
+    }
+  }
+
+  it('is told before its time runs out, stops waiting on its calls, and answers with what it has', async () => {
+    await askingForRunStatus(async () => {
+      const first = provider.requests.length;
+      provider.script(
+        calls([['hub__subagent', { command: 'Check run run_w.', fns: ['hub__run_status'], limits: { timeout: 2_500 } }]]),
+        calls([['hub__fns_load', { fns: ['hub/run_status'] }]]),
+        calls([['hub__run_status', { run: 'run_w' }]]),
+        says('So far: run_w could not be checked; it needs approval.'),
+        says('The helper could not check run_w yet.'),
+      );
+      const { turn } = await chat('Check run_w with a helper.');
+      const [call] = await subagentRuns(turn);
+      const result = SubagentResult.parse(call?.outcome?.status === 'done' ? call.outcome.result : undefined);
+      expect(result).toMatchObject({ status: 'done', answer: 'So far: run_w could not be checked; it needs approval.' });
+      // its last step read that its time was nearly up, and that its call still waits for the person
+      const last = JSON.stringify(provider.requests.at(first + 3)?.messages);
+      expect(last).toContain('<limit_warning>');
+      expect(last).toContain('Stop calling fns now');
+      expect(last).toContain('still waiting for the person');
+      // its first message told it how it works and what its limits are
+      expect(JSON.stringify(provider.requests.at(first + 1)?.messages)).toContain('<subagent_brief>');
+    });
+  });
+
+  it('reports back when its calls are stuck waiting for approval, instead of waiting out its limit', async () => {
+    await askingForRunStatus(async () => {
+      const { store } = running.services;
+      const first = provider.requests.length;
+      provider.script(
+        calls([['hub__subagent', { command: 'Check run run_v.', fns: ['hub__run_status'], limits: { timeout: 600_000 } }]]),
+        calls([['hub__fns_load', { fns: ['hub/run_status'] }]]),
+        calls([['hub__run_status', { run: 'run_v' }]]),
+        says('Blocked: checking run_v needs the person\'s approval of hub/run_status.'),
+        says('The helper needs your approval to check run_v.'),
+      );
+      const started = Date.now();
+      const { turn } = await chat('Check run_v with a helper.');
+      // it came back within seconds, not its ten minutes
+      expect(Date.now() - started).toBeLessThan(30_000);
+      const [call] = await subagentRuns(turn);
+      const result = SubagentResult.parse(call?.outcome?.status === 'done' ? call.outcome.result : undefined);
+      expect(result.answer).toMatch(/^Blocked/);
+      expect(JSON.stringify(provider.requests.at(first + 3)?.messages)).toContain('still waiting for the person');
+      expect(JSON.stringify(provider.requests.at(first + 3)?.messages)).not.toContain('<limit_warning>');
+      // the card stays for the person
+      expect((await store.table('approvals').find({ where: { status: 'pending', fn: QualifiedName.parse('hub/run_status') }, limit: 5 })).items.length).toBeGreaterThan(0);
+    });
+  });
+
+  it('never gives back an empty answer: one that stopped before writing gives what its calls found', () => {
+    const run = (fn: string, result: unknown): Run => ({ fn, args: { path: 'a.txt' }, status: 'done', outcome: { status: 'done', result } } as unknown as Run);
+    const answer = partialAnswer([run('fs/grep', 'a.txt:3: PAYMENT_KEY'), run('fs/read', 'x'.repeat(5_000))], [{ fn: 'fs/grep', count: 1, failed: 0 }, { fn: 'fs/read', count: 2, failed: 1 }]);
+    expect(answer).toContain('It stopped before it wrote an answer. It had called fs/grep, fs/read ×2 (1 failed).');
+    expect(answer).toContain('a.txt:3: PAYMENT_KEY');
+    expect(answer).toContain('… (cut)');
+    expect(partialAnswer([], [])).toMatch(/found nothing yet/);
   });
 
   it('is a hub fn like any other: in the catalog with its signature, and a policy can refuse it', async () => {

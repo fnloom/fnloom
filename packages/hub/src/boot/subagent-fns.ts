@@ -317,7 +317,9 @@ async function resultOf(
   }
   const { status, reason } = endOf(at.outcome);
   const notes = (at.scope.limits.lowered ?? []).map(loweredNote);
-  const answer = status === 'done' && at.outcome.status === 'done' ? answerOf(at.outcome.result) : await writtenSoFar(store, agent);
+  const written = status === 'done' && at.outcome.status === 'done' ? answerOf(at.outcome.result) : await writtenSoFar(store, agent);
+  // never an empty answer: a subagent that stopped before writing one gives back what its calls found
+  const answer = written.trim() === '' && status !== 'done' ? partialAnswer(children, [...byFn.values()]) : written;
   return SubagentResult.parse({
     answer, status, ...(reason === undefined ? {} : { reason }), ...(notes.length === 0 ? {} : { notes }), calls: [...byFn.values()], steps: made.steps, modelCalls: made.calls, tokens: agent.tokens ?? 0,
     cost: agent.totalCost, time: Math.max(0, (agent.endedAt ?? agent.createdAt) - agent.createdAt), run: agent.id, session: at.chat, limits: at.scope.limits,
@@ -339,6 +341,31 @@ function endOf(outcome: RunSettled): { status: SubagentStatus; reason?: string }
     case 'failed': return { status: 'stopped', reason: outcome.error.message };
     case 'cancelled': return { status: 'cancelled', reason: outcome.error?.message ?? 'it was cancelled before it finished' };
   }
+}
+
+/** How much of each of its last results a stopped subagent's answer holds when it wrote none. */
+const PARTIAL_RESULT_CHARS = 1_500;
+
+/** How many of its last results a stopped subagent's answer holds when it wrote none. */
+const PARTIAL_RESULTS = 4;
+
+/**
+ * The answer of a subagent that stopped before it wrote one: what it called, and the last results it read (each
+ * clipped), so its caller gets what it found rather than nothing.
+ */
+export function partialAnswer(children: readonly Run[], calls: readonly SubagentCall[]): string {
+  if (calls.length === 0) return 'It stopped before it called any fn or wrote an answer, so it found nothing yet.';
+  const summary = calls.map((one) => `${one.fn}${one.count > 1 ? ` ×${String(one.count)}` : ''}${one.failed > 0 ? ` (${String(one.failed)} failed)` : ''}`).join(', ');
+  const results = children.filter((child) => child.outcome?.status === 'done').slice(-PARTIAL_RESULTS).map((child) => {
+    const outcome = child.outcome?.status === 'done' ? child.outcome.result : null;
+    const text = typeof outcome === 'string' ? outcome : JSON.stringify(outcome);
+    const args = JSON.stringify(child.args);
+    return `- ${child.fn} ${args.length > 200 ? `${args.slice(0, 200)}…` : args}:\n${text.length > PARTIAL_RESULT_CHARS ? `${text.slice(0, PARTIAL_RESULT_CHARS)}… (cut)` : text}`;
+  });
+  return [
+    `It stopped before it wrote an answer. It had called ${summary}.`,
+    ...(results.length === 0 ? [] : ['The last results it read:', ...results]),
+  ].join('\n');
 }
 
 /** What a subagent that stopped had written in its chat so far (its closing "couldn't finish" line left out). */
