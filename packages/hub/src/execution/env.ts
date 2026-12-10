@@ -35,7 +35,7 @@ export const executionEnv = env({
   FNLOOM_COMPACT_SHARE: z.number().min(0.01).max(0.5).default(0.1).describe("A compaction summary's size as a share of the model's window, held between FNLOOM_COMPACT_MIN_TOKENS and FNLOOM_COMPACT_MAX_TOKENS, unless a setting gives a number of tokens."),
   FNLOOM_COMPACT_MIN_TOKENS: z.number().int().min(256).default(2_000).describe('The least tokens a compaction summary sized as a share of the window is asked to be.'),
   FNLOOM_COMPACT_MAX_TOKENS: z.number().int().min(256).default(16_000).describe('The most tokens a compaction summary sized as a share of the window is asked to be.'),
-  FNLOOM_COMPACT_OLD_MINUTES: z.number().int().min(0).default(60).describe("A chat whose last model call is older than this many minutes has a cold prompt cache, so its compaction is written by the Compaction role's model when one is set (else the chat's own). 0: the role's model always writes them."),
+  FNLOOM_COMPACT_OLD_MINUTES: z.number().int().min(0).default(5).describe("How long a chat's prompt cache counts as warm after its last model call, in minutes (providers keep a prompt cache about 5 minutes). While it is warm, a compaction may send the chat's own request to its own model, fns declared but not callable, so the cache reads most of it; each compaction goes the cheapest way by estimate (that, the chat's own model with no fns, or the Compaction role's model). 0: never counted warm."),
 });
 
 /** The parsed execution settings. */

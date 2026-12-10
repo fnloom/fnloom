@@ -97,6 +97,8 @@ export class ScriptedProvider implements Provider<Record<string, never>> {
   readonly config: Record<string, never> = {};
   readonly requests: Request[] = [];
   readonly replies: ScriptedReply[] = [];
+  /** The models it lists (`TEST_MODEL` unless a rig gives others). */
+  models: ModelInfo[] = [TEST_MODEL];
 
   /** Queue replies. */
   script(...replies: ScriptedReply[]): this {
@@ -109,7 +111,7 @@ export class ScriptedProvider implements Provider<Record<string, never>> {
   }
 
   listModels(): Promise<ModelInfo[]> {
-    return Promise.resolve([TEST_MODEL]);
+    return Promise.resolve(this.models);
   }
 
   createStreamer() {
@@ -382,6 +384,8 @@ export async function executionRig(options: {
   compaction?: boolean;
   /** The model roles (default: none set). */
   roles?: ExecutionDeps['roles'];
+  /** The models the scripted provider serves (default: `TEST_MODEL`). */
+  models?: ModelInfo[];
 } = {}) {
   const rigAccess = options.access;
   const store = await testStore();
@@ -395,6 +399,7 @@ export async function executionRig(options: {
   const hub = linkServer();
   const systems = new Map<string, TestSystem>();
   const provider = new ScriptedProvider();
+  if (options.models !== undefined) provider.models = options.models;
   const chat: ChatRecord = { begun: [], streamed: [], finished: [], settled: [], tracked: [], suggested: [], followUps: [] };
   const presence = { active: options.active ?? false };
   const configs = new Map<string, ConfigValue>();
@@ -448,7 +453,7 @@ export async function executionRig(options: {
     calls, metrics, planner: contextor.planner,
     ...(options.compaction === true ? { tokens: contextor.tokens } : {}),
     ...(options.media === undefined ? {} : { media: options.media }),
-    llm: options.llm ?? { providers: { [SCRIPTED_AS]: provider }, models: [TEST_MODEL] },
+    llm: options.llm ?? { providers: { [SCRIPTED_AS]: provider }, models: options.models ?? [TEST_MODEL] },
   });
   let module = build();
 

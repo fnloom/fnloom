@@ -3,8 +3,8 @@ import { IDS, CHAT_READ_FN, CHAT_SEARCH_FN, COMPACTION_OPTION, COMPACTION_SETTIN
 import type { Chunk } from '@aeye/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AGENT_KIND, type AgentKind, type RunInput } from './index.ts';
-import { cleanSummary, compactionPrompt, resolveCompaction, summaryTarget, withoutFns, type CompactionDefaults } from './compaction.ts';
-import { ALICE, AGENT, calls, executionRig, says, SESSION, type ExecutionRig } from './testing.ts';
+import { byCost, cleanSummary, compactionCost, compactionPrompt, estimateText, resolveCompaction, summaryTarget, withoutFns, type CompactionDefaults } from './compaction.ts';
+import { ALICE, AGENT, calls, executionRig, says, SESSION, TEST_MODEL, type ExecutionRig } from './testing.ts';
 
 /** A matcher for part of a value, typed so it can sit in an expected object. */
 const containing = (text: string): unknown => expect.stringContaining(text);
@@ -21,8 +21,10 @@ const DEFAULTS: CompactionDefaults = { FNLOOM_COMPACT_AT: 80, FNLOOM_COMPACT_SHA
 describe('compaction settings', () => {
   it('take each field from the chat, then the person, then the admin, then the hub', () => {
     const resolved = resolveCompaction({ chat: { threshold: 60 }, person: { threshold: 70, size: { tokens: 3_000 } }, admin: { size: { share: 0.2 }, oldChatMinutes: 5 } }, DEFAULTS);
-    expect(resolved).toMatchObject({ threshold: 60, size: { tokens: 3_000 }, oldChatMinutes: 5, from: { threshold: 'chat', size: 'person', oldChatMinutes: 'admin' } });
+    expect(resolved).toMatchObject({ threshold: 60, size: { tokens: 3_000 }, oldChatMinutes: 5, alwaysCompactionModel: false, from: { threshold: 'chat', size: 'person', oldChatMinutes: 'admin', alwaysCompactionModel: 'default' } });
     expect(resolveCompaction({}, DEFAULTS)).toMatchObject({ threshold: 80, size: { share: 0.1 }, oldChatMinutes: 60, minTokens: 2_000, maxTokens: 16_000, from: { threshold: 'default', size: 'default', oldChatMinutes: 'default' } });
+    expect(resolveCompaction({ chat: { alwaysCompactionModel: false }, admin: { alwaysCompactionModel: true } }, DEFAULTS)).toMatchObject({ alwaysCompactionModel: false, from: { alwaysCompactionModel: 'chat' } });
+    expect(resolveCompaction({ admin: { alwaysCompactionModel: true } }, DEFAULTS)).toMatchObject({ alwaysCompactionModel: true, from: { alwaysCompactionModel: 'admin' } });
   });
 
   it('size a summary at a share of the window held to the least and most, or as given, and cap the reply at a quarter more', () => {
@@ -271,13 +273,25 @@ describe('a compaction request with no fns', () => {
 });
 
 describe('the model a compaction uses', () => {
-  it('is the Compaction role\'s once the chat\'s last call is older than the old-chat setting, else the chat\'s own', async () => {
+  it('is the Compaction role\'s when it costs the same as the chat\'s own and the chat\'s cache is cold', async () => {
     const r = await started({ roles: { resolve: (role) => Promise.resolve(role === 'compact' ? { model: 'test-model', provider: 'openrouter' } : undefined) } });
     r.provider.script(answer('A.', 90_000), says('S.'), says('B.'));
     await exchange(r, 'One');
     r.time.now += 2 * 60 * 60_000;
     await exchange(r, 'Two');
-    expect((await compactions(r))[0]).toMatchObject({ why: 'old-chat', whyText: containing('2 hours ago') });
+    expect((await compactions(r))[0]).toMatchObject({ option: 'role', why: 'cheapest', whyText: containing('cheapest (est. $') });
+  });
+
+  it('says why in the old terms when no model can be priced', async () => {
+    const unpriced = { ...TEST_MODEL, pricing: {} };
+    const r = await started({ models: [unpriced], roles: { resolve: (role) => Promise.resolve(role === 'compact' ? { model: 'test-model', provider: 'openrouter' } : undefined) } });
+    r.provider.script(answer('A.', 90_000), says('S.'), says('B.'));
+    await exchange(r, 'One');
+    r.time.now += 2 * 60 * 60_000;
+    await exchange(r, 'Two');
+    const [made] = await compactions(r);
+    expect(made).toMatchObject({ option: 'role', why: 'old-chat', whyText: containing('2 hours ago') });
+    expect(made?.estimates?.every((one) => one.cost === undefined)).toBe(true);
   });
 
   it('honours an admin\'s and a person\'s settings, the chat\'s own over both', async () => {
@@ -326,5 +340,109 @@ describe('compacting by hand and undoing', () => {
     const [made] = await compactions(r);
     // the summary stands for about 90,000 tokens of messages: with room for the answer the full chat no longer fits
     await expect(r.module.compaction.undo(present(made).id, ALICE)).rejects.toThrow(/more than test-model can take/);
+  });
+});
+
+/** The chat's model, with a cached-input price a tenth of its input price. */
+const CACHING = { ...TEST_MODEL, pricing: { text: { input: 1, output: 2, cached: 0.1 } } };
+/** A Compaction role's model far dearer than the chat's, and one far cheaper. */
+const DEAR = { ...TEST_MODEL, id: 'dear-model', name: 'Dear model', pricing: { text: { input: 10, output: 20 } } };
+const CHEAP = { ...TEST_MODEL, id: 'cheap-model', name: 'Cheap model', pricing: { text: { input: 0.05, output: 0.1 } } };
+const roleIs = (model: string) => ({ resolve: (role: string) => Promise.resolve(role === 'compact' ? { model, provider: 'openrouter' as const } : undefined) });
+
+describe('the cheapest way to compact', () => {
+  it('estimates each way: uncached input, cached input at its price, the summary at the output price', () => {
+    // 10,000 tokens of which 9,000 cached, 500 out: (1,000 × $1 + 9,000 × $0.10 + 500 × $2) / 1M
+    expect(compactionCost({ input: 10_000, cached: 9_000, output: 500 }, { input: 1, output: 2, cached: 0.1 })).toBeCloseTo(0.0029);
+    // no cached-input price: the cache reads cost the input price
+    expect(compactionCost({ input: 10_000, cached: 9_000, output: 500 }, { input: 1, output: 2 })).toBeCloseTo(0.011);
+    expect(compactionCost({ input: 10_000, cached: 0, output: 500 }, undefined)).toBeUndefined();
+    expect(byCost([{ id: 'a', cost: 0.3 }, { id: 'b' }, { id: 'c', cost: 0.1 }, { id: 'd', cost: 0.1 }]).map((one) => one.id)).toEqual(['c', 'd', 'a', 'b']);
+    expect([estimateText(0.0123), estimateText(0.00041)]).toEqual(['$0.012', '$0.00041']);
+  });
+
+  it('sends the chat\'s own request, fns declared but not callable, to its own model while its cache is warm', async () => {
+    const r = await started({ models: [CACHING, DEAR], roles: roleIs('dear-model') });
+    r.provider.script(answer('A.', 90_000), says('S.'), says('B.'));
+    await exchange(r, 'One');
+    await exchange(r, 'Two');
+    const [first, summary] = r.provider.requests;
+    // the same request the chat sent (system prompt, fns, messages) with the ask after it, so the provider's cache reads the prefix
+    expect(summary?.tools?.map((tool) => tool.name)).toEqual(first?.tools?.map((tool) => tool.name));
+    expect(summary?.toolChoice).toBe('none');
+    expect(summary?.messages.slice(0, first?.messages.length)).toEqual(first?.messages);
+    expect(summary?.messages.at(-1)).toMatchObject({ role: 'user', content: compactionPrompt(256) });
+    const [made] = await compactions(r);
+    expect(made).toMatchObject({ status: 'done', model: 'test-model', option: 'cached', why: 'cheapest', whyText: containing('Compacted with test-model (its own request, prompt cache warm): cheapest (est. $') });
+    // every way's estimate is kept: the cached one reads the whole prefix from the cache
+    expect(made?.estimates?.map((one) => one.option)).toEqual(['cached', 'plain', 'role']);
+    const [cached, plain, role] = made?.estimates ?? [];
+    expect(cached?.cached).toBe(cached?.input);
+    expect(plain?.cached).toBe(0);
+    expect(cached?.output).toBe(256);
+    expect(present(cached?.cost)).toBeLessThan(present(plain?.cost));
+    expect(present(plain?.cost)).toBeLessThan(present(role?.cost));
+    expect(made?.whyText).toContain(`vs ${estimateText(present(plain?.cost))} with no fns, ${estimateText(present(role?.cost))} with dear-model`);
+  });
+
+  it('takes the cheaper of the chat\'s own model with no fns and the role\'s once the cache is cold', async () => {
+    const r = await started({ models: [CACHING, DEAR], roles: roleIs('dear-model') });
+    r.provider.script(answer('A.', 90_000), says('S.'), says('B.'));
+    await exchange(r, 'One');
+    // past the prompt cache's lifetime (5 minutes by default)
+    r.time.now += 6 * 60_000;
+    await exchange(r, 'Two');
+    const summary = r.provider.requests[1];
+    expect(summary?.tools).toBeUndefined();
+    expect(summary?.toolChoice).toBeUndefined();
+    const [made] = await compactions(r);
+    expect(made).toMatchObject({ model: 'test-model', option: 'plain', why: 'cheapest' });
+    expect(made?.estimates?.map((one) => one.option)).toEqual(['plain', 'role']);
+  });
+
+  it('is cold when the chat\'s last call went to another model', async () => {
+    const r = await started({ models: [CACHING, DEAR], roles: roleIs('dear-model') });
+    r.provider.script(answer('A.', 90_000), says('S.'), says('B.'));
+    await exchange(r, 'One');
+    await r.store.table('sessions').update(SESSION, { model: { model: 'dear-model' } });
+    await exchange(r, 'Two');
+    expect((await compactions(r))[0]?.estimates?.some((one) => one.option === 'cached')).toBe(false);
+  });
+
+  it('takes the Compaction role\'s model when it is cheaper, even with the chat\'s cache warm', async () => {
+    const r = await started({ models: [CACHING, CHEAP], roles: roleIs('cheap-model') });
+    r.provider.script(answer('A.', 90_000), says('S.'), says('B.'));
+    await exchange(r, 'One');
+    await exchange(r, 'Two');
+    const [made] = await compactions(r);
+    expect(made).toMatchObject({ model: 'cheap-model', option: 'role', why: 'cheapest', whyText: containing('Compacted with cheap-model') });
+    expect(r.provider.requests[1]?.tools).toBeUndefined();
+  });
+
+  it('always takes the Compaction role\'s model when the setting says so', async () => {
+    const r = await started({ models: [CACHING, DEAR], roles: roleIs('dear-model') });
+    await r.store.table('sessions').update(SESSION, { compactionSettings: { size: { tokens: 256 }, alwaysCompactionModel: true } });
+    r.provider.script(answer('A.', 90_000), says('S.'), says('B.'));
+    await exchange(r, 'One');
+    await exchange(r, 'Two');
+    const [made] = await compactions(r);
+    expect(made).toMatchObject({ model: 'dear-model', option: 'role', why: 'always', whyText: containing('"Always use the compaction model" is on (est. $') });
+    expect(made?.estimates?.map((one) => one.option)).toEqual(['role']);
+  });
+
+  it('falls back to the next cheapest way when the provider refuses the request with fns declared', async () => {
+    const r = await started({ models: [CACHING, DEAR], roles: roleIs('dear-model') });
+    const refusing = (): Promise<Chunk[] | Error> => Promise.resolve(r.provider.requests.at(-1)?.toolChoice === 'none'
+      ? new Error('tool_choice none is not supported with tools')
+      : says('## Goals\nA'));
+    r.provider.script(answer('A.', 90_000), refusing, refusing, says('B.'));
+    await exchange(r, 'One');
+    await exchange(r, 'Two');
+    const [made] = await compactions(r);
+    expect(made).toMatchObject({ status: 'done', model: 'test-model', option: 'plain', summary: '## Goals\nA', whyText: containing('test-model refused its own request with fns declared') });
+    expect(r.provider.requests[1]?.toolChoice).toBe('none');
+    expect(r.provider.requests[2]?.tools).toBeUndefined();
+    // the estimates still list the way it tried first
+    expect(made?.estimates?.map((one) => one.option)).toEqual(['cached', 'plain', 'role']);
   });
 });
