@@ -98,8 +98,10 @@ describe('resumable downloads', () => {
     } finally {
       clearInterval(sample);
     }
-    // far less than the 192 MB it downloaded
-    expect(peak).toBeLessThan(64 * 1024 * 1024);
+    // far less than the 192 MB it downloaded. The sample also counts chunks already passed on but not yet collected:
+    // V8 lets about 64 MB of those pile up before it collects (40–70 MB here, the same with 576 MB streamed), so the
+    // limit is half the artifact: holding it whole would be over 192 MB
+    expect(peak).toBeLessThan(96 * 1024 * 1024);
     rmSync(dest, { force: true });
   }, 300_000);
 
