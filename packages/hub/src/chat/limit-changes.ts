@@ -9,7 +9,7 @@
  * changes (a budget, a system's setting) is refused here: the person asks for more (`request`), and the admins are told.
  */
 import {
-  isSettled, Json, LIMIT_TIME_MAX, limitInfo, limitValueText, limitWords, mintId, SUBAGENT_FN, SUBAGENT_KEY, SubagentArgs, type ActorId, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type NotificationLink, type Run,
+  LIMIT_TIME_MAX, limitInfo, limitValueText, limitWords, SUBAGENT_FN, SUBAGENT_KEY, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type NotificationLink, type Run,
   type Session, type SubagentResolvedLimits, type Turn, type UserView,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
@@ -20,14 +20,17 @@ import { activeAdmins } from '../api/events.ts';
 import { readLimitSettings } from '../execution/limit-settings.ts';
 import type { RunService } from '../execution/index.ts';
 import { allRows } from '../store/rows.ts';
+import { SubagentNotResumable, type StoreSubagentService } from './subagents.ts';
 
 /** What changing a limit reads and calls. */
 export interface LimitChangeDeps {
   readonly store: ChatDeps['store'];
   readonly clock: ChatDeps['clock'];
   readonly log: ChatDeps['log'];
-  readonly runs: Pick<RunService, 'get' | 'rearmTurn' | 'start'>;
+  readonly runs: Pick<RunService, 'get' | 'rearmTurn'>;
   readonly turns: Pick<TurnService, 'continueTurn'>;
+  /** Carrying a stopped subagent on (one carry-on per subagent at a time, `StoreSubagentService.carryOn`). */
+  readonly subagents: Pick<StoreSubagentService, 'carryOn'>;
   readonly notifications: Pick<NotificationService, 'notify'>;
 }
 
@@ -54,8 +57,6 @@ function isSubagentKind(kind: string): kind is SubagentKind {
 /** Changing limits, and asking the admins for more. */
 export class LimitChanges {
   readonly #deps: LimitChangeDeps;
-  /** Carry-ons on their way, by subagent chat. */
-  readonly #resuming = new Map<Session['id'], Promise<'started' | 'going'>>();
 
   constructor(deps: LimitChangeDeps) {
     this.#deps = deps;
@@ -117,45 +118,12 @@ export class LimitChanges {
     log.info('chat.limit.changed', { kind, run: agent.id, session: session.id, value, by: user.id, running });
     let carriedOn: ChangeLimitResult['carriedOn'];
     if (body.carryOn === true && !running) {
-      await this.#resume(agent, session, limits, user.id);
+      await this.#deps.subagents.carryOn({ session, by: user.id, limits }).catch((error: unknown) => {
+        throw error instanceof SubagentNotResumable ? new ChatError('not-found', error.message) : error;
+      });
       carriedOn = 'resumed';
     }
     return result(kind, value, asked, user.role === 'admin' ? undefined : ceiling, carriedOn, 'once');
-  }
-
-  /**
-   * Carry on a stopped subagent for a person: a `hub/subagent` call with `resume`, made in the background under the
-   * calling chat's agent (the one whose call started it), so when it answers, its answer goes back to that chat.
-   */
-  async #resume(agent: Run, session: Session, limits: SubagentResolvedLimits, by: ActorId): Promise<'started' | 'going'> {
-    // one carry-on per subagent at a time: a second ask while the first is on its way finds it
-    const pending = this.#resuming.get(session.id);
-    if (pending !== undefined) { await pending; return 'going'; }
-    const started = this.#startResume(agent, session, limits, by);
-    this.#resuming.set(session.id, started);
-    try {
-      return await started;
-    } finally {
-      this.#resuming.delete(session.id);
-    }
-  }
-
-  async #startResume(agent: Run, session: Session, limits: SubagentResolvedLimits, by: ActorId): Promise<'started' | 'going'> {
-    const callId = session.subagentOf ?? agent.parent;
-    const first = callId === undefined ? undefined : await this.#deps.runs.get(callId);
-    if (first === undefined) throw new ChatError('not-found', 'The subagent\'s call is gone.');
-    // already carrying on (a carry-on started here or on another hub, not yet running): that one stands
-    if (first.args !== null && typeof first.args === 'object' && !Array.isArray(first.args) && first.args['resume'] === session.id && !isSettled(first.status)) return 'going';
-    const args = SubagentArgs.parse({
-      command: 'Carry on with the job from where you stopped. You have more room now.', resume: session.id,
-      limits: { maxSpend: limits.maxSpend, timeout: limits.timeout, ...(limits.maxSteps === undefined ? {} : { maxSteps: limits.maxSteps }), ...(limits.maxTokens === undefined ? {} : { maxTokens: limits.maxTokens }), ...(limits.maxCalls === undefined ? {} : { maxCalls: limits.maxCalls }), ...(limits.depth === 0 ? {} : { depth: limits.depth }) },
-    });
-    await this.#deps.runs.start({
-      fn: SUBAGENT_FN, args: Json.parse(args), turn: first.turn, ...(first.session === undefined ? {} : { session: first.session }), ...(first.parent === undefined ? {} : { parent: first.parent }),
-      key: `${SUBAGENT_KEY}.resume.${mintId('run')}`, actor: first.actor, caller: first.caller, priority: first.priority, background: true, handlers: [],
-    });
-    this.#deps.log.info('chat.subagent.resume-asked', { session: session.id, by });
-    return 'started';
   }
 
   /** Ask the admins for more room on a limit; how many were asked. */

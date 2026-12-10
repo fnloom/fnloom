@@ -66,9 +66,12 @@ export function createChat(given: ChatDeps): ChatModule {
   const compare = new StoreCompareService(deps, { sessions, people, streams });
   const roles = deps.roles;
   const suggester = roles === undefined ? undefined : new ChatSuggester({ ...deps, roles });
-  const turns = new StoreTurnService(deps, { sessions, people, mentions, enricher: enrich, reply, notifications, presence, streams, compare, ...(suggester === undefined ? {} : { suggester }) });
+  const turns: StoreTurnService = new StoreTurnService(deps, { sessions, people, mentions, enricher: enrich, reply, notifications, presence, streams, compare,
+    // made below with the turns it starts: read when a person writes to a stopped subagent
+    subagents: (): StoreSubagentService => subagents, ...(suggester === undefined ? {} : { suggester }),
+  });
   const undo = new RunUndoService(deps, sessions, state, compare);
-  const subagents = new StoreSubagentService(deps, people, turns);
+  const subagents: StoreSubagentService = new StoreSubagentService(deps, people, turns);
   return {
     sessions, turns, reply, enrich, suggestions, state, deliveries, undo, mentions, mentionRequests, notifications, presence, compare, subagents, approvers: new StoreApprovers(deps),
     start: () => {

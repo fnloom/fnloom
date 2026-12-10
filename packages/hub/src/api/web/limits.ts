@@ -16,7 +16,7 @@ import type { systemsPlugin } from './systems.ts';
 /** The limits plugin. Requires the systems plugin, which binds `adminOnly`. */
 export function limitsPlugin(hub: HubServices, systems: ReturnType<typeof systemsPlugin>) {
   const changes = new LimitChanges({
-    store: hub.store, clock: hub.clock, log: hub.log, runs: hub.execution.runs, turns: hub.chat.turns, notifications: hub.chat.notifications,
+    store: hub.store, clock: hub.clock, log: hub.log, runs: hub.execution.runs, turns: hub.chat.turns, notifications: hub.chat.notifications, subagents: hub.chat.subagents,
   });
   return plugin({ name: 'web.limits', spec: limitsSlice, requires: [systems] })
     .handlers((): FullHandlers<typeof limitsSlice> => ({

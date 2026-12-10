@@ -15,7 +15,8 @@
  * and a long transcript would cost each of its steps.
  */
 import {
-  isSettled, mintId, SUBAGENT_FN, type ActorId, SUBAGENT_KEY, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SubagentScope, type Turn, type TurnId,
+  isSettled, Json, mintId, SUBAGENT_FN, SubagentArgs, type ActorId, type ChatMessage, SUBAGENT_KEY, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId,
+  type SubagentResolvedLimits, type SubagentScope, type Turn, type TurnId,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
 import type { People } from './people.ts';
@@ -82,11 +83,27 @@ export class SubagentNotResumable extends Error {
   override readonly name = 'SubagentNotResumable';
 }
 
+/** How long a person's message to a stopped subagent waits for the turn it starts before the send gives up waiting. */
+const TOLD_WAIT = 30_000;
+
+/** The words a carry-on with no message of its own (Continue, a raised limit) hands the subagent. */
+export const CARRY_ON_COMMAND = 'Carry on with the job from where you stopped. You have more room now.';
+
+/** A person's message that carries on a stopped subagent: who wrote it, and the send waiting for the turn it starts. */
+interface Told {
+  readonly author: ActorId;
+  readonly started: (made: { readonly turn: Turn; readonly message: ChatMessage }) => void;
+}
+
 /** Subagents' chats and turns on the store. */
 export class StoreSubagentService {
   readonly #deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'log' | 'runs' | 'settings'>;
   readonly #people: People;
   readonly #turns: StoreTurnService;
+  /** Carry-ons on their way, by subagent chat. */
+  readonly #resuming = new Map<SessionId, Promise<{ readonly state: 'started' | 'going'; readonly settled?: Promise<RunSettled> }>>();
+  /** People's messages carrying a subagent on, by the key of the `hub/subagent` call made for them. */
+  readonly #told = new Map<string, Told>();
 
   constructor(deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'log' | 'runs' | 'settings'>, people: People, turns: StoreTurnService) {
     this.#deps = deps;
@@ -168,9 +185,17 @@ export class StoreSubagentService {
     });
     const fn = session.agent;
     const agent = await this.#people.agent(fn);
+    // a person's message that carried it on is theirs in its chat, not the calling agent's
+    const key = (await store.table('runs').get(input.run.id))?.key;
+    const told = key === undefined ? undefined : this.#told.get(key);
+    if (key !== undefined) this.#told.delete(key);
     const turn = await this.#turns.subagentTurn({
-      session: updated, author: input.run.caller, text: input.command, user: input.turn.user, actor: input.turn.actor, client: input.turn.client, limits: input.limits, parentTurn: input.turn.id,
+      session: updated, author: told?.author ?? input.run.caller, text: input.command, user: input.turn.user, actor: input.turn.actor, client: input.turn.client, limits: input.limits, parentTurn: input.turn.id,
     });
+    if (told !== undefined) {
+      const message = turn.message === undefined ? undefined : await store.table('messages').get(turn.message);
+      if (message !== undefined) told.started({ turn, message });
+    }
     let started: Awaited<ReturnType<ChatDeps['runs']['start']>>;
     try {
       started = await this.#deps.runs.start({
@@ -184,6 +209,84 @@ export class StoreSubagentService {
     await store.table('turns').update(turn.id, { root: started.run });
     log.info('chat.subagent.resumed', { run: input.run.id, session: session.id, turn: turn.id, agent: started.run });
     return { session: session.id, turn: { ...turn, root: started.run }, run: started.run, settled: started.settled };
+  }
+
+  /**
+   * Carry on a stopped subagent for a person (Continue, or a limit raised with "carry on"), with its last limits (or
+   * `limits`): a `hub/subagent` call with `resume`, made in the background under the calling chat's agent (the one
+   * whose call started it), so when it answers, its answer goes back to that chat. One carry-on per subagent at a time:
+   * a second ask while the first is on its way finds it ('going').
+   */
+  async carryOn(input: { readonly session: Session; readonly by: ActorId; readonly limits?: SubagentResolvedLimits }): Promise<'started' | 'going'> {
+    return (await this.#carryOn({ ...input, command: CARRY_ON_COMMAND })).state;
+  }
+
+  /**
+   * A person's message written in a stopped subagent's chat: it carries the subagent on, as Continue does (its last
+   * limits, its answer back to the chat that started it), with the message as what to do next, written as theirs.
+   * Resolves with the turn it starts and the message, once the subagent is working. Refused (`SubagentNotResumable`)
+   * when it is already carrying on, or when the carry-on stopped before it started (with why).
+   */
+  async tell(session: Session, text: string, author: ActorId): Promise<{ readonly turn: Turn; readonly message: ChatMessage }> {
+    if (session.subagent === undefined) throw new SubagentNotResumable(`${session.id} is not a subagent's chat`);
+    let started: Told['started'] = () => undefined;
+    const made = new Promise<{ readonly turn: Turn; readonly message: ChatMessage }>((resolve) => { started = resolve; });
+    const key = `${SUBAGENT_KEY}.resume.${mintId('run', this.#deps.random)}`;
+    this.#told.set(key, { author, started });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const carried = await this.#carryOn({ session, by: author, command: text, key });
+      if (carried.state === 'going' || carried.settled === undefined) throw new SubagentNotResumable('This subagent is already carrying on: send your message again once it is working.');
+      // a call that went to the background has not ended: only the turn it starts (or the wait) answers then
+      const failed = carried.settled.then((outcome): Promise<never> => {
+        if (outcome.status === 'background') return new Promise<never>(() => undefined);
+        throw new SubagentNotResumable(`This subagent couldn't carry on: ${outcome.status === 'failed' ? outcome.error.message : outcome.status}`);
+      });
+      const late = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => { reject(new SubagentNotResumable('This subagent is carrying on with your message, but it hasn\'t started yet. It answers here when it does.')); }, TOLD_WAIT);
+      });
+      return await Promise.race([made, failed, late]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      this.#told.delete(key);
+    }
+  }
+
+  async #carryOn(input: { readonly session: Session; readonly by: ActorId; readonly limits?: SubagentResolvedLimits; readonly command: string; readonly key?: string }): Promise<{ readonly state: 'started' | 'going'; readonly settled?: Promise<RunSettled> }> {
+    // a second ask while the first is on its way finds it
+    const pending = this.#resuming.get(input.session.id);
+    if (pending !== undefined) { await pending; return { state: 'going' }; }
+    const started = this.#startCarryOn(input);
+    this.#resuming.set(input.session.id, started);
+    try {
+      return await started;
+    } finally {
+      this.#resuming.delete(input.session.id);
+    }
+  }
+
+  async #startCarryOn(input: { readonly session: Session; readonly by: ActorId; readonly limits?: SubagentResolvedLimits; readonly command: string; readonly key?: string }): Promise<{ readonly state: 'started' | 'going'; readonly settled?: Promise<RunSettled> }> {
+    const { session } = input;
+    const limits = input.limits ?? session.subagent?.limits;
+    const agent = (await this.#deps.store.table('runs').find({ where: { session: session.id, key: SUBAGENT_KEY }, order: [['createdAt', 'desc']], limit: 1 })).items[0];
+    const callId = session.subagentOf ?? agent?.parent;
+    const first = callId === undefined ? undefined : await this.#deps.runs.get(callId);
+    if (first === undefined) throw new SubagentNotResumable('The subagent\'s call is gone.');
+    // already carrying on (a carry-on started here or on another hub, not yet running): that one stands
+    const resumes = (run: Run): boolean => run.args !== null && typeof run.args === 'object' && !Array.isArray(run.args) && run.args['resume'] === session.id && !isSettled(run.status);
+    if (resumes(first) || (await allRows(this.#deps.store.table('runs'), { where: { turn: first.turn, fn: SUBAGENT_FN } })).some(resumes)) return { state: 'going' };
+    const args = SubagentArgs.parse({
+      command: input.command, resume: session.id,
+      ...(limits === undefined ? {} : {
+        limits: { maxSpend: limits.maxSpend, timeout: limits.timeout, ...(limits.maxSteps === undefined ? {} : { maxSteps: limits.maxSteps }), ...(limits.maxTokens === undefined ? {} : { maxTokens: limits.maxTokens }), ...(limits.maxCalls === undefined ? {} : { maxCalls: limits.maxCalls }), ...(limits.depth === 0 ? {} : { depth: limits.depth }) },
+      }),
+    });
+    const started = await this.#deps.runs.start({
+      fn: SUBAGENT_FN, args: Json.parse(args), turn: first.turn, ...(first.session === undefined ? {} : { session: first.session }), ...(first.parent === undefined ? {} : { parent: first.parent }),
+      key: input.key ?? `${SUBAGENT_KEY}.resume.${mintId('run', this.#deps.random)}`, actor: first.actor, caller: first.caller, priority: first.priority, background: true, handlers: [],
+    });
+    this.#deps.log.info('chat.subagent.resume-asked', { session: session.id, by: input.by, run: started.run, told: input.key !== undefined });
+    return { state: 'started', settled: started.settled };
   }
 
   /**

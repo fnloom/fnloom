@@ -3,7 +3,8 @@
  * At the top of a subagent's chat opened like any chat: a breadcrumb back to the chat that started it, what it is, its
  * limits and what it has used (`SubagentPanel`, with the quick raises and Continue), and "Wrap up", which tells it to
  * stop calling fns and answer with what it has. The person can also write to it in the box below while it works
- * (it reads the message at its next step); its answer still goes back to the chat that started it.
+ * (it reads the message at its next step), or once it stopped (the message carries it on, as Continue does); its
+ * answer still goes back to the chat that started it.
  */
 import type { RunId, SessionId } from '@fnloom/core';
 import { computed } from 'vue';

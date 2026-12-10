@@ -211,7 +211,8 @@ your memories for its brief, and acts for you with your permissions, never more:
   found, and its answer goes back to the chat. The chat's agent can carry one on too (`resume`).
 - **Open** on its card opens its chat like any chat, live, with a way back to the chat that started it; your chats
   list each one's subagents under it. Write to it while it works (to steer it, answer it, or **Wrap up**): it reads
-  your message at its next step. Stop works as in any chat.
+  your message at its next step. Write to one that stopped and your message carries it on, as **Continue** does (its
+  last limits, its answer back to the chat), with your message as what to do next. Stop works as in any chat.
 - **In the run tree** its run hangs under the chat's call, with every fn it called. Stopping the chat stops it too.
 
 A subagent can't start subagents of its own unless the chat allows it, and the hub caps how deep they go

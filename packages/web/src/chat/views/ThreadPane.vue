@@ -56,7 +56,7 @@ import { GIN_INPUTS } from '../../gin/registry.ts';
 import GinValueView from '../../gin/GinValueView.vue';
 import { ACCESS_INFO, INPUT_ANSWERS, SHARE_EDITOR, threadInputAnswers, VALUE_EDITOR, VISUALS } from '../state/input-host.ts';
 import ShareEditor from '../../components/access/ShareEditor.vue';
-import { mentionToken, methodArgs, methodsOf, placeholderFor, type DraftMention, type MethodOffer } from '../logic/composer.ts';
+import { mentionToken, methodArgs, methodsOf, placeholderFor, STOPPED_SUBAGENT_PLACEHOLDER, type DraftMention, type MethodOffer } from '../logic/composer.ts';
 import { clamp } from '../logic/format.ts';
 import { mayChangeLimit, withCeiling, type LimitChoice } from '../logic/limits.ts';
 import SubagentBar from '../components/limits/SubagentBar.vue';
@@ -928,7 +928,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           {{ record === undefined ? 'This chat' : nameOf(record.owner) }} shared this chat with you to read. You see it live, but can't send in it.
         </p>
         <Composer
-          v-else ref="composerBox" :text="composer.text.value" :caret-request="composer.caretRequest.value" :placeholder="placeholderFor(caps.value.value, compact || narrow)"
+          v-else ref="composerBox" :text="composer.text.value" :caret-request="composer.caretRequest.value" :placeholder="record?.subagent !== undefined && !thread.running.value ? STOPPED_SUBAGENT_PLACEHOLDER : placeholderFor(caps.value.value, compact || narrow)"
           :tokens="tokens" :can-send="composer.canSend.value" :sending="thread.sending.value" :running="thread.running.value" :paused="thread.paused.value"
           :stopping="thread.stopping.value" :controls="thread.controls.value" :picker="picker" :hint="composer.hint.value" :files="composer.uploads.items.value"
           :reply="replyView" :editing="composer.editing.value !== undefined" :reply-all="{ shown: replyAllShown, on: composer.replyAll.value }" :answerers="answerers"
