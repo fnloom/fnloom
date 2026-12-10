@@ -10,7 +10,6 @@
  */
 import type { SessionId, SessionSummary, SubagentChat } from '@fnloom/core';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { useStoresIfAny } from '../../state/stores.ts';
 import ListSearch from '../../components/query/ListSearch.vue';
 import { queryParam, readListQuery } from '../../state/query.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
@@ -78,7 +77,6 @@ const emit = defineEmits<{
   retry: [];
 }>();
 
-const stores = useStoresIfAny();
 const searchBox = ref<{ focus: () => void } | null>(null);
 /** The search box's query, read from and written to `search`. */
 const query = computed({
