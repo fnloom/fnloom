@@ -88,7 +88,7 @@ describe('a limit that was hit', () => {
   });
 
   it('shows on a stopped turn in place of the plain Continue, keeping Retry', async () => {
-    const notice = mount(TurnNotice, { props: { reason: "I couldn't finish: The turn ran out of time (its limit is 10 min), so hub/chat was stopped.", failures: 1, fatal: true, continuable: true, limit: TURN_TIME, mayChange: true }, ...STUBS });
+    const notice = mount(TurnNotice, { props: { reason: "I couldn't finish: The turn ran out of time (its limit is 10 min), and was stopped.", failures: 1, fatal: true, continuable: true, limit: TURN_TIME, mayChange: true }, ...STUBS });
     expect(notice.find('[data-testid=continue]').exists()).toBe(false);
     expect(notice.get('[data-testid=limit-carry-on]').text()).toBe('Continue with more time');
     expect(notice.find('[data-testid=retry]').exists()).toBe(true);

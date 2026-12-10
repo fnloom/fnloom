@@ -99,7 +99,7 @@ export class MockLimits {
     });
     const answer: ChatMessage = fixture(ChatMessage, {
       id: mintId('message'), session: parent.id, turn, author: AGENT, role: 'assistant', status: 'failed', runs: [stopped, working], replyAll: false, answerers: [], createdAt: now - 1_990_000,
-      parts: [{ type: 'text', text: 'I started two helpers to read the code.\n\nI couldn\'t finish: The turn ran out of time (its limit is 10 min), so hub/chat was stopped.' }],
+      parts: [{ type: 'text', text: 'I started two helpers to read the code.\n\nI couldn\'t finish: This turn ran out of its time limit (10 min) and was stopped.' }],
     });
     chat.messages.set(parent.id, [ask, answer]);
     chat.lastLimits.set(parent.id, limitHit('turn-time', 600_000, { fn: 'hub/chat', where: { place: 'turn', turn, session: parent.id } }));

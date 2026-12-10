@@ -32,7 +32,16 @@ export default feature({
     await settle(page);
     await ctx.shot('subagent-cards');
 
+    // the stopped subagent: which limit stopped it, Continue with more (its card opened)
+    const stoppedCard = `${tid('run-card')}[data-fn="hub/subagent"][data-status="done"]`;
+    if (await page.$(`${stoppedCard} ${tid('subagent-panel')}`) === null) { await page.click(`${stoppedCard} button[aria-label="Expand"]`); }
+    await page.waitForSelector(`${tid('subagent-panel')}[data-working="no"]`, { timeout: 10_000 });
+    await show(page, `${tid('subagent-panel')}[data-working="no"]`);
+    await settle(page);
+    await ctx.shot('subagent-stopped');
+
     // Change limit: a number, its range, just this once or from now on
+    await show(page, tid('turn-failed'));
     await page.click(`${tid('turn-failed')} ${tid('limit-change')}`);
     await find(page, 'limit-dialog');
     await settle(page);
@@ -59,6 +68,28 @@ export default feature({
       await find(page, 'subagent-chat-row');
       await ctx.shot('chat-list');
     }
+
+    // on a phone the chat list is its own page: a chat's subagents under it
+    if (isPhone(ctx)) {
+      await open(ctx, '/chat', 'main');
+      await find(page, 'subagent-chat-row');
+      await settle(page);
+      await ctx.shot('chat-list');
+    }
+
+    // the views of who may and may not change a limit, the range in its dialog, the 80% warning (design page)
+    await open(ctx, '/design/feedback', tid('design-limits'));
+    await show(page, tid('design-limits'));
+    await settle(page);
+    await ctx.shot('who-may-change');
+    await page.click(tid('design-limit-range'));
+    await find(page, 'limit-dialog');
+    await settle(page);
+    await ctx.shot('change-limit-range');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    await show(page, tid('design-limit-warning'));
+    await ctx.shot('near-limit-warning');
 
     // Admin: the ceilings for a chat's turns and for subagents
     await open(ctx, '/admin/limits/ceilings', tid('limit-ceilings'));
