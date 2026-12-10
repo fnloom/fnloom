@@ -10,7 +10,7 @@ import {
   compositeKey, isSettled, type ActorId, type Approval, type ApprovalId, type ChatMessage, type Compaction, type CompactionCheck, type CompactionSettings, type CompactionsView, type ModelChoice, type Citation, type StreamedCite, type ClientInfo, type DeliveryId, type DeliveryView, type HandlerCall,
   type HandlerCallId, type InstanceName, type Json, type MessageId, type NotifyChoice, type OutgoingPart, type Presence, type QualifiedName, type Remember,
   type ResolvedLimits, type RunId, type Session, type SessionControls, type SessionEvent, type SessionId, type SessionSummary, type StateFieldValue,
-  type SystemName, type TurnId, type UndoReport, type ChatAccess, type SessionPerson,
+  type SystemName, type TurnId, type UndoReport, type ChatAccess, type SessionPerson, type SessionCost,
 } from '@fnloom/core';
 import { computed, ref, shallowRef } from 'vue';
 import { problemText } from '../../state/problems.ts';
@@ -35,10 +35,20 @@ export type ThreadApi = Pick<ChatApi,
   'session' | 'messages' | 'send' | 'invoke' | 'control' | 'controls' | 'background' | 'undoTurn' | 'continueTurn' | 'run' | 'approve' | 'answer' | 'updateSession' | 'limits' | 'presence' | 'act' | 'submit' | 'waiting' | 'state'
   | 'setBudget' | 'compactions' | 'compact' | 'compactionCheck' | 'undoCompaction'>
   // a chat shared with people: who is in it by name, and its owner sharing it
-  & Partial<Pick<ChatApi, 'sessionPeople' | 'shareSession'>>;
+  & Partial<Pick<ChatApi, 'sessionPeople' | 'shareSession'>>
+  // the chat's whole cost from the hub, for the status bar
+  & Partial<Pick<ChatApi, 'sessionCost'>>;
 
 /** A used-up budget a run here waits on until someone raises it: the budget, the run, and which budget and how much in words. */
 export type BudgetAsk = Omit<Extract<SessionEvent, { type: 'budget' }>, 'type'>;
+
+/** The most each chat was shown to have spent on this page, so its total never goes down when it is opened again. */
+const SPENT_SHOWN = new Map<SessionId, number>();
+
+/** Forget every chat's shown total (a sign-out; tests). */
+export function forgetSpentShown(): void {
+  SPENT_SHOWN.clear();
+}
 
 /** What a thread needs besides its callers. */
 export interface ThreadDeps {
@@ -236,8 +246,18 @@ export class ThreadStore {
   /** Whether a turn is going. */
   readonly running = computed(() => this.session.value?.status === 'running' || this.awaiting.value !== undefined);
   readonly paused = computed(() => this.session.value?.status === 'paused');
-  /** What this session has spent, as far as this view knows (every known run's own cost). */
-  readonly spent = computed(() => [...this.runs.value.values()].reduce((sum, run) => sum + run.cost, 0));
+  /**
+   * The chat's whole cost from the hub (every model call of the chat, its subagents' chats, its summaries and its
+   * background work) with its breakdown; undefined until read, or on a hub that can't say.
+   */
+  readonly cost = shallowRef<SessionCost | undefined>(undefined);
+  /** The most this chat was ever shown to have spent on this page: the total never goes down (`SPENT_SHOWN`). */
+  readonly #highest = ref(0);
+  /**
+   * What this chat has spent: the hub's whole-chat total, or what this view's runs add up to while that is on its way,
+   * whichever is more, and never less than it showed before (a reopened chat loads fewer runs).
+   */
+  readonly spent = computed(() => Math.max(this.#highest.value, this.cost.value?.total ?? 0, [...this.runs.value.values()].reduce((sum, run) => sum + run.cost, 0)));
   /** Spent since the limits were read. */
   readonly spentSince = computed(() => Math.max(0, this.spent.value - this.#spentAtLimits.value));
   /** Runs moved to the background that haven't finished. */
@@ -297,9 +317,11 @@ export class ThreadStore {
     this.reportPresence({ typing: this.#typing });
     this.status.value = this.messages.value.length > 0 ? 'ready' : 'loading';
     this.problem.value = '';
+    this.#highest.value = SPENT_SHOWN.get(this.id) ?? 0;
     try {
       const merged = await this.#load();
       void this.loadLimits();
+      void this.loadCost();
       void this.loadWaiting();
       void this.loadControls();
       void this.loadCompactions();
@@ -363,6 +385,7 @@ export class ThreadStore {
       this.problem.value = '';
       if (this.status.value === 'error') { this.status.value = 'ready'; }
       void this.loadLimits();
+      void this.loadCost();
     }
   }
 
@@ -476,6 +499,22 @@ export class ThreadStore {
       return { ok: true };
     } catch (error) {
       return { ok: false, problem: problemText(error, "Couldn't change who this chat is shared with.") };
+    }
+  }
+
+  /** Read the chat's whole cost from the hub; the shown total only ever goes up. */
+  async loadCost(): Promise<void> {
+    const api = this.#deps.api.sessionCost;
+    if (api === undefined) { return; }
+    try {
+      const cost = await api.call({ session: this.id });
+      this.cost.value = cost;
+      if (cost.hidden === true) { return; }
+      const highest = Math.max(SPENT_SHOWN.get(this.id) ?? 0, this.#highest.value, cost.total);
+      SPENT_SHOWN.set(this.id, highest);
+      this.#highest.value = highest;
+    } catch {
+      // the bar keeps its last reading
     }
   }
 
@@ -973,6 +1012,8 @@ export class ThreadStore {
         const settled = event.update.type === 'status' && isSettled(event.update.status);
         const changed = event.update.type === 'result';
         if (known.createdAt === undefined || settled || changed) { void this.#fetchRuns([event.run], settled || changed); }
+        // spend moved: the whole-chat total is read again (its caller waits for a pause in the updates)
+        if (settled || event.update.type === 'cost') { void this.loadCost(); }
         // a run that settles, or spends again, isn't waiting on its budget any more
         if (settled || event.update.type === 'cost') { this.#dropWaiting(event.run); }
         if (event.update.type === 'status' && isActive(event.update.status)) { this.awaiting.value = undefined; }
@@ -1019,6 +1060,7 @@ export class ThreadStore {
           this.awaiting.value = undefined;
           this.stopping.value = false;
           void this.loadLimits();
+          void this.loadCost();
         }
         this.#deps.changed(event.session);
         return;

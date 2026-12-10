@@ -35,6 +35,7 @@ import { FnNotices } from '../fns/state/fn-notices.ts';
 import { ModelNamesStore } from '../fns/state/model-names.ts';
 import { LlmFnsStore } from '../fns/state/llm-fns.ts';
 import { IdentityStore } from '../state/identity.ts';
+import { SpendingStore } from '../state/spending.ts';
 import { OutsideImagesStore } from '../state/outside-images.ts';
 import { GraphStore } from '../graph/state/graph.ts';
 import { RunPageStore } from '../runs/store.ts';
@@ -107,6 +108,7 @@ export function createStores(win: Window): Stores {
     session,
     identity: new IdentityStore(api.identity, api.userEvents, win.localStorage),
     outsideImages: new OutsideImagesStore(api.outsideImages),
+    spending: new SpendingStore(api.spending),
     keeper,
     theme: new ThemeStore({ store: win.localStorage, media: (query) => win.matchMedia(query), root: win.document.documentElement }),
     layout: new LayoutStore(win.localStorage),

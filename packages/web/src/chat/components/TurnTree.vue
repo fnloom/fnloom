@@ -20,7 +20,8 @@ const emit = defineEmits<{ run: [id: RunId]; llm: [id: LlmInteractionId]; retry:
     <template v-else-if="tree">
       <p class="summary">
         {{ treeSize(tree) }} run{{ treeSize(tree) === 1 ? '' : 's' }} · {{ formatCost(tree.run.totalCost) }} in all<template v-if="treeRetries(tree) > 0">
-          · <span class="retries" data-testid="tree-retries" title="Model calls that failed or were stopped and were tried again">{{ retriesText(treeRetries(tree)) }}</span></template>
+          · <span class="retries" data-testid="tree-retries" title="Model calls that failed or were stopped and were tried again">{{ retriesText(treeRetries(tree)) }}</span>
+        </template>
       </p>
       <ul class="root"><TreeBranch :node="tree" :live="live" @run="emit('run', $event)" @llm="emit('llm', $event)" /></ul>
     </template>

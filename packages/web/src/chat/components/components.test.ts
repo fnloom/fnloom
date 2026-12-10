@@ -531,6 +531,19 @@ describe('inspectors', () => {
     expect(view.emitted('llm')?.[0]).toEqual(['llm_1']);
   });
 
+  it('shows a tool row’s own cost (its args and its large result, scaled to actual), never $0, with its share of the turn', () => {
+    const read = tree({ run: { id: RunId.parse('run_read'), fn: 'fs/read_file', status: 'done', cost: 0, totalCost: 0, toolCost: { cost: 0.0045, inputTokens: 5_000, cachedTokens: 0, outputTokens: 12, calls: 1, resultTokens: 5_000, method: 'scaled' } }, llmCalls: [] });
+    const free = tree({ run: { id: RunId.parse('run_free'), fn: 'fs/list', status: 'done', cost: 0, totalCost: 0 }, llmCalls: [] });
+    const guessed = tree({ run: { id: RunId.parse('run_guess'), fn: 'fs/grep', status: 'done', cost: 0, totalCost: 0, toolCost: { cost: 0.00002, inputTokens: 20, cachedTokens: 0, outputTokens: 4, calls: 1, resultTokens: 20, method: 'estimated' } }, llmCalls: [] });
+    const view = mount(TurnTree, { props: { tree: tree({ run: { id: RunId.parse('run_root'), fn: 'hub/chat', status: 'done', cost: 0.009, totalCost: 0.009 }, children: [read, free, guessed] }), loading: false, live: () => undefined } });
+    const cost = (run: string) => view.get(`[data-run=${run}] [data-testid=run-cost]`);
+    expect(cost('run_read').text()).toBe('$0.0045');
+    expect(cost('run_read').attributes('title')).toContain('its args and its result in 1 later model call: $0.0045 (in 5.0k, out 12 tokens, scaled to actual)');
+    expect(cost('run_read').attributes('title')).toContain('50% of the whole');
+    expect(cost('run_free').text()).toBe('$0');
+    expect(cost('run_guess').text()).toBe('~<$0.0001');
+  });
+
   it('folds a step’s tries into one model call, says why each failed, and counts the retries in the summary', async () => {
     const step = {
       id: LlmInteractionId.parse('llm_3'), model: 'claude-x', status: 'done' as const, cost: 0.0042, iteration: 0,
@@ -571,6 +584,30 @@ describe('inspectors', () => {
     await meter.get('[data-testid=budget-meter]').trigger('click');
     await nextTick();
     expect(document.body.textContent).toContain('tightest');
+  });
+
+  it('labels the budget bar, and breaks the whole chat’s cost down on tap: turns, subagents, summaries, retries and tools', async () => {
+    const meter = mount(BudgetMeter, {
+      props: {
+        spent: 5.63, meter: { label: 'Each turn', fraction: 0.25, tone: 'ok', text: '$0.75 left · Each turn', rows: [{ key: 'turn', label: 'Each turn', left: 0.75, tightest: true }] },
+        cost: { total: 5.63, chat: 1.2, subagents: 4.1, summaries: 0.33, background: 0, thisTurn: 0.7, lastTurn: 0.2, calls: 40, retries: 3, byTool: [{ fn: 'fs/read', cost: 0.9, calls: 12, estimated: false }, { fn: 'fs/grep', cost: 0.00004, calls: 2, estimated: true }] },
+      },
+      attachTo: document.body,
+    });
+    expect(meter.get('[data-testid=budget-bar]').attributes('title')).toBe('Budget used: 25% of Each turn');
+    expect(meter.get('[data-testid=budget-meter]').attributes('title')).toContain('This chat has spent $5.63 in all');
+    await meter.get('[data-testid=budget-meter]').trigger('click');
+    await nextTick();
+    const breakdown = document.querySelector('[data-testid=cost-breakdown]')?.textContent ?? '';
+    for (const words of ['This turn$0.70', 'Last turn$0.20', 'Subagents$4.10', 'Summaries of older messages$0.33', 'Model calls retried or stopped3']) expect(breakdown).toContain(words);
+    const tools = document.querySelector('[data-testid=cost-by-tool]')?.textContent ?? '';
+    expect(tools).toContain('fs/read$0.90');
+    expect(tools).toContain('fs/grep~<$0.0001');
+  });
+
+  it('hides the cost when the hub shows this person no spending', () => {
+    const meter = mount(BudgetMeter, { props: { spent: 0, cost: { total: 0, chat: 0, subagents: 0, summaries: 0, background: 0, calls: 0, retries: 0, byTool: [], hidden: true } } });
+    expect(meter.find('[data-testid=budget-meter]').exists()).toBe(false);
   });
 });
 

@@ -17,7 +17,7 @@ import { RendererHub } from './renderers.ts';
 import { sendDraft } from './send.ts';
 import { SessionListStore } from './sessions.ts';
 import { DraftSuggestions } from './suggest.ts';
-import { stateKey, ThreadStore, undoSummary } from './thread.ts';
+import { forgetSpentShown, stateKey, ThreadStore, undoSummary } from './thread.ts';
 import { UploadQueue } from './uploads.ts';
 import { base64, dictationMode, Pieces, RecordedDictation, SpeechDictation, StreamedDictation, VoiceStore, type SpeechRecognizer } from './voice.ts';
 
@@ -41,7 +41,7 @@ function thread(api = fakeChatApi()) {
   return { store, api, channel, changed, push: (event: Parameters<typeof channel.push>[1]) => { channel.push(S1, event); } };
 }
 
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); forgetSpentShown(); });
 
 describe('SessionListStore', () => {
   it('loads, searches with the search caller (only its newest answer shows), and keeps rows live from the user channel', async () => {
@@ -269,6 +269,26 @@ describe('ThreadStore', () => {
     expect(t.store.lastTurn.value).toBe('trn_new');
     expect(t.store.turnsFrom(asked.id)).toEqual(['trn_new']);
     expect(t.store.failures.value).toBe(0);
+  });
+
+  it('shows the chat’s whole cost from the hub (its subagents and summaries too), and never a lower total when opened again', async () => {
+    const api = fakeChatApi();
+    let total = 5.63;
+    api.sessionCost = fakeCaller<'sessionCost'>(() => Promise.resolve({ total, chat: 1.2, subagents: 4.1, summaries: 0.33, background: 0, thisTurn: 0.7, lastTurn: 0.2, calls: 40, retries: 3, byTool: [{ fn: 'fs/read', cost: 0.9, calls: 12, estimated: false }] }));
+    const first = thread(api);
+    await first.store.open();
+    await vi.waitFor(() => { expect(first.store.spent.value).toBeCloseTo(5.63); });
+    expect(first.store.cost.value?.subagents).toBeCloseTo(4.1);
+    // the hub answers lower (a reading from before the last calls settled): the shown total stays where it was
+    total = 1.5;
+    const again = thread(api);
+    await again.store.open();
+    await vi.waitFor(() => { expect(again.store.cost.value?.total).toBe(1.5); });
+    expect(again.store.spent.value).toBeCloseTo(5.63);
+    // a run's spend reads the total again
+    total = 6;
+    again.push({ type: 'run', run: RunId.parse('run_spend'), fn: 'fs/read_file', update: { type: 'cost', cost: 0.01, total: 0.01 } });
+    await vi.waitFor(() => { expect(again.store.spent.value).toBe(6); });
   });
 
   it('streams tokens, including ones that arrive before their message', async () => {

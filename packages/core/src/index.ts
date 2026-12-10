@@ -94,6 +94,7 @@ export * from './llm.ts';
 export * from './model-calls.ts';
 export * from './model-failure.ts';
 export * from './money.ts';
+export * from './spending.ts';
 export * from './tool-costs.ts';
 export * from './markup.ts';
 export * from './metrics.ts';

@@ -9,6 +9,7 @@ import type { SessionKeeper, SignInForm } from './auth.ts';
 import type { ConnectionStore } from './connection.ts';
 import type { IdentityStore } from './identity.ts';
 import type { InboxStore } from './inbox.ts';
+import type { SpendingStore } from './spending.ts';
 import type { OutsideImagesStore } from './outside-images.ts';
 import type { LayoutStore } from './layout.ts';
 import type { PushStore } from './push.ts';
@@ -44,6 +45,8 @@ export interface Stores {
   readonly identity: IdentityStore;
   /** Whether markdown images from outside the hub load at once (the admin's setting). */
   readonly outsideImages: OutsideImagesStore;
+  /** Spending: what people see of it, a person's own, and admins' reports by provider, model, person, chat and tool. */
+  readonly spending: SpendingStore;
   readonly keeper: SessionKeeper;
   readonly theme: ThemeStore;
   readonly layout: LayoutStore;

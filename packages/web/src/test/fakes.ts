@@ -7,7 +7,7 @@ import { EXTENSIONS } from '../extensions/inject.ts';
 import { CapabilitySet, PERSONAL_CAPABILITIES } from '../extensions/capabilities.ts';
 import { Extensions } from '../extensions/registry.ts';
 import type { CallArgs, CallReturn } from '@ayepi/core';
-import { ActorId, Notification, Tokens, type HttpsView, type HubLicenseView, type SystemPageView, type UserEvent } from '@fnloom/core';
+import { ActorId, Notification, RunId, Tokens, type HttpsView, type HubLicenseView, type SpendBy, type SpendPeriod, type SpendReport, type SystemPageView, type ToolUsageReport, type UserEvent } from '@fnloom/core';
 import type { HubWebSpec } from '@fnloom/core';
 import { createHub, type CallerOf, type Connection, type Endpoint } from '../api/client.ts';
 import { SessionKeeper, SignInForm } from '../state/auth.ts';
@@ -42,6 +42,7 @@ import { fakeVaultApi } from '../vault/test/fakes.ts';
 import { VaultStore } from '../vault/state.ts';
 import { IdentityStore } from '../state/identity.ts';
 import { OutsideImagesStore } from '../state/outside-images.ts';
+import { SpendingStore } from '../state/spending.ts';
 import { GraphStore } from '../graph/state/graph.ts';
 import { RunPageStore } from '../runs/store.ts';
 import { fakeGraphApi } from '../graph/test/fakes.ts';
@@ -148,6 +149,30 @@ export function notification(overrides: Partial<Record<keyof Notification, unkno
 }
 
 /** The callers the stores use, each answering with a sensible default. */
+/** A spend report: two groups, the costlier first, a trend each. */
+export function spendReport(overrides: { by?: SpendBy; period?: SpendPeriod } = {}): SpendReport {
+  const by = overrides.by ?? 'model';
+  return {
+    by, period: overrides.period ?? 'month', total: 1.25, calls: 30, buckets: [0, 1, 2],
+    lines: [
+      { key: by === 'provider' ? 'anthropic' : by === 'person' ? 'act_ada' : by === 'chat' ? 'ses_1' : 'claude-x', ...(by === 'chat' ? { label: 'Plan' } : by === 'person' ? { label: 'Ada' } : {}), cost: 1, calls: 20, failed: 2, tokens: 120_000, trend: [0.2, 0.3, 0.5] },
+      { key: by === 'provider' ? 'openrouter' : by === 'person' ? 'act_bo' : by === 'chat' ? 'ses_2' : 'small-y', cost: 0.25, calls: 10, failed: 0, tokens: 400_000, trend: [0, 0.25, 0] },
+    ],
+  };
+}
+
+/** A tool usage report: one fn with a large result, one with a big definition. */
+export function toolUsageReport(): ToolUsageReport {
+  return {
+    total: 2, other: { system: 0.3, history: 0.4, reasoning: 0.2, text: 0.1 },
+    rows: [
+      { fn: 'fs/read', calls: 12, inputTokens: 300_000, outputTokens: 600, cachedTokens: 20_000, definitionCost: 0.01, argsCost: 0.01, resultCost: 0.78, cost: 0.8, share: 0.4, estimated: false, definitionTokens: 200, largestResult: 40_000, flags: ['big-result'] },
+      { fn: 'hub/ctx_search', calls: 2, inputTokens: 90_000, outputTokens: 80, cachedTokens: 0, definitionCost: 0.19, argsCost: 0.005, resultCost: 0.005, cost: 0.2, share: 0.1, estimated: true, definitionTokens: 1_200, largestResult: 300, flags: ['big-definition'] },
+    ],
+    biggest: [{ fn: 'fs/read', tokens: 40_000, cost: 0.12, agentRun: RunId.parse('run_agent'), run: RunId.parse('run_read'), at: 0 }],
+  };
+}
+
 export function fakeApi() {
   return {
     auth: {
@@ -166,6 +191,13 @@ export function fakeApi() {
     identity: {
       identity: fakeCaller<'identity'>(() => Promise.resolve({ name: 'Test hub', source: 'setting' as const, version: '1.0.0' })),
       setHubName: fakeCaller<'setHubName'>(({ name }) => Promise.resolve({ name: name ?? 'fnloom', source: name === null ? 'default' as const : 'setting' as const, version: '1.0.0' })),
+    },
+    spending: {
+      spendingVisibility: fakeCaller<'spendingVisibility'>(() => Promise.resolve({ value: 'own-and-limits' as const })),
+      setSpendingVisibility: fakeCaller<'setSpendingVisibility'>(({ value }) => Promise.resolve({ value, setBy: tokens().user.id, updatedAt: 1 })),
+      mySpending: fakeCaller<'mySpending'>(({ by, period }) => Promise.resolve(spendReport({ by, period }))),
+      spending: fakeCaller<'spending'>(({ by, period }) => Promise.resolve(spendReport({ by, period }))),
+      toolUsage: fakeCaller<'toolUsage'>(() => Promise.resolve(toolUsageReport())),
     },
     outsideImages: {
       outsideImages: fakeCaller<'outsideImages'>(() => Promise.resolve({ value: 'ask' as const })),
@@ -311,6 +343,7 @@ export function fakeStores(options: { signedIn?: boolean; api?: ReturnType<typeo
     session,
     identity: new IdentityStore(api.identity, events.subscribe, store),
     outsideImages: new OutsideImagesStore(api.outsideImages),
+    spending: new SpendingStore(api.spending),
     keeper: new SessionKeeper(api.auth, session),
     theme: new ThemeStore({ store, media: fakeMedia().media, root: document.documentElement }),
     layout: new LayoutStore(store),

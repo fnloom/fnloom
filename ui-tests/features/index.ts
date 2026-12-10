@@ -80,6 +80,7 @@ import themes from './themes.ts';
 import timestamps from './timestamps.ts';
 import turnControls from './turn-controls.ts';
 import turnTree from './turn-tree.ts';
+import costAndRetries from './cost-and-retries.ts';
 import undo from './undo.ts';
 import uploads from './uploads.ts';
 import urlReload from './url-reload.ts';
@@ -88,7 +89,7 @@ import viewers from './viewers.ts';
 
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, messageDetails, reasoning, timestamps,
-  runCards, runDrawer, fnDisplay, turnTree, renderers, composer, mentions, commands, suggestions, people, budget, sessionSettings, modelPicker, shortcuts, accessibility,
+  runCards, runDrawer, fnDisplay, turnTree, costAndRetries, renderers, composer, mentions, commands, suggestions, people, budget, sessionSettings, modelPicker, shortcuts, accessibility,
   inbox, settings, invoke, drawerLive, liveRuns, turnControls, chatManage, attachments, uploads, undo, reconnect, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,

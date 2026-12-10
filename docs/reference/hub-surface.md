@@ -686,7 +686,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-354 endpoints and 3 event channels; 150 endpoints are for admins only, and 132 are also hub fns.
+360 endpoints and 3 event channels; 153 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1323,6 +1323,17 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `marketplaceSearch` | POST | signed in, admin | `{ text?: string, limit?: number }` | `MarketplaceSearchView` |  | Listings matching the words (every listing when empty), from every source that is on, with what is installed here. |
 | `marketplaceReview` | POST | signed in, admin | `MarketplaceReviewRequest` | `MarketplaceReview` |  | Download and check a listing, and say what installing it would do (its contract and changes, what it asks for, the scan of its code, the instance it would replace), for the admin to confirm before it installs. |
 | `marketplaceInstall` | POST | signed in, admin | `MarketplaceInstallRequest` | `{ system: SystemName, instance: InstanceName, version: string }` |  | Install a reviewed listing (or upgrade the installed instance to its newer version): a package installs only as the bytes reviewed (`sha256`), and over a paired instance only with `replace`. |
+
+### `spending`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `sessionCost` | POST | signed in | `{ session: SessionId }` | `SessionCost` |  | A chat's whole cost (its subagents, summaries and background work too) with its breakdown; every figure 0 and `hidden` when the hub doesn't show this person spending. |
+| `spendingVisibility` | POST | signed in | `{}` | `SpendingVisibilityView` |  | What people who aren't admins see of spending. |
+| `mySpending` | POST | signed in | `{ by: 'chat' \| 'model', period?: SpendPeriod }` | `SpendReport` |  | The person's own spending by chat or by model over a period (refused when the hub shows people none). |
+| `spending` | POST | signed in, admin | `SpendQuery` | `SpendReport` |  | Spend by provider, model, person or chat over a period, with calls, failed calls, tokens and a trend per group. |
+| `setSpendingVisibility` | POST | signed in, admin | `{ value: SpendingVisibility }` | `SpendingVisibilityView` |  | Set what people who aren't admins see of spending. |
+| `toolUsage` | POST | signed in, admin | `ToolUsageQuery` | `ToolUsageReport` |  | Cost and tokens by fn over a period, with flags and the largest single results. |
 
 ### `events`
 

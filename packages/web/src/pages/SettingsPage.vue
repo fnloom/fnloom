@@ -31,6 +31,8 @@ import CompactionSettingsForm from '../chat/components/CompactionSettingsForm.vu
 import type { CompactionSettings } from '@fnloom/core';
 import { UiAvatar, UiBadge, UiBanner, UiButton, UiCard, UiSwitch, UiTabs, relativeTime, type TabItem } from '../ui/index.ts';
 import { useNow } from '../ui/now.ts';
+import SpendingVisibilityCard from '../components/spending/SpendingVisibilityCard.vue';
+import MySpendingCard from '../components/spending/MySpendingCard.vue';
 
 const { theme, layout, session, push, toasts, identity, account, outsideImages, install, https, chat } = useStores();
 const compaction = chat.compactionSettings;
@@ -214,6 +216,7 @@ async function rename(name: string | null): Promise<void> {
             />
             <UiBanner v-if="outsideImages.saving.problem.value !== ''" tone="danger">{{ outsideImages.saving.problem.value }}</UiBanner>
           </UiCard>
+          <SpendingVisibilityCard />
           <ChatSuggestionsCard />
           <UiCard title="Chat compaction" subtitle="When a chat nears its model's window, the model summarizes it and reads that in place of the earlier messages. A person's own settings and a chat's own win over these." data-testid="hub-compaction-card">
             <CompactionSettingsForm
@@ -265,6 +268,7 @@ async function rename(name: string | null): Promise<void> {
               clear-label="Use the hub's" testid="my-compaction" @save="saveMine"
             />
           </UiCard>
+          <MySpendingCard />
           <ExtensionSlot name="settings.account" />
         </div>
       </template>

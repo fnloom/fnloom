@@ -4,7 +4,7 @@
  * embedding index suggested for a message.
  * Pure, so they are tested alone.
  */
-import { addressesAgent, SKIP_REASON_LABELS, type ActorId, type ChatCapabilities, type ChatMessage, type LimitScope, type ModelChoice, type QualifiedName, type ResolvedLimits, type Session, type SkipReason, type SuggestionDecider } from '@fnloom/core';
+import { addressesAgent, SKIP_REASON_LABELS, type ActorId, type ChatCapabilities, type ChatMessage, type LimitScope, type ModelChoice, type QualifiedName, type ResolvedLimits, type Session, type SessionCost, type SkipReason, type SuggestionDecider } from '@fnloom/core';
 import type { Tone } from '../../ui/index.ts';
 import { formatCost } from './format.ts';
 import { agentName, fnLabel, humanize, localName, systemOf } from './labels.ts';
@@ -99,6 +99,30 @@ export function budgetMeter(limits: ResolvedLimits | undefined, spent: number, s
   const fraction = tight.left <= 0 ? 1 : tight.used <= 0 ? 0 : tight.used / (tight.used + tight.left);
   const tone: Tone = tight.left <= 0 ? 'danger' : fraction >= BUDGET_WARN_AT ? 'warn' : 'ok';
   return { label: tight.label, fraction, tone, text: tight.left <= 0 ? `${tight.label}: budget reached` : `${formatCost(tight.left)} left · ${tight.label}`, rows: marked };
+}
+
+/** One line of a chat's cost breakdown. */
+export interface CostRow {
+  readonly key: 'thisTurn' | 'lastTurn' | 'chat' | 'subagents' | 'summaries' | 'background' | 'retries';
+  readonly label: string;
+  readonly value: string;
+}
+
+/**
+ * What a chat's whole cost is made of, as its breakdown lists it: this turn, the last turn, the chat's own calls,
+ * its subagents, its summaries, its background work (each when it has one), and its retries when there were any.
+ */
+export function costRows(cost: SessionCost | undefined): CostRow[] {
+  if (cost === undefined || cost.hidden === true) { return []; }
+  const rows: CostRow[] = [];
+  if (cost.thisTurn !== undefined) { rows.push({ key: 'thisTurn', label: 'This turn', value: formatCost(cost.thisTurn) }); }
+  if (cost.lastTurn !== undefined) { rows.push({ key: 'lastTurn', label: 'Last turn', value: formatCost(cost.lastTurn) }); }
+  rows.push({ key: 'chat', label: 'The chat’s own calls', value: formatCost(cost.chat) });
+  if (cost.subagents > 0) { rows.push({ key: 'subagents', label: 'Subagents', value: formatCost(cost.subagents) }); }
+  if (cost.summaries > 0) { rows.push({ key: 'summaries', label: 'Summaries of older messages', value: formatCost(cost.summaries) }); }
+  if (cost.background > 0) { rows.push({ key: 'background', label: 'Background work', value: formatCost(cost.background) }); }
+  if (cost.retries > 0) { rows.push({ key: 'retries', label: 'Model calls retried or stopped', value: String(cost.retries) }); }
+  return rows;
 }
 
 /** How a suggestion reached the turn: added by itself, only offered, or loaded by the agent. */

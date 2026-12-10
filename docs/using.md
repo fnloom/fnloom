@@ -426,6 +426,30 @@ them to allow it. Until an admin answers on the entry's page (**Hosts asked for*
 it off), the fn shows as unavailable, saying it waits for an admin to allow that host. Both answers are in the entry's
 audit.
 
+## See what it costs
+
+Every figure comes from one place, the cost each model call recorded, so they agree everywhere. Costs show to four
+decimal places at most ($0.0123, $0.70); a cost under $0.0001 shows as "<$0.0001", and "$0" means nothing at all.
+
+- **The chat's status bar** shows the whole chat's cost: its own calls, its subagents' chats, its summaries of older
+  messages and its background work. It only goes up. Tap it for the breakdown: this turn, the last turn, subagents,
+  summaries, background work, model calls that were retried, the costliest tools, and the budgets that apply (the
+  small bar beside the cost is the tightest budget, as its tooltip says).
+- **Cost by tool.** Only model calls are billed, but a fn costs through them: its definition is sent with every model
+  call while it is loaded, its args are part of the answer that called it, and its result is read again by every later
+  call until the chat is compacted. Each model call's actual cost is split over those parts (estimated from their text,
+  then scaled to the tokens and cost the provider reported), so a fn's row in the run tree, its card and its run
+  details show what it cost, with "~" when the provider reported no usage and the figure is an estimate. The parts
+  add up to the chat's cost exactly.
+- **Admin › Fns › Tool usage** lists each fn's calls, tokens, cost and share over a period (today, this week, this
+  month, all time), for one system or model if you like, with flags for large results, big definitions and calls
+  repeated with the same args, what usually fixes each, and the largest single results with their runs.
+- **Admin › Models**: the Providers tab shows each provider's spend with its trend over the period; the Models tab
+  each model's spend, calls, failed calls and tokens, sortable. **Admin › People** shows spend by person and by chat.
+- **Settings › Hub › Show people their own spending** decides what people who aren't admins see: nothing, their own
+  spend (their chats' totals and **Settings › Account › Your spending**, by chat and by model), or that and their
+  limits. Admins see everything.
+
 ## Set limits
 
 fnloom on its own is for one person: you, the account made at first start. fnloom Pro adds people and groups
