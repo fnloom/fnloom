@@ -109,6 +109,12 @@ describe('fs over the link', () => {
     expect(undone.status).toBe('undone');
     expect(await readFile(`${root}/a.txt`, 'utf8')).toBe('alpha\nbeta\n');
     expect(await hub.run('fs/save_resource', { uri: 'not a uri', path: 'b.pdf' })).toMatchObject({ status: 'invalid-input' });
+    // create only: the file that is there stays
+    const kept = await hub.run('fs/save_resource', { uri: 'hub://resources/x.pdf', path: 'a.txt', replace: false });
+    expect(kept).toMatchObject({ status: 'invalid-input' });
+    expect(JSON.stringify(kept)).toContain('already exists');
+    expect(await readFile(`${root}/a.txt`, 'utf8')).toBe('alpha\nbeta\n');
+    expect(done(await hub.run('fs/save_resource', { uri: 'hub://resources/x.pdf', path: 'docs/new.pdf', replace: false }))).toEqual({ created: true, size: 7 });
   });
 
   it('sends a file to the person as a download, giving the model only its name, type and size', async () => {

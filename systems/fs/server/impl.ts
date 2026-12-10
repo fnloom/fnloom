@@ -272,6 +272,8 @@ export function createFsImpl(deps: FsDeps): FsServer {
           if (refusal !== undefined) { return ctx.invalid(refusal); }
           const uri = ResourceUri.safeParse(args.uri);
           if (!uri.success) { return ctx.invalid([{ path: 'uri', message: `"${args.uri}" is not a resource uri (hub://resources/…).` }]); }
+          // create only: a file that is there stays, and the person is asked
+          if (args.replace === false && await stat(at.path).then(() => true, () => false)) { return ctx.invalid([{ path: 'path', message: `${at.relative} already exists.` }]); }
           // read whole into memory: refuse what is too big before reading it, and after, when its size wasn't known
           const known = (await ctx.resources.stat(uri.data))?.size;
           if (known !== undefined && known > s.FS_TRANSFER_MAX) { return ctx.invalid(tooBig(known)); }

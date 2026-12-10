@@ -35,11 +35,11 @@ niche: "developer"
       save_resource: fn({
         group: 'files',
         description: 'Save a resource (a hub resource such as an exported PDF, Word file or picture, or a file another system serves) as a file under the roots, creating it and its folders if needed.',
-        instructions: 'Use it only when the person asks for a file kept as a resource (an artifact\'s export, an upload) to be put in a folder on this machine. `uri` is the resource (hub://resources/…); `path` is where it goes, with its file name. It may ask the person first; a file it replaces is kept, so the save can be undone. Tell the person the path.',
+        instructions: 'Use it only when the person asks for a file kept as a resource (an artifact\'s export, a picture or file attached in the chat, which is a hub://resources/uploads/… resource) to be put in a folder on this machine. `uri` is the resource (hub://resources/…); `path` is where it goes, with its file name (starting with a root\'s name when there are several). It may ask the person first; a file it replaces is kept, so the save can be undone. `replace: false` refuses to overwrite a file that is there (say so and ask). Tell the person the path.',
         examples: [{ args: { uri: 'hub://resources/private/act_01JPERSON/artifacts/launch-plan-1a2b3c.pdf', path: 'docs/launch-plan.pdf' }, result: { created: true, size: 48213 }, note: 'An artifact\'s PDF export, put in the docs folder.' }],
         effects: { mode: 'write', free: true },
         flags: true,
-        args: g.obj({ uri: g.text({ minLength: 1 }), path: path() }),
+        args: g.obj({ uri: g.text({ minLength: 1 }), path: path(), replace: g.optional(g.bool()) }),
         dynamicClaims: true,
         returns: g.obj({ created: g.bool(), size: g.num({ min: 0, whole: true }) }),
         status: {

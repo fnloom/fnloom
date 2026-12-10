@@ -47,10 +47,26 @@ export interface UrlRequest {
 /** The fn "Save to files" runs: fs saves a hub resource as a file under its folders. */
 export const SAVE_TO_FILES_FN = 'fs/save_resource';
 
-/** Where "Save to files" asked to save, and how it answers (a path under the files system's folders). */
+/** Where "Save to files" saves: a folder in the files folders (starting with a root's name when there are several; empty: the first root), a file name, and whether a file there may be replaced. */
+export interface SaveChoice {
+  readonly folder: string;
+  readonly name: string;
+  readonly replace: boolean;
+}
+
+/** "Save to files" asking where: the name and folder to start from, a file already there (asked again to replace it or pick another name), and how it answers. */
 export interface SaveRequest {
   readonly name: string;
-  resolve(path: string | undefined): void;
+  readonly folder: string;
+  /** The path of a file already there, when the last try found one. */
+  readonly exists?: string | undefined;
+  resolve(choice: SaveChoice | undefined): void;
+}
+
+/** The path a choice saves to: its folder and name. */
+export function savePath(choice: Pick<SaveChoice, 'folder' | 'name'>): string {
+  const folder = choice.folder.trim().replace(/^[/\\]+|[/\\]+$/g, '');
+  return folder === '' ? choice.name.trim() : `${folder}/${choice.name.trim()}`;
 }
 
 /** How many recent chats the chat picker offers besides the open or last one. */
@@ -199,10 +215,13 @@ export class ImageActionsController implements ImageActionsSource {
   }
 
   /** Ask where under the files system's folders to save `name`; undefined when the person backs out. */
-  askSavePath(name: string): Promise<string | undefined> {
+  askSavePlace(name: string, folder = '', exists?: string): Promise<SaveChoice | undefined> {
     this.saveRequest.value?.resolve(undefined);
     return new Promise((resolve) => {
-      this.saveRequest.value = { name, resolve: (path) => { this.saveRequest.value = undefined; resolve(path === undefined || path.trim() === '' ? undefined : path.trim()); } };
+      this.saveRequest.value = {
+        name, folder, exists,
+        resolve: (choice) => { this.saveRequest.value = undefined; resolve(choice === undefined || choice.name.trim() === '' ? undefined : choice); },
+      };
     });
   }
 
@@ -216,11 +235,20 @@ export class ImageActionsController implements ImageActionsSource {
    * `chat` (else the chat they pick). Resolves whether it was saved.
    */
   async saveToFiles(chat: ImageChat | undefined, uri: ResourceUri, name: string): Promise<boolean> {
-    const path = await this.askSavePath(name);
-    if (path === undefined) { return false; }
-    const ended = await this.#run(chat, QualifiedName.parse(SAVE_TO_FILES_FN), { uri, path });
-    if (ended.ok) { this.#deps.notify(`Saved to ${path}`, 'ok'); } else if (ended.problem !== '') { this.#deps.notify(`Couldn't save ${name}: ${ended.problem}`, 'danger'); }
-    return ended.ok;
+    let choice = await this.askSavePlace(name);
+    for (;;) {
+      if (choice === undefined) { return false; }
+      const path = savePath(choice);
+      // never over a file that is there unless the person said to replace it
+      const ended = await this.#run(chat, QualifiedName.parse(SAVE_TO_FILES_FN), { uri, path, replace: choice.replace });
+      if (ended.ok) { this.#deps.notify(`Saved to ${path}`, 'ok'); return true; }
+      if (!choice.replace && /already exists/.test(ended.problem)) {
+        choice = await this.askSavePlace(choice.name, choice.folder, path);
+        continue;
+      }
+      if (ended.problem !== '') { this.#deps.notify(`Couldn't save ${name}: ${ended.problem}`, 'danger'); }
+      return false;
+    }
   }
 
   /** Ask which chat a picture goes to: the open or last one, a few recent ones, or a new chat. */

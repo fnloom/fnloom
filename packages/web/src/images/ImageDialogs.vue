@@ -6,7 +6,7 @@
  */
 import type { Markup } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
-import { UiButton, UiIcon, UiInput, UiModal } from '../ui/index.ts';
+import { UiBanner, UiButton, UiIcon, UiInput, UiModal } from '../ui/index.ts';
 import UiImageMarkup from '../ui/markup/UiImageMarkup.vue';
 import type { ImageActionsController } from './controller.ts';
 
@@ -33,10 +33,11 @@ function take(): void {
 
 const saveRequest = computed(() => props.controller.saveRequest.value);
 const saveOpen = computed({ get: () => saveRequest.value !== undefined, set: (open: boolean) => { if (!open) { saveRequest.value?.resolve(undefined); } } });
-const savePath = ref('');
-watch(saveRequest, (now) => { if (now !== undefined) { savePath.value = now.name; } });
-function save(): void {
-  if (savePath.value.trim() !== '') { saveRequest.value?.resolve(savePath.value); }
+const saveName = ref('');
+const saveFolder = ref('');
+watch(saveRequest, (now) => { if (now !== undefined) { saveName.value = now.name; saveFolder.value = now.folder; } });
+function save(replace: boolean): void {
+  if (saveName.value.trim() !== '') { saveRequest.value?.resolve({ folder: saveFolder.value, name: saveName.value, replace }); }
 }
 </script>
 
@@ -69,13 +70,19 @@ function save(): void {
   </UiModal>
 
   <UiModal v-model:open="saveOpen" label="Save to files" width="min(92vw, 460px)">
-    <form v-if="saveRequest" class="url-dialog" data-testid="save-to-files" @submit.prevent="save">
+    <form v-if="saveRequest" class="url-dialog" data-testid="save-to-files" @submit.prevent="save(false)">
       <h2 class="title">Save {{ saveRequest.name }} to files</h2>
-      <p class="lead">Where it goes in the files folders, with its file name. With several folders, start with the folder’s name.</p>
-      <UiInput v-model="savePath" label="Save as" placeholder="pictures/screenshot.png" icon="folder" autofocus required data-testid="save-to-files-path" />
+      <p class="lead">It goes in the files system’s folders, where other agents and systems can use it.</p>
+      <UiBanner v-if="saveRequest.exists" tone="warn" data-testid="save-to-files-exists">{{ saveRequest.exists }} is there already. Replace it, or change the name.</UiBanner>
+      <UiInput
+        v-model="saveFolder" label="Folder" placeholder="pictures" icon="folder" data-testid="save-to-files-folder"
+        hint="A folder in the files folders (made if it isn’t there). With several folders, start with the folder’s name. Empty: the first one."
+      />
+      <UiInput v-model="saveName" label="File name" autofocus required data-testid="save-to-files-name" />
       <div class="url-actions">
         <UiButton variant="ghost" @click="saveRequest.resolve(undefined)">Cancel</UiButton>
-        <UiButton variant="primary" type="submit" icon="folder" :disabled="savePath.trim() === ''" data-testid="save-to-files-go">Save</UiButton>
+        <UiButton v-if="saveRequest.exists" variant="danger" data-testid="save-to-files-replace" :disabled="saveName.trim() === ''" @click="save(true)">Replace</UiButton>
+        <UiButton variant="primary" type="submit" icon="folder" :disabled="saveName.trim() === ''" data-testid="save-to-files-go">Save</UiButton>
       </div>
     </form>
   </UiModal>
