@@ -45,12 +45,16 @@ function save(): void {
       :model-value="draft.threshold" type="number" label="Compact at (% of the window)" placeholder="Default" :hint="words?.threshold ?? ''" :data-testid="`${testid}-threshold`"
       @update:model-value="set('threshold', $event)"
     />
+    <!-- the unit switch sits on the field's label line, so it lines up with what it changes (not with the hint below) -->
     <div class="size">
+      <div class="size-head">
+        <span class="size-label" aria-hidden="true">{{ draft.sizeKind === 'share' ? 'Summary size (% of the window)' : 'Summary size (tokens)' }}</span>
+        <UiSegmented :model-value="draft.sizeKind" :options="KINDS" label="Size in" data-testid="compaction-size-unit" @update:model-value="set('sizeKind', $event)" />
+      </div>
       <UiInput
-        :model-value="draft.size" type="number" :label="draft.sizeKind === 'share' ? 'Summary size (% of the window)' : 'Summary size (tokens)'" placeholder="Default"
+        hide-label :model-value="draft.size" type="number" :label="draft.sizeKind === 'share' ? 'Summary size (% of the window)' : 'Summary size (tokens)'" placeholder="Default"
         :hint="words?.size ?? ''" :data-testid="`${testid}-size`" @update:model-value="set('size', $event)"
       />
-      <UiSegmented :model-value="draft.sizeKind" :options="KINDS" label="Size in" @update:model-value="set('sizeKind', $event)" />
     </div>
     <UiInput
       :model-value="draft.oldChatMinutes" type="number" label="Old chat after (minutes)" placeholder="Default" :data-testid="`${testid}-old`" :hint="oldHint"
@@ -67,7 +71,9 @@ function save(): void {
 
 <style scoped>
 .form { display: grid; gap: var(--space-3); min-width: 0; }
-.size { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-2); }
+.size { display: grid; gap: var(--space-1); min-width: 0; }
+.size-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.size-label { font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-@media (max-width: 420px) { .size { grid-template-columns: minmax(0, 1fr); } }
+
 </style>

@@ -187,6 +187,23 @@ export function threadItems(messages: readonly ChatMessage[], me: ActorId | unde
  * A message as plain text: its words, `@label` for mentions, `/context args` for commands, a cite as `[n]` by the
  * message's `citations` (left out without them). Added parts are left out.
  */
+/** How the hub starts the line it adds to an agent's answer when its turn fails. */
+const COULD_NOT_FINISH = /^I couldn['’]t finish:\s*/;
+
+/**
+ * Why a failed answer stopped, for the notice under it: the hub's closing line ("I couldn't finish: …") without its
+ * opening words, never the answer's own words above it (the notice would repeat them). An answer with no such line
+ * gives its last paragraph only when that is all it has; else nothing, and the notice says what went wrong in its own
+ * words.
+ */
+export function failureReason(parts: readonly MessagePart[]): string {
+  const texts = parts.flatMap((part) => (part.type === 'text' ? [part.text.trim()] : [])).filter((text) => text !== '');
+  const paragraphs = texts.flatMap((text) => text.split(/\n\s*\n/)).map((p) => p.trim()).filter((p) => p !== '');
+  const closing = paragraphs.findLast((p) => COULD_NOT_FINISH.test(p));
+  if (closing !== undefined) { return closing.replace(COULD_NOT_FINISH, ''); }
+  return paragraphs.length === 1 ? paragraphs[0] ?? '' : '';
+}
+
 export function messageText(parts: readonly MessagePart[], citations: ChatMessage['citations'] = []): string {
   return parts.map((part) => {
     switch (part.type) {

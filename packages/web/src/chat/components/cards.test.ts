@@ -218,6 +218,30 @@ describe('HoverCard', () => {
   });
 });
 
+describe('ComposerMeta fitting (Phase 3 item 5)', () => {
+  it("never cuts a word short: when the words don't fit, they give way to icons that say what they are", async () => {
+    const meta = mount(ComposerMeta, {
+      props: { agent: 'Agent’s main helper', model: 'A model with a long name', systems: { total: 3, offline: 1 }, background: 2, spent: 0, compact: false, fnMode: 'auto' },
+    });
+    expect(meta.get('[data-testid=agent-picker]').text()).toContain('Agent’s main helper');
+    expect(meta.get('[data-testid=systems-count]').text()).toBe('3 systems · 1 offline');
+    // the row is narrower than its words need
+    const row = meta.get('[data-testid=composer-meta]').element;
+    Object.defineProperty(row, 'scrollWidth', { configurable: true, value: 640 });
+    Object.defineProperty(row, 'clientWidth', { configurable: true, value: 360 });
+    await meta.setProps({ background: 3 });
+    await nextTick();
+    await nextTick();
+    expect(meta.get('[data-testid=composer-meta]').attributes('data-dense')).toBe('true');
+    expect(meta.get('[data-testid=agent-picker]').text()).toBe('');
+    expect(meta.get('[data-testid=agent-picker]').attributes('aria-label')).toBe('Agent’s main helper answers here');
+    expect(meta.get('[data-testid=fn-mode-picker]').attributes('title')).toContain('Auto');
+    expect(meta.get('[data-testid=systems-count]').text()).toBe('3 · 1');
+    expect(meta.get('[data-testid=background-count]').text()).toBe('3');
+    expect(meta.get('[data-testid=background-count]').attributes('aria-label')).toBe('3 in the background');
+  });
+});
+
 describe('ComposerMeta', () => {
   it('switches agents from its menu and shows the model, which opens the model picker', async () => {
     const meta = mount(ComposerMeta, {

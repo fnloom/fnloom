@@ -63,7 +63,7 @@ import { DEFAULT_FN_MODE, FN_MODE_WORDS } from '../logic/modes.ts';
 import { STATUS_LINE, statusLine, type RunView } from '../logic/runs.ts';
 import { agentOptions, budgetMeter, messageSuggestions, modelLabel, whoAnswers, type SuggestionItem } from '../logic/session.ts';
 import { chosenModel, deprecatedText } from '../logic/models.ts';
-import { messageText, threadItems, type MentionPart } from '../logic/thread.ts';
+import { failureReason, messageText, threadItems, type MentionPart } from '../logic/thread.ts';
 import { sendDraft } from '../state/send.ts';
 import { keptCount, type BudgetAsk } from '../state/thread.ts';
 import { CARD_FOLDS, isDiff } from '../state/card-folds.ts';
@@ -698,7 +698,7 @@ async function archive(): Promise<void> {
 const failedReason = computed(() => {
   // the latest standing turn's own answer: a turn cancelled before its agent wrote has none, and no older reason is its
   const last = [...thread.messages.value].reverse().find((m) => m.role === 'assistant' && m.turn === thread.lastTurn.value);
-  return last?.status === 'failed' ? messageText(last.parts) : '';
+  return last?.status === 'failed' ? failureReason(last.parts) : '';
 });
 
 /** What the foot-of-thread notice's turn, the latest that stands, can do. */

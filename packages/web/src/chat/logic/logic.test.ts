@@ -1,4 +1,4 @@
-import { ActorId, HookBlock, ResolvedLimits, QualifiedName, RUN_STATUSES, RunId, SystemName, type ChatCapabilities, type ModelInfo } from '@fnloom/core';
+import { ActorId, HookBlock, ResolvedLimits, QualifiedName, RUN_STATUSES, RunId, SystemName, type ChatCapabilities, type MessagePart, type ModelInfo } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { capabilities, llmCall, message, run, session, T0, tree } from '../test/fakes.ts';
 import {
@@ -16,7 +16,7 @@ import { abilities, contextText, findModels, isFree, priceText, type ModelQuery 
 import { agentOptions, budgetMeter, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
 import { choosableRuns, controlPlan, toggleRun, turnVerbs } from './controls.ts';
 import {
-  addSegment, answerPieces, appendToken, dayLabel, invocationCarriers, messageText, prependPage, resendParts, settleSegments, splitParts, storedSegments, threadItems, undoneTurns, upsertMessage,
+  addSegment, answerPieces, appendToken, dayLabel, failureReason, invocationCarriers, messageText, prependPage, resendParts, settleSegments, splitParts, storedSegments, threadItems, undoneTurns, upsertMessage,
 } from './thread.ts';
 
 const caps: ChatCapabilities = capabilities();
@@ -640,5 +640,21 @@ describe('run control', () => {
 
   it('spots words that only repeat the args', () => {
     expect([repeatsArgs('Running ls -la', 'ls -la'), repeatsArgs('Read 3 files', 'src'), repeatsArgs('Thinking', '')]).toEqual([true, false, false]);
+  });
+});
+
+describe('failureReason (Phase 3 item 5)', () => {
+  it("gives the hub's closing reason only, never the answer's words above it", () => {
+    const parts: MessagePart[] = [
+      { type: 'text', text: 'The MCP arg is `folder`, not `cwd` — fixing that line.\n\nCommitted as d345be3. Now pushing to main.' },
+      { type: 'text', text: "I couldn't finish: The turn ran out of time (its budget is 600000 ms), so hub/chat was stopped." },
+    ];
+    expect(failureReason(parts)).toBe('The turn ran out of time (its budget is 600000 ms), so hub/chat was stopped.');
+    // the closing line in the same text part as the answer
+    expect(failureReason([{ type: 'text', text: "Done half.\n\nI couldn't finish: Out of money." }])).toBe('Out of money.');
+    // a lone line is the reason itself; several paragraphs with no closing line give nothing to repeat
+    expect(failureReason([{ type: 'text', text: 'The model refused the request.' }])).toBe('The model refused the request.');
+    expect(failureReason([{ type: 'text', text: 'One.\n\nTwo.' }])).toBe('');
+    expect(failureReason([])).toBe('');
   });
 });
