@@ -176,8 +176,21 @@ function displayOf(run: RunView): Display {
   return caps.value.value?.display[run.fn] ?? 'card';
 }
 
+/** Attachments already logged as drawn without their renderer, so each is logged once. */
+const unrendered = new Set<string>();
+
 function attachmentView(part: Extract<MessagePart, { type: 'attachment' }>): RenderView<'attachment'> | undefined {
-  return chat.renderers.attachmentView(part);
+  const view = chat.renderers.attachmentView(part);
+  if (view === undefined) {
+    // say why the card falls back to a plain view (the build failed to load, or the data doesn't fit its type)
+    const reason = chat.renderers.attachmentMiss(part);
+    const key = `${part.attachment}|${part.instance ?? ''}|${part.title}|${reason}`;
+    if (reason !== 'loading' && !unrendered.has(key)) {
+      unrendered.add(key);
+      console.warn('chat.attachment.unrendered', { attachment: part.attachment, instance: part.instance, title: part.title, reason });
+    }
+  }
+  return view;
 }
 
 provide(GIN_INPUTS, (type) => chat.renderers.inputView(type));

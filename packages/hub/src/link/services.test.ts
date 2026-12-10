@@ -195,6 +195,14 @@ describe('state, settings and attachments for a system\'s own runs', () => {
       { type: 'attachment', attachment: 'fs/diff', data: { path: 'a' }, title: 'a' },
     ]);
   });
+
+  it('names on an attachment the instance whose run made it, so the chat draws it with that build', async () => {
+    const { services: s, attached, store: db } = await services();
+    const own = IDS.run.parse('run_inst');
+    await db.table('runs').insert(makeRun({ id: own, fn: 'fs/edit', turn: IDS.turn.parse('trn_one'), actor: ADA, instance: MAIN_INSTANCE }));
+    await s.attach(FS, { run: own, item: { attachment: QualifiedName.parse('fs/diff'), data: { path: 'a' }, title: 'a' } });
+    expect(attached.map((a) => a.part)).toEqual([{ type: 'attachment', attachment: 'fs/diff', data: { path: 'a' }, title: 'a', instance: MAIN_INSTANCE }]);
+  });
 });
 
 describe('the link handlers', () => {

@@ -196,7 +196,7 @@ export class LinkServices {
     if (decl === undefined) { throw refuse(404, 'NO_ATTACHMENT', `no attachment ${attachment}`); }
     const problems = await catalog.check(run.system, decl.data, data);
     if (problems.length > 0) { throw refuse(400, 'BAD_ATTACHMENT', `${attachment}: ${problems.join('; ')}`); }
-    await this.#deps.turns().attach(run.id, { type: 'attachment', attachment, data, title });
+    await this.#deps.turns().attach(run.id, { type: 'attachment', attachment, data, title, ...(run.instance === undefined ? {} : { instance: run.instance }) });
   }
 
   /** Pass a system's word on to the admins: each gets an inbox item linking to the system's page. */

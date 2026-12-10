@@ -8328,7 +8328,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/instances_list`: One system's instances, with their status, version, config (secrets masked) and host. Tags: `admin`, `read`.
 
   ```text
-  (obj{system: text}) => list<obj{ system, instance, description, status, keyFingerprint, version, manifestHash, sdk?, protocol?, config?, installed?, host?, dirs?, pairedAt?, pairedBy?, lastSeenAt?, address?, connect?, store? … }>
+  (obj{system: text}) => list<obj{ system, instance, description, status, keyFingerprint, version, manifestHash, client?, contract?, sdk?, protocol?, config?, installed?, host?, dirs?, pairedAt?, pairedBy?, lastSeenAt?, address?, connect?, store? … }>
   ```
 - `hub/suggest_decision_get`: The suggestions setting: who picks what each message is offered (a decision model, an LLM, or none: the best by similarity over the threshold), and its limits. Tags: `admin`, `read`.
 
@@ -26707,6 +26707,7 @@ type MessagePart = {
   attachment: `${string}/${string}`;
   data: z.core.util.JSONType;
   title: string;
+  instance?: InstanceName | undefined;
 } | {
   type: "link";
   link: {

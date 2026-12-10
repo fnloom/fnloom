@@ -180,7 +180,7 @@ describe('ClientBuildRoute', () => {
   let approved = true;
   beforeAll(async () => {
     const route = new ClientBuildRoute({
-      lifecycle: () => ({ approvedClient: (system) => Promise.resolve(approved && system === fs ? parseManifest(manifest).client : undefined) }),
+      lifecycle: () => ({ servedClient: (system, hash) => { const client = parseManifest(manifest).client; return Promise.resolve(approved && system === fs && client?.hash === hash ? client : undefined); } }),
       content: {
         open: (hash) => Promise.resolve(hash === fileHash
           ? { stream: new Blob(['view()']).stream(), size: 6, mime: 'application/octet-stream' }

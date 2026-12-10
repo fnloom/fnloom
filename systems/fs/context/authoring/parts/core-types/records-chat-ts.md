@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/records/chat.ts."
 question: "Which core types does packages/core/src/records/chat.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/records/chat.ts."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-10"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.records-content-ts"
 suggest: "none"
@@ -179,6 +179,7 @@ type MessagePart = {
   attachment: `${string}/${string}`;
   data: z.core.util.JSONType;
   title: string;
+  instance?: InstanceName | undefined;
 } | {
   type: "link";
   link: {

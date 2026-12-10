@@ -7,7 +7,7 @@ summary: "The hub contract: hub/suggest_decision_set, hub/search_decision_set, h
 question: "What do the hub fns hub/suggest_decision_set, hub/search_decision_set, hub/auto_pair_revoke, hub/system_reimport, hub/export_system_data, hub/ctx_injection_set and 23 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/suggest_decision_set, hub/search_decision_set, hub/auto_pair_revoke, hub/system_reimport, hub/export_system_data, hub/ctx_injection_set and 23 more."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-10"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.kinds-of-hub"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -214,7 +214,7 @@ niche: "developer"
 - `hub/instances_list`: One system's instances, with their status, version, config (secrets masked) and host. Tags: `admin`, `read`.
 
   ```text
-  (obj{system: text}) => list<obj{ system, instance, description, status, keyFingerprint, version, manifestHash, sdk?, protocol?, config?, installed?, host?, dirs?, pairedAt?, pairedBy?, lastSeenAt?, address?, connect?, store? … }>
+  (obj{system: text}) => list<obj{ system, instance, description, status, keyFingerprint, version, manifestHash, client?, contract?, sdk?, protocol?, config?, installed?, host?, dirs?, pairedAt?, pairedBy?, lastSeenAt?, address?, connect?, store? … }>
   ```
 - `hub/suggest_decision_get`: The suggestions setting: who picks what each message is offered (a decision model, an LLM, or none: the best by similarity over the threshold), and its limits. Tags: `admin`, `read`.
 

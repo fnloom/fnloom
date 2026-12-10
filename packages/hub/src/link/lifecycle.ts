@@ -15,9 +15,10 @@ import { canonicalJson } from '@fnloom/sdk';
 import {
   DECLINED_KEPT, effectCovered, liveStatus, withStatus, FnDecl, type ClientAssets, FnKindName, Json, MANIFEST_SECTION_NAMES, qualify, QualifiedName, runtimeNames, SystemProviderDecl,
   type ActorId, type ChangeRef, type ContractChange, type DeclaredBy, type DeclinedChange, type GoLiveRequest, type ReviewDecided, type ReviewDecision, type ItemRef, type ItemSection, type LiveContract, type Manifest, type PendingReview,
-  type RegistryEffect, type RegistryThing, type SwitchPart, type SystemName, type SystemReviewRecord, type SystemStage,
+  type RegistryEffect, type RegistryThing, type SwitchPart, type InstanceName, type SystemName, type SystemReviewRecord, type SystemStage,
 } from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
+import type { InstanceKeeper } from './status.ts';
 import type { Catalog } from '../catalog/index.ts';
 import { allRows } from '../store/rows.ts';
 import { Serial } from '../catalog/serial.ts';
@@ -36,6 +37,8 @@ export interface LifecycleOptions {
   readonly settings: Pick<ReviewEnv, 'FNLOOM_REVIEW_SYSTEMS'>;
   /** Asks a system for its resource roots again, so a system going live (or a root switched on) is indexed. */
   readonly resources?: () => Pick<ResourceRouter, 'refresh'>;
+  /** The instance rows, where each instance keeps the client build it served when approved (`noteClients`). */
+  readonly instances?: () => Pick<InstanceKeeper, 'of' | 'sync'>;
 }
 
 /** One item of a manifest as the review compares it. */
@@ -234,6 +237,59 @@ export class SystemLifecycle {
     return reviewed && !waiting ? client : undefined;
   }
 
+  /**
+   * Keep on each instance that brought the system's current contract the client build an admin approved
+   * (`InstanceRecord.client`), or none while it waits for review. Called after a contract arrives and a review is decided. A later
+   * contract from another instance of the system replaces the system's build, but this instance keeps its own.
+   */
+  async noteClients(system: SystemName): Promise<void> {
+    const keeper = this.#options.instances?.();
+    if (keeper === undefined) { return; }
+    const [manifest, client] = await Promise.all([this.#options.catalog.manifest(system), this.approvedClient(system)]);
+    if (manifest === undefined) { return; }
+    for (const record of await keeper.of(system)) {
+      if (record.contract !== manifest.hash || record.client?.hash === client?.hash) { continue; }
+      // an instance that moved to a build not approved yet keeps none: its old build never stands in for the new one
+      await keeper.sync({ system, instance: record.instance }, (current) => {
+        const { client: _old, ...rest } = current;
+        return client === undefined ? rest : { ...rest, client };
+      });
+    }
+  }
+
+  /**
+   * The approved builds instances of a system keep that aren't the system's own approved build, each with the
+   * instances it belongs to, so the chat draws what an instance made with that instance's renderers. None while the
+   * system isn't live or its renderers are switched off.
+   */
+  async instanceClients(system: SystemName): Promise<Array<{ client: ClientAssets; instances: InstanceName[] }>> {
+    const keeper = this.#options.instances?.();
+    if (keeper === undefined) { return []; }
+    const { store } = this.#options;
+    const [record, switched, own] = await Promise.all([
+      store.table('systems').get(system), store.table('itemSwitches').get({ system, section: 'components', name: clientItemName(system) }), this.approvedClient(system),
+    ]);
+    if (record === undefined || (record.stage ?? 'live') !== 'live' || switched !== undefined) { return []; }
+    const byHash = new Map<string, { client: ClientAssets; instances: InstanceName[] }>();
+    const current = (await this.#options.catalog.manifest(system))?.hash;
+    for (const instance of await keeper.of(system)) {
+      const client = instance.client;
+      // only an instance still on an older contract than the system's keeps a build of its own
+      if (client === undefined || client.hash === own?.hash || instance.contract === current) { continue; }
+      const entry = byHash.get(client.hash) ?? { client, instances: [] };
+      entry.instances.push(instance.instance);
+      byHash.set(client.hash, entry);
+    }
+    return [...byHash.values()];
+  }
+
+  /** The approved build of a system with this hash: its own, or one an instance keeps (`instanceClients`). */
+  async servedClient(system: SystemName, hash: string): Promise<ClientAssets | undefined> {
+    const own = await this.approvedClient(system);
+    if (own?.hash === hash) { return own; }
+    return (await this.instanceClients(system)).find((entry) => entry.client.hash === hash)?.client;
+  }
+
   /** The fns, context items and parts held off by pending reviews, by section, across every system. */
   async held(section?: ItemSection): Promise<Set<string>> {
     const out = new Set<string>();
@@ -340,7 +396,7 @@ export class SystemLifecycle {
 
   /** Go live: save the reviewed contract and the items kept off, then offer everything else. */
   goLive(request: GoLiveRequest, by: ActorId): Promise<{ stage: SystemStage; hash: string }> {
-    return this.#reviews.run(() => this.#goLive(request, by));
+    return this.#reviews.run(() => this.#goLive(request, by)).then(async (done) => { await this.noteClients(request.system); return done; });
   }
 
   async #goLive(request: GoLiveRequest, by: ActorId): Promise<{ stage: SystemStage; hash: string }> {
@@ -367,7 +423,7 @@ export class SystemLifecycle {
 
   /** Approve a pending review: what waited becomes live, except the items kept off. */
   approve(request: GoLiveRequest, by: ActorId): Promise<{ hash: string }> {
-    return this.#reviews.run(() => this.#approve(request, by));
+    return this.#reviews.run(() => this.#approve(request, by)).then(async (done) => { await this.noteClients(request.system); return done; });
   }
 
   async #approve(request: GoLiveRequest, by: ActorId): Promise<{ hash: string }> {
@@ -395,7 +451,7 @@ export class SystemLifecycle {
    * recorded, and the rest keep waiting. When nothing waits after it, the reviewed version is the live one.
    */
   decide(decision: ReviewDecision, by: ActorId): Promise<ReviewDecided> {
-    return this.#reviews.run(() => this.#decide(decision, by));
+    return this.#reviews.run(() => this.#decide(decision, by)).then(async (done) => { await this.noteClients(decision.system); return done; });
   }
 
   async #decide(decision: ReviewDecision, by: ActorId): Promise<ReviewDecided> {

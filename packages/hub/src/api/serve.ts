@@ -247,12 +247,12 @@ export class WebAppRoute implements FileRoute {
 /** The prefix client builds are served under. */
 export const CLIENTS_PATH = '/clients/';
 
-/** Systems' client builds, from their content refs: only the build an admin approved (`SystemLifecycle.approvedClient`). */
+/** Systems' client builds, from their content refs: only a build an admin approved (`SystemLifecycle.servedClient`: the system's own or one an instance keeps). */
 export class ClientBuildRoute implements FileRoute {
   readonly #content: Pick<ContentStore, 'open'>;
-  readonly #lifecycle: () => Pick<SystemLifecycle, 'approvedClient'>;
+  readonly #lifecycle: () => Pick<SystemLifecycle, 'servedClient'>;
 
-  constructor(options: { content: Pick<ContentStore, 'open'>; lifecycle: () => Pick<SystemLifecycle, 'approvedClient'> }) {
+  constructor(options: { content: Pick<ContentStore, 'open'>; lifecycle: () => Pick<SystemLifecycle, 'servedClient'> }) {
     this.#content = options.content;
     this.#lifecycle = options.lifecycle;
   }
@@ -265,8 +265,8 @@ export class ClientBuildRoute implements FileRoute {
     const name = SystemName.safeParse(system);
     if (!name.success || build === undefined || rest.length === 0) { return notFound(res); }
     // only a build an admin approved: never one of a system still installed, waiting for review, or switched off
-    const client = await this.#lifecycle().approvedClient(name.data);
-    const file = client?.hash === build ? client.files.find((f) => f.path === rest.join('/')) : undefined;
+    const client = await this.#lifecycle().servedClient(name.data, build);
+    const file = client?.files.find((f) => f.path === rest.join('/'));
     const bytes = file === undefined ? undefined : await this.#content.open(file.hash);
     if (file === undefined || bytes === undefined) { return notFound(res); }
     const headers = {

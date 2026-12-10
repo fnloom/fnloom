@@ -82,6 +82,17 @@ describe('AttachmentCard', () => {
     expect(card.get('.peek').classes()).toContain('open');
     expect(card.get('.toggle').text()).toBe('Show less');
   });
+
+  it("draws a change it has no renderer for as a plain diff from its before and after, never as raw JSON", () => {
+    const before = ['# Plan', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'].join('\n');
+    const after = ['# Plan', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'].join('\n');
+    const card = mount(AttachmentCard, { props: { title: 'Edited plan.md', attachment: 'fs/diff', data: { path: 'docs/plan.md', before, after } } });
+    expect(card.find('.peek').exists()).toBe(false);
+    const diff = card.get('[data-testid=plain-diff]');
+    expect(diff.findAll('.added').map((l) => l.text())).toEqual(['+nine']);
+    expect(diff.find('.removed').exists()).toBe(false);
+    expect(diff.get('.gap').text()).toBe('6 unchanged lines');
+  });
 });
 
 describe('LinkCard', () => {

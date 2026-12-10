@@ -84,7 +84,7 @@ describe('a system client build', () => {
   beforeAll(async () => {
     const client = { entry: 'index.js', hash: 'build1', files: Object.entries(files).map(([path, text]) => ({ path, size: text.length, hash: hashOf(path) })) };
     const route = new ClientBuildRoute({
-      lifecycle: () => ({ approvedClient: (system: SystemName) => Promise.resolve(system === fs ? client : undefined) }),
+      lifecycle: () => ({ servedClient: (system: SystemName, hash: string) => Promise.resolve(system === fs && hash === client.hash ? client : undefined) }),
       content: {
         open: (hash) => {
           const found = Object.entries(files).find(([path]) => hashOf(path) === hash);

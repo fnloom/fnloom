@@ -6,7 +6,7 @@ import { LlmMessage } from '../llm.ts';
 import { DICTATION_ENGINES, TranscriptionStreaming } from '../model-calls.ts';
 import { ChatModeType, Detail, GraphSelection } from '../modes.ts';
 import { CommandArg, HookBlock } from '../manifest.ts';
-import { ActorId, Json, MessageId, ModelCallId, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId } from '../primitives.ts';
+import { ActorId, InstanceName, Json, MessageId, ModelCallId, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId } from '../primitives.ts';
 import { ContentRef, Link, ResourceUri } from '../resources.ts';
 import { Markup } from '../markup.ts';
 import { SystemStatus } from './systems.ts';
@@ -236,7 +236,8 @@ export const MessagePart = z.discriminatedUnion('type', [
   z.object({ type: z.literal('extra'), extra: ExtraKind, blocks: z.array(HookBlock) }),
   /** What a system's hook added. Shown dimmed; the LLM sees it tagged. */
   z.object({ type: z.literal('hook'), hook: QualifiedName, blocks: z.array(HookBlock) }),
-  z.object({ type: z.literal('attachment'), attachment: QualifiedName, data: Json, title: z.string() }),
+  /** `instance`: the instance of the system whose run attached it, so the chat draws it with that instance's build. */
+  z.object({ type: z.literal('attachment'), attachment: QualifiedName, data: Json, title: z.string(), instance: InstanceName.optional() }),
   z.object({ type: z.literal('link'), link: Link }),
   /** The systems that went on or off since the model was last told. The chat hides it; the LLM reads it before the message. */
   z.object({ type: z.literal('systems-changed'), on: z.array(SystemChange), off: z.array(SystemChange) }),
@@ -366,7 +367,11 @@ export const ChatCapabilities = z.object({
    * (`fs/Entry.reveal`), whose args are the value as `self` plus the method's own.
    */
   methods: z.array(z.object({ type: QualifiedName, method: z.string(), fn: QualifiedName, description: z.string(), args: GinTypeDef })),
-  clients: z.array(z.object({ system: SystemName, url: z.string(), hash: z.string() })),
+  /**
+   * Systems' client builds to load. An entry with `instances` is an older approved build those instances keep: what
+   * they made (an attachment) is drawn by it. The entry without is the system's own.
+   */
+  clients: z.array(z.object({ system: SystemName, url: z.string(), hash: z.string(), instances: z.array(InstanceName).optional() })),
   systems: z.array(z.object({ name: SystemName, status: SystemStatus, enabled: z.boolean() })),
   /** The chat models the hub can call (no embedding or rerank models), with their prices, context and abilities, for the model picker. */
   models: z.array(ModelInfo),

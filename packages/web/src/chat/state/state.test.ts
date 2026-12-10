@@ -1,5 +1,5 @@
 import { ApiError } from '@ayepi/core/client';
-import { ActorId, BudgetRule, QualifiedName, DeliveryId, MessageId, ResourceUri, RunId, SessionId, SystemName, TurnId, type ChatCapabilities, type Suggestion, type TreeNode } from '@fnloom/core';
+import { ActorId, BudgetRule, InstanceName, QualifiedName, DeliveryId, MessageId, ResourceUri, RunId, SessionId, SystemName, TurnId, type ChatCapabilities, type Suggestion, type TreeNode } from '@fnloom/core';
 import { action, attachment, client, fn, g, kind, system, type AttachmentViewOf, type FnView, type FnViewOf, type UntypedFn } from '@fnloom/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { h, nextTick } from 'vue';
@@ -713,6 +713,49 @@ describe('RendererHub views', () => {
     expect(hub.attachmentView({ type: 'attachment', attachment: QualifiedName.parse('log/none'), title: 'None', data: {} })).toBeUndefined();
     expect(hub.inputView('not a name')).toBeUndefined();
     expect(hub.inputView('log/Missing')).toBeUndefined();
+  });
+
+  it("draws an attachment with the build of the instance that made it when two instances of a system have different builds", async () => {
+    // the newer build (the system's own) changed the card's data type; the older one, kept by instance `old`, did not
+    const newer = system('log', { description: 'A log.' }).with({ attachments: { card: attachment({ description: 'A card.', data: g.obj({ at: g.timestamp(), by: g.text() }) }) } });
+    const NewCard = () => h('b', 'new');
+    const loads: string[] = [];
+    const hub = new RendererHub({
+      thread: () => undefined, online: () => true,
+      load: (runtime, url) => {
+        loads.push(url);
+        if (url.includes('h2')) { runtime.register(client(newer, { attachments: { card: NewCard } })); } else { runtime.register(client(log, { fns: { stamp: Stamp }, kinds: { tail: Tail }, attachments: { card: Card } })); }
+        return Promise.resolve();
+      },
+    });
+    await hub.sync([
+      { system: SystemName.parse('log'), url: '/clients/log/h2/index.js', hash: 'h2' },
+      { system: SystemName.parse('log'), url: '/clients/log/h1/index.js', hash: 'h1', instances: [InstanceName.parse('old')] },
+    ]);
+    expect(loads.sort()).toEqual(['/clients/log/h1/index.js', '/clients/log/h2/index.js']);
+    const part = { type: 'attachment' as const, attachment: QualifiedName.parse('log/card'), title: 'Card', data: { at } };
+    // made by `old`: its own build draws it, though the system's newer build would refuse the data
+    expect(hub.attachmentView({ ...part, instance: InstanceName.parse('old') })?.component).toBe(Card);
+    // made by another instance, or before instances were named: the system's build, which can't draw it here
+    expect(hub.attachmentView(part)).toBeUndefined();
+    expect(hub.attachmentMiss(part)).toBe('unfit');
+    expect(hub.attachmentView({ ...part, data: { at, by: 'me' } })?.component).toBe(NewCard);
+    // the same capabilities again load nothing more
+    await hub.sync([
+      { system: SystemName.parse('log'), url: '/clients/log/h2/index.js', hash: 'h2' },
+      { system: SystemName.parse('log'), url: '/clients/log/h1/index.js', hash: 'h1', instances: [InstanceName.parse('old')] },
+    ]);
+    expect(loads).toHaveLength(2);
+  });
+
+  it('says why an attachment has no renderer: no build, or a build that failed to load', async () => {
+    const hub = new RendererHub({ thread: () => undefined, online: () => true, load: () => Promise.reject(new Error('bad build')) });
+    const part = { type: 'attachment' as const, attachment: QualifiedName.parse('log/card'), title: 'Card', data: {} };
+    expect(hub.attachmentMiss(part)).toBe('no-build');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await hub.sync([{ system: SystemName.parse('log'), url: '/clients/log/h1/index.js', hash: 'h1' }]);
+    error.mockRestore();
+    expect(hub.attachmentMiss(part)).toBe('failed');
   });
 });
 
