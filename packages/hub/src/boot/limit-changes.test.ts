@@ -131,7 +131,7 @@ describe('a turn that stops at a limit', () => {
     await changes.change({ kind: 'turn-steps', value: 60, for: 'always', session }, bo);
     expect((await store.table('sessions').get(session))?.turnLimits).toEqual({ time: LIMITS_DEFAULT.turn.ceilings.time, steps: 60 });
     // the next turn in the chat gets them
-    const user = { id: BO, name: 'Bo', email: 'bo@example.com', role: 'member' as const, timeZone: 'UTC', locale: 'en' };
+    const user = { id: BO, name: 'Bo', email: 'bo@example.com', role: 'member' as const, timeZone: 'UTC', locale: 'en', groups: [] };
     const next = await execution.limits.resolve({ user, session });
     expect(next.turn).toMatchObject({ time: LIMITS_DEFAULT.turn.ceilings.time, steps: 60 });
     // someone else's chat, and a limit only an admin changes, are refused

@@ -58,6 +58,7 @@ import { ACCESS_INFO, INPUT_ANSWERS, SHARE_EDITOR, threadInputAnswers, VALUE_EDI
 import ShareEditor from '../../components/access/ShareEditor.vue';
 import { mentionToken, methodArgs, methodsOf, placeholderFor, type DraftMention, type MethodOffer } from '../logic/composer.ts';
 import { clamp } from '../logic/format.ts';
+import { mayChangeLimit, withCeiling, type LimitChoice } from '../logic/limits.ts';
 import { agentName, fnLabel, humanize, localName } from '../logic/labels.ts';
 import { DEFAULT_FN_MODE, FN_MODE_WORDS } from '../logic/modes.ts';
 import { STATUS_LINE, statusLine, type RunView } from '../logic/runs.ts';
@@ -91,7 +92,7 @@ const emit = defineEmits<{
   compare: [turn: TurnId];
 }>();
 
-const { chat, toasts, session: auth, connection, layout, data, resources, contextInsight } = useStores();
+const { chat, toasts, session: auth, connection, layout, data, resources, contextInsight, limits } = useStores();
 const router = useRouter();
 const thread = chat.thread(props.session);
 const composer = chat.composer(props.session);
@@ -653,6 +654,32 @@ const failedReason = computed(() => {
 /** What the foot-of-thread notice's turn, the latest that stands, can do. */
 const lastVerbs = computed(() => verbsOf(thread.lastTurn.value));
 
+// ── limits ──────────────────────────────────────────────────────────────────────
+
+const isAdmin = computed(() => auth.user.value?.role === 'admin');
+/** The limit the last turn stopped at, with the most this person may raise it to (`LimitNotice`). */
+const lastLimit = computed(() => {
+  const hit = thread.controls.value?.lastLimit;
+  return hit === undefined ? undefined : withCeiling(hit, limits.settings.value, isAdmin.value);
+});
+const mayChangeLast = computed(() => lastLimit.value !== undefined && mayChangeLimit(lastLimit.value, { admin: isAdmin.value, sends: thread.role.value !== 'viewer' }));
+onMounted(() => { if (limits.view.value === undefined) { void limits.load(); } });
+
+/** Change the limit the last turn stopped at, and carry on when asked (Continue with more, Save and continue). */
+async function applyLimit(choice: LimitChoice): Promise<void> {
+  const hit = lastLimit.value;
+  if (hit === undefined) { return; }
+  const outcome = await limits.change({ kind: hit.kind, value: choice.value, for: choice.for, session: thread.id, ...(hit.where.turn === undefined ? {} : { turn: hit.where.turn }), carryOn: choice.carryOn });
+  if (outcome.ok) { toasts.ok(outcome.value.message); } else { toasts.error("Couldn't change the limit", limits.changing.problem.value); }
+}
+
+async function requestLimit(): Promise<void> {
+  const hit = lastLimit.value;
+  if (hit === undefined) { return; }
+  const outcome = await limits.request(hit);
+  if (outcome.ok) { toasts.ok('Asked for more', outcome.value.asked === 1 ? 'An admin was told.' : `${String(outcome.value.asked)} admins were told.`); } else { toasts.error("Couldn't ask", limits.changing.problem.value); }
+}
+
 // ── citations ─────────────────────────────────────────────────────────────────
 
 /** How long a cited run's card stays lit after "Show in result". */
@@ -780,6 +807,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
         <TurnNotice
           v-if="(thread.failures.value > 0 || lastVerbs.includes('continue')) && !thread.running.value" :reason="failedReason" :failures="thread.failures.value"
           :continuable="lastVerbs.includes('continue')" :retryable="lastVerbs.includes('retry')"
+          :limit="lastLimit" :may-change="mayChangeLast" :admin="isAdmin" :busy="limits.changing.busy.value" @apply="applyLimit" @request="requestLimit"
           @retry="retryLast" @continue="continueLast" @fresh="emit('newChat')"
         />
         <ChatSuggestions v-if="offered.length > 1" :texts="offered" :disabled="thread.sending.value" @pick="useChatSuggestion($event, 'send')" />

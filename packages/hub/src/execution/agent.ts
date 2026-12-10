@@ -446,7 +446,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const rule = await this.#deps.store.table('budgets').get(refused.budget);
     return {
       ...fnError('fatal', `${name} stopped: ${refused.message}.`, OVER_SPEND),
-      limit: limitHit('budget', rule?.maxCost ?? 0, { where: { place: 'admin-limits', budget: refused.budget, ...limitWhere(run, session) } }),
+      limit: limitHit('budget', rule?.maxCost ?? 0, { where: { ...limitWhere(run, session), place: 'admin-limits', budget: refused.budget } }),
     };
   }
 

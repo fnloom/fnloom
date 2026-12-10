@@ -9,7 +9,7 @@
  * changes (a budget, a system's setting) is refused here: the person asks for more (`request`), and the admins are told.
  */
 import {
-  limitInfo, limitValueText, limitWords, mintId, SUBAGENT_FN, SUBAGENT_KEY, SubagentArgs, type ActorId, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type NotificationLink, type Run,
+  Json, limitInfo, limitValueText, limitWords, mintId, SUBAGENT_FN, SUBAGENT_KEY, SubagentArgs, type ActorId, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type NotificationLink, type Run,
   type Session, type SubagentResolvedLimits, type Turn, type UserView,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
@@ -126,7 +126,7 @@ export class LimitChanges {
       limits: { maxSpend: limits.maxSpend, timeout: limits.timeout, ...(limits.maxSteps === undefined ? {} : { maxSteps: limits.maxSteps }), ...(limits.maxTokens === undefined ? {} : { maxTokens: limits.maxTokens }), ...(limits.maxCalls === undefined ? {} : { maxCalls: limits.maxCalls }), ...(limits.depth === 0 ? {} : { depth: limits.depth }) },
     });
     await this.#deps.runs.start({
-      fn: SUBAGENT_FN, args, turn: first.turn, ...(first.session === undefined ? {} : { session: first.session }), ...(first.parent === undefined ? {} : { parent: first.parent }),
+      fn: SUBAGENT_FN, args: Json.parse(args), turn: first.turn, ...(first.session === undefined ? {} : { session: first.session }), ...(first.parent === undefined ? {} : { parent: first.parent }),
       key: `${SUBAGENT_KEY}.resume.${mintId('run')}`, actor: first.actor, caller: first.caller, priority: first.priority, background: true, handlers: [],
     });
     this.#deps.log.info('chat.subagent.resume-asked', { session: session.id, by });
@@ -140,7 +140,8 @@ export class LimitChanges {
     const link: NotificationLink | undefined = limit.where.run !== undefined ? { run: limit.where.run } : limit.where.session !== undefined ? { session: limit.where.session }
       : limit.where.budget !== undefined ? { budget: limit.where.budget } : undefined;
     for (const admin of admins) {
-      await this.#deps.notifications.notify({ user: admin, reason: 'spend-limit', title: `More room asked: ${words}`, body, ...(link === undefined ? {} : { link }) });
+      const title = `More room asked: ${words}`;
+      await this.#deps.notifications.notify(link === undefined ? { user: admin, reason: 'spend-limit', title, body } : { user: admin, reason: 'spend-limit', title, body, link });
     }
     this.#deps.log.info('chat.limit.requested', { kind: limit.kind, by: user.id, admins: admins.length });
     return admins.length;

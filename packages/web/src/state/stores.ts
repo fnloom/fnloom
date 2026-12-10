@@ -10,6 +10,7 @@ import type { ConnectionStore } from './connection.ts';
 import type { IdentityStore } from './identity.ts';
 import type { InboxStore } from './inbox.ts';
 import type { OutsideImagesStore } from './outside-images.ts';
+import type { LimitsStore } from './limits.ts';
 import type { LayoutStore } from './layout.ts';
 import type { PushStore } from './push.ts';
 import type { HttpsStore } from './https.ts';
@@ -44,6 +45,8 @@ export interface Stores {
   readonly identity: IdentityStore;
   /** Whether markdown images from outside the hub load at once (the admin's setting). */
   readonly outsideImages: OutsideImagesStore;
+  /** Limits: the admin's ceilings, changing a limit and carrying on, subagents' views. */
+  readonly limits: LimitsStore;
   readonly keeper: SessionKeeper;
   readonly theme: ThemeStore;
   readonly layout: LayoutStore;

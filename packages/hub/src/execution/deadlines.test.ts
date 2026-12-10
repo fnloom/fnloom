@@ -39,7 +39,7 @@ describe('run deadlines', () => {
     // a turn a person continued gets its time budget again from then, so an old stopped turn doesn't time out at once
     expect(runDeadline(50_000, { ...turn, continuedAt: 50_000 }, withTimeout())).toEqual({ at: 60_000, by: 'turn' });
     const at = { ...turn, id: TurnId.parse('trn_t'), session: SessionId.parse('ses_s') };
-    const run = { fn: 'fs/slow', id: RunId.parse('run_r') };
+    const run = { fn: QualifiedName.parse('fs/slow'), id: RunId.parse('run_r') };
     expect(deadlineError({ at: 0, by: 'fn' }, run, at, withTimeout(500))).toEqual({
       class: 'retry', message: 'fs/slow took longer than its 500 ms limit and was stopped.', code: 'timeout',
       limit: { kind: 'fn-timeout', value: 500, unit: 'ms', scope: 'call', changeBy: 'admin', fn: 'fs/slow', where: { place: 'agent', run: 'run_r' } },
@@ -49,7 +49,7 @@ describe('run deadlines', () => {
       limit: { kind: 'turn-time', value: 10_000, changeBy: 'person', where: { place: 'turn', turn: 'trn_t', session: 'ses_s' } },
     });
     // a subagent's agent is named as the subagent, never as the agent fn it runs (hub/chat)
-    const sub = deadlineError({ at: 0, by: 'turn' }, { fn: 'hub/chat', id: RunId.parse('run_a'), kind: 'hub/llm' }, { ...at, parentTurn: TurnId.parse('trn_p') }, withTimeout(), 'Find the payment code');
+    const sub = deadlineError({ at: 0, by: 'turn' }, { fn: QualifiedName.parse('hub/chat'), id: RunId.parse('run_a'), kind: QualifiedName.parse('hub/llm') }, { ...at, parentTurn: TurnId.parse('trn_p') }, withTimeout(), 'Find the payment code');
     expect(sub).toMatchObject({ message: 'The subagent "Find the payment code" ran out of its time limit (10 s) and was stopped.', limit: { kind: 'subagent-time', value: 10_000, where: { place: 'subagent', run: 'run_a' } } });
     expect(sub.message).not.toContain('hub/chat');
     // its fn calls say the subagent's limit stopped them

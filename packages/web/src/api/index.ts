@@ -5,6 +5,7 @@ import { chatApi, sessionEvents, type ChatApi, type SessionEvents } from '../cha
 import { authApi, type AuthApi } from './auth.ts';
 import { identityApi, type IdentityApi } from './identity.ts';
 import { outsideImagesApi, type OutsideImagesApi } from './outside-images.ts';
+import { limitsApi, type LimitsApi } from './limits.ts';
 import { httpsApi, type HttpsApi } from './https.ts';
 import { updatesApi, type UpdatesApi } from './updates.ts';
 import { licenseApi, type LicenseApi } from './license.ts';
@@ -30,6 +31,8 @@ export interface Api {
   readonly identity: IdentityApi;
   /** The admin's setting for markdown images from outside the hub. */
   readonly outsideImages: OutsideImagesApi;
+  /** Limits: the admin's ceilings, changing a limit, asking for more, subagents' views. */
+  readonly limits: LimitsApi;
   /** https on the hub's port: its switch, and what a phone needs to use it. */
   readonly https: HttpsApi;
   /** Settings › Updates (admins). */
@@ -70,6 +73,7 @@ export function createApi(hub: Hub, me: () => ActorId | undefined): Api {
     auth: authApi(hub),
     identity: identityApi(hub),
     outsideImages: outsideImagesApi(hub),
+    limits: limitsApi(hub),
     https: httpsApi(hub),
     updates: updatesApi(hub),
     license: licenseApi(hub),
