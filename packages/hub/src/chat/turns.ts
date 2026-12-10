@@ -23,6 +23,7 @@ import { isAttached, type AttachedPart, type MentionService, type MessageEnriche
 import type { People } from './people.ts';
 import { continuableTurn, UNTITLED, type StoreSessionService } from './sessions.ts';
 import type { StoreCompareService } from './compare.ts';
+import { SubagentNotResumable, type StoreSubagentService } from './subagents.ts';
 import type { StreamBuffer, StreamedText } from './streams.ts';
 import { allowsFn, allowsSystem, clip, escapeAttribute, escapeBody, participantOf, peopleOf, refuseViewer, unansweredMessages, unmark } from './support.ts';
 import { allRows } from '../store/rows.ts';
@@ -81,6 +82,8 @@ export interface TurnParts {
   readonly presence: PresenceTracker;
   readonly streams: StreamBuffer;
   readonly compare: StoreCompareService;
+  /** Subagents: a person's message to a stopped one carries it on (made after the turns, so read when needed). */
+  readonly subagents: () => Pick<StoreSubagentService, 'tell'>;
   /** Chat suggestions after an agent's turn; absent: none are offered. */
   readonly suggester?: ChatSuggester;
 }
@@ -182,13 +185,14 @@ export class StoreTurnService implements TurnService {
    * A person's message in a subagent's chat, opened like any chat: it joins the turn the subagent is working on, and
    * the subagent reads it at its next step (it goes into its conversation after the replies of the calls it waits on),
    * so the person can steer it, answer it or tell it to wrap up while it works; no new turn starts, nothing is
-   * interrupted, and its answer still goes back to the chat that started it. A subagent that stopped is carried on
-   * with Continue on its card instead (refused here, saying so).
+   * interrupted, and its answer still goes back to the chat that started it. A subagent that stopped is carried on by
+   * the message, as Continue does (`StoreSubagentService.tell`): its last limits, the message as what to do next, and
+   * its answer back to the chat that started it.
    */
   async #toSubagent(session: Session, input: { author: ActorId; parts: OutgoingPart[] }, actor: ActorId): Promise<{ turn: TurnId; message: ChatMessage }> {
     const { store, clock, random, log, bus } = this.#deps;
     const working = (await allRows(store.table('runs'), { where: { session: session.id, key: SUBAGENT_KEY, status: { in: ACTIVE_RUN_STATUSES } } }))[0];
-    if (working === undefined) { throw new ChatError('conflict', 'This subagent has stopped. Use Continue on it to carry it on, with your message as what to do next.'); }
+    if (working === undefined) { return this.#carryOnSubagent(session, input); }
     const parts = await this.#keepFiles(session, actor, input.parts.flatMap((part): MessagePart[] => (part.type === 'text' ? [{ type: 'text', text: part.text }] : part.type === 'file' ? [{ type: 'file', ref: part.ref, name: part.name }] : [])));
     const text = plainText(parts).trim();
     const message: ChatMessage = {
@@ -205,6 +209,19 @@ export class StoreTurnService implements TurnService {
     bus.publish('message', { message });
     log.info('chat.subagent.told', { session: session.id, turn: working.turn, run: working.id, message: message.id });
     return { turn: working.turn, message };
+  }
+
+  /** A person's message to a stopped subagent: it carries on with the message as what to do next (`#toSubagent`). */
+  async #carryOnSubagent(session: Session, input: { author: ActorId; parts: OutgoingPart[] }): Promise<{ turn: TurnId; message: ChatMessage }> {
+    if (input.parts.some((part) => part.type !== 'text')) { throw new ChatError('invalid', 'This subagent has stopped: write what it should do next, and it carries on. Files can\'t go with that message.'); }
+    const text = input.parts.map((part) => (part.type === 'text' ? part.text : '')).join('\n').trim();
+    try {
+      const { turn, message } = await this.#parts.subagents().tell(session, text, input.author);
+      return { turn: turn.id, message };
+    } catch (error) {
+      if (error instanceof SubagentNotResumable) { throw new ChatError('conflict', error.message); }
+      throw error;
+    }
   }
 
   /**

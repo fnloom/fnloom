@@ -594,15 +594,16 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     }
     // the preview is asked for only when an approval is made; a refusal settles the run with the system's reason
     const previewed: { refused?: OutcomeWire; ask?: ProposalAsk } = {};
-    // Full access lets a call go ahead without asking, the sensitive files it touches included (a refusing rule stopped it above)
-    const full = mode.effect === 'allow' && mode.full === true;
+    // Full access lets a call go ahead without asking, the sensitive files it touches included (a refusing rule stopped
+    // it above); so does auto mode's model, which was shown those files and judged the secret used, not exposed
+    const modeAllows = mode.effect === 'allow';
     if (mode.effect === 'allow') this.#modeAllowed.set(id, mode.reason);
     // "Run again" of a call the person approved is approved by pressing it, when nothing about it changed (Phase 1 item 4)
     const rerun = input.rerunOf === undefined ? undefined : await this.#rerun(input.rerunOf, run, fn, turn.user.id, flagged.flags);
     if (rerun?.approved === true) this.#modeAllowed.set(id, `the person pressed Run again on ${input.rerunOf ?? ''}`);
-    const asksSensitive = sensitive.effect === 'ask' && !full && rerun?.approved !== true;
+    const asksSensitive = sensitive.effect === 'ask' && !modeAllows && rerun?.approved !== true;
     // the flags lead the card of a call that touches sensitive files, before what the system or auto mode says; a mode
-    // that let the call through to a card anyway says why (a ceiling approves nothing, auto leaves sensitive files to you)
+    // that let the call through to a card anyway says why (a ceiling approves nothing, auto's model wants you to decide)
     const flagParts: PreviewPart[] = asksSensitive ? [{ type: 'flags', flags: flagged.flags }] : [];
     const modeParts: PreviewPart[] = [
       ...(mode.effect === 'ask' ? [{ type: 'text' as const, text: mode.reason }] : mode.effect === 'pass' && mode.note !== undefined ? [{ type: 'text' as const, text: mode.note }] : []),

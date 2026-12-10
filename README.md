@@ -211,7 +211,9 @@ A chat's settings (or its agent's) pick a **chat mode** and a **contextor**:
 A chat's **fn mode** says how far its agent goes: `none`, `read`, `write`, `delete` (each allows fns up to that mode,
 worked out from what a fn and the fns it uses do; these are limits, not approvals, so a call still asks when the
 policies say so), `auto`, where a classifier model (set system-wide in admin, and tried once when it is set) decides
-each call and the person decides the rest (calls that touch sensitive files always ask), or `full` (**Full access**),
+each call and the person decides the rest (a call that touches sensitive files goes to it with those files listed: it
+lets one go ahead that uses a secret without showing it, like setting a GitHub secret from `.env`, and asks about one
+that could put the secret in front of the model or send it somewhere untrusted, like `cat .env`), or `full` (**Full access**),
 where every call goes ahead without asking, sensitive files included; an admin's policy that asks or denies, a fn that
 always asks (an install) and a sensitivity rule that refuses still stand. A subagent follows the mode of the chat it
 was started from, and its calls are judged with that chat's messages. A fn that needs approval waits once: approving

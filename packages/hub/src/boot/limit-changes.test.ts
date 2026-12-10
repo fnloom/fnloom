@@ -3,7 +3,7 @@
  * `resume`), on a hub with every real module (an in-memory database) and a scripted model: a turn that ran out of time
  * says which limit stopped it and carries on with more; a chat keeps its own turn limits from now on, within the
  * admin's ceilings; a subagent's time is raised while it works; a stopped subagent is carried on by its caller with a
- * follow-up, or by the person, its answer going back to the chat.
+ * follow-up, or by the person (Continue, or a message written in its chat), its answer going back to the chat.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,7 +47,7 @@ beforeAll(async () => {
   const { store, execution, chat } = running.services;
   await store.table('actors').insert({ id: ADA, kind: 'user', name: 'Ada', about: '', email: 'ada@example.com', role: 'admin', createdAt: 1, disabled: false });
   await store.table('actors').insert({ id: BO, kind: 'user', name: 'Bo', about: '', email: 'bo@example.com', role: 'member', createdAt: 1, disabled: false });
-  changes = new LimitChanges({ store, clock: running.services.clock, log: running.services.log, runs: execution.runs, turns: chat.turns, notifications: chat.notifications });
+  changes = new LimitChanges({ store, clock: running.services.clock, log: running.services.log, runs: execution.runs, turns: chat.turns, notifications: chat.notifications, subagents: chat.subagents });
 }, 60_000);
 
 afterAll(async () => {
@@ -317,8 +317,41 @@ describe('a subagent opened as a chat', () => {
     expect(JSON.stringify(provider.requests.at(first + 2)?.messages)).toContain('Wrap up after this call.');
     expect(resultOf(await store.table('runs').get(call.id))).toMatchObject({ status: 'done', answer: 'Wrapped up: run_t does not exist.' });
     expect((await store.table('turns').find({ where: { session: agent.session }, limit: 5 })).items).toHaveLength(1);
-    // once it has stopped, a message is refused with what to do instead
-    await expect(service.turns.send({ session: agent.session, author: ADA, parts: [{ type: 'text', text: 'And another thing.' }], client: CLIENT })).rejects.toThrow(/Use Continue/);
+  });
+
+  it('is carried on by a message written once it stopped: its last limits, the message as what to do next, its answer back to the chat', async () => {
+    const { store, chat: service } = running.services;
+    provider.script(calls([['hub__subagent', { command: 'Check run run_m.', limits: { maxSteps: 3, timeout: 90_000 } }]]), says('run_m does not exist.'), says('The helper says run_m does not exist.'));
+    const { session, turn } = await chat('Check run_m with a helper.');
+    const call = await subagentCall(turn);
+    const agent = (await store.table('runs').find({ where: { parent: call.id, key: SUBAGENT_KEY }, limit: 1 })).items[0];
+    if (agent?.session === undefined) throw new Error('no subagent chat');
+    const limits = (await store.table('sessions').get(agent.session))?.subagent?.limits;
+    expect(limits).toMatchObject({ maxSteps: 3, timeout: 90_000 });
+    const first = provider.requests.length;
+    provider.script(says('run_m2 does not exist either.'), says('Update: the helper says run_m2 does not exist either.'));
+    // two sends at once (a double tap): one carries it on, the other is told it already is
+    const [one, two] = await Promise.allSettled([
+      service.turns.send({ session: agent.session, author: ADA, parts: [{ type: 'text', text: 'Now check run_m2.' }], client: CLIENT }),
+      service.turns.send({ session: agent.session, author: ADA, parts: [{ type: 'text', text: 'Now check run_m2.' }], client: CLIENT }),
+    ]);
+    const sent = one.status === 'fulfilled' ? one.value : two.status === 'fulfilled' ? two.value : undefined;
+    if (sent === undefined) throw new Error(`neither send carried it on: ${String(one.status === 'rejected' ? one.reason : '')} | ${String(two.status === 'rejected' ? two.reason : '')}`);
+    const refused = one.status === 'rejected' ? one.reason : two.status === 'rejected' ? two.reason : undefined;
+    expect(String(refused)).toMatch(/already carrying on/);
+    // a new turn in its own chat, its first message the person's (theirs, not the calling agent's)
+    expect(sent.turn).not.toBe(agent.turn);
+    expect(sent.message).toMatchObject({ session: agent.session, turn: sent.turn, author: ADA, role: 'user' });
+    expect(JSON.stringify(sent.message.parts)).toContain('Now check run_m2.');
+    // one carry-on, as Continue makes: a `hub/subagent` call with `resume` under the chat's agent, with its last limits
+    const resumes = (await store.table('runs').find({ where: { turn, fn: QualifiedName.parse('hub/subagent') }, limit: 10 })).items.filter((one) => JSON.stringify(one.args).includes('"resume"'));
+    expect(resumes).toHaveLength(1);
+    expect(resumes[0]?.args).toMatchObject({ command: 'Now check run_m2.', resume: agent.session, limits: { maxSteps: 3, timeout: 90_000 } });
+    // the subagent reads it, and its answer goes back to the chat that started it
+    await until('the chat to follow up', async () => JSON.stringify((await store.table('sessions').get(session))?.transcript).includes('run_m2 does not exist either.'), 2_000);
+    expect(JSON.stringify(provider.requests.at(first)?.messages)).toContain('Now check run_m2.');
+    expect(resultOf(await store.table('runs').get(resumes[0]?.id ?? call.id))).toMatchObject({ status: 'done', answer: 'run_m2 does not exist either.', session: agent.session });
+    await until('the follow-up turn', async () => (await store.table('turns').find({ where: { session }, limit: 10 })).items.some((one) => one.id !== turn && one.status === 'done'), 2_000);
   });
 });
 

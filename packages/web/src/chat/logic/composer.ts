@@ -155,6 +155,9 @@ export function draftParts(text: string, mentions: readonly DraftMention[], comm
   return [{ type: 'command', context: command.context, args: commandArgs(command, rest) }, ...textParts(body, mentions)];
 }
 
+/** The box's placeholder in a subagent's chat once it stopped: what is written there carries it on. */
+export const STOPPED_SUBAGENT_PLACEHOLDER = 'Write what to do next and it carries on';
+
 /** The composer's placeholder: names only the powers the hub offers now. */
 export function placeholderFor(caps: Pick<ChatCapabilities, 'mentions' | 'commands' | 'invocations'> | undefined, compact: boolean): string {
   const powers = [

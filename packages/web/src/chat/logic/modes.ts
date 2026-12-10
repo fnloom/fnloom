@@ -35,7 +35,7 @@ export const FN_MODE_WORDS = {
   read: { label: 'Read only', about: 'A limit, not an approval: the agent may run only fns that read.' },
   write: { label: 'Up to write', about: 'A limit, not an approval: fns that add or change things, never delete. Each still asks you when your rules say so.' },
   delete: { label: 'Up to delete', about: 'A limit, not an approval: any fn, deleting included. Each still asks you when your rules say so.' },
-  auto: { label: 'Auto', about: 'Reads go ahead; a model checks each call that writes or deletes and asks you only when it isn\'t plainly what you asked. Sensitive files still ask you.' },
+  auto: { label: 'Auto', about: 'Reads go ahead; a model checks each call that writes or deletes and asks you only when it isn\'t plainly what you asked. With sensitive files it asks you when a secret could be shown, not when one is only used.' },
   full: { label: 'Full access', about: 'Every call goes ahead without asking, sensitive files included. Only an admin\'s rules and fns that always ask (installs) still stop it.' },
 } as const satisfies Record<ChatFnMode, { label: string; about: string }>;
 

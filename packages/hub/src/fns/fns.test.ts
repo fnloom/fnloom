@@ -5,7 +5,7 @@
  */
 import {
   ActorId, compositeKey, FnSearchArgs, ModelCallId, nicheOf, QualifiedName, ResourceUri, RunId, SessionId, SystemName, noFnStats, noOutcomes, type FnSearchHit, type Niche,
-  type ContextRecord, type FnEffects, type FnMetricsDay, type FnRecord, type IndexedKind, type ModelInfo, type Session, type SystemStatus,
+  type ContextRecord, type FnEffects, type FnMetricsDay, type FnRecord, type IndexedKind, type ModelInfo, type SensitivityFlag, type Session, type SystemStatus,
 } from '@fnloom/core';
 import { context, fn, g, hub, system, type as typeDecl } from '@fnloom/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,7 +23,7 @@ import type { Embedder, Embedders, IndexItem, Indexer } from '../index/index.ts'
 import { emptyDurations, addDuration } from '../metrics/rollup.ts';
 import { RecordingBus, memoryLog, testStore } from '../testing.ts';
 import type { HubStore } from '../store/index.ts';
-import { LlmAutoClassifier } from './auto.ts';
+import { CLASSIFIER_INSTRUCTIONS, LlmAutoClassifier } from './auto.ts';
 import { ResourceClientLogs, logFileName } from './client-logs.ts';
 import { AgentCostEstimator, DeclaredCostEstimator, FreeCostEstimator, HistoryCostEstimator, KindCostEstimator, UnknownCostEstimator } from './costs.ts';
 import { catchUp } from './create.ts';
@@ -547,8 +547,33 @@ describe('chat fn mode', () => {
     expect(formats.at(-1)).toMatchObject({ strict: true, schema: { type: 'object', required: ['allow', 'reason'] } });
     expect(sent.at(-1)).toContain('books/book_trip (write)');
     expect(sent.at(-1)).toContain('Oslo');
+    // the sensitive files a call touches are in its question, one line each, and the instructions say when a secret is
+    // used (go ahead) or shown (ask)
+    answers.push('{"allow": true, "reason": "It hands the token to GitHub without showing it."}');
+    const env: SensitivityFlag = { path: '.env', kind: 'env', rule: 'env-files', access: 'read', action: 'ask', why: 'Env files hold keys and passwords.', certain: true };
+    expect((await classifier.classify({ ...input, args: { command: 'gh secret set API_TOKEN < .env' }, flags: [env] })).allow).toBe(true);
+    expect(sent.at(-1)).toContain('Sensitive files:\\n- Reads .env (env: Env files hold keys and passwords.)');
+    expect(CLASSIFIER_INSTRUCTIONS).toContain('gh secret set API_TOKEN < .env');
+    expect(CLASSIFIER_INSTRUCTIONS).toMatch(/Ask when the action could put a secret's contents into your conversation/);
     // when the model can't be asked, the card says why
     expect(await classifier.classify(input)).toEqual({ allow: false, reason: 'The auto mode model could not be asked (down), so you decide.' });
+  });
+
+  it('in auto mode, gives a call that touches sensitive files to the classifier with its flags, a read included', async () => {
+    const { facts, catalog } = await setup();
+    const asked: Array<{ fn: string; flags: number }> = [];
+    const gate = new SessionModeGate(() => facts, () => ({ classify: (input) => { asked.push({ fn: input.fn.name, flags: input.flags?.length ?? 0 }); return Promise.resolve({ allow: true, reason: 'ok' }); } }));
+    const fnOf = async (name: string) => { const f = await catalog.fn(q(name)); if (f === undefined) throw new Error(name); return f; };
+    const env: SensitivityFlag = { path: '.env', kind: 'env', rule: 'env-files', access: 'read', action: 'ask', why: 'Env files hold keys.', certain: true };
+    const allowed: SensitivityFlag = { ...env, path: 'dist/out.log', action: 'allow' };
+    const check = async (name: string, flags: SensitivityFlag[], mode: Session['fnMode'] = 'auto') => (await gate.check({ session: session(mode), fn: await fnOf(name), args: {}, run: RUN, flags })).effect;
+    expect(await check('books/overdue', [allowed])).toBe('pass');
+    expect(await check('books/overdue', [env])).toBe('allow');
+    expect(await check('books/book_trip', [env])).toBe('allow');
+    expect(asked).toEqual([{ fn: 'books/overdue', flags: 1 }, { fn: 'books/book_trip', flags: 1 }]);
+    // Full access is unchanged: no model, every call goes ahead
+    expect(await check('books/book_trip', [env], 'full')).toBe('allow');
+    expect(asked).toHaveLength(2);
   });
 });
 

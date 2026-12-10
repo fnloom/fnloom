@@ -1,7 +1,8 @@
 /**
  * What a chat's fn mode lets its agent run. `none` runs nothing; `read`, `write` and `delete` run fns up to that mode
  * (a fn's mode is worked out deeply, `FnFacts`) and approve nothing: they are ceilings, and each call still asks when
- * the policies say so; `auto` runs reads and asks the classifier about the rest; `full` lets every call go ahead
+ * the policies say so; `auto` runs reads and asks the classifier about the rest (and about any call that touches sensitive files, with
+ * their flags); `full` lets every call go ahead
  * without asking, sensitive files included. A fn that always asks (an install, a schema change) still asks in every
  * mode. A session with no fn mode set leaves it all to the policies, as before. Where the mode lets a call through to
  * a card anyway, the verdict's `note` says why on the card.
@@ -38,10 +39,12 @@ export class SessionModeGate implements FnModeGate {
     }
     const mode = (await this.#facts().modes([input.fn.name])).get(input.fn.name) ?? 'write';
     if (chat === 'auto') {
-      if (mode === 'read') return { effect: 'pass' };
+      // a read goes ahead on its own, unless it touches sensitive files its rules ask about: the classifier weighs those
+      const sensitive = flagsVerdict(input.flags).effect !== 'pass';
+      if (mode === 'read' && !sensitive) return { effect: 'pass' };
       if (always) return { effect: 'pass', note: `${input.fn.name} always asks: auto mode doesn't decide it.` };
-      // a call its flags make wait for the person is never the classifier's to decide (the run service asks)
-      if (flagsVerdict(input.flags).effect !== 'pass') return { effect: 'pass', note: 'Auto mode doesn\'t decide calls that touch sensitive files: you do. With Full access they go ahead without asking.' };
+      // a call that touches sensitive files goes to the classifier with its flags: one that uses a secret without
+      // showing it (to the model or anywhere untrusted) may go ahead; a refusing rule stopped the call before this
       // what it changes in the hub (build 6) is part of what the classifier weighs
       const changes = effectsLine((await this.#facts().registry([input.fn.name])).get(input.fn.name) ?? []);
       const verdict = await this.#classifier().classify({
