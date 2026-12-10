@@ -112,7 +112,7 @@ describe('ChatView', () => {
     const desktop = await start('/chat');
     expect(desktop.app.find('[data-testid=chat-home]').exists()).toBe(true);
     // the list beside the empty chat has New chat, so the empty state has none of its own (build 8)
-    expect(desktop.app.findAll('button').filter((b) => b.text() === 'New chat' || b.attributes('aria-label') === 'New chat')).toHaveLength(1);
+    expect(desktop.app.findAll('button').filter((b) => b.text() === 'New chat' || b.attributes('aria-label') === 'New chat' || b.attributes('title') === 'New chat')).toHaveLength(1);
     await desktop.app.get('[data-testid=new-chat]').trigger('click');
     await flushPromises();
     expect(desktop.router.currentRoute.value.params['session']).toBe('ses_new');
