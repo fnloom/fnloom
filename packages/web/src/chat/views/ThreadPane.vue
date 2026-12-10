@@ -58,6 +58,9 @@ import { ACCESS_INFO, INPUT_ANSWERS, SHARE_EDITOR, threadInputAnswers, VALUE_EDI
 import ShareEditor from '../../components/access/ShareEditor.vue';
 import { mentionToken, methodArgs, methodsOf, placeholderFor, type DraftMention, type MethodOffer } from '../logic/composer.ts';
 import { clamp } from '../logic/format.ts';
+import { mayChangeLimit, withCeiling, type LimitChoice } from '../logic/limits.ts';
+import SubagentBar from '../components/limits/SubagentBar.vue';
+import TurnLimitsChip from '../components/limits/TurnLimitsChip.vue';
 import { agentName, fnLabel, humanize, localName } from '../logic/labels.ts';
 import { DEFAULT_FN_MODE, FN_MODE_WORDS } from '../logic/modes.ts';
 import { STATUS_LINE, statusLine, type RunView } from '../logic/runs.ts';
@@ -91,7 +94,7 @@ const emit = defineEmits<{
   compare: [turn: TurnId];
 }>();
 
-const { chat, toasts, session: auth, connection, layout, data, resources, contextInsight } = useStores();
+const { chat, toasts, session: auth, connection, layout, data, resources, contextInsight, limits } = useStores();
 const router = useRouter();
 const thread = chat.thread(props.session);
 const composer = chat.composer(props.session);
@@ -653,6 +656,65 @@ const failedReason = computed(() => {
 /** What the foot-of-thread notice's turn, the latest that stands, can do. */
 const lastVerbs = computed(() => verbsOf(thread.lastTurn.value));
 
+// ── limits ──────────────────────────────────────────────────────────────────────
+
+const isAdmin = computed(() => auth.user.value?.role === 'admin');
+/** The limit the last turn stopped at, with the most this person may raise it to (`LimitNotice`). */
+const lastLimit = computed(() => {
+  const hit = thread.controls.value?.lastLimit;
+  return hit === undefined ? undefined : withCeiling(hit, limits.settings.value, isAdmin.value);
+});
+/** Only the chat's owner (or an admin) raises its limits; others see who can and may ask for more. */
+const mayChangeLast = computed(() => lastLimit.value !== undefined && mayChangeLimit(lastLimit.value, { admin: isAdmin.value, sends: thread.role.value === 'owner' }));
+onMounted(() => { if (limits.view.value === undefined) { void limits.load(); } });
+
+/** Change the limit the last turn stopped at, and carry on when asked (Continue with more, Save and continue). */
+async function applyLimit(choice: LimitChoice): Promise<void> {
+  const hit = lastLimit.value;
+  if (hit === undefined) { return; }
+  const outcome = await limits.change({ kind: hit.kind, value: choice.value, for: choice.for, session: thread.id, ...(hit.where.turn === undefined ? {} : { turn: hit.where.turn }), carryOn: choice.carryOn });
+  if (outcome.ok) { toasts.ok(outcome.value.message); } else { toasts.error("Couldn't change the limit", limits.changing.problem.value); }
+}
+
+/** This is a subagent's chat: its status bar shows and raises the subagent's own limits. */
+const inSubagent = computed(() => record.value?.subagent !== undefined && record.value.subagentOf !== undefined);
+/** A turn limit's kind as the subagent's. */
+const SUBAGENT_KINDS = { 'turn-time': 'subagent-time', 'turn-cost': 'subagent-cost', 'turn-steps': 'subagent-steps' } as const;
+/** The steps the turn going now has taken: the model calls its fn calls came from. */
+const turnSteps = computed(() => {
+  const turn = liveTurn.value;
+  return new Set([...thread.runs.value.values()].flatMap((run) => (run.turn === turn && run.llmCall !== undefined ? [run.llmCall] : []))).size;
+});
+/** When the turn going now started: its message's time. */
+const turnStarted = computed(() => {
+  const turn = liveTurn.value;
+  return turn === undefined ? undefined : thread.messages.value.find((m) => m.turn === turn)?.createdAt;
+});
+
+/** Raise the running turn's limit (it goes on with it), or set the chat's own from now on. */
+async function raiseTurnLimit(kind: 'turn-time' | 'turn-cost' | 'turn-steps', value: number, scope: 'once' | 'always'): Promise<void> {
+  const turn = thread.lastTurn.value;
+  // in a subagent's chat its own limits change (its card and its result follow), within the subagent ceilings
+  const call = record.value?.subagentOf;
+  const body = inSubagent.value && call !== undefined
+    ? { kind: SUBAGENT_KINDS[kind], value, for: 'once' as const, run: call }
+    : { kind, value, for: scope, session: thread.id, ...(turn === undefined ? {} : { turn }) };
+  const outcome = await limits.change(body);
+  if (outcome.ok) { toasts.ok(outcome.value.message); void thread.loadLimits(); } else { toasts.error("Couldn't change the limit", limits.changing.problem.value); }
+}
+
+/** A subagent's chat: tell it to stop calling fns and answer with what it has (it reads it at its next step). */
+async function wrapUp(): Promise<void> {
+  if (!(await thread.send({ parts: [{ type: 'text', text: 'Wrap up now: stop calling fns and answer with what you have found so far.' }] }))) { toasts.error("Couldn't tell it", thread.problem.value); }
+}
+
+async function requestLimit(): Promise<void> {
+  const hit = lastLimit.value;
+  if (hit === undefined) { return; }
+  const outcome = await limits.request(hit);
+  if (outcome.ok) { toasts.ok('Asked for more', outcome.value.asked === 1 ? 'An admin was told.' : `${String(outcome.value.asked)} admins were told.`); } else { toasts.error("Couldn't ask", limits.changing.problem.value); }
+}
+
 // ── citations ─────────────────────────────────────────────────────────────────
 
 /** How long a cited run's card stays lit after "Show in result". */
@@ -718,11 +780,12 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
 </script>
 
 <template>
-  <div class="pane" :class="{ dropping }" data-testid="thread-pane" @dragover.prevent="dropping = caps.can.value.upload" @dragleave.self="dropping = false" @drop.prevent="onDrop">
+  <div class="pane" :class="{ dropping, subagent: record?.subagent !== undefined && record.subagentOf !== undefined }" data-testid="thread-pane" @dragover.prevent="dropping = caps.can.value.upload" @dragleave.self="dropping = false" @drop.prevent="onDrop">
     <ChatHeader
       :title="record?.title ?? ''" :status="record?.status" :people="people" :compact="compact" :can-undo="thread.canUndo.value && thread.maySend.value" :owner="owned" :has-turn="thread.lastTurn.value !== undefined"
       :archived="record?.archived ?? false" :waiting="waiting" :nav="nav" :stale="thread.stale.value" :debug="debug" :can-compact="canCompact" @sessions="emit('sessions')" @nav="emit('nav')" @rename="rename" @action="header"
     />
+    <SubagentBar v-if="record?.subagent !== undefined && record.subagentOf !== undefined" :call="record.subagentOf" :parent="record.subagent.chat" :working="thread.running.value" :now="now" @wrap-up="wrapUp" />
 
     <div v-if="thread.status.value === 'loading' && thread.messages.value.length === 0" class="loading" data-testid="thread-loading" aria-busy="true">
       <div v-for="n in 4" :key="n" class="ghost" :class="{ right: n % 2 === 1 }"><UiSkeleton shape="lines" :lines="n % 2 === 1 ? 1 : 3" /></div>
@@ -780,6 +843,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
         <TurnNotice
           v-if="(thread.failures.value > 0 || lastVerbs.includes('continue')) && !thread.running.value" :reason="failedReason" :failures="thread.failures.value"
           :continuable="lastVerbs.includes('continue')" :retryable="lastVerbs.includes('retry')"
+          :limit="lastLimit" :may-change="mayChangeLast" :admin="isAdmin" :busy="limits.changing.busy.value" @apply="applyLimit" @request="requestLimit"
           @retry="retryLast" @continue="continueLast" @fresh="emit('newChat')"
         />
         <ChatSuggestions v-if="offered.length > 1" :texts="offered" :disabled="thread.sending.value" @pick="useChatSuggestion($event, 'send')" />
@@ -823,7 +887,14 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           v-if="thread.maySend.value" :owner="owned" :agent="agent" :agents="agents" :model="modelLabel(record?.model, caps.value.value?.models ?? [])" :model-warning="modelWarning" :systems="systems" :background="thread.background.value.length" :spent="thread.spent.value" :meter="meter" :cost="thread.cost.value" :compact="compact || narrow"
           :fn-mode="record?.fnMode ?? DEFAULT_FN_MODE" @fn-mode="setFnMode"
           @compare="comparing = true" @settings="emit('panel', 'settings')" @model="emit('panel', 'model')" @agent="switchAgent" @background="thread.background.value[0] && emit('run', thread.background.value[0].id)"
-        />
+        >
+          <template #limits>
+            <TurnLimitsChip
+              :limits="thread.limits.value?.turn" :running="thread.running.value" :started-at="turnStarted" :spent="turnSpent" :steps="turnSteps" :now="now"
+              :ceilings="isAdmin ? undefined : inSubagent ? limits.settings.value.subagent.ceilings : limits.settings.value.turn.ceilings" :keepable="!inSubagent" :may-change="isAdmin || thread.role.value === 'owner'" :compact="compact || narrow" :busy="limits.changing.busy.value" @raise="raiseTurnLimit"
+            />
+          </template>
+        </ComposerMeta>
       </div>
     </div>
 
@@ -863,6 +934,8 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
 <style scoped>
 /* a size container, so the composer's height can follow the thread's (cqh) */
 .pane { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; min-width: 0; min-height: 0; container: thread / size; }
+/* a subagent's chat: its bar sits under the header */
+.pane.subagent { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .pane.dropping::after {
   content: 'Drop files to attach'; position: absolute; inset: var(--space-3); display: grid; place-items: center; border: 2px dashed var(--accent);
   border-radius: var(--radius-xl); background: color-mix(in oklch, var(--accent-soft) 70%, transparent); color: var(--accent); font-weight: var(--weight-strong);

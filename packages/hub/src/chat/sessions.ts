@@ -250,6 +250,7 @@ export class StoreSessionService implements SessionService {
       uncancellable: active.filter((r) => !r.allowed.cancel).map((r) => r.id),
       undoLastTurn: active.length === 0 && last !== undefined && (last.status === 'done' || last.status === 'failed' || last.status === 'cancelled'),
       continueLastTurn: active.length === 0 && last !== undefined && continuableTurn(last, root),
+      ...(active.length === 0 && last?.status === 'failed' && root?.outcome?.status === 'failed' && root.outcome.error.limit !== undefined ? { lastLimit: root.outcome.error.limit } : {}),
       runs: active.map((r) => ({ run: r.id, fn: r.fn, status: r.status, pause: r.allowed.pause && r.status !== 'paused', resume: r.status === 'paused', cancel: r.allowed.cancel })),
     };
   }

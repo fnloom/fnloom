@@ -13,11 +13,12 @@ import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import { links } from '../../app/routes.ts';
 import { subagentFacts } from '../logic/subagent.ts';
+import SubagentPanel from './limits/SubagentPanel.vue';
 import { UiBanner, UiButton, UiCodeBlock, UiIcon, UiSkeleton, UiTabs, fullTime, type TabItem } from '../../ui/index.ts';
 import { formatCost, formatDuration } from '../logic/format.ts';
 import { shareWords } from '../logic/costs.ts';
 import { humanize } from '../logic/labels.ts';
-import { isSettled } from '@fnloom/core';
+import { isSettled, SUBAGENT_FN } from '@fnloom/core';
 import { argSummary, invalidAfter, invalidWhat, repairedNote, resultBrief, runElapsed, runError, runInvalid, runResult, statusDetail, STATUS_LOOK, type RunView } from '../logic/runs.ts';
 import type { RunTab as Tab } from '../logic/inspect.ts';
 import GinValueView from '../../gin/GinValueView.vue';
@@ -129,6 +130,8 @@ const json = computed(() => JSON.stringify(props.record ?? props.run ?? null, nu
               <UiCodeBlock v-if="invalid.raw" :code="invalid.raw" language="text" :max-height="200" />
             </section>
             <p v-if="repaired !== ''" class="repaired" data-testid="run-repaired"><UiIcon name="refresh" :size="13" class="invalid-icon" />{{ repaired }}</p>
+            <!-- a subagent call: its limits and what it used, live, with its quick raises, Continue and Open -->
+            <SubagentPanel v-if="run !== undefined && run.fn === SUBAGENT_FN" :run="run" :now="Date.now()" />
             <section v-if="subagent" class="subagent" data-testid="run-subagent">
               <p class="subagent-title"><strong>{{ subagent.ended }}</strong><span v-if="subagent.reason" class="dim"> · {{ subagent.reason }}</span></p>
               <p class="dim">{{ subagent.calls }}</p>

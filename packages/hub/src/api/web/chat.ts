@@ -4,7 +4,7 @@
  * work to the chat and execution modules.
  */
 import { plugin } from '@ayepi/plugin';
-import { chatSlice, compact, qualify, type ChatCapabilities, type SessionId, type SystemName, type UserView } from '@fnloom/core';
+import { chatSlice, compact, qualify, type ChatCapabilities, type QualifiedName, type SessionId, type SystemName, type UserView } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { personOperations } from '../person-ops.ts';
 import { HUB_SYSTEM, systemAvailability } from '../../catalog/availability.ts';
@@ -18,6 +18,17 @@ import { dictationOf } from '../../models/roles.ts';
 import { visibleMade } from '../../resources/context.ts';
 import type { HubReads } from '../reads.ts';
 import { readingFor } from '../../store/acting.ts';
+import { LlmPayloadType, parseValue } from '@fnloom/sdk';
+
+/** An agent fn's own step limit (its payload's \`maxIterations\`), or undefined when it can't be read. */
+async function agentSteps(hub: HubServices, agent: QualifiedName): Promise<number | undefined> {
+  try {
+    const fn = await hub.catalog.fn(agent);
+    return fn === undefined ? undefined : parseValue(LlmPayloadType, fn.decl.payload).maxIterations;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Whether a session lets a system's contributions in. */
 const allows = (systems: readonly SystemName[] | 'all', system: SystemName): boolean => systems === 'all' || systems.includes(system);
@@ -129,8 +140,17 @@ export function chatPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
         }));
       },
       limits: async ({ data, user }) => {
-        await visibleSession(hub, data.session, user);
-        return execution.limits.resolve({ user: await userInfo(hub, user), session: data.session });
+        const session = await visibleSession(hub, data.session, user);
+        const resolved = await execution.limits.resolve({ user: await userInfo(hub, user), session: data.session });
+        // a subagent's chat: its own limits (what its status bar shows and raises)
+        if (session.subagent !== undefined) {
+          const own = session.subagent.limits;
+          return { ...resolved, turn: { cost: own.maxSpend, time: own.timeout, ...(own.maxSteps === undefined ? {} : { steps: own.maxSteps }), ...(own.maxTokens === undefined ? {} : { tokens: own.maxTokens }), ...(own.maxCalls === undefined ? {} : { calls: own.maxCalls }) } };
+        }
+        if (resolved.turn.steps !== undefined) return resolved;
+        // the step limit a turn here gets when the chat sets none: its agent's own
+        const steps = await agentSteps(hub, session.agent);
+        return steps === undefined ? resolved : { ...resolved, turn: { ...resolved.turn, steps } };
       },
       messages: ({ data, user }) => reads.session_messages(data, user),
       send: async ({ data, user }) => {

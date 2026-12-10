@@ -5,7 +5,7 @@
  */
 import { ApiError, DISCONNECTED_STATUS } from '@ayepi/core';
 import { LENIENT } from '@aeye/schema';
-import { dottedPath, FnError, ginValueCheck, InvalidInput, messageOf, problemLine, type ErrorClass, type InputProblem, type Json, type RunSettled } from '@fnloom/core';
+import { dottedPath, FnError, ginValueCheck, InvalidInput, messageOf, problemLine, type ErrorClass, type InputProblem, type Json, type LimitHit, type RunSettled } from '@fnloom/core';
 import { CallFailed, HandlerFailed, Suspended, type Settled } from '../ctx.ts';
 import { encodeValue, parseValue, type GinType } from '../gin.ts';
 
@@ -16,8 +16,8 @@ export type Checked<T> = { ok: true; value: T } | { ok: false; error: FnError };
 export { messageOf };
 
 /** Make a `FnError`. */
-export function fnError(cls: ErrorClass, message: string, extra?: { code?: string; data?: Json }): FnError {
-  return FnError.parse({ class: cls, message, ...(extra?.code === undefined ? {} : { code: extra.code }), ...(extra?.data === undefined ? {} : { data: extra.data }) });
+export function fnError(cls: ErrorClass, message: string, extra?: { code?: string; data?: Json; limit?: LimitHit }): FnError {
+  return FnError.parse({ class: cls, message, ...(extra?.code === undefined ? {} : { code: extra.code }), ...(extra?.data === undefined ? {} : { data: extra.data }), ...(extra?.limit === undefined ? {} : { limit: extra.limit }) });
 }
 
 /** Check a wire value against a gin type, giving the plain value fns receive. `what` names it in the error. */

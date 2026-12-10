@@ -7701,6 +7701,132 @@ export const manifest = {
       "hasHeaders": false,
       "multi": false,
       "bodyEnc": "json"
+    },
+    "limitSettings": {
+      "method": "POST",
+      "path": "/limitSettings",
+      "ws": "limitSettings",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "changeLimit": {
+      "method": "POST",
+      "path": "/changeLimit",
+      "ws": "changeLimit",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "kind",
+        "value",
+        "for",
+        "session",
+        "turn",
+        "run",
+        "carryOn"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "requestLimit": {
+      "method": "POST",
+      "path": "/requestLimit",
+      "ws": "requestLimit",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "limit",
+        "note"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "subagentView": {
+      "method": "POST",
+      "path": "/subagentView",
+      "ws": "subagentView",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "run",
+        "session"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "subagentChats": {
+      "method": "POST",
+      "path": "/subagentChats",
+      "ws": "subagentChats",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "parent"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setLimitSettings": {
+      "method": "POST",
+      "path": "/setLimitSettings",
+      "ws": "setLimitSettings",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "value"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
     }
   },
   "events": {

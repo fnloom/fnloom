@@ -11,6 +11,7 @@ import { useStores } from '../state/stores.ts';
 import ThemePicker from '../components/ThemePicker.vue';
 import DesignGin from './design/DesignGin.vue';
 import DesignViewers from './design/DesignViewers.vue';
+import DesignLimits from './design/DesignLimits.vue';
 import {
   TONES, UiAvatar, UiBadge, UiBanner, UiButton, UiCard, UiCodeBlock, UiDialog, UiEmpty, UiIconButton, UiInput, UiKbd, UiMarkdown, UiMenu,
   UiPopover, UiSegmented, UiSkeleton, UiSpinner, UiSwitch, UiTabs, UiTextarea, type MenuItem, type TabItem,
@@ -157,6 +158,7 @@ function openPopover(event: MouseEvent): void {
         </div>
 
         <div v-else-if="value === 'feedback'" class="grid" data-testid="design-feedback">
+          <DesignLimits />
           <UiCard title="Toasts">
             <div class="row">
               <UiButton data-testid="design-toast" @click="toasts.ok('Saved', 'Your changes are live.')">Success</UiButton>

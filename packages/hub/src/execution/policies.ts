@@ -404,7 +404,9 @@ export class HubPolicyEngine implements PolicyEngine {
 
   async #publish(approval: Approval, turnUser: ActorId, session: SessionId | undefined): Promise<void> {
     const approvers = await this.#deps.approvers.approvers(approval.approver, turnUser);
-    this.#deps.bus.publish('approval', { approval, approvers, turnUser, ...(session === undefined ? {} : { session }) });
+    // asked in a subagent's chat: shown in the chat that started it (`session`) and in its own chat too
+    const own = (await this.#deps.store.table('runs').get(approval.run))?.session;
+    this.#deps.bus.publish('approval', { approval, approvers, turnUser, ...(session === undefined ? {} : { session }), ...(own === undefined || own === session ? {} : { also: own }) });
   }
 
   async #facts(id: ActorId): Promise<ActorFacts> {

@@ -272,7 +272,7 @@ Chat agents and subagents, sessions and their messages, searching and reading a 
 | `hub/session_delete` | Delete a session and its messages. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{/* session id */ session: text}` |
 | `hub/chat_search` | Search this chat's own earlier messages (what the person asked and what was answered), including those a compaction summary stands for: by exact text, a regular expression, words or meaning. Gives each hit's message id, turn, author, time and the text around the match. | anyone who sees it | no (`read`) | the model and people | `obj{ query, mode?, role?, offset?, limit? … }` |
 | `hub/chat_read` | Read this chat's own messages around one of them, oldest first: the message, and as many before and after it as asked (each with its author, time and text). | anyone who sees it | no (`read`) | the model and people | `obj{ message, before?, after? … }` |
-| `hub/subagent` | Hand a self-contained piece of work to a subagent: a fresh chat agent that works on your command alone, with the same fns, context, suggestions and permissions as you (or only the fns you name), within limits you set, and answers back. Gives its answer, whether it finished, what it called, its steps, tokens, cost and run. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ command, limits?, fns? … }` |
+| `hub/subagent` | Hand a self-contained piece of work to a subagent: a fresh chat agent that works on your command alone, with the same fns, context, suggestions and permissions as you (or only the fns you name), within limits you set, and answers back. Gives its answer, whether it finished, what it called, its steps, tokens, cost and run. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ command, limits?, resume?, fns? … }` |
 | `hub/chat` | The chat agent: answers people in a session with every tool the session allows. | anyone who sees it | yes, unless a policy allows | the model and people | `obj` |
 | `hub/chat_small` | The chat agent for small local models: the static toolset and the graph contextor, so each prompt fits a small window. | anyone who sees it | yes, unless a policy allows | the model and people | `obj` |
 
@@ -686,7 +686,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-360 endpoints and 3 event channels; 153 endpoints are for admins only, and 132 are also hub fns.
+366 endpoints and 3 event channels; 154 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1334,6 +1334,17 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `spending` | POST | signed in, admin | `SpendQuery` | `SpendReport` |  | Spend by provider, model, person or chat over a period, with calls, failed calls, tokens and a trend per group. |
 | `setSpendingVisibility` | POST | signed in, admin | `{ value: SpendingVisibility }` | `SpendingVisibilityView` |  | Set what people who aren't admins see of spending. |
 | `toolUsage` | POST | signed in, admin | `ToolUsageQuery` | `ToolUsageReport` |  | Cost and tokens by fn over a period, with flags and the largest single results. |
+
+### `limits`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `limitSettings` | POST | signed in | `{}` | `LimitSettingsView` |  | The turn and subagent ceilings and the subagent defaults, with who set them. |
+| `changeLimit` | POST | signed in | `ChangeLimitBody` | `ChangeLimitResult` |  | Raise a running or stopped turn's or subagent's limit, or a chat's own turn limit from now on; optionally carry on at once. |
+| `requestLimit` | POST | signed in | `RequestLimitBody` | `{ asked: number }` |  | Ask the admins for more room on a limit this person can't change. |
+| `subagentView` | POST | signed in | `{ run?: RunId, session?: SessionId }` | `SubagentView` |  | A subagent as its card and opened chat show it: its limits, what it has used, how it stopped (by its call, agent run or chat). |
+| `subagentChats` | POST | signed in | `{ parent?: SessionId }` | `SubagentChat[]` |  | The subagents a person's chats started (or one chat's), newest first, for the chat list. |
+| `setLimitSettings` | POST | signed in, admin | `{ value: LimitSettings }` | `LimitSettingsView` |  | Set the turn and subagent ceilings and the subagent defaults. |
 
 ### `events`
 

@@ -7,7 +7,7 @@ summary: "Signatures and options for the hub contract."
 question: "What are the exact signatures and options in the API of the hub contract?"
 when: "When writing code for the hub contract and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-10"
 parent: "fs/authoring.hub"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -485,8 +485,17 @@ const · `import { FnErrorType } from '@fnloom/sdk'`
 A failure, as a gin type (the same shape as core's `FnError`).
 
 ```ts
-const FnErrorType: ObjType<{ class: "retry" | "caller" | "fatal"; message: string; code?: string | undefined; data?: z.core.util.JSONType | undefined; }>;
+const FnErrorType = g.obj({
+  class: g.enum(ERROR_CLASSES),
+  message: g.text(),
+  code: g.optional(g.text()),
+  data: g.optional(json()),
+  /** The limit it stopped at (core's `LimitHit`). */
+  limit: g.optional(ginAs(LimitHit)),
+});
 ```
+
+Refers to: [`LimitHit`](context:fs/authoring.core-types.limits-ts#core-limithit).
 
 #### `StoredFn`
 

@@ -80,7 +80,8 @@ export interface TurnService {
   /** Append streamed text to an assistant message (from the agent loop). */
   stream(message: MessageId, delta: { text?: string; reasoning?: string }): void;
   /** Close an assistant message with its final parts. Attachments and links runs added while it streamed are kept. */
-  finish(message: MessageId, parts: MessagePart[], status: 'done' | 'failed'): Promise<ChatMessage>;
+  /** `how.takenOver`: a newer message took over; it keeps what it streamed, with no closing note (`ChatMessage.takenOver`). */
+  finish(message: MessageId, parts: MessagePart[], status: 'done' | 'failed', how?: { readonly takenOver?: true; readonly keep?: true }): Promise<ChatMessage>;
   /**
    * A run attaches something (a system attachment, already checked, or a link) to its turn's latest assistant
    * message. Refused when the run belongs to no session turn or the turn has no assistant message yet.

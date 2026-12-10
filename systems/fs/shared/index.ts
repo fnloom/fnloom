@@ -4,7 +4,7 @@
  * from a bundle an admin approved, and supervised. Other systems import this to call its fns with typed refs; its server
  * implements it and its client draws it.
  */
-import { ChangeSet, SensitivityRule } from '@fnloom/core';
+import { ChangeSet, LimitHit, SensitivityRule } from '@fnloom/core';
 import { type Infer, type ValueOf, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
@@ -64,7 +64,10 @@ export const CommandResult = g.obj({ exitCode: g.num({ whole: true }), stdout: g
 export const Changes = ginAs(ChangeSet);
 
 /** What `bash` returns: what the command printed, how it ended, and the files it changed when they could be found. */
-export const BashResult = g.obj({ exitCode: g.num({ whole: true }), stdout: g.text(), stderr: g.text(), changes: g.optional(Changes) });
+export const BashResult = g.obj({
+  exitCode: g.num({ whole: true }), stdout: g.text(), stderr: g.text(), changes: g.optional(Changes),
+  note: g.field(g.optional(g.text()), { docs: 'What the system changed about the call: a `timeout` over the most a command may have, or longer than the turn had left, and what it ran with instead.' }),
+});
 
 /** How many sensitive files a listing or search left out (`server/sensitive.ts`). */
 const hidden = () => g.field(g.optional(g.num({ min: 0, whole: true })), { docs: 'Sensitive files left out (gitignored, env files, keys, credentials). Read one by its path if the task needs it; the person is asked first.' });
@@ -259,7 +262,10 @@ export const fs = system('fs', {
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
         args: g.obj({ pattern: g.text(), root: g.optional(g.text()) }),
-        returns: g.obj({ paths: g.list(g.text()), hidden: hidden() }),
+        returns: g.obj({
+          paths: g.list(g.text()), hidden: hidden(),
+          limit: g.field(g.optional(ginAs(LimitHit)), { docs: 'Set when the search stopped at the most paths it gives (FS_GLOB_LIMIT): more match. Narrow the pattern or the root.' }),
+        }),
         status: {
           active: { one: 'Finding {args.pattern}…', many: 'Running {n} path searches…' },
           retry: { one: 'Retrying the search for {args.pattern}…', many: 'Retrying {n} path searches…' },
@@ -306,7 +312,7 @@ export const fs = system('fs', {
       bash: fn({
         group: 'shell',
         description: 'Run a bash command on the machine fs runs on, in the working folder set with fs/cd unless `cwd` is given. Gives its exit code, what it printed (stdout, stderr) and the files it changed.',
-        instructions: 'The shell is bash (Git Bash on Windows when it is installed), not PowerShell or cmd: write POSIX commands (`ls`, `grep`, `&&`, forward slashes). Use it to build, test, run git or a program the files need; to look at files prefer fs/read, fs/grep and fs/glob, and to change them fs/write and fs/edit (those can be undone; what a command does cannot). Commands your shell setting does not mark safe ask the person first. Give a `timeout` for long builds. Check `exitCode` and `stderr`: a non-zero exit is a failed command, not a failed call. `changes` lists the files the command changed (with diffs in git), so you need not run git diff to see them.',
+        instructions: 'The shell is bash (Git Bash on Windows when it is installed), not PowerShell or cmd: write POSIX commands (`ls`, `grep`, `&&`, forward slashes). Use it to build, test, run git or a program the files need; to look at files prefer fs/read, fs/grep and fs/glob, and to change them fs/write and fs/edit (those can be undone; what a command does cannot). Commands your shell setting does not mark safe ask the person first. A command gets 2 minutes unless you give a `timeout` (milliseconds); give one for long builds and test runs, up to the most this system allows (10 minutes unless its admin changed it). A longer one is lowered to that, and one longer than your turn has left is lowered to what it has left; `note` says so. When a command is stopped, the error says whether its own time limit or the turn\'s time stopped it: for its own, run it again with a longer `timeout` or in smaller steps. Check `exitCode` and `stderr`: a non-zero exit is a failed command, not a failed call. `changes` lists the files the command changed (with diffs in git), so you need not run git diff to see them.',
         examples: [
           { args: { command: 'git status --short' }, note: 'What changed.' },
           { args: { command: 'npm test -- --run src/app.test.ts', timeout: 120_000 }, note: 'One test file, with two minutes.' },
@@ -316,7 +322,7 @@ export const fs = system('fs', {
         effects: { mode: 'delete', free: true },
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
-        args: g.obj({ command: g.text(), cwd: g.optional(g.text()), timeout: g.field(g.optional(g.duration()), { docs: `How long the command may run, in milliseconds (30000 is 30 seconds); at least ${String(COMMAND_TIMEOUT_MIN)}. Leave empty for the default.` }) }),
+        args: g.obj({ command: g.text(), cwd: g.optional(g.text()), timeout: g.field(g.optional(g.duration()), { docs: `How long the command may run, in milliseconds (30000 is 30 seconds, 600000 ten minutes); at least ${String(COMMAND_TIMEOUT_MIN)}, at most the system's limit (10 minutes unless its admin changed it). Leave empty for the default (2 minutes unless changed).` }) }),
         returns: BashResult,
         state: Shell,
         progress: linear,

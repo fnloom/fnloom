@@ -98,6 +98,8 @@ export interface RunService {
   resume(run: RunId, by: ActorId): Promise<void>;
   /** Stop the caller waiting: the run goes on and reports back when it finishes. */
   background(run: RunId): Promise<boolean>;
+  /** A turn's time limit changed while it runs: its running runs' deadlines are armed again from it. How many. */
+  rearmTurn(turn: TurnId): Promise<number>;
   progress(run: RunId, report: ProgressReport): Promise<void>;
   /**
    * Replace the saved result of a finished (`done`) run, as its fn's owner decides (the hub for its own fns, a system

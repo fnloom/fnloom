@@ -1,7 +1,7 @@
 import { fn, g, hub } from '@fnloom/sdk';
-import { RunId, type FnRecord, type Json, type QualifiedName, type Turn } from '@fnloom/core';
+import { QualifiedName, RunId, SessionId, TurnId, type FnRecord, type Json, type Turn } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DeadlineTimers, deadlineError, runDeadline } from './deadlines.ts';
+import { DeadlineTimers, deadlineError, runDeadline, SUBAGENT_WAIT_MAX } from './deadlines.ts';
 import type { RunInput } from './index.ts';
 import { ALICE, OPEN_LIMITS, TestCatalog, executionRig, type ExecutionRig } from './testing.ts';
 
@@ -38,8 +38,27 @@ describe('run deadlines', () => {
     expect(runDeadline(2_000, turn, withTimeout())).toEqual({ at: 11_000, by: 'turn' });
     // a turn a person continued gets its time budget again from then, so an old stopped turn doesn't time out at once
     expect(runDeadline(50_000, { ...turn, continuedAt: 50_000 }, withTimeout())).toEqual({ at: 60_000, by: 'turn' });
-    expect(deadlineError({ at: 0, by: 'fn' }, { fn: 'fs/slow' }, turn, withTimeout(500))).toEqual({ class: 'retry', message: 'fs/slow took longer than its 500 ms limit and was stopped.', code: 'timeout' });
-    expect(deadlineError({ at: 0, by: 'turn' }, { fn: 'fs/slow' }, turn, withTimeout())).toMatchObject({ class: 'fatal', code: 'timeout' });
+    const at = { ...turn, id: TurnId.parse('trn_t'), session: SessionId.parse('ses_s') };
+    const run = { fn: QualifiedName.parse('fs/slow'), id: RunId.parse('run_r') };
+    expect(deadlineError({ at: 0, by: 'fn' }, run, at, withTimeout(500))).toEqual({
+      class: 'retry', message: 'fs/slow took longer than its 500 ms limit and was stopped.', code: 'timeout',
+      limit: { kind: 'fn-timeout', value: 500, unit: 'ms', scope: 'call', changeBy: 'admin', fn: 'fs/slow', where: { place: 'agent', run: 'run_r' } },
+    });
+    expect(deadlineError({ at: 0, by: 'turn' }, run, at, withTimeout())).toMatchObject({
+      class: 'fatal', code: 'timeout', message: 'The turn ran out of its time limit (10 s), so its fs/slow call was stopped.',
+      limit: { kind: 'turn-time', value: 10_000, changeBy: 'person', where: { place: 'turn', turn: 'trn_t', session: 'ses_s' } },
+    });
+    // the chat's own agent is the turn, never its fn
+    expect(deadlineError({ at: 0, by: 'turn' }, { fn: QualifiedName.parse('hub/chat'), id: RunId.parse('run_c'), kind: QualifiedName.parse('hub/llm') }, at, withTimeout()).message).toBe('This turn ran out of its time limit (10 s) and was stopped.');
+    // a subagent's agent is named as the subagent, never as the agent fn it runs (hub/chat)
+    const sub = deadlineError({ at: 0, by: 'turn' }, { fn: QualifiedName.parse('hub/chat'), id: RunId.parse('run_a'), kind: QualifiedName.parse('hub/llm') }, { ...at, parentTurn: TurnId.parse('trn_p') }, withTimeout(), 'Find the payment code');
+    expect(sub).toMatchObject({ message: 'The subagent "Find the payment code" ran out of its time limit (10 s) and was stopped.', limit: { kind: 'subagent-time', value: 10_000, where: { place: 'subagent', run: 'run_a' } } });
+    expect(sub.message).not.toContain('hub/chat');
+    // its fn calls say the subagent's limit stopped them
+    expect(deadlineError({ at: 0, by: 'turn' }, run, { ...at, parentTurn: TurnId.parse('trn_p') }, withTimeout(), 'Find it').message)
+      .toBe('The subagent "Find it" ran out of its time limit (10 s), so fs/slow was stopped.');
+    // a hub/subagent call waits on its subagent, not its caller's turn
+    expect(runDeadline(2_000, turn, { ...withTimeout(), name: QualifiedName.parse('hub/subagent') })).toEqual({ at: 2_000 + SUBAGENT_WAIT_MAX, by: 'subagent' });
   });
 
   it('tells a system the earlier of the turn deadline and the fn timeout, and the turn time left', async () => {
@@ -61,7 +80,7 @@ describe('run deadlines', () => {
     system.behaviour.control = (c) => { controls.push(c.action); return { accepted: true }; };
     const turn = await r.turn();
     const { run, settled } = await r.module.runs.start(input(turn, 'fs/quick', { path: 'a' }));
-    expect(await settled).toEqual({ status: 'failed', error: { class: 'retry', message: 'fs/quick took longer than its 60 ms limit and was stopped.', code: 'timeout' } });
+    expect(await settled).toMatchObject({ status: 'failed', error: { class: 'retry', message: 'fs/quick took longer than its 60 ms limit and was stopped.', code: 'timeout', limit: { kind: 'fn-timeout', value: 60 } } });
     expect(controls).toEqual(['cancel']);
     expect(await r.module.runs.get(run)).toMatchObject({ status: 'failed', attempt: 1 });
     expect(r.records.some((record) => record.msg === 'run.timed-out')).toBe(true);

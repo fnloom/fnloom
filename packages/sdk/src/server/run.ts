@@ -195,7 +195,7 @@ function outcomeHelpers(): OutcomeHelpers {
     invalid: (problems, extra) => ({ status: 'invalid-input', invalid: invalidInput(problems), ...(extra?.cost === undefined ? {} : { cost: extra.cost }) }),
     fail: (cls, message, extra) => ({
       status: 'failed',
-      error: fnError(cls, message, { ...(extra?.code === undefined ? {} : { code: extra.code }), ...(extra?.data === undefined ? {} : { data: extra.data }) }),
+      error: fnError(cls, message, { ...(extra?.code === undefined ? {} : { code: extra.code }), ...(extra?.data === undefined ? {} : { data: extra.data }), ...(extra?.limit === undefined ? {} : { limit: extra.limit }) }),
       ...(extra?.undo === undefined ? {} : { undo: extra.undo }),
       ...(extra?.cost === undefined ? {} : { cost: extra.cost }),
     }),

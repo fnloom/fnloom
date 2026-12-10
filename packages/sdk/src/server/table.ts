@@ -6,7 +6,7 @@
  */
 import type { SourceImpl } from '../sources.ts';
 import type {
-  AllowedOperations, ApprovedRun, ConnectAccountRequest, ConnectionAccount, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, UndoOutcome, Usd,
+  AllowedOperations, ApprovedRun, ConnectAccountRequest, ConnectionAccount, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, LimitHit, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, UndoOutcome, Usd,
 } from '@fnloom/core';
 import { MANIFEST_SECTIONS, MANIFEST_SECTION_NAMES } from '@fnloom/core';
 import type { ActionCtx, AskerCtx, BudgetInfo, CallOptions, CheckCtx, CheckProblems, Decisions, FnCall, Fleets, FnCtx, FnSearch, PreviewCtx, ClaimsCtx, Proposals, Resume, RunNotices, Services, SessionState, SystemCtx, UndoCtx } from '../ctx.ts';
@@ -42,7 +42,7 @@ export type RuntimeCaller = (args: unknown, options?: CallOptions<Handlers>) => 
 export interface OutcomeHelpers {
   done(result: unknown, extra?: { undo?: unknown; cost?: Usd }): AnyOutcome;
   invalid(problems: string | readonly InputProblem[], extra?: { cost?: Usd }): AnyOutcome;
-  fail(cls: ErrorClass, message: string, extra?: { code?: string; data?: Json; undo?: unknown; cost?: Usd }): AnyOutcome;
+  fail(cls: ErrorClass, message: string, extra?: { code?: string; data?: Json; undo?: unknown; cost?: Usd; limit?: LimitHit }): AnyOutcome;
   pause(state: unknown, extra?: { cost?: Usd }): AnyOutcome;
   cancelled(extra?: { partial?: unknown; undo?: unknown; cost?: Usd }): AnyOutcome;
 }

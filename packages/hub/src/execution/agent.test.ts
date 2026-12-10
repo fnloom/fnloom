@@ -366,6 +366,9 @@ describe('a session agent', () => {
     const transcript = (await r.store.table('sessions').get(SESSION))?.transcript ?? [];
     expect(transcript.map((m) => m.role)).toEqual(['user', 'assistant', 'tool']);
     expect(transcript[2]?.content).toMatch(/^Running in the background as run /);
+    // the chat says nothing about it: its answer keeps what it had, marked as taken over, with no note
+    expect(r.chat.finished.at(-1)).toMatchObject({ parts: [], status: 'done', takenOver: true });
+    expect(JSON.stringify(r.chat.finished)).not.toContain('carrying on');
   });
 
   it('cancels its tool runs and its answer when cancelled', async () => {
@@ -511,7 +514,7 @@ describe('an agent that runs out of time', () => {
     expect(controls).toContain('cancel');
     const answer = r.chat.finished.at(-1);
     expect(answer?.status).toBe('failed');
-    expect(answer?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')).toContain('ran out of time');
+    expect(answer?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')).toContain('ran out of its time limit');
   });
 });
 

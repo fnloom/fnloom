@@ -1,5 +1,6 @@
 /** Sessions, messages, presence and what the chat UI may offer. */
 import { z } from 'zod';
+import { LimitHit, TurnLimitOverrides } from '../limits.ts';
 import { ModelInfo } from '../admin.ts';
 import { GinTypeDef } from '../gin.ts';
 import { LlmMessage } from '../llm.ts';
@@ -116,6 +117,8 @@ export const Session = z.object({
   transcript: z.array(LlmMessage),
   /** The compaction in force: the model reads its summary in place of the transcript's first `upTo` messages. */
   compacted: SessionCompacted.optional(),
+  /** This chat's own turn limits, set by its owner "from now on" within the admin's ceilings (`limits.ts`). */
+  turnLimits: TurnLimitOverrides.optional(),
   /** This chat's own compaction settings (each left out comes from the person, the admin, then the hub). */
   compactionSettings: CompactionSettings.optional(),
   /**
@@ -287,6 +290,17 @@ export const ChatMessage = z.object({
    * (oldest first). The agent is told to answer each of them too, by name; the chat shows them on the answer.
    */
   covers: z.array(MessageId).optional(),
+  /**
+   * An answer a newer message took over before it finished: it keeps what it had (its reasoning, calls and any text),
+   * with no closing note, and the conversation carries on in the newer message's answer. Its calls go on (in the
+   * background) and their cards stay where they are.
+   */
+  takenOver: z.literal(true).optional(),
+  /**
+   * A message sent while its chat's agent was answering: it joined that turn (its `turn`), and the agent reads it at
+   * its next step and answers it in the same turn, so it is answered when that turn's answer is.
+   */
+  joined: z.literal(true).optional(),
   createdAt: Timestamp,
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
@@ -311,6 +325,8 @@ export const SessionControls = z.object({
    * Absent reads as no.
    */
   continueLastTurn: z.boolean().optional(),
+  /** The limit the last turn stopped at, when a limit stopped it (`limits.ts`): the chat offers to change it and carry on. */
+  lastLimit: LimitHit.optional(),
   /** Each run of the session a person can control, so the chat can stop, pause or resume one, some or all. */
   runs: z.array(ControllableRun).optional(),
 });

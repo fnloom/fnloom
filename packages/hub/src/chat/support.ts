@@ -64,7 +64,10 @@ export function asQualified(name: string): QualifiedName | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-/** What an agent's earlier answer says when a new message takes over (`execution/agent.ts` writes it). */
+/**
+ * What an agent run a new message took over settles with (`execution/agent.ts`): in its run details only. Its answer in
+ * the chat says nothing about it (`ChatMessage.takenOver`); older answers may still hold it as their text.
+ */
 export const INTERRUPTED = 'A new message came in; carrying on there.';
 
 /** How many of a chat's latest messages a new message looks back through for ones still unanswered. */
@@ -82,10 +85,12 @@ export async function unansweredMessages(store: HubStore, session: Session['id']
   for (const message of recent.items) {
     if (message.role === 'assistant') {
       const text = message.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('');
-      if (message.status === 'streaming' || text === INTERRUPTED) continue;
+      if (message.status === 'streaming' || message.takenOver === true || text === INTERRUPTED) continue;
       break;
     }
     if (message.role !== 'user' || message.answerers.length === 0 || message.compared === true) continue;
+    // a message that joined a turn is answered by that turn's answer (once it is no longer running)
+    if (message.joined === true && (await store.table('turns').get(message.turn))?.status !== 'running') continue;
     if ((await store.table('turns').get(message.turn))?.status === 'undone') continue;
     out.push(message);
   }

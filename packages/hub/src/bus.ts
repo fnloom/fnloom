@@ -41,7 +41,8 @@ export interface HubEvents {
   'delivery': { session: SessionId; delivery: DeliveryView };
   'handler': { session?: SessionId; call: HandlerCall };
   /** `approvers` answer it; `turnUser` is the person whose turn asked (who also sees it wait). */
-  'approval': { session?: SessionId; approval: Approval; approvers: readonly ActorId[]; turnUser: ActorId };
+  /** `also`: the chat the asking run is in, when that isn't `session` (a subagent's chat, opened like any chat). */
+  'approval': { session?: SessionId; also?: SessionId; approval: Approval; approvers: readonly ActorId[]; turnUser: ActorId };
   'presence': { presence: Presence };
   'notification': { notification: Notification };
   'system.status': { system: SystemName; status: SystemStatus };

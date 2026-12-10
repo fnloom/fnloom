@@ -7,7 +7,7 @@ summary: "Every core type the SDK refers to, with its fields."
 question: "What fields does a core type the SDK refers to have?"
 when: "When looking up one core type the SDK refers to by name."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-10"
 parent: "fs/authoring.topics.examples"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -57,6 +57,8 @@ choices:
     when: "Pick this for HostRefusal."
   - to: "fs/authoring.core-types.previewanswer"
     when: "Pick this for PreviewAnswer."
+  - to: "fs/authoring.core-types.limits-ts"
+    when: "Pick this for From packages/core/src/limits.ts."
   - to: "fs/authoring.core-types.link-ts"
     when: "Pick this for From packages/core/src/link.ts."
   - to: "fs/authoring.core-types.llm-fns-ts"
@@ -134,7 +136,7 @@ choices:
 The wire shapes from `@fnloom/core` that the SDK's declarations refer to, each resolved to plain TypeScript. Each is a
 zod schema in core with its type inferred from it; import the type (and the schema, to parse) from `@fnloom/core`.
 
-This part is in 57 pieces; load the one you need:
+This part is in 58 pieces; load the one you need:
 
 - [From packages/core/src/access.ts](context:fs/authoring.core-types.access-ts)
 - [From packages/core/src/admin.ts](context:fs/authoring.core-types.admin-ts)
@@ -158,6 +160,7 @@ This part is in 57 pieces; load the one you need:
 - [From packages/core/src/grants.ts](context:fs/authoring.core-types.grants-ts)
 - [HostRefusal](context:fs/authoring.core-types.hostrefusal)
 - [PreviewAnswer](context:fs/authoring.core-types.previewanswer)
+- [From packages/core/src/limits.ts](context:fs/authoring.core-types.limits-ts)
 - [From packages/core/src/link.ts](context:fs/authoring.core-types.link-ts)
 - [From packages/core/src/llm-fns.ts](context:fs/authoring.core-types.llm-fns-ts)
 - [From packages/core/src/llm.ts](context:fs/authoring.core-types.llm-ts)

@@ -44,6 +44,7 @@ import { imageEmbeddingPlugin } from './images.ts';
 import { embedderPlugin } from './embedders.ts';
 import { outsideImagesPlugin } from './outside-images.ts';
 import { spendingPlugin } from './spending.ts';
+import { limitsPlugin } from './limits.ts';
 import { chatSuggestionsPlugin } from './chat-suggestions.ts';
 import { actionMessagesPlugin } from './action-messages.ts';
 import { compactionPlugin } from './compaction.ts';
@@ -160,6 +161,7 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     embedderPlugin(hub, systems),
     outsideImagesPlugin(hub, systems),
     spendingPlugin(hub, systems),
+    limitsPlugin(hub, systems),
     chatSuggestionsPlugin(hub, systems),
     actionMessagesPlugin(hub, systems),
     compactionPlugin(hub, systems),

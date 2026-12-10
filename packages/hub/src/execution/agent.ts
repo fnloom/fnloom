@@ -11,12 +11,13 @@
  * agent keeps its conversation on its run. The run's `resume` holds the loop's state (`AgentState`), so a pause, a
  * cancel or a restart picks up exactly where it was.
  */
+import type { ChatMessage } from '@fnloom/core';
 import { fillRequest, planRequest, Prompt, ToolInputError, type Context, type Message, type PromptInput, type Request, type Streamer, type Usage } from '@aeye/core';
 import { a, fillDeferred, LENIENT, plainDeferred, type Bindable, type Bundle } from '@aeye/schema';
 import { LlmPayloadType, parseValue, type LlmPayload } from '@fnloom/sdk';
 import {
   ArgRepair, FnExamplesPage, ginValueCheck, HarnessGrammar, InstanceName, isSettled, Json, JsonObject, LlmInteractionId, type FnNameSpelling, type HarnessGrammarArgs, type ModelFnNames, LlmMessage, MessageId, ModelChoice, modelFnName, namesModel, QualifiedName, RunId, SelectionReport, type PromptPreview, splitName, type ActorId, type FnError, type FnRecord, type InvalidInput,
-  type OutcomeWire, type Run, type RunSettled, workingTranscript, type Session, type RunControlAction, type TableReading, type UserInfo,
+  type OutcomeWire, type Run, type RunSettled, workingTranscript, type Session, SUBAGENT_FN, type SubagentScope, durationWords, limitHit, limitInfo, limitValueText, type Turn, type LimitHit, type LimitKind, type RunControlAction, type TableReading, type UserInfo,
 } from '@fnloom/core';
 import { z } from 'zod';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
@@ -33,7 +34,8 @@ import { inlineDeferred, spelled } from '../contextor/examples.ts';
 import { AUTO_MODEL } from '../contextor/limits.ts';
 import { suggestedExamples } from '../chat/enrich.ts';
 import { parseRunBlocks, problemLines, resultText, RunBlockFilter, splitThinking, ThinkingFilter } from '../contextor/render.ts';
-import { causeOf, fnError, messageOf, RunRefused } from './errors.ts';
+import { BudgetRefused, causeOf, fnError, messageOf, RunRefused } from './errors.ts';
+import { TURN_CAP } from './ledger.ts';
 import { OUTPUT_REFUSED, SystemGone } from './executors.ts';
 import { rows } from '../store/rows.ts';
 import { AGENT_KIND, type AgentKind, type AgentLoop, type RunInput } from './index.ts';
@@ -106,6 +108,10 @@ export const AgentState = z.object({
   selection: SelectionReport.optional(),
   /** Answers its fn's output hook sent back so far (a system's agent with `validate.output`). */
   refusals: z.number().int().min(0).optional(),
+  /** A subagent was told its time, steps or spend are nearly used up (once per start or Continue). */
+  warned: z.boolean().optional(),
+  /** Messages that joined this turn while it ran (`ChatMessage.joined`), already put in its conversation. */
+  joined: z.array(MessageId).optional(),
 });
 export type AgentState = z.infer<typeof AgentState>;
 
@@ -136,6 +142,23 @@ export function resultProblems(signature: FnSignature, result: Json): string[] {
   } catch (error) {
     return [messageOf(error)];
   }
+}
+
+/**
+ * The steps an agent has taken since it started or was last continued: rounds of fn calls. Its answers sent back to
+ * it (a result that didn't fit its type, an output hook's refusal) are not steps, and a model call's retries happen
+ * inside one step.
+ */
+export function stepsTaken(state: Pick<AgentState, 'iteration' | 'from' | 'refusals'>): number {
+  return Math.max(0, state.iteration - (state.from ?? 0) - (state.refusals ?? 0));
+}
+
+/** The step limit of a subagent with none: practically none (its time and spend bound it). */
+export const NO_STEP_LIMIT = 100_000;
+
+/** A subagent's step limit: what it was given, else none. */
+export function subagentSteps(scope: Pick<SubagentScope, 'maxSteps' | 'limits'>): number {
+  return scope.limits.maxSteps ?? scope.maxSteps ?? NO_STEP_LIMIT;
 }
 
 /** The code of an agent run that stopped at its step limit (`maxIterations`); Continue can carry it on. */
@@ -374,7 +397,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       // a passing failure of the model call (a rate limit, a dropped stream): the same step again after a wait
       const retry = await this.#retryStep(run, iteration, error);
       if (retry !== undefined) throw retry;
-      const failed = fnError(causeOf(error, RunRefused)?.error.class ?? 'fatal', messageOf(error), 'agent');
+      const failed = await this.#errorOf(run, error);
       log.error('agent.error', { run: id, iteration, error: failed.message });
       const latest = await runs.get(id);
       await this.#fail(run, latest === undefined ? state : stateOf(latest), failed);
@@ -383,6 +406,90 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       signal.removeEventListener('abort', stop);
       this.#iterating.delete(id);
     }
+  }
+
+  /** The messages that joined a turn and the agent hasn't read yet, oldest first. */
+  async #joinedNow(run: Run, state: AgentState): Promise<ChatMessage[]> {
+    const seen = new Set(state.joined ?? []);
+    const rows = await this.#deps.store.table('messages').find({ where: { turn: run.turn, role: 'user' }, order: [['createdAt', 'asc']], limit: 200 });
+    return rows.items.filter((row) => row.joined === true && !seen.has(row.id));
+  }
+
+  /**
+   * Put the messages that joined the turn into its conversation, each read as any message is; the answer streamed so
+   * far stays as it is (no note), and the agent's next words go in a new answer under them.
+   */
+  async #takeJoined(run: Run, given: AgentState, conversation: Conversation, session: Session, prompt: ExposedTo): Promise<AgentState> {
+    const joined = await this.#joinedNow(run, given);
+    if (joined.length === 0) return given;
+    if (given.message !== undefined) await this.#deps.turns.finish(given.message, [], 'done', { keep: true });
+    for (const row of joined) await this.#seed(conversation, row.id, session, prompt);
+    const { message: _message, ...rest } = given;
+    const state: AgentState = { ...rest, joined: [...(given.joined ?? []), ...joined.map((row) => row.id)], ...this.#saved(conversation) };
+    await this.#deps.store.table('runs').update(run.id, { resume: Json.parse(state) });
+    this.#deps.log.info('agent.joined', { run: run.id, messages: joined.length });
+    return state;
+  }
+
+  /**
+   * The limit a subagent is close to, if any: under a minute of its time left (or a fifth of it, when it has less than
+   * five minutes in all), its last two steps, or most of its spend used. Undefined when none is close.
+   */
+  async #nearLimit(run: Run, turn: Turn, state: AgentState, maxSteps: number): Promise<NearLimit | undefined> {
+    const now = this.#deps.clock();
+    const time = turn.limits.turn.time;
+    const left = (turn.continuedAt ?? turn.createdAt) + time - now;
+    if (left <= wrapUpMargin(time)) return { kind: 'subagent-time', left };
+    if (maxSteps < NO_STEP_LIMIT && maxSteps - stepsTaken(state) <= WRAP_UP_STEPS) return { kind: 'subagent-steps', left: maxSteps - stepsTaken(state) };
+    const spent = (await this.#deps.runs.get(run.id))?.totalCost ?? 0;
+    const cap = turn.limits.turn.cost;
+    if (cap > 0 && spent >= cap * WRAP_UP_SPEND) return { kind: 'subagent-cost', left: Math.max(0, cap - spent) };
+    return undefined;
+  }
+
+  /**
+   * When a subagent waiting on its fn calls should stop waiting and wrap up: a minute (or a fifth) before its time runs
+   * out. Undefined for any other agent, or one already told.
+   */
+  async #wrapUpAt(run: Run, state: AgentState): Promise<number | undefined> {
+    if (state.warned === true || run.session === undefined || !isSubagentAgent(run)) return undefined;
+    const turn = await this.#deps.store.table('turns').get(run.turn);
+    if (turn === undefined) return undefined;
+    const time = turn.limits.turn.time;
+    return (turn.continuedAt ?? turn.createdAt) + time - wrapUpMargin(time);
+  }
+
+  /**
+   * What an iteration that threw failed with: a budget that refused its model call names that limit (the turn's or
+   * subagent's own spend cap, or a budget an admin set), anything else is the agent's error.
+   */
+  async #errorOf(run: Run, error: unknown): Promise<FnError> {
+    const refused = causeOf(error, BudgetRefused);
+    if (refused === undefined) {
+      const failed = fnError(causeOf(error, RunRefused)?.error.class ?? 'fatal', messageOf(error), 'agent');
+      const kind = providerLimitOf(failed.message);
+      if (kind === undefined) return failed;
+      // a provider said a limit stopped the model call: name it, and where it is changed
+      const model = await this.#modelOf(run);
+      const info = model === undefined ? undefined : this.#deps.llm.models?.().find((one) => namesModel(model, one));
+      const value = kind === 'context-window' ? numberOf(info, 'contextWindow') : kind === 'output-tokens' ? numberOf(info, 'maxOutputTokens') : 0;
+      return { ...failed, code: kind, limit: limitHit(kind, value, { where: { place: limitInfo(kind).place, turn: run.turn, run: run.id, ...(run.session === undefined ? {} : { session: run.session }) } }) };
+    }
+    const session = await this.#session(run);
+    const turn = await this.#deps.store.table('turns').get(run.turn);
+    const name = agentName(run, session);
+    if (refused.budget === TURN_CAP && turn !== undefined) {
+      const kind = session?.subagent === undefined ? 'turn-cost' : 'subagent-cost';
+      return {
+        ...fnError('fatal', `${name} stopped: ${refused.message}.`, OVER_SPEND),
+        limit: limitHit(kind, turn.limits.turn.cost, { used: turn.cost, where: limitWhere(run, session) }),
+      };
+    }
+    const rule = await this.#deps.store.table('budgets').get(refused.budget);
+    return {
+      ...fnError('fatal', `${name} stopped: ${refused.message}.`, OVER_SPEND),
+      limit: limitHit('budget', rule?.maxCost ?? 0, { where: { ...limitWhere(run, session), place: 'admin-limits', budget: refused.budget } }),
+    };
   }
 
   /**
@@ -519,13 +626,14 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const fn = await catalog.fn(run.fn);
     if (fn === undefined) throw new Error(`${run.fn} no longer exists`);
     const session = await this.#session(run);
-    // a subagent's step limit, when its caller set one lower than its agent's
+    // a subagent's step limit is its own (none unless its caller or the admin set one), never its agent's per-message one
     const declared = parseValue(LlmPayloadType, fn.decl.payload);
-    const steps = session?.subagent?.maxSteps;
-    const payload = steps === undefined || steps >= declared.maxIterations ? declared : { ...declared, maxIterations: steps };
     const conversation = this.#conversation(session, state);
     const turn = await store.table('turns').get(run.turn);
     if (turn === undefined) throw new Error(`run ${run.id} names no turn ${run.turn}`);
+    // a chat's turn may have its own step limit (the chat's, or raised for this turn), read at each step
+    const payload = session?.subagent !== undefined ? { ...declared, maxIterations: subagentSteps(session.subagent) }
+      : session !== undefined && turn.limits.turn.steps !== undefined ? { ...declared, maxIterations: turn.limits.turn.steps } : declared;
     // a chat's own model choice wins over the one its agent fn makes
     const metadata = await this.#deps.models.resolve(session?.model ?? ModelChoice.optional().parse(payload.model), turn.user.id);
     const model = metadata.model ?? AUTO_MODEL;
@@ -556,24 +664,45 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
         return { failed: replies.stopped };
       }
       if (state.failures >= this.#deps.settings.execution.FNLOOM_AGENT_TOOL_FAILURES) {
-        const failed = fnError('fatal', `${run.fn} stopped: its tool calls failed ${state.failures} times in a row.`, 'tool-failures');
+        const failed: FnError = {
+          ...fnError('fatal', `${agentName(run, session)} stopped: its fn calls failed ${String(state.failures)} times in a row.`, 'tool-failures'),
+          limit: limitHit('tool-failures', this.#deps.settings.execution.FNLOOM_AGENT_TOOL_FAILURES, { where: limitWhere(run, session) }),
+        };
         await this.#fail(run, state, failed);
         return { failed };
       }
     }
+    // messages sent while it works joined its turn: they go in now, after its calls' replies, and its answer goes on below them
+    if (session !== undefined && session.subagent === undefined && state.seeded === true) state = await this.#takeJoined(run, state, conversation, session, { session, agent: fn, model, access: await this.#deps.access.scope(turn.user.id) });
     // checked once the last iteration's calls are answered, so their real results are in the transcript (and no call is
     // left without a reply) when the run stops; Continue carries on from there
-    if (state.iteration - (state.from ?? 0) >= payload.maxIterations) {
-      const failed = fnError('fatal', `${run.fn} stopped after ${payload.maxIterations} iterations without an answer.`, MAX_ITERATIONS);
+    if (stepsTaken(state) >= payload.maxIterations) {
+      const failed: FnError = {
+        ...fnError('fatal', `${agentName(run, session)} stopped at its step limit (${limitValueText(payload.maxIterations, 'steps')}) without an answer.`, MAX_ITERATIONS),
+        limit: limitHit(session?.subagent === undefined ? 'turn-steps' : 'subagent-steps', payload.maxIterations, { where: limitWhere(run, session) }),
+      };
       await this.#fail(run, state, failed);
       return { failed };
+    }
+    // a subagent close to its time, steps or spend is told once to stop calling fns and answer with what it has
+    if (session?.subagent !== undefined && state.warned !== true) {
+      const near = await this.#nearLimit(run, turn, state, payload.maxIterations);
+      if (near !== undefined) {
+        await conversation.append([{ role: 'user', content: wrapUpNote(near) }]);
+        state = { ...state, warned: true, ...this.#saved(conversation) };
+        await store.table('runs').update(run.id, { resume: Json.parse(state) });
+        this.#deps.log.info('agent.wrap-up', { run: run.id, limit: near.kind });
+      }
     }
     // a saved llm fn's spend limit (`limits.maxSpend`): no model call starts once its run has spent that much
     const maxSpend = payload.limits?.maxSpend;
     if (maxSpend !== undefined) {
       const spent = (await this.#deps.runs.get(run.id))?.totalCost ?? 0;
       if (spent >= maxSpend) {
-        const failed = fnError('caller', `${run.fn} stopped: it spent $${spent.toFixed(4)} of its $${maxSpend.toFixed(4)} limit after ${String(state.iteration - (state.from ?? 0))} steps, without an answer.`, OVER_SPEND);
+        const failed: FnError = {
+          ...fnError('caller', `${run.fn} stopped: it spent $${spent.toFixed(4)} of its $${maxSpend.toFixed(4)} limit after ${String(stepsTaken(state))} steps, without an answer.`, OVER_SPEND),
+          limit: limitHit('llm-fn-spend', maxSpend, { used: spent, fn: run.fn, where: { place: 'agent', run: run.id } }),
+        };
         await this.#fail(run, state, failed);
         return { failed };
       }
@@ -762,6 +891,15 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       await this.#fail(run, state, failed);
       return { failed };
     }
+    // a message joined while it answered: this answer stands, and it carries on in the same turn to answer that one
+    if (session !== undefined && session.subagent === undefined && (await this.#joinedNow(run, state)).length > 0) {
+      if (message !== undefined) await this.#deps.turns.finish(message, [{ type: 'text', text: replyText(result, { rows: this.#deps.settings.execution.FNLOOM_TOOL_RESULT_ROWS, watched: true }) }], 'done');
+      const { message: _answered, ...rest } = state;
+      const next: AgentState = { ...rest, iteration: state.iteration + 1, ...this.#saved(conversation) };
+      await store.table('runs').update(run.id, { resume: Json.parse(next) });
+      this.#queue(run, next.iteration, model);
+      return 'waiting-for-tools';
+    }
     await store.table('runs').update(run.id, { resume: Json.parse({ ...state, ...this.#saved(conversation) }) });
     if (message !== undefined) await this.#deps.turns.finish(message, [{ type: 'text', text: replyText(result, { rows: this.#deps.settings.execution.FNLOOM_TOOL_RESULT_ROWS, watched: true }) }], 'done');
     await this.#deps.runs.settle(run.id, { status: 'done', result });
@@ -787,9 +925,11 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   }
 
   /**
-   * A new user message arrived while the agent works on an earlier one: its tool calls go to the background and are
-   * answered with that in the transcript, its streaming stops, and the run ends, so the agent run of the new message
-   * continues the conversation (it sees the "still running" replies and the new message) and can answer at once.
+   * A new user message arrived while the agent works on an earlier one: its tool calls go to the background (they go
+   * on, and their cards stay where they are) and are answered with that in the transcript, its streaming stops, and
+   * the run ends quietly: its answer keeps what it had with no note in the chat (`ChatMessage.takenOver`; the run's
+   * result says why). The agent run of the new message continues the conversation (it sees the "still running" replies
+   * and the new message) and answers at once, so it reads as one conversation.
    */
   async interrupt(id: RunId): Promise<void> {
     const done = this.#stopFor(id);
@@ -814,7 +954,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       await conversation.answer(state.anchor, (await this.#replies(state.pending, undefined)).messages);
       await this.#deps.store.table('runs').update(id, { resume: Json.parse({ ...state, pending: [], ...this.#saved(conversation) }) });
     }
-    if (state.message !== undefined) await this.#deps.turns.finish(state.message, [{ type: 'text', text: INTERRUPTED }], 'done');
+    // the chat carries on in the new message's answer: this one keeps what it had, with no note (run details say why)
+    if (state.message !== undefined) await this.#deps.turns.finish(state.message, [], 'done', { takenOver: true });
     await this.#deps.runs.settle(id, { status: 'done', result: INTERRUPTED });
     this.#deps.log.info('agent.interrupted', { run: id, pending: state.pending.length });
   }
@@ -828,7 +969,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   async continue(id: RunId, by: ActorId): Promise<void> {
     const run = await this.#deps.runs.get(id);
     if (run?.kind !== AGENT_KIND || !continuable(run)) throw new RunRefused(fnError('caller', 'Only an agent run that stopped at its step limit or was cancelled can continue.', 'not-continuable'));
-    const { message: _message, refusals: _refusals, ...state } = stateOf(run);
+    const { message: _message, refusals: _refusals, warned: _warned, ...state } = stateOf(run);
     const next: AgentState = { ...state, from: state.iteration, failures: 0 };
     if (!(await this.#deps.runs.reopen(id, Json.parse(next), by))) throw new RunRefused(fnError('caller', 'The run is no longer stopped.', 'not-continuable'));
     this.#deps.log.info('agent.continued', { run: id, by, iteration: next.iteration, pending: next.pending.length });
@@ -872,7 +1013,9 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const rendered = this.#deps.enrich.render(row, new Map(asks.map((ask, index) => [ask.fn, written[index] ?? JSON.stringify(ask.args)])));
     // a chat shared with other people: the model reads who wrote each message, so it answers the right person
     const text = `${await this.#covered(row.covers ?? [])}${await this.#from(session, row.author)}${rendered}`;
-    await conversation.append([{ role: 'user', content: cites.notice === undefined ? text : `${cites.notice}\n\n${text}` }]);
+    // a subagent reads how it works and what its limits are with each message it is handed (its command, a follow-up)
+    const brief = session.subagent === undefined ? '' : `${subagentBrief(session.subagent)}\n\n`;
+    await conversation.append([{ role: 'user', content: `${brief}${cites.notice === undefined ? text : `${cites.notice}\n\n${text}`}` }]);
   }
 
   /**
@@ -958,7 +1101,12 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     this.#jobs.delete(run.id);
     const state = stateOf((await this.#deps.runs.get(run.id)) ?? run);
     await this.#skipHeld(run.id);
-    for (const call of state.pending) if (call.run !== undefined) await this.#deps.runs.cancel(call.run, run.actor);
+    for (const call of state.pending) {
+      if (call.run === undefined) continue;
+      // a subagent has time of its own, not its caller's turn's: it goes on in the background and reports back
+      if (call.fn === SUBAGENT_FN && await this.#deps.runs.background(call.run)) continue;
+      await this.#deps.runs.cancel(call.run, run.actor);
+    }
     await this.#closeOpen(run, stateOf((await this.#deps.runs.get(run.id)) ?? run), 'stopped');
     if (state.message !== undefined) await this.#deps.turns.finish(state.message, [{ type: 'text', text: failureText(error) }], 'failed');
     this.#deps.log.info('agent.stopped', { run: run.id, code: error.code });
@@ -1033,12 +1181,29 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       // while calls are held, wake when one they wait for settles; then, when every call has settled or gone to the background
       const watch = held.length === 0 ? undefined : this.#anySettled(blockersOf(now.state, held));
       const progress = watch?.settled ?? Promise.all(now.state.pending.flatMap((call) => (call.run === undefined ? [] : [runs.wait(call.run)])));
-      const outcome = await Promise.race([progress.then(() => 'progress' as const), sleep(timeout).then(() => 'timeout' as const), released]).finally(() => { watch?.stop(); });
+      const wrapAt = await this.#wrapUpAt(run, now.state);
+      const wrapIn = wrapAt === undefined ? undefined : Math.max(0, wrapAt - this.#deps.clock());
+      const tick = wrapIn === undefined || wrapIn > timeout ? sleep(timeout).then(() => 'timeout' as const) : sleep(wrapIn).then(() => 'wrap-up' as const);
+      const outcome = await Promise.race([progress.then(() => 'progress' as const), tick, released]).finally(() => { watch?.stop(); });
       // handed to another hub: it waits from here
       if (outcome === 'released' || !mine()) return;
       if (outcome === 'progress') {
         if (held.length === 0) break;
         continue;
+      }
+      // a subagent near its time limit stops waiting, so it can answer with what it has before it runs out
+      if (outcome === 'wrap-up') {
+        log.info('agent.wrap-up-wait', { run: run.id, iteration: state.iteration });
+        await this.#backgroundCalls(now.state);
+        await this.#skipHeld(run.id);
+        break;
+      }
+      // a subagent whose calls all wait on the person's approval, for a while, reports back instead of waiting out its limit
+      if (isSubagentAgent(run) && await this.#blocked(now.state)) {
+        log.info('agent.blocked', { run: run.id, iteration: state.iteration });
+        await this.#backgroundCalls(now.state);
+        await this.#skipHeld(run.id);
+        break;
       }
       if (run.session !== undefined && (await presence.active(run.session))) {
         log.info('agent.tool-timeout', { run: run.id, iteration: state.iteration, held: held.length });
@@ -1052,6 +1217,22 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     if (!mine()) return;
     this.#awaiting.delete(run.id);
     if (current?.status === 'waiting' && stateOf(current).iteration === state.iteration) this.#queue(current, state.iteration, await this.#modelOf(current));
+  }
+
+  /**
+   * Whether every call an agent still waits on is waiting for the person's approval, and the first has waited at least
+   * `FNLOOM_SUBAGENT_BLOCKED`.
+   */
+  async #blocked(state: AgentState): Promise<boolean> {
+    const open: Run[] = [];
+    for (const call of state.pending) {
+      if (call.run === undefined) continue;
+      const child = await this.#deps.runs.get(call.run);
+      if (child !== undefined && !isSettled(child.status) && !child.background) open.push(child);
+    }
+    if (open.length === 0 || open.some((child) => child.status !== 'awaiting-approval')) return false;
+    const since = Math.min(...open.map((child) => child.createdAt));
+    return this.#deps.clock() - since >= this.#deps.settings.execution.FNLOOM_SUBAGENT_BLOCKED;
   }
 
   /** Agent runs this hub waits on for their fn calls now (each can be handed to another hub). */
@@ -1364,6 +1545,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       const child = await this.#deps.runs.get(call.run);
       const outcome = child?.outcome;
       if (outcome?.status === 'invalid-input') return reply('invalid-input', invalidReply(outcome.invalid));
+      // a subagent that stopped waiting on an approval reads that it is still asked, and that it should report
+      if (child?.status === 'awaiting-approval' && prompt?.session?.subagent !== undefined) return reply('waiting', awaitingReply(child, this.#deps.clock()));
       const settled: RunSettled = child === undefined ? { status: 'failed', error: fnError('fatal', 'the run is gone') }
         : isSettled(child.status) ? settledOf(outcome, child.id) : { status: 'background', run: child.id };
       // a result read as JSON has its fn-name fields (`g.fnName()` in its fn's result type) as the model calls those fns
@@ -1481,7 +1664,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
         const going = new Set<string>();
         for (const call of open) {
           const child = call.run === undefined ? undefined : await this.#deps.runs.get(call.run);
-          if (child !== undefined && !isSettled(child.status)) going.add(call.toolCallId);
+          if (child !== undefined && !isSettled(child.status) && !child.background) going.add(call.toolCallId);
         }
         let replies: LlmMessage[];
         try {
@@ -1556,9 +1739,96 @@ function failureText(error: FnError): string {
   return `I couldn't finish: ${error.message}`;
 }
 
-/** Whether an agent run stopped in a way Continue carries on: at its step limit, or cancelled. */
+/** A subagent's last steps: it is told to wrap up when this many are left. */
+const WRAP_UP_STEPS = 2;
+
+/** A subagent is told to wrap up once it has spent this share of its spend limit. */
+const WRAP_UP_SPEND = 0.85;
+
+/** How long before its time runs out a subagent is told to wrap up: a minute, or a fifth of its time when that is shorter. */
+export function wrapUpMargin(time: number): number {
+  return Math.min(60_000, Math.floor(time / 5));
+}
+
+/** A limit a subagent is close to, and what it has left of it (milliseconds, steps or dollars). */
+interface NearLimit {
+  readonly kind: 'subagent-time' | 'subagent-steps' | 'subagent-cost';
+  readonly left: number;
+}
+
+/** What a subagent reads when it is close to a limit: stop and answer. */
+export function wrapUpNote(near: NearLimit): string {
+  const what = near.kind === 'subagent-time' ? `about ${durationWords(Math.max(1_000, near.left))} of your time is left`
+    : near.kind === 'subagent-steps' ? `you have ${limitValueText(near.left, 'steps')} left`
+      : `you have about ${limitValueText(near.left, 'usd')} of your spending left`;
+  return `<limit_warning>${what}. Stop calling fns now and write your answer with what you have found so far: what you found, what is still open, and anything that blocked you. Your caller can carry you on with more room if needed.</limit_warning>`;
+}
+
+/** The brief a subagent reads with each message it is handed: how it reports, and its limits. */
+export function subagentBrief(scope: Pick<SubagentScope, 'limits'>): string {
+  const { limits } = scope;
+  const room = [`${durationWords(limits.timeout)} of time`, `${limitValueText(limits.maxSpend, 'usd')} to spend`, limits.maxSteps === undefined ? 'no step limit' : limitValueText(limits.maxSteps, 'steps')];
+  return [
+    '<subagent_brief>',
+    'You are a subagent: another agent handed you the job below and reads only your final answer (the person can open this chat too). Work until the job is done, then answer with exactly what was asked.',
+    `Your limits: ${room.join(', ')}. When the hub tells you one is nearly used up, stop calling fns and answer with what you have.`,
+    'If something blocks you (a folder or fn you can\'t reach, a refusal, an approval the person hasn\'t given or denied), don\'t keep working around it: answer right away with what you found so far and exactly what blocked you, so your caller can sort it out and carry you on.',
+    '</subagent_brief>',
+  ].join('\n');
+}
+
+/** The reply to a call that still waits for the person's approval when its agent stops waiting on it. */
+export function awaitingReply(child: Pick<Run, 'fn' | 'createdAt'>, now: number): string {
+  return `${child.fn} is still waiting for the person's approval (${durationWords(Math.max(1_000, now - child.createdAt))} so far). It may still run if they approve it, but its result won't come back to you. Don't wait for it: answer now with what you have, and say that you need it approved to go on.`;
+}
+
+/**
+ * The limit a provider's error says stopped a model call, read from its words: the model's context window, its answer
+ * length, its rate limit, or the provider's spend cap (credits or quota used up). Undefined for any other error.
+ */
+export function providerLimitOf(message: string): 'context-window' | 'output-tokens' | 'rate-limit' | 'provider-spend' | undefined {
+  if (/context (length|window)|maximum context|prompt is too long|too many (input )?tokens|input is too long/i.test(message)) return 'context-window';
+  if (/\bmax_tokens\b|max(imum)?[ _]?(output|completion)[ _]?tokens|output limit|finish[_ ]reason[^a-z]*length/i.test(message)) return 'output-tokens';
+  if (/insufficient (credits|funds|quota|balance)|credit balance|quota exceeded|spend(ing)? limit|billing|payment required|\b402\b/i.test(message)) return 'provider-spend';
+  if (/rate[ -]?limit|too many requests|\b429\b/i.test(message)) return 'rate-limit';
+  return undefined;
+}
+
+/** A number field of a model's info, or 0 when it has none. */
+function numberOf(info: object | undefined, field: string): number {
+  if (info === undefined || !(field in info)) return 0;
+  const value: unknown = Object.entries(info).find(([key]) => key === field)?.[1];
+  return typeof value === 'number' ? value : 0;
+}
+
+/** The limits an agent run that stopped at one can carry on from (Continue), with more room where it needs it. */
+const CONTINUABLE_LIMITS: ReadonlySet<LimitKind> = new Set<LimitKind>([
+  'turn-time', 'turn-steps', 'turn-cost', 'subagent-time', 'subagent-steps', 'subagent-cost', 'subagent-tokens', 'subagent-calls', 'tool-failures',
+  // a provider's limit: carry on once it has passed (a rate limit), the chat was compacted, or the answer can be shorter
+  'context-window', 'output-tokens', 'rate-limit',
+]);
+
+/** Whether an agent run stopped in a way Continue carries on: at its step, time or spend limit, or cancelled. */
 export function continuable(run: Pick<Run, 'status' | 'outcome'>): boolean {
-  return run.status === 'cancelled' || (run.status === 'failed' && run.outcome?.status === 'failed' && run.outcome.error.code === MAX_ITERATIONS);
+  if (run.status === 'cancelled') return true;
+  if (run.status !== 'failed' || run.outcome?.status !== 'failed') return false;
+  const { error } = run.outcome;
+  return error.code === MAX_ITERATIONS || (error.limit !== undefined && CONTINUABLE_LIMITS.has(error.limit.kind));
+}
+
+/** An agent run as its errors name it: a subagent by its title (never the agent fn it runs), else its fn. */
+export function agentName(run: Pick<Run, 'fn'>, session: Pick<Session, 'subagent' | 'title'> | undefined): string {
+  // a chat's own agent is the turn itself; a saved llm fn (no chat) is named by its fn
+  if (session === undefined) return run.fn;
+  if (session.subagent === undefined) return 'This turn';
+  return session.title === '' ? 'The subagent' : `The subagent "${session.title}"`;
+}
+
+/** Where an agent run's limit is changed: its subagent, or its turn and chat. */
+function limitWhere(run: Pick<Run, 'id' | 'turn' | 'session'>, session: Pick<Session, 'subagent'> | undefined): LimitHit['where'] {
+  return {
+    place: session?.subagent === undefined ? 'turn' : 'subagent', turn: run.turn, run: run.id, ...(run.session === undefined ? {} : { session: run.session }),
+  };
 }
 
 /** An agent run's loop state. */

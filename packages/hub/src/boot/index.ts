@@ -123,7 +123,7 @@ export interface HubServices {
     /** A/B compare: a message answered by several variants of the chat's settings, one chosen. */
     readonly compare: CompareService;
     /** Subagents (`hub/subagent`): a run hands a piece of work to a fresh chat agent in a hidden chat of its own. */
-    readonly subagents: Pick<StoreSubagentService, 'start' | 'existing'>;
+    readonly subagents: Pick<StoreSubagentService, 'start' | 'existing' | 'resume' | 'stopped'>;
   };
   readonly index: {
     readonly embedders: Embedders; readonly indexer: Indexer; readonly search: Search; readonly suggest: Suggester;

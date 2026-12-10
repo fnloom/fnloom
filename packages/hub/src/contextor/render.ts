@@ -12,6 +12,7 @@ import { fnMode } from '../link/review-summary.ts';
 import { PLAIN_EXAMPLES, shownExamples, toolExamples, verbatim, type ExampleWriter } from './examples.ts';
 import type { CallProtocol, ChosenContext, ExchangeSummary, FnView } from './index.ts';
 import { AVAILABLE, cardList, contextElement, element, fnElement, moreExamplesQuery, type FnCardParts, type Markup } from './xml.ts';
+import { instructionsFor } from '../execution/limit-settings.ts';
 
 /** How calls come back in a prompt (`CallProtocol`, named for the renderers' signatures). */
 type Protocol = CallProtocol;
@@ -114,7 +115,7 @@ export function fnCardElement(view: FnView, detail: Detail, shown: Set<Qualified
     types.push([type, definition]);
   }
   return fnElement({
-    ...signature, instructions: view.record.decl.instructions, examples: shownExamples(view, picked, writer), moreExamples: more,
+    ...signature, instructions: instructionsFor(view.record.name, view.record.decl.instructions), examples: shownExamples(view, picked, writer), moreExamples: more,
     ...(more > 0 ? { moreExamplesArgs: writer.contract(hub.fns.fns_examples, moreExamplesQuery(view.record.name)) } : {}), types,
   });
 }

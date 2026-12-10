@@ -21,6 +21,7 @@ import type {
 } from './index.ts';
 import { blockedLine, cardsSection, describedWithEffects, fnCard, toolExampleLines, moreFns, summaryHint, tableInstruction, textProtocolInstructions } from './render.ts';
 import { fnRefusal, readsAsMissing } from './views.ts';
+import { instructionsFor } from '../execution/limit-settings.ts';
 
 /** The static toolset's hub fns, by tool name, with their declarations. `run` is not among them: it runs the fn it names. */
 export const STATIC_HUB_FNS = {
@@ -119,7 +120,7 @@ export function fnModeTool(view: FnView, machines: readonly InstanceName[] = [],
   const name = modelFnName(view.record.name);
   const [first, ...rest] = machines;
   const shown = toolExampleLines(view, name, examples, names);
-  const instructions = [view.record.decl.instructions, ...shown].filter((line) => line !== undefined && line.trim() !== '').join('\n') || undefined;
+  const instructions = [instructionsFor(view.record.name, view.record.decl.instructions), ...shown].filter((line) => line !== undefined && line.trim() !== '').join('\n') || undefined;
   const description = describedWithEffects(view);
   if (first === undefined || !(args.root instanceof ObjectType)) return modeTool(name, description, bindable(args), signature.argsJsonSchema, instructions);
   // the machines are runtime (the instances connected now), so a fleet fn's schema is made for the prompt

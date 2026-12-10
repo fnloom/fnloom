@@ -12,7 +12,8 @@
 import { z } from 'zod';
 import type { ModelChoice } from './llm.ts';
 import { FnNameValue } from './model-names.ts';
-import { Duration, QualifiedName, RunId, SessionId, TurnId, Usd } from './primitives.ts';
+import { LimitHit, LoweredLimit } from './limits.ts';
+import { Duration, QualifiedName, RunId, SessionId, Timestamp, TurnId, Usd } from './primitives.ts';
 
 /** The fn that starts a subagent. */
 export const SUBAGENT_FN = QualifiedName.parse('hub/subagent');
@@ -38,13 +39,17 @@ export const SUBAGENT_FNS_MAX = 50;
 /** The longest command a subagent takes. */
 export const SUBAGENT_COMMAND_MAX = 20_000;
 
-/** How far a subagent may go: its spend, tokens, model calls, steps and time, how deep it may hand work on, its model. */
+/**
+ * How far a subagent may go: its spend, tokens, model calls, steps and time, how deep it may hand work on, its model.
+ * Its time and spend are its own (not what the caller's turn has left), held to the admin's ceilings
+ * (`LimitSettings.subagent`); a limit asked over its ceiling is lowered to it, and the result says so (`notes`).
+ */
 export const SubagentLimits = z.object({
-  maxSpend: Usd.positive().optional().describe('The most it may spend on model calls, in US dollars (0.05 is five cents). Never more than what your own turn has left; left out, it may use what your turn has left.'),
+  maxSpend: Usd.positive().optional().describe('The most it may spend on model calls, in US dollars (0.05 is five cents). Its own budget, not taken from your turn; left out, the hub\'s default for subagents. Size it to the job.'),
   maxTokens: z.number().int().min(1).optional().describe('The most tokens its model calls may use in all (prompt and answer together).'),
   maxCalls: z.number().int().min(1).optional().describe('The most model calls it may make in all.'),
-  maxSteps: z.number().int().min(1).max(64).optional().describe('The most steps it may take (a step is one model call and the fn calls it makes); its agent\'s own step limit when left out.'),
-  timeout: z.number().int().min(1_000).optional().describe('How long it may work, in milliseconds (60000 is a minute). Never longer than your own turn has left.'),
+  maxSteps: z.number().int().min(1).optional().describe('The most steps it may take (a step is one round of fn calls; retries of a model call are not steps). Left out: no step limit, only its time and spend. Research and coding jobs routinely take hundreds of steps.'),
+  timeout: z.number().int().min(1_000).optional().describe('How long it may work, in milliseconds (60000 is a minute, 3600000 an hour). Its own time, not what your turn has left; left out, the hub\'s default for subagents.'),
   depth: z.number().int().min(0).max(4).optional().describe('How many levels of subagents it may start in turn: 0 (the default) means it can\'t hand work on; 1 lets it start subagents that can\'t. The hub caps the whole chain.'),
   model: z.string().trim().min(1).optional().describe('The model it answers with: a model id the hub offers, or the name of one of the hub\'s model categories. Left out, the chat\'s own model.'),
 });
@@ -54,6 +59,12 @@ export type SubagentLimits = z.infer<typeof SubagentLimits>;
 export const SubagentArgs = z.object({
   command: z.string().trim().min(1).max(SUBAGENT_COMMAND_MAX).describe('The work to hand over, written as a message to a capable colleague who knows nothing of this chat: the goal, every fact, name, path or value it needs, what to leave alone, and what to give back (its answer is all you get).'),
   limits: SubagentLimits.optional(),
+  /**
+   * Carry on a subagent that stopped (a limit, an error, or the person stopped it) instead of starting a new one: its
+   * chat id (`session` from its result). It keeps everything it found; `command` is the follow-up instruction, and
+   * `limits` give it fresh time, spend and steps from now.
+   */
+  resume: SessionId.optional().describe('A stopped subagent to carry on (the `session` its result gave): it keeps its chat and what it found, reads `command` as your follow-up, and gets fresh limits. Left out: a new subagent.'),
   fns: z.array(z.string().trim().min(1)).min(1).max(SUBAGENT_FNS_MAX).optional().describe('Only these fns, by name (`fs__read`) or pattern (`fs__*` for a system\'s, `database__main__*`, `*` for any): it can use nothing else, besides finding and loading fns. Left out, it may use what you may. It never gets a fn you can\'t use.'),
 });
 export type SubagentArgs = z.infer<typeof SubagentArgs>;
@@ -76,7 +87,10 @@ export const SubagentResolvedLimits = z.object({
   timeout: Duration,
   maxTokens: z.number().int().optional(),
   maxCalls: z.number().int().optional(),
+  /** Absent: no step limit. */
   maxSteps: z.number().int().optional(),
+  /** Limits asked over the admin's ceilings, each lowered to its ceiling. */
+  lowered: z.array(LoweredLimit).optional(),
   depth: z.number().int().min(0),
   model: z.string().optional(),
   fns: z.array(z.string()).optional(),
@@ -88,6 +102,7 @@ export const SubagentResult = z.object({
   answer: z.string().describe('Its final answer; when it stopped early, what it had written so far (maybe nothing).'),
   status: SubagentStatus.describe('`done`: it answered. `stopped`: it hit a limit or failed (see `reason`). `cancelled`: someone stopped it.'),
   reason: z.string().optional().describe('Why it stopped or was cancelled.'),
+  notes: z.array(z.string()).optional().describe('What you should know about how it ran: a limit you asked for that the hub lowered to its ceiling, and the like.'),
   calls: z.array(SubagentCall).describe('The fns it called, how often, and how many of those failed.'),
   steps: z.number().int().min(0).describe('How many steps it took.'),
   modelCalls: z.number().int().min(0),
@@ -168,3 +183,40 @@ export function subagentRefusal(scope: Pick<SubagentScope, 'fns' | 'depthLeft'>,
 export function subagentModelChoice(model: string, categories: ReadonlySet<string>): ModelChoice {
   return categories.has(model) ? { category: model } : { model };
 }
+
+/**
+ * A subagent as its card and its opened chat show it (`subagentView`): its chat and the chat it came from, whether it
+ * is working, its limits and what it has used of them, when its time runs out, the limit it stopped at, and whether
+ * it can be carried on.
+ */
+export const SubagentView = z.object({
+  /** The `hub/subagent` call it answers for now. */
+  call: RunId,
+  /** Its agent run (the newest, when it was carried on). */
+  agent: RunId.optional(),
+  session: SessionId,
+  title: z.string(),
+  /** The chat it was started from (its approvals and answer go there). */
+  parent: SessionId.optional(),
+  /** Its level: 1 for one a chat started. */
+  level: z.number().int().min(1),
+  working: z.boolean(),
+  /** How its agent run is now (`running`, `waiting`, `done`, `failed`, `cancelled`, …). */
+  status: z.string(),
+  limits: SubagentResolvedLimits,
+  used: z.object({ steps: z.number().int().min(0), calls: z.number().int().min(0), cost: Usd, time: Duration }),
+  startedAt: Timestamp,
+  /** When its time limit runs out (from when it started or was last carried on). */
+  endsAt: Timestamp.optional(),
+  /** The limit it stopped at, when one stopped it. */
+  stopped: LimitHit.optional(),
+  /** Why it stopped, in words, when it stopped early. */
+  reason: z.string().optional(),
+  /** It stopped (a limit, a failure, the person) and can be carried on with Continue. */
+  resumable: z.boolean(),
+});
+export type SubagentView = z.infer<typeof SubagentView>;
+
+/** One of a chat's subagents, for the chat list (listed under the chat that started them). */
+export const SubagentChat = z.object({ session: SessionId, title: z.string(), parent: SessionId, working: z.boolean(), updatedAt: Timestamp });
+export type SubagentChat = z.infer<typeof SubagentChat>;

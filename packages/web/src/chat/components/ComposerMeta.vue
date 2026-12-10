@@ -101,6 +101,8 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
       <UiIcon name="columns" :size="14" />
       <span v-if="!compact" class="text">Compare</span>
     </button>
+    <!-- the chat's turn limits (`TurnLimitsChip`), when the chat view gives them -->
+    <slot name="limits" />
     <span class="spacer" />
     <BudgetMeter :spent="spent" :meter="meter" :compact="compact" :cost="cost" />
   </div>

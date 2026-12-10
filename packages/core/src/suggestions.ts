@@ -5,6 +5,7 @@
  */
 import { SIGN_IN_APPS_OPTION, SignInApps } from './connect-providers.ts';
 import { z } from 'zod';
+import { LIMITS_OPTION, LimitSettings } from './limits.ts';
 import { AutoClassifier, SearchItemKind } from './fn-facts.ts';
 import { HUB_NAME_OPTION, HubDisplayName } from './identity.ts';
 import { ImageEmbedding } from './image-embeddings.ts';
@@ -264,5 +265,7 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(MODELS_FEED_OPTION), value: ModelsFeedState, setBy: ActorId, updatedAt: Timestamp }),
   /** The kept copy of the model list itself, in a row of its own (`models-sync.ts`). */
   z.object({ key: z.literal(MODELS_FEED_DATA_OPTION), value: ModelsFeedData, setBy: ActorId, updatedAt: Timestamp }),
+  /** The admin's turn and subagent limit ceilings and subagent defaults (`limits.ts`). */
+  z.object({ key: z.literal(LIMITS_OPTION), value: LimitSettings, setBy: ActorId, updatedAt: Timestamp }),
 ]);
 export type HubOption = z.infer<typeof HubOption>;

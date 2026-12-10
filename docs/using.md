@@ -172,14 +172,26 @@ works in a chat of its own and answers back. It finds and loads fns and context 
 your memories for its brief, and acts for you with your permissions, never more:
 
 - **Kept to some fns** when the chat says so (only the file fns, say), and never to a fn the chat itself couldn't use.
-- **Within limits** the chat sets (spend, tokens, model calls, steps, time, a model or model category), always inside
-  what the message has left: what it spends counts toward the message, the chat and your budgets.
+- **With its own time and money**, not what the message has left: the chat picks them by the size of the job (by
+  default 30 minutes and $2, and no step limit), within the ceilings an admin sets in **Admin › Models › Budgets › Turns and
+  subagents** (by default 4 hours, $25 and 5,000 steps); a limit asked over a ceiling is lowered to it and the chat is
+  told. What it spends still counts toward the chat's total and your budgets. When the chat's own message runs out of
+  time first, the subagent keeps working in the background and its answer comes back to the chat later.
+- **It reports instead of running out**: about a minute before its time ends (or near its last steps or its money) it
+  is told to stop and answer with what it found; when its calls are stuck waiting for your approval for a couple of
+  minutes it reports back what it needs; and one that stops at a limit still gives back what it found, never nothing.
 - **Its approvals come to you** in the chat that started it, like the chat's own.
 - **It works in the chat's own state** (the working folder a fn set, say): what it changes there shows in the chat, and
   undoing the chat's message puts it back. When the chat and a subagent change the same thing at once, the later
   change wins, and a change made from what was there before is tried again on top of the other.
-- **In the run tree** its run hangs under the chat's call, with every fn it called. The call's details say how it
-  ended, the limits it ran under, and open its run or its chat. Stopping the chat stops it too.
+- **On its card** in the chat: its limits and what it has used (steps, model calls, spend, time left), live, with
+  **+10 min** and **+$1** while it works. One that stopped at a limit says which ("Stopped: subagent time (30 min)")
+  with **Continue with more time**; one stopped otherwise has **Continue**. Carrying it on keeps its chat and what it
+  found, and its answer goes back to the chat. The chat's agent can carry one on too (`resume`).
+- **Open** on its card opens its chat like any chat, live, with a way back to the chat that started it; your chats
+  list each one's subagents under it. Write to it while it works (to steer it, answer it, or **Wrap up**): it reads
+  your message at its next step. Stop works as in any chat.
+- **In the run tree** its run hangs under the chat's call, with every fn it called. Stopping the chat stops it too.
 
 A subagent can't start subagents of its own unless the chat allows it, and the hub caps how deep they go
 (`FNLOOM_SUBAGENT_MAX_DEPTH`, 2). **Admin › Policies** can ask before `hub/subagent` runs, or turn it off.
@@ -201,10 +213,11 @@ happens, each message with who wrote it.
 - **Only answer when someone addresses it** (the owner's switch in the People panel, off unless set): the agent then
   answers only a message that replies to one of its messages, is sent with **Reply all**, or names it with `@`
   (`@agent`, or `@` and its name such as `@chat`). The composer says whether the agent will answer.
-- **Two people sending at once:** the newer message takes over: the answer still being written stops ("A new message
-  came in; carrying on there."), and the answer to the newer message covers every message still unanswered: the agent
-  is given each with who wrote it and asked to answer each person by name, and the chat shows "Also answers Bo: …" on
-  that answer.
+- **A message sent while the agent works** (yours or someone else's) joins what it is doing: it reads it at its next
+  step, after the calls it is waiting on, and answers it in the same reply. Nothing is cut off, its calls and their
+  cards stay where they are, and nothing is added to the chat about it. Messages left unanswered earlier (a turn that
+  ended without an answer) are covered by the next answer: the agent is given each with who wrote it and asked to
+  answer each person by name, and the chat shows "Also answers Bo: …" on that answer.
 - Each change of who may use a chat is the auditable event `permission.changed` (kind `chat`, with the chat's title and
   the person's name and email).
 
@@ -463,6 +476,15 @@ decimal places at most ($0.0123, $0.70); a cost under $0.0001 shows as "<$0.0001
   limits. Admins see everything.
 
 ## Set limits
+
+Every limit that stops something says which it was, its value and what it measured, right where it shows: a turn that
+ran out says "Stopped: turn time (10 min)" with **Continue with more time** and **Change limit** (a number, and *Just
+this once* or *From now on*); a subagent's card says the same for its limits; a command that took too long says whether
+its own time limit or the turn's stopped it. A limit only an admin changes (a budget, a system's setting) says so, links
+an admin to where it is set, and lets anyone else **Request more** (the admins get an inbox item). The chat's status bar
+shows its turn limits (time, spending, steps): click it to change them for the chat from now on, and while a turn has
+used 80% of its time or spending it warns, with **+10 min** or **+$1**. The most a person may raise them to is in
+**Admin › Models › Budgets › Turns and subagents**.
 
 fnloom on its own is for one person: you, the account made at first start. fnloom Pro adds people and groups
 (**Admin › People**), shared chats, service accounts, model policy, the audit log and budgets per person and group;

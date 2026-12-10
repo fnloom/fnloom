@@ -13,7 +13,7 @@ import {
   graphSlice, injectionsSlice, updateInfoSlice, versionsSlice, dataSlice, ContributionView, ReadTableArgs, ResultTable, RowActionsQuery, RowActionOption, mcpsSlice, metricsSlice, accessSlice, autoPairSlice, connectionsSlice, explorerSlice, suggestionsSlice, MintMcpTokenArgs, modelsSlice, OWN_TAG, packagingSlice, READ_TAG, resourcesSlice, ResourceOutlineArgs, ResourceSendArgs, ImageReadArgs, ImageReadResult, RUN_STATUSES, runsSlice,
   FnLive, GinTypeDef, LlmFnLimits, LlmFnSpec, LlmFnSaved, LlmFnTry, LlmFnTryArgs, MakeLlmArgs, LIST_NAMES, querySlice, Section, settingsSlice, systemsSlice, LlmContentPart, ModelLimits, LINK_TARGET_KINDS, type Display,
   FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, NameRefusal, ShareRule, type RegistryEffect,
-  ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, SubagentArgs, SubagentResult,
+  ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, SubagentArgs, SubagentResult, subagentLimitsSentence, LIMITS_DEFAULT, LimitHit,
   type QualifiedName, MARK_KINDS, MARKUP_MAX_SHAPES, MARK_MAX_POINTS, MARK_TEXT_MAX, VaultClearArgs, VaultDeclare, VaultEntryView, VaultList, VaultListQuery, VaultName, VaultSetArgs, VaultSetAnswer, VaultShare, VaultUsesPage, VaultUsesQuery,
 } from '@fnloom/core';
 import { z } from 'zod';
@@ -518,8 +518,9 @@ const SUBAGENT_USAGE = [
   'A subagent is a second chat agent like you, started for one piece of work. It gets its own empty conversation: it never sees this chat, only your `command`. It finds and loads fns and context as you do, gets suggestions and the person\'s memories for its command, and works step by step until it answers. Its answer comes back to you as this fn\'s result (with what it called, how far it got and what it spent); the person never sees it unless you tell them.',
   'Use it for a self-contained task that would take many steps or a lot of reading and only needs a short answer back: research across many files or records, a careful check, a draft to bring back, or one of several independent parts of a larger job (start several in the same step and they work at the same time). Don\'t use it for something one or two fn calls do, for anything that needs this chat\'s history, or to ask the person something: it can\'t talk to them, only its fn calls can wait for their approval.',
   'Write `command` as a complete brief to a colleague who knows nothing of this chat: the goal, every fact, name, path, id or value it needs, what to leave alone, when to stop, and exactly what to give back (a list, a yes or no with the reason, a short summary). Vague commands get vague answers.',
-  'It acts for the same person with the same permissions, never more: every fn it calls is checked and asks for approval just as yours do, and the approvals go to the person. `fns` keeps it to some fns, by name or pattern (`fs__read`, `fs__*`); it can always search for and load fns, but only those. Limits: `limits.maxSpend` (US dollars), `maxTokens`, `maxCalls` (model calls), `maxSteps`, `timeout` (milliseconds) and `model`; each is held to what your own turn has left, and what it spends counts as yours. It can\'t start subagents of its own unless you give it `limits.depth`, and the hub caps how deep they go.',
-  'When it ends early (a limit, a failure) `status` is `stopped` with the `reason`, and `answer` holds what it had: decide whether that is enough, try again with a better command or more room, or tell the person. Check what it reports before you rely on it.',
+  'It acts for the same person with the same permissions, never more: every fn it calls is checked and asks for approval just as yours do, and the approvals go to the person. `fns` keeps it to some fns, by name or pattern (`fs__read`, `fs__*`); it can always search for and load fns, but only those. It can\'t start subagents of its own unless you give it `limits.depth`, and the hub caps how deep they go.',
+  `Limits: it has its own time and money, not what your turn has left, and it keeps working when your turn ends (its answer then comes back to you later). \`limits.timeout\` (milliseconds) and \`limits.maxSpend\` (US dollars) are its main limits. ${subagentLimitsSentence(LIMITS_DEFAULT)} A limit you ask for over a ceiling is lowered to it, and the result's \`notes\` say so. \`maxSteps\` counts rounds of fn calls (not model calls or their retries); leave it out unless the job is small. Pick limits by the size of the job: a quick lookup a few minutes and cents; research across many files or a coding job an hour or more and a few dollars, with hundreds of steps. Don't tell it to stop early or after a number of steps unless the task really is small: a subagent cut short brings back half an answer. \`maxTokens\`, \`maxCalls\` and \`model\` are there when you need them. What it spends counts in the chat's total.`,
+  'When it ends early (a limit, a failure, the person stopped it) `status` is `stopped` with the `reason`, and `answer` holds what it had found so far: decide whether that is enough, carry it on with `resume` (its `session`) and a follow-up `command` with more room (it keeps what it found), or tell the person. Check what it reports before you rely on it.',
 ].join(' ');
 const subagentFns = {
   subagent: fn({
@@ -528,7 +529,9 @@ const subagentFns = {
     args: ginAs(SubagentArgs), returns: ginAs(SubagentResult),
     examples: [
       { args: { command: 'In the folder ~/projects/shop, find every place the code reads the PAYMENT_KEY setting. Change nothing. Give back a list of file paths with line numbers and one line on what each does with it.', fns: ['fs__*'] }, note: 'Research across many files, read-only fns, a list back.' },
-      { args: { command: 'Read the three customer emails in the tickets table that arrived today and draft a polite reply to each in the shop\'s usual tone. Don\'t send anything. Give back each draft with the ticket id it answers.', limits: { maxSpend: 0.05, maxSteps: 12 } }, note: 'A bounded drafting job: at most five cents and twelve steps.' },
+      { args: { command: 'Read the three customer emails in the tickets table that arrived today and draft a polite reply to each in the shop\'s usual tone. Don\'t send anything. Give back each draft with the ticket id it answers.', limits: { maxSpend: 0.5, timeout: 600000 } }, note: 'A small drafting job: fifty cents and ten minutes.' },
+      { args: { command: 'In ~/projects/shop, add input checks to every form handler under src/forms and a test for each. Run the tests and fix what fails. Give back the files you changed and the test results.', limits: { maxSpend: 8, timeout: 7200000 } }, note: 'A real coding job: two hours and eight dollars, no step limit.' },
+      { args: { command: 'Keep going: also check the forms under src/admin the same way.', resume: 'ses_01HZX9', limits: { timeout: 1800000, maxSpend: 3 } }, note: 'Carry on a subagent that stopped, with more time and money.' },
       { args: { command: 'Check whether the totals in the March invoices sheet add up to the figure in the summary row. Answer yes or no, and if no, which rows are wrong and by how much.', limits: { timeout: 120000, model: 'fast' } }, note: 'A careful check on the hub\'s fast models, for at most two minutes.' },
     ],
     status: {
@@ -917,6 +920,8 @@ export const FnErrorType = g.obj({
   message: g.text(),
   code: g.optional(g.text()),
   data: g.optional(json()),
+  /** The limit it stopped at (core's `LimitHit`). */
+  limit: g.optional(ginAs(LimitHit)),
 });
 
 const RunStatusType = g.enum(RUN_STATUSES);

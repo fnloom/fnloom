@@ -7,7 +7,7 @@ import { EXTENSIONS } from '../extensions/inject.ts';
 import { CapabilitySet, PERSONAL_CAPABILITIES } from '../extensions/capabilities.ts';
 import { Extensions } from '../extensions/registry.ts';
 import type { CallArgs, CallReturn } from '@ayepi/core';
-import { ActorId, Notification, RunId, Tokens, type HttpsView, type HubLicenseView, type SpendBy, type SpendPeriod, type SpendReport, type SystemPageView, type ToolUsageReport, type UserEvent } from '@fnloom/core';
+import { ActorId, LIMITS_DEFAULT, Notification, RunId, Tokens, type HttpsView, type HubLicenseView, type SpendBy, type SpendPeriod, type SpendReport, type SystemPageView, type ToolUsageReport, type UserEvent } from '@fnloom/core';
 import type { HubWebSpec } from '@fnloom/core';
 import { createHub, type CallerOf, type Connection, type Endpoint } from '../api/client.ts';
 import { SessionKeeper, SignInForm } from '../state/auth.ts';
@@ -43,6 +43,7 @@ import { VaultStore } from '../vault/state.ts';
 import { IdentityStore } from '../state/identity.ts';
 import { OutsideImagesStore } from '../state/outside-images.ts';
 import { SpendingStore } from '../state/spending.ts';
+import { LimitsStore } from '../state/limits.ts';
 import { GraphStore } from '../graph/state/graph.ts';
 import { RunPageStore } from '../runs/store.ts';
 import { fakeGraphApi } from '../graph/test/fakes.ts';
@@ -203,6 +204,14 @@ export function fakeApi() {
       outsideImages: fakeCaller<'outsideImages'>(() => Promise.resolve({ value: 'ask' as const })),
       setOutsideImages: fakeCaller<'setOutsideImages'>(({ value }) => Promise.resolve({ value, setBy: tokens().user.id, updatedAt: 1 })),
     },
+    limits: {
+      limitSettings: fakeCaller<'limitSettings'>(() => Promise.resolve({ value: LIMITS_DEFAULT })),
+      setLimitSettings: fakeCaller<'setLimitSettings'>(({ value }) => Promise.resolve({ value, setBy: tokens().user.id, updatedAt: 1 })),
+      changeLimit: fakeCaller<'changeLimit'>((body) => Promise.resolve({ kind: body.kind, value: body.value, ...(body.carryOn === true ? { carriedOn: body.kind.startsWith('subagent') ? 'resumed' as const : 'continued' as const } : {}), message: 'Changed.' })),
+      requestLimit: fakeCaller<'requestLimit'>(() => Promise.resolve({ asked: 1 })),
+      subagentView: fakeCaller<'subagentView'>(() => Promise.reject(new Error('No such subagent.'))),
+      subagentChats: fakeCaller<'subagentChats'>(() => Promise.resolve([])),
+    },
     updates: {
       updates: fakeCaller<'updates'>(() => Promise.resolve(UPDATES_VIEW)),
       checkUpdates: fakeCaller<'checkUpdates'>(() => Promise.resolve(UPDATES_VIEW)),
@@ -344,6 +353,7 @@ export function fakeStores(options: { signedIn?: boolean; api?: ReturnType<typeo
     identity: new IdentityStore(api.identity, events.subscribe, store),
     outsideImages: new OutsideImagesStore(api.outsideImages),
     spending: new SpendingStore(api.spending),
+    limits: new LimitsStore(api.limits),
     keeper: new SessionKeeper(api.auth, session),
     theme: new ThemeStore({ store, media: fakeMedia().media, root: document.documentElement }),
     layout: new LayoutStore(store),

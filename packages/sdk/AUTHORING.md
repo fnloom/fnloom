@@ -6962,28 +6962,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/run_status`: The status of one run (one call of a fn): running, waiting (for approval or for a form), done with its result, failed with its error, or cancelled, with its progress. Tags: `read`.
 
   ```text
-  (obj{run: text}) => obj{
-    status: enum<text>{
-      "awaiting-approval",
-      queued,
-      running,
-      waiting,
-      paused,
-      done,
-      "invalid-input",
-      failed,
-      cancelled,
-      undone
-    },
-    progress?: any,
-    result?: any,
-    error?: obj{
-      class: enum<text>{retry, caller, fatal},
-      message: text,
-      code?: text,
-      data?: any
-    }
-  }
+  (obj{run: text}) => obj{ status, progress?, result?, error? … }
   ```
 - `hub/run_wait`: Wait for one run (such as a call that went to the background) to finish, up to a timeout, and give its result. Tags: `read`.
 
@@ -6991,27 +6970,7 @@ This is the hub contract as the SDK declares it now:
   (obj{
     run: text,
     /* How long to wait, in milliseconds (30000 is 30 seconds). Leave empty to wait as long as this call may run. */ timeout?: duration
-  }) => obj{
-    status: enum<text>{
-      "awaiting-approval",
-      queued,
-      running,
-      waiting,
-      paused,
-      done,
-      "invalid-input",
-      failed,
-      cancelled,
-      undone
-    },
-    result?: any,
-    error?: obj{
-      class: enum<text>{retry, caller, fatal},
-      message: text,
-      code?: text,
-      data?: any
-    }
-  }
+  }) => obj{ status, result?, error? … }
   ```
 - `hub/ask_user`: Ask a person one plain question and wait for their answer: your call stays open until they reply, and the reply is its result. Tags: `read`.
 
@@ -7329,12 +7288,12 @@ This is the hub contract as the SDK declares it now:
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it.
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 
@@ -7846,7 +7805,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/subagent`: Hand a self-contained piece of work to a subagent: a fresh chat agent that works on your command alone, with the same fns, context, suggestions and permissions as you (or only the fns you name), within limits you set, and answers back. Gives its answer, whether it finished, what it called, its steps, tokens, cost and run.
 
   ```text
-  (obj{ command, limits?, fns? … }) => obj{ answer, status, reason?, calls, steps, modelCalls, tokens, cost, time, run, session, limits … }
+  (obj{ command, limits?, resume?, fns? … }) => obj{ answer, status, reason?, notes?, calls, steps, modelCalls, tokens, cost, time, run, session, limits … }
   ```
 - `hub/read_table`: Run a read fn that returns a table, as a child run of the caller, as its person, and give the table. Tags: `read`.
 
@@ -8959,8 +8918,17 @@ const · `import { FnErrorType } from '@fnloom/sdk'`
 A failure, as a gin type (the same shape as core's `FnError`).
 
 ```ts
-const FnErrorType: ObjType<{ class: "retry" | "caller" | "fatal"; message: string; code?: string | undefined; data?: z.core.util.JSONType | undefined; }>;
+const FnErrorType = g.obj({
+  class: g.enum(ERROR_CLASSES),
+  message: g.text(),
+  code: g.optional(g.text()),
+  data: g.optional(json()),
+  /** The limit it stopped at (core's `LimitHit`). */
+  limit: g.optional(ginAs(LimitHit)),
+});
 ```
+
+Refers to: [`LimitHit`](#core-limithit).
 
 #### `StoredFn`
 
@@ -10011,13 +9979,14 @@ interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extend
    * `signature`) follows the tool reply, and it stays near the top of the next selection. Applies when the run is done.
    */
   expose(fn: AnyFnRef, detail?: Detail): void;
-  fail(cls: ErrorClass, message: string, extra?: { code?: string; data?: Json; undo?: T['undo']; cost?: Usd }): Outcome<T>;
+  /** `limit`: the limit that stopped it (`core/limits.ts`), so the chat names it and links to where it is changed. */
+  fail(cls: ErrorClass, message: string, extra?: { code?: string; data?: Json; undo?: T['undo']; cost?: Usd; limit?: LimitHit }): Outcome<T>;
   pause(state: T['resume'], extra?: { cost?: Usd }): Outcome<T>;
   cancelled(extra?: { partial?: T['result']; undo?: T['undo']; cost?: Usd }): Outcome<T>;
 }
 ```
 
-Refers to: [`AllowedOperations`](#core-allowedoperations), [`ApprovedRun`](#core-approvedrun), [`ConnectionUpdate`](#core-connectionupdate), [`Detail`](#core-detail), [`ErrorClass`](#core-errorclass), [`InputProblem`](#core-inputproblem), [`Json`](#core-json), [`RunConnection`](#core-runconnection), [`RunInfo`](#core-runinfo), [`ShareRule`](#core-sharerule), [`Usd`](#core-usd).
+Refers to: [`AllowedOperations`](#core-allowedoperations), [`ApprovedRun`](#core-approvedrun), [`ConnectionUpdate`](#core-connectionupdate), [`Detail`](#core-detail), [`ErrorClass`](#core-errorclass), [`InputProblem`](#core-inputproblem), [`Json`](#core-json), [`LimitHit`](#core-limithit), [`RunConnection`](#core-runconnection), [`RunInfo`](#core-runinfo), [`ShareRule`](#core-sharerule), [`Usd`](#core-usd).
 
 #### `Services`
 
@@ -18519,7 +18488,7 @@ The fs system (`systems/fs`) gives agents files and a shell over chosen folders.
 real system's declarations: a named type with a method, a setting, an attachment, fns with status words, undo, state,
 progress and handlers, a hook, a mention provider, static and dynamic context, and an agent.
 
-#### `systems/fs/shared/index.ts`, lines 1-178
+#### `systems/fs/shared/index.ts`, lines 1-181
 
 ```ts
 /**
@@ -18528,7 +18497,7 @@ progress and handlers, a hook, a mention provider, static and dynamic context, a
  * from a bundle an admin approved, and supervised. Other systems import this to call its fns with typed refs; its server
  * implements it and its client draws it.
  */
-import { ChangeSet, SensitivityRule } from '@fnloom/core';
+import { ChangeSet, LimitHit, SensitivityRule } from '@fnloom/core';
 import { type Infer, type ValueOf, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
@@ -18588,7 +18557,10 @@ export const CommandResult = g.obj({ exitCode: g.num({ whole: true }), stdout: g
 export const Changes = ginAs(ChangeSet);
 
 /** What `bash` returns: what the command printed, how it ended, and the files it changed when they could be found. */
-export const BashResult = g.obj({ exitCode: g.num({ whole: true }), stdout: g.text(), stderr: g.text(), changes: g.optional(Changes) });
+export const BashResult = g.obj({
+  exitCode: g.num({ whole: true }), stdout: g.text(), stderr: g.text(), changes: g.optional(Changes),
+  note: g.field(g.optional(g.text()), { docs: 'What the system changed about the call: a `timeout` over the most a command may have, or longer than the turn had left, and what it ran with instead.' }),
+});
 
 /** How many sensitive files a listing or search left out (`server/sensitive.ts`). */
 const hidden = () => g.field(g.optional(g.num({ min: 0, whole: true })), { docs: 'Sensitive files left out (gitignored, env files, keys, credentials). Read one by its path if the task needs it; the person is asked first.' });
@@ -18702,7 +18674,7 @@ export const fs = system('fs', {
         flags: true,
 ```
 
-#### `systems/fs/shared/index.ts`, lines 179-357
+#### `systems/fs/shared/index.ts`, lines 182-343
 
 ```ts
         args: g.obj({ path: path(), text: hub.types.LongText }),
@@ -18788,7 +18760,10 @@ export const fs = system('fs', {
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
         args: g.obj({ pattern: g.text(), root: g.optional(g.text()) }),
-        returns: g.obj({ paths: g.list(g.text()), hidden: hidden() }),
+        returns: g.obj({
+          paths: g.list(g.text()), hidden: hidden(),
+          limit: g.field(g.optional(ginAs(LimitHit)), { docs: 'Set when the search stopped at the most paths it gives (FS_GLOB_LIMIT): more match. Narrow the pattern or the root.' }),
+        }),
         status: {
           active: { one: 'Finding {args.pattern}…', many: 'Running {n} path searches…' },
           retry: { one: 'Retrying the search for {args.pattern}…', many: 'Retrying {n} path searches…' },
@@ -18835,7 +18810,7 @@ export const fs = system('fs', {
       bash: fn({
         group: 'shell',
         description: 'Run a bash command on the machine fs runs on, in the working folder set with fs/cd unless `cwd` is given. Gives its exit code, what it printed (stdout, stderr) and the files it changed.',
-        instructions: 'The shell is bash (Git Bash on Windows when it is installed), not PowerShell or cmd: write POSIX commands (`ls`, `grep`, `&&`, forward slashes). Use it to build, test, run git or a program the files need; to look at files prefer fs/read, fs/grep and fs/glob, and to change them fs/write and fs/edit (those can be undone; what a command does cannot). Commands your shell setting does not mark safe ask the person first. Give a `timeout` for long builds. Check `exitCode` and `stderr`: a non-zero exit is a failed command, not a failed call. `changes` lists the files the command changed (with diffs in git), so you need not run git diff to see them.',
+        instructions: 'The shell is bash (Git Bash on Windows when it is installed), not PowerShell or cmd: write POSIX commands (`ls`, `grep`, `&&`, forward slashes). Use it to build, test, run git or a program the files need; to look at files prefer fs/read, fs/grep and fs/glob, and to change them fs/write and fs/edit (those can be undone; what a command does cannot). Commands your shell setting does not mark safe ask the person first. A command gets 2 minutes unless you give a `timeout` (milliseconds); give one for long builds and test runs, up to the most this system allows (10 minutes unless its admin changed it). A longer one is lowered to that, and one longer than your turn has left is lowered to what it has left; `note` says so. When a command is stopped, the error says whether its own time limit or the turn\'s time stopped it: for its own, run it again with a longer `timeout` or in smaller steps. Check `exitCode` and `stderr`: a non-zero exit is a failed command, not a failed call. `changes` lists the files the command changed (with diffs in git), so you need not run git diff to see them.',
         examples: [
           { args: { command: 'git status --short' }, note: 'What changed.' },
           { args: { command: 'npm test -- --run src/app.test.ts', timeout: 120_000 }, note: 'One test file, with two minutes.' },
@@ -18845,7 +18820,7 @@ export const fs = system('fs', {
         effects: { mode: 'delete', free: true },
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
-        args: g.obj({ command: g.text(), cwd: g.optional(g.text()), timeout: g.field(g.optional(g.duration()), { docs: `How long the command may run, in milliseconds (30000 is 30 seconds); at least ${String(COMMAND_TIMEOUT_MIN)}. Leave empty for the default.` }) }),
+        args: g.obj({ command: g.text(), cwd: g.optional(g.text()), timeout: g.field(g.optional(g.duration()), { docs: `How long the command may run, in milliseconds (30000 is 30 seconds, 600000 ten minutes); at least ${String(COMMAND_TIMEOUT_MIN)}, at most the system's limit (10 minutes unless its admin changed it). Leave empty for the default (2 minutes unless changed).` }) }),
         returns: BashResult,
         state: Shell,
         progress: linear,
@@ -18864,6 +18839,11 @@ export const fs = system('fs', {
           }),
         },
       }),
+```
+
+#### `systems/fs/shared/index.ts`, lines 344-526
+
+```ts
       remove: fn({
         group: 'files',
         description: 'Delete one file under the roots. Gives whether it was removed.',
@@ -18884,11 +18864,6 @@ export const fs = system('fs', {
         },
         undo: Previous,
       }),
-```
-
-#### `systems/fs/shared/index.ts`, lines 358-545
-
-```ts
       restart: fn({
         group: 'systems',
         description: 'Restart this system so changes to its code go live. It reconnects on its own.',
@@ -19052,6 +19027,11 @@ export const fs = system('fs', {
         },
         tags: ['read', 'machine'],
       }),
+```
+
+#### `systems/fs/shared/index.ts`, lines 527-684
+
+```ts
       processes: fn({
         group: 'machine',
         description: 'The busiest processes on this machine now: the 15 using the most CPU and the 15 using the most memory, with their ids. For admins.',
@@ -19077,11 +19057,6 @@ export const fs = system('fs', {
       }),
     },
     hooks: {
-```
-
-#### `systems/fs/shared/index.ts`, lines 546-678
-
-```ts
       git: hook({
         description: 'Adds the current branch and the changed files.',
         // what `<fs_git>` means to the model: injected with fs's items into the agents that get the block
@@ -23217,6 +23192,37 @@ type PreviewAnswer = {
 };
 ```
 
+### From `packages/core/src/limits.ts`
+
+#### <a id="core-limithit"></a>`LimitHit`
+
+const, type · declared in `packages/core/src/limits.ts`
+
+A limit that was hit, on the error it stopped something with (`FnError.limit`).
+
+```ts
+type LimitHit = {
+  kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+  value: number;
+  unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+  scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+  changeBy: "admin" | "person";
+  where: {
+    place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+    session?: string | undefined;
+    turn?: string | undefined;
+    run?: string | undefined;
+    system?: string | undefined;
+    setting?: string | undefined;
+    budget?: string | undefined;
+  };
+  used?: number | undefined;
+  max?: number | undefined;
+  waiting?: boolean | undefined;
+  fn?: string | undefined;
+};
+```
+
 ### From `packages/core/src/link.ts`
 
 #### <a id="core-adminnotice"></a>`AdminNotice`
@@ -23396,6 +23402,26 @@ type RunRequest = {
         message: string;
         code?: string | undefined;
         data?: z.core.util.JSONType | undefined;
+        limit?: {
+          kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+          value: number;
+          unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+          scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+          changeBy: "admin" | "person";
+          where: {
+            place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+            session?: string | undefined;
+            turn?: string | undefined;
+            run?: string | undefined;
+            system?: string | undefined;
+            setting?: string | undefined;
+            budget?: string | undefined;
+          };
+          used?: number | undefined;
+          max?: number | undefined;
+          waiting?: boolean | undefined;
+          fn?: string | undefined;
+        } | undefined;
       };
     } | {
       status: "cancelled";
@@ -23404,6 +23430,26 @@ type RunRequest = {
         message: string;
         code?: string | undefined;
         data?: z.core.util.JSONType | undefined;
+        limit?: {
+          kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+          value: number;
+          unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+          scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+          changeBy: "admin" | "person";
+          where: {
+            place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+            session?: string | undefined;
+            turn?: string | undefined;
+            run?: string | undefined;
+            system?: string | undefined;
+            setting?: string | undefined;
+            budget?: string | undefined;
+          };
+          used?: number | undefined;
+          max?: number | undefined;
+          waiting?: boolean | undefined;
+          fn?: string | undefined;
+        } | undefined;
       } | undefined;
     } | {
       status: "background";
@@ -27753,6 +27799,26 @@ type FnError = {
   message: string;
   code?: string | undefined;
   data?: z.core.util.JSONType | undefined;
+  limit?: {
+    kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+    value: number;
+    unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+    scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+    changeBy: "admin" | "person";
+    where: {
+      place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+      session?: string | undefined;
+      turn?: string | undefined;
+      run?: string | undefined;
+      system?: string | undefined;
+      setting?: string | undefined;
+      budget?: string | undefined;
+    };
+    used?: number | undefined;
+    max?: number | undefined;
+    waiting?: boolean | undefined;
+    fn?: string | undefined;
+  } | undefined;
 };
 ```
 
@@ -27787,6 +27853,26 @@ type HandlerAnswer = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   };
 };
 ```
@@ -27887,6 +27973,26 @@ type OutcomeWire = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   };
   undo?: z.core.util.JSONType | undefined;
   cost?: number | undefined;
@@ -27900,6 +28006,26 @@ type OutcomeWire = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   } | undefined;
 };
 ```
@@ -27986,6 +28112,26 @@ type RunSettled = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   };
 } | {
   status: "cancelled";
@@ -27994,6 +28140,26 @@ type RunSettled = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   } | undefined;
 } | {
   status: "background";
@@ -28108,6 +28274,26 @@ type UndoOutcome = {
     message: string;
     code?: string | undefined;
     data?: z.core.util.JSONType | undefined;
+    limit?: {
+      kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
+      value: number;
+      unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
+      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      changeBy: "admin" | "person";
+      where: {
+        place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
+        session?: string | undefined;
+        turn?: string | undefined;
+        run?: string | undefined;
+        system?: string | undefined;
+        setting?: string | undefined;
+        budget?: string | undefined;
+      };
+      used?: number | undefined;
+      max?: number | undefined;
+      waiting?: boolean | undefined;
+      fn?: string | undefined;
+    } | undefined;
   };
 } | {
   status: "gone";

@@ -148,7 +148,11 @@ export const ResolvedLimits = z.object({
   /** Which level gave the default, and which capped it. */
   priorityFrom: z.object({ default: PriorityLevel, cappedBy: PriorityLevel.optional() }),
   /** The turn's own budget: its cost and time, and the tokens and model calls it may use when a per-turn budget says. */
-  turn: z.object({ cost: Usd, time: Duration, tokens: z.number().int().optional(), calls: z.number().int().optional() }),
+  turn: z.object({
+    cost: Usd, time: Duration, tokens: z.number().int().optional(), calls: z.number().int().optional(),
+    /** Its agent's step limit, when the chat (or a person, for this turn) set one; absent: the agent fn's own. */
+    steps: z.number().int().min(1).optional(),
+  }),
   /** Every budget that applies, with what was left when the turn started. */
   budgets: z.array(z.object({ rule: BudgetId, scope: LimitScope, remaining: Usd })),
   /** The tightest one, shown in the chat ("limited by: session total"); absent when nothing limits. */

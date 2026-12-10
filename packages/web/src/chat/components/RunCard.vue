@@ -16,7 +16,7 @@ import { computed, useId } from 'vue';
 import { UiIcon, UiIconButton } from '../../ui/index.ts';
 import { formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
-import { MAIN_INSTANCE, isSettled } from '@fnloom/core';
+import { MAIN_INSTANCE, SUBAGENT_FN, isSettled } from '@fnloom/core';
 import { argSummary, invalidLine, invalidSummary, isBusy, lastLines, lineDoneWords, repeatsArgs, resultBrief, runElapsed, runError, runInvalid, runDeclined, runResult, runStopped, runText, shownStatus, type RunView } from '../logic/runs.ts';
 import RendererHost from './RendererHost.vue';
 import TableResult from '../../components/tables/TableResult.vue';
@@ -26,6 +26,7 @@ import FnPill from '../../fns/components/FnPill.vue';
 import RunCostTag from './RunCostTag.vue';
 import RunDot from './RunDot.vue';
 import RunProgress from './RunProgress.vue';
+import SubagentPanel from './limits/SubagentPanel.vue';
 import type { RenderView } from './types.ts';
 
 const props = withDefaults(defineProps<{
@@ -79,7 +80,9 @@ const showResult = computed(() => props.view === undefined && resultView.value =
 const showNotice = computed(() => props.notice !== '' && !isSettled(props.run.status));
 /** The last two lines an agent run (a saved llm fn) has written so far, while it runs. */
 const streamed = computed(() => (isSettled(props.run.status) ? [] : lastLines(props.run.streamed, 2)));
-const hasBody = computed(() => showStatus.value || showInput.value || showNotice.value || streamed.value.length > 0 || (props.run.progress !== undefined && !isSettled(props.run.status)) || props.view !== undefined || resultView.value !== undefined || rows.value || showResult.value);
+/** A `hub/subagent` call: its subagent's limits, what it used, its quick raises, Open and Continue (`SubagentPanel`). */
+const subagent = computed(() => props.run.fn === SUBAGENT_FN);
+const hasBody = computed(() => subagent.value || showStatus.value || showInput.value || showNotice.value || streamed.value.length > 0 || (props.run.progress !== undefined && !isSettled(props.run.status)) || props.view !== undefined || resultView.value !== undefined || rows.value || showResult.value);
 /** The instance it ran on, shown when the system runs as a fleet (anything but its main instance). */
 const instance = computed(() => (props.run.instance === undefined || props.run.instance === MAIN_INSTANCE ? undefined : props.run.instance));
 const canBackground = computed(() => props.run.allowed?.background === true && !props.run.background && !isSettled(props.run.status));
@@ -124,6 +127,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
         <p v-for="(line, i) in streamed" :key="i" class="streamed-line">{{ line }}</p>
       </div>
       <RunProgress v-if="run.progress && !isSettled(run.status)" :progress="run.progress" />
+      <SubagentPanel v-if="subagent" :run="run" :now="now" />
       <RendererHost v-if="view" :view="view" :label="label" @inspect="emit('open')" />
       <RendererHost v-else-if="resultView" :view="resultView" :label="label" @inspect="emit('open')" />
       <TableResult v-else-if="rows" :value="result ?? null" :fn="run.fn" :args="run.args" :title="label" :view-key="run.id" />

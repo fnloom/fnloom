@@ -160,18 +160,16 @@ describe('undoing a turn as a true redo', () => {
     expect((await w.store.table('sessions').get(w.session.id))?.selection).toBeUndefined();
   });
 
-  it('starts a turn that took over from a busy agent after what that agent answered on its way out', async () => {
+  it('keeps a message sent while the agent works in its turn, so undoing that turn takes both back', async () => {
     const w = await chatWorld();
     const first = await w.chat.turns.send({ session: w.session.id, author: w.admin.id, client: CLIENT, parts: [{ type: 'text', text: 'first' }] });
-    await w.store.table('sessions').update(w.session.id, { transcript: [{ role: 'user', content: 'first' }, { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'fs__read', arguments: '{}' }] }] });
-    // the interrupted agent answers its open call into the transcript before the new turn's message goes in
-    w.agents.interrupt = async () => {
-      const session = await w.store.table('sessions').get(w.session.id);
-      await w.store.table('sessions').update(w.session.id, { transcript: [...(session?.transcript ?? []), { role: 'tool', toolCallId: 'c1', content: 'Running in the background' }] });
-    };
     const second = await w.chat.turns.send({ session: w.session.id, author: w.admin.id, client: CLIENT, parts: [{ type: 'text', text: 'second' }] });
+    // it joined the turn going on: nothing interrupted, no new turn
+    expect(second.turn).toBe(first.turn);
+    expect(second.message.joined).toBe(true);
+    expect(w.agents.interrupted).toEqual([]);
+    expect((await w.store.table('turns').find({ where: { session: w.session.id }, limit: 5 })).items).toHaveLength(1);
     expect((await w.store.table('turns').get(first.turn))?.start?.transcript).toBe(0);
-    expect((await w.store.table('turns').get(second.turn))?.start?.transcript).toBe(3);
   });
 
   it('refuses a turn a later standing turn was built on, and takes it once the later one is undone', async () => {

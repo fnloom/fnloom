@@ -73,8 +73,10 @@ export const ROUTES: { readonly [E in HubEventName]?: Route<E> } = {
   'handler': ({ session, call }, to) => {
     if (session !== undefined) { to.session(session, { type: 'handler', call }); }
   },
-  'approval': ({ session, approval, approvers, turnUser }, to) => {
+  'approval': ({ session, also, approval, approvers, turnUser }, to) => {
     if (session !== undefined) { to.session(session, { type: 'approval', approval }); }
+    // a subagent's call: its own chat shows the card too, when it is open
+    if (also !== undefined && also !== session) { to.session(also, { type: 'approval', approval }); }
     to.people([...approvers, turnUser], { type: 'approval', approval });
   },
   'presence': ({ presence }, to) => { to.session(presence.session, { type: 'presence', presence }); },

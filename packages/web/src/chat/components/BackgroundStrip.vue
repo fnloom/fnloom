@@ -9,6 +9,7 @@ import FnPill from '../../fns/components/FnPill.vue';
 import { fnLabel } from '../logic/labels.ts';
 import { runElapsed, type RunView } from '../logic/runs.ts';
 import RunDot from './RunDot.vue';
+import SubagentOpenLink from './limits/SubagentOpenLink.vue';
 
 defineProps<{ runs: readonly RunView[]; now: number }>();
 const emit = defineEmits<{ open: [run: RunId] }>();
@@ -24,6 +25,8 @@ const emit = defineEmits<{ open: [run: RunId] }>();
           <span v-if="runElapsed(run, now) !== undefined" class="time">{{ formatDuration(runElapsed(run, now) ?? 0) }}</span>
         </button>
         <FnPill :name="run.fn" class="fn" />
+        <!-- a subagent's pill opens its chat too -->
+        <SubagentOpenLink :run="run.id" :fn="run.fn" />
       </li>
     </ul>
   </div>

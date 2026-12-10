@@ -3,11 +3,11 @@
  * declares, wired to the server's parts. `createFsImpl` takes every seam (shell, git, snapshots, documents, the
  * file manager, the restarter, the watcher, hosting and the clock), so tests run it against a temp folder with fakes.
  */
-import { ResourceUri, flagsVerdict, type PairingGrant, type PairingGrantRequest, type PreviewAnswer, type SensitivityFlag } from '@fnloom/core';
+import { ResourceUri, flagsVerdict, limitHit, type PairingGrant, type PairingGrantRequest, type PreviewAnswer, type SensitivityFlag } from '@fnloom/core';
 import type { ClaimsCtx, FnCtx, FnTypes, HookContribution, Log, Outcome, PreviewCtx, SystemImpl, ToolClaims } from '@fnloom/sdk';
 import type { StoreSource } from '@fnloom/sdk/server';
 import { COMMAND_TIMEOUT_MIN, fs, type FsContract } from '../shared/index.ts';
-import { CommandRunner, outputOf, type CommandOutcome } from './commands.ts';
+import { commandTimeout, CommandRunner, outputOf, timeoutStop, type CommandOutcome } from './commands.ts';
 import { authoringStart, PackagedAuthoring, type AuthoringSource } from './authoring.ts';
 import type { FsSettings } from './env.ts';
 import { FileService } from './files.ts';
@@ -314,8 +314,11 @@ export function createFsImpl(deps: FsDeps): FsServer {
         flags: (args, ctx) => searchFlags(ctx, args.root, args.pattern),
         run: (args, ctx) => attempt(ctx, async () => {
           const bases = searchBases(guard(ctx.config), args.root);
-          const { kept, hidden } = await visible(ctx, await globPaths(bases, args.pattern, s.FS_GLOB_LIMIT, search, ctx.signal), (path) => path, false);
-          return ctx.done({ paths: kept, ...(hidden === 0 ? {} : { hidden }) });
+          const found = await globPaths(bases, args.pattern, s.FS_GLOB_LIMIT, search, ctx.signal);
+          const { kept, hidden } = await visible(ctx, found, (path) => path, false);
+          // stopped at the most a search gives: say so, and where that is set
+          const limit = found.length >= s.FS_GLOB_LIMIT ? limitHit('glob-limit', s.FS_GLOB_LIMIT, { fn: 'fs/glob', where: { place: 'system-config', system: 'fs', setting: 'FS_GLOB_LIMIT' } }) : undefined;
+          return ctx.done({ paths: kept, ...(hidden === 0 ? {} : { hidden }), ...(limit === undefined ? {} : { limit }) });
         }),
       },
       grep: {
@@ -353,7 +356,9 @@ export function createFsImpl(deps: FsDeps): FsServer {
             if (confirm === undefined) { return ctx.invalid(`It runs where sensitive files are, and this call has no way to ask the person: ${verdict.reason}`); }
             if (!await confirm({ command: args.command, reason: verdict.reason })) { return ctx.invalid(`"${args.command}" was not confirmed, so it didn't run.`); }
           }
-          const run = await commands.run({ command: args.command, cwd: args.cwd, timeout: args.timeout }, {
+          // a timeout over the most a command may have is lowered to it; one longer than the turn has left, to that
+          const plan = commandTimeout(args.timeout, commands.timeouts, ctx.budget.remaining().time);
+          const run = await commands.run({ command: args.command, cwd: args.cwd, timeout: plan.timeout }, {
             guard: guard(ctx.config),
             policy: await ctx.setting(fs.settings.shell),
             sessionCwd: state.cwd,
@@ -366,10 +371,13 @@ export function createFsImpl(deps: FsDeps): FsServer {
           logRun(ctx, 'fs.bash.ran', run);
           if (run.captureProblem !== undefined) { ctx.log.warn('fs.bash.changes.failed', { cwd: run.cwd, problem: run.captureProblem }); }
           const changed = run.changes !== undefined && (run.changes.files.length > 0 || run.changes.ignored > 0);
-          const result = { ...outputOf(run), ...(changed ? { changes: run.changes } : {}) };
+          const result = { ...outputOf(run), ...(changed ? { changes: run.changes } : {}), ...(plan.note === undefined ? {} : { note: plan.note }) };
           switch (run.ended) {
             case 'cancelled': return ctx.cancelled({ partial: result });
-            case 'timeout': return ctx.fail('caller', `The command didn't finish within ${run.timeout} ms, so it was stopped.`, { code: 'timeout', data: outputOf(run) });
+            case 'timeout': {
+              const stopped = timeoutStop(plan, commands.timeouts, { turn: ctx.run.turn, session: ctx.run.session });
+              return ctx.fail('caller', stopped.message, { code: 'timeout', data: outputOf(run), limit: stopped.limit });
+            }
             case 'exit': return ctx.done(result);
           }
         }),

@@ -37,6 +37,7 @@ import { LlmFnsStore } from '../fns/state/llm-fns.ts';
 import { IdentityStore } from '../state/identity.ts';
 import { SpendingStore } from '../state/spending.ts';
 import { OutsideImagesStore } from '../state/outside-images.ts';
+import { LimitsStore } from '../state/limits.ts';
 import { GraphStore } from '../graph/state/graph.ts';
 import { RunPageStore } from '../runs/store.ts';
 import { DataStore } from '../data/state/data.ts';
@@ -113,6 +114,7 @@ export function createStores(win: Window): Stores {
     identity: new IdentityStore(api.identity, api.userEvents, win.localStorage),
     outsideImages: new OutsideImagesStore(api.outsideImages),
     spending: new SpendingStore(api.spending),
+    limits: new LimitsStore(api.limits),
     keeper,
     theme: new ThemeStore({ store: win.localStorage, media: (query) => win.matchMedia(query), root: win.document.documentElement }),
     layout: new LayoutStore(win.localStorage),

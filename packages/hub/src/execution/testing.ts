@@ -353,7 +353,7 @@ export function linkServer() {
 export interface ChatRecord {
   readonly begun: ChatMessage[];
   readonly streamed: Array<{ message: MessageId; text?: string; reasoning?: string }>;
-  readonly finished: Array<{ message: MessageId; parts: MessagePart[]; status: 'done' | 'failed' }>;
+  readonly finished: Array<{ message: MessageId; parts: MessagePart[]; status: 'done' | 'failed'; takenOver?: true }>;
   readonly settled: Array<{ turn: TurnId; status: Exclude<TurnStatus, 'running' | 'paused' | 'undone'> }>;
   /** Runs recorded on assistant messages (`track`). */
   readonly tracked: Array<{ message: MessageId; calls: ReadonlyArray<{ readonly run: RunId; readonly fn: QualifiedName }> }>;
@@ -428,8 +428,8 @@ export async function executionRig(options: {
         return message;
       },
       stream: (message, delta) => { chat.streamed.push({ message, ...delta }); },
-      finish: (message, parts, status) => {
-        chat.finished.push({ message, parts, status });
+      finish: (message, parts, status, how) => {
+        chat.finished.push({ message, parts, status, ...(how?.takenOver === true ? { takenOver: true } : {}) });
         const begun = chat.begun.find((m) => m.id === message);
         if (begun === undefined) return Promise.reject(new Error(`no message ${message}`));
         return Promise.resolve({ ...begun, parts, status });

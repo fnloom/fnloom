@@ -17,6 +17,8 @@ import {
 import { HttpUrl, OutsideImages, OutsideImagesView, SecureBaseUrl } from './urls.ts';
 import { ChatSuggestionsSetting, ChatSuggestionsView } from './chat-suggestions.ts';
 import { HttpsView } from './https.ts';
+import { ChangeLimitBody, ChangeLimitResult, LimitSettings, LimitSettingsView, RequestLimitBody } from './limits.ts';
+import { SubagentChat, SubagentView } from './subagent.ts';
 import { UpdateNotesQuery, UpdateNotesView, UpdateSettings, UpdatesView, UpdateStatus } from './update-control.ts';
 import { CapabilitiesView, ExtensionView } from './capabilities.ts';
 import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
@@ -1104,6 +1106,34 @@ export const compactionSlice = mergeSpecs(
   }),
 );
 
+/**
+ * Limits (`limits.ts`): everyone signed in reads the admin's ceilings and defaults (a limit dialog's range) and may
+ * change a limit within them, of their own turn or subagent (an admin past them); asks the admins for more room on one
+ * they can't; admins set the ceilings.
+ */
+export const limitsSlice = mergeSpecs(
+  spec({
+    endpoints: use(tel, hubAuth).group({
+      /** The turn and subagent ceilings and the subagent defaults, with who set them. */
+      limitSettings: { body: z.object({}), response: LimitSettingsView, ws: 'limitSettings' },
+      /** Raise a running or stopped turn's or subagent's limit, or a chat's own turn limit from now on; optionally carry on at once. */
+      changeLimit: { body: ChangeLimitBody, response: ChangeLimitResult, ws: 'changeLimit' },
+      /** Ask the admins for more room on a limit this person can't change. */
+      requestLimit: { body: RequestLimitBody, response: z.object({ asked: z.number().int() }), ws: 'requestLimit' },
+      /** A subagent as its card and opened chat show it: its limits, what it has used, how it stopped (by its call, agent run or chat). */
+      subagentView: { body: z.object({ run: RunId.optional(), session: SessionId.optional() }), response: SubagentView, ws: 'subagentView' },
+      /** The subagents a person's chats started (or one chat's), newest first, for the chat list. */
+      subagentChats: { body: z.object({ parent: SessionId.optional() }), response: z.array(SubagentChat), ws: 'subagentChats' },
+    }),
+  }),
+  spec({
+    endpoints: use(tel, hubAuth, adminOnly).group({
+      /** Set the turn and subagent ceilings and the subagent defaults. */
+      setLimitSettings: { body: z.object({ value: LimitSettings }), response: LimitSettingsView, ws: 'setLimitSettings' },
+    }),
+  }),
+);
+
 /** Images from outside the hub in markdown: everyone signed in reads the setting (their chat follows it); admins set it. */
 export const outsideImagesSlice = mergeSpecs(
   spec({
@@ -1688,7 +1718,7 @@ export type HubWebSlices = readonly [
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
-  typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice, typeof spendingSlice,
+  typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice, typeof spendingSlice, typeof limitsSlice,
 ];
 
 /** The web API: every endpoint and event the browser uses, joined from the slices (a name used twice doesn't compile). */
@@ -1701,6 +1731,6 @@ export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   explorerSlice,
   reviewSlice, graphSlice, injectionsSlice,
   identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, llmFnsSlice, vaultSlice,
-  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice,
+  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice,
 );
 export type HubWebSpec = typeof hubWebSpec;

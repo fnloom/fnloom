@@ -13,7 +13,7 @@
 import {
   ARGS_CHECK_KEY_PREFIX, clip, compact, CONCISE_LIMITS, FN_MODES, type ArgRepair, type GinCheck, INVALID_INPUT_CODE, isSettled, isUnsettled, MAIN_INSTANCE, mintId, problemLine, splitName, SystemName, type ActorId, type AllowedOperations, type FnRecord, type Json, type OutcomeWire, type ProgressReport,
   type ProgressWire, type ResumeWire, type Run, type RunId, type RunInfo, type RunRequest, type RunSettled, type RunStatus, type RunText, type RunUpdate,
-  type Turn, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
+  type Turn, type TurnId, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
   flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type QualifiedName, qualify,
   SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal,
 } from '@fnloom/core';
@@ -970,11 +970,12 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     try {
       const turn = await this.#turn(run);
       const deadline = runDeadline(clock(), turn, fn);
+      const subagent = await this.#subagentTitle(turn);
       if (deadline.at <= clock()) {
-        await this.settle(run.id, { status: 'failed', error: deadlineError(deadline, run, turn, fn) });
+        await this.settle(run.id, { status: 'failed', error: deadlineError(deadline, run, turn, fn, subagent) });
         return;
       }
-      this.#watch(run, turn, fn, deadline);
+      this.#watch(run, turn, fn, deadline, subagent);
       const request = await this.#request(run, fn, turn, deadline);
       // a stop (cancel, pause, timeout, shutdown) ends the wait even when the executor ignores its signal
       const outcome = await untilAborted(executor.execute({ run, fn, request }, controller.signal), controller.signal);
@@ -1169,13 +1170,40 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       if (this.#deps.host !== undefined && !await this.#deps.host.mine(run)) continue;
       const [turn, fn] = await Promise.all([store.table('turns').get(run.turn), catalog.fn(run.fn)]);
       if (turn === undefined || fn === undefined) continue;
-      this.#watch(run, turn, fn, runDeadline(run.startedAt ?? clock(), turn, fn));
+      this.#watch(run, turn, fn, runDeadline(run.startedAt ?? clock(), turn, fn), await this.#subagentTitle(turn));
     }
   }
 
+  /**
+   * A turn's limits changed while it runs (a person raised its time): arm its running runs' deadlines again from the
+   * turn as it is now. Only runs this hub watches; how many it armed.
+   */
+  async rearmTurn(id: TurnId): Promise<number> {
+    const { store, catalog, clock } = this.#deps;
+    const turn = await store.table('turns').get(id);
+    if (turn === undefined) return 0;
+    const title = await this.#subagentTitle(turn);
+    let armed = 0;
+    for await (const run of rows(store.table('runs'), { where: { turn: id, status: { in: ['running', 'waiting'] } } })) {
+      if (!this.#deadlines.armed(run.id)) continue;
+      const fn = await catalog.fn(run.fn);
+      if (fn === undefined) continue;
+      this.#watch(run, turn, fn, runDeadline(run.startedAt ?? clock(), turn, fn), title);
+      armed += 1;
+    }
+    this.#deps.log.info('run.turn-rearmed', { turn: id, runs: armed, time: turn.limits.turn.time });
+    return armed;
+  }
+
+  /** The title of the subagent a turn is (its chat's), for the errors that name it; undefined for any other turn. */
+  async #subagentTitle(turn: Turn): Promise<string | undefined> {
+    if (turn.parentTurn === undefined || turn.session === undefined) return undefined;
+    return (await this.#deps.store.table('sessions').get(turn.session))?.title;
+  }
+
   /** Arm a run's deadline: when it passes, the hub stops the run. */
-  #watch(run: Run, turn: Turn, fn: FnRecord, deadline: RunDeadline): void {
-    const error = deadlineError(deadline, run, turn, fn);
+  #watch(run: Run, turn: Turn, fn: FnRecord, deadline: RunDeadline, subagent?: string): void {
+    const error = deadlineError(deadline, run, turn, fn, subagent);
     this.#deadlines.arm(run.id, deadline.at, () => {
       void this.#timeOut(run.id, error).catch((thrown: unknown) => { this.#deps.log.error('run.timeout-failed', { run: run.id, error: messageOf(thrown) }); });
     });
