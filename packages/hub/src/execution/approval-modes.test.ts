@@ -125,6 +125,35 @@ describe('Auto and the ceiling modes on the card (Phase 1 item 5)', () => {
   });
 });
 
+describe('"Run again" is the approval (Phase 1 item 4)', () => {
+  /** The person runs bash themselves (`!fs/bash`, or a card's Run again of `rerunOf`). */
+  async function personRuns(r: ExecutionRig, command: string, rerunOf?: RunId) {
+    const turn = await r.turn({ session: SESSION });
+    return r.module.runs.start({
+      fn: 'fs/bash', args: { command }, turn: turn.id, session: SESSION, key: `invoke-${command}-${rerunOf ?? ''}`, actor: ALICE, caller: ALICE, priority: 'interactive', background: false, handlers: [],
+      ...(rerunOf === undefined ? {} : { rerunOf }),
+    });
+  }
+
+  it('runs an unchanged call the person approved again without a card, and asks with what changed otherwise', async () => {
+    const { r, answers } = await started();
+    const first = await personRuns(r, 'npm test > /tmp/t.txt');
+    await until(() => r.bus.of('approval').length > 0, 'the first approval');
+    await r.module.policies.answer(lastApproval(r).id, { by: ALICE, approve: true, remember: 'once' });
+    expect(await r.module.runs.wait(first.run)).toEqual({ status: 'done', result: 'ok' });
+
+    const again = await personRuns(r, 'npm test > /tmp/t.txt', first.run);
+    expect(await r.module.runs.wait(again.run)).toEqual({ status: 'done', result: 'ok' });
+    expect(r.bus.of('approval').filter((e) => e.approval.status === 'pending')).toHaveLength(1);
+    // its own "run this command?" was answered by pressing Run again too
+    expect(answers.at(-1)).toEqual({ ok: true, value: true });
+
+    await personRuns(r, 'npm test -- --watch > /tmp/t.txt', first.run);
+    await until(() => r.bus.of('approval').filter((e) => e.approval.status === 'pending').length > 1, 'the changed rerun\'s approval');
+    expect(lastApproval(r).preview?.parts.at(-1)).toEqual({ type: 'text', text: 'Run again: the same as the call you approved before, except that its args are different.' });
+  });
+});
+
 describe('a subagent follows the chat it was started from (Phase 1 item 11)', () => {
   /** A subagent's own chat, started from the rig's chat, with no mode of its own. */
   async function subagentChat(r: ExecutionRig): Promise<void> {

@@ -63,6 +63,11 @@ export interface RunInput {
   on?: InstanceName;
   /** Build 7: an admin's test call (`testCall`): it runs although its system is installed and not yet live. */
   test?: boolean;
+  /**
+   * Phase 1 item 4: the person pressed "Run again" on this earlier run. When they approved that run themselves and this
+   * one is the same (fn version, args, the sensitive files it touches), pressing it is the approval: no card.
+   */
+  rerunOf?: RunId;
 }
 
 /** Runs: create (after the policy check), queue, execute on the right system, control, settle and undo. */
@@ -163,6 +168,11 @@ export interface PolicyEngine {
     noAsk?: string;
     /** The subagent whose call this is (its chat, title and `hub/subagent` run), named on the card (`Approval.subagent`). */
     subagent?: Approval['subagent'];
+    /**
+     * A "Run again" of a run the same person approved, with the same fn version, args and sensitive files: pressing it
+     * was the approval, so it goes ahead unless a policy denies it.
+     */
+    rerunApproved?: boolean;
   }): Promise<RunDecision>;
   /** Make the approval of a run a system proposed (`propose` on the hub link), with its preview, and tell its approvers. */
   propose(input: { run: RunId; fn: QualifiedName; approver: Approver; preview: ApprovalPreview; turnUser: ActorId; session?: SessionId; ask?: ProposalAsk }): Promise<Approval>;

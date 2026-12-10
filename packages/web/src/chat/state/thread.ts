@@ -514,10 +514,13 @@ export class ThreadStore {
     }
   }
 
-  /** Run a fn by hand (`!fn`); submitting its form is the approval. */
-  async invoke(fn: QualifiedName, args: Json, on?: InstanceName): Promise<RunId | undefined> {
+  /**
+   * Run a fn by hand (`!fn`); submitting its form is the approval. `rerunOf`: a card's "Run again" of that run, which
+   * the hub takes as the approval when nothing about the call changed.
+   */
+  async invoke(fn: QualifiedName, args: Json, on?: InstanceName, rerunOf?: RunId): Promise<RunId | undefined> {
     try {
-      const started = await this.#deps.api.invoke.call({ session: this.id, fn, args, ...(on === undefined ? {} : { on }), client: this.#deps.client() });
+      const started = await this.#deps.api.invoke.call({ session: this.id, fn, args, ...(on === undefined ? {} : { on }), ...(rerunOf === undefined ? {} : { rerunOf }), client: this.#deps.client() });
       this.#upsertRun(this.runs.value.get(started.run) ?? emptyRun(started.run, fn));
       this.chatSuggestions.value = [];
       this.awaiting.value = started.turn;

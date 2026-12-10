@@ -1,7 +1,8 @@
 /**
  * Approval cards (Phase 1 item 1, s175653): a bash call whose card lists twenty files waits for approval. In the chat
  * and in the inbox the card shows the call's args (the whole command), keeps its height within the screen with its
- * own scroll, and keeps Approve and Deny in sight. Against the mock hub's "Release hitl 0.8.0" chat.
+ * own scroll, and keeps Approve and Deny in sight; the run's details window answers it with its card pinned at the
+ * bottom (Phase 1 item 4). Against the mock hub's "Release hitl 0.8.0" chat.
  */
 import type { Page } from 'puppeteer';
 import { check, feature, open, settle, tid } from '../kit.ts';
@@ -29,6 +30,13 @@ export default feature({
     check((await page.$eval(CARD, (el) => el.textContent)).includes('git add client/src/changes.js'), 'the chat\'s card shows the command');
     check(await inWindow(page, `${CARD} ${tid('approve')}`), 'Approve is in sight on the chat\'s card');
     check(await inWindow(page, `${CARD} ${tid('deny')}`), 'Deny is in sight on the chat\'s card');
+
+    // the call's details window answers it too, its card pinned at the bottom (Phase 1 item 4)
+    await open(ctx, `/chat/${session}?run=run_release_add`, `${tid('run-approval')} ${tid('approve')}`);
+    await settle(page, 600);
+    await ctx.shot('details');
+    check(await inWindow(page, `${tid('run-approval')} ${tid('approve')}`), 'Approve is in sight in the run\'s details');
+    check((await page.$eval(tid('run-approval'), (el) => el.textContent)).includes('git add client/src/changes.js'), 'the details\' card shows the command');
 
     await open(ctx, '/inbox', CARD);
     await (await page.$(CARD))?.scrollIntoView();

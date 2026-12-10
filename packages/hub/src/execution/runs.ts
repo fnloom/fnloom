@@ -583,11 +583,17 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     // Full access lets a call go ahead without asking, the sensitive files it touches included (a refusing rule stopped it above)
     const full = mode.effect === 'allow' && mode.full === true;
     if (mode.effect === 'allow') this.#modeAllowed.set(id, mode.reason);
-    const asksSensitive = sensitive.effect === 'ask' && !full;
+    // "Run again" of a call the person approved is approved by pressing it, when nothing about it changed (Phase 1 item 4)
+    const rerun = input.rerunOf === undefined ? undefined : await this.#rerun(input.rerunOf, run, fn, turn.user.id, flagged.flags);
+    if (rerun?.approved === true) this.#modeAllowed.set(id, `the person pressed Run again on ${input.rerunOf ?? ''}`);
+    const asksSensitive = sensitive.effect === 'ask' && !full && rerun?.approved !== true;
     // the flags lead the card of a call that touches sensitive files, before what the system or auto mode says; a mode
     // that let the call through to a card anyway says why (a ceiling approves nothing, auto leaves sensitive files to you)
     const flagParts: PreviewPart[] = asksSensitive ? [{ type: 'flags', flags: flagged.flags }] : [];
-    const modeParts: PreviewPart[] = mode.effect === 'ask' ? [{ type: 'text', text: mode.reason }] : mode.effect === 'pass' && mode.note !== undefined ? [{ type: 'text', text: mode.note }] : [];
+    const modeParts: PreviewPart[] = [
+      ...(mode.effect === 'ask' ? [{ type: 'text' as const, text: mode.reason }] : mode.effect === 'pass' && mode.note !== undefined ? [{ type: 'text' as const, text: mode.note }] : []),
+      ...(rerun?.note === undefined ? [] : [{ type: 'text' as const, text: rerun.note }]),
+    ];
     const asked: ApprovalPreview | undefined = flagParts.length > 0
       ? { title: `${fn.name} touches sensitive files`, parts: [...flagParts, ...modeParts], irreversible: false }
       : mode.effect === 'ask' ? { title: `Auto mode asks you about ${fn.name}`, parts: modeParts, irreversible: false }
@@ -612,6 +618,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       ...(asksSensitive ? { sensitive: true } : {}),
       ...(mode.effect === 'ask' ? { ask: { by: 'turn-user' } } : {}),
       ...(mode.effect === 'allow' ? { autoAllowed: true } : {}),
+      ...(rerun?.approved === true ? { rerunApproved: true } : {}),
       ...(await this.#withinParent(fn, parent) ? { withinParent: true } : {}),
       // an A/B compare's variant (its session is a fork): what would change something asks in each variant
       ...(await this.#variantOf(input.session)),
@@ -631,6 +638,33 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       this.#enqueue(run);
     }
     return true;
+  }
+
+  /**
+   * Whether a "Run again" is approved by pressing it: the earlier run is of the same fn and fn version, with the same
+   * args, and the same person approved it on a card that listed the same sensitive files (or none). Otherwise the card
+   * says what is the same as before and what changed.
+   */
+  async #rerun(of: RunId, run: Run, fn: FnRecord, person: ActorId, flags: readonly SensitivityFlag[]): Promise<{ approved: boolean; note?: string }> {
+    const { store, log } = this.#deps;
+    const before = await store.table('runs').get(of);
+    if (before?.fn !== fn.name) return { approved: false };
+    const approvals = await allRows(store.table('approvals'), { where: { run: of, status: 'approved' } });
+    const approval = approvals.find((a) => a.decisions.at(-1)?.by === person);
+    const seen = (approval?.preview?.parts ?? []).flatMap((part) => (part.type === 'flags' ? part.flags : []));
+    const changed = [
+      ...(before.fnVersion === run.fnVersion ? [] : ['the fn was updated']),
+      ...(stableJson(before.args) === stableJson(run.args) ? [] : ['its args are different']),
+      ...(sameFlags(seen, flags) ? [] : ['it touches other sensitive files']),
+    ];
+    if (approval !== undefined && changed.length === 0) {
+      log.info('run.rerun-approved', { run: run.id, of, approval: approval.id });
+      return { approved: true };
+    }
+    const note = approval === undefined
+      ? 'Run again of an earlier call that you didn\'t approve on a card, so it asks you now.'
+      : `Run again: the same as the call you approved before, except that ${changed.join(' and ')}.`;
+    return { approved: false, note };
   }
 
   /** The fns of a run and the runs above it, nearest first (what a policy's `via` is matched against). */
@@ -1733,4 +1767,20 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   #publish(run: Run, update: RunUpdate): void {
     this.#deps.bus.publish('run.update', { run: run.id, fn: run.fn, update, ...(run.session === undefined ? {} : { session: run.session }) });
   }
+}
+
+/** JSON with object keys in order, so two args that differ only in key order read the same. */
+function stableJson(value: Json): string {
+  const sorted = (v: Json): Json => {
+    if (v === null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(sorted);
+    return Object.fromEntries(Object.keys(v).sort().map((key) => [key, sorted(v[key] ?? null)]));
+  };
+  return JSON.stringify(sorted(value));
+}
+
+/** Whether two lists of sensitivity flags name the same files with the same access and action. */
+function sameFlags(a: readonly SensitivityFlag[], b: readonly SensitivityFlag[]): boolean {
+  const keys = (flags: readonly SensitivityFlag[]): string => [...new Set(flags.map((f) => `${f.access}:${f.action}:${f.path}`))].sort().join('\n');
+  return keys(a) === keys(b);
 }

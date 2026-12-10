@@ -421,7 +421,8 @@ export const chatSlice = spec({
     /** Choose a variant: its answer and what it changed join the chat; the others are discarded, with what they did listed. */
     chooseVariant: { body: CompareChoose, response: CompareView, ws: 'chooseVariant' },
     /** Run a fn by hand (`!fn`); `on` names the instance of a fleet system it runs on (a claude machine). */
-    invoke: { body: z.object({ session: SessionId, fn: QualifiedName, args: Json, on: InstanceName.optional(), client: ClientInfo }), response: z.object({ turn: TurnId, run: RunId }), ws: 'invoke' },
+    /** `rerunOf`: "Run again" on that run; pressing it is the approval when nothing about the call changed (Phase 1 item 4). */
+    invoke: { body: z.object({ session: SessionId, fn: QualifiedName, args: Json, on: InstanceName.optional(), client: ClientInfo, rerunOf: RunId.optional() }), response: z.object({ turn: TurnId, run: RunId }), ws: 'invoke' },
     /** Pause, resume or cancel the session's work: every run it applies to, or only `runs`. */
     control: { body: z.object({ session: SessionId, action: SessionControlAction, runs: z.array(RunId).min(1).optional() }), response: SessionControls, ws: 'control' },
     /** What the session's controls can do now (a chat opening reads them; changes come as `controls` events). */

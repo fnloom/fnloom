@@ -23,9 +23,9 @@ export class ApprovalDesk {
     this.#api = api;
   }
 
-  /** Read the approvals of the runs not asked about yet. */
-  async load(runs: readonly RunId[]): Promise<void> {
-    const fresh = [...new Set(runs)].filter((run) => !this.#asked.has(run)).slice(0, APPROVALS_ASKED);
+  /** Read the approvals of the runs not asked about yet (`again`: and of those asked before with none waiting then). */
+  async load(runs: readonly RunId[], again = false): Promise<void> {
+    const fresh = [...new Set(runs)].filter((run) => !this.#asked.has(run) || (again && !this.byRun.value.has(run))).slice(0, APPROVALS_ASKED);
     if (fresh.length === 0) { return; }
     for (const run of fresh) { this.#asked.add(run); }
     try {

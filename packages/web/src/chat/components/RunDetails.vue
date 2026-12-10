@@ -6,7 +6,8 @@
  * the turn; for admins, its model calls). An agent run that isn't a chat's own agent (a saved llm fn: kind `hub/llm`, with a
  * parent or no session) has a Transcript tab: its prompt, model turns, fn calls with their approvals, and answer, like
  * reviewing a chat. A `hub/subagent` run says how its subagent ended, the limits it ran under and what it called, with
- * its own run and its chat to open. Live while the run is going.
+ * its own run and its chat to open. Live while the run is going. A run waiting for approval is answered here, its card
+ * pinned to the bottom (`RunApproval`), unless the page shows its own card (`approve`).
  */
 import { LLM_FN_KIND, type GinTypeDef, type Json, type LlmInteractionId, type QualifiedName, type Run, type RunId } from '@fnloom/core';
 import { computed } from 'vue';
@@ -25,6 +26,7 @@ import { changeSetOf } from '../../components/changes/changes.ts';
 import RunDot from './RunDot.vue';
 import RunProgress from './RunProgress.vue';
 import RunTranscriptPane from './RunTranscriptPane.vue';
+import RunApproval from '../../components/approvals/RunApproval.vue';
 
 const props = withDefaults(defineProps<{
   run: RunView | undefined;
@@ -38,7 +40,9 @@ const props = withDefaults(defineProps<{
   argsType?: GinTypeDef | undefined;
   /** Whether "Undo the turn" is offered (a page with its own Undo, or one that can't undo it, turns it off). */
   undoable?: boolean;
-}>(), { record: undefined, problem: '', canSeeCalls: false, argsType: undefined, undoable: true });
+  /** Whether a run waiting for approval is answered here, pinned at the bottom (a page with its own card turns it off). */
+  approve?: boolean;
+}>(), { record: undefined, problem: '', canSeeCalls: false, argsType: undefined, undoable: true, approve: true });
 const emit = defineEmits<{ background: []; tree: []; undo: []; llm: [id: LlmInteractionId]; run: [id: RunId]; retry: []; calls: [id: RunId]; fn: [fn: QualifiedName] }>();
 
 /** The tab shown; a parent binds it to the URL so a refresh keeps it. */
@@ -167,6 +171,7 @@ const json = computed(() => JSON.stringify(props.record ?? props.run ?? null, nu
           <UiCodeBlock v-else :code="json" language="json" :max-height="480" data-testid="run-json" />
         </template>
       </UiTabs>
+      <RunApproval v-if="approve" :run="run.id" :status="run.status" :args="run.args" />
     </template>
   </div>
 </template>

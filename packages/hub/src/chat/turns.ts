@@ -187,7 +187,7 @@ export class StoreTurnService implements TurnService {
     return record;
   }
 
-  async invoke(input: { session: SessionId; author: ActorId; fn: QualifiedName; args: Json; on?: InstanceName | undefined; client: ClientInfo }): Promise<{ turn: TurnId; run: RunId }> {
+  async invoke(input: { session: SessionId; author: ActorId; fn: QualifiedName; args: Json; on?: InstanceName | undefined; client: ClientInfo; rerunOf?: RunId | undefined }): Promise<{ turn: TurnId; run: RunId }> {
     const { session, user, asker } = await this.#begin(input.session, input.author, input.client);
     const fn = await this.#deps.catalog.fn(input.fn);
     const access = await this.#deps.access.scope(input.author);
@@ -206,6 +206,7 @@ export class StoreTurnService implements TurnService {
       started = await this.#deps.runs.start({
         fn: input.fn, args: input.args, turn, session: session.id, key: 'invoke', actor: input.author, caller: input.author, priority: limits.priority,
         ...(input.on === undefined ? {} : { on: input.on }), background: false, handlers: [], budget: { cost: limits.turn.cost, time: limits.turn.time },
+        ...(input.rerunOf === undefined ? {} : { rerunOf: input.rerunOf }),
       });
     } catch (error) {
       // A run that never started must not leave its turn running forever.

@@ -39,8 +39,11 @@ export interface ClientBridge {
   online(system: string): boolean;
   /** Store an action with the hub; resolves with its delivery id. */
   act(input: { system: string; action: string; input: Json; run?: RunId }): Promise<DeliveryId>;
-  /** Start a run of a fn in the session, as `!fn` does; resolves with the run's id. */
-  invoke(input: { fn: QualifiedName; args: Json }): Promise<RunId>;
+  /**
+   * Start a run of a fn in the session, as `!fn` does; resolves with the run's id. `run`: the run whose renderer
+   * started it (a card's "Run again"), so the hub can take pressing it as the approval of an unchanged call.
+   */
+  invoke(input: { fn: QualifiedName; args: Json; run?: RunId }): Promise<RunId>;
   /** Store a form submission for a waiting run; resolves with its delivery id. */
   submit(input: { run: RunId; value: Json }): Promise<DeliveryId>;
   /** Follow a delivery: `status` on every change; resolves with its result once done, rejects when it fails or expires. */
@@ -391,7 +394,7 @@ export class ClientRuntime {
     ]));
     const runs = Object.fromEntries(Object.entries(module?.fns ?? {}).map(([fn, def]) => [
       fn,
-      (args: unknown) => Promise.resolve().then(() => bridge.invoke({ fn: qualify(system, fn), args: encodeValue(def.args, args) })),
+      (args: unknown) => Promise.resolve().then(() => bridge.invoke({ fn: qualify(system, fn), args: encodeValue(def.args, args), ...from })),
     ]));
     const client: SystemClient<ContractShape> = { get online() { return bridge.online(system); }, send, run: runs };
     this.#clients.set(key, client);

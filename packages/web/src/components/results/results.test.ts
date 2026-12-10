@@ -1,11 +1,13 @@
-import { BUILT_IN_VISUALS, columnFacts, QualifiedName, RunId, type ApprovalPreview, type ResultTable } from '@fnloom/core';
+import { Approval, BUILT_IN_VISUALS, columnFacts, QualifiedName, RunId, type ApprovalPreview, type ResultTable } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 import { ApprovalDesk } from '../../chat/state/approvals.ts';
 import { VisualHost } from '../../chat/state/visuals.ts';
 import { fakeChatApi } from '../../chat/test/fakes.ts';
-import { failingCaller } from '../../test/fakes.ts';
+import { failingCaller, fakeCaller } from '../../test/fakes.ts';
+import { STORES } from '../../state/stores.ts';
+import RunApproval from '../approvals/RunApproval.vue';
 import type { VisualOption } from '@fnloom/sdk/client';
 import ApprovalCard from '../approvals/ApprovalCard.vue';
 import { OWN_VISUALS } from './builtin.ts';
@@ -295,5 +297,30 @@ describe('approval cards', () => {
     expect(host.choice('m1-0')).toEqual({ visual: 'table' });
     await vi.dynamicImportSettled();
     await flushPromises();
+  });
+});
+
+describe('RunApproval (Phase 1 item 4)', () => {
+  it('answers a waiting run from its details with the same card, and goes once it is answered', async () => {
+    const run = RunId.parse('run_1');
+    const approved: unknown[] = [];
+    const api = { ...fakeChatApi(), approve: fakeCaller<'approve'>((body) => { approved.push(body); return Promise.resolve(Approval.parse({ id: body.approval, run, fn: 'fs/bash', approver: { by: 'turn-user' }, status: 'approved', decisions: [], createdAt: 0 })); }) };
+    api.approvals = fakeCaller<'approvals'>(() => Promise.resolve([Approval.parse({
+      id: 'apr_details', run, fn: 'fs/bash', approver: { by: 'turn-user' }, status: 'pending', decisions: [], createdAt: 0,
+      preview: { title: 'fs/bash touches sensitive files', irreversible: false, parts: [] }, args: { command: 'git add README.md' },
+      subagent: { session: 'ses_sub', title: 'Release hitl', run: 'run_sub' },
+    })]));
+    const desk = new ApprovalDesk(api);
+    const said: string[] = [];
+    const stores = { chat: { approvals: desk }, toasts: { ok: (text: string) => { said.push(text); }, error: (text: string) => { said.push(text); } } };
+    const view = mount(RunApproval, { props: { run, status: 'awaiting-approval', args: undefined }, global: { provide: { [STORES as symbol]: stores } } });
+    await flushPromises();
+    expect(view.get('[data-testid=run-approval]').text()).toContain('git add README.md');
+    expect(view.get('[data-testid=approval-asker]').text()).toContain('Release hitl');
+    await view.get('[data-testid=approve]').trigger('click');
+    await flushPromises();
+    expect(approved).toEqual([{ approval: 'apr_details', approve: true, remember: 'once' }]);
+    expect(said).toEqual(['Approved']);
+    expect(view.find('[data-testid=run-approval]').exists()).toBe(false);
   });
 });

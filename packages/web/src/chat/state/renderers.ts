@@ -60,8 +60,10 @@ export class RendererHub {
         if (delivery === undefined) { throw new Error("Couldn't submit that."); }
         return delivery;
       },
-      invoke: async ({ fn, args }) => {
-        const run = await this.#thread().invoke(fn, args);
+      // a fn renderer's own run started it (a card's "Run again" of the same fn): the hub may take that as its approval
+      invoke: async ({ fn, args, run: from }) => {
+        const rerunOf = from === undefined ? undefined : this.#thread().runs.value.get(from)?.fn === fn ? from : undefined;
+        const run = await this.#thread().invoke(fn, args, undefined, rerunOf);
         if (run === undefined) { throw new Error("Couldn't run that."); }
         return run;
       },
