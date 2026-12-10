@@ -4,7 +4,7 @@
  * words. Pure, so it is tested alone.
  */
 import {
-  argSummary, countedText, isSettled, problemLine, type Display, phaseOf as runPhase, resolveStatus, RUN_PHASES, RUN_STATUS_WORDS, type FnError, type InputProblemSource, type InvalidInput, type Json, type PhasedRunStatus, type QualifiedName, type Run, type RunId,
+  argSummary, CHAT_SEND_FN, ChatSendResult, countedText, isSettled, problemLine, type Display, phaseOf as runPhase, resolveStatus, RUN_PHASES, RUN_STATUS_WORDS, type FnError, type InputProblemSource, type InvalidInput, type Json, type PhasedRunStatus, type QualifiedName, type Run, type RunId,
   type RunPhase, type RunStatus, type RunText, type RunUpdate,
 } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
@@ -292,9 +292,15 @@ export function runWords(run: Pick<RunView, 'fn' | 'attempt' | 'args' | 'text'> 
 
 /**
  * The done words a finished outside action's card shows on its line (an MCP action's, written by a model: its live
- * result words, else its template's), or undefined for any other run, which keeps its input summary there.
+ * result words, else its template's; a message sent to another chat, "Sent to <chat>"), or undefined for any other
+ * run, which keeps its input summary there.
  */
-export function lineDoneWords(run: Pick<RunView, 'status' | 'text'>): string | undefined {
+export function lineDoneWords(run: Pick<RunView, 'status' | 'text'> & Partial<Pick<RunView, 'fn' | 'outcome'>>): string | undefined {
+  // a message sent to another chat (`hub/chat_send`): "Sent to <chat>"
+  if (run.fn === CHAT_SEND_FN && run.status === 'done' && run.outcome?.status === 'done') {
+    const sent = ChatSendResult.safeParse(run.outcome.result);
+    if (sent.success) { return `Sent to ${sent.data.name}`; }
+  }
   const text = run.text;
   return run.status === 'done' && text?.phase === 'done' && text.written === true && text.one.trim() !== '' ? text.one : undefined;
 }

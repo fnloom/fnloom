@@ -42,12 +42,13 @@ import HandlerCard from '../components/HandlerCard.vue';
 import HoverCard from '../components/HoverCard.vue';
 import InvocationForm from '../components/InvocationForm.vue';
 import NoteRow from '../components/NoteRow.vue';
+import ReceivedRow from '../components/ReceivedRow.vue';
 import PendingAnswer from '../components/PendingAnswer.vue';
 import PendingMessage from '../components/PendingMessage.vue';
 import Starters from '../components/Starters.vue';
 import TurnNotice from '../components/TurnNotice.vue';
 import CompareDialog from '../components/CompareDialog.vue';
-import type { CompareVariantInput } from '@fnloom/core';
+import { RECEIVED_CARD_KIND, type CompareVariantInput } from '@fnloom/core';
 import type { ApprovalView, ComposerHandle, HeaderAction, MessageAction, RenderView, ScrollerHandle, Starter } from '../components/types.ts';
 import UserMessage from '../components/UserMessage.vue';
 import ConfirmDialog from '../../admin/components/ConfirmDialog.vue';
@@ -894,6 +895,10 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
             @group-toggle="(collapsed: boolean) => void chat.viewPrefs.setCards([GROUP_KIND], collapsed ? 'collapsed' : 'open')"
           />
         </template>
+        <ReceivedRow
+          v-else-if="item.kind === 'received'" :message="item.message" :now="now" :flash="flash === item.message.id"
+          :collapsed="chat.collapse.isFolded(item.key, RECEIVED_CARD_KIND, true)" @toggle="(collapsed) => chat.collapse.set(item.key, collapsed, RECEIVED_CARD_KIND)"
+        />
         <NoteRow v-else :message="item.message" :undone="item.undone" :flash="flash === item.message.id" />
       </template>
       <template #foot>
