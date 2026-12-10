@@ -6,13 +6,13 @@
  * (`LimitNotice`); one that stopped otherwise (an error, the person) gets Continue. Its answer still goes back to the
  * chat that started it.
  */
-import { durationWords, isSettled, LIMITS_DEFAULT, limitValueText, type LimitKind, type SubagentView } from '@fnloom/core';
+import { durationWords, effectiveLimits, isSettled, LIMITS_DEFAULT, limitValueText, type LimitKind, type SubagentView } from '@fnloom/core';
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { links } from '../../../app/routes.ts';
 import { useStoresIfAny } from '../../../state/stores.ts';
 import { UiButton } from '../../../ui/index.ts';
-import { bumpLabel, mayChangeLimit, withCeiling, type LimitChoice } from '../../logic/limits.ts';
+import { bumpLabel, envSettingOf, limitFromText, mayChangeLimit, withCeiling, type LimitChoice } from '../../logic/limits.ts';
 import type { RunView } from '../../logic/runs.ts';
 import LimitNotice from './LimitNotice.vue';
 
@@ -41,7 +41,15 @@ watch(() => [props.run.status, props.run.progress], () => { void load(); });
 const limitsLine = computed(() => {
   const limits = view.value?.limits;
   if (limits === undefined) { return ''; }
-  return [`up to ${durationWords(limits.timeout)}`, `up to ${limitValueText(limits.maxSpend, 'usd')}`, limits.maxSteps === undefined ? 'no step limit' : limitValueText(limits.maxSteps, 'steps')].join(' · ');
+  // each with where it comes from: asked for, the hub's default (its env var), an admin ceiling, raised
+  const from = limits.from ?? {};
+  return [
+    `up to ${limitFromText(limits.timeout, 'ms', from.time, envSettingOf('subagent', 'time'))}`,
+    `up to ${limitFromText(limits.maxSpend, 'usd', from.cost, envSettingOf('subagent', 'cost'))}`,
+    limits.maxSteps === undefined ? 'no step limit' : limitFromText(limits.maxSteps, 'steps', from.steps),
+    ...(limits.maxTokens === undefined ? [] : [limitFromText(limits.maxTokens, 'tokens', from.tokens)]),
+    ...(limits.maxCalls === undefined ? [] : [limitFromText(limits.maxCalls, 'calls', from.calls)]),
+  ].join(' · ');
 });
 const usedLine = computed(() => {
   const v = view.value;
@@ -54,7 +62,7 @@ const left = computed(() => {
   return ends === undefined ? '' : `${durationWords(Math.max(0, ends - props.now))} left`;
 });
 /** The limit it stopped at, with the most this person may raise it to. */
-const stopped = computed(() => (view.value?.stopped === undefined ? undefined : withCeiling(view.value.stopped, stores?.limits.settings.value ?? LIMITS_DEFAULT, admin.value)));
+const stopped = computed(() => (view.value?.stopped === undefined ? undefined : withCeiling(view.value.stopped, stores?.limits.effective.value ?? effectiveLimits(LIMITS_DEFAULT), admin.value)));
 const mayChange = computed(() => stopped.value === undefined || mayChangeLimit(stopped.value, { admin: admin.value, sends: true }));
 const busy = computed(() => stores?.limits.changing.busy.value === true);
 

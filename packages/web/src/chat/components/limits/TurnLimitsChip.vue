@@ -3,15 +3,21 @@
  * A chat's turn limits in the status bar: how long a turn may run, what it may spend and how many steps it may take.
  * While a turn runs and has used 80% of its time or spend, the chip turns to a warning ("8 of 10 min") with a quick
  * raise ("+10 min", "+$1") that the turn goes on with. Clicking it opens this chat's limits from now on (each held to
- * the admin's ceilings for anyone but an admin), saved as the chat's own.
+ * a ceiling an admin set, for anyone but an admin; none out of the box), saved as the chat's own. Each limit says
+ * where it comes from ("10 min (default, FNLOOM_TURN_TIME)", "set for this chat") and each field its ceiling.
  */
-import { durationWords, limitValueText, type ResolvedLimits } from '@fnloom/core';
+import { durationWords, limitValueText, type LimitTriple, type ResolvedLimits } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import { UiButton, UiDialog, UiIcon, UiInput } from '../../../ui/index.ts';
+import { ceilingText, envSettingOf, limitFromText } from '../../logic/limits.ts';
 
 const props = withDefaults(defineProps<{
   /** The limits a turn here gets (the chat's own, else the hub's and the budgets'). */
   limits: ResolvedLimits['turn'] | undefined;
+  /** Where each comes from (the env vars' defaults, a budget, the chat's own...). */
+  from?: ResolvedLimits['turnFrom'] | undefined;
+  /** Whose env vars the defaults are: a chat's turn's, or (in a subagent's chat) a subagent's. */
+  envOf?: 'turn' | 'subagent';
   /** The agent's own step limit, when the chat sets none. */
   agentSteps?: number | undefined;
   /** A turn is running: since when, and what it has spent so far. */
@@ -21,15 +27,15 @@ const props = withDefaults(defineProps<{
   /** The steps the running turn has taken so far. */
   steps?: number;
   now: number;
-  /** The most a person may set (the admin's turn ceilings); none for an admin. */
-  ceilings?: { readonly time: number; readonly cost: number; readonly steps?: number | undefined } | undefined;
+  /** The most a person may set (the ceilings an admin set; none out of the box); none for an admin. */
+  ceilings?: LimitTriple | undefined;
   compact?: boolean;
   busy?: boolean;
   /** The limits can be kept for the chat from now on (not in a subagent's chat, whose limits are its own). */
   keepable?: boolean;
   /** The person may change them (the chat's owner, or an admin); others see them and who can. */
   mayChange?: boolean;
-}>(), { keepable: true, mayChange: true, agentSteps: undefined, startedAt: undefined, spent: 0, steps: 0, ceilings: undefined, compact: false, busy: false });
+}>(), { keepable: true, mayChange: true, agentSteps: undefined, from: undefined, envOf: 'turn', startedAt: undefined, spent: 0, steps: 0, ceilings: undefined, compact: false, busy: false });
 
 const emit = defineEmits<{ raise: [kind: 'turn-time' | 'turn-cost' | 'turn-steps', value: number, scope: 'once' | 'always'] }>();
 
@@ -47,7 +53,11 @@ const warn = computed<'time' | 'cost' | 'steps' | undefined>(() => {
   if (costShare.value >= WARN_AT) { return 'cost'; }
   return stepShare.value >= WARN_AT ? 'steps' : undefined;
 });
-const summary = computed(() => (props.limits === undefined ? '' : [durationWords(props.limits.time), limitValueText(props.limits.cost, 'usd'), ...(steps.value === undefined ? [] : [limitValueText(steps.value, 'steps')])].join(' · ')));
+/** Each limit with where it comes from: "10 min (default, FNLOOM_TURN_TIME) · $0.50 (default, FNLOOM_TURN_COST) · 24 steps (the agent's own)". */
+const timeText = computed(() => (props.limits === undefined ? '' : limitFromText(props.limits.time, 'ms', props.from?.time, envSettingOf(props.envOf, 'time'))));
+const costText = computed(() => (props.limits === undefined ? '' : limitFromText(props.limits.cost, 'usd', props.from?.cost, envSettingOf(props.envOf, 'cost'))));
+const stepsText = computed(() => (steps.value === undefined ? 'no step limit' : limitFromText(steps.value, 'steps', props.limits?.steps === undefined ? 'agent' : props.from?.steps)));
+const summary = computed(() => (props.limits === undefined ? '' : [timeText.value, costText.value, stepsText.value].join(' · ')));
 const label = computed(() => {
   if (props.limits === undefined) { return ''; }
   if (warn.value === 'time') { return `${String(Math.floor(used.value / 60_000))} of ${durationWords(props.limits.time)}`; }
@@ -82,7 +92,7 @@ function parsed(text: string, max: number | undefined): number | undefined {
   const value = Number(text);
   return text.trim() === '' || !Number.isFinite(value) || value <= 0 || (max !== undefined && value > max) ? undefined : value;
 }
-const time = computed(() => parsed(minutes.value, props.ceilings === undefined ? undefined : props.ceilings.time / 60_000));
+const time = computed(() => parsed(minutes.value, props.ceilings?.time === undefined ? undefined : props.ceilings.time / 60_000));
 const cost = computed(() => parsed(dollars.value, props.ceilings?.cost));
 const stepValue = computed(() => (stepCount.value.trim() === '' ? undefined : parsed(stepCount.value, props.ceilings?.steps)));
 const valid = computed(() => time.value !== undefined && cost.value !== undefined && (stepCount.value.trim() === '' || stepValue.value !== undefined));
@@ -109,9 +119,9 @@ function save(): void {
       :description="keepable ? 'How long each message\'s turn may run, what it may spend and how many steps it may take, from now on.' : 'How long it may work, what it may spend and how many steps it may take.'"
     >
       <div class="form" data-testid="turn-limits-dialog">
-        <UiInput v-model="minutes" type="number" label="Time (minutes)" :hint="ceilings ? `Up to ${durationWords(ceilings.time)}` : ''" :error="minutes !== '' && time === undefined ? 'Give a number in range.' : ''" data-testid="turn-limits-time" />
-        <UiInput v-model="dollars" type="number" label="Spending ($)" :hint="ceilings ? `Up to ${limitValueText(ceilings.cost, 'usd')}` : ''" :error="dollars !== '' && cost === undefined ? 'Give a number in range.' : ''" data-testid="turn-limits-cost" />
-        <UiInput v-model="stepCount" type="number" label="Steps" :hint="ceilings?.steps ? `Up to ${limitValueText(ceilings.steps, 'steps')}` : ''" :error="stepCount !== '' && stepValue === undefined ? 'Give a number in range.' : ''" data-testid="turn-limits-steps" />
+        <UiInput v-model="minutes" type="number" label="Time (minutes)" :hint="`Now ${timeText}; ${ceilingText(ceilings?.time, 'ms')}`" :error="minutes !== '' && time === undefined ? 'Give a number in range.' : ''" data-testid="turn-limits-time" />
+        <UiInput v-model="dollars" type="number" label="Spending ($)" :hint="`Now ${costText}; ${ceilingText(ceilings?.cost, 'usd')}`" :error="dollars !== '' && cost === undefined ? 'Give a number in range.' : ''" data-testid="turn-limits-cost" />
+        <UiInput v-model="stepCount" type="number" label="Steps" :hint="`Now ${stepsText}; ${ceilingText(ceilings?.steps, 'steps')}`" :error="stepCount !== '' && stepValue === undefined ? 'Give a number in range.' : ''" data-testid="turn-limits-steps" />
       </div>
       <template #footer>
         <UiButton variant="ghost" @click="open = false">Cancel</UiButton>

@@ -5,7 +5,7 @@
  * a stopped subagent resumes, a working one gets more room) and asking for more. A stand-in for building the UI.
  */
 import {
-  ChatMessage, Json, LIMITS_DEFAULT, limitHit, limitInfo, limitValueText, mintId, Run, Session, SubagentResult, type ChangeLimitBody, type ChangeLimitResult, type LimitSettings, type LimitSettingsView,
+  ChatMessage, effectiveLimits, Json, LIMITS_DEFAULT, limitHit, limitInfo, limitValueText, mintId, Run, Session, SubagentResult, type ChangeLimitBody, type ChangeLimitResult, type LimitSettings, type LimitSettingsView,
   type RunId, type SessionId, type SubagentChat, type SubagentView, type TurnId,
 } from '@fnloom/core';
 import { fixture } from './fixture.ts';
@@ -25,7 +25,7 @@ interface MockSubagent {
 export class MockLimits {
   readonly #chat: MockChat;
   readonly #now: () => number;
-  #settings: LimitSettingsView = { value: LIMITS_DEFAULT };
+  #settings: LimitSettingsView = { value: LIMITS_DEFAULT, effective: effectiveLimits(LIMITS_DEFAULT) };
   readonly #subagents = new Map<RunId, MockSubagent>();
   /** The chat whose last turn stopped at its time limit. */
   readonly session: SessionId;
@@ -42,7 +42,7 @@ export class MockLimits {
   }
 
   setSettings(value: LimitSettings, by: string): LimitSettingsView {
-    this.#settings = { value, setBy: by, updatedAt: this.#now() };
+    this.#settings = { value, effective: effectiveLimits(value), setBy: by, updatedAt: this.#now() };
     return this.#settings;
   }
 
@@ -102,7 +102,7 @@ export class MockLimits {
       parts: [{ type: 'text', text: 'I started two helpers to read the code.\n\nI couldn\'t finish: This turn ran out of its time limit (10 min) and was stopped.' }],
     });
     chat.messages.set(parent.id, [ask, answer]);
-    chat.lastLimits.set(parent.id, limitHit('turn-time', 600_000, { fn: 'hub/chat', where: { place: 'turn', turn, session: parent.id } }));
+    chat.lastLimits.set(parent.id, limitHit('turn-time', 600_000, { fn: 'hub/chat', where: { place: 'turn', turn, session: parent.id }, from: 'env' }));
     return { session: parent.id, turn };
   }
 
@@ -112,7 +112,7 @@ export class MockLimits {
     const now = this.#now();
     const call = mintId('run');
     const agent = mintId('run');
-    const limits = { maxSpend: 2, timeout: 1_800_000, depth: 0 };
+    const limits = { maxSpend: 2, timeout: 1_800_000, depth: 0, from: { time: 'env' as const, cost: 'env' as const } };
     const own = fixture(Session, {
       id: mintId('session'), title: at.title, owner: chat.session(parent).owner, agent: 'hub/chat', subagentOf: call,
       subagent: { run: call, turn, chat: parent, state: parent, level: 1, depthLeft: 0, limits },
@@ -128,7 +128,7 @@ export class MockLimits {
         parts: [{ type: 'text', text: at.working ? at.answer : `${at.answer}\n\nI couldn't finish: The subagent "${at.title}" ran out of its time limit (30 min) and was stopped.` }],
       }),
     ]);
-    const stop = limitHit('subagent-time', limits.timeout, { where: { place: 'subagent', run: agent, turn: ownTurn, session: own.id } });
+    const stop = limitHit('subagent-time', limits.timeout, { where: { place: 'subagent', run: agent, turn: ownTurn, session: own.id }, from: 'env' });
     const result = SubagentResult.parse({
       answer: at.answer, status: 'stopped', reason: `The subagent "${at.title}" ran out of its time limit (30 min) and was stopped.`, calls: [{ fn: 'fs/grep', count: 30, failed: 1 }, { fn: 'fs/read', count: 11, failed: 0 }],
       steps: at.used.steps, modelCalls: at.used.calls, tokens: 182_000, cost: at.used.cost, time: at.used.time, run: agent, session: own.id, limits,

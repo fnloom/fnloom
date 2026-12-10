@@ -257,7 +257,7 @@ export class MockChat {
 
   limits(session: SessionId): ResolvedLimits {
     return fixture(ResolvedLimits, {
-      priority: 'interactive', priorityFrom: { default: 'hub' }, turn: { cost: 0.5, time: 600_000 }, limitedBy: 'bgt_session',
+      priority: 'interactive', priorityFrom: { default: 'hub' }, turn: { cost: 0.5, time: 600_000 }, turnFrom: { time: 'env', cost: 'budget' }, limitedBy: 'bgt_session',
       budgets: [{ rule: 'bgt_session', scope: { scope: 'session', session }, remaining: 1.2 }, { rule: 'bgt_hub', scope: { scope: 'hub' }, remaining: 48 }],
     });
   }

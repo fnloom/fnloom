@@ -3,7 +3,9 @@
  * (minutes, dollars, steps), the "more" a one-click carry-on gives, the words of its buttons, and where an admin
  * changes a limit set elsewhere (a budget, a system's setting, the models).
  */
-import { formatCost, limitInfo, limitValueText, limitWords, SystemName, type LimitHit, type LimitKind, type LimitSettings, type LimitUnit } from '@fnloom/core';
+import {
+  formatCost, LIMIT_ENV, limitFromWords, limitHitFrom, limitInfo, limitValueText, SystemName, type EffectiveLimits, type LimitFrom, type LimitHit, type LimitKind, type LimitUnit,
+} from '@fnloom/core';
 import type { RouteLocationRaw } from 'vue-router';
 import { links } from '../../app/routes.ts';
 
@@ -61,9 +63,36 @@ export function carryOnLabel(kind: LimitKind): string {
   return what === '' ? 'Continue' : `Continue with ${what}`;
 }
 
-/** The stop line: "Stopped: turn time (10 min)", and while a call waited for approval, said so. */
+/**
+ * A hit limit in words with where its value came from: "turn time (10 min; default, FNLOOM_TURN_TIME)"; a limit whose
+ * value isn't known (a provider's) is named alone.
+ */
+export function limitWithSource(hit: LimitHit): string {
+  const label = limitInfo(hit.kind).label;
+  if (hit.value <= 0) { return label; }
+  const from = limitHitFrom(hit);
+  return `${label} (${limitValueText(hit.value, hit.unit)}${from === undefined ? '' : `; ${from}`})`;
+}
+
+/** The stop line: "Stopped: turn time (10 min; default, FNLOOM_TURN_TIME)", and while a call waited for approval, said so. */
 export function stoppedLine(hit: LimitHit): string {
-  return `Stopped: ${limitWords(hit)}${hit.waiting === true ? ', while a call waited for approval' : ''}`;
+  return `Stopped: ${limitWithSource(hit)}${hit.waiting === true ? ', while a call waited for approval' : ''}`;
+}
+
+/** A turn's or subagent's limit with where it came from: "30 min (default, FNLOOM_SUBAGENT_TIME)", "10 h (asked for)". */
+export function limitFromText(value: number, unit: LimitUnit, from: LimitFrom | undefined, setting?: string): string {
+  const text = limitValueText(value, unit);
+  return from === undefined ? text : `${text} (${limitFromWords(from, from === 'env' ? setting : undefined)})`;
+}
+
+/** The env var a turn's or subagent's time or spend default comes from. */
+export function envSettingOf(of: 'turn' | 'subagent', field: 'time' | 'cost' | 'steps'): string | undefined {
+  return field === 'steps' ? undefined : LIMIT_ENV[of][field];
+}
+
+/** The ceiling over a limit, in words, for its dialog: "up to 24 h (admin ceiling)" or "no ceiling". */
+export function ceilingText(max: number | undefined, unit: LimitUnit): string {
+  return max === undefined ? 'no ceiling' : `up to ${limitValueText(max, unit)} (admin ceiling)`;
 }
 
 /** Who may change a limit, for a person who can't. */
@@ -91,20 +120,24 @@ export function limitPage(hit: LimitHit): RouteLocationRaw | undefined {
   }
 }
 
+/** The admin-ceiling field a turn's or subagent's limit kind is held to. */
+const CEILING_OF: Partial<Record<LimitKind, ['turn' | 'subagent', 'time' | 'cost' | 'steps' | 'tokens' | 'calls']>> = {
+  'turn-time': ['turn', 'time'], 'turn-cost': ['turn', 'cost'], 'turn-steps': ['turn', 'steps'],
+  'subagent-time': ['subagent', 'time'], 'subagent-cost': ['subagent', 'cost'], 'subagent-steps': ['subagent', 'steps'],
+  'subagent-tokens': ['subagent', 'tokens'], 'subagent-calls': ['subagent', 'calls'],
+};
+
 /**
- * A hit with the most the person may raise it to, for the dialog's range: the admin's ceiling for a turn's or a
- * subagent's limit (none for an admin, who may go past it), else what the hub said.
+ * A hit with the most the person may raise it to, for the dialog's range: for a turn's or a subagent's limit, the
+ * ceiling an admin set (none out of the box, and none for an admin, who may go past it); else what the hub said.
  */
-export function withCeiling(hit: LimitHit, settings: LimitSettings, admin: boolean): LimitHit {
-  if (admin) {
-    const { max: _max, ...open } = hit;
-    return open;
-  }
-  const turn = settings.turn.ceilings;
-  const sub = settings.subagent.ceilings;
-  const max = hit.kind === 'turn-time' ? turn.time : hit.kind === 'turn-cost' ? turn.cost : hit.kind === 'turn-steps' ? turn.steps
-    : hit.kind === 'subagent-time' ? sub.time : hit.kind === 'subagent-cost' ? sub.cost : hit.kind === 'subagent-steps' ? sub.steps : hit.max;
-  return max === undefined ? hit : { ...hit, max };
+export function withCeiling(hit: LimitHit, limits: EffectiveLimits, admin: boolean): LimitHit {
+  const { max: _max, ...open } = hit;
+  if (admin) { return open; }
+  const of = CEILING_OF[hit.kind];
+  if (of === undefined) { return hit; }
+  const max = limits[of[0]].ceilings[of[1]].value;
+  return max === undefined ? open : { ...open, max };
 }
 
 /** Whether a person may change a limit: one a person changes, in their own chat (`sends`: they own it), or any for an admin. */
