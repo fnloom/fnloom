@@ -227,6 +227,8 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
   for (const extra of options.chats ?? []) { chat.seedResults(extra.title, extra.results); }
   // the phone feature's files chat (FNLOOM_UI_MOCK_FILES), left out otherwise so other features' chat lists stay as they were
   if (process.env['FNLOOM_UI_MOCK_FILES'] === 'true') { chat.seedFiles(); }
+  // the chat-messages feature's two chats (FNLOOM_UI_MOCK_CHAT_MESSAGES), left out otherwise for the same reason
+  if (process.env['FNLOOM_UI_MOCK_CHAT_MESSAGES'] === 'true') { chat.seedChatMessages(); }
   const admin = new MockAdmin(chat, Date.now);
   const stores = new MockStores(Date.now);
   const library = new MockResources(Date.now());

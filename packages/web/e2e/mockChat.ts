@@ -682,7 +682,7 @@ export class MockChat {
     return call;
   }
 
-  #add(id: SessionId, fields: Pick<ChatMessage, 'turn' | 'author' | 'role' | 'status' | 'parts'> & Partial<Pick<ChatMessage, 'runs' | 'replyTo' | 'createdAt' | 'cacheMiss'>>): ChatMessage {
+  #add(id: SessionId, fields: Pick<ChatMessage, 'turn' | 'author' | 'role' | 'status' | 'parts'> & Partial<Pick<ChatMessage, 'runs' | 'replyTo' | 'createdAt' | 'cacheMiss' | 'received'>>): ChatMessage {
     const message = fixture(ChatMessage, { id: mintId('message'), session: id, runs: [], replyAll: false, answerers: [], createdAt: this.#now(), ...fields });
     this.messages.set(id, [...(this.messages.get(id) ?? []), message]);
     this.#emit(id, { type: 'message', message });
@@ -827,6 +827,36 @@ export class MockChat {
     });
     const seeded = this.sessions.get(chat.id);
     if (seeded !== undefined) { this.sessions.set(chat.id, { ...seeded, updatedAt: now + 120_000 }); }
+  }
+
+  /**
+   * Chats talking to chats (`hub/chat_send`): "Planning", whose agent sent a message to "Launch checklist" (its call
+   * row says Sent to Launch checklist), and "Launch checklist", which shows it as a received row, and its answer.
+   */
+  seedChatMessages(): { readonly sender: SessionId; readonly target: SessionId } {
+    const now = Date.now();
+    const sender = this.create('Planning');
+    const target = this.create('Launch checklist');
+    const sendTurn = mintId('turn');
+    this.#add(sender.id, { turn: sendTurn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 200_000, parts: [{ type: 'text', text: 'Tell my launch checklist chat the launch moved to 12 March.' }] });
+    const text = 'The launch moved from 5 March to 12 March. Please move the dates on the checklist and tell me which items now fall in the same week as the board review.';
+    const run = this.#run(sender.id, sendTurn, QualifiedName.parse('hub/chat_send'), { to: target.id, text }, AGENT);
+    const received = this.#add(target.id, {
+      turn: mintId('turn'), author: this.#owner(), role: 'user', status: 'done', createdAt: now - 190_000, parts: [{ type: 'text', text }],
+      received: { key: sender.id, name: 'Planning', kind: 'chat', sentAt: now - 190_000, run: run.id },
+    });
+    this.runs.set(run.id, { ...run, status: 'done', startedAt: now - 191_000, endedAt: now - 190_000, outcome: { status: 'done', result: { key: target.id, name: 'Launch checklist', delivered: 'started', message: received.id, note: 'Its agent starts answering your message now.' } } });
+    this.#add(sender.id, {
+      turn: sendTurn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 189_000, runs: [run.id],
+      parts: [{ type: 'call', run: run.id, fn: QualifiedName.parse('hub/chat_send') }, { type: 'text', text: 'I told your launch checklist chat; it will answer here when it has moved the dates.' }],
+    });
+    this.#add(target.id, {
+      turn: received.turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 180_000,
+      parts: [{ type: 'text', text: 'Moved every date by a week. Two items now fall in the board review week: the press kit and the pricing page.' }],
+    });
+    const at = this.sessions.get(target.id);
+    if (at !== undefined) { this.sessions.set(target.id, { ...at, updatedAt: now + 150_000 }); }
+    return { sender: sender.id, target: target.id };
   }
 
   seedResults(title: string, results: readonly { readonly fn: string; readonly args: Json; readonly result: Json }[]): void {
