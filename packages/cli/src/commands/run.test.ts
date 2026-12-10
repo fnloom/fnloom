@@ -1,5 +1,6 @@
 import { join, resolve, sep } from 'node:path';
 import { LINK_PROTOCOL, PACKAGE_FORMAT, SystemName, type SystemPackageManifest } from '@fnloom/core';
+import { packageHome } from '@fnloom/hub/installer';
 import { sealPackage, sha256, zip } from '@fnloom/hub/package';
 import { RESTART_CODE, SYSTEM_ENV, linkUrl } from '@fnloom/sdk/server';
 import { NETWORK_ALLOW_VAR } from '@fnloom/sdk/server/socket-guard';
@@ -122,6 +123,8 @@ describe('system run', () => {
     expect(launched?.cwd).toBe(join(WORK, 'notes'));
     expect(launched?.env).toMatchObject({ FNLOOM_HUB: 'ws://127.0.0.1:4300/link', FNLOOM_INSTANCE: 'two', FNLOOM_SYSTEM_DATA: join(WORK, 'here', 'data') });
     expect(io.lines[0]).toBe('running notes@two 1.0.0 here, connected to ws://127.0.0.1:4300/link');
+    // a folder keeps the person's own home
+    expect(launched?.env['HOME']).toBe(io.env['HOME']);
   });
 
   it('unpacks a zip once (with its npm externals) and reuses that copy for the same zip', async () => {
@@ -133,6 +136,8 @@ describe('system run', () => {
     expect(await run()).toBe(0);
     expect(io.machine.unpacked).toEqual([copyOf(data, '1.0.0', first)]);
     expect(io.machine.launched[0]?.args[2]).toBe(join(copyOf(data, '1.0.0', first), 'server', 'main.js'));
+    // the home its npm installs had (puppeteer's Chrome is kept under it), as the supervisor runs a fetched package
+    expect(io.machine.launched[0]?.env['HOME']).toBe(packageHome(copyOf(data, '1.0.0', first)));
     expect(io.lines[0]).toContain('unpacking version 1.0.0');
     expect(await run()).toBe(0);
     expect(io.machine.unpacked).toHaveLength(1);
