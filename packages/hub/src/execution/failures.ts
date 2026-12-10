@@ -26,8 +26,9 @@ function chain(error: unknown): Loose[] {
   const out: Loose[] = [];
   let at: unknown = error;
   while (typeof at === 'object' && at !== null && out.length < 5) {
-    out.push(at);
-    at = (at as Loose).cause;
+    const link: Loose = at;
+    out.push(link);
+    at = link.cause;
   }
   return out;
 }

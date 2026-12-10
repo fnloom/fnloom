@@ -39,7 +39,7 @@ describe('the hub’s schema rules', () => {
   it('spell every built-in fn’s args so no provider refuses them, as written and with optional fields made nullable', () => {
     const problems: string[] = [];
     for (const [name, def] of HUB_FNS) {
-      if (!('args' in def) || def.args === undefined) continue;
+      if (!('args' in def)) continue;
       const bound = fnSignature(name, def.args, def.returns).argsFor();
       for (const profile of dialects.values()) {
         for (const variant of [profile, { ...profile, optional: 'null' as const }]) {
@@ -56,8 +56,8 @@ describe('the hub’s schema rules', () => {
     const anthropic = [...dialects.values()].find((profile) => profile.family === 'anthropic');
     expect(anthropic).toBeDefined();
     if (anthropic === undefined || !('args' in def)) return;
-    const json = fnSignature(QualifiedName.parse('hub/ctx_search'), def.args, def.returns).argsFor().render({ ...anthropic, optional: 'null' }).jsonSchema as { properties: Record<string, unknown> };
-    expect(json.properties.semanticOver).toMatchObject({ anyOf: [{ type: 'string', enum: ['question', 'content'] }, { type: 'null' }] });
+    const json: unknown = fnSignature(QualifiedName.parse('hub/ctx_search'), def.args, def.returns).argsFor().render({ ...anthropic, optional: 'null' }).jsonSchema;
+    expect(json).toMatchObject({ properties: { semanticOver: { anyOf: [{ type: 'string', enum: ['question', 'content'] }, { type: 'null' }] } } });
   });
 
   it('find an enum whose type is a list, and an enum value of another type', () => {

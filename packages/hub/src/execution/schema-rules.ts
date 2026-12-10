@@ -48,18 +48,20 @@ function jsonTypeOf(value: unknown): string {
  */
 export function schemaProblems(schema: unknown, family: string, path = '$'): SchemaProblem[] {
   if (typeof schema !== 'object' || schema === null) return [];
-  if (Array.isArray(schema)) return schema.flatMap((item, index) => schemaProblems(item, family, `${path}[${index}]`));
-  const node = schema as Record<string, unknown>;
+  if (Array.isArray(schema)) return schema.flatMap((item, index) => schemaProblems(item, family, `${path}[${String(index)}]`));
+  const node = new Map<string, unknown>(Object.entries(schema));
   const problems: SchemaProblem[] = [];
-  const declared = typeof node.type === 'string' ? [node.type] : Array.isArray(node.type) ? node.type.filter((t): t is string => typeof t === 'string') : undefined;
-  if (Array.isArray(node.enum) && declared !== undefined) {
-    for (const value of node.enum) {
-      const type = jsonTypeOf(value);
-      if (!declared.includes(type) && !(type === 'integer' && declared.includes('number'))) problems.push({ path, problem: `enum value ${JSON.stringify(value)} is not of its declared type ${JSON.stringify(node.type)}` });
+  const type = node.get('type');
+  const values = node.get('enum');
+  const declared = typeof type === 'string' ? [type] : Array.isArray(type) ? type.filter((t): t is string => typeof t === 'string') : undefined;
+  if (Array.isArray(values) && declared !== undefined) {
+    for (const value of values) {
+      const kind = jsonTypeOf(value);
+      if (!declared.includes(kind) && !(kind === 'integer' && declared.includes('number'))) problems.push({ path, problem: `enum value ${JSON.stringify(value)} is not of its declared type ${JSON.stringify(type)}` });
     }
-    if (family === 'anthropic' && Array.isArray(node.type)) problems.push({ path, problem: `an enum with a list of types ${JSON.stringify(node.type)} (Anthropic refuses it)` });
+    if (family === 'anthropic' && Array.isArray(type)) problems.push({ path, problem: `an enum with a list of types ${JSON.stringify(type)} (Anthropic refuses it)` });
   }
-  for (const [key, value] of Object.entries(node)) {
+  for (const [key, value] of node) {
     if (key === 'enum' || key === 'const' || key === 'default' || key === 'examples') continue;
     problems.push(...schemaProblems(value, family, `${path}.${key}`));
   }
