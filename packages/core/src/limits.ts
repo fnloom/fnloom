@@ -13,6 +13,7 @@
  * without them.
  */
 import { z } from 'zod';
+import { formatCost } from './money.ts';
 import { Duration, RunId, SessionId, TurnId, Usd } from './primitives.ts';
 
 // ─── Settings: ceilings and defaults ─────────────────────────────────────────
@@ -63,9 +64,8 @@ export const LIMITS_DEFAULT: LimitSettings = {
  */
 export function subagentLimitsSentence(settings: LimitSettings): string {
   const { defaults, ceilings } = settings.subagent;
-  const money = (usd: number): string => `$${usd.toFixed(2)}`;
   const steps = (value: number | undefined, none: string): string => (value === undefined ? none : `${value.toLocaleString('en-US')} steps`);
-  return `By default it gets ${durationWords(defaults.time)}, ${money(defaults.cost)} and ${defaults.steps === undefined ? 'no step limit' : steps(defaults.steps, '')}. The hub's ceilings now (an admin may change them) are ${durationWords(ceilings.time)}, ${money(ceilings.cost)} and ${steps(ceilings.steps, 'no step ceiling')}${ceilings.tokens === undefined ? '' : `, ${ceilings.tokens.toLocaleString('en-US')} tokens`}${ceilings.calls === undefined ? '' : `, ${ceilings.calls.toLocaleString('en-US')} model calls`}.`;
+  return `By default it gets ${durationWords(defaults.time)}, ${formatCost(defaults.cost)} and ${defaults.steps === undefined ? 'no step limit' : steps(defaults.steps, '')}. The hub's ceilings now (an admin may change them) are ${durationWords(ceilings.time)}, ${formatCost(ceilings.cost)} and ${steps(ceilings.steps, 'no step ceiling')}${ceilings.tokens === undefined ? '' : `, ${ceilings.tokens.toLocaleString('en-US')} tokens`}${ceilings.calls === undefined ? '' : `, ${ceilings.calls.toLocaleString('en-US')} model calls`}.`;
 }
 
 /** `hub/subagent`'s instructions with the sentence about its limits written with the settings in force. */
@@ -218,7 +218,7 @@ export function limitInfo(kind: LimitKind): LimitKindInfo {
 export function limitValueText(value: number, unit: LimitUnit): string {
   switch (unit) {
     case 'ms': return durationWords(value);
-    case 'usd': return value >= 1 ? `$${value.toFixed(2)}` : `$${value.toFixed(value >= 0.01 ? 2 : 4)}`;
+    case 'usd': return formatCost(value);
     case 'steps': return `${plain(value)} step${value === 1 ? '' : 's'}`;
     case 'tokens': return `${plain(value)} tokens`;
     case 'calls': return `${plain(value)} call${value === 1 ? '' : 's'}`;

@@ -106,7 +106,7 @@ describe('limit logic', () => {
     expect(moreOf({ value: 0.5, unit: 'usd' })).toBe(1.5);
     expect(moreOf({ value: 24, unit: 'steps' })).toBe(36);
     expect(bumpLabel('ms', 600_000)).toBe('+10 min');
-    expect(bumpLabel('usd', 1)).toBe('+$1');
+    expect(bumpLabel('usd', 1)).toBe('+$1.00');
     expect(carryOnLabel('subagent-cost')).toBe('Continue with more to spend');
     expect(carryOnLabel('tool-failures')).toBe('Continue');
     expect(stoppedLine(limitHit('subagent-steps', 40))).toBe('Stopped: subagent steps (40 steps)');

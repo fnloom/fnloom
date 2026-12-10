@@ -26,7 +26,7 @@
  */
 import type { NotificationInput } from '../chat/index.ts';
 import {
-  isSettled, limitValueText, limitWords, namesModel, withinCeiling, type LoweredLimit, QualifiedName, SUBAGENT_DEPTH, SubagentResult, fnPattern, subagentModelChoice,
+  formatCost, isSettled, limitValueText, limitWords, namesModel, withinCeiling, type LoweredLimit, QualifiedName, SUBAGENT_DEPTH, SubagentResult, fnPattern, subagentModelChoice,
   type InputProblem, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SubagentArgs, type SubagentCall, type SubagentResolvedLimits,
   type SubagentScope, type SubagentStatus, type Turn,
 } from '@fnloom/core';
@@ -327,7 +327,7 @@ export function subagentProgress(at: {
   const words = [
     `Step ${String(at.made.steps + 1)}${steps === undefined ? '' : ` of ${String(steps)}`}`,
     `${String(at.made.calls)} model call${at.made.calls === 1 ? '' : 's'}`,
-    `$${at.spent.toFixed(2)}${at.limits === undefined ? '' : ` of $${at.limits.maxSpend.toFixed(2)}`}`,
+    `${formatCost(at.spent)}${at.limits === undefined ? '' : ` of ${formatCost(at.limits.maxSpend)}`}`,
   ];
   const time = at.turn?.limits.turn.time ?? 0;
   const start = at.turn === undefined ? at.now : at.turn.continuedAt ?? at.turn.createdAt;

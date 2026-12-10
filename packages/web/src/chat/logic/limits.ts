@@ -3,7 +3,7 @@
  * (minutes, dollars, steps), the "more" a one-click carry-on gives, the words of its buttons, and where an admin
  * changes a limit set elsewhere (a budget, a system's setting, the models).
  */
-import { limitInfo, limitValueText, limitWords, SystemName, type LimitHit, type LimitKind, type LimitSettings, type LimitUnit } from '@fnloom/core';
+import { formatCost, limitInfo, limitValueText, limitWords, SystemName, type LimitHit, type LimitKind, type LimitSettings, type LimitUnit } from '@fnloom/core';
 import type { RouteLocationRaw } from 'vue-router';
 import { links } from '../../app/routes.ts';
 
@@ -49,9 +49,9 @@ export function moreOf(hit: Pick<LimitHit, 'value' | 'unit' | 'max'>): number {
   return hit.max === undefined ? more : Math.min(more, hit.max);
 }
 
-/** What a quick raise adds, in words, for the buttons on a working card or the status bar: "+10 min", "+$1". */
+/** What a quick raise adds, in words, for the buttons on a working card or the status bar: "+10 min", "+$1.00" (formatCost). */
 export function bumpLabel(unit: LimitUnit, by: number): string {
-  return unit === 'ms' ? `+${limitValueText(by, 'ms')}` : unit === 'usd' ? `+$${by >= 1 ? by.toFixed(0) : by.toFixed(2)}` : `+${limitValueText(by, unit)}`;
+  return unit === 'ms' ? `+${limitValueText(by, 'ms')}` : unit === 'usd' ? `+${formatCost(by)}` : `+${limitValueText(by, unit)}`;
 }
 
 /** The main button's words: what carrying on gives. */

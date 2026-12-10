@@ -316,8 +316,10 @@ describe('a working subagent\'s progress', () => {
     const limits = { maxSpend: 2, timeout: 600_000, depth: 0 };
     const turn = { createdAt: 1_000, limits: { priority: 'interactive' as const, priorityFrom: { default: 'hub' as const }, turn: { cost: 2, time: 600_000 }, budgets: [] } };
     const shown = subagentProgress({ made: { steps: 11, calls: 14 }, limits, steps: undefined, spent: 0.4211, turn, now: 1_000 + 150_000, doing: 'fs/grep…' });
-    expect(shown).toEqual({ fraction: 0.25, message: 'Step 12 · 14 model calls · $0.42 of $2.00 — fs/grep…' });
+    expect(shown).toEqual({ fraction: 0.25, message: 'Step 12 · 14 model calls · $0.4211 of $2.00 — fs/grep…' });
+    // time it waited for a person doesn't count: the clock paused meanwhile
+    expect(subagentProgress({ made: { steps: 11, calls: 14 }, limits, steps: undefined, spent: 0.4211, turn: { ...turn, waited: 75_000 }, now: 1_000 + 150_000, doing: 'fs/grep…' }).fraction).toBe(0.125);
     expect(subagentProgress({ made: { steps: 0, calls: 1 }, limits: { ...limits, maxSteps: 40 }, steps: undefined, spent: 0, turn, now: 1_000, doing: 'thinking' }).message)
-      .toBe('Step 1 of 40 · 1 model call · $0.00 of $2.00 — thinking');
+      .toBe('Step 1 of 40 · 1 model call · $0 of $2.00 — thinking');
   });
 });
