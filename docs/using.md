@@ -74,6 +74,17 @@ Open **Chat** and ask for something in plain words. While it works, each fn it c
 status and progress; changes that need your yes appear as approval cards, in the chat and in your **Inbox** (which also
 holds notifications). Every answer shows what it cost.
 
+### How the chat looks
+
+Fn calls in a row fold into one line ("3 fn calls, 1 failed") that you open to see each call; any of them, failed
+calls or not, closes again from its line. Diffs, previews and tables a fn adds close from their header too, and a
+closed diff still says which file changed and how many lines (+5 −0). What you open or close is remembered for that
+kind of card, in every chat and on every device you sign in on. While an answer is still coming in, what it has
+already drawn stays where it is.
+
+**Chat settings › View** holds **Group fn calls** (on this device), **Hide reasoning**, and **Show diffs**: open,
+collapsed, or summary only (one line per change, opened with a tap).
+
 ### Your chats
 
 The chat list's toolbar holds **New chat**, the search box (it says how many chats are listed) and one menu that sorts

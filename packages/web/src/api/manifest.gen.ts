@@ -5307,6 +5307,46 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "myChatView": {
+      "method": "POST",
+      "path": "/myChatView",
+      "ws": "myChatView",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setMyChatView": {
+      "method": "POST",
+      "path": "/setMyChatView",
+      "ws": "setMyChatView",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "cards",
+        "diffs",
+        "hideReasoning"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "accessInfo": {
       "method": "POST",
       "path": "/accessInfo",

@@ -4,13 +4,19 @@
  * none and its data is a result table (a query's rows), by the result view with the hub's visuals (`hub/visuals`, which
  * every system contributes to); when its data is a change (`before` and `after` texts), as a plain diff the chat draws
  * itself; else as its title and a short look at its data.
+ *
+ * Every card collapses from its header (the title or the chevron). How it starts comes from the thread (`CARD_FOLDS`):
+ * the person's last choice for its kind, kept for them across chats and devices, and for a diff the chat settings'
+ * "Show diffs" (open, collapsed, or summary only: one line with no card around it). A collapsed diff's header says
+ * which file and how many lines were added and removed.
  */
-import { HUB_VISUALS, QualifiedName, ResultTable, type Json } from '@fnloom/core';
-import { computed, ref } from 'vue';
+import { HUB_VISUALS, QualifiedName, ResultTable, type Json, type RunId } from '@fnloom/core';
+import { computed, inject, ref } from 'vue';
 import { UiIcon } from '../../ui/index.ts';
 import ResultBlock from '../../components/results/ResultBlock.vue';
 import { fnLabel } from '../logic/labels.ts';
-import { changeData } from '../logic/plain-diff.ts';
+import { changeData, plainDiff, plainStats } from '../logic/plain-diff.ts';
+import { attachmentKind, CARD_FOLDS, type CardFoldState, type FoldCard } from '../state/card-folds.ts';
 import PlainDiff from './PlainDiff.vue';
 import RendererHost from './RendererHost.vue';
 import type { RenderView } from './types.ts';
@@ -22,38 +28,87 @@ const props = withDefaults(defineProps<{
   view?: RenderView<'attachment'> | undefined;
   /** Where a result view keeps the visual the person picked (the message part's key). */
   viewKey?: string;
-}>(), { view: undefined, viewKey: '' });
+  /** The run that attached it: its call row and this card open and close together. */
+  run?: RunId | undefined;
+}>(), { view: undefined, viewKey: '', run: undefined });
+
+const folds = inject(CARD_FOLDS, undefined);
+/** Its own state when no thread gives one. */
+const ownFold = ref<CardFoldState>('open');
+const card = computed((): FoldCard => ({ key: props.run ?? `card:${props.viewKey}`, kind: attachmentKind(props.attachment, props.data) }));
+const fold = computed(() => folds?.foldOf(card.value) ?? ownFold.value);
+function toggle(): void {
+  const collapsed = fold.value === 'open';
+  if (folds === undefined) { ownFold.value = collapsed ? 'collapsed' : 'open'; } else { folds.toggle(card.value, collapsed); }
+}
 
 const open = ref(false);
 const peek = computed(() => JSON.stringify(props.data, null, 2));
 const table = computed(() => { const parsed = ResultTable.safeParse(props.data); return parsed.success ? parsed.data : undefined; });
-const change = computed(() => (props.view === undefined && table.value === undefined ? changeData(props.data) : undefined));
+const changed = computed(() => changeData(props.data));
+const change = computed(() => (props.view === undefined && table.value === undefined ? changed.value : undefined));
+/** A diff's counts, for its collapsed header and summary line (worked out only when folded). */
+const stats = computed(() => (fold.value === 'open' || changed.value === undefined ? undefined : plainStats(plainDiff(changed.value.before, changed.value.after))));
+const file = computed(() => changed.value?.path?.split(/[\\/]/).pop());
 const registry = QualifiedName.parse(HUB_VISUALS);
+const bodyId = computed(() => `attachment-body-${props.viewKey || props.title}`.replace(/[^\w-]/g, '-'));
 </script>
 
 <template>
-  <section class="attachment" data-testid="attachment" :data-attachment="attachment">
-    <header class="head">
+  <button
+    v-if="fold === 'summary'" type="button" class="summary touch-target" data-testid="attachment-summary" :data-attachment="attachment"
+    :aria-label="`${title}: show the change`" @click="toggle"
+  >
+    <UiIcon name="file" :size="14" />
+    <span class="title">{{ title }}</span>
+    <span v-if="stats" class="stats"><span class="plus">+{{ stats.added }}</span> <span class="minus">−{{ stats.removed }}</span></span>
+    <UiIcon class="chevron" name="chevron-right" :size="14" />
+  </button>
+  <section v-else class="attachment" :class="{ folded: fold === 'collapsed' }" data-testid="attachment" :data-attachment="attachment" :data-fold="fold">
+    <button type="button" class="head touch-target" :aria-expanded="fold === 'open' ? 'true' : 'false'" :aria-controls="bodyId" data-testid="attachment-toggle" @click="toggle">
       <UiIcon name="sparkles" :size="14" />
       <span class="title">{{ title }}</span>
-      <span class="kind">{{ fnLabel(attachment) }}</span>
-    </header>
-    <RendererHost v-if="view" :view="view" :label="title" @inspect="open = true" />
-    <ResultBlock v-else-if="table" :table="table" :title="title" :registry="registry" :view-key="viewKey" />
-    <PlainDiff v-else-if="change" :change="change" />
-    <template v-else>
-      <pre class="peek" :class="{ open }">{{ peek }}</pre>
-      <button v-if="peek.split('\n').length > 6" type="button" class="toggle" @click="open = !open">{{ open ? 'Show less' : 'Show all' }}</button>
-    </template>
+      <span v-if="stats" class="stats" data-testid="attachment-stats"><span v-if="file && file !== title && !title.endsWith(file)" class="file">{{ file }}</span><span class="plus">+{{ stats.added }}</span> <span class="minus">−{{ stats.removed }}</span></span>
+      <span v-else class="kind">{{ fnLabel(attachment) }}</span>
+      <UiIcon class="chevron" :name="fold === 'open' ? 'chevron-down' : 'chevron-right'" :size="14" />
+    </button>
+    <div v-if="fold === 'open'" :id="bodyId" class="body">
+      <RendererHost v-if="view" :view="view" :label="title" @inspect="open = true" />
+      <ResultBlock v-else-if="table" :table="table" :title="title" :registry="registry" :view-key="viewKey" />
+      <PlainDiff v-else-if="change" :change="change" />
+      <template v-else>
+        <pre class="peek" :class="{ open }">{{ peek }}</pre>
+        <button v-if="peek.split('\n').length > 6" type="button" class="toggle" @click="open = !open">{{ open ? 'Show less' : 'Show all' }}</button>
+      </template>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.attachment { display: grid; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-dim); }
+.attachment { display: grid; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-3) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.attachment.folded { padding-bottom: var(--space-1); }
+.head {
+  display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0 calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2);
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font: inherit; text-align: left; cursor: pointer;
+}
+.head:hover { background: var(--surface-2); }
+.head:focus-visible { outline: none; box-shadow: var(--ring); }
 .title { flex: 1; min-width: 0; color: var(--text); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kind { flex: none; color: var(--text-faint); font-size: var(--text-xs); }
+.stats { flex: none; display: inline-flex; gap: var(--space-1); font: var(--text-xs)/1 var(--mono); }
+.file { color: var(--text-dim); font-family: inherit; }
+.plus { color: var(--ok); }
+.minus { color: var(--danger); }
+.chevron { flex: none; color: var(--text-faint); }
+.body { display: grid; gap: var(--space-2); min-width: 0; }
 .peek { margin: 0; max-height: 7.5em; overflow: hidden; padding: var(--space-2); border-radius: var(--radius-sm); background: var(--code-bg); font-family: var(--mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .peek.open { max-height: 320px; overflow: auto; }
 .toggle { justify-self: start; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: var(--text-sm); }
+.summary {
+  display: flex; align-items: center; gap: var(--space-2); justify-self: start; max-width: 100%; min-width: 0; padding: 2px var(--space-2);
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer;
+}
+.summary:hover { background: var(--surface-2); color: var(--text); }
+.summary:focus-visible { outline: none; box-shadow: var(--ring); }
+.summary .title { flex: 0 1 auto; color: inherit; font-weight: normal; }
 </style>

@@ -9,7 +9,8 @@ import {
 } from '../test/fakes.ts';
 import { emptyRun, type RunView } from '../logic/runs.ts';
 import { CapabilitiesStore } from './capabilities.ts';
-import { COLLAPSE_KEEP, CollapseStore } from './collapse.ts';
+import { CollapseStore, fnKind } from './collapse.ts';
+import { GROUP_KIND, ViewPrefsStore } from './view-prefs.ts';
 import { ComposerStore, draftKey } from './composer.ts';
 import { Inspector } from './inspect.ts';
 import { MentionCards } from './mentions.ts';
@@ -1031,23 +1032,45 @@ describe('Inspector', () => {
 });
 
 describe('small stores', () => {
-  it('folds finished cards by default, remembers what the person chose, newest kept', () => {
+  it('folds finished cards by default, and remembers a toggled card for its kind, saved for the person on the hub', async () => {
+    const api = fakeChatApi();
     const store = memoryStore();
-    const collapse = new CollapseStore(store);
-    const a = { id: RunId.parse('run_a'), status: 'running' } as const;
-    const b = { id: RunId.parse('run_b'), status: 'done' } as const;
+    const prefs = new ViewPrefsStore(api, store);
+    const collapse = new CollapseStore(prefs);
+    const a = { id: RunId.parse('run_a'), fn: 'fs/bash', status: 'running' } as const;
+    const b = { id: RunId.parse('run_b'), fn: 'fs/bash', status: 'done' } as const;
     expect(collapse.isCollapsed(a)).toBe(false);
     expect(collapse.isCollapsed(b)).toBe(true);
     expect(collapse.isCollapsed({ ...b, status: 'failed' })).toBe(false);
     expect(collapse.isCollapsed({ ...b, status: 'awaiting-approval' })).toBe(false);
-    collapse.setAll([a.id, b.id], true);
-    collapse.set(b.id, false);
-    expect(new CollapseStore(store).isCollapsed(a)).toBe(true);
-    expect(new CollapseStore(store).isCollapsed(b)).toBe(false);
-    expect(collapse.choice(RunId.parse('run_none'))).toBeUndefined();
-    collapse.setAll(Array.from({ length: COLLAPSE_KEEP + 5 }, (_, i) => RunId.parse(`run_${i}`)), true);
-    expect(collapse.choice(a.id)).toBeUndefined();
-    expect(collapse.isCollapsed(a)).toBe(false);
+    // folding one Bash row folds every Bash row that wasn't touched, and the choice is the person's, on the hub
+    collapse.set(b.id, false, fnKind('fs/bash'));
+    await Promise.resolve();
+    expect(api.setMyChatView.calls.at(-1)).toEqual([{ cards: { 'fn:fs/bash': 'open' } }]);
+    expect(collapse.isCollapsed({ ...b, id: RunId.parse('run_c') })).toBe(false);
+    collapse.setAll([{ key: a.id, kind: fnKind('fs/bash') }, { key: 'group-1', kind: GROUP_KIND }], true);
+    // a call waiting on the person is never folded by its kind's choice
+    expect(collapse.isCollapsed({ ...b, id: RunId.parse('run_d'), status: 'awaiting-approval' })).toBe(false);
+    // another device: the same person's choices come from the hub
+    const elsewhere = new CollapseStore(new ViewPrefsStore(api, memoryStore()));
+    expect(elsewhere.isCollapsed({ ...b, id: RunId.parse('run_e') })).toBe(true);
+    expect(elsewhere.groupStarts(false)).toBe(false);
+    const prefsThere = new ViewPrefsStore(api, memoryStore());
+    await prefsThere.load();
+    expect(new CollapseStore(prefsThere).groupStarts(false)).toBe(true);
+    expect(new CollapseStore(prefsThere).isCollapsed({ ...a, id: RunId.parse('run_f'), status: 'failed' })).toBe(true);
+  });
+
+  it('shows a preference change at once and puts it back when the hub refuses it', async () => {
+    const api = fakeChatApi();
+    const prefs = new ViewPrefsStore(api, memoryStore());
+    const saving = prefs.setDiffs('summary');
+    expect(prefs.diffs).toBe('summary');
+    await saving;
+    expect(prefs.diffs).toBe('summary');
+    api.setMyChatView = failingCaller<'setMyChatView'>(new ApiError(500, 'down', undefined));
+    await prefs.setDiffs('collapsed');
+    expect(prefs.diffs).toBe('summary');
   });
 
   it('fetches a mention card once, and reads a failure as unavailable', async () => {

@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { h, nextTick, type FunctionalComponent } from 'vue';
 import { statusLine } from '../logic/runs.ts';
 import { messageSuggestions } from '../logic/session.ts';
-import { llmCall, message, run, summary, T0, tree } from '../test/fakes.ts';
+import { fakeChatApi, llmCall, message, run, summary, T0, tree } from '../test/fakes.ts';
+import { memoryStore } from '../../test/fakes.ts';
+import { CollapseStore } from '../state/collapse.ts';
+import { ViewPrefsStore } from '../state/view-prefs.ts';
 import ApprovalTray from './ApprovalTray.vue';
 import AssistantAnswer from './AssistantAnswer.vue';
 import BudgetMeter from './BudgetMeter.vue';
@@ -333,6 +336,68 @@ describe('AssistantAnswer', () => {
     expect(answer.text()).not.toContain('Because');
     await answer.get('.reasoning-toggle').trigger('click');
     expect(answer.text()).toContain('Because the file is there.');
+  });
+});
+
+describe('AssistantAnswer groups (Phase 3 items 1 and 13)', () => {
+  const props = <T extends object>(over: T) => ({
+    authorName: 'Chat agent', now: T0, failed: false, collapsed: () => true, viewOf: () => undefined, attachmentView: () => undefined, actions: [], ...over,
+  });
+
+  it('collapses a group holding a failed call, keeps the failure on its line, and remembers it for groups across a reload', async () => {
+    const api = fakeChatApi();
+    const prefs = new ViewPrefsStore(api, memoryStore());
+    const collapse = new CollapseStore(prefs);
+    const m = message({ role: 'assistant', author: 'act_agent', parts: [{ type: 'text', text: 'Done.' }], runs: ['run_a', 'run_b', 'run_c'] });
+    const runs = [run({ id: 'run_a', fn: 'fs/bash', status: 'done' }), run({ id: 'run_b', fn: 'fs/edit', status: 'failed' }), run({ id: 'run_c', fn: 'hub/resource_save', status: 'running' })];
+    const answer = mount(AssistantAnswer, { props: props({ messages: [m], streaming: false, runsOf: () => runs, groupStarts: (f: boolean) => collapse.groupStarts(f) }) });
+    await answer.get('[data-testid=run-group-toggle]').trigger('click');
+    expect(answer.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('true');
+    // a group with a failed call (and one still marked running) collapses when the person asks
+    await answer.get('[data-testid=run-group-toggle]').trigger('click');
+    expect(answer.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('false');
+    expect(answer.get('[data-testid=run-group]').text()).toContain('1 in progress');
+    const toggles = answer.emitted('groupToggle') ?? [];
+    expect(toggles.at(-1)).toEqual([true]);
+    await prefs.setCards(['group'], 'collapsed');
+    // reload on another device: the person's choice comes from the hub, and the group starts collapsed
+    const there = new ViewPrefsStore(api, memoryStore());
+    await there.load();
+    const reloaded = mount(AssistantAnswer, { props: props({ messages: [m], streaming: false, runsOf: () => runs, groupStarts: (f: boolean) => new CollapseStore(there).groupStarts(f) }) });
+    expect(reloaded.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('false');
+    expect(reloaded.get('[data-testid=run-group]').text()).toContain('fn calls');
+  });
+
+  it('draws a streaming answer without moving what is drawn: one group from the first call, open, reasoning kept inside', async () => {
+    const live = (parts: ChatMessage['parts'], ids: string[]) => message({ id: 'msg_live', role: 'assistant', author: 'act_agent', status: 'streaming', parts, runs: ids });
+    const r1 = run({ id: 'run_1', fn: 'fs/read', status: 'running' });
+    const r2 = run({ id: 'run_2', fn: 'fs/bash', status: 'running' });
+    const segs = (...kinds: Array<'r1' | 'c1' | 'r2' | 'c2' | 'r3'>) => kinds.map((k) => (k.startsWith('c') ? { kind: 'runs' as const, runs: [RunId.parse(k === 'c1' ? 'run_1' : 'run_2')] } : { kind: 'reasoning' as const, text: `Thinking ${k}` }));
+    const answer = mount(AssistantAnswer, { props: props({ messages: [live([], [])], streaming: true, runsOf: () => [r1, r2], liveOf: () => segs('r1') }) });
+    expect(answer.find('[data-testid=reasoning-slot]').exists()).toBe(false);
+    await answer.setProps({ messages: [live([], ['run_1'])], liveOf: () => segs('r1', 'c1') });
+    const group = answer.get('[data-testid=run-group]');
+    expect(group.attributes('data-runs')).toBe('1');
+    expect(answer.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('true');
+    expect(answer.find('[data-testid=reasoning-slot]').exists()).toBe(true);
+    await answer.setProps({ liveOf: () => segs('r1', 'c1', 'r2') });
+    expect(answer.findAll('[data-testid=run-group] [data-testid=reasoning]')).toHaveLength(1);
+    await answer.setProps({ messages: [live([], ['run_1', 'run_2'])], liveOf: () => segs('r1', 'c1', 'r2', 'c2', 'r3') });
+    expect(answer.findAll('[data-testid=run-group]')).toHaveLength(1);
+    expect(answer.get('[data-testid=run-group]').attributes('data-runs')).toBe('2');
+    // the first reasoning stays outside, where it was drawn first; the rest is inside the one group
+    expect(answer.findAll('.column > .body > [data-testid=reasoning]')).toHaveLength(1);
+    // the turn ends: the group stays open and keeps its reasoning
+    await answer.setProps({ streaming: false, messages: [{ ...live([], ['run_1', 'run_2']), status: 'done' }], runsOf: () => [{ ...r1, status: 'done' }, { ...r2, status: 'done' }] });
+    expect(answer.get('[data-testid=run-group-toggle]').attributes('aria-expanded')).toBe('true');
+    expect(answer.findAll('[data-testid=run-group] [data-testid=reasoning]')).toHaveLength(2);
+  });
+
+  it('leaves reasoning out when the person hides it', () => {
+    const m = message({ role: 'assistant', author: 'act_agent', parts: [{ type: 'reasoning', text: 'Because.' }, { type: 'text', text: 'Hi.' }] });
+    const answer = mount(AssistantAnswer, { props: props({ messages: [m], streaming: false, runsOf: () => [], hideReasoning: true }) });
+    expect(answer.find('[data-testid=reasoning]').exists()).toBe(false);
+    expect(answer.text()).toContain('Hi.');
   });
 });
 

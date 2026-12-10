@@ -192,7 +192,7 @@ describe('state, settings and attachments for a system\'s own runs', () => {
     await expect(s.attach(FS, { run: RUN, item: { attachment: QualifiedName.parse('fs/none'), data: {}, title: 'a' } })).rejects.toMatchObject({ status: 404 });
     expect(attached.map((a) => a.part)).toEqual([
       { type: 'link', link: { url: 'https://example.com', title: 'x' } },
-      { type: 'attachment', attachment: 'fs/diff', data: { path: 'a' }, title: 'a' },
+      { type: 'attachment', attachment: 'fs/diff', data: { path: 'a' }, title: 'a', run: RUN },
     ]);
   });
 
@@ -201,7 +201,7 @@ describe('state, settings and attachments for a system\'s own runs', () => {
     const own = IDS.run.parse('run_inst');
     await db.table('runs').insert(makeRun({ id: own, fn: 'fs/edit', turn: IDS.turn.parse('trn_one'), actor: ADA, instance: MAIN_INSTANCE }));
     await s.attach(FS, { run: own, item: { attachment: QualifiedName.parse('fs/diff'), data: { path: 'a' }, title: 'a' } });
-    expect(attached.map((a) => a.part)).toEqual([{ type: 'attachment', attachment: 'fs/diff', data: { path: 'a' }, title: 'a', instance: MAIN_INSTANCE }]);
+    expect(attached.map((a) => a.part)).toEqual([{ type: 'attachment', attachment: 'fs/diff', data: { path: 'a' }, title: 'a', run: own, instance: MAIN_INSTANCE }]);
   });
 });
 

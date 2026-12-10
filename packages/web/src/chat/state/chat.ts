@@ -18,6 +18,7 @@ import { ApprovalDesk } from './approvals.ts';
 import { CapabilitiesStore } from './capabilities.ts';
 import { TypeLibrary } from '../../gin/types.ts';
 import { CollapseStore } from './collapse.ts';
+import { ViewPrefsStore } from './view-prefs.ts';
 import { CompareStore, sendCompare } from './compare.ts';
 import { ComposerStore } from './composer.ts';
 import { Inspector } from './inspect.ts';
@@ -83,6 +84,8 @@ export class ChatStore {
   /** The named gin types forms need, fetched from the hub as they come up. */
   readonly types: TypeLibrary;
   readonly collapse: CollapseStore;
+  /** The person's chat view preferences (cards' kinds, diffs, reasoning), kept on the hub. */
+  readonly viewPrefs: ViewPrefsStore;
   readonly renderers: RendererHub;
   readonly mentions: MentionCards;
   /** The query visuals result views draw with, and the one picked per message. */
@@ -115,7 +118,8 @@ export class ChatStore {
     this.inspector = new Inspector(deps.api);
     this.compactionSettings = new CompactionSettingsStore(deps.api);
     this.types = new TypeLibrary((names) => deps.api.types.call({ names: [...names] }));
-    this.collapse = new CollapseStore(deps.store);
+    this.viewPrefs = new ViewPrefsStore(deps.api, deps.store);
+    this.collapse = new CollapseStore(this.viewPrefs);
     this.mentions = new MentionCards(deps.api);
     this.renderers = new RendererHub({
       thread: () => (this.current.value === undefined ? undefined : this.#threads.get(this.current.value)),
@@ -130,6 +134,7 @@ export class ChatStore {
   start(): void {
     this.sessions.start();
     this.capabilities.start();
+    void this.viewPrefs.load();
   }
 
   stop(): void {

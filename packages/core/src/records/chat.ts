@@ -236,8 +236,11 @@ export const MessagePart = z.discriminatedUnion('type', [
   z.object({ type: z.literal('extra'), extra: ExtraKind, blocks: z.array(HookBlock) }),
   /** What a system's hook added. Shown dimmed; the LLM sees it tagged. */
   z.object({ type: z.literal('hook'), hook: QualifiedName, blocks: z.array(HookBlock) }),
-  /** `instance`: the instance of the system whose run attached it, so the chat draws it with that instance's build. */
-  z.object({ type: z.literal('attachment'), attachment: QualifiedName, data: Json, title: z.string(), instance: InstanceName.optional() }),
+  /**
+   * `run`: the run that attached it (its call row and this card open and close together); `instance`: the instance of
+   * the system that ran it, so the chat draws it with that instance's build.
+   */
+  z.object({ type: z.literal('attachment'), attachment: QualifiedName, data: Json, title: z.string(), run: RunId.optional(), instance: InstanceName.optional() }),
   z.object({ type: z.literal('link'), link: Link }),
   /** The systems that went on or off since the model was last told. The chat hides it; the LLM reads it before the message. */
   z.object({ type: z.literal('systems-changed'), on: z.array(SystemChange), off: z.array(SystemChange) }),

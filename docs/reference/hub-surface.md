@@ -686,7 +686,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-354 endpoints and 3 event channels; 150 endpoints are for admins only, and 132 are also hub fns.
+356 endpoints and 3 event channels; 150 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1102,6 +1102,13 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `setMyCompaction` | POST | signed in | `{ value: CompactionSettings }` | `MyCompactionView` |  |  |
 | `hubCompaction` | POST | signed in | `{}` | `HubCompactionView` |  | The admin's compaction defaults, with the hub's under them. |
 | `setHubCompaction` | POST | signed in, admin | `{ value: CompactionSettings }` | `HubCompactionView` |  | Set the hub's compaction defaults (a person's and a chat's own still win). |
+
+### `chatView`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `myChatView` | POST | signed in | `{}` | `ChatViewPrefs` |  |  |
+| `setMyChatView` | POST | signed in | `ChatViewPrefs` | `ChatViewPrefs` |  | Replace your chat view preferences; answers them as saved. |
 
 ### `access`
 

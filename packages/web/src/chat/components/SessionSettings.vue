@@ -4,11 +4,12 @@
  * each the agent's or this chat's own, and a dry run of what a message would get), its system prompt (the agent's
  * instructions, or this chat's own, as an A/B compare's "Keep its settings" may set), (the agent's own choice, or one model for this chat), how urgent its turns are (its priority, as the hub resolved it), how you hear
  * about it (every message, replies to you, nothing), which systems it uses (each with its status, names, switches
- * and badges in fixed columns), whether the agent cites its tool results ("Use citations"), and who is in it. Changes
- * save as they are made.
+ * and badges in fixed columns), whether the agent cites its tool results ("Use citations"), how the chat looks to you
+ * (group fn calls, on this device; hide reasoning and how diffs show, saved for you everywhere), and who is in it.
+ * Changes save as they are made.
  */
 import {
-  PRIORITIES, type ChatCapabilities, type ChatModeConfig, type CompactionSettings, type CompactionsView, type ContextorConfig, type NotifyChoice, type Priority, type QualifiedName, type SelectionReport, type Session, type SystemName,
+  PRIORITIES, type ChatCapabilities, type DiffShow, type ChatModeConfig, type CompactionSettings, type CompactionsView, type ContextorConfig, type NotifyChoice, type Priority, type QualifiedName, type SelectionReport, type Session, type SystemName,
 } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import { UiBadge, UiBanner, UiButton, UiSegmented, UiSelect, UiSwitch, UiTextarea, type SegmentOption, type SelectOption } from '../../ui/index.ts';
@@ -45,7 +46,9 @@ const props = withDefaults(defineProps<{
   compacting?: boolean;
   /** The chat is answering: it can't be compacted now. */
   running?: boolean;
-}>(), { priority: undefined, agents: () => [], models: () => [], preview: () => ({ report: undefined, loading: false, problem: '' }), saving: false, compaction: undefined, compacting: false, running: false });
+  /** How the chat looks to the person: grouping on this device, the rest saved for them on the hub. */
+  view?: { readonly groupRuns: boolean; readonly hideReasoning: boolean; readonly diffs: DiffShow };
+}>(), { view: () => ({ groupRuns: true, hideReasoning: false, diffs: 'open' }), priority: undefined, agents: () => [], models: () => [], preview: () => ({ report: undefined, loading: false, problem: '' }), saving: false, compaction: undefined, compacting: false, running: false });
 const emit = defineEmits<{
   notify: [choice: NotifyChoice]; systems: [systems: SystemName[] | 'all']; priority: [priority: Priority]; agent: [fn: QualifiedName];
   /** The person wants to change the model: the chat opens the model picker. */
@@ -63,6 +66,10 @@ const emit = defineEmits<{
   compactNow: [];
   /** This chat's own compaction settings; `null` goes back to the person's, the admin's or the hub's. */
   compactionSettings: [settings: CompactionSettings | null];
+  /** A change to how the chat looks to the person. */
+  groupRuns: [on: boolean];
+  hideReasoning: [on: boolean];
+  diffs: [show: DiffShow];
 }>();
 
 const compacted = computed(() => (props.compaction === undefined ? undefined : inForce(props.compaction.compactions)));
@@ -80,6 +87,8 @@ const model = computed(() => modelLabel(props.session.model, props.models));
 const deprecated = computed(() => { const choice = props.session.model; return choice !== undefined && 'model' in choice ? deprecatedText(chosenModel(choice, props.models)) : undefined; });
 
 const PRIORITY: readonly SegmentOption<Priority>[] = PRIORITIES.map((p) => ({ value: p, label: humanize(p) }));
+
+const DIFFS: readonly SegmentOption<DiffShow>[] = [{ value: 'open', label: 'Open' }, { value: 'collapsed', label: 'Collapsed' }, { value: 'summary', label: 'Summary only' }];
 
 const NOTIFY: readonly SegmentOption<NotifyChoice>[] = [{ value: 'all', label: 'Every message' }, { value: 'replies', label: 'Replies to me' }, { value: 'none', label: 'Nothing' }];
 
@@ -145,6 +154,22 @@ function toggle(name: SystemName, on: boolean): void {
         @update:model-value="emit('citations', $event)"
       />
     </section>
+    <section class="section" data-testid="session-view">
+      <h3 class="heading">View</h3>
+      <UiSwitch
+        :model-value="view.groupRuns" label="Group fn calls" data-testid="view-group-runs"
+        description="Fn calls in a row fold into one line you can open. On this device."
+        @update:model-value="emit('groupRuns', $event)"
+      />
+      <UiSwitch
+        :model-value="view.hideReasoning" label="Hide reasoning" data-testid="view-hide-reasoning"
+        description="Leave out the model’s reasoning in every chat."
+        @update:model-value="emit('hideReasoning', $event)"
+      />
+      <span class="label">Show diffs</span>
+      <UiSegmented class="fill" :model-value="view.diffs" :options="DIFFS" label="Show diffs" data-testid="view-diffs" @update:model-value="emit('diffs', $event)" />
+      <p class="dim">How a file’s changes start in every chat. Opening or closing a card remembers it for that kind of card, on all your devices.</p>
+    </section>
     <section class="section" data-testid="session-compaction">
       <h3 class="heading">Compaction</h3>
       <div class="model">
@@ -199,6 +224,7 @@ function toggle(name: SystemName, on: boolean): void {
 .system { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-3); min-height: 40px; }
 .system-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fill { width: 100%; }
+.label { font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .try { display: grid; gap: var(--space-3); }
 .try > summary { color: var(--accent); font-size: var(--text-sm); font-weight: var(--weight-medium); cursor: pointer; }
 .try[open] > summary { margin-bottom: var(--space-3); }

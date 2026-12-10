@@ -6,6 +6,7 @@ import NotificationRow from '../../components/inbox/NotificationRow.vue';
 import { notification } from '../../test/fakes.ts';
 import { handlerCall, run, session, summary, T0 } from '../test/fakes.ts';
 import AttachmentCard from './AttachmentCard.vue';
+import { CARD_FOLDS, type CardFoldState, type CardFolds, type FoldCard } from '../state/card-folds.ts';
 import BackgroundStrip from './BackgroundStrip.vue';
 import BudgetCard from './BudgetCard.vue';
 import ComposerMeta from './ComposerMeta.vue';
@@ -92,6 +93,43 @@ describe('AttachmentCard', () => {
     expect(diff.findAll('.added').map((l) => l.text())).toEqual(['+nine']);
     expect(diff.find('.removed').exists()).toBe(false);
     expect(diff.get('.gap').text()).toBe('6 unchanged lines');
+  });
+});
+
+describe('AttachmentCard folding (Phase 3 item 4)', () => {
+  const data = { path: 'docs/plan.md', before: 'a\nb\n', after: 'a\nb\nc\nd\ne\nf\ng\n' };
+  const withFolds = (state: CardFoldState) => {
+    const toggled: Array<[FoldCard, boolean]> = [];
+    const folds: CardFolds = { foldOf: () => state, toggle: (card, collapsed) => { toggled.push([card, collapsed]); } };
+    const key: symbol = CARD_FOLDS;
+    return { toggled, global: { provide: { [key]: folds } } };
+  };
+
+  it('collapses from its header to a line with the file and +5 −0, sharing its key with the call that made it', async () => {
+    const { toggled, global } = withFolds('collapsed');
+    const card = mount(AttachmentCard, { props: { title: 'Edited plan', attachment: 'fs/diff', data, run: 'run_e' }, global });
+    expect(card.find('[data-testid=plain-diff]').exists()).toBe(false);
+    expect(card.get('[data-testid=attachment-stats]').text()).toBe('plan.md+5 −0');
+    expect(card.get('[data-testid=attachment-toggle]').attributes('aria-expanded')).toBe('false');
+    await card.get('[data-testid=attachment-toggle]').trigger('click');
+    expect(toggled).toEqual([[{ key: 'run_e', kind: 'diff' }, false]]);
+  });
+
+  it('shows "summary only" diffs as one line, and any other card by its kind', async () => {
+    const summary = mount(AttachmentCard, { props: { title: 'Edited plan.md', attachment: 'fs/diff', data }, global: withFolds('summary').global });
+    expect(summary.get('[data-testid=attachment-summary]').text()).toContain('+5 −0');
+    expect(summary.find('[data-testid=attachment]').exists()).toBe(false);
+    const { toggled, global } = withFolds('open');
+    const table = mount(AttachmentCard, { props: { title: 'Rows', attachment: 'db/rows', data: { a: 1 }, viewKey: 'm1-a0' }, global });
+    await table.get('[data-testid=attachment-toggle]').trigger('click');
+    expect(toggled).toEqual([[{ key: 'card:m1-a0', kind: 'attachment:db/rows' }, true]]);
+  });
+
+  it('keeps its own state with no thread around it', async () => {
+    const card = mount(AttachmentCard, { props: { title: 'Edited', attachment: 'fs/diff', data } });
+    expect(card.find('[data-testid=plain-diff]').exists()).toBe(true);
+    await card.get('[data-testid=attachment-toggle]').trigger('click');
+    expect(card.find('[data-testid=plain-diff]').exists()).toBe(false);
   });
 });
 
@@ -220,6 +258,21 @@ describe('SessionSettings', () => {
     expect(settings.emitted('agent')).toEqual([['fs/explore']]);
     expect(settings.emitted('pickModel')).toHaveLength(1);
     expect(settings.get('[data-testid=people]').text()).toContain('Ada');
+  });
+
+  it('sets how the chat looks: group fn calls, hide reasoning and how diffs show (Phase 3 items 2 and 4)', async () => {
+    const settings = mount(SessionSettings, {
+      props: { session: session(), systems: [], notify: 'all', agent: 'Chat agent', nameOf: () => 'Ada', view: { groupRuns: true, hideReasoning: false, diffs: 'open' } },
+    });
+    const view = settings.get('[data-testid=session-view]');
+    expect(view.text()).toContain('Group fn calls');
+    expect(view.text()).toContain('Show diffs');
+    await view.get('[data-testid=view-hide-reasoning] [role=switch]').trigger('click');
+    await view.get('[data-testid=view-group-runs] [role=switch]').trigger('click');
+    await view.findAll('[data-testid=view-diffs] button').find((b) => b.text() === 'Summary only')?.trigger('click');
+    expect(settings.emitted('hideReasoning')).toEqual([[true]]);
+    expect(settings.emitted('groupRuns')).toEqual([[false]]);
+    expect(settings.emitted('diffs')).toEqual([['summary']]);
   });
 });
 

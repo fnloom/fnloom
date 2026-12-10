@@ -89,34 +89,52 @@ export type GroupedPiece = Exclude<AnswerPiece, StepPiece> | StepPiece | { reado
 
 const isStep = (piece: AnswerPiece): piece is StepPiece => piece.kind === 'reasoning' || piece.kind === 'runs';
 
+/** How an answer still arriving keeps its shape (`groupPieces`). */
+export interface GroupingLive {
+  /** The answer is still arriving: its last stretch of work is a group from its first call, reasoning after it inside. */
+  readonly live?: boolean;
+  /**
+   * The groups (by key) already drawn as such, kept as groups with their trailing reasoning inside once the answer
+   * settles, so the end of a turn doesn't rearrange it.
+   */
+  readonly kept?: ReadonlySet<string>;
+}
+
 /**
  * Fold each stretch of work (fn calls and the reasoning between them, with no words in between) into one group when
  * grouping is on and it holds at least `GROUP_MIN_RUNS` calls that show. Calls that stand `alone` (whose results are
- * rows the person asked to see) are never folded. The reasoning before the first call and after
- * the last stays outside, where it happened (so reasoning still streaming shows). `shown` counts a piece's calls
- * that show at all.
+ * rows the person asked to see) are never folded. The reasoning before the first call stays outside, where it
+ * happened, and so does the reasoning after the last call of a finished stretch. `shown` counts a piece's calls that
+ * show at all.
+ *
+ * While the answer is still arriving (`live`), its last stretch is a group from its first call, and reasoning after the
+ * last call goes inside it: the next call joins the same group, so nothing already drawn moves (no single row that
+ * turns into a group, no reasoning pulled in from outside). A group drawn so stays one (`kept`) once the turn ends.
  */
 export function groupPieces(
   pieces: readonly AnswerPiece[], grouped: boolean, shown: (piece: Extract<AnswerPiece, { kind: 'runs' }>) => number,
   alone: (piece: Extract<AnswerPiece, { kind: 'runs' }>) => boolean = () => false,
+  how: GroupingLive = {},
 ): GroupedPiece[] {
   if (!grouped) { return [...pieces]; }
   const out: GroupedPiece[] = [];
   let stretch: StepPiece[] = [];
-  const flush = (): void => {
+  const flush = (atEnd: boolean): void => {
     const first = stretch.findIndex((piece) => piece.kind === 'runs');
     const last = stretch.findLastIndex((piece) => piece.kind === 'runs');
-    const core = first === -1 ? [] : stretch.slice(first, last + 1);
+    const key = first === -1 ? '' : stretch[first]?.key ?? '';
+    const open = first !== -1 && ((how.live === true && atEnd) || how.kept?.has(key) === true);
+    const core = first === -1 ? [] : stretch.slice(first, open ? stretch.length : last + 1);
     const calls = core.reduce((sum, piece) => sum + (piece.kind === 'runs' ? shown(piece) : 0), 0);
-    if (calls < GROUP_MIN_RUNS) { out.push(...stretch); } else {
-      out.push(...stretch.slice(0, first), { kind: 'group', key: core[0]?.key ?? '', steps: core }, ...stretch.slice(last + 1));
+    if (calls < (open ? 1 : GROUP_MIN_RUNS)) { out.push(...stretch); } else {
+      out.push(...stretch.slice(0, first), { kind: 'group', key, steps: core }, ...stretch.slice(first + core.length));
     }
     stretch = [];
   };
   for (const piece of pieces) {
-    if (isStep(piece) && !(piece.kind === 'runs' && alone(piece))) { stretch.push(piece); } else { flush(); out.push(piece); }
+    if (isStep(piece) && !(piece.kind === 'runs' && alone(piece))) { stretch.push(piece); } else { flush(false); out.push(piece); }
   }
-  flush();
+  flush(true);
   return out;
 }
 

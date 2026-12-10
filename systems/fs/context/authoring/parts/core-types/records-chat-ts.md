@@ -179,6 +179,7 @@ type MessagePart = {
   attachment: `${string}/${string}`;
   data: z.core.util.JSONType;
   title: string;
+  run?: string | undefined;
   instance?: InstanceName | undefined;
 } | {
   type: "link";

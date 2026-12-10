@@ -66,7 +66,12 @@ const props = withDefaults(defineProps<{
   runOf?: (run: RunId) => RunView | undefined;
   /** A run the person asked to see (a cite's "Show in result"): a group holding it opens. */
   reveal?: { readonly run: RunId; readonly at: number } | undefined;
+  /** Whether a group starts collapsed: the person's last choice for groups, else `fallback`. */
+  groupStarts?: (fallback: boolean) => boolean;
+  /** Leave the model's reasoning out (the chat settings' "Hide reasoning"). */
+  hideReasoning?: boolean;
 }>(), {
+  groupStarts: (fallback: boolean): boolean => fallback, hideReasoning: false,
   citesOf: (message: ChatMessage): readonly ChatCite[] => message.citations ?? [], runOf: (): undefined => undefined, reveal: undefined,
   grouped: true, canReview: false, displayOf: () => (): Display => 'card', liveOf: (): undefined => undefined, statusLine: undefined, waiting: false, flash: false, navigate: undefined });
 
@@ -80,10 +85,20 @@ const emit = defineEmits<{
   link: [link: Link];
   /** A cite's "Show in result": bring its run's card into view. */
   showRun: [run: RunId];
+  /** The person opened or collapsed a group of calls (remembered for groups). */
+  groupToggle: [collapsed: boolean];
 }>();
 
-/** Each message's pieces, reasoning next to reasoning (nothing shown between) merged into one block. */
-const pieced = computed(() => new Map(props.messages.map((m) => [m.id, mergeReasoning(answerPieces(m, props.liveOf(m)), (piece) => shownIn(piece.runs).length)])));
+/**
+ * The calls of a piece that take a place in the answer's shape: by their fn's display, not their status, so a call
+ * that shows while it runs and hides once done doesn't split reasoning and then merge it again (a reflow).
+ */
+const placedIn = (ids: readonly RunId[]): number => runsIn(ids).filter((run) => props.displayOf(run) !== 'hidden' || run.status === 'failed').length;
+/** Each message's pieces, reasoning next to reasoning (nothing shown between) merged into one block; none when hidden. */
+const pieced = computed(() => new Map(props.messages.map((m) => {
+  const merged = mergeReasoning(answerPieces(m, props.liveOf(m)), (piece) => placedIn(piece.runs));
+  return [m.id, props.hideReasoning ? merged.filter((piece) => piece.kind !== 'reasoning') : merged];
+})));
 const piecesOf = (message: ChatMessage): AnswerPiece[] => pieced.value.get(message.id) ?? [];
 /** Reasoning still arriving: the last piece of a streaming message. */
 const thinking = (message: ChatMessage, piece: AnswerPiece): boolean => message.status === 'streaming' && piecesOf(message).at(-1)?.key === piece.key;
@@ -96,8 +111,18 @@ const runsIn = (ids: readonly RunId[]): RunView[] => ids.flatMap((id) => { const
 const showOf = (run: RunView): Display => runShows(run, props.displayOf(run));
 /** The runs of a piece that show at all. */
 const shownIn = (ids: readonly RunId[]): RunView[] => runsIn(ids).filter((run) => showOf(run) !== 'hidden');
-/** Each message's pieces with its stretches of fn calls folded into groups (when grouping is on). */
-const groupedPieces = computed(() => new Map(props.messages.map((m) => [m.id, groupPieces(piecesOf(m), props.grouped, (piece) => shownIn(piece.runs).length, (piece) => shownIn(piece.runs).some((run) => showsRows(runResult(run))))])));
+/** The groups drawn while their message streamed, by key: they stay groups once it settles (no reflow at the end). */
+const keptGroups = new Set<string>();
+/**
+ * Each message's pieces with its stretches of fn calls folded into groups (when grouping is on). While a message
+ * streams, its last stretch is a group from its first call with the reasoning after it inside (`groupPieces`, live).
+ */
+const groupedPieces = computed(() => new Map(props.messages.map((m) => {
+  const live = m.status === 'streaming';
+  const pieces = groupPieces(piecesOf(m), props.grouped, (piece) => placedIn(piece.runs), (piece) => shownIn(piece.runs).some((run) => showsRows(runResult(run))), { live, kept: keptGroups });
+  if (live) { for (const piece of pieces) { if (piece.kind === 'group') { keptGroups.add(piece.key); } } }
+  return [m.id, pieces];
+})));
 const groupedOf = (message: ChatMessage): GroupedPiece[] => groupedPieces.value.get(message.id) ?? [];
 /** A piece's key within the answer (its message and place), which open states and the caret go by. */
 const keyOf = (message: ChatMessage, piece: { readonly key: string }): string => `${message.id}-${piece.key}`;
@@ -123,14 +148,37 @@ const anyExpanded = computed(() => allRuns.value.some((run) => !props.collapsed(
 /** The reasoning pieces opened, by message and piece. */
 const openReasoning = ref<ReadonlySet<string>>(new Set());
 
-/** The run groups opened, by message and piece. */
-const openGroups = ref<ReadonlySet<string>>(new Set());
+/**
+ * Each group's open state, by message and piece: set when it is first drawn (open while its message streams, else
+ * closed, unless the person's last choice for groups says otherwise) and changed only by the person, never by its
+ * calls' progress, so it doesn't open and close under the reader.
+ */
+const groupOpen = ref<ReadonlyMap<string, boolean>>(new Map());
+/** First-drawn states not yet in `groupOpen` (kept out of the reactive map, as they are set while drawing). */
+const groupFirst = new Map<string, boolean>();
 
-function setGroup(id: string, open: boolean): void {
-  const next = new Set(openGroups.value);
-  if (open) { next.add(id); } else { next.delete(id); }
-  openGroups.value = next;
+function isGroupOpen(message: ChatMessage, piece: { readonly key: string }): boolean {
+  const id = keyOf(message, piece);
+  const set = groupOpen.value.get(id) ?? groupFirst.get(id);
+  if (set !== undefined) { return set; }
+  const open = !props.groupStarts(message.status !== 'streaming');
+  groupFirst.set(id, open);
+  return open;
 }
+
+function setGroup(id: string, open: boolean, byPerson = false): void {
+  groupOpen.value = new Map([...groupOpen.value, [id, open]]);
+  if (byPerson) { emit('groupToggle', !open); }
+}
+
+/** Keep a place for the reasoning row at the foot of an answer still arriving, so reasoning that starts moves nothing. */
+const reasoningSlot = computed(() => {
+  if (!props.streaming || props.hideReasoning) { return false; }
+  const last = props.messages.at(-1);
+  if (last === undefined || last.status !== 'streaming') { return false; }
+  const tail = groupedOf(last).at(-1);
+  return tail !== undefined && tail.kind !== 'reasoning' && !(tail.kind === 'group' && tail.steps.at(-1)?.kind === 'reasoning');
+});
 
 /** Each message's cite chips by marker index, drawn in its words. */
 const cites = computed(() => new Map(props.messages.map((m) => [m.id, citesByIndex(props.citesOf(m))])));
@@ -187,18 +235,19 @@ function setReasoning(id: string, open: boolean): void {
               <UiMarkdown :source="piece.text" :navigate="navigate" :cite="citeOf(message)" />
             </div>
             <RunGroup
-              v-else-if="piece.kind === 'group'" :open="openGroups.has(keyOf(message, piece))" :steps="stepsOf(piece)" :now="now" :collapsed="collapsed"
-              :view-of="viewOf" :show-of="showOf" @update:open="setGroup(keyOf(message, piece), $event)"
+              v-else-if="piece.kind === 'group'" :open="isGroupOpen(message, piece)" :steps="stepsOf(piece)" :now="now" :collapsed="collapsed"
+              :view-of="viewOf" :show-of="showOf" :thinking-key="message.status === 'streaming' ? piecesOf(message).at(-1)?.key : undefined" @update:open="setGroup(keyOf(message, piece), $event, true)"
               @open="emit('runOpen', $event)" @toggle="(id, c) => emit('runToggle', id, c)" @background="emit('background', $event)"
             />
             <RunList
               v-else-if="piece.kind === 'runs' && shownIn(piece.runs).length > 0" :runs="shownIn(piece.runs)" :now="now" :collapsed="collapsed" :view-of="viewOf" :show-of="showOf"
               @open="emit('runOpen', $event)" @toggle="(id, c) => emit('runToggle', id, c)" @background="emit('background', $event)"
             />
-            <AttachmentCard v-else-if="piece.kind === 'attachment'" :view-key="`${message.id}-${piece.key}`" :title="piece.part.title" :attachment="piece.part.attachment" :data="piece.part.data" :view="attachmentView(piece.part)" />
+            <AttachmentCard v-else-if="piece.kind === 'attachment'" :run="piece.part.run" :view-key="`${message.id}-${piece.key}`" :title="piece.part.title" :attachment="piece.part.attachment" :data="piece.part.data" :view="attachmentView(piece.part)" />
             <LinkCard v-else-if="piece.kind === 'link'" :link="piece.link" @open="emit('link', $event)" />
           </template>
         </template>
+        <ReasoningBlock v-if="reasoningSlot" class="reasoning-slot" :text="''" :thinking="false" :open="false" aria-hidden="true" inert data-testid="reasoning-slot" />
         <HeldBanner v-for="system in held" :key="system.system" :held="system" :can-review="canReview" />
         <StatusLine v-if="statusLine && lineHasNews(statusLine)" :line="statusLine" @tree="emit('tree')" />
         <TypingDots v-else-if="pending" :label="`${authorName} is working`" data-testid="answer-typing" />
@@ -224,6 +273,8 @@ function setReasoning(id: string, open: boolean): void {
 .body { display: grid; gap: var(--space-3); min-width: 0; line-height: var(--leading); overflow-wrap: anywhere; }
 .failed .body { color: var(--text-dim); }
 .text { min-width: 0; }
+/* a folded reasoning row's place, kept free (and unseen) while the answer arrives */
+.reasoning-slot { visibility: hidden; }
 .text :deep(table), .text :deep(pre) { max-width: 100%; overflow-x: auto; }
 /* one caret, after the last block of the words (never also after the block's own last child) */
 .caret :deep(.ui-markdown > :last-child)::after {

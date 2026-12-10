@@ -66,6 +66,9 @@ import { chosenModel, deprecatedText } from '../logic/models.ts';
 import { messageText, threadItems, type MentionPart } from '../logic/thread.ts';
 import { sendDraft } from '../state/send.ts';
 import { keptCount, type BudgetAsk } from '../state/thread.ts';
+import { CARD_FOLDS, isDiff } from '../state/card-folds.ts';
+import { fnKind } from '../state/collapse.ts';
+import { DIFF_KIND, GROUP_KIND } from '../state/view-prefs.ts';
 import { turnVerbs, type ControlVerb, type TurnVerb } from '../logic/controls.ts';
 import type { ChatPanel } from '../url.ts';
 import { IMAGE_CHAT, type ImageChat } from '../../ui/image/actions.ts';
@@ -175,6 +178,41 @@ function viewOf(run: RunView): RenderView<'fn'> | undefined {
 function displayOf(run: RunView): Display {
   return caps.value.value?.display[run.fn] ?? 'card';
 }
+
+/** The runs that attached a diff: their call rows open and close with diffs (one remembered choice, `DIFF_KIND`). */
+const diffRuns = computed(() => new Set(thread.messages.value.flatMap((m) => m.parts.flatMap((part) =>
+  (part.type === 'attachment' && part.run !== undefined && isDiff(part.attachment, part.data) ? [part.run] : [])))));
+
+/** A call row's kind: `diff` for a call that made a diff, else its fn's. */
+function rowKind(id: RunId, fn: string | undefined): string {
+  return diffRuns.value.has(id) ? DIFF_KIND : fnKind(fn ?? thread.runs.value.get(id)?.fn ?? '');
+}
+
+function toggleRun(id: RunId, collapsed: boolean): void {
+  chat.collapse.set(id, collapsed, rowKind(id, undefined));
+}
+
+function collapseAll(messages: readonly ChatMessage[], collapsed: boolean): void {
+  chat.collapse.setAll(messages.flatMap((m) => m.runs).map((id) => ({ key: id, kind: rowKind(id, undefined) })), collapsed);
+}
+
+// result cards open and close from the person's choices: a diff by "Show diffs" (summary only stays a line until
+// opened, and opening one doesn't change the setting), any other card by its kind's last choice
+provide(CARD_FOLDS, {
+  foldOf: (card) => {
+    const diffs = chat.viewPrefs.diffs;
+    const own = chat.collapse.choice(card.key);
+    if (card.kind === DIFF_KIND) {
+      if (own !== undefined) { return own ? (diffs === 'summary' ? 'summary' : 'collapsed') : 'open'; }
+      return diffs;
+    }
+    return chat.collapse.isFolded(card.key, card.kind, false) ? 'collapsed' : 'open';
+  },
+  toggle: (card, collapsed) => {
+    if (card.kind === DIFF_KIND && chat.viewPrefs.diffs === 'summary') { chat.collapse.set(card.key, collapsed); return; }
+    chat.collapse.set(card.key, collapsed, card.kind);
+  },
+});
 
 /** Attachments already logged as drawn without their renderer, so each is logged once. */
 const unrendered = new Set<string>();
@@ -758,10 +796,10 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           <UserMessage
             :message="item.message" :mine="item.mine" :author-name="nameOf(item.message.author)" :now="now" :command-name="commandName"
             :suggestions="messageSuggestions(item.message, record)" :actions="userActions(item.mine)" :quote="quoteOf(item.message)" :flash="flash === item.message.id"
-            :runs="thread.runsOf(item.message)" :view-of="viewOf" :collapsed="(run: RunView) => chat.collapse.isCollapsed(run)" :carried="item.carried" :attachment-view="attachmentView"
+            :runs="thread.runsOf(item.message)" :view-of="viewOf" :collapsed="(run: RunView) => chat.collapse.isCollapsed(run, rowKind(run.id, run.fn))" :carried="item.carried" :attachment-view="attachmentView"
             :hidden="item.hidden"
             @action="act($event, [item.message])" @quote="quote(item.message)" @mention-hover="showCard" @mention-leave="hideCard" @mention-open="showCard"
-            @suggestion="useSuggestion" @run="emit('run', $event)" @run-toggle="(id, collapsed) => chat.collapse.set(id, collapsed)" @background="thread.toBackground($event)" @link="openLink"
+            @suggestion="useSuggestion" @run="emit('run', $event)" @run-toggle="(id, collapsed) => toggleRun(id, collapsed)" @background="thread.toBackground($event)" @link="openLink"
           />
           <button
             v-if="item.message.compared" type="button" class="compared" :data-testid="`compared-${item.message.turn}`"
@@ -776,13 +814,15 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           </p>
           <AssistantAnswer
             :messages="item.messages" :author-name="nameOf(item.author)" :now="now" :streaming="item.streaming" :failed="item.failed"
-            :runs-of="(m: ChatMessage) => thread.runsOf(m)" :live-of="(m: ChatMessage) => thread.liveOf(m)" :collapsed="(run: RunView) => chat.collapse.isCollapsed(run)"
+            :runs-of="(m: ChatMessage) => thread.runsOf(m)" :live-of="(m: ChatMessage) => thread.liveOf(m)" :collapsed="(run: RunView) => chat.collapse.isCollapsed(run, rowKind(run.id, run.fn))"
             :view-of="viewOf" :display-of="displayOf" :attachment-view="attachmentView" :actions="answerActions(item.turn)" :flash="item.messages.some((m) => m.id === flash)"
             :status-line="item.turn === liveTurn ? liveLine : undefined" :navigate="navigate" :grouped="layout.groupRuns"
             :cites-of="(m: ChatMessage) => thread.citesOf(m)" :run-of="(id: RunId) => thread.runs.value.get(id)" :reveal="revealing"
-            :can-review="auth.user.value?.role === 'admin'" @action="act($event, item.messages)" @run-open="emit('run', $event)" @run-toggle="(id, collapsed) => chat.collapse.set(id, collapsed)"
-            @collapse-all="(collapsed) => chat.collapse.setAll(item.messages.flatMap((m) => m.runs), collapsed)" @background="thread.toBackground($event)"
-            @tree="emit('tree', item.turn)" @link="openLink" @show-run="showRun"
+            :can-review="auth.user.value?.role === 'admin'" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="chat.viewPrefs.hideReasoning" @action="act($event, item.messages)"
+            @run-open="emit('run', $event)" @run-toggle="(id, collapsed) => toggleRun(id, collapsed)"
+            @collapse-all="(collapsed) => collapseAll(item.messages, collapsed)" @background="thread.toBackground($event)" @tree="emit('tree', item.turn)"
+            @link="openLink" @show-run="showRun"
+            @group-toggle="(collapsed: boolean) => void chat.viewPrefs.setCards([GROUP_KIND], collapsed ? 'collapsed' : 'open')"
           />
         </template>
         <NoteRow v-else :message="item.message" :undone="item.undone" :flash="flash === item.message.id" />
