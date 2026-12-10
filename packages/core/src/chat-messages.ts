@@ -20,10 +20,12 @@ export const RECEIVED_MESSAGE_TAG = 'received_message';
 export const RECEIVED_CARD_KIND = 'received';
 
 /**
- * What a chat is: a person's `chat` (theirs, or shared with them), or a `subagent`'s chat (a hidden chat a `hub/subagent`
- * call started, under its parent chat).
+ * What a listed instance is: a person's `chat` (theirs, or shared with them), a `subagent`'s chat (a hidden chat a
+ * `hub/subagent` call started, under its parent chat), or a model loop that isn't a chat: an `llm_fn` (a saved llm fn
+ * another run called, in a chat or not) or an `agent_run` (an agent started on its own: tried from its page, by a
+ * system, through a hub MCP, in the background). Only chats and subagents take messages.
  */
-export const LISTED_CHAT_KINDS = ['chat', 'subagent'] as const;
+export const LISTED_CHAT_KINDS = ['chat', 'subagent', 'llm_fn', 'agent_run'] as const;
 export const ListedChatKind = z.enum(LISTED_CHAT_KINDS);
 export type ListedChatKind = z.infer<typeof ListedChatKind>;
 
@@ -35,9 +37,10 @@ export type SenderKind = z.infer<typeof SenderKind>;
 /**
  * A chat's status: `running` (its agent is working), `waiting` (its agent waits on a person: an approval or a
  * question), `paused` (a person paused it), `stopped` (its last work ended early: at a limit, on an error, or stopped by
- * a person), `idle` (nothing going on: it answered and waits for the next message).
+ * a person), `idle` (a chat with nothing going on: it answered and waits for the next message), `done` (a model loop
+ * that isn't a chat finished).
  */
-export const LISTED_CHAT_STATUSES = ['running', 'waiting', 'paused', 'stopped', 'idle'] as const;
+export const LISTED_CHAT_STATUSES = ['running', 'waiting', 'paused', 'stopped', 'idle', 'done'] as const;
 export const ListedChatStatus = z.enum(LISTED_CHAT_STATUSES);
 export type ListedChatStatus = z.infer<typeof ListedChatStatus>;
 
@@ -51,7 +54,7 @@ export const CHAT_SEND_TEXT_MAX = 20_000;
 /** Listing the chats the person can see. */
 export const ChatsListArgs = z.object({
   status: z.array(ListedChatStatus).min(1).optional().describe('Only chats with one of these statuses (`["running", "waiting"]`). Leave it out for all.'),
-  kind: ListedChatKind.optional().describe('Only the person\'s chats (`chat`) or only subagents\' chats (`subagent`). Leave it out for both.'),
+  kind: ListedChatKind.optional().describe('Only one kind: the person\'s chats (`chat`), subagents\' chats (`subagent`), saved llm fns another run called (`llm_fn`) or agents started on their own (`agent_run`). Leave it out for all.'),
   text: z.string().trim().min(1).max(200).optional().describe('Only chats whose name has these words (any case).'),
   includeSelf: z.boolean().optional().describe('List the chat you are in too (left out otherwise).'),
   offset: z.number().int().min(0).optional().describe('Skip this many chats: the `next` of the previous page.'),
@@ -77,17 +80,20 @@ export type ChatStopped = z.infer<typeof ChatStopped>;
 
 /** One chat as `hub/chats_list` gives it. */
 export const ListedChat = z.object({
-  key: SessionId.describe('The chat\'s key: give it to hub/chat_send as `to`.'),
-  name: z.string().describe('The chat\'s name (its title; a subagent\'s is the start of what it was asked to do).'),
+  key: z.string().describe('Its key: a chat\'s or subagent\'s session id (give it to hub/chat_send as `to`), or a model loop\'s run id.'),
+  name: z.string().describe('Its name (a chat\'s title; a subagent\'s is the start of what it was asked to do; a model loop\'s is its fn).'),
   kind: ListedChatKind,
   status: ListedChatStatus,
   waiting: ChatWaiting.optional(),
   stopped: ChatStopped.optional(),
   lastActivity: Timestamp.describe('When something last happened in it (ms since 1970).'),
   ago: z.string().describe('How long ago that was, in words ("3 min ago").'),
-  parent: z.object({ key: SessionId, name: z.string() }).optional().describe('A subagent\'s chat: the chat that started it.'),
+  parent: z.object({ key: SessionId, name: z.string() }).optional().describe('The chat it works under: a subagent\'s, or the chat whose run called an llm fn.'),
+  fn: QualifiedName.optional().describe('A model loop that isn\'t a chat: the fn it runs.'),
+  background: z.literal(true).optional().describe('It runs in the background.'),
   owner: z.string().optional().describe('A chat someone else shared with the person: whose it is.'),
-  canSend: z.boolean().describe('Whether hub/chat_send may send into it (false for a chat shared with the person to read only).'),
+  canSend: z.boolean().describe('Whether hub/chat_send may send into it.'),
+  cantSend: z.string().optional().describe('Why a message can\'t be sent to it, when it can\'t.'),
   self: z.literal(true).optional().describe('This is the chat you are in.'),
 });
 export type ListedChat = z.infer<typeof ListedChat>;
@@ -103,7 +109,7 @@ export type ChatsListPage = z.infer<typeof ChatsListPage>;
 
 /** Sending a message to a chat. */
 export const ChatSendArgs = z.object({
-  to: SessionId.describe('The key of the chat to send to, from hub/chats_list (or a subagent\'s `session`).'),
+  to: z.string().trim().min(1).max(100).describe('The key of the chat to send to, from hub/chats_list (or a subagent\'s `session`).'),
   text: z.string().trim().min(1).max(CHAT_SEND_TEXT_MAX).describe('The message, written for the agent of that chat: what you need from it or want it to know, with every fact it needs (it can\'t see your chat).'),
 });
 export type ChatSendArgs = z.infer<typeof ChatSendArgs>;

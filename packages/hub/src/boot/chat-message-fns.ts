@@ -17,6 +17,8 @@ export interface ChatMessageFnDeps {
   readonly turns: () => ChatSendDeps['turns'];
   readonly runs: () => ChatSendDeps['runs'];
   readonly clock: () => number;
+  /** `FNLOOM_CHAT_SEND_CHAIN_MAX`. */
+  readonly chainMax: () => number;
 }
 
 /** Register `hub/chats_list` and `hub/chat_send`. */
@@ -38,7 +40,7 @@ export function registerChatMessageFns(fns: HubFns, deps: ChatMessageFnDeps): vo
     const client: ClientInfo = turn?.client ?? { timeZone: info.user.timeZone, locale: info.user.locale, now };
     try {
       return await sendToChat(
-        { store, turns: deps.turns(), runs: deps.runs(), clock: deps.clock },
+        { store, turns: deps.turns(), runs: deps.runs(), clock: deps.clock, chainMax: deps.chainMax() },
         { run: { id: info.id, turn: info.turn, ...(info.parent === undefined ? {} : { parent: info.parent }) }, person: info.user.id, chat, agent: parent?.fn, client },
         ChatSendArgs.parse(args),
       );
