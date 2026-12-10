@@ -40,22 +40,31 @@ export function buildTree(turn: Pick<Turn, 'root'>, runs: readonly Run[], calls:
  * in the order they started.
  */
 export function stepCalls(calls: readonly LlmInteraction[]): TreeLlmCall[] {
-  const steps = new Map<number, LlmInteraction[]>();
-  for (const call of calls) {
-    const step = steps.get(call.iteration) ?? [];
-    step.push(call);
-    steps.set(call.iteration, step);
+  // in the order they started (a step's calls share the time they were queued)
+  const ordered = [...calls].sort((a, b) => (a.startedAt ?? a.queuedAt) - (b.startedAt ?? b.queuedAt) || a.queuedAt - b.queuedAt);
+  const rows: TreeLlmCall[] = [];
+  const row = (head: LlmInteraction, tries: readonly LlmInteraction[]): TreeLlmCall => {
+    const { id, model, status, error, failure, iteration } = head;
+    const attempts = tries.map(({ id: tryId, model: tryModel, cost, status: tryStatus, error: tryError, failure: tryFailure }) => compact({ id: tryId, model: tryModel, cost, status: tryStatus, error: tryError, failure: tryFailure }));
+    return compact({ id, model, status, error, failure, iteration, cost: [head, ...tries].reduce((sum, call) => sum + call.cost, 0), ...(attempts.length === 0 ? {} : { attempts }) });
+  };
+  // only a failed or stopped call folds into the call that tried the same step again: a call that answered stands as
+  // its own row (core asking again in the same step, after args that didn't fit, is a new call, not a retry)
+  let pending: LlmInteraction[] = [];
+  let step: number | undefined;
+  const flush = (): void => {
+    const last = pending.at(-1);
+    if (last !== undefined) rows.push(row(last, pending.slice(0, -1)));
+    pending = [];
+  };
+  for (const call of ordered.sort((a, b) => a.iteration - b.iteration)) {
+    if (step !== call.iteration) { flush(); step = call.iteration; }
+    if (call.status === 'failed' || call.status === 'aborted') { pending.push(call); continue; }
+    rows.push(row(call, pending));
+    pending = [];
   }
-  return [...steps.values()].map((tries) => {
-    const last = tries.at(-1);
-    if (last === undefined) throw new Error('a step with no calls');
-    const earlier = tries.slice(0, -1).map(({ id, model, cost, status, error, failure }) => compact({ id, model, cost, status, error, failure }));
-    const { id, model, status, error, failure, iteration } = last;
-    return compact({
-      id, model, status, error, failure, iteration, cost: tries.reduce((sum, call) => sum + call.cost, 0),
-      ...(earlier.length === 0 ? {} : { attempts: earlier }),
-    });
-  });
+  flush();
+  return rows;
 }
 
 /**
