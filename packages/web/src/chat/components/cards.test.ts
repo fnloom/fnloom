@@ -1,6 +1,6 @@
 import { BudgetRule, QualifiedName, RunId, type ModelInfo, type Notification } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
 import NotificationRow from '../../components/inbox/NotificationRow.vue';
 import { notification } from '../../test/fakes.ts';
@@ -410,13 +410,14 @@ describe('PickerList (Phase 3 item 8)', () => {
   it('fits the room above the message box with its list scrolling, keeping the highlighted option in view', async () => {
     const items = Array.from({ length: 14 }, (_, i) => ({ kind: 'command' as const, key: `c${String(i)}`, command: { name: `cmd${String(i)}`, context: QualifiedName.parse('hub/ctx'), args: [], description: `Command ${String(i)}` } }));
     const seen: string[] = [];
-    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView' as never).mockImplementation(function (this: Element) { seen.push(this.id); } as never);
+    const before = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value(this: Element) { seen.push(this.id); } });
     const list = mount(PickerList, { props: { id: 'pk', items, active: 0, loading: false, kind: 'command' }, attachTo: document.body });
     await list.setProps({ active: 12 });
     await nextTick();
     expect(seen.at(-1)).toBe('pk-12');
     expect(list.findAll('[role=option]')).toHaveLength(14);
-    scroll.mockRestore();
+    if (before === undefined) { Reflect.deleteProperty(Element.prototype, 'scrollIntoView'); } else { Object.defineProperty(Element.prototype, 'scrollIntoView', before); }
     list.unmount();
   });
 });
