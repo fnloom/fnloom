@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { RunId } from '@fnloom/core';
+import { describe, expect, it, vi } from 'vitest';
+import { DeadlineTimers, TIMER_STEP_MAX } from './deadlines.ts';
 import { awaitingReply, providerLimitOf, NO_STEP_LIMIT, stepsTaken, subagentBrief, subagentSteps, wrapUpMargin, wrapUpNote } from './agent.ts';
 
 describe('steps', () => {
@@ -42,5 +44,23 @@ describe('a provider\'s limit', () => {
     expect(providerLimitOf('402 Payment Required: insufficient credits')).toBe('provider-spend');
     expect(providerLimitOf('429 Too Many Requests')).toBe('rate-limit');
     expect(providerLimitOf('socket hang up')).toBeUndefined();
+  });
+});
+
+describe('a far deadline', () => {
+  it('is armed in steps a timer can wait, and fires once at its time', () => {
+    vi.useFakeTimers();
+    try {
+      const timers = new DeadlineTimers(() => Date.now());
+      let fired = 0;
+      timers.arm(RunId.parse('run_far'), Date.now() + TIMER_STEP_MAX + 5_000, () => { fired += 1; });
+      vi.advanceTimersByTime(TIMER_STEP_MAX);
+      expect(fired).toBe(0);
+      expect(timers.armed(RunId.parse('run_far'))).toBe(true);
+      vi.advanceTimersByTime(5_000);
+      expect(fired).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

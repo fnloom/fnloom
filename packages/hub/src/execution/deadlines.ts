@@ -5,7 +5,7 @@
  * passes the hub stops the run (its executor ends the work) and settles it as failed with code `timeout`. A fn that
  * ran past its own timeout may be tried again (`retry`); a turn whose time is spent can't give more (`fatal`).
  */
-import { durationWords, limitHit, SUBAGENT_FN, type FnError, type FnRecord, type Run, type RunId, type Turn } from '@fnloom/core';
+import { durationWords, LIMIT_TIME_MAX, limitHit, SUBAGENT_FN, type FnError, type FnRecord, type Run, type RunId, type Turn } from '@fnloom/core';
 import { fnError } from './errors.ts';
 
 /** What ends a run's time: its turn's time budget, its fn's own timeout, or (a `hub/subagent` call) the longest wait for one. */
@@ -16,7 +16,10 @@ export type DeadlineBy = 'turn' | 'fn' | 'subagent';
  * person may raise while it works, so the call isn't held to its caller's turn: it may outlive it (it goes on in the
  * background when the caller's turn ends, and reports back). This is only a guard against a wait that never ends.
  */
-export const SUBAGENT_WAIT_MAX = 24 * 3_600_000;
+export const SUBAGENT_WAIT_MAX = LIMIT_TIME_MAX + 86_400_000;
+
+/** The longest one `setTimeout` waits (a longer delay fires at once): a far deadline is armed in steps of this. */
+export const TIMER_STEP_MAX = 2_147_483_647;
 
 /** When a run's time runs out, and what sets it. */
 export interface RunDeadline {
@@ -87,10 +90,13 @@ export class DeadlineTimers {
   /** Call `expire` once the clock reaches `at` (at once when it already has). */
   arm(run: RunId, at: number, expire: () => void): void {
     this.disarm(run);
+    const wait = Math.max(0, at - this.#clock());
+    // a deadline further off than one timer can wait is armed again from where the first step ends
     const timer = setTimeout(() => {
       this.#timers.delete(run);
+      if (at - this.#clock() > 0 && wait > TIMER_STEP_MAX) { this.arm(run, at, expire); return; }
       expire();
-    }, Math.max(0, at - this.#clock()));
+    }, Math.min(wait, TIMER_STEP_MAX));
     timer.unref();
     this.#timers.set(run, timer);
   }

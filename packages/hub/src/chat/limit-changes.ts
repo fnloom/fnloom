@@ -9,7 +9,7 @@
  * changes (a budget, a system's setting) is refused here: the person asks for more (`request`), and the admins are told.
  */
 import {
-  isSettled, Json, limitInfo, limitValueText, limitWords, mintId, SUBAGENT_FN, SUBAGENT_KEY, SubagentArgs, type ActorId, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type NotificationLink, type Run,
+  isSettled, Json, LIMIT_TIME_MAX, limitInfo, limitValueText, limitWords, mintId, SUBAGENT_FN, SUBAGENT_KEY, SubagentArgs, type ActorId, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type NotificationLink, type Run,
   type Session, type SubagentResolvedLimits, type Turn, type UserView,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
@@ -205,7 +205,9 @@ export class LimitChanges {
 
 /** A value held to its ceiling, with what was asked when it was lowered; steps and calls are whole. */
 function held(value: number, ceiling: number | undefined, kind: string): { value: number; asked?: number } {
-  const whole = kind.endsWith('steps') || kind.endsWith('calls') || kind.endsWith('tokens') || kind.endsWith('time') ? Math.round(value) : value;
+  const rounded = kind.endsWith('steps') || kind.endsWith('calls') || kind.endsWith('tokens') || kind.endsWith('time') ? Math.round(value) : value;
+  // no time past the longest any limit may be (an admin's too)
+  const whole = kind.endsWith('time') ? Math.min(rounded, LIMIT_TIME_MAX) : rounded;
   return ceiling !== undefined && whole > ceiling ? { value: ceiling, asked: whole } : { value: whole };
 }
 

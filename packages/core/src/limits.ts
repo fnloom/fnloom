@@ -20,9 +20,12 @@ import { Duration, RunId, SessionId, TurnId, Usd } from './primitives.ts';
 /** The hub option key the limit settings are kept under. */
 export const LIMITS_OPTION = 'limits';
 
+/** The longest any turn or subagent may be given: a week. */
+export const LIMIT_TIME_MAX = 7 * 86_400_000;
+
 /** Time, spend and (optionally) steps: a ceiling or a default. No `steps`: no step limit. */
 export const LimitTriple = z.object({
-  time: Duration.min(1_000),
+  time: Duration.min(1_000).max(LIMIT_TIME_MAX),
   cost: Usd.positive(),
   steps: z.number().int().min(1).optional(),
   /** Tokens and model calls (a subagent's ceilings only): none unless set. */
@@ -287,7 +290,7 @@ export type TurnLimitOverrides = z.infer<typeof TurnLimitOverrides>;
  */
 export const ChangeLimitBody = z.object({
   kind: LimitKind,
-  value: z.number().positive(),
+  value: z.number().positive().max(Number.MAX_SAFE_INTEGER),
   for: z.enum(['once', 'always']),
   session: SessionId.optional(),
   turn: TurnId.optional(),
