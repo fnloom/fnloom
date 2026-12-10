@@ -10,15 +10,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Chunk } from '@aeye/core';
 import {
-  ActorId, CHAT_SEND_FN, RunId, type FnRecord, type Session, ChatsListPage, ChatSendResult, mintId, PolicyId, QualifiedName, RECEIVED_MESSAGE_NOTE, receivedMessageXml, SubagentResult, SUBAGENT_KEY, type Run, SessionId, TurnId,
+  ActorId, CHAT_SEND_FN, ChatMessage, limitHit, Run as RunRecord, MessageId, RunId, type FnRecord, type Session, ChatsListPage, ChatSendResult, mintId, PolicyId, QualifiedName, RECEIVED_MESSAGE_NOTE, receivedMessageXml, SubagentResult, SUBAGENT_KEY, type Run, SessionId, TurnId,
 } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
 import { memoryLog } from '../testing.ts';
 import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL, calls, says } from '../execution/testing.ts';
-import { listChats, sendToChat } from '../chat/chat-messages.ts';
+import { chainLength, listChats, NOT_A_CHAT, sendToChat } from '../chat/chat-messages.ts';
+import type { Chunk as HeldChunk } from '@aeye/core';
 import { SessionModeGate } from '../fns/gate.ts';
 import { fallback } from '../execution/policies.ts';
+import { AGENT_KIND } from '../execution/index.ts';
 import type { RunningHub } from './index.ts';
 import { hubModules } from './modules.ts';
 import { startHub } from './start.ts';
@@ -251,7 +253,7 @@ describe('hub/chat_send', () => {
     provider.script(says('run_s does not exist.'), says('Update: the helper says run_s does not exist.'));
     const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
     const result = await sendToChat(
-      { store, turns: chat.turns, runs: execution.runs, clock },
+      { store, turns: chat.turns, runs: execution.runs, clock, chainMax: 6 },
       { run: fake, person: ADA, chat: await store.table('sessions').get(sender), client: CLIENT },
       { to: sub.session, text: 'Say what you found so far.' },
     );
@@ -323,5 +325,117 @@ describe('sending and the chat\'s mode', () => {
     expect(await check('auto')).toBe('pass');
     expect(await check(undefined)).toBe('pass');
     expect(classified).toEqual([]);
+  });
+});
+
+/** A reply that waits until `release` is called (to hold a model call open). */
+function held(chunks: HeldChunk[]): { reply: () => Promise<HeldChunk[]>; release: () => void } {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  return { reply: async () => { await gate; return chunks; }, release };
+}
+
+/** An agent run outside any chat, stored as the run service keeps it. */
+function loopRun(fields: { fn: string; status: Run['status']; parent?: RunId; session?: SessionId; outcome?: Run['outcome']; createdAt: number; background?: boolean }): Run {
+  const id = RunId.parse(mintId('run'));
+  return RunRecord.parse({
+    id, fn: fields.fn, fnVersion: '1', kind: AGENT_KIND, system: 'notes', root: fields.parent ?? id, ...(fields.parent === undefined ? {} : { parent: fields.parent }),
+    turn: mintId('turn'), ...(fields.session === undefined ? {} : { session: fields.session }), key: 'k', actor: ADA, caller: ADA, args: {}, status: fields.status,
+    allowed: { cancel: true, pause: false, background: true }, cost: 0, totalCost: 0, priority: 'interactive', background: fields.background ?? false, attempt: 1, errors: [], stateChanges: [],
+    createdAt: fields.createdAt, ...(fields.outcome === undefined ? {} : { outcome: fields.outcome, endedAt: fields.createdAt + 1 }),
+  });
+}
+
+describe('model loops that aren\'t chats', () => {
+  it('are listed with their kind, status and why they take no message; sending to one is refused', async () => {
+    const { store, chat, execution, clock } = running.services;
+    const now = Date.now();
+    const holder = await newChat('Notes chat');
+    const working = loopRun({ fn: 'notes/summarize', status: 'running', createdAt: now + 1_000_000, background: true });
+    const called = loopRun({ fn: 'notes/tidy', status: 'done', parent: RunId.parse(mintId('run')), session: holder, outcome: { status: 'done', result: 'ok' }, createdAt: now + 999_000 });
+    const capped = loopRun({
+      fn: 'notes/digest', status: 'failed', createdAt: now + 998_000,
+      outcome: { status: 'failed', error: { class: 'caller', message: 'out of time', limit: limitHit('turn-time', 600_000) } },
+    });
+    const bos = { ...loopRun({ fn: 'notes/bos', status: 'running', createdAt: now + 1_001_000 }), actor: BO };
+    for (const run of [working, called, capped, bos]) await store.table('runs').insert(run);
+    const page = await listChats(store, { viewer: ADA, now }, { limit: 5 });
+    const byKey = new Map(page.chats.map((one) => [one.key, one]));
+    expect(byKey.has(bos.id)).toBe(false);
+    expect(byKey.get(working.id)).toMatchObject({ name: 'Summarize', kind: 'agent_run', fn: 'notes/summarize', status: 'running', background: true, canSend: false, cantSend: NOT_A_CHAT });
+    expect(byKey.get(called.id)).toMatchObject({ kind: 'llm_fn', status: 'done', parent: { key: holder, name: 'Notes chat' }, canSend: false });
+    expect(byKey.get(capped.id)).toMatchObject({ kind: 'agent_run', status: 'stopped', stopped: { why: 'limit' } });
+    // filtered by their kinds and statuses
+    expect((await listChats(store, { viewer: ADA, now }, { kind: 'llm_fn' })).chats.every((one) => one.kind === 'llm_fn')).toBe(true);
+    expect((await listChats(store, { viewer: ADA, now }, { kind: 'agent_run', status: ['running'] })).chats.map((one) => one.key)).toEqual([working.id]);
+    // a chat's own agent run is never listed as a model loop: the chat stands for it
+    expect((await listChats(store, { viewer: ADA, now }, { kind: 'agent_run', limit: 50 })).chats.every((one) => one.fn !== 'hub/chat')).toBe(true);
+    // sending to one: refused, saying why
+    const sender = await store.table('sessions').get(holder);
+    const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
+    await expect(sendToChat({ store, turns: chat.turns, runs: execution.runs, clock, chainMax: 6 }, { run: fake, person: ADA, chat: sender, client: CLIENT }, { to: working.id, text: 'Hi.' }))
+      .rejects.toMatchObject({ code: 'not-a-chat' });
+    for (const run of [working, called, capped, bos]) await store.table('runs').remove(run.id);
+  });
+});
+
+describe('a message to a working subagent', () => {
+  it('joins its turn: it reads it at its next step as received, and its answer still goes back', async () => {
+    const { store, chat, execution, clock } = running.services;
+    const slow = held(calls([['hub__run_status', { run: 'run_v' }]]));
+    const first = provider.requests.length;
+    provider.script(calls([['hub__subagent', { command: 'Check run run_v.' }]]), slow.reply, says('Done: run_v does not exist, kept it short.'), says('The helper says run_v does not exist.'));
+    const parent = await newChat('Parent of a worker');
+    const sent = await chat.turns.send({ session: parent, author: ADA, parts: [{ type: 'text', text: 'Check run_v with a helper.' }], client: CLIENT });
+    await until('the subagent to ask its model', () => Promise.resolve(provider.requests.length >= first + 2));
+    const call = (await runsOf(sent.turn, QualifiedName.parse('hub/subagent')))[0];
+    const agent = (await store.table('runs').find({ where: { parent: call?.id ?? 'none', key: SUBAGENT_KEY }, limit: 1 })).items[0];
+    if (agent?.session === undefined) throw new Error('no subagent chat');
+    const sender = await newChat('Steering chat');
+    const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
+    const result = await sendToChat(
+      { store, turns: chat.turns, runs: execution.runs, clock, chainMax: 6 }, { run: fake, person: ADA, chat: await store.table('sessions').get(sender), client: CLIENT },
+      { to: agent.session, text: 'Keep it short.' },
+    );
+    expect(result).toMatchObject({ key: agent.session, delivered: 'joined' });
+    const message = await store.table('messages').get(result.message ?? 'none');
+    expect(message).toMatchObject({ turn: agent.turn, received: { key: sender, name: 'Steering chat', kind: 'chat' } });
+    slow.release();
+    await until('the parent turn to settle', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
+    // read at its next step, in <received_message>, never as person_message; one turn; its answer went back
+    expect(JSON.stringify(provider.requests.at(first + 2)?.messages)).toContain(`<received_message from_key=\\"${sender}\\"`);
+    expect(JSON.stringify(provider.requests.at(first + 2)?.messages)).not.toContain('person_message');
+    expect((await store.table('turns').find({ where: { session: agent.session }, limit: 5 })).items).toHaveLength(1);
+    expect(SubagentResult.parse(resultOf(await store.table('runs').get(call?.id ?? 'none')))).toMatchObject({ status: 'done', answer: 'Done: run_v does not exist, kept it short.' });
+  });
+});
+
+describe('two chats answering each other', () => {
+  it('stop after the set number of messages since a person last wrote in either', async () => {
+    const { store, chat, execution, clock } = running.services;
+    const a = await newChat('Ping');
+    const b = await newChat('Pong');
+    let at = Date.now();
+    const put = async (session: SessionId, received: SessionId | undefined): Promise<void> => {
+      at += 10;
+      await store.table('messages').insert(ChatMessage.parse({
+        id: MessageId.parse(mintId('message')), session, turn: mintId('turn'), author: ADA, role: 'user', parts: [{ type: 'text', text: 'm' }], runs: [], status: 'done', replyAll: false, answerers: [], createdAt: at,
+        ...(received === undefined ? {} : { received: { key: received, name: received === a ? 'Ping' : 'Pong', kind: 'chat', sentAt: at } }),
+      }));
+    };
+    await put(a, undefined); // the person asks in Ping
+    await put(b, a);
+    await put(a, b);
+    await put(b, a);
+    expect(await chainLength(store, a, b)).toBe(3);
+    expect(await chainLength(store, b, a)).toBe(3);
+    const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
+    const deps = (chainMax: number) => ({ store, turns: chat.turns, runs: execution.runs, clock, chainMax });
+    const from = { run: fake, person: ADA, chat: await store.table('sessions').get(b), client: CLIENT };
+    await expect(sendToChat(deps(3), from, { to: a, text: 'Thanks!' })).rejects.toMatchObject({ code: 'chain' });
+    await expect(sendToChat(deps(3), from, { to: a, text: 'Thanks!' })).rejects.toThrow(/don't send more/);
+    // the person writes in Pong: the chain starts again
+    await put(b, undefined);
+    expect(await chainLength(store, a, b)).toBe(0);
   });
 });
