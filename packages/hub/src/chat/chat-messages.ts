@@ -252,8 +252,10 @@ export async function listChats(
       ? await listed(store, candidate.session, { ...at, status: known, self: candidate.self, names, activity: candidate.at })
       : await listedLoop(store, candidate.run, { now: at.now, status: known }));
   }
+  // the chat it is called from, named apart from the others, so the model never takes one of them for its own
+  const here = at.self === undefined || args.includeSelf === true ? undefined : await store.table('sessions').get(at.self);
   return {
-    chats, ...(more || cut ? { next: offset + chats.length } : {}),
+    chats, ...(here === undefined ? {} : { here: { key: here.id, name: here.title } }), ...(more || cut ? { next: offset + chats.length } : {}),
     ...(cut && !more ? { note: `Only the ${String(SCAN_MAX)} most recent chats and ${String(SCAN_MAX)} most recent model runs were looked through: narrow it with \`status\`, \`kind\` or \`text\`.` } : {}),
   };
 }
