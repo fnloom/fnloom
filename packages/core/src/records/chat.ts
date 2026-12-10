@@ -296,6 +296,11 @@ export const ChatMessage = z.object({
    * background) and their cards stay where they are.
    */
   takenOver: z.literal(true).optional(),
+  /**
+   * A message sent while its chat's agent was answering: it joined that turn (its `turn`), and the agent reads it at
+   * its next step and answers it in the same turn, so it is answered when that turn's answer is.
+   */
+  joined: z.literal(true).optional(),
   createdAt: Timestamp,
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;

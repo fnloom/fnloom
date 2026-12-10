@@ -524,8 +524,10 @@ the ones shared with them in SQL (`chat/sessions.ts`); `sessionPeople` lists who
 `permission.changed` (`change: 'chat'`). Taking someone's send away stops the work they started there (and its
 subagents and approvals), and removing them takes the chat from their list and open windows at once. The agent
 answers every person's message, told who is asking; `Session.addressedOnly` makes it answer only a reply to it,
-Reply all, or `@agent` / `@chat`. When two people send at once, the newer message takes over and its answer covers
-every message left unanswered (`ChatMessage.covers`).
+Reply all, or `@agent` / `@chat`. A message sent while the chat's agent answers joins that turn (`ChatMessage.joined`,
+`TurnService.send`): the agent puts it in its conversation at its next step (`#takeJoined`, after its calls' replies),
+closes the answer it had streamed and answers on below it; a final answer written meanwhile stands and the turn carries
+on. An answer that ended without one covers every message left unanswered (`ChatMessage.covers`).
 
 ### Model lists: batch-only variants
 

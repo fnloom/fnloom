@@ -354,6 +354,8 @@ describe('an agent\'s answer', () => {
     const w = await chatWorld();
     const bo = await addPerson(w, 'Bo');
     const theirs = await w.chat.turns.send({ session: w.session.id, author: bo.id, client: CLIENT, parts: [{ type: 'text', text: 'What is 2+2?' }] });
+    // Bo's turn ended without an answer (else the next message would join it)
+    await w.chat.turns.settle(theirs.turn, 'done');
     const mine = await w.chat.turns.send({ session: w.session.id, author: w.admin.id, client: CLIENT, replyAll: true, parts: [{ type: 'text', text: 'Agents, answer Bo' }] });
     const answer = await w.chat.turns.begin({ turn: mine.turn, author: chatAgent, replyTo: theirs.message.id });
     await w.chat.turns.finish(answer.id, [{ type: 'text', text: '4' }], 'done');
@@ -541,7 +543,11 @@ describe('a message that takes over', () => {
   it('covers every earlier message still unanswered, oldest first, until an answer that settled', async () => {
     const w = await chatWorld();
     const bo = await addPerson(w, 'Bo');
-    const say = (author: typeof bo.id, text: string) => w.chat.turns.send({ session: w.session.id, author, client: CLIENT, parts: [{ type: 'text', text }] });
+    // each turn ends before the next message (one sent while a turn runs joins it instead)
+    const say = async (author: typeof bo.id, text: string) => {
+      for (const running of (await w.store.table('turns').find({ where: { session: w.session.id, status: 'running' }, limit: 20 })).items) { await w.chat.turns.settle(running.id, 'done'); }
+      return w.chat.turns.send({ session: w.session.id, author, client: CLIENT, parts: [{ type: 'text', text }] });
+    };
     const one = await say(w.admin.id, 'one');
     expect(one.message.covers).toBeUndefined();
     const two = await say(bo.id, 'two');

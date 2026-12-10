@@ -193,10 +193,11 @@ happens, each message with who wrote it.
 - **Only answer when someone addresses it** (the owner's switch in the People panel, off unless set): the agent then
   answers only a message that replies to one of its messages, is sent with **Reply all**, or names it with `@`
   (`@agent`, or `@` and its name such as `@chat`). The composer says whether the agent will answer.
-- **Two people sending at once:** the newer message takes over: the answer still being written stops ("A new message
-  came in; carrying on there."), and the answer to the newer message covers every message still unanswered: the agent
-  is given each with who wrote it and asked to answer each person by name, and the chat shows "Also answers Bo: …" on
-  that answer.
+- **A message sent while the agent works** (yours or someone else's) joins what it is doing: it reads it at its next
+  step, after the calls it is waiting on, and answers it in the same reply. Nothing is cut off, its calls and their
+  cards stay where they are, and nothing is added to the chat about it. Messages left unanswered earlier (a turn that
+  ended without an answer) are covered by the next answer: the agent is given each with who wrote it and asked to
+  answer each person by name, and the chat shows "Also answers Bo: …" on that answer.
 - Each change of who may use a chat is the auditable event `permission.changed` (kind `chat`, with the chat's title and
   the person's name and email).
 

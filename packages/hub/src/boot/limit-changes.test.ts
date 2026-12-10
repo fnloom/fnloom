@@ -9,12 +9,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Chunk } from '@aeye/core';
-import { ActorId, BudgetId, LIMITS_DEFAULT, mintId, QualifiedName, SubagentResult, SUBAGENT_KEY, type Run, type SessionId, type TurnId } from '@fnloom/core';
+import { ActorId, BudgetId, LIMITS_DEFAULT, mintId, PolicyId, QualifiedName, SubagentResult, SUBAGENT_KEY, type Run, type SessionId, type TurnId } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
 import { memoryLog } from '../testing.ts';
 import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL, calls, says } from '../execution/testing.ts';
 import { LimitChanges } from '../chat/limit-changes.ts';
+import { unansweredMessages } from '../chat/support.ts';
 import { subagentChats, subagentView } from '../chat/subagent-views.ts';
 import { subagentProgress } from './subagent-fns.ts';
 import type { RunningHub } from './index.ts';
@@ -227,6 +228,45 @@ describe('a subagent\'s limits', () => {
     // the chat's agent reads its answer and follows up in a turn of its own
     await until('the chat to follow up', async () => JSON.stringify((await store.table('sessions').get(session))?.transcript).includes('run_p does not exist.'), 2_000);
     await until('the follow-up turn', async () => (await store.table('turns').find({ where: { session }, limit: 10 })).items.some((one) => one.id !== turn && one.status === 'done'), 2_000);
+  });
+});
+
+describe('a message sent while the agent works', () => {
+  it('joins the turn in progress: the card stays, no note, no new turn, and the answer addresses it', async () => {
+    const { store, chat: service, execution } = running.services;
+    const policy = PolicyId.parse(mintId('policy'));
+    await store.table('policies').insert({
+      id: policy, description: 'ask before run_status', subject: { everyone: true }, target: { fn: QualifiedName.parse('hub/run_status') },
+      decision: { effect: 'ask', approver: { by: 'turn-user' } }, priority: 5, createdBy: ADA, createdAt: 1,
+    });
+    try {
+      const first = provider.requests.length;
+      provider.script(calls([['hub__run_status', { run: 'run_j' }]]), says('run_j does not exist, and yes: I will keep it short.'));
+      const session = (await service.sessions.create({ owner: ADA })).id;
+      const sent = await service.turns.send({ session, author: ADA, parts: [{ type: 'text', text: 'Check run_j.' }], client: CLIENT });
+      await until('the approval', async () => (await store.table('approvals').find({ where: { status: 'pending', fn: QualifiedName.parse('hub/run_status') }, limit: 1 })).items.length > 0);
+      // the person writes while the call waits for their approval
+      const joined = await service.turns.send({ session, author: ADA, parts: [{ type: 'text', text: 'And keep it short.' }], client: CLIENT });
+      expect(joined.turn).toBe(sent.turn);
+      expect(joined.message.joined).toBe(true);
+      // the call and its card are still there, waiting
+      const approval = (await store.table('approvals').find({ where: { status: 'pending', fn: QualifiedName.parse('hub/run_status') }, limit: 1 })).items[0];
+      if (approval === undefined) throw new Error('the approval went away');
+      await execution.policies.answer(approval.id, { by: ADA, approve: true, remember: 'once' });
+      await until('the turn to settle', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
+      expect((await store.table('turns').get(sent.turn))?.status).toBe('done');
+      // one turn, the agent read the new message at its next step, and no note was written
+      expect((await store.table('turns').find({ where: { session }, limit: 5 })).items).toHaveLength(1);
+      expect(JSON.stringify(provider.requests.at(first + 1)?.messages)).toContain('And keep it short.');
+      const answers = (await store.table('messages').find({ where: { session, role: 'assistant' }, order: [['createdAt', 'asc']], limit: 5 })).items;
+      expect(JSON.stringify(answers)).not.toContain('carrying on');
+      expect(answers.at(-1)?.parts).toContainEqual({ type: 'text', text: 'run_j does not exist, and yes: I will keep it short.' });
+      // the answer comes under the joined message, and the joined message counts as answered
+      expect((answers.at(-1)?.createdAt ?? 0)).toBeGreaterThanOrEqual(joined.message.createdAt);
+      expect(await unansweredMessages(store, session)).toEqual([]);
+    } finally {
+      await store.table('policies').remove(policy);
+    }
   });
 });
 

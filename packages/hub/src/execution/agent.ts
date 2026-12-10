@@ -11,6 +11,7 @@
  * agent keeps its conversation on its run. The run's `resume` holds the loop's state (`AgentState`), so a pause, a
  * cancel or a restart picks up exactly where it was.
  */
+import type { ChatMessage } from '@fnloom/core';
 import { fillRequest, planRequest, Prompt, ToolInputError, type Context, type Message, type PromptInput, type Request, type Streamer, type Usage } from '@aeye/core';
 import { a, fillDeferred, LENIENT, plainDeferred, type Bindable, type Bundle } from '@aeye/schema';
 import { LlmPayloadType, parseValue, type LlmPayload } from '@fnloom/sdk';
@@ -107,6 +108,8 @@ export const AgentState = z.object({
   refusals: z.number().int().min(0).optional(),
   /** A subagent was told its time, steps or spend are nearly used up (once per start or Continue). */
   warned: z.boolean().optional(),
+  /** Messages that joined this turn while it ran (`ChatMessage.joined`), already put in its conversation. */
+  joined: z.array(MessageId).optional(),
 });
 export type AgentState = z.infer<typeof AgentState>;
 
@@ -398,6 +401,29 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     }
   }
 
+  /** The messages that joined a turn and the agent hasn't read yet, oldest first. */
+  async #joinedNow(run: Run, state: AgentState): Promise<ChatMessage[]> {
+    const seen = new Set(state.joined ?? []);
+    const rows = await this.#deps.store.table('messages').find({ where: { turn: run.turn, role: 'user' }, order: [['createdAt', 'asc']], limit: 200 });
+    return rows.items.filter((row) => row.joined === true && !seen.has(row.id));
+  }
+
+  /**
+   * Put the messages that joined the turn into its conversation, each read as any message is; the answer streamed so
+   * far stays as it is (no note), and the agent's next words go in a new answer under them.
+   */
+  async #takeJoined(run: Run, given: AgentState, conversation: Conversation, session: Session, prompt: ExposedTo): Promise<AgentState> {
+    const joined = await this.#joinedNow(run, given);
+    if (joined.length === 0) return given;
+    if (given.message !== undefined) await this.#deps.turns.finish(given.message, [], 'done', { keep: true });
+    for (const row of joined) await this.#seed(conversation, row.id, session, prompt);
+    const { message: _message, ...rest } = given;
+    const state: AgentState = { ...rest, joined: [...(given.joined ?? []), ...joined.map((row) => row.id)], ...this.#saved(conversation) };
+    await this.#deps.store.table('runs').update(run.id, { resume: Json.parse(state) });
+    this.#deps.log.info('agent.joined', { run: run.id, messages: joined.length });
+    return state;
+  }
+
   /**
    * The limit a subagent is close to, if any: under a minute of its time left (or a fifth of it, when it has less than
    * five minutes in all), its last two steps, or most of its spend used. Undefined when none is close.
@@ -603,6 +629,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
         return { failed };
       }
     }
+    // messages sent while it works joined its turn: they go in now, after its calls' replies, and its answer goes on below them
+    if (session !== undefined && session.subagent === undefined && state.seeded === true) state = await this.#takeJoined(run, state, conversation, session, { session, agent: fn, model, access: await this.#deps.access.scope(turn.user.id) });
     // checked once the last iteration's calls are answered, so their real results are in the transcript (and no call is
     // left without a reply) when the run stops; Continue carries on from there
     if (stepsTaken(state) >= payload.maxIterations) {
@@ -817,6 +845,15 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       const failed = fnError('fatal', refused.reason, OUTPUT_REFUSED);
       await this.#fail(run, state, failed);
       return { failed };
+    }
+    // a message joined while it answered: this answer stands, and it carries on in the same turn to answer that one
+    if (session !== undefined && session.subagent === undefined && (await this.#joinedNow(run, state)).length > 0) {
+      if (message !== undefined) await this.#deps.turns.finish(message, [{ type: 'text', text: replyText(result, { rows: this.#deps.settings.execution.FNLOOM_TOOL_RESULT_ROWS, watched: true }) }], 'done');
+      const { message: _answered, ...rest } = state;
+      const next: AgentState = { ...rest, iteration: state.iteration + 1, ...this.#saved(conversation) };
+      await store.table('runs').update(run.id, { resume: Json.parse(next) });
+      this.#queue(run, next.iteration, model);
+      return 'waiting-for-tools';
     }
     await store.table('runs').update(run.id, { resume: Json.parse({ ...state, ...this.#saved(conversation) }) });
     if (message !== undefined) await this.#deps.turns.finish(message, [{ type: 'text', text: replyText(result, { rows: this.#deps.settings.execution.FNLOOM_TOOL_RESULT_ROWS, watched: true }) }], 'done');

@@ -6,7 +6,7 @@
  * `finish`; `settle` closes the turn and tells people who are away.
  */
 import {
-  ACTIVE_RUN_STATUSES, CITE_MARKER, isHiddenPart, limitWords, SUBAGENT_KEY, NOTIFICATION_BODY, type Citation, mintId, splitName, type ActorId, type CompareVariantInput, type AgentActor, type Asker, type ChatMessage, type ClientInfo, type InstanceName, type Json, type MessageId, type MessagePart, type OutgoingPart, type SuggestionRecord,
+  ACTIVE_RUN_STATUSES, CITE_MARKER, isHiddenPart, isSettled, limitWords, SUBAGENT_KEY, NOTIFICATION_BODY, type Citation, mintId, splitName, type ActorId, type CompareVariantInput, type AgentActor, type Asker, type ChatMessage, type ClientInfo, type InstanceName, type Json, type MessageId, type MessagePart, type OutgoingPart, type SuggestionRecord,
   type QualifiedName, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SystemName, type Turn, type TurnId, type TurnStart, type UserInfo,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
@@ -126,12 +126,16 @@ export class StoreTurnService implements TurnService {
     const answerers = variants === undefined ? this.#parts.reply.answerers({ session, message: draft, ...(repliedTo === undefined ? {} : { repliedTo }) }) : [];
     // the messages still unanswered: this one takes over from them, and its answer covers each, by name
     const covers = answerers.length > 0 ? (await unansweredMessages(this.#deps.store, session.id)).map((earlier) => earlier.id) : [];
-    const message: ChatMessage = { ...draft, answerers: [...answerers], ...(covers.length === 0 ? {} : { covers }) };
+    // the chat's agent is answering already: this message joins its turn (it reads it at its next step), so nothing
+    // is interrupted and no new turn starts
+    const answering = variants === undefined && answerers.length > 0 ? (await this.#answering(session))[0] : undefined;
+    const busy = answering !== undefined && (await this.#deps.store.table('turns').get(answering.turn))?.status === 'running' ? answering : undefined;
+    const message: ChatMessage = busy !== undefined ? { ...draft, turn: busy.turn, answerers: [...answerers], joined: true } : { ...draft, answerers: [...answerers], ...(covers.length === 0 ? {} : { covers }) };
     const record = this.#turn({ id: turn, session, message: message.id, user, actor: asker.actor, client: input.client, limits, running: answerers.length > 0 || variants !== undefined });
     // the next message clears the suggestions offered before it, in the transaction that adds it and from the row read
     // there: suggestions kept while this message was being made are cleared too (`chat/chat-suggestions.ts`)
     const cleared = await this.#deps.store.tx(async (store) => {
-      await store.table('turns').insert(record);
+      if (busy === undefined) { await store.table('turns').insert(record); }
       await store.table('messages').insert(message);
       return dropChatSuggestions(store, session.id);
     });
@@ -145,6 +149,7 @@ export class StoreTurnService implements TurnService {
       ...(variants === undefined ? {} : { status: 'running' as const }),
     });
     await this.#notifyMessage(session, message, repliedTo);
+    if (busy !== undefined) { return this.#joined(session, message, busy); }
     if (variants === undefined) {
       await this.#wake(session, record, answerers);
     } else {
@@ -152,6 +157,25 @@ export class StoreTurnService implements TurnService {
       if (end !== undefined) { await this.settle(turn, end); }
     }
     return { turn, message };
+  }
+
+  /**
+   * A message sent while the chat's agent answers an earlier one: it joins that turn. The agent reads it at its next
+   * step (after the calls it waits on), its pending calls and their cards stay where they are, and its answer, in the
+   * same turn, answers both; nothing is said about it in the chat. Should the agent have finished meanwhile, it is
+   * woken for the message in a turn of its own.
+   */
+  async #joined(session: Session, message: ChatMessage, busy: Run): Promise<{ turn: TurnId; message: ChatMessage }> {
+    const { store, log } = this.#deps;
+    log.info('chat.turn.joined', { session: session.id, turn: busy.turn, run: busy.id, message: message.id });
+    const now = await store.table('runs').get(busy.id);
+    if (now !== undefined && isSettled(now.status)) {
+      // it finished before it could read it: it reads it now, in a turn of its own
+      const row = await store.table('sessions').get(session.id);
+      if (row !== undefined) { await store.table('sessions').update(session.id, { transcript: [...row.transcript, { role: 'user', content: plainText(message.parts) }] }); }
+      await this.followUp({ turn: busy.turn, agent: busy.caller });
+    }
+    return { turn: busy.turn, message };
   }
 
   /**
@@ -367,13 +391,13 @@ export class StoreTurnService implements TurnService {
     return carrier;
   }
 
-  async finish(message: MessageId, parts: MessagePart[], status: 'done' | 'failed', how?: { readonly takenOver?: true }): Promise<ChatMessage> {
+  async finish(message: MessageId, parts: MessagePart[], status: 'done' | 'failed', how?: { readonly takenOver?: true; readonly keep?: true }): Promise<ChatMessage> {
     const row = await this.#deps.store.table('messages').get(message);
     if (row === undefined) { throw new ChatError('not-found', `No message ${message}.`); }
     if (row.role !== 'assistant') { throw new ChatError('conflict', 'Only an assistant message is finished.'); }
     const streamed = this.#parts.streams.close(message);
     // a taken-over answer keeps everything it streamed, its text too (no final answer replaces it)
-    const kept = how?.takenOver === true ? streamed?.parts ?? [] : streamed === undefined ? parts : finishedParts(streamed.parts, parts);
+    const kept = how?.takenOver === true || how?.keep === true ? [...(streamed?.parts ?? []), ...parts] : streamed === undefined ? parts : finishedParts(streamed.parts, parts);
     const cited = await this.#cite(row, kept, streamed);
     const body = cited.parts;
     const cacheMiss = await cacheMissOf(this.#deps, row).catch((error: unknown) => {
