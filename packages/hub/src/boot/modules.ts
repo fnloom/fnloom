@@ -278,7 +278,7 @@ export function registerHubContract(
   setTimeout(() => { void Promise.resolve().then(() => readLimitSettings(hub.store)).catch(() => undefined); }, 0);
   registerSubagentFns(module.hubFns, {
     store: () => hub.store, catalog: () => hub.catalog, access: (actor) => hub.access.scope(actor), subagents: () => hub.chat.subagents, models: () => hub.execution.llm.models(),
-    bus: () => hub.bus, maxDepth: () => hub.settings.executionEnv.FNLOOM_SUBAGENT_MAX_DEPTH, mcpScope, ledger: () => hub.execution.ledger, clock: () => hub.clock(),
+    bus: () => hub.bus, maxDepth: () => hub.settings.executionEnv.FNLOOM_SUBAGENT_MAX_DEPTH, mcpScope, ledger: () => hub.execution.ledger, clock: () => hub.clock(), notify: (input) => hub.chat.notifications.notify(input),
     runs: () => {
       if (module.runs === undefined) throw new Error('hub/subagent needs the run service');
       return module.runs;

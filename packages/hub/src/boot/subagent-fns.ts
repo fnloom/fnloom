@@ -24,8 +24,9 @@
  * Its result: the subagent's answer (what it wrote so far when it stopped), how it ended and why, the fns it called,
  * its steps, model calls, tokens, cost and time, its run and chat, and the limits it ran under.
  */
+import type { NotificationInput } from '../chat/index.ts';
 import {
-  isSettled, limitValueText, namesModel, withinCeiling, type LoweredLimit, QualifiedName, SUBAGENT_DEPTH, SubagentResult, fnPattern, subagentModelChoice,
+  isSettled, limitValueText, limitWords, namesModel, withinCeiling, type LoweredLimit, QualifiedName, SUBAGENT_DEPTH, SubagentResult, fnPattern, subagentModelChoice,
   type InputProblem, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SubagentArgs, type SubagentCall, type SubagentResolvedLimits,
   type SubagentScope, type SubagentStatus, type Turn,
 } from '@fnloom/core';
@@ -61,6 +62,8 @@ export interface SubagentFnDeps {
   readonly ledger: () => Pick<Ledger, 'remaining'>;
   /** The hub's clock (the progress bar's time); `Date.now` when absent. */
   readonly clock?: () => number;
+  /** Tell a person something in their Inbox (a subagent working on its own that stopped at a limit). */
+  readonly notify?: (input: NotificationInput) => Promise<unknown>;
   /** What the hub MCP a run's caller acts as exposes (undefined for any other caller): a subagent it starts keeps to it. */
   readonly mcpScope?: (caller: Run['caller']) => Promise<{ readonly fns: ReadonlySet<string> } | undefined>;
 }
@@ -135,7 +138,9 @@ async function subagent(deps: SubagentFnDeps, args: SubagentArgs, ctx: HubFnCtx)
   const stopFollowing = follow(deps, self, { agent, chat, steps: scope.limits.maxSteps });
   try {
     const outcome = await settled;
-    return await resultOf(deps, { agent, chat, scope, outcome });
+    const result = await resultOf(deps, { agent, chat, scope, outcome });
+    await tellStopped(deps, { self: info.id, agent, chat, parent: scope.chat, user: info.user.id, outcome });
+    return result;
   } finally {
     stopFollowing();
     ctx.signal.removeEventListener('abort', cancel);
@@ -358,6 +363,23 @@ async function resultOf(
     answer, status, ...(reason === undefined ? {} : { reason }), ...(notes.length === 0 ? {} : { notes }), calls: [...byFn.values()], steps: made.steps, modelCalls: made.calls, tokens: agent.tokens ?? 0,
     cost: agent.totalCost, time: Math.max(0, (agent.endedAt ?? agent.createdAt) - agent.createdAt), run: agent.id, session: at.chat, limits,
   });
+}
+
+/**
+ * A subagent working on its own (its caller's turn ended, so its call went to the background) that stopped at a limit
+ * tells its person in the Inbox, naming the limit, with its chat (where its card offers to carry it on) as the link.
+ */
+async function tellStopped(
+  deps: SubagentFnDeps, at: { self: RunId; agent: RunId; chat: SessionId; parent: SessionId | undefined; user: Run['actor']; outcome: RunSettled },
+): Promise<void> {
+  if (deps.notify === undefined || at.outcome.status !== 'failed' || at.outcome.error.limit === undefined) return;
+  const call = await deps.runs().get(at.self);
+  if (call?.background !== true) return;
+  const title = (await deps.store().table('sessions').get(at.chat))?.title ?? 'A subagent';
+  await deps.notify({
+    user: at.user, reason: 'turn-failed', title: `Subagent stopped: ${limitWords(at.outcome.error.limit)}`,
+    body: `"${title}" stopped at its ${limitWords(at.outcome.error.limit)}. Open it to continue it with more.`, link: { session: at.parent ?? at.chat },
+  }).catch(() => undefined);
 }
 
 /** A limit lowered to its ceiling, as the caller reads it. */

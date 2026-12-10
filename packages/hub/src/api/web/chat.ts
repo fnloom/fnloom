@@ -22,8 +22,8 @@ import { LlmPayloadType, parseValue } from '@fnloom/sdk';
 
 /** An agent fn's own step limit (its payload's \`maxIterations\`), or undefined when it can't be read. */
 async function agentSteps(hub: HubServices, agent: QualifiedName): Promise<number | undefined> {
-  const fn = await hub.catalog.fn(agent);
   try {
+    const fn = await hub.catalog.fn(agent);
     return fn === undefined ? undefined : parseValue(LlmPayloadType, fn.decl.payload).maxIterations;
   } catch {
     return undefined;

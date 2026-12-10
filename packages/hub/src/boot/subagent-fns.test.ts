@@ -52,8 +52,8 @@ afterAll(async () => {
 });
 
 /** Wait until `done` says so (polling the store), or fail after a few seconds. */
-async function until(what: string, done: () => Promise<boolean>): Promise<void> {
-  for (let i = 0; i < 600; i += 1) {
+async function until(what: string, done: () => Promise<boolean>, tries = 600): Promise<void> {
+  for (let i = 0; i < tries; i += 1) {
     if (await done()) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -350,6 +350,26 @@ describe('handing work to a subagent', () => {
     }
   });
 
+  it('tells its person in the Inbox when, working on its own, it stops at a limit', async () => {
+    const { store, chat: service } = running.services;
+    const cap = BudgetId.parse(mintId('budget'));
+    await store.table('budgets').insert({ id: cap, target: { scope: 'hub' }, period: 'per-turn', maxCost: 10, maxTime: 1_500, onLimit: 'refuse', setBy: ADA });
+    const slow = held(says('Too late.'));
+    try {
+      provider.script(calls([['hub__subagent', { command: 'Look slowly.', limits: { timeout: 3_000 } }]]), slow.reply, says('Noted.'));
+      const { session } = await chat('Look slowly with a helper.');
+      await until('the Inbox item', async () => (await service.notifications.list(ADA, {})).items.some((n) => n.title === 'Subagent stopped: subagent time (3 s)'), 1_000);
+      const item = (await service.notifications.list(ADA, {})).items.find((n) => n.title === 'Subagent stopped: subagent time (3 s)');
+      expect(item).toMatchObject({ link: { session } });
+      expect(item?.body).toContain('Open it to continue it with more.');
+      // its result went back to the chat, which followed up (so the next test's script starts clean)
+      await until('the chat to follow up', async () => (await store.table('turns').find({ where: { session, status: 'done' }, limit: 5 })).items.length > 0, 1_000);
+    } finally {
+      slow.release();
+      await store.table('budgets').remove(cap);
+    }
+  });
+
   it('is cancelled with its caller: its agent and its turn stop too', async () => {
     const { store, chat: service, execution } = running.services;
     const slow = held(says('Never read.'));
@@ -379,8 +399,8 @@ describe('handing work to a subagent', () => {
       id: policy, description: 'ask before run_status', subject: { everyone: true }, target: { fn: QualifiedName.parse('hub/run_status') },
       decision: { effect: 'ask', approver: { by: 'turn-user' } }, priority: 5, createdBy: ADA, createdAt: 1,
     });
-    const published: Array<{ session?: SessionId | undefined; fn: string }> = [];
-    const off = bus.subscribe('approval', ({ approval, session }) => { published.push({ session, fn: approval.fn }); });
+    const published: Array<{ session?: SessionId | undefined; also?: SessionId | undefined; fn: string }> = [];
+    const off = bus.subscribe('approval', ({ approval, session, also }) => { published.push({ session, also, fn: approval.fn }); });
     try {
       provider.script(
         calls([['hub__subagent', { command: 'Check run run_z.', fns: ['hub__run_status'] }]]),
@@ -396,9 +416,10 @@ describe('handing work to a subagent', () => {
       if (approval === undefined) throw new Error('no approval');
       // it waits for the chat's person, and is shown in the chat (not the subagent's hidden one)
       expect(approval.approver).toEqual({ by: 'turn-user' });
-      expect(published).toContainEqual({ session, fn: 'hub/run_status' });
       const asking = await store.table('runs').get(approval.run);
       expect(asking?.session).not.toBe(session);
+      // shown in the chat that started it, and in the subagent's own chat when that is open
+      expect(published).toContainEqual({ session, also: asking?.session, fn: 'hub/run_status' });
       await execution.policies.answer(approval.id, { by: ADA, approve: true, remember: 'once' });
       await until('the turn to settle', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
       const [call] = await subagentRuns(sent.turn);
