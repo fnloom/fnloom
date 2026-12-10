@@ -11,7 +11,7 @@ export default tseslint.config(
     // the CLI's launcher: plain JS that registers tsx and imports the typed entry
     'packages/cli/bin/**',
     // plain JS no tsconfig includes: the browser's zod config and the release link helper
-    'packages/hub/src/extensions/test-fixtures/**/*.js', 'packages/web/public/zod-config.js', 'packages/web/public/pcm-worklet.js', 'scripts/release/link.cjs', 'scripts/rename-scope.mjs'] },
+    'packages/hub/src/extensions/test-fixtures/**/*.js', 'packages/web/public/zod-config.js', 'packages/web/public/pcm-worklet.js', 'scripts/release/link.cjs', 'scripts/rename-scope.mjs', 'scripts/check-nul.mjs'] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   ...vue.configs['flat/recommended'],
