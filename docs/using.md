@@ -83,7 +83,7 @@ kind of card, in every chat and on every device you sign in on. While an answer 
 already drawn stays where it is.
 
 **Chat settings › View** holds **Group fn calls** (on this device), **Hide reasoning**, and **Show diffs**: open,
-collapsed, or summary only (one line per change, opened with a tap).
+collapsed (the default: the file and its +/− counts, opened with a tap), or summary only (one line per change).
 
 ### Your chats
 

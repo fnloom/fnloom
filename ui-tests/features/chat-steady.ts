@@ -83,7 +83,7 @@ export default feature({
     check(await groupOpen(page) === 'false', 'the group is still collapsed after a reload');
     await ctx.shot('group-reloaded');
 
-    // a diff card: collapse it to its file and counts, then reload
+    // a diff card: it starts collapsed to its file and counts (no choice made yet); opened, then closed again, and reloaded
     const sessions = await api.hub.call('sessions', {});
     const router = sessions.items.find((s) => s.title === 'Refactor the router');
     check(router !== undefined, 'the mock has the router chat');
@@ -91,6 +91,11 @@ export default feature({
     const diff = await find(page, 'attachment', 20_000);
     await diff.scrollIntoView();
     await settle(page, 600);
+    check(await page.$(tid('attachment-stats')) !== null, 'a diff starts collapsed to its counts for someone who never chose');
+    await ctx.shot('diff-default');
+    await page.click(`${tid('attachment')} ${tid('attachment-toggle')}`);
+    await settle(page, 600);
+    check(await page.$(tid('attachment-stats')) === null, 'a tap opens the diff');
     await ctx.shot('diff-open');
     await page.click(`${tid('attachment')} ${tid('attachment-toggle')}`);
     await settle(page, 600);

@@ -23,7 +23,7 @@ export const ChatViewPrefs = z.object({
    * cards they attach), `attachment:<name>` (a result card). A card the person toggles sets its kind.
    */
   cards: z.record(z.string().max(200), CardFold).optional(),
-  /** How diff cards, and the call rows that made them, start. Unset: diffs open, rows as other rows. */
+  /** How diff cards, and the call rows that made them, start. Unset: diffs collapsed to their one line, rows as other rows. */
   diffs: DiffShow.optional(),
   /** Leave the model's reasoning out of the chat. */
   hideReasoning: z.boolean().optional(),

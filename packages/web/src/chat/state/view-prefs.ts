@@ -41,7 +41,11 @@ export class ViewPrefsStore {
     } catch { /* this device's copy stands */ }
   }
 
-  /** The last choice for a kind of card, if one was made. */
+  /**
+   * The last choice for a kind of card, if one was made. For diffs this is what the call rows that made them follow:
+   * "summary only" folds them as "collapsed" does (a row has no summary line of its own); the diff cards themselves
+   * read `diffs`.
+   */
   card(kind: string): CardFold | undefined {
     if (kind === DIFF_KIND) {
       const diffs = this.prefs.value.diffs;
@@ -50,9 +54,12 @@ export class ViewPrefsStore {
     return this.prefs.value.cards?.[kind];
   }
 
-  /** How diff cards start: the person's choice, else open. */
+  /**
+   * How diff cards start: the person's choice, else collapsed to their one line (file, +N −M), so a few edits don't fill
+   * the screen.
+   */
   get diffs(): DiffShow {
-    return this.prefs.value.diffs ?? 'open';
+    return this.prefs.value.diffs ?? 'collapsed';
   }
 
   get hideReasoning(): boolean {

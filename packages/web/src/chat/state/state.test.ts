@@ -1080,6 +1080,8 @@ describe('small stores', () => {
   it('shows a preference change at once and puts it back when the hub refuses it', async () => {
     const api = fakeChatApi();
     const prefs = new ViewPrefsStore(api, memoryStore());
+    // someone who never chose sees diffs collapsed to their one line
+    expect(prefs.diffs).toBe('collapsed');
     const saving = prefs.setDiffs('summary');
     expect(prefs.diffs).toBe('summary');
     await saving;

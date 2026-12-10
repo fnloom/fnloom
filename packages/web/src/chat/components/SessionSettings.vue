@@ -48,7 +48,7 @@ const props = withDefaults(defineProps<{
   running?: boolean;
   /** How the chat looks to the person: grouping on this device, the rest saved for them on the hub. */
   view?: { readonly groupRuns: boolean; readonly hideReasoning: boolean; readonly diffs: DiffShow };
-}>(), { view: () => ({ groupRuns: true, hideReasoning: false, diffs: 'open' }), priority: undefined, agents: () => [], models: () => [], preview: () => ({ report: undefined, loading: false, problem: '' }), saving: false, compaction: undefined, compacting: false, running: false });
+}>(), { view: () => ({ groupRuns: true, hideReasoning: false, diffs: 'collapsed' }), priority: undefined, agents: () => [], models: () => [], preview: () => ({ report: undefined, loading: false, problem: '' }), saving: false, compaction: undefined, compacting: false, running: false });
 const emit = defineEmits<{
   notify: [choice: NotifyChoice]; systems: [systems: SystemName[] | 'all']; priority: [priority: Priority]; agent: [fn: QualifiedName];
   /** The person wants to change the model: the chat opens the model picker. */
