@@ -125,7 +125,7 @@ export const LLM_CALL_TEXT: readonly ListColumn[] = [LLM_CALL_COLUMNS.model, LLM
 
 /** The chats list's fields in the `sessions` table, and what makes a row a chat of the list (not a fork or a subagent's). */
 export const SESSION_COLUMNS = {
-  title: { column: 'title' }, agent: { column: 'agent' }, status: { column: 'status' }, archived: { column: 'archived', absent: false },
+  title: { column: 'title' }, agent: { column: 'agent' }, status: { column: 'status' }, archived: { column: 'archived', absent: false }, folder: { column: 'folder' },
   createdAt: { column: 'createdAt' }, updatedAt: { column: 'updatedAt' },
   forkOf: { column: 'forkOf' }, subagentOf: { column: 'subagentOf' },
 } as const satisfies { readonly [F in ListField<'sessions'>]: ListColumn } & Readonly<Record<string, ListColumn>>;

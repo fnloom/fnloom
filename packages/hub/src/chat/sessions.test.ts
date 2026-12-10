@@ -1,4 +1,4 @@
-import { IDS, QualifiedName, SystemName, type Run } from '@fnloom/core';
+import { IDS, QualifiedName, SessionPatch, SystemName, type Run } from '@fnloom/core';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatError } from './errors.ts';
 import { DEFAULT_AGENT, UNTITLED, sessionPriorityRule } from './sessions.ts';
@@ -6,6 +6,10 @@ import { agentActorId } from './support.ts';
 import { ReadCountingStore } from '../testing.ts';
 import { createChat } from './chat.ts';
 import { CLIENT, chatWorld, makeRun, settle } from './testing.ts';
+import { HubQuery } from '../query/service.ts';
+import { listSources } from '../query/sources.ts';
+import { queryEnv } from '../query/env.ts';
+import { NO_FN_SEARCH } from '../index/testing.ts';
 
 describe('sessions', () => {
   it('start with the owner and the default agent, whose actor is made on first use', async () => {
@@ -385,6 +389,35 @@ describe('sharing a session', () => {
     expect(await w.store.table('sessionShares').get({ session: w.session.id, user: bo.id })).toBeUndefined();
     await settle();
     expect(w.bus.of('session.deleted').at(-1)?.participants).toEqual([w.admin.id, bo.id]);
+  });
+});
+
+describe('folders of chats (plan 2026-12-08 Phase 4 item 3)', () => {
+  it('file a chat under its owner\'s folder, list it with the summary, filter and name the folders, and take it out again', async () => {
+    const w = await chatWorld();
+    const bo = await w.user('Bo');
+    const other = await w.chat.sessions.create({ owner: w.admin.id, title: 'Trip photos' });
+    await w.chat.sessions.share(w.session.id, bo.id, 'send', w.admin.id);
+    await expect(w.chat.sessions.update(w.session.id, { folder: 'Mine' }, bo.id)).rejects.toMatchObject({ code: 'forbidden' });
+    const filed = await w.chat.sessions.update(w.session.id, { folder: '  Work  ' }, w.admin.id);
+    expect(filed.folder).toBe('Work');
+    expect((await w.store.table('sessions').get(w.session.id))?.folder).toBe('Work');
+    expect((await w.chat.sessions.list(bo.id, {})).items[0]?.folder).toBe('Work');
+    // the chat list's query filters by folder and offers the folders as the field's values
+    const lists = new HubQuery(listSources({ ...w, access: w.deps.access, fns: NO_FN_SEARCH }, queryEnv.parse()));
+    const viewer = { id: w.admin.id, role: 'admin' as const };
+    const inWork = await lists.page('sessions', { filters: [{ field: 'folder', op: 'is', value: 'Work' }] }, viewer);
+    expect(inWork.items.map((s) => s.id)).toEqual([w.session.id]);
+    const loose = await lists.page('sessions', { filters: [{ field: 'folder', op: 'empty' }] }, viewer);
+    expect(loose.items.map((s) => s.id)).toContain(other.id);
+    expect(loose.items.map((s) => s.id)).not.toContain(w.session.id);
+    expect((await lists.values({ list: 'sessions', field: 'folder' }, viewer)).map((v) => v.value)).toEqual(['Work']);
+    // a blank or many-line name is refused by the endpoint's schema
+    expect(SessionPatch.safeParse({ folder: '   ' }).success).toBe(false);
+    expect(SessionPatch.safeParse({ folder: 'a\nb' }).success).toBe(false);
+    const out = await w.chat.sessions.update(w.session.id, { folder: null }, w.admin.id);
+    expect('folder' in out).toBe(false);
+    expect((await w.store.table('sessions').get(w.session.id))?.folder).toBeUndefined();
   });
 });
 

@@ -7329,12 +7329,12 @@ This is the hub contract as the SDK declares it now:
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
-- `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it.
+- `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out).
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 

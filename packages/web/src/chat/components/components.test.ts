@@ -498,6 +498,63 @@ describe('session list and header', () => {
     expect(list.emitted('create')).toHaveLength(1);
   });
 
+  it('keeps New chat, search and the sort-and-show menu in one toolbar row, the count named in the box (plan 2026-12-08 Phase 4 item 1)', async () => {
+    const items = [summary({ id: 'ses_1', title: 'Router', updatedAt: T0 })];
+    const base = { items, search: '', archived: false, loading: false, loaded: true, hasMore: false, loadingMore: false, creating: false, now: T0 };
+    const list = mount(SessionList, { props: base, attachTo: document.body });
+    const bar = list.get('[data-testid=list-search]');
+    expect(bar.classes()).toContain('compact');
+    // one row: the button, the box and the menu are its children, the count is no bare number beside them
+    expect(bar.find('[data-testid=new-chat]').exists()).toBe(true);
+    expect(bar.find('[data-testid=sort]').exists()).toBe(true);
+    expect(list.find('[data-testid=list-count]').exists()).toBe(false);
+    expect(list.get('input').attributes('placeholder')).toBe('1 chat');
+    await list.setProps({ items: [...items, summary({ id: 'ses_2', title: 'Docs', updatedAt: T0 })], hasMore: true });
+    expect(list.get('input').attributes('placeholder')).toBe('2+ chats');
+    // the archive switch is in the sort's menu
+    await list.get('[data-testid=sort]').trigger('click');
+    const show = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((item) => item.textContent.includes('Show archived chats'));
+    expect(show).toBeDefined();
+    show?.click();
+    expect(list.emitted('archived')?.[0]).toEqual([true]);
+    await list.setProps({ archived: true });
+    expect(list.get('input').attributes('placeholder')).toBe('2+ archived chats');
+    await list.get('[data-testid=show-active]').trigger('click');
+    expect(list.emitted('archived')?.[1]).toEqual([false]);
+    // the hide button shows only where the list has its own column
+    expect(list.find('[data-testid=hide-list]').exists()).toBe(false);
+    await list.setProps({ hideable: true });
+    await list.get('[data-testid=hide-list]').trigger('click');
+    expect(list.emitted('hide')).toHaveLength(1);
+    list.unmount();
+  });
+
+  it('lists chats under their folders, folders by name first, which fold, and moves a chat to a folder (plan 2026-12-08 Phase 4 item 3)', async () => {
+    const items = [
+      summary({ id: 'ses_1', title: 'Router', updatedAt: T0 }), summary({ id: 'ses_2', title: 'Flights', updatedAt: T0 - 1, folder: 'Trips' }),
+      summary({ id: 'ses_3', title: 'Budget', updatedAt: T0 - 2, folder: 'Work' }), summary({ id: 'ses_4', title: 'Hotels', updatedAt: T0 - 3, folder: 'Trips' }),
+    ];
+    const list = mount(SessionList, { props: { items, search: '', archived: false, loading: false, loaded: true, hasMore: false, loadingMore: false, creating: false, now: T0 }, attachTo: document.body });
+    const folders = list.findAll('[data-testid=session-folder]');
+    expect(folders.map((f) => f.attributes('data-folder'))).toEqual(['Trips', 'Work']);
+    expect(folders[0]?.findAll('[data-testid=session-row]').map((r) => r.attributes('data-session'))).toEqual(['ses_2', 'ses_4']);
+    const titles = list.findAll('[data-testid=session-row]').map((r) => r.attributes('data-session'));
+    expect(titles).toEqual(['ses_2', 'ses_4', 'ses_3', 'ses_1']);
+    await folders[0]?.get('[data-testid=folder-head]').trigger('click');
+    expect(list.get('[data-folder=Trips] [data-testid=folder-head]').attributes('aria-expanded')).toBe('false');
+    expect(list.findAll('[data-folder=Trips] [data-testid=session-row]')).toHaveLength(0);
+    // the loose chat's menu: Move to folder, then an existing folder
+    const row = list.get('[data-session=ses_1]');
+    await row.get('.menu').trigger('click');
+    [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((item) => item.textContent.includes('Move to folder'))?.click();
+    await nextTick();
+    const choices = [...document.querySelectorAll<HTMLElement>('[data-testid=folder-choice]')];
+    expect(choices.map((c) => c.textContent.trim())).toEqual(['Trips', 'Work']);
+    choices[1]?.click();
+    expect(list.emitted('folder')?.[0]).toEqual(['ses_1', 'Work']);
+    list.unmount();
+  });
+
   it('leaves the empty state to the chat home when it shows beside the list', async () => {
     const base = { items: [], search: '', archived: false, loading: false, loaded: true, hasMore: false, loadingMore: false, creating: false, now: T0 };
     expect(mount(SessionList, { props: base }).text()).toContain('No chats yet');

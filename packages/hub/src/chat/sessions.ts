@@ -182,6 +182,8 @@ export class StoreSessionService implements SessionService {
       ...(owned.archived === undefined ? {} : { archived: owned.archived }),
       // "Only answer when someone addresses it" (`chat/reply.ts`)
       ...(owned.addressedOnly === undefined ? {} : { addressedOnly: owned.addressedOnly }),
+      // the chat list's folder; `null` takes it out (cleared below)
+      ...(owned.folder === undefined || owned.folder === null || owned.folder.trim() === '' ? {} : { folder: owned.folder.trim() }),
       ...(model === undefined || model === null ? {} : { model }),
       ...(mode === undefined || mode === null ? {} : { mode }),
       ...(contextor === undefined || contextor === null ? {} : { contextor }),
@@ -196,6 +198,7 @@ export class StoreSessionService implements SessionService {
     const result = await this.#clear(updated, {
       model: model === null, mode: mode === null, contextor: contextor === null, fnMode: fnMode === null, instructions: instructions === null,
       compactionSettings: compactionSettings === null || (compactionSettings !== undefined && Object.keys(compactionSettings).length === 0),
+      folder: owned.folder === null,
     });
     this.#deps.log.info('chat.session.updated', { session: id, by, fields: Object.keys(patch) });
     return result;
@@ -356,15 +359,15 @@ export class StoreSessionService implements SessionService {
   }
 
   /** Take the session's own model, mode, contextor, fn mode or system prompt away (each `true` one), so its agent fn's choice applies again. */
-  async #clear(session: Session, clear: { readonly model: boolean; readonly mode: boolean; readonly contextor: boolean; readonly fnMode: boolean; readonly instructions: boolean; readonly compactionSettings: boolean }): Promise<Session> {
+  async #clear(session: Session, clear: { readonly model: boolean; readonly mode: boolean; readonly contextor: boolean; readonly fnMode: boolean; readonly instructions: boolean; readonly compactionSettings: boolean; readonly folder: boolean }): Promise<Session> {
     const gone = (clear.model && session.model !== undefined) || (clear.mode && session.mode !== undefined) || (clear.contextor && session.contextor !== undefined)
-      || (clear.fnMode && session.fnMode !== undefined) || (clear.instructions && session.instructions !== undefined) || (clear.compactionSettings && session.compactionSettings !== undefined);
+      || (clear.fnMode && session.fnMode !== undefined) || (clear.instructions && session.instructions !== undefined) || (clear.compactionSettings && session.compactionSettings !== undefined) || (clear.folder && session.folder !== undefined);
     if (!gone) { return session; }
     // the whole row is written back, so it is read in the same transaction: a share made meanwhile is kept
     const cleared = await this.#deps.store.tx(async (tx) => {
       const row = await tx.table('sessions').get(session.id);
       if (row === undefined) { throw new ChatError('not-found', 'No such session.'); }
-      const { model, mode, contextor, fnMode, instructions, compactionSettings, ...rest } = row;
+      const { model, mode, contextor, fnMode, instructions, compactionSettings, folder, ...rest } = row;
       return tx.table('sessions').put({
         ...rest,
         ...(clear.model || model === undefined ? {} : { model }),
@@ -373,6 +376,7 @@ export class StoreSessionService implements SessionService {
         ...(clear.fnMode || fnMode === undefined ? {} : { fnMode }),
         ...(clear.instructions || instructions === undefined ? {} : { instructions }),
         ...(clear.compactionSettings || compactionSettings === undefined ? {} : { compactionSettings }),
+        ...(clear.folder || folder === undefined ? {} : { folder }),
       });
     });
     this.changed(cleared);

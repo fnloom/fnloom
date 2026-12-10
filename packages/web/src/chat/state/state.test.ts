@@ -132,6 +132,26 @@ describe('SessionListStore', () => {
     expect(list.items.value[0]?.id).toBe('ses_new');
   });
 
+  it('files a chat in a folder at once and takes it out again, sending the hub the folder or null (plan 2026-12-08 Phase 4 item 3)', async () => {
+    const api = fakeChatApi();
+    api.sessions = fakeCaller<'sessions'>(() => Promise.resolve({ items: [summary({ id: 'ses_1', title: 'Trip' })] }));
+    const list = new SessionListStore(api, events().subscribe);
+    await list.load();
+    const sent: unknown[] = [];
+    api.updateSession = fakeCaller<'updateSession'>(({ session: id, folder }) => {
+      sent.push(folder);
+      return Promise.resolve(session({ id, title: 'Trip', ...(typeof folder === 'string' ? { folder } : {}) }));
+    });
+    expect(await list.move(S1, '  Trips ')).toBe(true);
+    expect(list.items.value[0]?.folder).toBe('Trips');
+    expect(await list.move(S1, null)).toBe(true);
+    expect(list.items.value[0]?.folder).toBeUndefined();
+    expect(sent).toEqual(['Trips', null]);
+    api.updateSession = failingCaller<'updateSession'>(new ApiError(500, 'boom', undefined));
+    expect(await list.move(S1, 'Work')).toBe(false);
+    expect(list.items.value[0]?.folder).toBeUndefined();
+  });
+
   it("opens the blank chat there is rather than saving another, and lists blanks only while they're open", async () => {
     const api = fakeChatApi();
     api.sessions = fakeCaller<'sessions'>(() => Promise.resolve({ items: [summary({ id: 'ses_used', createdAt: T0 - 10, updatedAt: T0 }), summary({ id: 'ses_blank', createdAt: T0 - 5, updatedAt: T0 - 5 })] }));

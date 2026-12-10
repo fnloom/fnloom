@@ -339,10 +339,11 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
       session: ({ data }) => chat.session(data.session),
       createSession: ({ data }) => chat.create(data.title),
       updateSession: ({ data }) => {
-        const { session, title, archived, notify, systems, agent, model, mode, contextor, fnMode } = data;
+        const { session, title, archived, notify, systems, agent, model, mode, contextor, fnMode, folder } = data;
         return chat.update(session, {
           ...(title === undefined ? {} : { title }), ...(archived === undefined ? {} : { archived }), ...(notify === undefined ? {} : { notify }), ...(systems === undefined ? {} : { systems }),
           ...(agent === undefined ? {} : { agent }), ...(model === undefined ? {} : { model }), ...(mode === undefined ? {} : { mode }), ...(contextor === undefined ? {} : { contextor }), ...(fnMode === undefined ? {} : { fnMode }),
+          ...(folder === undefined ? {} : { folder }),
         });
       },
       deleteSession: ({ data }) => chat.remove(data.session),

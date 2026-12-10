@@ -208,10 +208,13 @@ export class MockChat {
     mode?: Session['mode'] | null;
     contextor?: Session['contextor'] | null;
     fnMode?: Session['fnMode'] | null;
+    /** The chat list's folder; `null` takes it out. */
+    folder?: string | null;
   }): Session {
     const current = this.session(id);
-    const { notify, model, mode, contextor, fnMode, ...rest } = change;
-    const { model: _model, mode: _mode, contextor: _contextor, fnMode: _fnMode, ...kept } = current;
+    const { notify, model, mode, contextor, fnMode, folder, ...rest } = change;
+    const { model: _model, mode: _mode, contextor: _contextor, fnMode: _fnMode, folder: _folder, ...kept } = current;
+    const nextFolder = folder === undefined ? current.folder : folder ?? undefined;
     const nextModel = model === undefined ? current.model : model ?? undefined;
     const nextMode = mode === undefined ? current.mode : mode ?? undefined;
     const nextContextor = contextor === undefined ? current.contextor : contextor ?? undefined;
@@ -219,7 +222,7 @@ export class MockChat {
     const next: Session = {
       ...kept, ...rest, updatedAt: this.#now(),
       ...(nextModel === undefined ? {} : { model: nextModel }), ...(nextMode === undefined ? {} : { mode: nextMode }), ...(nextContextor === undefined ? {} : { contextor: nextContextor }),
-      ...(nextFnMode === undefined ? {} : { fnMode: nextFnMode }),
+      ...(nextFnMode === undefined ? {} : { fnMode: nextFnMode }), ...(nextFolder === undefined ? {} : { folder: nextFolder }),
       participants: notify === undefined ? current.participants : current.participants.map((p) => (p.actor === this.#owner() ? { ...p, notify } : p)),
     };
     this.sessions.set(id, next);

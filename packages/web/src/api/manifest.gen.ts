@@ -307,6 +307,7 @@ export const manifest = {
         "citations",
         "compactionSettings",
         "addressedOnly",
+        "folder",
         "session"
       ],
       "f": [],
