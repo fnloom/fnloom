@@ -89,13 +89,13 @@ export interface CostEstimator {
 export type ModeVerdict =
   /**
    * The mode doesn't stand in the way: the policies decide as always. `note` says, on a card the call raises anyway,
-   * why the mode didn't let it through (a ceiling mode approves nothing; auto mode doesn't decide sensitive files).
+   * why the mode didn't let it through (a ceiling mode approves nothing; auto mode doesn't decide a fn that always asks).
    */
   | { readonly effect: 'pass'; readonly note?: string }
   /** The mode doesn't allow it: the call fails and the agent hears why. */
   | { readonly effect: 'refuse'; readonly reason: string }
   /**
-   * `auto`: the classifier let it go ahead without asking; `full` (with `full`): the chat lets every call go ahead, its
+   * `auto`: the classifier let it go ahead without asking (sensitive files it was shown included); `full` (with `full`): the chat lets every call go ahead, its
    * sensitive files included. A policy that denies or asks still wins.
    */
   | { readonly effect: 'allow'; readonly reason: string; readonly full?: true }
@@ -123,7 +123,7 @@ export interface ClassifyInput {
   readonly run: RunId;
   /** Build 6: what the fn changes in the hub, in one line (`effectsLine`). */
   readonly changes?: string;
-  /** Build 8: the sensitive files the call would touch that its rules let through (`SensitivityFlag`); absent when none. */
+  /** Build 8: the sensitive files the call would touch that its rules let through or ask about (`SensitivityFlag`); absent when none. */
   readonly flags?: readonly SensitivityFlag[];
 }
 

@@ -1,7 +1,7 @@
 /**
  * Build 8: the sensitive-files gate in front of the mode gate and the policies. A fn that declares `flags` asks its
  * system which sensitive files the call would touch; a refusal stops it as invalid input, an ask makes it wait for the
- * person every time (no auto mode, no remembered answer), and in auto mode the classifier reads the flags it is given.
+ * person every time (no remembered answer) unless auto mode's classifier, which reads the flags, lets it go ahead.
  */
 import { agent, fn, g, system } from '@fnloom/sdk';
 import type { Approval, SensitivityFlag } from '@fnloom/core';
@@ -49,12 +49,12 @@ const lastApproval = (r: ExecutionRig): Approval => {
 
 const child = async (r: ExecutionRig, parent: string) => (await r.store.table('runs').find({ where: { parent }, limit: 5 })).items[0];
 
-/** The real mode gate over a session in auto mode, with a classifier that allows and records what it read. */
-async function autoGate(r: ExecutionRig): Promise<ClassifyInput[]> {
+/** The real mode gate over a session in auto mode, with a classifier that allows (or not) and records what it read. */
+async function autoGate(r: ExecutionRig, allow = true): Promise<ClassifyInput[]> {
   const seen: ClassifyInput[] = [];
   r.module.runs.gateWith(new SessionModeGate(
     () => ({ modes: (names) => Promise.resolve(new Map(names.map((name) => [name, 'write' as const]))), registry: () => Promise.resolve(new Map()) }),
-    () => ({ classify: (input) => { seen.push(input); return Promise.resolve({ allow: true, reason: 'You asked for it.' }); } }),
+    () => ({ classify: (input) => { seen.push(input); return Promise.resolve(allow ? { allow: true, reason: 'You asked for it.' } : { allow: false, reason: 'It would show your keys.' }); } }),
   ));
   await r.store.table('sessions').update(SESSION, { fnMode: 'auto' });
   return seen;
@@ -72,16 +72,15 @@ describe('the sensitive-files gate', () => {
     expect(JSON.stringify((await child(r, run))?.outcome)).toContain('Reads id_rsa (key: Private keys never leave the machine.)');
   });
 
-  it('makes a flagged call wait for the person even when auto mode allows it, never asks the classifier, and never remembers', async () => {
+  it('in auto mode, gives a flagged read to the classifier; when it asks, the call waits for the person and is never remembered', async () => {
     const { r, fs } = await started();
-    const seen = await autoGate(r);
+    const seen = await autoGate(r, false);
     fs.behaviour.flags = () => ({ flags: [flag({})] });
     const first = await agentReads(r);
     await until(() => r.bus.of('approval').length > 0, 'the approval');
-    expect(seen).toHaveLength(0);
-    // the card says why auto mode didn't decide it (Phase 1 item 5)
-    const why: unknown = expect.stringContaining('Auto mode doesn\'t decide calls that touch sensitive files');
-    expect(lastApproval(r).preview).toMatchObject({ title: 'fs/read touches sensitive files', parts: [{ type: 'flags', flags: [{ path: '.env' }] }, { type: 'text', text: why }] });
+    // a read that touches a sensitive file is the classifier's to weigh, with its flags
+    expect(seen.map((input) => [input.mode, input.flags?.map((f) => f.path)])).toEqual([['write', ['.env']]]);
+    expect(lastApproval(r).preview).toMatchObject({ title: 'fs/read touches sensitive files', parts: [{ type: 'flags', flags: [{ path: '.env' }] }, { type: 'text', text: 'It would show your keys.' }] });
     const answered = await r.module.policies.answer(lastApproval(r).id, { by: ALICE, approve: true, remember: 'session' });
     expect(answered.decisions.at(-1)?.remember).toBe('once');
     expect(await r.module.runs.wait(first.run)).toEqual({ status: 'done', result: 'Done.' });
@@ -89,6 +88,17 @@ describe('the sensitive-files gate', () => {
     // the same call again in the same session is asked about again
     await agentReads(r, 'Once more.');
     await until(() => r.bus.of('approval').length > 1, 'the second approval');
+  });
+
+  it('in auto mode, lets a flagged call the classifier allows go ahead with no card', async () => {
+    const { r, fs } = await started();
+    const seen = await autoGate(r);
+    fs.behaviour.flags = () => ({ flags: [flag({})] });
+    const { run } = await agentReads(r);
+    expect(await r.module.runs.wait(run)).toEqual({ status: 'done', result: 'Done.' });
+    expect(seen.map((input) => input.flags?.map((f) => f.path))).toEqual([['.env']]);
+    expect(r.bus.of('approval')).toHaveLength(0);
+    expect(fs.requests).toHaveLength(1);
   });
 
   it('gives the classifier the flags the rules let through, one line each', async () => {
