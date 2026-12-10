@@ -72,22 +72,30 @@ export async function chatToolCosts(store: HubStore, sessions: readonly SessionI
 export async function sessionCost(store: HubStore, session: SessionId): Promise<SessionCost> {
   const subagents = await subagentChats(store, session);
   const all = [session, ...subagents];
-  const [whole, own, summaries, background, failed, byTool] = await Promise.all([
+  const inBackground = (sessions: readonly SessionId[]): Where<ModelCall> => ({ session: { in: [...sessions] }, run: selectOf('runs', 'id', { session: { in: all }, background: true }) });
+  const [whole, own, summaries, ownSummaries, background, ownBackground, failed, byTool, parts] = await Promise.all([
     callTotal(store, { session: { in: all } }),
     callTotal(store, { session }),
     callTotal(store, { session: { in: all }, purpose: SUMMARY_PURPOSE }),
-    callTotal(store, { session: { in: all }, run: selectOf('runs', 'id', { session: { in: all }, background: true }) }),
+    callTotal(store, { session, purpose: SUMMARY_PURPOSE }),
+    callTotal(store, inBackground(all)),
+    callTotal(store, inBackground([session])),
     store.table('modelCalls').count({ session: { in: all }, status: { in: ['failed', 'aborted'] } }),
     chatToolCosts(store, all),
+    store.table('toolCostShares').totals({ where: { session: { in: all } }, sum: ['cost'], by: 'part' }),
   ]);
   const turns = (await store.table('turns').find({ where: { session }, order: [['createdAt', 'desc']], limit: 2 })).items;
   const [newest, before] = turns;
+  const partCost = (part: string): Usd => parts.find((row) => row.group === part)?.sums['cost'] ?? 0;
+  const split = parts.reduce((sum, row) => sum + (row.sums['cost'] ?? 0), 0);
+  // the breakdown is a partition: each call counted once (summaries and background work said apart, wherever they ran)
   return {
     total: whole.cost,
-    chat: own.cost - (await callTotal(store, { session, purpose: SUMMARY_PURPOSE })).cost,
-    subagents: whole.cost - own.cost,
+    chat: own.cost - ownSummaries.cost - ownBackground.cost,
+    subagents: (whole.cost - own.cost) - (summaries.cost - ownSummaries.cost) - (background.cost - ownBackground.cost),
     summaries: summaries.cost,
     background: background.cost,
+    rest: { system: partCost('system'), history: partCost('history'), reasoning: partCost('reasoning'), text: partCost('text'), unsplit: Math.max(0, whole.cost - split) },
     ...(newest === undefined ? {} : { thisTurn: await turnCost(store, newest.id) }),
     ...(before === undefined ? {} : { lastTurn: await turnCost(store, before.id) }),
     calls: whole.calls,
@@ -98,7 +106,7 @@ export async function sessionCost(store: HubStore, session: SessionId): Promise<
 
 /** A session cost with every figure hidden (`SpendingVisibility` off, for someone who isn't an admin). */
 export function hiddenCost(): SessionCost {
-  return { total: 0, chat: 0, subagents: 0, summaries: 0, background: 0, calls: 0, retries: 0, byTool: [], hidden: true };
+  return { total: 0, chat: 0, subagents: 0, summaries: 0, background: 0, calls: 0, retries: 0, byTool: [], rest: { system: 0, history: 0, reasoning: 0, text: 0, unsplit: 0 }, hidden: true };
 }
 
 /** Where a period's trend buckets start: hours of today, days of the week or month, months of all time (from the first call). */

@@ -13,7 +13,7 @@ import {
   applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
 } from './runs.ts';
 import { abilities, contextText, findModels, isFree, priceText, type ModelQuery } from './models.ts';
-import { agentOptions, budgetMeter, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
+import { agentOptions, budgetMeter, costBreakdown, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
 import { choosableRuns, controlPlan, toggleRun, turnVerbs } from './controls.ts';
 import {
   addSegment, answerPieces, appendToken, dayLabel, invocationCarriers, messageText, prependPage, resendParts, settleSegments, splitParts, storedSegments, threadItems, undoneTurns, upsertMessage,
@@ -153,6 +153,21 @@ describe('runs', () => {
     const many = ['a', 'b', 'c', 'd', 'e'].map((name) => run({ id: `run_${name}`, fn: `fs/${name}`, status: 'running' }));
     expect(statusLine(many, T0).more).toBe(2);
     expect(phaseOf({ status: 'running', attempt: 2 })).toBe('retry');
+  });
+
+  it('breaks a chat’s cost down two ways, each adding up to its total, turns apart as part of it', () => {
+    const cost = {
+      total: 1, chat: 0.4, subagents: 0.3, summaries: 0.2, background: 0.1, thisTurn: 0.25, lastTurn: 0.15, calls: 9, retries: 0,
+      rest: { system: 0.1, history: 0.2, reasoning: 0.05, text: 0.05, unsplit: 0.2 },
+      byTool: ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((name, i) => ({ fn: `fs/${name}`, cost: i === 0 ? 0.34 : 0.01, calls: 1, estimated: false })),
+    };
+    const usd = (value: string): number => Number(value.replace(/[^0-9.]/g, ''));
+    const { parts, turns, tools } = costBreakdown(cost);
+    expect(parts.reduce((sum, row) => sum + usd(row.value), 0)).toBeCloseTo(cost.total, 10);
+    expect(tools.reduce((sum, row) => sum + usd(row.value), 0)).toBeCloseTo(cost.total, 10);
+    expect(tools.map((row) => row.key)).toEqual(['fn:fs/a', 'fn:fs/b', 'fn:fs/c', 'fn:fs/d', 'fn:fs/e', 'other-fns', 'system', 'history', 'reasoning', 'text', 'unsplit']);
+    expect(turns.map((row) => row.label)).toEqual(['This turn', 'Last turn']);
+    expect(costBreakdown({ ...cost, hidden: true }).parts).toEqual([]);
   });
 
   it('says when the turn’s agent waits to try its model call again, instead of "Thinking…"', () => {

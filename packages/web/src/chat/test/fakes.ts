@@ -180,7 +180,7 @@ export function fakeChatApi() {
     createSession: fakeCaller<'createSession'>(() => Promise.resolve(session({ id: 'ses_new', title: 'New chat' }))),
     updateSession: fakeCaller<'updateSession'>(({ session: id, ...change }) => Promise.resolve(session({ id, ...change }))),
     limits: fakeCaller<'limits'>(() => Promise.resolve(({ priority: 'interactive', priorityFrom: { default: 'hub' }, turn: { cost: 1, time: 600_000 }, budgets: [] }))),
-    sessionCost: fakeCaller<'sessionCost'>(() => Promise.resolve({ total: 0, chat: 0, subagents: 0, summaries: 0, background: 0, calls: 0, retries: 0, byTool: [] })),
+    sessionCost: fakeCaller<'sessionCost'>(() => Promise.resolve({ total: 0, chat: 0, subagents: 0, summaries: 0, background: 0, calls: 0, retries: 0, rest: { system: 0, history: 0, reasoning: 0, text: 0, unsplit: 0 }, byTool: [] })),
     messages: fakeCaller<'messages'>(() => Promise.resolve(({ items: [] }))),
     send: fakeCaller<'send'>(({ session: id, parts }) => {
       const sent = message({ session: id, parts: parts.map((p) => (p.type === 'mention' ? { ...p, text: p.label } : p)) });

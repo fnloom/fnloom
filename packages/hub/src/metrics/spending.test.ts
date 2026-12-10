@@ -92,16 +92,27 @@ describe('spending', () => {
     const subRun = await rig.module.agents.start({ ...agentInput(subTurn), session: sub });
     await rig.module.runs.wait(subRun.run);
 
+    // the subagent's chat summarized once (the hub's own work, no run)
+    await rig.store.table('modelCalls').insert({
+      id: mintId('modelCall', () => 'summary'), provider: 'openrouter', model: 'test-model', session: sub, purpose: 'compaction', cost: 0.0005, status: 'done',
+      sent: 0, received: 0, queued: 0, startedAt: rig.time.now, modality: 'chat', units: { modality: 'chat', input: 100, output: 20 },
+    });
     const cost = await sessionCost(rig.store, SESSION);
-    expect(cost.total).toBeCloseTo(0.003, 12);
+    expect(cost.total).toBeCloseTo(0.0035, 12);
     expect(cost.subagents).toBeCloseTo(0.002, 12);
     expect(cost.chat).toBeCloseTo(0.001, 12);
+    expect(cost.summaries).toBeCloseTo(0.0005, 12);
+    // a partition: each call counted once, so the rows add up to the total
+    expect(cost.chat + cost.subagents + cost.summaries + cost.background).toBeCloseTo(cost.total, 12);
+    // by tool and by part add up to it too: the summary is the part not split
+    expect(cost.byTool.reduce((sum, tool) => sum + tool.cost, 0) + cost.rest.system + cost.rest.history + cost.rest.reasoning + cost.rest.text + cost.rest.unsplit).toBeCloseTo(cost.total, 12);
+    expect(cost.rest.unsplit).toBeCloseTo(0.0005, 12);
     const byModel = await spendReport(rig.store, { by: 'model', period: 'all', now: rig.time.now });
-    expect(byModel.total).toBeCloseTo(0.003, 12);
-    expect(byModel.lines[0]).toMatchObject({ key: 'test-model', calls: 2 });
+    expect(byModel.total).toBeCloseTo(0.0035, 12);
+    expect(byModel.lines[0]).toMatchObject({ key: 'test-model', calls: 3 });
     const byProvider = await spendReport(rig.store, { by: 'provider', period: 'week', now: rig.time.now + 1 });
-    expect(byProvider.lines.map((line) => line.cost.toFixed(4))).toEqual(['0.0030']);
+    expect(byProvider.lines.map((line) => line.cost.toFixed(4))).toEqual(['0.0035']);
     expect(byProvider.lines[0]?.trend).toHaveLength(7);
-    expect(byProvider.lines[0]?.trend.reduce((a, b) => a + b, 0)).toBeCloseTo(0.003, 12);
+    expect(byProvider.lines[0]?.trend.reduce((a, b) => a + b, 0)).toBeCloseTo(0.0035, 12);
   });
 });

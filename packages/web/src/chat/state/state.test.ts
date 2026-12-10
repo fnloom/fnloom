@@ -274,7 +274,7 @@ describe('ThreadStore', () => {
   it('shows the chat’s whole cost from the hub (its subagents and summaries too), and never a lower total when opened again', async () => {
     const api = fakeChatApi();
     let total = 5.63;
-    api.sessionCost = fakeCaller<'sessionCost'>(() => Promise.resolve({ total, chat: 1.2, subagents: 4.1, summaries: 0.33, background: 0, thisTurn: 0.7, lastTurn: 0.2, calls: 40, retries: 3, byTool: [{ fn: 'fs/read', cost: 0.9, calls: 12, estimated: false }] }));
+    api.sessionCost = fakeCaller<'sessionCost'>(() => Promise.resolve({ total, chat: 1.2, subagents: 4.1, summaries: 0.33, background: 0, thisTurn: 0.7, lastTurn: 0.2, calls: 40, retries: 3, rest: { system: 0, history: 0, reasoning: 0, text: 0, unsplit: 0 }, byTool: [{ fn: 'fs/read', cost: 0.9, calls: 12, estimated: false }] }));
     const first = thread(api);
     await first.store.open();
     await vi.waitFor(() => { expect(first.store.spent.value).toBeCloseTo(5.63); });

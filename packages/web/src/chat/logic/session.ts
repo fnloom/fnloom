@@ -103,26 +103,48 @@ export function budgetMeter(limits: ResolvedLimits | undefined, spent: number, s
 
 /** One line of a chat's cost breakdown. */
 export interface CostRow {
-  readonly key: 'thisTurn' | 'lastTurn' | 'chat' | 'subagents' | 'summaries' | 'background' | 'retries';
+  readonly key: string;
   readonly label: string;
   readonly value: string;
+  /** "~": some of it was estimated. */
+  readonly estimated?: boolean;
 }
 
-/**
- * What a chat's whole cost is made of, as its breakdown lists it: this turn, the last turn, the chat's own calls,
- * its subagents, its summaries, its background work (each when it has one), and its retries when there were any.
- */
-export function costRows(cost: SessionCost | undefined): CostRow[] {
-  if (cost === undefined || cost.hidden === true) { return []; }
-  const rows: CostRow[] = [];
-  if (cost.thisTurn !== undefined) { rows.push({ key: 'thisTurn', label: 'This turn', value: formatCost(cost.thisTurn) }); }
-  if (cost.lastTurn !== undefined) { rows.push({ key: 'lastTurn', label: 'Last turn', value: formatCost(cost.lastTurn) }); }
-  rows.push({ key: 'chat', label: 'The chat’s own calls', value: formatCost(cost.chat) });
-  if (cost.subagents > 0) { rows.push({ key: 'subagents', label: 'Subagents', value: formatCost(cost.subagents) }); }
-  if (cost.summaries > 0) { rows.push({ key: 'summaries', label: 'Summaries of older messages', value: formatCost(cost.summaries) }); }
-  if (cost.background > 0) { rows.push({ key: 'background', label: 'Background work', value: formatCost(cost.background) }); }
-  if (cost.retries > 0) { rows.push({ key: 'retries', label: 'Model calls retried or stopped', value: String(cost.retries) }); }
-  return rows;
+/** A chat's cost breakdown: what the total is made of, the turns within it, and the same total by tool and by part. */
+export interface CostBreakdown {
+  /** The chat's own calls, subagents, summaries, background work: they add up to the total. */
+  readonly parts: readonly CostRow[];
+  /** This turn and the last, part of the total. */
+  readonly turns: readonly CostRow[];
+  /** The costliest fns, the rest of the fns, then the system prompt, conversation, reasoning, text and unsplit calls: they add up to the total too. */
+  readonly tools: readonly CostRow[];
+}
+
+/** How many fns the breakdown lists by name before "Other fns". */
+export const BREAKDOWN_TOOLS = 5;
+
+/** A chat's cost broken down twice, each way adding up to its total. Empty when hidden or unknown. */
+export function costBreakdown(cost: SessionCost | undefined): CostBreakdown {
+  if (cost === undefined || cost.hidden === true) { return { parts: [], turns: [], tools: [] }; }
+  const row = (key: string, label: string, usd: number, estimated = false): CostRow => ({ key, label, value: `${estimated ? '~' : ''}${formatCost(usd)}`, ...(estimated ? { estimated } : {}) });
+  const parts = [row('chat', 'The chat’s own calls', cost.chat)];
+  if (cost.subagents > 0) { parts.push(row('subagents', 'Subagents', cost.subagents)); }
+  if (cost.summaries > 0) { parts.push(row('summaries', 'Summaries of older messages', cost.summaries)); }
+  if (cost.background > 0) { parts.push(row('background', 'Background work', cost.background)); }
+  const turns = [
+    ...(cost.thisTurn === undefined ? [] : [row('thisTurn', 'This turn', cost.thisTurn)]),
+    ...(cost.lastTurn === undefined ? [] : [row('lastTurn', 'Last turn', cost.lastTurn)]),
+  ];
+  const named = cost.byTool.filter((tool) => tool.cost > 0).slice(0, BREAKDOWN_TOOLS);
+  const others = cost.byTool.filter((tool) => tool.cost > 0).slice(BREAKDOWN_TOOLS);
+  const tools = named.map((tool) => row(`fn:${tool.fn}`, tool.fn, tool.cost, tool.estimated));
+  if (others.length > 0) { tools.push(row('other-fns', `${String(others.length)} other fns`, others.reduce((sum, tool) => sum + tool.cost, 0), others.some((tool) => tool.estimated))); }
+  const rest: readonly [string, string, number][] = [
+    ['system', 'System prompt', cost.rest.system], ['history', 'Conversation', cost.rest.history], ['reasoning', 'Reasoning', cost.rest.reasoning], ['text', 'Answer text', cost.rest.text],
+    ['unsplit', 'Not split by part (summaries, the hub’s own work)', cost.rest.unsplit],
+  ];
+  for (const [key, label, usd] of rest) { if (usd > 0) { tools.push(row(key, label, usd)); } }
+  return { parts, turns, tools };
 }
 
 /** How a suggestion reached the turn: added by itself, only offered, or loaded by the agent. */

@@ -8,7 +8,8 @@ import { RunId, type SessionCost, type SpendBy, type SpendingVisibility, type Sp
 /** A chat's whole cost, as the status bar shows it (the subagents' work is most of it, as on 2026-12-08). */
 export function mockSessionCost(): SessionCost {
   return {
-    total: 5.6342, chat: 1.21, subagents: 4.0915, summaries: 0.3327, background: 0.12, thisTurn: 0.7036, lastTurn: 0.2604, calls: 66, retries: 3,
+    total: 5.6342, chat: 1.21, subagents: 3.9715, summaries: 0.3327, background: 0.12, thisTurn: 0.7036, lastTurn: 0.2604, calls: 66, retries: 3,
+    rest: { system: 0.81, history: 2.21, reasoning: 0.6, text: 0.19, unsplit: 0.32946 },
     byTool: [
       { fn: 'fs/read', cost: 0.9123, calls: 14, estimated: false }, { fn: 'fs/grep', cost: 0.4419, calls: 22, estimated: false },
       { fn: 'hub/ctx_search', cost: 0.1384, calls: 3, estimated: false }, { fn: 'fs/bash', cost: 0.0021, calls: 2, estimated: true }, { fn: 'fs/list', cost: 0.00004, calls: 1, estimated: false },

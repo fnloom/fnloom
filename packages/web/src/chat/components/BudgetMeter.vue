@@ -11,7 +11,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { UiIcon, UiPopover } from '../../ui/index.ts';
 import { formatCost } from '../logic/format.ts';
 import type { BudgetMeter } from '../logic/session.ts';
-import { costRows } from '../logic/session.ts';
+import { costBreakdown } from '../logic/session.ts';
 
 const props = withDefaults(defineProps<{ spent: number; meter?: BudgetMeter | undefined; compact?: boolean; cost?: SessionCost | undefined }>(), { meter: undefined, compact: false, cost: undefined });
 
@@ -36,8 +36,8 @@ const anchor = ref<HTMLElement | null>(null);
 /** The budgets, unless the hub shows this person their spend but not their limits. */
 const budgets = computed(() => (props.cost?.limitsHidden === true ? undefined : props.meter));
 const width = computed(() => `${Math.round(Math.min(1, budgets.value?.fraction ?? 0) * 100)}%`);
-const rows = computed(() => costRows(props.cost));
-const tools = computed(() => (props.cost?.byTool ?? []).filter((tool) => tool.cost > 0).slice(0, 5));
+const breakdown = computed(() => costBreakdown(props.cost));
+const retries = computed(() => props.cost?.retries ?? 0);
 /** What the bar measures, for its label and tooltip. */
 const barText = computed(() => (budgets.value === undefined ? '' : `Budget used: ${Math.round(Math.min(1, budgets.value.fraction) * 100)}% of ${budgets.value.label}`));
 </script>
@@ -56,18 +56,28 @@ const barText = computed(() => (budgets.value === undefined ? '' : `Budget used:
   <UiPopover v-model:open="open" :anchor="anchor" side="top" align="end" label="Budget">
     <div class="details" data-testid="budget-details">
       <p class="total">This chat has spent <strong>{{ formatCost(spent) }}</strong> in all.</p>
-      <ul v-if="rows.length > 0" class="rows breakdown" data-testid="cost-breakdown">
-        <li v-for="row in rows" :key="row.key" :data-key="row.key">
+      <ul v-if="breakdown.parts.length > 0" class="rows breakdown" data-testid="cost-breakdown">
+        <li v-for="row in breakdown.parts" :key="row.key" :data-key="row.key">
           <span>{{ row.label }}</span>
           <span class="left">{{ row.value }}</span>
         </li>
       </ul>
-      <template v-if="tools.length > 0">
-        <p class="head">By tool</p>
+      <template v-if="breakdown.turns.length > 0">
+        <p class="head">Of which</p>
+        <ul class="rows breakdown" data-testid="cost-turns">
+          <li v-for="row in breakdown.turns" :key="row.key" :data-key="row.key">
+            <span>{{ row.label }}</span>
+            <span class="left">{{ row.value }}</span>
+          </li>
+        </ul>
+      </template>
+      <p v-if="retries > 0" class="retries" data-testid="cost-retries">{{ retries }} model call{{ retries === 1 ? ' was' : 's were' }} retried or stopped</p>
+      <template v-if="breakdown.tools.length > 0">
+        <p class="head">By tool and part <span class="dim">(adds up to the total)</span></p>
         <ul class="rows" data-testid="cost-by-tool">
-          <li v-for="tool in tools" :key="tool.fn" :title="tool.estimated ? 'Estimated: the provider reported no usage for some of its calls' : 'Scaled to what the model calls actually cost'">
-            <span class="fn">{{ tool.fn }}</span>
-            <span class="left">{{ tool.estimated ? '~' : '' }}{{ formatCost(tool.cost) }}</span>
+          <li v-for="row in breakdown.tools" :key="row.key" :data-key="row.key" :title="row.estimated ? 'Estimated: the provider reported no usage for some of its calls' : 'Scaled to what the model calls actually cost'">
+            <span :class="{ fn: row.key.startsWith('fn:') }">{{ row.label }}</span>
+            <span class="left">{{ row.value }}</span>
           </li>
         </ul>
       </template>
@@ -104,5 +114,6 @@ const barText = computed(() => (budgets.value === undefined ? '' : `Budget used:
 .head { margin: var(--space-1) 0 0; color: var(--text-faint); font-size: var(--text-xs); font-weight: var(--weight-medium); text-transform: uppercase; letter-spacing: 0.04em; }
 .dim { text-transform: none; letter-spacing: 0; font-weight: normal; }
 .breakdown li { color: var(--text-dim); }
+.retries { margin: 0; color: var(--warn); font-size: var(--text-xs); }
 .fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-xs); }
 </style>
