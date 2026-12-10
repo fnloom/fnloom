@@ -110,6 +110,8 @@ describe('client builds load only after approval', () => {
     await pairDirectly(rig, github);
     await github.start();
     expect(await status('build2')).toBe(404);
+    // an instance only ever keeps a build an admin approved: github's waits for review, so it keeps none
+    expect((await rig.instances.get({ system: NOTES, instance: github.instance }))?.client).toBeUndefined();
     // what main made is still drawn by main's build, listed for main only
     expect(await status('build1')).toBe(200);
     expect((await rig.lifecycle.instanceClients(NOTES)).map((entry) => ({ hash: entry.client.hash, instances: entry.instances }))).toEqual([{ hash: 'build1', instances: [notesSystem.instance] }]);
@@ -120,6 +122,21 @@ describe('client builds load only after approval', () => {
     expect(await status('build2')).toBe(200);
     expect(await status('build1')).toBe(200);
     expect((await rig.instances.get({ system: NOTES, instance: github.instance }))?.client?.hash).toBe('build2');
+  });
+
+  it('reads the served builds once per burst of file requests, and again once a review changes them', async () => {
+    const { rig, manifest, notesSystem, status, hash } = await start(true);
+    await rig.lifecycle.goLive({ system: NOTES, hash: await hash(), off: [] }, ADMIN);
+    let reads = 0;
+    const real = rig.lifecycle.approvedClient.bind(rig.lifecycle);
+    rig.lifecycle.approvedClient = (system) => { reads += 1; return real(system); };
+    expect(await status('build1')).toBe(200);
+    const once = reads;
+    expect(await Promise.all([status('build1'), status('build1'), status('build1')])).toEqual([200, 200, 200]);
+    expect(reads).toBe(once);
+    // a changed contract is read again at once: the new build waits for review, the old one is not served in its place
+    await notesSystem.sdk.call('manifest', { ...await withBuild(manifest, rig.content, 'build2', 'export default "two"'), version: '1.1.0' });
+    expect(await status('build1')).toBe(404);
   });
 
   it('serves a build at once on a hub that does not review systems', async () => {

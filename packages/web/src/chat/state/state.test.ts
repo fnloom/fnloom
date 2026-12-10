@@ -749,6 +749,22 @@ describe('RendererHub views', () => {
     expect(loads).toHaveLength(2);
   });
 
+  it('loads a build once when two syncs come at once, and lets go of kept builds no instance is listed with', async () => {
+    const loads: string[] = [];
+    const hub = new RendererHub({ thread: () => undefined, online: () => true, load: (runtime, url) => { loads.push(url); runtime.register(client(log, { fns: { stamp: Stamp }, kinds: { tail: Tail }, attachments: { card: Card } })); return Promise.resolve(); } });
+    const old = { system: SystemName.parse('log'), url: '/clients/log/h1/index.js', hash: 'h1', instances: [InstanceName.parse('old')] };
+    const own = { system: SystemName.parse('log'), url: '/clients/log/h2/index.js', hash: 'h2' };
+    await Promise.all([hub.sync([own, old]), hub.sync([own, old])]);
+    expect(loads.sort()).toEqual(['/clients/log/h1/index.js', '/clients/log/h2/index.js']);
+    const part = { type: 'attachment' as const, attachment: QualifiedName.parse('log/card'), title: 'Card', data: { at }, instance: InstanceName.parse('old') };
+    expect(hub.attachmentView(part)?.component).toBe(Card);
+    // the old instance is gone from the capabilities: its build is dropped, and the system's own draws what it can
+    await hub.sync([own]);
+    expect(hub.attachmentMiss({ ...part, data: {} })).toBe('unfit');
+    await hub.sync([own, old]);
+    expect(loads.filter((u) => u.includes('h1'))).toHaveLength(2);
+  });
+
   it('says why an attachment has no renderer: no build, or a build that failed to load', async () => {
     const hub = new RendererHub({ thread: () => undefined, online: () => true, load: () => Promise.reject(new Error('bad build')) });
     const part = { type: 'attachment' as const, attachment: QualifiedName.parse('log/card'), title: 'Card', data: {} };

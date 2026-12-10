@@ -87,37 +87,43 @@ export class RendererHub {
     const own = clients.filter((c) => c.instances === undefined);
     const kept = clients.filter((c) => c.instances !== undefined);
     this.#byInstance = new Map(kept.flatMap((c) => (c.instances ?? []).map((instance) => [`${c.system}/${instance}`, c.hash] as const)));
+    // a kept build no instance is listed with any more is let go, so the page holds only builds it can still use
+    const listed = new Set(kept.map((c) => c.hash));
+    let dropped = false;
+    for (const hash of this.#kept.keys()) { if (!listed.has(hash)) { this.#kept.delete(hash); dropped = true; } }
+    if (dropped) { this.version.value++; }
+    // what to load is claimed before anything is awaited, so two syncs at once never load one build twice
     const changed = own.filter((c) => this.#hashes.get(c.system) !== c.hash);
-    const fresh = kept.filter((c) => !this.#kept.has(c.hash));
+    for (const c of changed) { this.#hashes.set(c.system, c.hash); this.#setStatus(c.system, 'loading'); }
+    const fresh = kept.filter((c) => !this.#kept.has(c.hash)).map((c) => {
+      const entry: { runtime: ClientRuntime; status: ClientStatus } = { runtime: new ClientRuntime(this.#bridge), status: 'loading' };
+      this.#kept.set(c.hash, entry);
+      return { c, entry };
+    });
     if (changed.length === 0 && fresh.length === 0) { return; }
     this.#shared ??= this.#deps.share?.() ?? Promise.resolve();
     await this.#shared;
     const load = this.#deps.load ?? ((runtime, url) => runtime.load(url).then(() => undefined));
     await Promise.all([
       ...changed.map(async (c) => {
-        this.#hashes.set(c.system, c.hash);
-        this.#setStatus(c.system, 'loading');
         try {
           await load(this.runtime, c.url);
-          this.#setStatus(c.system, 'ready');
+          if (this.#hashes.get(c.system) === c.hash) { this.#setStatus(c.system, 'ready'); }
           this.version.value++;
         } catch (error) {
           console.error('chat.renderer.load-failed', { system: c.system, url: c.url, error });
-          this.#setStatus(c.system, 'failed');
+          if (this.#hashes.get(c.system) === c.hash) { this.#setStatus(c.system, 'failed'); }
         }
       }),
-      ...fresh.map(async (c) => {
-        const entry: { runtime: ClientRuntime; status: ClientStatus } = { runtime: new ClientRuntime(this.#bridge), status: 'loading' };
-        this.#kept.set(c.hash, entry);
+      ...fresh.map(async ({ c, entry }) => {
         try {
           await load(entry.runtime, c.url);
           entry.status = 'ready';
-          this.version.value++;
         } catch (error) {
           console.error('chat.renderer.load-failed', { system: c.system, instances: c.instances, url: c.url, error });
           entry.status = 'failed';
-          this.version.value++;
         }
+        this.version.value++;
       }),
     ]);
   }
