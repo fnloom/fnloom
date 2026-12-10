@@ -7,7 +7,8 @@ import type { Json, RunId, TranscriptCall } from '@fnloom/core';
 import type { NameOf } from '../../state/actor-names.ts';
 import { UiBadge, UiButton, type Tone } from '../../ui/index.ts';
 import { formatCost } from '../logic/format.ts';
-import { fnLabel, humanize } from '../logic/labels.ts';
+import { pillTarget } from '../../fns/logic/pill.ts';
+import { humanize } from '../logic/labels.ts';
 import { STATUS_LOOK } from '../logic/runs.ts';
 import RunDot from './RunDot.vue';
 
@@ -29,7 +30,7 @@ function text(value: Json | undefined): string {
   <div class="outcome" data-testid="transcript-call" :data-fn="call.fn" :data-status="call.status">
     <div class="line">
       <RunDot v-if="call.status" :status="call.status" />
-      <span v-if="withFn" class="fn" :title="call.fn" data-testid="transcript-call-fn">{{ fnLabel(call.fn) }}</span>
+      <span v-if="withFn" class="fn" :title="call.fn" data-testid="transcript-call-fn">{{ pillTarget(call.fn).label }}</span>
       <span>{{ call.status ? STATUS_LOOK[call.status].word : 'Asked' }}</span>
       <UiBadge v-if="call.approval" :tone="approvalTone(call.approval.status)" data-testid="transcript-approval">
         {{ humanize(call.approval.status) }} by {{ nameOf(call.approval.approver) }}

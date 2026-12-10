@@ -6,7 +6,7 @@
  */
 import { RouterLink } from 'vue-router';
 import { links } from '../../app/routes.ts';
-import { fnLabel } from '../logic/labels.ts';
+import { pillTarget } from '../../fns/logic/pill.ts';
 import { UiBanner, UiIcon } from '../../ui/index.ts';
 import { heldLine, heldTail, listJoin, type HeldSystem } from '../logic/held.ts';
 
@@ -16,7 +16,7 @@ defineProps<{ held: HeldSystem; canReview: boolean }>();
 <template>
   <UiBanner tone="warn" icon="shield" class="held" data-testid="held-banner" :data-system="held.system">
     <span class="line">{{ heldLine(held) }}</span>
-    <span v-if="held.fns.length > 0" class="detail" data-testid="held-fns"> · <template v-for="(fn, index) in held.fns" :key="fn">{{ listJoin(index, held.fns.length) }}<span class="fn" :title="fn">{{ fnLabel(fn) }}</span></template> {{ heldTail(held) }}</span>
+    <span v-if="held.fns.length > 0" class="detail" data-testid="held-fns"> · <template v-for="(fn, index) in held.fns" :key="fn">{{ listJoin(index, held.fns.length) }}<span class="fn" :title="fn">{{ pillTarget(fn).label }}</span></template> {{ heldTail(held) }}</span>
     <template v-if="canReview" #actions>
       <RouterLink class="review" :to="links.review(held.system, 'pending')" data-testid="held-review">
         Review changes<UiIcon name="chevron-right" :size="14" />
