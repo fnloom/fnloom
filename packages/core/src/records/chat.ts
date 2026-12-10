@@ -100,11 +100,6 @@ export const Session = z.object({
    */
   subagentOf: RunId.optional(),
   subagent: SubagentScope.optional(),
-  /**
-   * A stopped subagent being carried on by a message another chat sent it (`hub/chat_send`): who sent it, until the
-   * subagent's next turn takes it, so its first message is marked as received.
-   */
-  receiving: ReceivedFrom.optional(),
   /** The agent's loaded fns and context so far. */
   tools: z.array(QualifiedName),
   context: z.array(QualifiedName),

@@ -15,7 +15,6 @@ import type { HubStore } from '../store/index.ts';
 export interface ChatMessageFnDeps {
   readonly store: () => HubStore;
   readonly turns: () => ChatSendDeps['turns'];
-  readonly runs: () => ChatSendDeps['runs'];
   readonly clock: () => number;
   /** `FNLOOM_CHAT_SEND_CHAIN_MAX`. */
   readonly chainMax: () => number;
@@ -40,7 +39,7 @@ export function registerChatMessageFns(fns: HubFns, deps: ChatMessageFnDeps): vo
     const client: ClientInfo = turn?.client ?? { timeZone: info.user.timeZone, locale: info.user.locale, now };
     try {
       return await sendToChat(
-        { store, turns: deps.turns(), runs: deps.runs(), clock: deps.clock, chainMax: deps.chainMax() },
+        { store, turns: deps.turns(), clock: deps.clock, chainMax: deps.chainMax() },
         { run: { id: info.id, turn: info.turn, ...(info.parent === undefined ? {} : { parent: info.parent }) }, person: info.user.id, chat, agent: parent?.fn, client },
         ChatSendArgs.parse(args),
       );

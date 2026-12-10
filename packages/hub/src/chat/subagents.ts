@@ -15,7 +15,7 @@
  * and a long transcript would cost each of its steps.
  */
 import {
-  isSettled, Json, mintId, SUBAGENT_FN, SubagentArgs, type ActorId, type ChatMessage, SUBAGENT_KEY, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId,
+  isSettled, Json, mintId, SUBAGENT_FN, SubagentArgs, type ActorId, type ChatMessage, SUBAGENT_KEY, type ModelChoice, type ReceivedFrom, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId,
   type SubagentResolvedLimits, type SubagentScope, type Turn, type TurnId,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
@@ -92,6 +92,8 @@ export const CARRY_ON_COMMAND = 'Carry on with the job from where you stopped. Y
 /** A person's message that carries on a stopped subagent: who wrote it, and the send waiting for the turn it starts. */
 interface Told {
   readonly author: ActorId;
+  /** Another chat sent it (`hub/chat_send`): the message the subagent's next turn starts with is marked as received. */
+  readonly received?: ReceivedFrom | undefined;
   readonly started: (made: { readonly turn: Turn; readonly message: ChatMessage }) => void;
 }
 
@@ -190,7 +192,7 @@ export class StoreSubagentService {
     const told = key === undefined ? undefined : this.#told.get(key);
     if (key !== undefined) this.#told.delete(key);
     const turn = await this.#turns.subagentTurn({
-      session: updated, author: told?.author ?? input.run.caller, text: input.command, user: input.turn.user, actor: input.turn.actor, client: input.turn.client, limits: input.limits, parentTurn: input.turn.id,
+      session: updated, author: told?.author ?? input.run.caller, text: input.command, ...(told?.received === undefined ? {} : { received: told.received }), user: input.turn.user, actor: input.turn.actor, client: input.turn.client, limits: input.limits, parentTurn: input.turn.id,
     });
     if (told !== undefined) {
       const message = turn.message === undefined ? undefined : await store.table('messages').get(turn.message);
@@ -225,14 +227,15 @@ export class StoreSubagentService {
    * A person's message written in a stopped subagent's chat: it carries the subagent on, as Continue does (its last
    * limits, its answer back to the chat that started it), with the message as what to do next, written as theirs.
    * Resolves with the turn it starts and the message, once the subagent is working. Refused (`SubagentNotResumable`)
-   * when it is already carrying on, or when the carry-on stopped before it started (with why).
+   * when it is already carrying on, or when the carry-on stopped before it started (with why). `received`: another
+   * chat sent it (`hub/chat_send`), so the message is marked as received from that chat.
    */
-  async tell(session: Session, text: string, author: ActorId): Promise<{ readonly turn: Turn; readonly message: ChatMessage }> {
+  async tell(session: Session, text: string, author: ActorId, received?: ReceivedFrom): Promise<{ readonly turn: Turn; readonly message: ChatMessage }> {
     if (session.subagent === undefined) throw new SubagentNotResumable(`${session.id} is not a subagent's chat`);
     let started: Told['started'] = () => undefined;
     const made = new Promise<{ readonly turn: Turn; readonly message: ChatMessage }>((resolve) => { started = resolve; });
     const key = `${SUBAGENT_KEY}.resume.${mintId('run', this.#deps.random)}`;
-    this.#told.set(key, { author, started });
+    this.#told.set(key, { author, started, ...(received === undefined ? {} : { received }) });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const carried = await this.#carryOn({ session, by: author, command: text, key });

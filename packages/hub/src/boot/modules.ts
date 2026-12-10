@@ -297,10 +297,6 @@ export function registerHubContract(
   // chats messaging chats: the person's chats with their status, and a message into one (`hub/chats_list`, `hub/chat_send`)
   registerChatMessageFns(module.hubFns, {
     store: () => hub.store, turns: () => hub.chat.turns, clock: () => hub.clock(), chainMax: () => hub.settings.chatEnv.FNLOOM_CHAT_SEND_CHAIN_MAX,
-    runs: () => {
-      if (module.runs === undefined) throw new Error('hub/chat_send needs the run service');
-      return module.runs;
-    },
   });
   let ops: AdminOperations | undefined;
   registerAdminFns(module.hubFns, () => (ops ??= adminOperations(hub)));

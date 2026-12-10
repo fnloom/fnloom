@@ -218,11 +218,11 @@ export class StoreTurnService implements TurnService {
   }
 
   /** A person's message to a stopped subagent: it carries on with the message as what to do next (`#toSubagent`). */
-  async #carryOnSubagent(session: Session, input: { author: ActorId; parts: OutgoingPart[] }): Promise<{ turn: TurnId; message: ChatMessage }> {
+  async #carryOnSubagent(session: Session, input: { author: ActorId; parts: OutgoingPart[]; received?: ReceivedFrom | undefined }): Promise<{ turn: TurnId; message: ChatMessage }> {
     if (input.parts.some((part) => part.type !== 'text')) { throw new ChatError('invalid', 'This subagent has stopped: write what it should do next, and it carries on. Files can\'t go with that message.'); }
     const text = input.parts.map((part) => (part.type === 'text' ? part.text : '')).join('\n').trim();
     try {
-      const { turn, message } = await this.#parts.subagents().tell(session, text, input.author);
+      const { turn, message } = await this.#parts.subagents().tell(session, text, input.author, input.received);
       return { turn: turn.id, message };
     } catch (error) {
       if (error instanceof SubagentNotResumable) { throw new ChatError('conflict', error.message); }
@@ -239,6 +239,8 @@ export class StoreTurnService implements TurnService {
    */
   async subagentTurn(input: {
     session: Session; author: ActorId; text: string; user: UserInfo; actor: ActorId; client?: ClientInfo | undefined; limits: ResolvedLimits; parentTurn: TurnId;
+    /** A stopped subagent carried on by another chat's message (`hub/chat_send`): this message is that one, received. */
+    received?: ReceivedFrom | undefined;
   }): Promise<Turn> {
     const { session } = input;
     const turn = mintId('turn', this.#deps.random);
@@ -247,8 +249,7 @@ export class StoreTurnService implements TurnService {
     const message: ChatMessage = {
       id: mintId('message', this.#deps.random), session: session.id, turn, author: input.author, role: 'user', parts: [{ type: 'text', text: input.text }, ...extraParts], runs: [], status: 'done',
       replyAll: false, answerers: [], createdAt: this.#deps.clock(), ...(suggestions === undefined ? {} : { suggestions }),
-      // a stopped subagent carried on by another chat's message (`hub/chat_send`): this message is that one, received
-      ...(session.receiving === undefined ? {} : { received: session.receiving }),
+      ...(input.received === undefined ? {} : { received: input.received }),
     };
     const record: Turn = {
       ...this.#turn({ id: turn, session, message: message.id, user: input.user, actor: input.actor, client: input.client, limits: input.limits, running: true }),
@@ -262,7 +263,6 @@ export class StoreTurnService implements TurnService {
     await this.#parts.sessions.save(session.id, {
       ...this.#sessionAfterSend(session, message, input.text, await this.#loads(session, extraParts, access), []),
       ...(announcedSystems === undefined ? {} : { announcedSystems }), status: 'running',
-      ...(session.receiving === undefined ? {} : { receiving: undefined }),
     });
     this.#deps.log.info('chat.subagent.turn', { session: session.id, turn, parentTurn: input.parentTurn, parts: message.parts.length });
     return record;

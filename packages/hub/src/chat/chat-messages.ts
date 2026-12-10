@@ -11,12 +11,12 @@
  * **Sending.** A message reaches the chat as early as it can, as a user message marked as received
  * (`ChatMessage.received`): a chat whose agent works takes it into its turn (`TurnService.send` joins it, read at the
  * agent's next step); an idle chat starts a turn with it; a working subagent reads it at its next step; a stopped
- * subagent is carried on with it as what to do next (a `hub/subagent` call with `resume`, made in the background under
- * the call that started it, as the person's Continue is: its answer goes back to that chat). Only chats the sending
+ * subagent is carried on with it as what to do next (`StoreSubagentService.tell`, the one carry-on Continue and a person's
+ * message use: a `hub/subagent` call with `resume` under the call that started it, so its answer goes back to that chat). Only chats the sending
  * chat's person may send in are reached: their own, or one shared with them to send; never a chat shared to read.
  */
 import {
-  ACTIVE_RUN_STATUSES, CHATS_LIST_LIMIT, durationWords, fnLabel, isSettled, Json, limitWords, mintId, SUBAGENT_FN, SUBAGENT_KEY, SubagentArgs, RunId, SessionId,
+  ACTIVE_RUN_STATUSES, CHATS_LIST_LIMIT, durationWords, fnLabel, isSettled, limitWords, SUBAGENT_KEY, RunId, SessionId,
   type ActorId, type ChatDelivery, type ChatSendArgs, type ChatSendResult, type ChatsListArgs, type ChatsListPage, type ChatStopped, type ChatWaiting, type ClientInfo, type FnError,
   type ListedChat, type ListedChatStatus, type QualifiedName, type ReceivedFrom, type Run, type Session,
 } from '@fnloom/core';
@@ -27,7 +27,7 @@ import { participantOf } from './support.ts';
 import { AGENT_KIND } from '../execution/index.ts';
 import { isSubagentAgent } from '../execution/runs.ts';
 import type { TurnService } from './index.ts';
-import type { RunService } from '../execution/index.ts';
+import { ChatError } from './errors.ts';
 
 /** The most chats one listing reads before it stops (and says so). */
 export const SCAN_MAX = 1_000;
@@ -301,7 +301,6 @@ export class ChatSendRefused extends Error {
 export interface ChatSendDeps {
   readonly store: HubStore;
   readonly turns: Pick<TurnService, 'send'>;
-  readonly runs: Pick<RunService, 'get' | 'start'>;
   readonly clock: () => number;
   /**
    * The most messages two chats may send each other since a person last wrote in either (`FNLOOM_CHAT_SEND_CHAIN_MAX`):
@@ -357,7 +356,7 @@ export async function sendToChat(deps: ChatSendDeps, sender: ChatSender, args: C
   const text = args.text.trim();
   if (target.subagent !== undefined) {
     const working = (await allRows(store.table('runs'), { where: { session: target.id, key: SUBAGENT_KEY, status: { in: [...ACTIVE_RUN_STATUSES] } } }))[0];
-    if (working === undefined) return resumeWith(deps, target, from, text);
+    if (working === undefined) return resumeWith(deps, sender, target, from, text);
   }
   const sent = await deps.turns.send({ session: target.id, author: sender.person, parts: [{ type: 'text', text }], client: sender.client, received: from });
   const delivered: ChatDelivery = target.subagent !== undefined || sent.message.joined === true ? 'joined' : 'started';
@@ -370,46 +369,22 @@ export async function sendToChat(deps: ChatSendDeps, sender: ChatSender, args: C
 }
 
 /**
- * Carry on a stopped subagent with a message as what to do next: the subagent's chat is marked as receiving it (so the
- * message its next turn starts with is marked as received), and a `hub/subagent` call with `resume` is made in the
- * background under the call that started it, with the limits it had, so its answer goes back to that chat.
+ * Carry on a stopped subagent with a message as what to do next: the same one-at-a-time carry-on as Continue and a
+ * person's message in its chat (`StoreSubagentService.tell`, through `TurnService.send`), with its last limits and its
+ * answer back to the chat that started it; the message its next turn starts with is marked as received from the sender.
  */
-async function resumeWith(deps: ChatSendDeps, target: Session, from: ReceivedFrom, text: string): Promise<ChatSendResult> {
-  const { store } = deps;
-  const callId = target.subagentOf;
-  const first = callId === undefined ? undefined : await deps.runs.get(callId);
-  if (first === undefined || target.subagent === undefined) throw new ChatSendRefused(`"${target.title}" can't be carried on: the call that started it is gone.`, 'not-found');
-  // one carry-on at a time: a carry-on on its way (a Continue, or another message) stands, and this one waits for it
-  const calls = first.parent === undefined ? [first] : await allRows(store.table('runs'), { where: { parent: first.parent, fn: SUBAGENT_FN, status: { in: [...ACTIVE_RUN_STATUSES] } } });
-  const pending = calls.some((call) => isResume(call, target.id) && !isSettled(call.status));
-  await store.tx(async (tx) => {
-    const row = await tx.table('sessions').get(target.id);
-    if (pending || row === undefined || row.status === 'running') {
-      throw new ChatSendRefused(`"${target.title}" is starting up again already: send your message again in a moment, and it joins its work.`, 'busy');
-    }
-    await tx.table('sessions').update(target.id, { receiving: from });
-  });
-  const limits = target.subagent.limits;
-  const command = SubagentArgs.parse({
-    command: text, resume: target.id,
-    limits: {
-      maxSpend: limits.maxSpend, timeout: limits.timeout, ...(limits.maxSteps === undefined ? {} : { maxSteps: limits.maxSteps }), ...(limits.maxTokens === undefined ? {} : { maxTokens: limits.maxTokens }),
-      ...(limits.maxCalls === undefined ? {} : { maxCalls: limits.maxCalls }), ...(limits.depth === 0 ? {} : { depth: limits.depth }),
-    },
-  });
+async function resumeWith(deps: ChatSendDeps, sender: ChatSender, target: Session, from: ReceivedFrom, text: string): Promise<ChatSendResult> {
   try {
-    await deps.runs.start({
-      fn: SUBAGENT_FN, args: Json.parse(command), turn: first.turn, ...(first.session === undefined ? {} : { session: first.session }), ...(first.parent === undefined ? {} : { parent: first.parent }),
-      key: `${SUBAGENT_KEY}.received.${mintId('run')}`, actor: first.actor, caller: first.caller, priority: first.priority, background: true, handlers: [],
-    });
+    const sent = await deps.turns.send({ session: target.id, author: sender.person, parts: [{ type: 'text', text }], client: sender.client, received: from });
+    return {
+      key: target.id, name: target.title, delivered: 'resumed', message: sent.message.id,
+      note: 'It had stopped: it carries on now with your message as what to do next, and its answer goes back to the chat that started it.',
+    };
   } catch (error) {
-    await store.table('sessions').update(target.id, { receiving: undefined });
+    // a carry-on already on its way (a Continue, or another message) stands
+    if (error instanceof ChatError && error.code === 'conflict') throw new ChatSendRefused(`"${target.title}": ${error.message}`, 'busy');
     throw error;
   }
-  return {
-    key: target.id, name: target.title, delivered: 'resumed',
-    note: 'It had stopped: it carries on now with your message as what to do next, and its answer goes back to the chat that started it.',
-  };
 }
 
 /** How many of a chat's latest user messages are looked at for a chain. */
@@ -429,10 +404,4 @@ export async function chainLength(store: HubStore, a: SessionId, b: SessionId): 
   );
   return (inA ?? []).filter((message) => message.createdAt > since && fromOther(b)(message)).length
     + (inB ?? []).filter((message) => message.createdAt > since && fromOther(a)(message)).length;
-}
-
-/** Whether a `hub/subagent` run carries on a given subagent's chat. */
-function isResume(run: Run, session: SessionId): boolean {
-  const args = run.args;
-  return args !== null && typeof args === 'object' && !Array.isArray(args) && args['resume'] === session;
 }

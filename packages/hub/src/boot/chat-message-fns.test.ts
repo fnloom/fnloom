@@ -242,7 +242,7 @@ describe('hub/chat_send', () => {
   });
 
   it('carries a stopped subagent on with the message, and its answer goes back to the chat that started it', async () => {
-    const { store, chat, execution, clock } = running.services;
+    const { store, chat, clock } = running.services;
     provider.script(calls([['hub__subagent', { command: 'Check run run_s.', limits: { maxSteps: 1 } }]]), calls([['hub__run_status', { run: 'run_s' }]]), says('The helper stopped early.'));
     const parent = await newChat('Subagent parent');
     const parentTurn = await say(parent, 'Check run_s with a helper.');
@@ -253,7 +253,7 @@ describe('hub/chat_send', () => {
     provider.script(says('run_s does not exist.'), says('Update: the helper says run_s does not exist.'));
     const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
     const result = await sendToChat(
-      { store, turns: chat.turns, runs: execution.runs, clock, chainMax: 6 },
+      { store, turns: chat.turns, clock, chainMax: 6 },
       { run: fake, person: ADA, chat: await store.table('sessions').get(sender), client: CLIENT },
       { to: sub.session, text: 'Say what you found so far.' },
     );
@@ -263,13 +263,12 @@ describe('hub/chat_send', () => {
     const turns = (await store.table('turns').find({ where: { session: sub.session }, order: [['createdAt', 'desc']], limit: 1 })).items;
     const first = await store.table('messages').get(turns[0]?.message ?? 'none');
     expect(first).toMatchObject({ received: { key: sender, name: 'Another chat', kind: 'chat' } });
-    expect((await store.table('sessions').get(sub.session))?.receiving).toBeUndefined();
     await until('the parent to hear back', async () => JSON.stringify((await store.table('sessions').get(parent))?.transcript).includes('run_s does not exist.'), 2_000);
     expect(asked('<received_message from_key=\\"' + sender, from)).toBe(true);
     // a second message while it carries on joins its work, or waits for it: never a second carry-on
     const resumes = (await store.table('runs').find({ where: { fn: QualifiedName.parse('hub/subagent') }, limit: 50 })).items.filter((one) => JSON.stringify(one.args).includes(`"resume":"${sub.session}"`));
     expect(resumes).toHaveLength(1);
-    expect(resumes[0]?.key.startsWith(`${SUBAGENT_KEY}.received.`)).toBe(true);
+    expect(resumes[0]?.key.startsWith(`${SUBAGENT_KEY}.resume.`)).toBe(true);
   });
 
   it('is refused from a Read-only chat, into the chat itself, and into a chat shared to read', async () => {
@@ -348,7 +347,7 @@ function loopRun(fields: { fn: string; status: Run['status']; parent?: RunId; se
 
 describe('model loops that aren\'t chats', () => {
   it('are listed with their kind, status and why they take no message; sending to one is refused', async () => {
-    const { store, chat, execution, clock } = running.services;
+    const { store, chat, clock } = running.services;
     const now = Date.now();
     const holder = await newChat('Notes chat');
     const working = loopRun({ fn: 'notes/summarize', status: 'running', createdAt: now + 1_000_000, background: true });
@@ -373,7 +372,7 @@ describe('model loops that aren\'t chats', () => {
     // sending to one: refused, saying why
     const sender = await store.table('sessions').get(holder);
     const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
-    await expect(sendToChat({ store, turns: chat.turns, runs: execution.runs, clock, chainMax: 6 }, { run: fake, person: ADA, chat: sender, client: CLIENT }, { to: working.id, text: 'Hi.' }))
+    await expect(sendToChat({ store, turns: chat.turns, clock, chainMax: 6 }, { run: fake, person: ADA, chat: sender, client: CLIENT }, { to: working.id, text: 'Hi.' }))
       .rejects.toMatchObject({ code: 'not-a-chat' });
     for (const run of [working, called, capped, bos]) await store.table('runs').remove(run.id);
   });
@@ -381,7 +380,7 @@ describe('model loops that aren\'t chats', () => {
 
 describe('a message to a working subagent', () => {
   it('joins its turn: it reads it at its next step as received, and its answer still goes back', async () => {
-    const { store, chat, execution, clock } = running.services;
+    const { store, chat, clock } = running.services;
     const slow = held(calls([['hub__run_status', { run: 'run_v' }]]));
     const first = provider.requests.length;
     provider.script(calls([['hub__subagent', { command: 'Check run run_v.' }]]), slow.reply, says('Done: run_v does not exist, kept it short.'), says('The helper says run_v does not exist.'));
@@ -394,7 +393,7 @@ describe('a message to a working subagent', () => {
     const sender = await newChat('Steering chat');
     const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
     const result = await sendToChat(
-      { store, turns: chat.turns, runs: execution.runs, clock, chainMax: 6 }, { run: fake, person: ADA, chat: await store.table('sessions').get(sender), client: CLIENT },
+      { store, turns: chat.turns, clock, chainMax: 6 }, { run: fake, person: ADA, chat: await store.table('sessions').get(sender), client: CLIENT },
       { to: agent.session, text: 'Keep it short.' },
     );
     expect(result).toMatchObject({ key: agent.session, delivered: 'joined' });
@@ -412,7 +411,7 @@ describe('a message to a working subagent', () => {
 
 describe('two chats answering each other', () => {
   it('stop after the set number of messages since a person last wrote in either', async () => {
-    const { store, chat, execution, clock } = running.services;
+    const { store, chat, clock } = running.services;
     const a = await newChat('Ping');
     const b = await newChat('Pong');
     let at = Date.now();
@@ -430,7 +429,7 @@ describe('two chats answering each other', () => {
     expect(await chainLength(store, a, b)).toBe(3);
     expect(await chainLength(store, b, a)).toBe(3);
     const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
-    const deps = (chainMax: number) => ({ store, turns: chat.turns, runs: execution.runs, clock, chainMax });
+    const deps = (chainMax: number) => ({ store, turns: chat.turns, clock, chainMax });
     const from = { run: fake, person: ADA, chat: await store.table('sessions').get(b), client: CLIENT };
     await expect(sendToChat(deps(3), from, { to: a, text: 'Thanks!' })).rejects.toMatchObject({ code: 'chain' });
     await expect(sendToChat(deps(3), from, { to: a, text: 'Thanks!' })).rejects.toThrow(/don't send more/);
