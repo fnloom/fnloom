@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * One chat in the list: its title, when it was last active, and a live status dot (working, paused, idle); a chat
- * shared with other people says so. Its menu renames, archives or restores, or deletes it (the list asks first), for
+ * shared with other people says so. Its menu renames, files it in a folder (the list asks which), archives or restores,
+ * or deletes it (the list asks first), for
  * its owner only: a chat someone shared with the person has none. Renaming happens in place: Enter saves, Escape cancels.
  */
 import type { SessionSummary } from '@fnloom/core';
@@ -9,10 +10,10 @@ import { computed, nextTick, ref } from 'vue';
 import { UiIconButton, UiMenu, fullTime, relativeTime, type MenuItem } from '../../ui/index.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
 
-type RowAction = 'rename' | 'archive' | 'restore' | 'delete';
+type RowAction = 'rename' | 'folder' | 'archive' | 'restore' | 'delete';
 
 const props = defineProps<{ session: SessionSummary; active: boolean; now: number }>();
-const emit = defineEmits<{ open: []; rename: [title: string]; archive: [archived: boolean]; remove: [] }>();
+const emit = defineEmits<{ open: []; rename: [title: string]; folder: []; archive: [archived: boolean]; remove: [] }>();
 
 const editing = ref(false);
 const draft = ref('');
@@ -20,6 +21,7 @@ const input = ref<HTMLInputElement | null>(null);
 
 const items = computed<MenuItem<RowAction>[]>(() => [
   { value: 'rename', label: 'Rename', icon: 'edit' },
+  { value: 'folder', label: props.session.folder === undefined ? 'Move to folder…' : 'Move to another folder…', icon: 'folder' },
   props.session.archived ? { value: 'restore', label: 'Restore', icon: 'refresh' } : { value: 'archive', label: 'Archive', icon: 'archive' },
   { kind: 'separator' },
   { value: 'delete', label: 'Delete…', icon: 'trash', danger: true },
@@ -40,6 +42,7 @@ async function choose(action: RowAction): Promise<void> {
     return;
   }
   if (action === 'delete') { emit('remove'); return; }
+  if (action === 'folder') { emit('folder'); return; }
   emit('archive', action === 'archive');
 }
 

@@ -168,6 +168,15 @@ export class SessionListStore {
     return this.#change(id, { archived }, (s) => ({ ...s, archived }));
   }
 
+  /**
+   * File a chat in a folder of the list, or take it out of its folder (`null`). Shown at once; put back if the hub
+   * refuses.
+   */
+  async move(id: SessionId, folder: string | null): Promise<boolean> {
+    const name = folder?.trim() ?? '';
+    return this.#change(id, { folder: name === '' ? null : name }, ({ folder: _old, ...s }) => (name === '' ? s : { ...s, folder: name }));
+  }
+
   /** Delete a session for good. It leaves the list at once, and comes back if the hub refuses. */
   async remove(id: SessionId): Promise<boolean> {
     const before = this.items.value;
@@ -192,7 +201,7 @@ export class SessionListStore {
     this.#upsert(summary);
   }
 
-  async #change(id: SessionId, body: { title?: string; archived?: boolean }, apply: (s: SessionSummary) => SessionSummary): Promise<boolean> {
+  async #change(id: SessionId, body: { title?: string; archived?: boolean; folder?: string | null }, apply: (s: SessionSummary) => SessionSummary): Promise<boolean> {
     const before = this.items.value;
     const current = before.find((s) => s.id === id);
     if (current !== undefined) { this.#upsert(apply(current)); }

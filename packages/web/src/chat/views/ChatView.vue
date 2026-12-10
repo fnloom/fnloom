@@ -116,6 +116,10 @@ async function rename(id: SessionId, title: string): Promise<void> {
   if (!(await sessions.rename(id, title))) { toasts.error("Couldn't rename", sessions.problem.value); }
 }
 
+async function moveToFolder(id: SessionId, folder: string | null): Promise<void> {
+  if (!(await sessions.move(id, folder))) { toasts.error("Couldn't move that chat", sessions.problem.value); }
+}
+
 async function archive(id: SessionId, archived: boolean): Promise<void> {
   if (!(await sessions.archive(id, archived))) { toasts.error("Couldn't change that chat", sessions.problem.value); return; }
   toasts.ok(archived ? 'Archived' : 'Restored');
@@ -150,7 +154,7 @@ const listBind = computed(() => ({
   problem: sessions.problem.value, hasMore: sessions.hasMore.value, partial: sessions.partial.value, loadingMore: sessions.loadingMore.value, creating: sessions.creating.value, now: now.value,
 }));
 const listOn = {
-  open, create, search, archived: showArchived, rename, archive, remove: askRemove, more: () => { void sessions.loadMore(); }, retry: () => { void sessions.load(); },
+  open, create, search, archived: showArchived, rename, archive, remove: askRemove, folder: moveToFolder, hide: () => { layout.chatListHidden = true; }, more: () => { void sessions.loadMore(); }, retry: () => { void sessions.load(); },
 };
 
 // the open chat went away for this person (its owner deleted it, or stopped sharing it with them): leave it, saying so
@@ -172,7 +176,14 @@ function step(by: number): void {
 
 const panelOpen = computed({ get: () => url.top.value !== undefined, set: (open) => { if (!open) { url.close(); } } });
 /** The list has its own column: wide screens, unless a side panel needs that room. */
-const listColumn = computed(() => wide.value && !phone.value && (!(roomy.value && panelOpen.value) || spacious.value));
+/** The list was hidden by its own button: the open chat takes its column until the header's Chats button shows it again. */
+const listHidden = computed(() => layout.chatListHidden && url.session.value !== undefined);
+const listColumn = computed(() => wide.value && !phone.value && !listHidden.value && (!(roomy.value && panelOpen.value) || spacious.value));
+/** The header's Chats button: shows a hidden list in its column again where it has one, else opens the list over the chat. */
+function showSessions(): void {
+  if (listHidden.value && wide.value && !phone.value) { layout.chatListHidden = false; return; }
+  listOpen.value = true;
+}
 const compact = computed(() => !listColumn.value);
 /** The window's width, which caps how wide a panel may be. */
 const viewport = shallowRef(typeof window === 'undefined' ? 1440 : window.innerWidth);
@@ -352,7 +363,7 @@ function onKey(event: KeyboardEvent): void {
   if (action === undefined) { return; }
   event.preventDefault();
   switch (action) {
-    case 'search': if (compact.value) { listOpen.value = true; } setTimeout(() => { list.value?.focusSearch(); }, 0); return;
+    case 'search': if (compact.value) { showSessions(); } setTimeout(() => { list.value?.focusSearch(); }, 0); return;
     case 'new-chat': void create(); return;
     case 'previous-chat': step(-1); return;
     case 'next-chat': step(1); return;
@@ -384,7 +395,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="chat" :class="{ compact, roomy: roomy && panelOpen }" :style="{ '--panel': `${panelWidth}px` }" data-testid="chat">
     <aside v-if="listColumn" class="list">
-      <SessionList ref="list" v-bind="listBind" :current="url.session.value" :home-shown="url.session.value === undefined && !phone" v-on="listOn" />
+      <SessionList ref="list" v-bind="listBind" :current="url.session.value" :home-shown="url.session.value === undefined && !phone" :hideable="url.session.value !== undefined" v-on="listOn" />
     </aside>
     <UiModal v-else-if="url.session.value !== undefined" v-model:open="listOpen" placement="left" label="Chats" width="320px">
       <SessionList ref="list" v-bind="listBind" :current="url.session.value" v-on="listOn" />
@@ -395,7 +406,7 @@ onBeforeUnmount(() => {
         v-if="url.session.value" ref="pane" :key="url.session.value" :session="url.session.value" :compact="compact" :narrow="roomy && panelOpen" :nav="shellCompact" :flash="url.message.value"
         :debug="url.debug.value" @debug="url.setDebug($event)"
         @run="url.open('run', $event)" @llm="url.open('llm', $event)" @details="url.open('details', $event)" @tree="url.openTree($event)"
-        @resource="url.open('resource', $event)" @panel="url.open('panel', $event)" @sessions="listOpen = true" @nav="layout.drawerOpen.value = true" @new-chat="create"
+        @resource="url.open('resource', $event)" @panel="url.open('panel', $event)" @sessions="showSessions" @nav="layout.drawerOpen.value = true" @new-chat="create"
         @message="showMessage" @shortcuts="shortcutsOpen = true" @remove="url.session.value && askRemove(url.session.value)" @compare="url.openCompare($event)"
       />
       <SessionList v-else-if="phone" ref="list" class="home-list" v-bind="listBind" v-on="listOn" />

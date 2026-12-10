@@ -74,6 +74,16 @@ Open **Chat** and ask for something in plain words. While it works, each fn it c
 status and progress; changes that need your yes appear as approval cards, in the chat and in your **Inbox** (which also
 holds notifications). Every answer shows what it cost.
 
+### Your chats
+
+The chat list's toolbar holds **New chat**, the search box (it says how many chats are listed) and one menu that sorts
+the list and switches to your archived chats. On a wide screen the button at its end hides the list so the chat takes
+its room; the **Chats** button in the chat's header brings it back.
+
+To keep chats apart, open a chat's **⋯** menu and choose **Move to folder**: pick a folder you have or name a new one.
+Folders show at the top of the list, each folding to its name; a folder goes away when its last chat leaves it.
+Search with `folder:Work` to list one folder's chats.
+
 ### Dictate
 
 Tap the **mic** in the message box and speak; tap the tick to stop (or the cross to throw it away). What you said goes
