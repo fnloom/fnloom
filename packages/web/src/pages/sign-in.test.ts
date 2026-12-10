@@ -94,6 +94,43 @@ describe('the sign-in page', () => {
     expect(text('[data-testid="sign-in-problem"]')).not.toBe('');
   });
 
+  it('signs in with a dev sign-in link: the token leaves the address bar, is posted to the hub, and the page goes where the link says', async () => {
+    const posted: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      posted.push({ url, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined });
+      return Promise.resolve(Response.json({ tokens: tokens({ refresh: 'dev-session' }), to: '/inbox' }));
+    });
+    try {
+      const { router, stores } = await open('/sign-in#dev=jwe.token', { signedIn: false });
+      expect(posted).toEqual([{ url: '/dev-sign-in', body: { token: 'jwe.token' } }]);
+      expect(stores.session.refreshToken.value).toBe('dev-session');
+      await vi.waitFor(() => { expect(router.currentRoute.value.path).toBe('/inbox'); });
+      expect(router.currentRoute.value.hash).toBe('');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says why a dev sign-in link was refused, and on a hub without them that it doesn’t take them', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ reason: 'That dev sign-in link has expired. Make a new one: npm run dev:link.' }, { status: 401 })));
+    try {
+      const { router } = await open('/sign-in#dev=old', { signedIn: false });
+      expect(router.currentRoute.value.path).toBe('/sign-in');
+      expect(router.currentRoute.value.hash).toBe('');
+      expect(text('[data-testid="sign-in-problem"]')).toContain('has expired');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    document.body.innerHTML = '';
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('not found', { status: 404 })));
+    try {
+      await open('/sign-in#dev=any', { signedIn: false });
+      expect(text('[data-testid="sign-in-problem"]')).toContain('doesn’t take dev sign-in links');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows why a sign-in was refused', async () => {
     await open(`/sign-in?problem=${encodeURIComponent('This hub is for one person, and only its owner signs in.')}`, { signedIn: false });
     expect(text('[data-testid="sign-in-problem"]')).toBe('This hub is for one person, and only its owner signs in.');

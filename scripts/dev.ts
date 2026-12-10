@@ -19,6 +19,9 @@
  *   FNLOOM_DEV_OLLAMA the ollama system's Ollama: an address of one that runs on its own, or managed (its own, installed
  *                      in its data folder once an admin approves); without it the ollama system doesn't run
  *
+ * Dev sign-in links are on (FNLOOM_DEV_LOGIN_LINKS=true unless set): once the stack is up it prints a link that signs
+ * the admin in without the password; `npm run dev:link` makes more (`scripts/dev-link.ts`).
+ *
  * For a stack that edits to this tree can't restart, see `npm run live` (`scripts/live.ts`).
  *
  * For the web app with hot reload instead of a build, run `npm run dev:web` beside it (Vite on FNLOOM_WEB_PORT).

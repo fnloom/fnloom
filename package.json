@@ -83,6 +83,7 @@
     "build": "npm run web:manifest && npm run typecheck && npm run build -w @fnloom/web",
     "dev": "tsx scripts/dev.ts",
     "live": "tsx scripts/live.ts",
+    "dev:link": "tsx scripts/dev-link.ts",
     "e2e": "vitest run --project e2e",
     "test:browser": "vitest run --project browser",
     "test:updates": "vitest run --project updates",

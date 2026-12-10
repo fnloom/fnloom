@@ -18,6 +18,31 @@ Thanks for helping. Bug reports, fixes, new premade systems and docs are all wel
 4. In the product's words (UI, docs, fn descriptions), use plain words a customer would use, US spelling, and call
    the things models call **fns**.
 
+## Dev sign-in links
+
+So nobody has to remember a dev hub's passwords, a dev hub takes sign-in links that sign a person in without one.
+`npm run dev` prints one for the admin once the stack is up; make more with:
+
+```sh
+npm run dev:link                                  # the admin from .env, works 12 hours
+npm run dev:link -- --email ada@example.com       # someone else on the hub
+npm run dev:link -- --ttl 3d --to /chat/<id>      # works 3 days (7 at most), opens that page
+npm run dev:link -- --revoke                      # a new key: every link made before stops working
+```
+
+It prints the link on this computer's LAN address (for a phone on the same Wi-Fi), localhost and https. It reads the
+data folder (`FNLOOM_DATA`, `--data`) and port (`FNLOOM_PORT`, `--port`) from `.env`, and needs neither the password
+nor the hub running.
+
+- **The switch.** `FNLOOM_DEV_LOGIN_LINKS=true` (off by default; `npm run dev` and `npm run live` turn it on, an explicit
+  value in `.env` wins; `fnloom start` never does). A release build, `FNLOOM_RUNS_ON=server` or `NODE_ENV=production`
+  keeps it off whatever it says, with an error in the hub's log. While off, `/dev-sign-in` doesn't exist (404).
+- **The link.** `/sign-in#dev=<token>`: in the fragment, so it never reaches a server log or a Referer, and the page
+  removes it from the address bar first. The token is a JWE (`dir`, `A256GCM`) with the person's email, issued and
+  expiry times, a unique id and the hub's id, encrypted with a key made once in the data folder (`dev-login.json`),
+  so another data folder's link is refused. It works again and again until it expires; each use is a normal sign-in
+  session. A person turned off is refused. `--revoke` rotates the key; sign-ins already open stay open.
+
 ## Sign your commits (DCO)
 
 fnloom is licensed under the [Apache License 2.0](LICENSE), and contributions come in under the same license

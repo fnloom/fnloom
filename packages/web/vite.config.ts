@@ -44,6 +44,8 @@ export default defineConfig({
       '/extensions': { target: hub, changeOrigin: true },
       // the redirect back from a provider's sign-in (a calendar): the hub answers it, then sends the person to /connect/<system>
       '/connect/callback': { target: hub, changeOrigin: true },
+      // a dev sign-in link's redeem (`npm run dev:link`), which the hub answers while dev sign-in links are on
+      '/dev-sign-in': { target: hub, changeOrigin: true },
       // SSO: a provider button's start, and the redirect back from the provider; the hub answers both. `xfwd` tells the
       // hub the host the browser used (X-Forwarded-Host), so a start here bounces to FNLOOM_URL, where the provider comes back
       '/auth/sso': { target: hub, changeOrigin: true, xfwd: true },

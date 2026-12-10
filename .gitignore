@@ -48,3 +48,5 @@ scripts/prompt-render.ts
 scripts/prompt-memory.ts
 scripts/guidance-leaks.test.ts
 .site-shots/
+# other dev data folders (npm run dev with FNLOOM_DATA=.harness-<name>)
+.harness-*/

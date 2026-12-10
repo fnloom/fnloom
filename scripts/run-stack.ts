@@ -9,6 +9,7 @@ import { HUB_PORT } from '@fnloom/core';
 import { HUB_INFO } from '../packages/hub/src/boot/info.ts';
 import { z } from 'zod';
 import { COMPONENTS, devEnv } from './dev-env.ts';
+import { devLinkLines, makeDevLinks } from './dev-links.ts';
 import { workersEnv } from '../packages/hub/src/workers/env.ts';
 import { fsConfig, ROOT, rootNameOf, startStack, type ComponentName, type Stack, type StackOptions } from './stack.ts';
 
@@ -30,6 +31,16 @@ export type StackSettings = ReturnType<typeof scriptEnv.parse>;
 export function stackSettings(): StackSettings {
   scriptEnv.set({ ...loadEnv({ files: ['.env'] }), ...process.env });
   return scriptEnv.parse();
+}
+
+/**
+ * FNLOOM_DEV_LOGIN_LINKS for the hub a stack starts: on (`true`) for dev and live, unless the environment or `.env` sets
+ * it; never set by `fnloom start` (a person's own hub).
+ */
+export function devLoginLinks(mode: RunMode['name'], values: Readonly<Record<string, unknown>> = { ...loadEnv({ files: ['.env'] }), ...process.env }): string | undefined {
+  if (mode === 'start') return undefined;
+  const given = values['FNLOOM_DEV_LOGIN_LINKS'];
+  return typeof given === 'string' && given !== '' ? given : typeof given === 'boolean' ? String(given) : 'true';
 }
 
 /** The database the stack pairs when asked: a new SQLite file in its data folder, writable, its schema changeable. */
@@ -64,6 +75,10 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
   const microsoft = settings.MICROSOFT_CLIENT_ID === undefined || settings.MICROSOFT_CLIENT_SECRET === undefined ? undefined
     : { clientId: settings.MICROSOFT_CLIENT_ID, clientSecret: settings.MICROSOFT_CLIENT_SECRET, ...(settings.MICROSOFT_TENANT === undefined ? {} : { tenant: settings.MICROSOFT_TENANT }) };
   const ownApps = ownAppsEnv(google, microsoft);
+  // dev sign-in links (`npm run dev:link`) are on for dev and live stacks, never for `fnloom start`; an explicit
+  // FNLOOM_DEV_LOGIN_LINKS in the environment or `.env` wins
+  const devLinks = devLoginLinks(mode.name);
+  if (devLinks !== undefined) ownApps['FNLOOM_DEV_LOGIN_LINKS'] = devLinks;
   // the ollama system runs an Ollama or talks to one; until one is named it isn't started (never one on this machine by surprise)
   const ollama = settings.FNLOOM_DEV_OLLAMA === undefined ? undefined
     : settings.FNLOOM_DEV_OLLAMA === 'managed' ? { server: { mode: 'managed' as const, autoStart: false } } : { server: { mode: 'url' as const, url: settings.FNLOOM_DEV_OLLAMA } };
@@ -103,6 +118,14 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
     },
   });
   console.info(`${mode.name}.ready`, { local: stack.url, network: stack.lanUrls, data: settings.FNLOOM_DATA, admin: settings.FNLOOM_ADMIN_EMAIL });
+  if (only.has('hub') && devLinks !== undefined && !/^(false|0|no|off)$/i.test(devLinks)) {
+    try {
+      const links = makeDevLinks({ data: settings.FNLOOM_DATA, port: settings.FNLOOM_PORT, email: settings.FNLOOM_ADMIN_EMAIL });
+      for (const line of devLinkLines(links)) console.info(line);
+    } catch (error) {
+      console.warn(`${mode.name}.dev-link.failed`, { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
 
   let stopping = false;
   const stop = (): void => {

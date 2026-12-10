@@ -59,6 +59,7 @@ import { FILES_PATH, HttpFront } from '../api/http.ts';
 import { generateVapidKeys, webPushSender, type PushSender } from '../api/push.ts';
 import { AuthorityRoute, ClientBuildRoute, WebAppRoute } from '../api/serve.ts';
 import { ConnectCallbackRoute } from '../api/connect.ts';
+import { DevSignInRoute, devSignInSwitch } from '../api/dev-sign-in.ts';
 import { NamedContentFiles } from '../api/files.ts';
 import { openContentFiles } from '../resources/storage.ts';
 import { allRows, firstRow } from '../store/rows.ts';
@@ -514,6 +515,13 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       signals: options.signals === true ? SIGNALS : false, exit: options.signals === true, timeout: settings.httpEnv.FNLOOM_SHUTDOWN_TIMEOUT,
       onError: (error, phase, component) => { log.error('lifecycle.failed', { phase, component }, error); },
     });
+    // dev sign-in links (`api/dev-sign-in.ts`): only when asked for, and never on a hub that looks like a real install
+    const devLinks = devSignInSwitch({
+      asked: settings.authEnv.FNLOOM_DEV_LOGIN_LINKS === true, runsOn: settings.hubEnv.FNLOOM_RUNS_ON, nodeEnv: settings.authEnv.NODE_ENV, released: HUB_INFO.released,
+    });
+    if (devLinks.on) log.warn('auth.dev-sign-in.on', { note: 'Dev sign-in links are on (FNLOOM_DEV_LOGIN_LINKS): a link from npm run dev:link signs a person in without their password. Development only.' });
+    else if (devLinks.refused !== undefined) log.error('auth.dev-sign-in.refused', { note: `FNLOOM_DEV_LOGIN_LINKS is set, but dev sign-in links stay OFF: ${devLinks.refused}. They are for development hubs only.` });
+    const devSignIn = devLinks.on ? [new DevSignInRoute({ data: settings.hubEnv.FNLOOM_DATA, store, auth: api.auth, clock, log })] : [];
     // https on the port follows the admin's switch, read before the first connection
     await api.https.load();
     const front = new HttpFront({
@@ -540,7 +548,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       upgrades: hub.workers.upgrades,
       files: [
         hub.workers.route,
-        new ConnectCallbackRoute(() => hub.connections), ...api.signIns.routes(), new ClientBuildRoute({ content: api.content, lifecycle: () => hub.link.lifecycle }),
+        new ConnectCallbackRoute(() => hub.connections), ...api.signIns.routes(), ...devSignIn, new ClientBuildRoute({ content: api.content, lifecycle: () => hub.link.lifecycle }),
         new AuthorityRoute(() => api.https.authority(), api.https.host), new ExtensionBundleRoute(extensions.loaded), ...added.routes,
         new WebAppRoute(webDist(settings), api.identity, settings.hubEnv.FNLOOM_URL, updatesEnv.FNLOOM_WEB_PREVIOUS),
       ],

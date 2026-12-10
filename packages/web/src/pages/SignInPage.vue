@@ -20,6 +20,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppBrand from '../app/AppBrand.vue';
 import { links, safeNext } from '../app/routes.ts';
+import { DEV_SIGN_IN_KEY } from '../state/dev-sign-in.ts';
 import { useStores } from '../state/stores.ts';
 import { UiBanner, UiButton, UiIcon, UiInput, UiSkeleton } from '../ui/index.ts';
 
@@ -54,6 +55,14 @@ function fromFragment(key: string): string | undefined {
 }
 
 onMounted(async () => {
+  const dev = fromFragment(DEV_SIGN_IN_KEY);
+  if (dev !== undefined) {
+    // a dev sign-in link (development hubs only): the token leaves the address bar (and the history entry) first
+    await router.replace({ query: next.value === undefined ? {} : { next: next.value }, hash: '' });
+    const to = await form.finishDevSignIn(dev);
+    if (to !== undefined) { await router.replace(safeNext(to) ?? next.value ?? links.chat()); return; }
+    linkProblem.value = form.problem.value;
+  }
   const phone = fromFragment(PHONE_SIGN_IN_KEY);
   if (phone !== undefined) {
     // the token leaves the address bar (and the history entry) before anything else runs

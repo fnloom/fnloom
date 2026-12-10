@@ -13,6 +13,7 @@ import { hubWebSpec, type SetupState, type SignInOption } from '@fnloom/core';
 import { ref, shallowRef, watch, type WatchStopHandle } from 'vue';
 import { z } from 'zod';
 import { BEFORE_SIGN_IN, type AuthApi } from '../api/auth.ts';
+import { redeemDevSignIn, type DevSignInRedeemed } from './dev-sign-in.ts';
 import { checkForm, problemText, type FieldProblems } from './problems.ts';
 import { readStored, type KeyValueStore } from './persisted.ts';
 import type { SessionStore } from './session.ts';
@@ -97,6 +98,25 @@ export class SignInForm {
     } catch (error) {
       this.problem.value = problemText(error, 'That sign-in didn’t finish. Sign in again.');
       return false;
+    } finally {
+      this.busy.value = false;
+    }
+  }
+
+  /**
+   * Sign in with a dev sign-in link (`#dev=`, development hubs only, `state/dev-sign-in.ts`): kept as a remembered
+   * sign-in. Resolves the page the link asks for ('' when none), or undefined when it didn't sign in (`problem` says why).
+   */
+  async finishDevSignIn(token: string, redeem: (token: string) => Promise<DevSignInRedeemed> = redeemDevSignIn): Promise<string | undefined> {
+    this.busy.value = true;
+    this.problem.value = '';
+    try {
+      const redeemed = await redeem(token);
+      this.#session.keep(redeemed.tokens, true);
+      return redeemed.to ?? '';
+    } catch (error) {
+      this.problem.value = problemText(error, 'That dev sign-in link didn’t work. Make a new one: npm run dev:link.');
+      return undefined;
     } finally {
       this.busy.value = false;
     }

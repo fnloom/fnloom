@@ -70,6 +70,8 @@ export const authEnv = env({
   FNLOOM_REFRESH_TTL: z.number().int().min(3_600_000).default(30 * 86_400_000).describe('How long a refresh token lasts.'),
   FNLOOM_PASSWORD_COST: z.number().int().min(10).max(20).default(15).describe('scrypt\'s cost as a power of two (15: 32 768 rounds).'),
   FNLOOM_FILES_SECRET: z.string().min(32).optional().describe('Signs presigned file URLs.'),
+  FNLOOM_DEV_LOGIN_LINKS: z.boolean().optional().describe('Development only (off unless set to true): take dev sign-in links (`npm run dev:link`), which sign a person in without their password. `npm run dev` and `npm run live` turn it on. A release build, `FNLOOM_RUNS_ON=server` or `NODE_ENV=production` keep it off whatever this says (the log says so).'),
+  NODE_ENV: z.string().optional().describe('Node\'s own mode. `production` keeps dev sign-in links off (FNLOOM_DEV_LOGIN_LINKS).'),
 });
 
 /** Queues and timing. */
