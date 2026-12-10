@@ -74,6 +74,14 @@ Open **Chat** and ask for something in plain words. While it works, each fn it c
 status and progress; changes that need your yes appear as approval cards, in the chat and in your **Inbox** (which also
 holds notifications). Every answer shows what it cost.
 
+When a model call fails for a passing reason (the provider is rate limiting or overloaded, the stream dropped, a
+provider error), the chat waits and tries the same step again, saying so under the answer ("Rate limited (429): trying
+again in 12s"); it tries up to `FNLOOM_LLM_STEP_RETRIES` times, waiting what the provider asks or
+`FNLOOM_LLM_RETRY_WAIT` and longer each time. A retry never uses up a step. A request the provider refuses is not sent
+again as it was. In the run tree each step is one model call: "attempts: 3 (2 failed)", why each try failed or what
+stopped it (the person, a newer message, a limit), the provider's own words, and what every try was billed together.
+The tree's summary counts the retries.
+
 ### Dictate
 
 Tap the **mic** in the message box and speak; tap the tick to stop (or the cross to throw it away). What you said goes

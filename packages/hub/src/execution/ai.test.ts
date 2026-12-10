@@ -168,7 +168,36 @@ describe('the hub AI hooks', () => {
     await h.before(b, emptyRequest, { id: 'm', provider: 'p' }, 0);
     await h.failed(b, new Error('boom'));
     const statuses = (await store.table('llmInteractions').find({ limit: 5 })).items.map((i) => [i.status, i.error]);
-    expect(statuses).toEqual([['aborted', undefined], ['failed', 'boom']]);
+    expect(statuses).toEqual([['aborted', 'stopped by its caller'], ['failed', 'boom']]);
+  });
+
+  it('say what stopped a call (a newer message), and keep what a cut-short call used and was billed', async () => {
+    const { hooks, store } = await seeded();
+    const h = hooks();
+    const stop = new AbortController();
+    const scope = new LlmCallScope({ run: RUN, turn: TurnId.parse('trn_1'), fn: 'tools/helper', actor: ALICE, iteration: 3, priority: 'interactive', limits: OPEN_LIMITS, queuedAt: 500, signal: stop.signal });
+    const ctx = { call: scope };
+    await h.before(ctx, hiRequest, { id: 'm1', provider: 'anthropic' }, 0.01);
+    stop.abort('interrupted');
+    await h.after(ctx, reply('par', 'm1'), false, true, { text: { input: 400, output: 3 } }, 0.0021);
+    const [call] = (await store.table('modelCalls').find({ limit: 5 })).items;
+    expect(call).toMatchObject({ status: 'aborted', error: 'a newer message took over', failure: { kind: 'stopped', by: 'newer-message' }, iteration: 3, cost: 0.0021, units: { input: 400, output: 3 } });
+  });
+
+  it('write the provider’s words and status on a call whose stream ended, when aeye tells the error after the stream', async () => {
+    const { hooks, store, scope } = await seeded();
+    const h = hooks();
+    const ctx = { call: scope };
+    await h.before(ctx, hiRequest, { id: 'm1', provider: 'anthropic' }, 0.01);
+    // aeye's order: the stream's `finally` (afterRequest, not finished), then `onError` with what the provider threw
+    await h.after(ctx, reply('', 'm1'), false, false, {}, 0);
+    const api = Object.assign(new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"tools.3.custom: Invalid schema"}}'), { status: 400 });
+    await h.failed(ctx, Object.assign(new Error('tools.3.custom: Invalid schema'), { name: 'SchemaRejectedError', cause: api }));
+    const [call] = (await store.table('modelCalls').find({ limit: 5 })).items;
+    expect(call).toMatchObject({ status: 'failed', failure: { kind: 'schema', status: 400 } });
+    expect(call?.error).toContain('Invalid schema');
+    const [interaction] = (await store.table('llmInteractions').find({ limit: 5 })).items;
+    expect(interaction).toMatchObject({ status: 'failed', failure: { kind: 'schema', status: 400 } });
   });
 
   it('refuse a call over budget before anything is saved', async () => {

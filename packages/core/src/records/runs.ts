@@ -13,6 +13,7 @@ import { AnnouncedSystems } from './announced.ts';
 import { CitationsTold } from './citations.ts';
 import { KeptVariant, TurnCompare } from './compare.ts';
 import { SessionCompacted } from './compaction.ts';
+import { ModelCallFailure } from '../model-failure.ts';
 
 /** A session state change a run made, with the value before, so undoing the turn can put it back. */
 export const StateChange = z.object({ field: z.string(), type: z.string(), before: Json.optional(), after: Json.optional() });
@@ -253,6 +254,8 @@ export const LlmInteraction = z.object({
   cost: Usd,
   status: LlmStatus,
   error: z.string().optional(),
+  /** Why it failed or was stopped, in the hub's terms (`model-failure.ts`). */
+  failure: ModelCallFailure.optional(),
   priority: Priority,
   /** What the contextor put in this prompt, and how its tokens were spent. */
   selection: SelectionReport.optional(),
@@ -265,16 +268,30 @@ export const LlmInteraction = z.object({
 });
 export type LlmInteraction = z.infer<typeof LlmInteraction>;
 
+/** One try of a tree's model call: a call that failed or was stopped before the step's last try. */
+export const TreeLlmAttempt = LlmInteraction.pick({ id: true, model: true, cost: true, status: true, error: true, failure: true });
+export type TreeLlmAttempt = z.infer<typeof TreeLlmAttempt>;
+
+/**
+ * A model call in a turn's tree: one agent step, its last try (`id`, `status`, `error`) with the tries before it
+ * (`attempts`, oldest first: a rate limit waited out, a dropped stream, a refused schema). `cost` is every try's
+ * together, what was billed.
+ */
+export const TreeLlmCall = LlmInteraction.pick({ id: true, model: true, cost: true, status: true, error: true, failure: true, iteration: true }).partial({ iteration: true }).extend({
+  attempts: z.array(TreeLlmAttempt).optional(),
+});
+export type TreeLlmCall = z.infer<typeof TreeLlmCall>;
+
 /** A node of a turn's fn tree. */
 export interface TreeNode {
   run: RunSummary;
-  llmCalls: Array<Pick<LlmInteraction, 'id' | 'model' | 'cost' | 'status'>>;
+  llmCalls: TreeLlmCall[];
   children: TreeNode[];
 }
 export const TreeNode: z.ZodType<TreeNode> = z.lazy(() =>
   z.object({
     run: RunSummary,
-    llmCalls: z.array(LlmInteraction.pick({ id: true, model: true, cost: true, status: true })),
+    llmCalls: z.array(TreeLlmCall),
     children: z.array(TreeNode),
   }),
 );

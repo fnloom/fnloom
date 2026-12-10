@@ -40,6 +40,7 @@ import { AGENT_KIND, type AgentKind, type AgentLoop, type RunInput } from './ind
 import type { ModelResolver } from './models.ts';
 import type { ControlAnswer, Conversation, ExecutionDeps, ExecutionJob, LlmEngine, RunExecutor } from './ports.ts';
 import { transientDelay, type ExecutionQueues } from './queues.ts';
+import { failureKind, failureOf, isRetryNote, isTransient, retryNote, retryWait, StepRetry } from './failures.ts';
 import { runTags, tag } from './queue-tags.ts';
 import { DECLINED_CODE, isSubagentAgent, PROPOSED_KEY, selfCallsOf, settledOf, type HubRunService } from './runs.ts';
 import { LlmCallScope, type HubCallContext, type HubCallMetadata } from './scope.ts';
@@ -357,6 +358,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     if (run === undefined || (run.status !== 'running' && run.status !== 'waiting') || this.#stopping.has(id)) return 'done';
     const state = stateOf(run);
     if (state.iteration !== iteration) return 'done';
+    // a step tried again: its "trying again in…" status goes
+    if (run.progress !== undefined && 'fraction' in run.progress && isRetryNote(run.progress.message)) await this.#deps.runs.progress?.(id, { fraction: 0, message: '' }).catch(() => undefined);
     const controller = new AbortController();
     const stop = (): void => { controller.abort(signal.reason); };
     signal.addEventListener('abort', stop, { once: true });
@@ -367,6 +370,9 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     } catch (error) {
       if (controller.signal.aborted) return 'done';
       if (transientDelay(error) !== undefined) throw error;
+      // a passing failure of the model call (a rate limit, a dropped stream): the same step again after a wait
+      const retry = await this.#retryStep(run, iteration, error);
+      if (retry !== undefined) throw retry;
       const failed = fnError(causeOf(error, RunRefused)?.error.class ?? 'fatal', messageOf(error), 'agent');
       log.error('agent.error', { run: id, iteration, error: failed.message });
       const latest = await runs.get(id);
@@ -376,6 +382,33 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       signal.removeEventListener('abort', stop);
       this.#iterating.delete(id);
     }
+  }
+
+  /**
+   * A step whose model call failed for a passing reason (`failures.ts`: a rate limit, an overloaded provider, a dropped
+   * stream, a provider error), to be tried again after a wait while it has tries left (`FNLOOM_LLM_STEP_RETRIES`); none
+   * for a refused request or once the tries are spent, so the run fails with the provider's words. The step's last
+   * call says when it is tried again, and so does the agent's status ("Rate limited (429): trying again in 12s"). The
+   * step count stays where it is: a retry is the same step.
+   */
+  async #retryStep(run: Run, iteration: number, error: unknown): Promise<StepRetry | undefined> {
+    const kind = failureKind(error);
+    if (!isTransient(kind)) return undefined;
+    const { store, settings, log } = this.#deps;
+    const most = settings.execution.FNLOOM_LLM_STEP_RETRIES;
+    const tries = (await store.table('modelCalls').find({ where: { run: run.id, iteration }, order: [['startedAt', 'desc']], limit: most + 2 })).items;
+    const failed = tries.filter((call) => call.status === 'failed').length;
+    if (failed > most) return undefined;
+    const wait = retryWait(error, Math.max(1, failed), settings.execution.FNLOOM_LLM_RETRY_WAIT);
+    const why = failureOf(error, wait);
+    const last = tries[0];
+    if (last !== undefined && last.status === 'failed') {
+      await store.table('modelCalls').update(last.id, { error: why.error, failure: why.failure });
+      if (last.interaction !== undefined) await store.table('llmInteractions').update(last.interaction, { error: why.error, failure: why.failure }).catch(() => undefined);
+    }
+    log.warn('agent.retry', { run: run.id, iteration, kind, wait, tries: failed, error: why.error });
+    await this.#deps.runs.progress?.(run.id, { fraction: 0, message: retryNote(why.failure) }).catch(() => undefined);
+    return new StepRetry(wait, why.error);
   }
 
   /**
@@ -577,7 +610,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       await store.table('runs').update(run.id, { resume: Json.parse(state) });
     }
     const scope = new LlmCallScope({
-      run: run.id, turn: run.turn, session: run.session, fn: run.fn, actor: run.actor, iteration: state.iteration, priority: run.priority, limits: turn.limits, queuedAt: clock(),
+      run: run.id, turn: run.turn, session: run.session, fn: run.fn, actor: run.actor, iteration: state.iteration, priority: run.priority, limits: turn.limits, queuedAt: clock(), signal,
     });
     const prompt = new AgentPrompt({
       name: 'agent',

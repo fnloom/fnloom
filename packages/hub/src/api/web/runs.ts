@@ -6,7 +6,7 @@
  */
 import { reject } from '@ayepi/core';
 import { plugin } from '@ayepi/plugin';
-import { runsSlice, compact, RunSummary, type LlmInteraction, type Run, type RunId, type SessionId, type TreeNode, type Turn, type TurnId } from '@fnloom/core';
+import { runsSlice, compact, RunSummary, type LlmInteraction, type Run, type RunId, type SessionId, type TreeLlmCall, type TreeNode, type Turn, type TurnId } from '@fnloom/core';
 import { selectOf, type HubStore } from '../../store/index.ts';
 import { subagentTurns } from '../../chat/subagents.ts';
 import type { HubServices } from '../../boot/index.ts';
@@ -27,11 +27,35 @@ export function buildTree(turn: Pick<Turn, 'root'>, runs: readonly Run[], calls:
   }
   const node = (run: Run): TreeNode => ({
     run: RunSummary.parse(run),
-    llmCalls: calls.filter((call) => call.run === run.id).map(({ id, model, cost, status }) => ({ id, model, cost, status })),
+    llmCalls: stepCalls(calls.filter((call) => call.run === run.id)),
     children: (children.get(run.id) ?? []).map(node),
   });
   const root = runs.find((run) => run.id === turn.root) ?? children.get(undefined)?.[0];
   return root === undefined ? undefined : node(root);
+}
+
+/**
+ * A run's model calls as the tree shows them: one row per agent step (`iteration`), its last try with the tries before
+ * it as `attempts` (a rate limit waited out, a dropped stream, a refused schema), its cost every try's together. Calls
+ * in the order they started.
+ */
+export function stepCalls(calls: readonly LlmInteraction[]): TreeLlmCall[] {
+  const steps = new Map<number, LlmInteraction[]>();
+  for (const call of calls) {
+    const step = steps.get(call.iteration) ?? [];
+    step.push(call);
+    steps.set(call.iteration, step);
+  }
+  return [...steps.values()].map((tries) => {
+    const last = tries.at(-1);
+    if (last === undefined) throw new Error('a step with no calls');
+    const earlier = tries.slice(0, -1).map(({ id, model, cost, status, error, failure }) => compact({ id, model, cost, status, error, failure }));
+    const { id, model, status, error, failure, iteration } = last;
+    return compact({
+      id, model, status, error, failure, iteration, cost: tries.reduce((sum, call) => sum + call.cost, 0),
+      ...(earlier.length === 0 ? {} : { attempts: earlier }),
+    });
+  });
 }
 
 /**

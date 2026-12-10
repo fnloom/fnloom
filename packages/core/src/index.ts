@@ -92,6 +92,7 @@ export * from './resource-forms.ts';
 export * from './media-types.ts';
 export * from './llm.ts';
 export * from './model-calls.ts';
+export * from './model-failure.ts';
 export * from './markup.ts';
 export * from './metrics.ts';
 export * from './manifest.ts';

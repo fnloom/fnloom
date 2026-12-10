@@ -7,7 +7,7 @@ summary: "The hub contract: hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_
 question: "What do the hub fns hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get and 47 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get and 47 more."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-10"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-update-status"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -355,7 +355,7 @@ niche: "developer"
 - `hub/llm_call`: One LLM call: its whole request and response, tokens, cost and timings. Tags: `read`.
 
   ```text
-  (obj{/* llmInteraction id */ id: text}) => obj{ id, turn, run, session?, system?, iteration, provider, model, request, response?, usage?, cost, status, error?, priority, selection?, modelCall?, queuedAt, startedAt?, firstTokenAt?, endedAt? … }
+  (obj{/* llmInteraction id */ id: text}) => obj{ id, turn, run, session?, system?, iteration, provider, model, request, response?, usage?, cost, status, error?, failure?, priority, selection?, modelCall?, queuedAt, startedAt?, firstTokenAt?, endedAt? … }
   ```
 - `hub/model_calls`: Model calls of every kind (chat, embeddings, images, transcription, speech), newest first, with cost and timings. Tags: `read`.
 

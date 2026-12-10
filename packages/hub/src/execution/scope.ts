@@ -21,6 +21,8 @@ export interface LlmCallScopeInput {
   readonly priority: Priority;
   readonly limits: ResolvedLimits;
   readonly queuedAt: number;
+  /** What stops the step its calls are made for, with its reason (`interrupted`, `cancel`, `timeout`…), so a stopped call says what stopped it. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** One finished LLM call inside a scope. */
@@ -81,6 +83,7 @@ export class LlmCallScope {
   readonly priority: Priority;
   readonly limits: ResolvedLimits;
   readonly queuedAt: number;
+  readonly signal: AbortSignal | undefined;
   readonly #calls: LlmCallRecord[] = [];
   #firstTokenAt: number | undefined;
 
@@ -95,6 +98,7 @@ export class LlmCallScope {
     this.priority = input.priority;
     this.limits = input.limits;
     this.queuedAt = input.queuedAt;
+    this.signal = input.signal;
   }
 
   /** The calls finished so far, oldest first. */

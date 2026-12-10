@@ -3,7 +3,7 @@
  * streaming and closed when it ends, so the fn tree shows calls live and an aborted call keeps what it streamed.
  */
 import {
-  mintId, type LlmInteraction, type LlmInteractionId, type LlmRequest, type LlmResponse, type LlmStatus, type LlmUsage, type ModelCallId, type Usd,
+  mintId, type LlmInteraction, type LlmInteractionId, type ModelCallFailure, type LlmRequest, type LlmResponse, type LlmStatus, type LlmUsage, type ModelCallId, type Usd,
 } from '@fnloom/core';
 import type { ExecutionBase } from './ports.ts';
 import type { LlmCallScope } from './scope.ts';
@@ -15,6 +15,8 @@ export interface InteractionEnd {
   usage: LlmUsage;
   cost: Usd;
   error?: string | undefined;
+  /** Why it failed or was stopped. */
+  failure?: ModelCallFailure | undefined;
   /** Its `ModelCall`. */
   modelCall?: ModelCallId | undefined;
 }
@@ -58,8 +60,17 @@ export class InteractionRecorder {
       endedAt: this.#deps.clock(),
       ...(end.response === undefined ? {} : { response: end.response }),
       ...(end.error === undefined ? {} : { error: end.error }),
+      ...(end.failure === undefined ? {} : { failure: end.failure }),
       ...(firstTokenAt === undefined ? {} : { firstTokenAt }),
       ...(end.modelCall === undefined ? {} : { modelCall: end.modelCall }),
     });
+  }
+
+  /** Say why a closed call failed, once the provider's error arrives after its stream ended. */
+  async amend(id: LlmInteractionId, why: { error: string; failure: ModelCallFailure }): Promise<void> {
+    const row = await this.#deps.store.table('llmInteractions').get(id);
+    if (row === undefined || row.status === 'done') return;
+    const retryIn = row.failure?.retryIn;
+    await this.#deps.store.table('llmInteractions').update(id, { error: why.error, failure: retryIn === undefined ? why.failure : { ...why.failure, retryIn } });
   }
 }

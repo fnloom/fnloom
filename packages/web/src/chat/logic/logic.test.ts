@@ -153,6 +153,12 @@ describe('runs', () => {
     expect(phaseOf({ status: 'running', attempt: 2 })).toBe('retry');
   });
 
+  it('says when the turn’s agent waits to try its model call again, instead of "Thinking…"', () => {
+    const agent = run({ id: 'run_a', fn: 'hub/chat', kind: 'hub/llm', status: 'running', progress: { fraction: 0, message: 'Rate limited (429): trying again in 12s' } });
+    expect(statusLine([agent], T0).lead).toBe('Rate limited (429): trying again in 12s');
+    expect(statusLine([{ ...agent, progress: { fraction: 0, message: '' } }], T0).lead).toBe('Thinking…');
+  });
+
   it('groups in the fn words, never repeats a waiting card, and lets the lead speak for the turn agent', () => {
     const text = { phase: 'active', one: 'Reading a.md…', many: 'Reading {n} files…' } as const;
     const reads = [1, 2].map((n) => run({ id: `run_r${n}`, fn: 'fs/read', status: 'running', text }));

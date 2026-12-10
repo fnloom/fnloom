@@ -10,6 +10,7 @@ import { UiIcon } from '../../ui/index.ts';
 import { formatCost, formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
 import RunDot from './RunDot.vue';
+import TreeLlmRow from './TreeLlmRow.vue';
 
 const props = withDefaults(defineProps<{ node: TreeNode; live: (run: RunId) => RunStatus | undefined; depth?: number }>(), { depth: 0 });
 const emit = defineEmits<{ run: [id: RunId]; llm: [id: LlmInteractionId] }>();
@@ -38,13 +39,7 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.node.
       </button>
     </div>
     <ul v-if="open && hasChildren" class="children">
-      <li v-for="call in node.llmCalls" :key="call.id" class="llm">
-        <button type="button" class="llm-button" data-testid="tree-llm" @click="emit('llm', call.id)">
-          <UiIcon name="sparkles" :size="13" />
-          <span class="label">{{ call.model }}</span>
-          <span class="stats">{{ call.status }} · {{ formatCost(call.cost) }}</span>
-        </button>
-      </li>
+      <TreeLlmRow v-for="call in node.llmCalls" :key="call.id" :call="call" @llm="emit('llm', $event)" />
       <TreeBranch v-for="child in node.children" :key="child.run.id" :node="child" :live="live" :depth="depth + 1" @run="emit('run', $event)" @llm="emit('llm', $event)" />
     </ul>
   </li>
@@ -55,12 +50,12 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.node.
 .node { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .fold, .fold-space { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-faint); }
 .fold:hover { background: var(--surface-2); }
-.run, .llm-button {
+.run {
   display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; min-height: 36px; padding: 0 var(--space-2);
   border: 0; border-radius: var(--radius); background: transparent; color: var(--text); text-align: left; font-size: var(--text-sm);
 }
-.run:hover, .llm-button:hover { background: var(--surface-2); }
-.run:focus-visible, .llm-button:focus-visible { outline: none; box-shadow: var(--ring); }
+.run:hover { background: var(--surface-2); }
+.run:focus-visible { outline: none; box-shadow: var(--ring); }
 .label { flex: none; font-weight: var(--weight-medium); }
 .dot { flex: none; margin-left: var(--space-1); }
 .fn { flex: 0 1 auto; min-width: 0; }
@@ -69,7 +64,4 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.node.
 .run:hover .go, .run:focus-visible .go { opacity: 1; }
 .stats { display: flex; gap: var(--space-2); flex: none; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .children { display: grid; gap: 2px; margin: 0 0 0 11px; padding: 0 0 0 var(--space-3); border-left: 1px solid var(--border); }
-.llm { list-style: none; }
-.llm-button { color: var(--text-dim); }
-.llm-button .label { font-weight: normal; font-family: var(--mono); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; flex: 1; }
 </style>

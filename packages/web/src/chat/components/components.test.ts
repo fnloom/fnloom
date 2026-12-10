@@ -1,4 +1,4 @@
-import { ApprovalId, BudgetId, citeMarker, HookBlock, QualifiedName, RunId, SessionId, type ChatMessage, type RunStatus } from '@fnloom/core';
+import { ApprovalId, BudgetId, citeMarker, HookBlock, LlmInteractionId, QualifiedName, RunId, SessionId, type ChatMessage, type RunStatus } from '@fnloom/core';
 import type { AnyViews } from '@fnloom/sdk';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -529,6 +529,29 @@ describe('inspectors', () => {
     expect(view.get('[data-run=run_c] [data-status]').attributes('data-status')).toBe('done');
     await view.get('[data-testid=tree-llm]').trigger('click');
     expect(view.emitted('llm')?.[0]).toEqual(['llm_1']);
+  });
+
+  it('folds a step’s tries into one model call, says why each failed, and counts the retries in the summary', async () => {
+    const step = {
+      id: LlmInteractionId.parse('llm_3'), model: 'claude-x', status: 'done' as const, cost: 0.0042, iteration: 0,
+      attempts: [
+        { id: LlmInteractionId.parse('llm_1'), model: 'claude-x', status: 'failed' as const, cost: 0, error: 'Number of request tokens has exceeded your per-minute rate limit', failure: { kind: 'rate-limit' as const, status: 429, retryIn: 12_000 } },
+        { id: LlmInteractionId.parse('llm_2'), model: 'claude-x', status: 'failed' as const, cost: 0.0012, error: 'terminated', failure: { kind: 'connection' as const, retryIn: 8_000 } },
+      ],
+    };
+    const stopped = { id: LlmInteractionId.parse('llm_4'), model: 'claude-x', status: 'aborted' as const, cost: 0, iteration: 1, error: 'a newer message took over', failure: { kind: 'stopped' as const, by: 'newer-message' as const } };
+    const view = mount(TurnTree, { props: { tree: tree({ llmCalls: [step, stopped] }), loading: false, live: () => undefined } });
+    const rows = view.findAll('[data-testid=tree-llm-row]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.get('[data-testid=tree-llm-attempts]').text()).toBe('attempts: 3 (2 failed)');
+    expect(rows[0]?.text()).toContain('$0.0042');
+    expect(rows[1]?.get('[data-testid=tree-llm-reason]').text()).toBe('a newer message took over');
+    await rows[0]?.get('[data-testid=tree-llm-why-toggle]').trigger('click');
+    const tries = rows[0]?.get('[data-testid=tree-llm-tries]').text() ?? '';
+    expect(tries).toContain('429 · rate limited · retrying in 12s');
+    expect(tries).toContain('connection dropped · retrying in 8s');
+    expect(tries).toContain('per-minute rate limit');
+    expect(view.get('[data-testid=tree-retries]').text()).toBe('2 retries');
   });
 
   it('shows what the model saw, with the hub’s additions picked out', async () => {

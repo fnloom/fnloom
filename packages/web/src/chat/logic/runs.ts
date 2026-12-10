@@ -455,7 +455,10 @@ export function statusLine(runs: readonly RunView[], now: number, options: Statu
     key, fn: group.first.fn, phase: group.phase, count: group.count, text: groupText(group.first, group.count), tone: PHASE_TONE[group.phase],
   }));
   const working = runs.some((run) => isBusy(run) && !isTurnAgent(run, agent));
+  // the turn's agent waiting to try its model call again ("Rate limited (429): trying again in 12s")
+  const retrying = runs.find((run) => isTurnAgent(run, agent) && !isSettled(run.status) && run.progress !== undefined && 'fraction' in run.progress && run.progress.message !== undefined && run.progress.message !== '');
   const lead = runs.some((run) => run.status === 'awaiting-approval') ? 'Waiting for your approval'
+    : retrying?.progress !== undefined && 'fraction' in retrying.progress && retrying.progress.message !== undefined ? retrying.progress.message
     : runs.some((run) => run.asking === true && !isSettled(run.status)) ? ASKING_TEXT
     : runs.some((run) => run.status === 'paused') ? 'Paused'
     : working ? '' : rethinking(runs, agent) ? THINKING_HARDER_LEAD : THINKING;
