@@ -5,7 +5,7 @@
  */
 import {
   ActorId, compositeKey, FnSearchArgs, ModelCallId, nicheOf, QualifiedName, ResourceUri, RunId, SessionId, SystemName, noFnStats, noOutcomes, type FnSearchHit, type Niche,
-  type ContextRecord, type FnEffects, type FnMetricsDay, type FnRecord, type IndexedKind, type ModelInfo, type Session, type SystemStatus,
+  type ContextRecord, type FnEffects, type FnMetricsDay, type FnRecord, type IndexedKind, type ModelInfo, type SensitivityFlag, type Session, type SystemStatus,
 } from '@fnloom/core';
 import { context, fn, g, hub, system, type as typeDecl } from '@fnloom/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -550,7 +550,7 @@ describe('chat fn mode', () => {
     // the sensitive files a call touches are in its question, one line each, and the instructions say when a secret is
     // used (go ahead) or shown (ask)
     answers.push('{"allow": true, "reason": "It hands the token to GitHub without showing it."}');
-    const env = { path: '.env', kind: 'env', rule: 'env-files', access: 'read' as const, action: 'ask' as const, why: 'Env files hold keys and passwords.', certain: true };
+    const env: SensitivityFlag = { path: '.env', kind: 'env', rule: 'env-files', access: 'read', action: 'ask', why: 'Env files hold keys and passwords.', certain: true };
     expect((await classifier.classify({ ...input, args: { command: 'gh secret set API_TOKEN < .env' }, flags: [env] })).allow).toBe(true);
     expect(sent.at(-1)).toContain('Sensitive files:\\n- Reads .env (env: Env files hold keys and passwords.)');
     expect(CLASSIFIER_INSTRUCTIONS).toContain('gh secret set API_TOKEN < .env');
@@ -564,9 +564,9 @@ describe('chat fn mode', () => {
     const asked: Array<{ fn: string; flags: number }> = [];
     const gate = new SessionModeGate(() => facts, () => ({ classify: (input) => { asked.push({ fn: input.fn.name, flags: input.flags?.length ?? 0 }); return Promise.resolve({ allow: true, reason: 'ok' }); } }));
     const fnOf = async (name: string) => { const f = await catalog.fn(q(name)); if (f === undefined) throw new Error(name); return f; };
-    const env = { path: '.env', kind: 'env', rule: 'env-files', access: 'read' as const, action: 'ask' as const, why: 'Env files hold keys.', certain: true };
-    const allowed = { ...env, path: 'dist/out.log', action: 'allow' as const };
-    const check = async (name: string, flags: Array<typeof env>, mode: Session['fnMode'] = 'auto') => (await gate.check({ session: session(mode), fn: await fnOf(name), args: {}, run: RUN, flags })).effect;
+    const env: SensitivityFlag = { path: '.env', kind: 'env', rule: 'env-files', access: 'read', action: 'ask', why: 'Env files hold keys.', certain: true };
+    const allowed: SensitivityFlag = { ...env, path: 'dist/out.log', action: 'allow' };
+    const check = async (name: string, flags: SensitivityFlag[], mode: Session['fnMode'] = 'auto') => (await gate.check({ session: session(mode), fn: await fnOf(name), args: {}, run: RUN, flags })).effect;
     expect(await check('books/overdue', [allowed])).toBe('pass');
     expect(await check('books/overdue', [env])).toBe('allow');
     expect(await check('books/book_trip', [env])).toBe('allow');
