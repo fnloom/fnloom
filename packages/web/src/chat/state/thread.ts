@@ -4,13 +4,16 @@
  * waiting on the person, deliveries, presence, controls and session state. Sending, invoking, stopping, undoing,
  * retrying and editing go through here, as do approvals and answers, so every view of the session agrees.
  *
- * On a reconnect `refresh` fetches what may have changed while events were lost, so nothing is left spinning.
+ * On a reconnect `refresh` fetches what may have changed while events were lost, so nothing is left spinning. Opening
+ * a chat held from before (an Inbox link, a notification, the chat list), and the page coming back into view after it
+ * was hidden (a phone locked, a tab or app switched away), catch up the same way, quietly: the chat never shows an old
+ * copy of what the hub already settled.
  */
 import {
   compositeKey, isSettled, type ActorId, type Approval, type ApprovalId, type ChatMessage, type Compaction, type CompactionCheck, type CompactionSettings, type CompactionsView, type ModelChoice, type Citation, type StreamedCite, type ClientInfo, type DeliveryId, type DeliveryView, type HandlerCall,
   type HandlerCallId, type InstanceName, type Json, type MessageId, type NotifyChoice, type OutgoingPart, type Presence, type QualifiedName, type Remember,
   type ResolvedLimits, type RunId, type Session, type SessionControls, type SessionEvent, type SessionId, type SessionSummary, type StateFieldValue,
-  type SystemName, type TurnId, type UndoReport, type ChatAccess, type SessionPerson,
+  type SystemName, type TurnId, type UndoReport, type ChatAccess, type SessionPerson, type SessionCost,
 } from '@fnloom/core';
 import { computed, ref, shallowRef } from 'vue';
 import { problemText } from '../../state/problems.ts';
@@ -23,6 +26,7 @@ import { addSegment, appendToken, prependPage, resendParts, settleSegments, stor
 import { RETRY, retryUntil, type RetryPolicy } from '../../state/retry.ts';
 import { summaryOf } from './sessions.ts';
 import { inForce } from '../logic/compaction.ts';
+import { pageVisibility, type PageLooking } from '../../state/page.ts';
 
 /** How a compaction action went: done, or why not in the hub's words. */
 export type CompactionOutcome = { readonly ok: true; readonly compaction: Compaction } | { readonly ok: false; readonly problem: string };
@@ -35,10 +39,20 @@ export type ThreadApi = Pick<ChatApi,
   'session' | 'messages' | 'send' | 'invoke' | 'control' | 'controls' | 'background' | 'undoTurn' | 'continueTurn' | 'run' | 'approve' | 'answer' | 'updateSession' | 'limits' | 'presence' | 'act' | 'submit' | 'waiting' | 'state'
   | 'setBudget' | 'compactions' | 'compact' | 'compactionCheck' | 'undoCompaction'>
   // a chat shared with people: who is in it by name, and its owner sharing it
-  & Partial<Pick<ChatApi, 'sessionPeople' | 'shareSession'>>;
+  & Partial<Pick<ChatApi, 'sessionPeople' | 'shareSession'>>
+  // the chat's whole cost from the hub, for the status bar
+  & Partial<Pick<ChatApi, 'sessionCost'>>;
 
 /** A used-up budget a run here waits on until someone raises it: the budget, the run, and which budget and how much in words. */
 export type BudgetAsk = Omit<Extract<SessionEvent, { type: 'budget' }>, 'type'>;
+
+/** The most each chat was shown to have spent on this page, so its total never goes down when it is opened again. */
+const SPENT_SHOWN = new Map<SessionId, number>();
+
+/** Forget every chat's shown total (a sign-out; tests). */
+export function forgetSpentShown(): void {
+  SPENT_SHOWN.clear();
+}
 
 /** What a thread needs besides its callers. */
 export interface ThreadDeps {
@@ -58,35 +72,26 @@ export interface ThreadDeps {
   readonly retry?: RetryPolicy;
 }
 
+// presence follows whether the page is in view while the thread is open (the session is on screen), not the
+// composer's focus: clicking a button is still watching
+export { pageVisibility, type PageLooking } from '../../state/page.ts';
+
 /**
- * Whether the person can see the page, and hearing when that changes. Presence follows this while the thread is
- * open (the session is on screen), not the composer's focus: clicking a button is still watching.
+ * How a thread behaves: page size, how many runs to fetch on open, how long typing shows, presence throttle, and how
+ * long the page must have been hidden for its return to catch the chat up (ms; default `BACK_AFTER`).
  */
-export interface PageLooking {
-  now(): boolean;
-  /** Returns the stop. */
-  watch(listener: () => void): () => void;
-}
-
-/** The browser's page visibility (always looking where there is no document). */
-export const pageVisibility: PageLooking = {
-  now: () => typeof document === 'undefined' || document.visibilityState === 'visible',
-  watch: (listener) => {
-    if (typeof document === 'undefined') { return () => undefined; }
-    document.addEventListener('visibilitychange', listener);
-    return () => { document.removeEventListener('visibilitychange', listener); };
-  },
-};
-
-/** How a thread behaves: page size, how many runs to fetch on open, how long typing shows, presence throttle (ms). */
 export interface ThreadSettings {
   readonly page: number;
   readonly runsOnOpen: number;
   readonly typingFor: number;
   readonly presenceEvery: number;
+  readonly backAfter?: number;
 }
 
-export const THREAD_SETTINGS: ThreadSettings = { page: 50, runsOnOpen: 60, typingFor: 6_000, presenceEvery: 3_000 };
+/** How long the page must have been hidden before coming back catches the chat up, in ms. */
+export const BACK_AFTER = 2_000;
+
+export const THREAD_SETTINGS: ThreadSettings = { page: 50, runsOnOpen: 60, typingFor: 6_000, presenceEvery: 3_000, backAfter: BACK_AFTER };
 
 /** Where the thread is. */
 export type ThreadStatus = 'loading' | 'ready' | 'error';
@@ -172,6 +177,8 @@ export class ThreadStore {
   #typing = false;
   #focused = false;
   #stopLooking: (() => void) | undefined;
+  /** When the page was last seen hidden while this thread was open (ms), until it is back in view. */
+  #hiddenAt: number | undefined;
 
   readonly session = shallowRef<Session | undefined>(undefined);
   /**
@@ -236,8 +243,18 @@ export class ThreadStore {
   /** Whether a turn is going. */
   readonly running = computed(() => this.session.value?.status === 'running' || this.awaiting.value !== undefined);
   readonly paused = computed(() => this.session.value?.status === 'paused');
-  /** What this session has spent, as far as this view knows (every known run's own cost). */
-  readonly spent = computed(() => [...this.runs.value.values()].reduce((sum, run) => sum + run.cost, 0));
+  /**
+   * The chat's whole cost from the hub (every model call of the chat, its subagents' chats, its summaries and its
+   * background work) with its breakdown; undefined until read, or on a hub that can't say.
+   */
+  readonly cost = shallowRef<SessionCost | undefined>(undefined);
+  /** The most this chat was ever shown to have spent on this page: the total never goes down (`SPENT_SHOWN`). */
+  readonly #highest = ref(0);
+  /**
+   * What this chat has spent: the hub's whole-chat total, or what this view's runs add up to while that is on its way,
+   * whichever is more, and never less than it showed before (a reopened chat loads fewer runs).
+   */
+  readonly spent = computed(() => Math.max(this.#highest.value, this.cost.value?.total ?? 0, [...this.runs.value.values()].reduce((sum, run) => sum + run.cost, 0)));
   /** Spent since the limits were read. */
   readonly spentSince = computed(() => Math.max(0, this.spent.value - this.#spentAtLimits.value));
   /** Runs moved to the background that haven't finished. */
@@ -293,18 +310,27 @@ export class ThreadStore {
   async open(): Promise<void> {
     this.#stopEvents ??= this.#deps.events(this.id, (event) => { this.#onEvent(event); });
     const looking = this.#deps.looking ?? pageVisibility;
-    this.#stopLooking ??= looking.watch(() => { this.reportPresence({ typing: this.#typing && looking.now() }); });
+    if (this.#stopLooking === undefined) {
+      this.#hiddenAt = looking.now() ? undefined : this.#deps.clock();
+      this.#stopLooking = looking.watch(() => { this.#onLooking(looking.now()); });
+    }
     this.reportPresence({ typing: this.#typing });
+    // a chat held from before (opened again from the Inbox, a notification or the list): what it showed may be old
+    const held = [...this.runs.value.values()].filter((run) => !isSettled(run.status)).map((run) => run.id);
     this.status.value = this.messages.value.length > 0 ? 'ready' : 'loading';
     this.problem.value = '';
+    this.#highest.value = SPENT_SHOWN.get(this.id) ?? 0;
     try {
       const merged = await this.#load();
       void this.loadLimits();
+      void this.loadCost();
       void this.loadWaiting();
       void this.loadControls();
       void this.loadCompactions();
       void this.loadPeople();
       void this.#fetchRuns(merged.flatMap((m) => m.runs).slice(-this.#settings.runsOnOpen));
+      // runs it showed unsettled are read again: they may have been approved, finished or stopped since
+      if (held.length > 0) { void this.#fetchRuns(held, true); }
     } catch (error) {
       // a chat already on screen stays there when catching up fails; only a chat that never loaded shows the error
       const loaded = this.session.value !== undefined;
@@ -322,13 +348,45 @@ export class ThreadStore {
     this.session.value = session;
     this.chatSuggestions.value = session.chatSuggestions?.texts ?? [];
     this.#deps.changed(summaryOf(session));
+    const stored = new Map(page.items.map((m) => [m.id, m]));
     let merged = [...page.items].reverse();
-    for (const live of this.messages.value) { merged = upsertMessage(merged, live); }
+    let live: Map<MessageId, readonly AnswerSegment[]> | undefined;
+    for (const held of this.messages.value) {
+      const fresh = stored.get(held.id);
+      // the hub's copy stands, except where it is behind what is held: an answer still streaming here with more
+      // words, or one settled by an event that came while the page was read
+      if (fresh === undefined || (fresh.status === 'streaming' && (held.status !== 'streaming' || textOf(held).length > textOf(fresh).length))) {
+        merged = upsertMessage(merged, held);
+        continue;
+      }
+      // an answer that finished while events were missed: its stored parts say it all, so what streamed here goes
+      if (held.status === 'streaming' && fresh.status !== 'streaming' && this.live.value.has(held.id)) {
+        live ??= new Map(this.live.value);
+        live.delete(held.id);
+      }
+    }
+    if (live !== undefined) { this.live.value = live; }
     this.messages.value = merged;
+    // the turn sent from here was answered while events were missed
+    const awaited = this.awaiting.value;
+    if (awaited !== undefined && session.status !== 'running' && merged.some((m) => m.turn === awaited && m.role === 'assistant')) { this.awaiting.value = undefined; }
     this.#cursor = page.cursor;
     this.#hasOlder.value = page.cursor !== undefined;
     this.status.value = 'ready';
     return merged;
+  }
+
+  /**
+   * The page was hidden or came back. Presence follows it; coming back after `backAfter` ms hidden catches the chat
+   * up quietly (a browser may have paused the live connection meanwhile, so events may be missing).
+   */
+  #onLooking(visible: boolean): void {
+    this.reportPresence({ typing: this.#typing && visible });
+    if (!visible) { this.#hiddenAt ??= this.#deps.clock(); return; }
+    const since = this.#hiddenAt;
+    this.#hiddenAt = undefined;
+    if (since === undefined || this.#stopEvents === undefined) { return; }
+    if (this.#deps.clock() - since >= (this.#settings.backAfter ?? BACK_AFTER)) { void this.refresh({ quiet: true }); }
   }
 
   /** Stop listening (the thread is no longer shown). */
@@ -339,6 +397,7 @@ export class ThreadStore {
     this.#typingTimers.clear();
     this.#stopLooking?.();
     this.#stopLooking = undefined;
+    this.#hiddenAt = undefined;
     if (this.#typing || this.#focused) { this.#sendPresence(false, false); }
   }
 
@@ -346,15 +405,17 @@ export class ThreadStore {
    * Fetch what may have changed while offline: the session, the latest page, what waits on the person, the runs those
    * messages made and the unsettled ones, and state. Until every one of those reads works the thread is `stale`, and
    * the catch-up is tried again with growing waits (a hub that is back but still busy), while the thread is open. A
-   * newer catch-up takes over from an older one.
+   * newer catch-up takes over from an older one. `quiet` (the page back in view): the chat says it may be behind only
+   * once a try failed.
    */
-  async refresh(): Promise<void> {
+  async refresh(options: { readonly quiet?: boolean } = {}): Promise<void> {
     const mine = ++this.#catchUps;
-    this.stale.value = true;
+    if (options.quiet !== true) { this.stale.value = true; }
     this.#stopEvents ??= this.#deps.events(this.id, (event) => { this.#onEvent(event); });
     const wanted = (): boolean => mine === this.#catchUps && this.#stopEvents !== undefined;
     const caught = await retryUntil(() => this.#catchUp(), this.#deps.retry ?? RETRY, wanted, (error) => {
       // the chat stays on screen, saying why it may be behind, while the catch-up is tried again
+      if (mine === this.#catchUps) { this.stale.value = true; }
       this.problem.value = problemText(error, "Couldn't catch up with this chat.");
       if (this.session.value === undefined) { this.status.value = 'error'; }
     });
@@ -363,6 +424,7 @@ export class ThreadStore {
       this.problem.value = '';
       if (this.status.value === 'error') { this.status.value = 'ready'; }
       void this.loadLimits();
+      void this.loadCost();
     }
   }
 
@@ -447,6 +509,10 @@ export class ThreadStore {
     const me = this.#deps.me();
     this.handlers.value = this.#ask(waiting.handlers.filter((h) => 'user' in h.answerer && h.answerer.user === me));
     void this.#fetchRuns([...waiting.approvals.map((a) => a.run), ...waiting.handlers.map((h) => h.run)]);
+    // a run shown waiting for approval that the hub holds no card for any more was decided elsewhere: read it again
+    const asking = new Set(waiting.approvals.map((a) => a.run));
+    const decided = [...this.runs.value.values()].filter((run) => run.status === 'awaiting-approval' && !asking.has(run.id)).map((run) => run.id);
+    if (decided.length > 0) { void this.#fetchRuns(decided, true); }
   }
 
   /** Read the budgets the next turn would get. */
@@ -476,6 +542,22 @@ export class ThreadStore {
       return { ok: true };
     } catch (error) {
       return { ok: false, problem: problemText(error, "Couldn't change who this chat is shared with.") };
+    }
+  }
+
+  /** Read the chat's whole cost from the hub; the shown total only ever goes up. */
+  async loadCost(): Promise<void> {
+    const api = this.#deps.api.sessionCost;
+    if (api === undefined) { return; }
+    try {
+      const cost = await api.call({ session: this.id });
+      this.cost.value = cost;
+      if (cost.hidden === true) { return; }
+      const highest = Math.max(SPENT_SHOWN.get(this.id) ?? 0, this.#highest.value, cost.total);
+      SPENT_SHOWN.set(this.id, highest);
+      this.#highest.value = highest;
+    } catch {
+      // the bar keeps its last reading
     }
   }
 
@@ -973,6 +1055,8 @@ export class ThreadStore {
         const settled = event.update.type === 'status' && isSettled(event.update.status);
         const changed = event.update.type === 'result';
         if (known.createdAt === undefined || settled || changed) { void this.#fetchRuns([event.run], settled || changed); }
+        // spend moved: the whole-chat total is read again (its caller waits for a pause in the updates)
+        if (settled || event.update.type === 'cost') { void this.loadCost(); }
         // a run that settles, or spends again, isn't waiting on its budget any more
         if (settled || event.update.type === 'cost') { this.#dropWaiting(event.run); }
         if (event.update.type === 'status' && isActive(event.update.status)) { this.awaiting.value = undefined; }
@@ -982,6 +1066,8 @@ export class ThreadStore {
       case 'approval': {
         const others = this.approvals.value.filter((a) => a.id !== event.approval.id);
         this.approvals.value = event.approval.status === 'pending' ? [...others, event.approval].sort((a, b) => a.createdAt - b.createdAt) : others;
+        // decided (here, in the Inbox, by someone else): its run moves on; read it, in case its own event is missed
+        if (event.approval.status !== 'pending' && this.runs.value.get(event.approval.run)?.status === 'awaiting-approval') { void this.#fetchRuns([event.approval.run], true); }
         return;
       }
       case 'handler': {
@@ -1019,6 +1105,7 @@ export class ThreadStore {
           this.awaiting.value = undefined;
           this.stopping.value = false;
           void this.loadLimits();
+          void this.loadCost();
         }
         this.#deps.changed(event.session);
         return;
@@ -1089,6 +1176,11 @@ export class ThreadStore {
       this.presence.value = this.presence.value.map((p) => (p.user === presence.user ? { ...p, typing: false } : p));
     }, this.#settings.typingFor));
   }
+}
+
+/** A message's words, to tell which copy has more of them. */
+function textOf(message: ChatMessage): string {
+  return message.parts.map((part) => (part.type === 'text' ? part.text : '')).join('');
 }
 
 /** Who is in a chat and as what, as one string to compare. */

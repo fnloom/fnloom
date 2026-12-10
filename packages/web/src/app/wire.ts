@@ -15,7 +15,7 @@ import { withTraffic } from '../api/traffic.ts';
 import { ClientLogs, clientLogsCaller } from '../state/client-logs.ts';
 import { BrowserLock, SessionKeeper, SignInForm } from '../state/auth.ts';
 import { AccountStore } from '../state/account.ts';
-import { ConnectionStore } from '../state/connection.ts';
+import { ConnectionStore, PING_TIMEOUT } from '../state/connection.ts';
 import { InboxStore } from '../state/inbox.ts';
 import { LayoutStore } from '../state/layout.ts';
 import { BrowserPush, PushStore, SERVICE_WORKERS } from '../state/push.ts';
@@ -35,6 +35,7 @@ import { FnNotices } from '../fns/state/fn-notices.ts';
 import { ModelNamesStore } from '../fns/state/model-names.ts';
 import { LlmFnsStore } from '../fns/state/llm-fns.ts';
 import { IdentityStore } from '../state/identity.ts';
+import { SpendingStore } from '../state/spending.ts';
 import { OutsideImagesStore } from '../state/outside-images.ts';
 import { GraphStore } from '../graph/state/graph.ts';
 import { RunPageStore } from '../runs/store.ts';
@@ -79,7 +80,11 @@ export function createStores(win: Window): Stores {
   const hub = withTraffic(plain, (call) => { logs.traffic(call); });
   const api = createApi(hub, () => session.user.value?.id);
   const keeper = new SessionKeeper(api.auth, session, Date.now, new BrowserLock(win.navigator));
-  const connection = new ConnectionStore(api.connection);
+  // the banner: the socket, the browser's online and offline events, the page's visibility, and a ping to the hub
+  const connection = new ConnectionStore(api.connection, {
+    store: win.localStorage, reconnect: () => { socket.reconnect(); },
+    ping: () => win.fetch(`${win.location.origin}/api/ping`, { cache: 'no-store', signal: AbortSignal.timeout(PING_TIMEOUT) }).then((res) => res.ok, () => false),
+  });
   const inbox = new InboxStore(api.notifications, api.userEvents);
   const chat = new ChatStore({
     api: api.chat, userEvents: api.userEvents, sessionEvents: api.sessionEvents, store: win.localStorage, sender: new XhrFileSender(),
@@ -107,6 +112,7 @@ export function createStores(win: Window): Stores {
     session,
     identity: new IdentityStore(api.identity, api.userEvents, win.localStorage),
     outsideImages: new OutsideImagesStore(api.outsideImages),
+    spending: new SpendingStore(api.spending),
     keeper,
     theme: new ThemeStore({ store: win.localStorage, media: (query) => win.matchMedia(query), root: win.document.documentElement }),
     layout: new LayoutStore(win.localStorage),

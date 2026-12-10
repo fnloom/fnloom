@@ -5,12 +5,13 @@ import {
   commandArgs, commandHint, detectTrigger, draftParts, enterSends, insertText, leadingCommand, methodArgs, methodsOf, missingArgs, ownArgs, placeholderFor, pruneMentions, textParts,
   type DraftMention,
 } from './composer.ts';
+import { groupSummary } from './groups.ts';
 import { clamp, formatBytes, formatCost, formatDuration, formatTokens } from './format.ts';
 import { messageContent, taggedBlocks, toolCallSlip, treeCalls, treeRuns, treeSize, turnUsage } from './inspect.ts';
 import { isTyping, shortcutFor } from './keys.ts';
 import { agentName, confirmVerb, fnLabel, humanize, localName, lowerFirst, systemOf } from './labels.ts';
 import {
-  applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
+  applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, STATUS_LINE, withRetries, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
 } from './runs.ts';
 import { abilities, contextText, findModels, isFree, priceText, type ModelQuery } from './models.ts';
 import { agentOptions, budgetMeter, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
@@ -39,7 +40,9 @@ describe('labels', () => {
 
 describe('format', () => {
   it('formats money, time, sizes and tokens', () => {
-    expect([formatCost(0), formatCost(0.004), formatCost(0.000423), formatCost(0.0000012), formatCost(0.031), formatCost(240)]).toEqual(['$0', '$0.004', '$0.00042', '$0.0000012', '$0.03', '$240']);
+    // one formatter everywhere: up to four places, at least the cents, "<$0.0001" below that, "$0" only for nothing
+    expect([0, 0.00004, 0.0001, 0.00235, 0.7, 12.3456].map(formatCost)).toEqual(['$0', '<$0.0001', '$0.0001', '$0.0024', '$0.70', '$12.3456']);
+    expect([0.004, 0.000423, 0.0000012, 0.031, 240, 1234.5, 0.00999, Number.NaN].map(formatCost)).toEqual(['$0.004', '$0.0004', '<$0.0001', '$0.031', '$240.00', '$1,234.50', '$0.01', '$0']);
     expect([formatDuration(850), formatDuration(4_200), formatDuration(65_000), formatDuration(7_380_000)]).toEqual(['850ms', '4.2s', '1m 05s', '2h 03m']);
     expect([formatBytes(512), formatBytes(4_300), formatBytes(12 * 1_048_576)]).toEqual(['512 B', '4.2 KB', '12 MB']);
     expect([formatTokens(820), formatTokens(12_400), formatTokens(1_200_000)]).toEqual(['820', '12k', '1.2M']);
@@ -151,6 +154,49 @@ describe('runs', () => {
     const many = ['a', 'b', 'c', 'd', 'e'].map((name) => run({ id: `run_${name}`, fn: `fs/${name}`, status: 'running' }));
     expect(statusLine(many, T0).more).toBe(2);
     expect(phaseOf({ status: 'running', attempt: 2 })).toBe('retry');
+  });
+
+  it('says what runs do now, never a first try: a failed call tried again leaves the line at once, one that failed for good after a moment', () => {
+    const text = { phase: 'failed', one: 'Editing plan.md failed', many: 'Editing {n} files failed' } as const;
+    const failed = run({ id: 'run_e1', fn: 'fs/edit', status: 'failed', startedAt: T0, endedAt: T0 + 100, text });
+    // just failed: the line says so for a moment
+    expect(statusLine([failed], T0 + 200).groups.map((g) => g.text)).toEqual(['Editing plan.md failed']);
+    // the agent fixed its call: the new edit is what the line speaks of, running, then done; never "failed"
+    const again = run({ id: 'run_e2', fn: 'fs/edit', status: 'running', startedAt: T0 + 300 });
+    expect(statusLine([failed, again], T0 + 400).groups.map((g) => g.phase)).toEqual(['active']);
+    const done = { ...again, status: 'done' as const, endedAt: T0 + 500 };
+    expect(statusLine([failed, done], T0 + 600).groups.map((g) => g.phase)).toEqual(['done']);
+    // one that failed and wasn't tried again leaves the line like a done one; its row keeps the failure
+    expect(statusLine([failed], T0 + 100 + STATUS_LINE.linger + 1).groups).toEqual([]);
+    // a run of another fn after it doesn't hide it
+    const read = run({ id: 'run_r', fn: 'fs/read', status: 'running', startedAt: T0 + 300 });
+    expect(statusLine([failed, read], T0 + 400).groups.map((g) => g.phase)).toEqual(['active', 'failed']);
+  });
+
+  it('folds a failed call the agent tried again (with fixed args) into "failed, retried", never a failure card or count', () => {
+    const failed = run({ id: 'run_f1', fn: 'fs/edit', status: 'failed', args: { path: 'plan.md', old: 'a\r\n' }, startedAt: T0, endedAt: T0 + 100, outcome: { status: 'failed', error: { class: 'caller', message: 'old text not found' } } });
+    const fixed = run({ id: 'run_f2', fn: 'fs/edit', status: 'done', args: { path: 'plan.md', old: 'a\n' }, startedAt: T0 + 200, endedAt: T0 + 300 });
+    const other = run({ id: 'run_o', fn: 'fs/read', status: 'failed', startedAt: T0, endedAt: T0 + 50 });
+    const marked = withRetries([failed, fixed, other]);
+    expect(marked.map((r) => r.retried === true)).toEqual([true, false, false]);
+    const [retried] = marked;
+    if (retried === undefined) { throw new Error('none'); }
+    // folded as its fn's display says, like a done one; a failure nobody retried stays a card
+    expect(runShows(retried, 'message')).toBe('message');
+    expect(runShows(retried, 'card')).toBe('card');
+    expect(runShows(failed, 'message')).toBe('card');
+    expect(runMessage(retried)).toBe('Edit failed, retried');
+    // a group of them counts no failure for the retried call
+    const summary = groupSummary(marked.slice(0, 2));
+    expect(summary.failed).toBe(0);
+    expect(summary.status).toBe('done');
+    expect(groupSummary(withRetries([other])).failed).toBe(1);
+  });
+
+  it('says when the turn’s agent waits to try its model call again, instead of "Thinking…"', () => {
+    const agent = run({ id: 'run_a', fn: 'hub/chat', kind: 'hub/llm', status: 'running', progress: { fraction: 0, message: 'Rate limited (429): trying again in 12s' } });
+    expect(statusLine([agent], T0).lead).toBe('Rate limited (429): trying again in 12s');
+    expect(statusLine([{ ...agent, progress: { fraction: 0, message: '' } }], T0).lead).toBe('Thinking…');
   });
 
   it('groups in the fn words, never repeats a waiting card, and lets the lead speak for the turn agent', () => {

@@ -15,6 +15,7 @@ import {
 } from './primitives.ts';
 import { ContentRef } from './resources.ts';
 import { ContextAttribution } from './context-costs.ts';
+import { ModelCallFailure } from './model-failure.ts';
 
 // ─── Modalities ───────────────────────────────────────────────────────────────
 
@@ -99,7 +100,12 @@ const ModelCallBase = z.object({
   interaction: LlmInteractionId.optional(),
   cost: Usd,
   status: ModelCallStatus,
+  /** The provider's words when it failed, or what stopped it. */
   error: z.string().optional(),
+  /** Why it failed or was stopped, in the hub's terms (`model-failure.ts`). */
+  failure: ModelCallFailure.optional(),
+  /** The agent step (iteration) it was made for: calls of one step are tries of the same step (a retry, a refused schema). */
+  iteration: z.number().int().min(0).optional(),
   priority: Priority.optional(),
   /** Bytes sent and received, for calls whose size matters (audio, images, embeddings). */
   sent: z.number().int().min(0),

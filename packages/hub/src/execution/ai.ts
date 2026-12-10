@@ -17,7 +17,7 @@ import {
 } from '@aeye/ai';
 import { models as knownModels } from '@aeye/models';
 import { deprecatedSince, isDeprecated } from '../models/sync.ts';
-import { ActorId, compact, ModelProvider, zdrBlocked, type CacheSupport, type LlmInteractionId, type ReservationId, type Usd } from '@fnloom/core';
+import { ActorId, compact, ModelProvider, STOPPER_WORDS, zdrBlocked, type CacheSupport, type TextPrices, type LlmInteractionId, type ModelCallFailure, type ModelCallId, type ReservationId, type Usd } from '@fnloom/core';
 import { limiter, type Limiter } from '@ayepi/rate';
 import type { ModelCallLog, OpenModelCall } from '../metrics/index.ts';
 import { executionEnv } from './env.ts';
@@ -38,6 +38,10 @@ import type { EventBus } from '../bus.ts';
 import type { ColdGpuModels } from '../models/cold-gpu.ts';
 import { routedProvider, type ModelPools, type PoolLease } from '../models/pools.ts';
 import { requestToWire, responseToWire, tokensOf, usageToWire } from './wire.ts';
+import { installSchemaRules } from './schema-rules.ts';
+import { failureOf, stopperOf } from './failures.ts';
+import { recordToolCosts } from './tool-costs.ts';
+import type { HubStore } from '../store/index.ts';
 
 /** The model a call went to, as the hooks see it. */
 export interface CallModel {
@@ -45,6 +49,8 @@ export interface CallModel {
   readonly provider: string;
   /** Whether it reads a prompt cache, from its model info (`cacheSupportOf`); `unknown` when not said. */
   readonly caching?: CacheSupport | undefined;
+  /** Its text prices, per million tokens, for splitting a chat call's cost by part (`tool-costs.ts`). */
+  readonly pricing?: TextPrices | undefined;
 }
 
 /** A call between its start and its end. */
@@ -127,6 +133,8 @@ export interface HubAiHooksDeps extends Pick<ExecutionBase, 'settings' | 'log' |
   readonly hubActor?: ActorId | undefined;
   /** The model-call hooks extensions added (`model-hooks.ts`); only the built-ins when absent. */
   readonly hooks?: ModelCallHooks | undefined;
+  /** Where each chat call's cost by part is kept (`tool-costs.ts`); none: not kept. */
+  readonly store?: HubStore | undefined;
   /** Where each ended call is told as the auditable event `model.call`. */
   readonly bus?: Pick<EventBus, 'publish'> | undefined;
 }
@@ -149,6 +157,8 @@ interface CallEnd {
   readonly cost: Usd;
   readonly usage: Usage;
   readonly error?: string | undefined;
+  /** Why it failed or was stopped, in the hub's terms. */
+  readonly failure?: ModelCallFailure | undefined;
   /** Why a hook refused it, once its records were open. */
   readonly refused?: string | undefined;
 }
@@ -160,6 +170,11 @@ interface CallEnd {
 export class HubAiHooks {
   readonly #deps: HubAiHooksDeps;
   readonly #open = new WeakMap<object, OpenCall>();
+  /**
+   * Calls whose stream ended without finishing, by context, until aeye tells the error behind it (`onError` comes after
+   * `afterRequest`): their records then say the provider's words and status instead of "the call ended early".
+   */
+  readonly #ended = new WeakMap<object, { readonly record: ModelCallId; readonly interaction: LlmInteractionId | undefined }>();
 
   constructor(deps: HubAiHooksDeps) {
     this.#deps = deps;
@@ -223,7 +238,7 @@ export class HubAiHooks {
           modality, provider: model.provider, model: model.id,
           ...(scope === undefined
             ? { purpose: ctx.purpose ?? HUB_PURPOSE, ...(ctx.session === undefined ? {} : { session: ctx.session }) }
-            : compact({ run: scope.run, turn: scope.turn, session: scope.session, system: scope.system, fn: scope.fn, priority: scope.priority, purpose: ctx.purpose })),
+            : compact({ run: scope.run, turn: scope.turn, session: scope.session, system: scope.system, fn: scope.fn, priority: scope.priority, purpose: ctx.purpose, iteration: scope.iteration })),
           ...(ctx.attribution === undefined ? {} : { attribution: ctx.attribution }),
         }, scope?.queuedAt ?? this.#deps.clock());
         opened = { record, interaction };
@@ -287,7 +302,17 @@ export class HubAiHooks {
   async after(ctx: object, response: BaseResponse, complete: boolean, aborted: boolean, usage: Usage, cost: Usd): Promise<void> {
     const call = this.#take(ctx);
     if (call === undefined) return;
-    await this.#finish(call, { status: complete ? 'done' : aborted ? 'aborted' : 'failed', response, cost, usage });
+    if (complete) return this.#finish(call, { status: 'done', response, cost, usage });
+    if (aborted) {
+      // what stopped it: the step's own signal says why (a newer message, the person, a limit), else aeye's
+      const signal = 'signal' in ctx && ctx.signal instanceof AbortSignal ? ctx.signal : undefined;
+      const reason: unknown = call.scope?.signal?.aborted === true ? call.scope.signal.reason : signal?.reason;
+      const by = stopperOf(reason);
+      return this.#finish(call, { status: 'aborted', response, cost, usage, error: STOPPER_WORDS[by], failure: { kind: 'stopped', by } });
+    }
+    // ended early: the provider's error, when there was one, arrives next (`failed`) and is written on the records
+    this.#ended.set(ctx, { record: call.record.id, interaction: call.interaction });
+    await this.#finish(call, { status: 'failed', response, cost, usage, failure: { kind: 'ended' } });
   }
 
   /**
@@ -303,9 +328,19 @@ export class HubAiHooks {
 
   /** A call failed before `after` could run (a non-streaming call, or a refused one): release what it held. */
   async failed(ctx: object | undefined, error: unknown): Promise<void> {
-    const call = ctx === undefined ? undefined : this.#take(ctx);
-    if (call === undefined) return;
-    await this.#finish(call, { status: 'failed', cost: 0, usage: {}, error: messageOf(error) });
+    if (ctx === undefined) return;
+    const call = this.#take(ctx);
+    const why = failureOf(error);
+    if (call !== undefined) {
+      await this.#finish(call, { status: 'failed', cost: 0, usage: {}, ...why });
+      return;
+    }
+    // its stream already ended and closed the records: say why on them now
+    const ended = this.#ended.get(ctx);
+    if (ended === undefined) return;
+    this.#ended.delete(ctx);
+    await this.#deps.calls.amend?.(ended.record, why);
+    if (ended.interaction !== undefined) await this.#deps.recorder.amend(ended.interaction, why);
   }
 
   /** Settle, record on the run and the scope, and close the interaction and the model call. */
@@ -332,7 +367,14 @@ export class HubAiHooks {
     }
     if (call.interaction !== undefined) {
       const response = end.response !== undefined && isChatResponse(end.response) ? responseToWire(end.response, end.status === 'done') : undefined;
-      await this.#deps.recorder.close(call.interaction, { status: end.status, response, usage: wire, cost: end.cost, error: end.error, modelCall: record.id }, scope?.firstTokenAt);
+      await this.#deps.recorder.close(call.interaction, { status: end.status, response, usage: wire, cost: end.cost, error: end.error, failure: end.failure, modelCall: record.id }, scope?.firstTokenAt);
+      // what each part of the call (each fn's definition, args and carried results) cost of it
+      if (scope !== undefined && this.#deps.store !== undefined && isChatRequest(media.request)) {
+        await recordToolCosts(this.#deps.store, this.#deps.log, {
+          modelCall: record.id, interaction: call.interaction, run: scope.run, turn: scope.turn, session: scope.session, actor: scope.actor, model: call.model.id,
+          iteration: scope.iteration, request: requestToWire(media.request), response, usage: wire, cost: end.cost, prices: call.model.pricing, at: this.#deps.clock(),
+        });
+      }
     }
     if (scope !== undefined) {
       if (end.cost > 0) await this.#deps.costs.addCost(scope.run, end.cost);
@@ -342,7 +384,7 @@ export class HubAiHooks {
     if (end.status === 'done') {
       await record.done({ units, cost: end.cost, ...sizesOf(media, end.response), ...(call.interaction === undefined ? {} : { interaction: call.interaction }) });
     } else {
-      await record.failed(end.error ?? (end.status === 'aborted' ? 'stopped by its caller' : 'the call ended early'), end.status === 'aborted', call.interaction);
+      await record.failed(end.error ?? (end.status === 'aborted' ? 'stopped by its caller' : 'the call ended early'), end.status === 'aborted', call.interaction, { units, cost: end.cost, failure: end.failure });
     }
     if (scope !== undefined && call.interaction !== undefined) scope.record({ interaction: call.interaction, modelCall: record.id, model: call.model.id, cost: end.cost, usage: wire });
     call.receipts?.record({ modelCall: record.id, model: call.model.id, cost: end.cost, provider: call.served ?? call.model.provider });
@@ -431,6 +473,8 @@ export function deprecationOf(model: Pick<ModelInfo, 'metadata'>): Pick<ModelVie
 
 /** Make the hub's aeye `AI` with its hooks installed. */
 export function createHubAi(input: HubAiInput) {
+  // every request the hub plans spells its schemas the way the providers take them (`schema-rules.ts`)
+  installSchemaRules();
   const { hooks, log, pools, cold } = input;
   /** Each pooled call's first lease, by its context, so a call refused before it reached its member releases it. */
   const leases = new WeakMap<object, PoolLease>();
@@ -507,7 +551,7 @@ export function createHubAi(input: HubAiInput) {
         // a picture priced under another quality or size than asked: priced as the model prices it (`pricedImageUsage`)
         const priced = ctx.media?.modality === 'image' ? pricedImageUsage(selected.model, usage) : usage;
         const held = priced === usage ? estimate : ctx.ai.guardEstimate(selected.model, ctx.ai.calculateCost(selected.model, priced), 'image');
-        return hooks.before(ctx, request, { id: selected.model.id, provider: selected.model.provider, caching: cacheSupportOf(selected.model) }, held, priced);
+        return hooks.before(ctx, request, { id: selected.model.id, provider: selected.model.provider, caching: cacheSupportOf(selected.model), pricing: selected.model.pricing.text }, held, priced);
       },
       afterRequest: (ctx, _request, response, complete, selected, usage, cost) => {
         // a provider that reported no cost: the pictures priced as the model prices them, like the estimate
@@ -518,7 +562,9 @@ export function createHubAi(input: HubAiInput) {
       onError: (type, message, error, ctx) => {
         if (ctx !== undefined) leases.get(ctx)?.release();
         if (error instanceof EstimateTaken) return;
-        log.warn('llm.error', { type, message });
+        // the provider's own words and status, not only aeye's "Chat streaming failed"
+        const why = failureOf(error ?? message);
+        log.warn('llm.error', { type, message, error: why.error, kind: why.failure.kind, ...(why.failure.status === undefined ? {} : { status: why.failure.status }) });
         void settle(hooks.failed(ctx, error ?? message), 'onError');
       },
     });

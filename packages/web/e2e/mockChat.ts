@@ -13,7 +13,7 @@ import { PROPOSED_CHANGE, RESCAN_PREVIEW } from './mockDatabase.ts';
 import { existsSync } from 'node:fs';
 import { FS_CLIENT, INSTALL_PREVIEW, INSTALL_RESULT, MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import {
-  splitName, Approval, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
+  splitName, Approval, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
   QualifiedName, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type SessionId, type SessionSummary, type TreeNode, type TurnId,
 } from '@fnloom/core';
 import type { z } from 'zod';
@@ -394,9 +394,25 @@ export class MockChat {
 
   tree(turn: TurnId): TreeNode {
     const runs = [...this.runs.values()].filter((r) => r.turn === turn);
-    const calls = [...this.calls.values()].filter((c) => c.turn === turn).map((c) => ({ id: c.id, model: c.model, cost: c.cost, status: c.status }));
+    const found = [...this.calls.values()].filter((c) => c.turn === turn).map((c) => ({ id: c.id, model: c.model, cost: c.cost, status: c.status, iteration: c.iteration }));
+    // the first step's call was tried three times (a rate limit waited out, a dropped stream), and a later one was
+    // stopped by a newer message: as the hub folds tries into their step and says why each failed
+    const [first, ...others] = found;
+    const calls: TreeNode['llmCalls'] = first === undefined ? [] : [
+      {
+        ...first, cost: first.cost + 0.0012,
+        attempts: [
+          { id: LlmInteractionId.parse('llm_try1'), model: first.model, cost: 0, status: 'failed', error: 'Number of request tokens has exceeded your per-minute rate limit', failure: { kind: 'rate-limit', status: 429, retryIn: 12_000 } },
+          { id: LlmInteractionId.parse('llm_try2'), model: first.model, cost: 0.0012, status: 'failed', error: 'terminated', failure: { kind: 'connection', retryIn: 8_000 } },
+        ],
+      },
+      ...others,
+      { id: LlmInteractionId.parse('llm_stopped'), model: first.model, cost: 0, status: 'aborted', error: 'a newer message took over', failure: { kind: 'stopped', by: 'newer-message' } },
+    ];
     const root = runs[0];
-    const node = (r: Run): TreeNode => ({ run: { id: r.id, fn: r.fn, status: r.status, cost: r.cost, totalCost: r.totalCost, ...(r.startedAt === undefined ? {} : { startedAt: r.startedAt }), ...(r.endedAt === undefined ? {} : { endedAt: r.endedAt }) }, llmCalls: [], children: [] });
+    // each fn run's own share of the agent's model calls: its args, and its result while carried
+    const share = (r: Run): Partial<TreeNode['run']> => (r.totalCost > 0 ? {} : { toolCost: { cost: 0.0045, inputTokens: 4_900, cachedTokens: 0, outputTokens: 18, calls: 2, resultTokens: 2_450, method: 'scaled' } });
+    const node = (r: Run): TreeNode => ({ run: { id: r.id, fn: r.fn, status: r.status, cost: r.cost, totalCost: r.totalCost, ...share(r), ...(r.startedAt === undefined ? {} : { startedAt: r.startedAt }), ...(r.endedAt === undefined ? {} : { endedAt: r.endedAt }) }, llmCalls: [], children: [] });
     const agent: TreeNode = {
       run: { id: root?.parent ?? RunId.parse('run_agent'), fn: 'hub/chat', status: runs.every((r) => r.status === 'done') ? 'done' : 'running', cost: 0.003, totalCost: 0.003 + runs.reduce((n, r) => n + r.totalCost, 0) },
       llmCalls: calls, children: runs.map(node),

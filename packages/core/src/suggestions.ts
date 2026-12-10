@@ -21,6 +21,7 @@ import { WORKER_REMOTES_OPTION, WORKERS_OPTION, WorkerRemotes, WorkersSetting } 
 import { COMPACTION_OPTION, CompactionSettings } from './records/compaction.ts';
 import { ACTION_MESSAGES_OPTION, ActionMessagesSettings } from './action-messages.ts';
 import { ActorId, ModelCallId, QualifiedName, Timestamp } from './primitives.ts';
+import { SPENDING_VISIBILITY_OPTION, SpendingVisibility } from './spending.ts';
 
 /** Who chose: the score threshold (no model picks), the decision model (or an LLM), or the graph contextor's selection. */
 export const SUGGESTION_DECIDERS = ['score', 'decision', 'graph'] as const;
@@ -255,6 +256,8 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(ACTION_MESSAGES_OPTION), value: ActionMessagesSettings, setBy: ActorId, updatedAt: Timestamp }),
   /** The admins' own OAuth apps by provider (`connect-providers.ts`); a provider with one never goes through fnloom Connect. */
   z.object({ key: z.literal(SIGN_IN_APPS_OPTION), value: SignInApps, setBy: ActorId, updatedAt: Timestamp }),
+  /** What people who aren't admins see of spending (`spending.ts`). */
+  z.object({ key: z.literal(SPENDING_VISIBILITY_OPTION), value: SpendingVisibility, setBy: ActorId, updatedAt: Timestamp }),
   /** Whether the hub pulls the model list from fnloom.com each day (`models-sync.ts`). */
   z.object({ key: z.literal(MODELS_SYNC_OPTION), value: ModelsSyncSetting, setBy: ActorId, updatedAt: Timestamp }),
   /** The hub's last pull of the model list and the copy it keeps (`models-sync.ts`). */

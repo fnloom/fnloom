@@ -40,6 +40,8 @@ export function chatApi(hub: Hub) {
     shareSession: hub.caller('shareSession', { invalidates: [SESSIONS_TAG] }),
     sessionPeople: hub.caller('sessionPeople', { dedupe: true }),
     limits: hub.caller('limits', { dedupe: true }),
+    /** A chat's whole cost with its breakdown, read again after a pause in its runs' updates. */
+    sessionCost: hub.caller('sessionCost', { debounce: 600, lastOnly: true }),
     messages: hub.caller('messages', { dedupe: true }),
     send: hub.caller('send', { invalidates: [SESSIONS_TAG] }),
     invoke: hub.caller('invoke'),

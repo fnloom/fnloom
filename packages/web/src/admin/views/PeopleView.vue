@@ -17,6 +17,7 @@ import { UiEmpty, UiTabs, type TabItem } from '../../ui/index.ts';
 import { pageIcon } from '../../system-pages/logic.ts';
 import { missingAt, missingFeatures, proTabLink } from '../../pro/missing.ts';
 import ProPanel from '../../pro/ProPanel.vue';
+import SpendPanel from '../components/SpendPanel.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -67,5 +68,13 @@ watch([() => route.name, () => added.value[0]?.value], ([name, first]) => {
     <ProPanel v-else-if="lockedHere" :feature="lockedHere.feature" :also="also" />
     <UiEmpty v-else-if="tabs.length === 0" icon="users" title="Just you" body="This hub is for one person: you. fnloom Pro adds people and groups; Enterprise adds single sign-on." data-testid="people-none" />
     <ExtensionSlot name="people.page" :bind="{ tab }" />
+    <div class="spending">
+      <SpendPanel by="person" title="Spend by person" description="What each person's chats and work cost, from every model call charged to them." />
+      <SpendPanel by="chat" title="Spend by chat" description="Each chat's whole cost: its own calls, its subagents' chats counted apart." />
+    </div>
   </AppPage>
 </template>
+
+<style scoped>
+.spending { display: grid; gap: var(--space-5, 24px); margin-top: var(--space-4); }
+</style>

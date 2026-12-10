@@ -64,6 +64,15 @@ describe('a compacted chat', () => {
     expect(api.undoCompaction.calls[0]?.[0]).toEqual({ compaction: 'cmp_1' });
     expect(app.get('[data-testid=compaction-line]').text()).toContain('Undone');
   });
+
+  it('says in the chat when an automatic compaction failed, not only on the Compact now button', async () => {
+    const failed = compaction({ id: 'cmp_2', trigger: 'threshold', status: 'failed', before: 'msg_3', createdAt: 1_900, summary: '', tokensAfter: undefined, error: 'the model call failed: 400' });
+    const { app } = await start('/chat/ses_1', (chatApi) => {
+      chatApi.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: [...conversation()].reverse() }));
+      chatApi.compactions = fakeCaller<'compactions'>(() => Promise.resolve(compactionsView({ compactions: [failed] })));
+    });
+    expect(app.get('[data-testid=compaction-line]').text()).toContain('Couldn’t compact: the model call failed: 400');
+  });
 });
 
 describe('switching a big chat to a smaller model', () => {

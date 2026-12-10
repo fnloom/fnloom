@@ -7131,7 +7131,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/run_get`: One run: its fn, args, status, result or error, cost and timings. Tags: `read`.
 
   ```text
-  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, connection?, llmCall?, toolCallId?, args, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
+  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, connection?, llmCall?, toolCallId?, args, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, toolCost?, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
   ```
 - `hub/run_tree`: The tree of runs a turn made: each run with the runs it called. Tags: `read`.
 
@@ -7141,7 +7141,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/llm_call`: One LLM call: its whole request and response, tokens, cost and timings. Tags: `read`.
 
   ```text
-  (obj{/* llmInteraction id */ id: text}) => obj{ id, turn, run, session?, system?, iteration, provider, model, request, response?, usage?, cost, status, error?, priority, selection?, modelCall?, queuedAt, startedAt?, firstTokenAt?, endedAt? … }
+  (obj{/* llmInteraction id */ id: text}) => obj{ id, turn, run, session?, system?, iteration, provider, model, request, response?, usage?, cost, status, error?, failure?, priority, selection?, modelCall?, queuedAt, startedAt?, firstTokenAt?, endedAt? … }
   ```
 - `hub/model_calls`: Model calls of every kind (chat, embeddings, images, transcription, speech), newest first, with cost and timings. Tags: `read`.
 

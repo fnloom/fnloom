@@ -74,6 +74,26 @@ Open **Chat** and ask for something in plain words. While it works, each fn it c
 status and progress; changes that need your yes appear as approval cards, in the chat and in your **Inbox** (which also
 holds notifications). Every answer shows what it cost.
 
+When a model call fails for a passing reason (the provider is rate limiting or overloaded, the stream dropped, a
+provider error), the chat waits and tries the same step again, saying so under the answer ("Rate limited (429): trying
+again in 12s"); it tries up to `FNLOOM_LLM_STEP_RETRIES` times, waiting what the provider asks or
+`FNLOOM_LLM_RETRY_WAIT` and longer each time. A retry never uses up a step. A request the provider refuses is not sent
+again as it was. In the run tree each step is one model call: "attempts: 3 (2 failed)", why each try failed or what
+stopped it (the person, a newer message, a limit), the provider's own words, and what every try was billed together.
+The tree's summary counts the retries.
+
+The line under a working answer says what its calls are doing now. A call that failed and was tried again (the agent
+fixed its args, or ran it once more) leaves the line as soon as the next try starts; its row in the chat keeps the
+failure. A call that failed for good shows on the line for a moment, then only on its row.
+
+**Coming back to a chat** shows it as the hub has it now. Opening a chat (from the Inbox, a notification or the list)
+and returning to the page after it was hidden for a moment (a locked phone, another tab or app) read the chat again
+and listen for its updates again, so a call approved in the Inbox, or an answer that finished while you were away, is
+never shown still waiting. When the hub can't be reached, a small chip floats over the page after a few seconds
+("Offline. Reconnecting…", or "Connection unstable" when it keeps dropping) and "Back online" shows briefly once it is
+back; tap it or its X to close it. A drop of a moment, or one while the page was hidden, shows nothing. **Settings ›
+Appearance › Show connection status** chooses Always, Only when offline for a while (the default), or Never, per device.
+
 ### Dictate
 
 Tap the **mic** in the message box and speak; tap the tick to stop (or the cross to throw it away). What you said goes
@@ -142,7 +162,7 @@ chat already sent, so the provider's cache covers most of it, with one more mess
   (literal text, a regex, words, meaning, or words and meaning together) and read the messages around a hit.
 
 A compaction is a model call like any other: it shows its cost and counts toward budgets. If a budget refuses it or the
-model fails, the chat is left as it was and the line says why.
+model fails, the chat is left as it was and the line says why, in the chat itself, for an automatic compaction too.
 
 ### Subagents
 
@@ -417,6 +437,30 @@ When someone's fn wants to send a secret to a host its entry doesn't list yet, t
 them to allow it. Until an admin answers on the entry's page (**Hosts asked for**: Allow adds the host, Refuse leaves
 it off), the fn shows as unavailable, saying it waits for an admin to allow that host. Both answers are in the entry's
 audit.
+
+## See what it costs
+
+Every figure comes from one place, the cost each model call recorded, so they agree everywhere. Costs show to four
+decimal places at most ($0.0123, $0.70); a cost under $0.0001 shows as "<$0.0001", and "$0" means nothing at all.
+
+- **The chat's status bar** shows the whole chat's cost: its own calls, its subagents' chats, its summaries of older
+  messages and its background work. It only goes up. Tap it for the breakdown: this turn, the last turn, subagents,
+  summaries, background work, model calls that were retried, the costliest tools, and the budgets that apply (the
+  small bar beside the cost is the tightest budget, as its tooltip says).
+- **Cost by tool.** Only model calls are billed, but a fn costs through them: its definition is sent with every model
+  call while it is loaded, its args are part of the answer that called it, and its result is read again by every later
+  call until the chat is compacted. Each model call's actual cost is split over those parts (estimated from their text,
+  then scaled to the tokens and cost the provider reported), so a fn's row in the run tree, its card and its run
+  details show what it cost, with "~" when the provider reported no usage and the figure is an estimate. The parts
+  add up to the chat's cost exactly.
+- **Admin › Fns › Tool usage** lists each fn's calls, tokens, cost and share over a period (today, this week, this
+  month, all time), for one system or model if you like, with flags for large results, big definitions and calls
+  repeated with the same args, what usually fixes each, and the largest single results with their runs.
+- **Admin › Models**: the Providers tab shows each provider's spend with its trend over the period; the Models tab
+  each model's spend, calls, failed calls and tokens, sortable. **Admin › People** shows spend by person and by chat.
+- **Settings › Hub › Show people their own spending** decides what people who aren't admins see: nothing, their own
+  spend (their chats' totals and **Settings › Account › Your spending**, by chat and by model), or that and their
+  limits. Admins see everything.
 
 ## Set limits
 

@@ -27,6 +27,7 @@ import { rateLimitedDoer, type RateLimitedDoer, type RateLimitStore } from '@aye
 import { createWork, defineWork, priorityDoer, unlimitedDoer, WorkDelayError, type PubSub, type Queue, type QueueRemoveFilter, type Store } from '@ayepi/work';
 import type { LlmJob, Priority, RunId, RunJob, SystemName } from '@fnloom/core';
 import { BudgetRefused, causeOf, LlmRateLimited } from './errors.ts';
+import { StepRetry } from './failures.ts';
 import { priorityRank } from './limits.ts';
 import { classifyEnvelope, systemTags, tag } from './queue-tags.ts';
 import type { ExecutionBase } from './ports.ts';
@@ -68,6 +69,9 @@ function unsupported(error: unknown): boolean {
 export function transientDelay(error: unknown): number | undefined {
   const limited = causeOf(error, LlmRateLimited);
   if (limited !== undefined) return Math.max(1, limited.retryAfter);
+  // a step whose model call failed for a passing reason, tried again after its wait (`failures.ts`)
+  const retry = causeOf(error, StepRetry);
+  if (retry !== undefined) return Math.max(1, retry.wait);
   return causeOf(error, BudgetRefused)?.wait;
 }
 

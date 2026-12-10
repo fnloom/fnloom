@@ -59,6 +59,7 @@ import { OwnersDouble } from '../src/context/test/owners.ts';
 import { InsightDouble } from '../src/context/test/insight.ts';
 import { fakeSourcesApi, SourcesDouble } from '../src/context/sources/test/fakes.ts';
 import { fakeVaultApi } from '../src/vault/test/fakes.ts';
+import { mockSessionCost, mockSpendReport, mockToolUsage, spendingState } from './mockSpending.ts';
 
 /** The mock hub's settings. */
 export const mockHubEnv = env({
@@ -347,6 +348,13 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
       },
       deleteSession: ({ data }) => chat.remove(data.session),
       limits: ({ data }) => chat.limits(data.session),
+      // spending: a chat's whole cost, reports by grouping and tool, and the setting for what people see
+      sessionCost: () => mockSessionCost(),
+      spending: ({ data }) => mockSpendReport(data.by, data.period, Date.now()),
+      mySpending: ({ data }) => mockSpendReport(data.by, data.period, Date.now()),
+      toolUsage: () => mockToolUsage(Date.now()),
+      spendingVisibility: () => ({ value: spendingState.visibility }),
+      setSpendingVisibility: ({ data }) => { spendingState.visibility = data.value; return { value: data.value, updatedAt: Date.now() }; },
       messages: ({ data }) => chat.page(data.session, data.cursor, data.limit ?? 50),
       // as the hub keeps a sent file: a hub upload the model reads by uri, a picture's marks and marked copy beside it
       send: ({ data }) => chat.send(data.session, data.parts.map((part) => (part.type !== 'file' ? part : library.keepSent(part))), data.replyTo),
@@ -649,7 +657,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
     'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'me', 'account', 'notifications', 'readNotifications',
-    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
+    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',

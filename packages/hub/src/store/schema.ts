@@ -100,7 +100,7 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   // budgets add up a fn's or a model's spend in a window (`execution/spend.ts`)
   ledger: [['at'], ['actor', 'at'], ['session', 'at'], ['run'], ['system', 'at'], ['fn', 'at'], ['model', 'at']],
   // the model-calls list newest first (all, a system's, a session's), a run's calls (fn metrics), a turn's cache check
-  modelCalls: [['startedAt'], ['run'], ['session', 'startedAt'], ['system', 'startedAt']],
+  modelCalls: [['startedAt'], ['run'], ['session', 'startedAt'], ['system', 'startedAt'], ['turn'], ['run', 'iteration']],
   // an item's links and the links to a target (`contextor/graph.ts`, the graph)
   contextLinks: [['from'], ['toKey']],
   // a person's connections
@@ -156,6 +156,8 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   // a scope's votes, through the items each used (the key is the vote's)
   contextFeedbackItems: [['item']],
   contextTests: [['group']],
+  // a chat's and a period's spend by fn, a run's own share, the largest results
+  toolCostShares: [['at'], ['session', 'fn'], ['run', 'toolCall'], ['fn', 'at'], ['modelCall'], ['part', 'estimate']],
 };
 
 /** The JSON fields of any of a row's shapes: the ones stored as one JSON text column. */

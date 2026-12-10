@@ -17,7 +17,7 @@ import { computed, h, ref, watch, type VNode } from 'vue';
 import { UiAvatar, UiIcon, UiMarkdown, fullTime, relativeTime } from '../../ui/index.ts';
 import { groupPieces, mergeReasoning, type GroupedPiece } from '../logic/groups.ts';
 import { heldSystems } from '../logic/held.ts';
-import { lineHasNews, runResult, runShows, type RunView, type StatusLine as Line } from '../logic/runs.ts';
+import { lineHasNews, runResult, runShows, withRetries, type RunView, type StatusLine as Line } from '../logic/runs.ts';
 import { showsRows } from '../../components/tables/tables.ts';
 import { answerPieces, type AnswerPiece, type AnswerSegment } from '../logic/thread.ts';
 import AttachmentCard from './AttachmentCard.vue';
@@ -88,7 +88,8 @@ const piecesOf = (message: ChatMessage): AnswerPiece[] => pieced.value.get(messa
 /** Reasoning still arriving: the last piece of a streaming message. */
 const thinking = (message: ChatMessage, piece: AnswerPiece): boolean => message.status === 'streaming' && piecesOf(message).at(-1)?.key === piece.key;
 /** A message's runs by id, for its run pieces. */
-const runsById = computed(() => new Map(props.messages.flatMap((m) => props.runsOf(m)).map((run) => [run.id, run])));
+// a failed run tried again later in the answer is marked `retried`, so it shows as "failed, retried", not a failure
+const runsById = computed(() => new Map(withRetries(props.messages.flatMap((m) => props.runsOf(m))).map((run) => [run.id, run])));
 /** The systems this turn found held for review, one banner each. */
 const held = computed(() => heldSystems([...runsById.value.values()]));
 const runsIn = (ids: readonly RunId[]): RunView[] => ids.flatMap((id) => { const run = runsById.value.get(id); return run === undefined ? [] : [run]; });

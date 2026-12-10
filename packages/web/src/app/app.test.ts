@@ -366,16 +366,21 @@ describe('the shell', () => {
     app.unmount();
   });
 
-  it('shows the connection banner while offline', async () => {
-    const { app, connection } = await start('/chat');
+  it('shows the connection banner over the page after a lasting drop, closes it on its X, and says back online after', async () => {
+    const { app, connection, stores } = await start('/chat');
+    stores.connection.show.value = 'always';
     expect(app.find('[data-testid="connection-banner"]').exists()).toBe(false);
     connection.set('offline');
     await new Promise((resolve) => { setTimeout(resolve, OFFLINE_AFTER + 50); });
     await flushPromises();
-    expect(app.get('[data-testid="connection-banner"]').text()).toContain('Reconnecting');
+    expect([stores.connection.state.value, stores.connection.down.value, stores.connection.show.value]).toEqual(['offline', true, 'always']);
+    expect(app.get('[data-testid="connection-banner"]').text()).toContain('Offline');
     connection.set('online');
     await flushPromises();
     expect(app.get('[data-testid="connection-banner"]').text()).toContain('Back online');
+    await app.get('[data-testid="connection-dismiss"]').trigger('click');
+    await flushPromises();
+    expect(stores.connection.shown.value).toBe('online');
     app.unmount();
   });
 

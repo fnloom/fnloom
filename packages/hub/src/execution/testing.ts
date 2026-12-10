@@ -68,11 +68,11 @@ export const TEST_MODEL: ModelInfo = {
 };
 
 /**
- * One scripted reply: chunks to stream, or an error to throw before the first one, or a function that makes either
+ * One scripted reply: chunks to stream (an error among them drops the stream there), or an error to throw before the first one, or a function that makes either
  * when the request arrives (to change the world between building a request and the model's answer, or to hold the
  * answer back until a test lets it go).
  */
-export type ScriptedReply = Chunk[] | Error | (() => Chunk[] | Error | Promise<Chunk[] | Error>);
+export type ScriptedReply = Array<Chunk | Error> | Error | (() => Array<Chunk | Error> | Error | Promise<Array<Chunk | Error> | Error>);
 
 /** A reply that says some text. */
 export function says(text: string, cost = 0.001): Chunk[] {
@@ -122,12 +122,16 @@ export class ScriptedProvider implements Provider<Record<string, never>> {
     if (next === undefined) throw new Error('the scripted provider has no reply left');
     const reply = typeof next === 'function' ? await next() : next;
     if (reply instanceof Error) throw reply;
+    const sent: Chunk[] = [];
     for (const chunk of reply) {
       await Promise.resolve();
       if (signal?.aborted === true) break;
+      // an error part way: the stream drops after what came before it
+      if (chunk instanceof Error) throw chunk;
+      sent.push(chunk);
       yield chunk;
     }
-    return getResponseFromChunks(reply, TEST_MODEL);
+    return getResponseFromChunks(sent, TEST_MODEL);
   }
 }
 

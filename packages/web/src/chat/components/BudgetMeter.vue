@@ -1,14 +1,19 @@
 <script setup lang="ts">
 /**
- * The session's cost so far, ticking up as runs and LLM calls settle, beside a small bar for the tightest budget
- * (amber near it, red at it). Its tooltip lists every budget that applies and marks the tightest.
+ * The chat's whole cost so far (its subagents, summaries and background work too, from the hub; it only goes up),
+ * ticking up as model calls settle, beside a small bar for the tightest budget (amber near it, red at it), labelled
+ * as such. Tapping it shows what the total is made of (this turn, the last turn, subagents, summaries, background work,
+ * retries, the costliest tools) and every budget that applies, marking the tightest. Hidden when the hub shows this
+ * person no spending.
  */
+import type { SessionCost } from '@fnloom/core';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { UiIcon, UiPopover } from '../../ui/index.ts';
 import { formatCost } from '../logic/format.ts';
 import type { BudgetMeter } from '../logic/session.ts';
+import { costRows } from '../logic/session.ts';
 
-const props = withDefaults(defineProps<{ spent: number; meter?: BudgetMeter | undefined; compact?: boolean }>(), { meter: undefined, compact: false });
+const props = withDefaults(defineProps<{ spent: number; meter?: BudgetMeter | undefined; compact?: boolean; cost?: SessionCost | undefined }>(), { meter: undefined, compact: false, cost: undefined });
 
 /** The cost as shown: it eases to the real value instead of jumping. */
 const shown = ref(props.spent);
@@ -28,29 +33,53 @@ onBeforeUnmount(() => { cancelAnimationFrame(frame); });
 
 const open = ref(false);
 const anchor = ref<HTMLElement | null>(null);
-const width = computed(() => `${Math.round(Math.min(1, props.meter?.fraction ?? 0) * 100)}%`);
+/** The budgets, unless the hub shows this person their spend but not their limits. */
+const budgets = computed(() => (props.cost?.limitsHidden === true ? undefined : props.meter));
+const width = computed(() => `${Math.round(Math.min(1, budgets.value?.fraction ?? 0) * 100)}%`);
+const rows = computed(() => costRows(props.cost));
+const tools = computed(() => (props.cost?.byTool ?? []).filter((tool) => tool.cost > 0).slice(0, 5));
+/** What the bar measures, for its label and tooltip. */
+const barText = computed(() => (budgets.value === undefined ? '' : `Budget used: ${Math.round(Math.min(1, budgets.value.fraction) * 100)}% of ${budgets.value.label}`));
 </script>
 
 <template>
   <button
-    ref="anchor" type="button" class="meter" :class="meter ? `tone-${meter.tone}` : 'tone-neutral'" data-testid="budget-meter"
-    :aria-label="`Spent ${formatCost(spent)}${meter ? `. ${meter.text}` : ''}`" :aria-expanded="open ? 'true' : 'false'" @click="open = !open"
+    v-if="cost?.hidden !== true"
+    ref="anchor" type="button" class="meter" :class="budgets ? `tone-${budgets.tone}` : 'tone-neutral'" data-testid="budget-meter"
+    :aria-label="`This chat has spent ${formatCost(spent)}${budgets ? `. ${barText}. ${budgets.text}` : ''}`" :aria-expanded="open ? 'true' : 'false'"
+    :title="`This chat has spent ${formatCost(spent)} in all${budgets ? `. The bar: ${barText}` : ''}. Tap for the breakdown.`" @click="open = !open"
   >
     <UiIcon name="coins" :size="14" />
     <span class="cost" data-testid="session-cost">{{ formatCost(shown) }}</span>
-    <span v-if="meter" class="bar" :title="meter.text"><span class="fill" :style="{ width }" /></span>
+    <span v-if="budgets" class="bar" data-testid="budget-bar" :title="barText" :aria-label="barText"><span class="fill" :style="{ width }" /></span>
   </button>
   <UiPopover v-model:open="open" :anchor="anchor" side="top" align="end" label="Budget">
     <div class="details" data-testid="budget-details">
-      <p class="total">This chat has spent <strong>{{ formatCost(spent) }}</strong>.</p>
-      <ul v-if="meter" class="rows">
-        <li v-for="row in meter.rows" :key="row.key" :class="{ tight: row.tightest }">
+      <p class="total">This chat has spent <strong>{{ formatCost(spent) }}</strong> in all.</p>
+      <ul v-if="rows.length > 0" class="rows breakdown" data-testid="cost-breakdown">
+        <li v-for="row in rows" :key="row.key" :data-key="row.key">
+          <span>{{ row.label }}</span>
+          <span class="left">{{ row.value }}</span>
+        </li>
+      </ul>
+      <template v-if="tools.length > 0">
+        <p class="head">By tool</p>
+        <ul class="rows" data-testid="cost-by-tool">
+          <li v-for="tool in tools" :key="tool.fn" :title="tool.estimated ? 'Estimated: the provider reported no usage for some of its calls' : 'Scaled to what the model calls actually cost'">
+            <span class="fn">{{ tool.fn }}</span>
+            <span class="left">{{ tool.estimated ? '~' : '' }}{{ formatCost(tool.cost) }}</span>
+          </li>
+        </ul>
+      </template>
+      <p v-if="budgets" class="head">Budgets <span class="dim">(the bar shows the tightest)</span></p>
+      <ul v-if="budgets" class="rows">
+        <li v-for="row in budgets.rows" :key="row.key" :class="{ tight: row.tightest }">
           <span>{{ row.label }}</span>
           <span class="left">{{ formatCost(row.left) }} left</span>
           <span v-if="row.tightest" class="tag">tightest</span>
         </li>
       </ul>
-      <p v-else class="none">No budget limits this chat.</p>
+      <p v-else-if="cost?.limitsHidden !== true" class="none">No budget limits this chat.</p>
     </div>
   </UiPopover>
 </template>
@@ -72,4 +101,8 @@ const width = computed(() => `${Math.round(Math.min(1, props.meter?.fraction ?? 
 .left { margin-left: auto; font-variant-numeric: tabular-nums; }
 .tag { padding: 0 6px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent); font-size: var(--text-xs); }
 .none { margin: 0; color: var(--text-faint); }
+.head { margin: var(--space-1) 0 0; color: var(--text-faint); font-size: var(--text-xs); font-weight: var(--weight-medium); text-transform: uppercase; letter-spacing: 0.04em; }
+.dim { text-transform: none; letter-spacing: 0; font-weight: normal; }
+.breakdown li { color: var(--text-dim); }
+.fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-xs); }
 </style>

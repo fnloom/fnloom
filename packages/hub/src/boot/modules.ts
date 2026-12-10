@@ -48,6 +48,8 @@ import { contextorModule } from '../contextor/create.ts';
 import { registerContextorFns } from '../contextor/fns.ts';
 import { mcpModule } from '../mcp/create.ts';
 import { metricsModule } from '../metrics/create.ts';
+import { models as knownModels } from '@aeye/models';
+import { backfillToolCosts } from '../execution/tool-costs.ts';
 import { modelsModule } from '../models/create.ts';
 import { resourcesModule } from '../resources/create.ts';
 import { registerResourceFns } from '../resources/fns.ts';
@@ -152,6 +154,8 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           dataStep(HUB_DATA_STEPS.feedbackItems, () => fillFeedbackItems(store)),
           dataStep(HUB_DATA_STEPS.syncSpend, () => fillSyncSpend(store)),
           dataStep(HUB_DATA_STEPS.contextScope, () => fillContextScope(store)),
+          // cost and tokens by tool for chat calls recorded before they were kept, split at the models' known prices
+          dataStep(HUB_DATA_STEPS.toolCosts, () => backfillToolCosts(store, log, (model) => knownModels.find((one) => one.id === model)?.pricing.text)),
         ], { version: HUB_INFO.version, clock });
         await catalog.indexStoredFns();
         await importHubContract(catalog, context.hub.log, context.extensionFns?.decls() ?? []);

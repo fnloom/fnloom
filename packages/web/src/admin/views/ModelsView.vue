@@ -46,6 +46,7 @@ import { CHOOSER_WORDS, decisionModelText, SEARCH_ITEM_WORDS, SEARCH_JUDGE_WORDS
 import { LIMIT_FIELDS, LIMIT_SOURCE_WORDS, LIMIT_WORDS, resolvedText, ROLE_FROM_WORDS, ROLE_WORDS, roleLanguage, roleWorks, rolesByModel, streamingText } from '../logic/roles.ts';
 import type { IconName } from '../../ui/index.ts';
 import { ModelsTab } from '../sections.ts';
+import SpendPanel from '../components/SpendPanel.vue';
 import type { ProviderRow } from '../state/models.ts';
 
 const { admin, toasts, chat } = useStores();
@@ -323,6 +324,7 @@ async function confirmRemove(): Promise<void> {
       <UiEmpty v-if="tab === 'providers' && providers.length === 0" icon="key" title="No providers yet" body="Add one so agents can call models.">
         <template #actions><UiButton variant="primary" icon="plus" @click="openProvider()">Add provider</UiButton></template>
       </UiEmpty>
+      <SpendPanel v-if="tab === 'providers' && providers.length > 0" by="provider" title="Spent by provider" description="Each provider's spend so far, with its trend over the period." />
       <section v-if="tab === 'providers'" class="zdr" data-testid="zdr">
         <UiSwitch
           :model-value="zdrOn" :disabled="zdr.saving.busy.value || zdr.setting.value.value === undefined" label="Require zero data retention"
@@ -345,6 +347,7 @@ async function confirmRemove(): Promise<void> {
         :saving="modelsSync.saving.busy.value" @sync="syncModels" @enabled="setModelsSync"
       />
       <ModelTable v-if="tab === 'models'" v-model:query="modelQuery" :models="models.models.value.value ?? []" :provider-name="providerName" :roles="modelRoles" />
+      <SpendPanel v-if="tab === 'models'" by="model" title="Spend by model" description="What each model cost, with its calls and tokens, from every model call (chats, subagents, summaries, background and the hub's own work). Sort to see the costliest." />
 
       <template v-if="tab === 'categories'">
         <RuleList title="Categories" description="An ordered list of models: the first is tried first." add="New category" testid="categories" @add="editCategory()">

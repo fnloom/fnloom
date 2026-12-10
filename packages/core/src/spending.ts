@@ -1,0 +1,104 @@
+/**
+ * What was spent on models, read from one source, the model calls' recorded costs (every call of every chat, its
+ * subagents, summaries and background work, the hub's own work too), so every total agrees: a chat's total in the
+ * status bar and its breakdown, Admin's spend by provider, model, person and chat, and a person's own spending.
+ * Who sees what is the hub option "Show people their own spending" (`SpendingVisibility`); admins see everything.
+ */
+import { z } from 'zod';
+import { Timestamp, Usd } from './primitives.ts';
+
+/** The hub option that says what people who aren't admins see of spending. */
+export const SPENDING_VISIBILITY_OPTION = 'spendingVisibility';
+
+/**
+ * What people who aren't admins see of spending: `off` (no cost figures at all), `own` (what they spent: their chats'
+ * totals, their spending page), `own-and-limits` (that, and the budgets that apply to them, with what is left).
+ */
+export const SpendingVisibility = z.enum(['off', 'own', 'own-and-limits']);
+export type SpendingVisibility = z.infer<typeof SpendingVisibility>;
+
+/** What a hub shows people when no admin chose: their own spend and their limits, as chats always showed. */
+export const SPENDING_VISIBILITY_DEFAULT: SpendingVisibility = 'own-and-limits';
+
+/** The setting in use, with who set it. */
+export const SpendingVisibilityView = z.object({ value: SpendingVisibility, setBy: z.string().optional(), updatedAt: Timestamp.optional() });
+export type SpendingVisibilityView = z.infer<typeof SpendingVisibilityView>;
+
+/** A period spend is read over: today (since midnight on the hub), the last 7 days, the last 30 days, all time. */
+export const SpendPeriod = z.enum(['today', 'week', 'month', 'all']);
+export type SpendPeriod = z.infer<typeof SpendPeriod>;
+
+/** What spend is grouped by. */
+export const SpendBy = z.enum(['provider', 'model', 'person', 'chat']);
+export type SpendBy = z.infer<typeof SpendBy>;
+
+/** One group's spend: what it cost, its calls (and how many failed), its tokens, and its trend (cost per bucket, oldest first). */
+export const SpendLine = z.object({
+  key: z.string(),
+  /** Its name for people (a person's name, a chat's title), when it isn't the key itself. */
+  label: z.string().optional(),
+  cost: Usd,
+  calls: z.number().int().min(0),
+  failed: z.number().int().min(0),
+  tokens: z.number().int().min(0),
+  trend: z.array(Usd),
+});
+export type SpendLine = z.infer<typeof SpendLine>;
+
+/** Spend over a period, grouped: every line, the whole, and where each trend bucket starts. */
+export const SpendReport = z.object({
+  by: SpendBy,
+  period: SpendPeriod,
+  since: Timestamp.optional(),
+  total: Usd,
+  calls: z.number().int().min(0),
+  lines: z.array(SpendLine),
+  buckets: z.array(Timestamp),
+});
+export type SpendReport = z.infer<typeof SpendReport>;
+
+/** Asking for spend by a grouping over a period; a person's own spending names no `by` beyond `chat` and `model`. */
+export const SpendQuery = z.object({ by: SpendBy, period: SpendPeriod.default('month') });
+export type SpendQuery = z.infer<typeof SpendQuery>;
+
+/** One fn's share of a chat's cost (`tool-costs.ts`): what it cost, and whether that is scaled to actual or estimated. */
+export const ChatToolCost = z.object({ fn: z.string(), cost: Usd, calls: z.number().int().min(0), estimated: z.boolean() });
+export type ChatToolCost = z.infer<typeof ChatToolCost>;
+
+/**
+ * A chat's whole cost, as its status bar shows it: every model call of the chat, its subagents' chats, its summaries
+ * and its background work, from the hub (never only what a window has loaded), so it only ever goes up. The breakdown
+ * says what the total is made of; `retries` counts model calls that failed or were stopped.
+ */
+export const SessionCost = z.object({
+  total: Usd,
+  /** The chat's own model calls (its agent's and its fns'), summaries left out. */
+  chat: Usd,
+  subagents: Usd,
+  summaries: Usd,
+  /** Work moved to the background (part of `chat` or `subagents`, said apart). */
+  background: Usd,
+  /** The newest turn's cost, and the one before it. */
+  thisTurn: Usd.optional(),
+  lastTurn: Usd.optional(),
+  calls: z.number().int().min(0),
+  retries: z.number().int().min(0),
+  /** What each fn cost the chat (its args, its definition while loaded, its results while carried), costliest first. */
+  byTool: z.array(ChatToolCost),
+  /** Hidden: the hub doesn't show this person spending (`SpendingVisibility` `off`); every figure is 0. */
+  hidden: z.boolean().optional(),
+  /** The hub shows this person their spend but not their limits (`own`): the budget bar and list stay hidden. */
+  limitsHidden: z.boolean().optional(),
+});
+export type SessionCost = z.infer<typeof SessionCost>;
+
+/** Where a period starts, at `now` (midnight of the hub's day for today); undefined for all time. */
+export function periodStart(period: SpendPeriod, now: number): number | undefined {
+  const day = 24 * 60 * 60 * 1_000;
+  switch (period) {
+    case 'today': { const start = new Date(now); start.setHours(0, 0, 0, 0); return start.getTime(); }
+    case 'week': return now - 7 * day;
+    case 'month': return now - 30 * day;
+    case 'all': return undefined;
+  }
+}

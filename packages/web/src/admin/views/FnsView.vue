@@ -15,6 +15,7 @@ import { UiButton } from '../../ui/index.ts';
 import { useNow } from '../../ui/now.ts';
 import FnList from '../components/FnList.vue';
 import LoadState from '../components/LoadState.vue';
+import ToolUsagePanel from '../components/ToolUsagePanel.vue';
 
 const { admin } = useStores();
 const router = useRouter();
@@ -41,6 +42,7 @@ watch(filter, (value, before) => { if (JSON.stringify(value) !== JSON.stringify(
           <UiButton variant="ghost" :loading="fns.loadingMore.value" data-testid="more" @click="fns.more()">Show more</UiButton>
         </div>
       </LoadState>
+      <ToolUsagePanel />
     </div>
   </AppPage>
 </template>

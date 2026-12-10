@@ -14,7 +14,7 @@
  */
 import { computed, useId } from 'vue';
 import { UiIcon, UiIconButton } from '../../ui/index.ts';
-import { formatCost, formatDuration } from '../logic/format.ts';
+import { formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
 import { MAIN_INSTANCE, isSettled } from '@fnloom/core';
 import { argSummary, invalidLine, invalidSummary, isBusy, lastLines, lineDoneWords, repeatsArgs, resultBrief, runElapsed, runError, runInvalid, runDeclined, runResult, runStopped, runText, shownStatus, type RunView } from '../logic/runs.ts';
@@ -23,6 +23,7 @@ import TableResult from '../../components/tables/TableResult.vue';
 import { showsRows } from '../../components/tables/tables.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
 import FnPill from '../../fns/components/FnPill.vue';
+import RunCostTag from './RunCostTag.vue';
 import RunDot from './RunDot.vue';
 import RunProgress from './RunProgress.vue';
 import type { RenderView } from './types.ts';
@@ -86,7 +87,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
 
 <template>
   <article
-    :id="`r-${run.id}`" class="run-card" :class="[`status-${status}`, { active, collapsed, asking: run.asking === true, stopped: stopped !== undefined }]" data-testid="run-card" :data-run="run.id" :data-fn="run.fn" :data-status="status"
+    :id="`r-${run.id}`" class="run-card" :class="[`status-${status}`, { active, collapsed, asking: run.asking === true, stopped: stopped !== undefined, retried: run.retried === true }]" data-testid="run-card" :data-run="run.id" :data-fn="run.fn" :data-status="status"
     :aria-label="`${label}: ${words}`"
   >
     <header class="line">
@@ -94,6 +95,8 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
       <span class="lead"><RunDot :status="status" /><FnPill :name="run.fn" /></span>
       <button type="button" class="summary" :class="{ 'has-hint': inputHint !== undefined }" :title="byline === '' ? undefined : byline" :aria-describedby="inputHint === undefined ? undefined : inputId" :aria-label="`Open ${label}: ${words}`" :aria-expanded="collapsed ? 'false' : 'true'" @click="emit('open')">
         <span v-if="stopped !== undefined" class="about stopped-text" data-testid="run-stopped" :title="stopped">Stopped · {{ stopped }}</span>
+        <!-- a failure the agent tried again after: said softly, with the failure kept in the tooltip -->
+        <span v-else-if="error && run.retried === true" class="about retried-text" data-testid="run-failed-retried" :title="error.message">Failed, retried · {{ error.message }}</span>
         <span v-else-if="error" class="about error-text" :title="error.message">{{ error.message }}</span>
         <span v-else-if="declined !== undefined" class="about" data-testid="run-declined" :title="declined">{{ declined }}</span>
         <span v-else-if="invalid" class="about retried-text" data-testid="run-retried" :title="invalidLine(invalid)">{{ invalidSummary(invalid) }}</span>
@@ -107,7 +110,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
         <span v-if="instance" class="instance" data-testid="run-instance" :title="`Ran on ${run.system ?? 'its system'}@${instance}`">@{{ instance }}</span>
         <span v-if="run.attempt > 1" class="attempt" :title="`Attempt ${run.attempt}`">×{{ run.attempt }}</span>
         <span v-if="elapsed !== undefined" class="elapsed" :class="{ ticking: active }">{{ formatDuration(elapsed) }}</span>
-        <span v-if="run.totalCost > 0" class="cost" :title="`This run ${formatCost(run.cost)}, with everything it called ${formatCost(run.totalCost)}`">{{ formatCost(run.totalCost) }}</span>
+        <RunCostTag class="cost" :run="run" />
       </span>
       <UiIconButton v-if="canBackground" size="sm" icon="arrow-right" label="Move to background" @click="emit('background')" />
       <!-- a card with nothing below its line (a settled, retried call) has nothing to open, so no chevron that says it is open -->
@@ -136,6 +139,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
 }
 .run-card.active { border-color: var(--accent-soft-strong); box-shadow: 0 0 0 3px var(--accent-soft); animation: ui-rise-in var(--medium) var(--ease), card-glow 2.4s var(--ease-in-out) infinite; }
 .run-card.status-failed { border-color: var(--danger-soft); }
+.run-card.status-failed.retried { border-color: var(--border); }
 /* refused input the agent retries: quiet, dashed, never red */
 .run-card.status-invalid-input { border-style: dashed; background: transparent; }
 .run-card.status-invalid-input .lead { opacity: 0.7; }

@@ -5,7 +5,7 @@
  * cost and budget meter. On a phone it keeps to one line, dropping words before numbers. Someone a chat is shared with
  * (`owner` false) sees only what they may use: not the agent, fn mode, model or systems, which are its owner's.
  */
-import type { ChatFnMode, QualifiedName } from '@fnloom/core';
+import type { ChatFnMode, QualifiedName, SessionCost } from '@fnloom/core';
 import { computed } from 'vue';
 import { UiIcon, UiMenu, type MenuItem } from '../../ui/index.ts';
 import { FN_MODE_CHOICES, FN_MODE_WORDS } from '../logic/modes.ts';
@@ -26,10 +26,12 @@ const props = withDefaults(defineProps<{
   background: number;
   spent: number;
   meter?: Meter | undefined;
+  /** The chat's whole cost with its breakdown, for the cost's popover. */
+  cost?: SessionCost | undefined;
   compact: boolean;
   /** The person owns the chat, so its settings are theirs to change. */
   owner?: boolean;
-}>(), { agents: () => [], model: '', modelWarning: undefined, meter: undefined, owner: true });
+}>(), { agents: () => [], model: '', modelWarning: undefined, meter: undefined, cost: undefined, owner: true });
 
 const emit = defineEmits<{ settings: []; model: []; background: []; agent: [fn: QualifiedName]; fnMode: [mode: ChatFnMode]; compare: [] }>();
 
@@ -100,7 +102,7 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
       <span v-if="!compact" class="text">Compare</span>
     </button>
     <span class="spacer" />
-    <BudgetMeter :spent="spent" :meter="meter" :compact="compact" />
+    <BudgetMeter :spent="spent" :meter="meter" :compact="compact" :cost="cost" />
   </div>
 </template>
 

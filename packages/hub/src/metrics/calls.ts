@@ -3,11 +3,11 @@
  * starts (its queue wait measured from when it was asked for) and closed once, with what it used, cost and took.
  */
 import {
-  compact, mintId, usageFor, type IdRandom, type Modality, type ModelCall, type ModelCallId, type ModelCallQuery, type ModelUnits, type Page, type Usd,
+  compact, mintId, usageFor, type IdRandom, type ModelCallFailure, type Modality, type ModelCall, type ModelCallId, type ModelCallQuery, type ModelUnits, type Page, type Usd,
 } from '@fnloom/core';
 import type { Logger } from '@ayepi/log';
 import type { HubStore } from '../store/index.ts';
-import type { CallSiteInfo, ModelCallLog, OpenModelCall } from './index.ts';
+import type { CallSiteInfo, FailedSpend, ModelCallLog, OpenModelCall } from './index.ts';
 
 /** How many calls a page holds when the query doesn't say. */
 const PAGE_SIZE = 50;
@@ -63,8 +63,13 @@ class OpenCall implements OpenModelCall {
     return this.#close({ status: 'done', ...usageFor(input.units), cost: input.cost, sent: input.sent, received: input.received, ...(input.interaction === undefined ? {} : { interaction: input.interaction }) });
   }
 
-  async failed(error: string, aborted: boolean, interaction?: ModelCall['interaction']): Promise<ModelCall> {
-    return this.#close({ status: aborted ? 'aborted' : 'failed', error, ...(interaction === undefined ? {} : { interaction }) });
+  async failed(error: string, aborted: boolean, interaction?: ModelCall['interaction'], spent: FailedSpend = {}): Promise<ModelCall> {
+    // what it used before it ended is kept with its cost: a stream cut off part way is billed for what it sent
+    const units = spent.units !== undefined && spent.units.modality === this.#modality ? usageFor(spent.units) : {};
+    return this.#close({
+      status: aborted ? 'aborted' : 'failed', error, ...units, ...(spent.cost === undefined || spent.cost <= 0 ? {} : { cost: spent.cost }),
+      ...(spent.failure === undefined ? {} : { failure: spent.failure }), ...(interaction === undefined ? {} : { interaction }),
+    });
   }
 
   async #close(patch: Partial<ModelCall> & Pick<ModelCall, 'status'>): Promise<ModelCall> {
@@ -102,6 +107,7 @@ export class StoreModelCallLog implements ModelCallLog {
       id: mintId('modelCall', this.#deps.random),
       ...compact({
         run: site.run, turn: site.turn, session: site.session, system: site.system, fn: site.fn, purpose: site.purpose, priority: site.priority, attribution: site.attribution,
+        iteration: site.iteration,
       }),
       ...usageFor(emptyUnits(site.modality)),
       provider: site.provider,
@@ -119,6 +125,14 @@ export class StoreModelCallLog implements ModelCallLog {
 
   get(id: ModelCallId): Promise<ModelCall | undefined> {
     return this.#deps.store.table('modelCalls').get(id);
+  }
+
+  async amend(id: ModelCallId, why: { error: string; failure: ModelCallFailure }): Promise<void> {
+    const row = await this.#deps.store.table('modelCalls').get(id);
+    if (row === undefined || row.status === 'done') return;
+    // a wait the agent loop already set for trying the step again stays (the two may arrive in either order)
+    const retryIn = row.failure?.retryIn;
+    await this.#deps.store.table('modelCalls').update(id, { error: why.error, failure: retryIn === undefined ? why.failure : { ...why.failure, retryIn } });
   }
 
   list(query: ModelCallQuery): Promise<Page<ModelCall>> {

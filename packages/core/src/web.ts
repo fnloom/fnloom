@@ -83,6 +83,8 @@ import { AutoPairChoice, AutoPairView } from './auto-pair.ts';
 import { AccessInfo, AccessTarget, AccessView, Sharing } from './access.ts';
 import { ConnectionChange, ConnectionView, ConnectKey, ConnectPage } from './connections.ts';
 import { PickOption, PickQuery } from './pickers.ts';
+import { SessionCost, SpendingVisibility, SpendingVisibilityView, SpendPeriod, SpendQuery, SpendReport } from './spending.ts';
+import { ToolUsageQuery, ToolUsageReport } from './tool-costs.ts';
 import { AutoClassifier, AutoClassifierView, ClientLogBatch, ClientLogReceipt, ContextListPage, ContextListSearch, FnExamplesPage, FnExamplesQuery, FnFacts, FnSearchPage, FnSearchQuery } from './fn-facts.ts';
 import { ContributionView } from './registries.ts';
 import { PageInstance, SystemPageView } from './system-pages.ts';
@@ -1119,6 +1121,34 @@ export const outsideImagesSlice = mergeSpecs(
 );
 
 /**
+ * Spending (`spending.ts`), from the model calls' recorded costs: a chat's whole cost for its status bar, a person's
+ * own spending and the setting saying what people see of it for everyone signed in; spend by provider, model, person
+ * and chat, tool usage and the setting itself for admins.
+ */
+export const spendingSlice = mergeSpecs(
+  spec({
+    endpoints: use(tel, hubAuth).group({
+      /** A chat's whole cost (its subagents, summaries and background work too) with its breakdown; every figure 0 and `hidden` when the hub doesn't show this person spending. */
+      sessionCost: { body: z.object({ session: SessionId }), response: SessionCost, ws: 'sessionCost' },
+      /** What people who aren't admins see of spending. */
+      spendingVisibility: { body: z.object({}), response: SpendingVisibilityView, ws: 'spendingVisibility' },
+      /** The person's own spending by chat or by model over a period (refused when the hub shows people none). */
+      mySpending: { body: z.object({ by: z.enum(['chat', 'model']), period: SpendPeriod.default('month') }), response: SpendReport, ws: 'mySpending' },
+    }),
+  }),
+  spec({
+    endpoints: use(tel, hubAuth, adminOnly).group({
+      /** Spend by provider, model, person or chat over a period, with calls, failed calls, tokens and a trend per group. */
+      spending: { body: SpendQuery, response: SpendReport, ws: 'spending' },
+      /** Set what people who aren't admins see of spending. */
+      setSpendingVisibility: { body: z.object({ value: SpendingVisibility }), response: SpendingVisibilityView, ws: 'setSpendingVisibility' },
+      /** Cost and tokens by fn over a period, with flags and the largest single results. */
+      toolUsage: { body: ToolUsageQuery, response: ToolUsageReport, ws: 'toolUsage' },
+    }),
+  }),
+);
+
+/**
  * Chat suggestions after an agent's turn: everyone signed in reads the setting; admins set it (on or off, how many, and
  * how many characters of the conversation the Chat suggestions role's model reads).
  */
@@ -1658,7 +1688,7 @@ export type HubWebSlices = readonly [
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
-  typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice,
+  typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice, typeof spendingSlice,
 ];
 
 /** The web API: every endpoint and event the browser uses, joined from the slices (a name used twice doesn't compile). */
@@ -1671,6 +1701,6 @@ export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   explorerSlice,
   reviewSlice, graphSlice, injectionsSlice,
   identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, llmFnsSlice, vaultSlice,
-  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice,
+  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice,
 );
 export type HubWebSpec = typeof hubWebSpec;

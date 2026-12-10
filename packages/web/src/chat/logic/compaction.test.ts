@@ -20,7 +20,7 @@ describe('a compaction line', () => {
     expect(facts.map((f) => f.label)).toEqual(['When', 'Prompt', 'Summary', 'Model', 'Why', 'Cost']);
     expect(facts[0]?.value).toBe('When before switching model');
     expect(facts[1]?.value).toBe('142k → 6.0k tokens of 128k');
-    expect(facts[5]?.value).toBe('$0.01 · 120k read from the cache');
+    expect(facts[5]?.value).toBe('$0.012 · 120k read from the cache');
   });
 });
 

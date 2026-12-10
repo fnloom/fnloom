@@ -3,15 +3,16 @@
  * reported it, reaches a share of its model's window, the chat's own model writes a summary of the conversation so far,
  * and from then on the model reads that summary (`compactionMessage`, the first user message) in place of the messages
  * it stands for. The system prompt and the fn declarations stay as they are, so the provider's prompt cache keeps
- * serving them.
+ * serving them to the chat's own calls.
  *
  * - **When:** when the next message is sent (before it goes in, so it stays whole after the summary); between a turn's
  *   steps (its calls answered, none running); when a person asks (Compact now); and before a model switch that the
  *   chat's prompt would be over the new model's threshold for (by the model being switched from, which can hold it).
  * - **The call:** the request the chat's agent would send now (the same system prompt, fn declarations and messages:
- *   `HubAgentLoop.compactionRequest`), with one more user message asking for the summary (`compactionPrompt`), fns
- *   declared but none callable (`toolChoice: none`), and the reply capped explicitly at the size and a quarter, held to
- *   the model's most. Purpose `compaction`: a run's when it runs in a turn (its turn's budgets), else the hub's own work
+ *   `HubAgentLoop.compactionRequest`), with one more user message asking for the summary (`compactionPrompt`), and the
+ *   reply capped explicitly at the size and a quarter, held to the model's most. No fn is declared (`withoutFns`): the
+ *   call only writes a summary, so a fn's schema a provider refuses can never stop it; the fn calls and results in the
+ *   messages are written out as text. Purpose `compaction`: a run's when it runs in a turn (its turn's budgets), else the hub's own work
  *   charged to the person it serves. A reply cut at its cap is kept and marked; a refused or failed call leaves the chat
  *   as it was (its history fitted without a model, as before) and the line says why.
  * - **Which model:** the chat's own, whose cache holds the conversation; when the chat's last call is older than
@@ -20,7 +21,7 @@
  *   the chat's fns gain `hub/chat_search` and `hub/chat_read`. A later compaction reads the summary as part of the
  *   conversation, so it folds it in. Undo puts the one before back.
  */
-import type { Request, Usage } from '@aeye/core';
+import type { Message, Request, Usage } from '@aeye/core';
 import { LlmPayloadType, parseValue } from '@fnloom/sdk';
 import {
   CHAT_READ_FN, CHAT_SEARCH_FN, Json, workingTranscript, COMPACTION_OPTION, COMPACTION_PURPOSE, COMPACTION_SETTING, CompactionSettings, compactionMessage, mintId, ModelChoice, promptTokenCount,
@@ -39,6 +40,36 @@ import { CallReceipts, LlmCallScope, type HubCallContext, type HubCallMetadata }
 
 /** The model calls of a chat looked through for its last prompt's size. */
 const LOOKBACK = 50;
+
+/**
+ * A request with no fn in it: no fns declared or chosen, each fn call an assistant made written into its words
+ * ("Called fs/read with {...}"), and each fn result sent as a user message saying whose result it is. Providers refuse
+ * fn calls and results in a request that declares no fns, and the summary only needs to read what happened. Reasoning
+ * kept on an assistant message is dropped with its calls, since it belonged to the calls it led to.
+ */
+export function withoutFns(request: Request): Request {
+  const { tools: _tools, toolChoice: _choice, toolsOneAtATime: _one, ...rest } = request;
+  const names = new Map<string, string>();
+  const messages: Message[] = [];
+  for (const message of request.messages) {
+    if (message.role === 'assistant' && message.toolCalls !== undefined && message.toolCalls.length > 0) {
+      const { toolCalls, reasoning: _reasoning, ...kept } = message;
+      const said = typeof kept.content === 'string' ? kept.content : kept.content.map((part) => (part.type === 'text' && typeof part.content === 'string' ? part.content : '')).join('');
+      const calls = toolCalls.map((call) => { names.set(call.id, call.name); return `Called ${call.name} with ${call.arguments}`; });
+      messages.push({ ...kept, content: [said, ...calls].filter((line) => line.trim() !== '').join('\n\n') });
+      continue;
+    }
+    if (message.role === 'tool') {
+      const { toolCallId, failure, ...kept } = message;
+      const name = toolCallId === undefined ? undefined : names.get(toolCallId);
+      const lead = `${failure === undefined ? 'Result' : 'Failed result'} of ${name ?? 'a fn call'}:`;
+      messages.push({ ...kept, role: 'user', content: typeof kept.content === 'string' ? `${lead}\n${kept.content}` : [{ type: 'text', content: lead }, ...kept.content] });
+      continue;
+    }
+    messages.push(message);
+  }
+  return { ...rest, messages };
+}
 
 /** The share of what an agent's prompt may hold that a chat is compacted at, when its threshold of the window is more. */
 export const ROOM_SHARE = 0.9;
@@ -440,12 +471,12 @@ export class HubCompactor {
     return { model: role.model, metadata, why: 'old-chat', whyText: `${ago}, so its prompt cache is likely cold: the Compaction role's model (${role.model}) writes it.` };
   }
 
-  /** One summary call: the chat's request with the ask after it, no fn callable, the reply capped. */
+  /** One summary call: the chat's request with the ask after it, no fn declared (`withoutFns`), the reply capped. */
   async #write(input: CompactInput, picked: Picked, maxOutput: number, target: number): Promise<{ summary: string; cutShort: boolean; cost: number; cached?: number; modelCall?: Compaction['modelCall'] }> {
     const { session } = input;
     const { request } = await this.#deps.request({ session, user: input.by, model: picked.model, metadata: picked.metadata, ask: compactionPrompt(target) });
-    // the fns stay declared (the same prefix as the chat's calls), but none may be called; the reply's cap is explicit
-    const sent: Request = { ...request, toolChoice: 'none', maxTokens: maxOutput };
+    // no fn declared: the summary needs none, and a fn schema a provider refuses can't fail it; the reply's cap is explicit
+    const sent: Request = { ...withoutFns(request), maxTokens: maxOutput };
     const receipts = new CallReceipts();
     const scope = input.run === undefined || input.turn === undefined ? undefined : new LlmCallScope({
       run: input.run.id, turn: input.run.turn, session: input.run.session, fn: input.run.fn, actor: input.run.actor, iteration: 0, priority: input.run.priority, limits: input.turn.limits,

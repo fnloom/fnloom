@@ -16,9 +16,10 @@ import InstallSheet from '../components/InstallSheet.vue';
 import { COMPACT_QUERY } from '../state/layout.ts';
 import type { NoticeVia } from '../state/push-payload.ts';
 import { useStores } from '../state/stores.ts';
-import { UiBanner, UiModal, UiPopover, UiToaster, useMediaQuery } from '../ui/index.ts';
+import { UiModal, UiPopover, UiToaster, useMediaQuery } from '../ui/index.ts';
 import { useNow } from '../ui/now.ts';
 import AppSidebar from './AppSidebar.vue';
+import ConnectionBanner from './ConnectionBanner.vue';
 import AppTopBar from './AppTopBar.vue';
 import { navEntries } from './nav.ts';
 import { useSignOut } from './signOut.ts';
@@ -134,11 +135,7 @@ async function readAll(): Promise<void> {
     </template>
 
     <main class="page" :aria-busy="inbox.loading.value ? 'true' : undefined">
-      <div v-if="!bare && connection.state.value !== 'online'" class="connection" data-testid="connection-banner">
-        <UiBanner :tone="connection.state.value === 'offline' ? 'warn' : 'ok'" :icon="connection.state.value === 'offline' ? 'offline' : 'success'">
-          {{ connection.state.value === 'offline' ? 'Reconnecting to the hub…' : 'Back online' }}
-        </UiBanner>
-      </div>
+      <ConnectionBanner v-if="!bare" :state="connection.shown.value" @dismiss="connection.dismiss()" />
       <!-- no <Transition mode="out-in"> here: a route change during its leave unmounted a page Vue had already let go
            of ("Cannot destructure property 'bum'"); the new page fades in by itself (`.routed`'s animation) -->
       <RouterView v-slot="{ Component, route: shown }">
@@ -181,9 +178,8 @@ async function readAll(): Promise<void> {
 .shell.compact.no-bar { grid-template-rows: minmax(0, 1fr); }
 .shell.bare { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .side { border-right: 1px solid var(--border); }
-/* the banner's height comes out of the page's: the page below it shrinks (and scrolls) instead of being pushed off screen */
-.page { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
-.connection { grid-row: 1; z-index: var(--z-sticky); padding: var(--space-2) var(--space-4); }
+/* the connection banner floats over the page (`ConnectionBanner`), so the page never moves for it */
+.page { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
 .routed { grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; animation: page-in var(--medium) var(--ease); }
 @keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .routed { animation: none; } }

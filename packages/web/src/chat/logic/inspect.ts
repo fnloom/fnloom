@@ -3,7 +3,7 @@
  * the parts of a request "what the model saw" shows, and the tabs the inspectors open on (kept in the URL). Pure, so
  * it is tested alone.
  */
-import { fnOfStoredToolName, promptTokenCount, RunArgs, type QualifiedName, type LlmInteraction, type LlmInteractionId, type LlmMessage, type LlmToolCall, type RunId, type StaticTool, type TreeNode } from '@fnloom/core';
+import { failureLine, fnOfStoredToolName, promptTokenCount, RunArgs, type QualifiedName, type TreeLlmAttempt, type TreeLlmCall, type LlmInteraction, type LlmInteractionId, type LlmMessage, type LlmToolCall, type RunId, type StaticTool, type TreeNode } from '@fnloom/core';
 import { z } from 'zod';
 import { NO_BEARING, STOPPED_BY_HUB } from './runs.ts';
 
@@ -31,6 +31,32 @@ export function treeRuns(node: TreeNode): RunId[] {
 /** How many runs a tree holds. */
 export function treeSize(node: TreeNode): number {
   return 1 + node.children.reduce((n, child) => n + treeSize(child), 0);
+}
+
+/** How many model-call tries in a tree failed or were stopped before their step's last try (its retries). */
+export function treeRetries(node: TreeNode): number {
+  const own = node.llmCalls.reduce((n, call) => n + (call.attempts?.length ?? 0), 0);
+  return own + node.children.reduce((n, child) => n + treeRetries(child), 0);
+}
+
+/** "3 retries", or empty when there were none. */
+export function retriesText(count: number): string {
+  return count <= 0 ? '' : `${count} ${count === 1 ? 'retry' : 'retries'}`;
+}
+
+/** A model call's tries: "attempts: 3 (2 failed)", or empty for a call that went at once. */
+export function attemptsText(call: Pick<TreeLlmCall, 'status' | 'attempts'>): string {
+  const earlier = call.attempts ?? [];
+  if (earlier.length === 0) return '';
+  const failed = earlier.filter((one) => one.status !== 'done').length + (call.status === 'done' ? 0 : 1);
+  return `attempts: ${earlier.length + 1} (${failed} failed)`;
+}
+
+/** Why a try failed or was stopped, in a few words ("429 · rate limited · retrying in 12s"), else its error, else empty. */
+export function tryReason(call: Pick<TreeLlmAttempt, 'status' | 'error' | 'failure'>): string {
+  if (call.status === 'done') return '';
+  if (call.failure !== undefined) return failureLine(call.failure);
+  return call.error ?? '';
 }
 
 /** A turn's LLM use, added up. */

@@ -19,8 +19,8 @@ import { fnLabel, lowerFirst } from './labels.ts';
  * so instead of looking busy.
  */
 export type RunView = Pick<Run, 'id' | 'fn' | 'status' | 'cost' | 'totalCost' | 'attempt' | 'background' | 'errors'>
-  & Partial<Pick<Run, 'args' | 'repairs' | 'outcome' | 'progress' | 'allowed' | 'startedAt' | 'endedAt' | 'parent' | 'turn' | 'kind' | 'system' | 'instance' | 'llmCall' | 'createdAt' | 'text'>>
-  & { readonly asking?: boolean; readonly streamed?: string };
+  & Partial<Pick<Run, 'toolCost' | 'args' | 'repairs' | 'outcome' | 'progress' | 'allowed' | 'startedAt' | 'endedAt' | 'parent' | 'turn' | 'kind' | 'system' | 'instance' | 'llmCall' | 'createdAt' | 'text'>>
+  & { readonly asking?: boolean; readonly streamed?: string; readonly retried?: boolean };
 
 /** How much of what an agent run writes a card keeps: enough for its last lines. */
 export const STREAMED_KEEP = 600;
@@ -227,18 +227,31 @@ export function invalidLine(invalid: InvalidInput): string {
 
 /**
  * How a run shows in the thread now: its card while it runs or when it failed (so the failure stays in view), and once
- * it is done (or stopped) as its fn's `display` says: its card, a line of text, or nothing.
+ * it is done (or stopped) as its fn's `display` says: its card, a line of text, or nothing. A failed run that was tried
+ * again (`retried`, see `withRetries`) is folded like a done one: its later try speaks for it, and its card or line
+ * says "failed, retried" softly instead of as an error.
  */
-export function runShows(run: Pick<RunView, 'status'>, display: Display): Display {
-  return !isSettled(run.status) || run.status === 'failed' ? 'card' : display;
+export function runShows(run: Pick<RunView, 'status' | 'retried'>, display: Display): Display {
+  return !isSettled(run.status) || (run.status === 'failed' && run.retried !== true) ? 'card' : display;
 }
+
+/**
+ * The runs with each failed one that was tried again marked `retried` (`retriedLater`): the agent fixed the call or ran
+ * it once more, whatever args it gave the next try.
+ */
+export function withRetries(runs: readonly RunView[]): RunView[] {
+  return runs.map((run) => (run.status === 'failed' && retriedLater(run, runs) ? { ...run, retried: true } : run));
+}
+
+/** What a failed run that was tried again says: its failure, then that it was retried. */
+export const RETRIED_TEXT = 'failed, retried';
 
 /**
  * The line a run shown as a message reads: its status words, then its result when it is short text, or how many it
  * found when it is a list ("Search fns done: 4 found"). Anything else stays in the run's details.
  */
 export function runMessage(run: RunView, max = 120): string {
-  const text = runText(run);
+  const text = run.status === 'failed' && run.retried === true ? `${fnLabel(run.fn)} ${RETRIED_TEXT}` : runText(run);
   const result = runResult(run);
   if (Array.isArray(result)) { return `${text}: ${result.length} found`; }
   const brief = typeof result === 'string' ? clamp(result, max) : '';
@@ -434,8 +447,21 @@ function groupText(first: RunView, count: number): string {
 }
 
 /**
+ * Whether a failed run was tried again: a later run of the same fn (with the same args or fixed ones) started once it
+ * had ended (the agent retried or fixed the call). The line then speaks of the later run; the call's row says "failed,
+ * retried".
+ */
+export function retriedLater(run: RunView, runs: readonly RunView[]): boolean {
+  const ended = run.endedAt ?? run.startedAt ?? run.createdAt;
+  if (ended === undefined) { return false; }
+  return runs.some((other) => other !== run && other.fn === run.fn && (other.startedAt ?? other.createdAt ?? -Infinity) >= ended);
+}
+
+/**
  * Sum up a turn's runs on one line: same-fn runs grouped in their fn's words ("Reading 3 files…"), most active first,
- * finished groups kept for `linger` ms after they end then dropped, and past `max` groups "+N more". Runs waiting on a
+ * finished groups (done or failed) kept for `linger` ms after they end then dropped, and past `max` groups "+N more".
+ * The line says what runs do now, never what a first try did: a failed run tried again leaves it at once, and one
+ * that failed for good leaves it after `linger` like a done one (its row in the chat keeps the failure). Runs waiting on a
  * person are not grouped: their cards already say so, and the lead says "Waiting for your approval". The turn's own
  * agent is the lead too. A call that went back to the model (its args didn't fit) is never a group: when it is the
  * latest thing to happen, the lead says "Thinking harder…" while the model works out a better call.
@@ -445,7 +471,8 @@ export function statusLine(runs: readonly RunView[], now: number, options: Statu
   for (const run of runs) {
     const phase = phaseOf(run);
     if (phase === 'waiting' || run.status === 'invalid-input' || isTurnAgent(run, agent)) { continue; }
-    if (phase === 'done' && now - (run.endedAt ?? now) > options.linger) { continue; }
+    if ((phase === 'done' || phase === 'failed') && now - (run.endedAt ?? now) > options.linger) { continue; }
+    if (phase === 'failed' && retriedLater(run, runs)) { continue; }
     const key = `${run.fn}:${phase}`;
     const group = groups.get(key);
     if (group === undefined) { groups.set(key, { first: run, phase, count: 1 }); } else { group.count++; }
@@ -455,7 +482,10 @@ export function statusLine(runs: readonly RunView[], now: number, options: Statu
     key, fn: group.first.fn, phase: group.phase, count: group.count, text: groupText(group.first, group.count), tone: PHASE_TONE[group.phase],
   }));
   const working = runs.some((run) => isBusy(run) && !isTurnAgent(run, agent));
+  // the turn's agent waiting to try its model call again ("Rate limited (429): trying again in 12s")
+  const retrying = runs.find((run) => isTurnAgent(run, agent) && !isSettled(run.status) && run.progress !== undefined && 'fraction' in run.progress && run.progress.message !== undefined && run.progress.message !== '');
   const lead = runs.some((run) => run.status === 'awaiting-approval') ? 'Waiting for your approval'
+    : retrying?.progress !== undefined && 'fraction' in retrying.progress && retrying.progress.message !== undefined ? retrying.progress.message
     : runs.some((run) => run.asking === true && !isSettled(run.status)) ? ASKING_TEXT
     : runs.some((run) => run.status === 'paused') ? 'Paused'
     : working ? '' : rethinking(runs, agent) ? THINKING_HARDER_LEAD : THINKING;

@@ -26,5 +26,9 @@
   "store.source-sync-spend": {
     "rev": 1,
     "fingerprint": "f2d7a1a39cc65761"
+  },
+  "store.tool-cost-shares": {
+    "rev": 1,
+    "fingerprint": "8829e9003b7d113c"
   }
 }
