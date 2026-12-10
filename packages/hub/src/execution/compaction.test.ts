@@ -198,6 +198,8 @@ describe('a chat over its threshold', () => {
     await exchange(r, 'Two');
     const [failed] = await compactions(r);
     expect(failed).toMatchObject({ status: 'failed', error: containing('the provider is down') });
+    // the chat hears it failed (it draws the line saying why), as it does for Compact now
+    expect(r.bus.of('compaction').map((event) => event.compaction.status)).toEqual(['running', 'failed']);
     expect((await r.store.table('sessions').get(SESSION))?.compacted).toBeUndefined();
     // (a request's messages grow with its answer once it is back)
     expect(r.provider.requests[2]?.messages.slice(1, 4).map((m) => (typeof m.content === 'string' ? m.content : '').split(' ')[0])).toEqual(['One', 'A.', 'Two']);

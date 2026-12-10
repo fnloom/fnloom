@@ -150,7 +150,7 @@ chat already sent, so the provider's cache covers most of it, with one more mess
   (literal text, a regex, words, meaning, or words and meaning together) and read the messages around a hit.
 
 A compaction is a model call like any other: it shows its cost and counts toward budgets. If a budget refuses it or the
-model fails, the chat is left as it was and the line says why.
+model fails, the chat is left as it was and the line says why, in the chat itself, for an automatic compaction too.
 
 ### Subagents
 
