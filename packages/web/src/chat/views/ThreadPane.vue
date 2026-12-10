@@ -60,6 +60,7 @@ import { mentionToken, methodArgs, methodsOf, placeholderFor, type DraftMention,
 import { clamp } from '../logic/format.ts';
 import { mayChangeLimit, withCeiling, type LimitChoice } from '../logic/limits.ts';
 import SubagentBar from '../components/limits/SubagentBar.vue';
+import TurnLimitsChip from '../components/limits/TurnLimitsChip.vue';
 import { agentName, fnLabel, humanize, localName } from '../logic/labels.ts';
 import { DEFAULT_FN_MODE, FN_MODE_WORDS } from '../logic/modes.ts';
 import { STATUS_LINE, statusLine, type RunView } from '../logic/runs.ts';
@@ -674,6 +675,19 @@ async function applyLimit(choice: LimitChoice): Promise<void> {
   if (outcome.ok) { toasts.ok(outcome.value.message); } else { toasts.error("Couldn't change the limit", limits.changing.problem.value); }
 }
 
+/** When the turn going now started: its message's time. */
+const turnStarted = computed(() => {
+  const turn = liveTurn.value;
+  return turn === undefined ? undefined : thread.messages.value.find((m) => m.turn === turn)?.createdAt;
+});
+
+/** Raise the running turn's limit (it goes on with it), or set the chat's own from now on. */
+async function raiseTurnLimit(kind: 'turn-time' | 'turn-cost' | 'turn-steps', value: number, scope: 'once' | 'always'): Promise<void> {
+  const turn = thread.lastTurn.value;
+  const outcome = await limits.change({ kind, value, for: scope, session: thread.id, ...(turn === undefined ? {} : { turn }) });
+  if (outcome.ok) { toasts.ok(outcome.value.message); void thread.loadLimits(); } else { toasts.error("Couldn't change the limit", limits.changing.problem.value); }
+}
+
 /** A subagent's chat: tell it to stop calling fns and answer with what it has (it reads it at its next step). */
 async function wrapUp(): Promise<void> {
   if (!(await thread.send({ parts: [{ type: 'text', text: 'Wrap up now: stop calling fns and answer with what you have found so far.' }] }))) { toasts.error("Couldn't tell it", thread.problem.value); }
@@ -858,7 +872,14 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           v-if="thread.maySend.value" :owner="owned" :agent="agent" :agents="agents" :model="modelLabel(record?.model, caps.value.value?.models ?? [])" :model-warning="modelWarning" :systems="systems" :background="thread.background.value.length" :spent="thread.spent.value" :meter="meter" :compact="compact || narrow"
           :fn-mode="record?.fnMode ?? DEFAULT_FN_MODE" @fn-mode="setFnMode"
           @compare="comparing = true" @settings="emit('panel', 'settings')" @model="emit('panel', 'model')" @agent="switchAgent" @background="thread.background.value[0] && emit('run', thread.background.value[0].id)"
-        />
+        >
+          <template #limits>
+            <TurnLimitsChip
+              :limits="thread.limits.value?.turn" :running="thread.running.value" :started-at="turnStarted" :spent="turnSpent" :now="now"
+              :ceilings="isAdmin ? undefined : limits.settings.value.turn.ceilings" :compact="compact || narrow" :busy="limits.changing.busy.value" @raise="raiseTurnLimit"
+            />
+          </template>
+        </ComposerMeta>
       </div>
     </div>
 

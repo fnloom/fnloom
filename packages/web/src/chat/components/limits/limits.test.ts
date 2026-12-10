@@ -218,3 +218,67 @@ describe('a subagent opened as a chat', () => {
     expect(bar.find('[data-testid=subagent-wrap-up]').exists()).toBe(false);
   });
 });
+
+describe('a chat\'s turn limits in the status bar', () => {
+  const LIMITS = { cost: 0.5, time: 600_000 };
+
+  it('turns to a warning at 80% of a running turn\'s time, with +10 min that the turn goes on with', async () => {
+    const { default: TurnLimitsChip } = await import('./TurnLimitsChip.vue');
+    const chip = mount(TurnLimitsChip, { props: { limits: LIMITS, agentSteps: 24, running: true, startedAt: 0, spent: 0.1, now: 300_000 } });
+    expect(chip.get('[data-testid=turn-limits]').classes()).not.toContain('warn');
+    expect(chip.get('[data-testid=turn-limits-open]').attributes('title')).toBe('Each turn here may take 10 min · $0.50 · 24 steps. Change it for this chat.');
+    await chip.setProps({ now: 490_000 });
+    expect(chip.get('[data-testid=turn-limits]').classes()).toContain('warn');
+    expect(chip.get('[data-testid=turn-limits-open]').text()).toBe('8 of 10 min');
+    await chip.get('[data-testid=turn-limits-bump]').trigger('click');
+    expect(chip.emitted('raise')).toEqual([['turn-time', 1_200_000, 'once']]);
+    // spend near its cap
+    await chip.setProps({ now: 60_000, spent: 0.45 });
+    expect(chip.get('[data-testid=turn-limits-open]').text()).toBe('$0.45 of $0.50');
+    await chip.get('[data-testid=turn-limits-bump]').trigger('click');
+    expect(chip.emitted('raise')?.at(-1)).toEqual(['turn-cost', 1.5, 'once']);
+    // no warning when nothing runs
+    await chip.setProps({ running: false });
+    expect(chip.find('[data-testid=turn-limits-bump]').exists()).toBe(false);
+  });
+
+  it('sets this chat\'s limits from now on, held to the ceilings', async () => {
+    const { default: TurnLimitsChip } = await import('./TurnLimitsChip.vue');
+    const chip = mount(TurnLimitsChip, { props: { limits: LIMITS, agentSteps: 24, running: false, now: 0, ceilings: { time: 7_200_000, cost: 10, steps: 1_000 } }, attachTo: document.body });
+    await chip.get('[data-testid=turn-limits-open]').trigger('click');
+    await nextTick();
+    const inputs = [...document.body.querySelectorAll<HTMLInputElement>('input[type=number]')];
+    expect(inputs.map((input) => input.value)).toEqual(['10', '0.5', '24']);
+    const [time, , steps] = inputs;
+    if (time === undefined || steps === undefined) throw new Error('no inputs');
+    time.value = '45';
+    time.dispatchEvent(new Event('input'));
+    steps.value = '200';
+    steps.dispatchEvent(new Event('input'));
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>('[data-testid=turn-limits-save]')?.click();
+    expect(chip.emitted('raise')).toEqual([['turn-time', 2_700_000, 'always'], ['turn-steps', 200, 'always']]);
+    chip.unmount();
+  });
+});
+
+describe('the admin\'s ceilings', () => {
+  it('reads the turn ceilings and subagent defaults and ceilings, and saves them', async () => {
+    const { fakeStores } = await import('../../../test/fakes.ts');
+    const { STORES } = await import('../../../state/stores.ts');
+    const { default: LimitCeilings } = await import('../../../admin/components/LimitCeilings.vue');
+    const fakes = fakeStores({ signedIn: true });
+    const view = mount(LimitCeilings, { global: { provide: { [STORES]: fakes.stores } } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+    const value = (id: string) => view.get(`[data-testid=${id}] input`).element as HTMLInputElement;
+    expect([value('ceiling-turn-time').value, value('ceiling-defaults-time').value, value('ceiling-ceilings-time').value]).toEqual(['120', '30', '240']);
+    expect(value('ceiling-defaults-steps').value).toBe('');
+    await view.get('[data-testid=ceiling-ceilings-cost] input').setValue('40');
+    await view.get('[data-testid=ceiling-ceilings-steps] input').setValue('');
+    await view.get('[data-testid=ceilings-save]').trigger('click');
+    expect(fakes.api.limits.setLimitSettings.calls[0]?.[0]).toEqual({
+      value: { turn: LIMITS_DEFAULT.turn, subagent: { defaults: LIMITS_DEFAULT.subagent.defaults, ceilings: { time: LIMITS_DEFAULT.subagent.ceilings.time, cost: 40 } } },
+    });
+  });
+});

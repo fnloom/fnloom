@@ -33,7 +33,7 @@ export const ModelsTab = z.enum(['providers', 'models', 'categories', 'roles', '
 export type ModelsTab = z.infer<typeof ModelsTab>;
 
 /** The limits page's tabs. */
-export const LimitsTab = z.enum(['budgets', 'priorities', 'resolved']);
+export const LimitsTab = z.enum(['budgets', 'priorities', 'resolved', 'ceilings']);
 export type LimitsTab = z.infer<typeof LimitsTab>;
 
 /** One instance's tabs (a fleet's copy of a system). */

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * Budgets and priorities, the tab in the URL: every budget with how much it has spent, every priority rule, and the
- * resolved view for a person (the person and chat are in the URL too, so a refresh works it out again).
+ * Budgets and priorities, the tab in the URL: every budget with how much it has spent, every priority rule, the
+ * ceilings for a chat's turns and for subagents (`LimitCeilings`), and the resolved view for a person (the person and chat are in the URL too, so a refresh works it out again).
  */
 import { ActorId, SessionId, type BudgetRule, type LimitLevel, type PriorityRule } from '@fnloom/core';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
@@ -16,6 +16,7 @@ import LoadState from '../components/LoadState.vue';
 import ProNote from '../../pro/ProNote.vue';
 import PriorityDialog from '../components/PriorityDialog.vue';
 import ResolvedView from '../components/ResolvedView.vue';
+import LimitCeilings from '../components/LimitCeilings.vue';
 import RuleList from '../components/RuleList.vue';
 import RuleRow from '../components/RuleRow.vue';
 import SpendMeter from '../components/SpendMeter.vue';
@@ -47,6 +48,7 @@ const tabs = computed<readonly TabItem<LimitsTab>[]>(() => [
   { value: 'budgets', label: 'Budgets', count: budgets.value.length },
   { value: 'priorities', label: 'Priorities', count: priorities.value.length },
   { value: 'resolved', label: 'Resolved' },
+  { value: 'ceilings', label: 'Turns and subagents' },
 ]);
 const people = computed(() => actors.options(['user']));
 
@@ -96,7 +98,7 @@ async function confirmRemove(): Promise<void> {
     <UiTabs v-model="tab" :tabs="tabs" label="Limits" />
     <ProNote v-if="tab === 'budgets'" page="budgets" />
     <LoadState
-      v-if="tab !== 'resolved'" :loading="limits.budgets.loading.value" :problem="limits.budgets.problem.value || limits.priorities.problem.value"
+      v-if="tab !== 'resolved' && tab !== 'ceilings'" :loading="limits.budgets.loading.value" :problem="limits.budgets.problem.value || limits.priorities.problem.value"
       :ready="limits.budgets.value.value !== undefined" :empty="false" @retry="limits.load()"
     >
       <template v-if="tab === 'budgets'">
@@ -131,6 +133,7 @@ async function confirmRemove(): Promise<void> {
         <UiEmpty v-if="priorities.length === 0" icon="arrow-up" title="No priority rules" body="Every turn runs at the hub's default." />
       </template>
     </LoadState>
+    <LimitCeilings v-else-if="tab === 'ceilings'" />
     <ResolvedView
       v-else :people="people" :resolved="limits.resolved.value.value" :loading="limits.resolved.loading.value" :name-of="actors.nameOf"
       :user="userParam" :session="sessionParam" @resolve="resolve"
