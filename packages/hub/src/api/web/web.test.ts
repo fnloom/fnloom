@@ -250,7 +250,7 @@ describe('chat', () => {
       { name: 'notes', context: 'off/notes', args: [], description: 'Notes', unavailable: 'the off system has its functions switched off' },
       { name: 'gollum', context: 'memory/gollum-1a2b', args: [], description: 'Gollum' },
     ]);
-    expect(caps.systems).toEqual([{ name: fs, status: 'connected', enabled: true }, { name: off, status: 'connected', enabled: false }]);
+    expect(caps.systems).toEqual([{ name: fs, status: 'connected', enabled: true, held: false }, { name: off, status: 'connected', enabled: false, held: false }]);
     // the picker gets chat models with what it shows, and no embedding models
     expect(caps.models).toEqual([{ id: 'openrouter/auto', provider: 'openrouter', name: 'Auto', capabilities: ['chat'] }]);
     expect(caps).toMatchObject({ voiceInput: false, uploads: true, invocations: [], clients: [] });
@@ -284,12 +284,34 @@ describe('chat', () => {
     expect(caps.clients).toEqual([shipped(fs), shipped(off)]);
     expect(asked.sort()).toEqual([fs, off]);
     expect(caps.systems).toEqual([
-      { name: dark, status: 'connected', enabled: true }, { name: fs, status: 'connected', enabled: true }, { name: off, status: 'connected', enabled: false },
+      { name: dark, status: 'connected', enabled: true, held: false }, { name: fs, status: 'connected', enabled: true, held: false }, { name: off, status: 'connected', enabled: false, held: false },
     ]);
     // switching the renderers back on ships the client again; switching them off withdraws it
     await r.store.table('systems').update(dark, { enabled: { functions: true, renderers: true } });
     await r.store.table('systems').update(off, { enabled: { functions: false, renderers: false } });
     expect((await web.client.call('capabilities', { session: sessionId }, as)).clients).toEqual([shipped(dark), shipped(fs)]);
+  });
+
+  it('says which systems wait for review, and stops saying so once an admin approves (regression: the held banner stayed)', async () => {
+    const input = SystemName.parse('input');
+    const fs = SystemName.parse('fs');
+    const { r, web, as } = await signedIn({
+      chat: { sessions: { get: (_id, viewer) => Promise.resolve(session(viewer, { systems: [input, fs] })) } },
+      catalog: { entries: entriesFrom({}), fns: () => Promise.resolve([]), manifest: () => Promise.resolve(undefined) },
+      models: { roles: { get: () => Promise.resolve(DICTATION_OFF) } },
+      execution: { llm: { models: () => Promise.resolve([]) } },
+    });
+    // input is installed and not yet live; fs is live with a changed fn waiting
+    await r.store.table('systems').insert(systemRow('input', { stage: 'installed' }));
+    await r.store.table('systems').insert(systemRow('fs', { stage: 'live' }));
+    const pending = { version: '2', hash: 'h2', by: 'contract' as const, since: 1, changes: [{ section: 'fns' as const, name: 'fs/read', change: 'changed' as const, origin: 'contract' as const }] };
+    await r.store.table('systemReviews').put({ system: fs, pending, updatedAt: 1 });
+    const held = async (): Promise<Record<string, boolean | undefined>> => Object.fromEntries((await web.client.call('capabilities', { session: sessionId }, as)).systems.map((s) => [s.name, s.held]));
+    expect(await held()).toEqual({ fs: true, input: true });
+    // the admin approves both: input goes live, fs's review has nothing pending
+    await r.store.table('systems').update(input, { stage: 'live' });
+    await r.store.table('systemReviews').put({ system: fs, updatedAt: 2 });
+    expect(await held()).toEqual({ fs: false, input: false });
   });
 
   it('offers fns as `!` invocations, but not a type’s methods (those run on a value from its hover card)', async () => {

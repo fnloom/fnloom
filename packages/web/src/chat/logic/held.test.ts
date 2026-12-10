@@ -1,6 +1,6 @@
 import { FnBlock, QualifiedName, SystemName, type Json } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import { heldLine, heldSystems, heldTail, listJoin, runBlocks } from './held.ts';
+import { heldLine, heldSystems, heldTail, listJoin, runBlocks, stillHeld } from './held.ts';
 import type { RunView } from './runs.ts';
 
 type Shown = Pick<RunView, 'fn' | 'outcome'>;
@@ -84,5 +84,21 @@ describe('held words', () => {
     // the banner reads its pills out as a list: "a, b and c"
     expect([0, 1, 2].map((index) => listJoin(index, 3))).toEqual(['', ', ', ' and ']);
     expect(listJoin(1, 2)).toBe(' and ');
+  });
+});
+
+describe('stillHeld', () => {
+  const turn = [{ system: SystemName.parse('input'), fns: ['input/ask_choice'] }, { system: SystemName.parse('database'), fns: ['database/create_table'] }];
+  const input = SystemName.parse('input');
+  const database = SystemName.parse('database');
+
+  it('drops a system an admin approved since the turn (regression: the input banner stayed after its review)', () => {
+    expect(stillHeld(turn, [{ name: input, held: false }, { name: database, held: true }])).toEqual([turn[1]]);
+  });
+
+  it('drops a system the hub no longer lists, and keeps every banner before the capabilities are read or from a hub that does not say', () => {
+    expect(stillHeld(turn, [{ name: database, held: true }])).toEqual([turn[1]]);
+    expect(stillHeld(turn, undefined)).toEqual(turn);
+    expect(stillHeld(turn, [{ name: input }, { name: database }])).toEqual(turn);
   });
 });

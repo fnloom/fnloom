@@ -888,7 +888,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
             :view-of="viewOf" :display-of="displayOf" :attachment-view="attachmentView" :actions="answerActions(item.turn)" :flash="item.messages.some((m) => m.id === flash)"
             :status-line="item.turn === liveTurn ? liveLine : undefined" :navigate="navigate" :grouped="layout.groupRuns"
             :cites-of="(m: ChatMessage) => thread.citesOf(m)" :run-of="(id: RunId) => thread.runs.value.get(id)" :reveal="revealing"
-            :can-review="auth.user.value?.role === 'admin'" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="chat.viewPrefs.hideReasoning" @action="act($event, item.messages)"
+            :can-review="auth.user.value?.role === 'admin'" :systems-now="caps.value.value?.systems" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="chat.viewPrefs.hideReasoning" @action="act($event, item.messages)"
             @run-open="emit('run', $event)" @run-toggle="(id, collapsed) => toggleRun(id, collapsed)"
             @collapse-all="(collapsed) => collapseAll(item.messages, collapsed)" @background="thread.toBackground($event)" @tree="emit('tree', item.turn)"
             @link="openLink" @show-run="showRun"

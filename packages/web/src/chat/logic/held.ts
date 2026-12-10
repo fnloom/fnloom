@@ -59,6 +59,26 @@ export function heldSystems(runs: readonly Pick<RunView, 'fn' | 'outcome'>[]): H
   return [...held].map(([system, fns]) => ({ system, fns: [...fns] }));
 }
 
+/** What the hub says of a system now (`ChatCapabilities.systems`): whether it still waits for review. */
+export interface SystemNow {
+  readonly name: SystemName;
+  readonly held?: boolean | undefined;
+}
+
+/**
+ * The held systems of a turn that still wait for review now: once an admin approves (the hub's capabilities say
+ * `held: false`, or no longer list the system), its banner goes, on every earlier turn too. Before the capabilities are
+ * read (`now` undefined), or from a hub that doesn't say (`held` absent), a turn's banners stay as its runs found them.
+ */
+export function stillHeld(held: readonly HeldSystem[], now: readonly SystemNow[] | undefined): HeldSystem[] {
+  if (now === undefined) { return [...held]; }
+  const byName = new Map(now.map((system) => [system.name, system]));
+  return held.filter((one) => {
+    const system = byName.get(one.system);
+    return system !== undefined && system.held !== false;
+  });
+}
+
 /** The banner's words for a held system: "database has changes waiting for review". */
 export function heldLine(held: Pick<HeldSystem, 'system'>): string {
   return `${held.system} has changes waiting for review`;
