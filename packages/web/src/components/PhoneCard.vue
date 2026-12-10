@@ -5,10 +5,12 @@
  * and a link to download it, then the iPhone or Android steps to trust it), open the secure address (a QR code per
  * network), then install. With a certificate the hub was given, only the secure address. Off: who can turn it on.
  * Kept to this computer: how to let other devices connect, and no link (none would work). Admins can make the
- * address's QR code sign the phone in too, with a one-tap link that works once, for a few minutes.
+ * address's QR code sign the phone in too, with a one-tap link that works once, for a few minutes. Opened over plain
+ * http on another device (the phone itself), it checks whether this device trusts the hub's certificate (a request to
+ * the same address over https): if not, it says to install the certificate first; if so, it links the secure address.
  */
-import type { HttpsView, PhoneSignInMade } from '@fnloom/core';
-import { computed, watch } from 'vue';
+import { isLoopbackHost, type HttpsView, type PhoneSignInMade } from '@fnloom/core';
+import { computed, ref, watch } from 'vue';
 import { phoneSignInLink, plainTwin } from '../state/https.ts';
 import { useNow } from '../ui/now.ts';
 import { UiBanner, UiButton, UiCard, UiIcon, UiSpinner } from '../ui/index.ts';
@@ -26,7 +28,11 @@ const props = withDefaults(defineProps<{
   signIn?: PhoneSignInMade | undefined;
   signingIn?: boolean;
   signInProblem?: string;
-}>(), { canSignIn: false, signIn: undefined, signingIn: false, signInProblem: '' });
+  /** Whether an https address answers from this device (its certificate trusted); a seam for tests. */
+  probe?: (url: string) => Promise<boolean>;
+  /** This page's address (a seam for tests). */
+  here?: string;
+}>(), { canSignIn: false, signIn: undefined, signingIn: false, signInProblem: '', probe: undefined, here: undefined });
 const emit = defineEmits<{ 'make-sign-in': []; 'drop-sign-in': [] }>();
 
 const now = useNow(1_000);
@@ -40,6 +46,19 @@ const live = computed(() => (props.signIn !== undefined && props.signIn.expiresA
 const target = computed(() => (first.value !== undefined && live.value !== undefined ? phoneSignInLink(first.value, live.value.token) : first.value));
 /** A time of day, as the person's clock shows it. */
 const clockTime = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+/** Whether this device trusts the hub's certificate: checked only on plain http on a network address (a phone). */
+const trust = ref<'unknown' | 'trusted' | 'untrusted'>('unknown');
+/** This page over https on the same address. */
+const secureHere = ref<string | undefined>(undefined);
+/** An https request that fails (certificate not trusted, or no answer) gives false; an opaque answer is fine. */
+const reaches = (url: string): Promise<boolean> => fetch(url, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(5_000) }).then(() => true, () => false);
+watch(() => props.view?.on === true, async (on) => {
+  const here = new URL(props.here ?? window.location.href);
+  if (!on || here.protocol !== 'http:' || isLoopbackHost(here.hostname) || trust.value !== 'unknown') { return; }
+  here.protocol = 'https:';
+  secureHere.value = here.toString();
+  trust.value = await (props.probe ?? reaches)(new URL('/readyz', here).toString()) ? 'trusted' : 'untrusted';
+}, { immediate: true });
 // an expired link is dropped, so the plain address comes back
 watch(() => props.signIn !== undefined && live.value === undefined, (gone) => { if (gone) { emit('drop-sign-in'); } }, { immediate: true });
 </script>
@@ -53,7 +72,14 @@ watch(() => props.signIn !== undefined && live.value === undefined, (gone) => { 
       <p class="dim">The hub only answers this computer, so a phone can’t reach it. In the fnloom app, open the start page, turn on “Phones and other computers on this network can use it”, and restart the hub. A hub started from a terminal needs <code>FNLOOM_HOST</code> left at its default.</p>
     </div>
     <p v-else-if="view !== undefined && !view.on" class="dim" data-testid="https-off">The hub’s secure address is off. An admin can turn it on in Settings › Hub.</p>
-    <ol v-else-if="view !== undefined" class="steps">
+    <template v-else-if="view !== undefined">
+      <UiBanner v-if="trust === 'untrusted'" tone="warn" icon="shield" data-testid="phone-untrusted">
+        This device doesn’t trust the hub’s certificate yet, so its secure address won’t open here.{{ authority !== undefined ? ' Install the certificate first (step 1), then open the secure address.' : ' Its certificate came from outside the hub: ask whoever set it up.' }}
+      </UiBanner>
+      <UiBanner v-else-if="trust === 'trusted' && secureHere !== undefined" tone="ok" icon="shield" data-testid="phone-trusted">
+        This device trusts the hub. <a :href="secureHere">Open this page on the secure address</a>
+      </UiBanner>
+      <ol class="steps">
       <li v-if="authority !== undefined" data-testid="phone-authority">
         <h3>Trust the hub on your phone</h3>
         <p class="dim">Scan this with your phone’s camera, or open the link on the phone, to download the hub’s certificate. You do this once per phone.</p>
@@ -95,7 +121,8 @@ watch(() => props.signIn !== undefined && live.value === undefined, (gone) => { 
         <h3>Install the app</h3>
         <p class="dim"><strong>iPhone or iPad:</strong> in Safari, tap Share, then Add to Home Screen. <strong>Android:</strong> in Chrome, open the menu and tap Install app.</p>
       </li>
-    </ol>
+      </ol>
+    </template>
   </UiCard>
 </template>
 

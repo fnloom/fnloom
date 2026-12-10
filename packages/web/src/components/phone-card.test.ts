@@ -46,6 +46,22 @@ describe('the phone card', () => {
     expect(card.emitted('drop-sign-in')).toHaveLength(1);
   });
 
+  it('on a phone over plain http, says to install the certificate when the secure address doesn’t answer, and links it when it does', async () => {
+    const asked: string[] = [];
+    const base = { view: { ...VIEW, source: 'own' as const }, authority: '/harness-ca.crt', loading: false, problem: '', here: 'http://192.168.1.20:4420/settings/app' };
+    const untrusted = mount(PhoneCard, { props: { ...base, probe: (url: string) => { asked.push(url); return Promise.resolve(false); } } });
+    await flushPromises();
+    expect(asked).toEqual(['https://192.168.1.20:4420/readyz']);
+    expect(untrusted.get('[data-testid=phone-untrusted]').text()).toContain('Install the certificate first');
+    const trusted = mount(PhoneCard, { props: { ...base, probe: () => Promise.resolve(true) } });
+    await flushPromises();
+    expect(trusted.get('[data-testid=phone-trusted] a').attributes('href')).toBe('https://192.168.1.20:4420/settings/app');
+    // on the hub's own computer, or already on https, nothing is checked
+    const local = mount(PhoneCard, { props: { ...base, here: 'http://localhost:4420/settings/app', probe: () => { throw new Error('not asked'); } } });
+    await flushPromises();
+    expect(local.find('[data-testid=phone-untrusted]').exists()).toBe(false);
+  });
+
   it('puts the token in the sign-in page’s fragment, on the hub’s address', () => {
     expect(phoneSignInLink('https://192.168.1.20:4420/', 'a-b_c')).toBe('https://192.168.1.20:4420/sign-in#phone=a-b_c');
   });

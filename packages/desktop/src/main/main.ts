@@ -40,7 +40,7 @@ import { allowFirewall, firewallState, type FirewallState, type RunCommand } fro
 import { LocalHub, type LocalHubState, type Runtime } from './local-hub.ts';
 import { HIDDEN_ARG, setLinuxAutostart } from './login-item.ts';
 import { rememberRoot, shouldAskRoot } from './first-run.ts';
-import { pickPort } from './ports.ts';
+import { pickPort, portMovedNotice } from './ports.ts';
 import type { ServiceConfig } from './service-config.ts';
 import { chooseDataFolder, dataFolder, dataFolderNote, resolveRuntime, rootFolder } from './runtime.ts';
 import { SettingsStore, type StartWith } from './settings.ts';
@@ -81,6 +81,12 @@ function run(): void {
   const lastPort = (): number | undefined => settings.value.local.port ?? (Number.isInteger(firstPort) ? firstPort : undefined);
   const keepPort = (port: number): void => {
     if (settings.value.local.port === port) { return; }
+    // another program (or a second hub) holds the port phones were given: say so, they need the new address
+    const before = settings.value.local.port;
+    if (before !== undefined) {
+      notice = portMovedNotice(before, port);
+      writeLog(logFile, `${new Date().toISOString()} app port ${String(before)} was taken; the hub moved to ${String(port)}`);
+    }
     try { settings.update((s) => ({ ...s, local: { ...s.local, port } })); } catch (error) { writeLog(logFile, `could not save the port: ${String(error)}`); }
   };
 
