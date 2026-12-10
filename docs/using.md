@@ -194,9 +194,10 @@ your memories for its brief, and acts for you with your permissions, never more:
 
 - **Kept to some fns** when the chat says so (only the file fns, say), and never to a fn the chat itself couldn't use.
 - **With its own time and money**, not what the message has left: the chat picks them by the size of the job (by
-  default 30 minutes and $2, and no step limit), within the ceilings an admin sets in **Admin › Models › Budgets › Turns and
-  subagents** (by default 4 hours, $25 and 5,000 steps); a limit asked over a ceiling is lowered to it and the chat is
-  told. What it spends still counts toward the chat's total and your budgets. When the chat's own message runs out of
+  default 30 minutes and $2 — `FNLOOM_SUBAGENT_TIME` and `FNLOOM_SUBAGENT_COST`, or what an admin sets — and no step
+  limit). There is no ceiling out of the box: a subagent asked for 10 hours gets 10 hours. An admin may set one in
+  **Admin › Models › Budgets › Turns and subagents** (24 hours, say); then a limit asked over it is lowered to it and the
+  chat is told. What it spends still counts toward the chat's total and your budgets. When the chat's own message runs out of
   time first, the subagent keeps working in the background and its answer comes back to the chat later.
 - **It reports instead of running out**: about a minute before its time ends (or near its last steps or its money) it
   is told to stop and answer with what it found; when its calls are stuck waiting for your approval for a couple of
@@ -506,13 +507,17 @@ decimal places at most ($0.0123, $0.70); a cost under $0.0001 shows as "<$0.0001
 ## Set limits
 
 Every limit that stops something says which it was, its value and what it measured, right where it shows: a turn that
-ran out says "Stopped: turn time (10 min)" with **Continue with more time** and **Change limit** (a number, and *Just
+ran out says "Stopped: turn time (10 min; default, FNLOOM_TURN_TIME)" with **Continue with more time** and **Change limit** (a number, and *Just
 this once* or *From now on*); a subagent's card says the same for its limits; a command that took too long says whether
 its own time limit or the turn's stopped it. A limit only an admin changes (a budget, a system's setting) says so, links
 an admin to where it is set, and lets anyone else **Request more** (the admins get an inbox item). The chat's status bar
 shows its turn limits (time, spending, steps): click it to change them for the chat from now on, and while a turn has
-used 80% of its time or spending it warns, with **+10 min** or **+$1**. The most a person may raise them to is in
-**Admin › Models › Budgets › Turns and subagents**.
+used 80% of its time or spending it warns, with **+10 min** or **+$1**. Every limit shown says where it comes from: an
+env var's default ("10 min (default, FNLOOM_TURN_TIME)"), the chat's own ("set for this chat"), a per-turn budget, what
+the chat asked a subagent for, or an admin's ceiling. There is no ceiling out of the box; an admin may set one (and
+subagents' defaults) in **Admin › Models › Budgets › Turns and subagents**, which lists every default with its env var
+and value, and each ceiling as "none" unless set. Hubs that stored the old built-in ceilings (4 h, $25, 5,000 steps for
+a subagent; 2 h, $10, 1,000 steps for a turn) read them as none; values an admin changed stay.
 
 fnloom on its own is for one person: you, the account made at first start. fnloom Pro adds people and groups
 (**Admin › People**), shared chats, service accounts, model policy, the audit log and budgets per person and group;
