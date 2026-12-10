@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Admin → Limits → Ceilings: how far a person may raise a chat's turn limits (time, spending, steps), and for
+ * Admin → Models → Budgets → Turns and subagents: how far a person may raise a chat's turn limits (time, spending, steps), and for
  * subagents what they get when their caller says nothing and the most a caller may give one (`LimitSettings`). The
  * subagent tool reads these each time it starts one and states them to the model; a limit asked over a ceiling is
  * lowered to it, and the caller is told.

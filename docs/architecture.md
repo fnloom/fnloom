@@ -491,7 +491,29 @@ run's turn (`Turn.parentTurn`), so its spend counts as the chat's; its agent run
 so the run tree, cost roll-up, cancel and approvals all reach it. What it may use is never more than its caller's:
 the person's access, the chat's systems and fn mode, every fn list a caller above it was held to
 (`SubagentScope.fns`), and its own `fns` when given; the finding and loading fns (`SUBAGENT_ALWAYS_FNS`) are always
-there. Its limits are carved from the message's budget and time, and nesting stops at `FNLOOM_SUBAGENT_MAX_DEPTH`.
+there. Nesting stops at `FNLOOM_SUBAGENT_MAX_DEPTH`.
+
+Its limits are its own (`LimitSettings.subagent` in core `limits.ts`, the hub option `limits`, read in
+`execution/limit-settings.ts`): what the caller asked, else the admin's defaults (no step limit unless set), held to the
+admin's ceilings, a lowered one reported in the result's `notes`. Its turn's cap holds its own calls only (the ledger
+no longer holds them against the turns above), though its spend still adds to them; the `hub/subagent` call waits on it
+under `SUBAGENT_WAIT_MAX`, not its caller's deadline, and goes to the background when its caller's turn runs out, so it
+reports back. Steps are rounds of fn calls (`stepsTaken`). It reads a brief with each message (`subagentBrief`), is told
+once to wrap up near its time, steps or spend (`<limit_warning>`, and its waits end), reports back when every call
+waits on approval for `FNLOOM_SUBAGENT_BLOCKED`, and never answers empty (`partialAnswer`). `resume: <session>` carries
+a stopped one on in its chat (`StoreSubagentService.resume`); a person's message in its chat joins its running turn
+(`TurnService.send`, `#toSubagent`); `subagentView` / `subagentChats` show it.
+
+### Limits that are hit
+
+An error that stops something at a limit carries `FnError.limit` (`LimitHit`, core `limits.ts`): the kind, its value
+and unit, its scope, who may change it and where. `LIMIT_KINDS` lists every measure that has a limit and `LIMIT_INFO`
+its words, place and actions; `limits.test.ts` fails a kind without an action, and the web's `limits.test.ts` mounts
+the shared `LimitNotice` for each. **A new limit doesn't ship without its kind and its action.** Changing one goes
+through `changeLimit` (`chat/limit-changes.ts`): a running turn's or subagent's limit is changed in place (its
+deadlines re-armed, `RunService.rearmTurn`), a stopped one carries on (`continueTurn`, or a background `hub/subagent`
+with `resume`), and "from now on" keeps a turn limit as the chat's own (`Session.turnLimits`, read by the limit
+resolver), within `LimitSettings.turn.ceilings` for anyone but an admin.
 
 ### Shared chats
 

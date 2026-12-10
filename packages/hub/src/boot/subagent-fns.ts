@@ -360,7 +360,7 @@ async function resultOf(
 export function loweredNote(lowered: LoweredLimit): string {
   const unit = lowered.limit === 'cost' ? 'usd' : lowered.limit === 'time' ? 'ms' : 'steps';
   const name = lowered.limit === 'cost' ? 'maxSpend' : lowered.limit === 'time' ? 'timeout' : 'maxSteps';
-  return `You asked for ${name} ${limitValueText(lowered.asked, unit)}; the hub's ceiling for subagents is ${limitValueText(lowered.ceiling, unit)}, so it ran with that. An admin sets the ceiling in Admin > Limits.`;
+  return `You asked for ${name} ${limitValueText(lowered.asked, unit)}; the hub's ceiling for subagents is ${limitValueText(lowered.ceiling, unit)}, so it ran with that. An admin sets the ceilings in Admin > Models > Budgets > Turns and subagents.`;
 }
 
 /** How the subagent ended, in the result's words. */
