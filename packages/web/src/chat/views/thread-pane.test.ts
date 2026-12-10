@@ -4,15 +4,15 @@
  * dropped on the thread and type methods on a mention's card.
  */
 import { ApiError } from '@ayepi/core/client';
-import type { ChatMessage } from '@fnloom/core';
+import { RunId, SessionId, type Approval, type ChatMessage, type Run } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import App from '../../app/App.vue';
 import { createAppRouter } from '../../app/router.ts';
 import { STORES } from '../../state/stores.ts';
 import { failingCaller, fakeCaller, fakeStores } from '../../test/fakes.ts';
-import { AGENT, approval, message, session } from '../test/fakes.ts';
+import { AGENT, approval, message, run, session, T0 } from '../test/fakes.ts';
 
 const mounted: { unmount: () => void }[] = [];
 
@@ -222,5 +222,71 @@ describe('the record it opens', () => {
   it('names the chat from its record', async () => {
     const { app } = await start((a) => { a.session = fakeCaller<'session'>(({ session: id }) => Promise.resolve(session({ id, title: 'Named here' }))); });
     expect(app.get('[data-testid=chat-title]').text()).toBe('Named here');
+  });
+});
+
+describe('status that follows the hub', () => {
+  it('never says a call failed while the turn runs once the agent retried it and it worked', async () => {
+    // the page's clock stands just after the calls, so nothing on the line has lingered out yet
+    vi.useFakeTimers({ toFake: ['Date'], now: T0 + 15 });
+    const runs = new Map<string, ReturnType<typeof run>>();
+    const asked = message({ id: 'msg_q', turn: 'trn_1', parts: [{ type: 'text', text: 'Fix the plan' }], createdAt: T0 });
+    const answer = message({ id: 'msg_a', turn: 'trn_1', author: AGENT, role: 'assistant', status: 'streaming', parts: [{ type: 'text', text: 'Editing it.' }], runs: [], createdAt: T0 + 1 });
+    const { app, chat } = await start((a) => {
+      a.session = fakeCaller<'session'>(({ session: id }) => Promise.resolve(session({ id, status: 'running' })));
+      a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: [answer, asked] }));
+      a.run = fakeCaller<'run'>(({ run: id }) => Promise.resolve(runs.get(id) ?? run({ id })));
+    });
+    const push = (event: Parameters<typeof chat.sessionEvents.push>[1]): void => { chat.sessionEvents.push(SessionId.parse('ses_1'), event); };
+    const line = (): string => { const found = app.find('[data-testid=status-line]'); return found.exists() ? found.text() : ''; };
+    // the first edit fails (its text didn't match), the agent fixes the call, and the second edit runs and works
+    const first = run({ id: 'run_e1', fn: 'fs/edit', turn: 'trn_1', status: 'failed', startedAt: T0, endedAt: T0 + 10 });
+    runs.set(first.id, first);
+    push({ type: 'run', run: first.id, fn: first.fn, update: { type: 'status', status: 'running' } });
+    push({ type: 'run', run: first.id, fn: first.fn, update: { type: 'status', status: 'failed' } });
+    push({ type: 'message', message: { ...answer, runs: [RunId.parse('run_e1')] } });
+    await flushPromises();
+    // just failed, and not tried again yet: the line may say so for a moment
+    expect(line().toLowerCase()).toContain('failed');
+    const second = run({ id: 'run_e2', fn: 'fs/edit', turn: 'trn_1', status: 'running', startedAt: T0 + 20 });
+    runs.set(second.id, second);
+    push({ type: 'run', run: second.id, fn: second.fn, update: { type: 'status', status: 'running' } });
+    push({ type: 'message', message: { ...answer, runs: [RunId.parse('run_e1'), RunId.parse('run_e2')] } });
+    await flushPromises();
+    expect(line()).not.toBe('');
+    expect(line().toLowerCase()).not.toContain('failed');
+    runs.set(second.id, { ...second, status: 'done', endedAt: T0 + 30 });
+    push({ type: 'run', run: second.id, fn: second.fn, update: { type: 'status', status: 'done' } });
+    await flushPromises();
+    expect(line()).not.toBe('');
+    expect(line().toLowerCase()).not.toContain('failed');
+    vi.useRealTimers();
+  });
+
+  it('opens a chat from the Inbox showing the call approved there as finished, with no card left', async () => {
+    const waiting = run({ id: 'run_b', fn: 'fs/bash', turn: 'trn_1', status: 'awaiting-approval' });
+    const hub: { run: Run; approvals: Approval[]; status: 'running' | 'idle' } = { run: waiting, approvals: [approval({ id: 'apr_b', run: 'run_b', fn: 'fs/bash' })], status: 'running' };
+    const asked = message({ id: 'msg_q', turn: 'trn_1', parts: [{ type: 'text', text: 'Check it' }], createdAt: T0 });
+    const answer = (done: boolean): ChatMessage => message({ id: 'msg_a', turn: 'trn_1', author: AGENT, role: 'assistant', status: done ? 'done' : 'streaming', parts: [{ type: 'text', text: done ? 'All clear.' : 'Looking.' }], runs: ['run_b'], createdAt: T0 + 1 });
+    let done = false;
+    const { app, router } = await start((a) => {
+      a.session = fakeCaller<'session'>(({ session: id }) => Promise.resolve(session({ id, status: hub.status })));
+      a.messages = fakeCaller<'messages'>(() => Promise.resolve({ items: [answer(done), asked] }));
+      a.run = fakeCaller<'run'>(() => Promise.resolve(hub.run));
+      a.waiting = fakeCaller<'waiting'>(() => Promise.resolve({ approvals: hub.approvals, handlers: [] }));
+    });
+    expect(app.find('[data-testid=approve]').exists()).toBe(true);
+    // to the Inbox (the chat stops listening), where the call is approved; the agent finishes meanwhile
+    await router.push('/inbox');
+    await flushPromises();
+    hub.run = { ...waiting, status: 'done', endedAt: T0 + 5_000, outcome: { status: 'done', result: 'ok' } };
+    hub.approvals = [];
+    hub.status = 'idle';
+    done = true;
+    await router.push('/chat/ses_1');
+    await flushPromises();
+    expect(app.find('[data-testid=approve]').exists()).toBe(false);
+    expect(app.text()).toContain('All clear.');
+    expect(app.text()).not.toMatch(/waiting for approval/i);
   });
 });

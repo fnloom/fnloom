@@ -27,7 +27,7 @@ import { SessionListStore } from './sessions.ts';
 import type { RetryPolicy } from '../../state/retry.ts';
 import { SelectionPreview } from './preview.ts';
 import { DraftSuggestions } from './suggest.ts';
-import { THREAD_SETTINGS, ThreadStore, type ThreadSettings } from './thread.ts';
+import { THREAD_SETTINGS, ThreadStore, type PageLooking, type ThreadSettings } from './thread.ts';
 import { sendFile, UploadQueue, type MarkedCopier, type Previews } from './uploads.ts';
 import { VisualHost } from './visuals.ts';
 import { RecordedDictation, SpeechDictation, StreamedDictation, VoiceStore, type DictationEngines, type PcmSource, type Recorder, type SpeechRecognizerFactory } from './voice.ts';
@@ -56,6 +56,8 @@ export interface ChatDeps {
   readonly thread?: ThreadSettings;
   /** How a thread retries its catch-up after a reconnect (default `RETRY`). */
   readonly retry?: RetryPolicy;
+  /** Whether the person can see the page (default the browser's page visibility): a thread catches up when it is back. */
+  readonly looking?: PageLooking;
 }
 
 /** How many sessions keep their thread in memory. */
@@ -169,6 +171,7 @@ export class ChatStore {
       api: this.#deps.api, events: this.#deps.sessionEvents, clock: this.#deps.clock, client: this.#deps.client, me: this.#deps.me,
       changed: (summary) => { this.sessions.remember(summary); },
       ...(this.#deps.retry === undefined ? {} : { retry: this.#deps.retry }),
+      ...(this.#deps.looking === undefined ? {} : { looking: this.#deps.looking }),
     }, this.#deps.thread ?? THREAD_SETTINGS);
     this.#threads.set(id, thread);
     for (const [old, stale] of this.#threads) {
