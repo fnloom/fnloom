@@ -36,7 +36,8 @@ import {
 import { BackgroundService, findOnPath, serviceLayout, type BackgroundDeps } from './background.ts';
 import { deepLinkInArgs, parseDeepLink, PROTOCOL, type DeepLink } from './deep-link.ts';
 import { hubLabel, hubOrigin, onHub } from './hub-url.ts';
-import { allowFirewall, firewallState, type FirewallState, type RunCommand } from './firewall.ts';
+import { allowFirewall, firewallState, keepFirewallRule, type FirewallState, type RunCommand } from './firewall.ts';
+import { takeInstallerChoices, type InstallerChoices } from './installer-choices.ts';
 import { LocalHub, type LocalHubState, type Runtime } from './local-hub.ts';
 import { HIDDEN_ARG, setLinuxAutostart } from './login-item.ts';
 import { rememberRoot, shouldAskRoot } from './first-run.ts';
@@ -103,7 +104,33 @@ function run(): void {
   /** Read it again (at start, when the network choice changes, and after the rule is added); the start page follows. */
   function checkFirewall(): void {
     if (process.platform !== 'win32' || !hubNetwork()) { firewall = undefined; pushState(); return; }
-    void firewallState(runtime.node, process.platform, runCommand).then((state) => { firewall = state; pushState(); });
+    // for the port the hub is on (or will take); a rule for a port it left doesn't let phones in
+    const port = 'port' in local.state ? local.state.port : settings.value.local.port;
+    void firewallState(runtime.node, process.platform, runCommand, port).then((state) => { firewall = state; pushState(); });
+  }
+  /** Keeping the rule (`keepFirewallRule`); one at a time. */
+  let firewallKeeping = false;
+  /**
+   * The hub runs on `port`: add the rule the installer was asked for, or move the app's rule to the hub's new port
+   * (it moves when its port is taken). Nothing to do (no prompt) when neither applies. Answers whether it went on
+   * (it reads the state itself then).
+   */
+  function keepFirewall(port: number): boolean {
+    const choice = settings.value.local.firewall ?? {};
+    if (firewallKeeping) { return true; }
+    if (process.platform !== 'win32' || !hubNetwork() || (choice.wanted !== true && (choice.port === undefined || choice.port === port))) { return false; }
+    firewallKeeping = true;
+    void keepFirewallRule(choice, { program: runtime.node, port, platform: process.platform, network: hubNetwork(), run: runCommand })
+      .then((kept) => {
+        try { settings.update((s) => ({ ...s, local: { ...s.local, firewall: kept.choice } })); } catch (error) { writeLog(logFile, `could not save the firewall choice: ${String(error)}`); }
+        if (kept.state !== undefined) {
+          firewall = kept.state;
+          writeLog(logFile, `${new Date().toISOString()} app firewall rule for port ${String(port)}: ${kept.state}`);
+          pushState();
+        }
+      })
+      .finally(() => { firewallKeeping = false; });
+    return true;
   }
   /** What the background service is doing for the app right now (shown as starting or stopping). */
   let backgroundBusy: 'turning-on' | 'turning-off' | 'stopping' | undefined;
@@ -323,18 +350,12 @@ function run(): void {
   }
 
   /** At start: bring the service up to date (an update moved or changed it), and apply the installer's choice. */
-  function startBackground(): void {
+  function startBackground(installed: InstallerChoices): void {
     if (background === undefined) { return; }
-    // the Windows installer's page leaves its answer here (`build/installer.nsh`); a reinstall asks again
-    const file = join(app.getPath('userData'), 'installer.json');
-    if (existsSync(file)) {
-      let choice: unknown;
-      try { choice = (JSON.parse(readFileSync(file, 'utf8')) as { background?: unknown }).background; } catch { choice = undefined; }
-      rmSync(file, { force: true });
-      if (typeof choice === 'boolean' && choice !== settings.value.background) {
-        setBackground(choice);
-        return;
-      }
+    const choice = installed.background;
+    if (choice !== undefined && choice !== settings.value.background) {
+      setBackground(choice);
+      return;
     }
     if (!backgroundOn()) { return; }
     backgroundSync = (async () => {
@@ -516,7 +537,8 @@ function run(): void {
     if (state.status === 'failed') { openWhenUp = false; }
     // the hub the window showed stopped: back to the start page, which says so
     if ((state.status === 'stopped' || state.status === 'failed') && current !== undefined && current.startsWith('http://127.0.0.1:') && current === lastLocalUrl) { showLauncher(); }
-    if (state.status === 'running') { lastLocalUrl = state.url; }
+    // the hub's port may have moved: read the firewall for it, then keep the app's rule on it
+    if (state.status === 'running') { lastLocalUrl = state.url; if (!keepFirewall(state.port)) { checkFirewall(); } }
     pushState();
     rebuildTray();
   });
@@ -604,6 +626,8 @@ function run(): void {
         const port = 'port' in local.state ? local.state.port : settings.value.local.port;
         if (port === undefined) { return { problem: 'Start the hub first, so its port is known.' }; }
         firewall = await allowFirewall(runtime.node, port, runCommand);
+        // the app's rule: moved with the hub when its port moves
+        if (firewall === 'open') { settings.update((s) => ({ ...s, local: { ...s.local, firewall: { port } } })); }
         if (firewall !== 'open') { pushState(); return { problem: 'Windows didn’t add the rule. Allow it when Windows asks for permission, or add it in Windows Defender Firewall › Allow an app.' }; }
         break;
       }
@@ -866,7 +890,12 @@ function run(): void {
     createTray();
     const hidden = process.argv.includes(HIDDEN_ARG) || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
     const first = startWith();
-    startBackground();
+    // the Windows installer's pages leave their answers here (`build/installer.nsh`), read once
+    const installed = takeInstallerChoices(join(app.getPath('userData'), 'installer.json'));
+    if (installed.firewall === true) {
+      settings.update((s) => ({ ...s, local: { ...s.local, firewall: { ...s.local.firewall, wanted: true } } }));
+    }
+    startBackground(installed);
     if (first === 'local') {
       if (hidden) { void startLocal(); } else { openLocal(); }
     } else if (first === 'ask') {

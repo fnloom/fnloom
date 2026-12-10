@@ -44,6 +44,11 @@ export const Settings = z.object({
     rootAsked: z.boolean().optional(),
     /** Whether phones and other computers on this network can reach it (it listens on every address), as `fnloom start` does. */
     network: z.boolean().default(true),
+    /**
+     * The Windows Firewall rule (`firewall.ts`, `FirewallChoice`): `wanted` when the installer's box was ticked and the
+     * rule isn't added yet, `port` the port the app's rule lets in.
+     */
+    firewall: z.object({ wanted: z.boolean().optional(), port: z.number().int().optional() }).optional(),
   }).default({ network: true }),
   hubs: z.array(RememberedHub).default([]),
   launchAtLogin: z.boolean().default(false),

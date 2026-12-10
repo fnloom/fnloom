@@ -304,9 +304,13 @@ The links always name the port other devices reach the hub on (with `fnloom star
 A hub kept to this computer (`FNLOOM_HOST=127.0.0.1`, or the desktop app with "Phones and other computers on this
 network can use it" off) lists no link and says how to let other devices connect. On Windows, the desktop app's start
 page checks Windows Firewall: when it would block phones from the hub, **Allow through Windows Firewall** adds a rule for
-the hub's Node.js on its TCP port only, on private and work networks (Windows asks for permission once). When its
-port is taken by another program or another hub, the app's hub moves to the next free one and the start page says
-so: phones need the new address. Opened on a phone over plain http, the card checks whether the phone trusts the
+the hub's Node.js on its TCP port only, on private and work networks (Windows asks for permission once). The Windows
+installer offers the same on a page of its own, **Let phones and other devices on my network connect** (off unless you
+tick it; the installer needs no administrator rights, so Windows asks for permission when the hub first runs, and not
+at all when the firewall already lets it in). When its port is taken by another program or another hub, the app's
+hub moves to the next free one and the start page says so: phones need the new address, and the app moves its
+firewall rule to the new port (Windows asks again). Uninstalling removes the rule (Windows asks for permission when
+there is one). Opened on a phone over plain http, the card checks whether the phone trusts the
 hub's certificate yet and says to install it first, or links the secure address.
 
 A real certificate works too. Set `FNLOOM_TLS_CERT` and `FNLOOM_TLS_KEY` to PEM files and the hub serves them (it
