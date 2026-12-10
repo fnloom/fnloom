@@ -158,7 +158,7 @@ export function fnCtx<T extends FnTypes>(parts: FnParts<T>, options: FakeOptions
     done: (result, extra) => ({ status: 'done', result, ...extra }),
     invalid: (problems) => ({ status: 'invalid-input', invalid: { source: 'validation', problems: typeof problems === 'string' ? [{ path: '', message: problems }] : [...problems] } }),
     fail: (cls, message, extra) => {
-      const error: FnError = { class: cls, message, ...(extra?.code === undefined ? {} : { code: extra.code }), ...(extra?.data === undefined ? {} : { data: extra.data }) };
+      const error: FnError = { class: cls, message, ...(extra?.code === undefined ? {} : { code: extra.code }), ...(extra?.data === undefined ? {} : { data: extra.data }), ...(extra?.limit === undefined ? {} : { limit: extra.limit }) };
       return { status: 'failed', error, ...(extra?.undo === undefined ? {} : { undo: extra.undo }) };
     },
     pause: (resume) => ({ status: 'paused', resume }),

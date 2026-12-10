@@ -6,7 +6,7 @@ import type {
   ActorId, AllowedOperations, ImageEstimate, ConnectionUpdate, ContentRef, DeliveryId, Detail, InstanceName, ModelForward, ModelForwardResult, ErrorClass, FnError, InputProblem, Json, Link, ModelChoice, Operations, QualifiedName,
   ResourceHit, ResourceLink, ResourceStat, ResourceUri, RunId, RunInfo, RunStatus, RunUpdate, Section, SectionKey, SessionId, TimeInfo, Usd,
   Duration, RunConnection, ShareRule, TypeDefinitions, UserInfo, ApprovalPreview, DecideAnswer, DecideCandidate, FleetInstance, ProposalApprover, ProposedRun, FnSearchQuery, FnSearchPage, FnExamplesQuery, FnExamplesPage,
-  ApprovedRun, AdminNotice, DataRecord, ListQuery, RecordId, ResultTable, InstanceConnect, ProposalAsk, StartedRun, Timestamp, NotificationTone,
+  ApprovedRun, AdminNotice, DataRecord, ListQuery, RecordId, ResultTable, InstanceConnect, ProposalAsk, StartedRun, Timestamp, NotificationTone, LimitHit,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import type { FnTypes, HandlerArgs, Handlers, HandlersInRun, HasRequiredHandlers, Outcome, ProgressReporter, Deps } from './fn.ts';
@@ -688,7 +688,8 @@ export interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own>
    * `signature`) follows the tool reply, and it stays near the top of the next selection. Applies when the run is done.
    */
   expose(fn: AnyFnRef, detail?: Detail): void;
-  fail(cls: ErrorClass, message: string, extra?: { code?: string; data?: Json; undo?: T['undo']; cost?: Usd }): Outcome<T>;
+  /** `limit`: the limit that stopped it (`core/limits.ts`), so the chat names it and links to where it is changed. */
+  fail(cls: ErrorClass, message: string, extra?: { code?: string; data?: Json; undo?: T['undo']; cost?: Usd; limit?: LimitHit }): Outcome<T>;
   pause(state: T['resume'], extra?: { cost?: Usd }): Outcome<T>;
   cancelled(extra?: { partial?: T['result']; undo?: T['undo']; cost?: Usd }): Outcome<T>;
 }

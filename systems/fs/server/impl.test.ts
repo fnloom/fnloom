@@ -345,7 +345,9 @@ describe('the fs implementation', () => {
     it('fails on a timeout with the output so far, and reports a cancel as cancelled', async () => {
       build(() => ({ exitCode: 124, stdout: 'partial', stderr: '', ended: 'timeout' }));
       const timedOut = failure(await server.impl.fns.bash.run({ command: 'ls' }, bashCtx(memoryState()).ctx));
-      expect(timedOut).toMatchObject({ code: 'timeout', data: { stdout: 'partial', exitCode: 124 } });
+      expect(timedOut).toMatchObject({ code: 'timeout', data: { stdout: 'partial', exitCode: 124 }, limit: { kind: 'bash-timeout', where: { place: 'system-config', system: 'fs' } } });
+      // it says plainly that the command's own limit stopped it, and how to give it more
+      expect(timedOut.message).toMatch(/^The command's own time limit \(\d+ s\) stopped it before it finished\. Run it again with a longer `timeout` \(up to 5 s\)/);
       build(() => ({ exitCode: 130, stdout: 'some', stderr: '', ended: 'cancelled' }));
       expect(await server.impl.fns.bash.run({ command: 'ls' }, bashCtx(memoryState()).ctx)).toEqual({ status: 'cancelled', partial: { exitCode: 130, stdout: 'some', stderr: '' } });
     });

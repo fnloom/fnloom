@@ -7,7 +7,7 @@ import { ResourceUri, flagsVerdict, type PairingGrant, type PairingGrantRequest,
 import type { ClaimsCtx, FnCtx, FnTypes, HookContribution, Log, Outcome, PreviewCtx, SystemImpl, ToolClaims } from '@fnloom/sdk';
 import type { StoreSource } from '@fnloom/sdk/server';
 import { COMMAND_TIMEOUT_MIN, fs, type FsContract } from '../shared/index.ts';
-import { CommandRunner, outputOf, type CommandOutcome } from './commands.ts';
+import { commandTimeout, CommandRunner, outputOf, timeoutStop, type CommandOutcome } from './commands.ts';
 import { authoringStart, PackagedAuthoring, type AuthoringSource } from './authoring.ts';
 import type { FsSettings } from './env.ts';
 import { FileService } from './files.ts';
@@ -353,7 +353,9 @@ export function createFsImpl(deps: FsDeps): FsServer {
             if (confirm === undefined) { return ctx.invalid(`It runs where sensitive files are, and this call has no way to ask the person: ${verdict.reason}`); }
             if (!await confirm({ command: args.command, reason: verdict.reason })) { return ctx.invalid(`"${args.command}" was not confirmed, so it didn't run.`); }
           }
-          const run = await commands.run({ command: args.command, cwd: args.cwd, timeout: args.timeout }, {
+          // a timeout over the most a command may have is lowered to it; one longer than the turn has left, to that
+          const plan = commandTimeout(args.timeout, commands.timeouts, ctx.budget.remaining().time);
+          const run = await commands.run({ command: args.command, cwd: args.cwd, timeout: plan.timeout }, {
             guard: guard(ctx.config),
             policy: await ctx.setting(fs.settings.shell),
             sessionCwd: state.cwd,
@@ -366,10 +368,13 @@ export function createFsImpl(deps: FsDeps): FsServer {
           logRun(ctx, 'fs.bash.ran', run);
           if (run.captureProblem !== undefined) { ctx.log.warn('fs.bash.changes.failed', { cwd: run.cwd, problem: run.captureProblem }); }
           const changed = run.changes !== undefined && (run.changes.files.length > 0 || run.changes.ignored > 0);
-          const result = { ...outputOf(run), ...(changed ? { changes: run.changes } : {}) };
+          const result = { ...outputOf(run), ...(changed ? { changes: run.changes } : {}), ...(plan.note === undefined ? {} : { note: plan.note }) };
           switch (run.ended) {
             case 'cancelled': return ctx.cancelled({ partial: result });
-            case 'timeout': return ctx.fail('caller', `The command didn't finish within ${run.timeout} ms, so it was stopped.`, { code: 'timeout', data: outputOf(run) });
+            case 'timeout': {
+              const stopped = timeoutStop(plan, commands.timeouts);
+              return ctx.fail('caller', stopped.message, { code: 'timeout', data: outputOf(run), ...(stopped.limit === undefined ? {} : { limit: stopped.limit }) });
+            }
             case 'exit': return ctx.done(result);
           }
         }),

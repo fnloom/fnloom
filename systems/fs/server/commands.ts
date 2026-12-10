@@ -3,7 +3,7 @@
  * commands that aren't safe (`safe.ts`), the scrubbed environment it starts with, and the timeout. The bash card's "Run again" starts a new `bash` run, so a command
  * runs the same way from the agent and from its card.
  */
-import type { ChangeSet } from '@fnloom/core';
+import { durationWords, limitHit, type ChangeSet, type LimitHit } from '@fnloom/core';
 import type { ShellPolicyValue } from '../shared/index.ts';
 import type { FileService } from './files.ts';
 import type { CaptureSession, CommandOutput, CommandProgress, CommandRun, PathGuard, Shell } from './index.ts';
@@ -103,6 +103,11 @@ export class CommandRunner {
     return at.path;
   }
 
+  /** The most a command may run, and how long when it asks for nothing. */
+  get timeouts(): { readonly timeout: number; readonly maxTimeout: number } {
+    return { timeout: this.limits.timeout, maxTimeout: this.limits.maxTimeout };
+  }
+
   async run(request: CommandRequest, scope: CommandScope): Promise<CommandOutcome> {
     const policy = scope.policy ?? { allowed: true, safe: [...this.limits.safe] };
     if (!policy.allowed) { throw new FsProblem('denied', 'Your shell setting doesn\'t allow running commands.'); }
@@ -130,4 +135,49 @@ export class CommandRunner {
     }
     return { ...run, cwd, timeout, ...(changes === undefined ? {} : { changes }), ...(problem === undefined ? {} : { captureProblem: problem }) };
   }
+}
+
+/** How long before its turn runs out a command lowered to the turn's time is stopped, so its output still comes back. */
+export const TURN_MARGIN = 5_000;
+
+/** The timeout a command runs with, what set it, and what it was asked for. */
+export interface CommandTimeout {
+  readonly timeout: number;
+  /** `command`: its own (asked for, or the default); `turn`: lowered to what its turn had left. */
+  readonly by: 'command' | 'turn';
+  /** What it would have had on its own (asked for, held to the most a command may have). */
+  readonly own: number;
+  /** What the model reads about a timeout it asked for that was lowered. */
+  readonly note?: string;
+}
+
+/**
+ * The timeout a command runs with: what it asked for (else the default), held to the most a command may have, and to
+ * what its turn has left (less a margin), so it is stopped by its own clock, with its output, and says so.
+ */
+export function commandTimeout(asked: number | undefined, limits: { readonly timeout: number; readonly maxTimeout: number }, turnLeft: number): CommandTimeout {
+  const own = Math.min(asked ?? limits.timeout, limits.maxTimeout);
+  const notes: string[] = [];
+  if (asked !== undefined && asked > limits.maxTimeout) notes.push(`The timeout you gave (${durationWords(asked)}) is over the most a command may run here (${durationWords(limits.maxTimeout)}), so it got ${durationWords(limits.maxTimeout)}.`);
+  const room = turnLeft - TURN_MARGIN;
+  if (turnLeft > 0 && room < own) {
+    const timeout = Math.max(1_000, room);
+    notes.push(`Your turn had only ${durationWords(turnLeft)} left, so the command got ${durationWords(timeout)} instead of ${durationWords(own)}.`);
+    return { timeout, by: 'turn', own, note: notes.join(' ') };
+  }
+  return { timeout: own, by: 'command', own, ...(notes.length === 0 ? {} : { note: notes.join(' ') }) };
+}
+
+/** Why a command was stopped at its timeout, in plain words, and the limit it hit when it was its own. */
+export function timeoutStop(plan: CommandTimeout, limits: { readonly maxTimeout: number }): { message: string; limit?: LimitHit } {
+  if (plan.by === 'turn') {
+    return { message: `The turn's time limit stopped the command after ${durationWords(plan.timeout)}: that was all the time the turn had left (the command's own limit was ${durationWords(plan.own)}). Answer with what you have; the person can continue the turn with more time.` };
+  }
+  const longer = plan.own < limits.maxTimeout
+    ? `Run it again with a longer \`timeout\` (up to ${durationWords(limits.maxTimeout)}), or in smaller steps.`
+    : 'That is the most a command may run here: run it in smaller steps, or ask the person to raise the system\'s FS_COMMAND_TIMEOUT_MAX.';
+  return {
+    message: `The command's own time limit (${durationWords(plan.own)}) stopped it before it finished. ${longer}`,
+    limit: limitHit('bash-timeout', plan.own, { max: limits.maxTimeout, fn: 'fs/bash', where: { place: 'system-config', system: 'fs', setting: plan.own < limits.maxTimeout ? 'FS_COMMAND_TIMEOUT' : 'FS_COMMAND_TIMEOUT_MAX' } }),
+  };
 }
