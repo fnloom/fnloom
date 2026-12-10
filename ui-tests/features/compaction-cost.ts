@@ -30,7 +30,7 @@ export default feature({
     const always = await find(page, 'session-compaction-settings-always');
     await always.scrollIntoView();
     await settle(page, 400);
-    const text = await page.$eval(tid('session-compaction-settings'), (el) => el.textContent ?? '');
+    const text = await page.$eval(tid('session-compaction-settings'), (el) => el.textContent);
     check(text.includes('Prompt cache lasts (minutes)'), 'the cache setting is named for what it is');
     check(text.includes('Always use compaction model for compaction'), 'the always setting is there');
     const fits = await page.$eval(tid('session-compaction-settings-always'), (el) => {

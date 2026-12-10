@@ -98,7 +98,8 @@ describe('Full access (Phase 1 item 5)', () => {
 describe('Auto and the ceiling modes on the card (Phase 1 item 5)', () => {
   /** A classifier that allows using a secret without showing it, and asks about anything that would print it. */
   const secretJudge = (input: ClassifyInput): { allow: boolean; reason: string } => {
-    const command = (input.args as { command?: string }).command ?? '';
+    const { args } = input;
+    const command = typeof args === 'object' && args !== null && !Array.isArray(args) && typeof args['command'] === 'string' ? args['command'] : '';
     return command.startsWith('gh secret set')
       ? { allow: true, reason: 'It hands the token to GitHub without showing it.' }
       : { allow: false, reason: 'It would print your keys into the chat.' };

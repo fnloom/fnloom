@@ -511,7 +511,7 @@ export class HubCompactor {
     bus.publish('compaction', { compaction: record });
     log.info('compaction.started', { session: session.id, compaction: record.id, trigger: input.trigger, model: record.model, option: record.option ?? null, why: record.why, target: record.target, tokens: size.tokens });
     try {
-      if (plan === undefined || first === undefined) throw planned ?? new Error('no model can write the summary');
+      if (plan === undefined || first === undefined) throw planned instanceof Error ? planned : new Error('no model can write the summary');
       let written: Written | undefined;
       let tried = first;
       for (const candidate of plan.order) {
@@ -603,7 +603,7 @@ export class HubCompactor {
       // the cache only pays where the model reads one: a model priced without a cached-input price reads none
       const caches = prices === undefined || prices.cached !== undefined;
       // the same request the chat sends, fns declared but not callable: only the ask after it is new to the cache
-      return warm && caches && last !== undefined ? [make('cached', { ...request, toolChoice: 'none', maxTokens: maxOutput }, last.prompt), plain] : [plain];
+      return warm && caches ? [make('cached', { ...request, toolChoice: 'none', maxTokens: maxOutput }, last.prompt), plain] : [plain];
     };
     const roleMetadata: HubCallMetadata | undefined = role === undefined ? undefined : { model: role.model, provider: role.provider };
     const candidates: Candidate[] = [];

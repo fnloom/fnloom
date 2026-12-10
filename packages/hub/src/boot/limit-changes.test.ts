@@ -337,7 +337,7 @@ describe('a subagent opened as a chat', () => {
     ]);
     const sent = one.status === 'fulfilled' ? one.value : two.status === 'fulfilled' ? two.value : undefined;
     if (sent === undefined) throw new Error(`neither send carried it on: ${String(one.status === 'rejected' ? one.reason : '')} | ${String(two.status === 'rejected' ? two.reason : '')}`);
-    const refused = one.status === 'rejected' ? one.reason : two.status === 'rejected' ? two.reason : undefined;
+    const refused: unknown = one.status === 'rejected' ? one.reason : two.status === 'rejected' ? two.reason : undefined;
     expect(String(refused)).toMatch(/already carrying on/);
     // a new turn in its own chat, its first message the person's (theirs, not the calling agent's)
     expect(sent.turn).not.toBe(agent.turn);

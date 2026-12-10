@@ -184,7 +184,7 @@ async function scopeOf(
   const asks: Record<LimitField, number | undefined> = { time: asked?.timeout, cost: asked?.maxSpend, steps: asked?.maxSteps, tokens: asked?.maxTokens, calls: asked?.maxCalls };
   const lowered: LoweredLimit[] = [];
   const from: NonNullable<SubagentResolvedLimits['from']> = {};
-  const got = {} as Record<LimitField, number | undefined>;
+  const got: Partial<Record<LimitField, number | undefined>> = {};
   for (const field of LIMIT_FIELDS) {
     const ceiling = ceilings[field].value;
     const held = withinCeiling(asks[field], defaults[field].value, ceiling);

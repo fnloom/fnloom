@@ -170,7 +170,7 @@ export function subagentLimitsSentence(limits: EffectiveLimits['subagent']): str
   const value = (field: LimitField, limit: EffectiveLimit): string => limitValueText(limit.value ?? 0, FIELD_UNIT[field]);
   const given = LIMIT_FIELDS.filter((field) => defaults[field].value !== undefined).map((field) => value(field, defaults[field]));
   const stepsWord = defaults.steps.value === undefined ? ' and no step limit' : '';
-  const set = LIMIT_FIELDS.filter((field) => ceilings[field].value !== undefined).map((field) => `${value(field, ceilings[field])}`);
+  const set = LIMIT_FIELDS.filter((field) => ceilings[field].value !== undefined).map((field) => value(field, ceilings[field]));
   const ceilingWords = set.length === 0
     ? 'There is no ceiling: ask for what the job needs.'
     : `An admin set these ceilings: ${set.join(', ')}; anything else has no ceiling.`;
@@ -363,13 +363,11 @@ function plain(value: number): string {
 
 /** The env var a turn's or subagent's time or spend default comes from, for a kind of limit; undefined for any other. */
 export function limitEnvSetting(kind: LimitKind): string | undefined {
-  switch (kind) {
-    case 'turn-time': return LIMIT_ENV.turn.time;
-    case 'turn-cost': return LIMIT_ENV.turn.cost;
-    case 'subagent-time': return LIMIT_ENV.subagent.time;
-    case 'subagent-cost': return LIMIT_ENV.subagent.cost;
-    default: return undefined;
-  }
+  const settings: Partial<Record<LimitKind, string>> = {
+    'turn-time': LIMIT_ENV.turn.time, 'turn-cost': LIMIT_ENV.turn.cost,
+    'subagent-time': LIMIT_ENV.subagent.time, 'subagent-cost': LIMIT_ENV.subagent.cost,
+  };
+  return settings[kind];
 }
 
 /** Where a hit limit's value came from, in words ("default, FNLOOM_TURN_TIME"); undefined when not known. */
