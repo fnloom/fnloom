@@ -609,23 +609,27 @@ describe('inspectors', () => {
     const meter = mount(BudgetMeter, {
       props: {
         spent: 5.63, meter: { label: 'Each turn', fraction: 0.25, tone: 'ok', text: '$0.75 left · Each turn', rows: [{ key: 'turn', label: 'Each turn', left: 0.75, tightest: true }] },
-        cost: { total: 5.63, chat: 1.2, subagents: 4.1, summaries: 0.33, background: 0, thisTurn: 0.7, lastTurn: 0.2, calls: 40, retries: 3, byTool: [{ fn: 'fs/read', cost: 0.9, calls: 12, estimated: false }, { fn: 'fs/grep', cost: 0.00004, calls: 2, estimated: true }] },
+        cost: { total: 5.63, chat: 1.2, subagents: 4.1, summaries: 0.33, background: 0, thisTurn: 0.7, lastTurn: 0.2, calls: 40, retries: 3, rest: { system: 0.5, history: 3.6, reasoning: 0.3, text: 0, unsplit: 0.32996 }, byTool: [{ fn: 'fs/read', cost: 0.9, calls: 12, estimated: false }, { fn: 'fs/grep', cost: 0.00004, calls: 2, estimated: true }] },
       },
       attachTo: document.body,
     });
     expect(meter.get('[data-testid=budget-bar]').attributes('title')).toBe('Budget used: 25% of Each turn');
     expect(meter.get('[data-testid=budget-meter]').attributes('title')).toContain('This chat has spent $5.63 in all');
+    // the status bar counts the retries when there were any
+    expect(meter.get('[data-testid=session-retries]').text()).toBe('3 retries');
     await meter.get('[data-testid=budget-meter]').trigger('click');
     await nextTick();
     const breakdown = document.querySelector('[data-testid=cost-breakdown]')?.textContent ?? '';
-    for (const words of ['This turn$0.70', 'Last turn$0.20', 'Subagents$4.10', 'Summaries of older messages$0.33', 'Model calls retried or stopped3']) expect(breakdown).toContain(words);
+    for (const words of ['The chat’s own calls$1.20', 'Subagents$4.10', 'Summaries of older messages$0.33']) expect(breakdown).toContain(words);
+    const turns = document.querySelector('[data-testid=cost-turns]')?.textContent ?? '';
+    for (const words of ['This turn$0.70', 'Last turn$0.20']) expect(turns).toContain(words);
+    expect(document.querySelector('[data-testid=cost-retries]')?.textContent).toContain('3 model calls were retried or stopped');
     const tools = document.querySelector('[data-testid=cost-by-tool]')?.textContent ?? '';
-    expect(tools).toContain('fs/read$0.90');
-    expect(tools).toContain('fs/grep~<$0.0001');
+    for (const words of ['fs/read$0.90', 'fs/grep~<$0.0001', 'System prompt$0.50', 'Conversation$3.60', 'Reasoning$0.30', 'Not split by part']) expect(tools).toContain(words);
   });
 
   it('hides the cost when the hub shows this person no spending', () => {
-    const meter = mount(BudgetMeter, { props: { spent: 0, cost: { total: 0, chat: 0, subagents: 0, summaries: 0, background: 0, calls: 0, retries: 0, byTool: [], hidden: true } } });
+    const meter = mount(BudgetMeter, { props: { spent: 0, cost: { total: 0, chat: 0, subagents: 0, summaries: 0, background: 0, calls: 0, retries: 0, rest: { system: 0, history: 0, reasoning: 0, text: 0, unsplit: 0 }, byTool: [], hidden: true } } });
     expect(meter.find('[data-testid=budget-meter]').exists()).toBe(false);
   });
 });

@@ -13,6 +13,7 @@
  * (`answerContent`), the reason a ruled-out question gets (`ruledOutReason`), and the markdown export (`planMarkdown`).
  */
 import { z } from 'zod';
+import { formatCost } from './money.ts';
 import { ContextAskedBy, ContextStatus } from './context-questions.ts';
 import { ActorId, QualifiedName, RunId, Timestamp, Usd } from './primitives.ts';
 
@@ -423,7 +424,7 @@ export function planMarkdown(plan: ContextPlan): string {
   const settled = settlePlan(plan);
   const lines: string[] = [`# Plan: ${plan.description.split('\n')[0] ?? ''}`, ''];
   if (plan.description.includes('\n')) lines.push(...plan.description.split('\n').slice(1).map((line) => `> ${line}`), '');
-  lines.push(`${countsLine(plan.counts)} · ${plan.counts.ruledOut} ruled out`, '', `${PLAN_STOP_WORDS[plan.stop]}. ${plan.questions.length} questions, $${plan.cost.toFixed(2)}, ${Math.round(plan.time / 1000)} s.`, '');
+  lines.push(`${countsLine(plan.counts)} · ${plan.counts.ruledOut} ruled out`, '', `${PLAN_STOP_WORDS[plan.stop]}. ${plan.questions.length} questions, ${formatCost(plan.cost)}, ${Math.round(plan.time / 1000)} s.`, '');
   const seen = new Set<QualifiedName>();
   const walk = (name: QualifiedName, indent: string): void => {
     const question = byName.get(name);

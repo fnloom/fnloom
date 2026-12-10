@@ -26,7 +26,7 @@ const expandable = computed(() => tries.value.length > 0 || (props.call.error !=
     <div class="row">
       <button type="button" class="llm-button" data-testid="tree-llm" @click="emit('llm', call.id)">
         <UiIcon name="sparkles" :size="13" />
-        <span class="label">{{ call.model }}</span>
+        <span class="label" :title="call.model">{{ call.model }}</span>
         <span class="stats">
           <span :class="`status-${call.status}`">{{ call.status }}</span>
           <span v-if="attempts !== ''" class="attempts" data-testid="tree-llm-attempts">{{ attempts }}</span>
@@ -68,7 +68,7 @@ const expandable = computed(() => tries.value.length > 0 || (props.call.error !=
 }
 .llm-button:hover, .try-button:hover, .why-toggle:hover { background: var(--surface-2); }
 .llm-button:focus-visible, .try-button:focus-visible, .why-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
-.label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: var(--text-xs); }
+.label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-xs); }
 .stats { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); flex: none; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .status-failed { color: var(--danger); }
 .status-aborted { color: var(--warn); }
@@ -78,11 +78,11 @@ const expandable = computed(() => tries.value.length > 0 || (props.call.error !=
 .tries { display: grid; gap: 2px; margin: 0 0 var(--space-2) var(--space-4); padding: 0 0 0 var(--space-2); border-left: 1px dashed var(--border); }
 .try { list-style: none; min-width: 0; font-size: var(--text-xs); color: var(--text-dim); }
 .try-button {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); width: 100%; min-height: 28px; padding: 0 var(--space-2);
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 28px; padding: 0 var(--space-2);
   border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; text-align: left; font-size: var(--text-xs);
 }
-.n { font-weight: var(--weight-medium); }
-.try-reason { color: var(--text-faint); }
-.cost { margin-left: auto; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.n { flex: none; font-weight: var(--weight-medium); }
+.try-reason { flex: 1; min-width: 0; color: var(--text-faint); }
+.cost { flex: none; margin-left: auto; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .words { margin: 0 0 var(--space-1) var(--space-2); color: var(--text-faint); font-family: var(--mono); font-size: var(--text-2xs, var(--text-xs)); overflow-wrap: anywhere; white-space: pre-wrap; }
 </style>

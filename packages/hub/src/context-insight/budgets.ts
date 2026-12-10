@@ -9,7 +9,7 @@
  */
 import { reject } from '@ayepi/core';
 import {
-  ContextBudgetSetArgs, ContextPagePrefs, Json, mintId, QualifiedName, type BudgetRule, type ContextBudgetClearArgs, type ContextBudgetResult, type IdRandom,
+  ContextBudgetSetArgs, ContextPagePrefs, formatCost, Json, mintId, QualifiedName, type BudgetRule, type ContextBudgetClearArgs, type ContextBudgetResult, type IdRandom,
 } from '@fnloom/core';
 import type { Logger } from '@ayepi/log';
 import type { EventBus } from '../bus.ts';
@@ -35,7 +35,7 @@ export interface BudgetsDeps {
 }
 
 /** Money in words. */
-const dollars = (usd: number): string => `$${usd.toFixed(2)}`;
+const dollars = (usd: number): string => formatCost(usd);
 
 /**
  * The most a budget lets through over a window of `window` ms: all of it for one that never starts again or whose own

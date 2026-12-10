@@ -7,13 +7,13 @@
  * again and again) and how. The largest single results link to their runs. The rest of the cost (the system prompt,
  * the conversation, reasoning and text) is listed under the table, so the whole adds up.
  */
-import type { SpendPeriod } from '@fnloom/core';
+import { ActorId, type SpendPeriod, type ToolUsageRow } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { links } from '../../app/routes.ts';
 import { formatCost, formatTokens } from '../../chat/logic/format.ts';
 import { useStores } from '../../state/stores.ts';
-import { UiInput, UiSegmented, UiSkeleton } from '../../ui/index.ts';
+import { UiInput, UiSegmented, UiSelect, UiSkeleton } from '../../ui/index.ts';
 import { FLAG_WORDS, flagFix, sortTools, SPEND_PERIODS, type ToolSort } from '../logic/spending.ts';
 
 const { spending } = useStores();
@@ -22,17 +22,24 @@ const source = spending.toolUsage();
 const period = ref<SpendPeriod>('month');
 const system = ref('');
 const model = ref('');
+const person = ref('');
 const sort = ref<ToolSort>('cost');
-watch([period, system, model], () => {
-  void source.load({ period: period.value, ...(system.value.trim() === '' ? {} : { system: system.value.trim() }), ...(model.value.trim() === '' ? {} : { model: model.value.trim() }) });
+watch([period, system, model, person], () => {
+  void source.load({
+    period: period.value, ...(system.value.trim() === '' ? {} : { system: system.value.trim() }), ...(model.value.trim() === '' ? {} : { model: model.value.trim() }),
+    ...(person.value === '' ? {} : { person: ActorId.parse(person.value) }),
+  });
 }, { immediate: true });
+// the people to filter by: everyone who spent anything
+const people = spending.report();
+void people.load('person', 'all');
+const PERSON_OPTIONS = computed(() => [{ value: '', label: 'Anyone' }, ...(people.loaded.value.value?.lines ?? []).map((line) => ({ value: line.key, label: line.label ?? line.key }))]);
+/** What a result cost on each later call that read it. */
+const perRead = (row: ToolUsageRow): string => (row.resultReads > 0 ? formatCost(row.resultCost / row.resultReads) : '–');
 
 const report = computed(() => source.loaded.value.value);
 const rows = computed(() => sortTools(report.value?.rows ?? [], sort.value));
 const avg = (total: number, calls: number): string => (calls > 0 ? formatTokens(Math.round(total / calls)) : '–');
-const SORTS: readonly { value: ToolSort; label: string }[] = [
-  { value: 'calls', label: 'Calls' }, { value: 'inputTokens', label: 'Input' }, { value: 'outputTokens', label: 'Output' }, { value: 'cost', label: 'Cost' }, { value: 'share', label: 'Share' },
-];
 </script>
 
 <template>
@@ -47,6 +54,7 @@ const SORTS: readonly { value: ToolSort; label: string }[] = [
     <div class="filters">
       <UiInput v-model="system" label="System" placeholder="fs" />
       <UiInput v-model="model" label="Model" placeholder="Any model" />
+      <UiSelect v-model="person" :options="PERSON_OPTIONS" label="Person" data-testid="tool-person" />
     </div>
     <UiSkeleton v-if="source.loaded.loading.value && report === undefined" shape="lines" :lines="4" />
     <p v-else-if="source.loaded.problem.value !== ''" class="problem">{{ source.loaded.problem.value }}</p>
@@ -56,9 +64,15 @@ const SORTS: readonly { value: ToolSort; label: string }[] = [
         <thead>
           <tr>
             <th scope="col">Fn</th>
-            <th v-for="column in SORTS" :key="column.value" scope="col" class="num" :aria-sort="sort === column.value ? 'descending' : 'none'">
-              <button type="button" class="sort" :class="{ on: sort === column.value }" :data-testid="`tool-sort-${column.value}`" @click="sort = column.value">{{ column.label }}</button>
-            </th>
+            <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'calls' }" data-testid="tool-sort-calls" @click="sort = 'calls'">Calls</button></th>
+            <th scope="col" class="num">Input avg</th>
+            <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'inputTokens' }" data-testid="tool-sort-inputTokens" @click="sort = 'inputTokens'">Input total</button></th>
+            <th scope="col" class="num">Output avg</th>
+            <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'outputTokens' }" data-testid="tool-sort-outputTokens" @click="sort = 'outputTokens'">Output total</button></th>
+            <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'cost' }" data-testid="tool-sort-cost" @click="sort = 'cost'">Cost</button></th>
+            <th scope="col" class="num" title="What its results cost so far, on every later model call that carried them">Results so far</th>
+            <th scope="col" class="num" title="What one of its results cost on each later model call that read it">Per later call</th>
+            <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'share' }" data-testid="tool-sort-share" @click="sort = 'share'">Share</button></th>
             <th scope="col">To fix</th>
           </tr>
         </thead>
@@ -66,9 +80,13 @@ const SORTS: readonly { value: ToolSort; label: string }[] = [
           <tr v-for="row in rows" :key="row.fn" data-testid="tool-row" :data-fn="row.fn">
             <th scope="row" class="name">{{ row.fn }}</th>
             <td class="num">{{ row.calls }}</td>
-            <td class="num" :title="`${formatTokens(Math.round(row.inputTokens + row.cachedTokens))} in all (${formatTokens(Math.round(row.cachedTokens))} cached)`">{{ avg(row.inputTokens + row.cachedTokens, row.calls) }} avg</td>
-            <td class="num" :title="`${formatTokens(Math.round(row.outputTokens))} in all`">{{ avg(row.outputTokens, row.calls) }} avg</td>
+            <td class="num">{{ avg(row.inputTokens + row.cachedTokens, row.calls) }}</td>
+            <td class="num" data-testid="tool-input" :title="`${formatTokens(Math.round(row.cachedTokens))} of it cached`">{{ formatTokens(Math.round(row.inputTokens + row.cachedTokens)) }}</td>
+            <td class="num">{{ avg(row.outputTokens, row.calls) }}</td>
+            <td class="num" data-testid="tool-output">{{ formatTokens(Math.round(row.outputTokens)) }}</td>
             <td class="num" data-testid="tool-cost" :title="`Definition ${formatCost(row.definitionCost)} · args ${formatCost(row.argsCost)} · results ${formatCost(row.resultCost)}`">{{ row.estimated ? '~' : '' }}{{ formatCost(row.cost) }}</td>
+            <td class="num" data-testid="tool-results">{{ formatCost(row.resultCost) }}</td>
+            <td class="num" data-testid="tool-per-read">{{ perRead(row) }}</td>
             <td class="num">{{ Math.round(row.share * 1000) / 10 }}%</td>
             <td>
               <div class="flags"><span v-for="flag in row.flags" :key="flag" class="flag" :title="flagFix(flag)" data-testid="tool-flag">{{ FLAG_WORDS[flag] }}</span></div>

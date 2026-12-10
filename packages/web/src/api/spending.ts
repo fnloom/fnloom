@@ -1,4 +1,4 @@
-/** Callers for spending: a person's own spending and the setting for everyone signed in; spend by group, tool usage and the setting's switch for admins. */
+/** Callers for spending (each panel asks with its own `Loaded`, which keeps only its latest answer; a shared `lastOnly` would cancel the other panels' asks): a person's own spending and the setting for everyone signed in; spend by group, tool usage and the setting's switch for admins. */
 import type { Hub } from './client.ts';
 
 /** Make the spending callers. */
@@ -6,9 +6,9 @@ export function spendingApi(hub: Hub) {
   return {
     spendingVisibility: hub.caller('spendingVisibility', { dedupe: true }),
     setSpendingVisibility: hub.caller('setSpendingVisibility'),
-    mySpending: hub.caller('mySpending', { lastOnly: true }),
-    spending: hub.caller('spending', { lastOnly: true }),
-    toolUsage: hub.caller('toolUsage', { lastOnly: true }),
+    mySpending: hub.caller('mySpending'),
+    spending: hub.caller('spending'),
+    toolUsage: hub.caller('toolUsage'),
   };
 }
 

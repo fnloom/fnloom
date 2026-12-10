@@ -5,7 +5,9 @@
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { STORES } from '../../state/stores.ts';
-import { fakeStores } from '../../test/fakes.ts';
+import { fakeCaller, fakeStores } from '../../test/fakes.ts';
+import ChatCostSection from '../../chat/components/ChatCostSection.vue';
+import { SessionId } from '@fnloom/core';
 import SpendingVisibilityCard from '../../components/spending/SpendingVisibilityCard.vue';
 import { sortSpend, sparkline } from '../logic/spending.ts';
 import SpendPanel from './SpendPanel.vue';
@@ -38,15 +40,25 @@ describe('spending panels', () => {
   });
 
   it('show tool usage: each fn’s cost, its flags with what fixes them, the rest of the cost, and the largest results', async () => {
-    const view = mount(ToolUsagePanel, withStores().options);
+    const { fakes, options } = withStores();
+    const view = mount(ToolUsagePanel, options);
     mounted.push(view);
     await flushPromises();
     const rows = view.findAll('[data-testid=tool-row]');
     expect(rows.map((row) => row.attributes('data-fn'))).toEqual(['fs/read', 'hub/ctx_search']);
     expect(rows[1]?.get('[data-testid=tool-cost]').text()).toBe('~$0.20');
+    // totals as columns, and what its results cost so far and per later call
+    expect(rows[0]?.get('[data-testid=tool-input]').text()).toBe('320k');
+    expect(rows[0]?.get('[data-testid=tool-output]').text()).toBe('600');
+    expect(rows[0]?.get('[data-testid=tool-results]').text()).toBe('$0.78');
+    expect(rows[0]?.get('[data-testid=tool-per-read]').text()).toBe('$0.02');
     expect(rows[0]?.get('[data-testid=tool-flag]').attributes('title')).toContain('trim the result, page it, or summarise it');
     expect(view.get('[data-testid=tool-rest]').text()).toContain('system prompt $0.30');
     expect(view.get('[data-testid=big-result]').text()).toBe('fs/read');
+    // narrowed to one person
+    await view.get('[data-testid=tool-person] select').setValue('act_ada');
+    await flushPromises();
+    expect(fakes.api.spending.toolUsage.calls.at(-1)?.[0]).toMatchObject({ person: 'act_ada' });
   });
 
   it('let an admin choose what people see of spending', async () => {
@@ -57,6 +69,18 @@ describe('spending panels', () => {
     await view.get('[data-testid=spending-visibility] select').setValue('own');
     await flushPromises();
     expect(fakes.api.spending.setSpendingVisibility.calls.at(-1)?.[0]).toEqual({ value: 'own' });
+  });
+
+  it('show a chat’s whole cost in its settings, with what it is made of', async () => {
+    const { fakes, options } = withStores();
+    fakes.chat.api.sessionCost = fakeCaller<'sessionCost'>(() => Promise.resolve({
+      total: 2.5, chat: 1, subagents: 1.2, summaries: 0.3, background: 0, calls: 12, retries: 0, rest: { system: 0, history: 0, reasoning: 0, text: 0, unsplit: 0 }, byTool: [],
+    }));
+    const view = mount(ChatCostSection, { ...options, props: { session: SessionId.parse('ses_1') } });
+    mounted.push(view);
+    await flushPromises();
+    expect(view.get('[data-testid=session-cost-total]').text()).toBe('$2.50');
+    expect(view.text()).toContain('Subagents$1.20');
   });
 
   it('sort and draw trends', () => {

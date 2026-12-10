@@ -8,7 +8,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { ApprovalPreview } from '@fnloom/core';
+import { formatCost, type ApprovalPreview } from '@fnloom/core';
 import { z } from 'zod';
 
 /** How long an agreed run is remembered while it waits for the person. */
@@ -51,10 +51,9 @@ export class SpendApprovals {
   }
 }
 
-/** Dollars in words: "$0.04", "$1.20", "less than a cent". */
+/** Dollars as everywhere (`formatCost`): "$0.04", "$1.20", "<$0.0001". */
 export function dollars(cost: number): string {
-  if (cost > 0 && cost < 0.005) { return 'less than a cent'; }
-  return `$${cost.toFixed(2)}`;
+  return formatCost(cost);
 }
 
 /** The approval card for a spend: what it will make, on which model, and its estimated cost. */

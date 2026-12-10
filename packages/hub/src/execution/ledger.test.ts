@@ -404,6 +404,6 @@ describe('the hub\'s own work', () => {
     const asks = budget({ scope: 'hub' }, { maxCost: 0.005, onLimit: 'ask', period: { window: 60_000 } });
     const { ledger, bus } = await world([asks]);
     expect(await ledger.reserveWork(work())).toMatchObject({ ok: false, wait: aNumber });
-    expect(bus.of('budget.reached')).toEqual([{ budget: asks, purpose: 'search', reason: 'the hub budget of $0.01 is used up' }]);
+    expect(bus.of('budget.reached')).toEqual([{ budget: asks, purpose: 'search', reason: 'the hub budget of $0.005 is used up' }]);
   });
 });

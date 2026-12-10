@@ -14,7 +14,8 @@ import {
   applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, STATUS_LINE, withRetries, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
 } from './runs.ts';
 import { abilities, contextText, findModels, isFree, priceText, type ModelQuery } from './models.ts';
-import { agentOptions, budgetMeter, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
+import { runCostFacts, runCostLine } from './costs.ts';
+import { agentOptions, budgetMeter, costBreakdown, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
 import { choosableRuns, controlPlan, toggleRun, turnVerbs } from './controls.ts';
 import {
   addSegment, answerPieces, appendToken, dayLabel, invocationCarriers, messageText, prependPage, resendParts, settleSegments, splitParts, storedSegments, threadItems, undoneTurns, upsertMessage,
@@ -191,6 +192,37 @@ describe('runs', () => {
     expect(summary.failed).toBe(0);
     expect(summary.status).toBe('done');
     expect(groupSummary(withRetries([other])).failed).toBe(1);
+  });
+
+  it('gives a tool row its own scaled cost for a large result, never $0, with its tokens and cost per later call', () => {
+    const toolCost = { cost: 0.0045, inputTokens: 9_800, cachedTokens: 200, outputTokens: 18, calls: 2, resultTokens: 5_000, method: 'scaled' as const };
+    const line = runCostLine({ cost: 0, totalCost: 0, toolCost }, 0.009);
+    expect(line).toMatchObject({ text: '$0.0045', estimated: false, usd: 0.0045 });
+    expect(line?.title).toContain('its args and its result in 2 later model calls: $0.0045 (in 10k, 200 cached, out 18 tokens, scaled to actual)');
+    expect(line?.title).toContain('50% of the whole');
+    expect(runCostLine({ cost: 0, totalCost: 0 })).toBeUndefined();
+    expect(runCostLine({ cost: 0, totalCost: 0, toolCost: { ...toolCost, cost: 0.00002, method: 'estimated' } })?.text).toBe('~<$0.0001');
+    // a subagent: its own model calls and its share as a tool, together
+    expect(runCostLine({ cost: 0, totalCost: 0.3, toolCost })?.text).toBe('$0.3045');
+    expect(runCostFacts(toolCost).map((fact) => `${fact.label}: ${fact.value}`)).toEqual([
+      'Cost as a tool: $0.0045 (scaled to actual)', 'Input tokens: 10k (200 cached): its result, as the model read it', 'Output tokens: 18: its args, as the model wrote them',
+      'Result carried: 2 later model calls, 5.0k tokens each · $0.0023 a call',
+    ]);
+  });
+
+  it('breaks a chat’s cost down two ways, each adding up to its total, turns apart as part of it', () => {
+    const cost = {
+      total: 1, chat: 0.4, subagents: 0.3, summaries: 0.2, background: 0.1, thisTurn: 0.25, lastTurn: 0.15, calls: 9, retries: 0,
+      rest: { system: 0.1, history: 0.2, reasoning: 0.05, text: 0.05, unsplit: 0.2 },
+      byTool: ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((name, i) => ({ fn: `fs/${name}`, cost: i === 0 ? 0.34 : 0.01, calls: 1, estimated: false })),
+    };
+    const usd = (value: string): number => Number(value.replace(/[^0-9.]/g, ''));
+    const { parts, turns, tools } = costBreakdown(cost);
+    expect(parts.reduce((sum, row) => sum + usd(row.value), 0)).toBeCloseTo(cost.total, 10);
+    expect(tools.reduce((sum, row) => sum + usd(row.value), 0)).toBeCloseTo(cost.total, 10);
+    expect(tools.map((row) => row.key)).toEqual(['fn:fs/a', 'fn:fs/b', 'fn:fs/c', 'fn:fs/d', 'fn:fs/e', 'other-fns', 'system', 'history', 'reasoning', 'text', 'unsplit']);
+    expect(turns.map((row) => row.label)).toEqual(['This turn', 'Last turn']);
+    expect(costBreakdown({ ...cost, hidden: true }).parts).toEqual([]);
   });
 
   it('says when the turn’s agent waits to try its model call again, instead of "Thinking…"', () => {

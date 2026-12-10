@@ -17,7 +17,7 @@ import { subagentFacts } from '../logic/subagent.ts';
 import SubagentPanel from './limits/SubagentPanel.vue';
 import { UiBanner, UiButton, UiCodeBlock, UiIcon, UiSkeleton, UiTabs, fullTime, type TabItem } from '../../ui/index.ts';
 import { formatCost, formatDuration } from '../logic/format.ts';
-import { shareWords } from '../logic/costs.ts';
+import { runCostFacts } from '../logic/costs.ts';
 import { humanize } from '../logic/labels.ts';
 import { isSettled, SUBAGENT_FN } from '@fnloom/core';
 import { argSummary, invalidAfter, invalidWhat, repairedNote, resultBrief, runElapsed, runError, runInvalid, runResult, statusDetail, STATUS_LOOK, type RunView } from '../logic/runs.ts';
@@ -117,7 +117,7 @@ const json = computed(() => JSON.stringify(props.record ?? props.run ?? null, nu
         <template v-if="run.status === 'awaiting-approval' && (run.raisedAt ?? run.createdAt) !== undefined"><dt>Waiting</dt><dd><ApprovalWait :since="run.raisedAt ?? run.createdAt ?? 0" :left="run.timeLeft" :now="now" /></dd></template>
         <template v-else-if="waited > 0"><dt>Time</dt><dd data-testid="run-ran-waited">{{ ranAndWaited(worked ?? 0, waited) }}</dd></template>
         <dt>Cost</dt><dd>{{ formatCost(run.cost) }}<span v-if="run.totalCost !== run.cost" class="dim"> · {{ formatCost(run.totalCost) }} with what it called</span></dd>
-        <template v-if="run.toolCost"><dt>As a tool</dt><dd data-testid="run-tool-cost">{{ run.toolCost.method === 'estimated' ? '~' : '' }}{{ shareWords(run.toolCost) }}</dd></template>
+        <template v-if="run.toolCost"><template v-for="fact in runCostFacts(run.toolCost)" :key="fact.label"><dt>{{ fact.label }}</dt><dd data-testid="run-tool-cost">{{ fact.value }}</dd></template></template>
         <template v-if="run.attempt > 1"><dt>Attempt</dt><dd>{{ run.attempt }}</dd></template>
       </dl>
       <RunProgress v-if="run.progress && !isSettled(run.status)" :progress="run.progress" />

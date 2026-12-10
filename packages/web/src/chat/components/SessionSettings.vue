@@ -19,6 +19,7 @@ import { CONTEXTOR_CHOICES, contextorFrom, defaultContextor, defaultMode, MODE_C
 import ChatModeSettings from './ChatModeSettings.vue';
 import SelectionPreview from './SelectionPreview.vue';
 import SessionPeople from './SessionPeople.vue';
+import ChatCostSection from './ChatCostSection.vue';
 import CompactionSettingsForm from './CompactionSettingsForm.vue';
 import { inForce, sizeText } from '../logic/compaction.ts';
 
@@ -164,6 +165,7 @@ function toggle(name: SystemName, on: boolean): void {
       <UiSegmented class="fill" :model-value="priority" :options="PRIORITY" label="Priority" data-testid="session-priority" @update:model-value="emit('priority', $event)" />
       <p class="dim">Busy hubs run urgent turns first. Rules an admin set may cap it.</p>
     </section>
+    <ChatCostSection :session="session.id" />
     <section class="section">
       <h3 class="heading">Notify me about</h3>
       <UiSegmented :model-value="notify" :options="NOTIFY" label="Notify me about" data-testid="session-notify" @update:model-value="emit('notify', $event)" />

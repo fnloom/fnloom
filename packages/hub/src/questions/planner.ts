@@ -19,6 +19,7 @@
  */
 import type { Logger } from '@ayepi/log';
 import {
+  formatCost,
   contextAnswered, optionsContent, qualify, splitName, type ActorId, type ContextAskedBy, type ContextDecl, type ContextPlan, type ContextRecord, type LlmMessage, type PlanEdge,
   type PlanLimits, type PlanOption, type PlanQuestion, type PlanStop, type ProgressReport, type QualifiedName, type ResolvedRole, type RunId,
 } from '@fnloom/core';
@@ -377,6 +378,6 @@ export class ContextPlanner {
     const open = work.open();
     const fraction = Math.min(1, Math.max(elapsed / (job.limits.minutes * 60_000), job.limits.cost === 0 ? 1 : work.cost / job.limits.cost, open / job.limits.openQuestions));
     const deepest = Math.max(0, ...work.list().map((question) => question.depth));
-    job.progress({ fraction, message: `${doing} · ${work.questions.size} questions (${open} open) · level ${deepest} · $${work.cost.toFixed(2)} · ${Math.round(elapsed / 1000)} s` });
+    job.progress({ fraction, message: `${doing} · ${work.questions.size} questions (${open} open) · level ${deepest} · ${formatCost(work.cost)} · ${Math.round(elapsed / 1000)} s` });
   }
 }

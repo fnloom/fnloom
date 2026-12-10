@@ -23,6 +23,7 @@
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
+  formatCost,
   CONNECTION_NEEDED, isConnectionNeeded,
   byModel, byPerson, ContextReceiptId, ContextSourceAddArgs, ContextSourceUpdateArgs, contextLevels, DEFAULT_SOURCE_RULES, extensionOf, fileFamilyOf, groupLineage, levelReaches, LISTING_PAGE_MAX, mintId,
   NO_COUNTS, normalSourcePath, sourceCostColumns, SOURCE_LLM_BATCH, parentDirs, ruledOutBy, scheduleMinutes, SOURCE_FILE_VERSIONS, SOURCE_KINDS, SourceDecide, SourceRules, type SourceSyncId, type SourceRulesPatch, underDir, defaultGroup,
@@ -1071,7 +1072,7 @@ export class ContextSources {
     if (fresh.budget === undefined) return true;
     const spent = await this.#spent(fresh);
     if (spent < fresh.budget.maxCost) return true;
-    await this.#pauseOne(fresh, { why: 'budget', by: this.#deps.hubActor, at: this.#deps.clock(), note: `Spent $${spent.toFixed(4)} of $${fresh.budget.maxCost.toFixed(2)} this ${fresh.budget.period === 'total' ? 'source' : fresh.budget.period}.` });
+    await this.#pauseOne(fresh, { why: 'budget', by: this.#deps.hubActor, at: this.#deps.clock(), note: `Spent ${formatCost(spent)} of ${formatCost(fresh.budget.maxCost)} this ${fresh.budget.period === 'total' ? 'source' : fresh.budget.period}.` });
     await this.#deps.notify?.({
       user: fresh.owner, reason: 'spend-limit', tone: 'info', title: `"${fresh.name}" reached its budget`,
       body: `It is paused with files still undecided. Raise its budget or resume it on the Sources tab.`, link: { source: fresh.id }, key: `source-budget:${fresh.id}`,
@@ -1191,7 +1192,7 @@ export class ContextSources {
     await this.#deps.store.table('contextSources').put({ ...rest, state: 'idle', lastSync: now, ...(next === undefined ? {} : { nextSync: next }), updatedAt: now, ...(choice !== undefined && 'problem' in choice && source.decide.by !== 'none' ? { error: choice.problem } : {}) });
     const c = done.counts;
     const cost = done.cost.decide + done.cost.llm + done.cost.convert;
-    await this.#audit(source, done.by, 'sync-finished', `Sync ${String(done.number)} done: ${String(c.listed)} listed, ${String(c.ruledOut)} ruled out, ${String(c.decided)} decided (${String(c.included)} in, ${String(c.excluded)} out), ${String(c.imported)} imported, ${String(c.removed)} removed, ${String(c.held)} held; $${cost.toFixed(4)} in ${String(done.cost.calls)} calls.`);
+    await this.#audit(source, done.by, 'sync-finished', `Sync ${String(done.number)} done: ${String(c.listed)} listed, ${String(c.ruledOut)} ruled out, ${String(c.decided)} decided (${String(c.included)} in, ${String(c.excluded)} out), ${String(c.imported)} imported, ${String(c.removed)} removed, ${String(c.held)} held; ${formatCost(cost)} in ${String(done.cost.calls)} calls.`);
     await this.#progress(sourceId);
   }
 

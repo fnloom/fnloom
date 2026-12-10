@@ -62,6 +62,7 @@ describe('spending', () => {
     expect(usage.total).toBeCloseTo(chatCost, 12);
     const row = usage.rows.find((one) => one.fn === 'fs/read');
     expect(row?.flags).toContain('big-result');
+    expect(row?.resultReads).toBe(1);
     expect((row?.cost ?? 0) + (usage.rows.filter((one) => one.fn !== 'fs/read').reduce((sum, one) => sum + one.cost, 0)) + usage.other.system + usage.other.history + usage.other.reasoning + usage.other.text).toBeCloseTo(chatCost, 12);
     expect(usage.biggest[0]).toMatchObject({ fn: 'fs/read', run: read?.id });
 
@@ -71,6 +72,33 @@ describe('spending', () => {
     const again = (await rig.store.table('toolCostShares').find({ where: { session: SESSION }, limit: 100 })).items;
     expect(again.reduce((sum, share) => sum + share.cost, 0)).toBeCloseTo(chatCost, 12);
     expect(await backfillToolCosts(rig.store, rig.log, () => undefined)).toBe(0);
+  });
+
+  it('estimates a known result size at the model’s price when the provider reports no usage, and marks it estimated', async () => {
+    rig = await executionRig();
+    rig.catalog.add('fs', 'read', readDef);
+    rig.catalog.add('tools', 'helper', helper);
+    await rig.module.start();
+    const fs = rig.connect('fs');
+    // 20,000 characters: 5,000 tokens at about four characters a token
+    fs.behaviour.run = () => Promise.resolve({ status: 'done', result: 'x'.repeat(20_000) });
+    await rig.session();
+    const turn = await rig.turn({ session: SESSION, text: 'Read a.txt' });
+    // the second call reports no usage: its parts stand as estimated, at the test model's $1 per million input tokens
+    rig.provider.script(calls([['fs__read', { path: 'a.txt' }]], 0.002), [{ content: 'Done.' }, { finishReason: 'stop' }]);
+    const { run } = await rig.module.agents.start(agentInput(turn));
+    expect((await rig.module.runs.wait(run)).status).toBe('done');
+    const results = (await rig.store.table('toolCostShares').find({ where: { run, part: 'result' }, limit: 5 })).items;
+    expect(results).toHaveLength(1);
+    // the tool reply carries the result as the model reads it: its 20,000 characters and nothing much else
+    expect(results[0]?.estimate).toBeGreaterThanOrEqual(5_000);
+    expect(results[0]?.estimate).toBeLessThan(5_020);
+    expect(results[0]).toMatchObject({ method: 'estimated', scale: 1, fn: 'fs/read' });
+    expect(results[0]?.inputTokens).toBe(results[0]?.estimate);
+    expect(results[0]?.cost).toBeCloseTo((results[0]?.estimate ?? 0) * 1e-6, 12);
+    const read = (await rig.store.table('runs').find({ where: { parent: run }, limit: 5 })).items.find((one) => one.fn === 'fs/read');
+    expect(read?.toolCost?.method).toBe('estimated');
+    expect(read?.toolCost?.resultTokens).toBe(results[0]?.estimate);
   });
 
   it('adds a subagent’s chat to its parent chat’s total, and reports spend by model and provider from the same calls', async () => {
@@ -92,16 +120,27 @@ describe('spending', () => {
     const subRun = await rig.module.agents.start({ ...agentInput(subTurn), session: sub });
     await rig.module.runs.wait(subRun.run);
 
+    // the subagent's chat summarized once (the hub's own work, no run)
+    await rig.store.table('modelCalls').insert({
+      id: mintId('modelCall', () => 'summary'), provider: 'openrouter', model: 'test-model', session: sub, purpose: 'compaction', cost: 0.0005, status: 'done',
+      sent: 0, received: 0, queued: 0, startedAt: rig.time.now, modality: 'chat', units: { modality: 'chat', input: 100, output: 20 },
+    });
     const cost = await sessionCost(rig.store, SESSION);
-    expect(cost.total).toBeCloseTo(0.003, 12);
+    expect(cost.total).toBeCloseTo(0.0035, 12);
     expect(cost.subagents).toBeCloseTo(0.002, 12);
     expect(cost.chat).toBeCloseTo(0.001, 12);
+    expect(cost.summaries).toBeCloseTo(0.0005, 12);
+    // a partition: each call counted once, so the rows add up to the total
+    expect(cost.chat + cost.subagents + cost.summaries + cost.background).toBeCloseTo(cost.total, 12);
+    // by tool and by part add up to it too: the summary is the part not split
+    expect(cost.byTool.reduce((sum, tool) => sum + tool.cost, 0) + cost.rest.system + cost.rest.history + cost.rest.reasoning + cost.rest.text + cost.rest.unsplit).toBeCloseTo(cost.total, 12);
+    expect(cost.rest.unsplit).toBeCloseTo(0.0005, 12);
     const byModel = await spendReport(rig.store, { by: 'model', period: 'all', now: rig.time.now });
-    expect(byModel.total).toBeCloseTo(0.003, 12);
-    expect(byModel.lines[0]).toMatchObject({ key: 'test-model', calls: 2 });
+    expect(byModel.total).toBeCloseTo(0.0035, 12);
+    expect(byModel.lines[0]).toMatchObject({ key: 'test-model', calls: 3 });
     const byProvider = await spendReport(rig.store, { by: 'provider', period: 'week', now: rig.time.now + 1 });
-    expect(byProvider.lines.map((line) => line.cost.toFixed(4))).toEqual(['0.0030']);
+    expect(byProvider.lines.map((line) => line.cost.toFixed(4))).toEqual(['0.0035']);
     expect(byProvider.lines[0]?.trend).toHaveLength(7);
-    expect(byProvider.lines[0]?.trend.reduce((a, b) => a + b, 0)).toBeCloseTo(0.003, 12);
+    expect(byProvider.lines[0]?.trend.reduce((a, b) => a + b, 0)).toBeCloseTo(0.0035, 12);
   });
 });

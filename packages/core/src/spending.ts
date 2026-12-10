@@ -72,19 +72,26 @@ export type ChatToolCost = z.infer<typeof ChatToolCost>;
  */
 export const SessionCost = z.object({
   total: Usd,
-  /** The chat's own model calls (its agent's and its fns'), summaries left out. */
+  /** The chat's own model calls (its agent's and its fns'), its summaries and background work left out. */
   chat: Usd,
+  /** Its subagents' chats, their summaries and background work left out. */
   subagents: Usd,
+  /** Summaries of older messages, the chat's and its subagents'. */
   summaries: Usd,
-  /** Work moved to the background (part of `chat` or `subagents`, said apart). */
+  /** Work moved to the background, the chat's and its subagents'. `chat + subagents + summaries + background = total`. */
   background: Usd,
-  /** The newest turn's cost, and the one before it. */
+  /** The newest turn's cost, and the one before it (part of the total, not beside it). */
   thisTurn: Usd.optional(),
   lastTurn: Usd.optional(),
   calls: z.number().int().min(0),
   retries: z.number().int().min(0),
   /** What each fn cost the chat (its args, its definition while loaded, its results while carried), costliest first. */
   byTool: z.array(ChatToolCost),
+  /**
+   * The rest of the total, beside the fns: the system prompt, the conversation, reasoning and answer text of the calls
+   * split by part, and the calls not split (summaries, the hub's own work). Fns and these add up to `total`.
+   */
+  rest: z.object({ system: Usd, history: Usd, reasoning: Usd, text: Usd, unsplit: Usd }),
   /** Hidden: the hub doesn't show this person spending (`SpendingVisibility` `off`); every figure is 0. */
   hidden: z.boolean().optional(),
   /** The hub shows this person their spend but not their limits (`own`): the budget bar and list stay hidden. */

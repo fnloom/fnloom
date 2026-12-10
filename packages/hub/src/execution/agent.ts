@@ -16,6 +16,7 @@ import { fillRequest, planRequest, Prompt, ToolInputError, type Context, type Me
 import { a, fillDeferred, LENIENT, plainDeferred, type Bindable, type Bundle } from '@aeye/schema';
 import { LlmPayloadType, parseValue, type LlmPayload } from '@fnloom/sdk';
 import {
+  formatCost,
   ArgRepair, FnExamplesPage, ginValueCheck, HarnessGrammar, InstanceName, isSettled, Json, JsonObject, LlmInteractionId, type FnNameSpelling, type HarnessGrammarArgs, type ModelFnNames, LlmMessage, MessageId, ModelChoice, modelFnName, namesModel, QualifiedName, RunId, SelectionReport, type PromptPreview, splitName, type ActorId, type FnError, type FnRecord, type InvalidInput,
   type OutcomeWire, type Run, type RunSettled, workingTranscript, type Session, SUBAGENT_FN, type SubagentScope, durationWords, limitHit, limitInfo, limitValueText, type Turn, type LimitHit, type LimitKind, type RunControlAction, type TableReading, type UserInfo,
 } from '@fnloom/core';
@@ -701,7 +702,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       const spent = (await this.#deps.runs.get(run.id))?.totalCost ?? 0;
       if (spent >= maxSpend) {
         const failed: FnError = {
-          ...fnError('caller', `${run.fn} stopped: it spent $${spent.toFixed(4)} of its $${maxSpend.toFixed(4)} limit after ${String(stepsTaken(state))} steps, without an answer.`, OVER_SPEND),
+          ...fnError('caller', `${run.fn} stopped: it spent ${formatCost(spent)} of its ${formatCost(maxSpend)} limit after ${String(stepsTaken(state))} steps, without an answer.`, OVER_SPEND),
           limit: limitHit('llm-fn-spend', maxSpend, { used: spent, fn: run.fn, where: { place: 'agent', run: run.id } }),
         };
         await this.#fail(run, state, failed);

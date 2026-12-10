@@ -6,7 +6,8 @@
 import type { RunId } from '@fnloom/core';
 import BrowserRow from '../../admin/components/BrowserRow.vue';
 import RunDot from '../../chat/components/RunDot.vue';
-import { formatCost, formatDuration } from '../../chat/logic/format.ts';
+import RunCostTag from '../../chat/components/RunCostTag.vue';
+import { formatDuration } from '../../chat/logic/format.ts';
 import { fnLabel } from '../../chat/logic/labels.ts';
 import { argSummary, runElapsed, STATUS_LOOK, type RunView } from '../../chat/logic/runs.ts';
 import { UiBadge, UiCard } from '../../ui/index.ts';
@@ -34,7 +35,7 @@ const slots = defineSlots<{ actions?: () => unknown }>();
           <UiBadge v-if="run.attempt > 1" tone="warn">Try {{ run.attempt }}</UiBadge>
         </template>
         <template #figures>
-          <span>{{ formatCost(run.totalCost) }}</span>
+          <RunCostTag :run="run" zero />
           <span v-if="runElapsed(run, now) !== undefined">{{ formatDuration(runElapsed(run, now) ?? 0) }}</span>
         </template>
       </BrowserRow>
