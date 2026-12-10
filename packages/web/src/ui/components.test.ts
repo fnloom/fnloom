@@ -66,6 +66,13 @@ describe('UiInput and UiTextarea', () => {
     expect(mount(UiInput, { props: { label: 'Name', revealable: true, modelValue: '' } }).find('[data-testid="reveal-password"]').exists()).toBe(false);
   });
 
+  it('offers show password on every password input unless told not to (settings, secrets, admin setup)', async () => {
+    const plain = mount(UiInput, { props: { label: 'Secret value', type: 'password', modelValue: 's3cret' } });
+    await plain.get('[data-testid="reveal-password"]').trigger('click');
+    expect(plain.get('input').attributes('type')).toBe('text');
+    expect(mount(UiInput, { props: { label: 'Pin', type: 'password', revealable: false, modelValue: '' } }).find('[data-testid="reveal-password"]').exists()).toBe(false);
+  });
+
   it('ties the label, hint and error to the input, and clears', async () => {
     const value = ref('hello');
     const input = mount(UiInput, { props: { label: 'Name', hint: 'Shown to others', clearable: true, modelValue: value.value, 'onUpdate:modelValue': (v: string) => { value.value = v; } } });
