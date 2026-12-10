@@ -45,8 +45,13 @@ function groupStatus(runs: readonly RunView[]): RunStatus {
   if (person !== undefined) { return shownStatus(person); }
   const going = runs.find((run) => !isSettled(run.status));
   if (going !== undefined) { return shownStatus(going); }
-  if (runs.some((run) => run.status === 'failed')) { return 'failed'; }
+  if (runs.some(failedForGood)) { return 'failed'; }
   return runs.at(-1)?.status ?? 'done';
+}
+
+/** A run that failed and wasn't tried again: a failure a group header counts (`RunView.retried`). */
+function failedForGood(run: RunView): boolean {
+  return run.status === 'failed' && run.retried !== true;
 }
 
 /** A group's summary, from its runs in call order. */
@@ -56,14 +61,14 @@ export function groupSummary(runs: readonly RunView[]): GroupSummary {
   for (const run of [...runs].reverse()) {
     const entry = byFn.get(run.fn) ?? { count: 0, failed: 0 };
     entry.count++;
-    if (run.status === 'failed') { entry.failed++; }
+    if (failedForGood(run)) { entry.failed++; }
     byFn.set(run.fn, entry);
   }
   return {
     entries: [...byFn].map(([fn, { count, failed }]) => ({ fn, label: fnLabel(fn), count, failed })),
     status: groupStatus(runs),
     total: runs.length,
-    failed: runs.filter((run) => run.status === 'failed').length,
+    failed: runs.filter(failedForGood).length,
     active: runs.filter((run) => !isSettled(run.status)).length,
   };
 }

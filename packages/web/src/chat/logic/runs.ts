@@ -20,7 +20,7 @@ import { fnLabel, lowerFirst } from './labels.ts';
  */
 export type RunView = Pick<Run, 'id' | 'fn' | 'status' | 'cost' | 'totalCost' | 'attempt' | 'background' | 'errors'>
   & Partial<Pick<Run, 'toolCost' | 'args' | 'repairs' | 'outcome' | 'progress' | 'allowed' | 'startedAt' | 'endedAt' | 'parent' | 'turn' | 'kind' | 'system' | 'instance' | 'llmCall' | 'createdAt' | 'text'>>
-  & { readonly asking?: boolean; readonly streamed?: string };
+  & { readonly asking?: boolean; readonly streamed?: string; readonly retried?: boolean };
 
 /** How much of what an agent run writes a card keeps: enough for its last lines. */
 export const STREAMED_KEEP = 600;
@@ -227,18 +227,31 @@ export function invalidLine(invalid: InvalidInput): string {
 
 /**
  * How a run shows in the thread now: its card while it runs or when it failed (so the failure stays in view), and once
- * it is done (or stopped) as its fn's `display` says: its card, a line of text, or nothing.
+ * it is done (or stopped) as its fn's `display` says: its card, a line of text, or nothing. A failed run that was tried
+ * again (`retried`, see `withRetries`) is folded like a done one: its later try speaks for it, and its card or line
+ * says "failed, retried" softly instead of as an error.
  */
-export function runShows(run: Pick<RunView, 'status'>, display: Display): Display {
-  return !isSettled(run.status) || run.status === 'failed' ? 'card' : display;
+export function runShows(run: Pick<RunView, 'status' | 'retried'>, display: Display): Display {
+  return !isSettled(run.status) || (run.status === 'failed' && run.retried !== true) ? 'card' : display;
 }
+
+/**
+ * The runs with each failed one that was tried again marked `retried` (`retriedLater`): the agent fixed the call or ran
+ * it once more, whatever args it gave the next try.
+ */
+export function withRetries(runs: readonly RunView[]): RunView[] {
+  return runs.map((run) => (run.status === 'failed' && retriedLater(run, runs) ? { ...run, retried: true } : run));
+}
+
+/** What a failed run that was tried again says: its failure, then that it was retried. */
+export const RETRIED_TEXT = 'failed, retried';
 
 /**
  * The line a run shown as a message reads: its status words, then its result when it is short text, or how many it
  * found when it is a list ("Search fns done: 4 found"). Anything else stays in the run's details.
  */
 export function runMessage(run: RunView, max = 120): string {
-  const text = runText(run);
+  const text = run.status === 'failed' && run.retried === true ? `${fnLabel(run.fn)} ${RETRIED_TEXT}` : runText(run);
   const result = runResult(run);
   if (Array.isArray(result)) { return `${text}: ${result.length} found`; }
   const brief = typeof result === 'string' ? clamp(result, max) : '';
@@ -434,10 +447,11 @@ function groupText(first: RunView, count: number): string {
 }
 
 /**
- * Whether a failed run was tried again: a later run of the same fn started once it had ended (the agent retried or
- * fixed the call). The line then speaks of the later run; the failure stays on the call's row, not on the line.
+ * Whether a failed run was tried again: a later run of the same fn (with the same args or fixed ones) started once it
+ * had ended (the agent retried or fixed the call). The line then speaks of the later run; the call's row says "failed,
+ * retried".
  */
-function retriedLater(run: RunView, runs: readonly RunView[]): boolean {
+export function retriedLater(run: RunView, runs: readonly RunView[]): boolean {
   const ended = run.endedAt ?? run.startedAt ?? run.createdAt;
   if (ended === undefined) { return false; }
   return runs.some((other) => other !== run && other.fn === run.fn && (other.startedAt ?? other.createdAt ?? -Infinity) >= ended);

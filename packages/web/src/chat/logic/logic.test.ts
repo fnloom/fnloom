@@ -5,12 +5,13 @@ import {
   commandArgs, commandHint, detectTrigger, draftParts, enterSends, insertText, leadingCommand, methodArgs, methodsOf, missingArgs, ownArgs, placeholderFor, pruneMentions, textParts,
   type DraftMention,
 } from './composer.ts';
+import { groupSummary } from './groups.ts';
 import { clamp, formatBytes, formatCost, formatDuration, formatTokens } from './format.ts';
 import { messageContent, taggedBlocks, toolCallSlip, treeCalls, treeRuns, treeSize, turnUsage } from './inspect.ts';
 import { isTyping, shortcutFor } from './keys.ts';
 import { agentName, confirmVerb, fnLabel, humanize, localName, lowerFirst, systemOf } from './labels.ts';
 import {
-  applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, STATUS_LINE, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
+  applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, STATUS_LINE, withRetries, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
 } from './runs.ts';
 import { abilities, contextText, findModels, isFree, priceText, type ModelQuery } from './models.ts';
 import { agentOptions, budgetMeter, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
@@ -170,6 +171,26 @@ describe('runs', () => {
     // a run of another fn after it doesn't hide it
     const read = run({ id: 'run_r', fn: 'fs/read', status: 'running', startedAt: T0 + 300 });
     expect(statusLine([failed, read], T0 + 400).groups.map((g) => g.phase)).toEqual(['active', 'failed']);
+  });
+
+  it('folds a failed call the agent tried again (with fixed args) into "failed, retried", never a failure card or count', () => {
+    const failed = run({ id: 'run_f1', fn: 'fs/edit', status: 'failed', args: { path: 'plan.md', old: 'a\r\n' }, startedAt: T0, endedAt: T0 + 100, outcome: { status: 'failed', error: { class: 'caller', message: 'old text not found' } } });
+    const fixed = run({ id: 'run_f2', fn: 'fs/edit', status: 'done', args: { path: 'plan.md', old: 'a\n' }, startedAt: T0 + 200, endedAt: T0 + 300 });
+    const other = run({ id: 'run_o', fn: 'fs/read', status: 'failed', startedAt: T0, endedAt: T0 + 50 });
+    const marked = withRetries([failed, fixed, other]);
+    expect(marked.map((r) => r.retried === true)).toEqual([true, false, false]);
+    const [retried] = marked;
+    if (retried === undefined) { throw new Error('none'); }
+    // folded as its fn's display says, like a done one; a failure nobody retried stays a card
+    expect(runShows(retried, 'message')).toBe('message');
+    expect(runShows(retried, 'card')).toBe('card');
+    expect(runShows(failed, 'message')).toBe('card');
+    expect(runMessage(retried)).toBe('Edit failed, retried');
+    // a group of them counts no failure for the retried call
+    const summary = groupSummary(marked.slice(0, 2));
+    expect(summary.failed).toBe(0);
+    expect(summary.status).toBe('done');
+    expect(groupSummary(withRetries([other])).failed).toBe(1);
   });
 
   it('says when the turn’s agent waits to try its model call again, instead of "Thinking…"', () => {

@@ -240,7 +240,7 @@ describe('status that follows the hub', () => {
     const push = (event: Parameters<typeof chat.sessionEvents.push>[1]): void => { chat.sessionEvents.push(SessionId.parse('ses_1'), event); };
     const line = (): string => { const found = app.find('[data-testid=status-line]'); return found.exists() ? found.text() : ''; };
     // the first edit fails (its text didn't match), the agent fixes the call, and the second edit runs and works
-    const first = run({ id: 'run_e1', fn: 'fs/edit', turn: 'trn_1', status: 'failed', startedAt: T0, endedAt: T0 + 10 });
+    const first = run({ id: 'run_e1', fn: 'fs/edit', turn: 'trn_1', status: 'failed', startedAt: T0, endedAt: T0 + 10, outcome: { status: 'failed', error: { class: 'caller', message: 'old text not found' } } });
     runs.set(first.id, first);
     push({ type: 'run', run: first.id, fn: first.fn, update: { type: 'status', status: 'running' } });
     push({ type: 'run', run: first.id, fn: first.fn, update: { type: 'status', status: 'failed' } });
@@ -255,6 +255,9 @@ describe('status that follows the hub', () => {
     await flushPromises();
     expect(line()).not.toBe('');
     expect(line().toLowerCase()).not.toContain('failed');
+    // the first call's own row says it failed and was retried, softly, not as a failure card
+    expect(app.get('[data-testid=run-card][data-run=run_e1] [data-testid=run-failed-retried]').text()).toContain('Failed, retried');
+    expect(app.get('[data-testid=run-card][data-run=run_e1]').classes()).toContain('retried');
     runs.set(second.id, { ...second, status: 'done', endedAt: T0 + 30 });
     push({ type: 'run', run: second.id, fn: second.fn, update: { type: 'status', status: 'done' } });
     await flushPromises();
