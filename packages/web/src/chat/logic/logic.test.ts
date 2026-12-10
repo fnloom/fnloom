@@ -39,7 +39,9 @@ describe('labels', () => {
 
 describe('format', () => {
   it('formats money, time, sizes and tokens', () => {
-    expect([formatCost(0), formatCost(0.004), formatCost(0.000423), formatCost(0.0000012), formatCost(0.031), formatCost(240)]).toEqual(['$0', '$0.004', '$0.00042', '$0.0000012', '$0.03', '$240']);
+    // one formatter everywhere: up to four places, at least the cents, "<$0.0001" below that, "$0" only for nothing
+    expect([0, 0.00004, 0.0001, 0.00235, 0.7, 12.3456].map(formatCost)).toEqual(['$0', '<$0.0001', '$0.0001', '$0.0024', '$0.70', '$12.3456']);
+    expect([0.004, 0.000423, 0.0000012, 0.031, 240, 1234.5, 0.00999, Number.NaN].map(formatCost)).toEqual(['$0.004', '$0.0004', '<$0.0001', '$0.031', '$240.00', '$1,234.50', '$0.01', '$0']);
     expect([formatDuration(850), formatDuration(4_200), formatDuration(65_000), formatDuration(7_380_000)]).toEqual(['850ms', '4.2s', '1m 05s', '2h 03m']);
     expect([formatBytes(512), formatBytes(4_300), formatBytes(12 * 1_048_576)]).toEqual(['512 B', '4.2 KB', '12 MB']);
     expect([formatTokens(820), formatTokens(12_400), formatTokens(1_200_000)]).toEqual(['820', '12k', '1.2M']);

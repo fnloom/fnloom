@@ -5,7 +5,7 @@
  * group form (rules, new-item policy, sweep) read into the hub's update. Pure, so it is tested alone.
  */
 import {
-  CONTEXT_LEVELS, levelReaches, NEW_CONTEXT_STATUSES, SWEEP_COMPARISONS, SWEEP_FINDINGS, type ContextGroupId, type ContextGroupUpdateArgs, type ContextGroupView, type ContextLevel,
+  CONTEXT_LEVELS, formatCost, levelReaches, NEW_CONTEXT_STATUSES, SWEEP_COMPARISONS, SWEEP_FINDINGS, type ContextGroupId, type ContextGroupUpdateArgs, type ContextGroupView, type ContextLevel,
   type NewContextStatus, type ShareRule, type SweepComparison, type SweepFinding, type SweepOptions, type SweepSummary,
 } from '@fnloom/core';
 
@@ -143,7 +143,7 @@ export function groupUpdate(group: ContextGroupView, draft: GroupDraft): { ok: t
 export function sweepSummaryText(summary: Pick<SweepSummary, 'items' | 'compared' | 'proposed' | 'cost' | 'problem'>): string {
   const proposed = Object.entries(summary.proposed).filter(([, count]) => count > 0).map(([kind, count]) => `${String(count)} ${kind}${count === 1 ? '' : 's'}`);
   const what = proposed.length === 0 ? 'nothing to propose' : `${proposed.join(', ')} proposed`;
-  const cost = summary.cost > 0 ? ` · $${summary.cost.toFixed(4)}` : '';
+  const cost = summary.cost > 0 ? ` · ${formatCost(summary.cost)}` : '';
   return `${String(summary.items)} items, ${String(summary.compared)} pairs compared: ${what}${cost}${summary.problem === undefined ? '' : ` (${summary.problem})`}`;
 }
 

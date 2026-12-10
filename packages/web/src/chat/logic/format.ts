@@ -1,14 +1,7 @@
 /** Numbers and times people read in the chat: money, durations, sizes, token counts and the cache-miss rule's time. Pure, so they are tested alone. */
 
-/** Dollars, exact below a cent: "$0", "$0.00042" (two significant digits), "$0.03", "$12.40", "$240". */
-export function formatCost(usd: number): string {
-  if (usd <= 0) { return '$0'; }
-  if (usd < 0.01) {
-    const decimals = 1 - Math.floor(Math.log10(usd));
-    return `$${Number(usd.toPrecision(2)).toFixed(decimals).replace(/0+$/, '')}`;
-  }
-  return `$${usd < 100 ? usd.toFixed(2) : usd.toFixed(0)}`;
-}
+/** Dollars, the one way every place writes them (core's `formatCost`): "$0", "<$0.0001", "$0.0024", "$0.70", "$12.3456". */
+export { formatCost } from '@fnloom/core';
 
 /** A duration in ms: "850ms", "4.2s", "1m 05s", "2h 03m". */
 export function formatDuration(ms: number): string {

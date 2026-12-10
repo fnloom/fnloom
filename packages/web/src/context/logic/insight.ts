@@ -3,7 +3,7 @@
  * for one group (by the person's level and what extensions add), the "Just this group" scope, a context trace as a
  * tree, CSV of the rows behind a chart, and the words and numbers each tab shows.
  */
-import type { ContextGroupView, ContextScopeQuery, ContextTrace, CostSlice, TraceHit, TraceNode } from '@fnloom/core';
+import { formatCost, type ContextGroupView, type ContextScopeQuery, type ContextTrace, type CostSlice, type TraceHit, type TraceNode } from '@fnloom/core';
 import type { IconName } from '../../ui/index.ts';
 
 /** Every tab the Context page has, in order. */
@@ -146,11 +146,9 @@ export const STOP_WORDS = { 'complete': 'nothing left to follow', 'max-depth': '
 
 // ─── Numbers ───
 
-/** A cost in dollars, with enough digits for small ones. */
+/** A cost in dollars, the one way every place writes them (`formatCost`). */
 export function money(usd: number): string {
-  if (usd <= 0) { return '$0'; }
-  if (usd < 0.01) { return `$${usd.toPrecision(2)}`; }
-  return `$${usd < 100 ? usd.toFixed(2) : usd.toFixed(0)}`;
+  return formatCost(usd);
 }
 
 /** A time in ms, in words. */
