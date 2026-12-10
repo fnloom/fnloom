@@ -143,11 +143,12 @@ describe('sensitive files: risks apart from plain reads (Phase 1 item 2)', () =>
       flag('$HOME/x', 'read', 'unknown-path', 'unknown-path'),
       flag('package.json', 'read', 'runs-code', 'package-scripts', 'allow'),
       flag('.env', 'read', 'env', 'env-files'),
+      flag('node -e', 'write', 'unknown-path', 'unchecked-code'),
     ]);
     const { risks, reads } = flagGroups(rows);
-    expect(risks.map((row) => `${row.verb} ${row.path} · ${row.kind}`)).toEqual(['May write /tmp/t.txt · Outside the folders', 'May read .env · Environment file']);
+    expect(risks.map((row) => `${row.verb} ${row.path} · ${row.kind}`)).toEqual(['May write /tmp/t.txt · Outside the folders', 'May write node -e · Code not checked', 'May read .env · Environment file']);
     expect(reads.map((row) => `${row.verb} ${row.path} · ${row.kind}`)).toEqual(['May read /tmp/t.txt · Outside the folders', 'May read $HOME/x · Path not known', 'May read package.json · Runs code']);
-    expect(flagsHeading(risks)).toBe('It touches 2 sensitive files');
+    expect(flagsHeading(risks)).toBe('It touches 3 sensitive files');
     expect(readsHeading(reads, true)).toBe('It also reads 3 files');
     expect(readsHeading(reads.slice(0, 1), false)).toBe('It reads a file');
   });

@@ -174,15 +174,16 @@ describe('commandPaths: the commands of the approval cards that listed words as 
     // s175337: the test output kept in /tmp and read back; `npm test` is a subcommand, the grep pattern no path
     ['cd /e/GitHub/hitl && npm test 2>&1 | tail -60 > /tmp/t.txt; grep -E "pass |fail |tests " /tmp/t.txt | head -20',
       [{ word: '/tmp/t.txt', access: 'write', folder: '/e/GitHub/hitl' }, { word: '/tmp/t.txt', access: 'read', folder: '/e/GitHub/hitl' }]],
-    // s175400: echo text and a grep pattern are no files
+    // s175400 (reconstructed: the screenshot shows only the card's rows): echo text and a grep pattern are no files
     ['tail -5 /tmp/t.txt; echo "=== procs ==="; tasklist | grep node', [{ word: '/tmp/t.txt', access: 'read' }]],
-    // s175635: git subcommands and echo text are no files
+    // s175635 (reconstructed from the card's rows): git subcommands and echo text are no files
     ['cd /e/GitHub/hitl && ls .hitl && cat .hitl/../.gitignore; echo "=== is .hitl tracked? ==="; git check-ignore -v .hitl || echo "NOT IGNORED"; git status --short .hitl',
       [{ word: '.hitl', access: 'read', folder: '/e/GitHub/hitl' }, { word: '.hitl/../.gitignore', access: 'read', folder: '/e/GitHub/hitl' }, { word: '.hitl', access: 'read', folder: '/e/GitHub/hitl' }, { word: '.hitl', access: 'read', folder: '/e/GitHub/hitl' }]],
     // s175834: a here-document's text is input, not words; a commit message no file
     ['cd /e/GitHub/hitl && cat > /tmp/msg.txt <<\'EOF\'\n0.8.0: worktrees, wherever they are\n\nEvery git worktree of a served project (another folder, another drive, ...)\nEOF\ngit commit -F /tmp/msg.txt && git commit -m "Release 0.8.0"',
       [{ word: '/tmp/msg.txt', access: 'write', folder: '/e/GitHub/hitl' }, { word: '/tmp/msg.txt', access: 'read', folder: '/e/GitHub/hitl' }]],
-    ['export PATH="/c/Users/me/AppData/Local/Programs/MinGit/cmd:$PATH" && sleep 25 && node -e "console.log(1)"', []],
+    // node -e runs code: what it touches can't be told, so it is flagged as unchecked
+    ['export PATH="/c/Users/me/AppData/Local/Programs/MinGit/cmd:$PATH" && sleep 25 && node -e "console.log(1)"', [{ word: 'node -e', access: 'write', code: true }]],
   ])('%s', (command, expected) => {
     expect(commandPaths(command).map(({ bare: _bare, ...rest }) => rest)).toEqual(expected);
   });
@@ -231,10 +232,12 @@ describe('commandFlags on the commands of the approval cards (Phase 1 item 2)', 
       .toEqual([['/tmp/t.txt', 'write', 'outside-path', 'ask'], ['/tmp/t.txt', 'read', 'outside-path', 'ask']]);
   });
 
+  // reconstructed command (the screenshot shows only the card's rows)
   it('s175400: echo text and a pattern are no files', async () => {
     expect(await flagsOf('tail -5 /tmp/t.txt; echo "=== procs ==="; tasklist | grep node')).toEqual([['/tmp/t.txt', 'read', 'outside-path', 'ask']]);
   });
 
+  // reconstructed command (the screenshot shows only the card's rows)
   it('s175635: words that exist count; subcommands, echo text and words with no file do not', async () => {
     expect(await flagsOf(`cd ${project} && ls .hitl && cat .hitl/../.gitignore; echo "=== is .hitl tracked? ==="; git check-ignore -v .hitl || echo "NOT IGNORED"; git status --short .hitl`)).toEqual([]);
   });
@@ -242,5 +245,30 @@ describe('commandFlags on the commands of the approval cards (Phase 1 item 2)', 
   it('a variable or ~ is still a path it can\'t tell, and a missing file inside the folders is nothing', async () => {
     expect(await flagsOf('cat $HOME/notes.txt; ls ~')).toEqual([['$HOME/notes.txt', 'read', 'unknown-path', 'ask'], ['~', 'read', 'unknown-path', 'ask']]);
     expect(await flagsOf(`cd ${project} && cat missing.txt docs/plan.md`)).toEqual([]);
+  });
+});
+
+describe('commandPaths: folder options, nested shells, code and in-place writers (review of Phase 1 item 2)', () => {
+  it.each([
+    // a folder option moves that one command; a path-like word is never taken as a subcommand
+    ['git -C /e/GitHub/hitl status --short .hitl', [{ word: '.hitl', access: 'read', folder: '/e/GitHub/hitl' }]],
+    ['npm --prefix packages/web run build && cat README.md', [{ word: 'README.md', access: 'read' }]],
+    ['npm --prefix=packages/web test -- src/a.test.ts', [{ word: 'src/a.test.ts', access: 'read', folder: 'packages/web' }]],
+    ['git ./scripts/x.sh', [{ word: './scripts/x.sh', access: 'read' }]],
+    // a shell's -c line is read for paths, under the folder it runs in
+    ['cd sub && bash -c "cat .env && rm out.log"', [{ word: '.env', access: 'read', folder: 'sub' }, { word: 'out.log', access: 'write', folder: 'sub' }]],
+    ['sh -lc "cd a && cat b.txt"', [{ word: 'b.txt', access: 'read', folder: 'a' }]],
+    // code on the line is flagged as unchecked
+    ['python3 -c "open(\'x\').write(\'y\')"', [{ word: 'python3 -c', access: 'write', code: true }]],
+    // in-place editors, find -delete and xargs rm write
+    ['sed -i "s/a/b/" src/a.ts', [{ word: 'src/a.ts', access: 'write' }]],
+    ['sed -i.bak -e "s/a/b/" src/a.ts', [{ word: 'src/a.ts', access: 'write' }]],
+    ['perl -pi -e "s/a/b/" src/a.ts', [{ word: 'perl -e', access: 'write', code: true }, { word: 'src/a.ts', access: 'write' }]],
+    ['find dist -name "*.map" -delete', [{ word: 'dist', access: 'write' }]],
+    ['find src -name "*.ts"', [{ word: 'src', access: 'read' }]],
+    ['find build -type f -exec rm {} ";"', [{ word: 'build', access: 'write' }]],
+    ['ls *.log | xargs rm -f', [{ word: '*.log', access: 'read', glob: true }, { word: 'xargs rm', access: 'write', unknown: true }]],
+  ])('%s', (command, expected) => {
+    expect(commandPaths(command).map(({ bare: _bare, ...rest }) => rest)).toEqual(expected);
   });
 });

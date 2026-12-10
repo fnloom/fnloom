@@ -359,6 +359,8 @@ export interface CommandPath {
   readonly bare?: true;
   readonly folder?: string;
   readonly lost?: true;
+  /** Code given on the command line (`node -e`, `python -c`): fs can't tell which files it reads or writes. */
+  readonly code?: true;
 }
 
 /** Commands whose path arguments are written (or removed), not only read. */
@@ -377,10 +379,32 @@ const PATTERN_FIRST = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk
 /** Options whose next word is a pattern or code, never a path (`grep -e x`, `node -e "..."`, `git commit -m "..."`). */
 const VALUE_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   grep: new Set(['-e', '--regexp']), egrep: new Set(['-e']), fgrep: new Set(['-e']), rg: new Set(['-e', '--regexp']), sed: new Set(['-e']),
-  node: new Set(['-e', '--eval', '-p', '--print']), deno: new Set(['--eval']), python: new Set(['-c']), python3: new Set(['-c']), py: new Set(['-c']),
-  bash: new Set(['-c']), sh: new Set(['-c']), zsh: new Set(['-c']), ruby: new Set(['-e']), perl: new Set(['-e']),
   git: new Set(['-m', '--message', '--format', '--pretty', '-c']), gh: new Set(['-m', '--title', '--body', '-t', '-b']),
+  xargs: new Set(['-I', '-n', '-L', '-P', '-d', '-s', '-E']),
 };
+
+/** Options whose next word is code to run: fs can't tell what files it touches, so the call says so (`node -e`). */
+const CODE_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  node: new Set(['-e', '--eval', '-p', '--print']), deno: new Set(['--eval']), python: new Set(['-c']), python3: new Set(['-c']), py: new Set(['-c']),
+  ruby: new Set(['-e']), perl: new Set(['-e', '-pe', '-ne', '-pie', '-lne', '-lpe']),
+};
+
+/** Shells whose `-c` runs a command line of its own: that line is read for paths too. */
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash']);
+
+/** Options that move one command to another folder (`git -C dir`, `npm --prefix dir`): its paths are read there. */
+const FOLDER_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  git: new Set(['-C']), npm: new Set(['--prefix', '-C']), pnpm: new Set(['-C', '--dir']), yarn: new Set(['--cwd']), make: new Set(['-C']),
+};
+
+/** Words that run the next word as the program (`xargs rm`, `sudo cat`, `env X=1 node`). */
+const PREFIXES = new Set(['xargs', 'env', 'time', 'nice', 'nohup', 'sudo', 'command', 'exec']);
+
+/** Whether an option of sed or perl edits its files in place (`sed -i`, `sed -i.bak`, `perl -pi`). */
+function editsInPlace(program: string, word: string): boolean {
+  if (program !== 'sed' && program !== 'perl') { return false; }
+  return word === '--in-place' || word.startsWith('--in-place=') || /^-[a-zA-Z]*i/.test(word);
+}
 
 /** Commands that only set or show shell state: their words are names and values, not paths (`export PATH=...`). */
 const NO_PATHS = new Set(['export', 'unset', 'alias', 'unalias', 'set', 'declare', 'local', 'readonly', 'typeset', 'sleep', 'true', 'false', 'exit', 'return', 'shift', 'wait']);
@@ -433,18 +457,33 @@ export function tokenize(command: string): Token[] {
  */
 export function commandPaths(command: string): CommandPath[] {
   const out: CommandPath[] = [];
-  // the next word is an option's value (a pattern, code, a message), and whether a pattern-first tool has its pattern
-  let skipNext = false;
+  // what the next word is: an option's value to skip (a pattern, a message), a folder (`git -C`), code (`node -e`) or
+  // a shell's command line (`bash -c`); and whether a pattern-first tool has its pattern
+  let next: 'skip' | 'folder' | 'code' | 'shell' | undefined;
   let patterned = false;
   let program: string | undefined;
   let redirect: 'read' | 'write' | undefined;
   let moved = false;
   let folder: string | undefined;
   let lost = false;
+  // the folder one command runs in (`git -C x`), and how it was started (`xargs rm`)
+  let own: string | undefined;
+  let prefixed: string | undefined;
+  // `sed -i`, `perl -i`: its files are written
+  let inPlace = false;
+  // `find`: its start folders, whether its predicates began, and whether it deletes or runs a writer on what it finds
+  let finds: string[] = [];
+  let predicates = false;
+  let findWrites = false;
   // plain words of the current command already taken as its subcommand, and the word before
   let sub = 0;
   let lastWord = '';
-  const place = (): Pick<CommandPath, 'folder' | 'lost'> => (lost ? { lost: true } : folder === undefined ? {} : { folder });
+  const join = (base: string | undefined, word: string): string => (isAbsolute(word) || base === undefined ? word : `${base}/${word}`);
+  const where = (): string | undefined => (own === undefined ? folder : join(folder, own));
+  const place = (): Pick<CommandPath, 'folder' | 'lost'> => {
+    const at = where();
+    return lost ? { lost: true } : at === undefined ? {} : { folder: at };
+  };
   const push = (word: string, access: 'read' | 'write') => {
     if (plausiblePath(word)) {
       const bare = access === 'read' && !/[\\/.*?[{$`~]/.test(word);
@@ -454,23 +493,30 @@ export function commandPaths(command: string): CommandPath[] {
   const endProgram = () => {
     // `cd` alone goes home, which is no folder of ours
     if (program !== undefined && MOVING.has(program) && !moved) { lost = true; }
+    for (const start of finds) { push(start, findWrites ? 'write' : 'read'); }
     program = undefined;
     moved = false;
     sub = 0;
-    skipNext = false;
+    next = undefined;
     patterned = false;
+    own = undefined;
+    prefixed = undefined;
+    inPlace = false;
+    finds = [];
+    predicates = false;
+    findWrites = false;
   };
   for (const token of tokenize(stripHeredocs(command))) {
     if (token.type === 'op') {
       // `2>&1` points one output at another: no file, and the command goes on
       if (/^\d?>&\d?$/.test(token.text)) { continue; }
       // a here-document's delimiter (`<<'EOF'`) is no file; its text was taken out above
-      if (token.text.startsWith('<<')) { skipNext = true; continue; }
+      if (token.text.startsWith('<<')) { next = 'skip'; continue; }
       if (token.text.includes('>') && !token.text.includes('&')) { redirect = 'write'; } else if (token.text === '<') { redirect = 'read'; } else { endProgram(); redirect = undefined; }
       continue;
     }
     const word = token.text;
-    if (skipNext && program === undefined) { skipNext = false; continue; }
+    if (next === 'skip' && program === undefined) { next = undefined; continue; }
     if (redirect !== undefined) { push(word, redirect); redirect = undefined; continue; }
     if (program === undefined) {
       if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) { continue; }
@@ -481,20 +527,58 @@ export function commandPaths(command: string): CommandPath[] {
       if (moved || (word.startsWith('-') && word !== '-')) { continue; }
       moved = true;
       if (word === '-' || !plausiblePath(word) || isGlob(word) || unknownWord(word)) { lost = true; continue; }
-      folder = isAbsolute(word) || folder === undefined ? word : `${folder}/${word}`;
+      folder = join(folder, word);
+      continue;
+    }
+    if (next !== undefined) {
+      const kind = next;
+      next = undefined;
+      if (kind === 'skip') { continue; }
+      if (kind === 'folder') { if (unknownWord(word)) { lost = true; } else { own = own === undefined ? word : join(own, word); } continue; }
+      if (kind === 'code') { out.push({ word: `${program} ${lastWord}`, access: 'write', code: true, ...place() }); continue; }
+      // a shell's own command line: its paths, placed under where this one runs
+      for (const inner of commandPaths(word)) {
+        const at = where();
+        const { folder: innerFolder, lost: innerLost, ...rest } = inner;
+        out.push(lost || innerLost === true ? { ...rest, lost: true } : innerFolder === undefined ? (at === undefined ? rest : { ...rest, folder: at }) : { ...rest, folder: join(at, innerFolder) });
+      }
+      continue;
+    }
+    // a prefix runs the next plain word as the program (`xargs rm`, `sudo cat`)
+    if (PREFIXES.has(program)) {
+      if (VALUE_OPTIONS[program]?.has(word) === true) { next = 'skip'; continue; }
+      if (word.startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) { continue; }
+      prefixed = program;
+      program = word.split('/').pop() ?? word;
+      // `xargs rm` removes what its input names, which the line doesn't say
+      if (prefixed === 'xargs' && WRITING.has(program)) { out.push({ word: `xargs ${program}`, access: 'write', unknown: true, ...place() }); }
       continue;
     }
     if (TEXT_ONLY.has(program) && !unknownWord(word)) { continue; }
     if (NO_PATHS.has(program)) { continue; }
-    if (skipNext) { skipNext = false; continue; }
-    if (VALUE_OPTIONS[program]?.has(word) === true) { skipNext = true; if (PATTERN_FIRST.has(program)) { patterned = true; } continue; }
+    const folderOption = /^(--[a-z-]+)=(.+)$/.exec(word);
+    if (folderOption !== null && FOLDER_OPTIONS[program]?.has(folderOption[1] ?? '') === true) { own = own === undefined ? folderOption[2] : join(own, folderOption[2] ?? ''); continue; }
+    if (FOLDER_OPTIONS[program]?.has(word) === true) { next = 'folder'; continue; }
+    if (SHELLS.has(program) && /^-[a-z]*c$/.test(word)) { next = 'shell'; continue; }
+    if (CODE_OPTIONS[program]?.has(word) === true) { lastWord = word; next = 'code'; if (editsInPlace(program, word)) { inPlace = true; } continue; }
+    if (editsInPlace(program, word)) { inPlace = true; continue; }
+    if (VALUE_OPTIONS[program]?.has(word) === true) { next = 'skip'; if (PATTERN_FIRST.has(program)) { patterned = true; } continue; }
+    if (program === 'find') {
+      if (!predicates && !word.startsWith('-') && word !== '(' && word !== '!') { finds.push(word); continue; }
+      predicates = true;
+      if (word === '-delete') { findWrites = true; }
+      if (WRITING.has(lastWord) && (lastWord === 'rm' || lastWord === 'mv' || lastWord === 'shred')) { findWrites = true; }
+      lastWord = word;
+      continue;
+    }
     if (PATTERN_FIRST.has(program) && !patterned && !word.startsWith('-')) { patterned = true; continue; }
-    if (SUBCOMMANDS.has(program) && !word.startsWith('-')) {
+    // a subcommand is a plain word (`git add`), never one that reads as a path
+    if (SUBCOMMANDS.has(program) && !word.startsWith('-') && !pathLike(word)) {
       const taken = sub === 0 || (sub === 1 && RUNNERS.has(lastWord));
       if (taken) { sub += 1; lastWord = word; continue; }
     }
     lastWord = word;
-    push(word, WRITING.has(program) ? 'write' : 'read');
+    push(word, WRITING.has(program) || inPlace ? 'write' : 'read');
   }
   endProgram();
   return out;
@@ -611,6 +695,8 @@ export interface CommandCheck {
 export async function commandFlags(check: CommandCheck, command: string): Promise<SensitivityFlag[]> {
   const out: SensitivityFlag[] = [];
   for (const path of commandPaths(command)) {
+    // code given on the line: what it touches can't be told
+    if (path.code === true) { out.push(codeFlag(path)); continue; }
     const where = path.lost === true || path.unknown === true ? undefined : await placed(check, path);
     const existing = await Promise.all((where ?? []).map(async (at) => ({ at, there: await check.isFile(at.path) })));
     // a plain word (`add`, `test`) is a path only when a file of that name is there
@@ -634,6 +720,14 @@ export async function commandFlags(check: CommandCheck, command: string): Promis
 function outsidePathFlag(path: CommandPath): SensitivityFlag {
   return { path: path.word, kind: 'unknown-path', rule: OUTSIDE_PATH_RULE, access: path.access, action: 'ask', why: 'It is outside the folders fs works in, so fs can\'t check what it is.', certain: false };
 }
+
+/** The flag of code given on a command line (`node -e`, `python -c`): fs can't check what it reads or writes, so it asks. */
+function codeFlag(path: CommandPath): SensitivityFlag {
+  return { path: path.word, kind: 'unknown-path', rule: CODE_RULE, access: 'write', action: 'ask', why: 'It runs code given on the command line, so fs can\'t check which files it reads or writes.', certain: false };
+}
+
+/** The rule name of a flag for code given on a command line. */
+export const CODE_RULE = 'unchecked-code';
 
 /** The rule name of a flag for a path outside the roots (its kind is `unknown-path`, so older hubs show it too). */
 export const OUTSIDE_PATH_RULE = 'outside-path';

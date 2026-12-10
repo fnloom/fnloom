@@ -24,6 +24,9 @@ export const SENSITIVE_KIND_WORDS = {
 /** The rule fs names a command line's path outside its folders with (its kind is `unknown-path`). */
 const OUTSIDE_PATH_RULE = 'outside-path';
 
+/** The rule fs names code given on a command line with (`node -e`, `python -c`). */
+const CODE_RULE = 'unchecked-code';
+
 /** One flagged file, ready to show. */
 export interface FlagRow {
   readonly key: string;
@@ -45,7 +48,7 @@ export function flagRows(flags: readonly SensitivityFlag[]): FlagRow[] {
     const key = `${flag.access}:${flag.path}`;
     if (rows.has(key)) { continue; }
     const verb = flag.certain ? (write ? 'Writes' : 'Reads') : (write ? 'May write' : 'May read');
-    const kind = flag.rule === OUTSIDE_PATH_RULE ? 'Outside the folders' : SENSITIVE_KIND_WORDS[flag.kind];
+    const kind = flag.rule === OUTSIDE_PATH_RULE ? 'Outside the folders' : flag.rule === CODE_RULE ? 'Code not checked' : SENSITIVE_KIND_WORDS[flag.kind];
     const risk = write || (flag.action !== 'allow' && flag.kind !== 'unknown-path');
     rows.set(key, { key, path: flag.path, verb, kind, why: flag.why, write, risk });
   }
