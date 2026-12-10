@@ -17,7 +17,7 @@ import {
 } from '@aeye/ai';
 import { models as knownModels } from '@aeye/models';
 import { deprecatedSince, isDeprecated } from '../models/sync.ts';
-import { ActorId, compact, ModelProvider, STOPPER_WORDS, zdrBlocked, type CacheSupport, type LlmInteractionId, type ModelCallFailure, type ModelCallId, type ReservationId, type Usd } from '@fnloom/core';
+import { ActorId, compact, ModelProvider, STOPPER_WORDS, zdrBlocked, type CacheSupport, type TextPrices, type LlmInteractionId, type ModelCallFailure, type ModelCallId, type ReservationId, type Usd } from '@fnloom/core';
 import { limiter, type Limiter } from '@ayepi/rate';
 import type { ModelCallLog, OpenModelCall } from '../metrics/index.ts';
 import { executionEnv } from './env.ts';
@@ -40,6 +40,8 @@ import { routedProvider, type ModelPools, type PoolLease } from '../models/pools
 import { requestToWire, responseToWire, tokensOf, usageToWire } from './wire.ts';
 import { installSchemaRules } from './schema-rules.ts';
 import { failureOf, stopperOf } from './failures.ts';
+import { recordToolCosts } from './tool-costs.ts';
+import type { HubStore } from '../store/index.ts';
 
 /** The model a call went to, as the hooks see it. */
 export interface CallModel {
@@ -47,6 +49,8 @@ export interface CallModel {
   readonly provider: string;
   /** Whether it reads a prompt cache, from its model info (`cacheSupportOf`); `unknown` when not said. */
   readonly caching?: CacheSupport | undefined;
+  /** Its text prices, per million tokens, for splitting a chat call's cost by part (`tool-costs.ts`). */
+  readonly pricing?: TextPrices | undefined;
 }
 
 /** A call between its start and its end. */
@@ -129,6 +133,8 @@ export interface HubAiHooksDeps extends Pick<ExecutionBase, 'settings' | 'log' |
   readonly hubActor?: ActorId | undefined;
   /** The model-call hooks extensions added (`model-hooks.ts`); only the built-ins when absent. */
   readonly hooks?: ModelCallHooks | undefined;
+  /** Where each chat call's cost by part is kept (`tool-costs.ts`); none: not kept. */
+  readonly store?: HubStore | undefined;
   /** Where each ended call is told as the auditable event `model.call`. */
   readonly bus?: Pick<EventBus, 'publish'> | undefined;
 }
@@ -299,7 +305,8 @@ export class HubAiHooks {
     if (complete) return this.#finish(call, { status: 'done', response, cost, usage });
     if (aborted) {
       // what stopped it: the step's own signal says why (a newer message, the person, a limit), else aeye's
-      const reason: unknown = call.scope?.signal?.aborted === true ? call.scope.signal.reason : (ctx as HubCallContext).signal?.reason;
+      const signal = 'signal' in ctx && ctx.signal instanceof AbortSignal ? ctx.signal : undefined;
+      const reason: unknown = call.scope?.signal?.aborted === true ? call.scope.signal.reason : signal?.reason;
       const by = stopperOf(reason);
       return this.#finish(call, { status: 'aborted', response, cost, usage, error: STOPPER_WORDS[by], failure: { kind: 'stopped', by } });
     }
@@ -361,6 +368,13 @@ export class HubAiHooks {
     if (call.interaction !== undefined) {
       const response = end.response !== undefined && isChatResponse(end.response) ? responseToWire(end.response, end.status === 'done') : undefined;
       await this.#deps.recorder.close(call.interaction, { status: end.status, response, usage: wire, cost: end.cost, error: end.error, failure: end.failure, modelCall: record.id }, scope?.firstTokenAt);
+      // what each part of the call (each fn's definition, args and carried results) cost of it
+      if (scope !== undefined && this.#deps.store !== undefined && isChatRequest(media.request)) {
+        await recordToolCosts(this.#deps.store, this.#deps.log, {
+          modelCall: record.id, interaction: call.interaction, run: scope.run, turn: scope.turn, session: scope.session, actor: scope.actor, model: call.model.id,
+          iteration: scope.iteration, request: requestToWire(media.request), response, usage: wire, cost: end.cost, prices: call.model.pricing, at: this.#deps.clock(),
+        });
+      }
     }
     if (scope !== undefined) {
       if (end.cost > 0) await this.#deps.costs.addCost(scope.run, end.cost);
@@ -537,7 +551,7 @@ export function createHubAi(input: HubAiInput) {
         // a picture priced under another quality or size than asked: priced as the model prices it (`pricedImageUsage`)
         const priced = ctx.media?.modality === 'image' ? pricedImageUsage(selected.model, usage) : usage;
         const held = priced === usage ? estimate : ctx.ai.guardEstimate(selected.model, ctx.ai.calculateCost(selected.model, priced), 'image');
-        return hooks.before(ctx, request, { id: selected.model.id, provider: selected.model.provider, caching: cacheSupportOf(selected.model) }, held, priced);
+        return hooks.before(ctx, request, { id: selected.model.id, provider: selected.model.provider, caching: cacheSupportOf(selected.model), pricing: selected.model.pricing.text }, held, priced);
       },
       afterRequest: (ctx, _request, response, complete, selected, usage, cost) => {
         // a provider that reported no cost: the pictures priced as the model prices them, like the estimate

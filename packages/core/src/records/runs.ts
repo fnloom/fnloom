@@ -14,6 +14,7 @@ import { CitationsTold } from './citations.ts';
 import { KeptVariant, TurnCompare } from './compare.ts';
 import { SessionCompacted } from './compaction.ts';
 import { ModelCallFailure } from '../model-failure.ts';
+import { RunToolCost } from '../tool-costs.ts';
 
 /** A session state change a run made, with the value before, so undoing the turn can put it back. */
 export const StateChange = z.object({ field: z.string(), type: z.string(), before: Json.optional(), after: Json.optional() });
@@ -75,6 +76,11 @@ export const Run = z.object({
   cost: Usd,
   /** Spent by it and everything under it. */
   totalCost: Usd,
+  /**
+   * A fn run's own share of the model calls around it (`tool-costs.ts`): its args, and its result while the model
+   * carried it. Only the model calls carry a cost of their own; this says what the fn cost through them.
+   */
+  toolCost: RunToolCost.optional(),
   priority: Priority,
   background: z.boolean(),
   attempt: z.number().int().min(1),
@@ -100,7 +106,7 @@ export const Run = z.object({
 export type Run = z.infer<typeof Run>;
 
 /** The parts of a run the chat shows in lists and trees. */
-export const RunSummary = Run.pick({ id: true, fn: true, status: true, cost: true, totalCost: true, startedAt: true, endedAt: true });
+export const RunSummary = Run.pick({ id: true, fn: true, status: true, cost: true, totalCost: true, toolCost: true, startedAt: true, endedAt: true });
 export type RunSummary = z.infer<typeof RunSummary>;
 
 /** One field of a system's session state, identified by its name and type together. */

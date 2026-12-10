@@ -41,6 +41,7 @@ import type { ModelResolver } from './models.ts';
 import type { ControlAnswer, Conversation, ExecutionDeps, ExecutionJob, LlmEngine, RunExecutor } from './ports.ts';
 import { transientDelay, type ExecutionQueues } from './queues.ts';
 import { failureKind, failureOf, isRetryNote, isTransient, retryNote, retryWait, StepRetry } from './failures.ts';
+import { rollUpStep } from './tool-costs.ts';
 import { runTags, tag } from './queue-tags.ts';
 import { DECLINED_CODE, isSubagentAgent, PROPOSED_KEY, selfCallsOf, settledOf, type HubRunService } from './runs.ts';
 import { LlmCallScope, type HubCallContext, type HubCallMetadata } from './scope.ts';
@@ -711,6 +712,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     if (made !== undefined) {
       const interpreted = await Promise.all(made.calls.map(async (call) => ({ ...call, plan: await this.#deps.planner.interpret(call.out, planned) })));
       const pending = await this.#startCalls(run, state.iteration, interpreted, last?.interaction, { user: turn.user, sequential: payload.toolExecution === 'sequential' }, repaired);
+      // each fn run starts with its args' share of the call that made them (`tool-costs.ts`)
+      await rollUpStep(store, run.id, state.iteration, made.calls.map((call) => call.toolCallId)).catch((error: unknown) => { this.#deps.log.warn('tool-costs.roll-up-failed', { run: run.id, error: messageOf(error) }); });
       const used = pending.flatMap((call) => ((call.run === undefined && call.held === undefined) || call.invalid !== undefined ? [] : [QualifiedName.parse(call.fn)]));
       await this.#deps.planner.settled({ model, estimate: planned.estimate, actual: last?.usage.input, used });
       if (message !== undefined) await this.#deps.turns.track(message, pending.flatMap((call) => {

@@ -14,7 +14,7 @@
  */
 import { computed, useId } from 'vue';
 import { UiIcon, UiIconButton } from '../../ui/index.ts';
-import { formatCost, formatDuration } from '../logic/format.ts';
+import { formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
 import { MAIN_INSTANCE, isSettled } from '@fnloom/core';
 import { argSummary, invalidLine, invalidSummary, isBusy, lastLines, lineDoneWords, repeatsArgs, resultBrief, runElapsed, runError, runInvalid, runDeclined, runResult, runStopped, runText, shownStatus, type RunView } from '../logic/runs.ts';
@@ -23,6 +23,7 @@ import TableResult from '../../components/tables/TableResult.vue';
 import { showsRows } from '../../components/tables/tables.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
 import FnPill from '../../fns/components/FnPill.vue';
+import RunCostTag from './RunCostTag.vue';
 import RunDot from './RunDot.vue';
 import RunProgress from './RunProgress.vue';
 import type { RenderView } from './types.ts';
@@ -107,7 +108,7 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
         <span v-if="instance" class="instance" data-testid="run-instance" :title="`Ran on ${run.system ?? 'its system'}@${instance}`">@{{ instance }}</span>
         <span v-if="run.attempt > 1" class="attempt" :title="`Attempt ${run.attempt}`">×{{ run.attempt }}</span>
         <span v-if="elapsed !== undefined" class="elapsed" :class="{ ticking: active }">{{ formatDuration(elapsed) }}</span>
-        <span v-if="run.totalCost > 0" class="cost" :title="`This run ${formatCost(run.cost)}, with everything it called ${formatCost(run.totalCost)}`">{{ formatCost(run.totalCost) }}</span>
+        <RunCostTag class="cost" :run="run" />
       </span>
       <UiIconButton v-if="canBackground" size="sm" icon="arrow-right" label="Move to background" @click="emit('background')" />
       <!-- a card with nothing below its line (a settled, retried call) has nothing to open, so no chevron that says it is open -->

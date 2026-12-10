@@ -29,6 +29,7 @@ import { migrateFnNames } from './migrate-fn-names.ts';
 import { rebuildGroupTree, syncGroupTree } from './context-tree.ts';
 import { fillChangeGroups, fillFeedbackItems, fillSyncSpend } from './column-fills.ts';
 import { contextScope, fillContextScope } from './derived.ts';
+import { backfillToolCosts } from '../execution/tool-costs.ts';
 
 /**
  * The headers of the hub's data steps, the one list (the release tooling snapshots it, `scripts/release/flags.ts`).
@@ -58,6 +59,8 @@ export const HUB_DATA_STEPS = {
    * Again after any other version started on the data: an older hub writes items without them.
    */
   contextScope: { id: 'store.context-scope', rev: 1, kind: 'data', since: '0.10.0', onVersionChange: true },
+  /** Cost and tokens by tool (`execution/tool-costs.ts`) for chat calls recorded before shares were kept, and each fn run's own share. */
+  toolCosts: { id: 'store.tool-cost-shares', rev: 1, kind: 'expand', since: '0.11.0' },
   /** Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above). */
   fnNames: { id: 'store.fn-names', rev: 1, kind: 'data', since: '0.0.0', onVersionChange: true },
 } as const satisfies Record<string, DataStepHeader>;
@@ -72,6 +75,7 @@ export const DATA_STEP_SOURCES: Readonly<Record<string, ReadonlyArray<(...args: 
   [HUB_DATA_STEPS.feedbackItems.id]: [fillFeedbackItems],
   [HUB_DATA_STEPS.syncSpend.id]: [fillSyncSpend],
   [HUB_DATA_STEPS.contextScope.id]: [fillContextScope, contextScope],
+  [HUB_DATA_STEPS.toolCosts.id]: [backfillToolCosts],
 };
 
 /** A step's code fingerprint: its functions' text, whitespace collapsed (a reformat doesn't count, a change does). */
@@ -82,7 +86,7 @@ export function stepFingerprint(fns: ReadonlyArray<(...args: never[]) => unknown
 /** Every data step header the hub has. */
 export function hubDataStepHeaders(): DataStepHeader[] {
   return [HUB_DATA_STEPS.fnVersions, HUB_DATA_STEPS.widgets, HUB_DATA_STEPS.fnNames, HUB_DATA_STEPS.legacyInstances, HUB_DATA_STEPS.contextGroupTree, HUB_DATA_STEPS.changeGroups, HUB_DATA_STEPS.feedbackItems,
-    HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope];
+    HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.toolCosts];
 }
 
 /** Run data steps against a store: recorded in its `_hub` when it keeps one, else all of them. */

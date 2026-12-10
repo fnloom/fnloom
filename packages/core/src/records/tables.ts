@@ -36,6 +36,7 @@ import { InjectionSetting } from './injections.ts';
 import { VaultEntry, VaultUse, VaultValue } from '../vault.ts';
 import { ContextChangeRecord, ContextGroupGrant, ContextGroupLink, ContextGroupRecord, ContextProposalRecord } from '../context-owners.ts';
 import { ContextReceipt, ContextSpendDay, ModelCallShare } from '../context-costs.ts';
+import { ToolCostShare } from '../tool-costs.ts';
 import { ContextTrace } from '../context-trace.ts';
 import { ContextFeedbackItem, ContextFeedbackRecord, ContextTestRecord, ContextUsageDay } from '../context-insight.ts';
 import { ContextSourceRecord, SourceAuditRecord, SourceFileRecord, SourceSyncRecord } from '../context-sources.ts';
@@ -208,6 +209,8 @@ export const HUB_TABLES = {
   // the items each vote's answer used, a row each, so a scope's votes are picked through the items' groups in the database
   contextFeedbackItems: byFields(ContextFeedbackItem, 'feedback', 'item'),
   contextTests: byField(ContextTestRecord, 'id'),
+  // cost and tokens by tool (`tool-costs.ts`): each model call's parts with their share of its cost
+  toolCostShares: byField(ToolCostShare, 'id'),
 } as const;
 
 /** The table names. */
