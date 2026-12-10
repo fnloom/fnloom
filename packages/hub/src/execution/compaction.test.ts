@@ -426,7 +426,7 @@ describe('the cheapest way to compact', () => {
     await exchange(r, 'One');
     await exchange(r, 'Two');
     const [made] = await compactions(r);
-    expect(made).toMatchObject({ model: 'dear-model', option: 'role', why: 'always', whyText: containing('"Always use the compaction model" is on (est. $') });
+    expect(made).toMatchObject({ model: 'dear-model', option: 'role', why: 'always', whyText: containing('"Always use compaction model for compaction" is on (est. $') });
     expect(made?.estimates?.map((one) => one.option)).toEqual(['role']);
   });
 

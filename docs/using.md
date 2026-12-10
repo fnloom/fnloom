@@ -165,20 +165,33 @@ answer's limits or your budgets are used up.
 When a chat grows past a share of its model's window (80 % unless changed), it is **compacted** the next time you
 send a message: the model writes a summary of the conversation so far (goals and your key words, decisions, facts and
 values, the fns used and what they found, what is still waiting, your preferences and corrections, and the next step),
-and the chat carries on from that summary and the messages since. The compaction call sends the same conversation the
-chat already sent, so the provider's cache covers most of it, with one more message asking for a summary of a set size
-(by default a tenth of the model's window, between 2,000 and 16,000 tokens).
+and the chat carries on from that summary and the messages since, with one more message asking for a summary of a set
+size (by default a tenth of the model's window, between 2,000 and 16,000 tokens).
+
+Each compaction goes the **cheapest way**, by estimate. The hub prices each way it could write the summary and takes the
+lowest:
+
+- **The chat's own model, reading its prompt cache:** the same request the chat just sent (instructions, fns and
+  messages), with the fns declared but not callable, so the provider's prompt cache reads almost all of it. Only while
+  that cache is likely warm: the chat's last answer came from the same model within *Prompt cache lasts* (5 minutes
+  unless changed). If the provider refuses this request, the next cheapest way writes it.
+- **The chat's own model without fns:** the fn calls and results written out as text. Nothing is read from a cache.
+- **The compaction model** (the **Compaction** role under **Admin › Models › Roles**, when set), the same way.
+
+The estimate for each is *(prompt tokens not cached × input price + cached prompt tokens × cached-input price + summary
+size × output price)*, from the model's listed prices. A way that can't be priced comes after those that can. The
+compaction's line opens on which way it took and why ("Compacted with *model*: cheapest (est. $0.012 vs $0.041 with no
+fns)"), with every estimate.
 
 - **Compact now** in the chat's header menu or its settings compacts at once.
 - **A line in the thread** marks each compaction ("Compacted 142k → 6k tokens", or why it couldn't). Open it to read
   the summary; **Undo compaction** puts the full conversation back. Everything above the line stays on screen.
 - **Switching to a model with a smaller window** that the chat no longer fits asks first, with the size and the
-  estimated cost, then compacts with the current model and switches.
-- **Settings:** the threshold, the summary's size and the *Old chat after (minutes)* setting live in the chat's
-  settings, in **Settings › Account › Chat compaction** for all your chats, and in **Settings › Hub** for the hub's
-  default; a chat's own setting wins over yours, and yours over the hub's. The chat's own model writes the summary,
-  unless the chat's last model call is older than *Old chat* and an admin has set the **Compaction** role under
-  **Admin › Models › Roles** (its cache is likely cold by then, so a smaller model costs less).
+  estimated cost, then compacts (the cheapest way, as above) and switches.
+- **Settings:** the threshold, the summary's size, *Prompt cache lasts (minutes)* (0: never use the cache) and
+  **Always use compaction model for compaction** (the compaction model writes every summary, whatever the estimates
+  say) live in the chat's settings, in **Settings › Account › Chat compaction** for all your chats, and in
+  **Settings › Hub** for the hub's default; a chat's own setting wins over yours, and yours over the hub's.
 - **Earlier messages stay searchable.** In a compacted chat the model can search the chat's own earlier messages
   (literal text, a regex, words, meaning, or words and meaning together) and read the messages around a hit.
 

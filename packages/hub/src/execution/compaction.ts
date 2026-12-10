@@ -626,7 +626,7 @@ export class HubCompactor {
       if (only === undefined) throw new Error(`neither ${role.model} nor ${chat.model} can take the whole chat`);
       const estimates = candidates.map(estimateOf);
       if (only.option !== 'role') return { order: candidates, estimates, why: 'chat-model', whyText: `Compacted with ${only.model}: the Compaction role's model (${role.model}) can't take the whole chat` };
-      return { order: candidates, estimates, why: 'always', whyText: `Compacted with ${only.model}: "Always use the compaction model" is on${only.cost === undefined ? '' : ` (est. ${estimateText(only.cost)})`}` };
+      return { order: candidates, estimates, why: 'always', whyText: `Compacted with ${only.model}: "Always use compaction model for compaction" is on${only.cost === undefined ? '' : ` (est. ${estimateText(only.cost)})`}` };
     }
     // the chat's model chosen per call has no cache to read and no price to estimate
     if (chat.model !== AUTO_MODEL || roleMetadata === undefined) await add('plain', chat.model, chat.metadata);
