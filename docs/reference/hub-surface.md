@@ -684,7 +684,7 @@ The MCP servers the hub offers other tools, and their tokens.
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
-| `hub/chats_list` | List the recent chats the person can see, newest activity first: their chats, chats shared with them and subagents' chats, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle), when it was last active and, for a subagent, the chat that started it. Paged. | anyone who sees it | no (`read`) | the model and people | `obj{ status?, kind?, text?, includeSelf?, offset?, limit? … }` |
+| `hub/chats_list` | List the recent chats and other model loops the person can see, newest activity first: their chats, chats shared with them, subagents' chats, saved llm fns other runs called and agents started on their own, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle, done), when it was last active, the chat it works under and whether it takes messages. Paged. | anyone who sees it | no (`read`) | the model and people | `obj{ status?, kind?, text?, includeSelf?, offset?, limit? … }` |
 | `hub/chat_send` | Send a message to another chat by its key: it reaches that chat's agent as soon as it can (the step it is on, when it is working; a new turn, when it is idle; a stopped subagent carries on with it) as a message from this chat, not from the person. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ to, text … }` |
 
 ## 3. The web API (browser)

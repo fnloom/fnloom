@@ -220,9 +220,10 @@ A subagent can't start subagents of its own unless the chat allows it, and the h
 ### Chats talking to chats
 
 Ask a chat what your other chats are doing, or have it tell one of them something. The chat can list the chats you can
-see (yours, chats shared with you, and your subagents' chats), newest activity first, a page at a time, each with its
-status: **running**, **waiting** on you (an approval or a question, and for how long), **paused**, **stopped** (at a
-limit, on an error, or by you) or **idle** (`hub/chats_list`). It can then send one a message (`hub/chat_send`), which
+see (yours, chats shared with you, and your subagents' chats) and the other model loops working for you (saved llm fns
+other runs called, agents started on their own), newest activity first, a page at a time, each with its status:
+**running**, **waiting** on you (an approval or a question, and for how long), **paused**, **stopped** (at a limit, on
+an error, or by you), **idle** or **done** (`hub/chats_list`). Only chats and subagents take messages. It can then send one a message (`hub/chat_send`), which
 gets there as early as it can:
 
 - **A chat that is working** reads it at its next step, in the turn it is on (no new turn).
@@ -234,7 +235,9 @@ it), folded until you open it; the row remembers whether you last left such rows
 message from the other chat, not from you, and answers back the same way when an answer is wanted. The sending chat's
 card says **Sent to** and the chat's name. A message only goes where you may send yourself: never into another
 person's chat, or one shared with you to read. Sending is a write, so a chat set to **Read only** can't send; in the
-other modes it goes without asking (**Admin › Policies** can ask before `hub/chat_send` runs, or turn it off).
+other modes it goes without asking (**Admin › Policies** can ask before `hub/chat_send` runs, or turn it off). Two
+chats may send each other at most `FNLOOM_CHAT_SEND_CHAIN_MAX` messages (6) since you last wrote in either; past that,
+sending is refused, so two agents never keep answering each other.
 
 ### Share a chat
 

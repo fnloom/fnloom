@@ -7812,7 +7812,7 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{ command, limits?, resume?, fns? … }) => obj{ answer, status, reason?, notes?, calls, steps, modelCalls, tokens, cost, time, run, session, limits … }
   ```
-- `hub/chats_list`: List the recent chats the person can see, newest activity first: their chats, chats shared with them and subagents' chats, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle), when it was last active and, for a subagent, the chat that started it. Paged. Tags: `read`.
+- `hub/chats_list`: List the recent chats and other model loops the person can see, newest activity first: their chats, chats shared with them, subagents' chats, saved llm fns other runs called and agents started on their own, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle, done), when it was last active, the chat it works under and whether it takes messages. Paged. Tags: `read`.
 
   ```text
   (obj{ status?, kind?, text?, includeSelf?, offset?, limit? … }) => obj{ chats, next?, note? … }
@@ -7821,7 +7821,7 @@ This is the hub contract as the SDK declares it now:
 
   ```text
   (obj{
-    /* The key of the chat to send to, from hub/chats_list (or a subagent's `session`). */ to: text,
+    /* The key of the chat to send to, from hub/chats_list (or a subagent's `session`). */ to: text{minLength=1, maxLength=100},
     /* The message, written for the agent of that chat: what you need from it or want it to know, with every fact it needs (it can't see your chat). */ text: text{minLength=1, maxLength=20000}
   }) => obj{
     /* session id */ key: text,
