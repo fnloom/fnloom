@@ -16,7 +16,7 @@ const noticeOf = useFnNotice();
   <section v-if="items.length > 0" class="waiting" aria-label="Waiting for your approval" data-testid="inbox-approvals">
     <h2 class="title">Waiting for you <span class="count">{{ items.length }}</span></h2>
     <ApprovalCard
-      v-for="item in items" :key="item.id" :data-approval="item.id" :ident="item.id" :fn="item.fn" description="" :args="undefined" :preview="item.preview"
+      v-for="item in items" :key="item.id" :data-approval="item.id" :ident="item.id" :fn="item.fn" description="" :args="item.args" :preview="item.preview"
       :rememberable="false" :notice="noticeOf(item.fn)" :ask="item.ask" @decide="(approve, _remember, reason, answer) => emit('decide', item, approve, reason, answer)"
     />
   </section>

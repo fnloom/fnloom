@@ -20,7 +20,7 @@ import type { z } from 'zod';
 import { summaryOf as summary } from '../src/chat/state/sessions.ts';
 import { selectionReport } from '../src/chat/test/fakes.ts';
 import { NOTE_TYPE, NOTES_WIDGET, SAMPLE_PAGED_WIDGET, SAMPLE_PROPOSAL, SAMPLE_TABLE, SAMPLE_WIDGET } from '../src/data/test/samples.ts';
-import { BASH_CHANGES, FLAGGED_COMMAND, FLAGGED_PREVIEW, widgetRunOutput } from './mockBuild8.ts';
+import { BASH_CHANGES, FLAGGED_COMMAND, FLAGGED_PREVIEW, RELEASE_COMMAND, RELEASE_PREVIEW, RELEASE_RUN, widgetRunOutput } from './mockBuild8.ts';
 import { galleryResult } from './mockDrill.ts';
 import { GALLERY } from '../src/components/tables/test/gallery.ts';
 
@@ -361,7 +361,7 @@ export class MockChat {
   /** The pending approvals of some runs, with their previews (the inbox's cards). */
   approvalsOf(runs: readonly RunId[]): Approval[] {
     const wanted = new Set<string>(runs);
-    return [...this.approvals.values()].map((w) => w.approval).filter((a) => wanted.has(a.run));
+    return [...this.approvals.values()].map((w) => w.approval).filter((a) => wanted.has(a.run)).map((a) => ({ ...a, args: this.runs.get(a.run)?.args }));
   }
 
   approve(id: ApprovalId, approve: boolean): Approval {
@@ -786,6 +786,24 @@ export class MockChat {
   }
 
   /**
+   * Phase 1 item 1 (s175653): a `bash` call whose card lists twenty files waits for approval, in its chat and in the
+   * inbox (the sample notification `run_release_add`), so the card's height and its buttons can be checked.
+   */
+  #seedRelease(now: number): void {
+    const chat = this.create('Release hitl 0.8.0');
+    this.sessions.set(chat.id, { ...chat, updatedAt: now - 30_000 });
+    const turn = mintId('turn');
+    this.#add(chat.id, { turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 200_000, parts: [{ type: 'text', text: 'Commit the worktree changes and release 0.8.0.' }] });
+    const asked = this.#run(chat.id, turn, QualifiedName.parse('fs/bash'), { command: RELEASE_COMMAND }, AGENT, undefined, 'awaiting-approval');
+    const id = RunId.parse(RELEASE_RUN);
+    this.runs.delete(asked.id);
+    this.runs.set(id, { ...asked, id, root: id, key: id, createdAt: now - 150_000 });
+    const approval = fixture(Approval, { id: 'apr_release_add', run: id, fn: asked.fn, approver: { by: 'turn-user' }, status: 'pending', decisions: [], createdAt: now - 150_000, preview: RELEASE_PREVIEW });
+    this.approvals.set(approval.id, { approval, resume: () => { this.#settle(chat.id, id, 'done'); } });
+    this.#add(chat.id, { turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 140_000, runs: [id], parts: [{ type: 'text', text: 'Staging the source changes first; this waits for you.' }] });
+  }
+
+  /**
    * Build 9: the chat a Claude session was started from, with two runs the claude system proposed for the person (a
    * tool Claude wants to use, and a question with a form) waiting in it; the waiting runs, for the session's record.
    */
@@ -849,6 +867,7 @@ export class MockChat {
     this.#seedWidgets(now);
     this.#seedCharts(now);
     this.#seedChanges(now);
+    this.#seedRelease(now);
     this.#seedActions(now);
     const turn = mintId('turn');
     const refused = this.#refused(router.id, turn, 'fs/read_file', RunId.parse('run_agent'));

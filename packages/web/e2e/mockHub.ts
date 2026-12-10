@@ -163,6 +163,7 @@ class MockState {
 }
 
 const SAMPLE: readonly Pick<z.input<typeof Notification>, 'reason' | 'title' | 'body' | 'link'>[] = [
+  { reason: 'approval-needed', title: 'Approve a shell command', body: 'fs/bash wants to stage 20 files in hitl.', link: { run: 'run_release_add' } },
   { reason: 'approval-needed', title: 'Approve writing 3 files', body: 'fs/write wants to change src/app.ts, src/main.ts and README.md.', link: { run: 'run_orders_write' } },
   { reason: 'turn-finished', title: 'Your refactor is done', body: 'Renamed 14 symbols across 6 files. All tests pass.', link: { session: 'ses_refactor' } },
   { reason: 'pairing-requested', title: 'A system wants to pair', body: 'notes (v0.3.1) on ws://192.168.1.20 asked to connect.', link: { pairing: 'par_notes' } },

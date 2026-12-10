@@ -47,7 +47,8 @@ describe('build 5 endpoints', () => {
       id: ApprovalId.parse('apr_1'), run: RUN, fn: run.fn, approver: { by: 'turn-user' }, status: 'pending', decisions: [], createdAt: 0, preview, proposed: true,
     });
     const approvals = await web.client.call('approvals', { runs: [RUN, RunId.parse('run_gone')] }, as);
-    expect(approvals).toEqual([expect.objectContaining({ id: 'apr_1', preview, proposed: true })]);
+    // with its run's args, so the inbox's card shows what the call would do (Phase 1 item 1)
+    expect(approvals).toEqual([expect.objectContaining({ id: 'apr_1', preview, proposed: true, args: run.args })]);
   });
 });
 

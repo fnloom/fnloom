@@ -91,15 +91,20 @@ describe('sensitive files on an approval card', () => {
     expect(card.text()).not.toContain('Always');
   });
 
-  it('keeps every flagged file out of the cut body in the chat tray, in short form', () => {
-    const preview: ApprovalPreview = { title: 'Run a command', parts: [{ type: 'code', code: 'cat .env', language: 'bash' }, { type: 'flags', flags: FLAGS }], irreversible: false };
-    const card = mount(ApprovalCard, { props: { fn: QualifiedName.parse('fs/bash'), description: '', args: undefined, preview, bounded: true } });
-    const body = card.get('[data-testid="approval-body"]');
-    expect(body.find('[data-testid="sensitive-files"]').exists()).toBe(false);
-    const list = card.get('[data-testid="sensitive-files"]');
-    expect(list.classes()).toContain('compact');
-    expect(list.findAll('[data-testid="sensitive-file"]')).toHaveLength(2);
-    expect(list.text()).not.toContain('Env files hold keys and passwords.');
+  it('shows the call\'s command above its sensitive files, in a body that scrolls between the head and the buttons (Phase 1 item 1)', () => {
+    const preview: ApprovalPreview = { title: 'fs/bash touches sensitive files', parts: [{ type: 'flags', flags: FLAGS }], irreversible: false };
+    const command = `cd /e/GitHub/hitl && git add ${Array.from({ length: 20 }, (_, i) => `src/file${String(i)}.ts`).join(' ')}`;
+    const card = mount(ApprovalCard, { props: { fn: QualifiedName.parse('fs/bash'), description: '', args: { command }, preview, bounded: true } });
+    const scroll = card.get('[data-testid="approval-scroll"]');
+    // the whole command, not clamped behind Show more
+    expect(scroll.get('[data-testid="approval-args"]').text()).toContain(command);
+    expect(scroll.findAll('[data-testid="sensitive-file"]')).toHaveLength(2);
+    // the buttons are outside what scrolls
+    expect(scroll.find('[data-testid="approve"]').exists()).toBe(false);
+    expect(card.get('footer [data-testid="approve"]').exists()).toBe(true);
+    // a preview with its own code shows that instead of the args
+    const coded = mount(ApprovalCard, { props: { fn: QualifiedName.parse('fs/bash'), description: '', args: { command }, preview: { ...preview, parts: [{ type: 'code', code: command, language: 'sh' }] } } });
+    expect(coded.find('[data-testid="approval-args"]').exists()).toBe(false);
   });
 });
 

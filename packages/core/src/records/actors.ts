@@ -184,5 +184,7 @@ export const Approval = z.object({
   ask: ProposalAsk.optional(),
   /** A/B compare: the variant whose run asks, so the person sees which answer wants to do it. */
   variant: CompareFork.optional(),
+  /** The waiting run's args, as the card shows them (a bash call's command): served with it (`approvals`), not stored. */
+  args: Json.optional(),
 });
 export type Approval = z.infer<typeof Approval>;
