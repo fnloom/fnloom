@@ -24,7 +24,7 @@ import { createRequire } from 'node:module';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InstanceName, MAIN_INSTANCE } from '@fnloom/core';
-import type { SystemPackage } from '@fnloom/hub/installer';
+import { packageHome, type SystemPackage } from '@fnloom/hub/installer';
 import { readPackage, sha256, unzip } from '@fnloom/hub/package';
 import { KEY_FILE, RESTART_CODE, SYSTEM_ENV, linkUrl } from '@fnloom/sdk/server';
 import { NETWORK_ALLOW_VAR } from '@fnloom/sdk/server/socket-guard';
@@ -332,7 +332,10 @@ export const systemRunCommand = command({
     const next = async (): Promise<RunCommand> => {
       const offer = token !== undefined && (starts === 0 || !await hasKey());
       starts += 1;
-      return launchCommand(pkg, runEnv(io.env, { hub: link, name, instance, folders, token: offer ? token : undefined }));
+      const env = runEnv(io.env, { hub: link, name, instance, folders, token: offer ? token : undefined });
+      // an unpacked zip runs with the home its npm installs had (the hub's installer gives them `packageHome`), as the
+      // supervisor runs one: what a dependency kept under the home at install (puppeteer's Chrome) is found again
+      return launchCommand(pkg, 'zip' in source ? { ...env, HOME: packageHome(pkg.dir) } : env);
     };
     return runSystem(io, next, label);
   },

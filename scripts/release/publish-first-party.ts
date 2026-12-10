@@ -45,9 +45,19 @@ if (values.apply && (token === undefined || token === '')) {
   process.exit(1);
 }
 
+/** A request again after a passing refusal (rate limit, the edge busy right after a large upload): 2, 4, 8, 16 s. */
+async function patient(url: string, init?: RequestInit): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url, init);
+    if (![429, 502, 503, 504].includes(response.status) || attempt >= 4) return response;
+    const wait = Number(response.headers.get('retry-after')) || 2 ** (attempt + 1);
+    await new Promise((done) => setTimeout(done, wait * 1000));
+  }
+}
+
 /** The versions the marketplace has of a system, by version: their SHA-256. */
 async function published(name: string): Promise<Map<string, string>> {
-  const response = await fetch(`${site}/api/marketplace/hub/v1/systems/${encodeURIComponent(name)}`);
+  const response = await patient(`${site}/api/marketplace/hub/v1/systems/${encodeURIComponent(name)}`);
   if (response.status === 404) return new Map();
   if (!response.ok) throw new Error(`the marketplace answered ${String(response.status)} about ${name}`);
   const body = await response.json() as { versions?: { version: string; sha256: string }[] };
@@ -73,10 +83,13 @@ for (const name of names) {
     continue;
   }
   if (!values.apply) { console.log(`${label}: would publish (--apply)`); continue; }
-  const response = await fetch(`${site}/api/admin/marketplace/packages`, {
+  // a retried upload can't publish twice: a version is published once, and a 409 is checked against the feed below
+  const response = await patient(`${site}/api/admin/marketplace/packages`, {
     method: 'POST', headers: { 'content-type': 'application/zip', authorization: `Bearer ${token ?? ''}` }, body: new Uint8Array(bytes),
   });
   const answer = await response.json().catch(() => ({})) as { error?: string; problems?: string[] };
+  // a 409 after a retry: an earlier try got through; it counts when the marketplace now has exactly these bytes
+  if (response.status === 409 && (await published(name)).get(manifest.version) === sha256) { console.log(`${label}: published`); continue; }
   if (!response.ok) {
     console.error(`${label}: refused (${String(response.status)}) ${answer.error ?? ''} ${(answer.problems ?? []).join('; ')}`.trim());
     failed++;

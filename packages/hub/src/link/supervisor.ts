@@ -305,7 +305,8 @@ export class ProcessSupervisor implements Supervisor {
       await this.#update(ref, { source, version: pkg.manifest.version, command: this.#command(pkg, ref, this.dirsOf(ref), installed.role) });
       this.#crashes.forget(instanceLabel(ref));
       this.#options.log.info('supervisor.upgraded', { system, instance: ref.instance, from: installed.version, to: pkg.manifest.version });
-      if (wasRunning || installed.autoStart) { await this.#start({ ...installed, command: this.#command(pkg, ref, this.dirsOf(ref), installed.role) }); }
+      // started as the record now is: the new source, version and command (the log and anything reading the entry see the new version)
+      if (wasRunning || installed.autoStart) { await this.#start({ ...installed, source, version: pkg.manifest.version, command: this.#command(pkg, ref, this.dirsOf(ref), installed.role) }); }
     }
     return { from: first.version, to: pkg.manifest.version };
   }

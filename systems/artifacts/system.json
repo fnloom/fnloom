@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "artifacts",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Documents, diagrams, spreadsheets, slide decks and small HTML pages a model and a person write together (Markdown, Mermaid, JSON cells on IronCalc, Markdown slides, HTML), checked on every change, rendered to images and exported as PDF, Word, Excel, CSV, PowerPoint, HTML, SVG and PNG.",
   "protocol": 1,
   "server": {
@@ -9,7 +9,8 @@
     "external": {
       "@ironcalc/nodejs": "^0.9.1",
       "@myriaddreamin/typst-ts-node-compiler": "^0.7.0",
-      "@resvg/resvg-js": "^2.6.2"
+      "@resvg/resvg-js": "^2.6.2",
+      "happy-dom": "^20.14.6"
     }
   },
   "client": {
