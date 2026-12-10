@@ -8,6 +8,8 @@ describe('folders of chats (plan 2026-12-08 Phase 4 item 3)', () => {
     expect(split.folders.map((f) => [f.name, f.items.map((i) => i.id)])).toEqual([['trip 2', [4]], ['trip 10', [2, 5]], ['Work', [3]]]);
     expect(split.loose.map((i) => i.id)).toEqual([1, 6]);
     expect(folderedList([]).folders).toEqual([]);
+    // not grouped: every chat loose, in the list's order
+    expect(folderedList(items, false)).toEqual({ folders: [], loose: items });
   });
 
   it('names every folder once, the loaded chats\' and the hub\'s, ignoring case', () => {

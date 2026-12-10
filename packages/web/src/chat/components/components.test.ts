@@ -622,19 +622,19 @@ describe('session list and header', () => {
     expect(list.emitted('create')).toHaveLength(1);
   });
 
-  it('keeps New chat, search and the sort-and-show menu in one toolbar row, the count named in the box (plan 2026-12-08 Phase 4 item 1)', async () => {
+  it('keeps New chat, the count, the search and filter icons and the sort-and-show menu in one toolbar row (plan 2026-12-08 Phase 4 item 1)', async () => {
     const items = [summary({ id: 'ses_1', title: 'Router', updatedAt: T0 })];
     const base = { items, search: '', archived: false, loading: false, loaded: true, hasMore: false, loadingMore: false, creating: false, now: T0 };
     const list = mount(SessionList, { props: base, attachTo: document.body });
     const bar = list.get('[data-testid=list-search]');
     expect(bar.classes()).toContain('compact');
-    // one row: the button, the box and the menu are its children, the count is no bare number beside them
-    expect(bar.find('[data-testid=new-chat]').exists()).toBe(true);
-    expect(bar.find('[data-testid=sort]').exists()).toBe(true);
+    for (const id of ['new-chat', 'search-open', 'filter-open', 'sort']) { expect(bar.find(`[data-testid=${id}]`).exists()).toBe(true); }
+    // the box stays closed until asked for; the count is the row's caption
+    expect(list.find('input').exists()).toBe(false);
     expect(list.find('[data-testid=list-count]').exists()).toBe(false);
-    expect(list.get('input').attributes('placeholder')).toBe('1 chat');
+    expect(list.get('[data-testid=list-caption]').text()).toBe('1 chat');
     await list.setProps({ items: [...items, summary({ id: 'ses_2', title: 'Docs', updatedAt: T0 })], hasMore: true });
-    expect(list.get('input').attributes('placeholder')).toBe('2+ chats');
+    expect(list.get('[data-testid=list-caption]').text()).toBe('2+ chats');
     // the archive switch is in the sort's menu
     await list.get('[data-testid=sort]').trigger('click');
     const show = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((item) => item.textContent.includes('Show archived chats'));
@@ -642,7 +642,7 @@ describe('session list and header', () => {
     show?.click();
     expect(list.emitted('archived')?.[0]).toEqual([true]);
     await list.setProps({ archived: true });
-    expect(list.get('input').attributes('placeholder')).toBe('2+ archived chats');
+    expect(list.get('[data-testid=list-caption]').text()).toBe('2+ archived chats');
     await list.get('[data-testid=show-active]').trigger('click');
     expect(list.emitted('archived')?.[1]).toEqual([false]);
     // the hide button shows only where the list has its own column
@@ -650,6 +650,96 @@ describe('session list and header', () => {
     await list.setProps({ hideable: true });
     await list.get('[data-testid=hide-list]').trigger('click');
     expect(list.emitted('hide')).toHaveLength(1);
+    list.unmount();
+  });
+
+  it('opens the search over the toolbar from its icon, focused, and closes it with ×, Escape or leaving it empty', async () => {
+    const items = [summary({ id: 'ses_1', title: 'Router', updatedAt: T0 })];
+    const base = { items, search: '', archived: false, loading: false, loaded: true, hasMore: false, loadingMore: false, creating: false, now: T0 };
+    const list = mount(SessionList, { props: base, attachTo: document.body });
+    const opener = list.get('[data-testid=search-open]');
+    expect(opener.attributes('aria-expanded')).toBe('false');
+    // the icon opens the box over the row, focused, the count its placeholder
+    await opener.trigger('click');
+    await flushPromises();
+    const input = list.get<HTMLInputElement>('[data-testid=search-overlay] input');
+    expect(document.activeElement).toBe(input.element);
+    expect(input.attributes('placeholder')).toBe('1 chat');
+    expect(list.get('[data-testid=list-search]').classes()).toContain('open');
+    expect(opener.attributes('aria-expanded')).toBe('true');
+    // Escape in an empty box closes it, focus back on the icon
+    await input.trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+    expect(list.find('[data-testid=search-overlay]').exists()).toBe(false);
+    expect(document.activeElement).toBe(opener.element);
+    // leaving an empty box closes it
+    await opener.trigger('click');
+    await flushPromises();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    await flushPromises();
+    expect(list.find('[data-testid=search-overlay]').exists()).toBe(false);
+    // a search in the query (the URL) opens it and keeps it open when focus leaves; Escape leaves it be
+    await list.setProps({ search: 'router' });
+    await flushPromises();
+    expect(list.find('[data-testid=search-overlay]').exists()).toBe(true);
+    list.get<HTMLInputElement>('[data-testid=search-overlay] input').element.focus();
+    outside.focus();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    await list.get('[data-testid=search-overlay] input').trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+    expect(list.find('[data-testid=search-overlay]').exists()).toBe(true);
+    // × empties it and closes it
+    await list.get('[data-testid=search-close]').trigger('click');
+    await flushPromises();
+    expect(list.emitted('search')?.at(-1)).toEqual(['']);
+    expect(list.find('[data-testid=search-overlay]').exists()).toBe(false);
+    // the filter icon opens the box with its filter menu
+    await list.get('[data-testid=filter-open]').trigger('click');
+    await flushPromises();
+    expect(list.find('[data-testid=search-overlay]').exists()).toBe(true);
+    expect(list.get('[data-testid=search-filter]').attributes('aria-expanded')).toBe('true');
+    outside.remove();
+    list.unmount();
+  });
+
+  it('groups by folder or not from the sort menu, makes a new folder there, and says when there are none', async () => {
+    const items = [summary({ id: 'ses_1', title: 'Router', updatedAt: T0 }), summary({ id: 'ses_2', title: 'Flights', updatedAt: T0 - 1 })];
+    const base = { items, search: '', archived: false, loading: false, loaded: true, hasMore: false, loadingMore: false, creating: false, now: T0, current: SessionId.parse('ses_2') };
+    const list = mount(SessionList, { props: base, attachTo: document.body });
+    const menuItem = (text: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((item) => item.textContent.includes(text));
+    await list.get('[data-testid=sort]').trigger('click');
+    await flushPromises();
+    expect(menuItem('Group by folder')?.textContent).toContain('On');
+    expect(menuItem('No folders yet')?.getAttribute('aria-disabled')).toBe('true');
+    menuItem('New folder')?.click();
+    await flushPromises();
+    // the open chat is ticked to start; a name and Create files every ticked chat
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('[data-testid=new-folder-chat] input')];
+    expect(boxes.map((b) => b.checked)).toEqual([false, true]);
+    const create = document.querySelector<HTMLButtonElement>('[data-testid=new-folder-create]');
+    expect(create?.disabled).toBe(true);
+    const name = document.querySelector<HTMLInputElement>('[data-testid=new-folder-name] input, input[data-testid=new-folder-name]');
+    if (name === null) { throw new Error('no name box'); }
+    name.value = 'Trips';
+    name.dispatchEvent(new Event('input'));
+    boxes[0]?.click();
+    await flushPromises();
+    create?.click();
+    await flushPromises();
+    expect(list.emitted('folder')).toEqual([['ses_1', 'Trips'], ['ses_2', 'Trips']]);
+    // with folders, grouping off shows the list flat, no headings
+    await list.setProps({ items: items.map((item) => ({ ...item, folder: 'Trips' })) });
+    expect(list.findAll('[data-testid=session-folder]')).toHaveLength(1);
+    await list.get('[data-testid=sort]').trigger('click');
+    await flushPromises();
+    expect(menuItem('No folders yet')).toBeUndefined();
+    menuItem('Group by folder')?.click();
+    await flushPromises();
+    expect(list.findAll('[data-testid=session-folder]')).toHaveLength(0);
+    expect(list.findAll('[data-testid=session-row]')).toHaveLength(2);
     list.unmount();
   });
 

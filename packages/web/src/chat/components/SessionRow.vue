@@ -3,12 +3,15 @@
  * One chat in the list: its title, when it was last active, and a live status dot (working, paused, idle); a chat
  * shared with other people says so. Its menu renames, files it in a folder (the list asks which), archives or restores,
  * or deletes it (the list asks first), for
- * its owner only: a chat someone shared with the person has none. Renaming happens in place: Enter saves, Escape cancels.
+ * its owner only: a chat someone shared with the person has none. A long press on the row (or a right-click) opens the
+ * same menu, and with a mouse the row drags onto a folder's heading (`CHAT_DRAG`, the list files it). Renaming happens
+ * in place: Enter saves, Escape cancels.
  */
 import type { SessionSummary } from '@fnloom/core';
 import { computed, nextTick, ref } from 'vue';
-import { UiIconButton, UiMenu, fullTime, relativeTime, type MenuItem } from '../../ui/index.ts';
+import { UiIconButton, UiMenu, fullTime, relativeTime, useLongPress, type MenuItem } from '../../ui/index.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
+import { CHAT_DRAG } from '../logic/folders.ts';
 
 type RowAction = 'rename' | 'folder' | 'archive' | 'restore' | 'delete';
 
@@ -33,6 +36,17 @@ const theirs = computed(() => me?.value !== undefined && props.session.owner !==
 const shared = computed(() => props.session.participants.filter((p) => p.role !== 'agent').length > 1);
 const status = computed(() => (props.session.status === 'running' ? 'Working' : props.session.status === 'paused' ? 'Paused' : ''));
 
+const menu = ref<{ show: () => Promise<void> } | null>(null);
+const long = useLongPress(() => { if (!theirs.value) { void menu.value?.show(); } });
+function onOpen(event: MouseEvent): void {
+  if (!long.consumed(event)) { emit('open'); }
+}
+/** A mouse drag carries the chat's id, for a folder's heading to take. */
+function onDrag(event: DragEvent): void {
+  event.dataTransfer?.setData(CHAT_DRAG, props.session.id);
+  if (event.dataTransfer !== null) { event.dataTransfer.effectAllowed = 'move'; }
+}
+
 async function choose(action: RowAction): Promise<void> {
   if (action === 'rename') {
     draft.value = props.session.title;
@@ -55,19 +69,22 @@ function save(): void {
 </script>
 
 <template>
-  <li class="row" :class="{ active, [session.status]: true }" data-testid="session-row" :data-session="session.id" :data-status="session.status">
+  <li
+    class="row" :class="{ active, [session.status]: true }" :draggable="!editing && !theirs ? 'true' : undefined" data-testid="session-row" :data-session="session.id"
+    :data-status="session.status" @dragstart="onDrag"
+  >
     <input
       v-if="editing" ref="input" v-model="draft" class="rename" aria-label="Chat title" maxlength="120"
       @keydown.enter.prevent="save" @keydown.escape.stop.prevent="editing = false" @blur="save"
     />
-    <button v-else type="button" class="open" :aria-current="active ? 'page' : undefined" @click="emit('open')">
+    <button v-else type="button" class="open" :aria-current="active ? 'page' : undefined" v-on="long.handlers" @click="onOpen">
       <span class="dot" :title="status || 'Idle'" :aria-label="status || 'Idle'" role="img" data-testid="session-dot" />
       <span class="text">
         <span class="title" :title="session.title">{{ session.title || 'New chat' }}</span>
         <span class="when" :title="fullTime(session.updatedAt)"><span v-if="shared" class="shared" data-testid="session-shared">{{ theirs ? 'Shared with you' : 'Shared' }} · </span>{{ status || relativeTime(session.updatedAt, now) }}</span>
       </span>
     </button>
-    <UiMenu v-if="!editing && !theirs" :items="items" :label="`${session.title} actions`" @select="choose">
+    <UiMenu v-if="!editing && !theirs" ref="menu" :items="items" :label="`${session.title} actions`" @select="choose">
       <template #trigger="{ toggle, attrs }">
         <UiIconButton class="menu" size="sm" icon="more" :label="`More for ${session.title}`" v-bind="attrs" @click="toggle" />
       </template>
