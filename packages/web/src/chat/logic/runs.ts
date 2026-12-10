@@ -434,8 +434,20 @@ function groupText(first: RunView, count: number): string {
 }
 
 /**
+ * Whether a failed run was tried again: a later run of the same fn started once it had ended (the agent retried or
+ * fixed the call). The line then speaks of the later run; the failure stays on the call's row, not on the line.
+ */
+function retriedLater(run: RunView, runs: readonly RunView[]): boolean {
+  const ended = run.endedAt ?? run.startedAt ?? run.createdAt;
+  if (ended === undefined) { return false; }
+  return runs.some((other) => other !== run && other.fn === run.fn && (other.startedAt ?? other.createdAt ?? -Infinity) >= ended);
+}
+
+/**
  * Sum up a turn's runs on one line: same-fn runs grouped in their fn's words ("Reading 3 files…"), most active first,
- * finished groups kept for `linger` ms after they end then dropped, and past `max` groups "+N more". Runs waiting on a
+ * finished groups (done or failed) kept for `linger` ms after they end then dropped, and past `max` groups "+N more".
+ * The line says what runs do now, never what a first try did: a failed run tried again leaves it at once, and one
+ * that failed for good leaves it after `linger` like a done one (its row in the chat keeps the failure). Runs waiting on a
  * person are not grouped: their cards already say so, and the lead says "Waiting for your approval". The turn's own
  * agent is the lead too. A call that went back to the model (its args didn't fit) is never a group: when it is the
  * latest thing to happen, the lead says "Thinking harder…" while the model works out a better call.
@@ -445,7 +457,8 @@ export function statusLine(runs: readonly RunView[], now: number, options: Statu
   for (const run of runs) {
     const phase = phaseOf(run);
     if (phase === 'waiting' || run.status === 'invalid-input' || isTurnAgent(run, agent)) { continue; }
-    if (phase === 'done' && now - (run.endedAt ?? now) > options.linger) { continue; }
+    if ((phase === 'done' || phase === 'failed') && now - (run.endedAt ?? now) > options.linger) { continue; }
+    if (phase === 'failed' && retriedLater(run, runs)) { continue; }
     const key = `${run.fn}:${phase}`;
     const group = groups.get(key);
     if (group === undefined) { groups.set(key, { first: run, phase, count: 1 }); } else { group.count++; }

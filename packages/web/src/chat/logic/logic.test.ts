@@ -10,7 +10,7 @@ import { messageContent, taggedBlocks, toolCallSlip, treeCalls, treeRuns, treeSi
 import { isTyping, shortcutFor } from './keys.ts';
 import { agentName, confirmVerb, fnLabel, humanize, localName, lowerFirst, systemOf } from './labels.ts';
 import {
-  applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
+  applyRunUpdate, argSummary, ASKING_TEXT, drawerRun, lineDoneWords, INVALID_TEXT, emptyRun, isActive, isBusy, mergeRecord, PHASES, phaseOf, recordIsBehind, runMessage, runShows, progressFraction, repeatsArgs, resultBrief, runElapsed, runDeclined, runError, runResult, runText, shownStatus, statusLine, STATUS_LINE, THINKING, THINKING_HARDER_LEAD, lineHasNews, repairedNote, invalidWhat,
 } from './runs.ts';
 import { abilities, contextText, findModels, isFree, priceText, type ModelQuery } from './models.ts';
 import { agentOptions, budgetMeter, messageSuggestions, modelChoiceOf, modelLabel, modelPick, scopeLabel, scoreText, skipText, whoAnswers } from './session.ts';
@@ -153,6 +153,23 @@ describe('runs', () => {
     const many = ['a', 'b', 'c', 'd', 'e'].map((name) => run({ id: `run_${name}`, fn: `fs/${name}`, status: 'running' }));
     expect(statusLine(many, T0).more).toBe(2);
     expect(phaseOf({ status: 'running', attempt: 2 })).toBe('retry');
+  });
+
+  it('says what runs do now, never a first try: a failed call tried again leaves the line at once, one that failed for good after a moment', () => {
+    const text = { phase: 'failed', one: 'Editing plan.md failed', many: 'Editing {n} files failed' } as const;
+    const failed = run({ id: 'run_e1', fn: 'fs/edit', status: 'failed', startedAt: T0, endedAt: T0 + 100, text });
+    // just failed: the line says so for a moment
+    expect(statusLine([failed], T0 + 200).groups.map((g) => g.text)).toEqual(['Editing plan.md failed']);
+    // the agent fixed its call: the new edit is what the line speaks of, running, then done; never "failed"
+    const again = run({ id: 'run_e2', fn: 'fs/edit', status: 'running', startedAt: T0 + 300 });
+    expect(statusLine([failed, again], T0 + 400).groups.map((g) => g.phase)).toEqual(['active']);
+    const done = { ...again, status: 'done' as const, endedAt: T0 + 500 };
+    expect(statusLine([failed, done], T0 + 600).groups.map((g) => g.phase)).toEqual(['done']);
+    // one that failed and wasn't tried again leaves the line like a done one; its row keeps the failure
+    expect(statusLine([failed], T0 + 100 + STATUS_LINE.linger + 1).groups).toEqual([]);
+    // a run of another fn after it doesn't hide it
+    const read = run({ id: 'run_r', fn: 'fs/read', status: 'running', startedAt: T0 + 300 });
+    expect(statusLine([failed, read], T0 + 400).groups.map((g) => g.phase)).toEqual(['active', 'failed']);
   });
 
   it('says when the turn’s agent waits to try its model call again, instead of "Thinking…"', () => {
