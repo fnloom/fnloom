@@ -43,10 +43,10 @@ describe('the chat_send card', () => {
   it('sends the ticked chats as the answer, and waits while none is ticked', async () => {
     const view = card();
     await nextTick();
-    const ticks = view.findAll('[data-testid=chat-target-tick]');
+    const ticks = view.findAll<HTMLInputElement>('[data-testid=chat-target-tick]');
     // the archived chat starts unticked, saying why; the count follows
     expect(view.findAll('[data-testid=chat-target-unticked]').map((one) => one.text())).toEqual(['Left unticked: archived']);
-    expect((ticks[2]?.element as HTMLInputElement).checked).toBe(false);
+    expect(ticks[2]?.element.checked).toBe(false);
     expect(view.get('[data-testid=chat-targets-count]').text()).toBe('2 of 3 ticked');
     await view.findAll('button').find((button) => button.text() === 'Send')?.trigger('click');
     expect(view.emitted('decide')?.[0]).toEqual([true, 'once', '', ['ses_a', 'ses_b']]);

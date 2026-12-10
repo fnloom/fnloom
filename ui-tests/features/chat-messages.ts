@@ -63,10 +63,10 @@ export default feature({
     check(card.includes('Can\'t send'), 'the one that can\'t take it says why');
     // the archived chat starts unticked, saying why; the running and recent ones ticked
     check((await textOf(page, 'chat-target-unticked')) === 'Left unticked: archived', 'the archived chat starts unticked with its reason');
-    const ticked = await page.$$eval(tid('chat-target-tick'), (els) => els.map((el) => (el as HTMLInputElement).checked));
+    const ticked = await page.$$eval(tid('chat-target-tick'), (els) => els.map((el) => el instanceof HTMLInputElement && el.checked));
     check(JSON.stringify(ticked) === '[true,true,false]', `recent chats ticked, the archived one not (${JSON.stringify(ticked)})`);
     check((await textOf(page, 'chat-targets-count')).includes('2 of 3'), 'the count says 2 of 3');
-    const sendOff = async (): Promise<boolean> => page.$eval(`${tid('approval-card')} ${tid('approve')}`, (el) => (el as HTMLButtonElement).disabled);
+    const sendOff = async (): Promise<boolean> => page.$eval(`${tid('approval-card')} ${tid('approve')}`, (el) => el instanceof HTMLButtonElement && el.disabled);
     check(!await sendOff(), 'Send is offered with chats ticked');
     await settle(page);
     await ctx.shot('send-card');
