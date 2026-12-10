@@ -16,7 +16,7 @@ import { bumpLabel, mayChangeLimit, withCeiling, type LimitChoice } from '../../
 import type { RunView } from '../../logic/runs.ts';
 import LimitNotice from './LimitNotice.vue';
 
-const props = defineProps<{ run: Pick<RunView, 'id' | 'status'> & Partial<Pick<RunView, 'progress'>>; now: number }>();
+const props = withDefaults(defineProps<{ run: Pick<RunView, 'id' | 'status'> & Partial<Pick<RunView, 'progress'>>; now: number; /** Offer Open (not in its own chat). */ openable?: boolean }>(), { openable: true });
 const stores = useStoresIfAny();
 const view = shallowRef<SubagentView | undefined>(undefined);
 const admin = computed(() => stores?.session.user.value?.role === 'admin');
@@ -102,7 +102,7 @@ async function request(): Promise<void> {
         <UiButton v-if="view.limits.maxSteps !== undefined" size="sm" variant="ghost" icon="plus" :disabled="busy" data-testid="subagent-more-steps" @click="raise('subagent-steps')">More steps</UiButton>
       </template>
       <UiButton v-else-if="view.resumable && !stopped" size="sm" variant="primary" icon="play" :disabled="busy" data-testid="subagent-continue" @click="carryOn">Continue</UiButton>
-      <RouterLink class="open" :to="links.session(view.session)" data-testid="subagent-open">Open</RouterLink>
+      <RouterLink v-if="openable" class="open" :to="links.session(view.session)" data-testid="subagent-open">Open</RouterLink>
     </div>
   </section>
 </template>

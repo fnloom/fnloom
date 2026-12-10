@@ -765,7 +765,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
 </script>
 
 <template>
-  <div class="pane" :class="{ dropping }" data-testid="thread-pane" @dragover.prevent="dropping = caps.can.value.upload" @dragleave.self="dropping = false" @drop.prevent="onDrop">
+  <div class="pane" :class="{ dropping, subagent: record?.subagent !== undefined && record.subagentOf !== undefined }" data-testid="thread-pane" @dragover.prevent="dropping = caps.can.value.upload" @dragleave.self="dropping = false" @drop.prevent="onDrop">
     <ChatHeader
       :title="record?.title ?? ''" :status="record?.status" :people="people" :compact="compact" :can-undo="thread.canUndo.value && thread.maySend.value" :owner="owned" :has-turn="thread.lastTurn.value !== undefined"
       :archived="record?.archived ?? false" :waiting="waiting" :nav="nav" :stale="thread.stale.value" :debug="debug" :can-compact="canCompact" @sessions="emit('sessions')" @nav="emit('nav')" @rename="rename" @action="header"
@@ -919,6 +919,8 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
 <style scoped>
 /* a size container, so the composer's height can follow the thread's (cqh) */
 .pane { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; min-width: 0; min-height: 0; container: thread / size; }
+/* a subagent's chat: its bar sits under the header */
+.pane.subagent { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .pane.dropping::after {
   content: 'Drop files to attach'; position: absolute; inset: var(--space-3); display: grid; place-items: center; border: 2px dashed var(--accent);
   border-radius: var(--radius-xl); background: color-mix(in oklch, var(--accent-soft) 70%, transparent); color: var(--accent); font-weight: var(--weight-strong);

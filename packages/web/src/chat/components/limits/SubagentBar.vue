@@ -37,12 +37,12 @@ const run = computed(() => ({ id: props.call, status: props.working ? 'running' 
       <span class="what">Subagent<span v-if="working" class="working"> · working</span></span>
       <UiButton v-if="working" size="sm" variant="ghost" icon="stop" data-testid="subagent-wrap-up" title="Tell it to stop calling fns and answer with what it has" @click="emit('wrapUp')">Wrap up</UiButton>
     </nav>
-    <SubagentPanel :run="run" :now="now" />
+    <SubagentPanel :run="run" :now="now" :openable="false" />
   </div>
 </template>
 
 <style scoped>
-.bar { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); }
+.bar { display: grid; flex: none; align-content: start; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
 .back { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 60%; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .what { color: var(--text-dim); }

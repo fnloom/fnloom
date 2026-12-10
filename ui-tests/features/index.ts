@@ -18,6 +18,7 @@ import contextPlans from './context-plans.ts';
 import approvals from './approvals.ts';
 import attachments from './attachments.ts';
 import budget from './budget.ts';
+import limits from './limits.ts';
 import build5Feedback from './build5-feedback.ts';
 import build6Install from './build6-install.ts';
 import build6Screens from './build6-screens.ts';
@@ -88,7 +89,7 @@ import viewers from './viewers.ts';
 
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, messageDetails, reasoning, timestamps,
-  runCards, runDrawer, fnDisplay, turnTree, renderers, composer, mentions, commands, suggestions, people, budget, sessionSettings, modelPicker, shortcuts, accessibility,
+  runCards, runDrawer, fnDisplay, turnTree, renderers, composer, mentions, commands, suggestions, people, budget, limits, sessionSettings, modelPicker, shortcuts, accessibility,
   inbox, settings, invoke, drawerLive, liveRuns, turnControls, chatManage, attachments, uploads, undo, reconnect, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,

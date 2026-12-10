@@ -106,7 +106,7 @@ function save(): void {
 </template>
 
 <style scoped>
-.limits { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.limits { display: inline-flex; flex: none; align-items: center; gap: 2px; }
 .item {
   display: inline-flex; align-items: center; gap: 6px; min-width: 24px; height: 28px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-full);
   background: transparent; color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; font-variant-numeric: tabular-nums;

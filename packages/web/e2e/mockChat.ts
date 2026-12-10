@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { FS_CLIENT, INSTALL_PREVIEW, INSTALL_RESULT, MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import {
   splitName, Approval, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
-  QualifiedName, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type SessionId, type SessionSummary, type TreeNode, type TurnId,
+  QualifiedName, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import { summaryOf as summary } from '../src/chat/state/sessions.ts';
@@ -133,6 +133,8 @@ export class MockChat {
   readonly approvals = new Map<ApprovalId, { approval: Approval; resume: () => void }>();
   /** Handler questions runs wait on, with what answering does. */
   readonly handlers = new Map<HandlerCallId, { call: HandlerCall; answer: (yes: boolean) => void }>();
+  /** The limit a session's last turn stopped at (`mockLimits.ts`), which its controls offer to change and carry on. */
+  readonly lastLimits = new Map<SessionId, LimitHit>();
   readonly #now: () => number;
 
   constructor(owner: () => ActorId, now: () => number = Date.now) {
@@ -180,7 +182,8 @@ export class MockChat {
 
   list(search: string | undefined, archived: boolean): SessionSummary[] {
     const q = search?.toLowerCase() ?? '';
-    return [...this.sessions.values()].filter((s) => s.archived === archived && (q === '' || s.title.toLowerCase().includes(q))).sort((a, b) => b.updatedAt - a.updatedAt).map(summary);
+    // a subagent's chat is never listed (the chat list shows it under its chat, `subagentChats`)
+    return [...this.sessions.values()].filter((s) => s.subagentOf === undefined && s.archived === archived && (q === '' || s.title.toLowerCase().includes(q))).sort((a, b) => b.updatedAt - a.updatedAt).map(summary);
   }
 
   session(id: SessionId): Session {
@@ -318,8 +321,10 @@ export class MockChat {
   /** What the session's controls can do now: cancel (or undo the last turn when nothing runs), each active run listed. */
   controls(session: SessionId): SessionControls {
     const active = this.#active(session);
+    const limit = active.length === 0 ? this.lastLimits.get(session) : undefined;
     return {
       pause: false, cancel: active.length > 0, uncancellable: [], undoLastTurn: active.length === 0,
+      ...(limit === undefined ? {} : { lastLimit: limit, continueLastTurn: true }),
       runs: active.map((run) => ({ run: run.id, fn: run.fn, status: run.status, pause: false, resume: false, cancel: true })),
     };
   }

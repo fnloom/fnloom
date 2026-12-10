@@ -59,6 +59,7 @@ import { OwnersDouble } from '../src/context/test/owners.ts';
 import { InsightDouble } from '../src/context/test/insight.ts';
 import { fakeSourcesApi, SourcesDouble } from '../src/context/sources/test/fakes.ts';
 import { fakeVaultApi } from '../src/vault/test/fakes.ts';
+import { MockLimits } from './mockLimits.ts';
 
 /** The mock hub's settings. */
 export const mockHubEnv = env({
@@ -212,6 +213,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
   const owner = (): ActorId => state.account?.user.id ?? IDS.actor.parse('act_admin');
   const build3 = new MockBuild3(() => NOW, owner);
   const chat = new MockChat(owner);
+  const limits = new MockLimits(chat);
   for (const extra of options.chats ?? []) { chat.seedResults(extra.title, extra.results); }
   const admin = new MockAdmin(chat, Date.now);
   const stores = new MockStores(Date.now);
@@ -321,6 +323,13 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
       // zero data retention: off until an admin requires it
       zdr: () => ({ ...state.zdr, problems: [] }),
       setZdr: ({ data }) => { state.zdr = { value: data, setBy: owner(), updatedAt: Date.now() }; return { ...state.zdr, problems: [] }; },
+      // limits: the admin's ceilings, changing a limit and carrying on, a chat's subagents (`mockLimits.ts`)
+      limitSettings: () => limits.settings(),
+      setLimitSettings: ({ data }) => limits.setSettings(data.value, owner()),
+      changeLimit: ({ data }) => limits.change(data),
+      requestLimit: () => ({ asked: 1 }),
+      subagentView: ({ data }) => limits.view(data),
+      subagentChats: ({ data }) => limits.chats(data.parent),
       outsideImages: () => ({ value: state.outsideImages }),
       setOutsideImages: ({ data }) => { state.outsideImages = data.value; return { value: data.value, setBy: state.account?.user.id, updatedAt: Date.now() }; },
       chatSuggestions: () => ({ value: chat.chatSuggestions }),
@@ -649,7 +658,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
     'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'me', 'account', 'notifications', 'readNotifications',
-    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
+    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'subagentChats', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',
