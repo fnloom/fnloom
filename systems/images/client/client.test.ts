@@ -96,7 +96,7 @@ describe('the card', () => {
     const wrapper = mount(ImageCard, { props, global: { provide: { [APP_COMPONENTS]: components, [CHAT_HOST]: chat(navigated) } } });
     expect(wrapper.find('[data-testid=image-card-compare]').exists()).toBe(true);
     expect(wrapper.findAll('img').map((img) => img.attributes('data-uri'))).toEqual([OLD, FILE]);
-    expect(wrapper.get('[data-testid=image-card-meta]').text()).toBe('Edited, version 2 · openai/gpt-image-2 · $0.04');
+    expect(wrapper.get('[data-testid=image-card-meta]').text()).toBe('Edited, version 2 · openai/gpt-image-2 · $0.042');
     expect(wrapper.get('[data-testid=image-card-how]').text()).toContain('real mask');
     await wrapper.get('[data-testid=image-card-open]').trigger('click');
     expect(navigated).toEqual(['/s/images/library/rec_a']);

@@ -134,7 +134,8 @@ describe('the plan card in the chat', () => {
     expect(card.find('[data-testid="plan-card-open"]').exists()).toBe(false);
     await card.get('[data-testid="plan-card-deeper"]').trigger('click');
     await flushPromises();
-    expect(invoked).toEqual([{ fn: 'hub/ctx_plan_expand', args: { run: SAMPLE_PLAN_RUN } }]);
+    // the card's own run goes with it (`invoke`'s run: what ran it, for a rerun's approval)
+    expect(invoked).toEqual([{ fn: 'hub/ctx_plan_expand', args: { run: SAMPLE_PLAN_RUN }, run: SAMPLE_PLAN_RUN }]);
     // a limit that stopped it says so
     const limited = runtime.resultView({ fn: QualifiedName.parse('hub/ctx_plan'), kind: undefined, run: SAMPLE_PLAN_RUN, args: { description: plan.description }, result: Json.parse(ContextPlan.parse({ ...plan, stop: 'open_questions' })), title: 'Plan' });
     if (limited === undefined) throw new Error('renderer');

@@ -118,7 +118,8 @@ describe('the install placement step', () => {
     const dialog = await opened();
     await pick('external');
     expect(field('Connection').type).toBe('password');
-    expect(all('[data-testid=store-connection] button')).toHaveLength(0);
+    // only the show/hide toggle every password field has (it shows what the person typed, never a saved value)
+    expect(all('[data-testid=store-connection] button').map((b) => b.getAttribute('data-testid'))).toEqual(['reveal-password']);
     await type(field('Connection'), URL);
     expect(document.body.textContent).not.toContain('s3cret');
     await dialog.setProps({ open: false });
