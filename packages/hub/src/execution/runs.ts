@@ -885,6 +885,8 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       run: id, fn: name, approver, preview: input.preview, turnUser: turn.user.id, ...(run.session === undefined ? {} : { session: run.session }),
       ...(input.ask === undefined ? {} : { ask: input.ask }),
     });
+    // a proposal waits for a person like any approval: its turn's clock pauses meanwhile (Phase 1 item 7b)
+    await this.personWaitStarted(id, `approval:${id}`);
     return { run: id, approval: approval.id };
   }
 

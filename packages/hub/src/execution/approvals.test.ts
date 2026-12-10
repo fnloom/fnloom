@@ -172,8 +172,13 @@ describe('runs a system proposes', () => {
     expect(child).toMatchObject({ status: 'awaiting-approval', parent: outer.run, turn: turn.id, actor: ALICE });
     const approval = lastApproval(r);
     expect(approval).toMatchObject({ id: proposed.approval, proposed: true, preview: PREVIEW, approver: { by: 'turn-user' } });
+    // a proposal waits for a person like any approval: the turn's clock pauses (Phase 1 item 7b)
+    const before = (await r.store.table('turns').get(turn.id))?.waited ?? 0;
+    r.time.now += 60_000;
     await r.module.policies.answer(approval.id, { by: ALICE, approve: true, remember: 'once' });
     expect(await r.module.runs.wait(proposed.run)).toMatchObject({ status: 'done' });
+    expect((await r.store.table('turns').get(turn.id))?.waited).toBe(before + 60_000);
+    expect((await r.store.table('runs').get(proposed.run))?.waited).toBe(60_000);
   });
 
   it('outside a run, makes a turn of the system’s own that the admins answer and that ends with the run', async () => {
