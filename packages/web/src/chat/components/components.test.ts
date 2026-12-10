@@ -372,12 +372,15 @@ describe('ApprovalTray', () => {
     const other = { session: SessionId.parse('ses_other'), title: 'Write the docs', run: RunId.parse('run_other') };
     const tray = mount(ApprovalTray, { props: { items: [
       { id: ApprovalId.parse('apr_a'), fn: QualifiedName.parse('fs/write_file'), description: '', args: { path: 'a.md' }, rememberable: true, subagent },
-      { id: ApprovalId.parse('apr_b'), fn: QualifiedName.parse('fs/bash'), description: '', args: undefined, rememberable: false, preview: { title: 'fs/bash touches sensitive files', irreversible: false, parts: [] }, subagent },
+      { id: ApprovalId.parse('apr_b'), fn: QualifiedName.parse('fs/bash'), description: '', args: { command: 'npm test' }, rememberable: true, subagent },
       { id: ApprovalId.parse('apr_c'), fn: QualifiedName.parse('fs/delete'), description: '', args: undefined, rememberable: true, subagent: other },
+      { id: ApprovalId.parse('apr_d'), fn: QualifiedName.parse('fs/bash'), description: '', args: undefined, rememberable: false, preview: { title: 'fs/bash touches sensitive files', irreversible: false, parts: [] }, subagent },
     ] } });
     expect(tray.get('[data-testid=approval-asker]').text()).toBe('Asked by the subagent “Research the parser”');
     expect(tray.get('[data-testid=approvals-others]').text()).toContain('Write the docs');
+    // the one with a preview (sensitive files) needs its own card, as Approve all's rule says
     expect(tray.get('[data-testid=approve-subagent]').text()).toBe('Approve all 2 from this subagent');
+    expect(tray.get('[data-testid=subagent-own]').text()).toBe('1 more need their own card');
     await tray.get('[data-testid=approve-subagent]').trigger('click');
     expect(tray.emitted('decideAll')?.[0]).toEqual([['apr_a', 'apr_b'], true, 'once']);
   });

@@ -2,7 +2,7 @@
  * Phase 1 item 7b, with a fake clock: a call waits 90 seconds for approval, and its card, its row, its run's details
  * and the turn's tree each show that wait, apart from the time it worked.
  */
-import { QualifiedName, RunId, type TreeNode } from '@fnloom/core';
+import { Approval, QualifiedName, RunId, type TreeNode } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
@@ -10,6 +10,7 @@ import RunDetails from '../../chat/components/RunDetails.vue';
 import TurnTree from '../../chat/components/TurnTree.vue';
 import { run, T0 } from '../../chat/test/fakes.ts';
 import ApprovalCard from './ApprovalCard.vue';
+import InboxApprovals from '../inbox/InboxApprovals.vue';
 import { ranAndWaited, waitedFor, waitingLine, workedFor } from './waiting.ts';
 
 afterEach(() => { vi.useRealTimers(); });
@@ -56,5 +57,18 @@ describe('how long a call waited for approval', () => {
     const view = mount(TurnTree, { props: { tree, loading: false, live: () => undefined } });
     expect(view.get('[data-testid=tree-waited]').text()).toBe('waited 1m 30s');
     expect(view.get('[data-testid=tree-ran-waited]').text()).toBe('· ran 30s, waited 1m 30s for approval');
+  });
+});
+
+describe('approve all of a subagent\'s calls in the inbox (review 8)', () => {
+  it('offers the calls with nothing more to show, and says how many need their own card', async () => {
+    const subagent = { session: 'ses_sub', title: 'Research the parser', run: 'run_sub' };
+    const item = (id: string, over: object = {}) => Approval.parse({ id, run: `run_${id}`, fn: 'fs/bash', approver: { by: 'turn-user' }, status: 'pending', decisions: [], createdAt: T0, subagent, ...over });
+    const items = [item('apr_a'), item('apr_b'), item('apr_c', { preview: { title: 'fs/bash touches sensitive files', irreversible: false, parts: [] } })];
+    const view = mount(InboxApprovals, { props: { items } });
+    expect(view.get('[data-testid=approve-subagent]').text()).toBe('Approve all 2 from “Research the parser”');
+    expect(view.get('[data-testid=inbox-subagent-batch]').text()).toContain('1 more need their own card');
+    await view.get('[data-testid=approve-subagent]').trigger('click');
+    expect(view.emitted('decideAll')?.[0]?.[0]).toEqual([items[0], items[1]]);
   });
 });

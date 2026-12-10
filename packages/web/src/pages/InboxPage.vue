@@ -63,6 +63,14 @@ async function decide(approval: Approval, approve: boolean, reason: string, answ
   toasts.ok(approve ? 'Approved' : 'Denied');
 }
 
+/** Approve a subagent's calls that need nothing more shown, each once. */
+async function decideAll(approvals: Approval[]): Promise<void> {
+  const answered = await Promise.all(approvals.map((approval) => chat.approvals.decide(approval, true, '')));
+  const done = answered.filter(Boolean).length;
+  if (done < approvals.length) { toasts.error("Couldn't send every answer", chat.approvals.problem.value); }
+  if (done > 0) { toasts.ok(`Approved ${String(done)}`); }
+}
+
 async function readAll(): Promise<void> {
   if (await inbox.markAllRead()) { toasts.ok('All caught up'); }
 }
@@ -73,7 +81,7 @@ async function readAll(): Promise<void> {
     <template #actions>
       <UiButton v-if="inbox.unread.value > 0" icon="check" data-testid="read-all" @click="readAll">Mark all read</UiButton>
     </template>
-    <InboxApprovals :items="waiting" @decide="decide" />
+    <InboxApprovals :items="waiting" @decide="decide" @decide-all="decideAll" />
     <ListSearch v-model="search" list="notifications" label="notifications" :count="inbox.items.value.length" :more="inbox.hasMore.value" :partial="inbox.partial.value">
       <UiSegmented v-model="filter" :options="shows" label="Show" data-testid="inbox-filter" />
     </ListSearch>
