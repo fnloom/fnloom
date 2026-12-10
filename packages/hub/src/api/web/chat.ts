@@ -142,6 +142,11 @@ export function chatPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
       limits: async ({ data, user }) => {
         const session = await visibleSession(hub, data.session, user);
         const resolved = await execution.limits.resolve({ user: await userInfo(hub, user), session: data.session });
+        // a subagent's chat: its own limits (what its status bar shows and raises)
+        if (session.subagent !== undefined) {
+          const own = session.subagent.limits;
+          return { ...resolved, turn: { cost: own.maxSpend, time: own.timeout, ...(own.maxSteps === undefined ? {} : { steps: own.maxSteps }), ...(own.maxTokens === undefined ? {} : { tokens: own.maxTokens }), ...(own.maxCalls === undefined ? {} : { calls: own.maxCalls }) } };
+        }
         if (resolved.turn.steps !== undefined) return resolved;
         // the step limit a turn here gets when the chat sets none: its agent's own (or a subagent's)
         const steps = session.subagent !== undefined ? session.subagent.limits.maxSteps : await agentSteps(hub, session.agent);

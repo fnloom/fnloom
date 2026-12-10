@@ -68,7 +68,7 @@ export function stoppedLine(hit: LimitHit): string {
 
 /** Who may change a limit, for a person who can't. */
 export function changerLine(hit: LimitHit): string {
-  return hit.changeBy === 'admin' ? 'An admin can change this limit.' : 'The person whose chat this is can change this limit.';
+  return hit.changeBy === 'admin' ? 'An admin can change this limit.' : 'The chat\'s owner or an admin can change this limit.';
 }
 
 /** Whether a limit can be changed right here (a small dialog), rather than only on its own page. */
@@ -107,7 +107,7 @@ export function withCeiling(hit: LimitHit, settings: LimitSettings, admin: boole
   return max === undefined ? hit : { ...hit, max };
 }
 
-/** Whether a person may change a limit: one a person changes, in a chat they may send in, or any for an admin. */
+/** Whether a person may change a limit: one a person changes, in their own chat (`sends`: they own it), or any for an admin. */
 export function mayChangeLimit(hit: Pick<LimitHit, 'changeBy'>, who: { admin: boolean; sends: boolean }): boolean {
   return who.admin || (hit.changeBy === 'person' && who.sends);
 }

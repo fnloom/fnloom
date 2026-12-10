@@ -664,7 +664,8 @@ const lastLimit = computed(() => {
   const hit = thread.controls.value?.lastLimit;
   return hit === undefined ? undefined : withCeiling(hit, limits.settings.value, isAdmin.value);
 });
-const mayChangeLast = computed(() => lastLimit.value !== undefined && mayChangeLimit(lastLimit.value, { admin: isAdmin.value, sends: thread.role.value !== 'viewer' }));
+/** Only the chat's owner (or an admin) raises its limits; others see who can and may ask for more. */
+const mayChangeLast = computed(() => lastLimit.value !== undefined && mayChangeLimit(lastLimit.value, { admin: isAdmin.value, sends: thread.role.value === 'owner' }));
 onMounted(() => { if (limits.view.value === undefined) { void limits.load(); } });
 
 /** Change the limit the last turn stopped at, and carry on when asked (Continue with more, Save and continue). */
@@ -675,6 +676,10 @@ async function applyLimit(choice: LimitChoice): Promise<void> {
   if (outcome.ok) { toasts.ok(outcome.value.message); } else { toasts.error("Couldn't change the limit", limits.changing.problem.value); }
 }
 
+/** This is a subagent's chat: its status bar shows and raises the subagent's own limits. */
+const inSubagent = computed(() => record.value?.subagent !== undefined && record.value.subagentOf !== undefined);
+/** A turn limit's kind as the subagent's. */
+const SUBAGENT_KINDS = { 'turn-time': 'subagent-time', 'turn-cost': 'subagent-cost', 'turn-steps': 'subagent-steps' } as const;
 /** The steps the turn going now has taken: the model calls its fn calls came from. */
 const turnSteps = computed(() => {
   const turn = liveTurn.value;
@@ -689,7 +694,12 @@ const turnStarted = computed(() => {
 /** Raise the running turn's limit (it goes on with it), or set the chat's own from now on. */
 async function raiseTurnLimit(kind: 'turn-time' | 'turn-cost' | 'turn-steps', value: number, scope: 'once' | 'always'): Promise<void> {
   const turn = thread.lastTurn.value;
-  const outcome = await limits.change({ kind, value, for: scope, session: thread.id, ...(turn === undefined ? {} : { turn }) });
+  // in a subagent's chat its own limits change (its card and its result follow), within the subagent ceilings
+  const call = record.value?.subagentOf;
+  const body = inSubagent.value && call !== undefined
+    ? { kind: SUBAGENT_KINDS[kind], value, for: 'once' as const, run: call }
+    : { kind, value, for: scope, session: thread.id, ...(turn === undefined ? {} : { turn }) };
+  const outcome = await limits.change(body);
   if (outcome.ok) { toasts.ok(outcome.value.message); void thread.loadLimits(); } else { toasts.error("Couldn't change the limit", limits.changing.problem.value); }
 }
 
@@ -881,7 +891,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           <template #limits>
             <TurnLimitsChip
               :limits="thread.limits.value?.turn" :running="thread.running.value" :started-at="turnStarted" :spent="turnSpent" :steps="turnSteps" :now="now"
-              :ceilings="isAdmin ? undefined : limits.settings.value.turn.ceilings" :compact="compact || narrow" :busy="limits.changing.busy.value" @raise="raiseTurnLimit"
+              :ceilings="isAdmin ? undefined : inSubagent ? limits.settings.value.subagent.ceilings : limits.settings.value.turn.ceilings" :keepable="!inSubagent" :may-change="isAdmin || thread.role.value === 'owner'" :compact="compact || narrow" :busy="limits.changing.busy.value" @raise="raiseTurnLimit"
             />
           </template>
         </ComposerMeta>

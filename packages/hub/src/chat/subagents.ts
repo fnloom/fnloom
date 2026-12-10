@@ -158,7 +158,14 @@ export class StoreSubagentService {
   async resume(input: SubagentStart & { resume: SessionId }): Promise<StartedSubagent> {
     const { store, log } = this.#deps;
     const session = await this.stopped(input.resume, input.turn.user.id);
-    const updated = await store.table('sessions').update(session.id, { subagentOf: input.run.id, subagent: input.scope, ...modelOf(input.model ?? session.model) });
+    // claimed in one transaction: a second Continue of the same stop (a double click, two hubs) is refused, never run twice
+    const updated = await store.tx(async (tx) => {
+      const now = await tx.table('sessions').get(session.id);
+      if (now === undefined || now.status === 'running' || (now.subagentOf !== undefined && now.subagentOf !== session.subagentOf)) {
+        throw new SubagentNotResumable(`the subagent ${session.id} is already carrying on: wait for its result`);
+      }
+      return tx.table('sessions').update(session.id, { subagentOf: input.run.id, subagent: input.scope, status: 'running', ...modelOf(input.model ?? session.model) });
+    });
     const fn = session.agent;
     const agent = await this.#people.agent(fn);
     const turn = await this.#turns.subagentTurn({

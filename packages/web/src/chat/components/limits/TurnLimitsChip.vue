@@ -25,7 +25,11 @@ const props = withDefaults(defineProps<{
   ceilings?: { readonly time: number; readonly cost: number; readonly steps?: number | undefined } | undefined;
   compact?: boolean;
   busy?: boolean;
-}>(), { agentSteps: undefined, startedAt: undefined, spent: 0, steps: 0, ceilings: undefined, compact: false, busy: false });
+  /** The limits can be kept for the chat from now on (not in a subagent's chat, whose limits are its own). */
+  keepable?: boolean;
+  /** The person may change them (the chat's owner, or an admin); others see them and who can. */
+  mayChange?: boolean;
+}>(), { keepable: true, mayChange: true, agentSteps: undefined, startedAt: undefined, spent: 0, steps: 0, ceilings: undefined, compact: false, busy: false });
 
 const emit = defineEmits<{ raise: [kind: 'turn-time' | 'turn-cost' | 'turn-steps', value: number, scope: 'once' | 'always'] }>();
 
@@ -54,7 +58,7 @@ const label = computed(() => {
 
 /** A quick raise while it runs: ten more minutes, or a dollar more. */
 function bump(): void {
-  if (props.limits === undefined || warn.value === undefined) { return; }
+  if (props.limits === undefined || warn.value === undefined || !props.mayChange) { return; }
   if (warn.value === 'time') { emit('raise', 'turn-time', props.limits.time + 600_000, 'once'); return; }
   if (warn.value === 'cost') { emit('raise', 'turn-cost', props.limits.cost + 1, 'once'); return; }
   const now = steps.value ?? 0;
@@ -85,21 +89,25 @@ const valid = computed(() => time.value !== undefined && cost.value !== undefine
 
 function save(): void {
   if (!valid.value || props.limits === undefined || time.value === undefined || cost.value === undefined) { return; }
-  if (time.value * 60_000 !== props.limits.time) { emit('raise', 'turn-time', Math.round(time.value * 60_000), 'always'); }
-  if (cost.value !== props.limits.cost) { emit('raise', 'turn-cost', cost.value, 'always'); }
-  if (stepValue.value !== undefined && stepValue.value !== steps.value) { emit('raise', 'turn-steps', Math.round(stepValue.value), 'always'); }
+  const scope = props.keepable ? 'always' : 'once';
+  if (time.value * 60_000 !== props.limits.time) { emit('raise', 'turn-time', Math.round(time.value * 60_000), scope); }
+  if (cost.value !== props.limits.cost) { emit('raise', 'turn-cost', cost.value, scope); }
+  if (stepValue.value !== undefined && stepValue.value !== steps.value) { emit('raise', 'turn-steps', Math.round(stepValue.value), scope); }
   open.value = false;
 }
 </script>
 
 <template>
   <span v-if="limits" class="limits" :class="{ warn: warn !== undefined }" data-testid="turn-limits">
-    <button type="button" class="item" :title="warn === undefined ? `Each turn here may take ${summary}. Change it for this chat.` : `This turn has used most of its ${warn === 'time' ? 'time' : warn === 'cost' ? 'spending' : 'steps'} (${summary})`" data-testid="turn-limits-open" @click="open = true">
+    <button type="button" class="item" :disabled="!mayChange" :title="!mayChange ? `Each turn here may take ${summary}. The chat's owner or an admin can change it.` : warn === undefined ? `Each turn here may take ${summary}. Change it for this chat.` : `This turn has used most of its ${warn === 'time' ? 'time' : warn === 'cost' ? 'spending' : 'steps'} (${summary})`" data-testid="turn-limits-open" @click="open = true">
       <UiIcon :name="warn === undefined ? 'clock' : 'warning'" :size="14" />
       <span v-if="!compact || warn !== undefined" class="text">{{ label }}</span>
     </button>
-    <UiButton v-if="warn !== undefined" size="sm" variant="ghost" :disabled="busy" data-testid="turn-limits-bump" @click="bump">{{ warn === 'time' ? '+10 min' : warn === 'cost' ? '+$1' : 'More steps' }}</UiButton>
-    <UiDialog v-model:open="open" title="This chat's turn limits" description="How long each message's turn may run, what it may spend and how many steps it may take, from now on." width="420px">
+    <UiButton v-if="warn !== undefined && mayChange" size="sm" variant="ghost" :disabled="busy" data-testid="turn-limits-bump" @click="bump">{{ warn === 'time' ? '+10 min' : warn === 'cost' ? '+$1' : 'More steps' }}</UiButton>
+    <UiDialog
+      v-model:open="open" :title="keepable ? 'This chat\'s turn limits' : 'This subagent\'s limits'" width="420px"
+      :description="keepable ? 'How long each message\'s turn may run, what it may spend and how many steps it may take, from now on.' : 'How long it may work, what it may spend and how many steps it may take.'"
+    >
       <div class="form" data-testid="turn-limits-dialog">
         <UiInput v-model="minutes" type="number" label="Time (minutes)" :hint="ceilings ? `Up to ${durationWords(ceilings.time)}` : ''" :error="minutes !== '' && time === undefined ? 'Give a number in range.' : ''" data-testid="turn-limits-time" />
         <UiInput v-model="dollars" type="number" label="Spending ($)" :hint="ceilings ? `Up to ${limitValueText(ceilings.cost, 'usd')}` : ''" :error="dollars !== '' && cost === undefined ? 'Give a number in range.' : ''" data-testid="turn-limits-cost" />
@@ -107,7 +115,7 @@ function save(): void {
       </div>
       <template #footer>
         <UiButton variant="ghost" @click="open = false">Cancel</UiButton>
-        <UiButton variant="primary" :disabled="!valid || busy" data-testid="turn-limits-save" @click="save">Save for this chat</UiButton>
+        <UiButton variant="primary" :disabled="!valid || busy" data-testid="turn-limits-save" @click="save">{{ keepable ? 'Save for this chat' : 'Save' }}</UiButton>
       </template>
     </UiDialog>
   </span>

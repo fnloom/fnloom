@@ -138,6 +138,13 @@ describe('a turn that stops at a limit', () => {
     // someone else's chat, and a limit only an admin changes, are refused
     await expect(changes.change({ kind: 'turn-time', value: 60_000, for: 'once', session }, { id: ADA, role: 'member' })).rejects.toThrow(/No such chat/);
     await expect(changes.change({ kind: 'budget', value: 5, for: 'once', session }, bo)).rejects.toThrow(/by an admin/);
+    // someone the chat is shared with may not raise its limits: only its owner or an admin
+    const shared = await store.table('sessions').get(session);
+    if (shared === undefined) throw new Error('no chat');
+    const CY = ActorId.parse(mintId('actor'));
+    await store.table('actors').insert({ id: CY, kind: 'user', name: 'Cy', about: '', email: 'cy@example.com', role: 'member', createdAt: 1, disabled: false });
+    await store.table('sessions').update(session, { participants: [...shared.participants, { actor: CY, role: 'member', notify: 'all', joinedAt: 1 }] });
+    await expect(changes.change({ kind: 'turn-time', value: 60_000, for: 'once', session }, { id: CY, role: 'member' })).rejects.toThrow(/owner or an admin/);
   });
 });
 
@@ -223,8 +230,15 @@ describe('a subagent\'s limits', () => {
     // the chat list lists it under the chat that started it
     expect((await subagentChats(store, { id: ADA }, session)).map((one) => one.session)).toEqual([view.session]);
     provider.script(says('run_p does not exist.'), says('Update: the helper found run_p does not exist.'));
-    const changed = await changes.change({ kind: 'subagent-steps', value: 5, for: 'once', run: call.id, carryOn: true }, ADMIN);
+    // a double click: both carry it on, once
+    const [changed, again] = await Promise.all([
+      changes.change({ kind: 'subagent-steps', value: 5, for: 'once', run: call.id, carryOn: true }, ADMIN),
+      changes.change({ kind: 'subagent-steps', value: 5, for: 'once', run: call.id, carryOn: true }, ADMIN),
+    ]);
     expect(changed).toMatchObject({ value: 5, carriedOn: 'resumed' });
+    expect(again).toMatchObject({ carriedOn: 'resumed' });
+    const resumes = (await store.table('runs').find({ where: { turn, fn: QualifiedName.parse('hub/subagent') }, limit: 10 })).items.filter((one) => JSON.stringify(one.args).includes('"resume"'));
+    expect(resumes).toHaveLength(1);
     // the chat's agent reads its answer and follows up in a turn of its own
     await until('the chat to follow up', async () => JSON.stringify((await store.table('sessions').get(session))?.transcript).includes('run_p does not exist.'), 2_000);
     await until('the follow-up turn', async () => (await store.table('turns').find({ where: { session }, limit: 10 })).items.some((one) => one.id !== turn && one.status === 'done'), 2_000);

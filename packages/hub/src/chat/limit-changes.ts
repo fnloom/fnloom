@@ -4,12 +4,12 @@
  * it carries on at once: the turn continues, the subagent resumes and its answer goes back to its caller's chat).
  * "From now on" keeps a turn limit as the chat's own (`Session.turnLimits`, read by the limit resolver).
  *
- * Who may: a person in the chat who may send (a viewer may not), up to the admin's ceilings (`LimitSettings`); an
- * admin past them. A value asked over the ceiling is lowered to it, and the result says so. A limit only an admin
+ * Who may: the chat's owner, up to the admin's ceilings (`LimitSettings`); an admin past them. Others in a shared
+ * chat see which limit it was and who can change it, and may ask for more. A value asked over the ceiling is lowered to it, and the result says so. A limit only an admin
  * changes (a budget, a system's setting) is refused here: the person asks for more (`request`), and the admins are told.
  */
 import {
-  Json, limitInfo, limitValueText, limitWords, mintId, SUBAGENT_FN, SUBAGENT_KEY, SubagentArgs, type ActorId, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type NotificationLink, type Run,
+  isSettled, Json, limitInfo, limitValueText, limitWords, mintId, SUBAGENT_FN, SUBAGENT_KEY, SubagentArgs, type ActorId, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type NotificationLink, type Run,
   type Session, type SubagentResolvedLimits, type Turn, type UserView,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
@@ -54,6 +54,8 @@ function isSubagentKind(kind: string): kind is SubagentKind {
 /** Changing limits, and asking the admins for more. */
 export class LimitChanges {
   readonly #deps: LimitChangeDeps;
+  /** Carry-ons on their way, by subagent chat. */
+  readonly #resuming = new Map<Session['id'], Promise<'started' | 'going'>>();
 
   constructor(deps: LimitChangeDeps) {
     this.#deps = deps;
@@ -66,7 +68,7 @@ export class LimitChanges {
     if (body.carryOn === true && limitInfo(body.kind).actions.includes('continue')) {
       const turn = await this.#turnOf(body);
       if (turn?.session === undefined) throw new ChatError('not-found', 'No such turn.');
-      await this.#chat(turn.session, user.id);
+      await this.#chat(turn.session, user);
       await this.#deps.turns.continueTurn(turn.id, user.id);
       return { kind: body.kind, value: body.value, carriedOn: 'continued', message: 'Carrying on.' };
     }
@@ -78,7 +80,7 @@ export class LimitChanges {
     const { store, log } = this.#deps;
     const turn = await this.#turnOf(body);
     if (turn?.session === undefined) throw new ChatError('not-found', 'No such turn.');
-    const session = await this.#chat(turn.session, user.id);
+    const session = await this.#chat(turn.session, user);
     const field = TURN_FIELDS[kind];
     const ceiling = (await readLimitSettings(store)).value.turn.ceilings[field];
     const { value, asked } = held(body.value, user.role === 'admin' ? undefined : ceiling, kind);
@@ -125,10 +127,25 @@ export class LimitChanges {
    * Carry on a stopped subagent for a person: a `hub/subagent` call with `resume`, made in the background under the
    * calling chat's agent (the one whose call started it), so when it answers, its answer goes back to that chat.
    */
-  async #resume(agent: Run, session: Session, limits: SubagentResolvedLimits, by: ActorId): Promise<void> {
+  async #resume(agent: Run, session: Session, limits: SubagentResolvedLimits, by: ActorId): Promise<'started' | 'going'> {
+    // one carry-on per subagent at a time: a second ask while the first is on its way finds it
+    const pending = this.#resuming.get(session.id);
+    if (pending !== undefined) { await pending; return 'going'; }
+    const started = this.#startResume(agent, session, limits, by);
+    this.#resuming.set(session.id, started);
+    try {
+      return await started;
+    } finally {
+      this.#resuming.delete(session.id);
+    }
+  }
+
+  async #startResume(agent: Run, session: Session, limits: SubagentResolvedLimits, by: ActorId): Promise<'started' | 'going'> {
     const callId = session.subagentOf ?? agent.parent;
     const first = callId === undefined ? undefined : await this.#deps.runs.get(callId);
     if (first === undefined) throw new ChatError('not-found', 'The subagent\'s call is gone.');
+    // already carrying on (a carry-on started here or on another hub, not yet running): that one stands
+    if (first.args !== null && typeof first.args === 'object' && !Array.isArray(first.args) && first.args['resume'] === session.id && !isSettled(first.status)) return 'going';
     const args = SubagentArgs.parse({
       command: 'Carry on with the job from where you stopped. You have more room now.', resume: session.id,
       limits: { maxSpend: limits.maxSpend, timeout: limits.timeout, ...(limits.maxSteps === undefined ? {} : { maxSteps: limits.maxSteps }), ...(limits.maxTokens === undefined ? {} : { maxTokens: limits.maxTokens }), ...(limits.maxCalls === undefined ? {} : { maxCalls: limits.maxCalls }), ...(limits.depth === 0 ? {} : { depth: limits.depth }) },
@@ -138,6 +155,7 @@ export class LimitChanges {
       key: `${SUBAGENT_KEY}.resume.${mintId('run')}`, actor: first.actor, caller: first.caller, priority: first.priority, background: true, handlers: [],
     });
     this.#deps.log.info('chat.subagent.resume-asked', { session: session.id, by });
+    return 'started';
   }
 
   /** Ask the admins for more room on a limit; how many were asked. */
@@ -165,11 +183,12 @@ export class LimitChanges {
     return (await store.table('turns').find({ where: { session: body.session }, order: [['createdAt', 'desc']], limit: 1 })).items[0];
   }
 
-  /** The chat a person may change limits in: theirs, or one shared with them to send. */
-  async #chat(id: Session['id'], person: ActorId): Promise<Session> {
+  /** The chat a person may change limits in: their own, or any for an admin (others in a shared chat may only ask). */
+  async #chat(id: Session['id'], user: Pick<UserView, 'id' | 'role'>): Promise<Session> {
     const session = await this.#deps.store.table('sessions').get(id);
-    if (session === undefined || !session.participants.some((p) => p.actor === person && p.role !== 'agent')) throw new ChatError('not-found', 'No such chat.');
-    refuseViewer(session, person);
+    if (session === undefined || !session.participants.some((p) => p.actor === user.id && p.role !== 'agent')) throw new ChatError('not-found', 'No such chat.');
+    refuseViewer(session, user.id);
+    if (session.owner !== user.id && user.role !== 'admin') throw new ChatError('forbidden', 'Only the chat\'s owner or an admin can change its limits: ask them, or use Request more.');
     return session;
   }
 

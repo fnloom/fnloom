@@ -261,6 +261,19 @@ describe('a chat\'s turn limits in the status bar', () => {
     document.body.querySelector<HTMLButtonElement>('[data-testid=turn-limits-save]')?.click();
     expect(chip.emitted('raise')).toEqual([['turn-time', 2_700_000, 'always'], ['turn-steps', 200, 'always']]);
     chip.unmount();
+    // in a subagent's chat they are its own limits, changed for it alone
+    const sub = mount(TurnLimitsChip, { props: { limits: LIMITS, running: false, now: 0, keepable: false }, attachTo: document.body });
+    await sub.get('[data-testid=turn-limits-open]').trigger('click');
+    await nextTick();
+    expect(document.body.textContent).toContain('This subagent\'s limits');
+    const minutes = document.body.querySelector<HTMLInputElement>('input[type=number]');
+    if (minutes === null) throw new Error('no input');
+    minutes.value = '20';
+    minutes.dispatchEvent(new Event('input'));
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>('[data-testid=turn-limits-save]')?.click();
+    expect(sub.emitted('raise')).toEqual([['turn-time', 1_200_000, 'once']]);
+    sub.unmount();
   });
 });
 
