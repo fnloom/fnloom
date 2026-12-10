@@ -7,6 +7,8 @@
  * prompt). Everything that runs a command goes through `run`, so the commands are tested without Windows.
  */
 
+import { z } from 'zod';
+
 /** Runs a program and answers its exit code and output (stdout and stderr). */
 export type RunCommand = (command: string, args: readonly string[]) => Promise<{ code: number; output: string }>;
 
@@ -38,15 +40,16 @@ export function firewallCheckScript(program: string): string {
   ].join('; ');
 }
 
-/** What the check printed. */
-interface Checked {
-  readonly networks?: string[] | string;
-  readonly on?: string[] | string;
-  readonly rules?: Array<{ action?: string; profile?: string }> | { action?: string; profile?: string };
-}
+/** A rule as the check prints it. */
+const Rule = z.object({ action: z.string().optional(), profile: z.string().optional() });
+/** What the check printed: PowerShell writes a list of one as the item itself, and an empty list as nothing or null. */
+const Checked = z.object({
+  on: z.union([z.array(z.string()), z.string(), z.null()]).optional(),
+  rules: z.union([z.array(Rule), Rule, z.null()]).optional(),
+});
 
 /** A JSON value PowerShell wrote as a single item or a list, as a list. */
-function list<T>(value: T[] | T | undefined): T[] {
+function list<T>(value: T[] | T | null | undefined): T[] {
   return value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
 }
 
@@ -58,8 +61,12 @@ function covers(ruleProfile: string | undefined, profile: string): boolean {
 
 /** The state from what the check printed. */
 export function readFirewall(output: string): FirewallState {
-  let checked: Checked;
-  try { checked = JSON.parse(output.trim().split(/\r?\n/).at(-1) ?? '') as Checked; } catch { return 'unknown'; }
+  let checked: z.infer<typeof Checked>;
+  try {
+    const parsed = Checked.safeParse(JSON.parse(output.trim().split(/\r?\n/).at(-1) ?? ''));
+    if (!parsed.success) return 'unknown';
+    checked = parsed.data;
+  } catch { return 'unknown'; }
   const on = list(checked.on);
   // the firewall is off for every network the computer is on: nothing to let in
   if (on.length === 0) return 'open';

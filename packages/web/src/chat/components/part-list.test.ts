@@ -19,7 +19,8 @@ const parts: MessagePart[] = [
 
 function shown(canSave: boolean) {
   const saveToFiles = vi.fn(() => Promise.resolve(true));
-  const controller = { canSaveToFiles: () => canSave, saveToFiles } as unknown as ImageActionsController;
+  // the parts of the app's image actions the chip uses
+  const controller: Pick<ImageActionsController, 'canSaveToFiles' | 'saveToFiles'> = { canSaveToFiles: () => canSave, saveToFiles };
   const chat: ImageChat = { session: 'ses_1', attach: () => Promise.resolve(true), ask: () => Promise.resolve(true), run: () => Promise.resolve({ ok: true, output: null }) };
   const list = mount(PartList, { props: { parts, commandName: () => '' }, global: { provide: { [IMAGE_CONTROLLER]: controller, [IMAGE_CHAT]: chat } } });
   return { list, saveToFiles, chat };

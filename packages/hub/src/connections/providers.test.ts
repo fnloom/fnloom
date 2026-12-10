@@ -265,7 +265,9 @@ describe('provider connections', () => {
 
   it('says what to do when the hub has no address fnloom.com takes (https off)', async () => {
     const { service } = await world({ url: 'http://192.168.50.115:4420', httpsLinks: [] });
-    await expect(service.connectSource(ADA, DRIVE, 'google-drive', { origin: 'http://192.168.50.115:4420' })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('secure address') as unknown });
+    const refused = await service.connectSource(ADA, DRIVE, 'google-drive', { origin: 'http://192.168.50.115:4420' }).then(() => undefined, (error: unknown) => error);
+    expect(refused).toMatchObject({ status: 409 });
+    expect(refused instanceof Error ? refused.message : '').toContain('secure address');
   });
 
   it('refuses a return path that leaves the app, and a kind that doesn\'t sign in', async () => {
