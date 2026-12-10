@@ -28,7 +28,7 @@ import {
   type ActorId, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { HUB_VISUALS, hubNameOf, hubWebSpec, InstanceName, Json, PageRequest, SystemName, type HubIdentity, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
+import { HUB_VISUALS, hubNameOf, hubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -210,9 +210,19 @@ export interface MockHub {
 export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?: MockPages; chats?: readonly MockResultsChat[] }): MockHub {
   const state = new MockState(options.needsAdmin);
   const owner = (): ActorId => state.account?.user.id ?? IDS.actor.parse('act_admin');
+  /** The one-tap phone sign-in link waiting to be used, if any. */
+  let phoneToken: string | undefined;
+  let httpsOn = true;
+  const localOnly = process.env['FNLOOM_UI_MOCK_LOCAL_ONLY'] === 'true';
+  const mockHttps = (): HttpsView => ({
+    on: httpsOn, source: 'own', host: 'studio', fingerprint: '98:9D:29:48:44:15:A8:93:6F:CE:36:74:5F:7A:A4:53', authorityName: 'Harness on studio',
+    links: !httpsOn || localOnly ? [] : ['https://192.168.1.20:4420/', 'https://100.64.0.10:4420/'], ...(localOnly ? { thisComputerOnly: true } : {}),
+  });
   const build3 = new MockBuild3(() => NOW, owner);
   const chat = new MockChat(owner);
   for (const extra of options.chats ?? []) { chat.seedResults(extra.title, extra.results); }
+  // the phone feature's files chat (FNLOOM_UI_MOCK_FILES), left out otherwise so other features' chat lists stay as they were
+  if (process.env['FNLOOM_UI_MOCK_FILES'] === 'true') { chat.seedFiles(); }
   const admin = new MockAdmin(chat, Date.now);
   const stores = new MockStores(Date.now);
   const library = new MockResources(Date.now());
@@ -300,6 +310,20 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
         return state.tokensFor(state.account.user);
       },
       signOut: () => undefined,
+      // one-tap phone sign-in: one link at a time, used once
+      redeemPhoneSignIn: ({ data, fail }) => {
+        const account = state.account;
+        if (account === undefined || phoneToken === undefined || data.token !== phoneToken) { return fail(401, { reason: 'This sign-in link has expired or was used already. Make a new one on the computer: Settings › App › Use it on your phone.' }); }
+        phoneToken = undefined;
+        return state.tokensFor(account.user);
+      },
+      // the hub's secure address: on, its own authority, a home network and Tailscale (FNLOOM_UI_MOCK_LOCAL_ONLY: kept to this computer)
+      https: () => mockHttps(),
+      setHttps: ({ data }) => { httpsOn = data.on; return mockHttps(); },
+      createPhoneSignIn: () => {
+        phoneToken = `mock-phone-${String(Date.now())}`;
+        return { token: phoneToken, expiresAt: Date.now() + 5 * 60_000 };
+      },
       me: ({ user }) => user,
       // the account page: the one admin, the hub's first account (so it keeps its password), in no group
       account: ({ user }) => ({ ...user, disabled: false, createdAt: NOW, breakGlass: true, password: true, identities: [], groups: [] }),
@@ -648,7 +672,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
 
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
-    'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'me', 'account', 'notifications', 'readNotifications',
+    'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'account', 'notifications', 'readNotifications',
     'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
