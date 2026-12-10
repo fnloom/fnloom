@@ -4,7 +4,7 @@
  * shows as an approval card (what it will do, then Approve or Deny with how long to remember the answer where that
  * is allowed); its buttons stay in sight in its footer, and a body too tall for the room scrolls on its own. With several waiting, the rest are listed under
  * it, and Deny all answers every one while Approve all answers only those with no preview: a write or schema change is
- * approved from its own card, once the person has seen what it does. Each listed one names its fn as a `FnPill`.
+ * approved from its own card, once the person has seen what it does. Each listed one names its fn in plain words (its qualified name on hover).
  * A subagent's call names the subagent; when it has more calls waiting, "Approve all N from this subagent" answers
  * those of them with nothing more to show (no preview, no form), as Approve all does; the rest need their own card.
  */
@@ -12,9 +12,9 @@ import type { ApprovalId, Json, Remember } from '@fnloom/core';
 import { computed } from 'vue';
 import ApprovalCard from '../../components/approvals/ApprovalCard.vue';
 import { approvableTogether, subagentBatch } from '../../components/approvals/rules.ts';
-import FnPill from '../../fns/components/FnPill.vue';
 import { UiButton, UiIcon } from '../../ui/index.ts';
 import { useFnNotice } from '../../fns/state/fn-notices.ts';
+import { fnLabel } from '../logic/labels.ts';
 import type { ApprovalView } from './types.ts';
 
 const props = defineProps<{ items: readonly ApprovalView[] }>();
@@ -47,7 +47,7 @@ function decide(approve: boolean, remember: Remember, reason: string, answer: Js
         <span class="lead">{{ others.length === 1 ? 'Also waiting' : `${others.length} more waiting` }}</span>
         <ul>
           <li v-for="item in others.slice(0, LISTED)" :key="item.id">
-            <FnPill class="name" :name="item.fn" :label="item.preview?.title" />
+            <span class="name" :title="item.fn" data-testid="approval-other-fn">{{ item.preview?.title ?? fnLabel(item.fn) }}</span>
             <span v-if="item.subagent" class="who" :title="`Asked by the subagent “${item.subagent.title}”`">{{ item.subagent.title }}</span>
             <span v-if="item.preview" class="own" title="It has a preview, so it is approved from its own card"><UiIcon name="shield" :size="12" />own answer</span>
           </li>
@@ -81,7 +81,7 @@ function decide(approve: boolean, remember: Remember, reason: string, answer: Js
 .lead { font-weight: var(--weight-strong); }
 ul { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-width: 0; margin: 0; padding: 0; list-style: none; }
 li { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
-.name { min-width: 0; }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .own { display: inline-flex; align-items: center; gap: 2px; color: var(--warn); }
 .rest { color: var(--text-faint); }
 .own-note { align-self: center; color: var(--text-faint); font-size: var(--text-xs); }

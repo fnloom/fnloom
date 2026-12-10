@@ -452,6 +452,10 @@ describe('ApprovalTray', () => {
     expect(tray.text()).toContain('Allow Write file?');
     expect(tray.get('[data-testid=approvals-others]').text()).toContain('2 more waiting');
     expect(tray.get('[data-testid=approvals-others]').text()).toContain('Refund two orders');
+    // fns in plain words with the qualified name on hover, never a pill that opens the fn's window
+    expect(tray.find('[data-testid=fn-pill]').exists()).toBe(false);
+    expect(tray.get('[data-testid=approval-fn]').attributes('title')).toBe('fs/write_file');
+    expect(tray.findAll('[data-testid=approval-other-fn]').map((name) => name.attributes('title'))).toEqual(['fs/delete', 'database/run_query']);
     // the whole of the args, so a long command is read in full before approving (Phase 1 item 1)
     expect(tray.text()).toContain('x'.repeat(400));
     await tray.findAll('[role=radio]')[1]?.trigger('click');
