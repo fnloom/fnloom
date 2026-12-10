@@ -73,9 +73,9 @@ describe('RunCard', () => {
     expect(card.emitted('toggle')).toEqual([[false], [false]]);
     expect(card.emitted('open')).toBeUndefined();
     await card.setProps({ collapsed: false });
-    await card.get('[data-testid=run-details]').trigger('click');
+    await card.get('[data-testid=run-card-details]').trigger('click');
     expect(card.emitted('open')).toHaveLength(1);
-    await card.get('[data-testid=run-about-fn]').trigger('click');
+    await card.get('[data-testid=run-card-about-fn]').trigger('click');
     expect(opened).toEqual(['fs/read_file']);
     // move to background has its own icon, not an arrow
     const live = mount(RunCard, { props: { run: run(), now: T0, collapsed: true } });

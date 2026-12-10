@@ -34,6 +34,7 @@ const rows = computed<Row[]>(() => props.items.map((item, index) => {
 
 // the highlighted option stays in view as the arrow keys move it through a list longer than the room
 watch(() => props.active, (active) => {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- a test DOM (jsdom) has no scrollIntoView
   void nextTick(() => { document.getElementById(`${props.id}-${String(active)}`)?.scrollIntoView?.({ block: 'nearest' }); });
 });
 

@@ -6,9 +6,16 @@
  * above the keyboard. Without a visual viewport nothing is set and `100dvh` stands.
  */
 
+/** What tracking reads of the visual viewport. */
+export interface VisibleArea {
+  readonly height: number;
+  addEventListener(type: 'resize', listener: () => void): void;
+  removeEventListener(type: 'resize', listener: () => void): void;
+}
+
 /** What tracking needs of the window. */
 export interface ViewportWindow {
-  readonly visualViewport?: Pick<VisualViewport, 'height' | 'addEventListener' | 'removeEventListener'> | null;
+  readonly visualViewport?: VisibleArea | null | undefined;
   readonly document: { readonly documentElement: { readonly style: Pick<CSSStyleDeclaration, 'setProperty' | 'removeProperty'> } };
 }
 

@@ -1,5 +1,5 @@
 /** The run drawer (chat-features 4.6, 4.13): a card opens its run's details, with args, result and JSON tabs. */
-import { check, feature, find, openSession, settle, tid } from '../kit.ts';
+import { check, feature, find, openRunDetails, openSession, settle, tid } from '../kit.ts';
 
 export default feature({
   id: 'run-drawer', ref: 'chat-features 4.6, 4.13', title: 'Run details from a card',
@@ -7,7 +7,7 @@ export default feature({
   async run(ctx) {
     const { page, fixtures } = ctx;
     await openSession(ctx);
-    await page.click(`[data-testid="run-card"] .summary`);
+    await openRunDetails(page, '[data-testid="run-card"]');
     await page.waitForFunction(() => new URL(location.href).searchParams.has('run'));
     await find(page, 'run-details');
     await settle(page);

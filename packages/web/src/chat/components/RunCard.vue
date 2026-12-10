@@ -128,8 +128,8 @@ const canBackground = computed(() => props.run.allowed?.background === true && !
       <TableResult v-else-if="rows" :value="result ?? null" :fn="run.fn" :args="run.args" :title="label" :view-key="run.id" />
       <pre v-else-if="showResult" class="brief">{{ brief }}</pre>
       <footer class="foot">
-        <button type="button" class="foot-link" data-testid="run-details" @click="emit('open')"><UiIcon name="info" :size="13" />Details</button>
-        <button v-if="fnModal" type="button" class="foot-link" data-testid="run-about-fn" @click="fnModal.open(run.fn)"><UiIcon name="fn" :size="13" />About this fn</button>
+        <button type="button" class="foot-link" data-testid="run-card-details" @click="emit('open')"><UiIcon name="info" :size="13" />Details</button>
+        <button v-if="fnModal" type="button" class="foot-link" data-testid="run-card-about-fn" @click="fnModal.open(run.fn)"><UiIcon name="fn" :size="13" />About this fn</button>
       </footer>
     </div>
   </article>

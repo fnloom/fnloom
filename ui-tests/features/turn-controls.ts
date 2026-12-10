@@ -7,7 +7,7 @@
  * Cancelling waits for the system to stop the command, which can take until the command ends on its own.
  */
 import type { Page } from 'puppeteer';
-import { check, compose, feature, find, newChat, settle, show, tid } from '../kit.ts';
+import { check, compose, feature, find, newChat, openRunDetails, settle, show, tid } from '../kit.ts';
 
 /** Start `!bash` with a command from its form, saying yes when the shell setting asks first. */
 async function runCommand(page: Page, command: string): Promise<string> {
@@ -101,9 +101,7 @@ export default feature({
     check(!new URL(page.url()).searchParams.has('fn'), 'tapping a background run never opens the fn window');
     await ctx.shot('background-jumped');
     // its card's Details open the run
-    const card = `[data-testid="run-card"][data-run="${second}"]`;
-    if (await page.$(`${card} [data-testid="run-details"]`) === null) { await page.click(`${card} [data-testid="run-line"]`); }
-    await page.click(`${card} [data-testid="run-details"]`);
+    await openRunDetails(page, `[data-testid="run-card"][data-run="${second}"]`);
     await page.waitForFunction((run: string) => new URL(location.href).searchParams.get('run') === run, { timeout: 10_000 }, second);
     await find(page, 'run-details');
     await settle(page);

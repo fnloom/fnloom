@@ -27,8 +27,11 @@ export const feedback: Scenario = {
       await settle(page, 250);
       await shot('group-open');
 
+      // a tap on the card's line opens it; its Details link opens the run, whose fn link opens the fn
       const cards = await page.$$('[data-testid="run-group"] [data-testid="run-card"] .summary');
       await cards.at(-1)?.click();
+      const details = await page.$$('[data-testid="run-group"] [data-testid="run-card-details"]');
+      await details.at(-1)?.click();
       await page.waitForSelector('[data-testid="run-about-fn"]', { visible: true });
       await settle(page, 300);
       await page.click('[data-testid="run-about-fn"]');
