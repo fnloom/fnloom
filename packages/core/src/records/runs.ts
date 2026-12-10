@@ -88,7 +88,7 @@ export const Run = z.object({
   approvedAt: Timestamp.optional(),
   /**
    * How long it waited for a person, in ms: for its approval, and for the questions it asked while it ran (fs's "run
-   * this command?"). Shown apart from the time it worked (Phase 1 item 7b).
+   * this command?"). Shown apart from the time it worked.
    */
   waited: z.number().int().min(0).optional(),
   startedAt: Timestamp.optional(),
@@ -225,7 +225,7 @@ export const Turn = z.object({
   continuedAt: Timestamp.optional(),
   /**
    * How long its calls (or a subagent's below it) waited for a person, in ms: its time budget pauses while one waits,
-   * so this is added to its deadline, and the totals show it apart from the time it worked (Phase 1 item 7b).
+   * so this is added to its deadline, and the totals show it apart from the time it worked.
    */
   waited: z.number().int().min(0).optional(),
   endedAt: Timestamp.optional(),

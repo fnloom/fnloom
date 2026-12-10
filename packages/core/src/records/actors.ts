@@ -187,7 +187,7 @@ export const Approval = z.object({
   /** The waiting run's args, as the card shows them (a bash call's command): served with it (`approvals`), not stored. */
   args: Json.optional(),
   /**
-   * The subagent whose call asks (Phase 1 items 7, 11): its own chat, what it was asked to do (the chat's title) and
+   * The subagent whose call asks: its own chat, what it was asked to do (the chat's title) and
    * its `hub/subagent` run, so the card names it and its waiting calls can be approved together.
    */
   subagent: z.object({ session: SessionId, title: z.string(), run: RunId }).optional(),

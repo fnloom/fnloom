@@ -7,7 +7,7 @@ summary: "The hub contract: hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_
 question: "What do the hub fns hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get and 47 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get and 47 more."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-10"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-update-status"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -345,7 +345,7 @@ niche: "developer"
 - `hub/run_get`: One run: its fn, args, status, result or error, cost and timings. Tags: `read`.
 
   ```text
-  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, connection?, llmCall?, toolCallId?, args, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
+  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, connection?, llmCall?, toolCallId?, args, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, waited?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
   ```
 - `hub/run_tree`: The tree of runs a turn made: each run with the runs it called. Tags: `read`.
 

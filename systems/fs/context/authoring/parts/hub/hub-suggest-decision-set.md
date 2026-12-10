@@ -7,7 +7,7 @@ summary: "The hub contract: hub/suggest_decision_set, hub/search_decision_set, h
 question: "What do the hub fns hub/suggest_decision_set, hub/search_decision_set, hub/auto_pair_revoke, hub/system_reimport, hub/export_system_data, hub/ctx_injection_set and 23 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/suggest_decision_set, hub/search_decision_set, hub/auto_pair_revoke, hub/system_reimport, hub/export_system_data, hub/ctx_injection_set and 23 more."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-10"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.kinds-of-hub"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -233,7 +233,7 @@ niche: "developer"
     agent?: text,
     context?: text,
     mode?: enum<text>{tools, static},
-    fnMode?: enum<text>{none, read, write, delete, auto}
+    fnMode?: enum<text>{none, read, write, delete, auto, full}
   }) => obj{ injections, targets … }
   ```
 - `hub/ctx_new_status_get`: What new context from systems and from documents starts as: active (in use at once, the default), pending approval (an admin approves each item first) or hidden. Memories are always in use at once. Tags: `admin`, `read`.

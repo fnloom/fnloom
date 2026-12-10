@@ -7131,7 +7131,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/run_get`: One run: its fn, args, status, result or error, cost and timings. Tags: `read`.
 
   ```text
-  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, connection?, llmCall?, toolCallId?, args, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
+  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, connection?, llmCall?, toolCallId?, args, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, waited?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
   ```
 - `hub/run_tree`: The tree of runs a turn made: each run with the runs it called. Tags: `read`.
 
@@ -8347,7 +8347,7 @@ This is the hub contract as the SDK declares it now:
     agent?: text,
     context?: text,
     mode?: enum<text>{tools, static},
-    fnMode?: enum<text>{none, read, write, delete, auto}
+    fnMode?: enum<text>{none, read, write, delete, auto, full}
   }) => obj{ injections, targets … }
   ```
 - `hub/ctx_new_status_get`: What new context from systems and from documents starts as: active (in use at once, the default), pending approval (an admin approves each item first) or hidden. Memories are always in use at once. Tags: `admin`, `read`.
@@ -26512,6 +26512,12 @@ type Approval = {
     turn: string;
     variant: number;
     label: string;
+  } | undefined;
+  args?: z.core.util.JSONType | undefined;
+  subagent?: {
+    session: string;
+    title: string;
+    run: string;
   } | undefined;
 };
 ```

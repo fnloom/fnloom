@@ -418,7 +418,7 @@ Find, read, load, drop and crawl context items, remember and forget, link contex
   agent?: text,
   context?: text,
   mode?: enum<text>{tools, static},
-  fnMode?: enum<text>{none, read, write, delete, auto}
+  fnMode?: enum<text>{none, read, write, delete, auto, full}
 }` |
 | `hub/ctx_new_status_get` | What new context from systems and from documents starts as: active (in use at once, the default), pending approval (an admin approves each item first) or hidden. Memories are always in use at once. | admins | no (`read`) | the model and people | `obj` |
 
@@ -729,7 +729,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `compare` | POST | signed in | `CompareStart` | `{ turn: TurnId, message: ChatMessage }` |  | A/B compare: send a message answered by 2 to 4 variants of the chat's settings, each in a fork of the chat, each reserved its share of the turn's budget up front. Nothing joins the chat until one is chosen. |
 | `compareView` | POST | signed in | `{ turn: TurnId }` | `CompareView` |  | A compared turn: each variant's answer, spend, tokens, time and the approvals it waits on. |
 | `chooseVariant` | POST | signed in | `CompareChoose` | `CompareView` |  | Choose a variant: its answer and what it changed join the chat; the others are discarded, with what they did listed. |
-| `invoke` | POST | signed in | `{ session: SessionId, fn: QualifiedName, args: Json, on?: InstanceName, client: ClientInfo }` | `{ turn: TurnId, run: RunId }` |  | Run a fn by hand (`!fn`); `on` names the instance of a fleet system it runs on (a claude machine). |
+| `invoke` | POST | signed in | `{ session: SessionId, fn: QualifiedName, args: Json, on?: InstanceName, client: ClientInfo, rerunOf?: RunId }` | `{ turn: TurnId, run: RunId }` |  | Run a fn by hand (`!fn`); `on` names the instance of a fleet system it runs on (a claude machine). `rerunOf`: a card's "Run again" of that run, which is the approval when nothing about the call changed. |
 | `control` | POST | signed in | `{ session: SessionId, action: SessionControlAction, runs?: RunId[] }` | `SessionControls` |  | Pause, resume or cancel the session's work: every run it applies to, or only `runs`. |
 | `controls` | POST | signed in | `{ session: SessionId }` | `SessionControls` |  | What the session's controls can do now (a chat opening reads them; changes come as `controls` events). |
 | `presence` | POST | signed in | `{ session: SessionId, focused: boolean, typing: boolean }` |  |  | Say whether the person has a session open and focused, and is typing; the hub uses it to tell whether anyone is active there. |
