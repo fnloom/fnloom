@@ -1,14 +1,13 @@
 <script setup lang="ts">
 /**
  * One fn call of a transcript, as it went: its status, the approval it waited on (and who gave it), its cost, and its
- * result or error; `Open run` opens its run. `withFn` adds its fn as a pill and its args (a call no message names yet).
+ * result or error; `Open run` opens its run. `withFn` adds its fn's name and its args (a call no message names yet).
  */
 import type { Json, RunId, TranscriptCall } from '@fnloom/core';
-import FnPill from '../../fns/components/FnPill.vue';
 import type { NameOf } from '../../state/actor-names.ts';
 import { UiBadge, UiButton, type Tone } from '../../ui/index.ts';
 import { formatCost } from '../logic/format.ts';
-import { humanize } from '../logic/labels.ts';
+import { fnLabel, humanize } from '../logic/labels.ts';
 import { STATUS_LOOK } from '../logic/runs.ts';
 import RunDot from './RunDot.vue';
 
@@ -30,7 +29,7 @@ function text(value: Json | undefined): string {
   <div class="outcome" data-testid="transcript-call" :data-fn="call.fn" :data-status="call.status">
     <div class="line">
       <RunDot v-if="call.status" :status="call.status" />
-      <FnPill v-if="withFn" :name="call.fn" />
+      <span v-if="withFn" class="fn" :title="call.fn" data-testid="transcript-call-fn">{{ fnLabel(call.fn) }}</span>
       <span>{{ call.status ? STATUS_LOOK[call.status].word : 'Asked' }}</span>
       <UiBadge v-if="call.approval" :tone="approvalTone(call.approval.status)" data-testid="transcript-approval">
         {{ humanize(call.approval.status) }} by {{ nameOf(call.approval.approver) }}

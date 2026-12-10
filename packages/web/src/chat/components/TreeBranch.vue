@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
  * One node of a turn's fn tree and, nested under it, the fns it called; LLM calls are its leaves. Live statuses win over
- * the tree's snapshot. The fn is a `FnPill` (it opens the fn modal); the rest of the row opens the run.
+ * the tree's snapshot. The whole row opens the run (its fn's name in plain words; the fn itself is one tap further, in
+ * the run's details).
  */
 import type { LlmInteractionId, RunId, RunStatus, TreeNode } from '@fnloom/core';
 import { computed, ref } from 'vue';
-import FnPill from '../../fns/components/FnPill.vue';
 import { UiIcon } from '../../ui/index.ts';
 import { formatCost, formatDuration } from '../logic/format.ts';
 import { fnLabel } from '../logic/labels.ts';
@@ -28,8 +28,8 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.node.
       </button>
       <span v-else class="fold-space" />
       <RunDot :status="status" class="dot" />
-      <FnPill :name="node.run.fn" class="fn" />
       <button type="button" class="run" :aria-label="`Open the run of ${fnLabel(node.run.fn)}`" data-testid="tree-run" @click="emit('run', node.run.id)">
+        <span class="fn" :title="node.run.fn" data-testid="tree-fn">{{ fnLabel(node.run.fn) }}</span>
         <span class="stats">
           <span v-if="took !== ''">{{ took }}</span>
           <span>{{ formatCost(node.run.totalCost) }}</span>
@@ -63,7 +63,7 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.node.
 .run:focus-visible, .llm-button:focus-visible { outline: none; box-shadow: var(--ring); }
 .label { flex: none; font-weight: var(--weight-medium); }
 .dot { flex: none; margin-left: var(--space-1); }
-.fn { flex: 0 1 auto; min-width: 0; }
+.fn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
 .run { justify-content: flex-end; }
 .go { flex: none; color: var(--text-faint); opacity: 0; transition: opacity var(--fast) var(--ease); }
 .run:hover .go, .run:focus-visible .go { opacity: 1; }

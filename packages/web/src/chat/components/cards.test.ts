@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
 import NotificationRow from '../../components/inbox/NotificationRow.vue';
 import { notification } from '../../test/fakes.ts';
-import { handlerCall, run, session, summary, T0 } from '../test/fakes.ts';
+import { handlerCall, run, session, summary, T0, tree } from '../test/fakes.ts';
 import AttachmentCard from './AttachmentCard.vue';
 import { CARD_FOLDS, type CardFoldState, type CardFolds, type FoldCard } from '../state/card-folds.ts';
 import BackgroundStrip from './BackgroundStrip.vue';
@@ -20,6 +20,7 @@ import PickerList from './PickerList.vue';
 import RunCard from './RunCard.vue';
 import SessionRow from './SessionRow.vue';
 import SessionSettings from './SessionSettings.vue';
+import TreeBranch from './TreeBranch.vue';
 import TurnNotice from './TurnNotice.vue';
 
 afterEach(() => { document.body.innerHTML = ''; });
@@ -468,5 +469,15 @@ describe('PartList (Phase 3 item 7)', () => {
     expect(parts.findAll('.text').map((t) => t.text())).toEqual(['Another, when keyboard is up it clips controls beneath chat input', 'and more']);
     expect(parts.element.lastElementChild?.getAttribute('data-testid')).toBe('message-files');
     expect(list.get('[data-testid=message-files]').text()).toContain('shot.png');
+  });
+});
+
+describe('run rows outside the answer (Phase 3 item 3)', () => {
+  it("a tree row names its fn in words and opens the run, never the fn window", async () => {
+    const branch = mount(TreeBranch, { props: { node: tree(), live: () => undefined } });
+    expect(branch.find('[data-testid=fn-pill]').exists()).toBe(false);
+    expect(branch.get('[data-testid=tree-fn]').text()).toBe('Chat');
+    await branch.get('[data-testid=tree-fn]').trigger('click');
+    expect(branch.emitted('run')).toEqual([[RunId.parse('run_1')]]);
   });
 });
