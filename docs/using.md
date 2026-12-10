@@ -217,6 +217,25 @@ your memories for its brief, and acts for you with your permissions, never more:
 A subagent can't start subagents of its own unless the chat allows it, and the hub caps how deep they go
 (`FNLOOM_SUBAGENT_MAX_DEPTH`, 2). **Admin › Policies** can ask before `hub/subagent` runs, or turn it off.
 
+### Chats talking to chats
+
+Ask a chat what your other chats are doing, or have it tell one of them something. The chat can list the chats you can
+see (yours, chats shared with you, and your subagents' chats), newest activity first, a page at a time, each with its
+status: **running**, **waiting** on you (an approval or a question, and for how long), **paused**, **stopped** (at a
+limit, on an error, or by you) or **idle** (`hub/chats_list`). It can then send one a message (`hub/chat_send`), which
+gets there as early as it can:
+
+- **A chat that is working** reads it at its next step, in the turn it is on (no new turn).
+- **An idle chat** starts answering it in a new turn.
+- **A stopped subagent** carries on with it as what to do next, and its answer goes back to the chat that started it.
+
+In the chat it went to, it shows as one quiet row, **Received message from** and the sending chat's name (a link to
+it), folded until you open it; the row remembers whether you last left such rows open. That chat's agent reads it as a
+message from the other chat, not from you, and answers back the same way when an answer is wanted. The sending chat's
+card says **Sent to** and the chat's name. A message only goes where you may send yourself: never into another
+person's chat, or one shared with you to read. Sending is a write, so a chat set to **Read only** can't send; in the
+other modes it goes without asking (**Admin › Policies** can ask before `hub/chat_send` runs, or turn it off).
+
 ### Share a chat
 
 On a hub with more than one person and sharing with named people (fnloom Pro), a chat's
