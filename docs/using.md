@@ -94,6 +94,28 @@ never shown still waiting. When the hub can't be reached, a small chip floats ov
 back; tap it or its X to close it. A drop of a moment, or one while the page was hidden, shows nothing. **Settings ›
 Appearance › Show connection status** chooses Always, Only when offline for a while (the default), or Never, per device.
 
+### Which model answers
+
+The chat says which model it uses, by the model's name from the hub's model list (hover for its id):
+
+- **The status bar** shows the model the next message will use: "Model: Claude Sonnet 5.5". When the model is chosen
+  for each call (automatic selection, or a router model such as `openrouter/auto`, the hub's default when no one has
+  picked a model), it says so and what it came to last time: "Model: Auto → Nemotron 3.5 Super VL (free)". Hover it
+  for the id and where the choice comes from (this chat, its agent, the hub's Chat model role or its default); click
+  it to pick another model. When the row is short of room its other words give way to icons first; a phone's row,
+  already full, leaves the model to the answers' tags.
+- **Each answer** has a small tag beside its time naming the models that wrote it. A turn that used several (a model
+  switch, a retry on another model, subagents) lists them all ("Claude Sonnet 5.5 · subagent: GPT-5 mini"); hover it
+  for each model's id, its calls and how many failed.
+- **The run tree, an answer's details, an LLM call and a transcript** name each model call's model the same way, a
+  router's pick as "Auto → …". **A subagent's card** says which model its agent used.
+
+**Settings › Hub › Show people which model a chat uses** (admins) decides who sees model names: **Everyone** (the
+default), **Everyone except chosen people and groups**, or **Admins only**. Admins always see them. The hub enforces it:
+someone it hides model names from gets them blank from everything they can ask (the status bar, answers' tags, the run
+tree, run details, LLM calls, model calls, transcripts and subagent cards), and can't search or sort model calls by
+model.
+
 ### How the chat looks
 
 Fn calls in a row fold into one line ("3 fn calls, 1 failed") that you open to see each call; any of them, failed

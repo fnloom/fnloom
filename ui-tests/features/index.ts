@@ -39,6 +39,7 @@ import chatPolish from './chat-polish.ts';
 import compactionCost from './compaction-cost.ts';
 import composerFit from './composer-fit.ts';
 import chatManage from './chat-manage.ts';
+import modelShown from './model-shown.ts';
 import chatShell from './chat-shell.ts';
 import chatModes from './chat-modes.ts';
 import commands from './commands.ts';
@@ -102,7 +103,7 @@ import viewers from './viewers.ts';
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, messageDetails, reasoning, timestamps,
   runCards, runDrawer, fnDisplay, fnSignature, turnTree, costAndRetries, renderers, composer, mentions, commands, suggestions, people, budget, limits, sessionSettings, modelPicker, shortcuts, accessibility,
-  inbox, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatPolish, compactionCost, composerFit, chatManage, attachments, uploads, undo, reconnect, connection, states,
+  inbox, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatPolish, compactionCost, composerFit, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, qrPairing,
