@@ -1,9 +1,17 @@
-import { LIMIT_INFO, LIMIT_KINDS, LIMITS_DEFAULT, limitHit, type LimitHit } from '@fnloom/core';
+import { LIMIT_INFO, LIMIT_KINDS, LIMITS_DEFAULT, limitHit, SubagentChat, SubagentView, type LimitHit } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
 import { bumpLabel, carryOnLabel, limitInput, limitPage, mayChangeLimit, moreOf, stoppedLine, withCeiling } from '../../logic/limits.ts';
+import LimitCeilings from '../../../admin/components/LimitCeilings.vue';
+import { STORES } from '../../../state/stores.ts';
+import { fakeApi, fakeCaller, fakeStores } from '../../../test/fakes.ts';
+import { run, summary } from '../../test/fakes.ts';
+import SessionList from '../SessionList.vue';
 import TurnNotice from '../TurnNotice.vue';
+import SubagentBar from './SubagentBar.vue';
+import SubagentPanel from './SubagentPanel.vue';
+import TurnLimitsChip from './TurnLimitsChip.vue';
 import LimitDialog from './LimitDialog.vue';
 import LimitNotice from './LimitNotice.vue';
 
@@ -57,7 +65,7 @@ describe('a limit that was hit', () => {
     input.value = '45';
     input.dispatchEvent(new Event('input'));
     await nextTick();
-    body.querySelectorAll<HTMLButtonElement>('[role=radio], button').forEach((button) => { if (button.textContent?.trim() === 'From now on') button.click(); });
+    body.querySelectorAll<HTMLButtonElement>('[role=radio], button').forEach((button) => { if (button.textContent.trim() === 'From now on') button.click(); });
     await nextTick();
     expect(body.textContent).toContain('This chat keeps it for every message from now on.');
     body.querySelector<HTMLButtonElement>('[data-testid=limit-save-continue]')?.click();
@@ -124,12 +132,8 @@ describe('a subagent on its card', () => {
   } as const;
 
   async function panel(view: object) {
-    const { fakeApi, fakeCaller, fakeStores } = await import('../../../test/fakes.ts');
-    const { STORES } = await import('../../../state/stores.ts');
-    const { run } = await import('../../test/fakes.ts');
-    const { default: SubagentPanel } = await import('./SubagentPanel.vue');
     const api = fakeApi();
-    api.limits.subagentView = fakeCaller<'subagentView'>(() => Promise.resolve(view as never));
+    api.limits.subagentView = fakeCaller<'subagentView'>(() => Promise.resolve(SubagentView.parse(view)));
     const fakes = fakeStores({ api, signedIn: true });
     const mounted = mount(SubagentPanel, {
       props: { run: run({ id: 'run_call', fn: 'hub/subagent', status: 'running' }), now: 1_000 + 190_000 },
@@ -172,16 +176,12 @@ describe('a subagent on its card', () => {
 
 describe('a subagent opened as a chat', () => {
   async function stores(subs: object[]) {
-    const { fakeApi, fakeCaller, fakeStores } = await import('../../../test/fakes.ts');
     const api = fakeApi();
-    api.limits.subagentChats = fakeCaller<'subagentChats'>(() => Promise.resolve(subs as never));
+    api.limits.subagentChats = fakeCaller<'subagentChats'>(() => Promise.resolve(subs.map((sub) => SubagentChat.parse(sub))));
     return fakeStores({ api, signedIn: true });
   }
 
   it('lists a chat\'s subagents under it in the chat list, and opens one', async () => {
-    const { STORES } = await import('../../../state/stores.ts');
-    const { summary } = await import('../../test/fakes.ts');
-    const { default: SessionList } = await import('../SessionList.vue');
     const parent = summary({ id: 'ses_parent', title: 'Plan the fixes' });
     const other = summary({ id: 'ses_other', title: 'Something else' });
     const fakes = await stores([
@@ -203,8 +203,6 @@ describe('a subagent opened as a chat', () => {
   });
 
   it('shows a breadcrumb back to the chat that started it, and Wrap up while it works', async () => {
-    const { STORES } = await import('../../../state/stores.ts');
-    const { default: SubagentBar } = await import('./SubagentBar.vue');
     const fakes = await stores([]);
     const bar = mount(SubagentBar, {
       props: { call: 'run_call', parent: 'ses_parent', working: true, now: 0 },
@@ -223,7 +221,6 @@ describe('a chat\'s turn limits in the status bar', () => {
   const LIMITS = { cost: 0.5, time: 600_000 };
 
   it('turns to a warning at 80% of a running turn\'s time, with +10 min that the turn goes on with', async () => {
-    const { default: TurnLimitsChip } = await import('./TurnLimitsChip.vue');
     const chip = mount(TurnLimitsChip, { props: { limits: LIMITS, agentSteps: 24, running: true, startedAt: 0, spent: 0.1, now: 300_000 } });
     expect(chip.get('[data-testid=turn-limits]').classes()).not.toContain('warn');
     expect(chip.get('[data-testid=turn-limits-open]').attributes('title')).toBe('Each turn here may take 10 min · $0.50 · 24 steps. Change it for this chat.');
@@ -243,7 +240,6 @@ describe('a chat\'s turn limits in the status bar', () => {
   });
 
   it('sets this chat\'s limits from now on, held to the ceilings', async () => {
-    const { default: TurnLimitsChip } = await import('./TurnLimitsChip.vue');
     const chip = mount(TurnLimitsChip, { props: { limits: LIMITS, agentSteps: 24, running: false, now: 0, ceilings: { time: 7_200_000, cost: 10, steps: 1_000 } }, attachTo: document.body });
     await chip.get('[data-testid=turn-limits-open]').trigger('click');
     await nextTick();
@@ -264,14 +260,15 @@ describe('a chat\'s turn limits in the status bar', () => {
 
 describe('the admin\'s ceilings', () => {
   it('reads the turn ceilings and subagent defaults and ceilings, and saves them', async () => {
-    const { fakeStores } = await import('../../../test/fakes.ts');
-    const { STORES } = await import('../../../state/stores.ts');
-    const { default: LimitCeilings } = await import('../../../admin/components/LimitCeilings.vue');
     const fakes = fakeStores({ signedIn: true });
     const view = mount(LimitCeilings, { global: { provide: { [STORES]: fakes.stores } } });
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
-    const value = (id: string) => view.get(`[data-testid=${id}] input`).element as HTMLInputElement;
+    const value = (id: string): HTMLInputElement => {
+      const element = view.get(`[data-testid=${id}] input`).element;
+      if (!(element instanceof HTMLInputElement)) throw new Error(`no input ${id}`);
+      return element;
+    };
     expect([value('ceiling-turn-time').value, value('ceiling-defaults-time').value, value('ceiling-ceilings-time').value]).toEqual(['120', '30', '240']);
     expect(value('ceiling-defaults-steps').value).toBe('');
     await view.get('[data-testid=ceiling-ceilings-cost] input').setValue('40');

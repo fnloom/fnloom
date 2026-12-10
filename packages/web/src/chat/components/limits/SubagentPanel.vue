@@ -7,7 +7,7 @@
  * chat that started it.
  */
 import { durationWords, isSettled, LIMITS_DEFAULT, limitValueText, type LimitKind, type SubagentView } from '@fnloom/core';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { links } from '../../../app/routes.ts';
 import { useStoresIfAny } from '../../../state/stores.ts';

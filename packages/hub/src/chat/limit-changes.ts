@@ -14,7 +14,7 @@ import {
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
 import { ChatError } from './errors.ts';
-import type { NotificationService, TurnService } from './index.ts';
+import type { NotificationInput, NotificationService, TurnService } from './index.ts';
 import { refuseViewer } from './support.ts';
 import { activeAdmins } from '../api/events.ts';
 import { readLimitSettings } from '../execution/limit-settings.ts';
@@ -141,7 +141,9 @@ export class LimitChanges {
       : limit.where.budget !== undefined ? { budget: limit.where.budget } : undefined;
     for (const admin of admins) {
       const title = `More room asked: ${words}`;
-      await this.#deps.notifications.notify(link === undefined ? { user: admin, reason: 'spend-limit', title, body } : { user: admin, reason: 'spend-limit', title, body, link });
+      // nothing more specific to open: the budgets page, where the turn and subagent ceilings are
+      const input: NotificationInput = { user: admin, reason: 'spend-limit', title, body, link: link ?? { budget: 'limits' } };
+      await this.#deps.notifications.notify(input);
     }
     this.#deps.log.info('chat.limit.requested', { kind: limit.kind, by: user.id, admins: admins.length });
     return admins.length;

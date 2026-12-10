@@ -13,7 +13,7 @@ import {
   graphSlice, injectionsSlice, updateInfoSlice, versionsSlice, dataSlice, ContributionView, ReadTableArgs, ResultTable, RowActionsQuery, RowActionOption, mcpsSlice, metricsSlice, accessSlice, autoPairSlice, connectionsSlice, explorerSlice, suggestionsSlice, MintMcpTokenArgs, modelsSlice, OWN_TAG, packagingSlice, READ_TAG, resourcesSlice, ResourceOutlineArgs, ResourceSendArgs, ImageReadArgs, ImageReadResult, RUN_STATUSES, runsSlice,
   FnLive, GinTypeDef, LlmFnLimits, LlmFnSpec, LlmFnSaved, LlmFnTry, LlmFnTryArgs, MakeLlmArgs, LIST_NAMES, querySlice, Section, settingsSlice, systemsSlice, LlmContentPart, ModelLimits, LINK_TARGET_KINDS, type Display,
   FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, NameRefusal, ShareRule, type RegistryEffect,
-  ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, SubagentArgs, SubagentResult, durationWords, LIMITS_DEFAULT,
+  ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, SubagentArgs, SubagentResult, durationWords, LIMITS_DEFAULT, LimitHit,
   type QualifiedName, MARK_KINDS, MARKUP_MAX_SHAPES, MARK_MAX_POINTS, MARK_TEXT_MAX, VaultClearArgs, VaultDeclare, VaultEntryView, VaultList, VaultListQuery, VaultName, VaultSetArgs, VaultSetAnswer, VaultShare, VaultUsesPage, VaultUsesQuery,
 } from '@fnloom/core';
 import { z } from 'zod';
@@ -920,6 +920,8 @@ export const FnErrorType = g.obj({
   message: g.text(),
   code: g.optional(g.text()),
   data: g.optional(json()),
+  /** The limit it stopped at (core's `LimitHit`). */
+  limit: g.optional(ginAs(LimitHit)),
 });
 
 const RunStatusType = g.enum(RUN_STATUSES);

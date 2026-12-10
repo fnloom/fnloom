@@ -165,7 +165,7 @@ export class StoreTurnService implements TurnService {
     const { store, clock, random, log, bus } = this.#deps;
     const working = (await allRows(store.table('runs'), { where: { session: session.id, key: SUBAGENT_KEY, status: { in: ACTIVE_RUN_STATUSES } } }))[0];
     if (working === undefined) { throw new ChatError('conflict', 'This subagent has stopped. Use Continue on it to carry it on, with your message as what to do next.'); }
-    const parts = await this.#keepFiles(session, actor, input.parts.flatMap((part) => (part.type === 'text' || part.type === 'file' ? [part as MessagePart] : [])));
+    const parts = await this.#keepFiles(session, actor, input.parts.flatMap((part): MessagePart[] => (part.type === 'text' ? [{ type: 'text', text: part.text }] : part.type === 'file' ? [{ type: 'file', ref: part.ref, name: part.name }] : [])));
     const text = plainText(parts).trim();
     const message: ChatMessage = {
       id: mintId('message', random), session: session.id, turn: working.turn, author: input.author, role: 'user', parts, runs: [], status: 'done', replyAll: false, answerers: [], createdAt: clock(),

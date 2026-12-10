@@ -5,7 +5,6 @@
  * subagent's chat opens like a chat, with a way back, listed under its chat; Admin sets the ceilings. The mock hub
  * seeds the chat ("Plan the fixes"); a real hub has no such chat, so it runs on the mock only.
  */
-import type { SessionId } from '@fnloom/core';
 import { check, feature, find, hasListColumn, isPhone, open, openSession, settle, show, tid } from '../kit.ts';
 
 export default feature({
@@ -15,7 +14,7 @@ export default feature({
     const { page, api } = ctx;
     if (!ctx.mock) { return; }
     const found = await api.hub.call('sessions', {});
-    const session = found.items.find((one) => one.title === 'Plan the fixes')?.id as SessionId | undefined;
+    const session = found.items.find((one) => one.title === 'Plan the fixes')?.id;
     check(session !== undefined, 'the mock seeds a chat whose turn ran out of time');
     await openSession(ctx, session);
 

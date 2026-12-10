@@ -6962,28 +6962,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/run_status`: The status of one run (one call of a fn): running, waiting (for approval or for a form), done with its result, failed with its error, or cancelled, with its progress. Tags: `read`.
 
   ```text
-  (obj{run: text}) => obj{
-    status: enum<text>{
-      "awaiting-approval",
-      queued,
-      running,
-      waiting,
-      paused,
-      done,
-      "invalid-input",
-      failed,
-      cancelled,
-      undone
-    },
-    progress?: any,
-    result?: any,
-    error?: obj{
-      class: enum<text>{retry, caller, fatal},
-      message: text,
-      code?: text,
-      data?: any
-    }
-  }
+  (obj{run: text}) => obj{ status, progress?, result?, error? … }
   ```
 - `hub/run_wait`: Wait for one run (such as a call that went to the background) to finish, up to a timeout, and give its result. Tags: `read`.
 
@@ -6991,27 +6970,7 @@ This is the hub contract as the SDK declares it now:
   (obj{
     run: text,
     /* How long to wait, in milliseconds (30000 is 30 seconds). Leave empty to wait as long as this call may run. */ timeout?: duration
-  }) => obj{
-    status: enum<text>{
-      "awaiting-approval",
-      queued,
-      running,
-      waiting,
-      paused,
-      done,
-      "invalid-input",
-      failed,
-      cancelled,
-      undone
-    },
-    result?: any,
-    error?: obj{
-      class: enum<text>{retry, caller, fatal},
-      message: text,
-      code?: text,
-      data?: any
-    }
-  }
+  }) => obj{ status, result?, error? … }
   ```
 - `hub/ask_user`: Ask a person one plain question and wait for their answer: your call stays open until they reply, and the reply is its result. Tags: `read`.
 
@@ -8959,8 +8918,17 @@ const · `import { FnErrorType } from '@fnloom/sdk'`
 A failure, as a gin type (the same shape as core's `FnError`).
 
 ```ts
-const FnErrorType: ObjType<{ class: "retry" | "caller" | "fatal"; message: string; code?: string | undefined; data?: z.core.util.JSONType | undefined; }>;
+const FnErrorType = g.obj({
+  class: g.enum(ERROR_CLASSES),
+  message: g.text(),
+  code: g.optional(g.text()),
+  data: g.optional(json()),
+  /** The limit it stopped at (core's `LimitHit`). */
+  limit: g.optional(ginAs(LimitHit)),
+});
 ```
+
+Refers to: [`LimitHit`](#core-limithit).
 
 #### `StoredFn`
 

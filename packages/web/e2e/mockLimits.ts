@@ -5,7 +5,7 @@
  * a stopped subagent resumes, a working one gets more room) and asking for more. A stand-in for building the UI.
  */
 import {
-  ChatMessage, LIMITS_DEFAULT, limitHit, limitInfo, limitValueText, mintId, Run, Session, SubagentResult, type ChangeLimitBody, type ChangeLimitResult, type LimitSettings, type LimitSettingsView,
+  ChatMessage, Json, LIMITS_DEFAULT, limitHit, limitInfo, limitValueText, mintId, Run, Session, SubagentResult, type ChangeLimitBody, type ChangeLimitResult, type LimitSettings, type LimitSettingsView,
   type RunId, type SessionId, type SubagentChat, type SubagentView, type TurnId,
 } from '@fnloom/core';
 import { fixture } from './fixture.ts';
@@ -29,14 +29,12 @@ export class MockLimits {
   readonly #subagents = new Map<RunId, MockSubagent>();
   /** The chat whose last turn stopped at its time limit. */
   readonly session: SessionId;
-  readonly #turn: TurnId;
 
   constructor(chat: MockChat, now: () => number = Date.now) {
     this.#chat = chat;
     this.#now = now;
     const seeded = this.#seed();
     this.session = seeded.session;
-    this.#turn = seeded.turn;
   }
 
   settings(): LimitSettingsView {
@@ -140,7 +138,7 @@ export class MockLimits {
       args: { command: at.command }, status: at.working ? 'running' : 'done', allowed: { cancel: true, pause: false, background: true }, cost: 0, totalCost: at.used.cost, priority: 'interactive',
       background: at.working, attempt: 1, errors: [], stateChanges: [], createdAt: at.started, startedAt: at.started,
       ...(at.working ? { progress: { fraction: at.used.time / limits.timeout, message: `Step ${String(at.used.steps + 1)} · ${String(at.used.calls)} model calls · $${at.used.cost.toFixed(2)} of $2.00 — fs/grep…` } }
-        : { endedAt: at.started + at.used.time, outcome: { status: 'done', result } }),
+        : { endedAt: at.started + at.used.time, outcome: { status: 'done' as const, result: Json.parse(result) } }),
     }));
     const view: SubagentView = {
       call, agent, session: own.id, title: at.title, parent, level: 1, working: at.working, status: at.working ? 'waiting' : 'failed', limits, used: at.used, startedAt: at.started,

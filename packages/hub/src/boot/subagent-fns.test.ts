@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Chunk } from '@aeye/core';
-import { ActorId, BudgetId, LIMITS_DEFAULT, mintId, PolicyId, QualifiedName, SubagentResult, SUBAGENT_KEY, type Run, type Session, type SessionId, type Turn, type TurnId } from '@fnloom/core';
+import { ActorId, BudgetId, LIMITS_DEFAULT, mintId, RunId, SystemName, TurnId, PolicyId, QualifiedName, SubagentResult, SUBAGENT_KEY, type Run, type Session, type SessionId, type Turn } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
 import { treeRuns, buildTree } from '../api/web/runs.ts';
@@ -471,7 +471,11 @@ describe('handing work to a subagent', () => {
   });
 
   it('never gives back an empty answer: one that stopped before writing gives what its calls found', () => {
-    const run = (fn: string, result: unknown): Run => ({ fn, args: { path: 'a.txt' }, status: 'done', outcome: { status: 'done', result } } as unknown as Run);
+    const run = (fn: string, result: string): Run => ({
+      id: RunId.parse('run_r'), fn: QualifiedName.parse(fn), fnVersion: '1', kind: 'native', system: SystemName.parse('fs'), root: RunId.parse('run_r'), turn: TurnId.parse('trn_t'), key: 'k',
+      actor: ADA, caller: ADA, args: { path: 'a.txt' }, status: 'done', allowed: { cancel: true, pause: false, background: true }, cost: 0, totalCost: 0, priority: 'interactive',
+      background: false, attempt: 1, errors: [], stateChanges: [], createdAt: 1, outcome: { status: 'done', result },
+    });
     const answer = partialAnswer([run('fs/grep', 'a.txt:3: PAYMENT_KEY'), run('fs/read', 'x'.repeat(5_000))], [{ fn: 'fs/grep', count: 1, failed: 0 }, { fn: 'fs/read', count: 2, failed: 1 }]);
     expect(answer).toContain('It stopped before it wrote an answer. It had called fs/grep, fs/read ×2 (1 failed).');
     expect(answer).toContain('a.txt:3: PAYMENT_KEY');
