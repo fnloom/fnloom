@@ -28,7 +28,7 @@
 import type { Message, Request, Usage } from '@aeye/core';
 import { LlmPayloadType, parseValue } from '@fnloom/sdk';
 import {
-  CHAT_READ_FN, CHAT_SEARCH_FN, Json, workingTranscript, COMPACTION_OPTION, COMPACTION_PURPOSE, COMPACTION_SETTING, CompactionSettings, compactionMessage, mintId, ModelChoice, promptTokenCount,
+  CHAT_READ_FN, CHAT_SEARCH_FN, Json, workingTranscript, COMPACTION_OPTION, COMPACTION_PURPOSE, COMPACTION_SETTING, CompactionSettings, compactionMessage, formatCost, mintId, ModelChoice, promptTokenCount,
   type ActorId, type Compaction, type CompactionCheck, type CompactionEstimate, type CompactionOption, type CompactionId, type CompactionModelWhy, type CompactionsView, type CompactionTrigger, type ModelCall,
   type ResolvedCompaction, type Run, type Session, type SessionCompacted, type SessionId, type Turn, type CompactionSettingFrom,
 } from '@fnloom/core';
@@ -215,9 +215,9 @@ export function byCost<T extends Pick<CompactionEstimate, 'cost'>>(estimates: re
   return [...priced, ...estimates.filter((one) => one.cost === undefined)];
 }
 
-/** A cost as the line says it: "$0.012", "$0.00041". */
+/** A cost as the line says it, written as money is everywhere (`formatCost`): "$0.0123", "$0.0004". */
 export function estimateText(cost: number): string {
-  return cost >= 0.01 ? `$${cost.toFixed(3)}` : `$${Number(cost.toPrecision(2))}`;
+  return formatCost(cost);
 }
 
 /** How each option reads after the model's name in the line. */
@@ -270,7 +270,7 @@ function estimateOf(candidate: Candidate): CompactionEstimate {
   return { option: candidate.option, model: candidate.model, input: candidate.input, cached: candidate.cached, output: candidate.output, ...(candidate.cost === undefined ? {} : { cost: candidate.cost }) };
 }
 
-/** The line a priced choice gives: "Compacted with m (no fns): cheapest (est. $0.012 vs $0.041 with the cache, $0.030 with r)". */
+/** The line a priced choice gives: "Compacted with m (no fns): cheapest (est. $0.012 vs $0.041 with the cache, $0.03 with r)". */
 function whyLine(chosen: Pick<CompactionEstimate, 'option' | 'model' | 'cost'>, estimates: readonly CompactionEstimate[], label: string): string {
   const others = estimates.filter((one) => one.option !== chosen.option && one.cost !== undefined)
     .map((one) => `${estimateText(one.cost ?? 0)} ${one.option === 'role' ? `with ${one.model}` : one.option === 'plain' ? 'with no fns' : 'with the cache'}`);

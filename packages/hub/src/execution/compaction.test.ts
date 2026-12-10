@@ -358,7 +358,7 @@ describe('the cheapest way to compact', () => {
     expect(compactionCost({ input: 10_000, cached: 9_000, output: 500 }, { input: 1, output: 2 })).toBeCloseTo(0.011);
     expect(compactionCost({ input: 10_000, cached: 0, output: 500 }, undefined)).toBeUndefined();
     expect(byCost([{ id: 'a', cost: 0.3 }, { id: 'b' }, { id: 'c', cost: 0.1 }, { id: 'd', cost: 0.1 }]).map((one) => one.id)).toEqual(['c', 'd', 'a', 'b']);
-    expect([estimateText(0.0123), estimateText(0.00041)]).toEqual(['$0.012', '$0.00041']);
+    expect([estimateText(0.0123), estimateText(0.00041)]).toEqual(['$0.0123', '$0.0004']);
   });
 
   it('sends the chat\'s own request, fns declared but not callable, to its own model while its cache is warm', async () => {
