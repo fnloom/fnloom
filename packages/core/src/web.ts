@@ -347,6 +347,9 @@ export const authSlice = mergeSpecs(
   }),
 );
 
+/** A path in this app to go back to (`/context?signedIn=1`): one leading slash, never `//host` or `/\host`, no whitespace. */
+export const AppPath = z.string().max(500).regex(/^\/(?![/\\])[^\s\\]*$/, 'a path in the app, like /context');
+
 /** What the session list is filtered and paged by. */
 export const SessionListQuery = PageRequest.extend({ query: ListQuery.optional() });
 export type SessionListQuery = z.infer<typeof SessionListQuery>;
@@ -1257,13 +1260,13 @@ export const connectionsSlice = mergeSpecs(spec({
         /** A sign-in the hub makes (`flow: 'provider'`): through fnloom Connect or the hub's own client (absent: its own when it has one). */
         via: z.enum(['fnloom', 'hub']).optional(),
         /** A path in the app to come back to after the sign-in; absent: the system's connect page. */
-        returnTo: z.string().max(500).optional(),
+        returnTo: AppPath.optional(),
       }),
       response: z.union([z.object({ url: HttpUrl }), z.object({ connection: ConnectionView })]), ws: 'connect', httpOnly: true,
     },
     /** Sign in for a source kind that signs in (its provider and scopes): the URL to open, tied to this browser by a cookie. */
     connectSource: {
-      body: z.object({ kind: SourceKind, via: z.enum(['fnloom', 'hub']).optional(), returnTo: z.string().max(500).optional() }),
+      body: z.object({ kind: SourceKind, via: z.enum(['fnloom', 'hub']).optional(), returnTo: AppPath.optional() }),
       response: z.object({ url: HttpUrl }), ws: 'connectSource', httpOnly: true,
     },
     /** A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. */
