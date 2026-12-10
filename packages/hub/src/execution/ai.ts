@@ -38,6 +38,7 @@ import type { EventBus } from '../bus.ts';
 import type { ColdGpuModels } from '../models/cold-gpu.ts';
 import { routedProvider, type ModelPools, type PoolLease } from '../models/pools.ts';
 import { requestToWire, responseToWire, tokensOf, usageToWire } from './wire.ts';
+import { installSchemaRules } from './schema-rules.ts';
 
 /** The model a call went to, as the hooks see it. */
 export interface CallModel {
@@ -431,6 +432,8 @@ export function deprecationOf(model: Pick<ModelInfo, 'metadata'>): Pick<ModelVie
 
 /** Make the hub's aeye `AI` with its hooks installed. */
 export function createHubAi(input: HubAiInput) {
+  // every request the hub plans spells its schemas the way the providers take them (`schema-rules.ts`)
+  installSchemaRules();
   const { hooks, log, pools, cold } = input;
   /** Each pooled call's first lease, by its context, so a call refused before it reached its member releases it. */
   const leases = new WeakMap<object, PoolLease>();
