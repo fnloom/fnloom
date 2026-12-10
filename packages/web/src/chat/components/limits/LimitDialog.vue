@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * Change a limit: a number in the unit a person types (minutes, dollars, steps), the range it may take (up to the
- * admin's ceiling, when one applies), and for a chat's turn limits "Just this once" or "From now on" (the chat keeps
+ * Change a limit: a number in the unit a person types (minutes, dollars, steps), the limit now and where it came from,
+ * the range it may take (up to the ceiling an admin set, or "no ceiling"), and for a chat's turn limits "Just this once" or "From now on" (the chat keeps
  * it). Saving offers to carry on right away ("Save and continue"), so nothing has to be typed again.
  */
-import { limitInfo, limitValueText, type LimitHit } from '@fnloom/core';
+import { limitEnvSetting, limitInfo, type LimitHit } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import { UiButton, UiDialog, UiInput, UiSegmented } from '../../../ui/index.ts';
-import { limitInput, moreOf, type LimitChoice } from '../../logic/limits.ts';
+import { ceilingText, limitFromText, limitInput, moreOf, type LimitChoice } from '../../logic/limits.ts';
 
 const props = withDefaults(defineProps<{ limit: LimitHit; busy?: boolean; /** Carrying on makes sense (it stopped); a running one just goes on. */ stopped?: boolean }>(), { busy: false, stopped: true });
 const emit = defineEmits<{ apply: [choice: LimitChoice] }>();
@@ -38,8 +38,10 @@ const value = computed(() => {
   return props.limit.max !== undefined && raw > props.limit.max ? undefined : raw;
 });
 const range = computed(() => {
-  const now = `Now ${limitValueText(props.limit.value, props.limit.unit)}`;
-  return props.limit.max === undefined ? `${now}.` : `${now}; you can raise it to ${limitValueText(props.limit.max, props.limit.unit)}.`;
+  // the limit in force with where it came from, and the ceiling over it ("no ceiling" unless an admin set one)
+  const now = `Now ${limitFromText(props.limit.value, props.limit.unit, props.limit.from, limitEnvSetting(props.limit.kind))}`;
+  const ceiling = ceilingText(props.limit.max, props.limit.unit);
+  return props.limit.max === undefined ? `${now}; no ceiling.` : `${now}; you can raise it ${ceiling}.`;
 });
 const problem = computed(() => (typed.value !== '' && value.value === undefined ? (props.limit.max === undefined ? 'Give a number above zero.' : `Give a number up to ${String(round(props.limit.max / input.value.scale))}.`) : ''));
 

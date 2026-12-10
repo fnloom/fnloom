@@ -9,9 +9,10 @@
  *   llm fn's own list), the deps of a system's fn that called it, what a hub MCP that called it exposes, and its own
  *   `fns`: a fn it uses must match each.
  *   An exact name that names no fn the person may use is refused as invalid input, so the model fixes it.
- * - **Its limits.** Its own time and spend, not what the calling turn has left: what was asked, else the admin's
- *   defaults for subagents, each held to the admin's ceiling (`LimitSettings.subagent`, `limit-settings.ts`); a limit
- *   asked over its ceiling is lowered to it and the result says so (`notes`). No step limit unless one is asked for
+ * - **Its limits.** Its own time and spend, not what the calling turn has left: what was asked, else the hub's
+ *   defaults for subagents (the admin's, else `FNLOOM_SUBAGENT_TIME` and `FNLOOM_SUBAGENT_COST`). Out of the box there is no
+ *   ceiling; one an admin set (`LimitSettings.subagent`, `limit-settings.ts`) holds, and a limit asked over it is lowered
+ *   to it and the result says so (`notes`). Each limit records where it came from (`limits.from`). No step limit unless one is asked for
  *   (or the admin sets a default): steps count rounds of fn calls, never model calls or their retries. Its spend still
  *   adds to the calling turn's and the chat's totals, and the person's budgets hold each of its model calls.
  * - **Its model**, a category the hub has or a model it offers (one ZDR rules out is refused).
@@ -26,7 +27,7 @@
  */
 import type { NotificationInput } from '../chat/index.ts';
 import {
-  formatCost, isSettled, limitValueText, limitWords, namesModel, withinCeiling, type LoweredLimit, QualifiedName, SUBAGENT_DEPTH, SubagentResult, fnPattern, subagentModelChoice,
+  formatCost, isSettled, LIMIT_ENV_DEFAULTS, LIMIT_FIELDS, limitValueText, limitWords, namesModel, withinCeiling, type LimitField, type LoweredLimit, QualifiedName, SUBAGENT_DEPTH, SubagentResult, fnPattern, subagentModelChoice,
   type InputProblem, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SubagentArgs, type SubagentCall, type SubagentResolvedLimits,
   type SubagentScope, type SubagentStatus, type Turn,
 } from '@fnloom/core';
@@ -177,28 +178,31 @@ async function scopeOf(
   const asked = args.limits;
   const model = asked?.model;
   if (model !== undefined) await checkModel(deps, model);
-  // its own time and spend (never what the calling turn has left), within the admin's ceilings; asked over one, it is
-  // lowered to it and the caller is told
-  const { defaults, ceilings } = (await readLimitSettings(deps.store())).value.subagent;
-  const spend = withinCeiling(asked?.maxSpend, defaults.cost, ceilings.cost);
-  const time = withinCeiling(asked?.timeout, defaults.time, ceilings.time);
-  const steps = withinCeiling(asked?.maxSteps, defaults.steps, ceilings.steps);
-  const tokens = withinCeiling(asked?.maxTokens, defaults.tokens, ceilings.tokens);
-  const modelCalls = withinCeiling(asked?.maxCalls, defaults.calls, ceilings.calls);
-  const lowered: LoweredLimit[] = [
-    ...(spend.lowered === undefined ? [] : [{ limit: 'cost' as const, asked: spend.lowered, ceiling: ceilings.cost }]),
-    ...(time.lowered === undefined ? [] : [{ limit: 'time' as const, asked: time.lowered, ceiling: ceilings.time }]),
-    ...(steps.lowered === undefined || ceilings.steps === undefined ? [] : [{ limit: 'steps' as const, asked: steps.lowered, ceiling: ceilings.steps }]),
-    ...(tokens.lowered === undefined || ceilings.tokens === undefined ? [] : [{ limit: 'tokens' as const, asked: tokens.lowered, ceiling: ceilings.tokens }]),
-    ...(modelCalls.lowered === undefined || ceilings.calls === undefined ? [] : [{ limit: 'calls' as const, asked: modelCalls.lowered, ceiling: ceilings.calls }]),
-  ];
+  // its own time and spend (never what the calling turn has left); out of the box there is no ceiling, so what is
+  // asked for is what it gets; asked over a ceiling an admin set, it is lowered to it and the caller is told
+  const { defaults, ceilings } = (await readLimitSettings(deps.store())).effective.subagent;
+  const asks: Record<LimitField, number | undefined> = { time: asked?.timeout, cost: asked?.maxSpend, steps: asked?.maxSteps, tokens: asked?.maxTokens, calls: asked?.maxCalls };
+  const lowered: LoweredLimit[] = [];
+  const from: NonNullable<SubagentResolvedLimits['from']> = {};
+  const got = {} as Record<LimitField, number | undefined>;
+  for (const field of LIMIT_FIELDS) {
+    const ceiling = ceilings[field].value;
+    const held = withinCeiling(asks[field], defaults[field].value, ceiling);
+    got[field] = held.value;
+    if (held.lowered !== undefined && ceiling !== undefined) lowered.push({ limit: field, asked: held.lowered, ceiling });
+    if (held.value === undefined) continue;
+    const wanted = asks[field] ?? defaults[field].value;
+    from[field] = wanted !== held.value ? 'ceiling' : asks[field] !== undefined ? 'asked' : defaults[field].from;
+  }
   const limits: SubagentResolvedLimits = {
-    maxSpend: spend.value ?? defaults.cost,
-    timeout: time.value ?? defaults.time,
-    ...optional('maxTokens', tokens.value),
-    ...optional('maxCalls', modelCalls.value),
-    ...optional('maxSteps', steps.value),
+    // time and spend always have a default (an env var's at the least)
+    maxSpend: got.cost ?? LIMIT_ENV_DEFAULTS.subagent.cost,
+    timeout: got.time ?? LIMIT_ENV_DEFAULTS.subagent.time,
+    ...optional('maxTokens', got.tokens),
+    ...optional('maxCalls', got.calls),
+    ...optional('maxSteps', got.steps),
     ...(lowered.length === 0 ? {} : { lowered }),
+    from,
     depth: depthLeft,
     ...(model === undefined ? {} : { model }),
     ...(args.fns === undefined ? {} : { fns: args.fns.map(fnPattern) }),
@@ -224,6 +228,7 @@ function turnLimits(limits: ResolvedLimits, own: SubagentResolvedLimits): Resolv
   return {
     ...limits,
     turn: { cost: own.maxSpend, time: own.timeout, ...(own.maxTokens === undefined ? {} : { tokens: own.maxTokens }), ...(own.maxCalls === undefined ? {} : { calls: own.maxCalls }) },
+    ...(own.from === undefined ? {} : { turnFrom: { time: own.from.time ?? 'env', cost: own.from.cost ?? 'env', ...(own.from.steps === undefined ? {} : { steps: own.from.steps }) } }),
   };
 }
 
@@ -387,7 +392,7 @@ async function tellStopped(
 export function loweredNote(lowered: LoweredLimit): string {
   const unit = lowered.limit === 'cost' ? 'usd' : lowered.limit === 'time' ? 'ms' : lowered.limit;
   const name = { cost: 'maxSpend', time: 'timeout', steps: 'maxSteps', tokens: 'maxTokens', calls: 'maxCalls' }[lowered.limit];
-  return `You asked for ${name} ${limitValueText(lowered.asked, unit)}; the hub's ceiling for subagents is ${limitValueText(lowered.ceiling, unit)}, so it ran with that. An admin sets the ceilings in Admin > Models > Budgets > Turns and subagents.`;
+  return `You asked for ${name} ${limitValueText(lowered.asked, unit)}; an admin set the ceiling for subagents to ${limitValueText(lowered.ceiling, unit)}, so it ran with that. An admin changes it in Admin > Models > Budgets > Turns and subagents.`;
 }
 
 /** How the subagent ended, in the result's words. */

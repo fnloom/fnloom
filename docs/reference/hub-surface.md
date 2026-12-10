@@ -1350,7 +1350,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
-| `limitSettings` | POST | signed in | `{}` | `LimitSettingsView` |  | The turn and subagent ceilings and the subagent defaults, with who set them. |
+| `limitSettings` | POST | signed in | `{}` | `LimitSettingsView` |  | The turn and subagent ceilings and the subagent defaults as set, every limit in force with where it comes from (env var, admin, none), and who set them. |
 | `changeLimit` | POST | signed in | `ChangeLimitBody` | `ChangeLimitResult` |  | Raise a running or stopped turn's or subagent's limit, or a chat's own turn limit from now on; optionally carry on at once. |
 | `requestLimit` | POST | signed in | `RequestLimitBody` | `{ asked: number }` |  | Ask the admins for more room on a limit this person can't change. |
 | `subagentView` | POST | signed in | `{ run?: RunId, session?: SessionId }` | `SubagentView` |  | A subagent as its card and opened chat show it: its limits, what it has used, how it stopped (by its call, agent run or chat). |

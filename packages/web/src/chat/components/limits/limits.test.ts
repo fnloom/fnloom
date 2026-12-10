@@ -1,4 +1,4 @@
-import { LIMIT_INFO, LIMIT_KINDS, LIMITS_DEFAULT, limitHit, SubagentChat, SubagentView, type LimitHit } from '@fnloom/core';
+import { effectiveLimits, LIMIT_INFO, LIMIT_KINDS, LIMITS_DEFAULT, LIMITS_VERSION, limitHit, SubagentChat, SubagentView, type LimitHit } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
@@ -45,6 +45,11 @@ describe('a limit that was hit', () => {
     expect(notice.get('[data-testid=limit-change]').text()).toBe('Change limit');
     const waited = mount(LimitNotice, { props: { limit: { ...TURN_TIME, waiting: true }, mayChange: true }, ...STUBS });
     expect(waited.get('[data-testid=limit-stopped]').text()).toBe('Stopped: turn time (10 min), while a call waited for approval.');
+    // where its value came from, when the hub said: the env var's default, the chat's own
+    const implicit = mount(LimitNotice, { props: { limit: { ...TURN_TIME, from: 'env' }, mayChange: true }, ...STUBS });
+    expect(implicit.get('[data-testid=limit-stopped]').text()).toBe('Stopped: turn time (10 min; default, FNLOOM_TURN_TIME).');
+    const own = mount(LimitNotice, { props: { limit: { ...TURN_TIME, from: 'chat' }, mayChange: true }, ...STUBS });
+    expect(own.get('[data-testid=limit-stopped]').text()).toBe('Stopped: turn time (10 min; set for this chat).');
   });
 
   it('asks the admins once for a person who may not change it', async () => {
@@ -56,10 +61,10 @@ describe('a limit that was hit', () => {
   });
 
   it('changes a limit in its own unit within the range, just this once or from now on, and offers to carry on', async () => {
-    const dialog = mount(LimitDialog, { props: { open: true, limit: { ...TURN_TIME, max: 7_200_000 } }, attachTo: document.body });
+    const dialog = mount(LimitDialog, { props: { open: true, limit: { ...TURN_TIME, max: 7_200_000, from: 'env' } }, attachTo: document.body });
     await nextTick();
     const body = document.body;
-    expect(body.textContent).toContain('Now 10 min; you can raise it to 2 h.');
+    expect(body.textContent).toContain('Now 10 min (default, FNLOOM_TURN_TIME); you can raise it up to 2 h (admin ceiling).');
     const input = body.querySelector<HTMLInputElement>('[data-testid=limit-value] input') ?? body.querySelector<HTMLInputElement>('input[type=number]');
     if (input === null) throw new Error('no input');
     expect(input.value).toBe('20');
@@ -71,6 +76,20 @@ describe('a limit that was hit', () => {
     expect(body.textContent).toContain('This chat keeps it for every message from now on.');
     body.querySelector<HTMLButtonElement>('[data-testid=limit-save-continue]')?.click();
     expect(dialog.emitted('apply')).toEqual([[{ value: 2_700_000, for: 'always', carryOn: true }]]);
+    dialog.unmount();
+  });
+
+  it('says "no ceiling" and takes any value when no admin set one', async () => {
+    const dialog = mount(LimitDialog, { props: { open: true, limit: { ...TURN_TIME, from: 'env' } }, attachTo: document.body });
+    await nextTick();
+    expect(document.body.textContent).toContain('Now 10 min (default, FNLOOM_TURN_TIME); no ceiling.');
+    const input = document.body.querySelector<HTMLInputElement>('input[type=number]');
+    if (input === null) throw new Error('no input');
+    input.value = '600';
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>('[data-testid=limit-save]')?.click();
+    expect(dialog.emitted('apply')).toEqual([[{ value: 36_000_000, for: 'once', carryOn: false }]]);
     dialog.unmount();
   });
 
@@ -113,9 +132,13 @@ describe('limit logic', () => {
   });
 
   it('holds a person to the admin\'s ceilings, not an admin, and links admins to where other limits are set', () => {
-    expect(withCeiling(TURN_TIME, LIMITS_DEFAULT, false).max).toBe(LIMITS_DEFAULT.turn.ceilings.time);
-    expect(withCeiling({ ...TURN_TIME, max: 5 }, LIMITS_DEFAULT, true).max).toBeUndefined();
-    expect(withCeiling(limitHit('subagent-cost', 2), LIMITS_DEFAULT, false).max).toBe(LIMITS_DEFAULT.subagent.ceilings.cost);
+    // no ceiling out of the box: none, even when an older hub's hit carried one
+    expect(withCeiling({ ...TURN_TIME, max: 7_200_000 }, effectiveLimits(LIMITS_DEFAULT), false).max).toBeUndefined();
+    const set = effectiveLimits({ turn: { ceilings: { time: 86_400_000 } }, subagent: { defaults: {}, ceilings: { cost: 25 } } });
+    expect(withCeiling(TURN_TIME, set, false).max).toBe(86_400_000);
+    expect(withCeiling({ ...TURN_TIME, max: 5 }, set, true).max).toBeUndefined();
+    expect(withCeiling(limitHit('subagent-cost', 2), set, false).max).toBe(25);
+    expect(withCeiling(limitHit('subagent-time', 2), set, false).max).toBeUndefined();
     expect(mayChangeLimit({ changeBy: 'person' }, { admin: false, sends: true })).toBe(true);
     expect(mayChangeLimit({ changeBy: 'person' }, { admin: false, sends: false })).toBe(false);
     expect(mayChangeLimit({ changeBy: 'admin' }, { admin: false, sends: true })).toBe(false);
@@ -145,7 +168,13 @@ describe('a subagent on its card', () => {
     return { mounted, api };
   }
 
-  it('shows its limits and what it has used live, with quick raises and Open', async () => {
+  it('shows its limits with where each comes from, and what it has used live, with quick raises and Open', async () => {
+    const plain = await panel({ ...VIEW, limits: { ...VIEW.limits, from: { time: 'env', cost: 'env' } } });
+    expect(plain.mounted.get('[data-testid=subagent-limits]').text()).toBe('up to 30 min (default, FNLOOM_SUBAGENT_TIME) · up to $2.00 (default, FNLOOM_SUBAGENT_COST) · no step limit');
+    plain.mounted.unmount();
+    const asked = await panel({ ...VIEW, limits: { maxSpend: 100, timeout: 36_000_000, maxSteps: 300, depth: 0, from: { time: 'asked', cost: 'ceiling', steps: 'raised' } } });
+    expect(asked.mounted.get('[data-testid=subagent-limits]').text()).toBe('up to 10 h (asked for) · up to $100.00 (admin ceiling) · 300 steps (raised)');
+    asked.mounted.unmount();
     const { mounted, api } = await panel(VIEW);
     expect(mounted.get('[data-testid=subagent-limits]').text()).toBe('up to 30 min · up to $2.00 · no step limit');
     expect(mounted.get('[data-testid=subagent-used]').text()).toBe('11 steps · 14 model calls · $0.42 · 3 min');
@@ -224,7 +253,7 @@ describe('a chat\'s turn limits in the status bar', () => {
   it('turns to a warning at 80% of a running turn\'s time, with +10 min that the turn goes on with', async () => {
     const chip = mount(TurnLimitsChip, { props: { limits: LIMITS, agentSteps: 24, running: true, startedAt: 0, spent: 0.1, now: 300_000 } });
     expect(chip.get('[data-testid=turn-limits]').classes()).not.toContain('warn');
-    expect(chip.get('[data-testid=turn-limits-open]').attributes('title')).toBe('Each turn here may take 10 min · $0.50 · 24 steps. Change it for this chat.');
+    expect(chip.get('[data-testid=turn-limits-open]').attributes('title')).toBe('Each turn here may take 10 min · $0.50 · 24 steps (the agent\'s own). Change it for this chat.');
     await chip.setProps({ now: 490_000 });
     expect(chip.get('[data-testid=turn-limits]').classes()).toContain('warn');
     expect(chip.get('[data-testid=turn-limits-open]').text()).toBe('8 of 10 min');
@@ -243,6 +272,22 @@ describe('a chat\'s turn limits in the status bar', () => {
     // no warning when nothing runs
     await chip.setProps({ running: false });
     expect(chip.find('[data-testid=turn-limits-bump]').exists()).toBe(false);
+  });
+
+  it('says where each limit comes from, and "no ceiling" unless an admin set one', async () => {
+    const chip = mount(TurnLimitsChip, { props: { limits: LIMITS, from: { time: 'env', cost: 'chat' }, running: false, now: 0 }, attachTo: document.body });
+    expect(chip.get('[data-testid=turn-limits-open]').attributes('title')).toBe('Each turn here may take 10 min (default, FNLOOM_TURN_TIME) · $0.50 (set for this chat) · no step limit. Change it for this chat.');
+    await chip.get('[data-testid=turn-limits-open]').trigger('click');
+    await nextTick();
+    expect(document.body.textContent).toContain('Now 10 min (default, FNLOOM_TURN_TIME); no ceiling');
+    expect(document.body.textContent).toContain('Now $0.50 (set for this chat); no ceiling');
+    chip.unmount();
+    // in a subagent's chat the defaults are a subagent's
+    const sub = mount(TurnLimitsChip, { props: { limits: LIMITS, from: { time: 'env', cost: 'asked' }, envOf: 'subagent', running: false, now: 0, ceilings: { time: 86_400_000 }, keepable: false }, attachTo: document.body });
+    await sub.get('[data-testid=turn-limits-open]').trigger('click');
+    await nextTick();
+    expect(document.body.textContent).toContain('Now 10 min (default, FNLOOM_SUBAGENT_TIME); up to 24 h (admin ceiling)');
+    sub.unmount();
   });
 
   it('sets this chat\'s limits from now on, held to the ceilings', async () => {
@@ -288,14 +333,24 @@ describe('the admin\'s ceilings', () => {
       if (!(element instanceof HTMLInputElement)) throw new Error(`no input ${id}`);
       return element;
     };
-    expect([value('ceiling-turn-time').value, value('ceiling-defaults-time').value, value('ceiling-ceilings-time').value]).toEqual(['120', '30', '240']);
-    expect(value('ceiling-defaults-steps').value).toBe('');
+    // nothing set: every field empty, each ceiling "none" and each default its env var's
+    expect([value('ceiling-turn-time').value, value('ceiling-defaults-time').value, value('ceiling-ceilings-time').value]).toEqual(['', '', '']);
+    expect(value('ceiling-ceilings-time').placeholder).toBe('none');
+    expect(value('ceiling-defaults-time').placeholder).toBe('30 (FNLOOM_SUBAGENT_TIME)');
+    expect(view.get('[data-testid=in-force-subagent-default-time]').text()).toBe('30 min (default, FNLOOM_SUBAGENT_TIME)');
+    expect(view.get('[data-testid=in-force-subagent-default-cost]').text()).toBe('$2.00 (default, FNLOOM_SUBAGENT_COST)');
+    expect(view.get('[data-testid=in-force-turn-default-time]').text()).toBe('10 min (default, FNLOOM_TURN_TIME)');
+    expect(view.get('[data-testid=in-force-subagent-ceiling-time]').text()).toBe('none');
+    expect(view.get('[data-testid=in-force-turn-ceiling-steps]').text()).toBe('none');
+    // an admin sets a 24 h subagent ceiling and a $40 one
+    await view.get('[data-testid=ceiling-ceilings-time] input').setValue('1440');
     await view.get('[data-testid=ceiling-ceilings-cost] input').setValue('40');
-    await view.get('[data-testid=ceiling-ceilings-steps] input').setValue('');
     await view.get('[data-testid=ceilings-save]').trigger('click');
     expect(fakes.api.limits.setLimitSettings.calls[0]?.[0]).toEqual({
-      value: { turn: LIMITS_DEFAULT.turn, subagent: { defaults: LIMITS_DEFAULT.subagent.defaults, ceilings: { time: LIMITS_DEFAULT.subagent.ceilings.time, cost: 40 } } },
+      value: { version: LIMITS_VERSION, turn: { ceilings: {} }, subagent: { defaults: {}, ceilings: { time: 86_400_000, cost: 40 } } },
     });
+    await nextTick();
+    expect(view.get('[data-testid=in-force-subagent-ceiling-time]').text()).toBe('24 h (admin ceiling)');
   });
 });
 

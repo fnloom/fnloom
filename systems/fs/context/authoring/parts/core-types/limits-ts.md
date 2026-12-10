@@ -41,6 +41,7 @@ type LimitHit = {
   };
   used?: number | undefined;
   max?: number | undefined;
+  from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
   waiting?: boolean | undefined;
   fn?: string | undefined;
 };

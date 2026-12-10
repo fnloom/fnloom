@@ -20,7 +20,7 @@ export default feature({
 
     // the stopped turn names the limit and offers to carry on with more
     await find(page, 'limit-notice');
-    check((await page.$eval(`${tid('turn-failed')} ${tid('limit-stopped')}`, (el) => el.textContent)).includes('Stopped: turn time (10 min)'), 'the stopped turn names its limit');
+    check((await page.$eval(`${tid('turn-failed')} ${tid('limit-stopped')}`, (el) => el.textContent)).includes('Stopped: turn time (10 min; default, FNLOOM_TURN_TIME)'), 'the stopped turn names its limit and where it came from');
     check(await page.$(`${tid('turn-failed')} ${tid('limit-carry-on')}`) !== null, 'it offers Continue with more time');
     await show(page, tid('turn-failed'));
     await ctx.shot('stopped-turn');
@@ -94,9 +94,11 @@ export default feature({
     await show(page, tid('design-limit-warning'));
     await ctx.shot('near-limit-warning');
 
-    // Admin: the ceilings for a chat's turns and for subagents
+    // Admin: what applies now (each default with its env var, each ceiling "none" unless set), and the form
     await open(ctx, '/admin/limits/ceilings', tid('limit-ceilings'));
     await settle(page);
+    check((await page.$eval(tid('in-force-subagent-default-time'), (el) => el.textContent)) === '30 min (default, FNLOOM_SUBAGENT_TIME)', 'Admin lists the subagent time default with its env var');
+    check((await page.$eval(tid('in-force-subagent-ceiling-time'), (el) => el.textContent)) === 'none', 'no subagent time ceiling out of the box');
     await ctx.shot('admin-ceilings');
   },
 });

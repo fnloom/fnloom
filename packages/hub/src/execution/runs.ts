@@ -1868,9 +1868,10 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const turn = run === undefined ? undefined : await this.#deps.store.table('turns').get(run.turn);
     if (run === undefined || turn === undefined) return undefined;
     const where = { run: run.id, turn: turn.id, ...(turn.session === undefined ? {} : { session: turn.session }) };
+    const from = turn.limits.turnFrom === undefined ? {} : { from: turn.limits.turnFrom.time };
     return turn.parentTurn === undefined
-      ? limitHit('turn-time', turn.limits.turn.time, { fn: run.fn, where: { place: 'turn', ...where } })
-      : limitHit('subagent-time', turn.limits.turn.time, { fn: run.fn, where: { place: 'subagent', ...where } });
+      ? limitHit('turn-time', turn.limits.turn.time, { fn: run.fn, where: { place: 'turn', ...where }, ...from })
+      : limitHit('subagent-time', turn.limits.turn.time, { fn: run.fn, where: { place: 'subagent', ...where }, ...from });
   }
 
   /** The time a turn has left now, in ms (never below 0): its budget, less what it has used, waits for a person not counted. */

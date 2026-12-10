@@ -7,7 +7,7 @@ import { EXTENSIONS } from '../extensions/inject.ts';
 import { CapabilitySet, PERSONAL_CAPABILITIES } from '../extensions/capabilities.ts';
 import { Extensions } from '../extensions/registry.ts';
 import type { CallArgs, CallReturn } from '@ayepi/core';
-import { ActorId, LIMITS_DEFAULT, Notification, RunId, Tokens, type HttpsView, type HubLicenseView, type SpendBy, type SpendPeriod, type SpendReport, type SystemPageView, type ToolUsageReport, type UserEvent } from '@fnloom/core';
+import { ActorId, effectiveLimits, LIMITS_DEFAULT, Notification, RunId, Tokens, type HttpsView, type HubLicenseView, type SpendBy, type SpendPeriod, type SpendReport, type SystemPageView, type ToolUsageReport, type UserEvent } from '@fnloom/core';
 import type { HubWebSpec } from '@fnloom/core';
 import { createHub, type CallerOf, type Connection, type Endpoint } from '../api/client.ts';
 import { SessionKeeper, SignInForm } from '../state/auth.ts';
@@ -207,8 +207,8 @@ export function fakeApi() {
       setOutsideImages: fakeCaller<'setOutsideImages'>(({ value }) => Promise.resolve({ value, setBy: tokens().user.id, updatedAt: 1 })),
     },
     limits: {
-      limitSettings: fakeCaller<'limitSettings'>(() => Promise.resolve({ value: LIMITS_DEFAULT })),
-      setLimitSettings: fakeCaller<'setLimitSettings'>(({ value }) => Promise.resolve({ value, setBy: tokens().user.id, updatedAt: 1 })),
+      limitSettings: fakeCaller<'limitSettings'>(() => Promise.resolve({ value: LIMITS_DEFAULT, effective: effectiveLimits(LIMITS_DEFAULT) })),
+      setLimitSettings: fakeCaller<'setLimitSettings'>(({ value }) => Promise.resolve({ value, effective: effectiveLimits(value), setBy: tokens().user.id, updatedAt: 1 })),
       changeLimit: fakeCaller<'changeLimit'>((body) => Promise.resolve({ kind: body.kind, value: body.value, ...(body.carryOn === true ? { carriedOn: body.kind.startsWith('subagent') ? 'resumed' as const : 'continued' as const } : {}), message: 'Changed.' })),
       requestLimit: fakeCaller<'requestLimit'>(() => Promise.resolve({ asked: 1 })),
       subagentView: fakeCaller<'subagentView'>(() => Promise.reject(new Error('No such subagent.'))),

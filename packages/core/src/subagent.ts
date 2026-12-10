@@ -12,7 +12,7 @@
 import { z } from 'zod';
 import type { ModelChoice } from './llm.ts';
 import { FnNameValue } from './model-names.ts';
-import { LimitHit, LoweredLimit } from './limits.ts';
+import { LimitFrom, LimitHit, LoweredLimit } from './limits.ts';
 import { Duration, QualifiedName, RunId, SessionId, Timestamp, TurnId, Usd } from './primitives.ts';
 
 /** The fn that starts a subagent. */
@@ -41,8 +41,8 @@ export const SUBAGENT_COMMAND_MAX = 20_000;
 
 /**
  * How far a subagent may go: its spend, tokens, model calls, steps and time, how deep it may hand work on, its model.
- * Its time and spend are its own (not what the caller's turn has left), held to the admin's ceilings
- * (`LimitSettings.subagent`); a limit asked over its ceiling is lowered to it, and the result says so (`notes`).
+ * Its time and spend are its own (not what the caller's turn has left), held to any ceiling an admin set
+ * (`LimitSettings.subagent`; none out of the box); a limit asked over one is lowered to it, and the result says so (`notes`).
  */
 export const SubagentLimits = z.object({
   maxSpend: Usd.positive().optional().describe('The most it may spend on model calls, in US dollars (0.05 is five cents). Its own budget, not taken from your turn; left out, the hub\'s default for subagents. Size it to the job.'),
@@ -91,6 +91,8 @@ export const SubagentResolvedLimits = z.object({
   maxSteps: z.number().int().optional(),
   /** Limits asked over the admin's ceilings, each lowered to its ceiling. */
   lowered: z.array(LoweredLimit).optional(),
+  /** Where each limit comes from: asked for, the hub's default (an env var's or the admin's), an admin ceiling, raised by a person. */
+  from: z.object({ time: LimitFrom, cost: LimitFrom, steps: LimitFrom, tokens: LimitFrom, calls: LimitFrom }).partial().optional(),
   depth: z.number().int().min(0),
   model: z.string().optional(),
   fns: z.array(z.string()).optional(),

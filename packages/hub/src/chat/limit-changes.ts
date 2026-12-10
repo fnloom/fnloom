@@ -4,12 +4,13 @@
  * it carries on at once: the turn continues, the subagent resumes and its answer goes back to its caller's chat).
  * "From now on" keeps a turn limit as the chat's own (`Session.turnLimits`, read by the limit resolver).
  *
- * Who may: the chat's owner, up to the admin's ceilings (`LimitSettings`); an admin past them. Others in a shared
- * chat see which limit it was and who can change it, and may ask for more. A value asked over the ceiling is lowered to it, and the result says so. A limit only an admin
+ * Who may: the chat's owner, up to any ceiling an admin set (`LimitSettings`; none out of the box, so any value); an
+ * admin past them. Others in a shared chat see which limit it was and who can change it, and may ask for more. A value
+ * asked over a ceiling is lowered to it, and the result says so. A limit only an admin
  * changes (a budget, a system's setting) is refused here: the person asks for more (`request`), and the admins are told.
  */
 import {
-  isSettled, Json, LIMIT_TIME_MAX, limitInfo, limitValueText, limitWords, mintId, SUBAGENT_FN, SUBAGENT_KEY, SubagentArgs, type ActorId, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type NotificationLink, type Run,
+  isSettled, Json, limitInfo, limitValueText, limitWords, mintId, SUBAGENT_FN, SUBAGENT_KEY, SubagentArgs, type ActorId, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type NotificationLink, type Run,
   type Session, type SubagentResolvedLimits, type Turn, type UserView,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
@@ -82,9 +83,10 @@ export class LimitChanges {
     if (turn?.session === undefined) throw new ChatError('not-found', 'No such turn.');
     const session = await this.#chat(turn.session, user);
     const field = TURN_FIELDS[kind];
-    const ceiling = (await readLimitSettings(store)).value.turn.ceilings[field];
+    const ceiling = (await readLimitSettings(store)).effective.turn.ceilings[field].value;
     const { value, asked } = held(body.value, user.role === 'admin' ? undefined : ceiling, kind);
-    await store.table('turns').update(turn.id, { limits: { ...turn.limits, turn: { ...turn.limits.turn, [field]: value } } });
+    const from = { time: turn.limits.turnFrom?.time ?? 'env', cost: turn.limits.turnFrom?.cost ?? 'env', ...turn.limits.turnFrom, [field]: asked === undefined ? 'raised' : 'ceiling' } as const;
+    await store.table('turns').update(turn.id, { limits: { ...turn.limits, turn: { ...turn.limits.turn, [field]: value }, turnFrom: from } });
     if (body.for === 'always') await store.table('sessions').update(session.id, { turnLimits: { ...session.turnLimits, [field]: value } });
     if (field === 'time' && turn.status === 'running') await this.#deps.runs.rearmTurn(turn.id);
     log.info('chat.limit.changed', { kind, turn: turn.id, session: session.id, value, by: user.id, for: body.for });
@@ -106,10 +108,11 @@ export class LimitChanges {
     const turn = await store.table('turns').get(agent.turn);
     if (turn === undefined) throw new ChatError('not-found', 'No such subagent.');
     const { limits: limitField, turn: turnField } = SUBAGENT_FIELDS[kind];
-    const ceilings = (await readLimitSettings(store)).value.subagent.ceilings;
-    const ceiling = limitField === 'timeout' ? ceilings.time : limitField === 'maxSpend' ? ceilings.cost : limitField === 'maxSteps' ? ceilings.steps : limitField === 'maxTokens' ? ceilings.tokens : ceilings.calls;
+    const ceilings = (await readLimitSettings(store)).effective.subagent.ceilings;
+    const field = limitField === 'timeout' ? 'time' : limitField === 'maxSpend' ? 'cost' : limitField === 'maxSteps' ? 'steps' : limitField === 'maxTokens' ? 'tokens' : 'calls';
+    const ceiling = ceilings[field].value;
     const { value, asked } = held(body.value, user.role === 'admin' ? undefined : ceiling, kind);
-    const limits: SubagentResolvedLimits = { ...session.subagent.limits, [limitField]: value };
+    const limits: SubagentResolvedLimits = { ...session.subagent.limits, [limitField]: value, from: { ...session.subagent.limits.from, [field]: asked === undefined ? 'raised' : 'ceiling' } };
     const running = agent.status === 'running' || agent.status === 'waiting' || agent.status === 'queued' || agent.status === 'awaiting-approval';
     await store.table('sessions').update(session.id, { subagent: { ...session.subagent, limits, ...(limitField === 'maxSteps' ? { maxSteps: value } : {}) } });
     if (turnField !== undefined) await store.table('turns').update(turn.id, { limits: { ...turn.limits, turn: { ...turn.limits.turn, [turnField]: value } } });
@@ -206,16 +209,15 @@ export class LimitChanges {
 /** A value held to its ceiling, with what was asked when it was lowered; steps and calls are whole. */
 function held(value: number, ceiling: number | undefined, kind: string): { value: number; asked?: number } {
   const rounded = kind.endsWith('steps') || kind.endsWith('calls') || kind.endsWith('tokens') || kind.endsWith('time') ? Math.round(value) : value;
-  // no time past the longest any limit may be (an admin's too)
-  const whole = kind.endsWith('time') ? Math.min(rounded, LIMIT_TIME_MAX) : rounded;
-  return ceiling !== undefined && whole > ceiling ? { value: ceiling, asked: whole } : { value: whole };
+  // no ceiling unless an admin set one
+  return ceiling !== undefined && rounded > ceiling ? { value: ceiling, asked: rounded } : { value: rounded };
 }
 
 function result(kind: ChangeLimitResult['kind'], value: number, asked: number | undefined, max: number | undefined, carriedOn: ChangeLimitResult['carriedOn'], scope: 'once' | 'always'): ChangeLimitResult {
   const info = limitInfo(kind);
   const now = limitValueText(value, info.unit);
   const message = [
-    asked === undefined ? `The ${info.label} is now ${now}${scope === 'always' ? ' for this chat from now on' : ''}.` : `The ${info.label} is now ${now}, the most it can be (you asked for ${limitValueText(asked, info.unit)}).`,
+    asked === undefined ? `The ${info.label} is now ${now}${scope === 'always' ? ' for this chat from now on' : ''}.` : `The ${info.label} is now ${now}, the admin's ceiling (you asked for ${limitValueText(asked, info.unit)}).`,
     carriedOn === 'continued' ? 'Carrying on.' : carriedOn === 'resumed' ? 'The subagent is carrying on.' : '',
   ].filter((part) => part !== '').join(' ');
   return { kind, value, ...(asked === undefined ? {} : { asked }), ...(max === undefined ? {} : { max }), ...(carriedOn === undefined ? {} : { carriedOn }), message };

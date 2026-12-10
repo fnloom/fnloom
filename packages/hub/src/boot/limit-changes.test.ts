@@ -18,6 +18,7 @@ import { LimitChanges } from '../chat/limit-changes.ts';
 import { unansweredMessages } from '../chat/support.ts';
 import { subagentChats, subagentView } from '../chat/subagent-views.ts';
 import { subagentProgress } from './subagent-fns.ts';
+import { setLimitSettings } from '../execution/limit-settings.ts';
 import type { RunningHub } from './index.ts';
 import { hubModules } from './modules.ts';
 import { startHub } from './start.ts';
@@ -120,21 +121,31 @@ describe('a turn that stops at a limit', () => {
     });
   });
 
-  it('keeps a chat\'s own turn limits from now on, within the admin\'s ceilings for anyone but an admin', async () => {
+  it('keeps a chat\'s own turn limits from now on: no ceiling out of the box, an admin\'s ceiling for anyone but an admin', async () => {
     const { store, execution } = running.services;
     provider.script(says('Hi.'));
     const { session } = await chat('Hi.', BO);
     const bo = { id: BO, role: 'member' as const };
-    const asked = await changes.change({ kind: 'turn-time', value: 10 * 3_600_000, for: 'always', session }, bo);
-    // over the ceiling: lowered to it, and said so
-    expect(asked).toMatchObject({ value: LIMITS_DEFAULT.turn.ceilings.time, asked: 10 * 3_600_000, max: LIMITS_DEFAULT.turn.ceilings.time });
-    expect(asked.message).toMatch(/the most it can be/);
-    await changes.change({ kind: 'turn-steps', value: 60, for: 'always', session }, bo);
-    expect((await store.table('sessions').get(session))?.turnLimits).toEqual({ time: LIMITS_DEFAULT.turn.ceilings.time, steps: 60 });
-    // the next turn in the chat gets them
     const user = { id: BO, name: 'Bo', email: 'bo@example.com', role: 'member' as const, timeZone: 'UTC', locale: 'en', groups: [] };
+    // before the owner sets any: the env vars' defaults, said so
+    const plain = await execution.limits.resolve({ user, session });
+    expect(plain.turnFrom).toEqual({ time: 'env', cost: 'env' });
+    // no ceiling out of the box: ten hours is ten hours
+    const roomy = await changes.change({ kind: 'turn-time', value: 10 * 3_600_000, for: 'always', session }, bo);
+    expect(roomy).toMatchObject({ value: 10 * 3_600_000 });
+    expect(roomy.asked).toBeUndefined();
+    expect(roomy.max).toBeUndefined();
+    // an admin's ceiling of 24 h: asked over it, lowered to it, and said so
+    await setLimitSettings(store, { ...LIMITS_DEFAULT, turn: { ceilings: { time: 24 * 3_600_000 } } }, ADA, 1);
+    const asked = await changes.change({ kind: 'turn-time', value: 30 * 3_600_000, for: 'always', session }, bo).finally(() => store.table('hubOptions').remove('limits'));
+    expect(asked).toMatchObject({ value: 24 * 3_600_000, asked: 30 * 3_600_000, max: 24 * 3_600_000 });
+    expect(asked.message).toMatch(/now 24 h, the admin's ceiling \(you asked for 30 h\)/);
+    await changes.change({ kind: 'turn-steps', value: 60, for: 'always', session }, bo);
+    expect((await store.table('sessions').get(session))?.turnLimits).toEqual({ time: 24 * 3_600_000, steps: 60 });
+    // the next turn in the chat gets them, said to be the chat's own
     const next = await execution.limits.resolve({ user, session });
-    expect(next.turn).toMatchObject({ time: LIMITS_DEFAULT.turn.ceilings.time, steps: 60 });
+    expect(next.turn).toMatchObject({ time: 24 * 3_600_000, steps: 60 });
+    expect(next.turnFrom).toEqual({ time: 'chat', cost: 'env', steps: 'chat' });
     // someone else's chat, and a limit only an admin changes, are refused
     await expect(changes.change({ kind: 'turn-time', value: 60_000, for: 'once', session }, { id: ADA, role: 'member' })).rejects.toThrow(/No such chat/);
     await expect(changes.change({ kind: 'budget', value: 5, for: 'once', session }, bo)).rejects.toThrow(/by an admin/);

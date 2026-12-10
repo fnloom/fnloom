@@ -3,7 +3,7 @@
  * or subagent's limit from where it shows (and carrying on), asking the admins for more, and subagents' views for
  * their cards, their opened chats and the chat list.
  */
-import { LIMITS_DEFAULT, type ChangeLimitBody, type ChangeLimitResult, type LimitHit, type LimitSettings, type LimitSettingsView, type RunId, type SessionId, type SubagentChat, type SubagentView } from '@fnloom/core';
+import { effectiveLimits, LIMITS_DEFAULT, type ChangeLimitBody, type EffectiveLimits, type ChangeLimitResult, type LimitHit, type LimitSettings, type LimitSettingsView, type RunId, type SessionId, type SubagentChat, type SubagentView } from '@fnloom/core';
 import { computed, shallowRef } from 'vue';
 import type { LimitsApi } from '../api/limits.ts';
 import { Task, type Outcome } from './loaded.ts';
@@ -15,6 +15,8 @@ export class LimitsStore {
   readonly view = shallowRef<LimitSettingsView | undefined>(undefined);
   /** The settings in use (the defaults until the hub answers). */
   readonly settings = computed<LimitSettings>(() => this.view.value?.value ?? LIMITS_DEFAULT);
+  /** Every default and ceiling in force, with where each comes from (no ceilings and the built-in defaults until the hub answers). */
+  readonly effective = computed<EffectiveLimits>(() => this.view.value?.effective ?? effectiveLimits(LIMITS_DEFAULT));
   readonly saving = new Task();
   readonly changing = new Task();
 

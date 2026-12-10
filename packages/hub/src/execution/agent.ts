@@ -484,7 +484,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       const kind = session?.subagent === undefined ? 'turn-cost' : 'subagent-cost';
       return {
         ...fnError('fatal', `${name} stopped: ${refused.message}.`, OVER_SPEND),
-        limit: limitHit(kind, turn.limits.turn.cost, { used: turn.cost, where: limitWhere(run, session) }),
+        limit: limitHit(kind, turn.limits.turn.cost, { used: turn.cost, where: limitWhere(run, session), ...(turn.limits.turnFrom === undefined ? {} : { from: turn.limits.turnFrom.cost }) }),
       };
     }
     const rule = await this.#deps.store.table('budgets').get(refused.budget);
@@ -681,7 +681,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     if (stepsTaken(state) >= payload.maxIterations) {
       const failed: FnError = {
         ...fnError('fatal', `${agentName(run, session)} stopped at its step limit (${limitValueText(payload.maxIterations, 'steps')}) without an answer.`, MAX_ITERATIONS),
-        limit: limitHit(session?.subagent === undefined ? 'turn-steps' : 'subagent-steps', payload.maxIterations, { where: limitWhere(run, session) }),
+        limit: limitHit(session?.subagent === undefined ? 'turn-steps' : 'subagent-steps', payload.maxIterations, { where: limitWhere(run, session), from: (session?.subagent === undefined ? turn.limits.turnFrom?.steps : session.subagent.limits.from?.steps) ?? 'agent' }),
       };
       await this.#fail(run, state, failed);
       return { failed };

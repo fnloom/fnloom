@@ -6,7 +6,7 @@
  *
  * The catalog, link and index modules are one build (`buildSystems`): each of their factories returns its part of it.
  */
-import { readLimitSettings } from '../execution/limit-settings.ts';
+import { readLimitSettings, useLimitEnv } from '../execution/limit-settings.ts';
 import type { Logger } from '@ayepi/log';
 import { hubLinkSpec, instanceLabel, type ActorId, type FnDecl } from '@fnloom/core';
 import { reject, spec } from '@ayepi/core';
@@ -278,7 +278,12 @@ export function registerHubContract(
   // saved llm fns: making, checking and removing them, and the agent that writes one (`hub/make_llm`)
   registerLlmFns(module.hubFns, llmFnDepsOf(hub));
   // subagents: a run hands a piece of work to a fresh chat agent of its own (`hub/subagent`)
-  // the ceilings the subagent fn's instructions state: read once now, and again on each read and save
+  // the defaults and ceilings the subagent fn's instructions state: the env vars' defaults, and the stored settings
+  // read once now (old built-in ceilings rewritten to none), and again on each read and save
+  useLimitEnv({
+    turn: { time: hub.settings.queueEnv.FNLOOM_TURN_TIME, cost: hub.settings.queueEnv.FNLOOM_TURN_COST },
+    subagent: { time: hub.settings.executionEnv.FNLOOM_SUBAGENT_TIME, cost: hub.settings.executionEnv.FNLOOM_SUBAGENT_COST },
+  });
   setTimeout(() => { void Promise.resolve().then(() => readLimitSettings(hub.store)).catch(() => undefined); }, 0);
   registerSubagentFns(module.hubFns, {
     store: () => hub.store, catalog: () => hub.catalog, access: (actor) => hub.access.scope(actor), subagents: () => hub.chat.subagents, models: () => hub.execution.llm.models(),

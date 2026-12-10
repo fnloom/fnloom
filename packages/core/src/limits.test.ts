@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  durationWords, LIMIT_INFO, LIMIT_KINDS, LIMITS_DEFAULT, limitActions, limitHit, LimitHit, LimitSettings, limitValueText, limitWords, withinCeiling, type LimitAction,
+  durationWords, effectiveLimits, effectiveLimitText, LIMIT_FIELDS, LIMIT_INFO, LIMIT_KINDS, LIMITS_DEFAULT, limitActions, limitFromWords, limitHitFrom, subagentLimitsSentence, limitHit, LimitHit, LimitSettings, limitValueText, limitWords, withinCeiling, type LimitAction,
 } from './limits.ts';
 import { FnError } from './run.ts';
 
@@ -45,12 +45,31 @@ describe('limits that are hit', () => {
 });
 
 describe('limit settings', () => {
-  it('defaults to hours and tens of dollars for subagents, and no step limit unless set', () => {
+  it('has no built-in ceiling, and the env vars\' defaults for a subagent\'s time and spend, with no step limit', () => {
     expect(LimitSettings.parse(LIMITS_DEFAULT)).toEqual(LIMITS_DEFAULT);
-    expect(LIMITS_DEFAULT.subagent.defaults.steps).toBeUndefined();
-    expect(LIMITS_DEFAULT.subagent.ceilings.time).toBeGreaterThanOrEqual(3_600_000);
-    expect(LIMITS_DEFAULT.subagent.ceilings.cost).toBeGreaterThanOrEqual(10);
-    expect(LIMITS_DEFAULT.subagent.ceilings.steps).toBeGreaterThanOrEqual(1_000);
+    const effective = effectiveLimits(LIMITS_DEFAULT);
+    for (const field of LIMIT_FIELDS) {
+      expect(effective.subagent.ceilings[field], field).toEqual({ from: 'none' });
+      expect(effective.turn.ceilings[field], field).toEqual({ from: 'none' });
+    }
+    expect(effective.subagent.defaults.time).toEqual({ value: 30 * 60_000, from: 'env', setting: 'FNLOOM_SUBAGENT_TIME' });
+    expect(effective.subagent.defaults.cost).toEqual({ value: 2, from: 'env', setting: 'FNLOOM_SUBAGENT_COST' });
+    expect(effective.subagent.defaults.steps).toEqual({ from: 'none' });
+    expect(effective.turn.defaults.cost).toEqual({ value: 0.5, from: 'env', setting: 'FNLOOM_TURN_COST' });
+    // no week cap: any time an admin wants, and longer
+    expect(LimitSettings.parse({ turn: { ceilings: { time: 30 * 86_400_000 } }, subagent: { defaults: {}, ceilings: {} } }).turn.ceilings.time).toBe(30 * 86_400_000);
+  });
+
+  it('says each limit in force with where it comes from', () => {
+    const effective = effectiveLimits({ turn: { ceilings: {} }, subagent: { defaults: { cost: 3 }, ceilings: { time: 24 * 3_600_000 } } });
+    expect(effectiveLimitText(effective.subagent.defaults.time, 'ms')).toBe('30 min (default, FNLOOM_SUBAGENT_TIME)');
+    expect(effectiveLimitText(effective.subagent.defaults.cost, 'usd')).toBe('$3.00 (set by an admin)');
+    expect(effectiveLimitText(effective.subagent.ceilings.time, 'ms', true)).toBe('24 h (admin ceiling)');
+    expect(effectiveLimitText(effective.subagent.ceilings.cost, 'usd', true)).toBe('no ceiling');
+    expect(limitFromWords('chat')).toBe('set for this chat');
+    expect(limitHitFrom({ kind: 'turn-time', from: 'env' })).toBe('default, FNLOOM_TURN_TIME');
+    expect(subagentLimitsSentence(effectiveLimits(LIMITS_DEFAULT).subagent)).toBe("By default it gets 30 min, $2.00 and no step limit (the hub's defaults). There is no ceiling: ask for what the job needs.");
+    expect(subagentLimitsSentence(effective.subagent)).toBe("By default it gets 30 min, $3.00 and no step limit (the hub's defaults). An admin set these ceilings: 24 h; anything else has no ceiling.");
   });
 
   it('holds what was asked to its ceiling, and says when it lowered it', () => {

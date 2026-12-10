@@ -719,7 +719,7 @@ const isAdmin = computed(() => auth.user.value?.role === 'admin');
 /** The limit the last turn stopped at, with the most this person may raise it to (`LimitNotice`). */
 const lastLimit = computed(() => {
   const hit = thread.controls.value?.lastLimit;
-  return hit === undefined ? undefined : withCeiling(hit, limits.settings.value, isAdmin.value);
+  return hit === undefined ? undefined : withCeiling(hit, limits.effective.value, isAdmin.value);
 });
 /** Only the chat's owner (or an admin) raises its limits; others see who can and may ask for more. */
 const mayChangeLast = computed(() => lastLimit.value !== undefined && mayChangeLimit(lastLimit.value, { admin: isAdmin.value, sends: thread.role.value === 'owner' }));
@@ -949,8 +949,8 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
         >
           <template #limits>
             <TurnLimitsChip
-              :limits="thread.limits.value?.turn" :running="thread.running.value" :started-at="turnStarted" :spent="turnSpent" :steps="turnSteps" :now="now"
-              :ceilings="isAdmin ? undefined : inSubagent ? limits.settings.value.subagent.ceilings : limits.settings.value.turn.ceilings" :keepable="!inSubagent" :may-change="isAdmin || thread.role.value === 'owner'" :compact="compact || narrow" :busy="limits.changing.busy.value" @raise="raiseTurnLimit"
+              :limits="thread.limits.value?.turn" :from="thread.limits.value?.turnFrom" :running="thread.running.value" :started-at="turnStarted" :spent="turnSpent" :steps="turnSteps" :now="now"
+              :ceilings="isAdmin ? undefined : inSubagent ? limits.settings.value.subagent.ceilings : limits.settings.value.turn.ceilings" :env-of="inSubagent ? 'subagent' : 'turn'" :keepable="!inSubagent" :may-change="isAdmin || thread.role.value === 'owner'" :compact="compact || narrow" :busy="limits.changing.busy.value" @raise="raiseTurnLimit"
             />
           </template>
         </ComposerMeta>
