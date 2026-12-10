@@ -70,6 +70,36 @@ describe('waiting for approval (Phase 1 item 7b)', () => {
     expect((await r.store.table('turns').get(turn))?.waited).toBe(90_000);
   });
 
+  it('holds a system run\'s own deadline while its "run this command?" waits for the person, then moves it on by the wait (review 6)', async () => {
+    const { r, fs } = await started();
+    fs.behaviour.flags = () => ({ flags: [] });
+    await r.store.table('policies').insert({
+      id: PolicyId.parse('pol_bash'), description: 'Always allow fs/bash', priority: 0, createdBy: ALICE, createdAt: 0,
+      subject: { actor: ALICE }, target: { fn: 'fs/bash' }, decision: { effect: 'allow' },
+    });
+    let answered: unknown;
+    fs.behaviour.run = async (request) => {
+      answered = await r.module.linkHandlers.handle(linkPayload({ run: request.run.id, handler: 'confirm', args: { command: 'npm test' } }, fsLink));
+      return { status: 'done', result: 'ok' };
+    };
+    const { run } = await agentCallsBash(r);
+    await until(() => r.bus.of('handler').some((e) => e.call.status === 'pending'), 'the question');
+    const bash = fs.requests[0];
+    if (bash === undefined) throw new Error('no bash request');
+    // the system is told to hold the run's deadline while the person decides
+    await until(() => fs.deadlines.length > 0, 'the hold');
+    expect(fs.deadlines).toEqual([{ run: bash.run.id, at: null }]);
+    r.time.now += 24 * 60_000;
+    await pause(TURN_TIME + 200);
+    const call = r.bus.of('handler').find((e) => e.call.status === 'pending')?.call;
+    if (call === undefined) throw new Error('no question');
+    await r.module.handlers.answer(call.id, true, ALICE);
+    expect(await r.module.runs.wait(run)).toEqual({ status: 'done', result: 'Done.' });
+    expect(answered).toEqual({ ok: true, value: true });
+    // then set again, later by the 24 minutes it waited
+    expect(fs.deadlines.at(-1)).toEqual({ run: bash.run.id, at: bash.deadline + 24 * 60_000 });
+  });
+
   it('says a call stopped by a time limit was waiting for approval, and for how long', async () => {
     const { r, fs } = await started();
     fs.behaviour.flags = () => ({ flags: [] });

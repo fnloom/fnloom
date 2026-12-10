@@ -395,6 +395,22 @@ describe('running fns', () => {
     expect(JSON.stringify(outcome)).toContain('deadline');
   });
 
+  it('holds its deadline while the hub says so, and keeps the one the hub sets again (review 6)', async () => {
+    const hub = new FakeHub({ config: { folder: '/n' } });
+    await start(hub);
+    let release: (answer: { ok: true; value: boolean }) => void = () => undefined;
+    hub.onHandle = () => new Promise((resolve) => { release = resolve; });
+    const run = hub.runInfo('notes/ask');
+    const outcome = hub.run('notes/ask', {}, { run, handlers: ['confirm'], deadline: Date.now() + 40 });
+    await new Promise((r) => setTimeout(r, 10));
+    // the person is asked: the hub holds the deadline, which then passes unheeded
+    await hub.peer().call('deadline', { run: run.id, at: null });
+    await new Promise((r) => setTimeout(r, 80));
+    await hub.peer().call('deadline', { run: run.id, at: Date.now() + 1_000 });
+    release({ ok: true, value: true });
+    expect(await outcome).toMatchObject({ status: 'done', result: true });
+  });
+
   it('settles at the deadline when the fn ignores its signal', async () => {
     const hub = new FakeHub({ config: { folder: '/n' } });
     await start(hub);

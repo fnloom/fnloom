@@ -208,6 +208,7 @@ export class SystemRuntime<C extends ContractShape> {
       undo: async ({ data, signal }) => { await held(signal); return this.#undo(data); },
       handler: ({ data }) => runs.answer(data.run, data.key, data.handler, data.args),
       child: ({ data }) => { runs.child(data.parent, data.key, data.run, data.update); },
+      deadline: ({ data }) => { runs.deadline(data.run, data.at); },
       check: async ({ data, signal }) => { await answering(signal); return this.#check(data.kind, data.payload); },
       context: async ({ data, signal }) => { await held(signal); return { text: await this.contextText(data.name, data.args, data, signal) }; },
       roots: () => this.#resources().roots(),

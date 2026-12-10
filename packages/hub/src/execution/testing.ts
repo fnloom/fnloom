@@ -269,6 +269,8 @@ export class TestSystem {
   readonly chats: ProviderChat[] = [];
   readonly decisions: ProviderDecide[] = [];
   readonly children: Array<{ parent: string; key: string; run: string; update?: unknown }> = [];
+  /** The deadlines the hub moved (held while a run waits for a person, then set again). */
+  readonly deadlines: Array<{ run: string; at: number | null }> = [];
   readonly behaviour: SystemBehaviour = {
     run: (request) => Promise.resolve({ status: 'done', result: { echo: request.args } }),
     control: () => ({ accepted: true }),
@@ -300,6 +302,7 @@ export class TestSystem {
       undo: ({ data }) => this.behaviour.undo(data),
       handler: ({ data }) => this.behaviour.handler(data),
       child: ({ data }) => { this.children.push(data); },
+      deadline: ({ data }) => { this.deadlines.push(data); },
       paired: notHere, check: notHere, context: notHere, roots: notHere, list: notHere, stat: notHere, read: notHere, sections: notHere, watch: notHere,
       content: notHere, hook: notHere, mentions: notHere, mentionHover: notHere, mentionText: notHere, event: notHere, action: notHere,
       form: notHere, restart: notHere, stop: notHere, configure: notHere, export: notHere, estimate: notHere,

@@ -238,6 +238,7 @@ type Approval = {
     title: string;
     run: string;
   } | undefined;
+  timeLeft?: number | undefined;
 };
 ```
 

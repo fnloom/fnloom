@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-68 endpoints a system calls on the hub, 48 the hub calls on a system.
+68 endpoints a system calls on the hub, 49 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -137,6 +137,7 @@ author writes the fns, hooks, resources and providers they reach rather than the
 | `undo` (`un`) | the hub | `{ run: RunInfo, fn: string, kind: FnKindName, fnPayload?: Json, payload: Json }` | `UndoOutcome` | Undo a finished run with the undo payload it registered. `run` is the run as it ran (who it was for); a fn of a kind also carries its kind and the fn's payload, since the kind's system undoes it. |
 | `handler` (`hd`) | the hub | `{ call: HandlerCallId, run: RunId, key: string, handler: string, args: Json }` | `HandlerAnswer` | Relay a handler call to the system whose run supplied the handler. `run` is that (calling) run and `key` the call key it made the call under, so concurrent calls supplying the same handler stay apart. |
 | `child` (`ch`) | the hub | `{ parent: RunId, key: string, run: RunId, update?: RunUpdate }` |  | About a child call this system made: the hub created its run (`update` absent), or the run changed. Lets `FnCall.run` resolve as soon as the child exists and `FnCall.watch` follow it. |
+| `deadline` (`dl`) | the hub | `{ run: RunId, at: Timestamp \| null }` |  | The hub moved a running run's deadline: `null` holds it (the run waits for a person, whose time doesn't count), a time sets it again, later by the wait. A system that doesn't know this endpoint keeps the request's deadline. |
 | `check` (`ck`) | the hub | `{ kind: string, payload: Json }` | `{ problems: string[], description?: KindDescription }` | Check a payload for one of this system's kinds: its problems, or, when there are none, what a fn of it takes and returns (`KindDescription`). |
 | `context` (`cx`) | the hub | `{ session?: SessionId, actor: ActorId, user: UserInfo, time: TimeInfo, name: string, args: record<string, string> }` | `{ text: string }` | Dynamic context for a `/command` or a load. `session` is absent for a load outside a session. |
 | `roots` (`ro`) | the hub |  | `ResourceRoot[]` | The resource roots this system serves. The hub asks when the system links and its manifest says it serves resources, and watches the roots marked `watch`. |

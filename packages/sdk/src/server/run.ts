@@ -227,6 +227,9 @@ export class ActiveRun {
   #pauseHook: (() => unknown) | undefined;
   #pausedWith: { state: unknown } | undefined;
   #onPaused: ((state: unknown) => void) | undefined;
+  /** The deadline's timer, and what it does when it fires; the hub may hold or move it (`moveDeadline`). */
+  #deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  #onDeadline: (() => void) | undefined;
   #undo: unknown;
   /** The fns the result shows the agent (`ctx.expose`), by name: the last detail asked for wins. */
   readonly #exposed = new Map<QualifiedName, Detail>();
@@ -249,6 +252,18 @@ export class ActiveRun {
   outcome(): Promise<OutcomeWire> {
     this.#outcome ??= this.#settle();
     return this.#outcome;
+  }
+
+  /**
+   * The hub moved this run's deadline: `null` holds it while the run waits for a person (a question it asked), a time
+   * sets it again, moved on by the wait.
+   */
+  moveDeadline(at: number | null): void {
+    clearTimeout(this.#deadlineTimer);
+    this.#deadlineTimer = undefined;
+    const fire = this.#onDeadline;
+    if (at === null || fire === undefined) { return; }
+    this.#deadlineTimer = setTimeout(fire, Math.max(0, at - this.#env.now()));
   }
 
   /** Cancel or pause, as the hub asks. */
@@ -288,10 +303,11 @@ export class ActiveRun {
   async #settle(): Promise<OutcomeWire> {
     let expire: () => void = () => undefined;
     const expired = new Promise<AnyOutcome>((resolve) => { expire = () => { resolve(timedOut('it was stopped')); }; });
-    const deadline = setTimeout(() => {
+    this.#onDeadline = () => {
       this.#abort.abort(new Stop('timeout'));
       expire();
-    }, Math.max(0, this.#request.deadline - this.#env.now()));
+    };
+    this.#deadlineTimer = setTimeout(this.#onDeadline, Math.max(0, this.#request.deadline - this.#env.now()));
     let outcome: AnyOutcome;
     try {
       const paused = new Promise<AnyOutcome>((resolve) => { this.#onPaused = (state) => { resolve({ status: 'paused', resume: state }); }; });
@@ -299,7 +315,8 @@ export class ActiveRun {
     } catch (error) {
       outcome = this.#thrown(error);
     } finally {
-      clearTimeout(deadline);
+      clearTimeout(this.#deadlineTimer);
+      this.#onDeadline = undefined;
     }
     if (this.#pausedWith !== undefined) { outcome = { status: 'paused', resume: this.#pausedWith.state }; }
     await Promise.allSettled([...this.#pending]);

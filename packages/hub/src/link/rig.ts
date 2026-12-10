@@ -162,7 +162,7 @@ export class FakeSystem {
         if (this.exportRefused !== undefined) { throw reject(500, EXPORT_NOT_READY, this.exportRefused); }
         return { data: this.dataDir };
       },
-      run: notHere, control: notHere, undo: notHere, handler: notHere, child: notHere, context: notHere, hook: notHere, mentions: notHere,
+      run: notHere, control: notHere, undo: notHere, handler: notHere, child: notHere, deadline: notHere, context: notHere, hook: notHere, mentions: notHere,
       mentionHover: notHere, mentionText: notHere, action: notHere, form: notHere, restart: notHere,
       validate: notHere, preview: notHere, flags: notHere, claims: notHere, checkArgs: notHere, estimate: notHere, providerChat: notHere, providerDecide: notHere, connectStart: notHere, connectFinish: notHere, disconnect: notHere, connectAccount: notHere, sourceList: notHere, sourceRead: notHere, sourceChoices: notHere, sourceWatch: notHere,
       storeProbe: notHere, storeMove: notHere, storeMoveEnd: notHere, storeDiscard: notHere,

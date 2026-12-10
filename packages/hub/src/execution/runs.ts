@@ -1248,14 +1248,14 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       if (this.#deps.host !== undefined && !await this.#deps.host.mine(run)) continue;
       const [turn, fn] = await Promise.all([store.table('turns').get(run.turn), catalog.fn(run.fn)]);
       if (turn === undefined || fn === undefined) continue;
-      this.#watch(run, turn, fn, runDeadline(run.startedAt ?? clock(), turn, fn));
+      this.#watch(run, turn, fn, runDeadline(this.#startOf(run, clock()), turn, fn));
     }
   }
 
   /** Arm a run's deadline: when it passes, the hub stops the run. A turn deadline is held while its turn is paused. */
   #watch(run: Run, turn: Turn, fn: FnRecord, deadline: RunDeadline): void {
     this.#armedTurn.set(run.id, turn.id);
-    if (deadline.by === 'turn' && this.#paused.has(turn.id)) {
+    if ((deadline.by === 'turn' && this.#paused.has(turn.id)) || this.#waitingItself(run.id)) {
       this.#deadlines.disarm(run.id);
       this.#held.set(run.id, turn.id);
       return;
@@ -1728,10 +1728,13 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       paused.waits.add(key);
       this.#paused.set(turn, paused);
     }
+    // the deadlines of the runs of the paused turns are held, and the waiting run's own (its fn's timeout too): the
+    // hub's timers here, and the system's own timer of a system run (`deadline` on the link)
     for (const [held, turn] of this.#armedTurn) {
-      if (!turns.includes(turn) || !this.#deadlines.armed(held)) continue;
+      if ((!turns.includes(turn) && held !== run) || !this.#deadlines.armed(held)) continue;
       this.#deadlines.disarm(held);
       this.#held.set(held, turn);
+      void this.#tellDeadline(held, null);
     }
     this.#deps.log.info('run.person-wait', { run, key, turns: turns.length });
   }
@@ -1760,17 +1763,50 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       if (turn === undefined) continue;
       const resumed = await store.table('turns').update(id, { waited: (turn.waited ?? 0) + Math.max(0, now - paused.since) });
       for (const [held, of] of [...this.#held]) {
-        if (of !== id) continue;
+        if (of !== id || this.#waitingItself(held)) continue;
         this.#held.delete(held);
         const going = await this.get(held);
         const fn = going === undefined ? undefined : await catalog.fn(going.fn);
         if (going === undefined || fn === undefined || (going.status !== 'running' && going.status !== 'waiting')) continue;
-        this.#watch(going, resumed, fn, runDeadline(going.startedAt ?? now, resumed, fn));
+        const deadline = runDeadline(this.#startOf(going, now), resumed, fn);
+        this.#watch(going, resumed, fn, deadline);
+        void this.#tellDeadline(held, deadline.at);
       }
     }
     this.#lastWait.set(wait.run, { fn: wait.fn, waited, at: now });
     this.#deps.log.info('run.person-wait-ended', { run: wait.run, key, waited });
     return waited;
+  }
+
+  /** Whether a run has a wait for a person of its own open (a question it asked). */
+  #waitingItself(run: RunId): boolean {
+    for (const wait of this.#waits.values()) { if (wait.run === run) return true; }
+    return false;
+  }
+
+  /**
+   * When a run's own time started, for its fn's timeout: its start, moved on by what it waited for a person while it
+   * ran (its approval's wait came before it started).
+   */
+  #startOf(run: Run, now: number): number {
+    const beforeStart = run.approvedAt === undefined ? 0 : Math.max(0, run.approvedAt - run.createdAt);
+    return (run.startedAt ?? now) + Math.max(0, (run.waited ?? 0) - beforeStart);
+  }
+
+  /**
+   * Tell a system run's system that its deadline is held (`null`) or set again: the system keeps its own timer from
+   * the run request, and a system too old to know `deadline` keeps that one (the hub's own timer still says why).
+   */
+  async #tellDeadline(id: RunId, at: number | null): Promise<void> {
+    const run = await this.get(id);
+    if (run === undefined || run.system === HUB_SYSTEM) return;
+    const connection = this.#deps.link.connection(run.system, run.instance);
+    if (connection === undefined) return;
+    try {
+      await connection.peer.call('deadline', { run: id, at });
+    } catch (error) {
+      this.#deps.log.debug('run.deadline-not-told', { run: id, system: run.system, error: messageOf(error) });
+    }
   }
 
   /** The waits for a person still open for a run, ended (it is settling); the longest one, with its fn. */
