@@ -16,7 +16,7 @@ import { BusEventRelay } from '../api/events.ts';
 import { FileContentStore } from '../api/files.ts';
 import { ScryptHasher } from '../api/hash.ts';
 import { WebPushService, type PushSender } from '../api/push.ts';
-import { HubHttps } from '../api/https.ts';
+import { HubHttps, publicReach } from '../api/https.ts';
 import { TlsFolder } from '../api/tls.ts';
 import { join } from 'node:path';
 import { AesSecretVault, SecretBox } from '../api/secrets.ts';
@@ -105,6 +105,7 @@ export function apiServices(base: BaseServices, parts: ApiParts): ApiServices {
     secrets: new AesSecretVault({ store, box: new SecretBox(parts.keys.secretKey, previousKeys(settings.authEnv.FNLOOM_SECRET_KEY_PREVIOUS)), clock }),
     https: new HubHttps({
       store, clock, folder: parts.tls ?? new TlsFolder(join(settings.hubEnv.FNLOOM_DATA, 'tls')), on: settings.httpEnv.FNLOOM_HTTPS, hubUrl: settings.hubEnv.FNLOOM_URL,
+      ...publicReach({ host: settings.hubEnv.FNLOOM_HOST, port: settings.hubEnv.FNLOOM_PORT, listenPort: settings.updatesEnv.FNLOOM_LISTEN_PORT, doorHost: settings.updatesEnv.FNLOOM_DOOR_HOST }),
       ...(tlsFiles === undefined ? {} : { files: tlsFiles }),
       onError: (error) => { log.warn('https.certificate.failed', {}, error); },
     }),

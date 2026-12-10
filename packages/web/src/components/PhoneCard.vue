@@ -29,6 +29,10 @@ const download = computed(() => (props.authority === undefined || first.value ==
   <UiCard title="Use it on your phone" subtitle="Your phone needs the hub’s secure address to install the app and get notifications." data-testid="phone-card">
     <UiSpinner v-if="loading && view === undefined" />
     <UiBanner v-else-if="problem !== ''" tone="danger">{{ problem }}</UiBanner>
+    <div v-else-if="view !== undefined && view.thisComputerOnly === true" data-testid="phone-local-only">
+      <h3>Let other devices connect</h3>
+      <p class="dim">The hub only answers this computer, so a phone can’t reach it. In the fnloom app, open the start page, turn on “Phones and other computers on this network can use it”, and restart the hub. A hub started from a terminal needs <code>FNLOOM_HOST</code> left at its default.</p>
+    </div>
     <p v-else-if="view !== undefined && !view.on" class="dim" data-testid="https-off">The hub’s secure address is off. An admin can turn it on in Settings › Hub.</p>
     <ol v-else-if="view !== undefined" class="steps">
       <li v-if="authority !== undefined" data-testid="phone-authority">
