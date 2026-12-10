@@ -39,6 +39,7 @@ import contextGraph from './context-graph.ts';
 import contextItems from './context-items.ts';
 import drawerLive from './drawer-live.ts';
 import fnDisplay from './fn-display.ts';
+import fnSignature from './fn-signature.ts';
 import fnMetrics from './fn-metrics.ts';
 import hubMcps from './hub-mcps.ts';
 import instances from './instances.ts';
@@ -88,7 +89,7 @@ import viewers from './viewers.ts';
 
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, messageDetails, reasoning, timestamps,
-  runCards, runDrawer, fnDisplay, turnTree, renderers, composer, mentions, commands, suggestions, people, budget, sessionSettings, modelPicker, shortcuts, accessibility,
+  runCards, runDrawer, fnDisplay, fnSignature, turnTree, renderers, composer, mentions, commands, suggestions, people, budget, sessionSettings, modelPicker, shortcuts, accessibility,
   inbox, settings, invoke, drawerLive, liveRuns, turnControls, chatManage, attachments, uploads, undo, reconnect, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,

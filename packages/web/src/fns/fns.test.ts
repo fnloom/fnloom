@@ -95,7 +95,8 @@ describe('a fn view', () => {
       },
     });
     expect(view.get('[data-testid=fn-mode]').text()).toBe('Deletes');
-    expect(view.get('[data-testid=fn-signature]').text()).toContain('bash(command: text');
+    // the signature reads as its args (the code view is a switch away: gin/signature.test.ts)
+    expect(view.findAll('[data-testid=signature-arg]').map((arg) => arg.attributes('data-arg'))).toEqual(['command', 'timeout']);
     expect(view.get('[data-testid=fn-uses]').text()).not.toContain('Bash');
     // a fn it uses is a pill (it opens the fn modal in the app)
     expect(view.get('[data-testid=fn-uses] [data-testid=fn-pill]').attributes('data-fn')).toBe('fs/read');
