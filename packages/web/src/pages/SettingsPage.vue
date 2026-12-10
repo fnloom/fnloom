@@ -181,7 +181,11 @@ async function rename(name: string | null): Promise<void> {
         <div v-else-if="value === 'app'" class="stack">
           <UiBanner v-if="!secure" tone="warn" icon="shield" data-testid="insecure-banner">{{ INSECURE }}</UiBanner>
           <InstallCard :state="install.state.value" :name="identity.name.value" @install="installApp" />
-          <PhoneCard :view="https.view.value" :authority="https.authority.value" :loading="https.loading.busy.value" :problem="https.loading.problem.value" />
+          <PhoneCard
+            :view="https.view.value" :authority="https.authority.value" :loading="https.loading.busy.value" :problem="https.loading.problem.value"
+            :can-sign-in="isAdmin" :sign-in="https.phoneSignIn.value" :signing-in="https.signingIn.busy.value" :sign-in-problem="https.signingIn.problem.value"
+            @make-sign-in="https.makePhoneSignIn()" @drop-sign-in="https.dropPhoneSignIn()"
+          />
         </div>
         <div v-else-if="value === 'notifications'" class="stack">
           <UiBanner v-if="!secure" tone="warn" icon="shield">{{ INSECURE }}</UiBanner>

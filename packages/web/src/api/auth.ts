@@ -13,6 +13,8 @@ export function authApi(hub: Hub) {
     refresh: hub.caller('refresh'),
     /** Finish a sign-in through an identity provider: the hand-off code for tokens (HTTP, so the hand-off cookie goes with it). */
     redeemSignIn: hub.caller('redeemSignIn'),
+    /** Sign in on a phone with the one-tap link an admin made on another device. */
+    redeemPhoneSignIn: hub.caller('redeemPhoneSignIn'),
     signOut: hub.caller('signOut'),
     me: hub.caller('me', { dedupe: true }),
     /** Your own account: how you sign in and your groups. */

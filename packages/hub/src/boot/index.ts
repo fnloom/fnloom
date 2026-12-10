@@ -16,6 +16,7 @@ import type { HubIdentityService } from './identity.ts';
 import type { HubHttps } from '../api/https.ts';
 import type { IdentityProviders } from '../api/identity-providers.ts';
 import type { SignInHandoffs } from '../api/handoff.ts';
+import type { PhoneSignIns } from '../api/phone-sign-in.ts';
 import type { DataService } from '../data/index.ts';
 import type { VaultGuard, VaultService } from '../vault/index.ts';
 import type { EventBus } from '../bus.ts';
@@ -137,6 +138,8 @@ export interface HubServices {
     readonly identity: HubIdentityService;
     /** Sign-ins finished at an identity provider, waiting for their browser to redeem them. */
     readonly handoffs: SignInHandoffs;
+    /** One-tap phone sign-in links an admin made, waiting to be used once. */
+    readonly phoneSignIns: PhoneSignIns;
     /** HTTPS on the hub's port: the switch and the certificate. */
     readonly https: HubHttps;
     /** The ways people sign in and are provisioned (`api/identity-providers.ts`): `password`, and extensions'. */

@@ -15,7 +15,7 @@
  * managers look for, and after signing in with "Remember me" ticked the page also hands the browser the credential where
  * it takes one (`navigator.credentials`, secure pages only).
  */
-import { SIGN_IN_HANDOFF_KEY } from '@fnloom/core';
+import { PHONE_SIGN_IN_KEY, SIGN_IN_HANDOFF_KEY } from '@fnloom/core';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppBrand from '../app/AppBrand.vue';
@@ -39,24 +39,34 @@ const passwordOpen = ref(false);
 const next = computed(() => safeNext(route.query['next']));
 /** Why a provider sign-in was refused, as the hub's redirect back says. */
 const refused = computed(() => (typeof route.query['problem'] === 'string' ? route.query['problem'] : ''));
-const problem = computed(() => form.problem.value || refused.value);
+/** Why a sign-in link (a phone's, or a provider's hand-over) didn't sign in, kept while the form loads. */
+const linkProblem = ref('');
+const problem = computed(() => form.problem.value || linkProblem.value || refused.value);
 const providers = computed(() => (form.needsAdmin ? [] : form.options));
 const showPassword = computed(() => form.needsAdmin || providers.value.length === 0 || passwordOpen.value);
 /** An option's link: its start on the hub, coming back to where the person was going. */
 const startHref = (href: string): string => `${href}${next.value === undefined ? '' : `?${new URLSearchParams({ next: next.value }).toString()}`}`;
 
-/** The hand-over the hub's callback left in the fragment, if any. */
-function handover(): string | undefined {
-  const value = new URLSearchParams(route.hash.replace(/^#/, '')).get(SIGN_IN_HANDOFF_KEY);
+/** A value the fragment carries (a hand-over the hub's callback left, or a phone sign-in link's token), if any. */
+function fromFragment(key: string): string | undefined {
+  const value = new URLSearchParams(route.hash.replace(/^#/, '')).get(key);
   return value === null || value === '' ? undefined : value;
 }
 
 onMounted(async () => {
-  const code = handover();
+  const phone = fromFragment(PHONE_SIGN_IN_KEY);
+  if (phone !== undefined) {
+    // the token leaves the address bar (and the history entry) before anything else runs
+    await router.replace({ query: next.value === undefined ? {} : { next: next.value }, hash: '' });
+    if (await form.finishPhoneSignIn(phone)) { await router.replace(next.value ?? links.chat()); return; }
+    linkProblem.value = form.problem.value;
+  }
+  const code = fromFragment(SIGN_IN_HANDOFF_KEY);
   if (code !== undefined) {
     // the code leaves the address bar (and the history entry) before anything else runs
     await router.replace({ query: next.value === undefined ? {} : { next: next.value }, hash: '' });
     if (await form.finishHandoff(code)) { await router.replace(next.value ?? links.chat()); return; }
+    linkProblem.value = form.problem.value;
   }
   void form.load();
 });

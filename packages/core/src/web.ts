@@ -16,7 +16,7 @@ import {
 } from './primitives.ts';
 import { HttpUrl, OutsideImages, OutsideImagesView, SecureBaseUrl } from './urls.ts';
 import { ChatSuggestionsSetting, ChatSuggestionsView } from './chat-suggestions.ts';
-import { HttpsView } from './https.ts';
+import { HttpsView, PhoneSignInMade } from './https.ts';
 import { UpdateNotesQuery, UpdateNotesView, UpdateSettings, UpdatesView, UpdateStatus } from './update-control.ts';
 import { CapabilitiesView, ExtensionView } from './capabilities.ts';
 import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
@@ -325,6 +325,11 @@ export const authSlice = mergeSpecs(
        * address for tokens. Over HTTP only: the code works once, and only with the cookie set in this browser.
        */
       redeemSignIn: { body: z.object({ code: z.string().min(1) }), cookies: z.object({ [SIGN_IN_HANDOFF_COOKIE]: z.string().optional() }), response: Tokens, ws: 'redeemSignIn', httpOnly: true },
+      /**
+       * Sign in on a phone with the one-tap link an admin made on another device (`createPhoneSignIn`): the token from
+       * the link, for tokens of that admin's own. It works once, for a few minutes; refused (401) after that.
+       */
+      redeemPhoneSignIn: { body: z.object({ token: z.string().min(1).max(200) }), response: Tokens, errors: { 401: z.object({ reason: z.string() }) }, ws: 'redeemPhoneSignIn' },
     }),
   }),
   spec({
@@ -1173,6 +1178,11 @@ export const httpsSlice = mergeSpecs(
     endpoints: use(tel, hubAuth, adminOnly).group({
       /** Switch HTTPS on the hub's port on or off; it applies to the next connection, with no restart. */
       setHttps: { body: z.object({ on: z.boolean() }), response: HttpsView, ws: 'setHttps' },
+      /**
+       * Make a one-tap sign-in link for a phone (the QR code in Settings › App): a random token that signs the admin who
+       * made it in once, within a few minutes (`redeemPhoneSignIn`). The token is in this answer only.
+       */
+      createPhoneSignIn: { body: z.object({}), response: PhoneSignInMade, ws: 'createPhoneSignIn' },
     }),
   }),
 );

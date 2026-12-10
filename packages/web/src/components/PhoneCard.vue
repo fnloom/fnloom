@@ -4,25 +4,45 @@
  * installing the app and notifications need. With the hub's own certificate: install the hub's authority (a QR code
  * and a link to download it, then the iPhone or Android steps to trust it), open the secure address (a QR code per
  * network), then install. With a certificate the hub was given, only the secure address. Off: who can turn it on.
+ * Kept to this computer: how to let other devices connect, and no link (none would work). Admins can make the
+ * address's QR code sign the phone in too, with a one-tap link that works once, for a few minutes.
  */
-import type { HttpsView } from '@fnloom/core';
-import { computed } from 'vue';
-import { plainTwin } from '../state/https.ts';
-import { UiBanner, UiCard, UiIcon, UiSpinner } from '../ui/index.ts';
+import type { HttpsView, PhoneSignInMade } from '@fnloom/core';
+import { computed, watch } from 'vue';
+import { phoneSignInLink, plainTwin } from '../state/https.ts';
+import { useNow } from '../ui/now.ts';
+import { UiBanner, UiButton, UiCard, UiIcon, UiSpinner } from '../ui/index.ts';
 import QrCode from './QrCode.vue';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   view: HttpsView | undefined;
   /** The authority's download path, when the hub has one of its own and https is on. */
   authority: string | undefined;
   loading: boolean;
   problem: string;
-}>();
+  /** Whether this person may make a one-tap sign-in link (admins). */
+  canSignIn?: boolean;
+  /** The one-tap sign-in link made, while it lasts. */
+  signIn?: PhoneSignInMade | undefined;
+  signingIn?: boolean;
+  signInProblem?: string;
+}>(), { canSignIn: false, signIn: undefined, signingIn: false, signInProblem: '' });
+const emit = defineEmits<{ 'make-sign-in': []; 'drop-sign-in': [] }>();
 
+const now = useNow(1_000);
 /** The address the QR codes point at: the first network's. */
 const first = computed(() => props.view?.links[0]);
 /** Where a phone downloads the authority: plain http on the same address (it can't trust https before it has it). */
 const download = computed(() => (props.authority === undefined || first.value === undefined ? undefined : plainTwin(first.value, props.authority)));
+/** The one-tap sign-in link, while it still works. */
+const live = computed(() => (props.signIn !== undefined && props.signIn.expiresAt > now.value ? props.signIn : undefined));
+/** What the address's QR code opens: the sign-in link while there is one, else the address. */
+const target = computed(() => (first.value !== undefined && live.value !== undefined ? phoneSignInLink(first.value, live.value.token) : first.value));
+/** A time of day, as the person's clock shows it. */
+const clockTime = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const minutesLeft = computed(() => (live.value === undefined ? 0 : Math.max(1, Math.ceil((live.value.expiresAt - now.value) / 60_000))));
+// an expired link is dropped, so the plain address comes back
+watch(() => props.signIn !== undefined && live.value === undefined, (gone) => { if (gone) { emit('drop-sign-in'); } }, { immediate: true });
 </script>
 
 <template>
@@ -52,12 +72,23 @@ const download = computed(() => (props.authority === undefined || first.value ==
         <h3>Open the secure address</h3>
         <p v-if="view.links.length === 0" class="dim">This computer isn’t on a network other devices can reach.</p>
         <div v-else class="row">
-          <QrCode v-if="first !== undefined" :text="first" label="QR code of the hub's secure address" />
+          <QrCode v-if="target !== undefined" :key="target" :text="target" :label="live === undefined ? 'QR code of the hub\'s secure address' : 'QR code that opens the hub and signs you in'" />
           <div class="how">
             <p class="dim">On your phone, on the same Wi-Fi (or Tailscale):</p>
             <ul class="links">
               <li v-for="link in view.links" :key="link"><a :href="link" data-testid="https-link">{{ link }}</a></li>
             </ul>
+            <div v-if="canSignIn" class="sign-in" data-testid="phone-sign-in">
+              <template v-if="live !== undefined">
+                <p data-testid="phone-sign-in-live"><strong>The QR code signs you in too.</strong> It works once, for {{ minutesLeft }} more {{ minutesLeft === 1 ? 'minute' : 'minutes' }} (until {{ clockTime(live.expiresAt) }}). Don’t share it.</p>
+                <UiButton size="sm" variant="ghost" data-testid="phone-sign-in-drop" @click="emit('drop-sign-in')">Show the plain address</UiButton>
+              </template>
+              <template v-else>
+                <p class="dim">Skip typing your password on the phone: make the QR code sign you in.</p>
+                <UiButton size="sm" icon="key" :loading="signingIn" data-testid="phone-sign-in-make" @click="emit('make-sign-in')">Sign in on my phone</UiButton>
+              </template>
+              <UiBanner v-if="signInProblem !== ''" tone="danger">{{ signInProblem }}</UiBanner>
+            </div>
           </div>
         </div>
       </li>
@@ -78,6 +109,8 @@ h3 { margin: 0 0 var(--space-1); font-size: var(--text-md, 1rem); font-weight: v
 .links { margin: 0; padding-left: var(--space-4); overflow-wrap: anywhere; }
 .dim { color: var(--text-dim); }
 .small { font-size: var(--text-xs); }
+.sign-in { display: grid; gap: var(--space-2); justify-items: start; margin-top: var(--space-3); }
+.sign-in p { margin: 0; }
 code { overflow-wrap: anywhere; }
 .download {
   display: inline-flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3);

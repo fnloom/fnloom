@@ -143,6 +143,18 @@ export function authPlugin(hub: HubServices, options: AuthPluginOptions) {
         if (tokens === undefined) { throw reject(401, 'SIGN_IN_HANDOFF_REFUSED', 'That sign-in didn’t finish here. Sign in again.'); }
         return tokens;
       },
+      redeemPhoneSignIn: async ({ data, req, fail }) => {
+        const from = await clientAddress(req, hub.store);
+        const user = hub.api.phoneSignIns.take(data.token);
+        if (user === undefined) {
+          hub.log.warn('auth.phone-sign-in.refused', { from });
+          return fail(401, { reason: 'This sign-in link has expired or was used already. Make a new one on the computer: Settings › App › Use it on your phone.' });
+        }
+        const signedIn = await hub.api.auth.signInAs(user, deviceOf(req), from);
+        if ('refused' in signedIn) { return fail(401, { reason: signedIn.refused }); }
+        hub.log.info('auth.signed-in', { user: signedIn.tokens.user.id, method: 'link' });
+        return signedIn.tokens;
+      },
       signOut: async ({ jwt, user }) => {
         await hub.api.auth.signOut(jwt);
         hub.log.info('auth.signed-out', { user: user.id });

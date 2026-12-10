@@ -8,6 +8,7 @@ import type { Presigner, FileStore } from '@ayepi/files';
 import type { Logger } from '@ayepi/log';
 import { ACCESS_TOKEN, HubAuthenticator } from '../api/auth.ts';
 import { SignInHandoffs } from '../api/handoff.ts';
+import { PhoneSignIns } from '../api/phone-sign-in.ts';
 import { IdentityProviders, passwordProvider, type IdentityProviderFactory } from '../api/identity-providers.ts';
 import { PeopleRules } from '../access/people.ts';
 import { personalCapabilities, type Capabilities } from '@fnloom/core';
@@ -93,6 +94,7 @@ export function apiServices(base: BaseServices, parts: ApiParts): ApiServices {
     identity,
     auth,
     handoffs,
+    phoneSignIns: new PhoneSignIns({ clock }),
     signIns,
     content: new FileContentStore({
       files: parts.files, presign: parts.presign, maxUpload: settings.httpEnv.FNLOOM_MAX_UPLOAD, presignTtl: settings.httpEnv.FNLOOM_PRESIGN_TTL, clock,

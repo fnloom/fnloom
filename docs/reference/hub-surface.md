@@ -686,7 +686,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-354 endpoints and 3 event channels; 150 endpoints are for admins only, and 132 are also hub fns.
+356 endpoints and 3 event channels; 151 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -705,6 +705,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `signIn` | POST | open | `{ email: string, password: string }` | `Tokens` |  | Sign in with an email and password: tokens for this browser. Tries are limited per network address and per account; a wrong pair answers 401. |
 | `refresh` | POST | open | `{ refresh: string }` | `Tokens` |  | Trade a refresh token for new tokens; refused (401) when its sign-in has ended or expired. |
 | `redeemSignIn` | POST, HTTP only | open | `{ code: string }` | `Tokens` |  | Finish a sign-in through an identity provider: swap the one-time code its return left in the sign-in page's address for tokens. Over HTTP only: the code works once, and only with the cookie set in this browser. |
+| `redeemPhoneSignIn` | POST | open | `{ token: string }` | `Tokens` |  | Sign in on a phone with the one-tap link an admin made on another device (`createPhoneSignIn`): the token from the link, for tokens of that admin's own. It works once, for a few minutes; refused (401) after that. |
 | `signOut` | POST | signed in |  |  |  | Sign this browser out: its sign-in ends, so its tokens stop working. |
 | `me` | GET | signed in |  | `UserView` |  | The signed-in person. |
 | `account` | GET | signed in |  | `PersonView` |  | Your own account as the People list shows it: how you sign in and the groups you are in. |
@@ -1082,6 +1083,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `https` | POST | signed in | `{}` | `HttpsView` |  | HTTPS on the hub's port as Settings shows it: whether it is on and who switched it, and the certificate in use. |
 | `setHttps` | POST | signed in, admin | `{ on: boolean }` | `HttpsView` |  | Switch HTTPS on the hub's port on or off; it applies to the next connection, with no restart. |
+| `createPhoneSignIn` | POST | signed in, admin | `{}` | `PhoneSignInMade` |  | Make a one-tap sign-in link for a phone (the QR code in Settings › App): a random token that signs the admin who made it in once, within a few minutes (`redeemPhoneSignIn`). The token is in this answer only. |
 
 ### `chatSuggestions`
 

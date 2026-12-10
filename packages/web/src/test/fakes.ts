@@ -156,6 +156,7 @@ export function fakeApi() {
       signIn: fakeCaller<'signIn'>(() => Promise.resolve(tokens())),
       refresh: fakeCaller<'refresh'>(() => Promise.resolve(tokens({ access: 'access.fresh' }))),
       redeemSignIn: fakeCaller<'redeemSignIn'>(() => Promise.resolve(tokens({ access: 'access.sso' }))),
+      redeemPhoneSignIn: fakeCaller<'redeemPhoneSignIn'>(() => Promise.resolve(tokens({ access: 'access.phone' }))),
       signOut: fakeCaller<'signOut'>(() => Promise.resolve()),
       me: fakeCaller<'me'>(() => Promise.resolve(tokens().user)),
       account: fakeCaller<'account'>(() => Promise.resolve({
@@ -204,6 +205,7 @@ export function fakeApi() {
     https: {
       https: fakeCaller<'https'>(() => Promise.resolve(HTTPS_VIEW)),
       setHttps: fakeCaller<'setHttps'>(({ on }) => Promise.resolve({ ...HTTPS_VIEW, on, links: on ? HTTPS_VIEW.links : [], setBy: tokens().user.id, updatedAt: 1 })),
+      createPhoneSignIn: fakeCaller<'createPhoneSignIn'>(() => Promise.resolve({ token: 'phone-token-1', expiresAt: Date.now() + 300_000 })),
     },
     notifications: {
       list: fakeCaller<'notifications'>(() => Promise.resolve({ items: [] })),

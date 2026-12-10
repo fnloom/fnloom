@@ -6,6 +6,8 @@ export function httpsApi(hub: Hub) {
   return {
     https: hub.caller('https', { dedupe: true }),
     setHttps: hub.caller('setHttps'),
+    /** A one-tap sign-in link for a phone (admins). */
+    createPhoneSignIn: hub.caller('createPhoneSignIn'),
   };
 }
 

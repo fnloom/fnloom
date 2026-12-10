@@ -35,3 +35,10 @@ export const HttpsView = z.object({
   thisComputerOnly: z.boolean().optional(),
 });
 export type HttpsView = z.infer<typeof HttpsView>;
+
+/** A one-tap phone sign-in link's token (shown once, as a QR code) and when it stops working. */
+export const PhoneSignInMade = z.object({ token: z.string(), expiresAt: Timestamp });
+export type PhoneSignInMade = z.infer<typeof PhoneSignInMade>;
+
+/** The sign-in page's address fragment key that carries a phone sign-in token (never sent to a server). */
+export const PHONE_SIGN_IN_KEY = 'phone';
