@@ -290,6 +290,12 @@ export const ChatMessage = z.object({
    * (oldest first). The agent is told to answer each of them too, by name; the chat shows them on the answer.
    */
   covers: z.array(MessageId).optional(),
+  /**
+   * An answer a newer message took over before it finished: it keeps what it had (its reasoning, calls and any text),
+   * with no closing note, and the conversation carries on in the newer message's answer. Its calls go on (in the
+   * background) and their cards stay where they are.
+   */
+  takenOver: z.literal(true).optional(),
   createdAt: Timestamp,
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;

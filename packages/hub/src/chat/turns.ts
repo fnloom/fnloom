@@ -336,19 +336,21 @@ export class StoreTurnService implements TurnService {
     return carrier;
   }
 
-  async finish(message: MessageId, parts: MessagePart[], status: 'done' | 'failed'): Promise<ChatMessage> {
+  async finish(message: MessageId, parts: MessagePart[], status: 'done' | 'failed', how?: { readonly takenOver?: true }): Promise<ChatMessage> {
     const row = await this.#deps.store.table('messages').get(message);
     if (row === undefined) { throw new ChatError('not-found', `No message ${message}.`); }
     if (row.role !== 'assistant') { throw new ChatError('conflict', 'Only an assistant message is finished.'); }
     const streamed = this.#parts.streams.close(message);
-    const cited = await this.#cite(row, streamed === undefined ? parts : finishedParts(streamed.parts, parts), streamed);
+    // a taken-over answer keeps everything it streamed, its text too (no final answer replaces it)
+    const kept = how?.takenOver === true ? streamed?.parts ?? [] : streamed === undefined ? parts : finishedParts(streamed.parts, parts);
+    const cited = await this.#cite(row, kept, streamed);
     const body = cited.parts;
     const cacheMiss = await cacheMissOf(this.#deps, row).catch((error: unknown) => {
       this.#deps.log.warn('chat.cache-miss.failed', { message, error: messageOf(error) });
       return undefined;
     });
     const finished = await this.#deps.store.table('messages').update(message, {
-      parts: [...body, ...row.parts.filter(isAttached)], status, ...(cacheMiss === undefined ? {} : { cacheMiss }), ...(cited.citations === undefined ? {} : { citations: cited.citations }),
+      parts: [...body, ...row.parts.filter(isAttached)], status, ...(how?.takenOver === true ? { takenOver: true as const } : {}), ...(cacheMiss === undefined ? {} : { cacheMiss }), ...(cited.citations === undefined ? {} : { citations: cited.citations }),
     });
     this.#deps.bus.publish('message', { message: finished });
     const session = await this.#deps.store.table('sessions').get(row.session);

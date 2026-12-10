@@ -843,9 +843,11 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   }
 
   /**
-   * A new user message arrived while the agent works on an earlier one: its tool calls go to the background and are
-   * answered with that in the transcript, its streaming stops, and the run ends, so the agent run of the new message
-   * continues the conversation (it sees the "still running" replies and the new message) and can answer at once.
+   * A new user message arrived while the agent works on an earlier one: its tool calls go to the background (they go
+   * on, and their cards stay where they are) and are answered with that in the transcript, its streaming stops, and
+   * the run ends quietly: its answer keeps what it had with no note in the chat (`ChatMessage.takenOver`; the run's
+   * result says why). The agent run of the new message continues the conversation (it sees the "still running" replies
+   * and the new message) and answers at once, so it reads as one conversation.
    */
   async interrupt(id: RunId): Promise<void> {
     const done = this.#stopFor(id);
@@ -870,7 +872,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       await conversation.answer(state.anchor, (await this.#replies(state.pending, undefined)).messages);
       await this.#deps.store.table('runs').update(id, { resume: Json.parse({ ...state, pending: [], ...this.#saved(conversation) }) });
     }
-    if (state.message !== undefined) await this.#deps.turns.finish(state.message, [{ type: 'text', text: INTERRUPTED }], 'done');
+    // the chat carries on in the new message's answer: this one keeps what it had, with no note (run details say why)
+    if (state.message !== undefined) await this.#deps.turns.finish(state.message, [], 'done', { takenOver: true });
     await this.#deps.runs.settle(id, { status: 'done', result: INTERRUPTED });
     this.#deps.log.info('agent.interrupted', { run: id, pending: state.pending.length });
   }

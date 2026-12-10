@@ -207,6 +207,16 @@ describe('thread', () => {
     expect(items[1]?.kind === 'user' && items[1].mine).toBe(true);
   });
 
+  it('draws no note and no empty answer for an answer a newer message took over, and keeps one that showed something', () => {
+    const first = message({ turn: 'trn_a', createdAt: T0 + 1 });
+    const quiet = message({ turn: 'trn_a', role: 'assistant', author: 'act_agent', parts: [], takenOver: true, createdAt: T0 + 2 });
+    const second = message({ turn: 'trn_b', createdAt: T0 + 3 });
+    const answered = message({ turn: 'trn_b', role: 'assistant', author: 'act_agent', createdAt: T0 + 4 });
+    expect(threadItems([first, quiet, second, answered], first.author, T0).map((i) => i.kind)).toEqual(['day', 'user', 'user', 'answer']);
+    const started = message({ turn: 'trn_a', role: 'assistant', author: 'act_agent', parts: [{ type: 'text', text: 'Looking' }], takenOver: true, createdAt: T0 + 2 });
+    expect(threadItems([first, started, second, answered], first.author, T0).map((i) => i.kind)).toEqual(['day', 'user', 'answer', 'user', 'answer']);
+  });
+
   it('takes an undone turn out of the thread and keeps it on its note, so a retry reads as one question', () => {
     const asked = message({ turn: 'trn_u', createdAt: T0 + 1 });
     const answered = message({ turn: 'trn_u', role: 'assistant', author: 'act_agent', createdAt: T0 + 2 });

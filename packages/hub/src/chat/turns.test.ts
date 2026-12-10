@@ -555,5 +555,9 @@ describe('a message that takes over', () => {
     await w.store.table('messages').insert(answer(four.message, 'msg_took', INTERRUPTED));
     const five = await say(w.admin.id, 'five');
     expect(five.message.covers).toEqual([four.message.id]);
+    // an answer taken over now says nothing (`takenOver`), and still doesn't end what is unanswered
+    await w.store.table('messages').insert({ ...answer(five.message, 'msg_quiet', 'Looking into it'), takenOver: true });
+    const six = await say(bo.id, 'six');
+    expect(six.message.covers).toEqual([four.message.id, five.message.id]);
   });
 });

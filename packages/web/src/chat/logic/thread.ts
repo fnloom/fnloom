@@ -155,6 +155,8 @@ export function threadItems(messages: readonly ChatMessage[], me: ActorId | unde
     }
     const hiddenMessage = isHiddenMessage(message);
     if (hiddenMessage && !debug) { continue; }
+    // an answer a newer message took over before it showed anything: nothing to draw, and no note about it
+    if (message.role === 'assistant' && message.takenOver === true && message.parts.length === 0 && message.status !== 'streaming') { continue; }
     const start = dayStart(message.createdAt);
     if (start !== day) {
       closeAnswer();
