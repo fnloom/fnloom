@@ -66,6 +66,12 @@ export type SessionStatus = z.infer<typeof SessionStatus>;
 export const FixedRegionStamp = z.object({ hash: z.string(), injected: z.array(QualifiedName), at: TurnId });
 export type FixedRegionStamp = z.infer<typeof FixedRegionStamp>;
 
+/** The longest folder name a chat can be filed under. */
+export const SESSION_FOLDER_MAX = 60;
+/** The name of a folder in the chat list (`Work`, `Trips`): one line, trimmed, never blank. */
+export const SessionFolder = z.string().trim().min(1).max(SESSION_FOLDER_MAX).refine((name) => !/[\r\n]/.test(name), 'A folder name is one line.');
+export type SessionFolder = z.infer<typeof SessionFolder>;
+
 /**
  * A chat. Its agent answers every person's message, with one person in it or several (a chat its owner shared): a
  * reply to an agent's message is answered by that agent, every agent answers a reply-all, and a reply to another
@@ -133,6 +139,11 @@ export const Session = z.object({
    * shows them; the next message clears them.
    */
   chatSuggestions: ChatSuggestions.optional(),
+  /**
+   * The folder its owner files it under in the chat list; absent for a chat in no folder. A folder is only this name:
+   * it exists while a chat is in it.
+   */
+  folder: SessionFolder.optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   archived: z.boolean(),
@@ -150,7 +161,7 @@ export function addressesAgent(text: string, agent: string): boolean {
 }
 
 /** The parts of a session a list shows, with its participants: a chat shared with others says so, and stays live. */
-export const SessionSummary = Session.pick({ id: true, title: true, owner: true, agent: true, participants: true, addressedOnly: true, status: true, createdAt: true, updatedAt: true, archived: true });
+export const SessionSummary = Session.pick({ id: true, title: true, owner: true, agent: true, participants: true, addressedOnly: true, status: true, createdAt: true, updatedAt: true, archived: true, folder: true });
 export type SessionSummary = z.infer<typeof SessionSummary>;
 
 /** What the hub adds to a message by itself. */

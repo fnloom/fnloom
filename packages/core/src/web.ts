@@ -29,7 +29,7 @@ import { ClientInfo, RunUpdate } from './run.ts';
 import { LlmFnSaved, LlmFnSpec, LlmFnTry, LlmFnTryArgs, RunTranscript } from './llm-fns.ts';
 import { CompareChoose, CompareStart, CompareView } from './compare.ts';
 import { Actor, ActorSetting, Approval, Remember, UserView, type AccessClaims } from './records/actors.ts';
-import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, SessionPerson, SessionSummary } from './records/chat.ts';
+import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, SessionFolder, SessionPerson, SessionSummary } from './records/chat.ts';
 import { Compaction, CompactionCheck, CompactionSettings, CompactionsView, ResolvedCompaction } from './records/compaction.ts';
 import { ActionMessagesSettings, ActionMessagesView, ActionTemplateProblem, ActionTemplates, ActionTemplatesView } from './action-messages.ts';
 import { ModelChoice } from './llm.ts';
@@ -371,6 +371,8 @@ export const SessionPatch = Session.pick({ title: true, systems: true, agent: tr
   compactionSettings: CompactionSettings.nullable().optional(),
   /** "Only answer when someone addresses it" (`Session.addressedOnly`); its owner's. */
   addressedOnly: z.boolean().optional(),
+  /** The folder the chat is listed under in its owner's chat list; `null` takes it out of its folder. */
+  folder: SessionFolder.nullable().optional(),
 });
 export type SessionPatch = z.infer<typeof SessionPatch>;
 

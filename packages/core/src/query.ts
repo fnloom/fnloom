@@ -157,7 +157,7 @@ export const LIST_FIELDS = {
     defaultSort: [{ field: 'createdAt', dir: 'desc' }],
   },
   sessions: {
-    fields: { title: text('Title'), agent: dynamic('Agent'), status: choice('Status', ['idle', 'running', 'paused']), archived: flag('Archived'), createdAt: date('Created'), updatedAt: date('Updated') },
+    fields: { title: text('Title'), agent: dynamic('Agent'), status: choice('Status', ['idle', 'running', 'paused']), archived: flag('Archived'), folder: dynamic('Folder'), createdAt: date('Created'), updatedAt: date('Updated') },
     defaultSort: [{ field: 'updatedAt', dir: 'desc' }],
   },
   contexts: {
