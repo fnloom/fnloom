@@ -21,7 +21,7 @@ export default feature({
     // 1. one row: New chat, the box and the menu share a line; the count is in the box's words
     const tops = await page.$$eval(`${tid('session-toolbar')} ${tid('list-search')} > *:not(p)`, (els) => els.map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)));
     check(tops.length >= 3 && tops.every((top) => Math.abs(top - (tops[0] ?? 0)) <= 2), `the toolbar is one row (centres at ${tops.join(', ')})`);
-    const placeholder = await page.$eval(`${tid('session-list')} input`, (el) => (el as HTMLInputElement).placeholder);
+    const placeholder = await page.$eval(`${tid('session-list')} input`, (el) => el.placeholder);
     check(/^\d+\+? chats?$/.test(placeholder), `the box names the count (saw "${placeholder}")`);
     await ctx.shot('toolbar');
 
