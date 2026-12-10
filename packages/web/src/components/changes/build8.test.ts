@@ -7,7 +7,7 @@ import { ChangeSet, Json, QualifiedName, SensitivityFlag, type ApprovalPreview, 
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import ApprovalCard from '../approvals/ApprovalCard.vue';
-import { flagRows, flagsHeading } from '../approvals/flags.ts';
+import { flagGroups, flagRows, flagsHeading, readsHeading } from '../approvals/flags.ts';
 import RunCard from '../../chat/components/RunCard.vue';
 import RunDetails from '../../chat/components/RunDetails.vue';
 import { run, T0 } from '../../chat/test/fakes.ts';
@@ -125,5 +125,25 @@ describe("a fn's notice", () => {
     await flushPromises();
     expect(notices.of(fn)).toBe('This usually takes about 3 minutes.');
     expect(calls).toEqual(['fs/bash']);
+  });
+});
+
+describe('sensitive files: risks apart from plain reads (Phase 1 item 2)', () => {
+  const flag = (path: string, access: 'read' | 'write', kind: string, rule: string, action = 'ask') => SensitivityFlag.parse({ path, kind, rule, access, action, why: 'Why.', certain: false });
+
+  it('puts writes and sensitive reads under the heading, and reads it couldn\'t check under their own', () => {
+    const rows = flagRows([
+      flag('/tmp/t.txt', 'read', 'unknown-path', 'outside-path'),
+      flag('/tmp/t.txt', 'write', 'unknown-path', 'outside-path'),
+      flag('$HOME/x', 'read', 'unknown-path', 'unknown-path'),
+      flag('package.json', 'read', 'runs-code', 'package-scripts', 'allow'),
+      flag('.env', 'read', 'env', 'env-files'),
+    ]);
+    const { risks, reads } = flagGroups(rows);
+    expect(risks.map((row) => `${row.verb} ${row.path} · ${row.kind}`)).toEqual(['May write /tmp/t.txt · Outside the folders', 'May read .env · Environment file']);
+    expect(reads.map((row) => `${row.verb} ${row.path} · ${row.kind}`)).toEqual(['May read /tmp/t.txt · Outside the folders', 'May read $HOME/x · Path not known', 'May read package.json · Runs code']);
+    expect(flagsHeading(risks)).toBe('It touches 2 sensitive files');
+    expect(readsHeading(reads, true)).toBe('It also reads 3 files');
+    expect(readsHeading(reads.slice(0, 1), false)).toBe('It reads a file');
   });
 });

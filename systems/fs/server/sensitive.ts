@@ -371,6 +371,20 @@ const TEXT_ONLY = new Set(['echo', 'printf']);
 const SUBCOMMANDS = new Set(['git', 'npm', 'npx', 'pnpm', 'yarn', 'cargo', 'docker', 'gh', 'go', 'dotnet', 'pip', 'systemctl']);
 const RUNNERS = new Set(['run', 'run-script', 'exec', 'x', 'dlx']);
 
+/** Tools whose first plain word is a pattern or a script, not a path (`grep foo src`, `sed s/a/b/ f`), unless `-e` gave it. */
+const PATTERN_FIRST = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk', 'gawk', 'jq', 'yq']);
+
+/** Options whose next word is a pattern or code, never a path (`grep -e x`, `node -e "..."`, `git commit -m "..."`). */
+const VALUE_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  grep: new Set(['-e', '--regexp']), egrep: new Set(['-e']), fgrep: new Set(['-e']), rg: new Set(['-e', '--regexp']), sed: new Set(['-e']),
+  node: new Set(['-e', '--eval', '-p', '--print']), deno: new Set(['--eval']), python: new Set(['-c']), python3: new Set(['-c']), py: new Set(['-c']),
+  bash: new Set(['-c']), sh: new Set(['-c']), zsh: new Set(['-c']), ruby: new Set(['-e']), perl: new Set(['-e']),
+  git: new Set(['-m', '--message', '--format', '--pretty', '-c']), gh: new Set(['-m', '--title', '--body', '-t', '-b']),
+};
+
+/** Commands that only set or show shell state: their words are names and values, not paths (`export PATH=...`). */
+const NO_PATHS = new Set(['export', 'unset', 'alias', 'unalias', 'set', 'declare', 'local', 'readonly', 'typeset', 'sleep', 'true', 'false', 'exit', 'return', 'shift', 'wait']);
+
 /** Commands that move the shell to another folder for the rest of the line. */
 const MOVING = new Set(['cd', 'pushd']);
 
@@ -396,8 +410,9 @@ export function tokenize(command: string): Token[] {
     }
     if (c === '"' || c === '\'') { quote = c; quoted = true; continue; }
     if (c === '\\' && i + 1 < command.length) { i += 1; word += command[i] ?? ''; continue; }
+    if (c === '\n') { end(); tokens.push({ type: 'op', text: ';' }); continue; }
     if (/\s/.test(c)) { end(); continue; }
-    const op = /^(?:&&|\|\||>>|\d?>&?\d?|<|\||;|&)/.exec(command.slice(i))?.[0];
+    const op = /^(?:&&|\|\||>>|<<-?|\d?>&?\d?|<|\||;|&)/.exec(command.slice(i))?.[0];
     if (op !== undefined && !(/^\d/.test(op) && word !== '')) {
       end();
       tokens.push({ type: 'op', text: op });
@@ -418,6 +433,9 @@ export function tokenize(command: string): Token[] {
  */
 export function commandPaths(command: string): CommandPath[] {
   const out: CommandPath[] = [];
+  // the next word is an option's value (a pattern, code, a message), and whether a pattern-first tool has its pattern
+  let skipNext = false;
+  let patterned = false;
   let program: string | undefined;
   let redirect: 'read' | 'write' | undefined;
   let moved = false;
@@ -439,13 +457,20 @@ export function commandPaths(command: string): CommandPath[] {
     program = undefined;
     moved = false;
     sub = 0;
+    skipNext = false;
+    patterned = false;
   };
-  for (const token of tokenize(command)) {
+  for (const token of tokenize(stripHeredocs(command))) {
     if (token.type === 'op') {
+      // `2>&1` points one output at another: no file, and the command goes on
+      if (/^\d?>&\d?$/.test(token.text)) { continue; }
+      // a here-document's delimiter (`<<'EOF'`) is no file; its text was taken out above
+      if (token.text.startsWith('<<')) { skipNext = true; continue; }
       if (token.text.includes('>') && !token.text.includes('&')) { redirect = 'write'; } else if (token.text === '<') { redirect = 'read'; } else { endProgram(); redirect = undefined; }
       continue;
     }
     const word = token.text;
+    if (skipNext && program === undefined) { skipNext = false; continue; }
     if (redirect !== undefined) { push(word, redirect); redirect = undefined; continue; }
     if (program === undefined) {
       if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) { continue; }
@@ -460,6 +485,10 @@ export function commandPaths(command: string): CommandPath[] {
       continue;
     }
     if (TEXT_ONLY.has(program) && !unknownWord(word)) { continue; }
+    if (NO_PATHS.has(program)) { continue; }
+    if (skipNext) { skipNext = false; continue; }
+    if (VALUE_OPTIONS[program]?.has(word) === true) { skipNext = true; if (PATTERN_FIRST.has(program)) { patterned = true; } continue; }
+    if (PATTERN_FIRST.has(program) && !patterned && !word.startsWith('-')) { patterned = true; continue; }
     if (SUBCOMMANDS.has(program) && !word.startsWith('-')) {
       const taken = sub === 0 || (sub === 1 && RUNNERS.has(lastWord));
       if (taken) { sub += 1; lastWord = word; continue; }
@@ -469,6 +498,42 @@ export function commandPaths(command: string): CommandPath[] {
   }
   endProgram();
   return out;
+}
+
+/**
+ * A command line without its here-documents' text (`cat > f <<'EOF'` ... `EOF`): what is between is input, not words
+ * of the command.
+ */
+export function stripHeredocs(command: string): string {
+  const lines = command.split('\n');
+  const out: string[] = [];
+  let until: string | undefined;
+  let tabs = false;
+  for (const line of lines) {
+    if (until !== undefined) {
+      if ((tabs ? line.replace(/^\t+/, '') : line) === until) { until = undefined; }
+      continue;
+    }
+    out.push(line);
+    const doc = /<<(-?)\s*(['"]?)([A-Za-z_][\w-]*)\2/.exec(line);
+    if (doc !== null) { until = doc[3]; tabs = doc[1] === '-'; }
+  }
+  return out.join('\n');
+}
+
+/**
+ * Where a path written for the shell is on this machine: Git Bash on Windows writes drives as `/e/GitHub`, which is
+ * `E:/GitHub`. Other paths are as written.
+ */
+export function hostPath(word: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== 'win32') { return word; }
+  const drive = /^\/([A-Za-z])(\/|$)/.exec(word);
+  return drive === null ? word : `${(drive[1] ?? '').toUpperCase()}:/${word.slice(drive[0].length)}`;
+}
+
+/** Whether a word reads as a path (a `/` or `\\`, a leading `.`, or a file extension), not a plain word or text. */
+function pathLike(word: string): boolean {
+  return /[\\/]/.test(word) || word.startsWith('.') || /\.[A-Za-z0-9]{1,10}$/.test(word);
 }
 
 /** Whether a word could be a file path worth judging (a glob, a variable or `~` counts). */
@@ -530,6 +595,8 @@ export interface CommandCheck {
   readonly isFile: (path: string) => Promise<boolean>;
   /** How many files one glob may expand to. */
   readonly globLimit: number;
+  /** The platform the shell runs on (Git Bash on Windows writes `/e/x` for `E:/x`); this one's when not given. */
+  readonly platform?: NodeJS.Platform;
   readonly signal?: AbortSignal;
 }
 
@@ -554,14 +621,26 @@ export async function commandFlags(check: CommandCheck, command: string): Promis
     const flags = await check.rules.flags(judged, check.signal);
     if (flags.length > 0) { out.push(...flags); continue; }
     const named = check.rules.named(path.word, path.access);
-    out.push(...(named.length > 0 || where !== undefined ? named : [unknownPathFlag(path)]));
+    if (named.length > 0 || where !== undefined) { out.push(...named); continue; }
+    // a word that can't be placed: a variable or `~` is not known; a written path outside the folders is outside them
+    if (path.lost === true || path.unknown === true || path.glob === true) { out.push(unknownPathFlag(path)); continue; }
+    // a plain word with no file of that name inside the folders (`status`, `NOT IGNORED`) is no path
+    if (pathLike(path.word)) { out.push(outsidePathFlag(path)); }
   }
   return out;
 }
 
+/** The flag of a command line's path that leads outside the roots: fs can't check what it is, so it asks. */
+function outsidePathFlag(path: CommandPath): SensitivityFlag {
+  return { path: path.word, kind: 'unknown-path', rule: OUTSIDE_PATH_RULE, access: path.access, action: 'ask', why: 'It is outside the folders fs works in, so fs can\'t check what it is.', certain: false };
+}
+
+/** The rule name of a flag for a path outside the roots (its kind is `unknown-path`, so older hubs show it too). */
+export const OUTSIDE_PATH_RULE = 'outside-path';
+
 /** The flag of a command line's path fs can't place in the roots: nothing about it can be checked, so it asks. */
 function unknownPathFlag(path: CommandPath): SensitivityFlag {
-  return { path: path.word, kind: 'unknown-path', rule: 'unknown-path', access: path.access, action: 'ask', why: 'fs can\'t tell where this path leads (a variable, ~, or a folder a cd moved to that it can\'t follow).', certain: false };
+  return { path: path.word, kind: 'unknown-path', rule: 'unknown-path', access: path.access, action: 'ask', why: 'fs can\'t tell where this path leads (a variable, ~, or a cd it can\'t follow).', certain: false };
 }
 
 /**
@@ -570,12 +649,13 @@ function unknownPathFlag(path: CommandPath): SensitivityFlag {
  */
 async function placed(check: CommandCheck, path: CommandPath): Promise<Located[] | undefined> {
   try {
-    const folder = path.folder === undefined ? check.cwd : check.guard.resolve(path.folder, { write: false, cwd: check.cwd }).path;
-    if (path.glob !== true) { return [check.guard.resolve(path.word, { write: false, cwd: folder })]; }
+    const host = (word: string) => hostPath(word, check.platform);
+    const folder = path.folder === undefined ? check.cwd : check.guard.resolve(host(path.folder), { write: false, cwd: check.cwd }).path;
+    if (path.glob !== true) { return [check.guard.resolve(host(path.word), { write: false, cwd: folder })]; }
     // a glob too costly to expand is a path fs can't tell
     if (globProblem(path.word) !== undefined) { return undefined; }
     const start = folder ?? check.guard.resolve('', { write: false }).root.folder;
-    const found = (await expandGlob(start, path.word, check.globLimit)).map((file) => check.guard.locate(file));
+    const found = (await expandGlob(start, host(path.word), check.globLimit)).map((file) => check.guard.locate(file));
     return found.every((at) => at !== undefined) ? found : undefined;
   } catch (error) {
     if (error instanceof FsProblem) { return undefined; }
