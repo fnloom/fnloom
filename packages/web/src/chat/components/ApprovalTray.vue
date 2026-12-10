@@ -42,7 +42,7 @@ function decide(approve: boolean, remember: Remember, reason: string, answer: Js
 <template>
   <ApprovalCard
     v-if="current" class="tray" bounded :data-approval="current.id" :ident="current.id" :fn="current.fn" :description="current.description" :args="current.args"
-    :preview="current.preview" :rememberable="current.rememberable" :notice="noticeOf(current.fn)" :ask="current.ask" :asker="current.subagent?.title ?? ''" @decide="decide"
+    :preview="current.preview" :rememberable="current.rememberable" :notice="noticeOf(current.fn)" :ask="current.ask" :asker="current.subagent?.title ?? ''" :raised-at="current.raisedAt" @decide="decide"
   >
     <template v-if="others.length > 0" #after>
       <div class="others" data-testid="approvals-others">

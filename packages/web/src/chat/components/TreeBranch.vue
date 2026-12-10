@@ -17,6 +17,8 @@ const emit = defineEmits<{ run: [id: RunId]; llm: [id: LlmInteractionId] }>();
 const open = ref(true);
 const status = computed(() => props.live(props.node.run.id) ?? props.node.run.status);
 const took = computed(() => (props.node.run.startedAt !== undefined && props.node.run.endedAt !== undefined ? formatDuration(props.node.run.endedAt - props.node.run.startedAt) : ''));
+/** What it waited for a person, apart from what it took (Phase 1 item 7b); a call waiting now says so. */
+const waited = computed(() => (status.value === 'awaiting-approval' ? 'waiting for approval' : (props.node.run.waited ?? 0) > 0 ? `waited ${formatDuration(props.node.run.waited ?? 0)}` : ''));
 const hasChildren = computed(() => props.node.children.length > 0 || props.node.llmCalls.length > 0);
 </script>
 
@@ -31,6 +33,7 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.node.
       <FnPill :name="node.run.fn" class="fn" />
       <button type="button" class="run" :aria-label="`Open the run of ${fnLabel(node.run.fn)}`" data-testid="tree-run" @click="emit('run', node.run.id)">
         <span class="stats">
+          <span v-if="waited !== ''" class="waited" data-testid="tree-waited">{{ waited }}</span>
           <span v-if="took !== ''">{{ took }}</span>
           <span>{{ formatCost(node.run.totalCost) }}</span>
         </span>
@@ -67,6 +70,7 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.node.
 .run { justify-content: flex-end; }
 .go { flex: none; color: var(--text-faint); opacity: 0; transition: opacity var(--fast) var(--ease); }
 .run:hover .go, .run:focus-visible .go { opacity: 1; }
+.waited { color: var(--warn); }
 .stats { display: flex; gap: var(--space-2); flex: none; color: var(--text-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .children { display: grid; gap: 2px; margin: 0 0 0 11px; padding: 0 0 0 var(--space-3); border-left: 1px solid var(--border); }
 .llm { list-style: none; }

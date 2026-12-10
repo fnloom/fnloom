@@ -22,6 +22,7 @@ import { UiIcon } from '../../ui/index.ts';
 import ApprovalAnswer from './ApprovalAnswer.vue';
 import ApprovalAsk from './ApprovalAsk.vue';
 import ApprovalPreview from './ApprovalPreview.vue';
+import ApprovalWait from './ApprovalWait.vue';
 
 const props = withDefaults(defineProps<{
   fn: QualifiedName;
@@ -40,7 +41,9 @@ const props = withDefaults(defineProps<{
   ask?: ProposalAsk | undefined;
   /** The subagent whose call asks (what it was asked to do), named on the card. */
   asker?: string;
-}>(), { preview: undefined, rememberable: true, ident: '', bounded: false, notice: '', ask: undefined, asker: '' });
+  /** When the card was raised: a live "Waiting for approval · 4m 12s" counts from it (Phase 1 item 7b). */
+  raisedAt?: number | undefined;
+}>(), { preview: undefined, rememberable: true, ident: '', bounded: false, notice: '', ask: undefined, asker: '', raisedAt: undefined });
 /** `answer` is the filled form when the card asks for one (undefined otherwise, and on Deny). */
 const emit = defineEmits<{ decide: [approve: boolean, remember: Remember, reason: string, answer: Json | undefined] }>();
 defineSlots<{ badge?: () => unknown; after?: () => unknown; buttons?: (scope: { remember: Remember }) => unknown }>();
@@ -80,6 +83,7 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
         <h3 v-else class="title">Allow <FnPill :name="fn" class="title-fn" />?</h3>
         <p v-if="preview?.title" class="fn-line"><FnPill :name="fn" /></p>
         <p v-if="asker !== ''" class="asker" data-testid="approval-asker"><UiIcon name="sparkles" :size="13" /><span>Asked by the subagent “{{ asker }}”</span></p>
+        <p v-if="raisedAt !== undefined" class="waited"><ApprovalWait :since="raisedAt" :asker="asker" /></p>
         <p v-if="subtitle !== ''" class="description">{{ subtitle }}</p>
         <p v-if="notice !== ''" class="notice" data-testid="approval-notice"><UiIcon name="clock" :size="13" /><span>{{ notice }}</span></p>
       </div>
@@ -121,5 +125,6 @@ function decide(approve: boolean, remembered: Remember, reason: string): void {
 .title-fn { font-size: var(--text-sm); vertical-align: 1px; }
 .fn-line { margin: 0; }
 .asker { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; margin: 0; color: var(--accent, var(--text)); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.waited { margin: 0; }
 .notice { display: flex; align-items: center; gap: var(--space-1); margin: 0; color: var(--text-dim); font-size: var(--text-xs); }
 </style>

@@ -215,7 +215,10 @@ each call and the person decides the rest (calls that touch sensitive files alwa
 where every call goes ahead without asking, sensitive files included; an admin's policy that asks or denies, a fn that
 always asks (an install) and a sensitivity rule that refuses still stand. A subagent follows the mode of the chat it
 was started from, and its calls are judged with that chat's messages. A fn that needs approval waits once: approving
-it runs it, and answers its own "run this?" question too.
+it runs it, and answers its own "run this?" question too. Time a call waits for a person (its approval, or a question
+it asks while it runs) doesn't count against the turn's time limit, or a subagent's: their clocks pause meanwhile. The
+card, the call's row, its details and the run tree say how long it has waited, and after `FNLOOM_APPROVAL_NUDGE`
+(2 minutes) the person is reminded, "1 call is waiting on you", with a link to the card.
 
 A chat's settings also answer "what would a message get?" with the context and the budget a prompt would use.
 

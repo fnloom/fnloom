@@ -13,7 +13,7 @@
 import {
   ARGS_CHECK_KEY_PREFIX, clip, compact, CONCISE_LIMITS, FN_MODES, type ArgRepair, type GinCheck, INVALID_INPUT_CODE, isSettled, isUnsettled, MAIN_INSTANCE, mintId, problemLine, splitName, SystemName, type ActorId, type AllowedOperations, type FnRecord, type Json, type OutcomeWire, type ProgressReport,
   type ProgressWire, type ResumeWire, type Run, type RunId, type RunInfo, type RunRequest, type RunSettled, type RunStatus, type RunText, type RunUpdate,
-  type Session, type Turn, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
+  type Session, type Turn, type TurnId, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
   flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type QualifiedName, qualify,
   SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal,
 } from '@fnloom/core';
@@ -175,6 +175,9 @@ export function selfCallsOf(fn: Pick<FnRecord, 'decl'>): number {
 /** How many runs up a call's tree a policy's `via` is looked for. */
 const MAX_VIA_DEPTH = 32;
 
+/** How soon before a run settles a wait of its may have ended and still be what stopped it. */
+const RECENT_WAIT = 5_000;
+
 /** The error code of a call a fn's args check may not make (not a declared check dep, or not a `read` fn). */
 export const CHECK_CALL_CODE = 'check-call';
 /** The error code of a run a policy denied or its approver declined. */
@@ -259,6 +262,17 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   readonly #checking = new Map<RunId, 'check' | 'under'>();
   /** Runs the chat's mode let go ahead without asking, with why, until they settle (`modeAllowed`). */
   readonly #modeAllowed = new Map<RunId, string>();
+  /**
+   * Phase 1 item 7b: waiting for a person doesn't use up a turn's time. Each open wait (an approval, or a question a
+   * running call asked) with its run and the turns it pauses (its own and those above it: a subagent's waits pause the
+   * turn that started it too); each paused turn since when, and by which waits; the runs whose turn deadline is held.
+   */
+  readonly #waits = new Map<string, { readonly run: RunId; readonly fn: QualifiedName; readonly turns: readonly TurnId[]; readonly since: number }>();
+  readonly #paused = new Map<TurnId, { readonly since: number; readonly waits: Set<string> }>();
+  readonly #armedTurn = new Map<RunId, TurnId>();
+  readonly #held = new Map<RunId, TurnId>();
+  /** The last wait for a person each run had, and when it ended: a run stopped right as its wait ended says so. */
+  readonly #lastWait = new Map<RunId, { readonly fn: QualifiedName; readonly waited: number; readonly at: number }>();
 
   constructor(deps: RunServiceDeps) {
     this.#deps = deps;
@@ -634,6 +648,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       await this.settle(id, { status: 'failed', error: fnError('caller', `Not allowed: ${decision.reason}`, DECLINED_CODE) });
     } else if (decision.effect === 'ask') {
       await this.#moveTo(run, { status: 'awaiting-approval' }, fn);
+      await this.personWaitStarted(id, `approval:${id}`);
     } else {
       this.#enqueue(run);
     }
@@ -1100,7 +1115,8 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     this.#settling.add(id);
     this.#modeAllowed.delete(id);
     try {
-      await this.#settle(id, await this.#unattached(id, outcome));
+      const waiting = await this.#endWaitsOf(id);
+      await this.#settle(id, await this.#unattached(id, waitedOutcome(outcome, waiting)));
     } finally {
       this.#settling.delete(id);
     }
@@ -1233,8 +1249,14 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     }
   }
 
-  /** Arm a run's deadline: when it passes, the hub stops the run. */
+  /** Arm a run's deadline: when it passes, the hub stops the run. A turn deadline is held while its turn is paused. */
   #watch(run: Run, turn: Turn, fn: FnRecord, deadline: RunDeadline): void {
+    this.#armedTurn.set(run.id, turn.id);
+    if (deadline.by === 'turn' && this.#paused.has(turn.id)) {
+      this.#deadlines.disarm(run.id);
+      this.#held.set(run.id, turn.id);
+      return;
+    }
     const error = deadlineError(deadline, run, turn, fn);
     this.#deadlines.arm(run.id, deadline.at, () => {
       void this.#timeOut(run.id, error).catch((thrown: unknown) => { this.#deps.log.error('run.timeout-failed', { run: run.id, error: messageOf(thrown) }); });
@@ -1442,7 +1464,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const info = await this.#info(run, turn);
     const left = await ledger.remaining(turn.limits, { turn: turn.id, actor: run.actor });
     const now = clock();
-    const turnDeadline = turn.createdAt + turn.limits.turn.time;
+    const turnDeadline = (turn.continuedAt ?? turn.createdAt) + turn.limits.turn.time + (turn.waited ?? 0);
     const reason = this.#resumes.get(run.id);
     this.#resumes.delete(run.id);
     const resume = reason === undefined ? undefined : { state: run.resume ?? null, calls: await this.#finishedCalls(run.id), reason };
@@ -1686,8 +1708,99 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     return executor;
   }
 
+  /**
+   * A call starts waiting for a person (`key`: its approval, or a question it asked while it ran): its turn and the
+   * turns above it pause, so the wait doesn't use up their time (Phase 1 item 7b, decided: the clock pauses). The
+   * deadlines of their runs are held until the last wait in each ends.
+   */
+  async personWaitStarted(run: RunId, key: string): Promise<void> {
+    if (this.#waits.has(key)) return;
+    const row = await this.get(run);
+    if (row === undefined) return;
+    const since = this.#deps.clock();
+    const turns = await this.#turnChain(row.turn);
+    this.#waits.set(key, { run, fn: row.fn, turns, since });
+    for (const turn of turns) {
+      const paused = this.#paused.get(turn) ?? { since, waits: new Set<string>() };
+      paused.waits.add(key);
+      this.#paused.set(turn, paused);
+    }
+    for (const [held, turn] of this.#armedTurn) {
+      if (!turns.includes(turn) || !this.#deadlines.armed(held)) continue;
+      this.#deadlines.disarm(held);
+      this.#held.set(held, turn);
+    }
+    this.#deps.log.info('run.person-wait', { run, key, turns: turns.length });
+  }
+
+  /**
+   * A wait for a person ended (answered, expired, or its run stopped): the run's `waited` grows by it, each turn no
+   * other wait holds adds its paused time to `waited` (its deadline moves on by as much) and its runs' deadlines are
+   * armed again. The ms waited, or undefined when no such wait was open.
+   */
+  async personWaitEnded(key: string): Promise<number | undefined> {
+    const wait = this.#waits.get(key);
+    if (wait === undefined) return undefined;
+    this.#waits.delete(key);
+    const { store, clock, catalog } = this.#deps;
+    const now = clock();
+    const waited = Math.max(0, now - wait.since);
+    const run = await store.table('runs').get(wait.run);
+    if (run !== undefined) await store.table('runs').update(run.id, { waited: (run.waited ?? 0) + waited });
+    for (const id of wait.turns) {
+      const paused = this.#paused.get(id);
+      if (paused === undefined) continue;
+      paused.waits.delete(key);
+      if (paused.waits.size > 0) continue;
+      this.#paused.delete(id);
+      const turn = await store.table('turns').get(id);
+      if (turn === undefined) continue;
+      const resumed = await store.table('turns').update(id, { waited: (turn.waited ?? 0) + Math.max(0, now - paused.since) });
+      for (const [held, of] of [...this.#held]) {
+        if (of !== id) continue;
+        this.#held.delete(held);
+        const going = await this.get(held);
+        const fn = going === undefined ? undefined : await catalog.fn(going.fn);
+        if (going === undefined || fn === undefined || (going.status !== 'running' && going.status !== 'waiting')) continue;
+        this.#watch(going, resumed, fn, runDeadline(going.startedAt ?? now, resumed, fn));
+      }
+    }
+    this.#lastWait.set(wait.run, { fn: wait.fn, waited, at: now });
+    this.#deps.log.info('run.person-wait-ended', { run: wait.run, key, waited });
+    return waited;
+  }
+
+  /** The waits for a person still open for a run, ended (it is settling); the longest one, with its fn. */
+  async #endWaitsOf(run: RunId): Promise<{ fn: QualifiedName; waited: number } | undefined> {
+    let longest: { fn: QualifiedName; waited: number } | undefined;
+    for (const [key, wait] of [...this.#waits]) {
+      if (wait.run !== run) continue;
+      const waited = await this.personWaitEnded(key);
+      if (waited !== undefined && (longest === undefined || waited > longest.waited)) longest = { fn: wait.fn, waited };
+    }
+    this.#armedTurn.delete(run);
+    this.#held.delete(run);
+    // a wait that ended as the run was stopped (its question gave way when the run timed out) still counts
+    const last = this.#lastWait.get(run);
+    this.#lastWait.delete(run);
+    if (longest === undefined && last !== undefined && this.#deps.clock() - last.at <= RECENT_WAIT) return { fn: last.fn, waited: last.waited };
+    return longest;
+  }
+
+  /** A turn and the turns above it (a subagent's turn, then the turn that started it, ...). */
+  async #turnChain(first: TurnId): Promise<TurnId[]> {
+    const chain: TurnId[] = [];
+    let id: TurnId | undefined = first;
+    for (let depth = 0; id !== undefined && depth < MAX_VIA_DEPTH && !chain.includes(id); depth++) {
+      chain.push(id);
+      id = (await this.#deps.store.table('turns').get(id))?.parentTurn;
+    }
+    return chain;
+  }
+
   /** An approval was answered: queue the run, or fail it. */
   async #approved(id: RunId, approved: boolean, decided: { by: ActorId; reason?: string | undefined } | undefined): Promise<void> {
+    await this.personWaitEnded(`approval:${id}`);
     const run = await this.get(id);
     if (run?.status !== 'awaiting-approval') return;
     if (approved) {
@@ -1783,4 +1896,15 @@ function stableJson(value: Json): string {
 function sameFlags(a: readonly SensitivityFlag[], b: readonly SensitivityFlag[]): boolean {
   const keys = (flags: readonly SensitivityFlag[]): string => [...new Set(flags.map((f) => `${f.access}:${f.action}:${f.path}`))].sort().join('\n');
   return keys(a) === keys(b);
+}
+
+/**
+ * A run stopped by a time limit while it waited for a person says so: "stopped by the time limit while fs/bash waited
+ * for approval for 24m", not only that it was stopped (Phase 1 item 7b).
+ */
+function waitedOutcome(outcome: OutcomeWire, waiting: { fn: QualifiedName; waited: number } | undefined): OutcomeWire {
+  if (waiting === undefined || outcome.status !== 'failed' || outcome.error.code !== 'timeout') return outcome;
+  const minutes = Math.round(waiting.waited / 60_000);
+  const how = minutes >= 1 ? `${String(minutes)}m` : `${String(Math.round(waiting.waited / 1_000))}s`;
+  return { ...outcome, error: { ...outcome.error, message: `${outcome.error.message} It was stopped by the time limit while ${waiting.fn} waited for approval for ${how}.` } };
 }

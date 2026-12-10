@@ -30,7 +30,7 @@ export function answererOf(parent: Run | undefined, turnUser: ActorId): HandlerA
 
 /** What the relay uses. */
 export interface HandlerRelayDeps extends Pick<ExecutionDeps, 'store' | 'bus' | 'link' | 'catalog' | 'clock' | 'random' | 'log'> {
-  readonly runs: Pick<HubRunService, 'get' | 'handlersOf' | 'modeAllowed'>;
+  readonly runs: Pick<HubRunService, 'get' | 'handlersOf' | 'modeAllowed' | 'personWaitStarted' | 'personWaitEnded'>;
 }
 
 /** Relays handler calls and takes people's answers. */
@@ -125,13 +125,19 @@ export class HandlerRelay implements HandlerAnswers {
     }
   }
 
-  /** Show the call to the person and wait for their answer (or the run stopping). */
+  /**
+   * Show the call to the person and wait for their answer (or the run stopping). The wait pauses the turn's time, as
+   * an approval's does (Phase 1 item 7b).
+   */
   #wait(call: HandlerCall, run: Run, signal: AbortSignal): Promise<HandlerAnswer> {
+    const key = `handler:${call.id}`;
+    const failed = (error: unknown): void => { this.#deps.log.warn('run.person-wait-failed', { run: run.id, call: call.id, error: messageOf(error) }); };
+    void this.#deps.runs.personWaitStarted(run.id, key).catch(failed);
     return new Promise<HandlerAnswer>((resolve) => {
       const done = (answer: HandlerAnswer): void => {
         this.#waiting.delete(call.id);
         signal.removeEventListener('abort', stop);
-        resolve(answer);
+        void this.#deps.runs.personWaitEnded(key).catch(failed).finally(() => { resolve(answer); });
       };
       const stop = (): void => { done({ ok: false, error: fnError('fatal', 'the run stopped before the person answered', 'stopped') }); };
       this.#waiting.set(call.id, done);

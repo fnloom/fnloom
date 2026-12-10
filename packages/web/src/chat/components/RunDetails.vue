@@ -27,6 +27,8 @@ import RunDot from './RunDot.vue';
 import RunProgress from './RunProgress.vue';
 import RunTranscriptPane from './RunTranscriptPane.vue';
 import RunApproval from '../../components/approvals/RunApproval.vue';
+import ApprovalWait from '../../components/approvals/ApprovalWait.vue';
+import { ranAndWaited, waitedFor, workedFor } from '../../components/approvals/waiting.ts';
 
 const props = withDefaults(defineProps<{
   run: RunView | undefined;
@@ -74,6 +76,9 @@ const changes = computed(() => changeSetOf(result.value));
 /** A `hub/subagent` run's subagent, once it has ended. */
 const subagent = computed(() => (props.run === undefined ? undefined : subagentFacts(props.run.fn, result.value)));
 const elapsed = computed(() => (props.run === undefined ? undefined : runElapsed(props.run, props.now)));
+/** What it waited for a person and what it worked, apart (Phase 1 item 7b). */
+const waited = computed(() => (props.run === undefined ? 0 : waitedFor(props.run, props.now)));
+const worked = computed(() => (props.run === undefined ? undefined : workedFor(props.run, props.now)));
 /** The args and result in brief, for the overview. */
 const about = computed(() => argSummary(props.run?.args, 200));
 const brief = computed(() => resultBrief(result.value));
@@ -107,6 +112,8 @@ const json = computed(() => JSON.stringify(props.record ?? props.run ?? null, nu
         <template v-if="run.instance"><dt>Instance</dt><dd data-testid="run-instance">@{{ run.instance }}</dd></template>
         <template v-if="elapsed !== undefined"><dt>{{ isSettled(run.status) ? 'Took' : 'Running for' }}</dt><dd data-testid="run-elapsed">{{ formatDuration(elapsed) }}</dd></template>
         <template v-if="run.startedAt"><dt>Started</dt><dd>{{ fullTime(run.startedAt) }}</dd></template>
+        <template v-if="run.status === 'awaiting-approval' && run.createdAt !== undefined"><dt>Waiting</dt><dd><ApprovalWait :since="run.createdAt" :now="now" /></dd></template>
+        <template v-else-if="waited > 0"><dt>Time</dt><dd data-testid="run-ran-waited">{{ ranAndWaited(worked ?? 0, waited) }}</dd></template>
         <dt>Cost</dt><dd>{{ formatCost(run.cost) }}<span v-if="run.totalCost !== run.cost" class="dim"> · {{ formatCost(run.totalCost) }} with what it called</span></dd>
         <template v-if="run.attempt > 1"><dt>Attempt</dt><dd>{{ run.attempt }}</dd></template>
       </dl>

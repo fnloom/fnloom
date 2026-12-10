@@ -95,6 +95,29 @@ describe('notifications from hub events', () => {
     stop();
   });
 
+  it('reminds a person once a call has waited two minutes, counting every call waiting on them, linked to its card (Phase 1 item 7b)', async () => {
+    const w = await chatWorld();
+    const stop = w.chat.start();
+    const timers = vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const second = { ...approval(), id: IDS.approval.parse('apr_2'), run: IDS.run.parse('run_2') };
+      w.bus.publish('approval', { session: w.session.id, approval: approval(), approvers: [w.admin.id], turnUser: w.admin.id });
+      w.bus.publish('approval', { session: w.session.id, approval: second, approvers: [w.admin.id], turnUser: w.admin.id });
+      await timers.advanceTimersByTimeAsync(10);
+      // answered within the two minutes: no reminder for it
+      w.bus.publish('approval', { session: w.session.id, approval: { ...second, status: 'approved' }, approvers: [w.admin.id], turnUser: w.admin.id });
+      await timers.advanceTimersByTimeAsync(10);
+      w.advance(120_000);
+      await timers.advanceTimersByTimeAsync(120_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    const nudges = (await w.chat.notifications.list(w.admin.id, {})).items.filter((n) => n.key === 'waiting-nudge');
+    expect(nudges).toEqual([expect.objectContaining({ reason: 'approval-needed', title: '1 call is waiting on you', body: 'fs/write has waited 2m for you.', link: { run: 'run_1' } })]);
+    stop();
+  });
+
   it('ask a person for input a run needs from them', async () => {
     const w = await chatWorld();
     const stop = w.chat.start();

@@ -30,6 +30,9 @@ export default feature({
     check((await page.$eval(CARD, (el) => el.textContent)).includes('git add client/src/changes.js'), 'the chat\'s card shows the command');
     check(await inWindow(page, `${CARD} ${tid('approve')}`), 'Approve is in sight on the chat\'s card');
     check(await inWindow(page, `${CARD} ${tid('deny')}`), 'Deny is in sight on the chat\'s card');
+    // how long it has waited, on the card and on the call's row (Phase 1 item 7b)
+    check((await page.$eval(`${CARD} ${tid('approval-wait')}`, (el) => el.textContent)).includes('Waiting for approval · 2m'), 'the card says how long the call has waited');
+    check(await page.$(`${tid('run-card')} ${tid('approval-wait')}`) !== null, 'the call\'s row says it is waiting for approval');
 
     // the call's details window answers it too, its card pinned at the bottom (Phase 1 item 4)
     await open(ctx, `/chat/${session}?run=run_release_add`, `${tid('run-approval')} ${tid('approve')}`);

@@ -19,7 +19,7 @@ import { fnLabel, lowerFirst } from './labels.ts';
  * so instead of looking busy.
  */
 export type RunView = Pick<Run, 'id' | 'fn' | 'status' | 'cost' | 'totalCost' | 'attempt' | 'background' | 'errors'>
-  & Partial<Pick<Run, 'args' | 'repairs' | 'outcome' | 'progress' | 'allowed' | 'startedAt' | 'endedAt' | 'parent' | 'turn' | 'kind' | 'system' | 'instance' | 'llmCall' | 'createdAt' | 'text'>>
+  & Partial<Pick<Run, 'args' | 'repairs' | 'outcome' | 'progress' | 'allowed' | 'startedAt' | 'endedAt' | 'parent' | 'turn' | 'kind' | 'system' | 'instance' | 'llmCall' | 'createdAt' | 'text' | 'waited' | 'approvedAt'>>
   & { readonly asking?: boolean; readonly streamed?: string };
 
 /** How much of what an agent run writes a card keeps: enough for its last lines. */
