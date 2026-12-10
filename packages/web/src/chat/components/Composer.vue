@@ -225,9 +225,18 @@ function onPhoto(event: Event): void {
   el.value = '';
 }
 
+/** The staged file a Replace is for: the next file picked takes its place. */
+let replacing: number | undefined;
+function replaceFile(id: number): void {
+  replacing = id;
+  fileInput.value?.click();
+}
+
 function onPicked(event: Event): void {
   const el = event.target;
   if (!(el instanceof HTMLInputElement) || el.files === null) { return; }
+  if (replacing !== undefined && el.files.length > 0) { emit('removeFile', replacing); }
+  replacing = undefined;
   emit('attach', [...el.files]);
   el.value = '';
 }
@@ -278,7 +287,7 @@ defineExpose({ focus: () => { area.value?.focus(); } });
 
     <FileChips
       v-if="files.length > 0" class="files" :files="files" :can-mark="canMark" @remove="emit('removeFile', $event)" @retry="emit('retryFile', $event)"
-      @markup="emit('markupFile', $event)"
+      @markup="emit('markupFile', $event)" @replace="replaceFile"
     />
 
     <div v-if="voice.problem !== ''" class="strip warn" role="alert">

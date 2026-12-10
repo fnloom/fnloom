@@ -13,7 +13,9 @@ import ComposerMeta from './ComposerMeta.vue';
 import HandlerCard from './HandlerCard.vue';
 import HoverCard from './HoverCard.vue';
 import LinkCard from './LinkCard.vue';
+import FileChips from './FileChips.vue';
 import ModelPicker from './ModelPicker.vue';
+import PartList from './PartList.vue';
 import PickerList from './PickerList.vue';
 import RunCard from './RunCard.vue';
 import SessionRow from './SessionRow.vue';
@@ -419,5 +421,52 @@ describe('PickerList (Phase 3 item 8)', () => {
     expect(list.findAll('[role=option]')).toHaveLength(14);
     if (before === undefined) { Reflect.deleteProperty(Element.prototype, 'scrollIntoView'); } else { Object.defineProperty(Element.prototype, 'scrollIntoView', before); }
     list.unmount();
+  });
+});
+
+describe('FileChips (Phase 3 item 12)', () => {
+  const picture = { id: 1, name: 'shot.png', size: 2048, mime: 'image/png', status: 'ready' as const, progress: 1, preview: 'blob:shot' };
+  const notes = { id: 2, name: 'notes.txt', size: 512, mime: 'text/plain', status: 'ready' as const, progress: 1 };
+
+  it('opens a picture before sending in the image viewer, with Remove and Replace', async () => {
+    const chips = mount(FileChips, { props: { files: [picture, notes] }, attachTo: document.body });
+    await chips.findAll('[data-testid=staged-open]')[0]?.trigger('click');
+    await nextTick();
+    expect(document.querySelector('[data-testid=image-viewer] img')?.getAttribute('src')).toBe('blob:shot');
+    expect(document.body.textContent).toContain('2.0 KB · image/png');
+    document.querySelector<HTMLButtonElement>('[data-testid=staged-replace]')?.click();
+    expect(chips.emitted('replace')).toEqual([[1]]);
+    chips.unmount();
+  });
+
+  it('opens any other file with its name, size and type, and removes it from there', async () => {
+    const chips = mount(FileChips, { props: { files: [picture, notes] }, attachTo: document.body });
+    await chips.findAll('[data-testid=staged-open]')[1]?.trigger('click');
+    await nextTick();
+    expect(document.querySelector('[data-testid=staged-file-view]')?.textContent).toContain('512 B · text/plain');
+    document.querySelector<HTMLButtonElement>('[data-testid=staged-remove]')?.click();
+    expect(chips.emitted('remove')).toEqual([[2]]);
+    chips.unmount();
+  });
+});
+
+describe('PartList (Phase 3 item 7)', () => {
+  it('puts files and pictures on their own row under the words, never inside a line', () => {
+    const ref = { hash: 'a'.repeat(64), size: 2048, mime: 'image/png' };
+    const list = mount(PartList, {
+      props: {
+        commandName: () => '',
+        parts: [
+          { type: 'text', text: 'Another, when keyboard is up it clips controls beneath chat input' },
+          { type: 'file', name: 'shot.png', ref },
+          { type: 'text', text: ' and more' },
+        ],
+      },
+    });
+    const parts = list.get('.parts');
+    // the words stay together, in order; the file is in the row after them
+    expect(parts.findAll('.text').map((t) => t.text())).toEqual(['Another, when keyboard is up it clips controls beneath chat input', 'and more']);
+    expect(parts.element.lastElementChild?.getAttribute('data-testid')).toBe('message-files');
+    expect(list.get('[data-testid=message-files]').text()).toContain('shot.png');
   });
 });

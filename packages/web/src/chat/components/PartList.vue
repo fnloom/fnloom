@@ -2,12 +2,14 @@
 /**
  * The parts a person wrote, in order: their words (line breaks kept, long tokens wrapping), mention chips, command
  * chips, invocation chips (`!bash`, as typed; the run's card under the message shows its args and status) and files;
- * a picture the hub kept shows as a thumbnail (with its marks) that opens large with its actions. What the hub and hooks
+ * a picture the hub kept shows as a thumbnail (with its marks) that opens large with its actions. Files and pictures go
+ * on a row of their own under the words, at one thumbnail size, never inside a line of text. What the hub and hooks
  * added for the model is not here: the message shows it
  * as one dimmed "Added for the model" row. It draws a stored message's parts or a message still on its way (the
  * composer's parts); its mention events carry the part as it was given.
  */
 import type { MessagePart, OutgoingPart, QualifiedName, RunId } from '@fnloom/core';
+import { computed } from 'vue';
 import { UiIcon, UiImage } from '../../ui/index.ts';
 import { formatBytes } from '../logic/format.ts';
 import { fnLabel, localName } from '../logic/labels.ts';
@@ -16,17 +18,21 @@ import MentionChip from './MentionChip.vue';
 /** A mention among the parts given. */
 type Mention = Extract<P, { type: 'mention' }>;
 
-defineProps<{
+const props = defineProps<{
   parts: readonly P[];
   /** A command's name for its context (`fs/tree` → `tree`). */
   commandName: (context: QualifiedName) => string;
 }>();
+
+/** The words and chips, in order; files and pictures go on their own row under them. */
+const inline = computed(() => props.parts.filter((part) => part.type !== 'file'));
+const files = computed(() => props.parts.filter((part) => part.type === 'file'));
 const emit = defineEmits<{ hover: [part: Mention, anchor: HTMLElement]; leave: []; open: [part: Mention, anchor: HTMLElement]; run: [run: RunId] }>();
 </script>
 
 <template>
   <span class="parts">
-    <template v-for="(part, i) in parts" :key="i">
+    <template v-for="(part, i) in inline" :key="i">
       <span v-if="part.type === 'text'" class="text">{{ part.text }}</span>
       <MentionChip
         v-else-if="part.type === 'mention'" :label="part.label" :provider="part.provider"
@@ -41,16 +47,20 @@ const emit = defineEmits<{ hover: [part: Mention, anchor: HTMLElement]; leave: [
       >
         !{{ localName(part.fn) }}
       </button>
-      <UiImage
-        v-else-if="part.type === 'file' && 'uri' in part && part.uri !== undefined && part.ref.mime.startsWith('image/')" class="picture"
-        :src="part.uri" :uri="part.uri" :name="part.name" :alt="part.name" :mime="part.ref.mime" :content-ref="part.ref" :markup="part.markup" where="message" size="thumb"
-      />
-      <span v-else-if="part.type === 'file'" class="file" data-testid="file-chip" :title="`${part.name} · ${part.ref.mime}`">
-        <UiIcon :name="part.ref.mime.startsWith('image/') ? 'image' : 'file'" :size="13" />
-        <span class="file-name">{{ part.name }}</span>
-        <span class="file-size">{{ formatBytes(part.ref.size) }}</span>
-      </span>
     </template>
+    <span v-if="files.length > 0" class="files" data-testid="message-files">
+      <template v-for="(part, i) in files" :key="i">
+        <UiImage
+          v-if="part.type === 'file' && 'uri' in part && part.uri !== undefined && part.ref.mime.startsWith('image/')" class="picture"
+          :src="part.uri" :uri="part.uri" :name="part.name" :alt="part.name" :mime="part.ref.mime" :content-ref="part.ref" :markup="part.markup" where="message" size="thumb"
+        />
+        <span v-else-if="part.type === 'file'" class="file" data-testid="file-chip" :title="`${part.name} · ${part.ref.mime}`">
+          <UiIcon :name="part.ref.mime.startsWith('image/') ? 'image' : 'file'" :size="13" />
+          <span class="file-name">{{ part.name }}</span>
+          <span class="file-size">{{ formatBytes(part.ref.size) }}</span>
+        </span>
+      </template>
+    </span>
   </span>
 </template>
 
@@ -64,7 +74,10 @@ const emit = defineEmits<{ hover: [part: Mention, anchor: HTMLElement]; leave: [
 .arg { margin-left: 6px; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; }
 .invocation { border: 0; background: color-mix(in oklch, currentColor 12%, transparent); color: inherit; font-family: var(--mono); font-size: 0.92em; text-decoration: underline dotted color-mix(in oklch, currentColor 40%, transparent); }
 .invocation:focus-visible { outline: none; box-shadow: var(--ring); }
-.picture { margin: 2px 4px 2px 0; white-space: normal; }
+/* the files' own row, under the words: thumbnails of one size side by side, each opening full size */
+.files { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); white-space: normal; }
+.parts > .files:first-child { margin-top: 0; }
+.picture { flex: none; white-space: normal; }
 .file { background: color-mix(in oklch, currentColor 10%, transparent); }
 .file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .file-size { opacity: 0.7; }
