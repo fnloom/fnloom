@@ -1131,7 +1131,7 @@ export const compactionSlice = mergeSpecs(
 export const limitsSlice = mergeSpecs(
   spec({
     endpoints: use(tel, hubAuth).group({
-      /** The turn and subagent ceilings and the subagent defaults, with who set them. */
+      /** The turn and subagent ceilings and the subagent defaults as set, every limit in force with where it comes from (env var, admin, none), and who set them. */
       limitSettings: { body: z.object({}), response: LimitSettingsView, ws: 'limitSettings' },
       /** Raise a running or stopped turn's or subagent's limit, or a chat's own turn limit from now on; optionally carry on at once. */
       changeLimit: { body: ChangeLimitBody, response: ChangeLimitResult, ws: 'changeLimit' },

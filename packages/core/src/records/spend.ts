@@ -6,6 +6,7 @@ import {
 } from '../primitives.ts';
 import { awsProviderVariant } from '../system-providers.ts';
 import { ContextAttribution, ContextGroupRef, ContextSourceRef } from '../context-costs.ts';
+import { LimitFrom } from '../limits.ts';
 
 /** Where a local Ollama listens by default. */
 export const OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
@@ -153,6 +154,8 @@ export const ResolvedLimits = z.object({
     /** Its agent's step limit, when the chat (or a person, for this turn) set one; absent: the agent fn's own. */
     steps: z.number().int().min(1).optional(),
   }),
+  /** Where the turn's time, spend and steps come from (the env vars' defaults, a per-turn budget, the chat's own, a raise); absent: not known. */
+  turnFrom: z.object({ time: LimitFrom, cost: LimitFrom, steps: LimitFrom.optional() }).optional(),
   /** Every budget that applies, with what was left when the turn started. */
   budgets: z.array(z.object({ rule: BudgetId, scope: LimitScope, remaining: Usd })),
   /** The tightest one, shown in the chat ("limited by: session total"); absent when nothing limits. */

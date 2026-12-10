@@ -180,10 +180,15 @@ export class HubLimitResolver implements LimitResolver {
     const now = clock();
     const standings = await Promise.all(counted.map(async (rule) => ({ rule, remaining: rule.maxCost - (await this.#spend.spent(rule, { actor: input.user.id, now })) })));
     const budgets = resolveBudgets(perTurn, standings, { cost: settings.queue.FNLOOM_TURN_COST, time: settings.queue.FNLOOM_TURN_TIME });
-    // the chat's own turn limits, set by its owner within the admin's ceilings, win over the per-turn budgets; a
+    // where each comes from: a per-turn budget, else the env vars' defaults (FNLOOM_TURN_TIME, FNLOOM_TURN_COST)
+    const turnFrom: NonNullable<ResolvedLimits['turnFrom']> = {
+      time: perTurn.some(({ rule }) => rule.maxTime !== undefined) ? 'budget' : 'env',
+      cost: perTurn.length > 0 || budgets.limitedBy !== undefined ? 'budget' : 'env',
+    };
+    // the chat's own turn limits, set by its owner within any ceiling an admin set, win over the per-turn budgets; a
     // standing budget's remainder still caps the spend
     const own = input.session === undefined ? undefined : (await store.table('sessions').get(input.session))?.turnLimits;
-    if (own === undefined) return { ...priority, ...budgets };
+    if (own === undefined) return { ...priority, ...budgets, turnFrom };
     const left = Math.min(...standings.map((standing) => Math.max(0, standing.remaining)));
     const turn = {
       ...budgets.turn,
@@ -191,6 +196,14 @@ export class HubLimitResolver implements LimitResolver {
       ...(own.cost === undefined ? {} : { cost: Math.min(own.cost, left) }),
       ...(own.steps === undefined ? {} : { steps: own.steps }),
     };
-    return { ...priority, ...budgets, turn };
+    const capped = own.cost !== undefined && left < own.cost;
+    return {
+      ...priority, ...budgets, turn,
+      turnFrom: {
+        time: own.time === undefined ? turnFrom.time : 'chat',
+        cost: own.cost === undefined || capped ? turnFrom.cost : 'chat',
+        ...(own.steps === undefined ? {} : { steps: 'chat' as const }),
+      },
+    };
   }
 }

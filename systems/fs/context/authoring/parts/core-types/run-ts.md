@@ -79,6 +79,7 @@ type FnError = {
     };
     used?: number | undefined;
     max?: number | undefined;
+    from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
     waiting?: boolean | undefined;
     fn?: string | undefined;
   } | undefined;
@@ -133,6 +134,7 @@ type HandlerAnswer = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -253,6 +255,7 @@ type OutcomeWire = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -286,6 +289,7 @@ type OutcomeWire = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -392,6 +396,7 @@ type RunSettled = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -420,6 +425,7 @@ type RunSettled = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -554,6 +560,7 @@ type UndoOutcome = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;

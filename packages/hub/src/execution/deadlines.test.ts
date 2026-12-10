@@ -58,7 +58,7 @@ describe('run deadlines', () => {
     expect(deadlineError({ at: 0, by: 'turn' }, run, { ...at, parentTurn: TurnId.parse('trn_p') }, withTimeout(), 'Find it').message)
       .toBe('The subagent "Find it" ran out of its time limit (10 s), so fs/slow was stopped.');
     // a hub/subagent call waits on its subagent, not its caller's turn
-    expect(runDeadline(2_000, turn, { ...withTimeout(), name: QualifiedName.parse('hub/subagent') })).toEqual({ at: 2_000 + SUBAGENT_WAIT_MAX, by: 'subagent' });
+    expect(runDeadline(2_000, turn, { ...withTimeout(), name: QualifiedName.parse('hub/subagent') })).toEqual({ at: SUBAGENT_WAIT_MAX, by: 'subagent' });
   });
 
   it('tells a system the earlier of the turn deadline and the fn timeout, and the turn time left', async () => {

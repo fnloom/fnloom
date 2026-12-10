@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Chunk } from '@aeye/core';
-import { ActorId, BudgetId, LIMITS_DEFAULT, mintId, RunId, SystemName, TurnId, PolicyId, QualifiedName, SubagentResult, SUBAGENT_KEY, type Run, type Session, type SessionId, type Turn } from '@fnloom/core';
+import { ActorId, BudgetId, LIMIT_ENV_DEFAULTS, LIMITS_DEFAULT, mintId, RunId, SystemName, TurnId, PolicyId, QualifiedName, SubagentResult, SUBAGENT_KEY, type Run, type Session, type SessionId, type Turn } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
 import { treeRuns, buildTree } from '../api/web/runs.ts';
@@ -263,29 +263,47 @@ describe('handing work to a subagent', () => {
     expect(lateAgent?.outcome?.status === 'failed' ? lateAgent.outcome.error.limit : undefined).toMatchObject({ kind: 'subagent-time', value: 1_000, where: { place: 'subagent', run: lateResult.run } });
   });
 
-  it('has limits of its own: the admin\'s defaults, no step limit, and a limit over its ceiling lowered with a note', async () => {
+  it('has limits of its own: the env vars\' defaults, no ceiling out of the box, and an admin\'s ceiling lowering what is asked, with a note', async () => {
     const { store } = running.services;
+    const before = provider.requests.length;
     provider.script(calls([['hub__subagent', { command: 'Say hi.' }]]), says('hi'), says('It said hi.'));
     const plain = await chat('Have a helper say hi.');
     const [first] = await subagentRuns(plain.turn);
     const defaults = SubagentResult.parse(first?.outcome?.status === 'done' ? first.outcome.result : undefined);
-    expect(defaults.limits).toMatchObject({ maxSpend: LIMITS_DEFAULT.subagent.defaults.cost, timeout: LIMITS_DEFAULT.subagent.defaults.time });
+    // nothing asked: the env vars' defaults (FNLOOM_SUBAGENT_TIME, FNLOOM_SUBAGENT_COST), said where they come from
+    expect(defaults.limits).toMatchObject({ maxSpend: LIMIT_ENV_DEFAULTS.subagent.cost, timeout: LIMIT_ENV_DEFAULTS.subagent.time, from: { time: 'env', cost: 'env' } });
     expect(defaults.limits.maxSteps).toBeUndefined();
     expect(defaults.notes).toBeUndefined();
-    // an admin's ceilings: a caller asking for more gets the ceiling, and is told so
-    await setLimitSettings(store, { ...LIMITS_DEFAULT, subagent: { defaults: LIMITS_DEFAULT.subagent.defaults, ceilings: { time: 120_000, cost: 1, steps: 300, tokens: 50_000 } } }, ADA, 1);
+    // the model read that there is no ceiling
+    const told = JSON.stringify(provider.requests.at(before)?.tools?.map((tool) => tool.description));
+    expect(told).toContain('By default it gets 30 min, $2.00 and no step limit');
+    expect(told).toContain('There is no ceiling');
+    // no ceiling by default: a subagent asked for 10 h and $100 gets them
+    provider.script(calls([['hub__subagent', { command: 'Say hi.', limits: { maxSpend: 100, timeout: 10 * 3_600_000, maxSteps: 20_000 } }]]), says('hi'), says('It said hi.'));
+    const roomy = await chat('Have a helper say hi, with ten hours.');
+    const [long] = await subagentRuns(roomy.turn);
+    const given = SubagentResult.parse(long?.outcome?.status === 'done' ? long.outcome.result : undefined);
+    expect(given.limits).toMatchObject({ maxSpend: 100, timeout: 10 * 3_600_000, maxSteps: 20_000, from: { time: 'asked', cost: 'asked', steps: 'asked' } });
+    expect(given.limits.lowered).toBeUndefined();
+    expect(given.notes).toBeUndefined();
+    // an admin's ceilings (24 h, say): a caller asking for more gets the ceiling, and is told so
+    await setLimitSettings(store, { ...LIMITS_DEFAULT, subagent: { defaults: {}, ceilings: { time: 24 * 3_600_000, cost: 1, steps: 300, tokens: 50_000 } } }, ADA, 1);
     try {
       const asked = provider.requests.length;
-      provider.script(calls([['hub__subagent', { command: 'Say hi.', limits: { maxSpend: 50, maxSteps: 1_000, timeout: 60_000, maxTokens: 90_000 } }]]), says('hi'), says('It said hi.'));
+      provider.script(calls([['hub__subagent', { command: 'Say hi.', limits: { maxSpend: 50, maxSteps: 1_000, timeout: 30 * 3_600_000, maxTokens: 90_000 } }]]), says('hi'), says('It said hi.'));
       const big = await chat('Have a helper say hi, with lots of room.');
-      // the model read the ceilings in force, not the built-in ones
+      // the model read the ceilings in force
       const request = provider.requests.at(asked);
       const offered = JSON.stringify([request?.messages, request?.tools?.map((tool) => [tool.name, tool.description])]);
-      expect(offered).toContain("The hub's ceilings now (an admin may change them) are 2 min, $1.00 and 300 steps, 50,000 tokens.");
-      expect(offered).not.toContain('4 h, $25.00');
+      expect(offered).toContain('An admin set these ceilings: 24 h, $1.00, 300 steps, 50,000 tokens; anything else has no ceiling.');
+      expect(offered).not.toContain('There is no ceiling');
       const [call] = await subagentRuns(big.turn);
       const result = SubagentResult.parse(call?.outcome?.status === 'done' ? call.outcome.result : undefined);
-      expect(result.limits).toMatchObject({ maxSpend: 1, maxSteps: 300, timeout: 60_000, maxTokens: 50_000, lowered: [{ limit: 'cost', asked: 50, ceiling: 1 }, { limit: 'steps', asked: 1_000, ceiling: 300 }, { limit: 'tokens', asked: 90_000, ceiling: 50_000 }] });
+      expect(result.limits).toMatchObject({
+        maxSpend: 1, maxSteps: 300, timeout: 24 * 3_600_000, maxTokens: 50_000, from: { time: 'ceiling', cost: 'ceiling', steps: 'ceiling', tokens: 'ceiling' },
+        lowered: [{ limit: 'time', asked: 30 * 3_600_000, ceiling: 24 * 3_600_000 }, { limit: 'cost', asked: 50, ceiling: 1 }, { limit: 'steps', asked: 1_000, ceiling: 300 }, { limit: 'tokens', asked: 90_000, ceiling: 50_000 }],
+      });
+      expect(result.notes?.join(' ')).toMatch(/timeout 30 h; an admin set the ceiling for subagents to 24 h/);
       expect(result.notes?.join(' ')).toMatch(/maxSpend \$50\.00.*ceiling.*\$1\.00/);
       expect(result.notes?.join(' ')).toMatch(/maxSteps 1,000 steps.*300 steps/);
     } finally {

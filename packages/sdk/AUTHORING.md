@@ -21043,7 +21043,7 @@ type ApprovalPreview = {
     type: "flags";
     flags: {
       path: string;
-      kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+      kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
       rule: string;
       access: "read" | "write";
       action: "allow" | "ask" | "refuse";
@@ -21220,7 +21220,7 @@ type ApprovedRun = {
       type: "flags";
       flags: {
         path: string;
-        kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+        kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
         rule: string;
         access: "read" | "write";
         action: "allow" | "ask" | "refuse";
@@ -22579,7 +22579,7 @@ type PreviewAnswer = {
       type: "flags";
       flags: {
         path: string;
-        kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+        kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
         rule: string;
         access: "read" | "write";
         action: "allow" | "ask" | "refuse";
@@ -23248,6 +23248,7 @@ type LimitHit = {
   };
   used?: number | undefined;
   max?: number | undefined;
+  from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
   waiting?: boolean | undefined;
   fn?: string | undefined;
 };
@@ -23449,6 +23450,7 @@ type RunRequest = {
           };
           used?: number | undefined;
           max?: number | undefined;
+          from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
           waiting?: boolean | undefined;
           fn?: string | undefined;
         } | undefined;
@@ -23477,6 +23479,7 @@ type RunRequest = {
           };
           used?: number | undefined;
           max?: number | undefined;
+          from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
           waiting?: boolean | undefined;
           fn?: string | undefined;
         } | undefined;
@@ -23556,7 +23559,7 @@ type RunRequest = {
         type: "flags";
         flags: {
           path: string;
-          kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+          kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
           rule: string;
           access: "read" | "write";
           action: "allow" | "ask" | "refuse";
@@ -26474,7 +26477,7 @@ type Approval = {
       type: "flags";
       flags: {
         path: string;
-        kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+        kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
         rule: string;
         access: "read" | "write";
         action: "allow" | "ask" | "refuse";
@@ -27860,6 +27863,7 @@ type FnError = {
     };
     used?: number | undefined;
     max?: number | undefined;
+    from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
     waiting?: boolean | undefined;
     fn?: string | undefined;
   } | undefined;
@@ -27914,6 +27918,7 @@ type HandlerAnswer = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -28034,6 +28039,7 @@ type OutcomeWire = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -28067,6 +28073,7 @@ type OutcomeWire = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -28173,6 +28180,7 @@ type RunSettled = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -28201,6 +28209,7 @@ type RunSettled = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -28335,6 +28344,7 @@ type UndoOutcome = {
       };
       used?: number | undefined;
       max?: number | undefined;
+      from?: "budget" | "admin" | "none" | "agent" | "chat" | "env" | "asked" | "ceiling" | "raised" | undefined;
       waiting?: boolean | undefined;
       fn?: string | undefined;
     } | undefined;
@@ -28377,7 +28387,7 @@ The system's answer to `flags`: the files the call would touch that its rules fl
 type FlagsAnswer = {
   flags: {
     path: string;
-    kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+    kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
     rule: string;
     access: "read" | "write";
     action: "allow" | "ask" | "refuse";
@@ -28396,7 +28406,7 @@ One sensitive file a call would touch, and what the rule says about it.
 ```ts
 type SensitivityFlag = {
   path: string;
-  kind: "token" | "key" | "gitignored" | "env" | "credential" | "secret-content" | "runs-code" | "unknown-path";
+  kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
   rule: string;
   access: "read" | "write";
   action: "allow" | "ask" | "refuse";

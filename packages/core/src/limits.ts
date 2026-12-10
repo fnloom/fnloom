@@ -2,9 +2,11 @@
  * Limits, and what happens when one is hit.
  *
  * **Limit settings** (`LimitSettings`, the hub option `limits`): the admin's ceilings and defaults for a chat's turn
- * (time, steps, spend) and for a subagent (`hub/subagent`). A person may raise their own chat's turn limits, or a
- * running subagent's, up to the ceiling; an admin sets the ceilings (Admin → Limits). A subagent has its own time and
- * spend, never what its caller's turn has left; with no step limit unless one is asked for.
+ * (time, steps, spend) and for a subagent (`hub/subagent`). Out of the box there is no ceiling; an admin may set one
+ * (Admin → Limits), and then a person raises their own chat's turn limits, or a running subagent's, up to it. A
+ * subagent has its own time and spend (the env vars' defaults unless set), never what its caller's turn has left;
+ * with no step limit unless one is asked for. Every limit in force is shown with where it comes from
+ * (`EffectiveLimits`, `limitFromWords`).
  *
  * **A limit that was hit** (`LimitHit`): every error that stops something at a limit carries one on `FnError.limit`,
  * so every place that shows the error can say which limit it was, its value, what it measured, who may change it and
@@ -21,60 +23,174 @@ import { Duration, RunId, SessionId, TurnId, Usd } from './primitives.ts';
 /** The hub option key the limit settings are kept under. */
 export const LIMITS_OPTION = 'limits';
 
-/** The longest any turn or subagent may be given: a week. */
-export const LIMIT_TIME_MAX = 7 * 86_400_000;
+/** The limits a ceiling or default can set. */
+export const LIMIT_FIELDS = ['time', 'cost', 'steps', 'tokens', 'calls'] as const;
+export type LimitField = typeof LIMIT_FIELDS[number];
 
-/** Time, spend and (optionally) steps: a ceiling or a default. No `steps`: no step limit. */
+/**
+ * Time, spend, steps, tokens and model calls: a set of ceilings or defaults, each one only when set. A ceiling left
+ * out is no ceiling; a default left out is the hub's own (an env var's, `LIMIT_ENV`) or none.
+ */
 export const LimitTriple = z.object({
-  time: Duration.min(1_000).max(LIMIT_TIME_MAX),
-  cost: Usd.positive(),
+  time: Duration.min(1_000).optional(),
+  cost: Usd.positive().optional(),
   steps: z.number().int().min(1).optional(),
-  /** Tokens and model calls (a subagent's ceilings only): none unless set. */
   tokens: z.number().int().min(1).optional(),
   calls: z.number().int().min(1).optional(),
 });
 export type LimitTriple = z.infer<typeof LimitTriple>;
 
-/** The admin's limit settings: what a turn and a subagent may be raised to, and what a subagent gets when its caller says nothing. */
+/**
+ * The admin's limit settings (Admin → Limits): the most a turn and a subagent may be raised to, and what a subagent
+ * gets when its caller says nothing. Out of the box there are no ceilings: an admin sets one (24 h, say) and then it
+ * holds for everyone but an admin.
+ */
 export const LimitSettings = z.object({
-  /** The most a person may raise their chat's turn time, steps and spend to (an admin may go past it). */
+  /** 2: saved by a hub with no built-in ceilings. Absent: an older hub's, whose old built-ins are read as unset once. */
+  version: z.number().int().optional(),
+  /** The most a person may raise their chat's turn time, steps and spend to (an admin may go past it). None: no ceiling. */
   turn: z.object({ ceilings: LimitTriple }),
   subagent: z.object({
-    /** What a subagent gets when its caller leaves a limit out: time and spend, and no step limit unless set. */
+    /** What a subagent gets when its caller leaves a limit out; time and spend left out are the env vars' (`LIMIT_ENV`). */
     defaults: LimitTriple,
-    /** The most a caller may give one; a limit asked over it is lowered to it, and the caller is told. */
+    /** The most a caller may give one; a limit asked over it is lowered to it, and the caller is told. None: no ceiling. */
     ceilings: LimitTriple,
   }),
 });
 export type LimitSettings = z.infer<typeof LimitSettings>;
 
-/** The settings when an admin has set none: hours and tens of dollars for subagents, no step limit by default. */
-export const LIMITS_DEFAULT: LimitSettings = {
-  turn: { ceilings: { time: 2 * 3_600_000, cost: 10, steps: 1_000 } },
-  subagent: {
-    defaults: { time: 30 * 60_000, cost: 2 },
-    ceilings: { time: 4 * 3_600_000, cost: 25, steps: 5_000 },
-  },
-};
+/** The version settings are saved with now (`LimitSettings.version`). */
+export const LIMITS_VERSION = 2;
+
+/** The settings when an admin has set none: no ceilings, and the env vars' defaults. */
+export const LIMITS_DEFAULT: LimitSettings = { turn: { ceilings: {} }, subagent: { defaults: {}, ceilings: {} } };
 
 /**
- * The sentence `hub/subagent`'s instructions state its defaults and ceilings in. The SDK writes it with
- * `LIMITS_DEFAULT`; the hub writes it again with the admin's settings wherever the instructions go to a model
- * (`liveSubagentInstructions`), so the model reads the ceilings in force.
+ * The built-in ceilings and defaults older hubs shipped with (and stored as the option when an admin saved Admin →
+ * Limits without changing them). A stored value still equal to one of these is read as "none set" (`limit-settings.ts`).
  */
-export function subagentLimitsSentence(settings: LimitSettings): string {
-  const { defaults, ceilings } = settings.subagent;
-  const steps = (value: number | undefined, none: string): string => (value === undefined ? none : `${value.toLocaleString('en-US')} steps`);
-  return `By default it gets ${durationWords(defaults.time)}, ${formatCost(defaults.cost)} and ${defaults.steps === undefined ? 'no step limit' : steps(defaults.steps, '')}. The hub's ceilings now (an admin may change them) are ${durationWords(ceilings.time)}, ${formatCost(ceilings.cost)} and ${steps(ceilings.steps, 'no step ceiling')}${ceilings.tokens === undefined ? '' : `, ${ceilings.tokens.toLocaleString('en-US')} tokens`}${ceilings.calls === undefined ? '' : `, ${ceilings.calls.toLocaleString('en-US')} model calls`}.`;
+export const LIMITS_OLD_BUILT_IN = {
+  turn: { ceilings: { time: 2 * 3_600_000, cost: 10, steps: 1_000 } },
+  subagent: { defaults: { time: 30 * 60_000, cost: 2 }, ceilings: { time: 4 * 3_600_000, cost: 25, steps: 5_000 } },
+} as const;
+
+/** The env vars a turn's and a subagent's default time and spend come from, when nothing else sets them. */
+export const LIMIT_ENV = {
+  turn: { time: 'FNLOOM_TURN_TIME', cost: 'FNLOOM_TURN_COST' },
+  subagent: { time: 'FNLOOM_SUBAGENT_TIME', cost: 'FNLOOM_SUBAGENT_COST' },
+} as const;
+
+/** The env vars' values: a turn's and a subagent's default time and spend. */
+export interface LimitEnvDefaults {
+  readonly turn: { readonly time: number; readonly cost: number };
+  readonly subagent: { readonly time: number; readonly cost: number };
 }
 
-/** `hub/subagent`'s instructions with the sentence about its limits written with the settings in force. */
-export function liveSubagentInstructions(instructions: string, settings: LimitSettings): string {
-  return instructions.replace(subagentLimitsSentence(LIMITS_DEFAULT), subagentLimitsSentence(settings));
+/** The env vars' own defaults (when none is set): 10 min and $0.50 a turn, 30 min and $2 a subagent. */
+export const LIMIT_ENV_DEFAULTS: LimitEnvDefaults = { turn: { time: 600_000, cost: 0.5 }, subagent: { time: 30 * 60_000, cost: 2 } };
+
+/**
+ * Where a limit in force comes from: an env var's default (`env`, with `setting`), the admin (a default or a
+ * ceiling set in Admin → Limits), the chat's own turn limits, a per-turn budget, what a subagent's caller asked for,
+ * an admin ceiling that lowered what was asked (`ceiling`), the agent fn's own step limit, a person who raised it, or
+ * nothing (`none`: no limit).
+ */
+export const LimitFrom = z.enum(['env', 'admin', 'chat', 'budget', 'asked', 'ceiling', 'agent', 'raised', 'none']);
+export type LimitFrom = z.infer<typeof LimitFrom>;
+
+/** One limit in force, explicit or implicit: its value (none: no limit) and where it comes from. */
+export const EffectiveLimit = z.object({ value: z.number().optional(), from: LimitFrom, setting: z.string().optional() });
+export type EffectiveLimit = z.infer<typeof EffectiveLimit>;
+
+const EffectiveSet = z.object({ time: EffectiveLimit, cost: EffectiveLimit, steps: EffectiveLimit, tokens: EffectiveLimit, calls: EffectiveLimit });
+export type EffectiveSet = z.infer<typeof EffectiveSet>;
+
+/** Every default and ceiling in force, with where each comes from: what Admin → Limits and the chat show. */
+export const EffectiveLimits = z.object({
+  turn: z.object({ defaults: EffectiveSet, ceilings: EffectiveSet }),
+  subagent: z.object({ defaults: EffectiveSet, ceilings: EffectiveSet }),
+});
+export type EffectiveLimits = z.infer<typeof EffectiveLimits>;
+
+/** The defaults and ceilings in force: the admin's where set, else the env vars' defaults, else none. */
+export function effectiveLimits(settings: LimitSettings, env: LimitEnvDefaults = LIMIT_ENV_DEFAULTS): EffectiveLimits {
+  const ceilings = (set: LimitTriple): EffectiveSet => fields((field) => (set[field] === undefined ? { from: 'none' } : { value: set[field], from: 'admin' }));
+  const defaults = (set: LimitTriple, of: 'turn' | 'subagent'): EffectiveSet => fields((field) => {
+    const own = set[field];
+    if (own !== undefined) return { value: own, from: 'admin' };
+    if (field === 'time' || field === 'cost') return { value: env[of][field], from: 'env', setting: LIMIT_ENV[of][field] };
+    return { from: 'none' };
+  });
+  return {
+    turn: { defaults: defaults({}, 'turn'), ceilings: ceilings(settings.turn.ceilings) },
+    subagent: { defaults: defaults(settings.subagent.defaults, 'subagent'), ceilings: ceilings(settings.subagent.ceilings) },
+  };
+}
+
+function fields(of: (field: LimitField) => EffectiveLimit): EffectiveSet {
+  return { time: of('time'), cost: of('cost'), steps: of('steps'), tokens: of('tokens'), calls: of('calls') };
+}
+
+/** Where a limit comes from, in words: "default, FNLOOM_SUBAGENT_TIME", "set for this chat", "admin ceiling". */
+export function limitFromWords(from: LimitFrom, setting?: string): string {
+  switch (from) {
+    case 'env': return setting === undefined ? 'default' : `default, ${setting}`;
+    case 'admin': return 'set by an admin';
+    case 'chat': return 'set for this chat';
+    case 'budget': return 'per-turn budget';
+    case 'asked': return 'asked for';
+    case 'ceiling': return 'admin ceiling';
+    case 'agent': return "the agent's own";
+    case 'raised': return 'raised';
+    case 'none': return 'none';
+  }
+}
+
+/** A limit in force with where it comes from: "30 min (default, FNLOOM_SUBAGENT_TIME)", "24 h (admin ceiling)", "none". */
+export function effectiveLimitText(limit: EffectiveLimit, unit: LimitUnit, ceiling = false): string {
+  if (limit.value === undefined) return ceiling ? 'no ceiling' : 'no limit';
+  const from = ceiling && limit.from === 'admin' ? 'admin ceiling' : limitFromWords(limit.from, limit.setting);
+  return `${limitValueText(limit.value, unit)} (${from})`;
+}
+
+const FIELD_UNIT: Readonly<Record<LimitField, LimitUnit>> = { time: 'ms', cost: 'usd', steps: 'steps', tokens: 'tokens', calls: 'calls' };
+
+/** A field's unit. */
+export function limitFieldUnit(field: LimitField): LimitUnit {
+  return FIELD_UNIT[field];
+}
+
+/**
+ * The sentence `hub/subagent`'s instructions state its defaults and ceilings in. The SDK writes it with the built-in
+ * defaults; the hub writes it again with the limits in force wherever the instructions go to a model
+ * (`liveSubagentInstructions`), so the model reads the defaults and any ceiling an admin set.
+ */
+export function subagentLimitsSentence(limits: EffectiveLimits['subagent']): string {
+  const { defaults, ceilings } = limits;
+  const value = (field: LimitField, limit: EffectiveLimit): string => limitValueText(limit.value ?? 0, FIELD_UNIT[field]);
+  const given = LIMIT_FIELDS.filter((field) => defaults[field].value !== undefined).map((field) => value(field, defaults[field]));
+  const stepsWord = defaults.steps.value === undefined ? ' and no step limit' : '';
+  const set = LIMIT_FIELDS.filter((field) => ceilings[field].value !== undefined).map((field) => `${value(field, ceilings[field])}`);
+  const ceilingWords = set.length === 0
+    ? 'There is no ceiling: ask for what the job needs.'
+    : `An admin set these ceilings: ${set.join(', ')}; anything else has no ceiling.`;
+  return `By default it gets ${given.join(', ')}${stepsWord} (the hub's defaults). ${ceilingWords}`;
+}
+
+/** `hub/subagent`'s instructions with the sentence about its limits written with the limits in force. */
+export function liveSubagentInstructions(instructions: string, limits: EffectiveLimits): string {
+  return instructions.replace(subagentLimitsSentence(effectiveLimits(LIMITS_DEFAULT).subagent), subagentLimitsSentence(limits.subagent));
 }
 
 /** The stored limit settings with who set them. */
-export const LimitSettingsView = z.object({ value: LimitSettings, setBy: z.string().optional(), updatedAt: z.number().optional() });
+export const LimitSettingsView = z.object({
+  /** What the admin set (a limit left out: none set). */
+  value: LimitSettings,
+  /** Every default and ceiling in force, with where it comes from. */
+  effective: EffectiveLimits,
+  setBy: z.string().optional(),
+  updatedAt: z.number().optional(),
+});
 export type LimitSettingsView = z.infer<typeof LimitSettingsView>;
 
 /** One limit a caller asked for that was over its ceiling, and what it got. */
@@ -166,6 +282,8 @@ export const LimitHit = z.object({
   }),
   /** The most it may be raised to by the person who hit it (the admin's ceiling); absent: no ceiling applies. */
   max: z.number().optional(),
+  /** Where its value came from (an env var's default, the chat's own, asked for, raised...), when known. */
+  from: LimitFrom.optional(),
   /** It ran out while a call waited for the person's approval. */
   waiting: z.boolean().optional(),
   /** The fn that was stopped, when it was a call. */
@@ -241,6 +359,22 @@ export function durationWords(ms: number): string {
 
 function plain(value: number): string {
   return value.toLocaleString('en-US');
+}
+
+/** The env var a turn's or subagent's time or spend default comes from, for a kind of limit; undefined for any other. */
+export function limitEnvSetting(kind: LimitKind): string | undefined {
+  switch (kind) {
+    case 'turn-time': return LIMIT_ENV.turn.time;
+    case 'turn-cost': return LIMIT_ENV.turn.cost;
+    case 'subagent-time': return LIMIT_ENV.subagent.time;
+    case 'subagent-cost': return LIMIT_ENV.subagent.cost;
+    default: return undefined;
+  }
+}
+
+/** Where a hit limit's value came from, in words ("default, FNLOOM_TURN_TIME"); undefined when not known. */
+export function limitHitFrom(hit: Pick<LimitHit, 'kind' | 'from'>): string | undefined {
+  return hit.from === undefined ? undefined : limitFromWords(hit.from, hit.from === 'env' ? limitEnvSetting(hit.kind) : undefined);
 }
 
 /** The limit in words, as a stop notice names it: "turn time (10 min)". */

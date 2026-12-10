@@ -5,18 +5,20 @@
  * passes the hub stops the run (its executor ends the work) and settles it as failed with code `timeout`. A fn that
  * ran past its own timeout may be tried again (`retry`); a turn whose time is spent can't give more (`fatal`).
  */
-import { durationWords, LIMIT_TIME_MAX, limitHit, SUBAGENT_FN, type FnError, type FnRecord, type Run, type RunId, type Turn } from '@fnloom/core';
+import { durationWords, limitHit, SUBAGENT_FN, type FnError, type FnRecord, type Run, type RunId, type Turn } from '@fnloom/core';
 import { fnError } from './errors.ts';
 
 /** What ends a run's time: its turn's time budget, its fn's own timeout, or (a `hub/subagent` call) the longest wait for one. */
 export type DeadlineBy = 'turn' | 'fn' | 'subagent';
 
 /**
- * How long a `hub/subagent` call may wait for its subagent. The subagent has its own time (its turn's), which a
- * person may raise while it works, so the call isn't held to its caller's turn: it may outlive it (it goes on in the
- * background when the caller's turn ends, and reports back). This is only a guard against a wait that never ends.
+ * How long a `hub/subagent` call may wait for its subagent: as long as the subagent works. The subagent has its own
+ * time (its turn's, with no ceiling unless an admin set one), which a person may raise while it works, so the call
+ * isn't held to its caller's turn or to any fixed wait: it may outlive the turn (it goes on in the background when
+ * the caller's turn ends, and reports back) and ends when its subagent does. Its timer is armed in steps
+ * (`TIMER_STEP_MAX`) and never fires in practice.
  */
-export const SUBAGENT_WAIT_MAX = LIMIT_TIME_MAX + 86_400_000;
+export const SUBAGENT_WAIT_MAX = Number.MAX_SAFE_INTEGER;
 
 /** The longest one `setTimeout` waits (a longer delay fires at once): a far deadline is armed in steps of this. */
 export const TIMER_STEP_MAX = 2_147_483_647;
@@ -32,7 +34,7 @@ export interface RunDeadline {
  * person last continued it), or the fn's timeout from `start` when that is sooner.
  */
 export function runDeadline(start: number, turn: Pick<Turn, 'createdAt' | 'continuedAt' | 'limits' | 'waited'>, fn: Pick<FnRecord, 'decl' | 'name'>): RunDeadline {
-  if (fn.name === SUBAGENT_FN) return { at: start + SUBAGENT_WAIT_MAX, by: 'subagent' };
+  if (fn.name === SUBAGENT_FN) return { at: SUBAGENT_WAIT_MAX, by: 'subagent' };
   // time spent waiting for a person (approvals, questions) doesn't count: the turn's clock paused meanwhile
   const turnAt = (turn.continuedAt ?? turn.createdAt) + turn.limits.turn.time + (turn.waited ?? 0);
   const timeout = fn.decl.limits.timeout;
@@ -62,18 +64,19 @@ export function deadlineError(
     case 'turn': {
       const time = turn.limits.turn.time;
       const where = { turn: turn.id, ...(turn.session === undefined ? {} : { session: turn.session }) };
+      const from = turn.limits.turnFrom === undefined ? {} : { from: turn.limits.turnFrom.time };
       if (turn.parentTurn !== undefined) {
         const name = subagent === undefined || subagent === '' ? 'The subagent' : `The subagent "${subagent}"`;
         return {
           ...fnError('fatal', `${name} ran out of its time limit (${durationWords(time)})${run.kind === 'hub/llm' ? ' and was stopped' : `, so ${run.fn} was stopped`}.`, 'timeout'),
-          limit: limitHit('subagent-time', time, { ...(run.kind === 'hub/llm' ? {} : { fn: run.fn }), where: { place: 'subagent', run: run.id, ...where } }),
+          limit: limitHit('subagent-time', time, { ...(run.kind === 'hub/llm' ? {} : { fn: run.fn }), where: { place: 'subagent', run: run.id, ...where }, ...from }),
         };
       }
       // the chat's own agent is the turn itself: it is never named by its fn
       const what = run.kind === 'hub/llm' ? 'This turn ran out of its time limit (' + durationWords(time) + ') and was stopped.' : `The turn ran out of its time limit (${durationWords(time)}), so its ${run.fn} call was stopped.`;
       return {
         ...fnError('fatal', what, 'timeout'),
-        limit: limitHit('turn-time', time, { fn: run.fn, where: { place: 'turn', ...where } }),
+        limit: limitHit('turn-time', time, { fn: run.fn, where: { place: 'turn', ...where }, ...from }),
       };
     }
   }
