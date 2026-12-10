@@ -196,9 +196,10 @@ export class ModelCatalog {
   #pulled: PulledModels | undefined;
   #list: ModelInfo[];
 
-  constructor(installed: readonly ModelInfo[] = installedModels, version: string | undefined = installedVersion()) {
+  /** `version` left out is the installed `@aeye/models` version; given as `undefined`, the version is unknown. */
+  constructor(installed: readonly ModelInfo[] = installedModels, ...version: [version?: string | undefined]) {
     this.#installed = installed;
-    this.#version = version;
+    this.#version = version.length > 0 ? version[0] : installedVersion();
     this.#list = [...installed];
   }
 
