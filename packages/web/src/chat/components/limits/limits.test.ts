@@ -235,6 +235,11 @@ describe('a chat\'s turn limits in the status bar', () => {
     expect(chip.get('[data-testid=turn-limits-open]').text()).toBe('$0.45 of $0.50');
     await chip.get('[data-testid=turn-limits-bump]').trigger('click');
     expect(chip.emitted('raise')?.at(-1)).toEqual(['turn-cost', 1.5, 'once']);
+    // its steps near their limit
+    await chip.setProps({ spent: 0, steps: 20 });
+    expect(chip.get('[data-testid=turn-limits-open]').text()).toBe('20 of 24 steps');
+    await chip.get('[data-testid=turn-limits-bump]').trigger('click');
+    expect(chip.emitted('raise')?.at(-1)).toEqual(['turn-steps', 36, 'once']);
     // no warning when nothing runs
     await chip.setProps({ running: false });
     expect(chip.find('[data-testid=turn-limits-bump]').exists()).toBe(false);

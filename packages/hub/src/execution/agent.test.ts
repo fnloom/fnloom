@@ -514,7 +514,7 @@ describe('an agent that runs out of time', () => {
     expect(controls).toContain('cancel');
     const answer = r.chat.finished.at(-1);
     expect(answer?.status).toBe('failed');
-    expect(answer?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')).toContain('ran out of time');
+    expect(answer?.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')).toContain('ran out of its time limit');
   });
 });
 

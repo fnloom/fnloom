@@ -18,12 +18,14 @@ const props = withDefaults(defineProps<{
   running: boolean;
   startedAt?: number | undefined;
   spent?: number;
+  /** The steps the running turn has taken so far. */
+  steps?: number;
   now: number;
   /** The most a person may set (the admin's turn ceilings); none for an admin. */
   ceilings?: { readonly time: number; readonly cost: number; readonly steps?: number | undefined } | undefined;
   compact?: boolean;
   busy?: boolean;
-}>(), { agentSteps: undefined, startedAt: undefined, spent: 0, ceilings: undefined, compact: false, busy: false });
+}>(), { agentSteps: undefined, startedAt: undefined, spent: 0, steps: 0, ceilings: undefined, compact: false, busy: false });
 
 const emit = defineEmits<{ raise: [kind: 'turn-time' | 'turn-cost' | 'turn-steps', value: number, scope: 'once' | 'always'] }>();
 
@@ -33,24 +35,30 @@ const WARN_AT = 0.8;
 const used = computed(() => (props.running && props.startedAt !== undefined ? Math.max(0, props.now - props.startedAt) : 0));
 const timeShare = computed(() => (props.limits === undefined || props.limits.time <= 0 ? 0 : used.value / props.limits.time));
 const costShare = computed(() => (props.limits === undefined || props.limits.cost <= 0 ? 0 : props.spent / props.limits.cost));
-const warn = computed<'time' | 'cost' | undefined>(() => {
+const steps = computed(() => props.limits?.steps ?? props.agentSteps);
+const stepShare = computed(() => (steps.value === undefined || steps.value <= 0 ? 0 : props.steps / steps.value));
+const warn = computed<'time' | 'cost' | 'steps' | undefined>(() => {
   if (!props.running) { return undefined; }
   if (timeShare.value >= WARN_AT) { return 'time'; }
-  return costShare.value >= WARN_AT ? 'cost' : undefined;
+  if (costShare.value >= WARN_AT) { return 'cost'; }
+  return stepShare.value >= WARN_AT ? 'steps' : undefined;
 });
-const steps = computed(() => props.limits?.steps ?? props.agentSteps);
 const summary = computed(() => (props.limits === undefined ? '' : [durationWords(props.limits.time), limitValueText(props.limits.cost, 'usd'), ...(steps.value === undefined ? [] : [limitValueText(steps.value, 'steps')])].join(' · ')));
 const label = computed(() => {
   if (props.limits === undefined) { return ''; }
   if (warn.value === 'time') { return `${String(Math.floor(used.value / 60_000))} of ${durationWords(props.limits.time)}`; }
   if (warn.value === 'cost') { return `${limitValueText(props.spent, 'usd')} of ${limitValueText(props.limits.cost, 'usd')}`; }
+  if (warn.value === 'steps') { return `${String(props.steps)} of ${limitValueText(steps.value ?? 0, 'steps')}`; }
   return durationWords(props.limits.time);
 });
 
 /** A quick raise while it runs: ten more minutes, or a dollar more. */
 function bump(): void {
   if (props.limits === undefined || warn.value === undefined) { return; }
-  if (warn.value === 'time') { emit('raise', 'turn-time', props.limits.time + 600_000, 'once'); } else { emit('raise', 'turn-cost', props.limits.cost + 1, 'once'); }
+  if (warn.value === 'time') { emit('raise', 'turn-time', props.limits.time + 600_000, 'once'); return; }
+  if (warn.value === 'cost') { emit('raise', 'turn-cost', props.limits.cost + 1, 'once'); return; }
+  const now = steps.value ?? 0;
+  emit('raise', 'turn-steps', now + Math.max(10, Math.ceil(now / 2)), 'once');
 }
 
 // ── this chat's limits from now on ───────────────────────────────────────────
@@ -86,11 +94,11 @@ function save(): void {
 
 <template>
   <span v-if="limits" class="limits" :class="{ warn: warn !== undefined }" data-testid="turn-limits">
-    <button type="button" class="item" :title="warn === undefined ? `Each turn here may take ${summary}. Change it for this chat.` : `This turn has used most of its ${warn === 'time' ? 'time' : 'spending'} (${summary})`" data-testid="turn-limits-open" @click="open = true">
+    <button type="button" class="item" :title="warn === undefined ? `Each turn here may take ${summary}. Change it for this chat.` : `This turn has used most of its ${warn === 'time' ? 'time' : warn === 'cost' ? 'spending' : 'steps'} (${summary})`" data-testid="turn-limits-open" @click="open = true">
       <UiIcon :name="warn === undefined ? 'clock' : 'warning'" :size="14" />
       <span v-if="!compact || warn !== undefined" class="text">{{ label }}</span>
     </button>
-    <UiButton v-if="warn !== undefined" size="sm" variant="ghost" :disabled="busy" data-testid="turn-limits-bump" @click="bump">{{ warn === 'time' ? '+10 min' : '+$1' }}</UiButton>
+    <UiButton v-if="warn !== undefined" size="sm" variant="ghost" :disabled="busy" data-testid="turn-limits-bump" @click="bump">{{ warn === 'time' ? '+10 min' : warn === 'cost' ? '+$1' : 'More steps' }}</UiButton>
     <UiDialog v-model:open="open" title="This chat's turn limits" description="How long each message's turn may run, what it may spend and how many steps it may take, from now on." width="420px">
       <div class="form" data-testid="turn-limits-dialog">
         <UiInput v-model="minutes" type="number" label="Time (minutes)" :hint="ceilings ? `Up to ${durationWords(ceilings.time)}` : ''" :error="minutes !== '' && time === undefined ? 'Give a number in range.' : ''" data-testid="turn-limits-time" />

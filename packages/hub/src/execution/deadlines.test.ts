@@ -45,9 +45,11 @@ describe('run deadlines', () => {
       limit: { kind: 'fn-timeout', value: 500, unit: 'ms', scope: 'call', changeBy: 'admin', fn: 'fs/slow', where: { place: 'agent', run: 'run_r' } },
     });
     expect(deadlineError({ at: 0, by: 'turn' }, run, at, withTimeout())).toMatchObject({
-      class: 'fatal', code: 'timeout', message: 'The turn ran out of time (its limit is 10 s), so fs/slow was stopped.',
+      class: 'fatal', code: 'timeout', message: 'The turn ran out of its time limit (10 s), so its fs/slow call was stopped.',
       limit: { kind: 'turn-time', value: 10_000, changeBy: 'person', where: { place: 'turn', turn: 'trn_t', session: 'ses_s' } },
     });
+    // the chat's own agent is the turn, never its fn
+    expect(deadlineError({ at: 0, by: 'turn' }, { fn: QualifiedName.parse('hub/chat'), id: RunId.parse('run_c'), kind: QualifiedName.parse('hub/llm') }, at, withTimeout()).message).toBe('This turn ran out of its time limit (10 s) and was stopped.');
     // a subagent's agent is named as the subagent, never as the agent fn it runs (hub/chat)
     const sub = deadlineError({ at: 0, by: 'turn' }, { fn: QualifiedName.parse('hub/chat'), id: RunId.parse('run_a'), kind: QualifiedName.parse('hub/llm') }, { ...at, parentTurn: TurnId.parse('trn_p') }, withTimeout(), 'Find the payment code');
     expect(sub).toMatchObject({ message: 'The subagent "Find the payment code" ran out of its time limit (10 s) and was stopped.', limit: { kind: 'subagent-time', value: 10_000, where: { place: 'subagent', run: 'run_a' } } });

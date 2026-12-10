@@ -65,8 +65,10 @@ export function deadlineError(
           limit: limitHit('subagent-time', time, { ...(run.kind === 'hub/llm' ? {} : { fn: run.fn }), where: { place: 'subagent', run: run.id, ...where } }),
         };
       }
+      // the chat's own agent is the turn itself: it is never named by its fn
+      const what = run.kind === 'hub/llm' ? 'This turn ran out of its time limit (' + durationWords(time) + ') and was stopped.' : `The turn ran out of its time limit (${durationWords(time)}), so its ${run.fn} call was stopped.`;
       return {
-        ...fnError('fatal', `The turn ran out of time (its limit is ${durationWords(time)}), so ${run.fn} was stopped.`, 'timeout'),
+        ...fnError('fatal', what, 'timeout'),
         limit: limitHit('turn-time', time, { fn: run.fn, where: { place: 'turn', ...where } }),
       };
     }

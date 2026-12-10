@@ -1782,7 +1782,9 @@ export function continuable(run: Pick<Run, 'status' | 'outcome'>): boolean {
 
 /** An agent run as its errors name it: a subagent by its title (never the agent fn it runs), else its fn. */
 export function agentName(run: Pick<Run, 'fn'>, session: Pick<Session, 'subagent' | 'title'> | undefined): string {
-  if (session?.subagent === undefined) return run.fn;
+  // a chat's own agent is the turn itself; a saved llm fn (no chat) is named by its fn
+  if (session === undefined) return run.fn;
+  if (session.subagent === undefined) return 'This turn';
   return session.title === '' ? 'The subagent' : `The subagent "${session.title}"`;
 }
 

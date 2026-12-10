@@ -675,6 +675,11 @@ async function applyLimit(choice: LimitChoice): Promise<void> {
   if (outcome.ok) { toasts.ok(outcome.value.message); } else { toasts.error("Couldn't change the limit", limits.changing.problem.value); }
 }
 
+/** The steps the turn going now has taken: the model calls its fn calls came from. */
+const turnSteps = computed(() => {
+  const turn = liveTurn.value;
+  return new Set([...thread.runs.value.values()].flatMap((run) => (run.turn === turn && run.llmCall !== undefined ? [run.llmCall] : []))).size;
+});
 /** When the turn going now started: its message's time. */
 const turnStarted = computed(() => {
   const turn = liveTurn.value;
@@ -875,7 +880,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
         >
           <template #limits>
             <TurnLimitsChip
-              :limits="thread.limits.value?.turn" :running="thread.running.value" :started-at="turnStarted" :spent="turnSpent" :now="now"
+              :limits="thread.limits.value?.turn" :running="thread.running.value" :started-at="turnStarted" :spent="turnSpent" :steps="turnSteps" :now="now"
               :ceilings="isAdmin ? undefined : limits.settings.value.turn.ceilings" :compact="compact || narrow" :busy="limits.changing.busy.value" @raise="raiseTurnLimit"
             />
           </template>

@@ -29,8 +29,9 @@ const open = ref(false);
     <div class="text">
       <LimitNotice v-if="limit" :limit="limit" :may-change="mayChange" :admin="admin" :busy="busy" @apply="emit('apply', $event)" @request="emit('request')" />
       <p v-else class="title">{{ continuable ? 'The agent stopped before it finished' : fatal ? 'This turn stopped' : 'The agent couldn\'t finish that' }}</p>
-      <p v-if="reason !== ''" class="reason" :class="{ open }">{{ reason }}</p>
-      <button v-if="reason.length > 160" type="button" class="more" @click="open = !open">{{ open ? 'Show less' : 'Show more' }}</button>
+      <!-- a limit's notice says why already: the answer's words aren't repeated under it -->
+      <p v-if="reason !== '' && !limit" class="reason" :class="{ open }">{{ reason }}</p>
+      <button v-if="reason.length > 160 && !limit" type="button" class="more" @click="open = !open">{{ open ? 'Show less' : 'Show more' }}</button>
     </div>
     <div class="actions">
       <UiButton v-if="failures >= 2" size="sm" variant="ghost" @click="emit('fresh')">New chat</UiButton>
