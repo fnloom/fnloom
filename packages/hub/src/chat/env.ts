@@ -28,6 +28,7 @@ export const chatEnv = env({
   FNLOOM_CONFIG_NOTICE_GRACE: z.number().int().min(0).default(30_000).describe('How long a system may sit in "needs config" before the admins get an inbox notice; a system that connects configured within it gets none (as a fresh hub\'s systems usually do).'),
   FNLOOM_CITE_HOLD_CHARS: z.number().int().min(64).default(2_000).describe('How long a cite (from <cite to </cite>) may run while an answer streams: until it closes the text is held back; longer, it was no cite and shows as text.'),
   FNLOOM_CITE_VALUE_CHARS: z.number().int().min(0).default(4_000).describe('The most characters of JSON a cited value may take to be kept on its message; a larger one is read from its run\'s result.'),
+  FNLOOM_CHAT_SEND_CHAIN_MAX: z.number().int().min(0).default(6).describe('The most messages two chats may send each other (hub/chat_send) since a person last wrote in either; past it, sending is refused, so two agents can\'t keep answering each other. 0: no limit.'),
   FNLOOM_UNDO_RUNS: z.number().int().min(1).default(500).describe('The most runs one turn\'s undo looks at.'),
 });
 
