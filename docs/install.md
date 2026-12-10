@@ -304,7 +304,7 @@ The links always name the port other devices reach the hub on (with `fnloom star
 A hub kept to this computer (`FNLOOM_HOST=127.0.0.1`, or the desktop app with "Phones and other computers on this
 network can use it" off) lists no link and says how to let other devices connect. On Windows, the desktop app's start
 page checks Windows Firewall: when it would block phones from the hub, **Allow through Windows Firewall** adds a rule for
-the hub's Node.js on private and work networks (Windows asks for permission once).
+the hub's Node.js on its TCP port only, on private and work networks (Windows asks for permission once).
 
 A real certificate works too. Set `FNLOOM_TLS_CERT` and `FNLOOM_TLS_KEY` to PEM files and the hub serves them (it
 reads them again when they change) instead of its own authority. For example `tailscale cert <machine>.<tailnet>.ts.net`

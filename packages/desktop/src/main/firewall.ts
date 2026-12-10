@@ -21,9 +21,14 @@ export type FirewallState = 'open' | 'blocked' | 'unknown';
 /** The rule's name, as Windows Defender Firewall lists it. */
 export const FIREWALL_RULE = 'fnloom hub';
 
-/** A PowerShell single-quoted string. */
-function quoted(text: string): string {
-  return `'${text.replace(/'/g, "''")}'`;
+/** A PowerShell single-quoted string: every quote PowerShell reads as one (', ‘, ’, ‚, ‛) doubled. */
+export function quoted(text: string): string {
+  return `'${text.replace(/['\u2018\u2019\u201A\u201B]/g, (quote) => quote + quote)}'`;
+}
+
+/** A script as `-EncodedCommand` takes it. */
+export function encoded(script: string): string {
+  return Buffer.from(script, 'utf16le').toString('base64');
 }
 
 /**
@@ -33,6 +38,7 @@ function quoted(text: string): string {
 export function firewallCheckScript(program: string): string {
   return [
     "$ErrorActionPreference = 'Stop'",
+    "$ProgressPreference = 'SilentlyContinue'",
     '$kinds = @(Get-NetConnectionProfile | ForEach-Object { [string]$_.NetworkCategory } | ForEach-Object { if ($_ -eq \'DomainAuthenticated\') { \'Domain\' } else { $_ } })',
     '$on = @(Get-NetFirewallProfile | Where-Object { $kinds -contains $_.Name -and $_.Enabled } | ForEach-Object { $_.Name })',
     `$rules = @(Get-NetFirewallApplicationFilter -Program ${quoted(program)} -ErrorAction SilentlyContinue | Get-NetFirewallRule | Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' } | ForEach-Object { @{ action = [string]$_.Action; profile = [string]$_.Profile } })`,
@@ -63,7 +69,9 @@ function covers(ruleProfile: string | undefined, profile: string): boolean {
 export function readFirewall(output: string): FirewallState {
   let checked: z.infer<typeof Checked>;
   try {
-    const parsed = Checked.safeParse(JSON.parse(output.trim().split(/\r?\n/).at(-1) ?? ''));
+    // the JSON line; PowerShell may add its own lines (progress records) around it
+    const line = output.split(/\r?\n/).map((one) => one.trim()).findLast((one) => one.startsWith('{')) ?? '';
+    const parsed = Checked.safeParse(JSON.parse(line));
     if (!parsed.success) return 'unknown';
     checked = parsed.data;
   } catch { return 'unknown'; }
@@ -83,7 +91,8 @@ export function readFirewall(output: string): FirewallState {
 export async function firewallState(program: string, platform: NodeJS.Platform, run: RunCommand): Promise<FirewallState> {
   if (platform !== 'win32') return 'open';
   try {
-    const { code, output } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', firewallCheckScript(program)]);
+    // encoded (UTF-16LE, base64): no quoting of the path has to survive the command line, whatever it holds
+    const { code, output } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded(firewallCheckScript(program))]);
     return code === 0 ? readFirewall(output) : 'unknown';
   } catch {
     return 'unknown';
@@ -92,23 +101,23 @@ export async function firewallState(program: string, platform: NodeJS.Platform, 
 
 /**
  * The command that adds the rule, run elevated: PowerShell starts another PowerShell as administrator (Windows shows
- * its UAC prompt) that replaces any rule of that name with one letting `program` in on private and work networks.
- * Public networks (a café's Wi-Fi) stay closed.
+ * its UAC prompt) that replaces any rule of that name with one letting `program` in on the hub's TCP `port` (its http
+ * and https both) only, on private and work networks. Public networks (a café's Wi-Fi) stay closed.
  */
-export function allowFirewallCommand(program: string): { command: string; args: string[] } {
+export function allowFirewallCommand(program: string, port: number): { command: string; args: string[] } {
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error(`not a port: ${String(port)}`);
   const inner = [
     `Remove-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} -ErrorAction SilentlyContinue`,
-    `New-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} -Description ${quoted('Lets phones and other computers on this network use the fnloom hub.')} -Direction Inbound -Action Allow -Program ${quoted(program)} -Profile Private,Domain | Out-Null`,
+    `New-NetFirewallRule -DisplayName ${quoted(FIREWALL_RULE)} -Description ${quoted('Lets phones and other computers on this network use the fnloom hub.')} -Direction Inbound -Action Allow -Program ${quoted(program)} -Protocol TCP -LocalPort ${String(port)} -Profile Private,Domain | Out-Null`,
   ].join('; ');
   // the elevated PowerShell gets its script encoded (UTF-16LE, base64), so no quoting has to survive two command lines
-  const encoded = Buffer.from(inner, 'utf16le').toString('base64');
-  const elevated = `Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList ${quoted(`-NoProfile -NonInteractive -EncodedCommand ${encoded}`)}`;
+  const elevated = `Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList ${quoted(`-NoProfile -NonInteractive -EncodedCommand ${encoded(inner)}`)}`;
   return { command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', elevated] };
 }
 
 /** Add the rule (asking for administrator rights), then read the state again. */
-export async function allowFirewall(program: string, run: RunCommand): Promise<FirewallState> {
-  const { command, args } = allowFirewallCommand(program);
+export async function allowFirewall(program: string, port: number, run: RunCommand): Promise<FirewallState> {
+  const { command, args } = allowFirewallCommand(program, port);
   // a refused UAC prompt fails the command: the state read after says what is so
   await run(command, args).catch(() => undefined);
   return firewallState(program, 'win32', run);

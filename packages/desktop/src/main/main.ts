@@ -594,7 +594,10 @@ function run(): void {
       case 'network': settings.update((s) => ({ ...s, local: { ...s.local, network: args[0] === true } })); checkFirewall(); break;
       case 'allow-firewall': {
         if (process.platform !== 'win32') { return undefined; }
-        firewall = await allowFirewall(runtime.node, runCommand);
+        // the hub's port (the front door's: http and https both); the one it will take when it isn't running yet
+        const port = 'port' in local.state ? local.state.port : settings.value.local.port;
+        if (port === undefined) { return { problem: 'Start the hub first, so its port is known.' }; }
+        firewall = await allowFirewall(runtime.node, port, runCommand);
         if (firewall !== 'open') { pushState(); return { problem: 'Windows didn’t add the rule. Allow it when Windows asks for permission, or add it in Windows Defender Firewall › Allow an app.' }; }
         break;
       }
