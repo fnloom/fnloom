@@ -12,8 +12,8 @@
 import { z } from 'zod';
 import type { ModelChoice } from './llm.ts';
 import { FnNameValue } from './model-names.ts';
-import { LoweredLimit } from './limits.ts';
-import { Duration, QualifiedName, RunId, SessionId, TurnId, Usd } from './primitives.ts';
+import { LimitHit, LoweredLimit } from './limits.ts';
+import { Duration, QualifiedName, RunId, SessionId, Timestamp, TurnId, Usd } from './primitives.ts';
 
 /** The fn that starts a subagent. */
 export const SUBAGENT_FN = QualifiedName.parse('hub/subagent');
@@ -183,3 +183,40 @@ export function subagentRefusal(scope: Pick<SubagentScope, 'fns' | 'depthLeft'>,
 export function subagentModelChoice(model: string, categories: ReadonlySet<string>): ModelChoice {
   return categories.has(model) ? { category: model } : { model };
 }
+
+/**
+ * A subagent as its card and its opened chat show it (`subagentView`): its chat and the chat it came from, whether it
+ * is working, its limits and what it has used of them, when its time runs out, the limit it stopped at, and whether
+ * it can be carried on.
+ */
+export const SubagentView = z.object({
+  /** The `hub/subagent` call it answers for now. */
+  call: RunId,
+  /** Its agent run (the newest, when it was carried on). */
+  agent: RunId.optional(),
+  session: SessionId,
+  title: z.string(),
+  /** The chat it was started from (its approvals and answer go there). */
+  parent: SessionId.optional(),
+  /** Its level: 1 for one a chat started. */
+  level: z.number().int().min(1),
+  working: z.boolean(),
+  /** How its agent run is now (`running`, `waiting`, `done`, `failed`, `cancelled`, …). */
+  status: z.string(),
+  limits: SubagentResolvedLimits,
+  used: z.object({ steps: z.number().int().min(0), calls: z.number().int().min(0), cost: Usd, time: Duration }),
+  startedAt: Timestamp,
+  /** When its time limit runs out (from when it started or was last carried on). */
+  endsAt: Timestamp.optional(),
+  /** The limit it stopped at, when one stopped it. */
+  stopped: LimitHit.optional(),
+  /** Why it stopped, in words, when it stopped early. */
+  reason: z.string().optional(),
+  /** It stopped (a limit, a failure, the person) and can be carried on with Continue. */
+  resumable: z.boolean(),
+});
+export type SubagentView = z.infer<typeof SubagentView>;
+
+/** One of a chat's subagents, for the chat list (listed under the chat that started them). */
+export const SubagentChat = z.object({ session: SessionId, title: z.string(), parent: SessionId, working: z.boolean(), updatedAt: Timestamp });
+export type SubagentChat = z.infer<typeof SubagentChat>;

@@ -59,6 +59,8 @@ export interface SubagentFnDeps {
   readonly maxDepth: () => number;
   /** What the calling turn's token and call caps have left. */
   readonly ledger: () => Pick<Ledger, 'remaining'>;
+  /** The hub's clock (the progress bar's time); `Date.now` when absent. */
+  readonly clock?: () => number;
   /** What the hub MCP a run's caller acts as exposes (undefined for any other caller): a subagent it starts keeps to it. */
   readonly mcpScope?: (caller: Run['caller']) => Promise<{ readonly fns: ReadonlySet<string> } | undefined>;
 }
@@ -130,7 +132,7 @@ async function subagent(deps: SubagentFnDeps, args: SubagentArgs, ctx: HubFnCtx)
   const cancel = (): void => { void runs.cancel(agent, info.user.id).catch(() => undefined); };
   if (ctx.signal.aborted) cancel();
   else ctx.signal.addEventListener('abort', cancel, { once: true });
-  const stopFollowing = follow(deps, self, { agent, chat, steps: scope.maxSteps ?? await stepLimit(deps, session) });
+  const stopFollowing = follow(deps, self, { agent, chat, steps: scope.limits.maxSteps });
   try {
     const outcome = await settled;
     return await resultOf(deps, { agent, chat, scope, outcome });
@@ -268,16 +270,6 @@ async function modelChoice(store: HubStore, model: string): Promise<ModelChoice>
   return subagentModelChoice(model, await categories(store));
 }
 
-/** The step limit of the agent a subagent runs (the calling chat's agent), for its progress. */
-async function stepLimit(deps: SubagentFnDeps, session: Session | undefined): Promise<number> {
-  const fn = await deps.catalog().fn(session?.agent ?? hub.fns.chat.name);
-  try {
-    return fn === undefined ? 16 : parseValue(LlmPayloadType, fn.decl.payload).maxIterations;
-  } catch {
-    return 16;
-  }
-}
-
 /**
  * An agent run's model calls and its steps (the distinct iterations they were made in), counted by the database: one
  * total per iteration, never the calls with their whole prompts.
@@ -289,27 +281,49 @@ export async function callsOf(store: HubStore, run: RunId): Promise<{ steps: num
 
 /**
  * Show the subagent working on the `hub/subagent` run: each fn it calls (or waits on approval for) as the run's
- * progress, with its steps of its limit, and the text it writes as the run's stream. Returns the stop.
+ * progress, with how far it is (its steps, model calls and spend so far, against its limits), and the text it writes
+ * as the run's stream. The bar measures its time against its time limit (it has no step limit unless one was set).
+ * Returns the stop.
  */
-function follow(deps: SubagentFnDeps, self: Run, at: { agent: RunId; chat: SessionId; steps: number }): () => void {
+function follow(deps: SubagentFnDeps, self: Run, at: { agent: RunId; chat: SessionId; steps: number | undefined }): () => void {
   const runs = deps.runs();
   const bus = deps.bus();
-  let step = 0;
-  const report = async (message: string): Promise<void> => {
+  const report = async (doing: string): Promise<void> => {
     const agent = await runs.get(at.agent);
     if (agent === undefined || isSettled(agent.status)) return;
-    step = Math.max(step, (await callsOf(deps.store(), at.agent)).steps);
-    await runs.progress(self.id, { fraction: Math.min(1, step / Math.max(1, at.steps)), message });
+    const store = deps.store();
+    const [made, session, turn] = await Promise.all([callsOf(store, at.agent), store.table('sessions').get(at.chat), store.table('turns').get(agent.turn)]);
+    await runs.progress(self.id, subagentProgress({ made, limits: session?.subagent?.limits, steps: at.steps, spent: agent.totalCost, turn, now: deps.clock?.() ?? Date.now(), doing }));
   };
   const offRuns = bus.subscribe('run.update', ({ run, fn, session, update }) => {
     if (session !== at.chat || run === at.agent || update.type !== 'status') return;
-    if (update.status === 'running') void report(`Step ${String(step + 1)}: ${fn}…`).catch(() => undefined);
-    else if (update.status === 'awaiting-approval') void report(`Waiting for your approval of ${fn}…`).catch(() => undefined);
+    if (update.status === 'running') void report(`${fn}…`).catch(() => undefined);
+    else if (update.status === 'awaiting-approval') void report(`waiting for your approval of ${fn}`).catch(() => undefined);
   });
   const offText = bus.subscribe('message.token', ({ session, text }) => {
     if (session === at.chat) runs.stream(self, { text });
   });
   return () => { offRuns(); offText(); };
+}
+
+/**
+ * A working subagent's progress on its `hub/subagent` call: its steps, model calls and spend against its limits, and
+ * what it is doing; the fraction is its time used of its time limit.
+ */
+export function subagentProgress(at: {
+  made: { steps: number; calls: number }; limits: SubagentResolvedLimits | undefined; steps: number | undefined; spent: number;
+  turn: Pick<Turn, 'createdAt' | 'continuedAt' | 'limits'> | undefined; now: number; doing: string;
+}): { fraction: number; message: string } {
+  const steps = at.limits?.maxSteps ?? at.steps;
+  const words = [
+    `Step ${String(at.made.steps + 1)}${steps === undefined ? '' : ` of ${String(steps)}`}`,
+    `${String(at.made.calls)} model call${at.made.calls === 1 ? '' : 's'}`,
+    `$${at.spent.toFixed(2)}${at.limits === undefined ? '' : ` of $${at.limits.maxSpend.toFixed(2)}`}`,
+  ];
+  const time = at.turn?.limits.turn.time ?? 0;
+  const start = at.turn === undefined ? at.now : at.turn.continuedAt ?? at.turn.createdAt;
+  const fraction = time > 0 ? Math.min(1, Math.max(0, (at.now - start) / time)) : 0;
+  return { fraction, message: `${words.join(' · ')} — ${at.doing}` };
 }
 
 /** The `hub/subagent` result once its agent has settled. */

@@ -15,6 +15,8 @@ import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
 import { memoryLog } from '../testing.ts';
 import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL, calls, says } from '../execution/testing.ts';
 import { LimitChanges } from '../chat/limit-changes.ts';
+import { subagentChats, subagentView } from '../chat/subagent-views.ts';
+import { subagentProgress } from './subagent-fns.ts';
 import type { RunningHub } from './index.ts';
 import { hubModules } from './modules.ts';
 import { startHub } from './start.ts';
@@ -149,7 +151,12 @@ describe('a subagent\'s limits', () => {
     await until('the subagent to start', async () => (await store.table('runs').find({ where: { turn: sent.turn, fn: QualifiedName.parse('hub/subagent') }, limit: 1 })).items.length > 0);
     const call = await subagentCall(sent.turn);
     await until('its agent', async () => (await store.table('runs').find({ where: { parent: call.id, key: SUBAGENT_KEY }, limit: 1 })).items.length > 0);
+    // its card: working, its limits, when its time runs out
+    const before = await subagentView(store, { run: call.id }, ADMIN, Date.now());
+    expect(before).toMatchObject({ call: call.id, working: true, parent: session, level: 1, limits: { timeout: 2_000 }, resumable: false });
+    expect((before.endsAt ?? 0) - before.startedAt).toBe(2_000);
     const changed = await changes.change({ kind: 'subagent-time', value: 120_000, for: 'once', run: call.id }, ADMIN);
+    expect((await subagentView(store, { run: call.id }, ADMIN, Date.now())).limits.timeout).toBe(120_000);
     expect(changed).toMatchObject({ value: 120_000 });
     expect(changed.carriedOn).toBeUndefined();
     // past its first two seconds, it is still working
@@ -208,11 +215,28 @@ describe('a subagent\'s limits', () => {
     const { session, turn } = await chat('Check run_p with a helper.');
     const call = await subagentCall(turn);
     expect(resultOf(call)).toMatchObject({ status: 'stopped' });
+    // its card says it stopped at its step limit and can be carried on; someone else sees nothing
+    const view = await subagentView(store, { run: call.id }, ADMIN, Date.now());
+    expect(view).toMatchObject({ working: false, resumable: true, stopped: { kind: 'subagent-steps', value: 1 }, used: { steps: 1 }, parent: session });
+    await expect(subagentView(store, { run: call.id }, { id: BO, role: 'member' }, Date.now())).rejects.toThrow(/No such subagent/);
+    // the chat list lists it under the chat that started it
+    expect((await subagentChats(store, { id: ADA }, session)).map((one) => one.session)).toEqual([view.session]);
     provider.script(says('run_p does not exist.'), says('Update: the helper found run_p does not exist.'));
     const changed = await changes.change({ kind: 'subagent-steps', value: 5, for: 'once', run: call.id, carryOn: true }, ADMIN);
     expect(changed).toMatchObject({ value: 5, carriedOn: 'resumed' });
     // the chat's agent reads its answer and follows up in a turn of its own
     await until('the chat to follow up', async () => JSON.stringify((await store.table('sessions').get(session))?.transcript).includes('run_p does not exist.'), 2_000);
     await until('the follow-up turn', async () => (await store.table('turns').find({ where: { session }, limit: 10 })).items.some((one) => one.id !== turn && one.status === 'done'), 2_000);
+  });
+});
+
+describe('a working subagent\'s progress', () => {
+  it('shows its steps, model calls and spend against its limits, and measures its time', () => {
+    const limits = { maxSpend: 2, timeout: 600_000, depth: 0 };
+    const turn = { createdAt: 1_000, limits: { priority: 'interactive' as const, priorityFrom: { default: 'hub' as const }, turn: { cost: 2, time: 600_000 }, budgets: [] } };
+    const shown = subagentProgress({ made: { steps: 11, calls: 14 }, limits, steps: undefined, spent: 0.4211, turn, now: 1_000 + 150_000, doing: 'fs/grep…' });
+    expect(shown).toEqual({ fraction: 0.25, message: 'Step 12 · 14 model calls · $0.42 of $2.00 — fs/grep…' });
+    expect(subagentProgress({ made: { steps: 0, calls: 1 }, limits: { ...limits, maxSteps: 40 }, steps: undefined, spent: 0, turn, now: 1_000, doing: 'thinking' }).message)
+      .toBe('Step 1 of 40 · 1 model call · $0.00 of $2.00 — thinking');
   });
 });

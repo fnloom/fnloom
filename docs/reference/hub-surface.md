@@ -686,7 +686,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-358 endpoints and 3 event channels; 151 endpoints are for admins only, and 132 are also hub fns.
+360 endpoints and 3 event channels; 151 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1331,6 +1331,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `limitSettings` | POST | signed in | `{}` | `LimitSettingsView` |  | The turn and subagent ceilings and the subagent defaults, with who set them. |
 | `changeLimit` | POST | signed in | `ChangeLimitBody` | `ChangeLimitResult` |  | Raise a running or stopped turn's or subagent's limit, or a chat's own turn limit from now on; optionally carry on at once. |
 | `requestLimit` | POST | signed in | `RequestLimitBody` | `{ asked: number }` |  | Ask the admins for more room on a limit this person can't change. |
+| `subagentView` | POST | signed in | `{ run?: RunId, session?: SessionId }` | `SubagentView` |  | A subagent as its card and opened chat show it: its limits, what it has used, how it stopped (by its call, agent run or chat). |
+| `subagentChats` | POST | signed in | `{ parent?: SessionId }` | `SubagentChat[]` |  | The subagents a person's chats started (or one chat's), newest first, for the chat list. |
 | `setLimitSettings` | POST | signed in, admin | `{ value: LimitSettings }` | `LimitSettingsView` |  | Set the turn and subagent ceilings and the subagent defaults. |
 
 ### `events`

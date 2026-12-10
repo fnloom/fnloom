@@ -7644,6 +7644,47 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "subagentView": {
+      "method": "POST",
+      "path": "/subagentView",
+      "ws": "subagentView",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "run",
+        "session"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "subagentChats": {
+      "method": "POST",
+      "path": "/subagentChats",
+      "ws": "subagentChats",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "parent"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "setLimitSettings": {
       "method": "POST",
       "path": "/setLimitSettings",
