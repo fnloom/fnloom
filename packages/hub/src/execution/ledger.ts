@@ -14,7 +14,7 @@
  * no run. On an `ask` its features fall back while the admins are asked (once per budget per window).
  */
 import {
-  BudgetId, mintId, type ActorId, type AttributionShare, type BudgetRule, type LedgerEntry, type LimitScope, type ReservationId, type ResolvedLimits, type Turn, type TurnId, type Usd,
+  BudgetId, mintId, type ActorId, type AttributionShare, type BudgetRule, type LedgerEntry, type LimitScope, type ReservationId, type ResolvedLimits, type TurnId, type Usd,
 } from '@fnloom/core';
 import type { SiteAttribution } from '../models/index.ts';
 import { contextReach, coversContext, groupReader, type ContextReach } from '../context-costs/scope.ts';
@@ -88,7 +88,7 @@ export type LedgerDeps = Pick<ExecutionBase, 'store' | 'clock' | 'random' | 'set
 /** An estimate held until its call settles: its cost and tokens, and one call. */
 interface Hold {
   readonly budgets: readonly BudgetId[];
-  /** The turns it is for: its own and, for a subagent's, every turn above it; empty for the hub's own work. */
+  /** The turn it is for (its own: a subagent's turn has a cap of its own); empty for the hub's own work. */
   readonly turns: readonly TurnId[];
   readonly estimate: Usd;
   readonly tokens: number;
@@ -137,18 +137,13 @@ export class HubLedger implements Ledger {
     const want: Want = { estimate: input.estimate, tokens: input.tokens ?? 0 };
     const cap = await this.#turnCap(run.turn, input.limits.turn, want);
     if (cap !== undefined) return cap;
-    // a subagent's call also holds against every turn above it (the turn that started it, and so on), so subagents
-    // working side by side never spend more together than their caller's turn may
-    const above = await this.#turnsAbove(run.turn);
-    for (const turn of above) {
-      const over = await this.#turnCap(turn.id, turn.limits.turn, want);
-      if (over !== undefined) return over;
-    }
+    // a subagent's turn has its own cap (`LimitSettings.subagent`), not what the turn that started it has left: its
+    // spend adds to that turn's cost (and the chat's), but never holds against that turn's cap
     const rules = await this.#rules(input.limits, input.site, await this.#reach(input.site));
     const refused = await this.#check(rules, run.actor, want, now, (rule, reason) => {
       this.#deps.bus.publish('budget.reached', { budget: rule, run: run.id, reason, session: run.session });
     });
-    return refused ?? this.#hold(rules, [run.turn, ...above.map((turn) => turn.id)], want, now);
+    return refused ?? this.#hold(rules, [run.turn], want, now);
   }
 
   reserveWork(input: Parameters<Ledger['reserveWork']>[0]): ReturnType<Ledger['reserveWork']> {
@@ -289,34 +284,14 @@ export class HubLedger implements Ledger {
     return { cost: Math.max(0, cost), limitedBy, ...counts };
   }
 
-  /**
-   * What a turn's token and call caps have left, the lowest over the turn and every turn above it (a subagent's calls
-   * count against its caller's caps too); a cap none of them has is left out.
-   */
+  /** What a turn's own token and call caps have left (a subagent's calls count against its own caps, not its caller's); a cap it hasn't is left out. */
   async #countsLeft(turn: TurnId, cap: ResolvedLimits['turn']): Promise<{ tokens?: number; calls?: number }> {
-    const chain = [{ id: turn, cap }, ...(await this.#turnsAbove(turn)).map((one) => ({ id: one.id, cap: one.limits.turn }))];
-    let tokens: number | undefined;
-    let calls: number | undefined;
-    for (const one of chain) {
-      if (one.cap.tokens === undefined && one.cap.calls === undefined) continue;
-      const used = await this.#turnUsed(one.id, true);
-      if (one.cap.tokens !== undefined) tokens = Math.min(tokens ?? Number.POSITIVE_INFINITY, Math.max(0, one.cap.tokens - used.tokens));
-      if (one.cap.calls !== undefined) calls = Math.min(calls ?? Number.POSITIVE_INFINITY, Math.max(0, one.cap.calls - used.calls));
-    }
-    return { ...(tokens === undefined ? {} : { tokens }), ...(calls === undefined ? {} : { calls }) };
-  }
-
-  /** The turns above a subagent's turn, nearest first (`Turn.parentTurn`); none for any other turn. */
-  async #turnsAbove(id: TurnId): Promise<Turn[]> {
-    const turns: Turn[] = [];
-    let next = (await this.#deps.store.table('turns').get(id))?.parentTurn;
-    for (let depth = 0; next !== undefined && depth < MAX_TURN_CHAIN; depth++) {
-      const turn = await this.#deps.store.table('turns').get(next);
-      if (turn === undefined) break;
-      turns.push(turn);
-      next = turn.parentTurn;
-    }
-    return turns;
+    if (cap.tokens === undefined && cap.calls === undefined) return {};
+    const used = await this.#turnUsed(turn, true);
+    return {
+      ...(cap.tokens === undefined ? {} : { tokens: Math.max(0, cap.tokens - used.tokens) }),
+      ...(cap.calls === undefined ? {} : { calls: Math.max(0, cap.calls - used.calls) }),
+    };
   }
 
   /** What a turn has spent and holds. */
@@ -324,38 +299,24 @@ export class HubLedger implements Ledger {
     return (await this.#turnUsed(turn, false)).cost;
   }
 
-  /** The turns of a turn's subagents, and of theirs (`Turn.parentTurn`, by its index), nearest first. */
-  async #turnsBelow(id: TurnId): Promise<TurnId[]> {
-    const found: TurnId[] = [];
-    let level: TurnId[] = [id];
-    for (let depth = 0; level.length > 0 && depth < MAX_TURN_CHAIN; depth++) {
-      const next = (await allRows(this.#deps.store.table('turns'), { where: { parentTurn: { in: level } } }))
-        .map((turn) => turn.id).filter((child) => child !== id && !found.includes(child));
-      found.push(...next);
-      level = next;
-    }
-    return found;
-  }
-
   /**
-   * What a turn has used and holds: its cost, and with `counts` (a per-turn token or call cap applies) its tokens and
-   * model calls, from the ledger lines of its runs and its subagents' runs (their turns sit under it), so subagents
-   * never use more of the calling turn's tokens or calls than it may. Holds count once: a subagent's name every turn
-   * above it.
+   * What a turn has used against its own cap, and holds: its cost without what its subagents spent (their turns sit
+   * under it and add to its cost, for the chat's totals, but have caps of their own), and with `counts` (a per-turn
+   * token or call cap applies) the tokens and model calls of its own runs' ledger lines.
    */
   async #turnUsed(turn: TurnId, counts: boolean): Promise<SpendUse> {
     const row = await this.#deps.store.table('turns').get(turn);
     const held = this.#heldUse((hold) => hold.turns.includes(turn));
+    const below = (await allRows(this.#deps.store.table('turns'), { where: { parentTurn: turn } })).reduce((sum, child) => sum + child.cost, 0);
     let tokens = 0;
     let calls = 0;
     if (counts) {
-      const turns = [turn, ...await this.#turnsBelow(turn)];
-      // added up by the database, never line by line; the turns' runs found in the same statement
-      const [total] = await this.#deps.store.table('ledger').totals({ where: { run: selectOf('runs', 'id', { turn: { in: turns } }) }, sum: ['tokens'] });
+      // added up by the database, never line by line; the turn's runs found in the same statement
+      const [total] = await this.#deps.store.table('ledger').totals({ where: { run: selectOf('runs', 'id', { turn }) }, sum: ['tokens'] });
       tokens = total?.sums['tokens'] ?? 0;
       calls = total?.count ?? 0;
     }
-    return { cost: (row?.cost ?? 0) + held.cost, tokens: tokens + held.tokens, calls: calls + held.calls };
+    return { cost: Math.max(0, (row?.cost ?? 0) - below) + held.cost, tokens: tokens + held.tokens, calls: calls + held.calls };
   }
 
   /** What a budget counts: settled use in its period plus what open calls hold against it. */

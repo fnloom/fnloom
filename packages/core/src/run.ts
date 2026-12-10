@@ -4,6 +4,7 @@ import {
   ActorId, Duration, InstanceName, Json, Priority, QualifiedName, RunId, SessionId, Timestamp, TurnId, Usd,
 } from './primitives.ts';
 import { RunText } from './status.ts';
+import { LimitHit } from './limits.ts';
 import { Exposure } from './modes.ts';
 import { FnBlock } from './fn-block.ts';
 
@@ -156,6 +157,8 @@ export const FnError = z.object({
   /** A stable code for programs: `not-found`, `denied`, `timeout`, `budget`. */
   code: z.string().optional(),
   data: Json.optional(),
+  /** The limit it stopped at, when a limit stopped it (`limits.ts`): which, its value, and where to change it. */
+  limit: LimitHit.optional(),
 });
 export type FnError = z.infer<typeof FnError>;
 

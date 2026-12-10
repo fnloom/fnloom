@@ -9,10 +9,11 @@
  *   llm fn's own list), the deps of a system's fn that called it, what a hub MCP that called it exposes, and its own
  *   `fns`: a fn it uses must match each.
  *   An exact name that names no fn the person may use is refused as invalid input, so the model fixes it.
- * - **Its limits.** Spend and time are what was asked, never more than the calling run has left (`budget` in its
- *   request: the turn's cap lowered to every budget's remainder, and the turn's time); tokens and model calls never
- *   more than the calling turn's caps have left (its subagents' calls count against them too: `Ledger.remaining`).
- *   Nothing left to spend, or no tokens or model calls left, refuses it.
+ * - **Its limits.** Its own time and spend, not what the calling turn has left: what was asked, else the admin's
+ *   defaults for subagents, each held to the admin's ceiling (`LimitSettings.subagent`, `limit-settings.ts`); a limit
+ *   asked over its ceiling is lowered to it and the result says so (`notes`). No step limit unless one is asked for
+ *   (or the admin sets a default): steps count rounds of fn calls, never model calls or their retries. Its spend still
+ *   adds to the calling turn's and the chat's totals, and the person's budgets hold each of its model calls.
  * - **Its model**, a category the hub has or a model it offers (one ZDR rules out is refused).
  *
  * Then it starts the subagent (its chat, its turn, its agent run as this run's child) and waits for it. While it works,
@@ -24,7 +25,7 @@
  * its steps, model calls, tokens, cost and time, its run and chat, and the limits it ran under.
  */
 import {
-  isSettled, namesModel, QualifiedName, SUBAGENT_DEPTH, SubagentResult, fnPattern, subagentModelChoice,
+  isSettled, limitValueText, namesModel, withinCeiling, type LoweredLimit, QualifiedName, SUBAGENT_DEPTH, SubagentResult, fnPattern, subagentModelChoice,
   type InputProblem, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SubagentArgs, type SubagentCall, type SubagentResolvedLimits,
   type SubagentScope, type SubagentStatus, type Turn,
 } from '@fnloom/core';
@@ -42,6 +43,7 @@ import { isSubagentAgent, type HubRunService } from '../execution/runs.ts';
 import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
+import { readLimitSettings } from '../execution/limit-settings.ts';
 
 /** What `hub/subagent` reads, each looked up when it runs. */
 export interface SubagentFnDeps {
@@ -101,7 +103,7 @@ async function subagent(deps: SubagentFnDeps, args: SubagentArgs, ctx: HubFnCtx)
     scope = again.session.subagent;
     settled = runs.wait(agent);
   } else {
-    scope = await scopeOf(deps, args, { self, turn, session, budget: ctx.request.budget });
+    scope = await scopeOf(deps, args, { self, turn, session });
     const started = await deps.subagents().start({
       run: self, turn, session, scope, limits: turnLimits(turn.limits, scope.limits),
       ...(scope.limits.model === undefined ? {} : { model: await modelChoice(store, scope.limits.model) }), command: args.command,
@@ -127,7 +129,7 @@ async function subagent(deps: SubagentFnDeps, args: SubagentArgs, ctx: HubFnCtx)
 /** What the subagent may do: its level and how deep it may go on, its fn lists and its limits. Refused when it can't start. */
 async function scopeOf(
   deps: SubagentFnDeps, args: SubagentArgs,
-  at: { self: Run; turn: Turn; session: Session | undefined; budget: { cost: number; time: number; limitedBy: string } },
+  at: { self: Run; turn: Turn; session: Session | undefined },
 ): Promise<SubagentScope> {
   const { self, turn, session } = at;
   const above = session?.subagent;
@@ -151,24 +153,27 @@ async function scopeOf(
     await checkNames(deps, own, turn.user.id);
     lists.push(own);
   }
-  const left = Math.max(0, at.budget.cost);
-  if (left <= 0) refuse(`hub/subagent was not started: nothing is left to spend (${at.budget.limitedBy}). Finish with what you have.`, 'budget');
-  const time = Math.max(0, at.budget.time);
-  if (time < 1_000) refuse('hub/subagent was not started: this turn has no time left for it. Finish with what you have.', 'timeout');
-  // what the calling turn's token and call caps have left (and those of every turn above it), not the caps whole
-  const counts = await deps.ledger().remaining(turn.limits, { turn: turn.id, actor: self.actor });
-  if (counts.tokens === 0 || counts.calls === 0) {
-    refuse(`hub/subagent was not started: this message has no ${counts.calls === 0 ? 'model calls' : 'tokens'} left. Finish with what you have.`, 'budget');
-  }
   const asked = args.limits;
   const model = asked?.model;
   if (model !== undefined) await checkModel(deps, model);
+  // its own time and spend (never what the calling turn has left), within the admin's ceilings; asked over one, it is
+  // lowered to it and the caller is told
+  const { defaults, ceilings } = (await readLimitSettings(deps.store())).value.subagent;
+  const spend = withinCeiling(asked?.maxSpend, defaults.cost, ceilings.cost);
+  const time = withinCeiling(asked?.timeout, defaults.time, ceilings.time);
+  const steps = withinCeiling(asked?.maxSteps, defaults.steps, ceilings.steps);
+  const lowered: LoweredLimit[] = [
+    ...(spend.lowered === undefined ? [] : [{ limit: 'cost' as const, asked: spend.lowered, ceiling: ceilings.cost }]),
+    ...(time.lowered === undefined ? [] : [{ limit: 'time' as const, asked: time.lowered, ceiling: ceilings.time }]),
+    ...(steps.lowered === undefined || ceilings.steps === undefined ? [] : [{ limit: 'steps' as const, asked: steps.lowered, ceiling: ceilings.steps }]),
+  ];
   const limits: SubagentResolvedLimits = {
-    maxSpend: Math.min(asked?.maxSpend ?? left, left),
-    timeout: Math.min(asked?.timeout ?? time, time),
-    ...optional('maxTokens', lower(asked?.maxTokens, counts.tokens)),
-    ...optional('maxCalls', lower(asked?.maxCalls, counts.calls)),
-    ...(asked?.maxSteps === undefined ? {} : { maxSteps: asked.maxSteps }),
+    maxSpend: spend.value ?? defaults.cost,
+    timeout: time.value ?? defaults.time,
+    ...optional('maxTokens', asked?.maxTokens),
+    ...optional('maxCalls', asked?.maxCalls),
+    ...optional('maxSteps', steps.value),
+    ...(lowered.length === 0 ? {} : { lowered }),
     depth: depthLeft,
     ...(model === undefined ? {} : { model }),
     ...(args.fns === undefined ? {} : { fns: args.fns.map(fnPattern) }),
@@ -178,13 +183,8 @@ async function scopeOf(
   const state = session === undefined ? undefined : above?.state ?? session.id;
   return {
     run: self.id, turn: turn.id, ...(chat === undefined ? {} : { chat }), ...(state === undefined ? {} : { state }), level, depthLeft, ...(lists.length === 0 ? {} : { fns: lists }),
-    ...(asked?.maxSteps === undefined ? {} : { maxSteps: asked.maxSteps }), limits,
+    ...optional('maxSteps', limits.maxSteps), limits,
   };
-}
-
-/** The lower of what was asked and what the turn's cap has left; undefined when neither says. */
-function lower(asked: number | undefined, cap: number | undefined): number | undefined {
-  return asked === undefined ? cap : cap === undefined ? asked : Math.min(asked, cap);
 }
 
 /** A field only when it has a value. */
@@ -316,11 +316,19 @@ async function resultOf(
     byFn.set(child.fn, { fn: child.fn, count: (was?.count ?? 0) + 1, failed: (was?.failed ?? 0) + failed });
   }
   const { status, reason } = endOf(at.outcome);
+  const notes = (at.scope.limits.lowered ?? []).map(loweredNote);
   const answer = status === 'done' && at.outcome.status === 'done' ? answerOf(at.outcome.result) : await writtenSoFar(store, agent);
   return SubagentResult.parse({
-    answer, status, ...(reason === undefined ? {} : { reason }), calls: [...byFn.values()], steps: made.steps, modelCalls: made.calls, tokens: agent.tokens ?? 0,
+    answer, status, ...(reason === undefined ? {} : { reason }), ...(notes.length === 0 ? {} : { notes }), calls: [...byFn.values()], steps: made.steps, modelCalls: made.calls, tokens: agent.tokens ?? 0,
     cost: agent.totalCost, time: Math.max(0, (agent.endedAt ?? agent.createdAt) - agent.createdAt), run: agent.id, session: at.chat, limits: at.scope.limits,
   });
+}
+
+/** A limit lowered to its ceiling, as the caller reads it. */
+export function loweredNote(lowered: LoweredLimit): string {
+  const unit = lowered.limit === 'cost' ? 'usd' : lowered.limit === 'time' ? 'ms' : 'steps';
+  const name = lowered.limit === 'cost' ? 'maxSpend' : lowered.limit === 'time' ? 'timeout' : 'maxSteps';
+  return `You asked for ${name} ${limitValueText(lowered.asked, unit)}; the hub's ceiling for subagents is ${limitValueText(lowered.ceiling, unit)}, so it ran with that. An admin sets the ceiling in Admin > Limits.`;
 }
 
 /** How the subagent ended, in the result's words. */

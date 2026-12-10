@@ -16,7 +16,7 @@ import { a, fillDeferred, LENIENT, plainDeferred, type Bindable, type Bundle } f
 import { LlmPayloadType, parseValue, type LlmPayload } from '@fnloom/sdk';
 import {
   ArgRepair, FnExamplesPage, ginValueCheck, HarnessGrammar, InstanceName, isSettled, Json, JsonObject, LlmInteractionId, type FnNameSpelling, type HarnessGrammarArgs, type ModelFnNames, LlmMessage, MessageId, ModelChoice, modelFnName, namesModel, QualifiedName, RunId, SelectionReport, type PromptPreview, splitName, type ActorId, type FnError, type FnRecord, type InvalidInput,
-  type OutcomeWire, type Run, type RunSettled, workingTranscript, type Session, type RunControlAction, type TableReading, type UserInfo,
+  type OutcomeWire, type Run, type RunSettled, workingTranscript, type Session, SUBAGENT_FN, type SubagentScope, limitHit, limitValueText, type LimitHit, type LimitKind, type RunControlAction, type TableReading, type UserInfo,
 } from '@fnloom/core';
 import { z } from 'zod';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
@@ -33,7 +33,8 @@ import { inlineDeferred, spelled } from '../contextor/examples.ts';
 import { AUTO_MODEL } from '../contextor/limits.ts';
 import { suggestedExamples } from '../chat/enrich.ts';
 import { parseRunBlocks, problemLines, resultText, RunBlockFilter, splitThinking, ThinkingFilter } from '../contextor/render.ts';
-import { causeOf, fnError, messageOf, RunRefused } from './errors.ts';
+import { BudgetRefused, causeOf, fnError, messageOf, RunRefused } from './errors.ts';
+import { TURN_CAP } from './ledger.ts';
 import { OUTPUT_REFUSED, SystemGone } from './executors.ts';
 import { rows } from '../store/rows.ts';
 import { AGENT_KIND, type AgentKind, type AgentLoop, type RunInput } from './index.ts';
@@ -134,6 +135,23 @@ export function resultProblems(signature: FnSignature, result: Json): string[] {
   } catch (error) {
     return [messageOf(error)];
   }
+}
+
+/**
+ * The steps an agent has taken since it started or was last continued: rounds of fn calls. Its answers sent back to
+ * it (a result that didn't fit its type, an output hook's refusal) are not steps, and a model call's retries happen
+ * inside one step.
+ */
+export function stepsTaken(state: Pick<AgentState, 'iteration' | 'from' | 'refusals'>): number {
+  return Math.max(0, state.iteration - (state.from ?? 0) - (state.refusals ?? 0));
+}
+
+/** The step limit of a subagent with none: practically none (its time and spend bound it). */
+export const NO_STEP_LIMIT = 100_000;
+
+/** A subagent's step limit: what it was given, else none. */
+export function subagentSteps(scope: Pick<SubagentScope, 'maxSteps' | 'limits'>): number {
+  return scope.limits.maxSteps ?? scope.maxSteps ?? NO_STEP_LIMIT;
 }
 
 /** The code of an agent run that stopped at its step limit (`maxIterations`); Continue can carry it on. */
@@ -367,7 +385,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     } catch (error) {
       if (controller.signal.aborted) return 'done';
       if (transientDelay(error) !== undefined) throw error;
-      const failed = fnError(causeOf(error, RunRefused)?.error.class ?? 'fatal', messageOf(error), 'agent');
+      const failed = await this.#errorOf(run, error);
       log.error('agent.error', { run: id, iteration, error: failed.message });
       const latest = await runs.get(id);
       await this.#fail(run, latest === undefined ? state : stateOf(latest), failed);
@@ -376,6 +394,30 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       signal.removeEventListener('abort', stop);
       this.#iterating.delete(id);
     }
+  }
+
+  /**
+   * What an iteration that threw failed with: a budget that refused its model call names that limit (the turn's or
+   * subagent's own spend cap, or a budget an admin set), anything else is the agent's error.
+   */
+  async #errorOf(run: Run, error: unknown): Promise<FnError> {
+    const refused = causeOf(error, BudgetRefused);
+    if (refused === undefined) return fnError(causeOf(error, RunRefused)?.error.class ?? 'fatal', messageOf(error), 'agent');
+    const session = await this.#session(run);
+    const turn = await this.#deps.store.table('turns').get(run.turn);
+    const name = agentName(run, session);
+    if (refused.budget === TURN_CAP && turn !== undefined) {
+      const kind = session?.subagent === undefined ? 'turn-cost' : 'subagent-cost';
+      return {
+        ...fnError('fatal', `${name} stopped: ${refused.message}.`, OVER_SPEND),
+        limit: limitHit(kind, turn.limits.turn.cost, { used: turn.cost, where: limitWhere(run, session) }),
+      };
+    }
+    const rule = await this.#deps.store.table('budgets').get(refused.budget);
+    return {
+      ...fnError('fatal', `${name} stopped: ${refused.message}.`, OVER_SPEND),
+      limit: limitHit('budget', rule?.maxCost ?? 0, { where: { place: 'admin-limits', budget: refused.budget, ...limitWhere(run, session) } }),
+    };
   }
 
   /**
@@ -485,10 +527,9 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const fn = await catalog.fn(run.fn);
     if (fn === undefined) throw new Error(`${run.fn} no longer exists`);
     const session = await this.#session(run);
-    // a subagent's step limit, when its caller set one lower than its agent's
+    // a subagent's step limit is its own (none unless its caller or the admin set one), never its agent's per-message one
     const declared = parseValue(LlmPayloadType, fn.decl.payload);
-    const steps = session?.subagent?.maxSteps;
-    const payload = steps === undefined || steps >= declared.maxIterations ? declared : { ...declared, maxIterations: steps };
+    const payload = session?.subagent === undefined ? declared : { ...declared, maxIterations: subagentSteps(session.subagent) };
     const conversation = this.#conversation(session, state);
     const turn = await store.table('turns').get(run.turn);
     if (turn === undefined) throw new Error(`run ${run.id} names no turn ${run.turn}`);
@@ -522,15 +563,21 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
         return { failed: replies.stopped };
       }
       if (state.failures >= this.#deps.settings.execution.FNLOOM_AGENT_TOOL_FAILURES) {
-        const failed = fnError('fatal', `${run.fn} stopped: its tool calls failed ${state.failures} times in a row.`, 'tool-failures');
+        const failed: FnError = {
+          ...fnError('fatal', `${agentName(run, session)} stopped: its fn calls failed ${String(state.failures)} times in a row.`, 'tool-failures'),
+          limit: limitHit('tool-failures', this.#deps.settings.execution.FNLOOM_AGENT_TOOL_FAILURES, { where: limitWhere(run, session) }),
+        };
         await this.#fail(run, state, failed);
         return { failed };
       }
     }
     // checked once the last iteration's calls are answered, so their real results are in the transcript (and no call is
     // left without a reply) when the run stops; Continue carries on from there
-    if (state.iteration - (state.from ?? 0) >= payload.maxIterations) {
-      const failed = fnError('fatal', `${run.fn} stopped after ${payload.maxIterations} iterations without an answer.`, MAX_ITERATIONS);
+    if (stepsTaken(state) >= payload.maxIterations) {
+      const failed: FnError = {
+        ...fnError('fatal', `${agentName(run, session)} stopped at its step limit (${limitValueText(payload.maxIterations, 'steps')}) without an answer.`, MAX_ITERATIONS),
+        limit: limitHit(session?.subagent === undefined ? 'turn-steps' : 'subagent-steps', payload.maxIterations, { where: limitWhere(run, session) }),
+      };
       await this.#fail(run, state, failed);
       return { failed };
     }
@@ -539,7 +586,10 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     if (maxSpend !== undefined) {
       const spent = (await this.#deps.runs.get(run.id))?.totalCost ?? 0;
       if (spent >= maxSpend) {
-        const failed = fnError('caller', `${run.fn} stopped: it spent $${spent.toFixed(4)} of its $${maxSpend.toFixed(4)} limit after ${String(state.iteration - (state.from ?? 0))} steps, without an answer.`, OVER_SPEND);
+        const failed: FnError = {
+          ...fnError('caller', `${run.fn} stopped: it spent $${spent.toFixed(4)} of its $${maxSpend.toFixed(4)} limit after ${String(stepsTaken(state))} steps, without an answer.`, OVER_SPEND),
+          limit: limitHit('llm-fn-spend', maxSpend, { used: spent, fn: run.fn, where: { place: 'agent', run: run.id } }),
+        };
         await this.#fail(run, state, failed);
         return { failed };
       }
@@ -922,7 +972,12 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     this.#jobs.delete(run.id);
     const state = stateOf((await this.#deps.runs.get(run.id)) ?? run);
     await this.#skipHeld(run.id);
-    for (const call of state.pending) if (call.run !== undefined) await this.#deps.runs.cancel(call.run, run.actor);
+    for (const call of state.pending) {
+      if (call.run === undefined) continue;
+      // a subagent has time of its own, not its caller's turn's: it goes on in the background and reports back
+      if (call.fn === SUBAGENT_FN && await this.#deps.runs.background(call.run)) continue;
+      await this.#deps.runs.cancel(call.run, run.actor);
+    }
     await this.#closeOpen(run, stateOf((await this.#deps.runs.get(run.id)) ?? run), 'stopped');
     if (state.message !== undefined) await this.#deps.turns.finish(state.message, [{ type: 'text', text: failureText(error) }], 'failed');
     this.#deps.log.info('agent.stopped', { run: run.id, code: error.code });
@@ -1445,7 +1500,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
         const going = new Set<string>();
         for (const call of open) {
           const child = call.run === undefined ? undefined : await this.#deps.runs.get(call.run);
-          if (child !== undefined && !isSettled(child.status)) going.add(call.toolCallId);
+          if (child !== undefined && !isSettled(child.status) && !child.background) going.add(call.toolCallId);
         }
         let replies: LlmMessage[];
         try {
@@ -1520,9 +1575,30 @@ function failureText(error: FnError): string {
   return `I couldn't finish: ${error.message}`;
 }
 
-/** Whether an agent run stopped in a way Continue carries on: at its step limit, or cancelled. */
+/** The limits an agent run that stopped at one can carry on from (Continue), with more room where it needs it. */
+const CONTINUABLE_LIMITS: ReadonlySet<LimitKind> = new Set<LimitKind>([
+  'turn-time', 'turn-steps', 'turn-cost', 'subagent-time', 'subagent-steps', 'subagent-cost', 'subagent-tokens', 'subagent-calls', 'tool-failures',
+]);
+
+/** Whether an agent run stopped in a way Continue carries on: at its step, time or spend limit, or cancelled. */
 export function continuable(run: Pick<Run, 'status' | 'outcome'>): boolean {
-  return run.status === 'cancelled' || (run.status === 'failed' && run.outcome?.status === 'failed' && run.outcome.error.code === MAX_ITERATIONS);
+  if (run.status === 'cancelled') return true;
+  if (run.status !== 'failed' || run.outcome?.status !== 'failed') return false;
+  const { error } = run.outcome;
+  return error.code === MAX_ITERATIONS || (error.limit !== undefined && CONTINUABLE_LIMITS.has(error.limit.kind));
+}
+
+/** An agent run as its errors name it: a subagent by its title (never the agent fn it runs), else its fn. */
+export function agentName(run: Pick<Run, 'fn'>, session: Pick<Session, 'subagent' | 'title'> | undefined): string {
+  if (session?.subagent === undefined) return run.fn;
+  return session.title === '' ? 'The subagent' : `The subagent "${session.title}"`;
+}
+
+/** Where an agent run's limit is changed: its subagent, or its turn and chat. */
+function limitWhere(run: Pick<Run, 'id' | 'turn' | 'session'>, session: Pick<Session, 'subagent'> | undefined): LimitHit['where'] {
+  return {
+    place: session?.subagent === undefined ? 'turn' : 'subagent', turn: run.turn, run: run.id, ...(run.session === undefined ? {} : { session: run.session }),
+  };
 }
 
 /** An agent run's loop state. */

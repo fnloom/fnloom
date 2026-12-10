@@ -5,11 +5,18 @@
  * passes the hub stops the run (its executor ends the work) and settles it as failed with code `timeout`. A fn that
  * ran past its own timeout may be tried again (`retry`); a turn whose time is spent can't give more (`fatal`).
  */
-import type { FnError, FnRecord, Run, RunId, Turn } from '@fnloom/core';
+import { durationWords, limitHit, SUBAGENT_FN, type FnError, type FnRecord, type Run, type RunId, type Turn } from '@fnloom/core';
 import { fnError } from './errors.ts';
 
-/** What ends a run's time: its turn's time budget or its fn's own timeout. */
-export type DeadlineBy = 'turn' | 'fn';
+/** What ends a run's time: its turn's time budget, its fn's own timeout, or (a `hub/subagent` call) the longest wait for one. */
+export type DeadlineBy = 'turn' | 'fn' | 'subagent';
+
+/**
+ * How long a `hub/subagent` call may wait for its subagent. The subagent has its own time (its turn's), which a
+ * person may raise while it works, so the call isn't held to its caller's turn: it may outlive it (it goes on in the
+ * background when the caller's turn ends, and reports back). This is only a guard against a wait that never ends.
+ */
+export const SUBAGENT_WAIT_MAX = 24 * 3_600_000;
 
 /** When a run's time runs out, and what sets it. */
 export interface RunDeadline {
@@ -21,17 +28,49 @@ export interface RunDeadline {
  * The deadline of an attempt that starts at `start`: the turn's (its time budget from when it began, or from when a
  * person last continued it), or the fn's timeout from `start` when that is sooner.
  */
-export function runDeadline(start: number, turn: Pick<Turn, 'createdAt' | 'continuedAt' | 'limits'>, fn: Pick<FnRecord, 'decl'>): RunDeadline {
+export function runDeadline(start: number, turn: Pick<Turn, 'createdAt' | 'continuedAt' | 'limits'>, fn: Pick<FnRecord, 'decl' | 'name'>): RunDeadline {
+  if (fn.name === SUBAGENT_FN) return { at: start + SUBAGENT_WAIT_MAX, by: 'subagent' };
   const turnAt = (turn.continuedAt ?? turn.createdAt) + turn.limits.turn.time;
   const timeout = fn.decl.limits.timeout;
   return timeout !== undefined && start + timeout < turnAt ? { at: start + timeout, by: 'fn' } : { at: turnAt, by: 'turn' };
 }
 
-/** The error a run settles with when its deadline passes. */
-export function deadlineError(deadline: RunDeadline, run: Pick<Run, 'fn'>, turn: Pick<Turn, 'limits'>, fn: Pick<FnRecord, 'decl'>): FnError {
-  return deadline.by === 'fn'
-    ? fnError('retry', `${run.fn} took longer than its ${fn.decl.limits.timeout ?? 0} ms limit and was stopped.`, 'timeout')
-    : fnError('fatal', `The turn ran out of time (its budget is ${turn.limits.turn.time} ms), so ${run.fn} was stopped.`, 'timeout');
+/**
+ * The error a run settles with when its deadline passes, with the limit it hit (`FnError.limit`). A subagent's agent
+ * run is named as the subagent (`subagent`: its chat's title), never as the agent fn it runs (`hub/chat`).
+ */
+export function deadlineError(
+  deadline: RunDeadline, run: Pick<Run, 'fn' | 'id'> & Partial<Pick<Run, 'kind'>>, turn: Pick<Turn, 'limits' | 'id' | 'session' | 'parentTurn'>, fn: Pick<FnRecord, 'decl'>, subagent?: string,
+): FnError {
+  switch (deadline.by) {
+    case 'fn': {
+      const timeout = fn.decl.limits.timeout ?? 0;
+      return {
+        ...fnError('retry', `${run.fn} took longer than its ${durationWords(timeout)} limit and was stopped.`, 'timeout'),
+        limit: limitHit('fn-timeout', timeout, { fn: run.fn, where: { place: 'agent', run: run.id } }),
+      };
+    }
+    case 'subagent':
+      return {
+        ...fnError('fatal', `${run.fn} waited ${durationWords(SUBAGENT_WAIT_MAX)} for its subagent and was stopped.`, 'timeout'),
+        limit: limitHit('subagent-time', SUBAGENT_WAIT_MAX, { fn: run.fn, where: { place: 'subagent', run: run.id } }),
+      };
+    case 'turn': {
+      const time = turn.limits.turn.time;
+      const where = { turn: turn.id, ...(turn.session === undefined ? {} : { session: turn.session }) };
+      if (turn.parentTurn !== undefined) {
+        const name = subagent === undefined || subagent === '' ? 'The subagent' : `The subagent "${subagent}"`;
+        return {
+          ...fnError('fatal', `${name} ran out of its time limit (${durationWords(time)})${run.kind === 'hub/llm' ? ' and was stopped' : `, so ${run.fn} was stopped`}.`, 'timeout'),
+          limit: limitHit('subagent-time', time, { ...(run.kind === 'hub/llm' ? {} : { fn: run.fn }), where: { place: 'subagent', run: run.id, ...where } }),
+        };
+      }
+      return {
+        ...fnError('fatal', `The turn ran out of time (its limit is ${durationWords(time)}), so ${run.fn} was stopped.`, 'timeout'),
+        limit: limitHit('turn-time', time, { fn: run.fn, where: { place: 'turn', ...where } }),
+      };
+    }
+  }
 }
 
 /** One timer per run, fired at its deadline. Arming a run again replaces its timer. */
