@@ -308,10 +308,14 @@ describe('chat', () => {
     await r.store.table('systemReviews').put({ system: fs, pending, updatedAt: 1 });
     const held = async (): Promise<Record<string, boolean | undefined>> => Object.fromEntries((await web.client.call('capabilities', { session: sessionId }, as)).systems.map((s) => [s.name, s.held]));
     expect(await held()).toEqual({ fs: true, input: true });
+    // each names what it waits on, so a dismissed banner stays down for that change alone
+    const keys = async (): Promise<Record<string, string | undefined>> => Object.fromEntries((await web.client.call('capabilities', { session: sessionId }, as)).systems.map((s) => [s.name, s.heldKey]));
+    expect(await keys()).toEqual({ fs: 'pending:h2', input: `install:${systemRow('input').manifestHash}` });
     // the admin approves both: input goes live, fs's review has nothing pending
     await r.store.table('systems').update(input, { stage: 'live' });
     await r.store.table('systemReviews').put({ system: fs, updatedAt: 2 });
     expect(await held()).toEqual({ fs: false, input: false });
+    expect(await keys()).toEqual({ fs: undefined, input: undefined });
   });
 
   it('offers fns as `!` invocations, but not a type’s methods (those run on a value from its hover card)', async () => {

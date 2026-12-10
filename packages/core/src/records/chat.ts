@@ -401,7 +401,14 @@ export const ChatCapabilities = z.object({
    * The systems the person sees here. `held` is true while the system waits for an admin's review (installed and not
    * yet live, or changes pending): the chat's "waiting for review" banners on earlier turns go once it is false.
    */
-  systems: z.array(z.object({ name: SystemName, status: SystemStatus, enabled: z.boolean(), held: z.boolean().optional() })),
+  systems: z.array(z.object({
+    name: SystemName, status: SystemStatus, enabled: z.boolean(), held: z.boolean().optional(),
+    /**
+     * What a held system waits on: `install:<manifest hash>` or `pending:<change hash>`. A banner the person dismissed
+     * stays down while it waits on the same one, and shows again for a new one.
+     */
+    heldKey: z.string().max(200).optional(),
+  })),
   /** The chat models the hub can call (no embedding or rerank models), with their prices, context and abilities, for the model picker. */
   models: z.array(ModelInfo),
 });

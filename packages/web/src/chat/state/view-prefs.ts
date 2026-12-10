@@ -84,6 +84,14 @@ export class ViewPrefsStore {
     return this.save({ ...this.prefs.value, hideReasoning: hide });
   }
 
+  /**
+   * Dismiss a system's "waiting for review" banner for what it waits on now (`key`, the capabilities' `heldKey`): it
+   * stays down in every chat until the system waits on something else.
+   */
+  dismissHeld(system: string, key: string): Promise<void> {
+    return this.save({ ...this.prefs.value, heldDismissed: { ...this.prefs.value.heldDismissed, [system]: key } });
+  }
+
   /** Show the change now and save it; put the old ones back when the hub refuses. */
   async save(next: ChatViewPrefs): Promise<void> {
     const before = this.prefs.value;

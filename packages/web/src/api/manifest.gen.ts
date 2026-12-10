@@ -5399,7 +5399,8 @@ export const manifest = {
         "cards",
         "diffs",
         "hideReasoning",
-        "signatureCode"
+        "signatureCode",
+        "heldDismissed"
       ],
       "f": [],
       "hasBody": true,

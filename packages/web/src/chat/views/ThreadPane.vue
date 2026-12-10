@@ -9,7 +9,7 @@
  */
 import {
   ResourceUri, splitName, type ChatFnMode, type Compaction, type Markup, type Display, type QualifiedName, type ChatMessage, type Json, type Link, type LlmInteractionId, type MessageId, type MessagePart,
-  type RunId, type SessionId, type TurnId,
+  type RunId, type SessionId, type SystemName, type TurnId,
 } from '@fnloom/core';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -59,6 +59,7 @@ import { ACCESS_INFO, INPUT_ANSWERS, SHARE_EDITOR, threadInputAnswers, VALUE_EDI
 import ShareEditor from '../../components/access/ShareEditor.vue';
 import { mentionToken, methodArgs, methodsOf, placeholderFor, STOPPED_SUBAGENT_PLACEHOLDER, type DraftMention, type MethodOffer } from '../logic/composer.ts';
 import { clamp } from '../logic/format.ts';
+import { heldBanners } from '../logic/held.ts';
 import { mayChangeLimit, withCeiling, type LimitChoice } from '../logic/limits.ts';
 import SubagentBar from '../components/limits/SubagentBar.vue';
 import TurnLimitsChip from '../components/limits/TurnLimitsChip.vue';
@@ -167,6 +168,19 @@ function nameOf(actor: string): string {
 function runsOfTurn(turn: TurnId): RunView[] {
   const listed = new Set(thread.messages.value.filter((m) => m.turn === turn).flatMap((m) => m.runs));
   return [...thread.runs.value.values()].filter((run) => run.turn === turn || listed.has(run.id)).map((run) => thread.shown(run));
+}
+
+/**
+ * The held-for-review banners, by turn: a system shows one only on the latest answer whose fns it refused, while the hub
+ * says it still waits and the person hasn't dismissed it for that change.
+ */
+const held = computed(() => {
+  const turns = [...new Set(items.value.flatMap((item) => (item.kind === 'answer' ? [item.turn] : [])))];
+  return heldBanners(turns.map((turn) => ({ turn, runs: runsOfTurn(turn) })), caps.value.value?.systems, chat.viewPrefs.prefs.value.heldDismissed);
+});
+/** Dismiss a system's banner for what it waits on now, in every chat. */
+function dismissHeld(system: SystemName): void {
+  void chat.viewPrefs.dismissHeld(system, caps.value.value?.systems.find((one) => one.name === system)?.heldKey ?? '');
 }
 
 const liveTurn = computed(() => (thread.running.value ? (thread.awaiting.value ?? thread.lastTurn.value) : undefined));
@@ -888,11 +902,12 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
             :view-of="viewOf" :display-of="displayOf" :attachment-view="attachmentView" :actions="answerActions(item.turn)" :flash="item.messages.some((m) => m.id === flash)"
             :status-line="item.turn === liveTurn ? liveLine : undefined" :navigate="navigate" :grouped="layout.groupRuns"
             :cites-of="(m: ChatMessage) => thread.citesOf(m)" :run-of="(id: RunId) => thread.runs.value.get(id)" :reveal="revealing"
-            :can-review="auth.user.value?.role === 'admin'" :systems-now="caps.value.value?.systems" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="chat.viewPrefs.hideReasoning" @action="act($event, item.messages)"
+            :can-review="auth.user.value?.role === 'admin'" :held="held.get(item.turn) ?? []" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="chat.viewPrefs.hideReasoning" @action="act($event, item.messages)"
             @run-open="emit('run', $event)" @run-toggle="(id, collapsed) => toggleRun(id, collapsed)"
             @collapse-all="(collapsed) => collapseAll(item.messages, collapsed)" @background="thread.toBackground($event)" @tree="emit('tree', item.turn)"
             @link="openLink" @show-run="showRun"
             @group-toggle="(collapsed: boolean) => void chat.viewPrefs.setCards([GROUP_KIND], collapsed ? 'collapsed' : 'open')"
+            @dismiss-held="dismissHeld"
           />
         </template>
         <ReceivedRow

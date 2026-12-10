@@ -7,8 +7,8 @@
  * call that shows, words or card between, is one block: `mergeReasoning`), shimmering while it streams. Text
  * renders as markdown as it arrives, with one soft caret while streaming. Attachments draw through their system's renderer, links as cards. While the turn is in flight the status line sits at the foot of the
  * bubble; before anything arrives, a typing indicator stands in its place, and the message actions wait until there is
- * something to act on. A turn that hit a system held for review gets a banner per such system (`heldSystems`), linking
- * to its review for someone who can review. With citations on, each cite in the words is a `[n]` chip (`CiteChip`) whose
+ * something to act on. A turn whose fns were refused because their system waits for review gets a banner per such system
+ * (`held`, worked out across the thread by `heldBanners`), linking to its review for someone who can review. With citations on, each cite in the words is a `[n]` chip (`CiteChip`) whose
  * "Show in result" brings the cited run's card into view (opening its group); an answer that cited nothing says so at
  * its foot.
  */
@@ -16,7 +16,7 @@ import type { ChatMessage, Display, Link, MessagePart, RunId } from '@fnloom/cor
 import { computed, h, ref, watch, type VNode } from 'vue';
 import { UiAvatar, UiIcon, UiMarkdown, fullTime, relativeTime } from '../../ui/index.ts';
 import { groupPieces, mergeReasoning, type GroupedPiece } from '../logic/groups.ts';
-import { heldSystems, stillHeld, type SystemNow } from '../logic/held.ts';
+import type { HeldSystem } from '../logic/held.ts';
 import { lineHasNews, runResult, runShows, withRetries, type RunView, type StatusLine as Line } from '../logic/runs.ts';
 import { showsRows } from '../../components/tables/tables.ts';
 import { answerPieces, type AnswerPiece, type AnswerSegment } from '../logic/thread.ts';
@@ -60,8 +60,11 @@ const props = withDefaults(defineProps<{
   grouped?: boolean;
   /** The person can review a system's pending changes (an admin): a held-system banner links to its review. */
   canReview?: boolean;
-  /** The systems as the hub says they are now (the chat's capabilities): a banner goes once its system no longer waits. */
-  systemsNow?: readonly SystemNow[] | undefined;
+  /**
+   * The held-for-review systems this turn shows a banner for (`heldBanners`: refused here, the latest such turn, still
+   * waiting, not dismissed).
+   */
+  held?: readonly HeldSystem[];
   /** A message's cites: its own once settled, else those streamed so far. */
   citesOf?: (message: ChatMessage) => readonly ChatCite[];
   /** Any run the thread holds, for a cite of an earlier turn's run. */
@@ -75,7 +78,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   groupStarts: (fallback: boolean): boolean => fallback, hideReasoning: false,
   citesOf: (message: ChatMessage): readonly ChatCite[] => message.citations ?? [], runOf: (): undefined => undefined, reveal: undefined,
-  grouped: true, canReview: false, systemsNow: undefined, displayOf: () => (): Display => 'card', liveOf: (): undefined => undefined, statusLine: undefined, waiting: false, flash: false, navigate: undefined });
+  grouped: true, canReview: false, held: () => [], displayOf: () => (): Display => 'card', liveOf: (): undefined => undefined, statusLine: undefined, waiting: false, flash: false, navigate: undefined });
 
 const emit = defineEmits<{
   action: [action: MessageAction];
@@ -89,6 +92,8 @@ const emit = defineEmits<{
   showRun: [run: RunId];
   /** The person opened or collapsed a group of calls (remembered for groups). */
   groupToggle: [collapsed: boolean];
+  /** The person dismissed a system's held-for-review banner. */
+  dismissHeld: [system: HeldSystem['system']];
 }>();
 
 /**
@@ -107,8 +112,6 @@ const thinking = (message: ChatMessage, piece: AnswerPiece): boolean => message.
 /** A message's runs by id, for its run pieces. */
 // a failed run tried again later in the answer is marked `retried`, so it shows as "failed, retried", not a failure
 const runsById = computed(() => new Map(withRetries(props.messages.flatMap((m) => props.runsOf(m))).map((run) => [run.id, run])));
-/** The systems this turn found held for review and still waiting now, one banner each. */
-const held = computed(() => stillHeld(heldSystems([...runsById.value.values()]), props.systemsNow));
 const runsIn = (ids: readonly RunId[]): RunView[] => ids.flatMap((id) => { const run = runsById.value.get(id); return run === undefined ? [] : [run]; });
 /** How each run shows now, by its fn's display once it is done. */
 const showOf = (run: RunView): Display => runShows(run, props.displayOf(run));
@@ -262,7 +265,7 @@ function setReasoning(id: string, open: boolean): void {
           </template>
         </template>
         <ReasoningBlock v-if="reasoningSlot" class="reasoning-slot" :text="''" :thinking="false" :open="false" aria-hidden="true" inert data-testid="reasoning-slot" />
-        <HeldBanner v-for="system in held" :key="system.system" :held="system" :can-review="canReview" />
+        <HeldBanner v-for="system in held" :key="system.system" :held="system" :can-review="canReview" @dismiss="emit('dismissHeld', system.system)" />
         <StatusLine v-if="statusLine && lineHasNews(statusLine)" :line="statusLine" @tree="emit('tree')" />
         <TypingDots v-else-if="pending" :label="`${authorName} is working`" data-testid="answer-typing" />
         <p v-if="uncited" class="uncited" data-testid="answer-uncited"><UiIcon name="info" :size="14" /><span>No citations: this answer doesn’t point to any tool result.</span></p>
