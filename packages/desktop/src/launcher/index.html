@@ -76,6 +76,11 @@
         </div>
       </dl>
       <label class="check"><input id="network" type="checkbox"> Phones and other computers on this network can use it</label>
+      <div id="firewall" class="firewall" hidden>
+        <p class="hint small">Windows Firewall is blocking phones and other computers from your hub. Allow it once (Windows asks for permission), for private and work networks only.</p>
+        <button type="button" id="allow-firewall">Allow through Windows Firewall</button>
+        <p id="firewall-problem" class="problem-line" role="alert" hidden></p>
+      </div>
       <div id="background-choice" hidden>
         <label class="check"><input id="background" type="checkbox"> Keep my hub running in the background</label>
         <p class="hint small">It keeps running when you quit fnloom and starts when you sign in, so phones can use your hub whenever this computer is on.</p>

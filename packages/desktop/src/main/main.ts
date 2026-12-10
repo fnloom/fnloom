@@ -36,6 +36,7 @@ import {
 import { BackgroundService, findOnPath, serviceLayout, type BackgroundDeps } from './background.ts';
 import { deepLinkInArgs, parseDeepLink, PROTOCOL, type DeepLink } from './deep-link.ts';
 import { hubLabel, hubOrigin, onHub } from './hub-url.ts';
+import { allowFirewall, firewallState, type FirewallState, type RunCommand } from './firewall.ts';
 import { LocalHub, type LocalHubState, type Runtime } from './local-hub.ts';
 import { HIDDEN_ARG, setLinuxAutostart } from './login-item.ts';
 import { rememberRoot, shouldAskRoot } from './first-run.ts';
@@ -84,6 +85,20 @@ function run(): void {
   };
 
   const background = makeBackground(runtime);
+
+  // ---- Windows Firewall: whether phones on this network can reach the hub (`firewall.ts`) ----
+  const runCommand: RunCommand = (command, args) => new Promise((done) => {
+    execFile(command, [...args], { windowsHide: true, timeout: 120_000 }, (error, stdout, stderr) => {
+      done({ code: error === null ? 0 : typeof error.code === 'number' ? error.code : 1, output: `${stdout}${stderr}` });
+    });
+  });
+  /** What the firewall does to phones; undefined off Windows, with the network choice off, or before the first check. */
+  let firewall: FirewallState | undefined;
+  /** Read it again (at start, when the network choice changes, and after the rule is added); the start page follows. */
+  function checkFirewall(): void {
+    if (process.platform !== 'win32' || !hubNetwork()) { firewall = undefined; pushState(); return; }
+    void firewallState(runtime.node, process.platform, runCommand).then((state) => { firewall = state; pushState(); });
+  }
   /** What the background service is doing for the app right now (shown as starting or stopping). */
   let backgroundBusy: 'turning-on' | 'turning-off' | 'stopping' | undefined;
   /** Why turning it on or starting it didn't work. */
@@ -576,7 +591,13 @@ function run(): void {
       case 'forget': settings.forgetHub(text(args[0])); break;
       case 'launch-at-login': setLaunchAtLogin(args[0] === true); break;
       case 'close-to-tray': settings.update((s) => ({ ...s, closeToTray: args[0] === true })); break;
-      case 'network': settings.update((s) => ({ ...s, local: { ...s.local, network: args[0] === true } })); break;
+      case 'network': settings.update((s) => ({ ...s, local: { ...s.local, network: args[0] === true } })); checkFirewall(); break;
+      case 'allow-firewall': {
+        if (process.platform !== 'win32') { return undefined; }
+        firewall = await allowFirewall(runtime.node, runCommand);
+        if (firewall !== 'open') { pushState(); return { problem: 'Windows didn’t add the rule. Allow it when Windows asks for permission, or add it in Windows Defender Firewall › Allow an app.' }; }
+        break;
+      }
       case 'choose-folder': {
         const kind = args[0] === 'data' ? 'data' : 'root';
         const win = ensureWindow();
@@ -619,6 +640,7 @@ function run(): void {
         dataChosen: settings.value.local.data !== undefined,
         rootChosen: settings.value.local.root !== undefined,
         network: settings.value.local.network,
+        firewall,
         // the background hub's lines are in the log it writes
         recent: local.state.status !== 'failed' ? [] : backgroundOn() ? logTail(logFile, 12) : local.recent.slice(-12),
       },
@@ -818,6 +840,7 @@ function run(): void {
   app.on('activate', () => { focus(); });
 
   void app.whenReady().then(() => {
+    checkFirewall();
     // the hub's pages may notify, use the clipboard, go full screen and use the microphone (dictation); nothing else,
     // and no other site
     const permitted = new Set(['notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'media']);
