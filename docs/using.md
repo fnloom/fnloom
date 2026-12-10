@@ -250,7 +250,8 @@ early as it can:
 
 **You are always asked first.** The card lists each chat the agent named: whether it is a subagent, its status, whether
 it is archived, when it was last active, and what sending does there (joins its running turn, starts a new turn,
-resumes the stopped subagent), each with a tick. Untick the ones that shouldn't get it and press **Send**; **Deny**
+resumes the stopped subagent), each with a tick. Archived chats, and chats idle longer than
+`FNLOOM_CHAT_SEND_IDLE_UNTICK` (24 h), start unticked with the reason ("archived", "idle 9 days"). Untick the ones that shouldn't get it and press **Send**; **Deny**
 sends to none. A chat the message can't go to is listed with why, without a tick. No chat mode skips this card, **Auto**
 and **Full access** included, and auto mode's model never decides it; only **Always** on the card (your own rule for
 `hub/chat_send`) lets later sends go without it, to every chat named, except archived chats, which get a message only

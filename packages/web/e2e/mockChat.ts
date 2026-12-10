@@ -885,7 +885,7 @@ export class MockChat {
     const chats: ChatSendTarget[] = [
       { key: target.id, name: 'Launch checklist', kind: 'chat', status: 'idle', updated: '3 min ago', updatedAt: now - 180_000, delivery: 'started' },
       { key: budget.id, name: 'Budget review', kind: 'chat', status: 'running', updated: 'just now', updatedAt: now - 20_000, delivery: 'joined' },
-      { key: old.id, name: 'Old notes', kind: 'chat', status: 'idle', archived: true, updated: '9 days ago', updatedAt: now - 9 * 86_400_000, delivery: 'started' },
+      { key: old.id, name: 'Old notes', kind: 'chat', status: 'idle', archived: true, updated: '9 days ago', updatedAt: now - 9 * 86_400_000, delivery: 'started', unticked: 'archived' },
       { key: 'run_notes_digest', name: 'Notes digest', cantSend: 'It isn\'t a chat: it works from its own input and has no conversation a message could join, so nothing can be sent to it.' },
     ];
     const values = Object.fromEntries(keys.slice(0, 3).map((key) => [key, key]));
@@ -896,7 +896,7 @@ export class MockChat {
         parts: [
           { type: 'chats', chats },
           { type: 'text', text: `**Message**\n\n> ${note}` },
-          { type: 'text', text: 'One chat is archived: tick it only if you want it woken.' },
+          { type: 'text', text: 'One chat starts unticked (archived or idle a while): sending wakes it with a paid turn, so tick it only if it needs the message.' },
         ],
       },
       ask: { type: { name: 'list', generic: { V: { name: 'enum', generic: { V: { name: 'text' } }, options: { values } } }, options: { minLength: 1 } }, into: 'to', label: 'Send to', remember: true },

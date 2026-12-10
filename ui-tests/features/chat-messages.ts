@@ -61,12 +61,36 @@ export default feature({
     const card = await textOf(page, 'approval-card');
     check(card.includes('Updated 9 days ago') && card.includes('Starts a new turn (paid)') && card.includes('Joins the turn it is running'), 'each chat says when it was active and what sending does there');
     check(card.includes('Can\'t send'), 'the one that can\'t take it says why');
+    // the archived chat starts unticked, saying why; the running and recent ones ticked
+    check((await textOf(page, 'chat-target-unticked')) === 'Left unticked: archived', 'the archived chat starts unticked with its reason');
+    const ticked = await page.$$eval(tid('chat-target-tick'), (els) => els.map((el) => (el as HTMLInputElement).checked));
+    check(JSON.stringify(ticked) === '[true,true,false]', `recent chats ticked, the archived one not (${JSON.stringify(ticked)})`);
+    check((await textOf(page, 'chat-targets-count')).includes('2 of 3'), 'the count says 2 of 3');
+    const sendOff = async (): Promise<boolean> => page.$eval(`${tid('approval-card')} ${tid('approve')}`, (el) => (el as HTMLButtonElement).disabled);
+    check(!await sendOff(), 'Send is offered with chats ticked');
     await settle(page);
     await ctx.shot('send-card');
-    // untick the archived chat: 2 of 3, Send still offered
-    await page.click(`${tid('chat-target')}:nth-child(3) ${tid('chat-target-tick')}`);
+    // the list scrolls: the last chat (the one that can't take it) can be brought into view inside the card
+    await page.$eval(`${tid('chat-target')}:nth-child(4)`, (el) => { el.scrollIntoView({ block: 'center' }); });
     await settle(page);
-    check((await textOf(page, 'chat-targets-count')).includes('2 of 3'), 'unticking one leaves two to send to');
+    const inView = await page.$eval(`${tid('chat-target')}:nth-child(4)`, (el) => {
+      const scroller = el.closest('[data-testid="approval-scroll"]');
+      if (scroller === null) { return false; }
+      const box = el.getBoundingClientRect();
+      const frame = scroller.getBoundingClientRect();
+      // clear of the 36px fades at either end, not under them
+      return box.top >= frame.top + 30 && box.bottom <= frame.bottom - 30;
+    });
+    check(inView, 'the 4th chat scrolls fully into view inside the card, clear of the fade');
+    await ctx.shot('send-card-last');
+    // untick both ticked chats: none ticked, Send waits
+    await page.click(`${tid('chat-target')}:nth-child(1) ${tid('chat-target-tick')}`);
+    await page.click(`${tid('chat-target')}:nth-child(2) ${tid('chat-target-tick')}`);
+    await settle(page);
+    check((await textOf(page, 'chat-targets-count')).includes('0 of 3'), 'the count follows');
+    check(await sendOff(), 'Send is off with none ticked');
+    await page.$eval(tid('approval-card'), (el) => { el.querySelector('[data-testid="approval-scroll"]')?.scrollTo(0, 0); });
+    await settle(page);
     await ctx.shot('send-card-picked');
   },
 });

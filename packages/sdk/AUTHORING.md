@@ -21073,6 +21073,7 @@ type ApprovalPreview = {
       updatedAt?: number | undefined;
       delivery?: "joined" | "started" | "resumed" | undefined;
       cantSend?: string | undefined;
+      unticked?: string | undefined;
     }[];
   })[];
   irreversible: boolean;
@@ -21263,6 +21264,7 @@ type ApprovedRun = {
         updatedAt?: number | undefined;
         delivery?: "joined" | "started" | "resumed" | undefined;
         cantSend?: string | undefined;
+        unticked?: string | undefined;
       }[];
     })[];
     irreversible: boolean;
@@ -22636,6 +22638,7 @@ type PreviewAnswer = {
         updatedAt?: number | undefined;
         delivery?: "joined" | "started" | "resumed" | undefined;
         cantSend?: string | undefined;
+        unticked?: string | undefined;
       }[];
     })[];
     irreversible: boolean;
@@ -23630,6 +23633,7 @@ type RunRequest = {
           updatedAt?: number | undefined;
           delivery?: "joined" | "started" | "resumed" | undefined;
           cantSend?: string | undefined;
+          unticked?: string | undefined;
         }[];
       })[];
       irreversible: boolean;
@@ -26561,6 +26565,7 @@ type Approval = {
         updatedAt?: number | undefined;
         delivery?: "joined" | "started" | "resumed" | undefined;
         cantSend?: string | undefined;
+        unticked?: string | undefined;
       }[];
     })[];
     irreversible: boolean;

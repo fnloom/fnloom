@@ -339,6 +339,7 @@ type RunRequest = {
           updatedAt?: number | undefined;
           delivery?: "joined" | "started" | "resumed" | undefined;
           cantSend?: string | undefined;
+          unticked?: string | undefined;
         }[];
       })[];
       irreversible: boolean;

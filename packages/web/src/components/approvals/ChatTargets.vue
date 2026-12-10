@@ -2,12 +2,13 @@
 /**
  * The chats a message would go to (`hub/chat_send`'s card, the preview's `chats` part): each with its kind, status,
  * whether it is archived, when it was last active ("updated 3 h ago") and what sending would do there (join its running
- * turn, start a new turn, resume a stopped subagent). With `pickable` each chat that can take it has a tick, all ticked
- * to start, and the ticked keys are emitted (undefined while none is ticked, so Approve waits); a chat that can't take it
- * shows why, with no tick. Without `pickable` (a page that only shows the card) it is the list alone.
+ * turn, start a new turn, resume a stopped subagent). With `pickable` each chat that can take it has a tick, ticked to
+ * start unless the hub says why not (`unticked`: archived, or idle longer than the hub's setting; the reason shows), and
+ * the ticked keys are emitted (undefined while none is ticked, so Send waits); a chat that can't take it shows why, with
+ * no tick. Without `pickable` (a page that only shows the card) it is the list alone.
  */
 import type { ChatDelivery, ChatSendTarget } from '@fnloom/core';
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { UiBadge } from '../../ui/index.ts';
 
 const props = withDefaults(defineProps<{ chats: readonly ChatSendTarget[]; pickable?: boolean; ident?: string }>(), { pickable: false, ident: '' });
@@ -24,7 +25,7 @@ const sendable = computed(() => props.chats.filter((one) => one.cantSend === und
 const picked = ref<Set<string>>(new Set());
 
 function start(): void {
-  picked.value = new Set(sendable.value.map((one) => one.key));
+  picked.value = new Set(sendable.value.filter((one) => one.unticked === undefined).map((one) => one.key));
   tell();
 }
 function tell(): void {
@@ -39,7 +40,10 @@ function toggle(key: string, on: boolean): void {
   tell();
 }
 
-watch(() => [props.ident, props.chats], start, { immediate: true });
+watch(() => [props.ident, props.chats], start);
+// the first ticks are set now, and told once the card listens (an emit while it is set up can be missed)
+picked.value = new Set(sendable.value.filter((one) => one.unticked === undefined).map((one) => one.key));
+onMounted(tell);
 const count = computed(() => picked.value.size);
 </script>
 
@@ -63,6 +67,7 @@ const count = computed(() => picked.value.size);
             <UiBadge v-if="chat.archived" tone="warn" data-testid="chat-target-archived">archived</UiBadge>
             <UiBadge v-if="chat.status !== undefined" :tone="chat.status === 'running' ? 'ok' : 'neutral'">{{ chat.status }}</UiBadge>
           </span>
+          <span v-if="pickable && chat.unticked !== undefined && chat.cantSend === undefined" class="meta unticked" data-testid="chat-target-unticked">Left unticked: {{ chat.unticked }}</span>
           <span v-if="chat.cantSend !== undefined" class="meta why">Can't send: {{ chat.cantSend }}</span>
           <span v-else class="meta">
             <span v-if="chat.updated !== undefined">Updated {{ chat.updated }}</span>
@@ -90,4 +95,5 @@ const count = computed(() => picked.value.size);
 .meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); color: var(--text-dim); font-size: var(--text-xs); }
 .paid { color: var(--warn); }
 .why { color: var(--danger); }
+.unticked { color: var(--warn); }
 </style>

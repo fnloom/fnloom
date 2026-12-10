@@ -6,13 +6,14 @@
 import { CHAT_SEND_FN, type ApprovalPreview, type ChatSendTarget, type ProposalAsk } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
+import { nextTick } from 'vue';
 import ApprovalCard from './ApprovalCard.vue';
 import { isRememberable } from './rules.ts';
 
 const CHATS: ChatSendTarget[] = [
   { key: 'ses_a', name: 'Launch checklist', kind: 'chat', status: 'idle', updated: '3 min ago', updatedAt: 1, delivery: 'started' },
   { key: 'ses_b', name: 'Budget review', kind: 'chat', status: 'running', updated: 'just now', updatedAt: 2, delivery: 'joined' },
-  { key: 'ses_c', name: 'Old notes', kind: 'chat', status: 'idle', archived: true, updated: '9 days ago', updatedAt: 0, delivery: 'started' },
+  { key: 'ses_c', name: 'Old notes', kind: 'chat', status: 'idle', archived: true, updated: '9 days ago', updatedAt: 0, delivery: 'started', unticked: 'archived' },
   { key: 'run_x', name: 'Notes digest', cantSend: 'It isn\'t a chat.' },
 ];
 const PREVIEW: ApprovalPreview = { title: 'Send a message to 3 chats?', irreversible: false, parts: [{ type: 'chats', chats: CHATS }, { type: 'text', text: '**Message**\n\n> Friday.' }] };
@@ -41,14 +42,25 @@ describe('the chat_send card', () => {
 
   it('sends the ticked chats as the answer, and waits while none is ticked', async () => {
     const view = card();
+    await nextTick();
     const ticks = view.findAll('[data-testid=chat-target-tick]');
-    await ticks[2]?.setValue(false);
+    // the archived chat starts unticked, saying why; the count follows
+    expect(view.findAll('[data-testid=chat-target-unticked]').map((one) => one.text())).toEqual(['Left unticked: archived']);
+    expect((ticks[2]?.element as HTMLInputElement).checked).toBe(false);
+    expect(view.get('[data-testid=chat-targets-count]').text()).toBe('2 of 3 ticked');
     await view.findAll('button').find((button) => button.text() === 'Send')?.trigger('click');
     expect(view.emitted('decide')?.[0]).toEqual([true, 'once', '', ['ses_a', 'ses_b']]);
+    // ticking it adds it
+    await ticks[2]?.setValue(true);
+    expect(view.get('[data-testid=chat-targets-count]').text()).toBe('3 of 3 ticked');
+    await view.findAll('button').find((button) => button.text() === 'Send')?.trigger('click');
+    expect(view.emitted('decide')?.[1]).toEqual([true, 'once', '', ['ses_a', 'ses_b', 'ses_c']]);
+    await ticks[2]?.setValue(false);
     await ticks[0]?.setValue(false);
     await ticks[1]?.setValue(false);
     await view.findAll('button').find((button) => button.text() === 'Send')?.trigger('click');
-    expect(view.emitted('decide')).toHaveLength(1);
+    expect(view.emitted('decide')).toHaveLength(2);
+    expect(view.findAll('button').find((button) => button.text() === 'Send')?.attributes('disabled')).toBeDefined();
   });
 
   it('may be remembered, though it has a preview', () => {

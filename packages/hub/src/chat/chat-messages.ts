@@ -401,7 +401,9 @@ function keysOf(args: Pick<ChatSendArgs, 'to'>): string[] {
  * kind, status, whether it is archived, when it was last active and what sending would do there; each one that can't,
  * with why (`cantSend`, never ticked).
  */
-export async function sendTargets(deps: Pick<ChatSendDeps, 'store' | 'chainMax' | 'clock'>, sender: ChatSender, args: Pick<ChatSendArgs, 'to'>): Promise<ChatSendTarget[]> {
+export async function sendTargets(
+  deps: Pick<ChatSendDeps, 'store' | 'chainMax' | 'clock'> & { readonly idleUntick?: number }, sender: ChatSender, args: Pick<ChatSendArgs, 'to'>,
+): Promise<ChatSendTarget[]> {
   const now = deps.clock();
   return Promise.all(keysOf(args).map(async (key): Promise<ChatSendTarget> => {
     try {
@@ -410,6 +412,7 @@ export async function sendTargets(deps: Pick<ChatSendDeps, 'store' | 'chainMax' 
       return {
         key, name: target.title, kind: target.subagent === undefined ? 'chat' : 'subagent', status: status.status,
         ...(target.archived ? { archived: true as const } : {}), updated: agoWords(now - activity), updatedAt: activity, delivery,
+        ...untickedWhy(target, status.status, now - activity, deps.idleUntick ?? 0),
       };
     } catch (error) {
       if (!(error instanceof ChatSendRefused)) throw error;
@@ -418,6 +421,17 @@ export async function sendTargets(deps: Pick<ChatSendDeps, 'store' | 'chainMax' 
       return { key, name, cantSend: error.message };
     }
   }));
+}
+
+/**
+ * Why the card starts a chat unticked: it is archived, or it has been idle longer than `idleUntick` (and isn't working);
+ * nothing for a running or recently active chat.
+ */
+function untickedWhy(target: Session, status: ListedChatStatus, idle: number, idleUntick: number): { unticked?: string } {
+  if (target.archived) return { unticked: 'archived' };
+  const working = status === 'running' || status === 'waiting' || status === 'paused';
+  if (!working && idleUntick > 0 && idle > idleUntick) return { unticked: `idle ${agoWords(idle).replace(/ ago$/, '')}` };
+  return {};
 }
 
 /** What a sent message does next, in words. */

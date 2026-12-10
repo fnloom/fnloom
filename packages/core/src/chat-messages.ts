@@ -191,6 +191,7 @@ export const ChatSendTarget = z.object({
   updatedAt: Timestamp.optional(),
   delivery: ChatDelivery.optional().describe('What sending does: joins its running turn, starts a new turn, or carries a stopped subagent on.'),
   cantSend: z.string().optional(),
+  unticked: z.string().optional().describe('Why the card starts it unticked ("archived", "idle 9 days"): waking it is the person\'s choice.'),
 });
 export type ChatSendTarget = z.infer<typeof ChatSendTarget>;
 

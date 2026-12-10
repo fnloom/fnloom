@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
 import { memoryLog } from '../testing.ts';
 import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL, calls, says } from '../execution/testing.ts';
-import { chainLength, checkTarget, listChats, NOT_A_CHAT, sendToChat, sendToChats } from '../chat/chat-messages.ts';
+import { chainLength, checkTarget, listChats, NOT_A_CHAT, sendTargets, sendToChat, sendToChats } from '../chat/chat-messages.ts';
 import type { Chunk as HeldChunk } from '@aeye/core';
 import { SessionModeGate } from '../fns/gate.ts';
 import { fallback } from '../execution/policies.ts';
@@ -424,7 +424,7 @@ describe('a message to many chats', () => {
     const archived = await newChat('Archived target');
     await chat.sessions.update(archived, { archived: true }, ADA);
     const { approval, turn } = await cardFor(undefined, [archived], 'Archive sender');
-    expect(chatsOn(approval)).toMatchObject([{ key: archived, archived: true }]);
+    expect(chatsOn(approval)).toMatchObject([{ key: archived, archived: true, unticked: 'archived' }]);
     expect(approval.preview?.parts.some((part) => part.type === 'text' && part.text.includes('archived'))).toBe(true);
     await running.services.execution.policies.answer(approval.id, { by: ADA, approve: false, remember: 'once' });
     await settled(turn);
@@ -486,6 +486,33 @@ describe('a message to many chats', () => {
     } finally {
       await store.table('policies').remove(broad);
     }
+  });
+});
+
+describe('the card\'s ticks', () => {
+  it('starts archived chats and chats idle past the setting unticked, saying why; recent ones ticked', async () => {
+    const { store, chat } = running.services;
+    provider.script(says('Hi.'), says('Hi.'));
+    const recent = await newChat('Tick recent');
+    const idle = await newChat('Tick idle');
+    const gone = await newChat('Tick archived');
+    await say(recent, 'Hello.');
+    await say(idle, 'Hello.');
+    await chat.sessions.update(gone, { archived: true }, ADA);
+    // the idle chat's last activity is 9 days back: its messages and runs moved
+    const nineDays = 9 * 86_400_000;
+    for (const message of (await store.table('messages').find({ where: { session: idle }, limit: 10 })).items) await store.table('messages').update(message.id, { createdAt: message.createdAt - nineDays });
+    for (const run of (await store.table('runs').find({ where: { session: idle }, limit: 10 })).items) {
+      await store.table('runs').update(run.id, { createdAt: run.createdAt - nineDays, ...(run.startedAt === undefined ? {} : { startedAt: run.startedAt - nineDays }), ...(run.endedAt === undefined ? {} : { endedAt: run.endedAt - nineDays }) });
+    }
+    await store.table('sessions').update(idle, { createdAt: Date.now() - nineDays - 1_000 });
+    const fake: Pick<Run, 'id' | 'turn'> = { id: RunId.parse(mintId('run')), turn: TurnId.parse(mintId('turn')) };
+    const sender = { run: fake, person: ADA, chat: undefined, client: CLIENT };
+    const targets = await sendTargets({ store, chainMax: 6, clock: () => Date.now(), idleUntick: 86_400_000 }, sender, { to: [recent, idle, gone] });
+    expect(targets.map((one) => [one.key, one.unticked])).toEqual([[recent, undefined], [idle, 'idle 9 days'], [gone, 'archived']]);
+    // with the setting off, only the archived one
+    const off = await sendTargets({ store, chainMax: 6, clock: () => Date.now(), idleUntick: 0 }, sender, { to: [recent, idle, gone] });
+    expect(off.map((one) => one.unticked)).toEqual([undefined, undefined, 'archived']);
   });
 });
 
