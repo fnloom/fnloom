@@ -438,7 +438,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   async #nearLimit(run: Run, turn: Turn, state: AgentState, maxSteps: number): Promise<NearLimit | undefined> {
     const now = this.#deps.clock();
     const time = turn.limits.turn.time;
-    const left = (turn.continuedAt ?? turn.createdAt) + time - now;
+    // time its calls waited for a person doesn't count (Turn.waited: the clock paused meanwhile)
+    const left = (turn.continuedAt ?? turn.createdAt) + time + (turn.waited ?? 0) - now;
     if (left <= wrapUpMargin(time)) return { kind: 'subagent-time', left };
     if (maxSteps < NO_STEP_LIMIT && maxSteps - stepsTaken(state) <= WRAP_UP_STEPS) return { kind: 'subagent-steps', left: maxSteps - stepsTaken(state) };
     const spent = (await this.#deps.runs.get(run.id))?.totalCost ?? 0;
@@ -456,7 +457,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const turn = await this.#deps.store.table('turns').get(run.turn);
     if (turn === undefined) return undefined;
     const time = turn.limits.turn.time;
-    return (turn.continuedAt ?? turn.createdAt) + time - wrapUpMargin(time);
+    return (turn.continuedAt ?? turn.createdAt) + time + (turn.waited ?? 0) - wrapUpMargin(time);
   }
 
   /**

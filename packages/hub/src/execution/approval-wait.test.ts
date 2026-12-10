@@ -100,7 +100,7 @@ describe('waiting for approval (Phase 1 item 7b)', () => {
     expect(fs.deadlines.at(-1)).toEqual({ run: bash.run.id, at: bash.deadline + 24 * 60_000 });
   });
 
-  it('says a call stopped by a time limit was waiting for approval, and for how long', async () => {
+  it('says a call stopped by a time limit was waiting for approval, and for how long, with the turn time limit', async () => {
     const { r, fs } = await started();
     fs.behaviour.flags = () => ({ flags: [] });
     // the person allowed bash with "Always" before, so the hub doesn't ask
@@ -121,6 +121,8 @@ describe('waiting for approval (Phase 1 item 7b)', () => {
     await r.module.runs.settle(bashRun.id, { status: 'failed', error: fnError('retry', 'The run passed its deadline.', 'timeout') });
     const settled = await r.store.table('runs').get(bashRun.id);
     expect(settled?.outcome).toMatchObject({ status: 'failed', error: { message: 'The run passed its deadline. It was stopped by the time limit while fs/bash waited for approval for 24m.' } });
+    // the system's stop didn't say which limit: it carries the turn's time limit, so the chat offers to change it
+    expect(settled?.outcome).toMatchObject({ error: { limit: { kind: 'turn-time', fn: 'fs/bash', where: { place: 'turn', run: bashRun.id } } } });
     expect(settled?.waited).toBe(24 * 60_000);
   });
 });

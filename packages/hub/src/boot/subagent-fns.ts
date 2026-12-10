@@ -321,7 +321,7 @@ function follow(deps: SubagentFnDeps, self: Run, at: { agent: RunId; chat: Sessi
  */
 export function subagentProgress(at: {
   made: { steps: number; calls: number }; limits: SubagentResolvedLimits | undefined; steps: number | undefined; spent: number;
-  turn: Pick<Turn, 'createdAt' | 'continuedAt' | 'limits'> | undefined; now: number; doing: string;
+  turn: Pick<Turn, 'createdAt' | 'continuedAt' | 'limits' | 'waited'> | undefined; now: number; doing: string;
 }): { fraction: number; message: string } {
   const steps = at.limits?.maxSteps ?? at.steps;
   const words = [
@@ -331,7 +331,8 @@ export function subagentProgress(at: {
   ];
   const time = at.turn?.limits.turn.time ?? 0;
   const start = at.turn === undefined ? at.now : at.turn.continuedAt ?? at.turn.createdAt;
-  const fraction = time > 0 ? Math.min(1, Math.max(0, (at.now - start) / time)) : 0;
+  // time waited for a person doesn't count (Turn.waited)
+  const fraction = time > 0 ? Math.min(1, Math.max(0, (at.now - start - (at.turn?.waited ?? 0)) / time)) : 0;
   return { fraction, message: `${words.join(' · ')} — ${at.doing}` };
 }
 

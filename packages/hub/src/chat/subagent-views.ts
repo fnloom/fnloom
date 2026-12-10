@@ -30,7 +30,7 @@ export async function subagentView(store: HubStore, at: { run?: RunId | undefine
     ...(session.subagent.chat === undefined ? {} : { parent: session.subagent.chat }), level: session.subagent.level, working, status: agent?.status ?? 'queued',
     limits: session.subagent.limits,
     used: { steps: made.steps, calls: made.calls, cost: agent?.totalCost ?? 0, time: Math.max(0, (working ? now : agent?.endedAt ?? now) - start) },
-    startedAt: start, ...(working && turn !== undefined ? { endsAt: start + turn.limits.turn.time } : {}),
+    startedAt: start, ...(working && turn !== undefined ? { endsAt: start + turn.limits.turn.time + (turn.waited ?? 0) } : {}),
     ...(stopped === undefined ? {} : { stopped }), ...(reason === undefined ? {} : { reason }),
     resumable: agent !== undefined && (agent.status === 'failed' || agent.status === 'cancelled'),
   };

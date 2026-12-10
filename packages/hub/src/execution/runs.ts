@@ -15,7 +15,7 @@ import {
   type ProgressWire, type ResumeWire, type Run, type RunId, type RunInfo, type RunRequest, type RunSettled, type RunStatus, type RunText, type RunUpdate,
   type Session, type Turn, type TurnId, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
   flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type QualifiedName, qualify,
-  SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal,
+  SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal, limitHit, type LimitHit,
 } from '@fnloom/core';
 import { HUB_SYSTEM, systemAvailability } from '../catalog/availability.ts';
 import { installCard } from '../link/install.ts';
@@ -1120,7 +1120,8 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     this.#modeAllowed.delete(id);
     try {
       const waiting = await this.#endWaitsOf(id);
-      await this.#settle(id, await this.#unattached(id, waitedOutcome(outcome, waiting)));
+      const limit = waiting === undefined ? undefined : await this.#turnTimeLimit(id);
+      await this.#settle(id, await this.#unattached(id, waitedOutcome(outcome, waiting, limit)));
     } finally {
       this.#settling.delete(id);
     }
@@ -1858,6 +1859,20 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     return longest;
   }
 
+  /**
+   * The turn's time limit as the structured limit a timeout carries (`FnError.limit`): a subagent's time for a
+   * subagent's turn, else the turn's. For a run stopped while it waited for a person whose stop didn't say which limit.
+   */
+  async #turnTimeLimit(id: RunId): Promise<LimitHit | undefined> {
+    const run = await this.get(id);
+    const turn = run === undefined ? undefined : await this.#deps.store.table('turns').get(run.turn);
+    if (run === undefined || turn === undefined) return undefined;
+    const where = { run: run.id, turn: turn.id, ...(turn.session === undefined ? {} : { session: turn.session }) };
+    return turn.parentTurn === undefined
+      ? limitHit('turn-time', turn.limits.turn.time, { fn: run.fn, where: { place: 'turn', ...where } })
+      : limitHit('subagent-time', turn.limits.turn.time, { fn: run.fn, where: { place: 'subagent', ...where } });
+  }
+
   /** The time a turn has left now, in ms (never below 0): its budget, less what it has used, waits for a person not counted. */
   #timeLeft(turn: Turn): number {
     return Math.max(0, Math.round((turn.continuedAt ?? turn.createdAt) + turn.limits.turn.time + (turn.waited ?? 0) - this.#deps.clock()));
@@ -1976,11 +1991,15 @@ function sameFlags(a: readonly SensitivityFlag[], b: readonly SensitivityFlag[])
 
 /**
  * A run stopped by a time limit while it waited for a person says so: "stopped by the time limit while fs/bash waited
- * for approval for 24m", not only that it was stopped (Phase 1 item 7b).
+ * for approval for 24m", not only that it was stopped (Phase 1 item 7b). A stop that didn't say which limit it hit (a
+ * system's own timer) carries the turn's time limit (`limit`), so the chat offers to change it like any other.
  */
-function waitedOutcome(outcome: OutcomeWire, waiting: { fn: QualifiedName; waited: number } | undefined): OutcomeWire {
+function waitedOutcome(outcome: OutcomeWire, waiting: { fn: QualifiedName; waited: number } | undefined, limit?: LimitHit): OutcomeWire {
   if (waiting === undefined || outcome.status !== 'failed' || outcome.error.code !== 'timeout') return outcome;
   const minutes = Math.round(waiting.waited / 60_000);
   const how = minutes >= 1 ? `${String(minutes)}m` : `${String(Math.round(waiting.waited / 1_000))}s`;
-  return { ...outcome, error: { ...outcome.error, message: `${outcome.error.message} It was stopped by the time limit while ${waiting.fn} waited for approval for ${how}.` } };
+  return {
+    ...outcome,
+    error: { ...outcome.error, ...(outcome.error.limit === undefined && limit !== undefined ? { limit } : {}), message: `${outcome.error.message} It was stopped by the time limit while ${waiting.fn} waited for approval for ${how}.` },
+  };
 }
