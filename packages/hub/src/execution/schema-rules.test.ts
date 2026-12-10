@@ -10,9 +10,7 @@ import { hub, type AnyFnDef } from '@fnloom/sdk';
 import { QualifiedName } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { fnSignature } from '../catalog/signature.ts';
-import { installSchemaRules, schemaProblems } from './schema-rules.ts';
-
-installSchemaRules();
+import { schemaProblems } from './schema-rules.ts';
 
 /** Every hub fn with args, by qualified name. */
 const HUB_FNS: ReadonlyArray<[QualifiedName, AnyFnDef]> = Object.entries(hub.defs.fns).map(([local, def]): [QualifiedName, AnyFnDef] => [QualifiedName.parse(`hub/${local}`), def]);
@@ -28,7 +26,7 @@ function strictDialects(): Map<string, Profile> {
   return out;
 }
 
-describe('the hub’s schema rules', () => {
+describe('the hub’s fns under aeye’s own dialects', () => {
   const dialects = strictDialects();
 
   it('know the strict dialects of the main providers', () => {
@@ -58,6 +56,17 @@ describe('the hub’s schema rules', () => {
     if (anthropic === undefined || !('args' in def)) return;
     const json: unknown = fnSignature(QualifiedName.parse('hub/ctx_search'), def.args, def.returns).argsFor().render({ ...anthropic, optional: 'null' }).jsonSchema;
     expect(json).toMatchObject({ properties: { semanticOver: { anyOf: [{ type: 'string', enum: ['question', 'content'] }, { type: 'null' }] } } });
+  });
+
+  it('fail if aeye’s Anthropic dialect went back to spelling nullable as a type array', () => {
+    const def = hub.defs.fns.ctx_search;
+    const anthropic = [...dialects.values()].find((profile) => profile.family === 'anthropic');
+    expect(anthropic?.nulls).toBe('anyOf');
+    if (anthropic === undefined || !('args' in def)) return;
+    const bound = fnSignature(QualifiedName.parse('hub/ctx_search'), def.args, def.returns).argsFor();
+    // the same fn under the old spelling holds an enum beside a type array, which the check above would have caught
+    const old = bound.render({ ...anthropic, nulls: 'type-array', optional: 'null' }).jsonSchema;
+    expect(schemaProblems(old, 'anthropic').map((p) => p.problem).join('\n')).toContain('an enum with a list of types');
   });
 
   it('find an enum whose type is a list, and an enum value of another type', () => {

@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@aeye/gin": "^0.14.0",
+    "@aeye/gin": "^0.14.2",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "typescript": "~5.9",

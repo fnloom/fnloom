@@ -9,9 +9,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@aeye/gin": "^0.14.0",
-    "@aeye/schema": "^0.14.0",
-    "@aeye/resources": "^0.14.0",
+    "@aeye/gin": "^0.14.2",
+    "@aeye/schema": "^0.14.2",
+    "@aeye/resources": "^0.14.2",
     "@ayepi/auth": "^0.8.0",
     "@ayepi/core": "^0.8.0",
     "@ayepi/log": "^0.8.0",
