@@ -3,7 +3,7 @@ import { IDS, CHAT_READ_FN, CHAT_SEARCH_FN, COMPACTION_OPTION, COMPACTION_SETTIN
 import type { Chunk } from '@aeye/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AGENT_KIND, type AgentKind, type RunInput } from './index.ts';
-import { cleanSummary, compactionPrompt, resolveCompaction, summaryTarget, type CompactionDefaults } from './compaction.ts';
+import { cleanSummary, compactionPrompt, resolveCompaction, summaryTarget, withoutFns, type CompactionDefaults } from './compaction.ts';
 import { ALICE, AGENT, calls, executionRig, says, SESSION, type ExecutionRig } from './testing.ts';
 
 /** A matcher for part of a value, typed so it can sit in an expected object. */
@@ -125,8 +125,10 @@ describe('a chat over its threshold', () => {
 
     expect(r.provider.requests).toHaveLength(3);
     const [first, summary, answer] = r.provider.requests;
-    // the compaction call: the chat's own prompt (system, fns, messages), one more user message, no fn callable, its reply capped
-    expect(summary?.toolChoice).toBe('none');
+    // the compaction call: the chat's own prompt (system, messages), one more user message, no fn declared at all, its reply capped
+    expect(first?.tools?.length).toBeGreaterThan(0);
+    expect(summary?.tools).toBeUndefined();
+    expect(summary?.toolChoice).toBeUndefined();
     // a tenth of the 100,000 window, and a quarter more for the reply's cap
     expect(summary?.maxTokens).toBe(12_500);
     expect(summary?.cacheKey).toBe(SESSION);
@@ -218,6 +220,53 @@ describe('a chat over its threshold', () => {
     const last = r.provider.requests.at(-1);
     expect(last?.messages.slice(1, 5).map((m) => m.role)).toEqual(['user', 'user', 'assistant', 'tool']);
     expect(last?.messages[1]?.content).toBe(compactionMessage('Summary.'));
+    // the summary call itself declares no fn, and carries no fn call or result as such: they are written out as text
+    const summary = r.provider.requests.find((request) => request.messages.at(-1)?.content === compactionPrompt(256));
+    expect(summary).toBeDefined();
+    expect(summary?.tools).toBeUndefined();
+    expect(summary?.toolChoice).toBeUndefined();
+    expect(summary?.messages.some((m) => m.role === 'tool' || (m.toolCalls?.length ?? 0) > 0)).toBe(false);
+    const texts = summary?.messages.map((m) => (typeof m.content === 'string' ? m.content : '')) ?? [];
+    expect(texts).toEqual(expect.arrayContaining([expect.stringContaining('Called fs__read with {"path":"a.txt"}'), expect.stringContaining('Result of fs__read:')]));
+  });
+
+  it('works when the provider refuses any summary call that declares fns (Compact now and automatic)', async () => {
+    const r = await started();
+    // as a provider did with an enum schema it didn't accept: every fn-declaring summary call fails
+    const refusing = (): Promise<Chunk[] | Error> => Promise.resolve((r.provider.requests.at(-1)?.tools?.length ?? 0) > 0
+      ? new Error("tools.3.custom: Invalid schema: Enum value 'question' does not match declared type '['string', 'null']'")
+      : says('## Goals\nA'));
+    // automatic: over the threshold, the next message compacts first
+    r.provider.script(answer('A.', 90_000), refusing, says('B.'));
+    await exchange(r, 'One');
+    await exchange(r, 'Two');
+    expect((await compactions(r))[0]).toMatchObject({ status: 'done', trigger: 'threshold' });
+    // Compact now
+    r.provider.script(refusing);
+    const session = present(await r.store.table('sessions').get(SESSION));
+    expect(await r.module.compaction.manual({ session, by: ALICE })).toMatchObject({ status: 'done', trigger: 'manual' });
+  });
+});
+
+describe('a compaction request with no fns', () => {
+  it('drops the fns and writes each call and its result as text, the reasoning with them', () => {
+    const sent = withoutFns({
+      tools: [], toolChoice: 'auto',
+      messages: [
+        { role: 'user', content: 'Read a.txt' },
+        { role: 'assistant', content: 'Reading.', toolCalls: [{ id: 'c1', name: 'fs__read', arguments: '{"path":"a.txt"}' }], reasoning: { content: 'hmm' } },
+        { role: 'tool', toolCallId: 'c1', content: 'contents' },
+        { role: 'tool', toolCallId: 'c2', content: 'oops', failure: 'tool' },
+      ],
+    });
+    expect(sent.tools).toBeUndefined();
+    expect(sent.toolChoice).toBeUndefined();
+    expect(sent.messages).toEqual([
+      { role: 'user', content: 'Read a.txt' },
+      { role: 'assistant', content: 'Reading.\n\nCalled fs__read with {"path":"a.txt"}' },
+      { role: 'user', content: 'Result of fs__read:\ncontents' },
+      { role: 'user', content: 'Failed result of a fn call:\noops' },
+    ]);
   });
 });
 

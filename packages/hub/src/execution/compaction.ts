@@ -471,12 +471,12 @@ export class HubCompactor {
     return { model: role.model, metadata, why: 'old-chat', whyText: `${ago}, so its prompt cache is likely cold: the Compaction role's model (${role.model}) writes it.` };
   }
 
-  /** One summary call: the chat's request with the ask after it, no fn callable, the reply capped. */
+  /** One summary call: the chat's request with the ask after it, no fn declared (`withoutFns`), the reply capped. */
   async #write(input: CompactInput, picked: Picked, maxOutput: number, target: number): Promise<{ summary: string; cutShort: boolean; cost: number; cached?: number; modelCall?: Compaction['modelCall'] }> {
     const { session } = input;
     const { request } = await this.#deps.request({ session, user: input.by, model: picked.model, metadata: picked.metadata, ask: compactionPrompt(target) });
-    // the fns stay declared (the same prefix as the chat's calls), but none may be called; the reply's cap is explicit
-    const sent: Request = { ...request, toolChoice: 'none', maxTokens: maxOutput };
+    // no fn declared: the summary needs none, and a fn schema a provider refuses can't fail it; the reply's cap is explicit
+    const sent: Request = { ...withoutFns(request), maxTokens: maxOutput };
     const receipts = new CallReceipts();
     const scope = input.run === undefined || input.turn === undefined ? undefined : new LlmCallScope({
       run: input.run.id, turn: input.run.turn, session: input.run.session, fn: input.run.fn, actor: input.run.actor, iteration: 0, priority: input.run.priority, limits: input.turn.limits,
