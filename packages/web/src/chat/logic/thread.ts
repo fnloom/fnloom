@@ -68,6 +68,8 @@ export type ThreadItem =
   /** The chat was compacted here: earlier messages stay shown; the model reads a summary of them from here on. */
   | { readonly kind: 'compaction'; readonly key: string; readonly compaction: Compaction }
   | { readonly kind: 'answer'; readonly key: string; readonly turn: TurnId; readonly author: ActorId; readonly messages: readonly ChatMessage[]; readonly streaming: boolean; readonly failed: boolean }
+  /** A message another chat's agent sent here (`ChatMessage.received`): one collapsed row, not a person's bubble. */
+  | { readonly kind: 'received'; readonly key: string; readonly message: ChatMessage }
   /** A note; an undo note carries the messages of the turn it undid, which the thread no longer shows in place. */
   | { readonly kind: 'note'; readonly key: string; readonly message: ChatMessage; readonly undone: readonly ChatMessage[] };
 
@@ -175,6 +177,10 @@ export function threadItems(messages: readonly ChatMessage[], me: ActorId | unde
       continue;
     }
     closeAnswer();
+    if (message.role === 'user' && message.received !== undefined) {
+      items.push({ kind: 'received', key: `r-${message.id}`, message });
+      continue;
+    }
     items.push(message.role === 'user'
       ? { kind: 'user', key: `u-${message.id}`, message, mine: message.author === me, carried: carriers.get(message.id) ?? [], hidden: hiddenMessage }
       : { kind: 'note', key: `n-${message.id}`, message, undone: hidden.get(message.turn) ?? [] });

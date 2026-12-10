@@ -7293,12 +7293,12 @@ This is the hub contract as the SDK declares it now:
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, receiving?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out).
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, receiving?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 
@@ -7811,6 +7811,25 @@ This is the hub contract as the SDK declares it now:
 
   ```text
   (obj{ command, limits?, resume?, fns? … }) => obj{ answer, status, reason?, notes?, calls, steps, modelCalls, tokens, cost, time, run, session, limits … }
+  ```
+- `hub/chats_list`: List the recent chats and other model loops the person can see, newest activity first: their chats, chats shared with them, subagents' chats, saved llm fns other runs called and agents started on their own, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle, done), when it was last active, the chat it works under and whether it takes messages. Paged. Tags: `read`.
+
+  ```text
+  (obj{ status?, kind?, text?, includeSelf?, offset?, limit? … }) => obj{ chats, next?, note? … }
+  ```
+- `hub/chat_send`: Send a message to another chat by its key: it reaches that chat's agent as soon as it can (the step it is on, when it is working; a new turn, when it is idle; a stopped subagent carries on with it) as a message from this chat, not from the person.
+
+  ```text
+  (obj{
+    /* The key of the chat to send to, from hub/chats_list (or a subagent's `session`). */ to: text{minLength=1, maxLength=100},
+    /* The message, written for the agent of that chat: what you need from it or want it to know, with every fact it needs (it can't see your chat). */ text: text{minLength=1, maxLength=20000}
+  }) => obj{
+    /* session id */ key: text,
+    /* The name of the chat it went to. */ name: text,
+    delivered: enum<text>{joined, started, resumed},
+    /* The message as it was added to that chat (a resumed subagent adds it as it starts). */ message?: text,
+    /* What happens next, in words. */ note: text
+  }
   ```
 - `hub/read_table`: Run a read fn that returns a table, as a child run of the caller, as its person, and give the table. Tags: `read`.
 

@@ -14,7 +14,7 @@ import { hubContext, withHubContext } from './hub-context.ts';
 const FEATURES: Record<string, { title: string; fns: string[]; requires?: string[]; mode?: 'tools' }> = {
   finding_fns: { title: 'Finding and adding fns', fns: ['hub/fns_search', 'hub/fns_load', 'hub/fns_drop', 'hub/ctx_search', 'hub/ctx_load', 'hub/ctx_drop'], mode: 'tools' },
   memory: { title: 'Memory', fns: ['hub/remember'], requires: ['hub/ctx_search', 'hub/forget', 'hub/memory_update'] },
-  earlier_chats: { title: 'Earlier chats', fns: ['hub/sessions_list', 'hub/session_messages'] },
+  earlier_chats: { title: 'Other chats', fns: ['hub/sessions_list', 'hub/session_messages', 'hub/chats_list', 'hub/chat_send'] },
   asking: { title: 'Asking mid-task', fns: ['hub/ask_user'] },
   attached_files: { title: 'Attached files', fns: ['hub/resource_read', 'hub/resource_send'] },
   // only while a model that can see images is set up (hub/image_read needs the describe role)

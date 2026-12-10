@@ -12,7 +12,7 @@
  * or the hub's own rule (`ApprovalDeciders`) settles it, and a decider that fails denies it.
  */
 import {
-  mintId, OWN_TAG, READ_TAG, SUBAGENT_FN, SUBAGENT_KEY, type ActorId, type ActorKind, type ActorMatch, type Approval, type ApprovalId, type Approver, type FnMatch, type FnRecord, type Policy, type PolicyDecision, type QualifiedName,
+  CHAT_SEND_FN, mintId, OWN_TAG, READ_TAG, SUBAGENT_FN, SUBAGENT_KEY, type ActorId, type ActorKind, type ActorMatch, type Approval, type ApprovalId, type Approver, type FnMatch, type FnRecord, type Policy, type PolicyDecision, type QualifiedName,
   type Json, type Remember, type Run, type RunId, type SessionId, type Verdict, problemLine,
 } from '@fnloom/core';
 import { reject } from '@ayepi/core';
@@ -28,11 +28,14 @@ const MAX_SUBAGENT_CHATS = 64;
 
 /**
  * With no matching policy: `read` fns (tagged, or whose effects say they only read, as a saved read query's do) and
- * agents are allowed (an agent acts only through its tools, and each tool call is decided on its own), and so is a system's call of a hub fn that changes only what that system owns (`own`);
- * anything else asks the turn's user.
+ * agents are allowed (an agent acts only through its tools, and each tool call is decided on its own), and so is a system's call of a hub fn that changes only what that system owns (`own`),
+ * and a message to another of the person's chats (`hub/chat_send`); anything else asks the turn's user.
  */
 export function fallback(fn: FnRecord, caller?: ActorKind): Policy['decision'] {
   if (onlyReads(fn)) return { effect: 'allow' };
+  // a message to another of the person's chats (`hub/chat_send`) is a write (a Read-only chat can't send one), but no
+  // card asks first: it only reaches chats the person may send in, where it shows as received from this chat
+  if (fn.name === CHAT_SEND_FN) return { effect: 'allow' };
   if (fn.decl.tags.includes(OWN_TAG) && fn.system === HUB_SYSTEM && caller === 'system') return { effect: 'allow' };
   return { effect: 'ask', approver: { by: 'turn-user' } };
 }

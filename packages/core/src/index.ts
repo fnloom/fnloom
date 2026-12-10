@@ -142,6 +142,7 @@ export * from './decisions.ts';
 export * from './config-secrets.ts';
 export * from './fn-facts.ts';
 export * from './chat-search.ts';
+export * from './chat-messages.ts';
 export * from './fn-renames.ts';
 export * from './checks.ts';
 export * from './grants.ts';

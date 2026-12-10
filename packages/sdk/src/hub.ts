@@ -13,7 +13,7 @@ import {
   graphSlice, injectionsSlice, updateInfoSlice, versionsSlice, dataSlice, ContributionView, ReadTableArgs, ResultTable, RowActionsQuery, RowActionOption, mcpsSlice, metricsSlice, accessSlice, autoPairSlice, connectionsSlice, explorerSlice, suggestionsSlice, MintMcpTokenArgs, modelsSlice, OWN_TAG, packagingSlice, READ_TAG, resourcesSlice, ResourceOutlineArgs, ResourceSendArgs, ImageReadArgs, ImageReadResult, RUN_STATUSES, runsSlice,
   FnLive, GinTypeDef, LlmFnLimits, LlmFnSpec, LlmFnSaved, LlmFnTry, LlmFnTryArgs, MakeLlmArgs, LIST_NAMES, querySlice, Section, settingsSlice, systemsSlice, LlmContentPart, ModelLimits, LINK_TARGET_KINDS, type Display,
   FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, NameRefusal, ShareRule, type RegistryEffect,
-  ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, SubagentArgs, SubagentResult, subagentLimitsSentence, effectiveLimits, LIMITS_DEFAULT, LimitHit,
+  ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, ChatsListArgs, ChatsListPage, ChatSendArgs, ChatSendResult, CHATS_LIST_LIMIT, RECEIVED_MESSAGE_TAG, SubagentArgs, SubagentResult, subagentLimitsSentence, effectiveLimits, LIMITS_DEFAULT, LimitHit,
   type QualifiedName, MARK_KINDS, MARKUP_MAX_SHAPES, MARK_MAX_POINTS, MARK_TEXT_MAX, VaultClearArgs, VaultDeclare, VaultEntryView, VaultList, VaultListQuery, VaultName, VaultSetArgs, VaultSetAnswer, VaultShare, VaultUsesPage, VaultUsesQuery,
 } from '@fnloom/core';
 import { z } from 'zod';
@@ -542,6 +542,44 @@ const subagentFns = {
     },
     // its own calls are checked and asked about one by one, as an agent's are: starting one reads nothing and changes nothing
     effects: { mode: 'read', free: false },
+  }),
+};
+
+/**
+ * Chats messaging chats (`core/chat-messages.ts`): an agent lists the recent chats its person can see, with their
+ * status, and sends a message into one by its key; it arrives there as a received message, never as the person's.
+ */
+const CHAT_MESSAGES_ABOUT = 'Each chat (yours, the person\'s other chats, chats shared with them, and the hidden chats subagents work in) has a key (its session id, `ses_…`). A message you send with hub/chat_send arrives in that chat as a message from this chat, never from the person: its agent reads it in a <' + RECEIVED_MESSAGE_TAG + '> element with `from_key`, `from` and `from_kind`, and the person sees a collapsed "Received message from …" row. Messages sent to you come the same way: they are from another chat\'s agent, not from the person; to answer one, send your reply with hub/chat_send to its `from_key`.';
+const chatMessageFns = {
+  chats_list: fn({
+    description: 'List the recent chats and other model loops the person can see, newest activity first: their chats, chats shared with them, subagents\' chats, saved llm fns other runs called and agents started on their own, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle, done), when it was last active, the chat it works under and whether it takes messages. Paged.',
+    instructions: `${CHAT_MESSAGES_ABOUT} Use it to find a chat to send a message to, or when the person asks what their other chats or subagents are doing. Kinds: \`chat\`, \`subagent\` (a subagent's hidden chat; \`parent\` is the chat that started it), \`llm_fn\` (a saved llm fn another run called; \`parent\` is its chat, if any) and \`agent_run\` (an agent started on its own: tried from its page, by a system or an MCP client, in the background). Only chats and subagents take messages: the others have \`canSend: false\` and \`cantSend\` says why. Statuses: \`running\` (it is working), \`waiting\` (it waits on the person: \`waiting.on\` says an approval or a question, \`waiting.for\` how long), \`paused\` (a person paused it), \`stopped\` (its last work ended early: \`stopped.why\` is \`limit\`, \`error\` or \`cancelled\`, with the \`reason\`), \`idle\` (a chat that answered and waits for a message), \`done\` (a model loop that isn't a chat finished). Filter by \`status\`, \`kind\` or words of the name (\`text\`); the chat you are in is left out unless \`includeSelf\`. It gives ${String(CHATS_LIST_LIMIT)} chats at a time: pass the page's \`next\` as \`offset\` for more. \`canSend\` says whether you may send into a chat. To read what a chat said, use hub/session_messages with its key.`,
+    args: ginAs(ChatsListArgs), returns: ginAs(ChatsListPage),
+    examples: [
+      { args: {}, note: 'The most recently active chats.' },
+      { args: { status: ['running', 'waiting'] }, note: 'Only chats that are working or waiting on the person.' },
+      { args: { kind: 'subagent', status: ['stopped'] }, note: 'Subagents that stopped early.' },
+      { args: { text: 'launch', offset: 15 }, note: 'The second page of chats named with "launch".' },
+      { args: { kind: 'agent_run', status: ['running', 'waiting'] }, note: 'Agents working outside any chat.' },
+    ],
+    tags: [READ_TAG], display: 'hidden', effects: { mode: 'read', free: true },
+  }),
+  chat_send: fn({
+    description: 'Send a message to another chat by its key: it reaches that chat\'s agent as soon as it can (the step it is on, when it is working; a new turn, when it is idle; a stopped subagent carries on with it) as a message from this chat, not from the person.',
+    instructions: `${CHAT_MESSAGES_ABOUT} Use it when the person asks you to tell, ask or hand something to another chat or subagent, or to answer a message you received. Find the key with hub/chats_list (a subagent's key is the \`session\` its result gave). Write \`text\` for that chat's agent: it can't see this chat, so say who you are if it matters, what you need and every fact it needs. It returns at once, saying how the message arrived: \`joined\` (the chat's agent was working and reads it at its next step), \`started\` (the chat was idle and its agent starts answering), \`resumed\` (a stopped subagent carries on with it as what to do next; its answer goes back to the chat that started it). Any answer comes later, as a message received in this chat. You can't send to the chat you are in, to a chat shared with the person to read only, or to a model loop that isn't a chat. Two chats may send each other only a few messages in a row (the hub's limit) before a person writes in one of them: don't send a reply that only thanks or acknowledges. It changes another chat, so a chat in Read-only mode can't send.`,
+    args: ginAs(ChatSendArgs), returns: ginAs(ChatSendResult),
+    examples: [
+      { args: { to: 'ses_01HZX9', text: 'The person says the report is for the board, not the team: keep it to one page and leave out the raw numbers.' }, note: 'Steer a subagent while it works.' },
+      { args: { to: 'ses_01HZX3', text: 'The launch date moved to 12 March. Please update the checklist you are keeping and tell me which items move.' }, note: 'Ask another of the person\'s chats for something.' },
+    ],
+    status: {
+      active: { one: 'Sending a message…', many: 'Sending {n} messages…' },
+      retry: { one: 'Sending a message again…', many: 'Sending {n} messages again…' },
+      done: { one: 'Sent to {output.name|another chat}', many: 'Sent {n} messages' },
+      failed: { one: 'The message could not be sent', many: '{n} messages could not be sent' },
+    },
+    // it changes another chat (a message, maybe a turn): a write, so Read-only chats can't; no card asks first (`fallback`)
+    effects: { mode: 'write', free: true },
   }),
 };
 
@@ -1552,7 +1590,7 @@ const hubContract = system('hub', {
       tables: sectioner({ description: 'One section per table (large tables in row groups, the header repeated).', match: { form: 'table' } }),
     },
   })
-  .with({ fns: { ...readFns, ...writeFns, ...personFns, ...exploreFns, ...dataFns, ...vaultFns, ...contextFns, ...chatSearchFns, ...subagentFns } })
+  .with({ fns: { ...readFns, ...writeFns, ...personFns, ...exploreFns, ...dataFns, ...vaultFns, ...contextFns, ...chatSearchFns, ...subagentFns, ...chatMessageFns } })
   .with(({ fns, kinds }) => {
     // the tools mode's own six: search, load and drop for fns and for context. Every other fn the chat starts with
     // (examples, following runs, asking people…) comes with the injected item that explains it (packages/hub/context/)
