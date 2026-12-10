@@ -16,7 +16,7 @@ import { bumpLabel, mayChangeLimit, withCeiling, type LimitChoice } from '../../
 import type { RunView } from '../../logic/runs.ts';
 import LimitNotice from './LimitNotice.vue';
 
-const props = defineProps<{ run: RunView; now: number }>();
+const props = defineProps<{ run: Pick<RunView, 'id' | 'status'> & Partial<Pick<RunView, 'progress'>>; now: number }>();
 const stores = useStoresIfAny();
 const view = shallowRef<SubagentView | undefined>(undefined);
 const admin = computed(() => stores?.session.user.value?.role === 'admin');

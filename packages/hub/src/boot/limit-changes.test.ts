@@ -230,6 +230,33 @@ describe('a subagent\'s limits', () => {
   });
 });
 
+describe('a subagent opened as a chat', () => {
+  it('is talked to while it works: the message joins its turn and it reads it at its next step; its answer still goes back', async () => {
+    const { store, chat: service } = running.services;
+    const slow = held(calls([['hub__run_status', { run: 'run_t' }]]));
+    const first = provider.requests.length;
+    provider.script(calls([['hub__subagent', { command: 'Check run run_t.' }]]), slow.reply, says('Wrapped up: run_t does not exist.'), says('The helper says run_t does not exist.'));
+    const session = (await service.sessions.create({ owner: ADA })).id;
+    const sent = await service.turns.send({ session, author: ADA, parts: [{ type: 'text', text: 'Check run_t with a helper.' }], client: CLIENT });
+    await until('the subagent to ask its model', () => Promise.resolve(provider.requests.length >= first + 2));
+    const call = await subagentCall(sent.turn);
+    const agent = (await store.table('runs').find({ where: { parent: call.id, key: SUBAGENT_KEY }, limit: 1 })).items[0];
+    if (agent?.session === undefined) throw new Error('no subagent chat');
+    // the person writes in its chat while it works
+    const told = await service.turns.send({ session: agent.session, author: ADA, parts: [{ type: 'text', text: 'Wrap up after this call.' }], client: CLIENT });
+    expect(told.turn).toBe(agent.turn);
+    expect(told.message.answerers).toEqual([]);
+    slow.release();
+    await until('the turn to settle', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
+    // it read the message at its next step, kept working in the same turn, and its answer went back to the chat
+    expect(JSON.stringify(provider.requests.at(first + 2)?.messages)).toContain('Wrap up after this call.');
+    expect(resultOf(await store.table('runs').get(call.id))).toMatchObject({ status: 'done', answer: 'Wrapped up: run_t does not exist.' });
+    expect((await store.table('turns').find({ where: { session: agent.session }, limit: 5 })).items).toHaveLength(1);
+    // once it has stopped, a message is refused with what to do instead
+    await expect(service.turns.send({ session: agent.session, author: ADA, parts: [{ type: 'text', text: 'And another thing.' }], client: CLIENT })).rejects.toThrow(/Use Continue/);
+  });
+});
+
 describe('a working subagent\'s progress', () => {
   it('shows its steps, model calls and spend against its limits, and measures its time', () => {
     const limits = { maxSpend: 2, timeout: 600_000, depth: 0 };

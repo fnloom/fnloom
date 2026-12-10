@@ -5,8 +5,9 @@
  * shows Retry, and an empty list says how to start, unless the page beside it already does (`homeShown`). "Load more"
  * pages back.
  */
-import type { SessionId, SessionSummary } from '@fnloom/core';
-import { computed, ref } from 'vue';
+import type { SessionId, SessionSummary, SubagentChat } from '@fnloom/core';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useStoresIfAny } from '../../state/stores.ts';
 import ListSearch from '../../components/query/ListSearch.vue';
 import { queryParam, readListQuery } from '../../state/query.ts';
 import { UiBanner, UiButton, UiEmpty, UiIconButton, UiSkeleton } from '../../ui/index.ts';
@@ -30,6 +31,29 @@ const props = withDefaults(defineProps<{
   /** The chat's home ("Start a conversation") shows beside the list, so an empty list doesn't say how to start again. */
   homeShown?: boolean;
 }>(), { current: undefined, problem: '', partial: false, homeShown: false });
+
+const stores = useStoresIfAny();
+/** The person's subagent chats by the chat that started them (a few each, newest first). */
+const subagents = computed(() => {
+  const byParent = new Map<SessionId, SubagentChat[]>();
+  for (const sub of stores?.limits.subagentList.value ?? []) { byParent.set(sub.parent, [...(byParent.get(sub.parent) ?? []), sub]); }
+  return byParent;
+});
+/** How many subagents show under a chat. */
+const SUBAGENTS_SHOWN = 5;
+function subagentsOf(id: SessionId): readonly SubagentChat[] {
+  return (subagents.value.get(id) ?? []).slice(0, SUBAGENTS_SHOWN);
+}
+/** How long the list waits after it changes before it reads the subagents again (a running chat changes it often). */
+const SUBAGENTS_SETTLE = 1_500;
+let reading: ReturnType<typeof setTimeout> | undefined;
+onMounted(() => { void stores?.limits.loadSubagentChats(); });
+onBeforeUnmount(() => { if (reading !== undefined) { clearTimeout(reading); } });
+// the list changed (a chat ran, a new one): its subagents may have too
+watch(() => props.items, () => {
+  if (reading !== undefined) { clearTimeout(reading); }
+  reading = setTimeout(() => { reading = undefined; void stores?.limits.loadSubagentChats(); }, SUBAGENTS_SETTLE);
+});
 
 const emit = defineEmits<{
   open: [id: SessionId];
@@ -79,10 +103,18 @@ defineExpose({ focusSearch: () => { searchBox.value?.focus(); } });
       :body="search !== '' ? 'Try other words.' : archived ? 'Archived chats show here.' : 'Start one with New chat.'"
     />
     <TransitionGroup v-else tag="ul" name="row" class="rows">
-      <SessionRow
-        v-for="session in items" :key="session.id" :session="session" :active="session.id === current" :now="now"
-        @open="emit('open', session.id)" @rename="emit('rename', session.id, $event)" @archive="emit('archive', session.id, $event)" @remove="emit('remove', session.id)"
-      />
+      <template v-for="session in items" :key="session.id">
+        <SessionRow
+          :session="session" :active="session.id === current" :now="now"
+          @open="emit('open', session.id)" @rename="emit('rename', session.id, $event)" @archive="emit('archive', session.id, $event)" @remove="emit('remove', session.id)"
+        />
+        <!-- the chat's subagents, each a chat of its own, listed under it -->
+        <li v-for="sub in subagentsOf(session.id)" :key="sub.session" class="subagent-row" data-testid="subagent-chat-row">
+          <button type="button" class="subagent-link" :class="{ active: sub.session === current }" :aria-current="sub.session === current ? 'page' : undefined" @click="emit('open', sub.session)">
+            <span class="sub-dot" :class="{ working: sub.working }" aria-hidden="true" /><span class="sub-title">{{ sub.title }}</span>
+          </button>
+        </li>
+      </template>
     </TransitionGroup>
     <div v-if="hasMore && items.length > 0" class="more">
       <UiButton size="sm" variant="ghost" :loading="loadingMore" @click="emit('more')">Load more</UiButton>
@@ -96,6 +128,12 @@ defineExpose({ focusSearch: () => { searchBox.value?.focus(); } });
 .problem { margin: 0 var(--space-3); }
 .rows { display: grid; align-content: start; gap: 2px; flex: 1; min-height: 0; margin: 0; padding: 0 var(--space-2) var(--space-3); overflow-y: auto; }
 .skeleton { padding: var(--space-3); list-style: none; }
+.subagent-row { list-style: none; padding-left: var(--space-5); }
+.subagent-link { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; min-height: 32px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius); background: transparent; color: var(--text-dim); font-size: var(--text-sm); text-align: left; }
+.subagent-link:hover, .subagent-link.active { background: var(--surface-2); color: var(--text); }
+.sub-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); }
+.sub-dot.working { background: var(--accent); }
+.sub-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more { display: flex; justify-content: center; padding-bottom: var(--space-3); }
 .row-enter-active { transition: opacity var(--medium) var(--ease), transform var(--medium) var(--ease); }
 .row-enter-from { opacity: 0; transform: translateY(-4px); }

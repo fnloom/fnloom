@@ -66,8 +66,17 @@ export class LimitsStore {
     }
   }
 
+  /** The person's subagent chats, for the chat list (each under the chat that started it). */
+  readonly subagentList = shallowRef<readonly SubagentChat[]>([]);
+
+  /** Read the person's subagent chats again (the chat list shows them under their chats). */
+  async loadSubagentChats(): Promise<void> {
+    this.subagentList.value = await this.subagentChats();
+  }
+
   /** Forget the settings on sign-out. */
   clear(): void {
     this.view.value = undefined;
+    this.subagentList.value = [];
   }
 }

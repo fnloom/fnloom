@@ -59,6 +59,7 @@ import ShareEditor from '../../components/access/ShareEditor.vue';
 import { mentionToken, methodArgs, methodsOf, placeholderFor, type DraftMention, type MethodOffer } from '../logic/composer.ts';
 import { clamp } from '../logic/format.ts';
 import { mayChangeLimit, withCeiling, type LimitChoice } from '../logic/limits.ts';
+import SubagentBar from '../components/limits/SubagentBar.vue';
 import { agentName, fnLabel, humanize, localName } from '../logic/labels.ts';
 import { DEFAULT_FN_MODE, FN_MODE_WORDS } from '../logic/modes.ts';
 import { STATUS_LINE, statusLine, type RunView } from '../logic/runs.ts';
@@ -673,6 +674,11 @@ async function applyLimit(choice: LimitChoice): Promise<void> {
   if (outcome.ok) { toasts.ok(outcome.value.message); } else { toasts.error("Couldn't change the limit", limits.changing.problem.value); }
 }
 
+/** A subagent's chat: tell it to stop calling fns and answer with what it has (it reads it at its next step). */
+async function wrapUp(): Promise<void> {
+  if (!(await thread.send({ parts: [{ type: 'text', text: 'Wrap up now: stop calling fns and answer with what you have found so far.' }] }))) { toasts.error("Couldn't tell it", thread.problem.value); }
+}
+
 async function requestLimit(): Promise<void> {
   const hit = lastLimit.value;
   if (hit === undefined) { return; }
@@ -750,6 +756,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
       :title="record?.title ?? ''" :status="record?.status" :people="people" :compact="compact" :can-undo="thread.canUndo.value && thread.maySend.value" :owner="owned" :has-turn="thread.lastTurn.value !== undefined"
       :archived="record?.archived ?? false" :waiting="waiting" :nav="nav" :stale="thread.stale.value" :debug="debug" :can-compact="canCompact" @sessions="emit('sessions')" @nav="emit('nav')" @rename="rename" @action="header"
     />
+    <SubagentBar v-if="record?.subagent !== undefined && record.subagentOf !== undefined" :call="record.subagentOf" :parent="record.subagent.chat" :working="thread.running.value" :now="now" @wrap-up="wrapUp" />
 
     <div v-if="thread.status.value === 'loading' && thread.messages.value.length === 0" class="loading" data-testid="thread-loading" aria-busy="true">
       <div v-for="n in 4" :key="n" class="ghost" :class="{ right: n % 2 === 1 }"><UiSkeleton shape="lines" :lines="n % 2 === 1 ? 1 : 3" /></div>

@@ -169,3 +169,52 @@ describe('a subagent on its card', () => {
     cancelled.mounted.unmount();
   });
 });
+
+describe('a subagent opened as a chat', () => {
+  async function stores(subs: object[]) {
+    const { fakeApi, fakeCaller, fakeStores } = await import('../../../test/fakes.ts');
+    const api = fakeApi();
+    api.limits.subagentChats = fakeCaller<'subagentChats'>(() => Promise.resolve(subs as never));
+    return fakeStores({ api, signedIn: true });
+  }
+
+  it('lists a chat\'s subagents under it in the chat list, and opens one', async () => {
+    const { STORES } = await import('../../../state/stores.ts');
+    const { summary } = await import('../../test/fakes.ts');
+    const { default: SessionList } = await import('../SessionList.vue');
+    const parent = summary({ id: 'ses_parent', title: 'Plan the fixes' });
+    const other = summary({ id: 'ses_other', title: 'Something else' });
+    const fakes = await stores([
+      { session: 'ses_sub1', title: 'Read the approval code', parent: 'ses_parent', working: true, updatedAt: 2 },
+      { session: 'ses_sub2', title: 'Check the bash parser', parent: 'ses_parent', working: false, updatedAt: 1 },
+    ]);
+    const list = mount(SessionList, {
+      props: { items: [parent, other], current: 'ses_sub1', search: '', archived: false, loading: false, loaded: true, hasMore: false, loadingMore: false, creating: false, now: 0 },
+      global: { provide: { [STORES]: fakes.stores }, stubs: { ListSearch: true, SessionRow: { props: ['session'], template: '<li class="session-row">{{ session.title }}</li>' } } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+    const rows = list.findAll('li').map((li) => li.text());
+    expect(rows).toEqual(['Plan the fixes', 'Read the approval code', 'Check the bash parser', 'Something else']);
+    const subs = list.findAll('[data-testid=subagent-chat-row] button');
+    expect(subs[0]?.attributes('aria-current')).toBe('page');
+    await subs[1]?.trigger('click');
+    expect(list.emitted('open')).toEqual([['ses_sub2']]);
+  });
+
+  it('shows a breadcrumb back to the chat that started it, and Wrap up while it works', async () => {
+    const { STORES } = await import('../../../state/stores.ts');
+    const { default: SubagentBar } = await import('./SubagentBar.vue');
+    const fakes = await stores([]);
+    const bar = mount(SubagentBar, {
+      props: { call: 'run_call', parent: 'ses_parent', working: true, now: 0 },
+      global: { provide: { [STORES]: fakes.stores }, stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
+    });
+    expect(bar.get('[data-testid=subagent-back]').attributes('data-to')).toContain('ses_parent');
+    expect(bar.get('[data-testid=subagent-back]').text()).toBe('The chat that started it');
+    await bar.get('[data-testid=subagent-wrap-up]').trigger('click');
+    expect(bar.emitted('wrapUp')).toHaveLength(1);
+    await bar.setProps({ working: false });
+    expect(bar.find('[data-testid=subagent-wrap-up]').exists()).toBe(false);
+  });
+});
