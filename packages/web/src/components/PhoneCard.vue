@@ -40,7 +40,6 @@ const live = computed(() => (props.signIn !== undefined && props.signIn.expiresA
 const target = computed(() => (first.value !== undefined && live.value !== undefined ? phoneSignInLink(first.value, live.value.token) : first.value));
 /** A time of day, as the person's clock shows it. */
 const clockTime = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-const minutesLeft = computed(() => (live.value === undefined ? 0 : Math.max(1, Math.ceil((live.value.expiresAt - now.value) / 60_000))));
 // an expired link is dropped, so the plain address comes back
 watch(() => props.signIn !== undefined && live.value === undefined, (gone) => { if (gone) { emit('drop-sign-in'); } }, { immediate: true });
 </script>
@@ -72,7 +71,7 @@ watch(() => props.signIn !== undefined && live.value === undefined, (gone) => { 
         <h3>Open the secure address</h3>
         <p v-if="view.links.length === 0" class="dim">This computer isn’t on a network other devices can reach.</p>
         <div v-else class="row">
-          <QrCode v-if="target !== undefined" :key="target" :text="target" :label="live === undefined ? 'QR code of the hub\'s secure address' : 'QR code that opens the hub and signs you in'" />
+          <QrCode v-if="target !== undefined" :key="target" :text="target" :caption="first" :label="live === undefined ? 'QR code of the hub\'s secure address' : 'QR code that opens the hub and signs you in'" />
           <div class="how">
             <p class="dim">On your phone, on the same Wi-Fi (or Tailscale):</p>
             <ul class="links">
@@ -80,7 +79,7 @@ watch(() => props.signIn !== undefined && live.value === undefined, (gone) => { 
             </ul>
             <div v-if="canSignIn" class="sign-in" data-testid="phone-sign-in">
               <template v-if="live !== undefined">
-                <p data-testid="phone-sign-in-live"><strong>The QR code signs you in too.</strong> It works once, for {{ minutesLeft }} more {{ minutesLeft === 1 ? 'minute' : 'minutes' }} (until {{ clockTime(live.expiresAt) }}). Don’t share it.</p>
+                <p data-testid="phone-sign-in-live"><strong>The QR code signs you in too.</strong> It works once, until {{ clockTime(live.expiresAt) }}, and the phone asks you to allow it. Don’t share it.</p>
                 <UiButton size="sm" variant="ghost" data-testid="phone-sign-in-drop" @click="emit('drop-sign-in')">Show the plain address</UiButton>
               </template>
               <template v-else>

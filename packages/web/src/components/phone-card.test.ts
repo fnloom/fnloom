@@ -32,7 +32,9 @@ describe('the phone card', () => {
     await card.setProps({ signIn: { token: 'tok-1', expiresAt: Date.now() + 5 * 60_000 } });
     await flushPromises();
     expect(card.get('[data-testid=phone-sign-in-live]').text()).toContain('works once');
-    expect(card.get('figcaption').text()).toBe('https://192.168.1.20:4420/sign-in#phone=tok-1');
+    // the QR code carries the token; what is written under it is only the hub's address
+    expect(card.get('figcaption').text()).toBe('https://192.168.1.20:4420/');
+    expect(card.text()).not.toContain('tok-1');
     await card.get('[data-testid=phone-sign-in-drop]').trigger('click');
     expect(card.emitted('drop-sign-in')).toHaveLength(1);
   });

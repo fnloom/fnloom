@@ -157,6 +157,7 @@ export function fakeApi() {
       refresh: fakeCaller<'refresh'>(() => Promise.resolve(tokens({ access: 'access.fresh' }))),
       redeemSignIn: fakeCaller<'redeemSignIn'>(() => Promise.resolve(tokens({ access: 'access.sso' }))),
       redeemPhoneSignIn: fakeCaller<'redeemPhoneSignIn'>(() => Promise.resolve(tokens({ access: 'access.phone' }))),
+      phoneSignInWho: fakeCaller<'phoneSignInWho'>(() => Promise.resolve({ name: 'Ada', email: 'ada@example.com' })),
       signOut: fakeCaller<'signOut'>(() => Promise.resolve()),
       me: fakeCaller<'me'>(() => Promise.resolve(tokens().user)),
       account: fakeCaller<'account'>(() => Promise.resolve({

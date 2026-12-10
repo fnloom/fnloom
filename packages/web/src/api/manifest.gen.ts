@@ -125,6 +125,26 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "phoneSignInWho": {
+      "method": "POST",
+      "path": "/phoneSignInWho",
+      "ws": "phoneSignInWho",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "token"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "signOut": {
       "method": "POST",
       "path": "/signOut",

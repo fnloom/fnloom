@@ -486,4 +486,4 @@ signed list of licenses taken back (the request sends nothing); offline, everyth
 
 **Settings › App › Use it on your phone** shows a QR code and the steps to trust the hub's HTTPS certificate; then the
 app installs to the phone's home screen, with notifications. Admins can tap **Sign in on my phone** so the QR code
-signs the phone in too; the link works once, for five minutes. Every password field has a show-password button.
+signs the phone in too, after the phone asks you to allow it; the link works once, for two minutes. Every password field has a show-password button.

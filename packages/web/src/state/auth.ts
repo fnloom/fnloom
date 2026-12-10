@@ -51,7 +51,7 @@ export type SignInField = Exclude<keyof SignInInput, 'remember'>;
  * its cookie), or with `?problem=` when the sign-in was refused.
  */
 export class SignInForm {
-  readonly #api: Pick<AuthApi, 'setup' | 'createAdmin' | 'signIn' | 'redeemSignIn' | 'redeemPhoneSignIn'>;
+  readonly #api: Pick<AuthApi, 'setup' | 'createAdmin' | 'signIn' | 'redeemSignIn' | 'redeemPhoneSignIn' | 'phoneSignInWho'>;
   readonly #session: SessionStore;
   readonly #store: KeyValueStore | undefined;
 
@@ -67,7 +67,7 @@ export class SignInForm {
   readonly fields = shallowRef<FieldProblems<SignInField>>({});
 
   /** `store` keeps the last sign-in's choice; without it the form starts with "Remember me" ticked and no email. */
-  constructor(api: Pick<AuthApi, 'setup' | 'createAdmin' | 'signIn' | 'redeemSignIn' | 'redeemPhoneSignIn'>, session: SessionStore, store?: KeyValueStore) {
+  constructor(api: Pick<AuthApi, 'setup' | 'createAdmin' | 'signIn' | 'redeemSignIn' | 'redeemPhoneSignIn' | 'phoneSignInWho'>, session: SessionStore, store?: KeyValueStore) {
     this.#api = api;
     this.#session = session;
     this.#store = store;
@@ -102,8 +102,33 @@ export class SignInForm {
     }
   }
 
+  /** A phone sign-in link waiting for the person's yes: its token and whose account it signs in to. */
+  readonly phoneAsk = shallowRef<{ token: string; name: string; email: string } | undefined>(undefined);
+
   /**
-   * Sign in on a phone with the one-tap link an admin made on the computer (its token was in the fragment, `#phone=`):
+   * A phone sign-in link was opened (its token was in the fragment, `#phone=`): ask the hub whose account it signs in
+   * to, without using it, so the page asks "Sign in as … on this device?" first. Resolves whether it can be used.
+   */
+  async askPhoneSignIn(token: string): Promise<boolean> {
+    this.busy.value = true;
+    this.problem.value = '';
+    try {
+      const who = await this.#api.phoneSignInWho.call({ token }, BEFORE_SIGN_IN);
+      this.phoneAsk.value = { token, ...who };
+      return true;
+    } catch (error) {
+      this.problem.value = problemText(error, 'That sign-in link didn’t work. Make a new one on the computer, or sign in with your password.');
+      return false;
+    } finally {
+      this.busy.value = false;
+    }
+  }
+
+  /** The person said no: the link stays unused, and the password form shows. */
+  declinePhoneSignIn(): void { this.phoneAsk.value = undefined; }
+
+  /**
+   * Sign in on a phone with the one-tap link an admin made on the computer, once the person said yes:
    * kept as a remembered sign-in, since the phone is the person's own. Resolves whether the person is now signed in.
    */
   async finishPhoneSignIn(token: string): Promise<boolean> {
@@ -111,8 +136,10 @@ export class SignInForm {
     this.problem.value = '';
     try {
       this.#session.keep(await this.#api.redeemPhoneSignIn.call({ token }, BEFORE_SIGN_IN), true);
+      this.phoneAsk.value = undefined;
       return true;
     } catch (error) {
+      this.phoneAsk.value = undefined;
       this.problem.value = problemText(error, 'That sign-in link didn’t work. Make a new one on the computer, or sign in with your password.');
       return false;
     } finally {

@@ -297,7 +297,8 @@ its own small certificate authority. To install the app on a phone (and get noti
 Use it on your phone** on the computer: it shows a QR code to download that authority, the steps to trust it on
 iPhone or Android, and a QR code for the hub's https address. After that, open the address on the phone and choose
 **Install app** (Android) or **Share › Add to Home Screen** (iPhone). An admin can tap **Sign in on my phone** first:
-the QR code then signs the phone in as them, with no password to type. That link works once, for five minutes.
+the QR code then signs the phone in as them, with no password to type: the phone asks "Sign in as … on this device?"
+first. That link works once, for two minutes, and a new one replaces it.
 
 The links always name the port other devices reach the hub on (with `fnloom start`, its front door's `FNLOOM_PORT`).
 A hub kept to this computer (`FNLOOM_HOST=127.0.0.1`, or the desktop app with "Phones and other computers on this

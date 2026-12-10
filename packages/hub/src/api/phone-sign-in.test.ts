@@ -20,6 +20,8 @@ describe('one-tap phone sign-in', () => {
     expect(made.token.length).toBeGreaterThanOrEqual(32);
     expect(made.expiresAt).toBe(r.now + PHONE_SIGN_IN_TTL);
 
+    // the phone asks whose account first, without using the link
+    expect(await web.client.call('phoneSignInWho', { token: made.token }, phone)).toEqual({ name: 'Admin', email: 'admin@example.com' });
     const signedIn = await web.client.call('redeemPhoneSignIn', { token: made.token }, phone);
     expect(signedIn.user.id).toBe(admin.user.id);
     expect(signedIn.refresh.split('.')[0]).not.toBe(admin.refresh.split('.')[0]);
@@ -63,15 +65,48 @@ describe('one-tap phone sign-in', () => {
     await r.store.table('actors').update(admin.user.id, { disabled: true });
     await expect(web.client.call('redeemPhoneSignIn', { token: made.token }, phone)).rejects.toMatchObject({ status: 401 });
   });
+
+  it('signs in once when the phone sends the same link twice at once', async () => {
+    const r = await rig();
+    const web = await webRig(r);
+    const admin = await web.admin();
+    const made = await web.client.call('createPhoneSignIn', {}, web.as(admin));
+    const both = await Promise.allSettled([
+      web.client.call('redeemPhoneSignIn', { token: made.token }, phone),
+      web.client.call('redeemPhoneSignIn', { token: made.token }, phone),
+    ]);
+    expect(both.filter((one) => one.status === 'fulfilled')).toHaveLength(1);
+    expect(both.find((one) => one.status === 'rejected')).toMatchObject({ reason: { status: 401 } });
+  });
+
+  it('limits tries from one address', async () => {
+    const r = await rig();
+    const web = await webRig(r);
+    await web.admin();
+    const refused: unknown[] = [];
+    for (let i = 0; i < 105; i++) {
+      refused.push(await web.client.call('redeemPhoneSignIn', { token: `guess-${String(i)}` }, phone).then(() => undefined, (error: unknown) => error));
+    }
+    expect(refused.at(-1)).toMatchObject({ status: 429 });
+  });
 });
 
 describe('the phone sign-in links', () => {
-  it('keeps only so many waiting, dropping the oldest', () => {
-    const links = new PhoneSignIns({ clock: () => 0 });
-    const user = mintId('actor');
-    const first = links.create(user);
-    for (let i = 0; i < 60; i++) links.create(user);
-    expect(links.take(first.token)).toBeUndefined();
-    expect(links.take(links.create(user).token)).toBe(user);
+  it('keeps one link per admin: a new one replaces theirs, never another admin\'s', () => {
+    let now = 0;
+    const links = new PhoneSignIns({ clock: () => now });
+    const ada = mintId('actor');
+    const ben = mintId('actor');
+    const first = links.create(ada);
+    const bens = links.create(ben);
+    const second = links.create(ada);
+    expect(links.peek(first.token)).toBeUndefined();
+    expect(links.peek(second.token)).toBe(ada);
+    expect(links.take(bens.token)).toBe(ben);
+    // two minutes, then gone
+    expect(second.expiresAt).toBe(PHONE_SIGN_IN_TTL);
+    expect(PHONE_SIGN_IN_TTL).toBe(120_000);
+    now = PHONE_SIGN_IN_TTL;
+    expect(links.take(second.token)).toBeUndefined();
   });
 });

@@ -15,6 +15,8 @@ export function authApi(hub: Hub) {
     redeemSignIn: hub.caller('redeemSignIn'),
     /** Sign in on a phone with the one-tap link an admin made on another device. */
     redeemPhoneSignIn: hub.caller('redeemPhoneSignIn'),
+    /** Whose account a phone sign-in link signs in to, asked before it is used. */
+    phoneSignInWho: hub.caller('phoneSignInWho'),
     signOut: hub.caller('signOut'),
     me: hub.caller('me', { dedupe: true }),
     /** Your own account: how you sign in and your groups. */

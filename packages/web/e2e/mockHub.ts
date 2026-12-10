@@ -317,12 +317,17 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
         phoneToken = undefined;
         return state.tokensFor(account.user);
       },
+      phoneSignInWho: ({ data, fail }) => {
+        const account = state.account;
+        if (account === undefined || phoneToken === undefined || data.token !== phoneToken) { return fail(401, { reason: 'This sign-in link has expired or was used already. Make a new one on the computer: Settings › App › Use it on your phone.' }); }
+        return { name: account.user.name, email: account.user.email ?? '' };
+      },
       // the hub's secure address: on, its own authority, a home network and Tailscale (FNLOOM_UI_MOCK_LOCAL_ONLY: kept to this computer)
       https: () => mockHttps(),
       setHttps: ({ data }) => { httpsOn = data.on; return mockHttps(); },
       createPhoneSignIn: () => {
         phoneToken = `mock-phone-${String(Date.now())}`;
-        return { token: phoneToken, expiresAt: Date.now() + 5 * 60_000 };
+        return { token: phoneToken, expiresAt: Date.now() + 2 * 60_000 };
       },
       me: ({ user }) => user,
       // the account page: the one admin, the hub's first account (so it keeps its password), in no group
@@ -672,7 +677,7 @@ export function mockHub(options: { needsAdmin: boolean; logger?: Logger; pages?:
 
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
-    'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'account', 'notifications', 'readNotifications',
+    'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'account', 'notifications', 'readNotifications',
     'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',

@@ -327,9 +327,12 @@ export const authSlice = mergeSpecs(
       redeemSignIn: { body: z.object({ code: z.string().min(1) }), cookies: z.object({ [SIGN_IN_HANDOFF_COOKIE]: z.string().optional() }), response: Tokens, ws: 'redeemSignIn', httpOnly: true },
       /**
        * Sign in on a phone with the one-tap link an admin made on another device (`createPhoneSignIn`): the token from
-       * the link, for tokens of that admin's own. It works once, for a few minutes; refused (401) after that.
+       * the link, for tokens of that admin's own. It works once, for two minutes; refused (401) after that. Tries are
+       * limited per network address (429).
        */
       redeemPhoneSignIn: { body: z.object({ token: z.string().min(1).max(200) }), response: Tokens, errors: { 401: z.object({ reason: z.string() }) }, ws: 'redeemPhoneSignIn' },
+      /** Whose account a phone sign-in link signs in to, without using it, for the phone to ask "Sign in as … on this device?". */
+      phoneSignInWho: { body: z.object({ token: z.string().min(1).max(200) }), response: z.object({ name: z.string(), email: z.string() }), errors: { 401: z.object({ reason: z.string() }) }, ws: 'phoneSignInWho' },
     }),
   }),
   spec({
