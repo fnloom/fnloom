@@ -17,7 +17,7 @@ const noticeOf = useFnNotice();
     <h2 class="title">Waiting for you <span class="count">{{ items.length }}</span></h2>
     <ApprovalCard
       v-for="item in items" :key="item.id" :data-approval="item.id" :ident="item.id" :fn="item.fn" description="" :args="item.args" :preview="item.preview"
-      :rememberable="false" :notice="noticeOf(item.fn)" :ask="item.ask" @decide="(approve, _remember, reason, answer) => emit('decide', item, approve, reason, answer)"
+      :rememberable="false" :notice="noticeOf(item.fn)" :ask="item.ask" :asker="item.subagent?.title ?? ''" @decide="(approve, _remember, reason, answer) => emit('decide', item, approve, reason, answer)"
     />
   </section>
 </template>

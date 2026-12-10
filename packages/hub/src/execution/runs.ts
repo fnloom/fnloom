@@ -13,7 +13,7 @@
 import {
   ARGS_CHECK_KEY_PREFIX, clip, compact, CONCISE_LIMITS, FN_MODES, type ArgRepair, type GinCheck, INVALID_INPUT_CODE, isSettled, isUnsettled, MAIN_INSTANCE, mintId, problemLine, splitName, SystemName, type ActorId, type AllowedOperations, type FnRecord, type Json, type OutcomeWire, type ProgressReport,
   type ProgressWire, type ResumeWire, type Run, type RunId, type RunInfo, type RunRequest, type RunSettled, type RunStatus, type RunText, type RunUpdate,
-  type Turn, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
+  type Session, type Turn, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
   flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type QualifiedName, qualify,
   SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal,
 } from '@fnloom/core';
@@ -257,6 +257,8 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
    * the calls made under them until each settles (`under`: their calls must read). Neither ever waits for approval.
    */
   readonly #checking = new Map<RunId, 'check' | 'under'>();
+  /** Runs the chat's mode let go ahead without asking, with why, until they settle (`modeAllowed`). */
+  readonly #modeAllowed = new Map<RunId, string>();
 
   constructor(deps: RunServiceDeps) {
     this.#deps = deps;
@@ -578,12 +580,18 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     }
     // the preview is asked for only when an approval is made; a refusal settles the run with the system's reason
     const previewed: { refused?: OutcomeWire; ask?: ProposalAsk } = {};
-    // the flags lead the card of a call that touches sensitive files, before what the system or auto mode says
-    const flagParts: PreviewPart[] = sensitive.effect === 'ask' ? [{ type: 'flags', flags: flagged.flags }] : [];
-    const modeParts: PreviewPart[] = mode.effect === 'ask' ? [{ type: 'text', text: mode.reason }] : [];
+    // Full access lets a call go ahead without asking, the sensitive files it touches included (a refusing rule stopped it above)
+    const full = mode.effect === 'allow' && mode.full === true;
+    if (mode.effect === 'allow') this.#modeAllowed.set(id, mode.reason);
+    const asksSensitive = sensitive.effect === 'ask' && !full;
+    // the flags lead the card of a call that touches sensitive files, before what the system or auto mode says; a mode
+    // that let the call through to a card anyway says why (a ceiling approves nothing, auto leaves sensitive files to you)
+    const flagParts: PreviewPart[] = asksSensitive ? [{ type: 'flags', flags: flagged.flags }] : [];
+    const modeParts: PreviewPart[] = mode.effect === 'ask' ? [{ type: 'text', text: mode.reason }] : mode.effect === 'pass' && mode.note !== undefined ? [{ type: 'text', text: mode.note }] : [];
     const asked: ApprovalPreview | undefined = flagParts.length > 0
       ? { title: `${fn.name} touches sensitive files`, parts: [...flagParts, ...modeParts], irreversible: false }
-      : mode.effect === 'ask' ? { title: `Auto mode asks you about ${fn.name}`, parts: modeParts, irreversible: false } : undefined;
+      : mode.effect === 'ask' ? { title: `Auto mode asks you about ${fn.name}`, parts: modeParts, irreversible: false }
+        : modeParts.length > 0 ? { title: `Allow ${fn.name}?`, parts: modeParts, irreversible: false } : undefined;
     const preview = fn.decl.approval?.preview === true
       ? async (): Promise<ApprovalPreview | undefined> => {
         const answer = await this.#preview(run, fn, turn.user);
@@ -601,7 +609,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       fn: fn.name, actor: input.actor, turnUser: turn.user.id, args, run: id, caller: input.caller, ...(await this.#approvalSession(input.session)),
       ...(asks === 'allow' ? { autoAllowed: true } : asks === undefined ? {} : { ask: asks }),
       ...(preview === undefined ? {} : { preview, form: () => previewed.ask }),
-      ...(sensitive.effect === 'ask' ? { sensitive: true } : {}),
+      ...(asksSensitive ? { sensitive: true } : {}),
       ...(mode.effect === 'ask' ? { ask: { by: 'turn-user' } } : {}),
       ...(mode.effect === 'allow' ? { autoAllowed: true } : {}),
       ...(await this.#withinParent(fn, parent) ? { withinParent: true } : {}),
@@ -641,10 +649,12 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
    * The chat a run's approvals belong to: its own session, or for a subagent's the chat it was started from, so the
    * person sees them there and a "this chat" answer given there counts for its subagents too.
    */
-  async #approvalSession(session: SessionId | undefined): Promise<{ session?: SessionId }> {
+  async #approvalSession(session: SessionId | undefined): Promise<{ session?: SessionId; subagent?: { session: SessionId; title: string; run: RunId } }> {
     if (session === undefined) return {};
     const row = await this.#deps.store.table('sessions').get(session);
-    return { session: row?.subagent === undefined ? session : row.subagent.chat ?? session };
+    if (row?.subagent === undefined) return { session };
+    // the card names the subagent that asks, and its calls can be approved together (Phase 1 items 7, 11)
+    return { session: row.subagent.chat ?? session, subagent: { session, title: row.title, run: row.subagent.run } };
   }
 
   /** The compare variant a session is the fork of, if it is one (`Session.fork`); a subagent's, through its chat. */
@@ -663,14 +673,29 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     return mode !== undefined && parentMode !== undefined && FN_MODES.indexOf(parentMode) >= FN_MODES.indexOf(mode);
   }
 
-  /** What the run's chat's fn mode says about it: only calls an agent makes in a session are checked. */
+  /**
+   * What the run's chat's fn mode says about it: only calls an agent makes in a session are checked. A subagent's call
+   * follows the mode of the chat it was started from as that chat is set now (changing it there reaches its running
+   * subagents), and the classifier reads that chat's messages.
+   */
   async #mode(run: Run, fn: FnRecord, parent: Run | undefined, flags: readonly SensitivityFlag[]): Promise<ModeVerdict> {
     if (this.#gate === undefined || parent?.kind !== AGENT_KIND || run.session === undefined) return { effect: 'pass' };
-    const session = await this.#deps.store.table('sessions').get(run.session);
-    if (session === undefined) return { effect: 'pass' };
-    const verdict = await this.#gate.check({ session, fn, args: run.args, run: run.id, flags });
-    if (verdict.effect !== 'pass') this.#deps.log.info('run.chat-mode', { run: run.id, fn: fn.name, mode: session.fnMode ?? null, effect: verdict.effect });
+    const own = await this.#deps.store.table('sessions').get(run.session);
+    if (own === undefined) return { effect: 'pass' };
+    const from = own.subagent?.chat === undefined ? undefined : await this.#deps.store.table('sessions').get(own.subagent.chat);
+    const { fnMode: _own, ...rest } = own;
+    const session: Session = from === undefined ? own : { ...rest, ...(from.fnMode === undefined ? {} : { fnMode: from.fnMode }) };
+    const verdict = await this.#gate.check({ session, ...(from === undefined ? {} : { chat: from }), fn, args: run.args, run: run.id, flags });
+    if (verdict.effect !== 'pass') this.#deps.log.info('run.chat-mode', { run: run.id, fn: fn.name, mode: session.fnMode ?? null, effect: verdict.effect, ...(from === undefined ? {} : { chat: from.id }) });
     return verdict;
+  }
+
+  /**
+   * Why the chat's mode let a run go ahead without asking (Full access, or auto mode's model), while it is unsettled:
+   * a confirmation the run asks for while it runs (fs's "run this command?") is answered by the same say-so.
+   */
+  modeAllowed(run: RunId): string | undefined {
+    return this.#modeAllowed.get(run);
   }
 
   /**
@@ -1039,6 +1064,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
   async settle(id: RunId, outcome: OutcomeWire): Promise<void> {
     if (this.#settling.has(id)) return;
     this.#settling.add(id);
+    this.#modeAllowed.delete(id);
     try {
       await this.#settle(id, await this.#unattached(id, outcome));
     } finally {

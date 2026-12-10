@@ -87,24 +87,36 @@ export interface CostEstimator {
 
 /** What a chat's fn mode says about one call its agent makes. */
 export type ModeVerdict =
-  /** The mode doesn't stand in the way: the policies decide as always. */
-  | { readonly effect: 'pass' }
+  /**
+   * The mode doesn't stand in the way: the policies decide as always. `note` says, on a card the call raises anyway,
+   * why the mode didn't let it through (a ceiling mode approves nothing; auto mode doesn't decide sensitive files).
+   */
+  | { readonly effect: 'pass'; readonly note?: string }
   /** The mode doesn't allow it: the call fails and the agent hears why. */
   | { readonly effect: 'refuse'; readonly reason: string }
-  /** `auto`: the classifier let it go ahead without asking (a policy that denies or asks still wins). */
-  | { readonly effect: 'allow'; readonly reason: string }
+  /**
+   * `auto`: the classifier let it go ahead without asking; `full` (with `full`): the chat lets every call go ahead, its
+   * sensitive files included. A policy that denies or asks still wins.
+   */
+  | { readonly effect: 'allow'; readonly reason: string; readonly full?: true }
   /** `auto`: the classifier wants the person to decide. */
   | { readonly effect: 'ask'; readonly reason: string };
 
 /** Decides what a chat's fn mode lets its agent run. */
 export interface FnModeGate {
   /** `flags`: the sensitive files the call would touch, as its system answered (build 8); empty when none or not asked. */
-  check(input: { readonly session: Session; readonly fn: FnRecord; readonly args: Json; readonly run: RunId; readonly flags: readonly SensitivityFlag[] }): Promise<ModeVerdict>;
+  /**
+   * `session` is the chat the call is made in, with the mode that rules it (a subagent's chat carries the mode of the
+   * chat it was started from, `chat`, whose messages the classifier reads).
+   */
+  check(input: { readonly session: Session; readonly chat?: Session; readonly fn: FnRecord; readonly args: Json; readonly run: RunId; readonly flags: readonly SensitivityFlag[] }): Promise<ModeVerdict>;
 }
 
 /** One call the auto mode classifier is asked about. */
 export interface ClassifyInput {
   readonly session: Session;
+  /** The chat the person talks in, when the call is a subagent's (`session` is then the subagent's own chat). */
+  readonly chat?: Session;
   readonly fn: FnRecord;
   readonly mode: FnMode;
   readonly args: Json;

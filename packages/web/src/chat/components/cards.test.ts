@@ -169,7 +169,10 @@ describe('ComposerMeta', () => {
     await nextTick();
     await nextTick();
     const modes = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')];
-    expect(modes.map((i) => i.textContent.trim())).toEqual(['No fns', 'Read only', 'Read and write', 'Full access', 'Auto']);
+    expect(modes.map((i) => i.querySelector('.text')?.textContent.trim())).toEqual(['No fns', 'Read only', 'Up to write', 'Up to delete', 'Auto', 'Full access']);
+    // the ceilings say they only limit, and each mode explains itself on hover (Phase 1 item 5)
+    expect(modes.map((i) => i.querySelector('.hint')?.textContent.trim() ?? '')).toEqual(['', 'limit', 'limit', 'limit', 'a model asks', 'never asks']);
+    expect(modes[3]?.title).toContain('A limit, not an approval');
     modes[1]?.click();
     expect(meta.emitted('fnMode')).toEqual([['read']]);
     await nextTick();

@@ -317,9 +317,12 @@ export const GraphSelection = z.object({ turn: TurnId, items: z.array(SelectedIt
 export type GraphSelection = z.infer<typeof GraphSelection>;
 
 /**
- * How far a chat lets its agent go: `none` offers no fns, `read` / `write` / `delete` allow fns up to that mode, and
- * `auto` asks the hub's classifier model (`AutoClassifier`) about each call above `read`, as Claude Code's auto mode does.
+ * How far a chat lets its agent go: `none` offers no fns, `read` / `write` / `delete` allow fns up to that mode (a
+ * ceiling: each call still asks when the policies say so), `auto` asks the hub's classifier model (`AutoClassifier`)
+ * about each call above `read`, as Claude Code's auto mode does, and `full` lets every call go ahead without asking,
+ * sensitive files included (an admin's policy that asks or denies, a fn that always asks, and a refusing sensitivity
+ * rule still stand). A subagent follows the mode of the chat it was started from.
  */
-export const CHAT_FN_MODES = ['none', 'read', 'write', 'delete', 'auto'] as const;
+export const CHAT_FN_MODES = ['none', 'read', 'write', 'delete', 'auto', 'full'] as const;
 export const ChatFnMode = z.enum(CHAT_FN_MODES);
 export type ChatFnMode = z.infer<typeof ChatFnMode>;

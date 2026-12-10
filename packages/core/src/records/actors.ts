@@ -1,7 +1,7 @@
 /** Actors (users, groups, agents, systems), sign-in, settings, policies and approvals. */
 import { z } from 'zod';
 import {
-  ActorId, ActorKind, ApprovalId, AuthSessionId, FnKindName, HubMcpId, Json, PolicyId, QualifiedName, RunId, SystemName, Timestamp,
+  ActorId, ActorKind, ApprovalId, AuthSessionId, FnKindName, HubMcpId, Json, PolicyId, QualifiedName, RunId, SessionId, SystemName, Timestamp,
 } from '../primitives.ts';
 import { ApprovalPreview, ProposalAsk } from '../approvals.ts';
 import { CompareFork } from './compare.ts';
@@ -186,5 +186,10 @@ export const Approval = z.object({
   variant: CompareFork.optional(),
   /** The waiting run's args, as the card shows them (a bash call's command): served with it (`approvals`), not stored. */
   args: Json.optional(),
+  /**
+   * The subagent whose call asks (Phase 1 items 7, 11): its own chat, what it was asked to do (the chat's title) and
+   * its `hub/subagent` run, so the card names it and its waiting calls can be approved together.
+   */
+  subagent: z.object({ session: SessionId, title: z.string(), run: RunId }).optional(),
 });
 export type Approval = z.infer<typeof Approval>;

@@ -8,7 +8,7 @@
 import type { ChatFnMode, QualifiedName } from '@fnloom/core';
 import { computed } from 'vue';
 import { UiIcon, UiMenu, type MenuItem } from '../../ui/index.ts';
-import { FN_MODE_CHOICES, FN_MODE_WORDS } from '../logic/modes.ts';
+import { FN_MODE_CHOICES, FN_MODE_HINTS, FN_MODE_WORDS } from '../logic/modes.ts';
 import type { BudgetMeter as Meter } from '../logic/session.ts';
 import BudgetMeter from './BudgetMeter.vue';
 
@@ -33,10 +33,14 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ settings: []; model: []; background: []; agent: [fn: QualifiedName]; fnMode: [mode: ChatFnMode]; compare: [] }>();
 
-/** The fn mode menu: every mode with what it allows, the current one checked. */
-const modeItems = computed<MenuItem<ChatFnMode>[]>(() => FN_MODE_CHOICES.map((mode) => ({
-  value: mode, label: FN_MODE_WORDS[mode].label, icon: mode === props.fnMode ? 'check' : 'shield',
-})));
+/**
+ * The fn mode menu: every mode with what it allows (on hover), the current one checked. The ceilings (Read only, Up
+ * to write, Up to delete) say they only limit; Auto and Full access, which decide for the person, come after a line.
+ */
+const modeItems = computed<MenuItem<ChatFnMode>[]>(() => FN_MODE_CHOICES.flatMap((mode): MenuItem<ChatFnMode>[] => [
+  ...(mode === 'auto' ? [{ kind: 'separator' as const }] : []),
+  { value: mode, label: FN_MODE_WORDS[mode].label, icon: mode === props.fnMode ? 'check' : 'shield', about: FN_MODE_WORDS[mode].about, ...(FN_MODE_HINTS[mode] === undefined ? {} : { hint: FN_MODE_HINTS[mode] }) },
+]));
 
 function chooseMode(mode: ChatFnMode): void {
   if (mode !== props.fnMode) { emit('fnMode', mode); }

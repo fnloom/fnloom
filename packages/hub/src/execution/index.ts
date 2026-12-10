@@ -161,6 +161,8 @@ export interface PolicyEngine {
      * denied with `noAsk` as the reason instead, and no approval is made.
      */
     noAsk?: string;
+    /** The subagent whose call this is (its chat, title and `hub/subagent` run), named on the card (`Approval.subagent`). */
+    subagent?: Approval['subagent'];
   }): Promise<RunDecision>;
   /** Make the approval of a run a system proposed (`propose` on the hub link), with its preview, and tell its approvers. */
   propose(input: { run: RunId; fn: QualifiedName; approver: Approver; preview: ApprovalPreview; turnUser: ActorId; session?: SessionId; ask?: ProposalAsk }): Promise<Approval>;

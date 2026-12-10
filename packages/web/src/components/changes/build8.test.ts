@@ -101,7 +101,7 @@ describe('sensitive files on an approval card', () => {
     expect(scroll.findAll('[data-testid="sensitive-file"]')).toHaveLength(2);
     // the buttons are outside what scrolls
     expect(scroll.find('[data-testid="approve"]').exists()).toBe(false);
-    expect(card.get('footer [data-testid="approve"]').exists()).toBe(true);
+    expect(card.find('footer [data-testid="approve"]').exists()).toBe(true);
     // a preview with its own code shows that instead of the args
     const coded = mount(ApprovalCard, { props: { fn: QualifiedName.parse('fs/bash'), description: '', args: { command }, preview: { ...preview, parts: [{ type: 'code', code: command, language: 'sh' }] } } });
     expect(coded.find('[data-testid="approval-args"]').exists()).toBe(false);

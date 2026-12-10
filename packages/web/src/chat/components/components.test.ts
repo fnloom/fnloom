@@ -346,12 +346,13 @@ describe('ApprovalTray', () => {
     },
   ];
 
-  it('asks about the oldest first, clamps long args, lists the rest, and approves together only those without a preview', async () => {
+  it('asks about the oldest first, shows its args whole, lists the rest, and approves together only those without a preview', async () => {
     const tray = mount(ApprovalTray, { props: { items } });
     expect(tray.text()).toContain('Allow Write file?');
     expect(tray.get('[data-testid=approvals-others]').text()).toContain('2 more waiting');
     expect(tray.get('[data-testid=approvals-others]').text()).toContain('Refund two orders');
-    expect(tray.text()).toContain('Show more');
+    // the whole of the args, so a long command is read in full before approving (Phase 1 item 1)
+    expect(tray.text()).toContain('x'.repeat(400));
     await tray.findAll('[role=radio]')[1]?.trigger('click');
     await tray.get('[data-testid=approve]').trigger('click');
     expect(tray.emitted('decide')?.[0]).toEqual(['apr_1', true, 'session', '', undefined]);
@@ -364,6 +365,21 @@ describe('ApprovalTray', () => {
     expect(tray.emitted('decideAll')?.[0]).toEqual([['apr_1', 'apr_2'], true, 'session']);
     await tray.get('[data-testid=deny-all]').trigger('click');
     expect(tray.emitted('decideAll')?.[1]).toEqual([['apr_1', 'apr_2', 'apr_3'], false, 'session']);
+  });
+
+  it('names the subagent that asks, and approves all of that subagent\'s waiting calls at once (Phase 1 item 11)', async () => {
+    const subagent = { session: SessionId.parse('ses_sub'), title: 'Research the parser', run: RunId.parse('run_sub') };
+    const other = { session: SessionId.parse('ses_other'), title: 'Write the docs', run: RunId.parse('run_other') };
+    const tray = mount(ApprovalTray, { props: { items: [
+      { id: ApprovalId.parse('apr_a'), fn: QualifiedName.parse('fs/write_file'), description: '', args: { path: 'a.md' }, rememberable: true, subagent },
+      { id: ApprovalId.parse('apr_b'), fn: QualifiedName.parse('fs/bash'), description: '', args: undefined, rememberable: false, preview: { title: 'fs/bash touches sensitive files', irreversible: false, parts: [] }, subagent },
+      { id: ApprovalId.parse('apr_c'), fn: QualifiedName.parse('fs/delete'), description: '', args: undefined, rememberable: true, subagent: other },
+    ] } });
+    expect(tray.get('[data-testid=approval-asker]').text()).toBe('Asked by the subagent “Research the parser”');
+    expect(tray.get('[data-testid=approvals-others]').text()).toContain('Write the docs');
+    expect(tray.get('[data-testid=approve-subagent]').text()).toBe('Approve all 2 from this subagent');
+    await tray.get('[data-testid=approve-subagent]').trigger('click');
+    expect(tray.emitted('decideAll')?.[0]).toEqual([['apr_a', 'apr_b'], true, 'once']);
   });
 });
 

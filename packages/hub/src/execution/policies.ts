@@ -214,6 +214,7 @@ export class HubPolicyEngine implements PolicyEngine {
       ...(preview === undefined ? {} : { preview }),
       ...(input.variant === undefined ? {} : { variant: input.variant }),
       ...(ask === undefined ? {} : { ask }),
+      ...(input.subagent === undefined ? {} : { subagent: input.subagent }),
     };
     return { effect: 'ask', approval: await this.#ask(approval, input.turnUser, input.session) };
   }

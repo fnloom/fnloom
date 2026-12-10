@@ -79,7 +79,8 @@ describe('the sensitive-files gate', () => {
     const first = await agentReads(r);
     await until(() => r.bus.of('approval').length > 0, 'the approval');
     expect(seen).toHaveLength(0);
-    expect(lastApproval(r).preview).toMatchObject({ title: 'fs/read touches sensitive files', parts: [{ type: 'flags', flags: [{ path: '.env' }] }] });
+    // the card says why auto mode didn't decide it (Phase 1 item 5)
+    expect(lastApproval(r).preview).toMatchObject({ title: 'fs/read touches sensitive files', parts: [{ type: 'flags', flags: [{ path: '.env' }] }, { type: 'text', text: expect.stringContaining('Auto mode doesn\'t decide calls that touch sensitive files') }] });
     const answered = await r.module.policies.answer(lastApproval(r).id, { by: ALICE, approve: true, remember: 'session' });
     expect(answered.decisions.at(-1)?.remember).toBe('once');
     expect(await r.module.runs.wait(first.run)).toEqual({ status: 'done', result: 'Done.' });
