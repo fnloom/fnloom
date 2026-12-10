@@ -234,25 +234,38 @@ A subagent can't start subagents of its own unless the chat allows it, and the h
 
 ### Chats talking to chats
 
-Ask a chat what your other chats are doing, or have it tell one of them something. The chat can list the chats you can
-see (yours, chats shared with you, and your subagents' chats) and the other model loops working for you (saved llm fns
-other runs called, agents started on their own), newest activity first, a page at a time, each with its status:
-**running**, **waiting** on you (an approval or a question, and for how long), **paused**, **stopped** (at a limit, on
-an error, or by you), **idle** or **done** (`hub/chats_list`). Only chats and subagents take messages. It can then send one a message (`hub/chat_send`), which
-gets there as early as it can:
+Ask a chat what your other chats are doing, or have it tell some of them something. The chat can list the chats you
+can see (yours, chats shared with you, your subagents' chats, and your archived chats, marked as archived) and the other
+model loops working for you (saved llm fns other runs called, agents started on their own), newest activity first, a
+page at a time, each with its status: **running**, **waiting** on you (an approval or a question, and for how long),
+**paused**, **stopped** (at a limit, on an error, or by you), **idle** or **done**, and when it was last active, from
+now ("3 h ago": its last message or run, not when it was renamed or archived) (`hub/chats_list`). Only chats and
+subagents take messages. It can then send one message to one or more of them (`hub/chat_send`), which gets to each as
+early as it can:
 
 - **A chat that is working** reads it at its next step, in the turn it is on (no new turn).
-- **An idle chat** starts answering it in a new turn.
+- **An idle chat** starts answering it in a new turn, which costs a model call (more when it has been idle a while: its
+  cached prompt has lapsed).
 - **A stopped subagent** carries on with it as what to do next, and its answer goes back to the chat that started it.
+
+**You are always asked first.** The card lists each chat the agent named: whether it is a subagent, its status, whether
+it is archived, when it was last active, and what sending does there (joins its running turn, starts a new turn,
+resumes the stopped subagent), each with a tick. Untick the ones that shouldn't get it and press **Send**; **Deny**
+sends to none. A chat the message can't go to is listed with why, without a tick. No chat mode skips this card, **Auto**
+and **Full access** included, and auto mode's model never decides it; only **Always** on the card (your own rule for
+`hub/chat_send`) lets later sends go without it, to every chat named, except archived chats, which get a message only
+when you tick them on a card. An admin's policy that turns `hub/chat_send` off still wins. The agent is told to message
+only chats that are running or were active recently and need it, never archived or long-idle chats unless you named
+them, never the same thing to many chats, and never a reply that only says thanks.
 
 In the chat it went to, it shows as one quiet row, **Received message from** and the sending chat's name (a link to
 it), folded until you open it; the row remembers whether you last left such rows open. That chat's agent reads it as a
 message from the other chat, not from you, and answers back the same way when an answer is wanted. The sending chat's
-card says **Sent to** and the chat's name. A message only goes where you may send yourself: never into another
-person's chat, or one shared with you to read. Sending is a write, so a chat set to **Read only** can't send; in the
-other modes it goes without asking (**Admin › Policies** can ask before `hub/chat_send` runs, or turn it off). Two
-chats may send each other at most `FNLOOM_CHAT_SEND_CHAIN_MAX` messages (6) since you last wrote in either; past that,
-sending is refused, so two agents never keep answering each other.
+card says **Sent to** and the chats' names, and which you skipped ("Sent to Launch checklist, Budget (skipped Old
+notes)"). A message only goes where you may send yourself: never into another person's chat, or one shared with you to
+read. Sending is a write, so a chat set to **Read only** can't send. Two chats may send each other at most
+`FNLOOM_CHAT_SEND_CHAIN_MAX` messages (6) since you last wrote in either; past that, sending is refused, so two agents
+never keep answering each other.
 
 ### Share a chat
 
