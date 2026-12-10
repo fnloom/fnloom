@@ -247,3 +247,47 @@ export const LimitChange = z.object({
   for: z.enum(['once', 'always']),
 });
 export type LimitChange = z.infer<typeof LimitChange>;
+
+// ─── Changing a limit ────────────────────────────────────────────────────────
+
+/** A chat's own turn limits (its owner's choice "from now on"), each within the admin's ceilings. */
+export const TurnLimitOverrides = z.object({
+  time: Duration.min(1_000).optional(),
+  cost: Usd.positive().optional(),
+  steps: z.number().int().min(1).optional(),
+});
+export type TurnLimitOverrides = z.infer<typeof TurnLimitOverrides>;
+
+/**
+ * Raise (or set) a limit: of a turn or subagent that is running (it goes on with the new limit), or that stopped at it
+ * (with `carryOn`, it carries on at once: the turn continues, the subagent resumes). `for: 'always'` also keeps a turn
+ * limit as the chat's own from now on. `turn` names the turn (a chat's last turn when left out); `run` a subagent's
+ * agent run or its `hub/subagent` call.
+ */
+export const ChangeLimitBody = z.object({
+  kind: LimitKind,
+  value: z.number().positive(),
+  for: z.enum(['once', 'always']),
+  session: SessionId.optional(),
+  turn: TurnId.optional(),
+  run: RunId.optional(),
+  carryOn: z.boolean().optional(),
+});
+export type ChangeLimitBody = z.infer<typeof ChangeLimitBody>;
+
+/** What changing a limit did: the value it has now (lowered to the ceiling when asked over it), and whether it carried on. */
+export const ChangeLimitResult = z.object({
+  kind: LimitKind,
+  value: z.number(),
+  /** What was asked, when it was over the ceiling and the value was lowered to it. */
+  asked: z.number().optional(),
+  max: z.number().optional(),
+  carriedOn: z.enum(['continued', 'resumed']).optional(),
+  /** In words, for a toast. */
+  message: z.string(),
+});
+export type ChangeLimitResult = z.infer<typeof ChangeLimitResult>;
+
+/** Ask the admins for more room on a limit the person may not change. */
+export const RequestLimitBody = z.object({ limit: LimitHit, note: z.string().trim().max(500).optional() });
+export type RequestLimitBody = z.infer<typeof RequestLimitBody>;

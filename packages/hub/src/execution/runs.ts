@@ -13,7 +13,7 @@
 import {
   ARGS_CHECK_KEY_PREFIX, clip, compact, CONCISE_LIMITS, FN_MODES, type ArgRepair, type GinCheck, INVALID_INPUT_CODE, isSettled, isUnsettled, MAIN_INSTANCE, mintId, problemLine, splitName, SystemName, type ActorId, type AllowedOperations, type FnRecord, type Json, type OutcomeWire, type ProgressReport,
   type ProgressWire, type ResumeWire, type Run, type RunId, type RunInfo, type RunRequest, type RunSettled, type RunStatus, type RunText, type RunUpdate,
-  type Turn, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
+  type Turn, type TurnId, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
   flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type QualifiedName, qualify,
   SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal,
 } from '@fnloom/core';
@@ -1172,6 +1172,27 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       if (turn === undefined || fn === undefined) continue;
       this.#watch(run, turn, fn, runDeadline(run.startedAt ?? clock(), turn, fn), await this.#subagentTitle(turn));
     }
+  }
+
+  /**
+   * A turn's limits changed while it runs (a person raised its time): arm its running runs' deadlines again from the
+   * turn as it is now. Only runs this hub watches; how many it armed.
+   */
+  async rearmTurn(id: TurnId): Promise<number> {
+    const { store, catalog, clock } = this.#deps;
+    const turn = await store.table('turns').get(id);
+    if (turn === undefined) return 0;
+    const title = await this.#subagentTitle(turn);
+    let armed = 0;
+    for await (const run of rows(store.table('runs'), { where: { turn: id, status: { in: ['running', 'waiting'] } } })) {
+      if (!this.#deadlines.armed(run.id)) continue;
+      const fn = await catalog.fn(run.fn);
+      if (fn === undefined) continue;
+      this.#watch(run, turn, fn, runDeadline(run.startedAt ?? clock(), turn, fn), title);
+      armed += 1;
+    }
+    this.#deps.log.info('run.turn-rearmed', { turn: id, runs: armed, time: turn.limits.turn.time });
+    return armed;
   }
 
   /** The title of the subagent a turn is (its chat's), for the errors that name it; undefined for any other turn. */

@@ -6,7 +6,7 @@
  * `finish`; `settle` closes the turn and tells people who are away.
  */
 import {
-  ACTIVE_RUN_STATUSES, CITE_MARKER, isHiddenPart, NOTIFICATION_BODY, type Citation, mintId, splitName, type ActorId, type CompareVariantInput, type AgentActor, type Asker, type ChatMessage, type ClientInfo, type InstanceName, type Json, type MessageId, type MessagePart, type OutgoingPart, type SuggestionRecord,
+  ACTIVE_RUN_STATUSES, CITE_MARKER, isHiddenPart, limitWords, NOTIFICATION_BODY, type Citation, mintId, splitName, type ActorId, type CompareVariantInput, type AgentActor, type Asker, type ChatMessage, type ClientInfo, type InstanceName, type Json, type MessageId, type MessagePart, type OutgoingPart, type SuggestionRecord,
   type QualifiedName, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SystemName, type Turn, type TurnId, type TurnStart, type UserInfo,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
@@ -636,9 +636,13 @@ export class StoreTurnService implements TurnService {
     const outcome = { done: 'finished', failed: 'failed', cancelled: 'was cancelled' } as const satisfies Record<TurnEnd, string>;
     const body = answer === undefined ? `The turn ${outcome[status]}.` : clip(unmark(plainText(answer.parts)), NOTIFICATION_BODY);
     const audience = peopleOf(session).filter((p) => p.notify === 'all' || (p.notify === 'replies' && p.actor === turn.actor));
+    // a turn a limit stopped says which, so the Inbox leads straight to changing it
+    const root = status === 'failed' && turn.root !== undefined ? await this.#deps.store.table('runs').get(turn.root) : undefined;
+    const limit = root?.outcome?.status === 'failed' ? root.outcome.error.limit : undefined;
+    const title = limit === undefined ? `${session.title} ${outcome[status]}` : `${session.title} stopped: ${limitWords(limit)}`;
     for (const person of audience) {
       if (this.#parts.presence.looking(person.actor, session.id)) { continue; }
-      await this.#parts.notifications.notify({ user: person.actor, reason: status === 'failed' ? 'turn-failed' : 'turn-finished', title: `${session.title} ${outcome[status]}`, body, link: { session: session.id } });
+      await this.#parts.notifications.notify({ user: person.actor, reason: status === 'failed' ? 'turn-failed' : 'turn-finished', title, body, link: { session: session.id } });
     }
   }
 }

@@ -180,6 +180,17 @@ export class HubLimitResolver implements LimitResolver {
     const now = clock();
     const standings = await Promise.all(counted.map(async (rule) => ({ rule, remaining: rule.maxCost - (await this.#spend.spent(rule, { actor: input.user.id, now })) })));
     const budgets = resolveBudgets(perTurn, standings, { cost: settings.queue.FNLOOM_TURN_COST, time: settings.queue.FNLOOM_TURN_TIME });
-    return { ...priority, ...budgets };
+    // the chat's own turn limits, set by its owner within the admin's ceilings, win over the per-turn budgets; a
+    // standing budget's remainder still caps the spend
+    const own = input.session === undefined ? undefined : (await store.table('sessions').get(input.session))?.turnLimits;
+    if (own === undefined) return { ...priority, ...budgets };
+    const left = Math.min(...standings.map((standing) => Math.max(0, standing.remaining)));
+    const turn = {
+      ...budgets.turn,
+      ...(own.time === undefined ? {} : { time: own.time }),
+      ...(own.cost === undefined ? {} : { cost: Math.min(own.cost, left) }),
+      ...(own.steps === undefined ? {} : { steps: own.steps }),
+    };
+    return { ...priority, ...budgets, turn };
   }
 }

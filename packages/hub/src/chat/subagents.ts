@@ -15,7 +15,7 @@
  * and a long transcript would cost each of its steps.
  */
 import {
-  mintId, SUBAGENT_FN, SUBAGENT_KEY, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SubagentScope, type Turn, type TurnId,
+  isSettled, mintId, SUBAGENT_FN, type ActorId, SUBAGENT_KEY, type ModelChoice, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SubagentScope, type Turn, type TurnId,
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
 import type { People } from './people.ts';
@@ -75,6 +75,11 @@ export interface StartedSubagent {
   readonly turn: Turn;
   readonly run: RunId;
   readonly settled: Promise<RunSettled>;
+}
+
+/** A subagent can't be carried on (not the person's, not a subagent's chat, or still working): the model reads why. */
+export class SubagentNotResumable extends Error {
+  override readonly name = 'SubagentNotResumable';
 }
 
 /** Subagents' chats and turns on the store. */
@@ -143,6 +148,48 @@ export class StoreSubagentService {
     await store.table('turns').update(turn.id, { root: started.run });
     log.info('chat.subagent.started', { run: input.run.id, session: session.id, turn: turn.id, agent: started.run, level: input.scope.level });
     return { session: session.id, turn: { ...turn, root: started.run }, run: started.run, settled: started.settled };
+  }
+
+  /**
+   * Carry on a subagent that stopped (`hub/subagent` with `resume`, or a person's Continue): the same chat, so its
+   * conversation and what it found stay, answering for the new `hub/subagent` run, with the follow-up as its next
+   * message and fresh limits (`scope`). Refused when the chat isn't a stopped subagent of the same person.
+   */
+  async resume(input: SubagentStart & { resume: SessionId }): Promise<StartedSubagent> {
+    const { store, log } = this.#deps;
+    const session = await this.stopped(input.resume, input.turn.user.id);
+    const updated = await store.table('sessions').update(session.id, { subagentOf: input.run.id, subagent: input.scope, ...modelOf(input.model ?? session.model) });
+    const fn = session.agent;
+    const agent = await this.#people.agent(fn);
+    const turn = await this.#turns.subagentTurn({
+      session: updated, author: input.run.caller, text: input.command, user: input.turn.user, actor: input.turn.actor, client: input.turn.client, limits: input.limits, parentTurn: input.turn.id,
+    });
+    let started: Awaited<ReturnType<ChatDeps['runs']['start']>>;
+    try {
+      started = await this.#deps.runs.start({
+        fn, args: {}, turn: turn.id, session: session.id, parent: input.run.id, key: SUBAGENT_KEY, actor: input.turn.actor, caller: agent.id,
+        priority: input.run.priority, background: false, handlers: [], budget: { cost: input.limits.turn.cost, time: input.limits.turn.time },
+      });
+    } catch (error) {
+      await this.#turns.settle(turn.id, 'failed');
+      throw error;
+    }
+    await store.table('turns').update(turn.id, { root: started.run });
+    log.info('chat.subagent.resumed', { run: input.run.id, session: session.id, turn: turn.id, agent: started.run });
+    return { session: session.id, turn: { ...turn, root: started.run }, run: started.run, settled: started.settled };
+  }
+
+  /**
+   * A subagent's chat that may be carried on by `person`: theirs, a subagent's, and not working now. Throws
+   * (`SubagentNotResumable`) with why otherwise.
+   */
+  async stopped(id: SessionId, person: ActorId): Promise<Session> {
+    const { store } = this.#deps;
+    const session = await store.table('sessions').get(id);
+    if (session?.subagent === undefined || session.owner !== person) throw new SubagentNotResumable(`there is no subagent ${id} of yours to carry on: give the \`session\` from a subagent's result`);
+    const working = (await allRows(store.table('runs'), { where: { session: id, key: SUBAGENT_KEY } })).some((run) => !isSettled(run.status));
+    if (working) throw new SubagentNotResumable(`the subagent ${id} is still working: wait for its result, or stop it first`);
+    return session;
   }
 
   /**

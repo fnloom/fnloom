@@ -33,7 +33,7 @@ import { hub, LlmPayloadType, parseValue } from '@fnloom/sdk';
 import type { AccessScope } from '../access/index.ts';
 import type { Catalog } from '../catalog/index.ts';
 import type { EventBus } from '../bus.ts';
-import type { StoreSubagentService } from '../chat/subagents.ts';
+import { SubagentNotResumable, type StoreSubagentService } from '../chat/subagents.ts';
 import { AGENT_KIND } from '../execution/index.ts';
 import { fnError, RunRefused } from '../execution/errors.ts';
 import { InvalidArgs, type HubFnCtx, type HubFns } from '../execution/executors.ts';
@@ -51,7 +51,7 @@ export interface SubagentFnDeps {
   readonly catalog: () => Pick<Catalog, 'fn'>;
   readonly access: (actor: Run['actor']) => Promise<AccessScope>;
   readonly runs: () => Pick<HubRunService, 'get' | 'wait' | 'cancel' | 'progress' | 'stream'>;
-  readonly subagents: () => Pick<StoreSubagentService, 'start' | 'existing'>;
+  readonly subagents: () => Pick<StoreSubagentService, 'start' | 'existing' | 'resume' | 'stopped'>;
   /** The chat models the hub offers now, with their ZDR marks. */
   readonly models: () => Promise<readonly EngineModel[]>;
   readonly bus: () => EventBus;
@@ -102,6 +102,20 @@ async function subagent(deps: SubagentFnDeps, args: SubagentArgs, ctx: HubFnCtx)
     chat = again.session.id;
     scope = again.session.subagent;
     settled = runs.wait(agent);
+  } else if (args.resume !== undefined) {
+    // carry on a stopped subagent: its chat and what it found stay; it keeps the fns it was held to unless new ones are given
+    const previous = await deps.subagents().stopped(args.resume, turn.user.id).catch((error: unknown) => {
+      if (error instanceof SubagentNotResumable) throw new InvalidArgs([{ path: 'resume', message: error.message }]);
+      throw error;
+    });
+    scope = await scopeOf(deps, { ...args, ...(args.fns === undefined && previous.subagent?.limits.fns !== undefined ? { fns: previous.subagent.limits.fns } : {}) }, { self, turn, session });
+    const started = await deps.subagents().resume({
+      run: self, turn, session, scope, limits: turnLimits(turn.limits, scope.limits), resume: args.resume,
+      ...(scope.limits.model === undefined ? {} : { model: await modelChoice(store, scope.limits.model) }), command: args.command,
+    });
+    agent = started.run;
+    chat = started.session;
+    settled = started.settled;
   } else {
     scope = await scopeOf(deps, args, { self, turn, session });
     const started = await deps.subagents().start({
@@ -316,13 +330,15 @@ async function resultOf(
     byFn.set(child.fn, { fn: child.fn, count: (was?.count ?? 0) + 1, failed: (was?.failed ?? 0) + failed });
   }
   const { status, reason } = endOf(at.outcome);
-  const notes = (at.scope.limits.lowered ?? []).map(loweredNote);
+  // the limits as they are now: a person may have raised them while it worked
+  const limits = (await store.table('sessions').get(at.chat))?.subagent?.limits ?? at.scope.limits;
+  const notes = (limits.lowered ?? []).map(loweredNote);
   const written = status === 'done' && at.outcome.status === 'done' ? answerOf(at.outcome.result) : await writtenSoFar(store, agent);
   // never an empty answer: a subagent that stopped before writing one gives back what its calls found
   const answer = written.trim() === '' && status !== 'done' ? partialAnswer(children, [...byFn.values()]) : written;
   return SubagentResult.parse({
     answer, status, ...(reason === undefined ? {} : { reason }), ...(notes.length === 0 ? {} : { notes }), calls: [...byFn.values()], steps: made.steps, modelCalls: made.calls, tokens: agent.tokens ?? 0,
-    cost: agent.totalCost, time: Math.max(0, (agent.endedAt ?? agent.createdAt) - agent.createdAt), run: agent.id, session: at.chat, limits: at.scope.limits,
+    cost: agent.totalCost, time: Math.max(0, (agent.endedAt ?? agent.createdAt) - agent.createdAt), run: agent.id, session: at.chat, limits,
   });
 }
 

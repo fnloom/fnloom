@@ -1,0 +1,218 @@
+/**
+ * Changing limits from where they show (`chat/limit-changes.ts`) and carrying subagents on (`hub/subagent` with
+ * `resume`), on a hub with every real module (an in-memory database) and a scripted model: a turn that ran out of time
+ * says which limit stopped it and carries on with more; a chat keeps its own turn limits from now on, within the
+ * admin's ceilings; a subagent's time is raised while it works; a stopped subagent is carried on by its caller with a
+ * follow-up, or by the person, its answer going back to the chat.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Chunk } from '@aeye/core';
+import { ActorId, BudgetId, LIMITS_DEFAULT, mintId, QualifiedName, SubagentResult, SUBAGENT_KEY, type Run, type SessionId, type TurnId } from '@fnloom/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
+import { memoryLog } from '../testing.ts';
+import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL, calls, says } from '../execution/testing.ts';
+import { LimitChanges } from '../chat/limit-changes.ts';
+import type { RunningHub } from './index.ts';
+import { hubModules } from './modules.ts';
+import { startHub } from './start.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'harness-limits-'));
+let running: RunningHub;
+let changes: LimitChanges;
+const provider = new ScriptedProvider();
+const ADA = ActorId.parse(mintId('actor'));
+const BO = ActorId.parse(mintId('actor'));
+const CLIENT = { timeZone: 'UTC', locale: 'en', now: 0 };
+const ADMIN = { id: ADA, role: 'admin' as const };
+
+beforeAll(async () => {
+  const base = testSettings();
+  running = await startHub({
+    port: 0, log: memoryLog().log, pushSender: recordingPush(), signals: false,
+    keyMaker: { secret: () => TEST_KEYS.jwtSecret, vapid: () => ({ publicKey: 'pub', privateKey: 'priv' }) },
+    settings: {
+      ...base,
+      hubEnv: { ...base.hubEnv, FNLOOM_DB_FILE: ':memory:', FNLOOM_KEYS_FILE: join(dir, 'keys.json'), FNLOOM_FILES_DIR: join(dir, 'files'), FNLOOM_SYSTEMS_DIR: join(dir, 'systems') },
+      logEnv: { ...base.logEnv, FNLOOM_LOG_FILES: false },
+    },
+    modules: hubModules({ llm: () => ({ providers: { [SCRIPTED_AS]: provider }, models: [TEST_MODEL] }) }),
+  });
+  const { store, execution, chat } = running.services;
+  await store.table('actors').insert({ id: ADA, kind: 'user', name: 'Ada', about: '', email: 'ada@example.com', role: 'admin', createdAt: 1, disabled: false });
+  await store.table('actors').insert({ id: BO, kind: 'user', name: 'Bo', about: '', email: 'bo@example.com', role: 'member', createdAt: 1, disabled: false });
+  changes = new LimitChanges({ store, clock: running.services.clock, log: running.services.log, runs: execution.runs, turns: chat.turns, notifications: chat.notifications });
+}, 60_000);
+
+afterAll(async () => {
+  await running.stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function until(what: string, done: () => Promise<boolean>, tries = 1_000): Promise<void> {
+  for (let i = 0; i < tries; i += 1) {
+    if (await done()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+/** A reply that waits until `release` is called (to hold a model call open). */
+function held(chunks: Chunk[]): { reply: () => Promise<Chunk[]>; release: () => void } {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  return { reply: async () => { await gate; return chunks; }, release };
+}
+
+/** Send a message in a new chat; resolves once its turn has settled. */
+async function chat(text: string, owner: ActorId = ADA): Promise<{ session: SessionId; turn: TurnId }> {
+  const { chat: service, store } = running.services;
+  const session = (await service.sessions.create({ owner })).id;
+  const sent = await service.turns.send({ session, author: owner, parts: [{ type: 'text', text }], client: CLIENT });
+  await until('the turn to settle', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
+  return { session, turn: sent.turn };
+}
+
+/** A per-turn hub budget for the length of `body`. */
+async function withTurnBudget(rule: { maxTime?: number; maxCost?: number }, body: () => Promise<void>): Promise<void> {
+  const { store } = running.services;
+  const id = BudgetId.parse(mintId('budget'));
+  await store.table('budgets').insert({ id, target: { scope: 'hub' }, period: 'per-turn', maxCost: rule.maxCost ?? 10, ...(rule.maxTime === undefined ? {} : { maxTime: rule.maxTime }), onLimit: 'refuse', setBy: ADA });
+  try {
+    await body();
+  } finally {
+    await store.table('budgets').remove(id);
+  }
+}
+
+async function subagentCall(turn: TurnId): Promise<Run> {
+  const call = (await running.services.store.table('runs').find({ where: { turn, fn: QualifiedName.parse('hub/subagent') }, limit: 1 })).items[0];
+  if (call === undefined) throw new Error('no hub/subagent run');
+  return call;
+}
+
+function resultOf(run: Run | undefined): SubagentResult {
+  return SubagentResult.parse(run?.outcome?.status === 'done' ? run.outcome.result : undefined);
+}
+
+describe('a turn that stops at a limit', () => {
+  it('says which limit stopped it, and carries on at once with more time', async () => {
+    await withTurnBudget({ maxTime: 1_500 }, async () => {
+      const { store, chat: service } = running.services;
+      const slow = held(says('Too late.'));
+      provider.script(slow.reply, says('Done, with more time.'));
+      const { session, turn } = await chat('Think about it for a while.');
+      slow.release();
+      expect((await store.table('turns').get(turn))?.status).toBe('failed');
+      const controls = await service.sessions.controls(session);
+      expect(controls.continueLastTurn).toBe(true);
+      expect(controls.lastLimit).toMatchObject({ kind: 'turn-time', value: 1_500, unit: 'ms', changeBy: 'person', where: { place: 'turn', turn, session } });
+      const changed = await changes.change({ kind: 'turn-time', value: 60_000, for: 'once', session, carryOn: true }, ADMIN);
+      expect(changed).toMatchObject({ kind: 'turn-time', value: 60_000, carriedOn: 'continued' });
+      expect(changed.message).toBe('The turn time is now 1 min. Carrying on.');
+      await until('the turn to finish', async () => (await store.table('turns').get(turn))?.status === 'done');
+      expect((await store.table('turns').get(turn))?.limits.turn.time).toBe(60_000);
+    });
+  });
+
+  it('keeps a chat\'s own turn limits from now on, within the admin\'s ceilings for anyone but an admin', async () => {
+    const { store, execution } = running.services;
+    provider.script(says('Hi.'));
+    const { session } = await chat('Hi.', BO);
+    const bo = { id: BO, role: 'member' as const };
+    const asked = await changes.change({ kind: 'turn-time', value: 10 * 3_600_000, for: 'always', session }, bo);
+    // over the ceiling: lowered to it, and said so
+    expect(asked).toMatchObject({ value: LIMITS_DEFAULT.turn.ceilings.time, asked: 10 * 3_600_000, max: LIMITS_DEFAULT.turn.ceilings.time });
+    expect(asked.message).toMatch(/the most it can be/);
+    await changes.change({ kind: 'turn-steps', value: 60, for: 'always', session }, bo);
+    expect((await store.table('sessions').get(session))?.turnLimits).toEqual({ time: LIMITS_DEFAULT.turn.ceilings.time, steps: 60 });
+    // the next turn in the chat gets them
+    const user = { id: BO, name: 'Bo', email: 'bo@example.com', role: 'member' as const, timeZone: 'UTC', locale: 'en' };
+    const next = await execution.limits.resolve({ user, session });
+    expect(next.turn).toMatchObject({ time: LIMITS_DEFAULT.turn.ceilings.time, steps: 60 });
+    // someone else's chat, and a limit only an admin changes, are refused
+    await expect(changes.change({ kind: 'turn-time', value: 60_000, for: 'once', session }, { id: ADA, role: 'member' })).rejects.toThrow(/No such chat/);
+    await expect(changes.change({ kind: 'budget', value: 5, for: 'once', session }, bo)).rejects.toThrow(/by an admin/);
+  });
+});
+
+describe('a subagent\'s limits', () => {
+  it('raises its time while it works, so it goes on past what it had', async () => {
+    const { store } = running.services;
+    const slow = held(says('Found it in the end.'));
+    provider.script(calls([['hub__subagent', { command: 'Look slowly.', limits: { timeout: 2_000 } }]]), slow.reply, says('The helper found it.'));
+    const { chat: service } = running.services;
+    const session = (await service.sessions.create({ owner: ADA })).id;
+    const sent = await service.turns.send({ session, author: ADA, parts: [{ type: 'text', text: 'Look with a helper.' }], client: CLIENT });
+    await until('the subagent to start', async () => (await store.table('runs').find({ where: { turn: sent.turn, fn: QualifiedName.parse('hub/subagent') }, limit: 1 })).items.length > 0);
+    const call = await subagentCall(sent.turn);
+    await until('its agent', async () => (await store.table('runs').find({ where: { parent: call.id, key: SUBAGENT_KEY }, limit: 1 })).items.length > 0);
+    const changed = await changes.change({ kind: 'subagent-time', value: 120_000, for: 'once', run: call.id }, ADMIN);
+    expect(changed).toMatchObject({ value: 120_000 });
+    expect(changed.carriedOn).toBeUndefined();
+    // past its first two seconds, it is still working
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect((await store.table('runs').get(call.id))?.status).toBe('running');
+    slow.release();
+    await until('the turn to settle', async () => (await store.table('turns').get(sent.turn))?.status === 'done');
+    const result = resultOf(await store.table('runs').get(call.id));
+    expect(result).toMatchObject({ status: 'done', answer: 'Found it in the end.', limits: { timeout: 120_000 } });
+  });
+
+  it('is carried on by its caller with a follow-up: same chat, what it found kept, fresh limits', async () => {
+    const { store } = running.services;
+    // the scripted caller reads the stopped subagent's chat from its result, as a model would
+    let own: string | undefined;
+    const resumeIt = async (): Promise<Chunk[]> => {
+      const stopped = (await store.table('sessions').find({ where: { subagentOf: { exists: true } }, order: [['createdAt', 'desc']], limit: 1 })).items[0];
+      own = stopped?.id;
+      return calls([['hub__subagent', { command: 'Now say what you found.', resume: own ?? '', limits: { maxSteps: 4 } }]]);
+    };
+    provider.script(
+      calls([['hub__subagent', { command: 'Check run run_q.', limits: { maxSteps: 1 } }]]),
+      calls([['hub__run_status', { run: 'run_q' }]]),
+      resumeIt,
+      says('run_q does not exist.'),
+      says('The helper says run_q does not exist.'),
+    );
+    const { chat: service } = running.services;
+    const session = (await service.sessions.create({ owner: ADA })).id;
+    const sent = await service.turns.send({ session, author: ADA, parts: [{ type: 'text', text: 'Check run_q with a helper.' }], client: CLIENT });
+    await until('the turn to settle', async () => (await store.table('turns').get(sent.turn))?.status !== 'running');
+    const calls2 = (await store.table('runs').find({ where: { turn: sent.turn, fn: QualifiedName.parse('hub/subagent') }, order: [['createdAt', 'asc']], limit: 5 })).items;
+    expect(calls2).toHaveLength(2);
+    expect(resultOf(calls2[0])).toMatchObject({ status: 'stopped', session: own });
+    const second = resultOf(calls2[1]);
+    expect(second).toMatchObject({ status: 'done', answer: 'run_q does not exist.', session: own, limits: { maxSteps: 4 } });
+    // one chat, two turns: its first message and the follow-up, and what it found the first time stays in it
+    const turns = (await store.table('turns').find({ where: { session: own ?? 'none' }, limit: 5 })).items;
+    expect(turns).toHaveLength(2);
+    expect(JSON.stringify((await store.table('sessions').get(own ?? 'none'))?.transcript)).toContain('Now say what you found.');
+    // a chat that isn't a stopped subagent's can't be resumed
+    provider.script(calls([['hub__subagent', { command: 'Go on.', resume: session }]]), says('Could not.'));
+    const bad = await chat('Resume the wrong thing.');
+    const refused = await subagentCall(bad.turn);
+    expect(refused.status).toBe('invalid-input');
+    expect(JSON.stringify(refused.outcome)).toContain('no subagent');
+  });
+
+  it('is carried on by the person with more steps, and its answer goes back to the chat', async () => {
+    const { store } = running.services;
+    provider.script(
+      calls([['hub__subagent', { command: 'Check run run_p.', limits: { maxSteps: 1 } }]]),
+      calls([['hub__run_status', { run: 'run_p' }]]),
+      says('The helper stopped early.'),
+    );
+    const { session, turn } = await chat('Check run_p with a helper.');
+    const call = await subagentCall(turn);
+    expect(resultOf(call)).toMatchObject({ status: 'stopped' });
+    provider.script(says('run_p does not exist.'), says('Update: the helper found run_p does not exist.'));
+    const changed = await changes.change({ kind: 'subagent-steps', value: 5, for: 'once', run: call.id, carryOn: true }, ADMIN);
+    expect(changed).toMatchObject({ value: 5, carriedOn: 'resumed' });
+    // the chat's agent reads its answer and follows up in a turn of its own
+    await until('the chat to follow up', async () => JSON.stringify((await store.table('sessions').get(session))?.transcript).includes('run_p does not exist.'), 2_000);
+    await until('the follow-up turn', async () => (await store.table('turns').find({ where: { session }, limit: 10 })).items.some((one) => one.id !== turn && one.status === 'done'), 2_000);
+  });
+});

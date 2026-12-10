@@ -267,7 +267,7 @@ export class FakeRuns implements RunService {
     const outcome = this.undoOutcomes.get(run) ?? { status: 'undone', summary: 'Undid it.' };
     return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome);
   }
-  background = refuse; progress = refuse; allow = refuse; undoWith = refuse; updateResult = refuse; resend = refuse;
+  background = refuse; rearmTurn = refuse; progress = refuse; allow = refuse; undoWith = refuse; updateResult = refuse; resend = refuse;
 }
 
 /** Records agent starts (writing their runs), interrupts and continues (putting the run back to running). */

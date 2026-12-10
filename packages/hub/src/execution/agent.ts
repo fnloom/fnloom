@@ -559,10 +559,12 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const session = await this.#session(run);
     // a subagent's step limit is its own (none unless its caller or the admin set one), never its agent's per-message one
     const declared = parseValue(LlmPayloadType, fn.decl.payload);
-    const payload = session?.subagent === undefined ? declared : { ...declared, maxIterations: subagentSteps(session.subagent) };
     const conversation = this.#conversation(session, state);
     const turn = await store.table('turns').get(run.turn);
     if (turn === undefined) throw new Error(`run ${run.id} names no turn ${run.turn}`);
+    // a chat's turn may have its own step limit (the chat's, or raised for this turn), read at each step
+    const payload = session?.subagent !== undefined ? { ...declared, maxIterations: subagentSteps(session.subagent) }
+      : session !== undefined && turn.limits.turn.steps !== undefined ? { ...declared, maxIterations: turn.limits.turn.steps } : declared;
     // a chat's own model choice wins over the one its agent fn makes
     const metadata = await this.#deps.models.resolve(session?.model ?? ModelChoice.optional().parse(payload.model), turn.user.id);
     const model = metadata.model ?? AUTO_MODEL;
