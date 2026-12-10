@@ -18497,7 +18497,7 @@ progress and handlers, a hook, a mention provider, static and dynamic context, a
  * from a bundle an admin approved, and supervised. Other systems import this to call its fns with typed refs; its server
  * implements it and its client draws it.
  */
-import { ChangeSet, SensitivityRule } from '@fnloom/core';
+import { ChangeSet, LimitHit, SensitivityRule } from '@fnloom/core';
 import { type Infer, type ValueOf, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
@@ -18674,7 +18674,7 @@ export const fs = system('fs', {
         flags: true,
 ```
 
-#### `systems/fs/shared/index.ts`, lines 182-348
+#### `systems/fs/shared/index.ts`, lines 182-343
 
 ```ts
         args: g.obj({ path: path(), text: hub.types.LongText }),
@@ -18760,7 +18760,10 @@ export const fs = system('fs', {
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
         args: g.obj({ pattern: g.text(), root: g.optional(g.text()) }),
-        returns: g.obj({ paths: g.list(g.text()), hidden: hidden() }),
+        returns: g.obj({
+          paths: g.list(g.text()), hidden: hidden(),
+          limit: g.field(g.optional(ginAs(LimitHit)), { docs: 'Set when the search stopped at the most paths it gives (FS_GLOB_LIMIT): more match. Narrow the pattern or the root.' }),
+        }),
         status: {
           active: { one: 'Finding {args.pattern}…', many: 'Running {n} path searches…' },
           retry: { one: 'Retrying the search for {args.pattern}…', many: 'Retrying {n} path searches…' },
@@ -18836,6 +18839,11 @@ export const fs = system('fs', {
           }),
         },
       }),
+```
+
+#### `systems/fs/shared/index.ts`, lines 344-526
+
+```ts
       remove: fn({
         group: 'files',
         description: 'Delete one file under the roots. Gives whether it was removed.',
@@ -18844,11 +18852,6 @@ export const fs = system('fs', {
         effects: { mode: 'delete', free: true },
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
-```
-
-#### `systems/fs/shared/index.ts`, lines 349-535
-
-```ts
         args: g.obj({ path: path() }),
         returns: g.obj({ removed: g.bool() }),
         // two changes to one file in the same step run in the model's order (server/impl.ts fileClaims)
@@ -19024,6 +19027,11 @@ export const fs = system('fs', {
         },
         tags: ['read', 'machine'],
       }),
+```
+
+#### `systems/fs/shared/index.ts`, lines 527-684
+
+```ts
       processes: fn({
         group: 'machine',
         description: 'The busiest processes on this machine now: the 15 using the most CPU and the 15 using the most memory, with their ids. For admins.',
@@ -19036,11 +19044,6 @@ export const fs = system('fs', {
           },
         ],
         effects: { mode: 'read', free: true },
-```
-
-#### `systems/fs/shared/index.ts`, lines 536-681
-
-```ts
         args: g.obj({}),
         returns: TopProcesses,
         status: {

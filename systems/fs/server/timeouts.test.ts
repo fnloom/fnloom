@@ -17,9 +17,10 @@ describe('a command\'s timeout', () => {
     const plan = commandTimeout(600_000, LIMITS, 40_000);
     expect(plan).toMatchObject({ timeout: 40_000 - TURN_MARGIN, by: 'turn', own: 600_000 });
     expect(plan.note).toBe('Your turn had only 40 s left, so the command got 35 s instead of 10 min.');
-    const stopped = timeoutStop(plan, LIMITS);
+    const stopped = timeoutStop(plan, LIMITS, { turn: 'trn_a', session: 'ses_a' });
     expect(stopped.message).toBe('The turn\'s time limit stopped the command after 35 s: that was all the time the turn had left (the command\'s own limit was 10 min). Answer with what you have; the person can continue the turn with more time.');
-    expect(stopped.limit).toBeUndefined();
+    // it carries the turn's time limit, so the chat offers Continue with more time
+    expect(stopped.limit).toMatchObject({ kind: 'turn-time', fn: 'fs/bash', where: { place: 'turn', turn: 'trn_a', session: 'ses_a' } });
   });
 
   it('says when its own limit stopped it, how to give it more, and where the limit is set', () => {

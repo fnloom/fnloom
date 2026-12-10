@@ -47,12 +47,12 @@ choices:
     when: "Pick this for scripts/docs/example/tsconfig.json."
   - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-1-181"
     when: "Pick this for systems/fs/shared/index.ts, lines 1-181."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-182-348"
-    when: "Pick this for systems/fs/shared/index.ts, lines 182-348."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-349-535"
-    when: "Pick this for systems/fs/shared/index.ts, lines 349-535."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-536-681"
-    when: "Pick this for systems/fs/shared/index.ts, lines 536-681."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-182-343"
+    when: "Pick this for systems/fs/shared/index.ts, lines 182-343."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-344-526"
+    when: "Pick this for systems/fs/shared/index.ts, lines 344-526."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-527-684"
+    when: "Pick this for systems/fs/shared/index.ts, lines 527-684."
 ---
 
 ## 32. Worked examples
@@ -76,8 +76,8 @@ This part is in 20 pieces; load the one you need:
 - [scripts/docs/example/system.json](context:fs/authoring.examples.system-json)
 - [scripts/docs/example/tsconfig.json](context:fs/authoring.examples.tsconfig-json)
 - [systems/fs/shared/index.ts, lines 1-181](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-1-181)
-- [systems/fs/shared/index.ts, lines 182-348](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-182-348)
-- [systems/fs/shared/index.ts, lines 349-535](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-349-535)
-- [systems/fs/shared/index.ts, lines 536-681](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-536-681)
+- [systems/fs/shared/index.ts, lines 182-343](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-182-343)
+- [systems/fs/shared/index.ts, lines 344-526](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-344-526)
+- [systems/fs/shared/index.ts, lines 527-684](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-527-684)
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.

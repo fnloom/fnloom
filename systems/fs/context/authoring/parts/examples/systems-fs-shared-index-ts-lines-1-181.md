@@ -9,7 +9,7 @@ when: "When copying from systems/fs/shared/index.ts, lines 1-181 of a working sy
 askedBy: "system"
 lastModified: "2026-12-10"
 parent: "fs/authoring.examples"
-next: "fs/authoring.examples.systems-fs-shared-index-ts-lines-182-348"
+next: "fs/authoring.examples.systems-fs-shared-index-ts-lines-182-343"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
 niche: "developer"
@@ -30,7 +30,7 @@ progress and handlers, a hook, a mention provider, static and dynamic context, a
  * from a bundle an admin approved, and supervised. Other systems import this to call its fns with typed refs; its server
  * implements it and its client draws it.
  */
-import { ChangeSet, SensitivityRule } from '@fnloom/core';
+import { ChangeSet, LimitHit, SensitivityRule } from '@fnloom/core';
 import { type Infer, type ValueOf, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';

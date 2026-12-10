@@ -4,7 +4,7 @@
  * from a bundle an admin approved, and supervised. Other systems import this to call its fns with typed refs; its server
  * implements it and its client draws it.
  */
-import { ChangeSet, SensitivityRule } from '@fnloom/core';
+import { ChangeSet, LimitHit, SensitivityRule } from '@fnloom/core';
 import { type Infer, type ValueOf, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
@@ -262,7 +262,10 @@ export const fs = system('fs', {
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
         args: g.obj({ pattern: g.text(), root: g.optional(g.text()) }),
-        returns: g.obj({ paths: g.list(g.text()), hidden: hidden() }),
+        returns: g.obj({
+          paths: g.list(g.text()), hidden: hidden(),
+          limit: g.field(g.optional(ginAs(LimitHit)), { docs: 'Set when the search stopped at the most paths it gives (FS_GLOB_LIMIT): more match. Narrow the pattern or the root.' }),
+        }),
         status: {
           active: { one: 'Finding {args.pattern}…', many: 'Running {n} path searches…' },
           retry: { one: 'Retrying the search for {args.pattern}…', many: 'Retrying {n} path searches…' },

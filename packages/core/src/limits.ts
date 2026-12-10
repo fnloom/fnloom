@@ -222,7 +222,8 @@ function plain(value: number): string {
 
 /** The limit in words, as a stop notice names it: "turn time (10 min)". */
 export function limitWords(hit: Pick<LimitHit, 'kind' | 'value' | 'unit'>): string {
-  return `${LIMIT_INFO[hit.kind].label} (${limitValueText(hit.value, hit.unit)})`;
+  // a limit whose value isn't known where it was hit (a provider's) is named alone
+  return hit.value > 0 ? `${LIMIT_INFO[hit.kind].label} (${limitValueText(hit.value, hit.unit)})` : LIMIT_INFO[hit.kind].label;
 }
 
 /** A limit hit with its kind's own unit, scope, place and changer filled in; `extra` adds or overrides the rest. */

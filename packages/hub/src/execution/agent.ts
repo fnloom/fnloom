@@ -17,7 +17,7 @@ import { a, fillDeferred, LENIENT, plainDeferred, type Bindable, type Bundle } f
 import { LlmPayloadType, parseValue, type LlmPayload } from '@fnloom/sdk';
 import {
   ArgRepair, FnExamplesPage, ginValueCheck, HarnessGrammar, InstanceName, isSettled, Json, JsonObject, LlmInteractionId, type FnNameSpelling, type HarnessGrammarArgs, type ModelFnNames, LlmMessage, MessageId, ModelChoice, modelFnName, namesModel, QualifiedName, RunId, SelectionReport, type PromptPreview, splitName, type ActorId, type FnError, type FnRecord, type InvalidInput,
-  type OutcomeWire, type Run, type RunSettled, workingTranscript, type Session, SUBAGENT_FN, type SubagentScope, durationWords, limitHit, limitValueText, type Turn, type LimitHit, type LimitKind, type RunControlAction, type TableReading, type UserInfo,
+  type OutcomeWire, type Run, type RunSettled, workingTranscript, type Session, SUBAGENT_FN, type SubagentScope, durationWords, limitHit, limitInfo, limitValueText, type Turn, type LimitHit, type LimitKind, type RunControlAction, type TableReading, type UserInfo,
 } from '@fnloom/core';
 import { z } from 'zod';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
@@ -458,7 +458,16 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
    */
   async #errorOf(run: Run, error: unknown): Promise<FnError> {
     const refused = causeOf(error, BudgetRefused);
-    if (refused === undefined) return fnError(causeOf(error, RunRefused)?.error.class ?? 'fatal', messageOf(error), 'agent');
+    if (refused === undefined) {
+      const failed = fnError(causeOf(error, RunRefused)?.error.class ?? 'fatal', messageOf(error), 'agent');
+      const kind = providerLimitOf(failed.message);
+      if (kind === undefined) return failed;
+      // a provider said a limit stopped the model call: name it, and where it is changed
+      const model = await this.#modelOf(run);
+      const info = model === undefined ? undefined : this.#deps.llm.models?.().find((one) => namesModel(model, one));
+      const value = kind === 'context-window' ? numberOf(info, 'contextWindow') : kind === 'output-tokens' ? numberOf(info, 'maxOutputTokens') : 0;
+      return { ...failed, code: kind, limit: limitHit(kind, value, { where: { place: limitInfo(kind).place, turn: run.turn, run: run.id, ...(run.session === undefined ? {} : { session: run.session }) } }) };
+    }
     const session = await this.#session(run);
     const turn = await this.#deps.store.table('turns').get(run.turn);
     const name = agentName(run, session);
@@ -1737,9 +1746,30 @@ export function awaitingReply(child: Pick<Run, 'fn' | 'createdAt'>, now: number)
   return `${child.fn} is still waiting for the person's approval (${durationWords(Math.max(1_000, now - child.createdAt))} so far). It may still run if they approve it, but its result won't come back to you. Don't wait for it: answer now with what you have, and say that you need it approved to go on.`;
 }
 
+/**
+ * The limit a provider's error says stopped a model call, read from its words: the model's context window, its answer
+ * length, its rate limit, or the provider's spend cap (credits or quota used up). Undefined for any other error.
+ */
+export function providerLimitOf(message: string): 'context-window' | 'output-tokens' | 'rate-limit' | 'provider-spend' | undefined {
+  if (/context (length|window)|maximum context|prompt is too long|too many (input )?tokens|input is too long/i.test(message)) return 'context-window';
+  if (/\bmax_tokens\b|max(imum)?[ _]?(output|completion)[ _]?tokens|output limit|finish[_ ]reason[^a-z]*length/i.test(message)) return 'output-tokens';
+  if (/insufficient (credits|funds|quota|balance)|credit balance|quota exceeded|spend(ing)? limit|billing|payment required|\b402\b/i.test(message)) return 'provider-spend';
+  if (/rate[ -]?limit|too many requests|\b429\b/i.test(message)) return 'rate-limit';
+  return undefined;
+}
+
+/** A number field of a model's info, or 0 when it has none. */
+function numberOf(info: object | undefined, field: string): number {
+  if (info === undefined || !(field in info)) return 0;
+  const value: unknown = Object.entries(info).find(([key]) => key === field)?.[1];
+  return typeof value === 'number' ? value : 0;
+}
+
 /** The limits an agent run that stopped at one can carry on from (Continue), with more room where it needs it. */
 const CONTINUABLE_LIMITS: ReadonlySet<LimitKind> = new Set<LimitKind>([
   'turn-time', 'turn-steps', 'turn-cost', 'subagent-time', 'subagent-steps', 'subagent-cost', 'subagent-tokens', 'subagent-calls', 'tool-failures',
+  // a provider's limit: carry on once it has passed (a rate limit), the chat was compacted, or the answer can be shorter
+  'context-window', 'output-tokens', 'rate-limit',
 ]);
 
 /** Whether an agent run stopped in a way Continue carries on: at its step, time or spend limit, or cancelled. */

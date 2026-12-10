@@ -27,6 +27,8 @@ describe('limits that are hit', () => {
     expect(limitWords({ kind: 'subagent-cost', value: 2, unit: 'usd' })).toBe('subagent spend ($2.00)');
     expect(limitWords({ kind: 'turn-steps', value: 24, unit: 'steps' })).toBe('steps per turn (24 steps)');
     expect(limitValueText(0.5, 'usd')).toBe('$0.50');
+    // a provider's limit, whose value isn't known where it is hit, is named alone
+    expect(limitWords({ kind: 'rate-limit', value: 0, unit: 'calls' })).toBe('model rate limit');
     expect(limitValueText(50_000, 'tokens')).toBe('50,000 tokens');
     expect(durationWords(500)).toBe('500 ms');
     expect(durationWords(45_000)).toBe('45 s');

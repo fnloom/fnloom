@@ -169,9 +169,13 @@ export function commandTimeout(asked: number | undefined, limits: { readonly tim
 }
 
 /** Why a command was stopped at its timeout, in plain words, and the limit it hit when it was its own. */
-export function timeoutStop(plan: CommandTimeout, limits: { readonly maxTimeout: number }): { message: string; limit?: LimitHit } {
+export function timeoutStop(plan: CommandTimeout, limits: { readonly maxTimeout: number }, run?: { readonly turn: string; readonly session?: string | undefined }): { message: string; limit: LimitHit } {
   if (plan.by === 'turn') {
-    return { message: `The turn's time limit stopped the command after ${durationWords(plan.timeout)}: that was all the time the turn had left (the command's own limit was ${durationWords(plan.own)}). Answer with what you have; the person can continue the turn with more time.` };
+    return {
+      message: `The turn's time limit stopped the command after ${durationWords(plan.timeout)}: that was all the time the turn had left (the command's own limit was ${durationWords(plan.own)}). Answer with what you have; the person can continue the turn with more time.`,
+      // the turn's own limit isn't known here: the turn's notice names it
+      limit: limitHit('turn-time', 0, { fn: 'fs/bash', where: { place: 'turn', ...(run === undefined ? {} : { turn: run.turn, ...(run.session === undefined ? {} : { session: run.session }) }) } }),
+    };
   }
   const longer = plan.own < limits.maxTimeout
     ? `Run it again with a longer \`timeout\` (up to ${durationWords(limits.maxTimeout)}), or in smaller steps.`

@@ -3,7 +3,7 @@
  * declares, wired to the server's parts. `createFsImpl` takes every seam (shell, git, snapshots, documents, the
  * file manager, the restarter, the watcher, hosting and the clock), so tests run it against a temp folder with fakes.
  */
-import { ResourceUri, flagsVerdict, type PairingGrant, type PairingGrantRequest, type PreviewAnswer, type SensitivityFlag } from '@fnloom/core';
+import { ResourceUri, flagsVerdict, limitHit, type PairingGrant, type PairingGrantRequest, type PreviewAnswer, type SensitivityFlag } from '@fnloom/core';
 import type { ClaimsCtx, FnCtx, FnTypes, HookContribution, Log, Outcome, PreviewCtx, SystemImpl, ToolClaims } from '@fnloom/sdk';
 import type { StoreSource } from '@fnloom/sdk/server';
 import { COMMAND_TIMEOUT_MIN, fs, type FsContract } from '../shared/index.ts';
@@ -314,8 +314,11 @@ export function createFsImpl(deps: FsDeps): FsServer {
         flags: (args, ctx) => searchFlags(ctx, args.root, args.pattern),
         run: (args, ctx) => attempt(ctx, async () => {
           const bases = searchBases(guard(ctx.config), args.root);
-          const { kept, hidden } = await visible(ctx, await globPaths(bases, args.pattern, s.FS_GLOB_LIMIT, search, ctx.signal), (path) => path, false);
-          return ctx.done({ paths: kept, ...(hidden === 0 ? {} : { hidden }) });
+          const found = await globPaths(bases, args.pattern, s.FS_GLOB_LIMIT, search, ctx.signal);
+          const { kept, hidden } = await visible(ctx, found, (path) => path, false);
+          // stopped at the most a search gives: say so, and where that is set
+          const limit = found.length >= s.FS_GLOB_LIMIT ? limitHit('glob-limit', s.FS_GLOB_LIMIT, { fn: 'fs/glob', where: { place: 'system-config', system: 'fs', setting: 'FS_GLOB_LIMIT' } }) : undefined;
+          return ctx.done({ paths: kept, ...(hidden === 0 ? {} : { hidden }), ...(limit === undefined ? {} : { limit }) });
         }),
       },
       grep: {
@@ -372,8 +375,8 @@ export function createFsImpl(deps: FsDeps): FsServer {
           switch (run.ended) {
             case 'cancelled': return ctx.cancelled({ partial: result });
             case 'timeout': {
-              const stopped = timeoutStop(plan, commands.timeouts);
-              return ctx.fail('caller', stopped.message, { code: 'timeout', data: outputOf(run), ...(stopped.limit === undefined ? {} : { limit: stopped.limit }) });
+              const stopped = timeoutStop(plan, commands.timeouts, { turn: ctx.run.turn, session: ctx.run.session });
+              return ctx.fail('caller', stopped.message, { code: 'timeout', data: outputOf(run), limit: stopped.limit });
             }
             case 'exit': return ctx.done(result);
           }

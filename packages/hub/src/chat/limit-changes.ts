@@ -62,6 +62,14 @@ export class LimitChanges {
   async change(body: ChangeLimitBody, user: Pick<UserView, 'id' | 'role'>): Promise<ChangeLimitResult> {
     if (isTurnKind(body.kind)) return this.#turn(body, body.kind, user);
     if (isSubagentKind(body.kind)) return this.#subagent(body, body.kind, user);
+    // a limit nothing here changes (a provider's, the failed-call limit): carrying on is the action
+    if (body.carryOn === true && limitInfo(body.kind).actions.includes('continue')) {
+      const turn = await this.#turnOf(body);
+      if (turn?.session === undefined) throw new ChatError('not-found', 'No such turn.');
+      await this.#chat(turn.session, user.id);
+      await this.#deps.turns.continueTurn(turn.id, user.id);
+      return { kind: body.kind, value: body.value, carriedOn: 'continued', message: 'Carrying on.' };
+    }
     throw new ChatError('forbidden', `The ${limitInfo(body.kind).label} is changed ${limitInfo(body.kind).changeBy === 'admin' ? 'by an admin' : 'elsewhere'}, not here.`);
   }
 

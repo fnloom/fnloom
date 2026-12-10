@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { awaitingReply, NO_STEP_LIMIT, stepsTaken, subagentBrief, subagentSteps, wrapUpMargin, wrapUpNote } from './agent.ts';
+import { awaitingReply, providerLimitOf, NO_STEP_LIMIT, stepsTaken, subagentBrief, subagentSteps, wrapUpMargin, wrapUpNote } from './agent.ts';
 
 describe('steps', () => {
   it('counts rounds of fn calls since the agent started or was continued, not its answers sent back or a call\'s retries', () => {
@@ -31,5 +31,16 @@ describe('a subagent near its limits', () => {
     expect(brief).toContain('30 min of time, $2.00 to spend, no step limit');
     expect(brief).toContain('answer right away with what you found so far and exactly what blocked you');
     expect(awaitingReply({ fn: 'fs/bash', createdAt: 0 }, 150_000)).toMatch(/^fs\/bash is still waiting for the person's approval \(3 min so far\)/);
+  });
+});
+
+describe('a provider\'s limit', () => {
+  it('is read from its error, so the stop names it', () => {
+    expect(providerLimitOf('400: This model\'s maximum context length is 128000 tokens')).toBe('context-window');
+    expect(providerLimitOf('prompt is too long: 210000 tokens > 200000 maximum')).toBe('context-window');
+    expect(providerLimitOf('max_tokens reached')).toBe('output-tokens');
+    expect(providerLimitOf('402 Payment Required: insufficient credits')).toBe('provider-spend');
+    expect(providerLimitOf('429 Too Many Requests')).toBe('rate-limit');
+    expect(providerLimitOf('socket hang up')).toBeUndefined();
   });
 });
