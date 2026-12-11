@@ -207,11 +207,11 @@ const SAMPLE: readonly Pick<z.input<typeof Notification>, 'reason' | 'title' | '
   { reason: 'turn-finished', title: 'Your refactor is done', body: 'Renamed 14 symbols across 6 files. All tests pass.', link: { session: 'ses_refactor' } },
   { reason: 'pairing-requested', title: 'A system wants to pair', body: 'notes (v0.3.1) on ws://192.168.1.20 asked to connect.', link: { pairing: 'par_notes' } },
   { reason: 'replied', title: 'Chat agent replied', body: 'Here is the summary of the meeting notes you asked for.', link: { session: 'ses_meeting' } },
-  { reason: 'system-disconnected', title: 'embedder went offline', body: 'Search falls back to words until it reconnects.', link: { system: 'embedder' } },
+  { reason: 'system-disconnected', title: 'ollama went offline', body: 'Search falls back to words until it reconnects.', link: { system: 'ollama' } },
   { reason: 'spend-limit', title: 'Daily budget reached', body: 'This session used $2.00 of its $2.00 daily budget.', link: { session: 'ses_budget' } },
 ];
 
-const SYSTEM_NAMES = ['fs', 'embedder', 'notes', 'calendar'] as const;
+const SYSTEM_NAMES = ['fs', 'ollama', 'notes', 'calendar'] as const;
 
 const LIVE: readonly { reason: NotificationReason; title: string; body: string }[] = [
   { reason: 'turn-finished', title: 'Build finished', body: 'vite build completed in 4.2s.' },

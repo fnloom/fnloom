@@ -94,12 +94,12 @@ describe('making a plan', () => {
     await expect(r.plans.model()).rejects.toThrow(/an embedder.*a decision model.*a plan model|an embedder.*a plan model/);
   });
 
-  it('says an embedder comes from a system (the embedder system or ollama), never from a provider under Models', async () => {
+  it('says an embedder comes from a system (ollama, set up from Search meaning), never from a provider under Models', async () => {
     const r = await rig(TREE);
     r.planModel.embedder = false;
     const refused = await r.plans.model().then(() => '', (error: unknown) => (error instanceof Error ? error.message : String(error)));
     expect(refused).toContain('embedders come only from systems, not from the providers under Models');
-    expect(refused).toContain('FNLOOM_EMBEDDER_URL');
+    expect(refused).toContain('Set up local search');
     expect(refused).toContain('ollama');
     expect(refused).not.toContain('connects one under Models');
   });

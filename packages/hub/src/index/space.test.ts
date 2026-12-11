@@ -189,11 +189,11 @@ describe('choosing the embedder', () => {
 
   it('builds the new space in the background while search keeps the old one, then serves it and drops the old', async () => {
     const seen: Seen[] = [];
-    const gemma = offered('embedder', 'gemma', [model('document'), model('query')]);
+    const gemma = offered('vectors', 'gemma', [model('document'), model('query')]);
     const desk = offered('ollama', 'desk', [model(GEMMA, { prefixes: PREFIXES })]);
     const laptop = offered('ollama', 'laptop', [model(GEMMA, { prefixes: PREFIXES })]);
     let pool = [gemma];
-    const index = await hubIndex(() => pool, seen, { document: q('embedder/document'), query: q('embedder/document') });
+    const index = await hubIndex(() => pool, seen, { document: q('vectors/document'), query: q('vectors/document') });
     const items = Array.from({ length: 12 }, (_, i) => ({ kind: 'fn' as const, key: `shop/fn${i}`, text: `fn number ${i}` }));
     await index.indexer.upsert(items);
     expect(await index.indexer.status()).toMatchObject({ items: 12, pending: 0 });
@@ -203,9 +203,9 @@ describe('choosing the embedder', () => {
     await index.embedders.refresh();
     seen.length = 0;
     const set = await index.choices.set({ document: POOLED, query: POOLED }, ADMIN);
-    expect(set).toMatchObject({ value: { document: POOLED }, serving: { document: 'embedder/document' } });
+    expect(set).toMatchObject({ value: { document: POOLED }, serving: { document: 'vectors/document' } });
     // search reads the served space meanwhile
-    expect(index.embedders.serving().document).toBe('embedder/document');
+    expect(index.embedders.serving().document).toBe('vectors/document');
     await expect.poll(async () => (await index.indexer.status()).building === undefined, { timeout: 5_000 }).toBe(true);
     await index.indexer.idle();
     // served now; every item embedded in the new space, by both instances, as documents
@@ -214,7 +214,7 @@ describe('choosing the embedder', () => {
     const built = seen.filter((s) => s.provider.startsWith('ollama/'));
     expect(new Set(built.map((s) => s.provider))).toEqual(new Set(['ollama/desk', 'ollama/laptop']));
     expect(built.every((s) => s.inputs.every((t) => t.startsWith(PREFIXES.document)))).toBe(true);
-    expect(await index.store.table('index').count({ embedder: q('embedder/document') })).toBe(0);
+    expect(await index.store.table('index').count({ embedder: q('vectors/document') })).toBe(0);
     const hits = await index.search.search({ text: 'fn number 7', kinds: ['fn'], limit: 3, match: 'semantic' });
     expect(hits[0]?.similarity).toBeDefined();
     expect(seen.at(-1)).toMatchObject({ inputs: [`${PREFIXES.query}fn number 7`], purpose: 'search' });
@@ -222,13 +222,13 @@ describe('choosing the embedder', () => {
   });
 
   it('writes to both spaces while a build runs, and drops a build that is given up', async () => {
-    const gemma = offered('embedder', 'gemma', [model('document')]);
+    const gemma = offered('vectors', 'gemma', [model('document')]);
     const desk = offered('ollama', 'desk', [model(GEMMA)]);
     let broken = false;
     const seen: Seen[] = [];
     const ai = fakeAi(seen, (provider) => broken && provider === 'ollama/desk');
     const store = await testStore();
-    const env = { document: q('embedder/document'), query: q('embedder/document') };
+    const env = { document: q('vectors/document'), query: q('vectors/document') };
     const log = memoryLog().log;
     const catalog = new FixtureCatalog();
     const choices: EmbedderSettings = new EmbedderSettings({ store, clock: () => 5, env, embedders: () => embedders, indexer: () => indexer });

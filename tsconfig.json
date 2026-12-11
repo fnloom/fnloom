@@ -29,9 +29,6 @@
       "path": "packages/sdk/typetests"
     },
     {
-      "path": "systems/embedder"
-    },
-    {
       "path": "systems/template"
     },
     {

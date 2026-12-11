@@ -192,7 +192,7 @@ beforeAll(async () => {
   writeFileSync(join(data, 'runtimes', 'current.json'), JSON.stringify({ version: A, path: a, manifestSha256: 'seeded', since: Date.now() }));
   stack = await startStack({
     port: HUB_PORT, data, admin: ADMIN, build: false, watch: false, only: new Set(['hub', 'input']),
-    systems: { fs: fsConfig(root, 'files', 'none'), embedder: { url: undefined } },
+    systems: { fs: fsConfig(root, 'files', 'none') },
     hubEnv: {
       FNLOOM_HOST: '127.0.0.1', FNLOOM_HTTPS: 'false', FNLOOM_LOG_FILES: 'false', FNLOOM_EXTENSIONS: '', FNLOOM_DEFAULT_MODEL: 'test-model',
       FNLOOM_UPDATES_URL: `${base}/updates/v1`, FNLOOM_UPDATES_KEYS: join(root, 'keys.json'), FNLOOM_UPDATE_DRAIN: '300000', FNLOOM_UPDATE_PROBATION: '3000', FNLOOM_HUB_LEASE: '6000',

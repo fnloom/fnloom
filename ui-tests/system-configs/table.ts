@@ -272,23 +272,6 @@ const ARTIFACTS: readonly ConfigShot[] = [
   },
 ];
 
-// ─── embedder ─────────────────────────────────────────────────────────────────
-
-/** The EmbeddingGemma service answering on a machine with a graphics card. */
-const EMBEDDER_READY: MockActionAnswer = { result: { url: 'http://gpu-box.local:8760', state: 'ready', model: 'embeddinggemma-300m', device: 'cuda', dim: 768, maxBatch: 256 } };
-
-const EMBEDDER: readonly ConfigShot[] = [
-  { state: 'first-run', config: null, actions: { check_service: { result: { url: 'http://127.0.0.1:8760', state: 'ready', model: 'embeddinggemma-300m', device: 'cpu', dim: 768, maxBatch: 64 } } }, review: true },
-  { state: 'filled', config: { url: 'http://gpu-box.local:8760' }, actions: { check_service: EMBEDDER_READY }, press: ['config-advanced-toggle'] },
-  { state: 'invalid', config: { url: 'gpu-box.local:8760' }, actions: { check_service: EMBEDDER_READY }, press: ['config-footer-status'], waitFor: 'config-footer-problems' },
-  { state: 'check-ok', config: { url: 'http://gpu-box.local:8760' }, actions: { check_service: EMBEDDER_READY }, press: ['config-check-run'], waitFor: 'config-check-outcome' },
-  {
-    state: 'check-failed', config: {},
-    actions: { check_service: { result: { url: 'http://127.0.0.1:8760', state: 'unreachable', problem: 'Nothing answered there: is the service running, and is the address right?' } } },
-    press: ['config-check-run'], waitFor: 'config-check-outcome',
-  },
-];
-
 // ─── ollama ───────────────────────────────────────────────────────────────────
 
 const OLLAMA_QWEN = { name: 'qwen3:8b', size: 5_225_000_000, family: 'qwen3', parameters: '8.2B', quantization: 'Q4_K_M', capabilities: ['chat', 'tools', 'reasoning'], contextLength: 40_960, servedWindow: 4_096, offered: true };
@@ -526,7 +509,6 @@ export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   code: CODE,
   api: API,
   artifacts: ARTIFACTS,
-  embedder: EMBEDDER,
   ollama: OLLAMA,
   images: IMAGES,
   input: INPUT,

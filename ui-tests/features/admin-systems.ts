@@ -1,5 +1,5 @@
 /**
- * Admin systems: fs and the embedder are listed as connected; a pairing token can be made for a new system; the install
+ * Admin systems: fs and ollama are listed; a pairing token can be made for a new system; the install
  * dialog opens on the marketplace, where each listing says whether it is installed and what its button does (Install,
  * a disabled Installed · vX, Install upgrade (vX → vY) through its review, a disabled Install downgrade); Browse systems
  * shows the same cards.
@@ -12,7 +12,7 @@ export default feature({
     const { page } = ctx;
     await open(ctx, '/admin/systems', tid('systems'));
     const text = await page.$eval(tid('systems'), (el) => el.textContent);
-    check(text.includes('fs') && text.includes('embedder'), 'fs and the embedder are listed');
+    check(text.includes('fs') && text.includes('ollama'), 'fs and ollama are listed');
     await ctx.shot('list');
     await page.click(tid('open-token'));
     await find(page, 'token-create');

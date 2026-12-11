@@ -1,6 +1,6 @@
 /**
  * Boots the whole harness on this machine: builds the web app, starts the hub (which serves the build), signs in as
- * the single admin account, pairs the fs, embedder, web, input, widgets, code, api, claude, (when listed) google-calendar and
+ * the single admin account, pairs the fs, web, input, widgets, code, api, claude, (when listed) google-calendar and
  * outlook-calendar,
  * (when its config is given) ollama, (when listed) schedule and
  * (one process per configured database instance) database systems with one-time pairing tokens the first time, starts them, and configures
@@ -18,7 +18,6 @@ import { Type } from '@aeye/gin';
 import { encodeValue, type ConfigOf } from '@fnloom/sdk';
 import { SYSTEM_ENV } from '@fnloom/sdk/server';
 import type { DatabaseContract } from '../systems/database/shared/index.ts';
-import type { EmbedderContract } from '../systems/embedder/shared/index.ts';
 import type { fs } from '../systems/fs/shared/index.ts';
 import type { CalendarContract } from '../systems/google-calendar/shared/index.ts';
 import type { OllamaConfigInput } from '../systems/ollama/shared/index.ts';
@@ -42,7 +41,6 @@ const VITE = join(dirname(resolvePackage('vite/package.json')), 'bin', 'vite.js'
 /** The systems the stack runs, with the config each gets once it has connected. */
 export interface StackSystems {
   readonly fs: ConfigOf<(typeof fs)['defs']>;
-  readonly embedder: ConfigOf<EmbedderContract['defs']>;
   /** The web system's config; absent, its defaults (it reads `TAVILY_API_KEY` from the environment). */
   readonly web?: ConfigOf<WebContract['defs']>;
   /** The Google Calendar system's config (an older OAuth client, or `{}`: the hub signs people in); absent, it isn't started. */
@@ -56,7 +54,7 @@ export interface StackSystems {
 }
 
 /** The process each system runs as: its own name, but `web-system` for the web system (`web` is the app's build). */
-export const SYSTEM_COMPONENTS = { fs: 'fs', embedder: 'embedder', web: 'web-system', input: 'input', widgets: 'widgets', artifacts: 'artifacts', images: 'images', code: 'code', api: 'api', calendar: 'calendar', outlook: 'outlook', database: 'database', claude: 'claude', ollama: 'ollama', schedule: 'schedule' } as const satisfies Record<Exclude<keyof StackSystems, 'databases'> | 'input' | 'widgets' | 'artifacts' | 'images' | 'code' | 'api' | 'database' | 'claude' | 'schedule', string>;
+export const SYSTEM_COMPONENTS = { fs: 'fs', web: 'web-system', input: 'input', widgets: 'widgets', artifacts: 'artifacts', images: 'images', code: 'code', api: 'api', calendar: 'calendar', outlook: 'outlook', database: 'database', claude: 'claude', ollama: 'ollama', schedule: 'schedule' } as const satisfies Record<Exclude<keyof StackSystems, 'databases'> | 'input' | 'widgets' | 'artifacts' | 'images' | 'code' | 'api' | 'database' | 'claude' | 'schedule', string>;
 
 /** A process the stack runs (`worker`: each of the hub's local workers). */
 export type ComponentName = 'web' | 'hub' | 'worker' | (typeof SYSTEM_COMPONENTS)[keyof typeof SYSTEM_COMPONENTS];
@@ -524,7 +522,6 @@ export async function startStack(options: StackOptions): Promise<Stack> {
     const entryOf = (folder: string): string => join(ROOT, 'systems', folder, 'server', 'main.ts');
     const systems = [
       { name: 'fs', entry: entryOf('fs'), config: configOf('fs', 'fs', options.systems.fs) },
-      { name: 'embedder', entry: entryOf('embedder'), config: configOf('embedder', 'embedderSystem', options.systems.embedder) },
       { name: 'web', entry: entryOf('web'), config: configOf('web', 'web', options.systems.web ?? {}) },
       { name: 'input', entry: entryOf('input'), config: configOf('input', 'input', {}) },
       { name: 'widgets', entry: entryOf('widgets'), config: configOf('widgets', 'widgets', {}) },
@@ -580,7 +577,7 @@ export async function startStack(options: StackOptions): Promise<Stack> {
         const view = await instanceOf(listed, name, instance, since);
         return view?.ready === true ? view : undefined;
       }, { timeout });
-      // a new instance gets its config even when its defaults let it start without one (the embedder's service URL)
+      // a new instance gets its config even when its defaults let it start without one (the ollama system's)
       if (seen.needsConfig || token !== undefined) {
         const config = await system.config();
         const result =await whileBusy(() => admin.hub.call('configureSystem', { system: name, config, ...(instance === undefined ? {} : { instance }) }), timeout);

@@ -228,7 +228,7 @@ export class MockChat {
       // fs runs on two machines, so a chat's settings list them under its switch (their on follows the open chat)
       systems: [
         { name: 'fs', status: 'connected', enabled: true, instances: this.fsInstances() },
-        { name: 'embedder', status: 'connected', enabled: true }, { name: 'notes', status: 'disconnected', enabled: true },
+        { name: 'ollama', status: 'connected', enabled: true }, { name: 'notes', status: 'disconnected', enabled: true },
       ],
       models: [{ id: 'meta-llama/llama-3.3-8b-instruct:free', provider: 'openrouter', name: 'Llama 3.3 8B (free)', contextWindow: 131_072, pricing: { input: 0, output: 0 }, capabilities: ['chat', 'tools'] }],
     } satisfies z.input<typeof ChatCapabilities>;

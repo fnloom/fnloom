@@ -92,7 +92,7 @@ function streamOf<T>(items: readonly T[]): AsyncGenerator<T>;
 const · `import { liveEnv } from '@fnloom/sdk/server/testing'`
 
 ```ts
-const liveEnv: Env<EnvOutput<{}, { readonly OPENROUTER_API_KEY: z.ZodOptional<z.ZodString>; readonly FNLOOM_LIVE_MODEL: z.ZodDefault<z.ZodString>; readonly FNLOOM_LIVE_FALLBACKS: z.ZodDefault<z.ZodString>; readonly FNLOOM_LIVE_EMBEDDER_URL: z.ZodDefault<z.ZodString>; }>>;
+const liveEnv: Env<EnvOutput<{}, { readonly OPENROUTER_API_KEY: z.ZodOptional<z.ZodString>; readonly FNLOOM_LIVE_MODEL: z.ZodDefault<z.ZodString>; readonly FNLOOM_LIVE_FALLBACKS: z.ZodDefault<z.ZodString>; }>>;
 ```
 
 #### `liveModels`

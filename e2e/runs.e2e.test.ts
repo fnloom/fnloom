@@ -1,8 +1,8 @@
 /**
  * Run outcomes and what the hub records about them, on the real stack: args that don't fit a fn settle as
  * `invalid-input` (the fn never runs, the problems are named by path), a fn that really fails settles `failed`, and
- * both are counted apart in the fn's metrics with its timings. The index's embedding calls to the embedder system are
- * `ModelCall` records like every other model call.
+ * both are counted apart in the fn's metrics with its timings. The index's embedding calls (to Ollama's EmbeddingGemma,
+ * when the stack runs the ollama system and that model is pulled) are `ModelCall` records like every other model call.
  */
 import { INVALID_INPUT_CODE, QualifiedName, type SessionId } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -61,14 +61,17 @@ describe('fn metrics', () => {
 });
 
 describe('model calls', () => {
-  it('record the index’s embedding calls to the embedder system', async () => {
+  it('record the index’s embedding calls to the embedder', async (ctx) => {
+    // search by meaning needs an embedder: the ollama system's EmbeddingGemma, run only when an Ollama answers
+    if (!(await me.hub.call('embedder', {})).meaning) { ctx.skip(); }
     const calls = await waitFor('embed model calls', async () => {
       const page = await me.hub.call('modelCalls', { query: { filters: [{ field: 'modality', op: 'is' as const, value: 'embed' }], limit: 20 } });
       return page.items.some((call) => call.status === 'done') ? page.items : undefined;
     }, { timeout: 60_000, every: 1_000 });
     const call = calls.find((c) => c.status === 'done');
-    // the hub asked (for its index), so the call names no system; the embedder system is its provider
-    expect(call).toMatchObject({ modality: 'embed', provider: 'embedder', units: { modality: 'embed', dimensions: 768 } });
+    // the hub asked (for its index), so the call names no system; the ollama system's provider served it
+    expect(call).toMatchObject({ modality: 'embed', units: { modality: 'embed', dimensions: 768 } });
+    expect(call?.provider).toMatch(/^ollama/);
     expect(call?.system).toBeUndefined();
     expect(['index', 'search']).toContain(call?.purpose);
     expect(call?.units.modality === 'embed' ? call.units.texts : 0).toBeGreaterThan(0);

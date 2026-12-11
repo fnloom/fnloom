@@ -20,7 +20,7 @@ const q = (name: string): QualifiedName => QualifiedName.parse(name);
 const MODEL = 'qwen2.5:3b';
 const LIMITS = { contextWindow: 2048, maxOutputTokens: 512, reasoningTokens: 0, charsPerToken: 3.5 } as const;
 /** The systems the scenario stacks (and the render) install besides the hub. */
-const INSTALLED = ['api', 'code', 'database', 'embedder', 'fs', 'input', 'web', 'widgets'];
+const INSTALLED = ['api', 'code', 'database', 'fs', 'input', 'web', 'widgets'];
 const MESSAGE = 'I keep forgetting what I spend on groceries. Can you help me keep track?';
 /** What is left for the injected section, at least: room for a handful of items at their summaries (~45 tokens each). */
 const INJECTED_ROOM = 200;

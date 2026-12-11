@@ -67,7 +67,7 @@ export interface ContextPlansDeps {
  * What planning says when there is no embedder. An embedder never comes from a provider configured under Models
  * (OpenRouter, OpenAI): only from a system that offers an embedding model (`index/embedders.ts`).
  */
-export const EMBEDDER_MISSING = 'an embedder (embedders come only from systems, not from the providers under Models: the embedder system, which starts with the hub when FNLOOM_EMBEDDER_URL names an EmbeddingGemma service, or the ollama system with an embedding model offered and chosen under Admin > Models > Roles > Search meaning)';
+export const EMBEDDER_MISSING = 'an embedder (embedders come only from systems, not from the providers under Models: the ollama system with EmbeddingGemma, which Admin > Models > Roles > Search meaning > Set up local search installs, or another embedding model offered by a system and chosen there)';
 
 /** Why planning can't run now, said to whoever asked. */
 export class PlanNotReady extends Error {}

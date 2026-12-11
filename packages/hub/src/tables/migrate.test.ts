@@ -33,7 +33,7 @@ describe('the widget migration', () => {
     await store.table('access').put({ key: accessKey(target), target, sharing: { owner: ANN, visibility: 'private', with: [] }, scoped: true, setBy: ANN, updatedAt: 1 });
 
     // its search entry under the old name
-    const DOC = QualifiedName.parse('embedder/document');
+    const DOC = QualifiedName.parse('vectors/document');
     await store.table('index').put({ embedder: DOC, kind: 'fn', key: OLD, text: 'open tasks', hash: 'h', updatedAt: 1, system: HUB });
     await store.text.upsert([{ kind: 'fn', key: OLD, text: 'open tasks widget' }]);
 

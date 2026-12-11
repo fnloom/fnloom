@@ -2,7 +2,7 @@
  * Embedders come from the model providers systems bring: every declared model with the `embedding` capability (text) or
  * `imageEmbedding` (images), and its `dimensions`, of a provider a connected system offers now (`OfferedProviders`:
  * live, not switched off, and set up on the hub AI: `serves`) is an `Embedder`, named by its system and model id
- * (`embedder/document`, `ollama/embeddinggemma:latest`).
+ * (`ollama/embeddinggemma:latest`).
  *
  * **Configured providers** (OpenAI, Google, OpenRouter… set up under Admin › Models) bring embedders too: every model
  * of theirs with `embedding` or `imageEmbedding` whose vector size aeye's model data gives (`ModelInfo.embedding`),
@@ -292,7 +292,7 @@ export class SystemEmbedders implements Embedders {
     this.#choice = { document: options.document, query: options.query };
     this.#serving = this.#choice;
     options.connections.onChange(() => { void this.refresh(); });
-    // going live (build 7) changes what is offered without changing a fn: an embedder system has none
+    // going live (build 7) changes what is offered without changing a fn: a system that only embeds has none
     options.offered.watch(() => { void this.refresh(); });
   }
 

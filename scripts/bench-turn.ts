@@ -1,8 +1,8 @@
 /**
  * `npm run bench:turn`: how long the hub takes to make a chat turn's model request, step by step. It starts a hub in
  * this process with every real module, a SQLite file in a temporary folder and a scripted model that answers at once
- * (so only the hub's own work is counted), and a scripted embedder that answers after `BENCH_EMBED_MS` (the shared
- * embedder service, busy indexing, can take seconds). In one chat it sends a few earlier messages, then times plain
+ * (so only the hub's own work is counted), and a scripted embedder that answers after `BENCH_EMBED_MS` (an
+ * embedder busy indexing, Ollama or a provider, can take seconds). In one chat it sends a few earlier messages, then times plain
  * short messages and messages with a small text file, and prints each step's median (from `chat.turn.prep`: the
  * person's send, then the agent's first step up to the request and the model's first token).
  *

@@ -12,7 +12,7 @@ import ImageEmbeddingDialog from './ImageEmbeddingDialog.vue';
 afterEach(() => { document.body.innerHTML = ''; });
 
 const CLIP = QualifiedName.parse('pics/clip');
-const DOCUMENT = QualifiedName.parse('embedder/document');
+const DOCUMENT = QualifiedName.parse('vectors/document');
 const clip = { embedder: CLIP, name: 'pics/clip', dimensions: 512, text: true, images: true, crossModal: true };
 const own: ImageEmbeddingView = { value: { use: 'model', embedder: CLIP }, text: DOCUMENT, options: [clip], state: { space: 'own', embedder: CLIP, crossModal: true } };
 
@@ -41,9 +41,9 @@ describe('the pictures setting, in words and as a form', () => {
 
   it('says which space is in use, or why there is none', () => {
     expect(spaceText(own.state)).toEqual({ text: 'A second space: pics/clip embeds pictures, and text searches them too.', works: true });
-    expect(spaceText({ space: 'shared', embedder: DOCUMENT }, DOCUMENT)).toEqual({ text: 'One space: embedder/document embeds pictures beside the text.', works: true });
+    expect(spaceText({ space: 'shared', embedder: DOCUMENT }, DOCUMENT)).toEqual({ text: 'One space: vectors/document embeds pictures beside the text.', works: true });
     expect(spaceText(IMAGE_VIEW.state).works).toBe(false);
-    expect(imageSettingText(IMAGE_VIEW)).toBe('Same as text · embedder/document embeds text only: pick an image model.');
+    expect(imageSettingText(IMAGE_VIEW)).toBe('Same as text · vectors/document embeds text only: pick an image model.');
     expect(imageSettingText(own)).toBe('pics/clip · A second space: pics/clip embeds pictures, and text searches them too.');
   });
 });

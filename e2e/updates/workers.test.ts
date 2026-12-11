@@ -103,7 +103,7 @@ beforeAll(async () => {
   process.env['FNLOOM_HOST'] = '127.0.0.1';
   stack = await startStack({
     port: PORT, data, admin: ADMIN, build: false, watch: false, only: new Set(['hub']),
-    systems: { fs: fsConfig(data), embedder: { url: 'http://127.0.0.1:9' } },
+    systems: { fs: fsConfig(data) },
     hubEnv: { FNLOOM_EXTENSIONS: EXTENSION, FNLOOM_HTTPS: 'false', FNLOOM_LOG_FILES: 'false', FNLOOM_WORKERS_LOCAL: '2', FNLOOM_WORKER_CANCEL_GRACE: '300', FNLOOM_WORKERS_METRICS_TOKEN: METRICS_TOKEN },
     // as `fnloom start` runs it: the hub supervised (restarted when it dies), the workers kept by the launcher
     restart: { delay: 500, every: 2_000, misses: 60 },

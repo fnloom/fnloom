@@ -7,8 +7,7 @@
  *   FNLOOM_TEST_DATA       the data folder (default .harness-test/dev)
  *   FNLOOM_TEST_EMAIL / FNLOOM_TEST_PASSWORD   the test account (default e2e@harness.local / e2e-admin-password),
  *                           made on first start; it is the hub's admin
- *   FNLOOM_TEST_EMBEDDER   the EmbeddingGemma service (default http://127.0.0.1:8760)
- *   FNLOOM_TEST_ALSO       more systems to run besides hub, fs, embedder, database and input (a comma list of npm run dev's components: web-system,widgets)
+ *   FNLOOM_TEST_ALSO       more systems to run besides hub, fs, database and input (a comma list of npm run dev's components: web-system,widgets)
  */
 import { existsSync, mkdirSync, appendFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -25,7 +24,6 @@ const testEnv = env({
   FNLOOM_TEST_DATA: z.string().default('.harness-test/dev'),
   FNLOOM_TEST_EMAIL: z.email().default('e2e@harness.local'),
   FNLOOM_TEST_PASSWORD: z.string().min(10).default('e2e-admin-password'),
-  FNLOOM_TEST_EMBEDDER: z.string().default('http://127.0.0.1:8760'),
   FNLOOM_TEST_ALSO: z.string().default('').transform((list) => list.split(',').map((name) => name.trim()).filter((name) => name !== '')).pipe(z.array(z.enum(COMPONENTS))),
 });
 
@@ -58,10 +56,9 @@ const stack = await startStack({
   admin: { email: settings.FNLOOM_TEST_EMAIL, password: settings.FNLOOM_TEST_PASSWORD },
   build: true,
   watch: false,
-  only: new Set(['hub', 'fs', 'embedder', 'database', 'input', ...settings.FNLOOM_TEST_ALSO]),
+  only: new Set(['hub', 'fs', 'database', 'input', ...settings.FNLOOM_TEST_ALSO]),
   systems: {
     fs: fsConfig(ROOT),
-    embedder: { url: settings.FNLOOM_TEST_EMBEDDER },
     databases: {
       main: { ...TEST_DATABASE, label: 'Scratch', connection: { kind: 'sqlite-new', path: 'scratch.db' } },
       shop: { ...TEST_DATABASE, label: 'Shop', connection: { kind: 'sqlite-file', path: shop } },

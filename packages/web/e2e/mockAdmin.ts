@@ -88,11 +88,11 @@ export class MockAdmin {
       // it keeps a store of its own (mockStores.ts), so its page has a Storage tab
       store: NOTES_STORE,
     });
-    const embedder = systemView({
-      name: 'embedder', description: 'Turns text into vectors for search (EmbeddingGemma).', status: 'disconnected', counts: systemCounts({ fns: 1 }), lastSeenAt: at - 42 * MINUTE,
+    const ollama = systemView({
+      name: 'ollama', description: 'Runs Ollama on a machine: local models, and EmbeddingGemma for search by meaning.', status: 'disconnected', counts: systemCounts({ fns: 1 }), lastSeenAt: at - 42 * MINUTE,
       configType: undefined, config: undefined, enabled: { functions: true, renderers: false },
     });
-    for (const s of [fs, notes, embedder]) { this.systems.set(s.name, s); }
+    for (const s of [fs, notes, ollama]) { this.systems.set(s.name, s); }
     this.logs.set(fs.name, [logLine('started fs 0.4.0', { stream: 'hub', at: at - 3 * MINUTE }), ...OUTPUT.slice(0, 4).map((text, i) => logLine(text, { at: at - (4 - i) * 30_000 }))]);
     this.pairings = [pairing({
       id: 'par_notes', name: 'calendar', version: '1.0.2', createdAt: at - MINUTE, expiresAt: at + 9 * MINUTE,

@@ -59,7 +59,7 @@ export function modelCall(overrides: Loose<ModelCall> = {}): ModelCall {
 export function modelCallsOfEach(): ModelCall[] {
   return [
     modelCall({ interaction: 'llm_a' }),
-    modelCall({ modality: 'embed', model: 'embeddinggemma', provider: 'embedder', units: { modality: 'embed', texts: 12, characters: 9_400, dimensions: 768 }, purpose: 'index', run: undefined, session: undefined, fn: undefined, sent: 9_400, received: 36_864, firstByte: undefined, total: 180 }),
+    modelCall({ modality: 'embed', model: 'embeddinggemma:latest', provider: 'ollama/desk', units: { modality: 'embed', texts: 12, characters: 9_400, dimensions: 768 }, purpose: 'index', run: undefined, session: undefined, fn: undefined, sent: 9_400, received: 36_864, firstByte: undefined, total: 180 }),
     modelCall({ modality: 'transcribe', model: 'openai/whisper-1', provider: 'openai', units: { modality: 'transcribe', seconds: 14.2, bytes: 226_000 }, fn: 'hub/dictate', cost: 0.0014, sent: 226_000, received: 240, total: 1_900 }),
     modelCall({ modality: 'image', model: 'openai/gpt-image-1', provider: 'openai', units: { modality: 'image', images: 1, size: '1024x1024' }, system: 'fs', fn: 'fs/illustrate', cost: 0.04, sent: 300, received: 1_400_000, total: 9_800 }),
     modelCall({ modality: 'speech', model: 'openai/tts-1', provider: 'openai', units: { modality: 'speech', characters: 420, seconds: 26 }, fn: 'hub/speak', cost: 0.006, sent: 420, received: 410_000, total: 1_200 }),

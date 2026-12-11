@@ -37,26 +37,26 @@ async function choose(selector: string, value: string): Promise<void> {
 describe('the search model, in words and as a form', () => {
   it('reads the form into the pair, checking it as the hub does', () => {
     expect(embedderDraft(undefined)).toEqual({ document: '', query: '' });
-    expect(embedderDraft(EMBEDDER_VIEW)).toEqual({ document: 'embedder/document', query: 'embedder/query' });
+    expect(embedderDraft(EMBEDDER_VIEW)).toEqual({ document: 'vectors/document', query: 'vectors/query' });
     expect(embedderChoiceOf({ document: '', query: GEMMA }, options)).toMatchObject({ ok: false });
     expect(embedderChoiceOf({ document: GEMMA, query: GEMMA }, options)).toEqual({ ok: true, value: { document: GEMMA, query: GEMMA } });
     // the gemma service's two models declare one space; a pool and the service don't
-    expect(embedderChoiceOf({ document: 'embedder/document', query: 'embedder/query' }, options)).toMatchObject({ ok: true });
-    expect(embedderChoiceOf({ document: 'embedder/document', query: GEMMA }, options)).toEqual({ ok: false, problem: `embedder/document and ${GEMMA} don't declare the same vector space: pick one model for both.` });
+    expect(embedderChoiceOf({ document: 'vectors/document', query: 'vectors/query' }, options)).toMatchObject({ ok: true });
+    expect(embedderChoiceOf({ document: 'vectors/document', query: GEMMA }, options)).toEqual({ ok: false, problem: `vectors/document and ${GEMMA} don't declare the same vector space: pick one model for both.` });
     expect(embedderChoiceOf({ document: 'pics/clip', query: 'pics/clip' }, options)).toEqual({ ok: false, problem: 'pics/clip: It embeds pictures only.' });
   });
 
   it('lists the embedders with their size and instances, the ones that can\'t be picked last and disabled', () => {
     const listed = embedderChoices(options, '');
-    expect(listed.map((o) => o.value)).toEqual(['', 'embedder/document', 'embedder/query', GEMMA, 'pics/clip']);
-    expect(listed[3]?.label).toBe(`${GEMMA} · 768 dims · 2 instances`);
+    expect(listed.map((o) => o.value)).toEqual(['', GEMMA, 'vectors/document', 'vectors/query', 'pics/clip']);
+    expect(listed[1]?.label).toBe(`${GEMMA} · 768 dims · 2 instances`);
     expect(listed[4]).toMatchObject({ disabled: true, label: 'clip (pics/clip) · 512 dims · It embeds pictures only.' });
     expect(embedderChoices([], 'ollama/gone').map((o) => o.label)).toEqual(['Pick a model', 'ollama/gone · not connected']);
   });
 
   it('says what the setting does, and how a rebuild and each instance are doing', () => {
     expect(embedderText(undefined)).toBe('Not loaded yet');
-    expect(embedderText(EMBEDDER_VIEW)).toBe('embedder/document for documents, embedder/query for searches · search finds things by meaning');
+    expect(embedderText(EMBEDDER_VIEW)).toBe('vectors/document for documents, vectors/query for searches · search finds things by meaning');
     const building: EmbedderView = { ...EMBEDDER_VIEW, value: { document: GEMMA, query: GEMMA }, building: { space: { document: GEMMA, query: GEMMA }, items: 40, pending: 10 } };
     expect(buildText(building)).toBe('30 of 40');
     expect(embedderText(building)).toBe(`${GEMMA} · embedding everything: 30 of 40`);
@@ -124,7 +124,7 @@ describe('EmbedderDialog', () => {
     await dialog.setProps({ view: EMBEDDER_VIEW });
     await flushPromises();
     const select = find('[data-testid=embedder-document] select');
-    expect(select instanceof HTMLSelectElement ? select.value : '').toBe('embedder/document');
+    expect(select instanceof HTMLSelectElement ? select.value : '').toBe('vectors/document');
     dialog.unmount();
   });
 
@@ -133,7 +133,7 @@ describe('EmbedderDialog', () => {
     const dialog = mount(EmbedderDialog, { attachTo: document.body, props: { open: true, view }, global: { stubs } });
     await flushPromises();
     expect(find('[data-testid=embedder-building]').textContent).toContain('7 of 12 done');
-    expect(find('[data-testid=embedder-building]').textContent).toContain('embedder/document');
+    expect(find('[data-testid=embedder-building]').textContent).toContain('vectors/document');
     dialog.unmount();
   });
 });

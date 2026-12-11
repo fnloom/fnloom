@@ -150,7 +150,7 @@ for your review.
 | `--data <dir>` | `FNLOOM_DATA` | `~/.fnloom` (`~/.harness` when a version before 0.8.0 made only that one) | the database, files, keys, logs and installed systems |
 | `--root <dir>` | `FNLOOM_DEV_ROOT` | the folder you start in | the folder the fs system serves |
 | | `FNLOOM_DEV_INDEX` | `none` | how much of that folder is indexed for search when fs is first set up: `all` (every file, kept current), `on-read` (a file once something reads it) or `none`. Indexing is opt-in: turn it on later in Admin › Systems › fs (the root's Index) |
-| `--systems <list>` | `FNLOOM_DEV_ONLY` | see below | what to run: `hub` plus lightweight system names (`fs`, `input`, `code`, `schedule`, `api`, `widgets`, `calendar`, `outlook`, `embedder`); `--systems hub` runs no systems. The heavy ones (database, web, claude) are installed instead, and then start with the hub |
+| `--systems <list>` | `FNLOOM_DEV_ONLY` | see below | what to run: `hub` plus lightweight system names (`fs`, `input`, `code`, `schedule`, `api`, `widgets`, `calendar`, `outlook`); `--systems hub` runs no systems. The heavy ones (database, web, claude) are installed instead, and then start with the hub |
 | | `FNLOOM_ADMIN_EMAIL`, `FNLOOM_ADMIN_PASSWORD` | made on the first start | your own admin account instead of the generated one (set before the first start) |
 | | `OPENAI_API_KEY` | none | configures the OpenAI provider on the first start |
 | | `ANTHROPIC_API_KEY` | none | configures the Anthropic provider (Claude) on the first start |
@@ -162,7 +162,7 @@ for your review.
 | | `FNLOOM_DECIDE_MODEL` | none | the decision model (fast typed yes/no and choice answers), e.g. `typesafe/jev-1.14` on OpenRouter; used for duplicate checks, suggestions and plans |
 | | `FNLOOM_PLAN_MODEL` | none | the model plans (`hub/ctx_plan`) write their questions and options with, e.g. `anthropic/claude-haiku-5.5` |
 | | `FNLOOM_METADATA_MODEL` | the decision model if it can write text, else the chat model | the model that fills in each context item's question, when and the rest |
-| | `FNLOOM_EMBEDDER_DOCUMENT`, `FNLOOM_EMBEDDER_QUERY` | `embedder/document`, `embedder/query` | the embedding models for what is stored and for searches (`<system or provider>/<model>`); an admin changes them under **Search meaning** |
+| | `FNLOOM_EMBEDDER_DOCUMENT`, `FNLOOM_EMBEDDER_QUERY` | `ollama/embeddinggemma:latest` (both) | the embedding models for what is stored and for searches (`<system or provider>/<model>`): by default EmbeddingGemma on the ollama system, once Search meaning › *Set up local search* has installed it (search is by words alone until then); an admin changes them under **Search meaning** |
 
 Each of these is only the starting choice: an admin can change any of them under **Admin › Models › Roles**, which
 also shows which fallback a role is using and why. Roles with no setting of their own here borrow another's model: the
@@ -340,7 +340,6 @@ machine that never installs web never downloads puppeteer's Chrome. `fnloom syst
 | `api` | always | fns that call web APIs, written from a service's OpenAPI document |
 | `google-calendar` | always (`--systems` name `calendar`) | each person's own Google Calendar |
 | `outlook-calendar` | always (`--systems` name `outlook`) | each person's own Outlook calendar (Microsoft 365 or Outlook.com) |
-| `embedder` | when `FNLOOM_EMBEDDER_URL` is set | embeddings from an EmbeddingGemma service, for search and suggestions |
 | `database` | no: install it (brings `widgets`; fetches the SQLite driver built for your machine) | SQL databases (SQLite, Postgres, SQL Server): tables as types, kept queries as fns |
 | `widgets` | no: comes with `database` | charts and tables drawn from database queries, saved as widgets |
 | `web` | no: install it (fetches puppeteer and its Chrome) | web search ([Tavily](https://tavily.com)), page reading and site crawls |
@@ -427,11 +426,10 @@ The config each one takes:
   system does either way: [connect.md, "Use your own Google app"](connect.md#use-your-own-google-app). Microsoft has
   no way for an app to give up one person's access, so disconnecting deletes fnloom's copy of the tokens; remove the
   app at myapps.microsoft.com (work or school) or account.live.com/consent/Manage (personal).
-- **embedder**: an EmbeddingGemma service: `{ "url": "http://127.0.0.1:8760" }`. Search by meaning, suggestions
-  and plans (`hub/ctx_plan`) need an embedder: this system, ollama with an embedding model, or an embedding model of a
-  provider set up under **Models** (OpenAI `text-embedding-3-small`, Gemini, OpenRouter's embedding models: any whose
+- **Search by meaning**, suggestions and plans (`hub/ctx_plan`) need an embedder: ollama with an embedding model
+  (EmbeddingGemma by default), or an embedding model of a provider set up under **Models** (OpenAI `text-embedding-3-small`, Gemini, OpenRouter's embedding models: any whose
   vector size aeye knows), chosen under **Admin › Models › Roles › Search meaning** (`FNLOOM_EMBEDDER_DOCUMENT` and
-  `FNLOOM_EMBEDDER_QUERY` are only the default until an admin chooses). Several Ollama instances serving the same model build
+  `FNLOOM_EMBEDDER_QUERY` are only the default, `ollama/embeddinggemma:latest`, until an admin chooses). Several Ollama instances serving the same model build
   share the work. **Local search with no service to run**: in Search meaning, *Add the Ollama system*, *Approve* it once
   it connects, then *Continue on the Ollama page*, which installs Ollama and EmbeddingGemma on this machine step by
   step, each change approved on the page. `fnloom start` doesn't start the ollama system on its own.

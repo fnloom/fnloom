@@ -1,5 +1,5 @@
 /**
- * The whole harness, end to end, against a real hub with the real fs and embedder systems and a free OpenRouter
+ * The whole harness, end to end, against a real hub with the real fs system and a free OpenRouter
  * model: sign in, start a session, have the chat agent read and summarise a file and run a shell command, and check
  * what the hub records and streams along the way. Tests share one session and run in order.
  */
@@ -52,10 +52,9 @@ describe('signing in and the systems', () => {
     expect(user.email).toBe(settings.FNLOOM_E2E_EMAIL);
   });
 
-  it('has fs and the embedder connected, with fs configured and its fns in the catalog', async () => {
+  it('has fs connected, configured and its fns in the catalog', async () => {
     const systems = await me.hub.call('systems');
     expect(systems.find((s) => s.name === FS)).toMatchObject({ status: 'connected', needsConfig: false });
-    expect(systems.find((s) => s.name === SystemName.parse('embedder'))).toMatchObject({ status: 'connected' });
     const fns = await me.hub.call('systemFns', { system: FS });
     expect(fns.map((f) => f.name)).toEqual(expect.arrayContaining([fsFn('read'), fsFn('bash'), fsFn('cd')]));
   });

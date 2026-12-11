@@ -39,10 +39,10 @@ export const orders = system('orders', { description: 'Orders.' }).with({
   },
 });
 
-/** An embedding model of the small embedder system: 3 dimensions, up to 100 characters. */
+/** An embedding model of the small embedding system: 3 dimensions, up to 100 characters. */
 const vectorModel = (id: string) => ({ id, capabilities: ['embedding'], contextWindow: 64, dimensions: 3, maxInput: 100, pricing: { input: 0, output: 0 }, caching: false });
 
-/** The embedder system's shape, small: a provider with a document and a query embedding model. */
+/** A system that only embeds, small: a provider with a document and a query embedding model. */
 export const vectors = system('vectors', { description: 'Embeddings.' }).with({
   providers: { local: provider({ description: 'Embeddings in one 3-number space.', models: [vectorModel('document'), vectorModel('query')] }) },
 });

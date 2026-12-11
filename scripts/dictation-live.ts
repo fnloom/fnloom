@@ -50,7 +50,7 @@ const data = mkdtempSync(join(tmpdir(), 'fnloom-dictation-data-'));
 const cwd = mkdtempSync(join(tmpdir(), 'fnloom-dictation-cwd-'));
 const lines: string[] = [];
 const stack = await startStack({
-  port: PORT, data, admin: ADMIN, build: false, watch: false, only: new Set(['hub']), systems: { fs: fsConfig(cwd), embedder: { url: 'http://127.0.0.1:1' } }, hubCwd: cwd,
+  port: PORT, data, admin: ADMIN, build: false, watch: false, only: new Set(['hub']), systems: { fs: fsConfig(cwd) }, hubCwd: cwd,
   hubEnv: { OPENAI_API_KEY: key, FNLOOM_DICTATION_MODEL: MODEL, FNLOOM_LOG_FILES: 'false', FNLOOM_HTTPS: 'false' },
   output: (component, line) => { lines.push(`${component} ${line}`); },
 });

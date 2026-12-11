@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { ImageEmbeddingSettings } from '../../index/image-setting.ts';
 import { rig, webRig } from '../testing/rig.ts';
 
-const DOCUMENT = QualifiedName.parse('embedder/document');
+const DOCUMENT = QualifiedName.parse('vectors/document');
 const CLIP = QualifiedName.parse('pics/clip');
 
 describe('the pictures setting endpoints', () => {

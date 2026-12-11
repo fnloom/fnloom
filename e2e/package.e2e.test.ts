@@ -59,7 +59,7 @@ beforeAll(async () => {
   mkdirSync(data, { recursive: true });
   stack = await startStack({
     port: settings.FNLOOM_E2E_PACKAGE_PORT, data: join(data, 'hub'), admin: ADMIN, build: false, watch: false, only: new Set(['hub']),
-    systems: { fs: { roots: [] }, embedder: {} }, hubEnv: { FNLOOM_LOG_FILES: 'false' },
+    systems: { fs: { roots: [] } }, hubEnv: { FNLOOM_LOG_FILES: 'false' },
     output: (component, line) => { appendFileSync(join(data, 'stack.log'), `${component.padEnd(9)} ${line}\n`); },
   });
 }, START);
@@ -121,10 +121,10 @@ describe('a packed fs fleet', () => {
     expect(await cli('system', 'uninstall', 'fs', '--instance', 'spare')).toBe(0);
   }, START);
 
-  it('packs the embedder too, into a package the hub would take', async () => {
-    expect(await cli('system', 'pack', join(ROOT, 'systems', 'embedder'), '--skip-typecheck', '--out', 'embedder.zip')).toBe(0);
-    const packed = readPackage(unzip(new Uint8Array(readFileSync(join(data, 'embedder.zip'))), 1e8));
-    expect(packed.manifest).toMatchObject({ name: 'embedder', instances: 'one', server: { entry: 'server/main.js' } });
+  it('packs another system too, into a package the hub would take', async () => {
+    expect(await cli('system', 'pack', join(ROOT, 'systems', 'input'), '--skip-typecheck', '--out', 'input.zip')).toBe(0);
+    const packed = readPackage(unzip(new Uint8Array(readFileSync(join(data, 'input.zip'))), 1e8));
+    expect(packed.manifest).toMatchObject({ name: 'input', instances: 'one', server: { entry: 'server/main.js' } });
   }, START);
 
   it('removes one instance and keeps the other', async () => {

@@ -47,7 +47,7 @@ beforeAll(async () => {
   rmSync(data, { recursive: true, force: true });
   stack = await startStack({
     port: settings.FNLOOM_E2E_RESTART_PORT, data, admin: { email: settings.FNLOOM_E2E_EMAIL, password: settings.FNLOOM_E2E_PASSWORD },
-    build: false, watch: false, only: new Set(['hub']), systems: { fs: fsConfig(ROOT), embedder: {} },
+    build: false, watch: false, only: new Set(['hub']), systems: { fs: fsConfig(ROOT) },
     hubEnv: { FNLOOM_LOG_FILES: 'false', FNLOOM_RESTART_BACKOFF: '60000' },
     output: (component, line) => { appendFileSync(join(data, 'stack.log'), `${component.padEnd(9)} ${line}\n`); },
   });
@@ -106,6 +106,6 @@ describe('fs restarting itself under the supervisor', () => {
   it('works after the restart', async () => {
     const listed = await invoke(LIST, { path: 'systems' });
     expect(listed.status).toBe('done');
-    expect(JSON.stringify(listed.outcome)).toContain('embedder');
+    expect(JSON.stringify(listed.outcome)).toContain('ollama');
   });
 });

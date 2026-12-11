@@ -49,7 +49,6 @@
     "packages/updater",
     "packages/web",
     "systems/fs",
-    "systems/embedder",
     "systems/web",
     "systems/template",
     "systems/input",

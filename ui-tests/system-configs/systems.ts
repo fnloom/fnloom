@@ -15,7 +15,6 @@ import { artifacts } from '@fnloom/system-artifacts';
 import { claude } from '@fnloom/system-claude';
 import { code } from '@fnloom/system-code';
 import { database } from '@fnloom/system-database';
-import { embedderSystem } from '@fnloom/system-embedder';
 import { fs } from '@fnloom/system-fs';
 import { googleCalendar } from '@fnloom/system-google-calendar';
 import { images } from '@fnloom/system-images';
@@ -33,7 +32,7 @@ import { systemCounts, systemView } from '../../packages/web/src/admin/test/fake
 
 /** Each first-party system's folder under `systems/` and its contract, then the systems from outside this repository. */
 export const CONFIG_SYSTEMS: Readonly<Record<string, AnyContract>> = {
-  api, artifacts, claude, code, database, embedder: embedderSystem, fs, 'google-calendar': googleCalendar, images, input, mcp, ollama,
+  api, artifacts, claude, code, database, fs, 'google-calendar': googleCalendar, images, input, mcp, ollama,
   'outlook-calendar': outlookCalendar, schedule, web, widgets,
   // the authoring example: the config page `harness system new` copies (systems/template/client/ConfigForm.vue)
   template,
