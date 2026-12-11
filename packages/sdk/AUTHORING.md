@@ -7503,14 +7503,15 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj) => obj
   ```
-- `hub/mint_mcp_token`: Mint a short-lived token for a hub MCP, for a session this system starts (a Claude session, for one). Only a grantee system's runs may call it. Tags: `admin`.
+- `hub/mint_mcp_token`: Mint a short-lived token for a hub MCP, with its address, for a session this system starts (a Claude session, for one). Only a grantee system's runs may call it. Tags: `admin`.
 
   ```text
   (obj{
     /* mcp id */ mcp: text,
-    label: text{minLength=1},
-    ttl?: num{whole=true, min=1000}
-  }) => obj{token: text, expiresAt: timestamp}
+    label: text{minLength=1, maxLength=120},
+    ttl?: num{whole=true, min=1000},
+    person?: text
+  }) => obj{url: text, token: text, expiresAt: timestamp}
   ```
 - `hub/resource_list`: List resources (files, pages, uploads) from every system and the hub, filtered, grouped and paged. Tags: `read`.
 
@@ -7547,7 +7548,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/run_get`: One run: its fn, args, status, result or error, cost and timings. Tags: `read`.
 
   ```text
-  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, connection?, llmCall?, toolCallId?, args, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, toolCost?, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, waited?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
+  (obj{/* run id */ run: text}) => obj{ id, fn, fnVersion, kind, system, instance?, parent?, root, turn, session?, key, actor, caller, via?, connection?, llmCall?, toolCallId?, args, repairs?, vaultMasked?, test?, status, host?, awaitingSystem?, text?, outcome?, progress?, allowed, cost, totalCost, toolCost?, priority, background, attempt, errors, undo?, resume?, stateChanges, tokens?, createdAt, approvedAt?, waited?, startedAt?, endedAt?, resultRevision?, resultUpdatedAt?, resultUpdatedBy? … }
   ```
 - `hub/run_tree`: The tree of runs a turn made: each run with the runs it called. Tags: `read`.
 
@@ -10521,7 +10522,7 @@ Refers to: [`Link`](#core-link), [`QualifiedName`](#core-qualifiedname).
 interface · `import { SystemCtx } from '@fnloom/sdk'`
 
 ```ts
-interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, ResultUpdates, InstanceConnects, OwnerRuns<O> {
+interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O> {
   readonly system: string;
   /** The system's current config. */
   readonly config: Cfg;
@@ -10961,6 +10962,25 @@ interface AdminNotices {
 ```
 
 Refers to: [`AdminNotice`](#core-adminnotice).
+
+#### `HubMcpGrants`
+
+interface · `import { HubMcpGrants } from '@fnloom/sdk'`
+
+The hub MCPs an admin lets this system give its sessions (the MCP's grantees name the system): `hubMcps` lists the
+enabled ones for a config page (each with its address, the person its calls run as and what it exposes), and
+`connectHubMcp` gives a short-lived session token with the MCP's address, for a session the system starts, and again
+before it expires while the session runs. Pass the session's person in `person`: the hub refuses a session of anyone
+but the MCP's own person, since every call runs as them. The token's `label` shows on the runs its calls make.
+
+```ts
+interface HubMcpGrants {
+  hubMcps(): Promise<GrantedHubMcp[]>;
+  connectHubMcp(input: MintMcpTokenArgs): Promise<McpConnectAnswer>;
+}
+```
+
+Refers to: [`GrantedHubMcp`](#core-grantedhubmcp), [`McpConnectAnswer`](#core-mcpconnectanswer), [`MintMcpTokenArgs`](#core-mintmcptokenargs).
 
 #### `ResultUpdates`
 
@@ -16062,6 +16082,12 @@ class FakeHub {
   readonly pairingInfos: PairingInfo[];
   /** What the system told the admins (`ctx.notifyAdmins`), in order. */
   readonly notices: AdminNotice[];
+  /** The hub MCPs that name this system among their grantees (`ctx.hubMcps`); set a test's own. */
+  hubMcps: GrantedHubMcp[];
+  /** Every session token the system asked for (`ctx.connectHubMcp`), in order. */
+  readonly mcpConnects: HubBody<'mcpConnect'>[];
+  /** How long the tokens it mints last, in ms. */
+  mcpTokenTtl: number;
   /** What a host's supervisor refused for the systems it hosts (`reportRefusal`), in order. */
   readonly hostRefusals: HubBody<'reportRefusal'>[];
   /** The fns of the system's kinds `kindFns` lists (`ctx.runs.kindFns`): set them as a test needs. */
@@ -16244,7 +16270,7 @@ class FakeHub {
 }
 ```
 
-Refers to: [`ActorId`](#core-actorid), [`AdminNotice`](#core-adminnotice), [`ArgsCheckAnswer`](#core-argscheckanswer), [`ClaimsAnswer`](#core-claimsanswer), [`ConfigValue`](#core-configvalue), [`ConnectResult`](#core-connectresult), [`ConnectionAccount`](#core-connectionaccount), [`ContentRef`](#core-contentref), [`DecideAnswer`](#core-decideanswer), [`FlagsAnswer`](#core-flagsanswer), [`FleetInstance`](#core-fleetinstance), [`HandlerAnswer`](#core-handleranswer), [`Hello`](#core-hello), [`HubLinkSpec`](#core-hublinkspec), [`HubModelInfo`](#core-hubmodelinfo), [`ImageEstimate`](#core-imageestimate), [`ImageForwardEvent`](#core-imageforwardevent), [`ImageForwardRequest`](#core-imageforwardrequest), [`ImageMaskUse`](#core-imagemaskuse), [`InstanceName`](#core-instancename), [`Json`](#core-json), [`JsonObject`](#core-jsonobject), [`KindEstimateAnswer`](#core-kindestimateanswer), [`KindFnShape`](#core-kindfnshape), [`KindFnWire`](#core-kindfnwire), [`LinkSession`](#core-linksession), [`LlmForward`](#core-llmforward), [`LlmForwardChunk`](#core-llmforwardchunk), [`LogLine`](#core-logline), [`Manifest`](#core-manifest), [`ManifestPatch`](#core-manifestpatch), [`MentionResourceSearch`](#core-mentionresourcesearch), [`ModelForward`](#core-modelforward), [`ModelForwardResult`](#core-modelforwardresult), [`OutcomeWire`](#core-outcomewire), [`PairingGrant`](#core-pairinggrant), [`PairingGrantRequest`](#core-pairinggrantrequest), [`PairingId`](#core-pairingid), [`PairingInfo`](#core-pairinginfo), [`PreviewAnswer`](#core-previewanswer), [`ProposedRun`](#core-proposedrun), [`ProviderToken`](#core-providertoken), [`QualifiedName`](#core-qualifiedname), [`ResourceHit`](#core-resourcehit), [`ResourceRead`](#core-resourceread), [`RunControl`](#core-runcontrol), [`RunInfo`](#core-runinfo), [`RunRequest`](#core-runrequest), [`RunSettled`](#core-runsettled), [`Section`](#core-section), [`SourceChoicesAnswer`](#core-sourcechoicesanswer), [`SourceListAnswer`](#core-sourcelistanswer), [`StartedRun`](#core-startedrun), [`StateOwner`](#core-stateowner), [`StoreStatusReport`](#core-storestatusreport), [`SystemLinkSpec`](#core-systemlinkspec), [`TypeDefinitions`](#core-typedefinitions), [`VaultReadRequest`](#core-vaultreadrequest).
+Refers to: [`ActorId`](#core-actorid), [`AdminNotice`](#core-adminnotice), [`ArgsCheckAnswer`](#core-argscheckanswer), [`ClaimsAnswer`](#core-claimsanswer), [`ConfigValue`](#core-configvalue), [`ConnectResult`](#core-connectresult), [`ConnectionAccount`](#core-connectionaccount), [`ContentRef`](#core-contentref), [`DecideAnswer`](#core-decideanswer), [`FlagsAnswer`](#core-flagsanswer), [`FleetInstance`](#core-fleetinstance), [`GrantedHubMcp`](#core-grantedhubmcp), [`HandlerAnswer`](#core-handleranswer), [`Hello`](#core-hello), [`HubLinkSpec`](#core-hublinkspec), [`HubModelInfo`](#core-hubmodelinfo), [`ImageEstimate`](#core-imageestimate), [`ImageForwardEvent`](#core-imageforwardevent), [`ImageForwardRequest`](#core-imageforwardrequest), [`ImageMaskUse`](#core-imagemaskuse), [`InstanceName`](#core-instancename), [`Json`](#core-json), [`JsonObject`](#core-jsonobject), [`KindEstimateAnswer`](#core-kindestimateanswer), [`KindFnShape`](#core-kindfnshape), [`KindFnWire`](#core-kindfnwire), [`LinkSession`](#core-linksession), [`LlmForward`](#core-llmforward), [`LlmForwardChunk`](#core-llmforwardchunk), [`LogLine`](#core-logline), [`Manifest`](#core-manifest), [`ManifestPatch`](#core-manifestpatch), [`MentionResourceSearch`](#core-mentionresourcesearch), [`ModelForward`](#core-modelforward), [`ModelForwardResult`](#core-modelforwardresult), [`OutcomeWire`](#core-outcomewire), [`PairingGrant`](#core-pairinggrant), [`PairingGrantRequest`](#core-pairinggrantrequest), [`PairingId`](#core-pairingid), [`PairingInfo`](#core-pairinginfo), [`PreviewAnswer`](#core-previewanswer), [`ProposedRun`](#core-proposedrun), [`ProviderToken`](#core-providertoken), [`QualifiedName`](#core-qualifiedname), [`ResourceHit`](#core-resourcehit), [`ResourceRead`](#core-resourceread), [`RunControl`](#core-runcontrol), [`RunInfo`](#core-runinfo), [`RunRequest`](#core-runrequest), [`RunSettled`](#core-runsettled), [`Section`](#core-section), [`SourceChoicesAnswer`](#core-sourcechoicesanswer), [`SourceListAnswer`](#core-sourcelistanswer), [`StartedRun`](#core-startedrun), [`StateOwner`](#core-stateowner), [`StoreStatusReport`](#core-storestatusreport), [`SystemLinkSpec`](#core-systemlinkspec), [`TypeDefinitions`](#core-typedefinitions), [`VaultReadRequest`](#core-vaultreadrequest).
 
 #### `FakeHubOptions`
 
@@ -16327,7 +16353,7 @@ none, and `ctx.ai()` is an aeye `AI` over `FakeModelLink` answering `ok`.
 Spread it in beside `TEST_PLACE`; `FakeHub` serves the real ones.
 
 ```ts
-const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & { readonly store: undefined };
+const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & { readonly store: undefined };
 ```
 
 #### `HubBody`
@@ -27922,6 +27948,65 @@ How a notification went, for its inbox icon: it went well, it failed, or it only
 
 ```ts
 type NotificationTone = "failed" | "ok" | "info";
+```
+
+### From `packages/core/src/records/mcps.ts`
+
+#### <a id="core-grantedhubmcp"></a>`GrantedHubMcp`
+
+const, type · declared in `packages/core/src/records/mcps.ts`
+
+A hub MCP as a grantee system sees it (`hubMcps` on the link): enough to offer it on a config page. Only enabled
+MCPs that name the system among their grantees; never a secret.
+
+```ts
+type GrantedHubMcp = {
+  id: string;
+  name: string;
+  slug: McpSlug;
+  url: string;
+  runsAs: {
+    id: string;
+    name: string;
+  };
+  exposes: string;
+};
+```
+
+#### <a id="core-mcpconnectanswer"></a>`McpConnectAnswer`
+
+const, type · declared in `packages/core/src/records/mcps.ts`
+
+A grantee system's `mcpConnect` answer: a connection, or why not (in words too).
+
+```ts
+type McpConnectAnswer = {
+  url: string;
+  token: string;
+  expiresAt: number;
+  ok: true;
+} | {
+  ok: false;
+  reason: "missing" | "not-granted" | "other-person";
+  problem: string;
+};
+```
+
+#### <a id="core-mintmcptokenargs"></a>`MintMcpTokenArgs`
+
+const, type · declared in `packages/core/src/records/mcps.ts`
+
+`hub/mint_mcp_token` (and a grantee system's `mcpConnect` on the link): which MCP, a label for the session (its runs
+show it), how long the token lasts (the hub's default when absent), and the person the session is for, when the
+system knows: refused unless that is the MCP's own person, since every call runs as them.
+
+```ts
+type MintMcpTokenArgs = {
+  mcp: string;
+  label: string;
+  ttl?: number | undefined;
+  person?: string | undefined;
+};
 ```
 
 ### From `packages/core/src/records/runs.ts`

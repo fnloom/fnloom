@@ -494,6 +494,37 @@ happens, each message with who wrote it.
   calendars, timelines, networks, trees, gauges, candles, ranges, profiles, progress and more, each with its styles).
   Without the widgets system, or while it is stopped, results show as a table or value cards.
 
+## Give Claude Code this hub's tools
+
+A **hub MCP** (**Admin › Hub MCP › New MCP**) is an MCP endpoint into the hub at `<hub>/mcp/<route>`: it exposes only
+the systems, fns, types, context and resources its rules include, and every tool call made through it is a run on the
+hub, with its approvals, budgets and limits, made as the person it **runs as** and shown as the MCP's in the runs
+browser. Its main secret (`hmcp_…`) is shown once, when it is made or rotated.
+
+- **Sessions the Claude system starts.** In the MCP's **Settings**, turn on **Let the Claude system give its sessions
+  these tools** (the MCP's card then says "The Claude system gives its sessions these tools"). On the Claude system's
+  config page, **Give sessions this hub's tools** lists the hub MCPs that allow it, each with the person it runs as and
+  what it exposes (none, with a link to Admin › MCP, until one allows it); pick one and press **Check the hub MCP**,
+  which asks the hub for a session token and connects with it. You paste no address and no secret: for each session it
+  starts (or picks up again), the Claude system asks the hub for the MCP's address and a short-lived token of the
+  session's own (`FNLOOM_HUB_MCP_TOKEN_TTL`, an hour by default), labelled with the session's title, and renews it while
+  the session runs, between turns where it can. Only the sessions of the person the MCP runs as get its tools, since
+  every call runs as them. Each call's run shows the session's label (**Through** on the run, and a badge in the runs
+  browser), and the MCP's **Activity** tab lists the open sessions by it. A Claude system set up before this, with an
+  address and a secret pasted in, is moved when the hub starts: the address's route picks the hub MCP (the admins are
+  told if it doesn't yet let the Claude system use it), or the admins are told to pick one again; the pasted secret is
+  removed either way.
+- **A Claude Code session you connect yourself.** The MCP's **Connect** tab has a **Connect a Claude Code session**
+  card: the `claude mcp add --transport http …` command and a `.mcp.json` to put in the project, both ready to paste
+  once a secret is shown on the page. Cloud sessions on claude.ai/code use the same address, so the hub must be
+  reachable from the internet for them. Give each remote session its own **session secret**: **New secret for one
+  session** makes one with a label ("laptop", "cloud session 12"), shows it once and fills it into the command. The
+  list shows each label, when it was made and last used, and **Revoke**, which refuses that session's next call without
+  touching the main secret or any other session. Calls made with a session secret run like the main secret's, and their
+  runs show its label. The hub keeps only a fingerprint of every secret.
+- **Clients that speak stdio only:** `fnloom mcp <route>` bridges a hub MCP to stdio, the secret in
+  `FNLOOM_MCP_SECRET`.
+
 ## Keep context tidy
 
 Every context item is one question and its answer: **How do I release a new version?** with the steps as its answer.

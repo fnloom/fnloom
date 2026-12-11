@@ -143,7 +143,7 @@ Refers to: [`Link`](context:fs/authoring.core-types.resources-ts#core-link), [`Q
 interface · `import { SystemCtx } from '@fnloom/sdk'`
 
 ```ts
-interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, ResultUpdates, InstanceConnects, OwnerRuns<O> {
+interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O> {
   readonly system: string;
   /** The system's current config. */
   readonly config: Cfg;

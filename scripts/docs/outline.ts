@@ -118,7 +118,7 @@ export const OUTLINE: readonly Topic[] = [
     exports: [
       'FnCtx', 'Services', 'SystemCtx', 'SystemPlace', 'UndoCtx', 'AskerCtx', 'BudgetInfo', 'RunStatusView', 'Llm', 'ForwardModality', 'ModelInput', 'ModelOutput', 'ImageCallOptions', 'Files', 'Resources', 'Types', 'Log',
       'Proposals', 'ProposeOptions', 'Decisions', 'DecideOptions', 'Fleets', 'FnSearch', 'VaultReader',
-      'AiSource', 'AdminNotices', 'ResultUpdates', 'hubAi', 'hubAiOf', 'hubModelId', 'roleModelId', 'aeyeModelOf', 'ModelLink', 'HubModelLink',
+      'AiSource', 'AdminNotices', 'HubMcpGrants', 'ResultUpdates', 'hubAi', 'hubAiOf', 'hubModelId', 'roleModelId', 'aeyeModelOf', 'ModelLink', 'HubModelLink',
       'harnessAi', 'harnessAiOf', 'HarnessAi', 'HarnessProvider', 'HarnessProviderConfig', 'HarnessMetadata', 'HubLlm', 'HubLlmError', 'HubModels', 'HUB_MODEL', 'wireRequest',
     ],
   },

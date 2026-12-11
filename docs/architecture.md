@@ -98,7 +98,7 @@ Dependencies point one way: `core` ← `sdk` ← `hub`, `systems/*`, `web`. `cor
 | `model-calls.ts` | `ModelCall` (every model call of every modality), `ModelForward` / `ModelForwardResult` (the `model` link endpoint), model roles (`RoleChoice`, `ModelRoleView`) |
 | `metrics.ts` | `RunOutcome`, `FnMetricsDay` (daily rollups with duration histograms), `FnMetrics` |
 | `package.ts` | `SystemPackageManifest` (`system.json`), `InstanceRecord`, `PairingInfo`, `SystemDataExport` |
-| `records/mcps.ts` | `HubMcp`, `McpRules` / `McpSelector`, `McpScopePreview`, `McpSessionView`, `McpTokenClaims` |
+| `records/mcps.ts` | `HubMcp`, `McpRules` / `McpSelector`, `McpScopePreview`, `McpSessionView`, `McpTokenClaims`, `McpSessionSecret` (a session secret, kept as its digest), `GrantedHubMcp` / `McpConnectAnswer` (what a grantee system asks over the link) |
 | `query.ts` (build 3) | `ListQuery`, `Filter`, field types and operators, `LIST_FIELDS` (every list's fields and default sort), `queryProblems`, the `query` fn shapes |
 | `suggestions.ts` (build 3) | `SuggestionRecord` (what was suggested and what was not, with a `SkipReason`), `SuggestDecision` (the decision model setting), `HubOption` |
 | `auto-pair.ts` (build 3) | `AutoPairChoice`, `AutoPairGrant` (in `Welcome`), `AutoPairProof` (in `Hello`), `AutoPairSecret` (hashes only), `AutoPairView` |
@@ -259,7 +259,7 @@ through each other's implementation files. Each module's handlers are installed 
 | `bus.ts` | `EventBus`, `HubEvents` | — |
 | `contextor/` (build 2) | `PromptPlanner`, `ChatMode`, `Contextor`, `TokenEstimates`, `ModelLimitsService`, `ContextGraph` (factories typed by `ChatModeFactories` / `ContextorFactories`) (build 6: `brought.ts`, what a context brings every time: its imports and fns, for every contextor and `hub/ctx_load`) | `@aeye/core`, `@aeye/gin` (`toCode`, `toCodeDefinition`), `@aeye/models` |
 | `resources/` (build 2) | `ResourceLibrary`, `Converters`, `FormService`, `ResourceReader`, `MessageContent`, `ContextLibrary` | `@aeye/resources` (registry, converters, `sectionVersion`, `fetchResource`), `@ayepi/files`, `@ayepi/work` |
-| `mcp/` (build 2) | `McpRegistry`, `McpScopes`, `McpEndpoints`, `McpTokens` | `@ayepi/mcp` (`McpRouter`, `mcpSourceServer`, authorizers), `@ayepi/auth`, `@ayepi/rate` |
+| `mcp/` (build 2) | `McpRegistry` (with session secrets), `McpScopes`, `McpEndpoints`, `McpTokens`, `McpGrants` (a grantee system's MCPs and session tokens over the link) | `@ayepi/mcp` (`McpRouter`, `mcpSourceServer`, authorizers), `@ayepi/auth`, `@ayepi/rate` |
 | `query/` (build 3) | `QueryService`, `ListSource`, `FieldAccessors`: one source per list in `LIST_FIELDS`, filters and sorts server side (pushed down where a source can, else the in-memory evaluator in `evaluate.ts`); the `query` and `listValues` endpoints and the `hub/query` fn | core `query.ts` |
 | `metrics/` (build 2) | `ModelCallLog`, `FnMetricsService` | core records |
 | `models/` (build 2) | `ModelRoles`, `ModelGateway`; `RemoteProvider` (build 4): an aeye `Provider` for each provider a connected system declares, registered as `<system>/<name>` | `@aeye/ai` and its providers, `@aeye/aws` |

@@ -16,7 +16,7 @@ choices:
   - to: "fs/authoring.ctx.reference.fnctx"
     when: "Pick this for FnCtx, Services, SystemCtx, SystemPlace, UndoCtx, AskerCtx, BudgetInfo, RunStatusView, Llm, ForwardModality, ModelInput, ModelOutput, ImageCallOptions, Files, Resources, Types, Log,…"
   - to: "fs/authoring.ctx.reference.fleets"
-    when: "Pick this for Fleets, FnSearch, VaultReader, AiSource, AdminNotices, ResultUpdates, hubAi, hubAiOf, hubModelId, roleModelId, aeyeModelOf, ModelLink, HubModelLink, harnessAi, harnessAiOf, HarnessAi,…"
+    when: "Pick this for Fleets, FnSearch, VaultReader, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, hubAi, hubAiOf, hubModelId, roleModelId, aeyeModelOf, ModelLink, HubModelLink, harnessAi,…"
 ---
 
 This part is in 2 pieces; load the one you need:
