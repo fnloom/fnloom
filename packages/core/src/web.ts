@@ -1361,6 +1361,8 @@ export const connectionsSlice = mergeSpecs(spec({
         via: z.enum(['fnloom', 'hub']).optional(),
         /** A path in the app to come back to after the sign-in; absent: the system's connect page. */
         returnTo: AppPath.optional(),
+        /** Signing in to one of the person's own accounts again (it expired): the provider is pointed at it; absent: adding an account (the provider's account chooser). */
+        renew: ConnectionId.optional(),
       }),
       response: z.union([z.object({ url: HttpUrl }), z.object({ connection: ConnectionView })]), ws: 'connect', httpOnly: true,
     },

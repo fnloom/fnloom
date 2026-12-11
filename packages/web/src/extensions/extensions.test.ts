@@ -471,14 +471,14 @@ describe('the app', () => {
     expect(app.find('[data-testid=stub-reports]').exists()).toBe(false);
     expect(app.text()).toContain('Reports');
     const tabs = () => app.findAll('[role="tab"]').map((tab) => tab.text());
-    expect(tabs()).toEqual(['Appearance', 'App', 'Notifications', 'Account', 'Hub', 'Updates', 'License', 'Privacy']);
-    await app.findAll('[role="tab"]')[7]?.trigger('click');
+    expect(tabs()).toEqual(['Appearance', 'App', 'Notifications', 'Account', 'Connections', 'Hub', 'Updates', 'License', 'Privacy']);
+    await app.findAll('[role="tab"]')[8]?.trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/settings/privacy');
     expect(app.find('[data-testid=stub-privacy]').exists()).toBe(true);
     expect(app.text()).toContain('These apply to you.');
     // back to one of the app's own sections from an extension's
-    await app.findAll('[role="tab"]')[4]?.trigger('click');
+    await app.findAll('[role="tab"]')[5]?.trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/settings/hub');
     expect(app.find('[data-testid=stub-hub-card]').exists()).toBe(true);
@@ -507,7 +507,7 @@ describe('the app', () => {
     expect(app.get('[data-testid=extension-notices]').text()).toContain('Couldn’t load the extension acme: network down');
     await router.push('/settings/appearance');
     await flushPromises();
-    expect(app.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['Appearance', 'App', 'Notifications', 'Account', 'Hub', 'Updates', 'License']);
+    expect(app.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['Appearance', 'App', 'Notifications', 'Account', 'Connections', 'Hub', 'Updates', 'License']);
     app.unmount();
   });
 });

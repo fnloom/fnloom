@@ -102,9 +102,9 @@ onMounted(() => {
   void chat.access.load();
 });
 
-async function connect(form?: Json, card?: InstanceCard, via?: 'fnloom' | 'hub'): Promise<void> {
+async function connect(form?: Json, card?: InstanceCard, via?: 'fnloom' | 'hub', renew?: ConnectionId): Promise<void> {
   if (system.value === undefined) { return; }
-  const started = await store.connect(system.value, form, card?.target, { via });
+  const started = await store.connect(system.value, form, card?.target, { via, renew });
   if (!started.ok) { return; }
   if ('url' in started.value) {
     // never a `javascript:` or `data:` address a system or its sign-in server sent
@@ -146,7 +146,7 @@ async function rename(id: ConnectionId, name: string | null): Promise<void> {
 async function reconnect(id: ConnectionId): Promise<void> {
   selected.value = id;
   if (formFlow.value !== undefined) { adding.value = true; return; }
-  await connect(undefined, undefined, providerButtons.value[0]?.via);
+  await connect(undefined, undefined, providerButtons.value[0]?.via, id);
 }
 
 async function setFn(local: string, change: Partial<ConnectionFnOption>): Promise<void> {

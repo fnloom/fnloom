@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
 import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, SecureBaseUrl, signInVia, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
-import { SignInProblem, type PendingSignIn, type ProviderSignIns, type SignInWays } from './providers.ts';
+import { SignInProblem, type PendingSignIn, type ProviderSignIns, type RenewSignIn, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
 import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
 import { fnOwner } from '../catalog/catalog.ts';
@@ -79,6 +79,11 @@ export interface SignInOptions {
   readonly returnTo?: string | undefined;
   /** The hub's address as the browser that starts the sign-in sees it (its request's origin). */
   readonly origin?: string | undefined;
+  /**
+   * Signing in to one of the person's own accounts again (it expired): the provider is pointed at that account (its
+   * email) instead of showing its account chooser. Absent: adding an account, where the chooser is always shown.
+   */
+  readonly renew?: ConnectionId | undefined;
 }
 
 /** An access token this close to running out is refreshed before it is handed over. */
@@ -448,9 +453,10 @@ export class StoreConnectionService implements ConnectionService {
       if (from !== undefined && from !== base) { back = from; }
     }
     const state = this.#states.sign({ c: row.id, b: sha256Url(browser), ...(returnTo === undefined ? {} : { r: returnTo }), ...(back === undefined ? {} : { o: back }) }, now + window);
+    const renew = await this.#renewing(row, options.renew);
     let started: { url: string; pending: PendingSignIn };
     try {
-      started = await signIns.begin(provider, via, scopes, redirect, state);
+      started = await signIns.begin(provider, via, scopes, redirect, state, renew);
     } catch (error) {
       if (error instanceof SignInProblem) { throw reject(503, 'NO_SIGN_IN', error.message); }
       throw error;
@@ -462,6 +468,20 @@ export class StoreConnectionService implements ConnectionService {
     // Secure only when the page that sets it is https: a browser drops a Secure cookie set over plain http
     const binding: ConnectBinding = { cookie: bindingCookie(row.id), value: browser, maxAge: Math.ceil(window / 1000), secure: (knownOrigin(options.origin, this.#deps.hubUrl, this.#deps.httpsLinks?.() ?? []) ?? redirect).startsWith('https:') };
     return { url: started.url, binding };
+  }
+
+  /**
+   * The account a sign-in renews: one of the asker's own connections to the same system and provider (any other is
+   * refused, so nobody learns another person's account name), with its label as the hint when it is an email address.
+   */
+  async #renewing(row: UserConnection, id: ConnectionId | undefined): Promise<RenewSignIn | undefined> {
+    if (id === undefined) return undefined;
+    const known = await this.#table().get(id);
+    if (known === undefined || known.owner !== row.owner || known.system !== row.system || known.provider !== row.provider) {
+      throw reject(404, 'NOT_FOUND', 'No such account of yours to sign in to again.');
+    }
+    const label = known.account?.label;
+    return { hint: label !== undefined && /^[^\s@]+@[^\s@]+$/.test(label) ? label : undefined };
   }
 
   /** Finish a provider sign-in the hub made: the tokens (claimed from fnloom Connect, or traded for the code), the account's name. */

@@ -6,7 +6,7 @@
  * a run's connection carrying only the access token).
  */
 import { createHash } from 'node:crypto';
-import { ActorId, ConnectionNeeded, ProviderCredentials, SystemName, type ConnectDecl, type Manifest, type SystemRecord } from '@fnloom/core';
+import { ActorId, ConnectionId, ConnectionNeeded, ProviderCredentials, SystemName, type ConnectDecl, type Manifest, type SystemRecord } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AesSecretVault, SecretBox } from '../api/secrets.ts';
@@ -85,6 +85,22 @@ const SCOPES = ['openid', 'email', 'offline_access', 'User.Read', 'Files.Read.Al
 const settings = (over: Partial<ProviderSettings> = {}): ProviderSettings => ({ service: SERVICE, clients: {}, ...over });
 
 describe('provider sign-ins', () => {
+  it('always shows Google\'s account chooser when adding an account, and names the account it renews', async () => {
+    const signIns = new ProviderSignIns(settings({ clients: { google: { clientId: 'gid', clientSecret: 'gsec' } } }), { clock: () => 0 });
+    const added = new URL((await signIns.begin('google', 'hub', [], REDIRECT, 's')).url);
+    expect(added.searchParams.get('prompt')).toBe('select_account consent');
+    expect(added.searchParams.get('access_type')).toBe('offline');
+    expect(added.searchParams.has('login_hint')).toBe(false);
+    const renewed = new URL((await signIns.begin('google', 'hub', [], REDIRECT, 's', { hint: 'ada@example.com' })).url);
+    expect(renewed.searchParams.get('prompt')).toBe('consent');
+    expect(renewed.searchParams.get('login_hint')).toBe('ada@example.com');
+    expect(renewed.searchParams.get('access_type')).toBe('offline');
+    // an account whose name isn't an email address: renewed as before, with no hint
+    const unnamed = new URL((await signIns.begin('google', 'hub', [], REDIRECT, 's', {})).url);
+    expect(unnamed.searchParams.get('prompt')).toBe('consent');
+    expect(unnamed.searchParams.has('login_hint')).toBe(false);
+  });
+
   it('reads its settings: fnloom Connect on by default, off with `off`, a hub client only with both halves', () => {
     const base = connectionsEnv.parse();
     expect(providerSettings(base)).toEqual({ service: 'https://fnloom.com/api/connect', clients: {} });
@@ -156,6 +172,11 @@ describe('provider sign-ins', () => {
     const credentials = await signIns.finish(pending, { code: 'the-code', state: 'st' }, REDIRECT);
     expect(credentials).toMatchObject({ via: 'hub', accessToken: 'own-at', refreshToken: 'own-rt', expiresAt: 100_000 });
     expect(posts.find((post) => post['grant_type'] !== undefined)).toMatchObject({ grant_type: 'authorization_code', code: 'the-code', code_verifier: pending.verifier, client_secret: 'sec', redirect_uri: REDIRECT });
+    // Microsoft: the account chooser for a new account; a renewal names the account it renews
+    expect(auth.searchParams.get('prompt')).toBe('select_account');
+    expect(auth.searchParams.has('login_hint')).toBe(false);
+    const renewed = new URL((await signIns.begin('microsoft', 'hub', [], REDIRECT, 'st', { hint: 'ada@example.com' })).url);
+    expect(renewed.searchParams.get('login_hint')).toBe('ada@example.com');
     // no client and fnloom Connect off: no way to sign in, said plainly
     await expect(new ProviderSignIns({ service: undefined, clients: {} }).defaultWay('dropbox')).rejects.toBeInstanceOf(SignInProblem);
   });
@@ -167,7 +188,7 @@ const DRIVE = SystemName.parse('drive-files');
 const CAL = SystemName.parse('cal');
 
 /** A connection service with a system offering a Drive source kind, and a calendar connecting through the hub. */
-async function world(hub: { url?: string; httpsLinks?: readonly string[] } = {}) {
+async function world(hub: { url?: string; httpsLinks?: readonly string[]; clients?: ProviderSettings['clients'] } = {}) {
   const store = await testStore();
   const relay = fakeRelay();
   const now = { at: 1_000_000 };
@@ -187,7 +208,7 @@ async function world(hub: { url?: string; httpsLinks?: readonly string[] } = {})
     await store.table('systems').insert(row);
   }
   const secrets = new AesSecretVault({ store, box: new SecretBox(TEST_KEYS.secretKey), clock: () => now.at });
-  const signIns = new ProviderSignIns(settings(), { fetch: relay.fetcher, clock: () => now.at });
+  const signIns = new ProviderSignIns(settings(hub.clients === undefined ? {} : { clients: hub.clients }), { fetch: relay.fetcher, clock: () => now.at });
   // a pasted token is checked with the provider: GitHub-style `/user` answers for the good one
   const tokenFetch: typeof fetch = async (_input, init) => {
     const auth = new Headers(init?.headers).get('authorization');
@@ -311,6 +332,23 @@ describe('provider connections', () => {
     for (const baseUrl of ['http://git.example.com', 'http://192.168.1.5:8080']) {
       await expect(pasteService.connectToken(ADA, DRIVE, 'google-drive', 'good-token', baseUrl)).rejects.toMatchObject({ code: 'INSECURE_ADDRESS' });
     }
+  });
+
+  it('renews only the person\'s own account, pointing Google at its email; adding one shows the chooser', async () => {
+    const { service, store } = await world({ clients: { google: { clientId: 'gid', clientSecret: 'gsec' } } });
+    const known = { id: ConnectionId.parse('cnx_ada1'), system: CAL, provider: 'google' as const, owner: ADA, status: 'expired' as const, settings: {}, fns: {}, share: { visibility: 'private' as const, with: [] }, createdAt: 1, updatedAt: 1, account: { label: 'ada@example.com' } };
+    await store.table('connections').insert(known);
+    const urlOf = (started: ConnectStart): URL => { if (!('url' in started)) throw new Error('expected a URL'); return new URL(started.url); };
+    const added = urlOf(await service.connect(ADA, CAL, undefined, undefined, undefined, { via: 'hub' }));
+    expect(added.host).toBe('accounts.google.com');
+    expect(added.searchParams.get('prompt')).toBe('select_account consent');
+    expect(added.searchParams.has('login_hint')).toBe(false);
+    const renewed = urlOf(await service.connect(ADA, CAL, undefined, undefined, undefined, { via: 'hub', renew: known.id }));
+    expect(renewed.searchParams.get('prompt')).toBe('consent');
+    expect(renewed.searchParams.get('login_hint')).toBe('ada@example.com');
+    // someone else's account, or one that doesn't exist: refused, its name never sent
+    await expect(service.connect(BEN, CAL, undefined, undefined, undefined, { via: 'hub', renew: known.id })).rejects.toMatchObject({ status: 404 });
+    await expect(service.connect(ADA, CAL, undefined, undefined, undefined, { via: 'hub', renew: ConnectionId.parse('cnx_nope') })).rejects.toMatchObject({ status: 404 });
   });
 
   it('connects a provider-flow system and gives its runs only a fresh access token', async () => {
