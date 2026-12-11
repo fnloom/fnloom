@@ -88,6 +88,7 @@ export function ownerRuns(source: NoticeSource, log: ScopedLog): KindRuns {
         fn: own.fn, args: options.args, key: options.key,
         ...(options.priority === undefined ? {} : { priority: options.priority }),
         ...(options.maxSpend === undefined ? {} : { maxSpend: options.maxSpend }),
+        ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
       }, { signal });
     },
     notify: async (fn, notice) => {

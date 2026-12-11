@@ -11514,6 +11514,11 @@ interface StartAsOwner {
   readonly priority?: 'background' | 'interactive';
   /** Lowers the turn's per-turn budget. */
   readonly maxSpend?: Usd;
+  /**
+   * The IANA time zone the run happens in, such as a schedule's own: its `ctx.run.time` and `ctx.run.user.timeZone`.
+   * The owner's zone when left out.
+   */
+  readonly timeZone?: string;
 }
 ```
 

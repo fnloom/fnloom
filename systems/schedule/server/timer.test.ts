@@ -142,7 +142,7 @@ describe('the schedule timer', () => {
     expect((await s.timer.store.schedule('schedule/orders_report'))?.plannedAt).toBe(MON_9);
     s.clock.set(MON_9 + 5_000);
     await vi.waitFor(() => { expect(s.kit.hub.starts).toHaveLength(1); });
-    expect(s.kit.hub.starts[0]).toEqual({ fn: 'schedule/orders_report', args: { at: iso(MON_9) }, key: `schedule:schedule/orders_report@${String(MON_9)}`, priority: 'background' });
+    expect(s.kit.hub.starts[0]).toEqual({ fn: 'schedule/orders_report', args: { at: iso(MON_9) }, key: `schedule:schedule/orders_report@${String(MON_9)}`, priority: 'background', timeZone: 'America/New_York' });
     await s.runStarted(0);
     // the target got the firing's local day
     expect(s.kit.hub.calls.filter((call) => call.fn === TARGET).map((call) => call.args)).toEqual([{ day: '2026-11-30' }]);
@@ -367,6 +367,8 @@ describe('zones and daylight saving, end to end', () => {
     const s = await served(Date.UTC(2026, 10, 29, 12, 0), { nightly: payload({ dayOfWeek: [1], times: ['09:00'] }, { zone: 'Asia/Tokyo', args: LOCAL_ARGS }) });
     // Monday 30 November 2026, 09:00 in Tokyo (UTC+9, no daylight saving) is Monday 00:00 UTC
     expect(await fireNext(s, 0)).toEqual({ at: Date.UTC(2026, 10, 30, 0, 0), day: '2026-11-30T09:00:00+09:00' });
+    // its run happens in the schedule's zone, whatever its owner's: the hub gives the run Tokyo's day and time
+    expect(s.kit.hub.starts.map((start) => start.timeZone)).toEqual(['Asia/Tokyo']);
   });
 });
 

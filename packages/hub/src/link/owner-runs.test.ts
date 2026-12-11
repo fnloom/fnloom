@@ -109,6 +109,18 @@ describe('start', () => {
     expect((await w.store.table('turns').get(started.turn))?.status).toBe('done');
   });
 
+  it('runs in the zone the start names (a schedule\'s own), else the owner\'s; a zone it doesn\'t know is the owner\'s', async () => {
+    const w = await world();
+    await w.store.table('actors').update(ADA, { timeZone: 'Asia/Tokyo' });
+    await w.save(savedFn('timer/weekly', 'timer/plan', {}));
+    const turnOf = async (started: { turn: TurnId }) => w.store.table('turns').get(started.turn);
+    const ny = await turnOf(await w.owner.start(link, { fn: q('timer/weekly'), args: {}, key: 'ny', timeZone: 'America/New_York' }));
+    expect(ny?.user.timeZone).toBe('America/New_York');
+    expect(ny?.time).toMatchObject({ timeZone: 'America/New_York', local: '1969-12-31T19:00:01-05:00' });
+    expect((await turnOf(await w.owner.start(link, { fn: q('timer/weekly'), args: {}, key: 'own' })))?.user.timeZone).toBe('Asia/Tokyo');
+    expect((await turnOf(await w.owner.start(link, { fn: q('timer/weekly'), args: {}, key: 'bad', timeZone: 'Mars/Olympus' })))?.time.timeZone).toBe('Asia/Tokyo');
+  });
+
   it('is idempotent per key: a doubled start at once, and one later, give the first run', async () => {
     const w = await world();
     await w.save(savedFn('timer/weekly', 'timer/plan', {}));

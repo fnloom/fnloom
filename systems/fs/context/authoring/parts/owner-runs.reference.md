@@ -7,7 +7,7 @@ summary: "Signatures and options for runs a system starts by itself, and notices
 question: "What are the exact signatures and options in the API of runs a system starts by itself, and notices?"
 when: "When writing code for runs a system starts by itself, and notices and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-11"
 parent: "fs/authoring.owner-runs"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -149,6 +149,11 @@ interface StartAsOwner {
   readonly priority?: 'background' | 'interactive';
   /** Lowers the turn's per-turn budget. */
   readonly maxSpend?: Usd;
+  /**
+   * The IANA time zone the run happens in, such as a schedule's own: its `ctx.run.time` and `ctx.run.user.timeZone`.
+   * The owner's zone when left out.
+   */
+  readonly timeZone?: string;
 }
 ```
 
