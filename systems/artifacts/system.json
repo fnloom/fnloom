@@ -16,5 +16,11 @@
   "client": {
     "entry": "client/index.ts"
   },
-  "instances": "one"
+  "instances": "one",
+  "screenshots": [
+    {
+      "path": "marketplace/config-desktop-light.png",
+      "title": "Config page"
+    }
+  ]
 }

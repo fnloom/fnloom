@@ -14,7 +14,15 @@
       "tarn": "^3.0.2"
     }
   },
-  "client": { "entry": "client/index.ts" },
+  "client": {
+    "entry": "client/index.ts"
+  },
   "instances": "many",
-  "runsOn": "machine"
+  "runsOn": "machine",
+  "screenshots": [
+    {
+      "path": "marketplace/config-desktop-light.png",
+      "title": "Config page"
+    }
+  ]
 }
