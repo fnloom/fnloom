@@ -133,11 +133,20 @@ const OUTLOOK_CALENDAR: readonly ConfigShot[] = [
   { state: 'advanced', config: { clientId: OUTLOOK_ID, clientSecret: KEPT, hubUrl: 'https://hub.example.com' }, actions: OUTLOOK_OK, waitFor: 'ocal-machine' },
 ];
 
+// ─── schedule ─────────────────────────────────────────────────────────────────
+
+const SCHEDULE: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, review: true },
+  { state: 'filled', config: { perPerson: 20, firingsPerDay: 100, minGap: 3_600_000, grace: 7_200_000, approvals: 'refuse', keep: { perSchedule: 200, days: 90 } } },
+  { state: 'invalid', config: { minGap: 10_000, perPerson: 0 }, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
   'google-calendar': GOOGLE_CALENDAR,
   'outlook-calendar': OUTLOOK_CALENDAR,
+  schedule: SCHEDULE,
 };
 
 /** A system's rows: its own, else a first run. */

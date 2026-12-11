@@ -130,6 +130,8 @@ export const schedule = system('schedule', {
     { segment: 'item', title: 'Schedule', description: 'One schedule: when it runs, its history, and its controls.', nav: 'hidden', component: 'SchedulePage' },
     { segment: 'all', title: 'All schedules', description: 'Every schedule on the hub, by owner, with pause.', nav: 'hidden', access: 'admin', component: 'AllSchedulesPage' },
   ],
+  // its config page (client/ScheduleConfig.vue): the limits in words, each with its default
+  configComponent: { component: 'ScheduleConfig', mode: 'replace' },
 })
   .with({
     config: Limits,
