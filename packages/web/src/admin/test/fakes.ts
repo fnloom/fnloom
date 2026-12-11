@@ -351,6 +351,12 @@ export function fakeSignInAppsApi() {
       apps = apps.map((one) => (one.provider === input.provider ? { ...one, use: 'own' as const, own: { clientId: input.clientId, from: 'admin' as const, ...(input.baseUrl === undefined ? {} : { baseUrl: input.baseUrl }), ...(input.tenant === undefined ? {} : { tenant: input.tenant }) } } : one));
       return Promise.resolve(apps);
     }),
+    // the provider knows the id `good-id` with the secret `good-secret` (or the saved app, when no secret is given)
+    checkSignInApp: fakeCaller<'checkSignInApp'>((input) => Promise.resolve(
+      input.clientSecret === undefined || (input.clientId === 'good-id' && input.clientSecret === 'good-secret')
+        ? { provider: input.provider, result: 'ok' as const, message: 'It knows this app and its secret.', detail: 'invalid_grant: Malformed auth code.' }
+        : { provider: input.provider, result: 'bad-client' as const, message: 'It doesn’t accept this client id and secret: check both.', detail: 'invalid_client: The OAuth client was not found.' },
+    )),
     clearSignInApp: fakeCaller<'clearSignInApp'>(({ provider }) => {
       apps = apps.map((one) => (one.provider === provider ? (({ own: _gone, ...kept }) => ({ ...kept, use: kept.fnloom.available ? 'fnloom' as const : 'none' as const }))(one) : one));
       return Promise.resolve(apps);

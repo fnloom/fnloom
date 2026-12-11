@@ -9,7 +9,7 @@
 import type {
   ActorId, CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionId, ConnectionUpdate, ConnectionView, ConnectKey, ConnectPage, InstanceName, Json, RunConnection, SystemName, UserConnection,
 } from '@fnloom/core';
-import type { ConnectProvider, ProviderToken, SignInAppInput, SignInAppView, SourceKind } from '@fnloom/core';
+import type { ConnectProvider, ProviderToken, SignInAppCheck, SignInAppCheckInput, SignInAppInput, SignInAppView, SourceKind } from '@fnloom/core';
 import type { SignInWays } from './providers.ts';
 import type { ConnectionGate, FnRef } from '../access/index.ts';
 import type { CodeTarget, SignInOptions } from './service.ts';
@@ -100,6 +100,11 @@ export interface ConnectionService {
   setSignInApp(input: SignInAppInput, by: ActorId): Promise<SignInAppView[]>;
   /** Admins: go back to fnloom.com for a provider; its sign-ins made with the own app connect again. */
   clearSignInApp(provider: ConnectProvider, by: ActorId): Promise<SignInAppView[]>;
+  /**
+   * "Check this app": ask the provider whether it knows a client id and secret, with no one signing in
+   * (`connections/app-check.ts`): the one typed (with a secret), else the provider's saved app.
+   */
+  checkSignInApp(input: SignInAppCheckInput): Promise<SignInAppCheck>;
   /** The asker's connected provider sign-ins to a system (for picking one for a source). */
   providerConnections(asker: ActorId, system: SystemName): Promise<ConnectionView[]>;
   /**

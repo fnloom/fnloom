@@ -64,6 +64,7 @@ export function connectionsPlugin(hub: HubServices, systems: ReturnType<typeof s
       signInApps: () => hub.connections.signInApps(),
       setSignInApp: ({ data, user }) => hub.connections.setSignInApp(data, user.id),
       clearSignInApp: ({ data, user }) => hub.connections.clearSignInApp(data.provider, user.id),
+      checkSignInApp: ({ data }) => hub.connections.checkSignInApp(data),
       sourceConnections: ({ data, user }) => {
         const system = hub.resources.sources.kinds.get(data.kind)?.system;
         return system === undefined ? Promise.resolve([]) : hub.connections.providerConnections(user.id, system);

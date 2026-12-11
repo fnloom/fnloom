@@ -70,7 +70,7 @@ import {
 } from './context-sources.ts';
 import { SourceKind } from './source-kinds.ts';
 import { SourceChoice } from './source-systems.ts';
-import { ConnectProvider, SignInAppInput, SignInAppView } from './connect-providers.ts';
+import { ConnectProvider, SignInAppCheck, SignInAppCheckInput, SignInAppInput, SignInAppView } from './connect-providers.ts';
 import { ContextGroupId } from './context-owners.ts';
 import { FnMetrics, FnMetricsDay, FnMetricsQuery } from './metrics.ts';
 import { DictationAudio, DictationHeard, ModelCall, ModelRole, ModelRoleView, RoleChoice } from './model-calls.ts';
@@ -1473,6 +1473,8 @@ export const connectionsSlice = mergeSpecs(spec({
     signInApps: { body: z.object({}), response: z.array(SignInAppView), ws: 'signInApps' },
     setSignInApp: { body: SignInAppInput, response: z.array(SignInAppView), ws: 'setSignInApp' },
     clearSignInApp: { body: z.object({ provider: ConnectProvider }), response: z.array(SignInAppView), ws: 'clearSignInApp' },
+    /** "Check this app": ask the provider whether a client id and secret are good, with no one signing in. */
+    checkSignInApp: { body: SignInAppCheckInput, response: SignInAppCheck, ws: 'checkSignInApp' },
   }),
 }));
 
