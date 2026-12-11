@@ -10,6 +10,7 @@ import { HUB_INFO } from '../packages/hub/src/boot/info.ts';
 import { z } from 'zod';
 import { COMPONENTS, devEnv } from './dev-env.ts';
 import { devLinkLines, makeDevLinks } from './dev-links.ts';
+import { embedderLine, ensureEmbedder } from './dev-embedder.ts';
 import { workersEnv } from '../packages/hub/src/workers/env.ts';
 import { fsConfig, ROOT, rootNameOf, startStack, type ComponentName, type Stack, type StackOptions } from './stack.ts';
 
@@ -83,6 +84,13 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
   const ollama = settings.FNLOOM_DEV_OLLAMA === undefined ? undefined
     : settings.FNLOOM_DEV_OLLAMA === 'managed' ? { server: { mode: 'managed' as const, autoStart: false } } : { server: { mode: 'url' as const, url: settings.FNLOOM_DEV_OLLAMA } };
   if (ollama === undefined && only.delete('ollama')) { console.info(`${mode.name}.ollama.skipped`, { reason: 'FNLOOM_DEV_OLLAMA is not set' }); }
+
+  // the embedder system wraps an EmbeddingGemma service of its own; dev and live start it when a command is given (never `fnloom start`)
+  if (mode.name !== 'start' && only.has('embedder')) {
+    const result = await ensureEmbedder(settings.FNLOOM_EMBEDDER_URL, settings.FNLOOM_DEV_EMBEDDER_START);
+    const [event, details] = embedderLine(mode.name, settings.FNLOOM_EMBEDDER_URL, settings.FNLOOM_DEV_EMBEDDER_START, result);
+    (result.state === 'running' || result.state === 'started' ? console.info : console.warn)(event, details);
+  }
 
   // listening from the start, so a stop asked for while the stack starts isn't lost
   const parent = watchParent();
