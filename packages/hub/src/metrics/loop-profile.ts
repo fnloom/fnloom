@@ -42,6 +42,11 @@ export interface ProfiledHold {
 /** One hold's profile: the top functions by their own time, and the fnloom code under which time was spent. */
 export interface HoldProfile {
   readonly samples: number;
+  /**
+   * How long of the hold the thread was seen running (the time the counted samples stand for), in milliseconds. Far
+   * less than the hold: the thread mostly wasn't running then (the machine's other processes had the CPU).
+   */
+  readonly ran: number;
   readonly self: readonly string[];
   readonly code: readonly string[];
 }
@@ -88,16 +93,19 @@ export function profileHold(profile: CpuProfile, offset: number, from: number, t
   const deltas = profile.timeDeltas ?? [];
   let at = profile.startTime;
   let counted = 0;
+  let ran = 0;
   for (let i = 0; i < samples.length; i++) {
     at += deltas[i] ?? 0;
     const when = at / 1_000 - offset;
     if (when < from || when > to) continue;
+    const delta = deltas[i] ?? 0;
     const id = samples[i] ?? 0;
     const node = byId.get(id);
     if (node === undefined) continue;
     const name = frameName(node.callFrame);
     if (name === '(idle)') continue;
     counted++;
+    ran += delta / 1_000;
     bump(self, name);
     // the nearest fnloom frames up the stack, innermost first: `query store/x.ts:9 < search index/y.ts:40`
     const chain: string[] = [];
@@ -109,7 +117,7 @@ export function profileHold(profile: CpuProfile, offset: number, from: number, t
     }
     if (chain.length > 0) bump(code, chain.join(' < '));
   }
-  return { samples: counted, self: counted === 0 ? [] : top(self, counted), code: counted === 0 ? [] : top(code, counted) };
+  return { samples: counted, ran: Math.round(ran), self: counted === 0 ? [] : top(self, counted), code: counted === 0 ? [] : top(code, counted) };
 }
 
 /** What the profiler needs. */

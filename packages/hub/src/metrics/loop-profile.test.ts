@@ -30,6 +30,7 @@ describe('the hold profiler', () => {
     // the profile's clock is ours plus 900 ms: samples at 101..106 ms on ours
     const read = profileHold(profile, 900, 101.5, 105.5);
     expect(read.samples).toBe(3);
+    expect(read.ran).toBe(3);
     expect(read.self).toEqual(['run better-sqlite3:1 100%']);
     expect(read.code).toEqual(['upsert packages/hub/src/store/text.ts:41 100%']);
   });

@@ -149,7 +149,7 @@ export class LoopWatch {
       const log = this.#o.log;
       this.#profiler = new LoopProfiler({
         report: (hold, profile) => {
-          log.warn('hub.loop.profile', { ms: hold.ms, during: hold.during.join(', ') || 'unknown', samples: profile.samples, self: profile.self.join('; '), code: profile.code.join('; ') });
+          log.warn('hub.loop.profile', { ms: hold.ms, during: hold.during.join(', ') || 'unknown', samples: profile.samples, ran: profile.ran, self: profile.self.join('; '), code: profile.code.join('; ') });
         },
         failed: (error) => { log.warn('hub.loop.profile.off', { error: error instanceof Error ? error.message : String(error) }); },
       });

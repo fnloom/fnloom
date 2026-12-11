@@ -392,8 +392,12 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
   counts model calls per model on every hub. Admin › Models › Pools reads `modelPools`.
 - **Measuring.** `LoopWatch` (`metrics/loop.ts`) keeps the event loop's delay per minute and hour
   (`monitorEventLoopDelay`) and logs every stretch over `FNLOOM_LOOP_HELD` that held the loop as `hub.loop.held`, with
-  what was running (code that may hold the loop names itself with `during(label, work)`). Admin › Workers shows both,
-  the workers, and the queue. `npm run bench:heavy` measures each kind of heavy work in the hub and on a worker.
+  what was running (code that may hold the loop names itself with `during(label, work)`; link and web calls, jobs, runs,
+  model calls and the indexer's queued work are named). With `FNLOOM_LOOP_PROFILE=on` a sampling profiler
+  (`metrics/loop-profile.ts`) follows each hold with `hub.loop.profile`: the functions that held it, the fnloom code
+  above them, and how long of it the thread ran at all (`ran` far under `ms`: the machine's other processes had the
+  CPU). Long runs of store writes are paced (`store/paced.ts`): batches of about 15 ms, each its own transaction, the
+  loop let run between them. Admin › Workers shows both, the workers, and the queue. `npm run bench:heavy` measures each kind of heavy work in the hub and on a worker.
 
 ### Several hubs on one data folder (update foundations)
 
