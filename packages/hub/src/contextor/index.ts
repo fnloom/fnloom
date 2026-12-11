@@ -31,7 +31,7 @@
 import type {
   ActorId, RunId, BudgetReport, ChatModeConfig, ChatModeType, ContextLink, ContextorConfig, ContextorType, ContextRecord, DeclarableRelation, Detail, Exposure, FnExample, FnRecord,
   InstanceName, InvalidInput, Json, LinkTarget, LlmMessage, LlmToolSpec, ModelFnNames, ModelLimits, ModelLimitsView, QualifiedName, ResolvedModelLimits, SelectionReport,
-  Session, SuggestionRecord, SessionId, Turn, TurnId, UserInfo,
+  Session, SessionInstances, SuggestionRecord, SessionId, Turn, TurnId, UserInfo,
 } from '@fnloom/core';
 import type { Logger } from '@ayepi/log';
 import type { LlmPayload } from '@fnloom/sdk';
@@ -232,6 +232,11 @@ export interface ModeContext {
    * cards a result exposes. The planner always sets it; without, the code shape.
    */
   readonly writer?: ExampleWriter;
+  /**
+   * The chat the prompt is for, with its instance choice (`Session.instances`): a fn's `on` offers only the instances
+   * it chose, and none when it hasn't. Absent outside a chat: every connected instance.
+   */
+  readonly chat?: { readonly instances?: SessionInstances | undefined };
 }
 
 /** Who a call is checked for: the session (its systems) and the person. */

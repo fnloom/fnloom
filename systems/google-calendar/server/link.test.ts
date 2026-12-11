@@ -7,7 +7,8 @@
 import { readFileSync } from 'node:fs';
 import { ConnectDecl, SystemPackageManifest, mintId, type Json, type OutcomeWire, type QualifiedName, type RunConnection } from '@fnloom/core';
 import { hostAllowed, serve, type RunningSystem } from '@fnloom/sdk/server';
-import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
+import { FakeHub, TEST_USER, openMemoryStore } from '@fnloom/sdk/server/testing';
+import { syncMigrations } from '@fnloom/sdk/server/sync';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { CALENDAR_CONNECT, googleCalendar } from '../shared/index.ts';
@@ -65,7 +66,7 @@ describe('google-calendar over the link', () => {
     connection = undefined;
     const impl = createCalendarImpl({ settings: calendarEnv.parse(), api: google, now: () => NOW });
     hub = new FakeHub({ config: CONFIG });
-    running = await serve(googleCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version }, hub.host());
+    running = await serve(googleCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version, store: { migrations: syncMigrations } }, hub.host({ storeConnect: () => openMemoryStore() }));
     await running.ready();
   });
   afterEach(async () => {
@@ -78,10 +79,12 @@ describe('google-calendar over the link', () => {
     expect(ConnectDecl.parse(CALENDAR_CONNECT).fns).toMatchObject({ list_events: { on: true, ask: false }, create_event: { on: true, ask: true }, delete_event: { on: true, ask: true }, cancel_event: { on: true, ask: true } });
     expect(Object.keys(CALENDAR_CONNECT.fns).sort()).toEqual(hub.manifests[0]?.fns.map((f) => f.name).sort());
     // every fn is in one of its API groups, which the hub indexes (`<system>/api.<group>`)
-    expect(hub.manifests[0]?.groups?.map((group) => group.name)).toEqual(['events', 'schedule', 'changes']);
-    for (const decl of hub.manifests[0]?.fns ?? []) { expect(['events', 'schedule', 'changes'], decl.name).toContain(decl.group); }
-    // every change asks first, with a card (its preview), and the person may say "always allow" for it
-    for (const decl of hub.manifests[0]?.fns ?? []) { expect(decl.approval, decl.name).toEqual(decl.group === 'changes' ? { preview: true, remember: true } : undefined); }
+    expect(hub.manifests[0]?.groups?.map((group) => group.name)).toEqual(['events', 'schedule', 'changes', 'sync']);
+    for (const decl of hub.manifests[0]?.fns ?? []) { expect(['events', 'schedule', 'changes', 'sync'], decl.name).toContain(decl.group); }
+    // every change asks first, with a card (its preview), and the person may say "always allow" for it; turning sync
+    // on asks once (it stores a copy), deleting the copy every time
+    const asks: Record<string, unknown> = { sync_on: { preview: true, remember: true }, sync_delete_records: { preview: true, remember: false } };
+    for (const decl of hub.manifests[0]?.fns ?? []) { expect(decl.approval, decl.name).toEqual(decl.group === 'changes' ? { preview: true, remember: true } : asks[decl.name]); }
   });
 
   it('may reach every Google host it calls (its process’s proxy lets through only its grants.network)', () => {
@@ -194,7 +197,16 @@ describe('calendar helpers', () => {
     // a time without an offset is the person's wall clock: the hour is added to it, whatever this machine's zone
     expect(endAfter({ dateTime: '2026-11-08T23:30:00', timeZone: 'America/New_York' })).toEqual({ dateTime: '2026-11-09T00:30:00.000', timeZone: 'America/New_York' });
     expect(endAfter({ dateTime: '2026-11-08T09:00:00-05:00', timeZone: 'America/New_York' })).toEqual({ dateTime: '2026-11-08T15:00:00.000Z', timeZone: 'America/New_York' });
-    expect(instantOf('2026-11-08')).toBe('2026-11-08T00:00:00.000Z');
+    // a range's date is the person's day, a time without an offset their wall clock (not UTC, not this machine's)
+    expect(instantOf('2026-11-08', 'UTC')).toBe('2026-11-08T00:00:00.000Z');
+    expect(instantOf('2026-11-08', 'America/Los_Angeles')).toBe('2026-11-08T08:00:00.000Z');
+    expect(instantOf('2026-11-08', 'Asia/Kolkata')).toBe('2026-11-07T18:30:00.000Z');
+    expect(instantOf('2026-11-08', 'Pacific/Chatham')).toBe('2026-11-07T10:15:00.000Z');
+    expect(instantOf('2026-11-08T13:00', 'America/New_York')).toBe('2026-11-08T18:00:00.000Z');
+    // the day New York falls back: midnight is still daylight time
+    expect(instantOf('2026-11-01', 'America/New_York')).toBe('2026-11-01T04:00:00.000Z');
+    expect(instantOf('2026-11-08T13:00:00+01:00', 'America/New_York')).toBe('2026-11-08T12:00:00.000Z');
+    expect(instantOf('nope', 'UTC')).toBeUndefined();
     expect(eventOf({ id: 'e', start: { date: '2026-11-08' }, end: { date: '2026-11-09' } }, 'primary')).toMatchObject({ title: '(no title)', allDay: true, attendees: [] });
   });
 });

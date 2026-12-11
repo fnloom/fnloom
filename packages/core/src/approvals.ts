@@ -122,6 +122,15 @@ export const FnApproval = z.object({
   remember: z.boolean(),
   /** Who decides; `person` when absent. With `admins` a member's call waits for an admin, who is notified. */
   approver: ProposalApprover.optional(),
+  /**
+   * Whether the fn's system may answer its preview with a standing rule of the run's person (`PreviewAnswer`
+   * `standing`): a rule the person set at the system that covers exactly this call (mail to recipients they always
+   * allow, `*@their-domain.com`), so the run goes ahead without a card. Needs `preview`. The hub honours it only where
+   * the card would have been the person's own (the fn always asking, the fallback ask, or their own connection kept on
+   * "ask first"): never past a policy that asks or denies, a shared connection whose owner approves, a chat mode that
+   * asks, sensitive files, an A/B variant or an admin approver.
+   */
+  standing: z.boolean().optional(),
 });
 export type FnApproval = z.infer<typeof FnApproval>;
 
@@ -140,6 +149,12 @@ export const PreviewRequest = z.object({
    * read what the run would touch at the service (the guests a calendar change would tell). Absent for other fns.
    */
   connection: RunConnection.optional(),
+  /**
+   * The run is the chat's own (`RunInfo.inChat`): a live chat turn's call, not a scheduled or background run, a nested
+   * agent's or an MCP call. A standing rule may cover only chat calls unless the person said otherwise (mail's
+   * always-send-to rules). Absent from an older hub: treat as not in a chat.
+   */
+  inChat: z.boolean().optional(),
 });
 export type PreviewRequest = z.infer<typeof PreviewRequest>;
 

@@ -19,6 +19,8 @@ const write = catalog.add('fs', 'write', fn({ description: 'Write.', args: g.obj
 const save = catalog.add('hub', 'fns_save', fn({ description: 'Save a fn of the kind the calling system owns.', args: g.obj({ name: g.text() }), returns: g.bool(), tags: [OWN_TAG] }));
 const query = catalog.add('shop', 'orders', fn({ description: 'Orders.', args: g.obj({}), returns: g.text(), effects: { mode: 'read' } }));
 const read = catalog.add('fs', 'read', fn({ description: 'Read.', args: g.obj({ path: g.text() }), returns: g.text(), tags: ['read', 'files'] }));
+const send = catalog.add('mail', 'send_draft', fn({ description: 'Send.', args: g.obj({ id: g.text() }), returns: g.bool(), approval: { preview: true, remember: false, standing: true } }));
+const sendPlain = catalog.add('mail', 'send_plain', fn({ description: 'Send without a standing rule.', args: g.obj({ id: g.text() }), returns: g.bool(), approval: { preview: true, remember: false } }));
 
 const alice: ActorFacts = { id: ALICE, kind: 'user', groups: new Set([ENG]) };
 let n = 0;
@@ -147,6 +149,27 @@ describe('the policy engine', () => {
     expect(await policies.decide({ ...ask, fn: read.name, variant })).toEqual({ effect: 'allow' });
     await store.table('policies').insert(policy({ subject: { everyone: true }, target: { fn: 'fs/write' }, decision: { effect: 'deny', reason: 'no' }, priority: 9 }));
     expect(await policies.decide({ ...ask, fn: write.name, variant })).toMatchObject({ effect: 'deny' });
+  });
+
+  it('lets a standing rule of the person\'s at the system stand in for their own card only', async () => {
+    const { policies, store } = await engine();
+    const covered = () => Promise.resolve('every recipient matches your always-allow rule *@example.com');
+    const notCovered = () => Promise.resolve(undefined);
+    expect(await policies.decide({ ...ask, fn: send.name, standing: covered })).toEqual({ effect: 'allow' });
+    expect(await policies.decide({ ...ask, fn: send.name, standing: notCovered })).toMatchObject({ effect: 'ask', approval: { fn: 'mail/send_draft' } });
+    // a fn that doesn't declare standing asks whatever its system says
+    expect(await policies.decide({ ...ask, fn: sendPlain.name, standing: covered })).toMatchObject({ effect: 'ask' });
+    // the person's own connection kept on "ask first" is their own card too; another person's approval never gives way
+    expect(await policies.decide({ ...ask, fn: send.name, standing: covered, ask: { by: 'turn-user' } })).toEqual({ effect: 'allow' });
+    expect(await policies.decide({ ...ask, fn: send.name, standing: covered, ask: { by: 'actor', actor: BOB } })).toMatchObject({ effect: 'ask' });
+    expect(await policies.decide({ ...ask, fn: send.name, standing: covered, noAsk: 'checking args' })).toMatchObject({ effect: 'deny' });
+    // nor sensitive files, an A/B variant, or an admin's policy that asks; a deny still wins
+    expect(await policies.decide({ ...ask, fn: send.name, standing: covered, sensitive: true })).toMatchObject({ effect: 'ask' });
+    expect(await policies.decide({ ...ask, fn: send.name, standing: covered, variant: { turn: TRN, variant: 1, label: 'Fast' } })).toMatchObject({ effect: 'ask' });
+    await store.table('policies').insert(policy({ subject: { everyone: true }, target: { fn: 'mail/send_draft' }, decision: { effect: 'ask', approver: { by: 'turn-user' } } }));
+    expect(await policies.decide({ ...ask, fn: send.name, standing: covered })).toMatchObject({ effect: 'ask' });
+    await store.table('policies').insert(policy({ subject: { everyone: true }, target: { fn: 'mail/send_draft' }, decision: { effect: 'deny', reason: 'no mail' }, priority: 9 }));
+    expect(await policies.decide({ ...ask, fn: send.name, standing: covered })).toMatchObject({ effect: 'deny' });
   });
 
   it('allows a system calling a hub fn that changes only what it owns, and asks anyone else', async () => {

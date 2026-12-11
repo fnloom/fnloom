@@ -3,7 +3,7 @@
  * tools), spend by provider, model, person and chat with trends, tool usage with flags, and the setting for what people
  * see, all fixed figures so the screens show the same thing every run.
  */
-import { RunId, type SessionCost, type SpendBy, type SpendingVisibility, type SpendPeriod, type SpendReport, type ToolUsageReport } from '@fnloom/core';
+import { overThreshold, RunId, type RequestEstimate, type RequestWarning, type SessionCost, type SpendBy, type SpendingVisibility, type SpendPeriod, type SpendReport, type ToolUsageReport } from '@fnloom/core';
 
 /** A chat's whole cost, as the status bar shows it (the subagents' work is most of it, as on 2026-12-08). */
 export function mockSessionCost(): SessionCost {
@@ -60,4 +60,18 @@ export function mockToolUsage(now: number): ToolUsageReport {
 }
 
 /** The setting, kept while the mock runs. */
-export const spendingState: { visibility: SpendingVisibility } = { visibility: 'own-and-limits' };
+export const spendingState: { visibility: SpendingVisibility; warning: RequestWarning } = { visibility: 'own-and-limits', warning: {} };
+
+/**
+ * A draft's estimate on the mock hub: a long chat on claude-opus-5-5 ($5 / $25 / $0.50 cached per million) whose last
+ * request, 3 minutes ago, read 180,000 tokens from its cache; about $0.13 for a short draft.
+ */
+export function mockRequestEstimate(text: string, attachments: number, now: number): RequestEstimate {
+  const threshold = spendingState.warning.threshold;
+  if (threshold === undefined) { return { warn: false }; }
+  const input = 182_400 + Math.ceil(text.length / 4) + attachments * 1_000;
+  const cached = 180_000;
+  const output = 1_200;
+  const cost = ((input - cached) * 5 + cached * 0.5 + output * 25) / 1_000_000;
+  return { warn: overThreshold(cost, threshold), threshold, estimate: { cost, model: 'claude-opus-5-5', input, cached, output, cache: 'warm', lastAt: now - 3 * 60_000, cacheMinutes: 5 } };
+}

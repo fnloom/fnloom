@@ -21,6 +21,7 @@ import { isPicture } from '../index/images.ts';
 import type { ModuleFactory } from '../boot/index.ts';
 import { createContextQuestions } from '../questions/index.ts';
 import { StoreContextLibrary } from './context.ts';
+import { chatInstanceReads } from './chat-instances.ts';
 import { FormMessageContent } from './content.ts';
 import { RegistryConverters } from './converters.ts';
 import { LibraryFetcher, WEB, WebSystemFetcher } from './fetch.ts';
@@ -53,6 +54,8 @@ export const resourcesModule: ModuleFactory<'resources'> = ({ hub, hubActor }) =
   const forms = new StoreFormService({
     store, content, raw, converters, models, log, clock, settings, tasks: () => hub.workers.tasks,
     onForms: (record) => { bus.publish('resource.forms', { uri: record.uri, forms: badges(record) }); },
+    // a chat's agent never reads what an instance it turned off serves
+    inChat: chatInstanceReads({ store: () => store, route: (uri) => hub.link.resources.route(uri) }),
   });
   const reader = new FormReader({
     store, content, forms, readChars: settings.FNLOOM_READ_CHARS,

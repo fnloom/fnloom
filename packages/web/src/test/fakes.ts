@@ -7,13 +7,14 @@ import { EXTENSIONS } from '../extensions/inject.ts';
 import { CapabilitySet, PERSONAL_CAPABILITIES } from '../extensions/capabilities.ts';
 import { Extensions } from '../extensions/registry.ts';
 import type { CallArgs, CallReturn } from '@ayepi/core';
-import { ActorId, effectiveLimits, LIMITS_DEFAULT, Notification, RunId, Tokens, type HttpsView, type HubLicenseView, type SpendBy, type SpendPeriod, type SpendReport, type SystemPageView, type ToolUsageReport, type UserEvent } from '@fnloom/core';
+import { ActorId, effectiveLimits, LIMITS_DEFAULT, MessageId, Notification, NOTIFY_ME_DEFAULT, RunId, SessionId, Tokens, type HttpsView, type HubLicenseView, type SpendBy, type SpendPeriod, type SpendReport, type SystemPageView, type ToolUsageReport, type UserEvent } from '@fnloom/core';
 import type { HubWebSpec } from '@fnloom/core';
 import { createHub, type CallerOf, type Connection, type Endpoint } from '../api/client.ts';
 import { SessionKeeper, SignInForm } from '../state/auth.ts';
 import { AccountStore } from '../state/account.ts';
 import { ConnectionStore } from '../state/connection.ts';
 import { PushStore, type PushKeys, type PushPlatform } from '../state/push.ts';
+import { NoticesStore } from '../state/notices.ts';
 import { HttpsStore } from '../state/https.ts';
 import { UpdatesStore } from '../state/updates.ts';
 import { LicenseStore } from '../state/license.ts';
@@ -191,6 +192,7 @@ export function fakeApi() {
         ...tokens().user, disabled: false, createdAt: 0, breakGlass: false, password: false,
         identities: [{ provider: 'acme', label: 'Acme', email: tokens().user.email, lastSignInAt: 0 }], groups: [{ id: ActorId.parse('act_team'), name: 'Team', synced: true }],
       })),
+      setPlace: fakeCaller<'setPlace'>(({ source, ...place }) => Promise.resolve({ ...tokens().user, ...place, placeSource: source === 'manual' ? 'manual' as const : 'device' as const })),
     },
     identity: {
       identity: fakeCaller<'identity'>(() => Promise.resolve({ name: 'Test hub', source: 'setting' as const, version: '1.0.0' })),
@@ -199,6 +201,8 @@ export function fakeApi() {
     spending: {
       spendingVisibility: fakeCaller<'spendingVisibility'>(() => Promise.resolve({ value: 'own-and-limits' as const })),
       setSpendingVisibility: fakeCaller<'setSpendingVisibility'>(({ value }) => Promise.resolve({ value, setBy: tokens().user.id, updatedAt: 1 })),
+      requestWarning: fakeCaller<'requestWarning'>(() => Promise.resolve({ on: false, value: {} })),
+      setRequestWarning: fakeCaller<'setRequestWarning'>(({ value }) => Promise.resolve({ on: value.threshold !== undefined, value, setBy: tokens().user.id, updatedAt: 1 })),
       mySpending: fakeCaller<'mySpending'>(({ by, period }) => Promise.resolve(spendReport({ by, ...(period === undefined ? {} : { period }) }))),
       spending: fakeCaller<'spending'>(({ by, period }) => Promise.resolve(spendReport({ by, ...(period === undefined ? {} : { period }) }))),
       toolUsage: fakeCaller<'toolUsage'>(() => Promise.resolve(toolUsageReport())),
@@ -259,6 +263,14 @@ export function fakeApi() {
       markRead: fakeCaller<'readNotifications'>(() => Promise.resolve()),
       pushKey: fakeCaller<'pushKey'>(() => Promise.resolve({ publicKey: 'BPub_key-1' })),
       subscribePush: fakeCaller<'subscribePush'>(() => Promise.resolve({ id: 'psh_1' })),
+      noticeReply: fakeCaller<'noticeReply'>(({ notification }) => Promise.resolve({
+        notification, title: 'Deploy waiting', body: 'Deploy 2.4?', chat: { session: SessionId.parse('ses_1'), title: 'Deploys' }, actions: [{ id: 'deploy', title: 'Deploy' }], reply: true,
+      })),
+      answerNotification: fakeCaller<'answerNotification'>(() => Promise.resolve({ session: SessionId.parse('ses_1'), message: MessageId.parse('msg_1') })),
+      myNotifyMe: fakeCaller<'myNotifyMe'>(() => Promise.resolve({ value: { allow: 'on' }, hub: { enabled: true, device: true, answers: true } })),
+      setMyNotifyMe: fakeCaller<'setMyNotifyMe'>(({ value }) => Promise.resolve({ value, hub: { enabled: true, device: true, answers: true } })),
+      notifyMeSettings: fakeCaller<'notifyMeSettings'>(() => Promise.resolve({ value: NOTIFY_ME_DEFAULT })),
+      setNotifyMeSettings: fakeCaller<'setNotifyMeSettings'>(({ value }) => Promise.resolve({ value })),
     },
   };
 }
@@ -389,6 +401,7 @@ export function fakeStores(options: { signedIn?: boolean; api?: ReturnType<typeo
     itemVersions: (query) => data.itemVersions.call(query),
     logs: new ClientLogs({ send: fakeCaller<'clientLogs'>(() => Promise.resolve({ uri: 'hub://logs/test.jsonl', written: 1 })), signedIn: () => false, page: () => '/' }),
     push: new PushStore(api.notifications, fakePush(), () => 'Test browser'),
+    notices: new NoticesStore(api.notifications),
     install: new InstallStore(options.install ?? fakeInstall()),
     https: new HttpsStore(api.https),
     updates: new UpdatesStore(api.updates),

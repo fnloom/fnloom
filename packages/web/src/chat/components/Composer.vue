@@ -16,6 +16,9 @@
  * reply-all; and Send, with the run control beside it (Stop while a turn runs, Resume while it is paused; it can pick
  * which running fns to pause, resume or cancel). Under it, who will answer when that isn't the usual agent. It draws what it is given and reports what the person does.
  *
+ * The request cost warning (`costWarning`, when the admin set a threshold and the draft is estimated over it) sits
+ * above the box in the same place as the pickers, which cover it while they are open.
+ *
  * A chat suggestion (`suggestion`, the one next message offered after the last answer) is the placeholder while the box
  * is empty: Enter (or Send) sends it as it is, Tab puts it in the box to change first.
  */
@@ -26,8 +29,10 @@ import { enterSends, type CommandHint } from '../logic/composer.ts';
 import { formatDuration } from '../logic/format.ts';
 import type { PickerItem } from '../state/composer.ts';
 import type { ControlVerb } from '../logic/controls.ts';
+import type { CostWarningView } from '../state/request-cost.ts';
 import type { StagedFile } from '../state/uploads.ts';
 import type { VoiceState } from '../state/voice.ts';
+import CostWarning from './CostWarning.vue';
 import FileChips from './FileChips.vue';
 import PickerList from './PickerList.vue';
 import RunControl from './RunControl.vue';
@@ -70,7 +75,9 @@ const props = withDefaults(defineProps<{
   canScreenshot?: boolean;
   /** The one chat suggestion offered after the last answer: the placeholder while the box is empty. */
   suggestion?: string | undefined;
-}>(), { suggestion: undefined, caretRequest: undefined, controls: undefined, immediateStop: false, hint: undefined, reply: undefined, editing: false, note: '', canMark: false, canScreenshot: false });
+  /** The request cost warning for the draft (the admin's threshold), shown above the box while no picker is open. */
+  costWarning?: CostWarningView | undefined;
+}>(), { suggestion: undefined, costWarning: undefined, caretRequest: undefined, controls: undefined, immediateStop: false, hint: undefined, reply: undefined, editing: false, note: '', canMark: false, canScreenshot: false });
 
 const emit = defineEmits<{
   input: [text: string, caret: number];
@@ -102,6 +109,8 @@ const emit = defineEmits<{
   focus: [focused: boolean];
   /** Use the chat suggestion: send it as it is, or put it in the box to change first. */
   suggestion: [text: string, how: 'send' | 'fill'];
+  /** Hide the request cost warning for this draft. */
+  dismissCost: [];
 }>();
 
 const id = useId();
@@ -285,6 +294,9 @@ defineExpose({ focus: () => { area.value?.focus(); } });
         :id="`${id}-picker`" :items="picker.items" :active="picker.active" :loading="picker.loading" :kind="picker.kind"
         @pick="emit('pick', $event)" @hover="emit('pickerHover', $event)"
       />
+    </UiAboveInput>
+    <UiAboveInput v-else-if="costWarning" class="cost-slot" :max="240">
+      <CostWarning :warning="costWarning" @dismiss="emit('dismissCost')" />
     </UiAboveInput>
 
     <div v-if="editing" class="strip edit" data-testid="edit-strip">

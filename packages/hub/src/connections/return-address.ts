@@ -8,7 +8,8 @@
  *    computer): the binding cookie set there comes back with it.
  * 3. A browser on a plain http network address: the hub's https address on the same network (it answers https on
  *    the same port), the one with the browser's host first, so the binding cookie (scoped to the host) comes back.
- * 4. Nothing fits (https off, or no network address): undefined, and the person is told what to do instead.
+ * 4. Nothing fits (https off, or no network address): undefined, and the person is told what to do instead (sign in
+ *    with a code: `ProviderSignIns.beginCode`, where nothing redirects to the hub).
  */
 import { isLoopbackHost } from '@fnloom/core';
 
@@ -55,5 +56,5 @@ export function knownOrigin(origin: string | undefined, hubUrl: string, httpsLin
 
 /** What a person on plain http is told when the hub has no return address fnloom.com takes. */
 export const NO_SECURE_RETURN = 'fnloom.com can only send you back to this hub over https, or to the hub’s own computer. '
-  + 'Turn on the hub’s secure address (Settings › Hub), open it on this device (Settings › App › Use it on your phone '
-  + 'shows it), and connect again from there. Or connect from the computer the hub runs on.';
+  + 'Sign in with a code instead: you sign in on fnloom.com, on this device or any other, and nothing has to open the hub’s address. '
+  + 'Or connect from the computer the hub runs on.';

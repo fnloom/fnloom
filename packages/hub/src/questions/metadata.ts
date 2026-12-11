@@ -11,6 +11,7 @@
 import { a } from '@aeye/schema';
 import { CONTEXT_ASKERS, itemAttribution, type ContextAskedBy, type ContextRecord, type LlmMessage, type ResolvedRole } from '@fnloom/core';
 import type { LlmGateway } from '../execution/index.ts';
+import { defaultPlace, timeInfo } from '../execution/time.ts';
 import { structuredAnswer } from '../models/structured.ts';
 
 export { metadataHash } from './pending.ts';
@@ -117,7 +118,8 @@ export class MetadataExtractor {
     const model = await this.#deps.model();
     if (model === undefined) throw new ExtractionFailed('No metadata model is set (an admin sets the Context metadata role; without one it uses the Decisions model when that model can chat, else the Chat model, and is off while no Decisions model is set).');
     if ((record.decl.content ?? '').trim() === '') throw new ExtractionFailed(`${record.name} has no text to read.`);
-    const today = new Date(this.#deps.clock()).toISOString().slice(0, 10);
+    // background work with no person: today in the hub's default zone (FNLOOM_TIME_ZONE), not always UTC's
+    const today = timeInfo(this.#deps.clock(), defaultPlace().timeZone).local.slice(0, 10);
     const messages: LlmMessage[] = [
       { role: 'system', content: METADATA_INSTRUCTIONS },
       { role: 'user', content: metadataPrompt(record, today) },

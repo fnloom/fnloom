@@ -25,6 +25,8 @@ import LicenseSection from '../license/LicenseSection.vue';
 import SignInLimitsCards from '../admin/components/SignInLimitsCards.vue';
 import SignInAppsCard from '../admin/components/SignInAppsCard.vue';
 import ChatSuggestionsCard from '../admin/components/ChatSuggestionsCard.vue';
+import NotifyMeSettingsCard from '../admin/components/NotifyMeSettingsCard.vue';
+import ChatNoticesCard from '../components/ChatNoticesCard.vue';
 import ThemePicker from '../components/ThemePicker.vue';
 import InstallCard from '../components/InstallCard.vue';
 import PhoneCard from '../components/PhoneCard.vue';
@@ -33,9 +35,11 @@ import type { CompactionSettings } from '@fnloom/core';
 import { UiAvatar, UiBadge, UiBanner, UiButton, UiCard, UiSelect, UiSwitch, UiTabs, relativeTime, type TabItem } from '../ui/index.ts';
 import { CONNECTION_SHOW_CHOICES, type ConnectionShow } from '../state/connection.ts';
 import { useNow } from '../ui/now.ts';
+import RequestWarningCard from '../components/spending/RequestWarningCard.vue';
 import SpendingVisibilityCard from '../components/spending/SpendingVisibilityCard.vue';
 import ModelVisibilityCard from '../components/ModelVisibilityCard.vue';
 import MySpendingCard from '../components/spending/MySpendingCard.vue';
+import TimeZoneCard from '../components/TimeZoneCard.vue';
 
 const { theme, layout, session, push, toasts, identity, account, outsideImages, install, https, chat, connection } = useStores();
 const compaction = chat.compactionSettings;
@@ -85,7 +89,7 @@ const addedAt = (value: string) => added.value.find((entry) => entry.value === v
 const WHERE = {
   appearance: 'These apply on this device.',
   app: 'Install the app on this device, or use it on your phone.',
-  notifications: 'These apply on this device.',
+  notifications: 'Notifications on this device, and which chats may notify you.',
   account: 'Your account on this hub.',
   connections: 'The accounts you connected (Google, Microsoft…). Only you see them.',
   hub: 'These apply to everyone on this hub.',
@@ -207,6 +211,7 @@ async function rename(name: string | null): Promise<void> {
             />
             <UiBanner v-if="push.problem.value !== ''" tone="danger">{{ push.problem.value }}</UiBanner>
           </UiCard>
+          <ChatNoticesCard />
         </div>
         <ConnectionsSettings v-else-if="value === 'connections'" />
         <UpdatesSection v-else-if="value === 'updates' && isAdmin" />
@@ -231,8 +236,10 @@ async function rename(name: string | null): Promise<void> {
             <UiBanner v-if="outsideImages.saving.problem.value !== ''" tone="danger">{{ outsideImages.saving.problem.value }}</UiBanner>
           </UiCard>
           <SpendingVisibilityCard />
+          <RequestWarningCard />
           <ModelVisibilityCard />
           <ChatSuggestionsCard />
+          <NotifyMeSettingsCard />
           <UiCard title="Chat compaction" subtitle="When a chat nears its model's window, the model summarizes it and reads that in place of the earlier messages. A person's own settings and a chat's own win over these." data-testid="hub-compaction-card">
             <CompactionSettingsForm
               :value="compaction.hub.value?.value" :resolved="compaction.hub.value?.defaults" :busy="compaction.savingHub.busy.value" :problem="compaction.savingHub.problem.value"
@@ -277,6 +284,7 @@ async function rename(name: string | null): Promise<void> {
               <UiButton icon="log-out" variant="danger" data-testid="sign-out" @click="signOut">Sign out</UiButton>
             </template>
           </UiCard>
+          <TimeZoneCard />
           <UiCard title="Chat compaction" subtitle="When your chats near their model's window, the model summarizes them and reads that in place of the earlier messages. A chat's own settings win over these." data-testid="my-compaction-card">
             <CompactionSettingsForm
               :value="compaction.mine.value?.value" :resolved="compaction.mine.value?.resolved" :busy="compaction.savingMine.busy.value" :problem="compaction.savingMine.problem.value"

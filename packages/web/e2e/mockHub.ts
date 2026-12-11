@@ -25,7 +25,7 @@ import { createRequestListener, handleUpgrade } from '@ayepi/node';
 import { telemetry } from '@ayepi/otel/server';
 import {
   AccessClaims, DEFAULT_PORTS, IDS, OUTSIDE_IMAGES_DEFAULT, PERSONAL_CAPABILITIES, PERSONAL_SEATS, Port, ZDR_DEFAULT, Notification, ResourceQuery, ResourceReadArgs, UserView, adminOnly, hubAuth, mintId, ownEvents, sessionWatch, tel,
-  type ActorId, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
+  type ActorId, type AnswerNotice, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
 import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type ModelVisibility, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
@@ -38,6 +38,7 @@ import { MockBuild3 } from './mockBuild3.ts';
 import { MockBuild4, readAccess, readActors } from './mockBuild4.ts';
 import { fakeChatApi, selectionReport } from '../src/chat/test/fakes.ts';
 import { MockChat, type MockStory } from './mockChat.ts';
+import { MockNotices } from './mockNotices.ts';
 import { MockFns } from './mockBuild5.ts';
 import { MockReviews } from './mockBuild7.ts';
 import { MockConfigs, type MockConfigState, type MockConfigSystem } from './mockConfigs.ts';
@@ -60,7 +61,7 @@ import { OwnersDouble } from '../src/context/test/owners.ts';
 import { InsightDouble } from '../src/context/test/insight.ts';
 import { fakeSourcesApi, SourcesDouble } from '../src/context/sources/test/fakes.ts';
 import { fakeVaultApi } from '../src/vault/test/fakes.ts';
-import { mockSessionCost, mockSpendReport, mockToolUsage, spendingState } from './mockSpending.ts';
+import { mockRequestEstimate, mockSessionCost, mockSpendReport, mockToolUsage, spendingState } from './mockSpending.ts';
 import { MockLimits } from './mockLimits.ts';
 
 /** The mock hub's settings. */
@@ -78,7 +79,7 @@ export const mockHubEnv = env({
 /** Browse systems' one listing: a signed package from the public marketplace. */
 const MARKET_LISTING: MarketplaceListingView = {
   name: SystemName.parse('notes'), title: 'Notes', description: 'Quick notes your agents can read and write.', version: '1.2.0', publisher: 'acme', verifiedPublisher: true,
-  reviewed: false, categories: ['knowledge'], downloads: 42, source: 'public', update: false, runsOn: 'anywhere',
+  reviewed: false, categories: ['knowledge'], downloads: 42, source: 'public', update: false, runsOn: 'anywhere', instances: 0,
   install: { type: 'package', version: '1.2.0', url: 'https://fnloom.com/p/notes-1.2.0.zip', sha256: 'a'.repeat(64), size: 20480, signature: 'sig' },
 };
 
@@ -90,7 +91,8 @@ function packageAt(name: string, version: string): MarketplaceListingView['insta
 /**
  * Every listing the mock's marketplace answers, as a hub that runs on a server sees them: the package above, a paid
  * system without a license, fs (it works with the computer it runs on: run it on your own), one nobody packaged and
- * one installed.
+ * installed ones: the version listed (Web), an older prerelease under a newer listing (Calendar, two instances: an
+ * upgrade) and a newer version than the one listed (Weather: a downgrade, refused).
  */
 const MARKET_LISTINGS: MarketplaceListingView[] = [
   MARKET_LISTING,
@@ -103,7 +105,18 @@ const MARKET_LISTINGS: MarketplaceListingView[] = [
     downloads: 0, runsOn: 'machine', blocked: 'machine', install: packageAt('fs', '0.2.0'),
   },
   { ...MARKET_LISTING, name: SystemName.parse('crm'), title: 'CRM', description: 'Contacts and deals.', publisher: 'acme', verifiedPublisher: false, downloads: 3, blocked: 'source-only', install: { type: 'npm', spec: '@acme/fnloom-crm' } },
-  { ...MARKET_LISTING, name: SystemName.parse('web'), title: 'Web', description: 'Search the web and read pages.', version: '0.3.0', publisher: 'fnloom', reviewed: true, downloads: 0, installed: '0.3.0', install: packageAt('web', '0.3.0') },
+  {
+    ...MARKET_LISTING, name: SystemName.parse('web'), title: 'Web', description: 'Search the web and read pages.', version: '0.3.0', publisher: 'fnloom', reviewed: true, downloads: 0,
+    installed: '0.3.0', instance: InstanceName.parse('main'), instances: 1, instanceMode: 'one', install: packageAt('web', '0.3.0'),
+  },
+  {
+    ...MARKET_LISTING, name: SystemName.parse('calendar'), title: 'Calendar', description: 'Events and free time across calendars.', version: '1.4.0', publisher: 'fnloom', reviewed: true,
+    downloads: 12, installed: '1.4.0-beta.2', instance: InstanceName.parse('main'), instances: 2, instanceMode: 'many', update: true, install: packageAt('calendar', '1.4.0'),
+  },
+  {
+    ...MARKET_LISTING, name: SystemName.parse('weather'), title: 'Weather', description: 'Forecasts and alerts for places you name.', version: '2.0.0', publisher: 'acme', downloads: 7,
+    installed: '2.1.0', instance: InstanceName.parse('main'), instances: 1, instanceMode: 'one', install: packageAt('weather', '2.0.0'),
+  },
 ];
 
 /** What installing it would do, as the hub's review says. */
@@ -267,6 +280,14 @@ export function mockHub(options: MockHubOptions): MockHub {
   });
   const build3 = new MockBuild3(() => NOW, owner);
   const chat = new MockChat(owner);
+  // chat notices (`hub/notify_me`): three in the Inbox, their reply page, answers and both settings
+  const notices = new MockNotices(owner, NOW);
+  state.notifications = [...notices.items(), ...state.notifications];
+  const answerNotice = (data: AnswerNotice) => {
+    const answered = notices.answer(data);
+    state.notifications = state.notifications.map((n) => (n.id === data.notification ? notices.resolved(n, data) : n));
+    return answered;
+  };
   const limits = new MockLimits(chat);
   for (const extra of options.chats ?? []) { chat.seedResults(extra.title, extra.results); }
   // the phone feature's files chat (FNLOOM_UI_MOCK_FILES), left out otherwise so other features' chat lists stay as they were
@@ -400,6 +421,13 @@ export function mockHub(options: MockHubOptions): MockHub {
         const end = start + (page.limit ?? 30);
         return { items: all.slice(start, end), ...(end < all.length ? { cursor: String(end) } : {}) };
       },
+      noticeReply: ({ data }) => notices.view(data.notification),
+      answerNotification: ({ data }) => answerNotice(data),
+      respondNotification: ({ data }) => answerNotice(data),
+      myNotifyMe: () => notices.personView(),
+      setMyNotifyMe: ({ data }) => { notices.person = data.value; return notices.personView(); },
+      notifyMeSettings: () => notices.settingsView(),
+      setNotifyMeSettings: ({ data }) => { notices.settings = data.value; return { value: data.value, setBy: owner(), updatedAt: Date.now() }; },
       readNotifications: ({ data }) => {
         const ids = new Set(data.ids);
         state.notifications = state.notifications.map((n) => (ids.has(n.id) ? { ...n, read: true } : n));
@@ -436,11 +464,11 @@ export function mockHub(options: MockHubOptions): MockHub {
       session: ({ data }) => chat.session(data.session),
       createSession: ({ data }) => chat.create(data.title),
       updateSession: ({ data }) => {
-        const { session, title, archived, notify, systems, agent, model, mode, contextor, fnMode, folder } = data;
+        const { session, title, archived, notify, systems, agent, model, mode, contextor, fnMode, folder, instances } = data;
         return chat.update(session, {
           ...(title === undefined ? {} : { title }), ...(archived === undefined ? {} : { archived }), ...(notify === undefined ? {} : { notify }), ...(systems === undefined ? {} : { systems }),
           ...(agent === undefined ? {} : { agent }), ...(model === undefined ? {} : { model }), ...(mode === undefined ? {} : { mode }), ...(contextor === undefined ? {} : { contextor }), ...(fnMode === undefined ? {} : { fnMode }),
-          ...(folder === undefined ? {} : { folder }),
+          ...(folder === undefined ? {} : { folder }), ...(instances === undefined ? {} : { instances }),
         });
       },
       deleteSession: ({ data }) => chat.remove(data.session),
@@ -453,6 +481,10 @@ export function mockHub(options: MockHubOptions): MockHub {
       // the fns catalogue: every connected system's fns, as the systems pages list them (generated records don't fit their schema)
       fns: () => ({ items: [...admin.systems.keys()].flatMap((system) => admin.fns(system)) }),
       spendingVisibility: () => ({ value: spendingState.visibility }),
+      // the request cost warning: off until the admin sets a threshold, then a fixed estimate for the draft
+      requestWarning: () => ({ on: spendingState.warning.threshold !== undefined, value: spendingState.warning }),
+      setRequestWarning: ({ data }) => { spendingState.warning = data.value; return { on: data.value.threshold !== undefined, value: data.value, updatedAt: Date.now() }; },
+      requestEstimate: ({ data }) => mockRequestEstimate(data.text, data.attachments, Date.now()),
       // which model a chat uses: the hub's default (OpenRouter's router, which picked Llama last time) or the chat's own choice
       modelVisibility: () => ({ value: modelVisibility.value, shown: true }),
       setModelVisibility: ({ data }) => { modelVisibility.value = data.value; return { value: data.value, updatedAt: Date.now(), shown: true }; },
@@ -641,6 +673,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       mcpSessions: ({ data }) => build2.sessions(data.mcp),
       pairing: ({ data }) => build2.pairing(data.pairing),
       instances: ({ data }) => (build9.has(data.system) ? build9.instancesOf(data.system) : build2.instancesOf(data.system)),
+      describeInstance: ({ data }) => build2.describe(data),
       // build 9: MCP servers and API services added from the browser, and a server's status
       addInstance: ({ data }) => build9.add(data),
       readFn: ({ data }) => options.pages?.read(data) ?? build9.read(data) ?? drillRead(data) ?? null,
@@ -666,6 +699,10 @@ export function mockHub(options: MockHubOptions): MockHub {
       connect: () => build4.connect(),
       updateConnection: ({ data }) => build4.updateConnection(data),
       disconnect: ({ data }) => build4.disconnect(data.connection),
+      signInWays: () => ({ fnloom: true, hub: false }),
+      connectCode: () => build4.connectCode(),
+      connectCodeStatus: ({ data }) => build4.codeStatus(data.id),
+      cancelConnectCode: ({ data }) => build4.cancelCode(data.id),
       // the context graph: every item, one item with its links, memory, links drawn by people, context from a resource
       contexts: ({ data }) => graph.list(data),
       contextItem: ({ data }) => graph.item(data.name),
@@ -768,14 +805,18 @@ export function mockHub(options: MockHubOptions): MockHub {
       vaultFnNeeds: ({ data }) => vault.vaultFnNeeds.call(data),
       // Browse systems: one signed package from the public marketplace, its review, and its install
       marketplaceSearch: () => ({ listings: MARKET_LISTINGS, sources: [{ name: 'public', capability: 'marketplace.public' }], problems: [], hub: { runsOn: 'server' as const, url: 'https://hub.example.com' } }),
-      marketplaceReview: () => MARKET_REVIEW,
+      // Calendar is installed (1.4.0-beta.2): its review is the upgrade to the 1.4.0 listed
+      marketplaceReview: ({ data }) => (data.name === 'calendar' ? {
+        ...MARKET_REVIEW, name: data.name, version: '1.4.0',
+        preview: { ...MARKET_REVIEW.preview, title: 'Upgrade Calendar 1.4.0-beta.2 → 1.4.0', parts: [{ type: 'text' as const, text: 'Events and free time across calendars.\n\nFrom the public marketplace, published by fnloom; its SHA-256 and the marketplace\'s signature checked out.' }] },
+      } : MARKET_REVIEW),
       marketplaceInstall: () => ({ system: SystemName.parse('notes'), instance: InstanceName.parse('main'), version: '1.2.0' }),
     }));
 
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
-    'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'account', 'notifications', 'readNotifications',
-    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'subagentChats', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
+    'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'account', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
+    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'subagentChats', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',
@@ -785,9 +826,9 @@ export function mockHub(options: MockHubOptions): MockHub {
     'runs', 'llmCalls', 'resources', 'resource',
     'upload', 'uploaded', 'browseResources', 'resourceForms', 'readResource', 'convertResource', 'downloadResource', 'importResource', 'renameResource', 'deleteResource', 'contextFromResource',
     'previewSelection', 'modelLimits', 'setModelLimits', 'modelRoles', 'setModelRole', 'clearModelRole', 'modelCalls', 'modelCall', 'fnMetrics', 'fnMetricsDays',
-    'mcps', 'mcp', 'createMcp', 'updateMcp', 'rotateMcpSecret', 'deleteMcp', 'previewMcp', 'mcpSessions', 'pairing', 'instances', 'installPackage', 'removeInstance', 'exportSystemData', 'addInstance', 'readFn', 'systemPages', 'systemInstances',
+    'mcps', 'mcp', 'createMcp', 'updateMcp', 'rotateMcpSecret', 'deleteMcp', 'previewMcp', 'mcpSessions', 'pairing', 'instances', 'describeInstance', 'installPackage', 'removeInstance', 'exportSystemData', 'addInstance', 'readFn', 'systemPages', 'systemInstances',
     'autoPairs', 'revokeAutoPair', 'suggestDecision', 'setSuggestDecision', 'previewSuggestions',
-    'pick', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect',
+    'pick', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect', 'signInWays', 'connectCode', 'connectCodeStatus', 'cancelConnectCode',
     'contexts', 'contextItem', 'remember', 'updateMemory', 'forget', 'linkContext', 'unlinkContext',
     'contextMetadata', 'setContextStatus', 'contextReview', 'mergeContext', 'notDuplicate', 'reextractContext', 'newContextStatus', 'setNewContextStatus', 'listValues', 'contextPlans', 'contextPlan', 'answerPlan', 'contextGroups', 'addContextGroup', 'contextProposals',
     'traceContext', 'contextTraces', 'contextTrace', 'contextCosts', 'contextActivity', 'contextHealth', 'contextUsage', 'contextFeedback', 'contextTests', 'runContextTests', 'contextPrefs', 'setContextPrefs',

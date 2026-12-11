@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/approvals.ts."
 question: "Which core types does packages/core/src/approvals.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/approvals.ts."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.auto-pair-ts"
 suggest: "none"
@@ -425,6 +425,7 @@ type FnApproval = {
   preview: boolean;
   remember: boolean;
   approver?: "person" | "admins" | undefined;
+  standing?: boolean | undefined;
 };
 ```
 

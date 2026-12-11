@@ -322,7 +322,7 @@ export class SystemGrantGuard {
     }
     if (limits.perDay !== undefined) {
       const spent = await this.spentToday(link.system);
-      if (spent >= limits.perDay) { return { rule: 'budget', attempt: endpoint, run, detail: `it has spent ${formatCost(spent)} today, its cap of ${formatCost(limits.perDay)} per day` }; }
+      if (spent >= limits.perDay) { return { rule: 'budget', attempt: endpoint, run, detail: `it has spent ${formatCost(spent)} in the last 24 hours, its cap of ${formatCost(limits.perDay)} per day` }; }
     }
     if (limits.perRun !== undefined) {
       // a per-run cap only holds when every model call names the run it is for

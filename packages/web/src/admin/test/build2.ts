@@ -166,6 +166,7 @@ export function fakeBuild2Api() {
     previewMcp: fakeCaller<'previewMcp'>(() => Promise.resolve(scopePreview())),
     mcpSessions: fakeCaller<'mcpSessions'>(() => Promise.resolve([mcpSession()])),
     instances: fakeCaller<'instances'>(() => Promise.resolve(fleet())),
+    describeInstance: fakeCaller<'describeInstance'>(({ system, instance, description }) => Promise.resolve({ ...(fleet().find((i) => i.system === system && i.instance === instance) ?? instanceView()), description })),
     installPackage: fakeCaller<'installPackage'>(({ instance }) => Promise.resolve(InstanceRef.parse({ system: 'fs', instance: instance ?? 'main' }))),
     removeInstance: fakeCaller<'removeInstance'>(() => Promise.resolve({ ok: true })),
     exportSystemData: fakeCaller<'exportSystemData'>(() => Promise.resolve({ hash: 'c'.repeat(64), size: 2_048, mime: 'application/zip', url: '/_files/export.zip' })),

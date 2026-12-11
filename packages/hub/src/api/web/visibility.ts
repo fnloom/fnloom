@@ -48,6 +48,17 @@ export function connectionsPlugin(hub: HubServices, systems: ReturnType<typeof s
         cookie(binding.cookie, binding.value, { path: CONNECT_CALLBACK_PATH, maxAge: binding.maxAge, httpOnly: true, sameSite: 'Lax', secure: binding.secure });
         return { url: started.url };
       },
+      connectCode: async ({ data, user, req }) => {
+        const origin = new URL(req.url).origin;
+        if (data.kind !== undefined) {
+          return hub.connections.connectCode(user.id, { system: systemOfKind(hub, data.kind), kind: data.kind }, { renew: data.renew, origin });
+        }
+        const system = data.system;
+        if (system === undefined || !(await hub.access.scope(user.id)).seesSystem(system)) { throw reject(404, 'NOT_FOUND', `${system ?? 'that system'} has no per-person connections`); }
+        return hub.connections.connectCode(user.id, { system, instance: data.instance, key: data.key }, { renew: data.renew, origin });
+      },
+      connectCodeStatus: ({ data, user }) => hub.connections.codeStatus(user.id, data.id),
+      cancelConnectCode: async ({ data, user }) => ({ ok: await hub.connections.cancelCode(user.id, data.id) }),
       connectToken: ({ data, user }) => hub.connections.connectToken(user.id, systemOfKind(hub, data.kind), data.kind, data.token, data.baseUrl),
       signInWays: ({ data }) => hub.connections.signInWays(data.provider, data.scopes ?? [], data.fnloomScopes ?? data.scopes ?? []),
       signInApps: () => hub.connections.signInApps(),

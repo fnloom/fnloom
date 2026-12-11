@@ -170,6 +170,7 @@ type FnDecl = {
     preview: boolean;
     remember: boolean;
     approver?: "person" | "admins" | undefined;
+    standing?: boolean | undefined;
   } | undefined;
   routing?: {
     to: "instance";
@@ -369,6 +370,8 @@ type HookInput = {
     }[];
     timeZone: string;
     locale: string;
+    hourCycle?: "h12" | "h23" | undefined;
+    weekStart?: number | undefined;
   };
   time: {
     now: number;
@@ -463,6 +466,7 @@ type KindDescription = {
     preview: boolean;
     remember: boolean;
     approver?: "person" | "admins" | undefined;
+    standing?: boolean | undefined;
   } | undefined;
   effects?: {
     mode?: "read" | "write" | "delete" | undefined;

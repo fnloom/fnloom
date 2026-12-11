@@ -49,6 +49,8 @@ export class LinkDeliveryService implements DeliveryService {
       const run = await this.#deps.store.table('runs').get(input.run);
       if (run?.session !== input.session) { throw new ChatError('invalid', 'That run is not in this session.'); }
     }
+    // the browser's zone goes on the profile, where the delivery's asker reads it when it is sent
+    await this.#people.remember(input.actor, input.client).catch((error: unknown) => { this.#deps.log.warn('chat.place.remember.failed', { actor: input.actor, error: messageOf(error) }); });
     const now = this.#deps.clock();
     return this.#store({
       id: mintId('delivery', this.#deps.random), system: input.system, kind: { action: input.action, input: input.input }, session: input.session, actor: input.actor,

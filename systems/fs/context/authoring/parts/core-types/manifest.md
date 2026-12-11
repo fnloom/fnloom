@@ -49,7 +49,7 @@ type Manifest = {
     } | undefined;
     meta?: Record<string, z.core.util.JSONType> | undefined;
     records?: {
-      shape: "table" | "value";
+      shape: "value" | "table";
       owner: "shared" | "person";
       search: {
         text: string[];
@@ -101,6 +101,7 @@ type Manifest = {
       preview: boolean;
       remember: boolean;
       approver?: "person" | "admins" | undefined;
+      standing?: boolean | undefined;
     } | undefined;
   }[];
   fns: {
@@ -180,6 +181,7 @@ type Manifest = {
       preview: boolean;
       remember: boolean;
       approver?: "person" | "admins" | undefined;
+      standing?: boolean | undefined;
     } | undefined;
     routing?: {
       to: "instance";

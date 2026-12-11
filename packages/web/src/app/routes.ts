@@ -19,6 +19,7 @@ import { GraphUrl } from '../graph/url.ts';
 import { DataSetsUrl, RecordsUrl, typeParts } from '../data/logic/data.ts';
 import { InboxFilter } from '../state/inbox.ts';
 import { NoticeVia, OPEN_KEY, VIA_KEY } from '../state/push-payload.ts';
+import { REPLY_KEY, REPLY_PATH } from '../state/notice-push.ts';
 import { NEEDS_APPROVAL, queryParam } from '../state/query.ts';
 import { alsoParam } from '../runs/logic.ts';
 
@@ -46,6 +47,8 @@ export const ROUTES = {
   session: 'session',
   turnTree: 'turn-tree',
   inbox: 'inbox',
+  /** The reply page of a chat notice (`hub/notify_me`): its buttons and a text box, sent into its chat. */
+  reply: 'reply',
   admin: 'admin',
   /** The admin area's frame (`/admin`, its nav over each admin page): extensions add admin pages under it by this name. */
   adminArea: 'admin-area',
@@ -144,6 +147,8 @@ export const QUERIES = {
   [ROUTES.turnTree]: CHAT_QUERY,
   /** The search and filter, and a notification to open (a push's click), by its main link or its second (`via=also`, a push's action). */
   [ROUTES.inbox]: z.object({ q: z.string(), filter: InboxFilter, [OPEN_KEY]: NotificationId, [VIA_KEY]: NoticeVia }).partial(),
+  /** The notice to answer (a push's Reply, or a tap on an answerable notice). */
+  [ROUTES.reply]: z.object({ [REPLY_KEY]: NotificationId }).partial(),
   [ROUTES.systems]: z.object({ pairing: PairingId, q: z.string() }).partial(),
   [ROUTES.marketplace]: z.object({ q: z.string() }).partial(),
   /** The section the Parts tab shows, and the Graph tab's filters. */
@@ -213,6 +218,8 @@ export const links = {
   message: (session: SessionId, message: MessageId): RouteLocationRaw => ({ name: ROUTES.session, params: { session }, hash: `#m-${message}` }),
   /** A turn's fn tree, over its session. */
   turnTree: (session: SessionId, turn: TurnId): RouteLocationRaw => ({ name: ROUTES.turnTree, params: { session, turn } }),
+  /** The reply page of a chat notice. */
+  reply: (notification: NotificationId): RouteLocationRaw => ({ name: ROUTES.reply, ...queryOf(ROUTES.reply, { [REPLY_KEY]: notification }) }),
   inbox: (filter: InboxFilter = 'all'): RouteLocationRaw => ({ name: ROUTES.inbox, ...queryOf(ROUTES.inbox, filter === 'all' ? {} : { filter }) }),
   /** The systems page; `pairing` picks out a pairing request. */
   systems: (query: RouteQuery<typeof ROUTES.systems> = {}): RouteLocationRaw => ({ name: ROUTES.systems, ...queryOf(ROUTES.systems, query) }),
@@ -337,7 +344,11 @@ export type SessionOfRun = (run: RunId) => Promise<SessionId | undefined>;
  * the runs waiting on one.
  */
 export async function notificationTarget(link: NotificationLink, sessionOf: SessionOfRun, also?: NotificationAlso): Promise<RouteLocationRaw> {
-  if ('session' in link) { return links.session(link.session); }
+  // a chat notice's link may open a run or resource over its chat (`hub/notify_me`)
+  if ('session' in link) {
+    const over = link.open?.run !== undefined ? { run: link.open.run } : link.open?.resource !== undefined ? { resource: link.open.resource } : {};
+    return { name: ROUTES.session, params: { session: link.session }, ...queryOf(ROUTES.session, over) };
+  }
   if ('system' in link) { return links.system(link.system); }
   if ('pairing' in link) { return links.systems({ pairing: link.pairing }); }
   if ('approval' in link) { return links.waitingRuns(); }
@@ -412,6 +423,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/vault', name: ROUTES.vault, component: () => import('../pages/VaultPage.vue'), meta: { title: 'Vault' } },
   { path: '/vault/:name', name: ROUTES.vaultEntry, component: () => import('../pages/VaultEntryPage.vue'), meta: { title: 'Vault' } },
   { path: '/inbox', name: ROUTES.inbox, component: () => import('../pages/InboxPage.vue'), meta: { title: 'Inbox' } },
+  { path: REPLY_PATH, name: ROUTES.reply, component: () => import('../pages/ReplyPage.vue'), meta: { title: 'Reply' } },
   {
     path: '/admin', name: ROUTES.adminArea, component: () => import('../admin/views/AdminLayout.vue'), meta: { admin: true },
     children: [

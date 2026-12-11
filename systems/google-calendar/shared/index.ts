@@ -7,8 +7,10 @@
  */
 import { ClientCheck, MachineSettings } from '@fnloom/calendar-kit/config';
 import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, signInScopes, type ServiceWords } from '@fnloom/calendar-kit/shapes';
+import { calendarSyncWords, eventRecordType } from '@fnloom/calendar-kit/sync';
 import { ConnectDecl } from '@fnloom/core';
-import { type Infer, type ValueOf, action, g, system, type, wireType } from '@fnloom/sdk';
+import { type Infer, type ValueOf, action, g, hub, store, system, type, wireType } from '@fnloom/sdk';
+import { SYNC_DEFAULTS, SYNC_GROUP, syncFns, syncKind } from '@fnloom/sdk/sync';
 
 /**
  * The scopes every sign-in asks Google for: the calendar list, and the events (read, add, change, delete, answer
@@ -41,6 +43,12 @@ export const ConnectionSettings = g.obj({
   defaultCalendar: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Where new events go. Default: your primary calendar.' }),
 });
 
+/** Calendar sync's words: a scope is one of the person's calendars. */
+export const CALENDAR_SYNC_WORDS = calendarSyncWords({ system: 'google-calendar', service: 'Google Calendar' });
+
+/** An event calendar sync keeps: the person's own record, searched by words and meaning. */
+export const CalendarEvent = type(eventRecordType('Google Calendar'));
+
 /** Events, earliest first. */
 export const Events = eventsOf(Event.shape);
 
@@ -63,12 +71,14 @@ const declared = system('google-calendar', {
     'Its fns read events (google-calendar/list_events for a time range, search_events by words, guest, organizer or calendar, get_event by id, list_calendars), find time (find_free_time for the person, availability for other people\'s free/busy, suggest_meeting_times for everyone), and change them (create_event, once or repeating; update_event; delete_event; cancel_event with a message to the guests; add_attendees and remove_attendees; respond_event to accept, decline or answer maybe).',
     'Every change asks the person first, on a card that says who Google will email; a change to a repeating event says which occurrences (this one, the whole series, or this and following).',
     'A person may connect several accounts (work and personal): every fn takes `account` (its email, or the person\'s name for it from list_accounts), only when the person names one; without it the fn uses their default account.',
+    'Sync (each person turns it on): google-calendar/sync_on keeps a copy of some calendars as the person\'s own Calendar event records on this hub (a year back and two ahead by default), kept up to date every few minutes in the background, searchable by words and meaning (hub records_find); sync_status, sync_pause, sync_resume, sync_off (keeps a frozen copy), sync_now, sync_start_over and sync_delete_records manage it.',
     'A repeating event is listed once per occurrence, each with its own id and the `seriesId` of the whole series. It defines no fn kinds, and it does not remind anyone: Google Calendar\'s own notifications do that.',
   ].join(' '),
   // its API groups: the hub indexes its fns by them (`google-calendar/api`, `google-calendar/api.<group>`)
-  groups: CALENDAR_GROUPS,
-  // the hosts it calls: the Calendar API, and Google's token and account endpoints (refresh, revoke, who signed in)
-  grants: { hub: ['connections'], network: ['www.googleapis.com', 'oauth2.googleapis.com', 'openidconnect.googleapis.com'] },
+  groups: [...CALENDAR_GROUPS, SYNC_GROUP],
+  // the hosts it calls: the Calendar API, and Google's token and account endpoints (refresh, revoke, who signed in);
+  // sync: records (the copy), runs (the background sync as each person) and fns_save (their background fn)
+  grants: { hub: ['connections', 'data', 'runs', 'fns'], calls: [hub.fns.fns_save.name], network: ['www.googleapis.com', 'oauth2.googleapis.com', 'openidconnect.googleapis.com'] },
   // the client secret is sealed by the hub and never shown again
   configSecrets: ['clientSecret'],
   // its config page (client/GoogleCalendarConfig.vue): how people sign in, the older connections' Google app with a
@@ -80,6 +90,7 @@ const declared = system('google-calendar', {
       clientId: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Only for calendars connected before the hub signed people in itself: the Google OAuth client id they were made with. New connections sign in through the hub (fnloom Connect, or the hub\'s own Google client, FNLOOM_OAUTH_GOOGLE_CLIENT_ID).' }),
       clientSecret: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'That OAuth client\'s secret.' }),
       hubUrl: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'No longer needed: the hub signs people in at its own address.' }),
+      syncMaxMegabytes: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The most room one person\'s synced calendars may take on this hub, in MB (default: no limit). A sync at the limit keeps following changes but copies no more.' }),
     }),
     // the config page's checks (`configComponent.actions`): sent by an admin before there is a config
     actions: {
@@ -94,8 +105,10 @@ const declared = system('google-calendar', {
         returns: MachineSettings,
       }),
     },
-    types: { Event },
-    fns: calendarFns(Event.shape, GOOGLE_WORDS),
+    types: { Event, CalendarEvent },
+    kinds: { sync: syncKind(CALENDAR_SYNC_WORDS) },
+    fns: { ...calendarFns(Event.shape, GOOGLE_WORDS), ...syncFns(CALENDAR_SYNC_WORDS) },
+    store: store({ description: 'Calendar sync\'s state: each synced calendar\'s settings, sync token and progress, and which record each synced event is.' }),
   });
 
 /** The fns that act as the person, by local name. */
@@ -120,7 +133,7 @@ const parsedConnect = ConnectDecl.parse({
   // the extras only where they can't cost the fnloom.com sign-in (`signInScopes`)
   how: { flow: 'provider', provider: 'google', ...signInScopes(CALENDAR_BASE_SCOPES, CALENDAR_EXTRA_SCOPES) },
   settings: wireType(ConnectionSettings),
-  fns: CALENDAR_DEFAULTS satisfies Record<CalendarFn, { on: boolean; ask: boolean }>,
+  fns: { ...CALENDAR_DEFAULTS, ...SYNC_DEFAULTS } satisfies Record<CalendarFn, { on: boolean; ask: boolean }>,
 });
 if (parsedConnect.how.flow !== 'provider') throw new Error('google-calendar signs in through the hub');
 /** Typed as a sign-in the hub makes, so the implementation needs no connect code of its own. */

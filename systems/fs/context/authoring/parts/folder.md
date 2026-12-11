@@ -14,8 +14,8 @@ fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
 niche: "developer"
 choices:
-  - to: "fs/authoring.folder.systems-template-readme-md"
-    when: "Pick this for systems/template/README.md, systems/template/client/ConfigForm.vue, systems/template/client/config.test.ts, systems/template/client/config.ts, systems/template/client/index.ts,…"
+  - to: "fs/authoring.folder.systems-template-gitignore"
+    when: "Pick this for systems/template/.gitignore, systems/template/README.md, systems/template/client/ConfigForm.vue, systems/template/client/config.test.ts, systems/template/client/config.ts,…"
   - to: "fs/authoring.folder.systems-template-server-impl-ts"
     when: "Pick this for systems/template/server/impl.ts, systems/template/server/index.ts, systems/template/server/link.test.ts, systems/template/server/main.ts, systems/template/shared/index.ts,…"
   - to: "fs/authoring.contract"
@@ -57,7 +57,7 @@ systems/<name>/
 
 This part is in 2 pieces; load the one you need:
 
-- [systems/template/README.md … systems/template/server/env.ts](context:fs/authoring.folder.systems-template-readme-md)
+- [systems/template/.gitignore … systems/template/server/env.ts](context:fs/authoring.folder.systems-template-gitignore)
 - [systems/template/server/impl.ts … systems/template/tsconfig.json](context:fs/authoring.folder.systems-template-server-impl-ts)
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.

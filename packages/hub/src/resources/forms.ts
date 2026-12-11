@@ -27,6 +27,7 @@ import type { PrimaryText } from '../index/index.ts';
 import type { HubStore } from '../store/index.ts';
 import type { ResourcesEnv } from './env.ts';
 import type { Asking, Converters, FormModels, FormService } from './index.ts';
+import type { ChatInstanceReads } from './chat-instances.ts';
 import type { RawReader } from './raw.ts';
 import type { HubTasks } from '../workers/hub-tasks.ts';
 import { ConvertOutput, TASK_VERSION } from '../workers/tasks.ts';
@@ -73,6 +74,11 @@ export interface StoreFormServiceOptions {
   readonly tasks?: () => Pick<HubTasks, 'run'>;
   /** Told when a record's forms or primary form changed. */
   readonly onForms?: (record: ResourceRecord) => void;
+  /**
+   * Refuses a read for a chat of a resource on an instance the chat turned off (`chat-instances.ts`). Every read of a
+   * resource's content starts with its snapshot, so this one check covers them all.
+   */
+  readonly inChat?: ChatInstanceReads;
 }
 
 /** UTF-8 bytes of a text. */
@@ -96,7 +102,8 @@ export class StoreFormService implements FormService {
     this.#doer = priorityDoer({ max: options.settings.FNLOOM_FORM_CONCURRENCY, now: options.clock });
   }
 
-  async snapshot(uri: ResourceUri, _who: Asking): Promise<Snapshot> {
+  async snapshot(uri: ResourceUri, who: Asking): Promise<Snapshot> {
+    await this.#o.inChat?.(uri, who);
     const record = await this.#o.store.table('resources').get(uri);
     if (isHubUri(uri)) {
       if (record?.raw === undefined) { throw reject(404, 'NO_RESOURCE', `there is no hub resource ${uri}`); }

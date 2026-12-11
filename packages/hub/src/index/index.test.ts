@@ -9,7 +9,7 @@ import { ADMIN, manifestFor, shop, systemRow, vectors as vectorsContract } from 
 import { RecordingBus, testStore, memoryLog, settle } from '../testing.ts';
 import type { ResourceRouter } from '../link/index.ts';
 import { FakeSystem, linkRig, pairDirectly, type LinkRig } from '../link/rig.ts';
-import { OfferedProviders, offeredBy } from '../models/remote.ts';
+import { OfferedProviders, offeredBy, SystemProviderSource } from '../models/remote.ts';
 import { HybridSearch } from '../store/hybrid.ts';
 import { chatEnv } from '../chat/env.ts';
 import { EmbedBatcher } from './batch.ts';
@@ -929,6 +929,125 @@ describe('embedders from systems', () => {
     await rig.stop();
   });
 });
+
+/**
+ * The execution module's part as the hub runs it (`execution/create.ts`): the hub AI is rebuilt with the providers
+ * systems offer whenever they change, then `capabilities.changed` is published. `serves` is the rebuilt AI's.
+ */
+function rigReloads(rig: LinkRig): { serves(provider: string): boolean; stop(): void } {
+  const source = new SystemProviderSource({ link: rig.links, catalog: rig.catalog, bus: rig.bus, log: rig.log, offered: offeredBy(rig.lifecycle) });
+  let keys = new Set<string>();
+  const reload = async (): Promise<void> => { keys = new Set(Object.keys(await source.load())); rig.bus.publish('capabilities.changed', {}); };
+  void reload();
+  return { serves: (provider) => keys.has(provider), stop: source.watch(() => { void reload(); }) };
+}
+
+// regression (test hub, p1208): search stayed word-only after the embedder system connected; these follow the whole
+// chain (link, offered providers, the hub AI's rebuild, the embedders, the indexer) by events alone, never a refresh by hand
+describe('embedders over a hub run', () => {
+  async function hubRun() {
+    const rig = await linkRig({ review: { FNLOOM_REVIEW_SYSTEMS: true } });
+    const reloads = rigReloads(rig);
+    const ai = rigHubAi(rig);
+    let embedded = 0;
+    // its own log: the rig's link module has embedders of its own, which log too
+    const said = memoryLog();
+    const offered = new OfferedProviders({ link: rig.links, catalog: rig.catalog, bus: rig.bus, log: rig.log, offered: offeredBy(rig.lifecycle) });
+    const embedders = new SystemEmbedders({
+      offered, connections: rig.links, bus: rig.bus, log: said.log, document: DOCUMENT, query: QUERY, batch: 2,
+      ai: () => ({ embed: (input, ...rest) => { embedded += input.inputs.length; return ai.embed(input, ...rest); }, serves: (provider) => reloads.serves(provider) }),
+    });
+    const batcher = new EmbedBatcher({ embedders, log: rig.log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 2, background: 1 } });
+    const router = new FakeRouter();
+    const sectioning = new Sectioning({ store: rig.store, catalog: rig.catalog, router, shape: { minChars: 0, maxChars: 100_000 } });
+    const indexer = new StoreIndexer({
+      store: rig.store, bus: rig.bus, log: rig.log, clock: () => rig.time.now, catalog: rig.catalog, embedders, batcher, router, sectioning, document: DOCUMENT,
+      maxText: 500, maxCrawl: 100, chunk: 4, retry: { first: 20, most: 80 },
+    });
+    const hybrid = new HybridSearch({ vectors: rig.store.vectors, text: rig.store.text }, { FNLOOM_SEARCH_RRF_K: 60, FNLOOM_SEARCH_DEPTH: 4 });
+    const search = new IndexSearch({ store: rig.store, hybrid, embedders, batcher, log: rig.log, document: DOCUMENT, overfetch: 3, embedWait: 200 });
+    // the hub starts: nothing connected, so the embedders are worked out with none, and items are stored by their words
+    await embedders.refresh();
+    const stopIndexer = indexer.start();
+    await indexer.upsert([
+      { kind: 'fn', key: 'shop/get', text: 'Get a product by sku', system: SystemName.parse('shop') },
+      { kind: 'fn', key: 'cars/fix', text: 'Fix an engine', system: SystemName.parse('cars') },
+    ]);
+    const system = new FakeSystem(rig.app, 'vectors', await manifestFor(vectorsContract));
+    system.behaviour.embed = (texts) => texts.map(wordVector);
+    const workedOut = (): number => said.records.filter((r) => r.msg === 'index.embedders').length;
+    return {
+      rig, said: said.records, embedders, indexer, search, system, workedOut, embedded: () => embedded,
+      async goLive(): Promise<void> {
+        const stored = await rig.catalog.manifest(SystemName.parse('vectors'));
+        await rig.lifecycle.goLive({ system: SystemName.parse('vectors'), hash: stored?.hash ?? '', off: [] }, ADMIN);
+      },
+      async stop(): Promise<void> { stopIndexer(); reloads.stop(); await batcher.stop(); embedders.stop(); await rig.stop(); },
+    };
+  }
+
+  it('takes up an embedder system that connects (and goes live) after the hub started, and embeds what waited', async () => {
+    const run = await hubRun();
+    try {
+      expect(run.embedders.active()).toBeUndefined();
+      expect((await run.indexer.status()).meaning).toBe(false);
+      await pairDirectly(run.rig, run.system);
+      await run.system.start();
+      // installed and not yet live: offered to nobody
+      await settle(5);
+      expect(run.embedders.active()).toBeUndefined();
+      const before = run.workedOut();
+      await run.goLive();
+      await expect.poll(() => run.embedders.active()?.document.name).toBe(DOCUMENT);
+      await expect.poll(async () => (await run.indexer.status()).pending).toBe(0);
+      expect(await vectorKeysOf(run.rig)).toEqual(['fn:cars/fix', 'fn:shop/get']);
+      expect(run.embedded()).toBe(2);
+      // said once for the change, not once per event that led to it
+      expect(run.workedOut() - before).toBe(1);
+      expect(run.said.find((r) => r.msg === 'index.embedders' && r['active'] === true)).toBeDefined();
+    } finally { await run.stop(); }
+  });
+
+  it('falls back to words when the embedder system goes away, and takes it up again without embedding again what it had', async () => {
+    const run = await hubRun();
+    try {
+      await pairDirectly(run.rig, run.system);
+      await run.system.start();
+      await run.goLive();
+      await expect.poll(async () => (await run.indexer.status()).pending).toBe(0);
+      await expect.poll(() => run.embedded()).toBe(2);
+
+      const before = run.workedOut();
+      run.system.drop();
+      await expect.poll(() => run.embedders.active()).toBeUndefined();
+      expect((await run.indexer.status()).meaning).toBe(false);
+      expect(run.workedOut() - before).toBe(1);
+      // search goes on by words, and the vectors stay for when it is back
+      expect((await run.search.search({ text: 'engine', kinds: ['fn'], limit: 3 })).map((h) => h.key)).toEqual(['cars/fix']);
+      expect(await vectorKeysOf(run.rig)).toEqual(['fn:cars/fix', 'fn:shop/get']);
+      // what changes meanwhile waits for it
+      await run.indexer.upsert([{ kind: 'fn', key: 'shop/list', text: 'List the products in the shop', system: SystemName.parse('shop') }]);
+      expect((await run.indexer.status()).pending).toBe(1);
+
+      const resized = (): number => run.rig.records.filter((r) => r.msg === 'index.vectors.resized').length;
+      const resizedBefore = resized();
+      await run.system.start();
+      await expect.poll(() => run.embedders.active()?.document.name).toBe(DOCUMENT);
+      await expect.poll(async () => (await run.indexer.status()).pending).toBe(0);
+      await settle(10);
+      expect(resized()).toBe(resizedBefore);
+      // the same embedder back: only what waited is embedded, nothing again
+      expect(run.embedded()).toBe(3);
+      expect(await vectorKeysOf(run.rig)).toEqual(['fn:cars/fix', 'fn:shop/get', 'fn:shop/list']);
+      expect((await run.search.search({ text: 'which products are in stock', kinds: ['fn'], limit: 1 }))[0]?.key).toMatch(/^shop\//);
+    } finally { await run.stop(); }
+  });
+});
+
+/** The items with a vector in a rig's store under the document embedder. */
+async function vectorKeysOf(rig: LinkRig): Promise<string[]> {
+  return (await rig.store.vectors.nearest(DOCUMENT, [1, 0, 0], 100)).map((h) => `${h.kind}:${h.key}`).sort();
+}
 
 function never(): never {
   throw new Error('expected a value');

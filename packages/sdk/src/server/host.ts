@@ -13,12 +13,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { ApiError } from '@ayepi/core';
 import { updown, type UpDown } from '@ayepi/updown';
 import type { Logger } from '@ayepi/log';
 import {
-  LINK_PROTOCOL, LINK_PROTOCOLS, LinkLimits, SYSTEM_EVENT_TYPES, qualify, splitName,
+  LINK_PROTOCOL, LINK_PROTOCOLS, LinkLimits, MACHINE_NAME_MAX, SYSTEM_EVENT_TYPES, qualify, splitName,
   type ImportReport, type InstanceName, type LogLine, type PairingId, type ProviderModelDecl, type QualifiedName, type StopReason, type TypeDecl, type Welcome,
   type FleetInstance, type FnExamplesPage, type FnExamplesQuery, type FnSearchPage, type FnSearchQuery, FnExamplesPatch, HostRefusal, InstanceConnect, PairingGrantRequest, type PairingGrant,
 } from '@fnloom/core';
@@ -63,6 +64,16 @@ import type { StoreConnection } from './store/engines.ts';
 /** The system stopped; nothing more goes to the hub. */
 export class SystemStopped extends Error {
   override readonly name = 'SystemStopped';
+}
+
+/** The hello's `machine`: this machine's host name, cut to what the hub keeps; none when it can't be read. */
+export function machineName(read: () => string = hostname): { machine?: string } {
+  try {
+    const name = read().trim().slice(0, MACHINE_NAME_MAX);
+    return name === '' ? {} : { machine: name };
+  } catch {
+    return {};
+  }
 }
 
 /** How long after a pairing request runs out the system asks for a new one (so the hub has marked it expired). */
@@ -518,6 +529,8 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
         instance: this.#instance,
         ...(this.#options.instances === undefined ? {} : { instances: this.#options.instances }),
         boot: this.#boot,
+        // the machine it runs on, shown with the instance (its description when an admin wrote none)
+        ...machineName(),
         publicKey: await this.#keys.publicKey(),
         manifestHash: await this.#manifestState().hash(),
         contractHash: await contractHash(await this.#manifestState().current()),

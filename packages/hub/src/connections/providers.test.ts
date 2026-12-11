@@ -6,7 +6,7 @@
  * a run's connection carrying only the access token).
  */
 import { createHash } from 'node:crypto';
-import { ActorId, ConnectionId, ConnectionNeeded, ProviderCredentials, SystemName, connectScopes, restrictedScopes, type ConnectDecl, type Manifest, type SystemRecord } from '@fnloom/core';
+import { ActorId, ConnectionId, ConnectionNeeded, ProviderCredentials, SystemName, connectScopes, ownAppGuide, restrictedScopes, type ConnectDecl, type Manifest, type SystemRecord } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AesSecretVault, SecretBox } from '../api/secrets.ts';
@@ -125,6 +125,11 @@ describe('provider sign-ins', () => {
     expect(start.searchParams.get('key')).toBe(pending.keys?.publicKey);
     // the private half never leaves the hub
     expect(url).not.toContain('PRIVATE');
+    // adding an account names none; renewing one names it to fnloom.com, which passes it on (as the code sign-in does)
+    expect(start.searchParams.has('login_hint')).toBe(false);
+    const renewed = new URL((await signIns.begin('google', 'fnloom', ['https://www.googleapis.com/auth/drive.file'], REDIRECT, 'signed-state', { hint: 'ada@example.com' })).url);
+    expect(renewed.searchParams.get('login_hint')).toBe('ada@example.com');
+    expect(new URL((await signIns.begin('google', 'fnloom', [], REDIRECT, 's', {})).url).searchParams.has('login_hint')).toBe(false);
     const back = relay.approve(url, { accessToken: 'at-1', refreshToken: 'rt-1', expiresIn: 3600, scope: 'openid email drive.file' });
     const credentials = await signIns.finish(pending, back, REDIRECT);
     expect(credentials).toEqual({ kind: 'provider', provider: 'google', via: 'fnloom', accessToken: 'at-1', refreshToken: 'rt-1', expiresAt: now + 3_600_000, scopes: ['openid', 'email', 'drive.file'] });
@@ -299,7 +304,7 @@ describe('provider connections', () => {
     const { service } = await world({ url: 'http://192.168.50.115:4420', httpsLinks: [] });
     const refused = await service.connectSource(ADA, DRIVE, 'google-drive', { origin: 'http://192.168.50.115:4420' }).then(() => undefined, (error: unknown) => error);
     expect(refused).toMatchObject({ status: 409 });
-    expect(refused instanceof Error ? refused.message : '').toContain('secure address');
+    expect(refused instanceof Error ? refused.message : '').toContain('Sign in with a code instead');
   });
 
   it('refuses a return path that leaves the app, and a kind that doesn\'t sign in', async () => {
@@ -377,6 +382,10 @@ describe('no restricted Google scope through fnloom Connect', () => {
     expect(restrictedScopes('google', [DRIVE_ALL, 'https://www.googleapis.com/auth/drive', 'https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send', 'https://mail.google.com/']))
       .toHaveLength(5);
     expect(restrictedScopes('microsoft', ['Mail.Read', 'Files.Read.All'])).toEqual([]);
+    // a connect page links the own-app guide only for a sign-in that needs a restricted scope
+    expect(ownAppGuide('google', ['https://www.googleapis.com/auth/gmail.modify'])).toMatch(/docs\/connect\.md#use-your-own-google-app$/);
+    expect(ownAppGuide('google', ['https://www.googleapis.com/auth/calendar.events'])).toBeUndefined();
+    expect(ownAppGuide('microsoft', ['Mail.ReadWrite'])).toBeUndefined();
   });
 
   it('picks a sign-in\'s scopes by the way it is made', () => {

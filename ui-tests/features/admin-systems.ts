@@ -1,5 +1,10 @@
-/** Admin systems: fs and the embedder are listed as connected; a pairing token can be made for a new system; the install dialog opens on the marketplace. */
-import { check, feature, find, open, settle, tid } from '../kit.ts';
+/**
+ * Admin systems: fs and the embedder are listed as connected; a pairing token can be made for a new system; the install
+ * dialog opens on the marketplace, where each listing says whether it is installed and what its button does (Install,
+ * a disabled Installed · vX, Install upgrade (vX → vY) through its review, a disabled Install downgrade); Browse systems
+ * shows the same cards.
+ */
+import { check, feature, find, open, settle, show, tid } from '../kit.ts';
 
 export default feature({
   id: 'admin-systems', ref: 'admin systems', title: 'Systems list and pairing tokens',
@@ -24,6 +29,35 @@ export default feature({
     await find(page, 'install-listings');
     await settle(page);
     await ctx.shot('install-marketplace');
+    // installed listings: the same version (disabled), an upgrade, and an older one (a downgrade, disabled)
+    const label = (name: string) => page.$eval(tid(`install-${name}`), (el) => el.textContent.trim());
+    const disabled = (name: string) => page.$eval(tid(`install-${name}`), (el) => el instanceof HTMLButtonElement && el.disabled);
+    check(await label('notes') === 'Install' && !await disabled('notes'), 'a system not installed says Install');
+    check(await label('web') === 'Installed · v0.3.0' && await disabled('web'), 'the version installed is a disabled Installed · v0.3.0');
+    check(await label('calendar') === 'Install upgrade (v1.4.0-beta.2 → v1.4.0)' && !await disabled('calendar'), 'a newer listing says Install upgrade');
+    check(await label('weather') === 'Install downgrade (v2.1.0 → v2.0.0)' && await disabled('weather'), 'an older listing is a disabled Install downgrade');
+    await show(page, `[data-testid="install-marketplace"] ${tid('listing-web')}`);
+    await ctx.shot('install-marketplace-installed');
+    await show(page, `[data-testid="install-marketplace"] ${tid('listing-weather')}`);
+    await ctx.shot('install-marketplace-upgrade-downgrade');
+    // the upgrade goes through its review, which says what is installed and what pressing it does
+    await page.click(tid('install-calendar'));
+    await find(page, 'marketplace-review');
+    await settle(page);
+    check((await page.$eval(tid('review-install'), (el) => el.textContent.trim())) === 'Install upgrade (v1.4.0-beta.2 → v1.4.0)', 'the review installs the upgrade');
+    await ctx.shot('install-upgrade-review');
+    await page.click(tid('review-cancel'));
+    await settle(page);
     await page.keyboard.press('Escape');
+    await settle(page);
+    // Browse systems shares the card
+    await open(ctx, '/admin/browse-systems', tid('listings'));
+    await ctx.shot('browse-not-installed');
+    await show(page, `${tid('listings')} ${tid('listing-web')}`);
+    await ctx.shot('browse-installed');
+    await show(page, `${tid('listings')} ${tid('listing-calendar')}`);
+    await ctx.shot('browse-upgrade');
+    await show(page, `${tid('listings')} ${tid('listing-weather')}`);
+    await ctx.shot('browse-downgrade');
   },
 });

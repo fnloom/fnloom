@@ -13,6 +13,13 @@ export function notificationsApi(hub: Hub) {
     markRead: hub.caller('readNotifications', { invalidates: [INBOX_TAG], retry: { attempts: 3 } }),
     pushKey: hub.caller('pushKey', { cache: { ttl: 3_600_000 }, dedupe: true }),
     subscribePush: hub.caller('subscribePush', { retry: { attempts: 3 } }),
+    // chat notices (`hub/notify_me`): the reply page, answering one, and the person's and admin's settings
+    noticeReply: hub.caller('noticeReply'),
+    answerNotification: hub.caller('answerNotification', { invalidates: [INBOX_TAG] }),
+    myNotifyMe: hub.caller('myNotifyMe'),
+    setMyNotifyMe: hub.caller('setMyNotifyMe'),
+    notifyMeSettings: hub.caller('notifyMeSettings'),
+    setNotifyMeSettings: hub.caller('setNotifyMeSettings'),
   };
 }
 

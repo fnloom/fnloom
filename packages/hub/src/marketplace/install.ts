@@ -33,7 +33,7 @@ import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
   MAIN_INSTANCE, Manifest, instanceLabel, sha256Of, verifyPackage, type ActorId, type ApprovalPreview, type ContentRef, type InstanceName, type InstanceRecord,
-  type HubRunsOn, type InstanceRef, type MarketplaceInstallRequest, type MarketplaceListingView, type MarketplaceReview, type MarketplaceReviewRequest, type MarketplaceSearchView,
+  type HubRunsOn, type InstanceMode, type InstanceRef, type MarketplaceInstallRequest, type MarketplaceListingView, type MarketplaceReview, type MarketplaceReviewRequest, type MarketplaceSearchView,
   type PreviewPart, type QualifiedName, type ScanReport, type SystemName, type SystemPackageManifest,
 } from '@fnloom/core';
 import { pairedInstance } from '../link/install.ts';
@@ -63,6 +63,11 @@ export interface MarketplaceInstallerDeps {
   readonly installCarried: (input: { system: SystemName; instance?: InstanceName; by: ActorId }) => Promise<{ name: SystemName; version: string }>;
   /** The version installed as an instance, when it is. */
   readonly installedVersion: (ref: InstanceRef) => Promise<string | undefined>;
+  /**
+   * The instances of a system the hub runs (with their versions) and whether it runs one or many, for the page's
+   * listings. Absent: only its `main` instance is looked at (`installedVersion`).
+   */
+  readonly installs?: (system: SystemName) => Promise<SystemInstalls>;
   /** An instance's row, for the paired instance an install would take over. None: nothing is taken over. */
   readonly instance?: (ref: InstanceRef) => Promise<InstanceRecord | undefined>;
   /** A system's contract as the hub has it now, for what a package's contract changes. */
@@ -81,6 +86,12 @@ export interface MarketplaceInstallerDeps {
   readonly runsOn?: HubRunsOn;
   /** The hub's public URL (`FNLOOM_PUBLIC_URL`, else `FNLOOM_URL`), for `fnloom system run <name> --hub <url>`. */
   readonly hubUrl?: string;
+}
+
+/** The instances of a system the hub runs, and whether it runs one or many (`instances` in its `system.json`). */
+export interface SystemInstalls {
+  readonly instances: readonly { readonly instance: InstanceName; readonly version: string }[];
+  readonly mode?: InstanceMode | undefined;
 }
 
 /** The command that runs a system on a person's own computer, connected to this hub. */
@@ -151,12 +162,16 @@ export class MarketplaceInstaller {
     this.#deps = deps;
   }
 
-  /** The listings for the page: what is installed here (as `main`), whether there is a newer version, and what stops it. */
+  /**
+   * The listings for the page: what is installed here (its `main` instance's version, else the first instance's, and
+   * how many instances), whether there is a newer version, and what stops it.
+   */
   async search(text: string, limit: number, signal?: AbortSignal): Promise<MarketplaceSearchView> {
     const { marketplace } = this.#deps;
     const found = await marketplace.search({ text, limit }, signal);
     const listings: MarketplaceListingView[] = await Promise.all(found.listings.map(async (listing) => {
-      const installed = await this.#deps.installedVersion({ system: listing.name, instance: MAIN_INSTANCE });
+      const here = await this.#installs(listing.name);
+      const installed = here.at?.version;
       const version = versionOf(listing);
       const blocked = listing.capability !== undefined && !marketplace.has(listing.capability) ? 'locked' as const
         : listing.install.type === 'npm' || listing.install.type === 'git' ? 'source-only' as const
@@ -164,7 +179,9 @@ export class MarketplaceInstaller {
             : undefined;
       return {
         ...listing,
-        ...(installed === undefined ? {} : { installed }),
+        ...(here.at === undefined ? {} : { installed: here.at.version, instance: here.at.instance }),
+        instances: here.count,
+        ...(here.mode === undefined || here.at === undefined ? {} : { instanceMode: here.mode }),
         update: installed !== undefined && version !== undefined && newer(version, installed),
         ...(blocked === undefined ? {} : { blocked }),
       };
@@ -173,6 +190,19 @@ export class MarketplaceInstaller {
       listings, sources: marketplace.sources().map((one) => ({ name: one.name, capability: one.capability })), problems: [...found.problems],
       hub: { runsOn: this.#deps.runsOn ?? 'computer', url: this.#deps.hubUrl ?? '' },
     };
+  }
+
+  /** The instance a listing shows installed (`main`, else the first), how many there are, and one or many. */
+  async #installs(system: SystemName): Promise<{ readonly at?: { readonly instance: InstanceName; readonly version: string }; readonly count: number; readonly mode?: InstanceMode | undefined }> {
+    const lookup = this.#deps.installs;
+    if (lookup === undefined) {
+      const version = await this.#deps.installedVersion({ system, instance: MAIN_INSTANCE });
+      return version === undefined ? { count: 0 } : { at: { instance: MAIN_INSTANCE, version }, count: 1 };
+    }
+    const { instances, mode } = await lookup(system);
+    const sorted = [...instances].sort((a, b) => a.instance.localeCompare(b.instance));
+    const at = sorted.find((one) => one.instance === MAIN_INSTANCE) ?? sorted[0];
+    return { ...(at === undefined ? {} : { at }), count: sorted.length, mode };
   }
 
   /** Whether this hub runs on a server, where systems that work with the computer they run on aren't installed. */
@@ -201,7 +231,9 @@ export class MarketplaceInstaller {
     const { manifest } = checked;
     const installed = await this.#deps.installedVersion(ref);
     if (installed !== undefined && !newer(manifest.version, installed)) {
-      throw reject(409, 'ALREADY_INSTALLED', `${instanceLabel(ref)} already runs ${installed}; it installs over it only with a newer version`);
+      throw reject(409, 'ALREADY_INSTALLED', newer(installed, manifest.version)
+        ? `${instanceLabel(ref)} already runs ${installed}, newer than ${manifest.version}: downgrades aren't supported (its data may already be past what the older version reads)`
+        : `${instanceLabel(ref)} already runs ${installed}; it installs over it only with a newer version`);
     }
     const paired = installed === undefined ? await this.#paired(ref) : undefined;
     const contract = this.#contract(checked.files, manifest.name);
@@ -209,7 +241,7 @@ export class MarketplaceInstaller {
     const summary = contract === undefined ? undefined : reviewSummary(contractChanges(before, contract), (await this.#deps.agents?.()) ?? []);
     const scan = scanScripts(checked.files);
     const title = paired !== undefined ? `Replace ${instanceLabel(ref)} ${paired.version} with ${label} ${manifest.version}`
-      : installed !== undefined ? `Update ${label} ${installed} → ${manifest.version}` : `Install ${label} ${manifest.version}`;
+      : installed !== undefined ? `Upgrade ${label} ${installed} → ${manifest.version}` : `Install ${label} ${manifest.version}`;
     const preview: ApprovalPreview = {
       title,
       parts: this.#parts(listing, checked, contract, scan, paired, ref),

@@ -284,6 +284,8 @@ export class LinkHandshake {
     await instances.sync(ref, {
       version: hello.version, lastSeenAt: clock(), address: await this.#options.address(conn.req),
       ...(hello.sdk === undefined ? {} : { sdk: hello.sdk }), ...(protocol === undefined ? {} : { protocol }),
+      // the machine it runs on: its description when an admin wrote none
+      ...(hello.machine === undefined ? {} : { machine: hello.machine }),
     });
     // a system that says how many copies it runs (`system.json`) keeps it on its row, for the admin pages
     const system = await instances.syncSystem(ref.system, hello.instances === undefined ? {} : { instances: hello.instances });

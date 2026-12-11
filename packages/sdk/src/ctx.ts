@@ -422,6 +422,11 @@ export interface PreviewCtx<Cfg = unknown, O extends AnyOwn = Own> extends Syste
    * would touch at the service (the guests a calendar change would tell); undefined for other fns.
    */
   readonly connection?: RunConnection | undefined;
+  /**
+   * The run is the chat's own (a live chat turn's call), not a scheduled or background run, a nested agent's or an MCP
+   * call (`RunInfo.inChat`). False when the hub doesn't say (an older hub).
+   */
+  readonly inChat?: boolean | undefined;
 }
 
 /**

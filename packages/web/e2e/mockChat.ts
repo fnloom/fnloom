@@ -13,7 +13,7 @@ import { PROPOSED_CHANGE, RESCAN_PREVIEW } from './mockDatabase.ts';
 import { existsSync } from 'node:fs';
 import { FS_CLIENT, INSTALL_PREVIEW, INSTALL_RESULT, MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import {
-  splitName, Approval, type ChatSendTarget, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
+  splitName, patchInstances, Approval, type ChatInstance, InstanceName, SystemName, type SessionInstancesPatch, type ChatSendTarget, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
   QualifiedName, ContentRef, ResourceUri, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId,
 } from '@fnloom/core';
 import type { z } from 'zod';
@@ -220,10 +220,27 @@ export class MockChat {
         ...(existsSync(FS_CLIENT) ? [{ system: 'fs', url: `/api${MOCK_CLIENTS}fs/index.js`, hash: 'mock-fs' }] : []),
         ...(existsSync(WIDGETS_CLIENT) ? [{ system: 'widgets', url: `/api${MOCK_CLIENTS}widgets/index.js`, hash: 'mock-widgets' }] : []),
       ],
-      systems: [{ name: 'fs', status: 'connected', enabled: true }, { name: 'embedder', status: 'connected', enabled: true }, { name: 'notes', status: 'disconnected', enabled: true }],
+      // fs runs on two machines, so a chat's settings list them under its switch (their on follows the open chat)
+      systems: [
+        { name: 'fs', status: 'connected', enabled: true, instances: this.fsInstances() },
+        { name: 'embedder', status: 'connected', enabled: true }, { name: 'notes', status: 'disconnected', enabled: true },
+      ],
       models: [{ id: 'meta-llama/llama-3.3-8b-instruct:free', provider: 'openrouter', name: 'Llama 3.3 8B (free)', contextWindow: 131_072, pricing: { input: 0, output: 0 }, capabilities: ['chat', 'tools'] }],
     } satisfies z.input<typeof ChatCapabilities>;
     return ChatCapabilities.parse(capabilities);
+  }
+
+  /** The chat whose settings are open last (the capabilities' instances say whether it uses each). */
+  #lastSession: SessionId | undefined;
+
+  /** fs's two machines: the desk's project folder, and a sandbox an admin described. */
+  fsInstances(): z.input<typeof ChatInstance>[] {
+    const chosen = this.#lastSession === undefined ? undefined : this.sessions.get(this.#lastSession)?.instances?.[SystemName.parse('fs')];
+    const on = (name: string): boolean => chosen === undefined || chosen.includes(InstanceName.parse(name));
+    return [
+      { name: 'main', description: 'On desk-pc, roots: "project" /home/sam/project (writable), "notes" /home/sam/notes (read-only).', machine: 'desk-pc', roots: [{ name: 'project', path: '/home/sam/project', writable: true }, { name: 'notes', path: '/home/sam/notes', writable: false }], connected: true, on: on('main') },
+      { name: 'sandbox', description: 'A throwaway folder for trying new systems: nothing here matters.', machine: 'desk-pc', roots: [{ name: 'test', path: '/srv/fnloom-sandbox/test', writable: true }], connected: true, on: on('sandbox') },
+    ];
   }
 
   list(search: string | undefined, archived: boolean): SessionSummary[] {
@@ -233,6 +250,7 @@ export class MockChat {
   }
 
   session(id: SessionId): Session {
+    this.#lastSession = id;
     const found = this.sessions.get(id);
     if (found === undefined) { throw new Error(`no session ${id}`); }
     return found;
@@ -259,10 +277,13 @@ export class MockChat {
     fnMode?: Session['fnMode'] | null;
     /** The chat list's folder; `null` takes it out. */
     folder?: string | null;
+    /** Which instances of a fleet the chat uses; a system's `null` clears its choice. */
+    instances?: SessionInstancesPatch;
   }): Session {
     const current = this.session(id);
-    const { notify, model, mode, contextor, fnMode, folder, ...rest } = change;
-    const { model: _model, mode: _mode, contextor: _contextor, fnMode: _fnMode, folder: _folder, ...kept } = current;
+    const { notify, model, mode, contextor, fnMode, folder, instances, ...rest } = change;
+    const { model: _model, mode: _mode, contextor: _contextor, fnMode: _fnMode, folder: _folder, instances: _instances, ...kept } = current;
+    const nextInstances = instances === undefined ? current.instances : patchInstances(current.instances, instances);
     const nextFolder = folder === undefined ? current.folder : folder ?? undefined;
     const nextModel = model === undefined ? current.model : model ?? undefined;
     const nextMode = mode === undefined ? current.mode : mode ?? undefined;
@@ -272,6 +293,7 @@ export class MockChat {
       ...kept, ...rest, updatedAt: this.#now(),
       ...(nextModel === undefined ? {} : { model: nextModel }), ...(nextMode === undefined ? {} : { mode: nextMode }), ...(nextContextor === undefined ? {} : { contextor: nextContextor }),
       ...(nextFnMode === undefined ? {} : { fnMode: nextFnMode }), ...(nextFolder === undefined ? {} : { folder: nextFolder }),
+      ...(nextInstances === undefined ? {} : { instances: nextInstances }),
       participants: notify === undefined ? current.participants : current.participants.map((p) => (p.actor === this.#owner() ? { ...p, notify } : p)),
     };
     this.sessions.set(id, next);

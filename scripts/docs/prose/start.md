@@ -9,8 +9,12 @@ Everything a system contributes is namespaced by its name: the `notes` system's 
 
 **To write a system, in order:**
 
-1. Copy the template: `harness system new <name>` (it copies `systems/template` to `systems/<name>` and puts the
-   name everywhere `template` stands). **The system folder and the template** shows every file of it.
+1. Copy the template into a folder of its own: `harness system new <name> --dir <parent folder>` (it copies
+   `systems/template` to `<parent folder>/<name>` and puts the name everywhere `template` stands).
+   **The system folder and the template** shows every file of it. A system can live in any folder, and one outside the
+   hub's own install or checkout is best: never write into the hub's folder unless the person asks. The folder builds
+   on its own: it depends on `@fnloom/sdk` and `@fnloom/core` from npm, and its `tsconfig.json` extends nothing. Run
+   `npm install` in it before its tests, its build or `fs/install_system`.
 2. Write the **contract** in `shared/index.ts`: `system('<name>', { description }).with({ ... })`. Every shape is a gin
    type made with `g` (**Types with gin**). The sections from **The contract** to **The hub contract** cover each part a contract can hold.
 3. Implement it in `server/impl.ts`. The implementation's type is computed from the contract, so the compiler lists

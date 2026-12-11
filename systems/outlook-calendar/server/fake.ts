@@ -120,6 +120,9 @@ export class FakeGraph {
   #retryAfter = 1;
   #issued = 0;
   #ids = 0;
+  /** Each delta token's window and what it held then. */
+  readonly #deltaTokens = new Map<string, { from: number; to: number; events: Map<string, string> }>();
+  #deltaCount = 0;
 
   /** Answer the next `times` Graph calls with 429 and `Retry-After: seconds`. */
   throttle(times: number, seconds: number): void {
@@ -205,6 +208,8 @@ export class FakeGraph {
     if (path === '/me/calendars' && method === 'GET') { return this.#page(url, this.calendars, 10); }
     if (path === '/me/calendar/getSchedule' && method === 'POST') { return this.#schedule(body); }
     if (path === '/me/findMeetingTimes' && method === 'POST') { return this.#meetingTimes(body); }
+    const delta = /^\/me\/(?:calendar|calendars\/([^/]+))\/calendarView\/delta$/.exec(path);
+    if (delta !== null && method === 'GET') { return this.#delta(url, delta[1] === undefined ? MAIN : decodeURIComponent(delta[1]), prefer); }
     const action = /^(\/me\/(?:calendar|calendars\/[^/]+)\/events\/[^/]+)\/(instances|cancel|accept|decline|tentativelyAccept)$/.exec(path);
     if (action !== null) { return this.#action(url, action[1] ?? '', action[2] ?? '', method, body, prefer); }
     const match = /^\/me\/(?:calendar|calendars\/([^/]+))\/(calendarView|events)(?:\/([^/]+))?$/.exec(path);
@@ -493,6 +498,45 @@ export class FakeGraph {
   }
 
   /** A page of a collection by `$top` and `$skip`, with the next page's link while there is more. */
+  /**
+   * A calendar's `calendarView/delta`: a window's occurrences 2 a page (`$skiptoken`), the last page with a delta link
+   * whose token keeps a snapshot of the window; with `$deltatoken`, what changed since (changed or new, `@removed` for
+   * what is gone). `expireDeltas` forgets every token (410).
+   */
+  #delta(url: URL, calendarId: string, prefer: string | undefined): Response {
+    const zoneAsked = /outlook\.timezone="([^"]+)"/.exec(prefer ?? '')?.[1];
+    const zone = zoneAsked !== undefined && knownZone(zoneAsked) ? zoneAsked : 'UTC';
+    const text = /outlook\.body-content-type="text"/.test(prefer ?? '');
+    const token = url.searchParams.get('$deltatoken');
+    const kept = token === null ? undefined : this.#deltaTokens.get(token);
+    if (token !== null && kept === undefined) { return graphError(410, 'SyncStateNotFound', 'The sync state generation is not found.'); }
+    const from = kept?.from ?? Date.parse(url.searchParams.get('startDateTime') ?? '');
+    const to = kept?.to ?? Date.parse(url.searchParams.get('endDateTime') ?? '');
+    const now = this.#view(calendarId, from, to, zone).map((event) => this.#render(event, zone, text, undefined));
+    const idOf = (event: Record<string, unknown>): string => String(event['id']);
+    const all: unknown[] = kept === undefined ? now : [
+      ...now.filter((event) => kept.events.get(idOf(event)) !== JSON.stringify(event)),
+      ...[...kept.events.keys()].filter((id) => !now.some((event) => idOf(event) === id)).map((id) => ({ id, '@removed': { reason: 'deleted' } })),
+    ];
+    const skip = Number(url.searchParams.get('$skiptoken') ?? '0');
+    const value = all.slice(skip, skip + 2);
+    const base = `${FAKE_ENDPOINTS.graph}/me/calendars/${encodeURIComponent(calendarId)}/calendarView/delta`;
+    if (skip + 2 < all.length) {
+      const next = new URL(url.href);
+      next.searchParams.set('$skiptoken', String(skip + 2));
+      return Response.json({ value, '@odata.nextLink': next.href });
+    }
+    this.#deltaCount += 1;
+    const made = `d${String(this.#deltaCount)}`;
+    this.#deltaTokens.set(made, { from, to, events: new Map(now.map((event) => [idOf(event), JSON.stringify(event)])) });
+    return Response.json({ value, '@odata.deltaLink': `${base}?$deltatoken=${made}` });
+  }
+
+  /** Forget every delta token, as Microsoft does after a while. */
+  expireDeltas(): void {
+    this.#deltaTokens.clear();
+  }
+
   #page(url: URL, items: readonly unknown[], fallback: number): Response {
     const top = Math.min(Number(url.searchParams.get('$top') ?? fallback) || fallback, this.maxPageSize);
     const skip = Number(url.searchParams.get('$skip') ?? 0) || 0;

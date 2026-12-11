@@ -86,6 +86,9 @@ export class FsResources implements ResourceProvider {
       index: root.index,
       ignore: this.limits.ignore.map((name) => `**/${name}/**`),
       watch: true,
+      // shown to people and the agent with the instance (a chat's settings, its <systems> list)
+      path: root.folder,
+      writable: root.writable,
     })));
   }
 

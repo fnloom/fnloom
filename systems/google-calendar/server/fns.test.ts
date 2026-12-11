@@ -8,7 +8,8 @@
 import { readFileSync } from 'node:fs';
 import { QualifiedName, SystemPackageManifest, mintId, type Json, type OutcomeWire, type PreviewAnswer, type RunConnection } from '@fnloom/core';
 import { serve, type RunningSystem } from '@fnloom/sdk/server';
-import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
+import { FakeHub, TEST_USER, openMemoryStore } from '@fnloom/sdk/server/testing';
+import { syncMigrations } from '@fnloom/sdk/server/sync';
 import { isoIn } from '@fnloom/calendar-kit/zones';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -53,7 +54,7 @@ describe('google-calendar fns', () => {
     google = new FakeGoogleApi();
     const impl = createCalendarImpl({ settings: calendarEnv.parse(), api: google, now: () => NOW });
     hub = new FakeHub({ config: {} });
-    running = await serve(googleCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version }, hub.host());
+    running = await serve(googleCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version, store: { migrations: syncMigrations } }, hub.host({ storeConnect: () => openMemoryStore() }));
     await running.ready();
     const tokens = await google.exchange({ clientId: 'c', clientSecret: 's' }, 'good-code');
     connection = { id: mintId('connection'), owner: TEST_USER.id, credentials: { token: tokens.access_token, provider: 'google', expiresAt: NOW + 3_600_000 }, settings: {} };

@@ -189,7 +189,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-181 fns: 62 for admins only, 87 tagged `read`, 4 never shown to the model.
+183 fns: 62 for admins only, 87 tagged `read`, 4 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -252,9 +252,9 @@ load and drop fns whose jobs the fixed calls do are never shown in it:
 "Asks first" is whether a run waits for the person's approval when no policy matches; "Shown to" is the fn's
 visibility. Args are the fn's gin type, shortened to its field names when long.
 
-### Chat (`chat`, 13)
+### Chat (`chat`, 15)
 
-Chat agents and subagents, sessions and their messages, searching and reading a compacted chat's earlier messages, listing the person's other chats and sending one a message, and asking the person.
+Chat agents and subagents, sessions and their messages, searching and reading a compacted chat's earlier messages, listing the person's other chats and sending one a message, asking the person, and notifying them on their devices and in their Inbox.
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
@@ -270,13 +270,15 @@ Chat agents and subagents, sessions and their messages, searching and reading a 
   systems?: or<list<text>, literal<text>{value="all"}>,
   title?: text
 }` |
-| `hub/session_update` | Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out). | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, session … }` |
+| `hub/session_update` | Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out). | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }` |
 | `hub/session_delete` | Delete a session and its messages. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{/* session id */ session: text}` |
 | `hub/chat_search` | Search this chat's own earlier messages (what the person asked and what was answered), including those a compaction summary stands for: by exact text, a regular expression, words or meaning. Gives each hit's message id, turn, author, time and the text around the match. | anyone who sees it | no (`read`) | the model and people | `obj{ query, mode?, role?, offset?, limit? … }` |
 | `hub/chat_read` | Read this chat's own messages around one of them, oldest first: the message, and as many before and after it as asked (each with its author, time and text). | anyone who sees it | no (`read`) | the model and people | `obj{ message, before?, after? … }` |
 | `hub/subagent` | Hand a self-contained piece of work to a subagent: a fresh chat agent that works on your command alone, with the same fns, context, suggestions and permissions as you (or only the fns you name), within limits you set, and answers back. Gives its answer, whether it finished, what it called, its steps, tokens, cost and run. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ command, limits?, resume?, fns? … }` |
 | `hub/chats_list` | List the recent chats and other model loops the person can see, newest activity first: their chats, chats shared with them, subagents' chats, saved llm fns other runs called and agents started on their own, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle, done), whether it is archived, when it was last active relative to now ("3 h ago"), the chat it works under and whether it takes messages. The chat you are in is not listed (it is given apart as `here`), so every chat listed is another chat. Paged. | anyone who sees it | no (`read`) | the model and people | `obj{ status?, kind?, text?, includeSelf?, archived?, offset?, limit? … }` |
 | `hub/chat_send` | Send one message to one or more other chats by their keys, after the person picks which of them get it on a card: it reaches each chat's agent as soon as it can (the step it is on, when it is working; a new paid turn, when it is idle; a stopped subagent carries on with it) as a message from this chat, not from the person. | anyone who sees it | always, with a preview | the model and people | `obj{ to, text … }` |
+| `hub/chat_instances` | Ask the person which instances (machines) of a system this chat should use, when the system has several and the chat hasn't chosen, or the person asked for another one: a card lists every instance with its description and roots, the ones you propose ticked, and what they tick becomes this chat's choice. Calls to that system then go to the chosen instance. | anyone who sees it | always, with a preview | the model and people | `obj{system: text, instances: list<text>, why?: text{maxLength=300}}` |
+| `hub/notify_me` | Notify the person (or people) of this chat: an item in their Inbox, a notification on their phone and computers, or both, with up to two buttons (a reply is one); what they press or write comes back into this chat as their message. Only this chat's people get it. | anyone who sees it | no, unless a policy asks (`tells-person`); not in Read-only chats | the model and people | `obj{ title, body, channels?, link?, urgency?, actions?, reply?, requireInteraction?, silent?, tag?, renotify?, image?, icon? … }` |
 | `hub/chat` | The chat agent: answers people in a session with every tool the session allows. | anyone who sees it | yes, unless a policy allows | the model and people | `obj` |
 | `hub/chat_small` | The chat agent for small local models: the static toolset and the graph contextor, so each prompt fits a small window. | anyone who sees it | yes, unless a policy allows | the model and people | `obj` |
 
@@ -690,7 +692,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-376 endpoints and 3 event channels; 157 endpoints are for admins only, and 132 are also hub fns.
+391 endpoints and 3 event channels; 161 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -713,6 +715,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `phoneSignInWho` | POST | open | `{ token: string }` | `{ name: string, email: string }` |  | Whose account a phone sign-in link signs in to, without using it, for the phone to ask "Sign in as … on this device?". |
 | `signOut` | POST | signed in |  |  |  | Sign this browser out: its sign-in ends, so its tokens stop working. |
 | `me` | GET | signed in |  | `UserView` |  | The signed-in person. |
+| `setPlace` | POST | signed in | `PlaceChange` | `UserView` |  | Your time zone and date formats. `device`: what this browser reports (the app sends it as it starts); kept unless you set yours by hand. `manual`: set yours by hand (an unknown zone is refused); a browser no longer changes it. `auto`: go back to following your browser, starting with this one's. |
 | `account` | GET | signed in |  | `PersonView` |  | Your own account as the People list shows it: how you sign in and the groups you are in. |
 
 ### `chat`
@@ -725,7 +728,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `sessions` | POST | signed in | `SessionListQuery` | `{ items: SessionSummary[], cursor?: string }` | `hub/sessions_list` | The person's chats (sessions), most recent first, each with its id, title and when it was last used. |
 | `session` | POST | signed in | `{ session: SessionId }` | `Session` |  | One session the person is in (404 for anyone else). |
 | `createSession` | POST | signed in | `{ agent?: QualifiedName, systems?: SystemName[] \| 'all', title?: string }` | `Session` | `hub/session_create` | Start a chat session for the person, with an agent and the systems it may use. |
-| `updateSession` | POST | signed in | `{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, session }` | `Session` | `hub/session_update` | Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out). |
+| `updateSession` | POST | signed in | `{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session }` | `Session` | `hub/session_update` | Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out). |
 | `deleteSession` | POST | signed in | `{ session: SessionId }` | `{ deleted: boolean }` | `hub/session_delete` | Delete a session for good, with its messages and state; its owner only. Work still running in it is cancelled. |
 | `shareSession` | POST | signed in | `{ session: SessionId, user: ActorId, access: ChatAccess \| 'none' }` | `Session` |  | Share a chat with another person, its owner only, while the hub shares with named people (`sharing.people`): to read it (`view`), or to read it and send in it (`send`); `none` stops sharing it with them. They see it in their list and live from then on; stopped, it leaves their list and their open window. |
 | `sessionPeople` | POST | signed in | `{ session: SessionId }` | `SessionPerson[]` |  | Who is in a chat the person is in, by name: its owner, the people it is shared with and its agents. |
@@ -770,10 +773,17 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
+| `respondNotification` | POST | open | `RespondNotice` | `NoticeAnswered` |  | Answer a chat notice from the device it was shown on: the service worker posts a button press with the token the notice carried, so no sign-in is needed. The token is the notice's own, good once and for a while; a wrong, used or expired one answers 401 and changes nothing. |
 | `notifications` | POST | signed in | `NotificationListQuery` | `{ items: Notification[], cursor?: string }` |  | Body: What the inbox is filtered and paged by. |
 | `readNotifications` | POST | signed in | `{ ids: NotificationId[] }` |  |  | Mark some of the person's notifications read. |
 | `pushKey` | GET | signed in |  | `{ publicKey: string }` |  | The hub's public key for web push, which a browser needs to subscribe. |
 | `subscribePush` | POST | signed in | `{ endpoint: string, keys: { p256dh, auth }, device: string }` | `{ id: PushId }` |  | Subscribe this browser to push notifications for the person; subscribing the same endpoint again updates its keys. |
+| `noticeReply` | POST | signed in | `{ notification: NotificationId }` | `NoticeReplyView` |  | A chat notice of the person's as the reply page shows it: its words, its chat, and whether it still takes an answer. |
+| `answerNotification` | POST | signed in | `AnswerNotice` | `NoticeAnswered` |  | Answer one of the person's chat notices (a button, or a reply): it goes into its chat as their message. Once only. |
+| `myNotifyMe` | POST | signed in | `{}` | `NotifyMePersonView` |  | Whether chats may notify you (on, Inbox only, off) and your quiet hours, with what the admin allows. |
+| `setMyNotifyMe` | POST | signed in | `{ value: NotifyMePerson }` | `NotifyMePersonView` |  |  |
+| `notifyMeSettings` | POST | signed in, admin | `{}` | `NotifyMeSettingsView` |  | The admin's settings for chat notices: on or off and for whom, how often, devices, answers and body length. |
+| `setNotifyMeSettings` | POST | signed in, admin | `{ value: NotifyMeSettings }` | `NotifyMeSettingsView` |  |  |
 
 ### `content`
 
@@ -1021,6 +1031,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `pairing` | POST | signed in, admin | `{ pairing: PairingId }` | `PairingRequest` |  | One pairing request for the `/pair/:pairing` page, with what the system said about itself. |
 | `instances` | POST | signed in, admin | `{ system: SystemName }` | `InstanceView[]` | `hub/instances_list` | One system's instances, with their status, version, config (secrets masked) and host. |
+| `describeInstance` | POST | signed in, admin | `{ system: SystemName, instance: InstanceName, description: string }` | `InstanceView` |  | Describe an instance for people and the agent (Admin › Systems › instance); blank goes back to its machine and roots. |
 | `installPackage` | POST | signed in, admin | `{ zip: ContentRef, instance?: InstanceName, config?: Json, data?: ContentRef, autoStart?: boolean, store?: StorePlacementInput }` | `InstanceRef` | `hub/install_package` | Install a package zip (`harness system pack`) uploaded with `upload`: checked (format, protocol, file hashes, no path leaving the folder), placed under `systems/<name>/versions/<version>`, paired, configured and started. A name already installed adds an instance (for a fleet); the same instance takes a newer version as an upgrade and refuses anything else. `data` is a data export (`exportSystemData`) to restore into the new instance. `store` is where the new instance's store lives, for a system that keeps one (with the system by default). |
 | `removeInstance` | POST | signed in, admin | `{ system: SystemName, instance: InstanceName, keepStore?: boolean }` | `{ ok: boolean }` | `hub/remove_instance` | Remove one instance. `keepStore` (default true) keeps its store, as `removeSystem` does; false deletes it. |
 | `addInstance` | POST | signed in, admin | `AddInstance` | `InstanceRef` | `hub/add_instance` | Build 9: a new instance of a bundled fleet system (an MCP server, an API service), installed, paired and started. |
@@ -1133,6 +1144,9 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `connectPages` | POST | signed in | `{}` | `ConnectPage[]` |  | The per-person systems the person may see, each with their own connections to it. |
 | `connect` | POST, HTTP only | signed in | `{ system: SystemName, instance?: InstanceName, key?: ConnectKey, form?: Json, via?: 'fnloom' \| 'hub', returnTo?: AppPath, renew?: ConnectionId }` | `{ url: HttpUrl } \| { connection: ConnectionView }` |  | Connect the person's own account to a system: a provider sign-in URL to open (tied to this browser by a cookie), or the connection when a form is enough. |
 | `connectSource` | POST, HTTP only | signed in | `{ kind: SourceKind, via?: 'fnloom' \| 'hub', returnTo?: AppPath }` | `{ url: HttpUrl }` |  | Sign in for a source kind that signs in (its provider and scopes): the URL to open, tied to this browser by a cookie. |
+| `connectCode` | POST | signed in | `{ system?: SystemName, kind?: SourceKind, instance?: InstanceName, key?: ConnectKey, renew?: ConnectionId }` | `CodeSignIn` |  | Sign in with a code through fnloom.com (a system's provider sign-in, `system`, or a source kind's, `kind`): the code to show and the link to open on any device. The hub polls fnloom.com itself; `connectCodeStatus` says how it stands. For a browser fnloom.com can't send back to the hub (a phone on plain http, a Tailscale address). |
+| `connectCodeStatus` | POST | signed in | `{ id: ConnectionId }` | `CodeSignInStatus` |  | How the person's own code sign-in stands: waiting, connected (with the account), or ended and why. |
+| `cancelConnectCode` | POST | signed in | `{ id: ConnectionId }` | `{ ok: boolean }` |  | Stop waiting for the person's own code sign-in: the code is forgotten and nothing connects. |
 | `connectToken` | POST | signed in | `{ kind: SourceKind, token: string, baseUrl?: SecureBaseUrl }` | `ConnectionView` |  | A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. |
 | `signInWays` | POST | signed in | `{ provider: ConnectProvider, scopes?: string[], fnloomScopes?: string[] }` | `{ fnloom: boolean, hub: boolean, why?: string }` |  | The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. |
 | `sourceConnections` | POST | signed in | `{ kind: SourceKind }` | `ConnectionView[]` |  | The person's own sign-ins for a source kind, to pick one for a source. |
@@ -1346,8 +1360,11 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `sessionCost` | POST | signed in | `{ session: SessionId }` | `SessionCost` |  | A chat's whole cost (its subagents, summaries and background work too) with its breakdown; every figure 0 and `hidden` when the hub doesn't show this person spending. |
 | `spendingVisibility` | POST | signed in | `{}` | `SpendingVisibilityView` |  | What people who aren't admins see of spending. |
 | `mySpending` | POST | signed in | `{ by: 'chat' \| 'model', period?: SpendPeriod }` | `SpendReport` |  | The person's own spending by chat or by model over a period (refused when the hub shows people none). |
+| `requestWarning` | POST | signed in | `{}` | `RequestWarningView` |  | Whether drafts are warned over a cost threshold, and the threshold (left out for someone shown no cost figures). |
+| `requestEstimate` | POST | signed in | `RequestEstimateQuery` | `RequestEstimate` |  | A draft's estimated cost for one model request, and whether it is over the threshold (`request-warning.ts`). |
 | `spending` | POST | signed in, admin | `SpendQuery` | `SpendReport` |  | Spend by provider, model, person or chat over a period, with calls, failed calls, tokens and a trend per group. |
 | `setSpendingVisibility` | POST | signed in, admin | `{ value: SpendingVisibility }` | `SpendingVisibilityView` |  | Set what people who aren't admins see of spending. |
+| `setRequestWarning` | POST | signed in, admin | `{ value: RequestWarning }` | `RequestWarningView` |  | Set the threshold drafts are warned over (none: off). |
 | `toolUsage` | POST | signed in, admin | `ToolUsageQuery` | `ToolUsageReport` |  | Cost and tokens by fn over a period, with flags and the largest single results. |
 
 ### `limits`

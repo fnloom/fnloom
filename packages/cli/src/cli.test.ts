@@ -9,7 +9,7 @@ import { builtManifest, isExternal, isStale, readSystemJson } from '@fnloom/buil
 import { npmSpec, storePlacement, STORE_URL_HISTORY, storeIgnored } from './commands/install.ts';
 import { reportLines } from './commands/test.ts';
 import { storeLines } from './commands/store.ts';
-import { cases, rename, withInstances } from './commands/new.ts';
+import { cases, fromNpm, rename, SDK_RANGE, within, withInstances } from './commands/new.ts';
 import { instanceLine, systemLines } from './commands/manage.ts';
 import { hubTarget } from './hub.ts';
 import { FakeHub, putFolder, testIo } from './testing.ts';
@@ -158,6 +158,27 @@ describe('system new', () => {
     // made where the template sits, nothing moves
     expect(await runCli(['system', 'new', 'other', '--from', 'systems/template', '--dir', 'systems'], io)).toBe(0);
     expect(JSON.parse(io.memory.text(join(WORK, 'systems', 'other', 'tsconfig.json')))).toMatchObject({ extends: '../../tsconfig.base.json' });
+  });
+
+  it('asks for the @fnloom packages from npm at this SDK\'s release when made outside the template\'s repository', async () => {
+    const io = testIo();
+    putFolder(io.memory, join(WORK, 'repo', 'systems', 'template'), {
+      'system.json': '{ "name": "template" }',
+      'package.json': JSON.stringify({ name: '@fnloom/system-template', dependencies: { '@fnloom/sdk': '^0.11.0 || 0.0.0', '@fnloom/core': '*', zod: '^4' }, devDependencies: { '@fnloom/local': 'file:../local', vite: '^8' } }),
+    });
+    expect(await runCli(['system', 'new', 'notes', '--from', 'repo/systems/template', '--dir', 'sandbox'], io)).toBe(0);
+    expect(JSON.parse(io.memory.text(join(WORK, 'sandbox', 'notes', 'package.json')))).toEqual({
+      name: '@fnloom/system-notes',
+      dependencies: { '@fnloom/sdk': SDK_RANGE, '@fnloom/core': SDK_RANGE, zod: '^4' },
+      devDependencies: { '@fnloom/local': 'file:../../repo/systems/local', vite: '^8' },
+    });
+    expect(io.lines.join('\n')).toContain('run npm install in sandbox');
+    // made inside it, the workspaces link them: the ranges stay
+    expect(await runCli(['system', 'new', 'jots', '--from', 'repo/systems/template', '--dir', 'repo/systems'], io)).toBe(0);
+    expect(JSON.parse(io.memory.text(join(WORK, 'repo', 'systems', 'jots', 'package.json')))).toMatchObject({ dependencies: { '@fnloom/sdk': '^0.11.0 || 0.0.0', '@fnloom/core': '*' } });
+    expect(SDK_RANGE).toMatch(/^\^\d+\.\d+\.\d+/);
+    expect(JSON.parse(fromNpm('{ "name": "x" }'))).toEqual({ name: 'x' });
+    expect([within(WORK, WORK), within(WORK, join(WORK, 'a')), within(join(WORK, 'a'), WORK), within(WORK, resolve(sep, 'workshop'))]).toEqual([true, true, false, false]);
   });
 });
 

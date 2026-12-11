@@ -2,7 +2,7 @@
  * Fake connection callers: one per-person system (`calendar`, an OAuth flow) whose page the test sets up, ready or
  * not. `connect` answers a sign-in address; changes and disconnecting edit the page in memory.
  */
-import { ActorId, ConnectDecl, ConnectionId, SystemName, type ConnectionView, type ConnectPage } from '@fnloom/core';
+import { ActorId, ConnectDecl, ConnectionId, SystemName, type CodeSignInStatus, type ConnectionView, type ConnectPage } from '@fnloom/core';
 import { fakeCaller } from './fakes.ts';
 
 /** The fake system's declaration: three fns, one off and two that ask first. */
@@ -24,6 +24,9 @@ export function calendarConnection(owner = 'act_me', change: Partial<ConnectionV
   };
 }
 
+/** What the fake `connectCodeStatus` answers now (a test moves it on). */
+export const codeAnswer: { now: CodeSignInStatus } = { now: { status: 'waiting' } };
+
 /** Fake `connectPages`, `connect`, `updateConnection` and `disconnect`, over one page (and the source sign-in callers, answering nothing much). */
 export function fakeConnectionsApi(page: Partial<ConnectPage> = {}) {
   let held: ConnectPage = { system: SystemName.parse('calendar'), decl: CALENDAR_DECL, ready: true, connections: [], ...page };
@@ -34,6 +37,13 @@ export function fakeConnectionsApi(page: Partial<ConnectPage> = {}) {
     connectToken: fakeCaller<'connectToken'>(() => Promise.reject(new Error('no tokens here'))),
     signInWays: fakeCaller<'signInWays'>(() => Promise.resolve({ fnloom: true, hub: false })),
     sourceConnections: fakeCaller<'sourceConnections'>(() => Promise.resolve([])),
+    /** A code sign-in: the code, then waiting until a test sets `codeAnswer` (connected, failed…). */
+    connectCode: fakeCaller<'connectCode'>(() => Promise.resolve({
+      id: ConnectionId.parse('cnx_code1'), userCode: 'BCDF-GHJK', verificationUri: 'https://fnloom.com/connect/code',
+      verificationUriComplete: 'https://fnloom.com/connect/code?code=BCDF-GHJK', expiresAt: Date.now() + 600_000,
+    })),
+    connectCodeStatus: fakeCaller<'connectCodeStatus'>(() => Promise.resolve(codeAnswer.now)),
+    cancelConnectCode: fakeCaller<'cancelConnectCode'>(() => Promise.resolve({ ok: true })),
     updateConnection: fakeCaller<'updateConnection'>(({ connection, settings, fns, share, name, isDefault }) => {
       const found = held.connections.find((c) => c.id === connection);
       if (found === undefined) { return Promise.reject(new Error('no such connection')); }

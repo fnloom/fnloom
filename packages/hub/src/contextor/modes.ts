@@ -10,7 +10,7 @@ import type { Registry } from '@aeye/gin';
 import { a, deferEncode, LENIENT, ObjectType, Schema, type AnySchema, type Bindable, type Bundle, type Compiler, type Node, type Printer } from '@aeye/schema';
 import { hub, type AnyFnRef } from '@fnloom/sdk';
 import {
-  ginBundle, HarnessGrammar, InstanceName, Json, JsonObject, modelFnName, modelFnNames, RULE_ONLY_NAMES, SYSTEM_NAME_PATTERN, type FnNameSpelling, type HarnessGrammarArgs, type ModelFnNames, type StaticToolFns, messageOf, problemLine, QualifiedName, STATIC_TOOLS, SystemName, type Detail, type FnBlock, type FnExample, type InputProblem, type InvalidInput, type StaticMode, type StaticTool,
+  ginBundle, HarnessGrammar, InstanceName, Json, JsonObject, modelFnName, modelFnNames, RULE_ONLY_NAMES, SYSTEM_NAME_PATTERN, type FnNameSpelling, type HarnessGrammarArgs, type ModelFnNames, type StaticToolFns, messageOf, problemLine, QualifiedName, STATIC_TOOLS, SystemName, type Detail, type FnBlock, type FnExample, type InputProblem, type InvalidInput, type StaticMode, type StaticTool, type SessionInstances,
 } from '@fnloom/core';
 import { executingSystem } from '../execution/runs.ts';
 import type { CatalogFnNames } from '../catalog/index.ts';
@@ -99,11 +99,19 @@ export function modeTool(name: string, description: string, schema: Bindable<obj
 }
 
 /** What a fleet's `on` choice tells the model. */
-const ON_DESCRIPTION = 'Which machine runs it: this system has several connected.';
+const ON_DESCRIPTION = 'Which machine runs it: this system has several here; use the one the person wants (see <systems>).';
 
-/** The connected instances a fn's calls choose between: those of its executing system, when it has more than one. */
-export function machinesOf(view: FnView, instances: ContextorDeps['instances']): readonly InstanceName[] {
-  const machines = instances.connected(SystemName.parse(executingSystem(view.record)));
+/**
+ * The connected instances a fn's calls choose between, when there is more than one: outside a chat, every connected
+ * instance of its executing system; in a chat (`chat` given), only those the chat chose. A chat that hasn't chosen
+ * gets no `on` at all: with several connected the person picks (`hub/chat_instances`), never the agent.
+ */
+export function machinesOf(view: FnView, instances: ContextorDeps['instances'], chat?: { readonly instances?: SessionInstances | undefined }): readonly InstanceName[] {
+  const system = SystemName.parse(executingSystem(view.record));
+  const connected = instances.connected(system);
+  const picked = chat === undefined ? connected : chat.instances?.[system];
+  if (picked === undefined) return [];
+  const machines = connected.filter((name) => picked.includes(name));
   return machines.length > 1 ? machines : [];
 }
 
@@ -304,7 +312,7 @@ export class ToolsChatMode implements ChatMode {
 
   cost(fn: FnView, detail: ChosenFn['detail'], ctx: ModeContext): number {
     if (detail === 'listed') return ctx.estimator.text(`${fnCard(fn, 'listed')}\n`);
-    const tool = fnModeTool(fn, machinesOf(fn, this.#deps.instances));
+    const tool = fnModeTool(fn, machinesOf(fn, this.#deps.instances, ctx.chat));
     return tool === undefined ? 0 : ctx.estimator.tool(tool.spec);
   }
 
@@ -316,7 +324,7 @@ export class ToolsChatMode implements ChatMode {
     const names = ctx?.names ?? modeNames('tools');
     for (const chosen of selection.fns) {
       if (chosen.detail === 'listed') { listed.push(chosen.view); continue; }
-      const machines = machinesOf(chosen.view, this.#deps.instances);
+      const machines = machinesOf(chosen.view, this.#deps.instances, ctx?.chat);
       const tool = fnModeTool(chosen.view, machines, chosen.examples, names);
       if (tool === undefined || fns.has(tool.name)) continue;
       tools.push(tool);

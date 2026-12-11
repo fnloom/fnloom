@@ -2,7 +2,8 @@
 /**
  * What opens above the message box (a picker, a panel): placed just above it, as wide as it, and never taller than the
  * room there is above it on screen (`useRoomAbove`: the keyboard and the page's own top counted), down to `max`. Its
- * content gets that height as `--room` and scrolls inside it, so nothing is cut off.
+ * content gets that height as `--room` and scrolls inside it, so nothing is cut off. It floats over the thread on
+ * purpose, so it is an overlay (`data-layer`): what it covers is not counted as overlapping it.
  */
 import { ref } from 'vue';
 import { useRoomAbove } from './room-above.ts';
@@ -13,7 +14,7 @@ const room = useRoomAbove(slot);
 </script>
 
 <template>
-  <div ref="slot" class="ui-above-input" :style="{ '--room': `${String(Math.min(room ?? max, max))}px` }" data-testid="above-input">
+  <div ref="slot" class="ui-above-input" data-layer :style="{ '--room': `${String(Math.min(room ?? max, max))}px` }" data-testid="above-input">
     <slot />
   </div>
 </template>

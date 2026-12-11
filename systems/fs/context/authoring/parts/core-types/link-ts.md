@@ -64,6 +64,7 @@ type Hello = {
   } | undefined;
   sdk?: string | undefined;
   instances?: "one" | "many" | undefined;
+  machine?: string | undefined;
   contractHash?: string | undefined;
   pairingToken?: string | undefined;
   autoPair?: {
@@ -146,6 +147,8 @@ type RunRequest = {
       }[];
       timeZone: string;
       locale: string;
+      hourCycle?: "h12" | "h23" | undefined;
+      weekStart?: number | undefined;
     };
     time: {
       now: number;

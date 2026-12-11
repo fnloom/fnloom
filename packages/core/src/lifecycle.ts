@@ -227,7 +227,15 @@ export type ReviewDecided = z.infer<typeof ReviewDecided>;
  * the approver's answer, when they give one, is set as the run's `args[into]` before it goes ahead.
  */
 export const PreviewAnswer = z.union([
-  z.object({ preview: ApprovalPreview, contract: Manifest.optional(), ask: ProposalAsk.optional() }),
+  z.object({
+    preview: ApprovalPreview, contract: Manifest.optional(), ask: ProposalAsk.optional(),
+    /**
+     * A rule the run's person set at the system that covers this call (`FnApproval.standing`), in words ("every
+     * recipient matches your always-allow rule *@example.com"): the run goes ahead without the card where the card
+     * would have been the person's own; anywhere else the card is shown. Ignored for a fn that doesn't declare it.
+     */
+    standing: z.string().min(1).max(500).optional(),
+  }),
   z.object({ refused: z.string().min(1) }),
 ]);
 export type PreviewAnswer = z.infer<typeof PreviewAnswer>;

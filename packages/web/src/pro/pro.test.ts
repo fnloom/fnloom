@@ -125,6 +125,19 @@ describe('the catalog', () => {
     expect(statuses).toMatchObject({ 'context-sources': 'available', 'git-sources': 'available', 'private-marketplace': 'available', 'update-policy': 'available', kubernetes: 'coming' });
   });
 
+  it('lists email (Gmail and Outlook mail) in Pro, missing until the mail module turns on mail.connect', () => {
+    const mail = FEATURES.find((feature) => feature.id === 'mail');
+    if (mail === undefined) throw new Error('no mail feature');
+    expect(mail).toMatchObject({ name: 'Email: Gmail and Outlook mail', edition: 'pro', status: 'available', place: { kind: 'list' }, real: { capabilities: ['mail.connect'] } });
+    expect(mail.does).toMatch(/search, organize, draft and send/i);
+    expect(mail.does).toMatch(/approval/);
+    expect(missingFeatures(new Extensions()).map((feature) => feature.id)).toContain('mail');
+    expect(isReal(mail, registry(undefined, ['mail.connect']))).toBe(true);
+    // Pro's features come before Enterprise's in the list
+    const editions = FEATURES.map((feature) => feature.edition);
+    expect(editions.indexOf('enterprise')).toBeGreaterThan(FEATURES.indexOf(mail));
+  });
+
   it('counts a capability or a bigger hub as real', () => {
     const sso = FEATURES.find((feature) => feature.id === 'sso');
     const more = FEATURES.find((feature) => feature.id === 'more-people');

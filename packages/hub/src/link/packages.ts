@@ -7,7 +7,7 @@
  */
 import { ApiError, reject as refuse } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
-import { EXPORT_NOT_READY, MAIN_INSTANCE, PACKAGE_FORMAT, instanceLabel, packageFileName, type ActorId, type ContentRef, type InstanceName, type InstanceRef, type Json, type StorePlacementInput } from '@fnloom/core';
+import { compareVersions, EXPORT_NOT_READY, MAIN_INSTANCE, PACKAGE_FORMAT, instanceLabel, packageFileName, type ActorId, type ContentRef, type InstanceName, type InstanceRef, type Json, type StorePlacementInput } from '@fnloom/core';
 import type { ContentStore } from '../api/index.ts';
 import { messageOf } from '../catalog/scope.ts';
 import type { InstanceKeeper } from './status.ts';
@@ -60,20 +60,28 @@ export const INLINE_ZIPS: ZipWork = {
 /** The mime type of package zips and data exports. */
 export const ZIP_MIME = 'application/zip';
 
-/** Whether version `a` is newer than `b` (semver order, pre-releases before their release). */
+/**
+ * Whether version `a` is newer than `b`: semver order (`compareVersions`, as the web pages compare them: pre-releases
+ * before their release, their identifiers numbers numerically and below words; build metadata ignored). A version that
+ * isn't one reads its numbers loosely, so a hand-made package still compares.
+ */
 export function newer(a: string, b: string): boolean {
-  const parts = (v: string) => {
-    const [core = '', pre] = v.split('+')[0]?.split('-', 2) ?? [];
-    return { nums: core.split('.').map((n) => Number.parseInt(n, 10) || 0), pre };
-  };
-  const x = parts(a);
-  const y = parts(b);
-  for (let i = 0; i < 3; i += 1) {
-    const d = (x.nums[i] ?? 0) - (y.nums[i] ?? 0);
-    if (d !== 0) { return d > 0; }
+  try {
+    return compareVersions(a, b) > 0;
+  } catch {
+    const parts = (v: string) => {
+      const [core = '', pre] = v.split('+')[0]?.split('-', 2) ?? [];
+      return { nums: core.split('.').map((n) => Number.parseInt(n, 10) || 0), pre };
+    };
+    const x = parts(a);
+    const y = parts(b);
+    for (let i = 0; i < 3; i += 1) {
+      const d = (x.nums[i] ?? 0) - (y.nums[i] ?? 0);
+      if (d !== 0) { return d > 0; }
+    }
+    if (x.pre === undefined || y.pre === undefined) { return x.pre === undefined && y.pre !== undefined; }
+    return x.pre.localeCompare(y.pre, 'en', { numeric: true }) > 0;
   }
-  if (x.pre === undefined || y.pre === undefined) { return x.pre === undefined && y.pre !== undefined; }
-  return x.pre.localeCompare(y.pre, 'en', { numeric: true }) > 0;
 }
 
 /** The bytes under a content hash, read whole. */

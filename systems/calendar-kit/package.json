@@ -12,7 +12,8 @@
     "./cards": "./shared/cards.ts",
     "./retry": "./shared/retry.ts",
     "./zones": "./shared/zones.ts",
-    "./config": "./shared/config.ts"
+    "./config": "./shared/config.ts",
+    "./sync": "./shared/sync.ts"
   },
   "dependencies": {
     "@fnloom/core": "*",

@@ -23,6 +23,8 @@ export const connectionsModule: ModuleFactory<'connections'> = ({ hub }) => {
     secrets: hub.api.secrets, people: new PeopleRules({ store: hub.store, capabilities: hub.capabilities }),
     signIns: new ProviderSignIns(providerSettings(hub.settings.connectionsEnv), { timeout: hub.settings.connectionsEnv.FNLOOM_CONNECT_TIMEOUT, ownApps: () => ownApps.clients() }),
     ownApps,
+    // fnloom.com's code page shows it, so the person can tell it is their hub asking
+    hubName: async () => (await hub.api.identity.identity()).name,
   });
   return {
     services: service,

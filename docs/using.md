@@ -196,7 +196,9 @@ lowest:
 - **The chat's own model, reading its prompt cache:** the same request the chat just sent (instructions, fns and
   messages), with the fns declared but not callable, so the provider's prompt cache reads almost all of it. Only while
   that cache is likely warm: the chat's last answer came from the same model within *Prompt cache lasts* (5 minutes
-  unless changed). If the provider refuses this request, the next cheapest way writes it.
+  unless changed; the hub's default is FNLOOM_PROMPT_CACHE_MINUTES, once FNLOOM_COMPACT_OLD_MINUTES, still read). If
+  the provider refuses this request, the next cheapest way writes it. A draft's cost estimate (**Warn before costly
+  requests**, under *See what it costs*) counts the cache the same way.
 - **The chat's own model without fns:** the fn calls and results written out as text. Nothing is read from a cache.
 - **The compaction model** (the **Compaction** role under **Admin › Models › Roles**, when set), the same way.
 
@@ -290,6 +292,49 @@ read. Sending is a write, so a chat set to **Read only** can't send. Two chats m
 `FNLOOM_CHAT_SEND_CHAIN_MAX` messages (6) since you last wrote in either; past that, sending is refused, so two agents
 never keep answering each other.
 
+### Notifications from chats
+
+Ask a chat to tell you when something is done ("ping me when the export finishes", "let me know if the backup fails")
+and its agent can notify you (`hub/notify_me`): an item in your **Inbox**, a notification on your phone and computers,
+or both. It reaches only the chat's own people (in a subagent's chat, the people of the chat it came from), each as
+their notify setting for the chat says: everyone who chose all messages, and the person whose turn it is unless they
+chose none. The agent is told to notify only when you asked to hear, or when something needs you (it waits on your
+answer, a long job finished, something failed), never for routine progress, and to use only the Inbox or only your
+devices when you asked for that. It needs no card in **Auto** or **Full access** (or any other mode); a chat in **Read
+only** can't call it. To be asked each time, set **Always ask** for `hub/notify_me`.
+
+A notification can be **urgent** (delivered at once and marked **Urgent** in the Inbox) or **low** (it can wait; the
+Inbox shows it quieter), can replace an earlier one with the same tag, and can offer up to two buttons, or one button
+and **Reply**. Pressing a button, in the Inbox or on the notification, or replying, sends your answer into the chat as
+your message, marked **via notification: Deploy** (or **reply**), and the agent reads which button you pressed. Reply
+opens a small page in the app (`/reply?n=…`) with the notification and one text box; on an iPhone, which shows no
+buttons on notifications, tapping a notification that takes an answer opens that page. A notification takes one answer,
+for a day unless an admin changed it; after that, answer in the chat.
+
+| Where | Buttons | Reply | Picture, stays until dismissed, buzz again |
+| --- | --- | --- | --- |
+| Android (Chrome, app installed or not) | yes, two | yes | yes |
+| Desktop Chrome and Edge | yes, two | yes | yes |
+| Firefox | not on most systems: tap opens the reply page | from the reply page | no |
+| iPhone and iPad (app installed, iOS 16.4+) | no: tap opens the reply page | from the reply page | no |
+
+**Settings › Notifications › Chats** sets **Let chats notify me**: in the Inbox and on your devices, in the Inbox only,
+or off (the agent is told you turned it off and says so in the chat instead), and **quiet hours**, in your time zone,
+when your devices stay quiet and the Inbox still gets everything.
+
+**Settings › Hub › Chat notifications** (admins) switches them on or off for everyone, or keeps them to some groups;
+limits how many one chat may send an hour (5) and one person may get a day from all chats (20); can keep them off
+devices (Inbox only); can turn answers off, and sets how long a notification takes one (24 hours); and sets the longest
+text (160 characters).
+
+How an answer is kept safe: a notification that takes an answer carries a code made for it alone (32 random bytes). The
+hub keeps only its SHA-256 hash, tied to that notification, that person and that chat. The service worker posts a
+button press with it, with no sign-in (it may not have one); the hub takes it once, before it expires, for one of that
+notification's own buttons, and forgets it once used, so a replay, a guess, another notification's code or a late press
+is refused and changes nothing. A refused press opens the reply page, which says why. Replies are sent from the reply
+page with your own sign-in. The notification carries nothing else secret; pictures are links to the hub's own image
+resources (never a web address) that work for 10 minutes.
+
 ### Share a chat
 
 On a hub with more than one person and sharing with named people (fnloom Pro), a chat's
@@ -332,7 +377,11 @@ happens, each message with who wrote it.
   **Marketplace** choice of **Admin › Systems › Install**, the one the install dialog opens on (beside Zip, npm, Folder
   and Git). **Install** downloads one, checks it carries the marketplace's signature and hasn't been changed, shows what
   it is and what it can do, and installs it once you confirm; review what it adds on its page, then press Go live. A
-  newer version shows **Update**. Systems that come with fnloom Pro or Enterprise show what they need until a license
+  system you have shows **Installed · v1.2.0** (and how many instances when there are several), and its button says
+  what pressing it does: **Installed · v1.2.0**, greyed out, when that version is listed; **Install upgrade (v1.2.0 →
+  v1.3.0)** when a newer one is, which upgrades the system you have (every instance of it) after its review rather than
+  adding another; and **Install downgrade**, greyed out, when the listed version is older than yours, since downgrades
+  aren't supported. A system that runs many instances also offers **Add another instance**, on its page. Systems that come with fnloom Pro or Enterprise show what they need until a license
   is entered (**Enter a license**), or that your license doesn't include them. On a hub that runs on a server, systems
   that work with the computer they run on (fs, claude) show **Runs on your own computer** and the command that runs
   one on your computer, connected to the hub (`fnloom system run fs --hub https://hub.example.com`). Systems nobody
@@ -575,6 +624,19 @@ decimal places at most ($0.0123, $0.70); a cost under $0.0001 shows as "<$0.0001
 - **Settings › Hub › Show people their own spending** decides what people who aren't admins see: nothing, their own
   spend (their chats' totals and **Settings › Account › Your spending**, by chat and by model), or that and their
   limits. Admins see everything.
+- **Settings › Hub › Warn before costly requests** (off unless set) gives a dollar amount per request. While you write
+  in a chat, a quiet line above the message box says "This request may be above the $0.50 threshold" when sending it
+  may cost more than that. Hover it, or tap it, for the estimate: the model, the input, cached and output tokens, and
+  why the prompt cache was or wasn't counted ("the last request was 3 min ago, within the 5 min the prompt cache
+  lasts"). Its × hides it for that message. It is one model request, not a whole answer: each fn call the answer
+  makes is another request, so it says "may". The estimate is *(prompt tokens not cached × input price + cached
+  prompt tokens × cached-input price + expected answer × output price)*, where the prompt is the chat's last request
+  (as its provider reported it) plus its answer, your text and your files (a chat with no request yet: the request its
+  agent would send now, with its instructions and fn definitions); it is cached while the last request went to the
+  same model within *Prompt cache lasts* (the same setting compaction uses; 5 minutes unless changed) and the model has
+  a cached-input price; the expected answer is the chat's usual answer size (1,000 tokens before its first). It needs
+  the model and its prices: a model chosen per call, a router ("Auto →") or a model with no listed prices gives no
+  estimate and no warning. People shown no spending get the warning without any figure.
 
 ## Set limits
 

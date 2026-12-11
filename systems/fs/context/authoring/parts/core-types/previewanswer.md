@@ -234,7 +234,7 @@ type PreviewAnswer = {
       } | undefined;
       meta?: Record<string, z.core.util.JSONType> | undefined;
       records?: {
-        shape: "table" | "value";
+        shape: "value" | "table";
         owner: "shared" | "person";
         search: {
           text: string[];
@@ -286,6 +286,7 @@ type PreviewAnswer = {
         preview: boolean;
         remember: boolean;
         approver?: "person" | "admins" | undefined;
+        standing?: boolean | undefined;
       } | undefined;
     }[];
     fns: {
@@ -365,6 +366,7 @@ type PreviewAnswer = {
         preview: boolean;
         remember: boolean;
         approver?: "person" | "admins" | undefined;
+        standing?: boolean | undefined;
       } | undefined;
       routing?: {
         to: "instance";
@@ -749,6 +751,7 @@ type PreviewAnswer = {
     label?: string | undefined;
     remember?: boolean | undefined;
   } | undefined;
+  standing?: string | undefined;
 } | {
   refused: string;
 };

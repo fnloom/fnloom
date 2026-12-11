@@ -30,7 +30,8 @@ describe('actions', () => {
     expect(done).toMatchObject({ status: 'done', result: 16, attempts: 1 });
     expect([typeof done?.deliveredAt, typeof done?.doneAt]).toEqual(['number', 'number']);
     expect(peer.calls[0]?.data).toMatchObject({ delivery: id, action: 'rerun', input: { command: 'ls' }, session: w.session.id, actor: w.admin.id, user: { id: w.admin.id } });
-    expect(peer.calls[0]?.data).toHaveProperty('time.timeZone', 'UTC');
+    // the person's zone from the browser that clicked (kept on their profile), not UTC
+    expect(peer.calls[0]?.data).toHaveProperty('time.timeZone', 'America/New_York');
     expect(w.bus.of('delivery').map((e) => e.delivery.status)).toEqual(['queued', 'delivered', 'done']);
   });
 

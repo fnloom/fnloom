@@ -6,7 +6,7 @@
  * Owner: the api lane implements `EventBus` (`bus/memory.ts`); every module publishes and subscribes through it.
  */
 import type {
-  ActorId, Approval, AuthSessionId, BudgetRule, ChatMessage, DeliveryView, FnRecord, FnStats, HandlerCall, HubMcpId, MessageId, PairingRequest, Presence, QualifiedName, ResourceChange,
+  ActorId, Approval, AuthSessionId, BudgetRule, ChatMessage, DeliveryView, FnRecord, FnStats, HandlerCall, HubMcpId, InstanceName, MessageId, PairingRequest, Presence, QualifiedName, ResourceChange,
   FormKind, OutputLine, ResourceRoot, ResourceUri, RunId, RunUpdate, SessionControls, SessionId, SessionSummary, StateFieldValue, SystemName, SystemStatus, Notification,
   HubIdentity, ModelRole, StreamedCite, TurnId, Compaction,
   ZdrUse, AccessTarget, ShareRule, VaultUse, ModelCallId, Modality, Usd, ContextStatusAction, ChatAccess, ContextTraceId, TraceStep, ContextGroupId, ContextSourceId, SourceAuditRecord, SourceChange,
@@ -67,7 +67,7 @@ export interface HubEvents {
   'fn.stats': { fn: QualifiedName; system: SystemName; stats: FnStats };
   'resources.changed': { system: SystemName; changes: ResourceChange[] };
   /** A system's roots, as it offered them on connect or after it said they changed. */
-  'resources.roots': { system: SystemName; roots: readonly ResourceRoot[] };
+  'resources.roots': { system: SystemName; instance?: InstanceName; roots: readonly ResourceRoot[] };
   /** A resource's forms or primary form changed (a form was made), so browsers refresh its badges and open viewer. */
   'resource.forms': { uri: ResourceUri; forms: FormKind[] };
   /** A context item was written, linked or forgotten. */

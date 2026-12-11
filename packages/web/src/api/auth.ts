@@ -24,6 +24,8 @@ export function authApi(hub: Hub, tokenless: Hub = hub) {
     me: hub.caller('me', { dedupe: true }),
     /** Your own account: how you sign in and your groups. */
     account: hub.caller('account', { dedupe: true }),
+    /** Your time zone and date formats: this browser's report, set by hand, or back to following the browser. */
+    setPlace: hub.caller('setPlace'),
   };
 }
 

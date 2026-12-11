@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { Actor, ActorSetting, Approval, AuthSession, Credential, Membership, Policy } from './actors.ts';
+import { AgentNotice } from '../notify-me.ts';
 import { ChatMessage, Session, SessionShare } from './chat.ts';
 import { Compaction } from './compaction.ts';
 import { IndexEntry, Notification, PushSubscription, ResourceRecord, SectionRule } from './content.ts';
@@ -131,6 +132,8 @@ export const HUB_TABLES = {
   ledger: byField(LedgerEntry, 'id'),
   notifications: byField(Notification, 'id'),
   pushSubscriptions: byField(PushSubscription, 'id'),
+  // what chats' agents told their people (`hub/notify_me`): one row per person reached, with its answer token's hash
+  agentNotices: byField(AgentNotice, 'id'),
   instances: byFields(InstanceRecord, 'system', 'instance'),
   contextLinks: byFields(ContextLink, 'from', 'toKey', 'relation'),
   modelLimits: byField(ModelLimitsRecord, 'model'),

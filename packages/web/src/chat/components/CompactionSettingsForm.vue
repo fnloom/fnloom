@@ -26,7 +26,7 @@ const checked = computed(() => settingsOf(draft.value));
 const words = computed(() => (props.resolved === undefined ? undefined : resolvedWords(props.resolved)));
 const changed = computed(() => JSON.stringify(settingsDraft(props.value)) !== JSON.stringify(draft.value));
 const hasOwn = computed(() => props.value !== undefined && Object.keys(props.value).length > 0);
-const oldHint = computed(() => `${words.value === undefined ? '' : `${words.value.oldChat}. `}Within this long of a chat’s last answer, compacting can reuse its model’s prompt cache. Each compaction goes the cheapest way by estimate.`);
+const oldHint = computed(() => `${words.value === undefined ? '' : `${words.value.oldChat}. `}Within this long of a chat’s last answer, compacting can reuse its model’s prompt cache, and a draft’s cost estimate counts it as cached. Each compaction goes the cheapest way by estimate.`);
 const alwaysHint = computed(() => `${words.value === undefined ? '' : `${words.value.always}. `}On: the Compaction role’s model writes every summary, whatever the estimates say.`);
 
 const KINDS: readonly SegmentOption<SettingsDraft['sizeKind']>[] = [{ value: 'share', label: '% of window' }, { value: 'tokens', label: 'Tokens' }];

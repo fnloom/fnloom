@@ -1,6 +1,7 @@
 /** What a chat's model has been told about the systems (`Session.announcedSystems`, `TurnStart.announcedSystems`). */
 import { z } from 'zod';
-import { SystemName } from '../primitives.ts';
+import { InstanceName, SystemName } from '../primitives.ts';
+import { InstanceRoot } from './chat-instances.ts';
 
 /**
  * Why a system the model was told about can't be used in a chat now: switched off in this chat, switched off by an
@@ -13,7 +14,18 @@ export type SystemOffReason = z.infer<typeof SystemOffReason>;
  * A system as the model is told about it: its name, its label for people, and what it does (its contract's `about`
  * when it has one); `summary`, its one-line description, when that differs, for an agent that takes summaries.
  */
-export const AnnouncedSystem = z.object({ name: SystemName, label: z.string(), description: z.string(), summary: z.string().optional() });
+/**
+ * One instance of a fleet as the model is told about it: its name (what `on` takes), what it is (an admin's
+ * description, else its machine and roots), its roots, and whether this chat uses it.
+ */
+export const AnnouncedInstance = z.object({ name: InstanceName, description: z.string(), roots: z.array(InstanceRoot), on: z.boolean() });
+export type AnnouncedInstance = z.infer<typeof AnnouncedInstance>;
+
+export const AnnouncedSystem = z.object({
+  name: SystemName, label: z.string(), description: z.string(), summary: z.string().optional(),
+  /** A fleet's instances (a system with more than one), so the model knows which to use, or that it must ask. */
+  instances: z.array(AnnouncedInstance).optional(),
+});
 export type AnnouncedSystem = z.infer<typeof AnnouncedSystem>;
 
 /**
@@ -25,6 +37,8 @@ export const AnnouncedSystems = z.object({
   prompt: z.array(AnnouncedSystem),
   on: z.array(SystemName),
   off: z.array(z.object({ name: SystemName, why: SystemOffReason })),
+  /** Each fleet's instances as of the last message (absent: none was a fleet then); a change is told as `instances`. */
+  instances: z.record(SystemName, z.array(AnnouncedInstance)).optional(),
 });
 export type AnnouncedSystems = z.infer<typeof AnnouncedSystems>;
 
@@ -37,3 +51,7 @@ export const SystemChange = z.object({
   description: z.string().optional(),
 });
 export type SystemChange = z.infer<typeof SystemChange>;
+
+/** A fleet whose instances changed for the chat (one added or removed, described anew, turned on or off here): the list now. */
+export const SystemInstancesChange = z.object({ name: SystemName, instances: z.array(AnnouncedInstance) });
+export type SystemInstancesChange = z.infer<typeof SystemInstancesChange>;

@@ -1,7 +1,9 @@
 /**
  * The web app's service worker. It shows each web push the hub sends (a notification's title and body, tagged by its
  * key, else its id, so a repeat replaces it; its second link, when it has one, as an action), and a click focuses an
- * open window of the app at that inbox item (following the second link for the action), or opens one.
+ * open window of the app at that inbox item (following the second link for the action), or opens one. A chat notice
+ * (`hub/notify_me`) is shown with its buttons, Reply, pictures and options, and a button press is posted to the hub
+ * with the notice's own token, with no window opened (`state/notice-push.ts`).
  *
  * Page loads go to the network first, always: the app and its data are never served from a cache, so nothing is ever
  * stale. Only when the network fails does a page load get the offline page ("Can't reach your hub"), kept with the
@@ -10,6 +12,7 @@
  * scripts) passes straight through.
  */
 import { ALSO_ACTION, clickedPath, pushTag, pushTargets, PushPayload } from '../src/state/push-payload.ts';
+import { APP_ICON, handleNoticeClick, noticeClick, noticeShown } from '../src/state/notice-push.ts';
 import { OFFLINE_CACHE, OFFLINE_FILES, OFFLINE_PAGE, offlineFallback, type UpdatingSeen } from '../src/state/offline.ts';
 
 declare const self: ServiceWorkerGlobalScope;
@@ -41,23 +44,35 @@ self.addEventListener('push', (event) => {
   const parsed = PushPayload.safeParse(event.data?.json());
   if (!parsed.success) { return; }
   const payload = parsed.data;
+  // a chat notice: its buttons, Reply, pictures and options
+  const notice = noticeShown(payload);
+  if (notice !== undefined) { event.waitUntil(self.registration.showNotification(notice.title, notice.options)); return; }
   // `actions` and `renotify` are not in every DOM typing yet; browsers without them ignore them
   const options: NotificationOptions & { actions?: { action: string; title: string }[]; renotify?: boolean } = {
-    body: payload.body, tag: pushTag(payload), icon: '/icons/icon-192.png', data: pushTargets(payload),
+    body: payload.body, tag: pushTag(payload), icon: APP_ICON, data: pushTargets(payload),
     ...(payload.key === undefined ? {} : { renotify: true }),
     ...(payload.also === undefined ? {} : { actions: [{ action: ALSO_ACTION, title: payload.also.label }] }),
   };
   event.waitUntil(self.registration.showNotification(payload.title, options));
 });
 
+/** Focus an open window of the app at a path, or open one. */
+async function openAt(path: string): Promise<void> {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const open = windows[0];
+  if (open === undefined) { await self.clients.openWindow(path); return; }
+  await open.navigate(path);
+  await open.focus();
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  // a chat notice's button is posted with its token; Reply and a tap open the reply page or its chat
+  const notice = noticeClick(event.notification.data, event.action);
+  if (notice !== undefined) {
+    event.waitUntil(handleNoticeClick(notice, { fetch: (input, init) => fetch(input, init), open: openAt }));
+    return;
+  }
   const path = clickedPath(event.notification.data, event.action);
-  event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const open = windows[0];
-    if (open === undefined) { await self.clients.openWindow(path); return; }
-    await open.navigate(path);
-    await open.focus();
-  })());
+  event.waitUntil(openAt(path));
 });

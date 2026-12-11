@@ -38,6 +38,7 @@ import chatSteady from './chat-steady.ts';
 import chatPolish from './chat-polish.ts';
 import compactionCost from './compaction-cost.ts';
 import composerFit from './composer-fit.ts';
+import costWarning from './cost-warning.ts';
 import chatManage from './chat-manage.ts';
 import modelShown from './model-shown.ts';
 import chatShell from './chat-shell.ts';
@@ -52,11 +53,13 @@ import fnMetrics from './fn-metrics.ts';
 import hubMcps from './hub-mcps.ts';
 import instances from './instances.ts';
 import connectAccounts from './connect-accounts.ts';
+import connectCode from './connect-code.ts';
 import invalidInput from './invalid-input.ts';
 import ginEditors from './gin-editors.ts';
 import composer from './composer.ts';
 import header from './header.ts';
 import inbox from './inbox.ts';
+import chatNotices from './chat-notices.ts';
 import invoke from './invoke.ts';
 import liveRuns from './live-runs.ts';
 import markdown from './markdown.ts';
@@ -105,10 +108,10 @@ import systemConfigs from './system-configs.ts';
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, messageDetails, reasoning, timestamps,
   runCards, runDrawer, fnDisplay, fnSignature, turnTree, costAndRetries, renderers, composer, mentions, commands, suggestions, people, budget, limits, sessionSettings, modelPicker, shortcuts, accessibility,
-  inbox, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatPolish, compactionCost, composerFit, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, states,
+  inbox, chatNotices, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatPolish, compactionCost, composerFit, costWarning, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,
-  modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, qrPairing,
+  modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, qrPairing,
   streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, approvalCards, widgetsCharts, widgetChrome, widgetDrill,
   schedulePages, security, systemStorage, contextReview, contextTabs, contextPlans, phone, phoneSignIn, chatMessages, systemConfigs,
 ];

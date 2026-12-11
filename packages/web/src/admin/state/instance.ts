@@ -11,7 +11,7 @@ import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { AdminApi } from '../api.ts';
 import type { ConfigResult } from './system.ts';
 
-type InstanceApi = Pick<AdminApi, 'instances' | 'system' | 'configureSystem' | 'removeInstance' | 'exportSystemData'>;
+type InstanceApi = Pick<AdminApi, 'instances' | 'system' | 'configureSystem' | 'removeInstance' | 'exportSystemData' | 'describeInstance'>;
 
 /** An instance's address: its system and its name. */
 export interface InstanceKey {
@@ -35,6 +35,7 @@ export class InstanceStore {
   readonly config = new Task();
   readonly exporting = new Task();
   readonly removing = new Task();
+  readonly describing = new Task();
   /** The instance itself, once listed. */
   readonly view = computed(() => this.instances.value.value?.find((i) => i.instance === this.key.value?.instance));
 
@@ -74,6 +75,18 @@ export class InstanceStore {
     if ('problems' in result.value) { return { ok: false, problems: result.value.problems }; }
     void this.#loadInstances(key.system, true);
     return { ok: true, version: result.value.version };
+  }
+
+  /**
+   * Describe this instance for people and the agent (a chat's settings, its <systems> list); blank goes back to its
+   * machine and roots.
+   */
+  async describe(description: string): Promise<Outcome<InstanceView>> {
+    const key = this.key.value;
+    if (key === undefined) { return { ok: false, problem: 'No instance is open.' }; }
+    const result = await this.describing.run(() => this.#api.describeInstance.call({ ...key, description }), "Couldn't save the description.");
+    if (result.ok) { void this.#loadInstances(key.system, true); }
+    return result;
   }
 
   /**

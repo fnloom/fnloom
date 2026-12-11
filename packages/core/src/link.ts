@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { LlmForward, LlmForwardChunk } from './llm.ts';
 import { ImageEstimate, ImageForwardEvent, ImageForwardRequest, ModelForward, ModelForwardResult } from './model-calls.ts';
 import { FleetInstance, PairingInfo } from './package.ts';
+import { MACHINE_NAME_MAX } from './records/chat-instances.ts';
 import { ProtocolRange } from './updates.ts';
 import { AutoPairGrant, AutoPairProof } from './auto-pair.ts';
 import { FnShare, FnUsable } from './access.ts';
@@ -89,6 +90,8 @@ export const Hello = z.object({
   instances: InstanceMode.optional(),
   /** New per process start, to tell a restart from a reconnect. */
   boot: z.string(),
+  /** The name of the machine it runs on (its host name), shown with the instance; absent from older systems. */
+  machine: z.string().max(MACHINE_NAME_MAX).optional(),
   /** The system's public key (Ed25519, SPKI DER as base64). */
   publicKey: z.string(),
   manifestHash: z.string(),

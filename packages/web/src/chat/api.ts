@@ -16,6 +16,8 @@ export const CAPABILITIES_TAG = 'capabilities';
 
 /** How long typing pauses before a draft's suggestions are asked for (ms). */
 export const SUGGEST_PAUSE = 700;
+/** How long typing pauses before a draft's cost is estimated again (ms). */
+export const ESTIMATE_PAUSE = 800;
 /** How long typing in the chat list's search pauses before the list is asked for again (ms). */
 export const SEARCH_PAUSE = 250;
 /** How long a live turn's tree waits after its runs change before it is asked for again (ms). */
@@ -65,6 +67,10 @@ export function chatApi(hub: Hub) {
     llmCall: hub.caller('llmCall', { cache: { ttl: 300_000 }, dedupe: true }),
     /** A draft's suggestions: asked once typing pauses, only the latest answer counts. */
     suggest: hub.caller('suggest', { debounce: SUGGEST_PAUSE, lastOnly: true }),
+    /** Whether drafts are warned over a cost threshold (the admin's setting), read once a minute at most. */
+    requestWarning: hub.caller('requestWarning', { cache: { ttl: 60_000 }, dedupe: true }),
+    /** A draft's estimated cost for one request: asked once typing pauses, only the latest answer counts. */
+    requestEstimate: hub.caller('requestEstimate', { debounce: ESTIMATE_PAUSE, lastOnly: true }),
     mentions: hub.caller('mentions'),
     mentionHover: hub.caller('mentionHover', { cache: { ttl: 30_000 }, dedupe: true }),
     waiting: hub.caller('waiting'),

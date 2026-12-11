@@ -91,6 +91,7 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   index: [['kind'], ['system'], ['embedder'], ['embedder', 'kind', 'parent']],
   notifications: [['user', 'createdAt'], ['user', 'read'], ['user', 'key', 'read']],
   pushSubscriptions: [['user']],
+  agentNotices: [['session', 'createdAt'], ['user', 'createdAt']],
   reservations: [['createdAt']],
   fnExamples: [['fn', 'order']],
   fnFacts: [['system'], ['kind'], ['mode']],

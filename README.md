@@ -116,7 +116,15 @@ desktop app, `packages/desktop`, has its own install (`npm run desktop:install`,
   the first of `FNLOOM_E2E_OLLAMA_MODELS` it has (a small tool-capable one such as `qwen2.5:3b` first).
 - **An embedding service** (optional): the embedder system talks to an EmbeddingGemma service at
   `FNLOOM_EMBEDDER_URL` (`http://127.0.0.1:8760`). Without one (and with no other embedder chosen under Admin ›
-  Models › Roles › Search meaning) the hub still works, with words-only search and no suggestions.
+  Models › Roles › Search meaning) the hub still works, with words-only search and no suggestions. The service is its
+  own program, not in this repository: any server with its HTTP contract (`GET /health` → `{status, model, dim}`,
+  `GET /info` → `{model, dim, max_batch}`, `POST /embed` with `{texts, task: "document" | "query", normalize,
+  truncate}` → `{embeddings, dim: 768, model, task, truncated_count}`), loading `google/embeddinggemma-300m`, which
+  is gated on Hugging Face (accept its license, then `huggingface-cli login` or `HF_TOKEN`). Set
+  `FNLOOM_DEV_EMBEDDER_START` to the command that starts it (for example `node ../embedder/start.mjs`): `npm run dev`
+  and `npm run live` run it, detached so it outlives the stack, when nothing answers at `FNLOOM_EMBEDDER_URL`. Without
+  it they start anyway and log `dev.embedder.service` with `state: "not running"`. Ollama's `/api/embed` is a
+  different API: for local search through Ollama use the ollama system instead (`FNLOOM_DEV_OLLAMA`).
 
 ### Running it
 
@@ -144,6 +152,7 @@ the hub).
 | `TAVILY_API_KEY` | (none) | the web system's search key |
 | `FNLOOM_DEV_ROOT` | this repository | the folder fs serves |
 | `FNLOOM_EMBEDDER_URL` | `http://127.0.0.1:8760` | the EmbeddingGemma service |
+| `FNLOOM_DEV_EMBEDDER_START` | (none) | the command `npm run dev` and `npm run live` run (detached) to start that service when it doesn't answer |
 | `FNLOOM_DEFAULT_MODEL` | `openrouter/auto` | the chat agent's model |
 | `FNLOOM_WORKERS`, `FNLOOM_WORKERS_LOCAL` | `auto`, 2 (1 on 4 cores or fewer) | the worker processes beside the hub that convert big files and pack systems (`off`: the hub does it itself) |
 

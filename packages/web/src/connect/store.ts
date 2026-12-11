@@ -2,7 +2,7 @@
  * The connect pages: every per-person system the hub offers, with the asker's connections. Loaded once for the nav
  * and again when a page opens; every change answers with the stored connection, which replaces the one held.
  */
-import type { ConnectionChange, ConnectionId, ConnectionView, ConnectPage, ConnectProvider, Json, SystemName } from '@fnloom/core';
+import type { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionId, ConnectionView, ConnectKey, ConnectPage, ConnectProvider, InstanceName, Json, SourceKind, SystemName } from '@fnloom/core';
 import { computed } from 'vue';
 import type { ConnectionsApi } from '../api/connections.ts';
 import { Loaded, Task, type Outcome } from '../state/loaded.ts';
@@ -51,6 +51,31 @@ export class ConnectionsStore {
     const done = await this.saving.run(() => this.#api.connect.call(body), 'Couldn’t start connecting.');
     if (done.ok && 'connection' in done.value) { this.#put(done.value.connection); }
     return done;
+  }
+
+  /**
+   * Sign in with a code through fnloom.com (a system's provider sign-in, or a source kind's): the code to show and the
+   * link to open on any device. `renew`: one of the person's accounts, signed in to again.
+   */
+  async connectCode(target: { readonly system: SystemName; readonly instance?: InstanceName | undefined; readonly key?: ConnectKey | undefined } | { readonly kind: SourceKind }, renew?: ConnectionId): Promise<Outcome<CodeSignIn>> {
+    const body = { ...target, ...(renew === undefined ? {} : { renew }) };
+    return this.saving.run(() => this.#api.connectCode.call(body), 'Couldn’t get a code to sign in with.');
+  }
+
+  /** How a code sign-in stands; undefined when the hub couldn't say this time. A connected account goes on its page. */
+  async codeStatus(id: ConnectionId): Promise<CodeSignInStatus | undefined> {
+    try {
+      const status = await this.#api.connectCodeStatus.call({ id });
+      if (status.status === 'connected' && status.connection !== undefined) { this.#put(status.connection); }
+      return status;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Stop waiting for a code sign-in (best effort: the code runs out on its own anyway). */
+  async cancelCode(id: ConnectionId): Promise<void> {
+    try { await this.#api.cancelConnectCode.call({ id }); } catch { /* it ends on its own */ }
   }
 
   /**

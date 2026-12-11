@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/resources.ts."
 question: "Which core types does packages/core/src/resources.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/resources.ts."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.run-ts"
 suggest: "none"
@@ -181,6 +181,8 @@ type ResourceRoot = {
   index: "none" | "all" | "on-read";
   ignore: string[];
   watch: boolean;
+  path?: string | undefined;
+  writable?: boolean | undefined;
 };
 ```
 

@@ -15,12 +15,14 @@ import { RuleProblem, endBefore, formatRule, parseRule, restFrom, ruleLine, unti
 import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
 import { instantOfWall, isoIn, zoneOr } from '@fnloom/calendar-kit/zones';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
-import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
-import { CALENDAR_EXTRA_SCOPES, type CalendarConfigValue, type CalendarContract, type EventValue } from '../shared/index.ts';
+import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type OwnOf, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
+import { SyncEngine, syncFnImpls, syncKindImpl, syncLifecycle, type SyncClock, type SyncDb } from '@fnloom/sdk/server/sync';
+import { CALENDAR_EXTRA_SCOPES, CALENDAR_SYNC_WORDS, googleCalendar, type CalendarConfigValue, type CalendarContract, type EventValue } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, instantOf, responseOf, timeOf, writeOf } from './calendar.ts';
 import type { CalendarSettings } from './env.ts';
 import { CalendarConnector } from './connector.ts';
 import { checkGoogleClient, machineSettings } from './config-checks.ts';
+import { GoogleCalendarSync, type GoogleSyncClient } from './sync.ts';
 import { GoogleProblem, type EventTime, type EventWrite, type GoogleApi, type GoogleEvent, type GoogleProblemCode, type OAuthClient, type SendUpdates } from './google.ts';
 
 /** Everything the implementation is built from. */
@@ -30,6 +32,12 @@ export interface CalendarDeps {
   readonly now: () => number;
   /** What the config page's client check calls Google's token endpoint with; the real `fetch` by default. */
   readonly checkFetch?: typeof fetch;
+  /** Calendar sync's timer: how often it looks for due syncs (ms; 0: never by itself, a test ticks it). */
+  readonly syncTick?: number;
+  /** The clock calendar sync reads (a test's fake one); `now` by default. */
+  readonly syncClock?: SyncClock;
+  /** Handed the sync engine once it is made (a test ticks its timer). */
+  readonly onSyncEngine?: (engine: SyncEngine<GoogleSyncClient>) => void;
 }
 
 /** The admin's own OAuth client from the config, when both halves are set (older connections refresh with it). */
@@ -60,7 +68,9 @@ class Refused extends Error {
   }
 }
 
-type CalendarCtx<T extends FnTypes> = FnCtx<T, CalendarConfigValue>;
+/** What the system's ctx holds of its own (its sync store and kind). */
+type CalendarOwn = OwnOf<CalendarContract['defs'], SyncDb>;
+type CalendarCtx<T extends FnTypes> = FnCtx<T, CalendarConfigValue, CalendarOwn>;
 
 /** Whether Google tells the guests. */
 const sendOf = (notify: boolean | undefined): SendUpdates => (notify === false ? 'none' : 'all');
@@ -94,13 +104,28 @@ function copied(master: GoogleEvent): EventWrite {
 const accountOf = (connection: RunConnection | undefined): { account?: string } => (connection?.account === undefined ? {} : { account: accountWords(connection.account) });
 
 /** Build the implementation. */
-export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContract['defs']> {
+export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContract['defs'], SyncDb> {
   const s = deps.settings;
   const api = deps.api;
 
   /** The person's calendar for a run's (or a preview's) connection, as `caller`. */
   const sessionFor = (config: CalendarConfigValue, connection: RunConnection, caller: ActorId, update: (update: ConnectionUpdate) => Promise<void>): CalendarSession =>
     new CalendarSession({ api, client: clientOf(config), connection, caller, now: deps.now, skew: s.CALENDAR_REFRESH_SKEW, update });
+
+  /** Calendar sync: the person's calendars copied as their own Calendar event records (`sync.ts`, the SDK's engine). */
+  const sync = new SyncEngine<GoogleSyncClient>({
+    words: CALENDAR_SYNC_WORDS, type: googleCalendar.types.CalendarEvent, kind: googleCalendar.kinds.sync, source: new GoogleCalendarSync(),
+    clock: deps.syncClock ?? { now: deps.now }, ...(deps.syncTick === undefined ? {} : { tick: deps.syncTick }),
+  });
+  deps.onSyncEngine?.(sync);
+  const syncFns = syncFnImpls<GoogleSyncClient, CalendarConfigValue>(sync, {
+    notConnected: 'Your Google Calendar isn\'t connected: connect it on the Calendar page first.',
+    // a preview only reads: a token it refreshes isn't handed back
+    open: ({ connection, config, caller }) => ({ api, session: sessionFor(config, connection, caller, () => Promise.resolve()) }),
+    problem: (error) => (error instanceof GoogleProblem
+      ? { class: PROBLEM_CLASS[error.code], message: error.message, code: error.code === 'expired' || error.code === 'unauthorized' ? 'reconnect' : error.code }
+      : undefined),
+  });
 
   /** Run fn code with the person's calendar, turning Google's problems into failures and a missing connection into one. */
   async function withCalendar<T extends FnTypes>(ctx: CalendarCtx<T>, work: (calendar: CalendarSession, zone: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
@@ -120,23 +145,26 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
   }
 
   /** Events from the calendars in a range, earliest first, cut to the limit; `keep` filters them here. */
-  async function eventsIn(calendar: CalendarSession, calendars: string[], range: { from: string; to: string; q?: string | undefined }, limit: number, keep?: (event: EventValue) => boolean): Promise<{ events: EventValue[]; more: boolean }> {
+  async function eventsIn(calendar: CalendarSession, calendars: string[], range: { from: string; to: string; q?: string | undefined }, limit: number, zone: string, keep?: (event: EventValue) => boolean): Promise<{ events: EventValue[]; more: boolean }> {
     // a filter applied here reads more from Google, so the limit still fills
     const asked = keep === undefined ? limit : 250;
     const pages = await Promise.all(calendars.map(async (id) => {
-      const page = await calendar.call((token) => api.events(token, id, { timeMin: range.from, timeMax: range.to, maxResults: asked, ...(range.q === undefined ? {} : { q: range.q }) }));
+      // times in the person's zone, not each calendar's
+      const page = await calendar.call((token) => api.events(token, id, { timeMin: range.from, timeMax: range.to, maxResults: asked, timeZone: zone, ...(range.q === undefined ? {} : { q: range.q }) }));
       return { more: page.more, events: page.items.map((event) => eventOf(event, id)).filter((event) => keep === undefined || keep(event)) };
     }));
-    const events = pages.flatMap((page) => page.events).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    // an all-day event starts at the person's midnight, not UTC's
+    const at = (event: EventValue): number => (event.allDay ? instantOfWall(`${event.start}T00:00:00`, zone) ?? 0 : Date.parse(event.start));
+    const events = pages.flatMap((page) => page.events).sort((a, b) => at(a) - at(b));
     return { events: events.slice(0, limit), more: events.length > limit || pages.some((page) => page.more) };
   }
 
   /** A range from the args, with defaults around now; `bad` names the arg that isn't a time. */
-  function rangeOf(args: { from?: string | undefined; to?: string | undefined }, back: number, ahead: number): { from: string; to: string } | { bad: 'from' | 'to' } {
+  function rangeOf(args: { from?: string | undefined; to?: string | undefined }, back: number, ahead: number, zone: string): { from: string; to: string } | { bad: 'from' | 'to' } {
     const now = deps.now();
-    const from = args.from === undefined ? new Date(now - back).toISOString() : instantOf(args.from);
+    const from = args.from === undefined ? new Date(now - back).toISOString() : instantOf(args.from, zone);
     if (from === undefined) { return { bad: 'from' }; }
-    const to = args.to === undefined ? new Date(Date.parse(from) + ahead + back).toISOString() : instantOf(args.to);
+    const to = args.to === undefined ? new Date(Date.parse(from) + ahead + back).toISOString() : instantOf(args.to, zone);
     return to === undefined ? { bad: 'to' } : { from, to };
   }
 
@@ -223,7 +251,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
    * A change fn's card: the event read as the person (the hub hands the preview their connection), and what the change
    * does and who Google will email. Refused when the event can't be read, or the change can't be made.
    */
-  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<CalendarConfigValue>): Promise<PreviewAnswer> {
+  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<CalendarConfigValue, CalendarOwn>): Promise<PreviewAnswer> {
     const zone = zoneOr(ctx.user.timeZone);
     if (args.id === undefined || ctx.connection === undefined) { return { preview: cardFor(fn, args, undefined, zone, TELLING) }; }
     const eventId = args.id;
@@ -282,27 +310,29 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
   const range = (r: { from: string; to: string }): Span => ({ start: Date.parse(r.from), end: Date.parse(r.to) });
 
   return {
+    kinds: { sync: syncKindImpl(sync) },
     fns: {
+      ...syncFns,
       list_events: {
-        run: (args, ctx) => withCalendar(ctx, async (calendar) => {
-          const r = rangeOf(args, 0, s.CALENDAR_LIST_AHEAD);
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
+          const r = rangeOf(args, 0, s.CALENDAR_LIST_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
-          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), r, args.limit ?? s.CALENDAR_LIMIT));
+          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), r, args.limit ?? s.CALENDAR_LIMIT, zone));
         }),
       },
       search_events: {
-        run: (args, ctx) => withCalendar(ctx, async (calendar) => {
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           if (args.query === undefined && args.attendee === undefined && args.organizer === undefined && args.calendar === undefined) {
             return ctx.invalid([{ path: 'query', message: 'Give words (query), a guest (attendee), an organizer, or a calendar to search.' }]);
           }
-          const r = rangeOf(args, s.CALENDAR_SEARCH_BACK, s.CALENDAR_SEARCH_AHEAD);
+          const r = rangeOf(args, s.CALENDAR_SEARCH_BACK, s.CALENDAR_SEARCH_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           const has = (text: string | undefined, part: string) => text?.toLowerCase().includes(part.toLowerCase()) === true;
           const keep = args.attendee === undefined && args.organizer === undefined ? undefined : (event: EventValue) =>
             (args.attendee === undefined || event.attendees.some((a) => has(a.email, args.attendee ?? '') || has(a.name, args.attendee ?? '')))
             && (args.organizer === undefined || has(event.organizer, args.organizer) || event.attendees.some((a) => a.response === 'organizer' && has(a.name, args.organizer ?? '')));
           // Google's words also match guests and organizers, which narrows what it sends
-          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), { ...r, q: args.query ?? args.attendee ?? args.organizer }, args.limit ?? s.CALENDAR_LIMIT, keep));
+          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), { ...r, q: args.query ?? args.attendee ?? args.organizer }, args.limit ?? s.CALENDAR_LIMIT, zone, keep));
         }),
       },
       get_event: {
@@ -332,7 +362,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
       },
       find_free_time: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
-          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD);
+          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           const raw = new Map<string, GoogleEvent>();
           const found = await Promise.all(calendar.calendarsFor(args.calendar).map(async (id) => {
@@ -347,7 +377,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
       },
       availability: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
-          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD);
+          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           othersAllowed(ctx.connection);
           const answer = await calendar.call((token) => api.freebusy(token, { timeMin: r.from, timeMax: r.to, items: args.people }));
@@ -364,7 +394,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
       },
       suggest_meeting_times: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
-          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD);
+          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           othersAllowed(ctx.connection);
           const answer = await calendar.call((token) => api.freebusy(token, { timeMin: r.from, timeMax: r.to, items: ['primary', ...args.attendees] }));
@@ -501,6 +531,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
       machine: () => Promise.resolve(machineSettings(s)),
     },
     lifecycle: {
+      ...syncLifecycle(sync),
       configured: (ctx) => {
         ctx.log.info('calendar.configured', { ownClient: clientOf(ctx.config) !== undefined });
         return Promise.resolve();

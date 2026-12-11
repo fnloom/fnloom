@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/data.ts."
 question: "Which core types does packages/core/src/data.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/data.ts."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.decisions-ts"
 suggest: "none"
@@ -167,7 +167,7 @@ How a stored type keeps its records (`TypeDecl.records`).
 
 ```ts
 type RecordStorage = {
-  shape: "table" | "value";
+  shape: "value" | "table";
   owner: "shared" | "person";
   search: {
     text: string[];

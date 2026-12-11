@@ -3,7 +3,7 @@
  * before the hub's own: a malicious marketplace or mirror (a bad signature, a tampered or swapped package, path
  * traversal inside a signed archive, an oversized or lying download) never reaches the installer.
  */
-import { MAIN_INSTANCE, SystemName, signPackage, sha256Of, type CapabilityName, type ContentRef, InstanceRecord, type Manifest, type MarketplaceInstallRequest, type MarketplaceListingInput, type HubRunsOn, type SystemPackageManifest } from '@fnloom/core';
+import { InstanceName, MAIN_INSTANCE, SystemName, signPackage, sha256Of, type CapabilityName, type ContentRef, InstanceRecord, type Manifest, type MarketplaceInstallRequest, type MarketplaceListingInput, type HubRunsOn, type SystemPackageManifest } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { ActorId, FnDecl } from '@fnloom/core';
 import { testManifest } from '../api/testing/rig.ts';
@@ -11,7 +11,7 @@ import { memoryLog } from '../testing.ts';
 import { systemJson } from '../link/rig.ts';
 import { sealPackage, zip, type ZipEntry } from '../link/package/index.ts';
 import { MAX_FEED_ANSWER, Marketplace, publicMarketplaceSource, type MarketplaceSource } from './index.ts';
-import { MAX_MARKETPLACE_DOWNLOAD, MAX_REDIRECTS, MarketplaceInstaller } from './install.ts';
+import { MAX_MARKETPLACE_DOWNLOAD, MAX_REDIRECTS, MarketplaceInstaller, type SystemInstalls } from './install.ts';
 
 const ADMIN = ActorId.parse('act_admin');
 const text = (s: string) => new TextEncoder().encode(s);
@@ -67,7 +67,7 @@ interface Rig {
   stored: Uint8Array[];
 }
 
-function rigOf(sources: MarketplaceSource[], options: { capabilities?: CapabilityName[]; installed?: Record<string, string>; paired?: Record<string, InstanceRecord>; manifests?: Record<string, Manifest>; runsOn?: HubRunsOn } = {}): Rig {
+function rigOf(sources: MarketplaceSource[], options: { capabilities?: CapabilityName[]; installed?: Record<string, string>; paired?: Record<string, InstanceRecord>; manifests?: Record<string, Manifest>; runsOn?: HubRunsOn; installs?: Record<string, SystemInstalls> } = {}): Rig {
   const on = new Set<CapabilityName>(['marketplace.public', 'marketplace.private', ...(options.capabilities ?? [])]);
   const marketplace = new Marketplace(sources, (name) => on.has(name));
   const installs: Rig['installs'] = [];
@@ -79,7 +79,8 @@ function rigOf(sources: MarketplaceSource[], options: { capabilities?: Capabilit
     put: (bytes, mime) => { stored.push(bytes); return Promise.resolve({ hash: String(stored.length).padStart(64, '0'), size: bytes.byteLength, mime }); },
     installZip: (input) => { installs.push(input); return Promise.resolve({ system: SystemName.parse(stored.length > 0 ? 'notes' : 'none'), instance: input.instance ?? MAIN_INSTANCE }); },
     installCarried: (input) => { carried.push({ system: input.system, ...(input.instance === undefined ? {} : { instance: input.instance }) }); return Promise.resolve({ name: input.system, version: '1.0.0' }); },
-    installedVersion: (ref) => Promise.resolve(options.installed?.[ref.system]),
+    installedVersion: (ref) => Promise.resolve(options.installs?.[ref.system]?.instances.find((one) => one.instance === ref.instance)?.version ?? options.installed?.[ref.system]),
+    ...(options.installs === undefined ? {} : { installs: (system: SystemName) => Promise.resolve(options.installs?.[system] ?? { instances: [] }) }),
     instance: (ref) => Promise.resolve(options.paired?.[`${ref.system}/${ref.instance}`]),
     manifest: (name) => Promise.resolve(options.manifests?.[name]),
     agents: () => Promise.resolve([]),
@@ -108,6 +109,42 @@ describe('the Browse systems page', () => {
       ['crm', 'source-only', undefined, false],
     ]);
     expect(view.listings[0]).toMatchObject({ source: 'public', verifiedPublisher: true, downloads: 12 });
+  });
+
+  it('says which instance is installed (main, else the first), how many, and one or many', async () => {
+    const market = await keyPair();
+    const listings: unknown[] = [
+      await listed('notes', '1.1.0', packageOf('notes', '1.1.0'), market.privateKey),
+      await listed('web', '0.3.0', packageOf('web', '0.3.0'), market.privateKey),
+      await listed('crm', '2.0.0', packageOf('crm', '2.0.0'), market.privateKey),
+      await listed('todo', '1.0.0', packageOf('todo', '1.0.0'), market.privateKey),
+    ];
+    const instance = (name: string) => InstanceName.parse(name);
+    const { installer } = rigOf([publicOver(listings, new Map(), [market.publicKey])], {
+      installs: {
+        notes: { instances: [{ instance: instance('work'), version: '1.0.0' }, { instance: instance('home'), version: '1.0.0' }], mode: 'many' },
+        web: { instances: [{ instance: instance('zz'), version: '0.2.0' }, { instance: MAIN_INSTANCE, version: '0.3.0' }], mode: 'many' },
+        crm: { instances: [{ instance: MAIN_INSTANCE, version: '2.1.0-beta.1' }], mode: 'one' },
+      },
+    });
+    const view = await installer.search('', 50);
+    expect(view.listings.map((one) => [one.name, one.installed, one.instance, one.instances, one.instanceMode, one.update])).toEqual([
+      ['notes', '1.0.0', 'home', 2, 'many', true],
+      ['web', '0.3.0', 'main', 2, 'many', false],
+      // 2.1.0-beta.1 is newer than the 2.0.0 listed: no update (the page offers a downgrade it refuses)
+      ['crm', '2.1.0-beta.1', 'main', 1, 'one', false],
+      ['todo', undefined, undefined, 0, undefined, false],
+    ]);
+  });
+
+  it("refuses to review a downgrade, saying downgrades aren't supported", async () => {
+    const market = await keyPair();
+    const bytes = packageOf('notes', '1.0.0');
+    const served = new Map<string, Served>([['https://market.example/p/notes-1.0.0.zip', { body: bytes }]]);
+    const { installer } = rigOf([publicOver([await listed('notes', '1.0.0', bytes, market.privateKey)], served, [market.publicKey])], { installed: { notes: '1.1.0' } });
+    const refused = installer.review({ source: 'public', name: SystemName.parse('notes') });
+    await expect(refused).rejects.toMatchObject({ code: 'ALREADY_INSTALLED' });
+    await expect(refused).rejects.toThrow("downgrades aren't supported");
   });
 
   it('searches and installs only from an exclusive source while one is on', async () => {

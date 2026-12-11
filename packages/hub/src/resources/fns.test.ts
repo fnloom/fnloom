@@ -1,10 +1,11 @@
 import { openScope, type AccessScope } from '../access/index.ts';
 import { fn, hub, type AnyFnRef } from '@fnloom/sdk';
-import { QualifiedName, ResourceUri, type ActorId, type Json, type Turn } from '@fnloom/core';
+import { InstanceName, QualifiedName, ResourceUri, SystemName, type ActorId, type Json, type SessionInstances, type Turn } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunInput } from '../execution/index.ts';
 import { ALICE, executionRig, SESSION, type ExecutionRig } from '../execution/testing.ts';
+import { chatInstanceReads } from './chat-instances.ts';
 import { registerResourceFns, type ReachScope } from './fns.ts';
 import { HubImageQuestions } from './images.ts';
 import type { ResourceServices } from './index.ts';
@@ -13,6 +14,9 @@ import { LedgerSpend } from '../execution/spend.ts';
 import { memoryLog, RecordingBus } from '../testing.ts';
 import { bytes, madePdf, resourcesRig, statOf } from './testing.ts';
 import { fake } from '../api/testing/rig.ts';
+
+/** A matcher for text containing `text`. */
+const containing = (text: string): unknown => expect.stringContaining(text);
 
 /** The resource fns this module implements. */
 const NAMES = [
@@ -29,11 +33,15 @@ function addHubFn(r: ExecutionRig, ref: AnyFnRef): void {
 }
 
 /** The rig, its fns registered; while `scope` gives one, every run's caller acts as a hub MCP with that scope. */
-async function started(scope: () => ReachScope | undefined = () => undefined, access: (actor: ActorId) => AccessScope = openScope) {
+async function started(scope: () => ReachScope | undefined = () => undefined, access: (actor: ActorId) => AccessScope = openScope, instances?: SessionInstances) {
   const r = await executionRig();
   rig = r;
+  // with a chat's instance choice: reads keep to it, each `file://<instance>/` served by that instance of fs
+  const inChat = instances === undefined ? {} : {
+    inChat: chatInstanceReads({ store: () => r.store, route: (uri) => ({ system: SystemName.parse('fs'), instance: InstanceName.parse(/^file:\/\/([^/]+)\//.exec(uri)?.[1] ?? 'main') }) }),
+  };
   // sections as written (one per heading): tiny documents here test the fns, not shaping
-  const resources = await resourcesRig({ sectionShape: { minChars: 0, maxChars: 100_000 } });
+  const resources = await resourcesRig({ sectionShape: { minChars: 0, maxChars: 100_000 }, ...inChat });
   const services: ResourceServices = {
     library: resources.library, forms: resources.forms, reader: resources.reader, context: resources.context, questions: resources.questions,
     owners: resources.owners, sweep: resources.sweep, folders: resources.folders, sources: fake<ResourceServices['sources']>('sources'),
@@ -49,7 +57,7 @@ async function started(scope: () => ReachScope | undefined = () => undefined, ac
   };
   for (const name of NAMES) { addHubFn(r, hub.fns[name]); }
   registerResourceFns(r.module.hubFns, { resources: () => services, store: () => r.store, llm: () => ({ models: () => Promise.resolve([]) }), mcpScope: () => Promise.resolve(scope()), access: (actor) => Promise.resolve(access(actor)) });
-  await r.session({});
+  await r.session(instances === undefined ? {} : { instances });
   await r.module.start();
   return { r, resources, turn: await r.turn({ session: SESSION, text: 'hello' }) };
 }
@@ -76,6 +84,20 @@ describe('the resource hub fns', () => {
     expect(await call(r, turn, 'resource_send', { uri })).toEqual({ status: 'done', result: { parts: [{ type: 'text', name: 'a.md', chars: 8 }] } });
     const listed = await call(r, turn, 'resource_list', { group: 'type' });
     expect(listed).toMatchObject({ status: 'done', result: { items: [{ uri }], facets: [{ value: 'document', count: 1 }] } });
+  });
+
+  it('refuses reading, outlining, converting and asking about a resource on an instance the chat turned off', async () => {
+    const { r, resources, turn } = await started(undefined, undefined, { [SystemName.parse('fs')]: [InstanceName.parse('sandbox')] });
+    const off = ResourceUri.parse('file://laptop/guide.md');
+    const on = ResourceUri.parse('file://sandbox/guide.md');
+    for (const uri of [off, on]) resources.raw.serve({ stat: statOf(uri, { format: 'markdown' }), bytes: bytes('# One\nfirst\n') });
+    const refused = { status: 'failed', error: { message: containing('fs laptop, which is turned off in this chat') } };
+    expect(await call(r, turn, 'resource_read', { uri: off })).toMatchObject(refused);
+    expect(await call(r, turn, 'resource_outline', { uri: off })).toMatchObject(refused);
+    expect(await call(r, turn, 'resource_convert', { uri: off, kind: 'markdown' })).toMatchObject(refused);
+    expect(await call(r, turn, 'image_read', { image: off, question: 'what?' })).toMatchObject(refused);
+    expect(await call(r, turn, 'ctx_from_resource', { uri: off })).toMatchObject(refused);
+    expect(await call(r, turn, 'resource_read', { uri: on })).toMatchObject({ status: 'done', result: { text: '# One\nfirst\n' } });
   });
 
   it('remembers in the run\'s session, makes context from a resource, and forgets', async () => {

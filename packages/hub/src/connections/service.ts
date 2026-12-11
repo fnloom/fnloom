@@ -11,7 +11,7 @@ import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
 import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, connectScopes, restrictedScopes, ProviderCredentials, SecureBaseUrl, signInVia, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
 import { SignInProblem, type PendingSignIn, type ProviderSignIns, type RenewSignIn, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
-import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
+import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type CodeSignIn, type CodeSignInStatus, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
 import { fnOwner } from '../catalog/catalog.ts';
 import type { ConnectionGate, FnConnection, FnRef } from '../access/index.ts';
 import { letsIn } from '../access/scope.ts';
@@ -61,6 +61,33 @@ export interface ConnectionDeps {
   readonly signIns?: ProviderSignIns;
   /** The admins' own OAuth apps (Settings › Sign-in apps); absent: only the hub's settings' clients. */
   readonly ownApps?: OwnApps;
+  /** The hub's display name, which fnloom.com's code page shows (the person checks it is their hub). Absent: "fnloom". */
+  readonly hubName?: () => Promise<string>;
+}
+
+/** A code sign-in the hub is polling fnloom.com for (memory only: a restart means getting a new code). */
+interface CodeRun {
+  readonly row: UserConnection;
+  readonly pending: PendingSignIn;
+  readonly deviceCode: string;
+  readonly expiresAt: number;
+  /** Seconds between polls (fnloom.com's `interval`, raised by each `slow_down`). */
+  interval: number;
+  status: CodeSignInStatus['status'] | 'finishing';
+  connection?: ConnectionView;
+  problem?: string;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+/** Whether a code sign-in still waits (a function, so a check after an await reads it afresh). */
+const waiting = (run: CodeRun): boolean => run.status === 'waiting';
+
+/** Where a code sign-in is for: a system's provider sign-in (its instance or key), or a source kind of a system. */
+export interface CodeTarget {
+  readonly system: SystemName;
+  readonly instance?: InstanceName | undefined;
+  readonly key?: ConnectKey | undefined;
+  readonly kind?: SourceKind | undefined;
 }
 
 /** Where to make a provider's own app, and what to choose there, in a few words. */
@@ -152,6 +179,8 @@ export class StoreConnectionService implements ConnectionService {
   readonly #refreshing = new Map<ConnectionId, Promise<void>>();
   /** Provider sign-ins started and not back yet (their PKCE verifier or one-time key), in memory only. */
   readonly #pending = new Map<ConnectionId, PendingSignIn>();
+  /** Code sign-ins, by their connection: polled until done, then kept a while for the page to read how they ended. */
+  readonly #codes = new Map<ConnectionId, CodeRun>();
   /** A provider connection's token refresh going on now, so two callers share one. */
   readonly #tokens = new Map<ConnectionId, Promise<ProviderToken>>();
 
@@ -520,22 +549,163 @@ export class StoreConnectionService implements ConnectionService {
       result = { problem: 'This sign-in started before the hub restarted. Connect again.' };
     } else {
       try {
-        const credentials = await this.#signIns().finish(pending, params, this.#redirect);
-        const account = await this.#signIns().account(credentials.provider, credentials.accessToken, credentials.baseUrl).catch(() => undefined);
-        const label = account ?? PROVIDER_LABELS[credentials.provider];
-        const detail = credentials.via === 'fnloom' ? 'Signed in through fnloom.com' : 'Signed in through this hub';
-        // a system that signs in this way names the account's choices (its calendars) from the fresh token
-        const told = await this.#systemAccount(row, { token: credentials.accessToken, provider: credentials.provider, account: label, via: signInVia(credentials.via), scopes: [...credentials.scopes], ...(credentials.baseUrl === undefined ? {} : { baseUrl: credentials.baseUrl }) });
-        result = {
-          account: { label, detail, ...(told?.choices === undefined ? {} : { choices: told.choices }) },
-          credentials: Json.parse(credentials), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }),
-        };
+        result = await this.#providerResult(row, await this.#signIns().finish(pending, params, this.#redirect));
       } catch (error) {
         if (!(error instanceof SignInProblem)) this.#deps.log.warn('connection.sign-in-failed', { connection: row.id, provider: pending.provider, error: error instanceof Error ? error.name : 'unknown' });
         result = { problem: error instanceof SignInProblem ? error.message : 'The sign-in couldn\'t be finished; connect again.' };
       }
     }
     return (await this.#finish(row, result)).problem;
+  }
+
+  /** A provider sign-in's tokens as a connection: the account's name (and a provider-flow system's choices), the credentials. */
+  async #providerResult(row: UserConnection, credentials: ProviderCredentials): Promise<ConnectResult> {
+    const account = await this.#signIns().account(credentials.provider, credentials.accessToken, credentials.baseUrl).catch(() => undefined);
+    const label = account ?? PROVIDER_LABELS[credentials.provider];
+    const detail = credentials.via === 'fnloom' ? 'Signed in through fnloom.com' : 'Signed in through this hub';
+    // a system that signs in this way names the account's choices (its calendars) from the fresh token
+    const told = await this.#systemAccount(row, { token: credentials.accessToken, provider: credentials.provider, account: label, via: signInVia(credentials.via), scopes: [...credentials.scopes], ...(credentials.baseUrl === undefined ? {} : { baseUrl: credentials.baseUrl }) });
+    return {
+      account: { label, detail, ...(told?.choices === undefined ? {} : { choices: told.choices }) },
+      credentials: Json.parse(credentials), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }),
+    };
+  }
+
+  async connectCode(asker: ActorId, target: CodeTarget, options: Pick<SignInOptions, 'renew' | 'origin'> = {}): Promise<CodeSignIn> {
+    const now = this.#deps.clock();
+    const base = { id: mintId('connection', this.#deps.random), system: target.system, owner: asker, status: 'pending' as const, settings: {}, fns: {}, createdAt: now, updatedAt: now };
+    let row: UserConnection;
+    let connect: Pick<ProviderConnect, 'scopes' | 'fnloomScopes'>;
+    if (target.kind !== undefined) {
+      const source = await this.#sourceConnect(target.system, target.kind);
+      row = { ...base, provider: source.provider, share: { visibility: 'private', with: [] } };
+      connect = source;
+    } else {
+      const how = await this.#how(asker, target.system, await this.#decl(target.system), target.instance, target.key);
+      if (how.flow.flow !== 'provider') { throw reject(422, 'NO_CODE', `${target.system} doesn't sign in through Google, Microsoft or another provider, so there's no code to sign in with.`); }
+      row = {
+        ...base, provider: how.flow.provider, ...(how.instance === undefined ? {} : { instance: how.instance }), ...(how.key === undefined ? {} : { key: how.key }),
+        share: how.share ? { visibility: 'public', with: [] } : { visibility: 'private', with: [] },
+      };
+      connect = how.flow;
+    }
+    const provider = row.provider;
+    if (provider === undefined) { throw reject(500, 'NO_PROVIDER', 'a provider sign-in without a provider'); }
+    const signIns = this.#signIns();
+    // a code goes through fnloom.com only: a hub with its own app for the provider signs in with that instead
+    const ways = await signIns.ways(provider, connect.scopes, connect.fnloomScopes ?? connect.scopes);
+    if (!ways.fnloom) {
+      const label = PROVIDER_LABELS[provider];
+      throw reject(409, 'NO_CODE', ways.hub
+        ? `This hub signs in to ${label} with its own app, and signing in with a code works only through fnloom.com. Use “Sign in” instead.`
+        : `Signing in with a code goes through fnloom.com, which can't sign in to ${label} here: ${ways.why ?? 'it is off.'}`);
+    }
+    const renew = await this.#renewing(row, options.renew);
+    const links = this.#deps.httpsLinks?.() ?? [];
+    const hub = { name: (await this.#deps.hubName?.().catch(() => undefined)) ?? 'fnloom', address: knownOrigin(options.origin, this.#deps.hubUrl, links) ?? this.#deps.hubUrl };
+    let started: Awaited<ReturnType<ProviderSignIns['beginCode']>>;
+    try {
+      started = await signIns.beginCode(provider, connectScopes(connect, 'fnloom'), hub, renew);
+    } catch (error) {
+      if (error instanceof SignInProblem) { throw reject(503, 'NO_SIGN_IN', error.message); }
+      throw error;
+    }
+    await this.#begin(row);
+    const { grant } = started;
+    const run: CodeRun = { row, pending: started.pending, deviceCode: grant.deviceCode, expiresAt: now + grant.expiresIn * 1000, interval: grant.interval, status: 'waiting' };
+    this.#codes.set(row.id, run);
+    this.#nextPoll(run);
+    this.#deps.log.info('connection.code-started', { connection: row.id, system: row.system, provider });
+    return { id: row.id, userCode: grant.userCode, verificationUri: grant.verificationUri, verificationUriComplete: grant.verificationUriComplete, expiresAt: run.expiresAt };
+  }
+
+  async codeStatus(asker: ActorId, id: ConnectionId): Promise<CodeSignInStatus> {
+    const run = this.#codes.get(id);
+    if (run !== undefined) {
+      if (run.row.owner !== asker) { throw reject(404, 'NOT_FOUND', 'No such sign-in of yours.'); }
+      return {
+        status: run.status === 'finishing' ? 'waiting' : run.status, expiresAt: run.expiresAt,
+        ...(run.connection === undefined ? {} : { connection: run.connection }), ...(run.problem === undefined ? {} : { problem: run.problem }),
+      };
+    }
+    // not in memory: the hub restarted, or it ended long ago
+    const row = await this.#table().get(id);
+    if (row?.owner !== asker) { throw reject(404, 'NOT_FOUND', 'No such sign-in of yours.'); }
+    if (row.status === 'connected') return { status: 'connected', connection: connectionView(row) };
+    return { status: 'failed', problem: row.status === 'pending' ? 'This sign-in started before the hub restarted. Get a new code.' : row.problem ?? 'The sign-in didn’t finish. Get a new code.' };
+  }
+
+  async cancelCode(asker: ActorId, id: ConnectionId): Promise<boolean> {
+    const run = this.#codes.get(id);
+    if (run?.row.owner !== asker) { throw reject(404, 'NOT_FOUND', 'No such sign-in of yours.'); }
+    if (run.status !== 'waiting') return false;
+    run.status = 'cancelled';
+    clearTimeout(run.timer);
+    const row = await this.#table().get(id);
+    if (row?.status === 'pending') { await this.#table().remove(id); this.#changed(); }
+    this.#forgetCode(run);
+    this.#deps.log.info('connection.code-cancelled', { connection: id, system: run.row.system });
+    return true;
+  }
+
+  /** Poll again after the interval. */
+  #nextPoll(run: CodeRun): void {
+    run.timer = setTimeout(() => { void this.#pollCode(run); }, run.interval * 1000);
+    run.timer.unref();
+  }
+
+  /** Forget an ended code sign-in after the connect window (its page has read how it ended by then). */
+  #forgetCode(run: CodeRun): void {
+    const timer = setTimeout(() => { if (this.#codes.get(run.row.id) === run) this.#codes.delete(run.row.id); }, this.#deps.settings.FNLOOM_CONNECT_WINDOW);
+    timer.unref();
+  }
+
+  /** Ask fnloom.com once how a code sign-in stands, and act on it. */
+  async #pollCode(run: CodeRun): Promise<void> {
+    if (run.status !== 'waiting') return;
+    if (this.#deps.clock() >= run.expiresAt) { await this.#endCode(run, 'expired', 'The code expired before anyone signed in with it. Get a new code.'); return; }
+    let answer: Awaited<ReturnType<ProviderSignIns['pollCode']>>;
+    try {
+      answer = await this.#signIns().pollCode(run.pending, run.deviceCode);
+    } catch (error) {
+      if (!(error instanceof SignInProblem)) this.#deps.log.warn('connection.code-failed', { connection: run.row.id, error: error instanceof Error ? error.name : 'unknown' });
+      await this.#endCode(run, 'failed', error instanceof SignInProblem ? error.message : 'The sign-in couldn’t be finished. Get a new code.');
+      return;
+    }
+    // cancelled while fnloom.com answered (read again: the await may have changed it)
+    if (!waiting(run)) return;
+    if (answer.state === 'pending') { this.#nextPoll(run); return; }
+    if (answer.state === 'slow_down') { run.interval = Math.max(run.interval, answer.interval); this.#nextPoll(run); return; }
+    if (answer.state === 'expired') { await this.#endCode(run, 'expired', 'The code expired before anyone signed in with it. Get a new code.'); return; }
+    run.status = 'finishing';
+    const row = await this.#table().get(run.row.id);
+    if (row?.status !== 'pending') {
+      // another sign-in to the same place replaced this one meanwhile
+      run.status = 'failed';
+      run.problem = 'Another sign-in replaced this one.';
+      this.#forgetCode(run);
+      return;
+    }
+    let finished: UserConnection;
+    try {
+      finished = await this.#finish(row, await this.#providerResult(row, answer.credentials));
+    } catch (error) {
+      this.#deps.log.warn('connection.code-failed', { connection: row.id, error: error instanceof Error ? error.name : 'unknown' });
+      finished = await this.#finish(row, { problem: 'The sign-in couldn’t be saved. Get a new code.' }).catch(() => row);
+    }
+    run.status = finished.status === 'connected' ? 'connected' : 'failed';
+    run.connection = connectionView(finished);
+    if (finished.problem !== undefined) run.problem = finished.problem;
+    this.#forgetCode(run);
+  }
+
+  /** A code sign-in ended without an account: its pending row fails with why. */
+  async #endCode(run: CodeRun, status: 'failed' | 'expired', problem: string): Promise<void> {
+    run.status = status;
+    run.problem = problem;
+    const row = await this.#table().get(run.row.id);
+    if (row?.status === 'pending') await this.#finish(row, { problem }).catch(() => undefined);
+    this.#forgetCode(run);
   }
 
   /**

@@ -311,7 +311,9 @@ at all when the firewall already lets it in). When its port is taken by another 
 hub moves to the next free one and the start page says so: phones need the new address, and the app moves its
 firewall rule to the new port (Windows asks again). Uninstalling removes the rule (Windows asks for permission when
 there is one). Opened on a phone over plain http, the card checks whether the phone trusts the
-hub's certificate yet and says to install it first, or links the secure address.
+hub's certificate yet and says to install it first, or links the secure address. Connecting Google, Microsoft and the
+other providers from the phone needs none of this: choose **Sign in with a code** ([connect.md](connect.md#sign-in-with-a-code)),
+which signs in on fnloom.com and never opens the hub's secure address.
 
 A real certificate works too. Set `FNLOOM_TLS_CERT` and `FNLOOM_TLS_KEY` to PEM files and the hub serves them (it
 reads them again when they change) instead of its own authority. For example `tailscale cert <machine>.<tailnet>.ts.net`

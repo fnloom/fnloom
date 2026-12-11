@@ -7,7 +7,7 @@ summary: "What a system is, and the steps to write one."
 question: "What are the steps to write a harness system?"
 when: "When about to write a harness system and needing the whole path once before the details."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-11"
 parent: "fs/authoring.topics.begin"
 next: "fs/authoring.folder"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -31,8 +31,12 @@ Everything a system contributes is namespaced by its name: the `notes` system's 
 
 **To write a system, in order:**
 
-1. Copy the template: `harness system new <name>` (it copies `systems/template` to `systems/<name>` and puts the
-   name everywhere `template` stands). [The system folder and the template](context:fs/authoring.folder) shows every file of it.
+1. Copy the template into a folder of its own: `harness system new <name> --dir <parent folder>` (it copies
+   `systems/template` to `<parent folder>/<name>` and puts the name everywhere `template` stands).
+   [The system folder and the template](context:fs/authoring.folder) shows every file of it. A system can live in any folder, and one outside the
+   hub's own install or checkout is best: never write into the hub's folder unless the person asks. The folder builds
+   on its own: it depends on `@fnloom/sdk` and `@fnloom/core` from npm, and its `tsconfig.json` extends nothing. Run
+   `npm install` in it before its tests, its build or `fs/install_system`.
 2. Write the **contract** in `shared/index.ts`: `system('<name>', { description }).with({ ... })`. Every shape is a gin
    type made with `g` ([Types with gin](context:fs/authoring.gin)). The sections from [The contract](context:fs/authoring.contract) to [The hub contract](context:fs/authoring.hub) cover each part a contract can hold.
 3. Implement it in `server/impl.ts`. The implementation's type is computed from the contract, so the compiler lists

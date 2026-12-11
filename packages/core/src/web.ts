@@ -16,6 +16,7 @@ import {
 } from './primitives.ts';
 import { HttpUrl, OutsideImages, OutsideImagesView, SecureBaseUrl } from './urls.ts';
 import { ChatSuggestionsSetting, ChatSuggestionsView } from './chat-suggestions.ts';
+import { AnswerNotice, NoticeAnswered, NoticeReplyView, NotifyMePerson, NotifyMePersonView, NotifyMeSettings, NotifyMeSettingsView, RespondNotice } from './notify-me.ts';
 import { AnswerModels, AnswerModelsQuery, ChatModelView, ModelVisibility, ModelVisibilityView } from './model-visibility.ts';
 import { HttpsView, PhoneSignInMade } from './https.ts';
 import { ChangeLimitBody, ChangeLimitResult, LimitSettings, LimitSettingsView, RequestLimitBody } from './limits.ts';
@@ -31,8 +32,8 @@ import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, Conten
 import { ClientInfo, RunUpdate } from './run.ts';
 import { LlmFnSaved, LlmFnSpec, LlmFnTry, LlmFnTryArgs, RunTranscript } from './llm-fns.ts';
 import { CompareChoose, CompareStart, CompareView } from './compare.ts';
-import { Actor, ActorSetting, Approval, Remember, UserView, type AccessClaims } from './records/actors.ts';
-import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, SessionFolder, SessionPerson, SessionSummary } from './records/chat.ts';
+import { Actor, ActorSetting, Approval, PlaceChange, Remember, UserView, type AccessClaims } from './records/actors.ts';
+import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, INSTANCE_DESCRIPTION_MAX, SessionFolder, SessionInstancesPatch, SessionPerson, SessionSummary } from './records/chat.ts';
 import { Compaction, CompactionCheck, CompactionSettings, CompactionsView, ResolvedCompaction } from './records/compaction.ts';
 import { ChatViewPrefs } from './records/chat-view.ts';
 import { ActionMessagesSettings, ActionMessagesView, ActionTemplateProblem, ActionTemplates, ActionTemplatesView } from './action-messages.ts';
@@ -85,8 +86,9 @@ import { EmbedderChoice, EmbedderView } from './embedders.ts';
 import { ModelPoolView } from './model-pools.ts';
 import { AutoPairChoice, AutoPairView } from './auto-pair.ts';
 import { AccessInfo, AccessTarget, AccessView, Sharing } from './access.ts';
-import { ConnectionChange, ConnectionView, ConnectKey, ConnectPage } from './connections.ts';
+import { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionView, ConnectKey, ConnectPage } from './connections.ts';
 import { PickOption, PickQuery } from './pickers.ts';
+import { RequestEstimate, RequestEstimateQuery, RequestWarning, RequestWarningView } from './request-warning.ts';
 import { SessionCost, SpendingVisibility, SpendingVisibilityView, SpendPeriod, SpendQuery, SpendReport } from './spending.ts';
 import { ToolUsageQuery, ToolUsageReport } from './tool-costs.ts';
 import { AutoClassifier, AutoClassifierView, ClientLogBatch, ClientLogReceipt, ContextListPage, ContextListSearch, FnExamplesPage, FnExamplesQuery, FnFacts, FnSearchPage, FnSearchQuery } from './fn-facts.ts';
@@ -347,6 +349,12 @@ export const authSlice = mergeSpecs(
       signOut: { ws: 'signOut' },
       /** The signed-in person. */
       me: { method: 'GET', response: UserView, ws: 'me' },
+      /**
+       * Your time zone and date formats. `device`: what this browser reports (the app sends it as it starts); kept
+       * unless you set yours by hand. `manual`: set yours by hand (an unknown zone is refused); a browser no longer
+       * changes it. `auto`: go back to following your browser, starting with this one's.
+       */
+      setPlace: { body: PlaceChange, response: UserView, ws: 'setPlace' },
       /** Your own account as the People list shows it: how you sign in and the groups you are in. */
       account: { method: 'GET', response: PersonView, ws: 'account' },
     }),
@@ -390,6 +398,11 @@ export const SessionPatch = Session.pick({ title: true, systems: true, agent: tr
   addressedOnly: z.boolean().optional(),
   /** The folder the chat is listed under in its owner's chat list; `null` takes it out of its folder. */
   folder: SessionFolder.nullable().optional(),
+  /**
+   * Which instances of a fleet the chat uses (`Session.instances`), per system: the instances on, or `null` to clear the
+   * choice (every instance on, the agent asking which to use when several are connected). Systems left out keep theirs.
+   */
+  instances: SessionInstancesPatch.optional(),
 });
 export type SessionPatch = z.infer<typeof SessionPatch>;
 
@@ -496,18 +509,47 @@ export const findSlice = spec({
   }),
 });
 
-/** The inbox and web push. */
-export const inboxSlice = spec({
-  endpoints: use(tel, hubAuth).group({
-    notifications: { body: NotificationListQuery, response: page(Notification), ws: 'notifications' },
-    /** Mark some of the person's notifications read. */
-    readNotifications: { body: z.object({ ids: z.array(Notification.shape.id) }), ws: 'readNotifications' },
-    /** The hub's public key for web push, which a browser needs to subscribe. */
-    pushKey: { method: 'GET', response: z.object({ publicKey: z.string() }), ws: 'pushKey' },
-    /** Subscribe this browser to push notifications for the person; subscribing the same endpoint again updates its keys. */
-    subscribePush: { body: PushSubscription.pick({ endpoint: true, keys: true, device: true }), response: PushSubscription.pick({ id: true }), ws: 'subscribePush' },
+/**
+ * The inbox and web push, and chat notices (`hub/notify_me`): their settings (the admin's, each person's own), and
+ * answering one (a button or a reply) from the app or, with its token, from the service worker.
+ */
+export const inboxSlice = mergeSpecs(
+  spec({
+    endpoints: use(tel).group({
+      /**
+       * Answer a chat notice from the device it was shown on: the service worker posts a button press with the token
+       * the notice carried, so no sign-in is needed. The token is the notice's own, good once and for a while; a wrong,
+       * used or expired one answers 401 and changes nothing.
+       */
+      respondNotification: { body: RespondNotice, response: NoticeAnswered, errors: { 401: z.object({ reason: z.string() }) }, ws: 'respondNotification' },
+    }),
   }),
-});
+  spec({
+    endpoints: use(tel, hubAuth).group({
+      notifications: { body: NotificationListQuery, response: page(Notification), ws: 'notifications' },
+      /** Mark some of the person's notifications read. */
+      readNotifications: { body: z.object({ ids: z.array(Notification.shape.id) }), ws: 'readNotifications' },
+      /** The hub's public key for web push, which a browser needs to subscribe. */
+      pushKey: { method: 'GET', response: z.object({ publicKey: z.string() }), ws: 'pushKey' },
+      /** Subscribe this browser to push notifications for the person; subscribing the same endpoint again updates its keys. */
+      subscribePush: { body: PushSubscription.pick({ endpoint: true, keys: true, device: true }), response: PushSubscription.pick({ id: true }), ws: 'subscribePush' },
+      /** A chat notice of the person's as the reply page shows it: its words, its chat, and whether it still takes an answer. */
+      noticeReply: { body: z.object({ notification: Notification.shape.id }), response: NoticeReplyView, ws: 'noticeReply' },
+      /** Answer one of the person's chat notices (a button, or a reply): it goes into its chat as their message. Once only. */
+      answerNotification: { body: AnswerNotice, response: NoticeAnswered, ws: 'answerNotification' },
+      /** Whether chats may notify you (on, Inbox only, off) and your quiet hours, with what the admin allows. */
+      myNotifyMe: { body: z.object({}), response: NotifyMePersonView, ws: 'myNotifyMe' },
+      setMyNotifyMe: { body: z.object({ value: NotifyMePerson }), response: NotifyMePersonView, ws: 'setMyNotifyMe' },
+    }),
+  }),
+  spec({
+    endpoints: use(tel, hubAuth, adminOnly).group({
+      /** The admin's settings for chat notices: on or off and for whom, how often, devices, answers and body length. */
+      notifyMeSettings: { body: z.object({}), response: NotifyMeSettingsView, ws: 'notifyMeSettings' },
+      setNotifyMeSettings: { body: z.object({ value: NotifyMeSettings }), response: NotifyMeSettingsView, ws: 'setNotifyMeSettings' },
+    }),
+  }),
+);
 
 /** Uploads and transcription. */
 export const contentSlice = spec({
@@ -1003,6 +1045,8 @@ export const packagingSlice = spec({
     /** One pairing request for the `/pair/:pairing` page, with what the system said about itself. */
     pairing: { body: z.object({ pairing: PairingId }), response: PairingRequest, ws: 'pairing' },
     instances: { body: z.object({ system: SystemName }), response: z.array(InstanceView), ws: 'instances' },
+    /** Describe an instance for people and the agent (Admin › Systems › instance); blank goes back to its machine and roots. */
+    describeInstance: { body: z.object({ system: SystemName, instance: InstanceName, description: z.string().max(INSTANCE_DESCRIPTION_MAX) }), response: InstanceView, ws: 'describeInstance' },
     /**
      * Install a package zip (`harness system pack`) uploaded with `upload`: checked (format, protocol, file hashes, no
      * path leaving the folder), placed under `systems/<name>/versions/<version>`, paired, configured and started. A
@@ -1185,7 +1229,8 @@ export const outsideImagesSlice = mergeSpecs(
 /**
  * Spending (`spending.ts`), from the model calls' recorded costs: a chat's whole cost for its status bar, a person's
  * own spending and the setting saying what people see of it for everyone signed in; spend by provider, model, person
- * and chat, tool usage and the setting itself for admins.
+ * and chat, tool usage and the setting itself for admins. The request cost warning (`request-warning.ts`): its
+ * threshold and a draft's estimate for everyone signed in, setting the threshold for admins.
  */
 export const spendingSlice = mergeSpecs(
   spec({
@@ -1196,6 +1241,10 @@ export const spendingSlice = mergeSpecs(
       spendingVisibility: { body: z.object({}), response: SpendingVisibilityView, ws: 'spendingVisibility' },
       /** The person's own spending by chat or by model over a period (refused when the hub shows people none). */
       mySpending: { body: z.object({ by: z.enum(['chat', 'model']), period: SpendPeriod.default('month') }), response: SpendReport, ws: 'mySpending' },
+      /** Whether drafts are warned over a cost threshold, and the threshold (left out for someone shown no cost figures). */
+      requestWarning: { body: z.object({}), response: RequestWarningView, ws: 'requestWarning' },
+      /** A draft's estimated cost for one model request, and whether it is over the threshold (`request-warning.ts`). */
+      requestEstimate: { body: RequestEstimateQuery, response: RequestEstimate, ws: 'requestEstimate' },
     }),
   }),
   spec({
@@ -1204,6 +1253,8 @@ export const spendingSlice = mergeSpecs(
       spending: { body: SpendQuery, response: SpendReport, ws: 'spending' },
       /** Set what people who aren't admins see of spending. */
       setSpendingVisibility: { body: z.object({ value: SpendingVisibility }), response: SpendingVisibilityView, ws: 'setSpendingVisibility' },
+      /** Set the threshold drafts are warned over (none: off). */
+      setRequestWarning: { body: z.object({ value: RequestWarning }), response: RequestWarningView, ws: 'setRequestWarning' },
       /** Cost and tokens by fn over a period, with flags and the largest single results. */
       toolUsage: { body: ToolUsageQuery, response: ToolUsageReport, ws: 'toolUsage' },
     }),
@@ -1376,6 +1427,23 @@ export const connectionsSlice = mergeSpecs(spec({
       body: z.object({ kind: SourceKind, via: z.enum(['fnloom', 'hub']).optional(), returnTo: AppPath.optional() }),
       response: z.object({ url: HttpUrl }), ws: 'connectSource', httpOnly: true,
     },
+    /**
+     * Sign in with a code through fnloom.com (a system's provider sign-in, `system`, or a source kind's, `kind`): the
+     * code to show and the link to open on any device. The hub polls fnloom.com itself; `connectCodeStatus` says how
+     * it stands. For a browser fnloom.com can't send back to the hub (a phone on plain http, a Tailscale address).
+     */
+    connectCode: {
+      body: z.object({
+        system: SystemName.optional(), kind: SourceKind.optional(), instance: InstanceName.optional(), key: ConnectKey.optional(),
+        /** Signing in to one of the person's own accounts again: fnloom.com points the provider at it. */
+        renew: ConnectionId.optional(),
+      }).refine((b) => (b.system === undefined) !== (b.kind === undefined), 'Name the system or the source kind, one of them.'),
+      response: CodeSignIn, ws: 'connectCode',
+    },
+    /** How the person's own code sign-in stands: waiting, connected (with the account), or ended and why. */
+    connectCodeStatus: { body: z.object({ id: ConnectionId }), response: CodeSignInStatus, ws: 'connectCodeStatus' },
+    /** Stop waiting for the person's own code sign-in: the code is forgotten and nothing connects. */
+    cancelConnectCode: { body: z.object({ id: ConnectionId }), response: z.object({ ok: z.boolean() }), ws: 'cancelConnectCode' },
     /** A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. */
     connectToken: { body: z.object({ kind: SourceKind, token: z.string().min(1).max(4000), baseUrl: SecureBaseUrl.optional() }), response: ConnectionView, ws: 'connectToken' },
     /** The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. */

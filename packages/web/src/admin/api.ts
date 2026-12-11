@@ -123,6 +123,7 @@ function hubCallers(hub: Hub) {
     // pairing pages, fleets, packages and data
     pairing: hub.caller('pairing', { dedupe: true }),
     instances: hub.caller('instances', { dedupe: true }),
+    describeInstance: hub.caller('describeInstance'),
     installPackage: hub.caller('installPackage'),
     removeInstance: hub.caller('removeInstance'),
     /** Build 9: a new instance of a bundled fleet system (an MCP server, an API service). */

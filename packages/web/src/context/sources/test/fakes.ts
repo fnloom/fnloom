@@ -294,6 +294,11 @@ export function fakeSignInApi(state = new SourcesDouble()) {
       return connection;
     })),
     signInWays: fakeCaller<'signInWays'>(() => answer(() => ({ fnloom: true, hub: true }))),
+    connectCode: fakeCaller<'connectCode'>(() => answer(() => ({
+      id: ConnectionId.parse('cnx_code1'), userCode: 'BCDF-GHJK', verificationUri: 'https://fnloom.com/connect/code', verificationUriComplete: 'https://fnloom.com/connect/code?code=BCDF-GHJK', expiresAt: Date.now() + 600_000,
+    }))),
+    connectCodeStatus: fakeCaller<'connectCodeStatus'>(() => answer(() => ({ status: 'waiting' as const }))),
+    cancelConnectCode: fakeCaller<'cancelConnectCode'>(() => answer(() => ({ ok: true }))),
   };
 }
 

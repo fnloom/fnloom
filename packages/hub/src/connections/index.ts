@@ -7,12 +7,12 @@
  * Owner: the hub lane. `StoreConnectionService` (`connections/service.ts`) implements `ConnectionService`.
  */
 import type {
-  ActorId, ConnectionChange, ConnectionId, ConnectionUpdate, ConnectionView, ConnectKey, ConnectPage, InstanceName, Json, RunConnection, SystemName, UserConnection,
+  ActorId, CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionId, ConnectionUpdate, ConnectionView, ConnectKey, ConnectPage, InstanceName, Json, RunConnection, SystemName, UserConnection,
 } from '@fnloom/core';
 import type { ConnectProvider, ProviderToken, SignInAppInput, SignInAppView, SourceKind } from '@fnloom/core';
 import type { SignInWays } from './providers.ts';
 import type { ConnectionGate, FnRef } from '../access/index.ts';
-import type { SignInOptions } from './service.ts';
+import type { CodeTarget, SignInOptions } from './service.ts';
 
 /** Where the redirect sends the person back to (`/connect/<system>`), with the problem when it failed. */
 export interface CallbackAnswer {
@@ -77,6 +77,16 @@ export interface ConnectionService {
    * own sources: through fnloom Connect or the hub's own client. The connection is theirs only.
    */
   connectSource(asker: ActorId, system: SystemName, kind: SourceKind, options?: SignInOptions): Promise<ConnectStart>;
+  /**
+   * Sign in with a code through fnloom.com (for a browser fnloom.com can't send back to the hub: a phone on plain http,
+   * a Tailscale address): the code to show and where to enter it. The hub polls fnloom.com itself and stores the
+   * connection as the redirect flow does (several accounts: a new account is added, a known one renewed).
+   */
+  connectCode(asker: ActorId, target: CodeTarget, options?: Pick<SignInOptions, 'renew' | 'origin'>): Promise<CodeSignIn>;
+  /** How the asker's own code sign-in stands. */
+  codeStatus(asker: ActorId, id: ConnectionId): Promise<CodeSignInStatus>;
+  /** Stop the asker's own code sign-in that is still waiting (false: it had already ended). */
+  cancelCode(asker: ActorId, id: ConnectionId): Promise<boolean>;
   /** A pasted token for a source kind that takes one (`tokenPaste`), checked with the provider (at `baseUrl` for a self-hosted one). */
   connectToken(asker: ActorId, system: SystemName, kind: SourceKind, token: string, baseUrl?: string): Promise<ConnectionView>;
   /**

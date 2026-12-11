@@ -19,6 +19,7 @@ import { runIsOf } from '../execution/link-handlers.ts';
 import { buildSystems, type HubSystems } from '../link/build.ts';
 import { linkServicesPlugin, serviceCatalog } from '../link/services.ts';
 import { linkReadsPlugin } from '../link/reads.ts';
+import { chatInstanceReads } from '../resources/chat-instances.ts';
 import { ownerRunsPlugin } from '../link/owner-runs.ts';
 import { adminReadOperations, exploreOperations, personOperations, type AdminReadOperations, type ExploreOperations, type PersonOperations } from '../api/person-ops.ts';
 import { registerPersonFns } from './person-fns.ts';
@@ -37,6 +38,8 @@ import { registerHubFns } from './hub-fns.ts';
 import { registerChatFns } from './chat-fns.ts';
 import { registerSubagentFns } from './subagent-fns.ts';
 import { registerChatMessageFns } from './chat-message-fns.ts';
+import { registerInstanceFns } from './instance-fns.ts';
+import { notifyMeOf, registerNotifyMeFn } from './notify-me-fn.ts';
 import { ChatMessageIndex } from '../chat/message-index.ts';
 import { registerLlmFns } from './llm-fns.ts';
 import { llmFnDepsOf } from '../api/web/llm-fns.ts';
@@ -202,6 +205,7 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           notifications: () => hub.chat.notifications, sharing: () => hub.access, bus: () => hub.bus, clock: hub.clock, log: hub.log,
         }), linkReadsPlugin({
           store: () => hub.store, access: (actor) => hub.access.scope(actor), router: () => hub.link.resources, reader: () => hub.resources.reader, pairing: () => hub.link.pairing,
+          inChat: chatInstanceReads({ store: () => hub.store, route: (uri) => hub.link.resources.route(uri) }),
         })],
       };
     },
@@ -299,11 +303,15 @@ export function registerHubContract(
       return module.runs;
     },
   });
+  // a fleet's instances in a chat: the person picks on a card which the chat uses (`hub/chat_instances`)
+  registerInstanceFns(module.hubFns, { store: () => hub.store, sessions: () => hub.chat.sessions });
   // chats messaging chats: the person's chats with their status, and a message into one (`hub/chats_list`, `hub/chat_send`)
   registerChatMessageFns(module.hubFns, {
     store: () => hub.store, turns: () => hub.chat.turns, clock: () => hub.clock(), chainMax: () => hub.settings.chatEnv.FNLOOM_CHAT_SEND_CHAIN_MAX,
     idleUntick: () => hub.settings.chatEnv.FNLOOM_CHAT_SEND_IDLE_UNTICK,
   });
+  // a chat's agent notifies the chat's people: Inbox, devices, buttons and replies back into the chat (`hub/notify_me`)
+  registerNotifyMeFn(module.hubFns, () => notifyMeOf(hub));
   let ops: AdminOperations | undefined;
   registerAdminFns(module.hubFns, () => (ops ??= adminOperations(hub)));
   // the secrets the admin fns' args carry (a system's config, a provider's keys) are stored sealed on their runs

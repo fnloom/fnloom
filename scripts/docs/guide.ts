@@ -32,8 +32,8 @@ export function readText(path: string): string | undefined {
   return readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
 }
 
-/** Every file under a folder, relative to it with forward slashes, sorted; folders named in `skip` are left out. */
-export function filesUnder(folder: string, skip: readonly string[] = ['node_modules', 'dist']): string[] {
+/** Every file under a folder, relative to it with forward slashes, sorted; folders named in `skip` (installs, builds, a typecheck's output, test data) are left out. */
+export function filesUnder(folder: string, skip: readonly string[] = ['node_modules', 'dist', '.types', '.harness', '.harness-test']): string[] {
   const out: string[] = [];
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir).sort()) {

@@ -105,6 +105,9 @@ const router = useRouter();
 const thread = chat.thread(props.session);
 const composer = chat.composer(props.session);
 const suggest = chat.suggestions(props.session);
+/** The request cost warning while writing (the admin's threshold): asked again as the draft and its files change. */
+const costWarning = chat.costWarning(props.session);
+watch(() => composer.uploads.items.value.length, (files) => { costWarning.update(composer.text.value, files); });
 const voice = chat.voice();
 const caps = chat.capabilities;
 const touch = isTouch();
@@ -628,6 +631,7 @@ async function send(confirmed = false): Promise<void> {
   confirmingEdit.value = false;
   scroller.value?.toBottom();
   const result = await sendDraft(thread, composer, suggest);
+  if (result.ok) { costWarning.clear(); }
   if (!result.ok) {
     if (result.problem !== '') { toasts.error("Couldn't send", result.problem); }
     return;
@@ -641,6 +645,7 @@ async function send(confirmed = false): Promise<void> {
 function onInput(text: string, caret: number): void {
   composer.input(text, caret);
   suggest.update(text);
+  costWarning.update(text, composer.uploads.items.value.length);
   thread.reportPresence({ typing: text !== '' });
 }
 
@@ -965,7 +970,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           :stopping="thread.stopping.value" :controls="thread.controls.value" :picker="picker" :hint="composer.hint.value" :files="composer.uploads.items.value"
           :reply="replyView" :editing="composer.editing.value !== undefined" :reply-all="{ shown: replyAllShown, on: composer.replyAll.value }" :answerers="answerers"
           :can-attach="caps.can.value.upload" :voice="voiceView" :now="now" :touch="touch" :note="note" :can-mark="imageController !== undefined" :can-screenshot="canScreenshot"
-          :suggestion="oneSuggestion" @suggestion="useChatSuggestion"
+          :suggestion="oneSuggestion" :cost-warning="costWarning.shown.value" @suggestion="useChatSuggestion" @dismiss-cost="costWarning.dismiss()"
           @input="onInput" @caret="composer.moveCaret($event)" @send="send()" @control="control"
           @picker-move="composer.movePicker($event)" @picker-hover="composer.pickerActive.value = $event" @pick="composer.pick($event)" @picker-dismiss="composer.dismissPicker()"
           @attach="composer.uploads.add($event)" @remove-file="composer.uploads.remove($event)" @retry-file="composer.uploads.retry($event)"

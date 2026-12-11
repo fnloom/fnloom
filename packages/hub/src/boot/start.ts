@@ -47,6 +47,7 @@ import { systemFacts } from '../updates/system-facts.ts';
 import { runDataSteps, updateDataSteps } from '../store/data-steps.ts';
 import { QueueView } from '../execution/queue-view.ts';
 import { AGENT_KIND } from '../execution/index.ts';
+import { machineZone, setHubPlace } from '../execution/time.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { Marketplace, publicMarketplaceSource } from '../marketplace/index.ts';
 import { MarketplaceInstaller } from '../marketplace/install.ts';
@@ -148,6 +149,9 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
   const restoreConsole = options.log === undefined ? log.interceptConsole() : () => undefined;
   const bus = new MemoryEventBus((event, error) => { log.error('bus.listener.failed', { event }, error); });
   const modules = replacedModules(options.modules, extensions.loaded, log);
+  // the zone for people the hub knows no zone for yet, and for work with no person behind it
+  const hubPlace = setHubPlace({ timeZone: settings.hubEnv.FNLOOM_TIME_ZONE === '' ? machineZone() : settings.hubEnv.FNLOOM_TIME_ZONE });
+  if (settings.hubEnv.FNLOOM_TIME_ZONE !== '' && hubPlace.timeZone !== settings.hubEnv.FNLOOM_TIME_ZONE) log.warn('hub.time-zone.unknown', { given: settings.hubEnv.FNLOOM_TIME_ZONE, using: hubPlace.timeZone });
 
   // a database that exists before this start is copied before a new version's migrations change it
   const dbFile = settings.hubEnv.FNLOOM_DB_FILE;
@@ -256,6 +260,11 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
         return { name: installed.name, version: installed.version };
       },
       installedVersion: async (ref) => (await hub.store.table('instances').get(ref))?.installed?.version,
+      // the listings' installed instances (the ones the hub runs) and whether the system runs one or many
+      installs: async (system) => {
+        const [rows, record] = await Promise.all([allRows(hub.store.table('instances'), { where: { system } }), hub.store.table('systems').get(system)]);
+        return { instances: rows.flatMap((row) => (row.installed === undefined ? [] : [{ instance: row.instance, version: row.installed.version }])), mode: record?.instances };
+      },
       // the review: the paired instance it would take over, and what its contract changes over the one the hub has
       instance: (ref) => hub.store.table('instances').get(ref),
       manifest: (name) => hub.catalog.manifest(name),
@@ -500,7 +509,7 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
 
     const { FNLOOM_ADMIN_EMAIL: email, FNLOOM_ADMIN_PASSWORD: password } = settings.authEnv;
     // the admin `fnloom start` makes is on this machine, so they get its time zone
-    if (email !== undefined && password !== undefined && await api.auth.bootstrap({ email, password, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })) {
+    if (email !== undefined && password !== undefined && await api.auth.bootstrap({ email, password, timeZone: hubPlace.timeZone })) {
       log.info('auth.admin.bootstrapped', { email });
     }
     await announceSetup(api.auth, { file: join(settings.hubEnv.FNLOOM_DATA, SETUP_FILE), hubUrl: settings.hubEnv.FNLOOM_URL, log });
