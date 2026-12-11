@@ -202,6 +202,8 @@ export function buildSystems(options: SystemsOptions) {
     pool: {
       concurrency: settings.index.FNLOOM_EMBED_POOL_CONCURRENCY, attempts: settings.index.FNLOOM_EMBED_POOL_ATTEMPTS,
       backoff: { first: settings.index.FNLOOM_EMBED_POOL_BACKOFF, most: settings.index.FNLOOM_EMBED_POOL_BACKOFF_MOST },
+      // background work in small chunks, few at once per instance, so a chat query waits behind little of it there
+      background: { chunk: settings.index.FNLOOM_EMBED_BACKGROUND_CHUNK, inFlight: settings.index.FNLOOM_EMBED_BACKGROUND_IN_FLIGHT },
     },
   });
   const batcher = new EmbedBatcher({

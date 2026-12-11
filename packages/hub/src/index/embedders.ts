@@ -43,7 +43,7 @@ import type { EngineModel } from '../execution/ports.ts';
 import type { OfferedProvider, OfferedProviders } from '../models/remote.ts';
 import { lanePriority, type EmbedLane } from './batch.ts';
 import type { Embedder, Embedders, ImageSpace } from './index.ts';
-import { EmbedPool, PoolPause, PoolRefusal, type PoolMember } from './pool.ts';
+import { EmbedPool, PoolPause, PoolRefusal, type EmbedBackground, type PoolMember } from './pool.ts';
 import { BudgetRefused, causeOf } from '../execution/errors.ts';
 
 /** The hub's AI as the embedders use it: its LLM gateway's embed, and the models configured providers offer. */
@@ -114,10 +114,12 @@ export interface PoolSettings {
   readonly concurrency: number;
   readonly backoff: { readonly first: number; readonly most: number };
   readonly attempts: number;
+  /** Background work per instance: inputs per call and calls at once (`FNLOOM_EMBED_BACKGROUND_CHUNK`, `…_IN_FLIGHT`). */
+  readonly background: EmbedBackground;
 }
 
 /** The pool settings when none are given (tests). */
-const POOL_DEFAULTS: PoolSettings = { batch: 32, concurrency: 2, backoff: { first: 2_000, most: 60_000 }, attempts: 3 };
+const POOL_DEFAULTS: PoolSettings = { batch: 32, concurrency: 2, backoff: { first: 2_000, most: 60_000 }, attempts: 3, background: { chunk: 8, inFlight: 1 } };
 
 /**
  * A configured provider's model as the index reads a declaration: its size and prefixes from aeye's model data, and
@@ -256,7 +258,7 @@ export interface SystemEmbeddersOptions {
   /** Inputs per embed call when a model doesn't say (`modelEnv.FNLOOM_EMBED_BATCH`). */
   readonly batch: number;
   /** The pool's other settings (`indexEnv`). */
-  readonly pool?: Omit<PoolSettings, 'batch'>;
+  readonly pool?: Omit<PoolSettings, 'batch' | 'background'> & { readonly background?: EmbedBackground };
   /** The hub's AI, looked up when an embed is made (the execution module's LLM gateway; undefined until it is built). */
   readonly ai: () => HubEmbeds | undefined;
   /** Whether connections came or went (the link's `onChange`), so the embedders are worked out again. */
@@ -474,7 +476,7 @@ export class SystemEmbedders implements Embedders {
       let embedder = this.#embedders.get(name);
       if (embedder?.fingerprint !== undefined && embedder.fingerprint !== poolFingerprint(first.model)) { embedder.pool.setMembers([]); embedder = undefined; }
       if (embedder === undefined) {
-        embedder = new PooledEmbedder(name, first.model, new EmbedPool({ name, log, backoff: this.#settings.backoff, attempts: this.#settings.attempts }));
+        embedder = new PooledEmbedder(name, first.model, new EmbedPool({ name, log, backoff: this.#settings.backoff, attempts: this.#settings.attempts, background: this.#settings.background }));
         this.#embedders.set(name, embedder);
         changed = true;
       }

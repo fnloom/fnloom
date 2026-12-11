@@ -11,6 +11,10 @@
  *   one task (documents and queries get different prefixes). Small requests coalesce while slots are busy; big ones are
  *   split. A background batch is no bigger than the instance's share of what is queued (its measured throughput over the
  *   pool's), so a slow instance never takes the tail the fast one would finish first.
+ * - **Background in small chunks**: Ollama and the cloud providers serve requests first come, first served, so what an
+ *   instance is already working on is ahead of a chat query sent to it. Background work therefore goes as chunks of at
+ *   most `background.chunk` inputs, at most `background.inFlight` of them at once per instance: a chat query waits
+ *   there behind that many small chunks at most, never behind a whole re-index batch.
  * - **Spread**: free instances are offered work fastest first (measured inputs per second, a moving average; a new one
  *   starts at the pool's mean), so work goes where it is done soonest.
  * - **Failure**: a failed batch's inputs go back to the front of their lane in their order, marked as failed on that
@@ -81,6 +85,16 @@ export interface EmbedPoolOptions {
   readonly attempts: number;
   /** The largest probe batch a backed-off instance is tried with. */
   readonly probe?: number;
+  /** Background work per instance: the most inputs in one call, and the most such calls at once (absent: no limit beyond the instance's). */
+  readonly background?: EmbedBackground;
+}
+
+/** How background work is cut up for an instance, so a chat query waits behind little of it there. */
+export interface EmbedBackground {
+  /** The most inputs in one background call (`FNLOOM_EMBED_BACKGROUND_CHUNK`). */
+  readonly chunk: number;
+  /** The most background calls one instance runs at once (`FNLOOM_EMBED_BACKGROUND_IN_FLIGHT`). */
+  readonly inFlight: number;
 }
 
 /** Estimated tokens of an input: four characters a token, an image a flat amount. */
@@ -121,6 +135,8 @@ export class EmbedPool {
   readonly #clock: () => number;
   readonly #members: PoolMembers<PoolMember>;
   readonly #queues: Record<EmbedLane, Item[]> = { chat: [], 'chat-work': [], background: [] };
+  /** Background calls running now, per instance (its provider key). */
+  readonly #background = new Map<string, number>();
   #timer: NodeJS.Timeout | undefined;
 
   constructor(options: EmbedPoolOptions) {
@@ -211,8 +227,9 @@ export class EmbedPool {
   #give(member: Member, ready: readonly Member[]): boolean {
     const { concurrency } = member.spec;
     if (member.state === 'probing' && member.inFlight > 0) { return false; }
-    // the highest lane with work and room on this instance (its concurrency, and the lane's express slots)
-    const lane = LANES.find((at) => this.#queues[at].length > 0 && member.inFlight < concurrency + EXPRESS[at]);
+    // the highest lane with work and room on this instance (its concurrency, and the lane's express slots; background
+    // also within its own cap, so little of it is ever ahead of a chat query at the instance)
+    const lane = LANES.find((at) => this.#queues[at].length > 0 && member.inFlight < concurrency + EXPRESS[at] && (at !== 'background' || this.#backgroundRoom(member)));
     if (lane === undefined) { return false; }
     const batch = this.#take(member, lane, ready);
     if (batch.length === 0) { return false; }
@@ -229,7 +246,7 @@ export class EmbedPool {
     if (lane === 'background') {
       const total = ready.reduce((sum, m) => sum + this.#speed(m), 0);
       const share = total === 0 ? 1 : this.#speed(member) / total;
-      most = Math.min(most, Math.max(1, Math.ceil(queue.length * share)));
+      most = Math.min(most, Math.max(1, Math.ceil(queue.length * share)), this.#o.background?.chunk ?? Number.POSITIVE_INFINITY);
     }
     const tokens = spec.maxBatchTokens ?? Number.POSITIVE_INFINITY;
     // an input that failed here goes elsewhere while another instance that hasn't failed it is up
@@ -250,10 +267,19 @@ export class EmbedPool {
     return taken;
   }
 
+  /** Whether an instance may start another background call (`background.inFlight`). */
+  #backgroundRoom(member: Member): boolean {
+    const most = this.#o.background?.inFlight;
+    return most === undefined || (this.#background.get(member.spec.provider) ?? 0) < most;
+  }
+
   async #run(member: Member, batch: Item[]): Promise<void> {
     const first = batch[0];
     if (first === undefined) { return; }
+    const background = first.lane === 'background';
+    const provider = member.spec.provider;
     member.inFlight += 1;
+    if (background) { this.#background.set(provider, (this.#background.get(provider) ?? 0) + 1); }
     const started = this.#clock();
     try {
       const vectors = await member.spec.embed(batch.map((item) => item.input), first.lane, first.task, batch.map((item) => item.share));
@@ -272,6 +298,7 @@ export class EmbedPool {
       this.#failed(member, batch, error);
     } finally {
       member.inFlight -= 1;
+      if (background) { this.#background.set(provider, Math.max(0, (this.#background.get(provider) ?? 1) - 1)); }
       this.#pump();
     }
   }

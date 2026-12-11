@@ -5,6 +5,20 @@ same version.
 
 ## Unreleased
 
+### Search by meaning
+
+- **The embedder system is gone.** It only wrapped an EmbeddingGemma service fnloom never shipped. Local search is
+  the ollama system's EmbeddingGemma, which Admin › Models › Roles › Search meaning › *Set up local search* installs
+  step by step; `ollama/embeddinggemma:latest` is now the default embedder (`FNLOOM_EMBEDDER_DOCUMENT`,
+  `FNLOOM_EMBEDDER_QUERY`). `FNLOOM_EMBEDDER_URL` and `FNLOOM_DEV_EMBEDDER_START` are gone.
+- A hub whose search still names an `embedder/…` model searches by words alone and tells its admins, with a link to
+  Search meaning: pick Ollama's embeddinggemma or a provider's embedding model there.
+- `npm run dev` with `FNLOOM_DEV_OLLAMA` offers embeddinggemma on that Ollama, so search works by meaning once the
+  model is pulled, and logs `dev.search.ready` (or `dev.search.words` with the one step to take).
+- **A chat message's lookup waits behind little indexing**, on Ollama and cloud providers too: background embedding
+  goes in chunks of at most 8 texts, one at a time per embedder instance (`FNLOOM_EMBED_BACKGROUND_CHUNK`,
+  `FNLOOM_EMBED_BACKGROUND_IN_FLIGHT`).
+
 ### Chat notifications
 
 - **A chat can notify you** (`hub/notify_me`): when you ask ("tell me when the export is done") or something needs
