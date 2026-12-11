@@ -214,6 +214,26 @@ const API: readonly ConfigShot[] = [
   { state: 'offline', config: {}, actions: { request_defaults: { error: 'api isn’t connected, so it can’t check this now.' }, services: { error: 'api isn’t connected, so it can’t check this now.' } }, waitFor: 'api-services-offline' },
 ];
 
+// ─── artifacts ────────────────────────────────────────────────────────────────
+
+const ARTIFACTS_CHECK = 'css:[data-testid="artifacts-check"] [data-testid="config-check-run"]';
+const ARTIFACTS_ACTIONS = {
+  artifact_defaults: { result: { useBrowser: true, browserTimeout: 20_000, renderWidth: 1024, readLines: 400, maxSource: 1_000_000, checkProblems: 6 } },
+  check_renderers: { result: { diagrams: { ok: true, ms: 184 }, pdf: { ok: true, ms: 312 }, pictures: { ok: true, ms: 41 } } },
+};
+
+const ARTIFACTS: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: ARTIFACTS_ACTIONS, review: true },
+  { state: 'filled', config: { browserTimeout: 30_000, renderWidth: 1280, readLines: 600, maxSource: 2_000_000 }, actions: ARTIFACTS_ACTIONS },
+  { state: 'invalid', config: { renderWidth: 2_400, readLines: 5, checkProblems: 80 }, actions: ARTIFACTS_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  { state: 'check-ok', config: {}, actions: ARTIFACTS_ACTIONS, press: [ARTIFACTS_CHECK], waitFor: 'config-check-outcome' },
+  {
+    state: 'check-failed', config: { useBrowser: false },
+    actions: { ...ARTIFACTS_ACTIONS, check_renderers: { result: { diagrams: { ok: false, problem: 'Mermaid didn’t load: Cannot find module ‘mermaid’.' }, pdf: { ok: true, ms: 290 }, pictures: { ok: true, ms: 38 } } } },
+    press: [ARTIFACTS_CHECK], waitFor: 'config-check-outcome',
+  },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
@@ -221,6 +241,7 @@ export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   database: DATABASE,
   code: CODE,
   api: API,
+  artifacts: ARTIFACTS,
 };
 
 /** A system's rows: its own, else a first run. */

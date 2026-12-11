@@ -1,13 +1,14 @@
 /**
  * The artifacts system's client (documents, diagrams, sheets, decks and pages): the card every write shows in the chat (title, kind, version, the check, a live
  * preview, Open and downloads) and the Artifacts page (`/s/artifacts/library`: the list, and one artifact's source
- * editor beside its live preview, with versions and downloads), and "Put in a document" on every picture. The chat loads
+ * editor beside its live preview, with versions and downloads),, "Put in a document" on every picture, and its config page (`ArtifactsConfig`). The chat loads
  * this module from the hub.
  */
 import { client, type ResultViewOf } from '@fnloom/sdk';
 import { defineComponent, h, markRaw, type Component } from 'vue';
 import { artifacts, type ArtifactsContract } from '../shared/index.ts';
 import ArtifactCard from './ArtifactCard.vue';
+import ArtifactsConfig from './ArtifactsConfig.vue';
 import LibraryPage from './LibraryPage.vue';
 import { IMAGE_ACTIONS } from './image-actions.ts';
 
@@ -45,4 +46,8 @@ export default client(artifacts, {
   },
   imageActions: IMAGE_ACTIONS,
   pages: { LibraryPage },
+  configs: { ArtifactsConfig },
 });
+
+/** Its config page, also by name (the hub's config pages load it from the build by the name the contract gives). */
+export { ArtifactsConfig };

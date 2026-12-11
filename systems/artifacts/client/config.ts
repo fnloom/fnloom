@@ -1,0 +1,59 @@
+/**
+ * The artifacts system's config page's logic (`ArtifactsConfig.vue`): the config a first run starts from, the
+ * machine's settings when it can't be asked, a field set or left to the machine, the renderers check in words, and the
+ * problems people must fix before saving (by field path).
+ */
+import type { CheckOutcome, ConfigProblems } from '@fnloom/sdk/client-ui/state';
+import type { ConfigViewOf } from '@fnloom/sdk';
+import type { ArtifactDefaultsValue, artifacts, RenderersCheckValue } from '../shared/index.ts';
+
+/** The artifacts system's config, as the page edits it. */
+export type ArtifactsConfigDraft = NonNullable<ConfigViewOf<typeof artifacts>['config']>;
+
+/** The machine's settings: what each empty field keeps. */
+export type MachineSettings = ArtifactDefaultsValue;
+
+/** The config a first run starts from: the machine's settings. */
+export const EMPTY_CONFIG: ArtifactsConfigDraft = {};
+
+/** The usual settings, shown when the machine can't be asked. */
+export const USUAL_SETTINGS: MachineSettings = { useBrowser: true, browserTimeout: 20_000, renderWidth: 1024, readLines: 400, maxSource: 1_000_000, checkProblems: 6 };
+
+/** The ranges each number may be in (the config type's). */
+export const RANGES = {
+  browserTimeout: [1_000, 60_000], renderWidth: [400, 1_600], readLines: [10, 2_000], maxSource: [1_000, 5_000_000], checkProblems: [1, 50],
+} as const satisfies Partial<Record<keyof MachineSettings, readonly [number, number]>>;
+
+/** One field set, or dropped when left to the machine. */
+export function withField<K extends keyof ArtifactsConfigDraft>(config: ArtifactsConfigDraft, key: K, value: ArtifactsConfigDraft[K]): ArtifactsConfigDraft {
+  const next: ArtifactsConfigDraft = { ...config };
+  if (value === undefined) { delete next[key]; } else { next[key] = value; }
+  return next;
+}
+
+/** The renderers check, as the check row says it. */
+export function renderersOutcome(found: RenderersCheckValue): CheckOutcome {
+  const parts = [['Diagrams', found.diagrams], ['PDF', found.pdf], ['Pictures', found.pictures]] as const;
+  const failed = parts.filter(([, one]) => !one.ok);
+  const line = parts.map(([name, one]) => (one.ok ? `${name} ${String(one.ms ?? 0)} ms` : `${name}: ${one.problem ?? 'failed'}`)).join(' · ');
+  if (failed.length === 0) { return { ok: true, title: 'Every renderer works here', detail: line }; }
+  const names = failed.map(([name]) => name.toLowerCase());
+  return { ok: false, title: `${names.length === 1 ? 'One renderer' : `${String(names.length)} renderers`} failed: ${names.join(', ')}`, detail: line };
+}
+
+/** The problems to fix before saving, by field path: each number within its range. */
+export function artifactsProblems(config: ArtifactsConfigDraft): ConfigProblems {
+  const out: Record<string, string[]> = {};
+  const words: Record<keyof typeof RANGES, (low: number, high: number) => string> = {
+    browserTimeout: () => 'From 1 to 60 seconds.',
+    renderWidth: (low, high) => `From ${String(low)} to ${String(high)} pixels.`,
+    readLines: (low, high) => `From ${String(low)} to ${String(high)} lines.`,
+    maxSource: () => 'From a thousand to five million characters.',
+    checkProblems: (low, high) => `From ${String(low)} to ${String(high)}.`,
+  };
+  for (const [key, [low, high]] of Object.entries(RANGES) as [keyof typeof RANGES, readonly [number, number]][]) {
+    const value = config[key];
+    if (value !== undefined && (value < low || value > high)) { out[key] = [words[key](low, high)]; }
+  }
+  return out;
+}
