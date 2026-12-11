@@ -4,6 +4,7 @@
  */
 import { client } from '@fnloom/sdk';
 import { template } from '../shared/index.ts';
+import ConfigForm from './ConfigForm.vue';
 
 export default client(template, {
   // fns: how runs of a fn are drawn: `{ <fn>: Component }`, props `FnViewOf<typeof template, '<fn>'>`.
@@ -13,4 +14,6 @@ export default client(template, {
   // mentions: hover cards of mention providers: `{ <mention>: Component }`, props `MentionView<Target> & WithSystem<...>`.
   // resources: viewers of resource formats: `{ <format>: Component }`, props `ResourceView & WithSystem<...>`.
   // TODO: add renderers in .vue files beside this one and list them here, or delete these comments.
+  // configs: the system's own config page (`configComponent` in the contract), props `ConfigViewOf<typeof template>`.
+  configs: { ConfigForm },
 });

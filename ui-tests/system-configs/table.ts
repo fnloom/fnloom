@@ -173,6 +173,21 @@ const WEB: readonly ConfigShot[] = [
   },
 ];
 
+// ─── template (the authoring example) ─────────────────────────────────────────
+
+const TEMPLATE_OK = { test_connection: { result: { ok: true, detail: 'The address looks right: service.example.com.' } } };
+const TEMPLATE: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: TEMPLATE_OK },
+  { state: 'filled', config: { url: 'https://service.example.com', token: KEPT }, actions: TEMPLATE_OK },
+  { state: 'invalid', config: { url: 'service.example.com', token: KEPT }, actions: TEMPLATE_OK, press: ['config-footer-status'], waitFor: 'config-footer-problems' },
+  { state: 'check-ok', config: { url: 'https://service.example.com', token: KEPT }, actions: TEMPLATE_OK, press: ['css:[data-testid="template-test"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome' },
+  {
+    state: 'check-failed', config: { url: 'http://service.example.com', token: KEPT },
+    actions: { test_connection: { result: { ok: false, detail: 'Use an https address, so the token isn’t sent in the clear.' } } },
+    press: ['css:[data-testid="template-test"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome',
+  },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
@@ -180,6 +195,7 @@ export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   'outlook-calendar': OUTLOOK_CALENDAR,
   schedule: SCHEDULE,
   web: WEB,
+  template: TEMPLATE,
 };
 
 /** A system's rows: its own, else a first run. */

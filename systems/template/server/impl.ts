@@ -13,6 +13,13 @@ export interface TemplateDeps {
   // TODO: add a field per outside dependency, or delete this comment.
 }
 
+/** The example config page's check: a full https address (and, TODO, a call to the service with the token). */
+export function connectionCheck(url: string, token: string | null): { ok: boolean; detail: string } {
+  if (!URL.canParse(url)) { return { ok: false, detail: `“${url}” isn’t a full address: start it with https://.` }; }
+  if (new URL(url).protocol !== 'https:') { return { ok: false, detail: 'Use an https address, so the token isn’t sent in the clear.' }; }
+  return { ok: true, detail: token === null ? 'The address looks right. Add a token to sign in.' : `The address looks right: ${new URL(url).host}.` };
+}
+
 /** Build the template system's implementation. */
 export function createImpl(_deps: TemplateDeps): SystemImpl<(typeof template)['defs']> {
   return {
@@ -45,6 +52,11 @@ export function createImpl(_deps: TemplateDeps): SystemImpl<(typeof template)['d
 
     // actions: per action, `async (input, ctx) => result`.
     // TODO: implement every declared action, or delete this comment.
+    actions: {
+      // the config page's check (the example config's): it checks the address and token it is sent, never `ctx.config`
+      // (which throws before a config is saved). TODO: call the service here (with its host in `grants.network`).
+      test_connection: (input) => Promise.resolve(connectionCheck(input.url, input.token)),
+    },
 
     // resources: a `ResourceProvider` ({ roots, list, stat, read, watch? }) if this system serves resources.
     // TODO: serve resources, or delete this comment.

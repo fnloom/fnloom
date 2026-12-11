@@ -23,6 +23,7 @@ import { mcp } from '@fnloom/system-mcp';
 import { ollama } from '@fnloom/system-ollama';
 import { outlookCalendar } from '@fnloom/system-outlook-calendar';
 import { schedule } from '@fnloom/system-schedule';
+import { template } from '@fnloom/system-template';
 import { web } from '@fnloom/system-web';
 import { widgets } from '@fnloom/system-widgets';
 import type { MockConfigSystem } from '../../packages/web/e2e/mockConfigs.ts';
@@ -32,6 +33,8 @@ import { systemCounts, systemView } from '../../packages/web/src/admin/test/fake
 export const CONFIG_SYSTEMS: Readonly<Record<string, AnyContract>> = {
   api, artifacts, claude, code, database, embedder: embedderSystem, fs, 'google-calendar': googleCalendar, images, input, mcp, ollama,
   'outlook-calendar': outlookCalendar, schedule, web, widgets,
+  // the authoring example: the config page `harness system new` copies (systems/template/client/ConfigForm.vue)
+  template,
 };
 
 /** Where a system's client source starts. */

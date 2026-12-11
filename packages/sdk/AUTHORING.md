@@ -11179,7 +11179,8 @@ problem in words under the field:
 Its logic is in `@fnloom/sdk/client-ui/state`: `problemsByPath(lines)` (validate's lines by field path),
 `mergeProblems`, `problemAt(problems, 'roots.0.path')`, `countChanges(saved, draft)`, `isAbsolutePath`, `pathProblem`,
 `folderName`, the units (`DURATION_UNITS`, `SIZE_UNITS`, `unitWords`) and `SECRET_KEPT`. fs's config page
-(`systems/fs/client/FsConfig.vue`) uses all of it.
+(`systems/fs/client/FsConfig.vue`) uses all of it; the template's (`systems/template/client/ConfigForm.vue`, which
+`harness system new` copies) is a small one to start from.
 
 ```vue
 <script setup lang="ts">
