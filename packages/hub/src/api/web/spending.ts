@@ -15,6 +15,7 @@ import { readRequestWarning, requestEstimateAnswer, requestWarningView, setReque
 import { hiddenCost, readSpendingVisibility, sessionCost, setSpendingVisibility, spendReport, toolUsage, withChatTitles } from '../../metrics/spending.ts';
 import { readingFor } from '../../store/acting.ts';
 import { visibleSession, type FullHandlers } from './access.ts';
+import { placeOf } from '../../execution/time.ts';
 import type { systemsPlugin } from './systems.ts';
 
 /** The spending plugin. Requires the systems plugin, which binds `adminOnly`. */
@@ -45,14 +46,15 @@ export function spendingPlugin(hub: HubServices, systems: ReturnType<typeof syst
       },
       mySpending: async ({ data, user }) => {
         if (!await shows(user)) throw reject(403, 'SPENDING_HIDDEN', 'This hub doesn’t show people their spending.');
-        return withChatTitles(store, await spendReport(store, { by: data.by, period: data.period, now: hub.clock(), actor: user.id }));
+        return withChatTitles(store, await spendReport(store, { by: data.by, period: data.period, now: hub.clock(), actor: user.id, timeZone: placeOf(user).timeZone }));
       },
-      spending: async ({ data }) => withChatTitles(store, await spendReport(store, { by: data.by, period: data.period, now: hub.clock() })),
+      // "today" is the viewer's day, wherever the hub runs
+      spending: async ({ data, user }) => withChatTitles(store, await spendReport(store, { by: data.by, period: data.period, now: hub.clock(), timeZone: placeOf(user).timeZone })),
       setSpendingVisibility: ({ data, user }) => setSpendingVisibility(store, data.value, user.id, hub.clock()),
       setRequestWarning: async ({ data, user }) => {
         await setRequestWarning(store, data.value, user.id, hub.clock());
         return requestWarningView(await readRequestWarning(store), true);
       },
-      toolUsage: ({ data }) => toolUsage(store, data, hub.clock()),
+      toolUsage: ({ data, user }) => toolUsage(store, data, hub.clock(), placeOf(user).timeZone),
     }));
 }

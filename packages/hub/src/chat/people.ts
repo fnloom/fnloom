@@ -5,10 +5,7 @@ import { ChatError } from './errors.ts';
 import { AGENT_KIND } from '../execution/index.ts';
 import { ensureAgentActor } from './support.ts';
 import { allRows } from '../store/rows.ts';
-import { timeInfo } from '../execution/time.ts';
-
-/** Where a person is, when their browser didn't say (a mention search, a scheduled turn). */
-const FALLBACK_PLACE = { timeZone: 'UTC', locale: 'en-US' } as const;
+import { devicePatch, placeOf, timeInfo } from '../execution/time.ts';
 
 /** Builds `UserInfo` and `Asker` from the actors table and what the browser reports, and finds agents' actors. */
 export class People {
@@ -25,8 +22,8 @@ export class People {
     return row;
   }
 
-  /** The person as systems see them: their zone and locale from the browser, else from their profile, else UTC. */
-  async info(actor: ActorId, client?: Pick<ClientInfo, 'timeZone' | 'locale'>): Promise<UserInfo> {
+  /** The person as systems see them, with their zone and formats (`placeOf`: set by hand, else the browser's, else their profile's, else the hub's). */
+  async info(actor: ActorId, client?: Pick<ClientInfo, 'timeZone' | 'locale' | 'hourCycle' | 'weekStart'>): Promise<UserInfo> {
     const user = await this.user(actor);
     const memberships = await allRows(this.#deps.store.table('memberships'), { where: { user: actor } });
     const groups = await Promise.all(memberships.map(async (m) => this.#deps.store.table('actors').get(m.group)));
@@ -36,9 +33,19 @@ export class People {
       email: user.email,
       role: user.role,
       groups: groups.flatMap((g) => (g?.kind === 'group' ? [{ id: g.id, name: g.name }] : [])),
-      timeZone: client?.timeZone ?? user.timeZone ?? FALLBACK_PLACE.timeZone,
-      locale: client?.locale ?? FALLBACK_PLACE.locale,
+      ...placeOf(user, client),
     };
+  }
+
+  /**
+   * Keep what a browser reported on the person's profile (when they follow their browser and it changed), so their
+   * schedules and background work happen in the zone they were last in. A failure is only logged by the caller.
+   */
+  async remember(actor: ActorId, client: ClientInfo): Promise<void> {
+    const row = await this.#deps.store.table('actors').get(actor);
+    if (row?.kind !== 'user') return;
+    const patch = devicePatch(row, client);
+    if (patch !== undefined) await this.#deps.store.table('actors').update(actor, patch);
   }
 
   /**
@@ -52,7 +59,7 @@ export class People {
   }
 
   /** Who is asking, and their current time, for a request in a session. */
-  async asker(session: SessionId, actor: ActorId, client?: Pick<ClientInfo, 'timeZone' | 'locale'>): Promise<Asker> {
+  async asker(session: SessionId, actor: ActorId, client?: Pick<ClientInfo, 'timeZone' | 'locale' | 'hourCycle' | 'weekStart'>): Promise<Asker> {
     const user = await this.info(actor, client);
     return { session, actor, user, time: timeInfo(this.#deps.clock(), user.timeZone) };
   }

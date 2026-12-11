@@ -142,7 +142,11 @@ niche: "developer"
     kind: literal<text>{value="user"},
     email: text,
     role: enum<text>{admin, member},
-    timeZone?: text
+    timeZone?: text,
+    locale?: text,
+    hourCycle?: enum<text>{h12, h23},
+    weekStart?: num{whole=true, min=1, max=7},
+    placeSource?: enum<text>{device, manual}
   }, obj{
     /* actor id */ id: text,
     name: text,

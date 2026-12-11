@@ -1,4 +1,4 @@
-import { ChatModeConfig, IDS, QualifiedName, READ_TAG, SuggestDecision, SystemName, type ChatMessage, type ContextRecord, type HookDecl, type Session, type UserInfo } from '@fnloom/core';
+import { ActorId, ChatModeConfig, IDS, QualifiedName, READ_TAG, SuggestDecision, SystemName, type ChatMessage, type ContextRecord, type HookDecl, type Session, type UserActor, type UserInfo } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { hookTag, HubMessageEnricher, loadedFnsIn, LOADED_FOR_YOU_LINES, RECALLED_LINE, SUGGESTED_CONTEXT_LINES, SUGGESTED_FNS_LINES, suggestedAfter, suggestedIn } from './enrich.ts';
 import { hiddenMessage } from './turns.ts';
@@ -22,6 +22,26 @@ describe('what the hub adds to a message', () => {
     const w = await world();
     const { parts } = await w.chat.enrich.enrich({ session: w.session, turn, text: '', user: w.user });
     expect(parts).toEqual([{ type: 'extra', extra: 'local-time', blocks: [{ type: 'text', tag: 'now', text: 'Saturday 2026-11-07T09:30:00-05:00 (America/New_York)' }] }]);
+  });
+
+  it('says how the person reads times, and in a shared chat the time of each person in another zone', async () => {
+    const w = await world();
+    const person = async (name: string, place: Partial<UserActor>) => w.store.table('actors').insert({
+      id: ActorId.parse(`act_${name.toLowerCase()}`), kind: 'user', name, email: `${name.toLowerCase()}@example.com`, role: 'member', about: '', createdAt: 0, disabled: false, ...place,
+    } as UserActor);
+    const bea = await person('Bea', { timeZone: 'Asia/Kolkata' });
+    const cy = await person('Cy', { timeZone: 'America/New_York' });
+    const dee = await person('Dee', { timeZone: 'Asia/Kolkata', placeSource: 'manual' });
+    const joined = (actor: ActorId, role: 'member' | 'viewer') => ({ actor, role, notify: 'all' as const, joinedAt: 0 });
+    const shared: Session = { ...w.session, participants: [...w.session.participants, joined(bea.id, 'member'), joined(cy.id, 'viewer'), joined(dee.id, 'member')] };
+    const user = { ...w.user, locale: 'en-GB', hourCycle: 'h23' as const, weekStart: 1 };
+    const { parts } = await w.chat.enrich.enrich({ session: shared, turn, text: '', user });
+    // Cy shares Ada's zone and isn't listed; Bea and Dee are 10.5 hours ahead
+    expect(parts[0]).toEqual({ type: 'extra', extra: 'local-time', blocks: [
+      { type: 'text', tag: 'now', text: 'Saturday 2026-11-07T09:30:00-05:00 (America/New_York)' },
+      { type: 'text', tag: 'formats', text: 'en-GB, 24-hour clock, week starts Monday' },
+      { type: 'text', tag: 'others', text: 'Bea: Saturday 2026-11-07T20:00:00+05:30 (Asia/Kolkata)\nDee: Saturday 2026-11-07T20:00:00+05:30 (Asia/Kolkata)' },
+    ] });
   });
 
   it('adds suggested context and fns from the index, each in its own extra, best match first with its score and card', async () => {

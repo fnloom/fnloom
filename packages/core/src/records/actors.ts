@@ -6,6 +6,7 @@ import {
 import { ApprovalPreview, ProposalAsk } from '../approvals.ts';
 import { CompareFork } from './compare.ts';
 import { GinExprDef } from '../gin.ts';
+import { HourCycle, WeekStart } from '../run.ts';
 
 const actorBase = {
   id: ActorId,
@@ -19,7 +20,44 @@ const actorBase = {
 export const UserRole = z.enum(['admin', 'member']);
 export type UserRole = z.infer<typeof UserRole>;
 
-export const UserActor = z.object({ ...actorBase, kind: z.literal('user'), email: z.string(), role: UserRole, timeZone: z.string().optional() });
+/**
+ * Where a person's time zone and formats come from: `device`, their browser's, kept up to date as they use the hub
+ * (the last browser they used wins: a laptop that travels moves them); `manual`, what they set in Settings, which a
+ * browser never changes.
+ */
+export const PlaceSource = z.enum(['device', 'manual']);
+export type PlaceSource = z.infer<typeof PlaceSource>;
+
+/**
+ * A person's time zone and how they read dates and times. The hub keeps it so work with no browser behind it
+ * (a schedule, a background run, an MCP call) still happens in their day.
+ */
+export const PlaceFields = {
+  /** IANA time zone. */
+  timeZone: z.string().optional(),
+  /** BCP 47 language tag. */
+  locale: z.string().optional(),
+  hourCycle: HourCycle.optional(),
+  weekStart: WeekStart.optional(),
+  /** Absent: `device`. */
+  placeSource: PlaceSource.optional(),
+} as const;
+
+/** A browser's time zone and formats, as it reports them. */
+export const DevicePlace = z.object({
+  timeZone: z.string().min(1).max(64), locale: z.string().min(1).max(64), hourCycle: HourCycle.optional(), weekStart: WeekStart.optional(),
+});
+export type DevicePlace = z.infer<typeof DevicePlace>;
+
+/** A change to a person's place (`setPlace`): a browser reporting in, set by hand, or back to following the browser. */
+export const PlaceChange = z.discriminatedUnion('source', [
+  DevicePlace.extend({ source: z.literal('device') }),
+  DevicePlace.extend({ source: z.literal('auto') }),
+  DevicePlace.partial({ locale: true }).extend({ source: z.literal('manual') }),
+]);
+export type PlaceChange = z.infer<typeof PlaceChange>;
+
+export const UserActor = z.object({ ...actorBase, kind: z.literal('user'), email: z.string(), role: UserRole, ...PlaceFields });
 export type UserActor = z.infer<typeof UserActor>;
 /** A named set of users. A user is in zero or more groups. */
 export const GroupActor = z.object({ ...actorBase, kind: z.literal('group') });
@@ -38,7 +76,9 @@ export const Actor = z.discriminatedUnion('kind', [UserActor, GroupActor, AgentA
 export type Actor = z.infer<typeof Actor>;
 
 /** The public view of a user, as the browser gets it. */
-export const UserView = UserActor.pick({ id: true, kind: true, name: true, email: true, role: true, timeZone: true });
+export const UserView = UserActor.pick({
+  id: true, kind: true, name: true, email: true, role: true, timeZone: true, locale: true, hourCycle: true, weekStart: true, placeSource: true,
+});
 export type UserView = z.infer<typeof UserView>;
 
 /** A user in a group. `provider` marks one an SSO sign-in synced from its claims (a later sign-in takes it away when they stop naming the group). */

@@ -37,6 +37,7 @@ import RequestWarningCard from '../components/spending/RequestWarningCard.vue';
 import SpendingVisibilityCard from '../components/spending/SpendingVisibilityCard.vue';
 import ModelVisibilityCard from '../components/ModelVisibilityCard.vue';
 import MySpendingCard from '../components/spending/MySpendingCard.vue';
+import TimeZoneCard from '../components/TimeZoneCard.vue';
 
 const { theme, layout, session, push, toasts, identity, account, outsideImages, install, https, chat, connection } = useStores();
 const compaction = chat.compactionSettings;
@@ -279,6 +280,7 @@ async function rename(name: string | null): Promise<void> {
               <UiButton icon="log-out" variant="danger" data-testid="sign-out" @click="signOut">Sign out</UiButton>
             </template>
           </UiCard>
+          <TimeZoneCard />
           <UiCard title="Chat compaction" subtitle="When your chats near their model's window, the model summarizes them and reads that in place of the earlier messages. A chat's own settings win over these." data-testid="my-compaction-card">
             <CompactionSettingsForm
               :value="compaction.mine.value?.value" :resolved="compaction.mine.value?.resolved" :busy="compaction.savingMine.busy.value" :problem="compaction.savingMine.problem.value"

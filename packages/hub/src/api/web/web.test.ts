@@ -91,6 +91,18 @@ describe('sign-in', () => {
     await expect(web.client.call('me', web.as(tokens))).rejects.toMatchObject({ status: 401 });
   });
 
+  it('keeps the browser\'s time zone until the person sets theirs by hand, and follows it again when asked', async () => {
+    const { web, as } = await signedIn();
+    const kolkata = { timeZone: 'Asia/Kolkata', locale: 'en-IN', hourCycle: 'h12' as const, weekStart: 1 };
+    await expect(web.client.call('setPlace', { source: 'device', ...kolkata }, as)).resolves.toMatchObject(kolkata);
+    await expect(web.client.call('setPlace', { source: 'manual', timeZone: 'Pacific/Chatham', hourCycle: 'h23' }, as)).resolves.toMatchObject({ timeZone: 'Pacific/Chatham', hourCycle: 'h23', placeSource: 'manual' });
+    // a browser reporting in no longer moves them
+    await expect(web.client.call('setPlace', { source: 'device', timeZone: 'Europe/London', locale: 'en-GB' }, as)).resolves.toMatchObject({ timeZone: 'Pacific/Chatham' });
+    await expect(web.client.call('setPlace', { source: 'manual', timeZone: 'Mars/Olympus' }, as)).rejects.toMatchObject({ status: 400, code: 'UNKNOWN_TIME_ZONE' });
+    await expect(web.client.call('setPlace', { source: 'auto', timeZone: 'Europe/London', locale: 'en-GB' }, as)).resolves.toMatchObject({ timeZone: 'Europe/London', locale: 'en-GB', placeSource: 'device' });
+    await expect(web.client.call('me', as)).resolves.toMatchObject({ timeZone: 'Europe/London', placeSource: 'device' });
+  });
+
   it('refuses to make the first admin without the setup code the hub logged (anyone on the network could otherwise)', async () => {
     const r = await rig();
     const web = await webRig(r);
@@ -207,7 +219,7 @@ describe('chat', () => {
     await r.store.table('actors').insert({ id: group, kind: 'group', name: 'Team', about: '', createdAt: 1, disabled: false });
     await r.store.table('memberships').insert({ group, user: me, addedBy: me, addedAt: 1 });
     await web.client.call('limits', { session: sessionId }, as);
-    expect(resolved).toMatchObject([{ session: sessionId, user: { id: me, groups: [{ id: group, name: 'Team' }], timeZone: 'UTC', locale: 'en' } }]);
+    expect(resolved).toMatchObject([{ session: sessionId, user: { id: me, groups: [{ id: group, name: 'Team' }], timeZone: 'UTC', locale: 'en-US' } }]);
   });
 
   it('offers only what connected, enabled systems in the session serve', async () => {

@@ -88,6 +88,12 @@ export class SessionStore {
     };
   }
 
+  /** Keep a newer view of the signed-in person (their time zone changed); the tokens stay. Ignored for someone else. */
+  keepUser(user: Tokens['user']): void {
+    const stored = this.#stored.value;
+    if (stored?.user.id === user.id) { this.#stored.value = { ...stored, user }; }
+  }
+
   /** Forget the tokens: signed out, or a refresh that failed. */
   forget(): void {
     this.#stored.value = undefined;

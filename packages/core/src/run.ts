@@ -10,15 +10,34 @@ import { FnBlock } from './fn-block.ts';
 
 // ─── Who and when ─────────────────────────────────────────────────────────────
 
-/** The person a turn is for, as every system sees them. Time zone and locale come from their browser. */
+/** How a person reads clock times: `h12` (3:00 PM) or `h23` (15:00). */
+export const HourCycle = z.enum(['h12', 'h23']);
+export type HourCycle = z.infer<typeof HourCycle>;
+
+/** The first day of a person's week, ISO numbered: 1 Monday … 7 Sunday. */
+export const WeekStart = z.number().int().min(1).max(7);
+export type WeekStart = z.infer<typeof WeekStart>;
+
+/**
+ * The person a turn is for, as every system sees them. Time zone, locale, hour cycle and first day of the week are
+ * theirs: what they set in Settings, else what their browser last reported (the browser of the message that started a
+ * chat turn), else the hub's default zone (`FNLOOM_TIME_ZONE`). A scheduled or background run gets the same, so "9 am"
+ * and "today" are the person's, never the server's.
+ */
 export const UserInfo = z.object({
   id: ActorId,
   name: z.string(),
   email: z.string(),
   role: z.enum(['admin', 'member']),
   groups: z.array(z.object({ id: ActorId, name: z.string() })),
+  /** IANA time zone: `America/New_York`. */
   timeZone: z.string(),
+  /** BCP 47 language tag: `en-US`. */
   locale: z.string(),
+  /** Absent when unknown: format by the locale. */
+  hourCycle: HourCycle.optional(),
+  /** Absent when unknown: take it from the locale. */
+  weekStart: WeekStart.optional(),
 });
 export type UserInfo = z.infer<typeof UserInfo>;
 
@@ -78,6 +97,10 @@ export type RunInfo = z.infer<typeof RunInfo>;
 export const ClientInfo = z.object({
   timeZone: z.string(),
   locale: z.string(),
+  /** The browser's clock style, when it can tell. */
+  hourCycle: HourCycle.optional(),
+  /** The browser's first day of the week (`Intl.Locale#getWeekInfo`), when it can tell. */
+  weekStart: WeekStart.optional(),
   /** The browser's clock, to catch a wrong system clock. */
   now: Timestamp,
 });

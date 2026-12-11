@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { agentActorId, INTERRUPTED } from './support.ts';
 import { CLIENT, LIMITS, chatWorld, gin, makeRun, settle } from './testing.ts';
 import { plainText } from './turns.ts';
+import { People } from './people.ts';
 
 const chatAgent = agentActorId('hub/chat');
 
@@ -13,6 +14,24 @@ async function addPerson(w: Awaited<ReturnType<typeof chatWorld>>, name: string,
   await w.store.table('sessions').update(w.session.id, { participants: [...(row?.participants ?? []), { actor: person.id, role: 'member', notify, joinedAt: 0 }] });
   return person;
 }
+
+describe('the sender\'s time zone', () => {
+  it('is kept on their profile from the browser, so their schedules and background work happen in it', async () => {
+    const w = await chatWorld();
+    await w.chat.turns.send({ session: w.session.id, author: w.admin.id, parts: [{ type: 'text', text: 'hi' }], client: { ...CLIENT, timeZone: 'Asia/Kolkata', hourCycle: 'h12', weekStart: 1 } });
+    expect(await w.store.table('actors').get(w.admin.id)).toMatchObject({ timeZone: 'Asia/Kolkata', locale: 'en-US', hourCycle: 'h12', weekStart: 1 });
+    // with no browser behind it (a schedule), the person is where their browser last was
+    expect(await new People(w.deps).info(w.admin.id)).toMatchObject({ timeZone: 'Asia/Kolkata', hourCycle: 'h12', weekStart: 1 });
+  });
+
+  it('set by hand wins over any browser, which no longer changes it', async () => {
+    const w = await chatWorld();
+    await w.store.table('actors').update(w.admin.id, { timeZone: 'Pacific/Chatham', placeSource: 'manual' });
+    const sent = await w.chat.turns.send({ session: w.session.id, author: w.admin.id, parts: [{ type: 'text', text: 'hi' }], client: CLIENT });
+    expect((await w.store.table('turns').get(sent.turn))?.user.timeZone).toBe('Pacific/Chatham');
+    expect(await w.store.table('actors').get(w.admin.id)).toMatchObject({ timeZone: 'Pacific/Chatham' });
+  });
+});
 
 describe('sending a message', () => {
   it('stores the turn and message, wakes the agent, and names the session', async () => {

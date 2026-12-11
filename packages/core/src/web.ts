@@ -31,7 +31,7 @@ import { ReadWant, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, Conten
 import { ClientInfo, RunUpdate } from './run.ts';
 import { LlmFnSaved, LlmFnSpec, LlmFnTry, LlmFnTryArgs, RunTranscript } from './llm-fns.ts';
 import { CompareChoose, CompareStart, CompareView } from './compare.ts';
-import { Actor, ActorSetting, Approval, Remember, UserView, type AccessClaims } from './records/actors.ts';
+import { Actor, ActorSetting, Approval, PlaceChange, Remember, UserView, type AccessClaims } from './records/actors.ts';
 import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, INSTANCE_DESCRIPTION_MAX, SessionFolder, SessionInstancesPatch, SessionPerson, SessionSummary } from './records/chat.ts';
 import { Compaction, CompactionCheck, CompactionSettings, CompactionsView, ResolvedCompaction } from './records/compaction.ts';
 import { ChatViewPrefs } from './records/chat-view.ts';
@@ -348,6 +348,12 @@ export const authSlice = mergeSpecs(
       signOut: { ws: 'signOut' },
       /** The signed-in person. */
       me: { method: 'GET', response: UserView, ws: 'me' },
+      /**
+       * Your time zone and date formats. `device`: what this browser reports (the app sends it as it starts); kept
+       * unless you set yours by hand. `manual`: set yours by hand (an unknown zone is refused); a browser no longer
+       * changes it. `auto`: go back to following your browser, starting with this one's.
+       */
+      setPlace: { body: PlaceChange, response: UserView, ws: 'setPlace' },
       /** Your own account as the People list shows it: how you sign in and the groups you are in. */
       account: { method: 'GET', response: PersonView, ws: 'account' },
     }),

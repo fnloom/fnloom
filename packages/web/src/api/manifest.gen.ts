@@ -181,6 +181,24 @@ export const manifest = {
       "multi": false,
       "bodyEnc": null
     },
+    "setPlace": {
+      "method": "POST",
+      "path": "/setPlace",
+      "ws": "setPlace",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": "raw",
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "account": {
       "method": "GET",
       "path": "/account",
