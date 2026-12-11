@@ -264,3 +264,52 @@ export const PullLine = z.union([
   z.object({ status: z.string(), digest: z.string().optional(), total: z.number().optional(), completed: z.number().optional() }),
 ]);
 export type PullLine = z.infer<typeof PullLine>;
+
+// ─── the config page's checks (`configComponent.actions`) ─────────────────────
+
+/** What `find_ollama` finds: what `ollama/detect` does, and this instance's own install. */
+export const FoundOllama = Detected.extend({
+  /** The Ollama this instance installed in its data folder (the `managed` mode's), if any. */
+  installed: z.object({ version: z.string(), binary: z.string() }).optional(),
+});
+export type FoundOllama = z.infer<typeof FoundOllama>;
+
+/** A server setting to check, as the config page holds it (not yet saved). */
+export const ServerArgs = z.object({ server: OllamaServerConfig });
+export type ServerArgs = z.infer<typeof ServerArgs>;
+
+/** What `check_server` learns about the Ollama a server setting points at. */
+export const ServerCheck = z.object({
+  /** Where it answers, or would. */
+  url: z.string(),
+  answering: z.boolean(),
+  /** The version the server reports, while it answers. */
+  version: z.string().optional(),
+  /** The `managed` mode's install in this instance's data folder: its version. */
+  installed: z.string().optional(),
+  /** The program the `binary` mode would run (or the managed install's). */
+  binary: z.string().optional(),
+  /** The models it has, while it answers. */
+  models: z.array(InstalledModel),
+  /** What stands in the way, in words (not installed, no program found, not answering). */
+  problem: z.string().optional(),
+});
+export type ServerCheck = z.infer<typeof ServerCheck>;
+
+/** `test_model`'s args: the server setting, and the model to try. */
+export const ModelTestArgs = z.object({ server: OllamaServerConfig, model: OllamaModelName });
+export type ModelTestArgs = z.infer<typeof ModelTestArgs>;
+
+/** What trying a model gave: a short answer (a chat model) or a vector's size (an embedding model), and how long it took. */
+export const ModelTest = z.object({
+  ok: z.boolean(),
+  kind: z.enum(['chat', 'embedding']),
+  /** A chat model's answer to a one-word question. */
+  reply: z.string().optional(),
+  /** An embedding model's vector size. */
+  dimensions: z.number().int().optional(),
+  /** How long it took, loading the model included, in milliseconds. */
+  ms: z.number().int().min(0),
+  problem: z.string().optional(),
+});
+export type ModelTest = z.infer<typeof ModelTest>;

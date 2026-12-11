@@ -93,10 +93,54 @@ const EMBEDDER: readonly ConfigShot[] = [
   },
 ];
 
+// ─── ollama ───────────────────────────────────────────────────────────────────
+
+const OLLAMA_QWEN = { name: 'qwen3:8b', size: 5_225_000_000, family: 'qwen3', parameters: '8.2B', quantization: 'Q4_K_M', capabilities: ['chat', 'tools', 'reasoning'], contextLength: 40_960, servedWindow: 4_096, offered: true };
+const OLLAMA_LLAMA = { name: 'llama3.2:3b', size: 2_019_000_000, family: 'llama', parameters: '3.2B', capabilities: ['chat', 'tools'], contextLength: 131_072, servedWindow: 4_096, offered: false };
+const OLLAMA_GEMMA = { name: 'embeddinggemma:latest', size: 621_000_000, family: 'gemma3', parameters: '307M', capabilities: ['embedding'], servedWindow: 2_048, embeddingLength: 768, offered: true };
+/** A managed Ollama on this machine, running, with three models. */
+const OLLAMA_RUNNING: MockActionAnswer = { result: { url: 'http://127.0.0.1:11435', answering: true, version: '0.12.3', installed: '0.12.3', binary: '/var/fnloom/ollama/0.12.3/bin/ollama', models: [OLLAMA_QWEN, OLLAMA_LLAMA, OLLAMA_GEMMA] } };
+const OLLAMA_ACTIONS = {
+  find_ollama: { result: { binaries: [{ path: '/usr/local/bin/ollama', source: 'path' }, { path: '/opt/homebrew/bin/ollama', source: 'known' }], servers: [{ url: 'http://127.0.0.1:11434', version: '0.12.3' }] } },
+  check_server: OLLAMA_RUNNING,
+  test_model: { cases: [{ input: { model: 'embeddinggemma:latest' }, answer: { result: { ok: true, kind: 'embedding', dimensions: 768, ms: 412 } } }], otherwise: { result: { ok: true, kind: 'chat', reply: 'Ready.', ms: 2_380 } } },
+};
+const OLLAMA_FILLED = {
+  server: { mode: 'managed', version: 'latest', port: 11_435, host: '127.0.0.1', autoStart: true },
+  offered: [{ model: 'qwen3:8b', label: 'Qwen 3 (local)', contextWindow: 16_384 }, { model: 'embeddinggemma:latest' }],
+};
+
+const OLLAMA: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: OLLAMA_ACTIONS, review: true },
+  { state: 'filled', config: OLLAMA_FILLED, actions: OLLAMA_ACTIONS, press: ['css:[data-testid="ollama-offer-more-0"] [data-testid="config-advanced-toggle"]'] },
+  {
+    state: 'invalid',
+    config: { server: { mode: 'url', url: 'gpu-box:11434/api' }, offered: [{ model: 'qwen3' }, { model: 'qwen3:latest' }, { model: '' }] },
+    actions: OLLAMA_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems',
+  },
+  { state: 'check-ok', config: OLLAMA_FILLED, actions: OLLAMA_ACTIONS, press: ['config-check-run'], waitFor: 'config-check-outcome' },
+  {
+    state: 'check-failed', config: { server: { mode: 'url', url: 'http://gpu-box.local:11434' }, offered: [] },
+    actions: { ...OLLAMA_ACTIONS, check_server: { result: { url: 'http://gpu-box.local:11434', answering: false, models: [], problem: 'Nothing answers at http://gpu-box.local:11434. Is Ollama running there, and can this machine reach it?' } } },
+    press: ['config-check-run'], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'test-model', config: OLLAMA_FILLED, actions: OLLAMA_ACTIONS,
+    press: ['css:[data-testid="ollama-offer-test-0"] [data-testid="config-check-run"]', 'css:[data-testid="ollama-offer-test-1"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'test-model-failed', config: OLLAMA_FILLED,
+    actions: { ...OLLAMA_ACTIONS, test_model: { result: { ok: false, kind: 'chat', ms: 1_200, problem: 'model requires more system memory (12.4 GiB) than is available (7.8 GiB)' } } },
+    press: ['css:[data-testid="ollama-offer-test-0"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome',
+  },
+  { state: 'find-program', config: { server: { mode: 'binary' }, offered: [] }, actions: OLLAMA_ACTIONS, press: ['ollama-find-run'], waitFor: 'ollama-found' },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
   embedder: EMBEDDER,
+  ollama: OLLAMA,
 };
 
 /** A system's rows: its own, else a first run. */

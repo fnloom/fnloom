@@ -9,10 +9,10 @@
  * The provider is `@aeye/ollama` pointed at the instance's server (`server/provider.ts`); the hub's own Ollama provider
  * type stays for a server an admin only points the hub at.
  */
-import { fn, ginAs, linear, provider, system, type ConfigOf } from '@fnloom/sdk';
+import { action, fn, ginAs, linear, provider, system, type ConfigOf } from '@fnloom/sdk';
 import type { z } from 'zod';
 import {
-  Detected, InstallArgs, InstallResult, ModelArgs, ModelList, NoArgs, OllamaConfig, OllamaStatus, PullResult, RemoveResult,
+  Detected, FoundOllama, InstallArgs, InstallResult, ModelArgs, ModelList, ModelTest, ModelTestArgs, NoArgs, OllamaConfig, OllamaStatus, PullResult, RemoveResult, ServerArgs, ServerCheck,
 } from './schemas.ts';
 
 export * from './schemas.ts';
@@ -57,9 +57,29 @@ export const ollama = system(OLLAMA_SYSTEM, {
   pages: [
     { segment: OLLAMA_PAGE, title: 'Ollama', description: 'Every Ollama server: its status, installed models, which are offered to the chat, and pulls.', icon: 'server', nav: 'main', access: 'admin', component: 'ServersPage' },
   ],
+  // its config page (client/OllamaConfig.vue): how this machine gets Ollama, found and checked, and the models offered, each tried
+  configComponent: { component: 'OllamaConfig', mode: 'replace', actions: ['find_ollama', 'check_server', 'test_model'] },
 })
   .with({
     config: ginAs(OllamaConfig),
+    // the config page's checks (`configComponent.actions`): sent by an admin, before the instance has a config
+    actions: {
+      find_ollama: action({
+        description: 'Find Ollama on this machine without running it (programs and servers that answer), and this instance\'s own install.',
+        input: ginAs(NoArgs),
+        returns: ginAs(FoundOllama),
+      }),
+      check_server: action({
+        description: 'Check the Ollama a server setting points at: whether it is installed or found, whether it answers, its version and its models.',
+        input: ginAs(ServerArgs),
+        returns: ginAs(ServerCheck),
+      }),
+      test_model: action({
+        description: 'Try one model on the Ollama a server setting points at: a one-word answer from a chat model, a vector from an embedding model.',
+        input: ginAs(ModelTestArgs),
+        returns: ginAs(ModelTest),
+      }),
+    },
     providers: {
       server: provider({ description: 'The models an admin offers from this instance\'s Ollama, local and free.', models: 'runtime' }),
     },

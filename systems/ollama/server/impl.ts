@@ -9,8 +9,10 @@ import { join } from 'node:path';
 import type { ProviderModelDecl } from '@fnloom/core';
 import type { Log, SystemImpl, SystemPlace } from '@fnloom/sdk';
 import {
-  InstallArgs, ModelArgs, OllamaConfig, taggedModel, type InstalledModel, type OllamaContract, type OllamaStatus, type PullProgress,
+  InstallArgs, ModelArgs, OLLAMA_SYSTEM_PORT, OllamaConfig, taggedModel, type FoundOllama, type InstalledModel, type OllamaContract, type OllamaStatus,
+  type PullProgress, type ServerCheck,
 } from '../shared/index.ts';
+import { testModel } from './config-checks.ts';
 import type { OllamaApiFactory } from './api.ts';
 import { detect, type DetectParts } from './detect.ts';
 import { readInstall, type Installer, type Machine } from './install.ts';
@@ -165,6 +167,31 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
     };
   }
 
+  /**
+   * The config page's check of a server setting it hasn't saved: the program or install it would run, whether
+   * something answers where it would, its version and models, and what stands in the way, in words.
+   */
+  async function checkServer(server: unknown, at: SystemPlace): Promise<ServerCheck> {
+    const c = configOf({ server, offered: [] });
+    const url = urlOf(c);
+    const [installed, version] = await Promise.all([readInstall(at.dataDir), versionAt(url)]);
+    const binary = c.server.mode === 'url' ? undefined : await binaryOf(c, at);
+    const models = version === undefined ? [] : await installedModels({
+      api: deps.api(url), offered: [], contextLength: c.server.mode === 'url' ? undefined : c.server.contextLength, maxContext: deps.maxContext,
+    }).catch(() => []);
+    const known = { url, answering: version !== undefined, models, ...(version === undefined ? {} : { version }), ...(binary === undefined ? {} : { binary }) };
+    const withInstall = c.server.mode === 'managed' && installed !== undefined ? { ...known, installed: installed.version } : known;
+    if (version !== undefined) { return withInstall; }
+    const starts = c.server.mode !== 'url' && c.server.autoStart ? 'it starts when you save' : 'start it on the Ollama page';
+    const problem = c.server.mode === 'url' ? `Nothing answers at ${url}. Is Ollama running there, and can this machine reach it?`
+      : c.server.mode === 'managed'
+        ? (installed === undefined ? 'Not installed yet: save, then install it on the Ollama page (it goes in this instance\'s own folder, nothing system-wide).' : `Ollama ${installed.version} is installed but not running yet: ${starts}.`)
+        : binary === undefined
+          ? (c.server.path === undefined ? 'No Ollama program was found on this machine: install Ollama, or type where its program is.' : `There is no program at ${c.server.path}.`)
+          : `Found ${binary}, not running yet: ${starts}.`;
+    return { ...withInstall, problem };
+  }
+
   /** The release an install would use: the args', else the config's. */
   const versionFor = (args: InstallArgs, c: OllamaConfig): string => args.version ?? (c.server.mode === 'managed' ? c.server.version : 'latest');
   const managedOnly = (c: OllamaConfig): string | undefined => (c.server.mode === 'managed' ? undefined
@@ -180,6 +207,27 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
           ...(c.server.mode !== 'url' && c.server.contextLength !== undefined ? { contextWindow: c.server.contextLength } : {}),
           ...(c.server.mode !== 'url' && c.server.keepAlive !== undefined ? { keepAlive: c.server.keepAlive } : {}),
         });
+      },
+    },
+    // the config page's checks: the server setting they are sent, never the saved config
+    actions: {
+      find_ollama: async (_input, ctx): Promise<FoundOllama> => {
+        const installed = await readInstall(ctx.dataDir);
+        const found = await detect(detectParts(), installed?.binary, [deps.defaultUrl, localUrl('127.0.0.1', OLLAMA_SYSTEM_PORT)]);
+        return installed === undefined ? found : { ...found, installed: { version: installed.version, binary: installed.binary } };
+      },
+      check_server: (input, ctx) => checkServer(input.server, ctx),
+      test_model: async (input) => {
+        const c = configOf({ server: input.server, offered: [] });
+        const url = urlOf(c);
+        const model = taggedModel(input.model);
+        // an embedding model embeds; anything else is asked a question
+        const listed = await installedModels({ api: deps.api(url), offered: [], contextLength: undefined, maxContext: deps.maxContext }).catch(() => undefined);
+        if (listed !== undefined && !listed.some((m) => taggedModel(m.name) === model)) {
+          return { ok: false, kind: 'chat', ms: 0, problem: `The Ollama at ${url} has no model ${model}: pull it on the Ollama page first.` };
+        }
+        const embedding = listed?.find((m) => taggedModel(m.name) === model)?.capabilities.includes('embedding') === true;
+        return testModel(url, model, embedding ? 'embedding' : 'chat', { fetch: deps.fetch, clock: deps.clock });
       },
     },
     fns: {
