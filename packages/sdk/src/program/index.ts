@@ -4,7 +4,7 @@
  * execution within limits (`runProgram`, `programEnv`), and the authoring tools both program-writing agents use on the
  * SDK's `authoringAgent` (`programTools`, `testTool`, `ProgramAuthoring`).
  */
-export { programEnv, type ProgramSettings } from './env.ts';
+export { programDefaults, programEnv, type ProgramDefaultsValue, type ProgramLimitsValue, type ProgramSettings } from './env.ts';
 export {
   ARGS_SCOPE, FNS_SCOPE, PROGRAM_GRAMMAR, ProgramError, ProgramScope, checkProgram, fnCallText, fnCandidates, storedProgramScope, typeClosure, fnPath, programFacts, programLocals, runProgram, typeNamesIn,
   type NamedTypeDef, type ProgramCheck, type ProgramLookups, type ProgramExpectations, type ProgramFacts, type ProgramFn, type ProgramLocals, type ProgramRun,

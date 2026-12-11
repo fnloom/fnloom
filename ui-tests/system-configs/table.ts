@@ -76,9 +76,30 @@ const FS: readonly ConfigShot[] = [
   },
 ];
 
+// ─── code ─────────────────────────────────────────────────────────────────────
+
+const CODE_TRIAL = 'css:[data-testid="code-trial"] [data-testid="config-check-run"]';
+const CODE_ACTIONS = {
+  program_defaults: { result: { timeout: 30_000, maxCalls: 50, maxComplexity: 600 } },
+  try_program: { result: { ok: true, ms: 2.4, result: '{"total":108.25,"note":"100 at 8.25%"}' } },
+};
+
+const CODE: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: CODE_ACTIONS, review: true },
+  { state: 'filled', config: { limits: { timeout: 60_000, maxCalls: 100 } }, actions: CODE_ACTIONS },
+  { state: 'invalid', config: { limits: { timeout: 20, maxCalls: 10 } }, actions: CODE_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  { state: 'check-ok', config: { limits: { timeout: 60_000 } }, actions: CODE_ACTIONS, press: [CODE_TRIAL], waitFor: 'config-check-outcome' },
+  {
+    state: 'check-failed', config: { limits: { timeout: 100 } },
+    actions: { ...CODE_ACTIONS, try_program: { result: { ok: false, problem: 'The program ran past 100 ms.' } } }, press: [CODE_TRIAL], waitFor: 'config-check-outcome',
+  },
+  { state: 'offline', config: {}, actions: { program_defaults: { error: 'code isn’t connected, so it can’t check this now.' }, try_program: { error: 'code isn’t connected, so it can’t check this now.' } }, press: [CODE_TRIAL], waitFor: 'config-check-outcome' },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
+  code: CODE,
 };
 
 /** A system's rows: its own, else a first run. */

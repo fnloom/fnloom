@@ -18,7 +18,7 @@
 import { createEngine, typeReferences, val, type BuildSchemasOverrides, type Engine, type Expr, type ExprDef, type LocalScope, type Registry, type Type, type TypeDef, type Value } from '@aeye/gin';
 import { harnessRegistry, Json, QualifiedName, isGinExprDef, isGinTypeDef, type FnMode, type HarnessGrammarArgs } from '@fnloom/core';
 import { g } from '../gin.ts';
-import { programEnv } from './env.ts';
+import { programEnv, type ProgramLimitsValue } from './env.ts';
 
 /** The name a program reads its args by. */
 export const ARGS_SCOPE = 'args';
@@ -524,12 +524,14 @@ export interface ProgramRun {
   /** Call a fn with logical JSON args; its answer as JSON. */
   readonly call: (fn: QualifiedName, args: Json) => Promise<Json>;
   readonly signal?: AbortSignal | undefined;
+  /** How far this run may go, over the machine's (`programEnv`): a system's config sets them (`ProgramLimits`). */
+  readonly limits?: ProgramLimitsValue | undefined;
 }
 
 /** Run a checked program with these args: its result as logical JSON, checked against `returns`. */
 export async function runProgram(run: ProgramRun, input: Json): Promise<Json> {
-  const timeout = programEnv.get('FNLOOM_PROGRAM_TIMEOUT');
-  const maxCalls = programEnv.get('FNLOOM_PROGRAM_MAX_CALLS');
+  const timeout = run.limits?.timeout ?? programEnv.get('FNLOOM_PROGRAM_TIMEOUT');
+  const maxCalls = run.limits?.maxCalls ?? programEnv.get('FNLOOM_PROGRAM_MAX_CALLS');
   const deadline = AbortSignal.timeout(timeout);
   const signal = run.signal === undefined ? deadline : AbortSignal.any([run.signal, deadline]);
   const limitError = (): ProgramError => new ProgramError(deadline.aborted ? `The program ran past ${String(timeout)} ms.` : 'The run was stopped.', 'limit');
