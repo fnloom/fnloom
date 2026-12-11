@@ -136,11 +136,34 @@ const OLLAMA: readonly ConfigShot[] = [
   { state: 'find-program', config: { server: { mode: 'binary' }, offered: [] }, actions: OLLAMA_ACTIONS, press: ['ollama-find-run'], waitFor: 'ollama-found' },
 ];
 
+// ─── images ───────────────────────────────────────────────────────────────────
+
+/** The hub's image models priced for one medium square picture: the image role's pick first. */
+const IMAGES_PRICES: MockActionAnswer = {
+  result: {
+    items: [
+      { id: 'role/image', name: 'Image (gpt-image-2)', provider: 'openai', cost: 0.042, mask: 'real', role: true },
+      { id: 'openai/gpt-image-2', name: 'GPT Image 2', provider: 'openai', cost: 0.042, mask: 'real', role: false },
+      { id: 'google/gemini-3-pro-image', name: 'Gemini 3 Pro Image', provider: 'google', cost: 0.134, mask: 'described', role: false },
+      { id: 'replicate/flux-2-pro', name: 'FLUX.2 Pro', provider: 'replicate', cost: 0.3, mask: 'real', role: false },
+    ],
+  },
+};
+
+const IMAGES: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: { price_models: IMAGES_PRICES }, review: true },
+  { state: 'filled', config: { askOver: 0.1 }, actions: { price_models: IMAGES_PRICES }, press: ['config-advanced-toggle'] },
+  { state: 'invalid', config: { askOver: 2500 }, actions: { price_models: IMAGES_PRICES }, press: ['config-footer-status'], waitFor: 'config-footer-problems' },
+  { state: 'check-ok', config: { askOver: 0.1 }, actions: { price_models: IMAGES_PRICES }, press: ['config-check-run'], waitFor: 'images-model-list' },
+  { state: 'check-failed', config: { askOver: 0 }, actions: { price_models: { result: { items: [] } } }, press: ['config-check-run'], waitFor: 'config-check-outcome' },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
   embedder: EMBEDDER,
   ollama: OLLAMA,
+  images: IMAGES,
 };
 
 /** A system's rows: its own, else a first run. */

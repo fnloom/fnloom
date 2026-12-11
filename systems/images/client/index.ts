@@ -2,7 +2,7 @@
  * The images system's client: the card every write shows in the chat (the picture or pictures with the app's image
  * actions, a before and after for edits, the version, model and cost), the Images page (`/s/images/library`: the
  * gallery, and one image with its markup, history and edit panel), and the image actions every picture in the app
- * offers through this system. The chat loads this module from the hub.
+ * offers through this system, and its config page (`ImagesConfig`). The chat loads this module from the hub.
  */
 import { client, type FnViewOf, type ResultViewOf } from '@fnloom/sdk';
 import { defineComponent, h, markRaw, type Component } from 'vue';
@@ -10,6 +10,7 @@ import { images, type HowValue, type ImagesContract, type ImageViewValue, type L
 import { IMAGE_ACTIONS } from './actions.ts';
 import DraftPicture from './DraftPicture.vue';
 import ImageCard from './ImageCard.vue';
+import ImagesConfig from './ImagesConfig.vue';
 import LibraryPage from './LibraryPage.vue';
 
 /** Every prop a result renderer is drawn with, declared so none falls through as an attribute. */
@@ -73,4 +74,8 @@ export default client(images, {
   },
   imageActions: IMAGE_ACTIONS,
   pages: { LibraryPage },
+  configs: { ImagesConfig },
 });
+
+/** Its config page, also by name. */
+export { ImagesConfig };

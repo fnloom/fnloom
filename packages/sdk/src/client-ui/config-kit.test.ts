@@ -53,6 +53,9 @@ describe('the config kit’s logic', () => {
     expect(unitWords(600_000, DURATION_UNITS)).toBe('10 minutes');
     expect(storedOf('2.5', { value: 's', label: 'seconds', factor: 1_000 })).toBe(2_500);
     expect(storedOf('', { value: 's', label: 'seconds', factor: 1_000 })).toBeUndefined();
+    // an amount that may have a fraction (dollars) keeps it
+    expect(storedOf('0.1', { value: '', label: '', factor: 1 })).toBe(0);
+    expect(storedOf('0.1', { value: '', label: '', factor: 1 }, false)).toBe(0.1);
   });
 });
 

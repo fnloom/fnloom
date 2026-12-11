@@ -24,7 +24,7 @@ const shown = ref<ConfigUnit>(pick(value.value));
 const text = ref(value.value === undefined ? '' : String(value.value / shown.value.factor));
 // a value set from outside (a reset, another draft) is shown in its best unit
 watch(value, (next) => {
-  if (next === storedOf(text.value, shown.value)) { return; }
+  if (next === storedOf(text.value, shown.value, props.whole)) { return; }
   shown.value = pick(next);
   text.value = next === undefined ? '' : String(next / shown.value.factor);
 });
@@ -32,7 +32,7 @@ watch(value, (next) => {
 const words = (stored: number): string => (props.kind === 'number' ? `${String(stored)}${props.suffix === '' ? '' : ` ${props.suffix}`}` : unitWords(stored, units.value));
 const own = computed((): string => {
   if (text.value.trim() === '') { return ''; }
-  const stored = storedOf(text.value, shown.value);
+  const stored = storedOf(text.value, shown.value, props.whole);
   if (stored === undefined) { return 'Type a number.'; }
   if (props.whole && props.kind === 'number' && !Number.isInteger(Number(text.value))) { return 'Type a whole number.'; }
   if (props.min !== undefined && stored < props.min) { return `At least ${words(props.min)}.`; }
@@ -41,7 +41,7 @@ const own = computed((): string => {
 });
 function type(next: string): void {
   text.value = next;
-  value.value = storedOf(next, shown.value);
+  value.value = storedOf(next, shown.value, props.whole);
 }
 const unitChoice = computed({
   get: () => shown.value.value,
@@ -49,7 +49,7 @@ const unitChoice = computed({
     const found = units.value.find((u) => u.value === next);
     if (found === undefined) { return; }
     shown.value = found;
-    value.value = storedOf(text.value, found);
+    value.value = storedOf(text.value, found, props.whole);
   },
 });
 const options = computed(() => units.value.map((u) => ({ value: u.value, label: u.label })));
