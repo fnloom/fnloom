@@ -1,5 +1,5 @@
 import { join, resolve, sep } from 'node:path';
-import { LINK_PROTOCOL, PACKAGE_FORMAT, SystemName, type SystemPackageManifest } from '@fnloom/core';
+import { LINK_PROTOCOL, MAX_MARKETPLACE_SCREENSHOT, PACKAGE_FORMAT, SystemName, type SystemPackageManifest } from '@fnloom/core';
 import { readPackage, unzip } from '@fnloom/hub/package';
 import { describe, expect, it } from 'vitest';
 import { runCli } from './cli.ts';
@@ -82,7 +82,21 @@ describe('the listing check', () => {
     const bare: SystemPackageManifest = { ...rest, icon: 'marketplace/icon.gif' };
     const check = checkListing(bare, [{ path: 'marketplace/icon.gif', bytes: new Uint8Array(4) }], MARKETPLACE_MAX_PACKAGE + 1);
     expect(check.problems).toEqual([expect.stringMatching(/takes at most/), 'the icon must be a .png or .svg file']);
-    expect(check.notes).toHaveLength(4);
+    // a title, categories, a homepage, marketplace/README.md and screenshots
+    expect(check.notes).toHaveLength(5);
     expect(checkListing({ ...MANIFEST, icon: 'marketplace/icon.png' }, [], 10).problems).toEqual(['the icon marketplace/icon.png isn\'t in the package']);
+  });
+
+  it('refuses a screenshot outside marketplace/, missing, of another kind or too large', () => {
+    const shots = (path: string) => ({ path, title: 'Config page' });
+    const big = new Uint8Array(MAX_MARKETPLACE_SCREENSHOT + 1);
+    const check = checkListing({ ...MANIFEST, screenshots: [shots('shot.png'), shots('marketplace/gone.png'), shots('marketplace/a.gif'), shots('marketplace/big.png'), shots('marketplace/ok.png')] },
+      [{ path: 'shot.png', bytes: new Uint8Array(4) }, { path: 'marketplace/a.gif', bytes: new Uint8Array(4) }, { path: 'marketplace/big.png', bytes: big }, { path: 'marketplace/ok.png', bytes: new Uint8Array(4) }], 10);
+    expect(check.problems).toEqual([
+      'the screenshot shot.png must be in the marketplace/ folder',
+      "the screenshot marketplace/gone.png isn't in the package",
+      'the screenshot marketplace/a.gif must be a .png, .jpg or .webp file',
+      expect.stringMatching(/marketplace\/big\.png must be 600 KB or smaller/),
+    ]);
   });
 });

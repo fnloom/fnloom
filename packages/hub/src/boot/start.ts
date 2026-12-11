@@ -16,7 +16,7 @@ import { mountFiles } from '@ayepi/files/server';
 import type { Logger } from '@ayepi/log';
 import { createPluginHost } from '@ayepi/plugin';
 import { updown, type Component } from '@ayepi/updown';
-import { extensionSystems } from '../extensions/systems.ts';
+import { carriedFile, extensionSystems } from '../extensions/systems.ts';
 import { mintId, readOnlyCapabilities, SystemName, systemLinkSpec, type ActorId, type CapabilityName, type SystemActor } from '@fnloom/core';
 import { ModelCallHooks } from '../execution/model-hooks.ts';
 import { ModelDefaults } from '../execution/model-defaults.ts';
@@ -272,6 +272,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
       instance: (ref) => hub.store.table('instances').get(ref),
       manifest: (name) => hub.catalog.manifest(name),
       agents: () => agentNames(hub.store),
+      // a paid listing's details: the files of the copy an installed extension package carries
+      carriedFile: (system, path) => carriedFile(system, path),
     });
     // scheduled jobs on the job queue's ports: each occurrence fires on one hub of those sharing the data
     const jobsQueue = jobQueue.ports.queue('jobs');

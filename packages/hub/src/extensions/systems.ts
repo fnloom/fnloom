@@ -4,7 +4,8 @@
  * loads, an admin adds an instance of one the same way as a bundled system (`addSource` in `api/admin-ops.ts`); one
  * whose capability this hub doesn't have is refused, and the hub refuses its manifest too (`link/handlers.ts`).
  */
-import { isAbsolute } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { isAbsolute, relative, resolve } from 'node:path';
 import type { CapabilityName, SystemName } from '@fnloom/core';
 
 /** One system folder an extension carries. */
@@ -39,3 +40,21 @@ export class ExtensionSystems {
 
 /** The process's registry: filled at start from the loaded extensions. */
 export const extensionSystems = new ExtensionSystems();
+
+/**
+ * A file of a carried system's folder by its package path (`system.json`, `dist/contract.json`,
+ * `marketplace/README.md`), for its marketplace details; undefined when no loaded extension carries the system, the
+ * path leaves its folder, or the file isn't there.
+ */
+export async function carriedFile(system: string, path: string, systems: ExtensionSystems = extensionSystems): Promise<Uint8Array | undefined> {
+  const carried = systems.get(system);
+  if (carried === undefined) return undefined;
+  const at = resolve(carried.dir, path);
+  const inside = relative(carried.dir, at);
+  if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) return undefined;
+  try {
+    return new Uint8Array(await readFile(at));
+  } catch {
+    return undefined;
+  }
+}

@@ -471,3 +471,69 @@ describe('the public feed', () => {
     expect(problems[0]?.problem).toContain('more than');
   });
 });
+
+describe('a listing\'s details', () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const fnOf = (name: string, extra: Record<string, unknown> = {}) => FnDecl.parse({
+    name, description: `The ${name} fn.\n\nMore words.`, kind: 'native', args: { name: 'any' }, returns: { name: 'any' }, deps: [], handlers: {}, progress: { type: 'none' },
+    operations: { cancel: true, pause: false, undo: false, background: false }, display: 'card', limits: {}, visibility: 'both', tags: [], ...extra,
+  });
+  const contract = testManifest(SystemName.parse('notes'), {
+    version: '1.0.0',
+    fns: [fnOf('find_notes', { tags: ['read'], group: 'notes' }), fnOf('send_note', { tags: ['sends'], group: 'notes', approval: { preview: true, remember: false } }), fnOf('forget', { effects: { mode: 'delete' } })],
+    groups: [{ name: 'notes', title: 'Notes', description: 'Find and send notes.' }],
+    connect: { title: 'Notes', description: 'Sign in.', how: { flow: 'provider', provider: 'google', scopes: ['https://www.googleapis.com/auth/drive.readonly'], fnloomScopes: ['https://www.googleapis.com/auth/drive.file'] }, settings: { name: 'obj', props: {} }, fns: { send_note: { on: true, ask: true } } },
+  });
+  const files: ZipEntry[] = [
+    { path: 'server/main.js', bytes: text('// notes') },
+    { path: 'contract.json', bytes: text(JSON.stringify({ manifest: contract, hash: 'h' })) },
+    { path: 'marketplace/README.md', bytes: text('# Notes\n\nKeep notes.') },
+    { path: 'marketplace/config-desktop-light.png', bytes: PNG },
+  ];
+
+  it('reads them from the checked package: fns by group with what each does, the sign-in in words, the README and screenshots', async () => {
+    const market = await keyPair();
+    const bytes = packageOf('notes', '1.0.0', files, { screenshots: [{ path: 'marketplace/config-desktop-light.png', title: 'Config page' }, { path: 'marketplace/missing.png', title: 'Gone' }] });
+    const listing = await listed('notes', '1.0.0', bytes, market.privateKey, { publisher: 'acme' });
+    let downloads = 0;
+    const served = new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: bytes }]]);
+    const source = publicOver([listing], served, [market.publicKey]);
+    const counting: MarketplaceSource = { ...source, fetch: (input, init) => { downloads++; return (source.fetch ?? fetch)(input, init); } };
+    const rig = rigOf([counting], { runsOn: 'server' });
+    const view = await rig.installer.details({ source: 'public', name: 'notes' });
+    expect(view.listing).toMatchObject({ name: 'notes', publisher: 'acme' });
+    const details = view.details;
+    expect(details?.readme).toBe('# Notes\n\nKeep notes.');
+    expect(details?.screenshots).toEqual([{ title: 'Config page', path: 'marketplace/config-desktop-light.png', src: `data:image/png;base64,${Buffer.from(PNG).toString('base64')}` }]);
+    expect(details?.groups.map((group) => [group.title, group.fns.map((fn) => [fn.name, fn.mode, fn.sends, fn.asks, fn.asPerson])])).toEqual([
+      ['Notes', [['find_notes', 'read', false, undefined, false], ['send_note', 'write', true, 'person', true]]],
+      ['Other fns', [['forget', 'delete', false, undefined, false]]],
+    ]);
+    expect(details?.groups[0]?.fns[0]?.description).toBe('The find_notes fn.');
+    expect(details?.signIns).toEqual([{
+      provider: 'google', label: 'Google', what: 'Notes', ownAppOnly: false, tokenPaste: false,
+      scopes: [{ scope: 'https://www.googleapis.com/auth/drive.readonly', words: 'See and download all your Google Drive files' }],
+      connectScopes: [{ scope: 'https://www.googleapis.com/auth/drive.file', words: 'See and change only the Drive files you pick or it makes' }],
+    }]);
+    // kept by the package's SHA-256: the page opens again without a download; nothing installs
+    await rig.installer.details({ source: 'public', name: 'notes' });
+    expect(downloads).toBe(1);
+    expect(rig.installs).toEqual([]);
+  });
+
+  it('answers a listing nobody packaged, and a package that fails its checks, with a note', async () => {
+    const market = await keyPair();
+    const bytes = packageOf('notes', '1.0.0', files);
+    const listing = await listed('notes', '1.0.0', bytes, market.privateKey);
+    const tampered = new Uint8Array(bytes);
+    tampered[tampered.length - 1] = (tampered[tampered.length - 1] ?? 0) ^ 1;
+    const crm = { name: SystemName.parse('crm'), description: 'A CRM.', install: { type: 'npm', spec: '@acme/fnloom-crm' } };
+    const rig = rigOf([publicOver([listing, crm], new Map([[`https://market.example/p/notes-1.0.0.zip`, { body: tampered }]]), [market.publicKey])]);
+    const unpackaged = await rig.installer.details({ source: 'public', name: 'crm' });
+    expect(unpackaged.listing).toMatchObject({ name: 'crm', blocked: 'source-only' });
+    expect(unpackaged.note).toContain('Nobody packaged it');
+    const bad = await rig.installer.details({ source: 'public', name: 'notes' });
+    expect(bad.details).toBeUndefined();
+    expect(bad.note).toContain("Couldn't read its package");
+  });
+});

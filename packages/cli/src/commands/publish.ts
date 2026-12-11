@@ -9,7 +9,7 @@
  * the shell's history). `FNLOOM_MARKETPLACE_SITE` points at another marketplace (a test one).
  */
 import { resolve } from 'node:path';
-import { MARKETPLACE_CATEGORIES, type SystemPackageManifest } from '@fnloom/core';
+import { MARKETPLACE_CATEGORIES, MARKETPLACE_README, MAX_MARKETPLACE_SCREENSHOT, screenshotType, type SystemPackageManifest } from '@fnloom/core';
 import { readPackage, unzip, type ZipEntry } from '@fnloom/hub/package';
 import { z } from 'zod';
 import { command } from '../command.ts';
@@ -42,10 +42,18 @@ export function checkListing(manifest: SystemPackageManifest, files: readonly Zi
     else if (!/\.(?:png|svg)$/i.test(manifest.icon)) problems.push('the icon must be a .png or .svg file');
     else if (icon.bytes.byteLength > 256 * 1024) problems.push('the icon must be 256 KB or smaller');
   }
+  for (const shot of manifest.screenshots ?? []) {
+    const file = files.find((one) => one.path === shot.path);
+    if (!shot.path.startsWith('marketplace/')) problems.push(`the screenshot ${shot.path} must be in the marketplace/ folder`);
+    else if (file === undefined) problems.push(`the screenshot ${shot.path} isn't in the package`);
+    else if (screenshotType(shot.path) === undefined) problems.push(`the screenshot ${shot.path} must be a .png, .jpg or .webp file`);
+    else if (file.bytes.byteLength > MAX_MARKETPLACE_SCREENSHOT) problems.push(`the screenshot ${shot.path} must be ${String(MAX_MARKETPLACE_SCREENSHOT / 1024)} KB or smaller (npm run marketplace:shots compresses them)`);
+  }
   if (manifest.title === undefined) notes.push('add a "title" to system.json: the friendly name the listing shows');
   if ((manifest.categories ?? []).length === 0) notes.push('add "categories" to system.json so people find it by browsing');
   if (manifest.homepage === undefined) notes.push('add a "homepage" to system.json (its repository or docs)');
-  if (!files.some((file) => /^(?:marketplace\/)?readme\.md$/i.test(file.path))) notes.push('add marketplace/README.md: the listing page shows it');
+  if (!files.some((file) => file.path === MARKETPLACE_README || /^readme\.md$/i.test(file.path))) notes.push(`add ${MARKETPLACE_README}: the listing's details show it (what it is for, what to ask the chat, what it needs, its limits)`);
+  if ((manifest.screenshots ?? []).length === 0) notes.push('add "screenshots" to system.json (marketplace/config-desktop-light.png for a config page): the listing\'s details show them');
   return { problems, notes };
 }
 

@@ -32,9 +32,9 @@
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
-  MAIN_INSTANCE, Manifest, instanceLabel, sha256Of, verifyPackage, type ActorId, type ApprovalPreview, type ContentRef, type InstanceName, type InstanceRecord,
-  type HubRunsOn, type InstanceMode, type InstanceRef, type MarketplaceInstallRequest, type MarketplaceListingView, type MarketplaceReview, type MarketplaceReviewRequest, type MarketplaceSearchView,
-  type PreviewPart, type QualifiedName, type ScanReport, type SystemName, type SystemPackageManifest,
+  MAIN_INSTANCE, MARKETPLACE_README, MAX_MARKETPLACE_SCREENSHOT, Manifest, dataUrl, instanceLabel, marketplaceDetailsOf, screenshotType, sha256Of, verifyPackage, type ActorId, type ApprovalPreview, type ContentRef, type InstanceName, type InstanceRecord,
+  type HubRunsOn, type InstanceMode, type InstanceRef, type MarketplaceDetails, type MarketplaceDetailsRequest, type MarketplaceDetailsView, type MarketplaceInstallRequest, type MarketplaceListingView, type MarketplaceReview, type MarketplaceReviewRequest, type MarketplaceSearchView,
+  type MarketplaceScreenshot, type PreviewPart, type QualifiedName, type ScanReport, type SystemName, SystemPackageManifest,
 } from '@fnloom/core';
 import { pairedInstance } from '../link/install.ts';
 import { contractChanges } from '../link/lifecycle.ts';
@@ -86,7 +86,21 @@ export interface MarketplaceInstallerDeps {
   readonly runsOn?: HubRunsOn;
   /** The hub's public URL (`FNLOOM_PUBLIC_URL`, else `FNLOOM_URL`), for `fnloom system run <name> --hub <url>`. */
   readonly hubUrl?: string;
+  /**
+   * The files of a system an installed extension package carries, for a paid listing's details: its `system.json`,
+   * `contract.json` (built), `marketplace/README.md` and screenshots, by package path. Absent, or undefined for a
+   * system no installed extension carries: its details are the installed contract's, when it is installed.
+   */
+  readonly carriedFile?: (system: SystemName, path: string) => Promise<Uint8Array | undefined>;
 }
+
+/** A `system.json`'s bytes as its manifest, when they read as one. */
+function manifestOfBytes(bytes: Uint8Array): SystemPackageManifest | undefined {
+  return SystemPackageManifest.safeParse(parseJson(bytes)).data;
+}
+
+/** How many listings' details are kept, by the SHA-256 of their package. */
+const KEPT_DETAILS = 32;
 
 /** The instances of a system the hub runs, and whether it runs one or many (`instances` in its `system.json`). */
 export interface SystemInstalls {
@@ -169,27 +183,106 @@ export class MarketplaceInstaller {
   async search(text: string, limit: number, signal?: AbortSignal): Promise<MarketplaceSearchView> {
     const { marketplace } = this.#deps;
     const found = await marketplace.search({ text, limit }, signal);
-    const listings: MarketplaceListingView[] = await Promise.all(found.listings.map(async (listing) => {
-      const here = await this.#installs(listing.name);
-      const installed = here.at?.version;
-      const version = versionOf(listing);
-      const blocked = listing.capability !== undefined && !marketplace.has(listing.capability) ? 'locked' as const
-        : listing.install.type === 'npm' || listing.install.type === 'git' ? 'source-only' as const
-          : this.#onServer() && listing.runsOn === 'machine' ? 'machine' as const
-            : undefined;
-      return {
-        ...listing,
-        ...(here.at === undefined ? {} : { installed: here.at.version, instance: here.at.instance }),
-        instances: here.count,
-        ...(here.mode === undefined || here.at === undefined ? {} : { instanceMode: here.mode }),
-        update: installed !== undefined && version !== undefined && newer(version, installed),
-        ...(blocked === undefined ? {} : { blocked }),
-      };
-    }));
+    const listings: MarketplaceListingView[] = await Promise.all(found.listings.map((listing) => this.#view(listing)));
     return {
       listings, sources: marketplace.sources().map((one) => ({ name: one.name, capability: one.capability })), problems: [...found.problems],
       hub: { runsOn: this.#deps.runsOn ?? 'computer', url: this.#deps.hubUrl ?? '' },
     };
+  }
+
+  /** A listing as the page shows it: what is installed here, whether a newer version is listed, and what stops it. */
+  async #view(listing: SourcedListing): Promise<MarketplaceListingView> {
+    const { marketplace } = this.#deps;
+    const here = await this.#installs(listing.name);
+    const installed = here.at?.version;
+    const version = versionOf(listing);
+    const blocked = listing.capability !== undefined && !marketplace.has(listing.capability) ? 'locked' as const
+      : listing.install.type === 'npm' || listing.install.type === 'git' ? 'source-only' as const
+        : this.#onServer() && listing.runsOn === 'machine' ? 'machine' as const
+          : undefined;
+    return {
+      ...listing,
+      ...(here.at === undefined ? {} : { installed: here.at.version, instance: here.at.instance }),
+      instances: here.count,
+      ...(here.mode === undefined || here.at === undefined ? {} : { instanceMode: here.mode }),
+      update: installed !== undefined && version !== undefined && newer(version, installed),
+      ...(blocked === undefined ? {} : { blocked }),
+    };
+  }
+
+  /** Details already read, by the SHA-256 of their package (the newest last). */
+  readonly #kept = new Map<string, MarketplaceDetails>();
+
+  /**
+   * One listing with its details (`MarketplaceDetailsView`): for a package, read from the package itself once its
+   * size, SHA-256 and signature check out (kept by its SHA-256, so the page opens again without a download); for a paid
+   * system, from the copy its extension package carries, else the contract installed here. Nothing installs, and a
+   * package that can't be read gives the listing with a note rather than failing the page.
+   */
+  async details(request: MarketplaceDetailsRequest, signal?: AbortSignal): Promise<MarketplaceDetailsView> {
+    const source = this.#deps.marketplace.source(request.source);
+    if (source === undefined) throw reject(404, 'NO_SOURCE', `there is no marketplace source named ${request.source} on this hub`);
+    const listing = await findListing(source, request.name, signal);
+    const view = await this.#view(listing);
+    const edition = listing.edition === 'enterprise' ? 'fnloom Enterprise' : 'fnloom Pro';
+    try {
+      switch (listing.install.type) {
+        case 'npm':
+        case 'git':
+          return { listing: view, note: 'Nobody packaged it for the marketplace yet, so its fns and pictures aren\'t known until it is installed.' };
+        case 'license': {
+          const details = await this.#carriedDetails(listing);
+          return details === undefined ? { listing: view, note: `Its details come with the ${edition} package: install that package to read them.` } : { listing: view, details };
+        }
+        case 'package':
+        case 'bundled': {
+          const hit = this.#kept.get(listing.install.sha256);
+          if (hit !== undefined) return { listing: view, details: hit };
+          const checked = await this.#checkedListing(source, listing, signal, false);
+          const details = this.#detailsOf(checked.manifest, (path) => checked.files.find((file) => file.path === path)?.bytes);
+          this.#kept.set(listing.install.sha256, details);
+          if (this.#kept.size > KEPT_DETAILS) this.#kept.delete(this.#kept.keys().next().value ?? '');
+          return { listing: view, details };
+        }
+      }
+    } catch (error) {
+      this.#deps.log.warn('marketplace.details-failed', { source: source.name, system: listing.name }, error);
+      return { listing: view, note: `Couldn't read its package: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  }
+
+  /** A paid system's details, from the copy an installed extension package carries, else the contract installed here. */
+  async #carriedDetails(listing: SourcedListing): Promise<MarketplaceDetails | undefined> {
+    const read = this.#deps.carriedFile;
+    const system = read === undefined ? undefined : await read(listing.name, 'system.json');
+    if (read !== undefined && system !== undefined) {
+      const files = new Map<string, Uint8Array>();
+      const manifest = manifestOfBytes(system);
+      const paths = ['contract.json', 'dist/contract.json', MARKETPLACE_README, ...(manifest?.screenshots ?? []).map((one) => one.path)];
+      for (const path of paths) { const bytes = await read(listing.name, path); if (bytes !== undefined) files.set(path, bytes); }
+      if (!files.has(CONTRACT_FILE) && files.has(`dist/${CONTRACT_FILE}`)) files.set(CONTRACT_FILE, files.get(`dist/${CONTRACT_FILE}`) ?? new Uint8Array());
+      if (manifest !== undefined) return this.#detailsOf(manifest, (path) => files.get(path));
+    }
+    const installed = await this.#deps.manifest?.(listing.name);
+    return installed === undefined ? undefined : marketplaceDetailsOf(installed, { version: installed.version, description: listing.description === '' ? installed.description : listing.description });
+  }
+
+  /** The details of a package's files: its contract, README and the screenshots its `system.json` lists. */
+  #detailsOf(manifest: SystemPackageManifest, file: (path: string) => Uint8Array | undefined): MarketplaceDetails {
+    const contractBytes = file(CONTRACT_FILE);
+    const contract = contractBytes === undefined ? undefined : this.#contractOf(contractBytes, manifest.name);
+    const readme = file(MARKETPLACE_README) ?? file('README.md');
+    const screenshots: MarketplaceScreenshot[] = [];
+    for (const shot of manifest.screenshots ?? []) {
+      const bytes = file(shot.path);
+      const type = screenshotType(shot.path);
+      if (bytes === undefined || type === undefined || bytes.byteLength > MAX_MARKETPLACE_SCREENSHOT || !shot.path.startsWith('marketplace/')) continue;
+      screenshots.push({ title: shot.title, path: shot.path, src: dataUrl(bytes, type) });
+    }
+    return marketplaceDetailsOf(contract, {
+      version: manifest.version, description: manifest.description, permissions: manifest.permissions,
+      ...(readme === undefined ? {} : { readme: new TextDecoder().decode(readme) }), screenshots,
+    });
   }
 
   /** The instance a listing shows installed (`main`, else the first), how many there are, and one or many. */
@@ -309,17 +402,21 @@ export class MarketplaceInstaller {
   }
 
   /** The package's bytes, checked against the listing, and its checked contents. */
-  async #checkedListing(source: MarketplaceSource, listing: SourcedListing, signal?: AbortSignal): Promise<CheckedListing> {
+  async #checkedListing(source: MarketplaceSource, listing: SourcedListing, signal?: AbortSignal, installing = true): Promise<CheckedListing> {
     const bytes = await this.#bytes(source, listing, signal);
-    const { manifest, files } = this.#sameSystem(bytes, listing);
+    const { manifest, files } = this.#sameSystem(bytes, listing, installing);
     return { bytes, sha256: await sha256Of(bytes), manifest, files };
   }
 
   /** The contract a built package carries (`contract.json`), when it carries one for this system. */
   #contract(files: readonly ZipEntry[], system: SystemName): Manifest | undefined {
     const file = files.find((one) => one.path === CONTRACT_FILE);
-    if (file === undefined) return undefined;
-    const raw = parseJson(file.bytes);
+    return file === undefined ? undefined : this.#contractOf(file.bytes, system);
+  }
+
+  /** A `contract.json`'s manifest, when it is this system's. */
+  #contractOf(bytes: Uint8Array, system: SystemName): Manifest | undefined {
+    const raw = parseJson(bytes);
     const parsed = Manifest.safeParse(typeof raw === 'object' && raw !== null && 'manifest' in raw ? raw.manifest : undefined);
     return parsed.success && parsed.data.name === system ? parsed.data : undefined;
   }
@@ -391,7 +488,7 @@ export class MarketplaceInstaller {
   }
 
   /** The package's `system.json` must name the listed system and version; its manifest and files are returned. */
-  #sameSystem(bytes: Uint8Array, listing: SourcedListing): { manifest: SystemPackageManifest; files: readonly ZipEntry[] } {
+  #sameSystem(bytes: Uint8Array, listing: SourcedListing, installing = true): { manifest: SystemPackageManifest; files: readonly ZipEntry[] } {
     let checked;
     try {
       checked = readPackage(unzip(bytes, this.#deps.maxUnpacked));
@@ -405,7 +502,7 @@ export class MarketplaceInstaller {
       throw reject(422, 'BAD_PACKAGE', `the package is ${manifest.name} ${manifest.version}, not the ${listing.name} ${version ?? ''} listed`);
     }
     // the package's own word counts too: a listing that leaves runsOn out doesn't install a machine system on a server
-    if (this.#onServer() && manifest.runsOn === 'machine') this.#refuseMachine(manifest.name, manifest.title ?? listing.title ?? manifest.name);
+    if (installing && this.#onServer() && manifest.runsOn === 'machine') this.#refuseMachine(manifest.name, manifest.title ?? listing.title ?? manifest.name);
     return checked;
   }
 }

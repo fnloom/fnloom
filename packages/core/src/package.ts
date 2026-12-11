@@ -120,6 +120,17 @@ export const SystemPackageManifest = z.object({
   keywords: z.array(z.string().min(1).max(40)).max(20).optional(),
   /** A page about it (its repository, its docs). */
   homepage: z.url().optional(),
+  /**
+   * Pictures of it for its marketplace details, in the order shown (`MarketplaceScreenshot`): files in its
+   * `marketplace/` folder, the config page first (`marketplace/config-desktop-light.png`, made by
+   * `npm run marketplace:shots`). At most six.
+   */
+  screenshots: z.array(z.object({
+    /** The file in the package, under `marketplace/`: PNG, JPEG or WebP. */
+    path: PackagePath,
+    /** What it shows, in a few words ("Config page"). */
+    title: z.string().min(1).max(80),
+  })).max(6).optional(),
 });
 export type SystemPackageManifest = z.infer<typeof SystemPackageManifest>;
 

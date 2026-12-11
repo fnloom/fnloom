@@ -25,6 +25,7 @@ import { UpdateNotesQuery, UpdateNotesView, UpdateSettings, UpdatesView, UpdateS
 import { CapabilitiesView, ExtensionView } from './capabilities.ts';
 import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
 import { MarketplaceInstallRequest, MarketplaceReview, MarketplaceReviewRequest, MarketplaceSearchView } from './marketplace.ts';
+import { MarketplaceDetailsRequest, MarketplaceDetailsView } from './marketplace-details.ts';
 import { ZdrSetting, ZdrView } from './zdr.ts';
 import { ModelsSyncSetting, ModelsSyncView } from './models-sync.ts';
 import { RemoteWorkerId, WorkerPoolName, WorkerTokenId, WorkerTokenInput, WorkerTokenMade, WorkersSetting, WorkersView } from './workers.ts';
@@ -1845,6 +1846,16 @@ export const marketplaceSlice = spec({
       body: z.object({ text: z.string().max(200).default(''), limit: z.number().int().min(1).max(100).default(50) }),
       response: MarketplaceSearchView,
       ws: 'marketplaceSearch',
+    },
+    /**
+     * One listing with its details (`MarketplaceDetailsView`): its fns by group with what each can do, its records,
+     * source kinds, config fields and sign-ins (scopes in words), from the contract its package carries, and the README
+     * and screenshots it ships under `marketplace/`. Locked and unpackaged listings come with a note instead.
+     */
+    marketplaceDetails: {
+      body: MarketplaceDetailsRequest,
+      response: MarketplaceDetailsView,
+      ws: 'marketplaceDetails',
     },
     /**
      * Download and check a listing, and say what installing it would do (its contract and changes, what it asks for,

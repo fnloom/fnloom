@@ -8068,6 +8068,27 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "marketplaceDetails": {
+      "method": "POST",
+      "path": "/marketplaceDetails",
+      "ws": "marketplaceDetails",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "source",
+        "name"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "marketplaceReview": {
       "method": "POST",
       "path": "/marketplaceReview",
