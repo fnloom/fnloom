@@ -33,6 +33,7 @@ import type { CompactionSettings } from '@fnloom/core';
 import { UiAvatar, UiBadge, UiBanner, UiButton, UiCard, UiSelect, UiSwitch, UiTabs, relativeTime, type TabItem } from '../ui/index.ts';
 import { CONNECTION_SHOW_CHOICES, type ConnectionShow } from '../state/connection.ts';
 import { useNow } from '../ui/now.ts';
+import RequestWarningCard from '../components/spending/RequestWarningCard.vue';
 import SpendingVisibilityCard from '../components/spending/SpendingVisibilityCard.vue';
 import ModelVisibilityCard from '../components/ModelVisibilityCard.vue';
 import MySpendingCard from '../components/spending/MySpendingCard.vue';
@@ -231,6 +232,7 @@ async function rename(name: string | null): Promise<void> {
             <UiBanner v-if="outsideImages.saving.problem.value !== ''" tone="danger">{{ outsideImages.saving.problem.value }}</UiBanner>
           </UiCard>
           <SpendingVisibilityCard />
+          <RequestWarningCard />
           <ModelVisibilityCard />
           <ChatSuggestionsCard />
           <UiCard title="Chat compaction" subtitle="When a chat nears its model's window, the model summarizes it and reads that in place of the earlier messages. A person's own settings and a chat's own win over these." data-testid="hub-compaction-card">

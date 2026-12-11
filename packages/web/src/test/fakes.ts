@@ -199,6 +199,8 @@ export function fakeApi() {
     spending: {
       spendingVisibility: fakeCaller<'spendingVisibility'>(() => Promise.resolve({ value: 'own-and-limits' as const })),
       setSpendingVisibility: fakeCaller<'setSpendingVisibility'>(({ value }) => Promise.resolve({ value, setBy: tokens().user.id, updatedAt: 1 })),
+      requestWarning: fakeCaller<'requestWarning'>(() => Promise.resolve({ on: false, value: {} })),
+      setRequestWarning: fakeCaller<'setRequestWarning'>(({ value }) => Promise.resolve({ on: value.threshold !== undefined, value, setBy: tokens().user.id, updatedAt: 1 })),
       mySpending: fakeCaller<'mySpending'>(({ by, period }) => Promise.resolve(spendReport({ by, ...(period === undefined ? {} : { period }) }))),
       spending: fakeCaller<'spending'>(({ by, period }) => Promise.resolve(spendReport({ by, ...(period === undefined ? {} : { period }) }))),
       toolUsage: fakeCaller<'toolUsage'>(() => Promise.resolve(toolUsageReport())),

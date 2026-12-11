@@ -3,7 +3,7 @@
  * (the admin's setting), a person's own spending by chat and model, and for admins spend by provider, model, person
  * and chat with a trend, and tool usage (`core/tool-costs.ts`). Each panel asks for its own report.
  */
-import { SPENDING_VISIBILITY_DEFAULT, type SpendBy, type SpendingVisibility, type SpendingVisibilityView, type SpendPeriod, type SpendReport, type ToolUsageQuery, type ToolUsageReport } from '@fnloom/core';
+import { SPENDING_VISIBILITY_DEFAULT, type RequestWarning, type RequestWarningView, type SpendBy, type SpendingVisibility, type SpendingVisibilityView, type SpendPeriod, type SpendReport, type ToolUsageQuery, type ToolUsageReport } from '@fnloom/core';
 import { computed, shallowRef } from 'vue';
 import type { SpendingApi } from '../api/spending.ts';
 import { Loaded, Task, type Outcome } from './loaded.ts';
@@ -16,6 +16,9 @@ export class SpendingStore {
   /** The setting in use. */
   readonly visibility = computed<SpendingVisibility>(() => this.view.value?.value ?? SPENDING_VISIBILITY_DEFAULT);
   readonly saving = new Task();
+  /** The request cost warning's threshold (`core/request-warning.ts`); undefined until the hub answers. */
+  readonly warning = shallowRef<RequestWarningView | undefined>(undefined);
+  readonly savingWarning = new Task();
 
   constructor(api: SpendingApi) {
     this.#api = api;
@@ -27,6 +30,22 @@ export class SpendingStore {
     } catch {
       // the default stands
     }
+  }
+
+  /** Read the request cost warning's threshold. */
+  async loadWarning(): Promise<void> {
+    try {
+      this.warning.value = await this.#api.requestWarning.call({});
+    } catch {
+      // the card shows it as unknown
+    }
+  }
+
+  /** Set the request cost warning's threshold (admins); none turns it off. */
+  async setWarning(value: RequestWarning): Promise<Outcome<RequestWarningView>> {
+    const outcome = await this.savingWarning.run(() => this.#api.setRequestWarning.call({ value }), "Couldn't save the threshold.");
+    if (outcome.ok) { this.warning.value = outcome.value; }
+    return outcome;
   }
 
   /** Set it (admins). */

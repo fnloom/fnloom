@@ -3,7 +3,7 @@
  * timeout, default priority, turn budget and budget margin it shares with the rest of the hub are in `queueEnv`
  * (`boot/env.ts`). Durations are milliseconds.
  */
-import { env } from '@ayepi/env';
+import { alias, env } from '@ayepi/env';
 import { z } from 'zod';
 
 /** Rate limits, budget tolerance and retry pacing for runs and LLM calls. */
@@ -37,7 +37,7 @@ export const executionEnv = env({
   FNLOOM_COMPACT_SHARE: z.number().min(0.01).max(0.5).default(0.1).describe("A compaction summary's size as a share of the model's window, held between FNLOOM_COMPACT_MIN_TOKENS and FNLOOM_COMPACT_MAX_TOKENS, unless a setting gives a number of tokens."),
   FNLOOM_COMPACT_MIN_TOKENS: z.number().int().min(256).default(2_000).describe('The least tokens a compaction summary sized as a share of the window is asked to be.'),
   FNLOOM_COMPACT_MAX_TOKENS: z.number().int().min(256).default(16_000).describe('The most tokens a compaction summary sized as a share of the window is asked to be.'),
-  FNLOOM_COMPACT_OLD_MINUTES: z.number().int().min(0).default(5).describe("How long a chat's prompt cache counts as warm after its last model call, in minutes (providers keep a prompt cache about 5 minutes). While it is warm, a compaction may send the chat's own request to its own model, fns declared but not callable, so the cache reads most of it; each compaction goes the cheapest way by estimate (that, the chat's own model with no fns, or the Compaction role's model). 0: never counted warm."),
+  FNLOOM_PROMPT_CACHE_MINUTES: alias(z.number().int().min(0).default(5).describe("How long a chat's prompt cache counts as warm after its last model call, in minutes (providers keep a prompt cache about 5 minutes); the setting `Prompt cache lasts (minutes)` (the admin's, a person's or a chat's own) wins over it. While it is warm, a compaction may send the chat's own request to its own model, fns declared but not callable, so the cache reads most of it (each compaction goes the cheapest way by estimate: that, the chat's own model with no fns, or the Compaction role's model), and a draft's cost estimate (the request cost warning) counts the cached part at the model's cached-input price. 0: never counted warm. Its old name, FNLOOM_COMPACT_OLD_MINUTES, is still read when this one isn't set."), 'FNLOOM_PROMPT_CACHE_MINUTES', 'FNLOOM_COMPACT_OLD_MINUTES'),
 });
 
 /** The parsed execution settings. */

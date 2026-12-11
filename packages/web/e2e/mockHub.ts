@@ -59,7 +59,7 @@ import { OwnersDouble } from '../src/context/test/owners.ts';
 import { InsightDouble } from '../src/context/test/insight.ts';
 import { fakeSourcesApi, SourcesDouble } from '../src/context/sources/test/fakes.ts';
 import { fakeVaultApi } from '../src/vault/test/fakes.ts';
-import { mockSessionCost, mockSpendReport, mockToolUsage, spendingState } from './mockSpending.ts';
+import { mockRequestEstimate, mockSessionCost, mockSpendReport, mockToolUsage, spendingState } from './mockSpending.ts';
 import { MockLimits } from './mockLimits.ts';
 
 /** The mock hub's settings. */
@@ -449,6 +449,10 @@ export function mockHub(options: MockHubOptions): MockHub {
       // the fns catalogue: every connected system's fns, as the systems pages list them (generated records don't fit their schema)
       fns: () => ({ items: [...admin.systems.keys()].flatMap((system) => admin.fns(system)) }),
       spendingVisibility: () => ({ value: spendingState.visibility }),
+      // the request cost warning: off until the admin sets a threshold, then a fixed estimate for the draft
+      requestWarning: () => ({ on: spendingState.warning.threshold !== undefined, value: spendingState.warning }),
+      setRequestWarning: ({ data }) => { spendingState.warning = data.value; return { on: data.value.threshold !== undefined, value: data.value, updatedAt: Date.now() }; },
+      requestEstimate: ({ data }) => mockRequestEstimate(data.text, data.attachments, Date.now()),
       // which model a chat uses: the hub's default (OpenRouter's router, which picked Llama last time) or the chat's own choice
       modelVisibility: () => ({ value: modelVisibility.value, shown: true }),
       setModelVisibility: ({ data }) => { modelVisibility.value = data.value; return { value: data.value, updatedAt: Date.now(), shown: true }; },
@@ -775,7 +779,7 @@ export function mockHub(options: MockHubOptions): MockHub {
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
     'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'account', 'notifications', 'readNotifications',
-    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'subagentChats', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
+    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'subagentChats', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',

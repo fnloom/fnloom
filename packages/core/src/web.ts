@@ -87,6 +87,7 @@ import { AutoPairChoice, AutoPairView } from './auto-pair.ts';
 import { AccessInfo, AccessTarget, AccessView, Sharing } from './access.ts';
 import { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionView, ConnectKey, ConnectPage } from './connections.ts';
 import { PickOption, PickQuery } from './pickers.ts';
+import { RequestEstimate, RequestEstimateQuery, RequestWarning, RequestWarningView } from './request-warning.ts';
 import { SessionCost, SpendingVisibility, SpendingVisibilityView, SpendPeriod, SpendQuery, SpendReport } from './spending.ts';
 import { ToolUsageQuery, ToolUsageReport } from './tool-costs.ts';
 import { AutoClassifier, AutoClassifierView, ClientLogBatch, ClientLogReceipt, ContextListPage, ContextListSearch, FnExamplesPage, FnExamplesQuery, FnFacts, FnSearchPage, FnSearchQuery } from './fn-facts.ts';
@@ -1187,7 +1188,8 @@ export const outsideImagesSlice = mergeSpecs(
 /**
  * Spending (`spending.ts`), from the model calls' recorded costs: a chat's whole cost for its status bar, a person's
  * own spending and the setting saying what people see of it for everyone signed in; spend by provider, model, person
- * and chat, tool usage and the setting itself for admins.
+ * and chat, tool usage and the setting itself for admins. The request cost warning (`request-warning.ts`): its
+ * threshold and a draft's estimate for everyone signed in, setting the threshold for admins.
  */
 export const spendingSlice = mergeSpecs(
   spec({
@@ -1198,6 +1200,10 @@ export const spendingSlice = mergeSpecs(
       spendingVisibility: { body: z.object({}), response: SpendingVisibilityView, ws: 'spendingVisibility' },
       /** The person's own spending by chat or by model over a period (refused when the hub shows people none). */
       mySpending: { body: z.object({ by: z.enum(['chat', 'model']), period: SpendPeriod.default('month') }), response: SpendReport, ws: 'mySpending' },
+      /** Whether drafts are warned over a cost threshold, and the threshold (left out for someone shown no cost figures). */
+      requestWarning: { body: z.object({}), response: RequestWarningView, ws: 'requestWarning' },
+      /** A draft's estimated cost for one model request, and whether it is over the threshold (`request-warning.ts`). */
+      requestEstimate: { body: RequestEstimateQuery, response: RequestEstimate, ws: 'requestEstimate' },
     }),
   }),
   spec({
@@ -1206,6 +1212,8 @@ export const spendingSlice = mergeSpecs(
       spending: { body: SpendQuery, response: SpendReport, ws: 'spending' },
       /** Set what people who aren't admins see of spending. */
       setSpendingVisibility: { body: z.object({ value: SpendingVisibility }), response: SpendingVisibilityView, ws: 'setSpendingVisibility' },
+      /** Set the threshold drafts are warned over (none: off). */
+      setRequestWarning: { body: z.object({ value: RequestWarning }), response: RequestWarningView, ws: 'setRequestWarning' },
       /** Cost and tokens by fn over a period, with flags and the largest single results. */
       toolUsage: { body: ToolUsageQuery, response: ToolUsageReport, ws: 'toolUsage' },
     }),
