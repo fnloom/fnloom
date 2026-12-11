@@ -21,7 +21,10 @@ other runs called, agents started on their own), each with its key, its name, it
 its status (running, waiting on the person, paused, stopped, idle or done), whether the person archived it, and
 `updated`: when its last message or run was, from now ("3 h ago"). Only chats and subagents take messages.
 hub/chat_send sends one message to the chats you name: it joins a running chat's turn, starts a new turn in an idle one,
-and carries on a stopped subagent. The person is always asked first and ticks which chats get it.
+and carries on a stopped subagent. The person is always asked first and ticks which chats get it. A chat answers in
+its own chat, not to you: you hear back only if its agent replies with hub/chat_send (a `<received_message>` here), so
+don't count on a reply. A subagent's answer goes to the chat that started it, which is this one only if this chat
+started it.
 
 **Messages cost money.** A message to a chat that isn't running starts a paid model turn in it, and one idle for a while
 starts cold (its prompt cache has lapsed), which costs more. So message a chat only when the person asks you to, or when

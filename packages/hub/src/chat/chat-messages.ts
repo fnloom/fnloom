@@ -452,12 +452,33 @@ function untickedWhy(archived: boolean, status: ListedChatStatus, idle: number, 
   return {};
 }
 
-/** What a sent message does next, in words. */
-const SENT_NOTES: Record<ChatDelivery, string> = {
-  joined: 'Its agent is working: it reads your message at its next step. Any answer comes later, as a message received here.',
-  started: 'Its agent starts a new (paid) turn to answer your message now. Any answer comes later, as a message received here.',
-  resumed: 'It had stopped: it carries on now with your message as what to do next, and its answer goes back to the chat that started it.',
+/** How a message reaches a chat, in words (the first half of its note). */
+const REACHES: Record<ChatDelivery, string> = {
+  joined: 'Its agent is working: it reads your message at its next step.',
+  started: 'Its agent starts a new (paid) turn with your message now.',
+  resumed: 'It had stopped: it carries on now with your message as what to do next.',
 };
+/** Where a chat's answer goes, when it isn't a subagent this chat started: its own chat, unless it replies. */
+const REPLY_IF = 'It answers in its own chat: you hear back only if it replies to you (a message received here).';
+
+/**
+ * Whether a chat's answer comes back to the sending chat by itself: the chat is a subagent the sending chat started (its
+ * answer goes to the chat that started it, whoever sent the message).
+ */
+export function answersHere(sender: Pick<ChatSender, 'chat'>, target: Pick<Session, 'subagent'>): boolean {
+  return target.subagent?.chat !== undefined && target.subagent.chat === sender.chat?.id;
+}
+
+/**
+ * What a sent message does next, in words: how it reaches the chat, then where its answer goes. A chat answers in its
+ * own chat, so the sender hears back only if its agent replies with hub/chat_send; a subagent's answer goes to the chat
+ * that started it, which is the sender's own only when the sender started it.
+ */
+export function sentNote(delivered: ChatDelivery, sender: Pick<ChatSender, 'chat'>, target: Pick<Session, 'subagent'>): string {
+  if (target.subagent === undefined) return `${REACHES[delivered]} ${REPLY_IF}`;
+  if (answersHere(sender, target)) return `${REACHES[delivered]} Its answer comes back here, to the chat that started it.`;
+  return `${REACHES[delivered]} Its answer goes back to the chat that started it, not to you: you hear back only if it replies to you (a message received here).`;
+}
 
 /**
  * Send a message to the chats a `hub/chat_send` names, each as early as it can reach its agent. `approved` is the
@@ -470,6 +491,8 @@ export async function sendToChats(
   const picked = keysOf(args);
   const ticked = new Set(picked);
   const chats: ChatSent[] = [];
+  /** The sent chats whose answer comes back here by itself (subagents this chat started). */
+  let here = 0;
   for (const key of picked) {
     try {
       const target = await checkTarget(deps, sender, key);
@@ -477,6 +500,7 @@ export async function sendToChats(
         throw new ChatSendRefused(`"${target.title}" is archived (or the chat it works under is): a message goes to an archived chat only when the person ticks it on the card.`, 'archived');
       }
       chats.push(await sendToChat(deps, sender, target, args.text));
+      if (answersHere(sender, target)) here += 1;
     } catch (error) {
       if (!(error instanceof ChatSendRefused)) throw error;
       chats.push({ key, name: approved?.find((one) => one.key === key)?.name ?? key, outcome: 'refused', note: error.message });
@@ -487,11 +511,15 @@ export async function sendToChats(
     if (one.cantSend !== undefined || ticked.has(one.key)) continue;
     chats.push({ key: one.key, name: one.name, outcome: 'skipped', note: 'The person chose not to send it to this chat.' });
   }
-  return { chats, note: sendNote(chats) };
+  return { chats, note: sendNote(chats, here) };
 }
 
-/** What a send did, in one line: "Sent to 2 chats; the person skipped 1; 1 was refused." */
-function sendNote(chats: readonly ChatSent[]): string {
+/**
+ * What a send did, in one line: "Sent to 2 chats; the person skipped 1; 1 was refused.", then where the answers go:
+ * each chat answers in its own chat, so a reply comes only if it sends one; a subagent this chat started (`here` of
+ * those sent) answers here.
+ */
+export function sendNote(chats: readonly ChatSent[], here = 0): string {
   const count = (outcome: ChatSent['outcome']): number => chats.filter((one) => one.outcome === outcome).length;
   const [sent, skipped, refused] = [count('sent'), count('skipped'), count('refused')];
   const parts = [
@@ -499,7 +527,16 @@ function sendNote(chats: readonly ChatSent[]): string {
     ...(skipped === 0 ? [] : [`the person skipped ${String(skipped)}`]),
     ...(refused === 0 ? [] : [`${String(refused)} refused (see each one's note)`]),
   ];
-  return `${parts.join('; ')}.${sent > 0 ? ' Any answer comes later, as a message received here: don\'t send again meanwhile.' : ''}`;
+  return `${parts.join('; ')}.${sent === 0 ? '' : ` ${answersWhere(sent, here)} Don't send it again.`}`;
+}
+
+/** Where the answers of `sent` chats go, `here` of them subagents this chat started. */
+function answersWhere(sent: number, here: number): string {
+  const one = sent === 1;
+  if (here === sent) return one ? 'Its answer comes back here when it is done.' : 'Their answers come back here when they are done.';
+  const others = one ? 'It answers in its own chat: you hear back only if it replies to you (a message received here).'
+    : 'Each answers in its own chat: you hear back only from those that reply to you (as messages received here).';
+  return here === 0 ? others : `${others} The subagents this chat started answer here.`;
 }
 
 /**
@@ -515,7 +552,7 @@ export async function sendToChat(deps: ChatSendDeps, sender: ChatSender, target:
   }
   const sent = await deps.turns.send({ session: target.id, author: sender.person, parts: [{ type: 'text', text: words }], client: sender.client, received: from });
   const delivered: ChatDelivery = target.subagent !== undefined || sent.message.joined === true ? 'joined' : 'started';
-  return { key: target.id, name: target.title, outcome: 'sent', delivered, message: sent.message.id, note: SENT_NOTES[delivered] };
+  return { key: target.id, name: target.title, outcome: 'sent', delivered, message: sent.message.id, note: sentNote(delivered, sender, target) };
 }
 
 /**
@@ -526,7 +563,7 @@ export async function sendToChat(deps: ChatSendDeps, sender: ChatSender, target:
 async function resumeWith(deps: ChatSendDeps, sender: ChatSender, target: Session, from: ReceivedFrom, text: string): Promise<ChatSent> {
   try {
     const sent = await deps.turns.send({ session: target.id, author: sender.person, parts: [{ type: 'text', text }], client: sender.client, received: from });
-    return { key: target.id, name: target.title, outcome: 'sent', delivered: 'resumed', message: sent.message.id, note: SENT_NOTES.resumed };
+    return { key: target.id, name: target.title, outcome: 'sent', delivered: 'resumed', message: sent.message.id, note: sentNote('resumed', sender, target) };
   } catch (error) {
     // a carry-on already on its way (a Continue, or another message) stands
     if (error instanceof ChatError && error.code === 'conflict') throw new ChatSendRefused(`"${target.title}": ${error.message}`, 'busy');
