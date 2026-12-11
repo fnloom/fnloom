@@ -1,7 +1,7 @@
 /** Many writes in short transactions, so the hub's loop keeps running between them. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openTestStore } from './fixtures.ts';
-import { pacedAtomic } from './paced.ts';
+import { pace, pacedAtomic } from './paced.ts';
 import type { Scope } from './db.ts';
 import type { SqliteStore } from './sqlite.ts';
 
@@ -47,6 +47,18 @@ describe('pacedAtomic', () => {
     await pacedAtomic(inside, Array.from({ length: 30 }, () => ({})), () => { n++; return Promise.resolve(); }, 0);
     expect(n).toBe(30);
     expect(outer.transactions).toBe(1);
+  });
+
+  it('lets the loop run between calls once paced work ran past the budget, and not before', async () => {
+    await pace(5);
+    let ran = false;
+    setImmediate(() => { ran = true; });
+    await pace(1_000);
+    expect(ran).toBe(false);
+    const until = performance.now() + 10;
+    while (performance.now() < until) { /* work */ }
+    await pace(5);
+    expect(ran).toBe(true);
   });
 
   it('does nothing for no items', async () => {
