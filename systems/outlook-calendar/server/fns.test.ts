@@ -195,6 +195,24 @@ describe('outlook-calendar fns', () => {
     expect(requests('POST', '/me/findMeetingTimes')).toHaveLength(1);
   });
 
+  it('acts as the account a call names, lists the person\'s accounts, and says which account free/busy used', async () => {
+    // every fn takes `account` and declares it, so the hub picks the account the call names (its email or the person's name for it)
+    for (const decl of hub.manifests[0]?.fns ?? []) {
+      expect(decl.connectAccount, decl.name).toEqual({ arg: 'account' });
+      expect(JSON.stringify(decl.args), decl.name).toContain('"account"');
+    }
+    const work = { id: connection.id, label: 'tess@work.example', name: 'work', isDefault: false, status: 'connected' as const, via: 'own' as const, scopes: [...CALENDAR_SCOPES] };
+    const home = { id: mintId('connection'), label: 'tess@example.com', isDefault: true, status: 'connected' as const, via: 'connect' as const };
+    // the hub picked "work" (named by the call, by name or email): the run carries that account and lists both
+    connection = { ...connection, account: work, accounts: [home, work] };
+    expect(done(await run('list_accounts', { account: 'work' }))).toEqual({ accounts: [
+      { id: home.id, email: 'tess@example.com', isDefault: true, connected: true, via: 'connect' },
+      { id: work.id, email: 'tess@work.example', name: 'work', isDefault: false, connected: true, via: 'own', scopes: [...CALENDAR_SCOPES] },
+    ] });
+    expect(done(await run('availability', { people: ['ada@example.com'], from: '2026-11-10', to: '2026-11-11', account: 'tess@work.example' }))).toMatchObject({ account: 'work (tess@work.example)' });
+    expect(done(await run('suggest_meeting_times', { attendees: ['ada@example.com'], from: '2026-11-10', to: '2026-11-11', account: 'WORK' }))).toMatchObject({ account: 'work (tess@work.example)' });
+  });
+
   it('shows on each change\'s card what it does and who Outlook will tell', async () => {
     const made = Id.parse(done(await run('create_event', { title: 'Review', start: '2026-11-10T15:00:00Z', end: '2026-11-10T16:00:00Z', attendees: ['ada@example.com'] })));
     const deleting = await card('delete_event', { id: made.id });

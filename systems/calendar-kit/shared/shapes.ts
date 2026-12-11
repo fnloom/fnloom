@@ -4,7 +4,7 @@
  * model sees the same fns with the same args in both, each saying what its own service does differently. Each system
  * maps these to its service's API in its own `server/`.
  */
-import { type GinType, type Infer, fn, g } from '@fnloom/sdk';
+import { type GinType, type Infer, accountArg, fn, g } from '@fnloom/sdk';
 
 /** How a person answered an invitation: `organizer` for their own meeting, `none` when they haven't answered. */
 export const RESPONSES = ['organizer', 'accepted', 'maybe', 'declined', 'none'] as const;
@@ -80,6 +80,29 @@ const recurrence = () => g.field(g.optional(g.text({ minLength: 10 })), { docs: 
 const dayClock = (what: string, at: string) => g.field(g.optional(g.text({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' })), { docs: `${what} of the working day, a 24-hour clock in the person's zone (default ${at}).` });
 const minutes = (docs: string) => g.field(g.optional(g.num({ min: 5, max: 1_440, whole: true })), { docs });
 
+/**
+ * A fn's args with the account it acts as (`account`, the SDK's `accountArg`): a person may connect several Google or
+ * Microsoft accounts, and the hub picks the one the call names (its email, their name for it, or its id), else their
+ * default. Every calendar fn takes it (`connectAccount`).
+ */
+function withAccount<const P extends Parameters<typeof g.obj>[0]>(fields: P) {
+  return g.obj({ ...fields, account: accountArg() });
+}
+
+/** How every calendar fn names its account: the `account` arg. */
+const ACCOUNT = { arg: 'account' } as const;
+
+/** One of the person's accounts to the service, as `list_accounts` gives it (the SDK's `accountsOf`). */
+export const AccountInfo = g.obj({
+  id: g.text(),
+  email: g.field(g.text(), { docs: 'The account as the service names it; what `account` args take.' }),
+  name: g.field(g.optional(g.text()), { docs: 'The person\'s own name for it ("work"); `account` args take it too.' }),
+  isDefault: g.field(g.bool(), { docs: 'The account used when a call names none.' }),
+  connected: g.bool(),
+  via: g.field(g.optional(g.text()), { docs: 'connect (signed in through fnloom.com) or own (the hub\'s own app).' }),
+  scopes: g.optional(g.list(g.text())),
+});
+
 /** Events, earliest first. */
 export function eventsOf<E>(event: GinType<E>) {
   return g.obj({ events: g.list(event), more: g.field(g.bool(), { docs: 'More events matched than the limit.' }) });
@@ -124,25 +147,28 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
   const told = g.field(g.list(g.text()), { docs: 'Who the service told (email addresses); empty when nobody was.' });
   return {
     list_events: fn({
+      connectAccount: ACCOUNT,
       group: 'events',
       description: `List the person's ${w.service} events in a time range (the next 7 days by default), earliest first. A repeating event appears once per occurrence in the range.`,
       instructions: `Use it for "what is on today / this week". Give times with the person's UTC offset (from the \`<local_time>\` block in their message); a date alone means its whole day in the person's time zone. Times come back in the person's time zone, with its offset. Use ${s}/search_events to find events by words or people instead of listing a long range, and ${s}/find_free_time for when they are free. \`more: true\` means more events matched than \`limit\`. Each event has an \`id\` for get_event and the change fns; an occurrence of a repeating event also has the \`seriesId\` of its series. \`myResponse\` says how the person answered the invitation, and each attendee's \`response\` how they did.`,
-      args: g.obj({ from: when('From'), to: when('Until'), calendar: calendar(), limit: limit() }),
+      args: withAccount({ from: when('From'), to: when('Until'), calendar: calendar(), limit: limit() }),
       returns: events,
       examples: [
         { args: {}, note: 'The next 7 days.' },
         { args: { from: '2026-11-10', to: '2026-11-11' }, note: 'One day.' },
         { args: { from: '2026-11-10T13:00:00-05:00', to: '2026-11-10T18:00:00-05:00', limit: 20 }, note: 'An afternoon.' },
+        { args: { from: '2026-11-10', to: '2026-11-11', account: 'work' }, note: 'One day on the account the person calls work.' },
       ],
       effects: { mode: 'read' },
       status: status('Reading your calendar…', 'Read your calendar', 'Reading your calendar failed'),
       tags: ['read', 'calendar'],
     }),
     search_events: fn({
+      connectAccount: ACCOUNT,
       group: 'events',
       description: `Find the person's ${w.service} events by words, by a guest, by the organizer, or on one calendar, from a month ago to a year ahead by default.`,
       instructions: `Give at least one of: \`query\` (a few distinctive words, such as "standup" or a name, not a sentence: ${w.words}), \`attendee\` (a guest's email or name: events they are invited to), \`organizer\` (whose meetings), or \`calendar\` (every event on that calendar in the range, from ${s}/list_calendars). They combine: every one given must match. Narrow with from and to when the person says when; a wide range is slower. Use the \`id\` of a hit with ${s}/get_event or a change fn. No hits means nothing matched in that range, not that the calendar is empty.`,
-      args: g.obj({
+      args: withAccount({
         query: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Words in the title, description, location or people.' }),
         attendee: g.field(g.optional(g.text({ minLength: 2 })), { docs: 'A guest\'s email or name.' }),
         organizer: g.field(g.optional(g.text({ minLength: 2 })), { docs: 'The organizer\'s email or name.' }),
@@ -159,21 +185,35 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       tags: ['read', 'calendar'],
     }),
     get_event: fn({
+      connectAccount: ACCOUNT,
       group: 'events',
       description: `One ${w.service} event by its id: its title, times, place, description, guests and their answers, repeat rule, reminders, video call link and page.`,
       instructions: `Use the id from list_events or search_events, with the same calendar when the event is not on the person's own calendars. A \`seriesId\` gives the repeating series itself (with its \`recurrence\`), timed as its first occurrence.`,
-      args: g.obj({ id: id(), calendar: calendar() }),
+      args: withAccount({ id: id(), calendar: calendar() }),
       returns: event,
       examples: [{ args: { id: w.idExample } }],
       effects: { mode: 'read' },
       status: status('Reading an event…', 'Read {output.title}', 'Reading the event failed'),
       tags: ['read', 'calendar'],
     }),
+    list_accounts: fn({
+      connectAccount: ACCOUNT,
+      group: 'events',
+      description: `The person's ${w.service} accounts connected here: each one's email, their name for it, and which is the default.`,
+      instructions: `A person may connect several accounts (work and personal). Every ${s} fn takes \`account\`: the email or the name from here, only when the person names one ("on my work calendar"); without it a fn uses the default. Use this when the person asks which accounts there are, or names one you can't match.`,
+      args: withAccount({}),
+      returns: g.obj({ accounts: g.list(AccountInfo) }),
+      examples: [{ args: {} }],
+      effects: { mode: 'read' },
+      status: status('Reading your accounts…', 'Read your accounts', 'Reading your accounts failed'),
+      tags: ['read', 'calendar'],
+    }),
     list_calendars: fn({
+      connectAccount: ACCOUNT,
       group: 'events',
       description: `The person's ${w.service} calendars: each one's id, name, whether it is their main one, whether they can add events to it, and whether the chat reads it by default.`,
       instructions: `Use it to find a calendar by its name ("the Work calendar") before passing its id as \`calendar\` to another fn. \`used\` marks the calendars read when no calendar is named.`,
-      args: g.obj({}),
+      args: withAccount({}),
       returns: g.obj({ calendars: g.list(CalendarInfo) }),
       examples: [{ args: {} }],
       effects: { mode: 'read' },
@@ -181,10 +221,11 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       tags: ['read', 'calendar'],
     }),
     find_free_time: fn({
+      connectAccount: ACCOUNT,
       group: 'schedule',
       description: `When the person is free: the gaps of at least \`minutes\` in their ${w.service} calendars within their working day (9:00 to 17:00 on weekdays by default), from now to a week ahead by default.`,
       instructions: `Use it for "when am I free", and before suggesting a time for something new. Events marked free, cancelled ones and ones the person declined don't count as busy. Change the working day with dayStart, dayEnd and weekends when the person says ("evenings", "this weekend"). Each slot is a whole gap: offer a time inside it. For a time that suits other people too, use ${s}/suggest_meeting_times.`,
-      args: g.obj({
+      args: withAccount({
         from: when('From'), to: when('Until'),
         minutes: minutes('How long it must be free, in minutes (default 30).'),
         dayStart: dayClock('The start', '09:00'), dayEnd: dayClock('The end', '17:00'),
@@ -201,21 +242,23 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       tags: ['read', 'calendar'],
     }),
     availability: fn({
+      connectAccount: ACCOUNT,
       group: 'schedule',
       description: `Other people's free/busy: when each one is busy in a range (from now to a week ahead by default), without what their events are. ${w.othersFrom}`,
       instructions: `Give their email addresses (never guess one). A person whose calendar can't be seen comes back with a \`problem\` and no busy times: say so rather than calling them free. For a time that suits everyone, use ${s}/suggest_meeting_times instead.`,
-      args: g.obj({ people: emails('Their email addresses.'), from: when('From'), to: when('Until') }),
-      returns: g.obj({ people: g.list(g.obj({ email: g.text(), busy: g.list(TimeSpan), problem: g.optional(g.text()) })) }),
+      args: withAccount({ people: emails('Their email addresses.'), from: when('From'), to: when('Until') }),
+      returns: g.obj({ people: g.list(g.obj({ email: g.text(), busy: g.list(TimeSpan), problem: g.optional(g.text()) })), account: g.field(g.optional(g.text()), { docs: 'The person\'s account it looked through.' }) }),
       examples: [{ args: { people: ['ada@example.com', 'sam@example.com'], from: '2026-11-10', to: '2026-11-11' } }],
       effects: { mode: 'read' },
       status: status('Checking who is free…', 'Checked who is free', 'Checking who is free failed'),
       tags: ['read', 'calendar'],
     }),
     suggest_meeting_times: fn({
+      connectAccount: ACCOUNT,
       group: 'schedule',
       description: `Meeting times that suit the person and others: slots of \`minutes\` in the working day (9:00 to 17:00 on weekdays by default), times when everyone is free first, then those fewest people are busy at, earliest first. ${w.othersFrom}`,
       instructions: `Give the other people's email addresses (the person is included). Each suggestion lists who is free and who is busy then. Offer the person a few, and create the event with ${s}/create_event only once they pick one. \`problems\` names anyone whose calendar couldn't be seen.`,
-      args: g.obj({
+      args: withAccount({
         attendees: emails('The others\' email addresses.'),
         minutes: minutes('How long the meeting is, in minutes (default 30).'),
         from: when('From'), to: when('Until'),
@@ -226,6 +269,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       returns: g.obj({
         suggestions: g.list(g.obj({ start: g.text(), end: g.text(), free: g.list(g.text()), busy: g.list(g.text()) })),
         problems: g.field(g.list(g.obj({ email: g.text(), problem: g.text() })), { docs: 'People whose calendars couldn\'t be seen.' }),
+        account: g.field(g.optional(g.text()), { docs: 'The person\'s account it looked through (and whose free time "you" is).' }),
       }),
       examples: [{ args: { attendees: ['ada@example.com'], minutes: 45, from: '2026-11-10', to: '2026-11-13' } }],
       effects: { mode: 'read' },
@@ -233,6 +277,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       tags: ['read', 'calendar'],
     }),
     create_event: fn({
+      connectAccount: ACCOUNT,
       group: 'changes',
       description: `Add an event to the person's ${w.service}, once or repeating. Without an end it lasts an hour (or the day, for a date). Guests get an invitation.`,
       instructions: `Say what you will add before you add it; it waits for the person's approval, so say it is added only once the result comes back. Use the person's UTC offset (from \`<local_time>\`); give a date as start for an all-day event, and a date as end for one that lasts several days (the day after its last day). Invite attendees only when the person named them, by email; never guess an address. For a repeating event give \`recurrence\` (an RRULE), starting at the first occurrence. ${w.tells} ${w.quiet} It does not send the person a reminder.`,
@@ -244,7 +289,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       ],
       effects: { mode: 'write' },
       approval: asks,
-      args: g.obj({
+      args: withAccount({
         title: g.text({ minLength: 1 }), start: g.field(g.text({ minLength: 1 }), { docs: 'An ISO date-time with offset, or a date for all day.' }), end: when('Ends'), calendar: calendar(),
         description: g.optional(g.text()), location: g.optional(g.text()),
         attendees: g.field(g.optional(g.list(g.text({ minLength: 3 }))), { docs: 'Email addresses to invite.' }),
@@ -256,6 +301,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       tags: ['write', 'calendar'],
     }),
     update_event: fn({
+      connectAccount: ACCOUNT,
       group: 'changes',
       description: `Change a ${w.service} event by its id: only the fields given change. For a repeating event, change this occurrence, the whole series, or this and every later one. Gives the event as it is now.`,
       instructions: `Find the event first (${s}/search_events) and say what will change; it waits for the person's approval, and the card says who will be told. Move an event by giving both start and end (both dates for all day, or both date-times); leave out every field that stays. Giving attendees replaces the whole guest list: to add or remove some, use add_attendees or remove_attendees. For an occurrence of a repeating event (it has a \`seriesId\`), ask the person whether they mean this one, the whole series or this and following, and pass \`scope\`; with \`series\`, a new start and end move every occurrence by as much as this one moves. \`recurrence\` changes the repeat rule (scope series or following). ${w.tells} ${w.quiet}`,
@@ -266,7 +312,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       ],
       effects: { mode: 'write' },
       approval: asks,
-      args: g.obj({
+      args: withAccount({
         id: id(), calendar: calendar(), title: g.optional(g.text({ minLength: 1 })), start: when('Starts'), end: when('Ends'),
         description: g.optional(g.text()), location: g.optional(g.text()),
         attendees: g.field(g.optional(g.list(g.text({ minLength: 3 }))), { docs: 'The whole new guest list, by email.' }),
@@ -278,6 +324,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       tags: ['write', 'calendar'],
     }),
     delete_event: fn({
+      connectAccount: ACCOUNT,
       group: 'changes',
       description: `Delete a ${w.service} event by its id: one occurrence of a repeating event, the whole series, or this and every later one. Gives its title and who was told.`,
       instructions: `Only when the person asked for it, naming the event: find it first and say which one you will delete; it waits for the person's approval, and the card says who will be told. For a meeting the person organized, its guests are told it is cancelled unless \`notify\` is false; to say why, use ${s}/cancel_event instead. For a meeting someone else organized it only leaves the person's calendar (use respond_event to decline instead, which tells the organizer). For an occurrence of a repeating event, ask which they mean and pass \`scope\`. ${w.quiet}`,
@@ -287,48 +334,52 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       ],
       effects: { mode: 'delete' },
       approval: asks,
-      args: g.obj({ id: id(), calendar: calendar(), scope: scope(), notify: notify('Tell the guests it is cancelled (default true).') }),
+      args: withAccount({ id: id(), calendar: calendar(), scope: scope(), notify: notify('Tell the guests it is cancelled (default true).') }),
       returns: g.obj({ deleted: g.bool(), title: g.text(), told }),
       status: status('Deleting an event…', 'Deleted {output.title}', 'Deleting the event failed'),
       tags: ['write', 'calendar'],
     }),
     cancel_event: fn({
+      connectAccount: ACCOUNT,
       group: 'changes',
       description: `Cancel a meeting the person organized, with a message to its guests, and take it off the calendar (one occurrence, or the whole series).`,
       instructions: `Use it when the person calls off their own meeting and wants to tell the guests why ("Sorry, I'm ill"); the message goes to every guest with the cancellation. It waits for the person's approval, and the card lists who will be told. Only the organizer can cancel: for someone else's meeting, decline it with ${s}/respond_event. Without guests to tell, ${s}/delete_event does the same.`,
       examples: [{ args: { id: w.idExample, message: 'Sorry, I have to move this; I\'ll send a new time.' }, result: { cancelled: true, title: 'Design review', told: ['ada@example.com'] } }],
       effects: { mode: 'delete' },
       approval: asks,
-      args: g.obj({ id: id(), calendar: calendar(), message: g.field(g.optional(g.text({ maxLength: 2_000 })), { docs: 'What to tell the guests.' }), scope: g.field(g.optional(g.enum(['this', 'series'])), { docs: 'For a repeating meeting: this (default) occurrence, or the whole series. To stop it from one occurrence on, use delete_event with scope following.' }) }),
+      args: withAccount({ id: id(), calendar: calendar(), message: g.field(g.optional(g.text({ maxLength: 2_000 })), { docs: 'What to tell the guests.' }), scope: g.field(g.optional(g.enum(['this', 'series'])), { docs: 'For a repeating meeting: this (default) occurrence, or the whole series. To stop it from one occurrence on, use delete_event with scope following.' }) }),
       returns: g.obj({ cancelled: g.bool(), title: g.text(), told }),
       status: status('Cancelling a meeting…', 'Cancelled {output.title}', 'Cancelling the meeting failed'),
       tags: ['write', 'calendar'],
     }),
     add_attendees: fn({
+      connectAccount: ACCOUNT,
       group: 'changes',
       description: `Invite more guests to a ${w.service} event, keeping the ones it has. Gives the event as it is now.`,
       instructions: `Give the new guests' email addresses (never guess one). \`optional\` invites them as optional. The new guests get an invitation; ${w.tells.charAt(0).toLowerCase()}${w.tells.slice(1)} It waits for the person's approval, and the card lists who will be told. For an occurrence of a repeating event, ask which occurrences and pass \`scope\`. ${w.quiet}`,
       examples: [{ args: { id: w.idExample, attendees: ['ada@example.com'] } }, { args: { id: w.idExample, attendees: ['sam@example.com'], optional: true, scope: 'series' } }],
       effects: { mode: 'write' },
       approval: asks,
-      args: g.obj({ id: id(), calendar: calendar(), attendees: emails('The email addresses to invite.'), optional: g.field(g.optional(g.bool()), { docs: 'Invite them as optional (default false).' }), scope: scope(), notify: notify('Send the invitations and updates (default true).') }),
+      args: withAccount({ id: id(), calendar: calendar(), attendees: emails('The email addresses to invite.'), optional: g.field(g.optional(g.bool()), { docs: 'Invite them as optional (default false).' }), scope: scope(), notify: notify('Send the invitations and updates (default true).') }),
       returns: event,
       status: status('Inviting guests…', 'Invited guests to {output.title}', 'Inviting guests failed'),
       tags: ['write', 'calendar'],
     }),
     remove_attendees: fn({
+      connectAccount: ACCOUNT,
       group: 'changes',
       description: `Take guests off a ${w.service} event, keeping the others. Gives the event as it is now.`,
       instructions: `Give the email addresses to take off, as the event lists them. Those taken off are told they are no longer invited, unless \`notify\` is false. It waits for the person's approval, and the card lists who will be told. For an occurrence of a repeating event, ask which occurrences and pass \`scope\`. ${w.quiet}`,
       examples: [{ args: { id: w.idExample, attendees: ['sam@example.com'] } }],
       effects: { mode: 'write' },
       approval: asks,
-      args: g.obj({ id: id(), calendar: calendar(), attendees: emails('The email addresses to take off.'), scope: scope(), notify: notify('Tell the guests (default true).') }),
+      args: withAccount({ id: id(), calendar: calendar(), attendees: emails('The email addresses to take off.'), scope: scope(), notify: notify('Tell the guests (default true).') }),
       returns: event,
       status: status('Removing guests…', 'Removed guests from {output.title}', 'Removing guests failed'),
       tags: ['write', 'calendar'],
     }),
     respond_event: fn({
+      connectAccount: ACCOUNT,
       group: 'changes',
       description: `Answer an invitation in the person's ${w.service}: accept, decline or maybe, with an optional comment to the organizer.`,
       instructions: `Use it when the person says they will (accept), won't (decline) or might (maybe) go to someone else's meeting. The organizer is told, with the comment, unless \`notify\` is false. It waits for the person's approval. For an occurrence of a repeating event, \`scope\` this answers only this one and series the whole series. The person can't answer their own meeting.`,
@@ -339,7 +390,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       ],
       effects: { mode: 'write' },
       approval: asks,
-      args: g.obj({
+      args: withAccount({
         id: id(), calendar: calendar(),
         response: g.field(g.enum(['accept', 'decline', 'maybe']), { docs: 'accept, decline or maybe.' }),
         comment: g.field(g.optional(g.text({ maxLength: 2_000 })), { docs: 'A note to the organizer.' }),
@@ -363,6 +414,7 @@ export const CALENDAR_GROUPS = [
 /** Each fn's default switches: reading is on and acts without asking; every change is on and asks first. */
 export const CALENDAR_DEFAULTS = {
   list_events: { on: true, ask: false },
+  list_accounts: { on: true, ask: false },
   search_events: { on: true, ask: false },
   get_event: { on: true, ask: false },
   list_calendars: { on: true, ask: false },

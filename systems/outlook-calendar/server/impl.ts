@@ -16,7 +16,7 @@ import { freeSpans, workWindows, type Span, type Workday } from '@fnloom/calenda
 import { RuleProblem, graphRecurrence, parseRule, restFrom, ruleOfGraph, type GraphRecurrence } from '@fnloom/calendar-kit/rrule';
 import type { Scope } from '@fnloom/calendar-kit/shapes';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
-import type { FnCtx, FnTypes, Outcome, PreviewCtx, SystemImpl } from '@fnloom/sdk';
+import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
 import type { EventValue, OutlookConfigValue, OutlookContract } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, matches, timeOf, timesOf, graphTime, writeOf, type When } from './calendar.ts';
 import { CalendarConnector } from './connector.ts';
@@ -77,6 +77,9 @@ function copied(master: GraphEvent): EventWrite {
     ...(master.isAllDay === null || master.isAllDay === undefined ? {} : { isAllDay: master.isAllDay }),
   };
 }
+
+/** The account a run acts as, in words, for a result that says which it used (absent from an older hub). */
+const accountOf = (connection: RunConnection | undefined): { account?: string } => (connection?.account === undefined ? {} : { account: accountWords(connection.account) });
 
 /** Build the implementation. */
 export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract['defs']> {
@@ -308,6 +311,9 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           return ctx.done(eventOf(await calendar.call((token) => api.event(token, id, args.id, zone)), id, zone));
         }),
       },
+      list_accounts: {
+        run: (_args, ctx) => Promise.resolve(ctx.done({ accounts: accountsOf(ctx.connection).map(({ scopes, ...account }) => ({ ...account, ...(scopes === undefined ? {} : { scopes: [...scopes] }) })) })),
+      },
       list_calendars: {
         run: (_args, ctx) => withCalendar(ctx, async (calendar) => {
           const entries = await calendar.call((token) => api.calendars(token));
@@ -337,6 +343,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           const found = await calendar.call((token) => api.schedule(token, { people: args.people, start: wallAt(Date.parse(r.from), zone), end: wallAt(Date.parse(r.to), zone), timeZone: zone }));
           return ctx.done({
+            ...accountOf(ctx.connection),
             people: args.people.map((email) => {
               const info = found.find((entry) => entry.scheduleId.toLowerCase() === email.toLowerCase());
               if (info === undefined || info.error !== null && info.error !== undefined) { return { email, busy: [], problem: unseen(info?.error?.message) }; }
@@ -351,7 +358,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           const windows = workWindows(range(r), zone, workdayOf(args));
           const limit = args.limit ?? 5;
-          if (windows.length === 0) { return ctx.done({ suggestions: [], problems: [] }); }
+          if (windows.length === 0) { return ctx.done({ suggestions: [], problems: [], ...accountOf(ctx.connection) }); }
           const found = await calendar.call((token) => api.meetingTimes(token, { people: args.attendees, slots: windows.map((w) => ({ start: wallAt(w.start, zone), end: wallAt(w.end, zone) })), minutes: args.minutes ?? 30, timeZone: zone, max: Math.max(limit, 5) }));
           const suggestions = found.meetingTimeSuggestions.map((suggestion) => {
             const availability = new Map((suggestion.attendeeAvailability ?? []).map((a) => [a.attendee?.emailAddress?.address?.toLowerCase() ?? '', a.availability ?? 'unknown']));
@@ -368,7 +375,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
             ...unknown.map((email) => ({ email, problem: unseen(undefined) })),
             ...(found.meetingTimeSuggestions.length === 0 && found.emptySuggestionsReason !== null && found.emptySuggestionsReason !== undefined ? [{ email: 'everyone', problem: `Outlook found no time (${found.emptySuggestionsReason}).` }] : []),
           ];
-          return ctx.done({ suggestions, problems });
+          return ctx.done({ suggestions, problems, ...accountOf(ctx.connection) });
         }),
       },
       create_event: {

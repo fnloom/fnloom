@@ -15,7 +15,7 @@ import { RuleProblem, endBefore, formatRule, parseRule, restFrom, ruleLine, unti
 import type { Scope } from '@fnloom/calendar-kit/shapes';
 import { instantOfWall, isoIn, zoneOr } from '@fnloom/calendar-kit/zones';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
-import type { FnCtx, FnTypes, Outcome, PreviewCtx, SystemImpl } from '@fnloom/sdk';
+import { accountWords, accountsOf, hasScopes, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
 import type { CalendarConfigValue, CalendarContract, EventValue } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, instantOf, responseOf, timeOf, writeOf } from './calendar.ts';
 import type { CalendarSettings } from './env.ts';
@@ -38,6 +38,9 @@ export function clientOf(config: CalendarConfigValue): OAuthClient | undefined {
 const PROBLEM_CLASS: Record<GoogleProblemCode, FnError['class']> = {
   unauthorized: 'fatal', expired: 'fatal', forbidden: 'caller', scope: 'caller', 'not-found': 'caller', invalid: 'caller', busy: 'retry', network: 'retry', garbled: 'retry',
 };
+
+/** The scope other people's free/busy needs. */
+const FREEBUSY = 'https://www.googleapis.com/auth/calendar.events.freebusy';
 
 /** How Google tells people, for the cards: it can always make a change quietly (`sendUpdates=none`). */
 const TELLING: ServiceTelling = { name: 'Google', canStayQuiet: true };
@@ -81,6 +84,9 @@ function copied(master: GoogleEvent): EventWrite {
     ...(master.transparency === undefined ? {} : { transparency: master.transparency }),
   };
 }
+
+/** The account a run acts as, in words, for a result that says which it used (absent from an older hub). */
+const accountOf = (connection: RunConnection | undefined): { account?: string } => (connection?.account === undefined ? {} : { account: accountWords(connection.account) });
 
 /** Build the implementation. */
 export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContract['defs']> {
@@ -253,6 +259,18 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
   /** Who Google can't show, in words. */
   const unseen = (reason: string | undefined): string => (reason === 'notFound' ? 'Google can\'t see this person\'s calendar (it isn\'t shared with you, or isn\'t a Google calendar).' : `Google couldn't read this calendar (${reason ?? 'unknown'}).`);
 
+  /**
+   * Refuse other people's free/busy when the account's sign-in didn't grant it (one made through fnloom.com before it
+   * allowed `calendar.events.freebusy`), saying how to get it; a sign-in that lists no scopes is left to Google to judge.
+   */
+  function othersAllowed(connection: RunConnection | undefined): void {
+    const account = connection?.account;
+    if (account?.scopes === undefined || hasScopes(account, FREEBUSY)) { return; }
+    throw new GoogleProblem('scope', account.via === 'connect'
+      ? 'This Google account was signed in through fnloom.com without permission to see other people\'s free/busy: connect it again on the Calendar page (once fnloom.com allows it), or ask an admin to set up the hub\'s own Google app.'
+      : 'This Google account\'s sign-in doesn\'t allow seeing other people\'s free/busy: connect it again on the Calendar page to allow it.');
+  }
+
   const connector = new CalendarConnector(api, deps.now);
   const badTime = (path: string) => [{ path, message: 'Give an ISO date-time with its offset (2026-11-08T09:00:00-05:00) or a date (2026-11-08).' }];
   const mixed = [{ path: 'end', message: 'Give the start and the end both as dates (all day) or both as date-times.' }];
@@ -287,6 +305,9 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
           const id = calendar.calendarFor(args.calendar);
           return ctx.done(eventOf(await calendar.call((token) => api.event(token, id, args.id)), id));
         }),
+      },
+      list_accounts: {
+        run: (_args, ctx) => Promise.resolve(ctx.done({ accounts: accountsOf(ctx.connection).map(({ scopes, ...account }) => ({ ...account, ...(scopes === undefined ? {} : { scopes: [...scopes] }) })) })),
       },
       list_calendars: {
         run: (_args, ctx) => withCalendar(ctx, async (calendar) => {
@@ -323,8 +344,10 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
+          othersAllowed(ctx.connection);
           const answer = await calendar.call((token) => api.freebusy(token, { timeMin: r.from, timeMax: r.to, items: args.people }));
           return ctx.done({
+            ...accountOf(ctx.connection),
             people: args.people.map((email) => {
               const entry = answer.calendars[email];
               const error = entry?.errors?.[0];
@@ -338,6 +361,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
+          othersAllowed(ctx.connection);
           const answer = await calendar.call((token) => api.freebusy(token, { timeMin: r.from, timeMax: r.to, items: ['primary', ...args.attendees] }));
           const people = new Map<string, Span[]>();
           const problems: Array<{ email: string; problem: string }> = [];
@@ -348,7 +372,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
             people.set(who, entry.busy.map((span) => ({ start: Date.parse(span.start), end: Date.parse(span.end) })));
           }
           const suggestions = suggestTimes(workWindows(range(r), zone, workdayOf(args)), people, args.minutes ?? 30, args.limit ?? 5);
-          return ctx.done({ suggestions: suggestions.map((slot) => ({ start: isoIn(slot.start, zone), end: isoIn(slot.end, zone), free: slot.free, busy: slot.busy })), problems });
+          return ctx.done({ suggestions: suggestions.map((slot) => ({ start: isoIn(slot.start, zone), end: isoIn(slot.end, zone), free: slot.free, busy: slot.busy })), problems, ...accountOf(ctx.connection) });
         }),
       },
       create_event: {

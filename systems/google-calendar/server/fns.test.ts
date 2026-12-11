@@ -223,6 +223,31 @@ describe('google-calendar fns', () => {
     expect(google.calls).toContain('freebusy primary,ada@example.com,zed@example.com');
   });
 
+  it('acts as the account a call names, lists the person\'s accounts, and says which account free/busy used', async () => {
+    // every fn takes `account` and declares it, so the hub picks the account the call names (its email or the person's name for it)
+    for (const decl of hub.manifests[0]?.fns ?? []) {
+      expect(decl.connectAccount, decl.name).toEqual({ arg: 'account' });
+      expect(JSON.stringify(decl.args), decl.name).toContain('"account"');
+    }
+    const work = { id: connection.id, label: 'tess@work.example', name: 'work', isDefault: false, status: 'connected' as const, via: 'own' as const, scopes: [...CALENDAR_SCOPES] };
+    const home = { id: mintId('connection'), label: 'tess@example.com', isDefault: true, status: 'connected' as const, via: 'connect' as const };
+    // the hub picked "work" (named by the call, by name or email): the run carries that account and lists both
+    connection = { ...connection, account: work, accounts: [home, work] };
+    expect(done(await run('list_accounts', { account: 'work' }))).toEqual({ accounts: [
+      { id: home.id, email: 'tess@example.com', isDefault: true, connected: true, via: 'connect' },
+      { id: work.id, email: 'tess@work.example', name: 'work', isDefault: false, connected: true, via: 'own', scopes: [...CALENDAR_SCOPES] },
+    ] });
+    expect(done(await run('availability', { people: ['ada@example.com'], from: '2026-11-10', to: '2026-11-11', account: 'tess@work.example' }))).toMatchObject({ account: 'work (tess@work.example)' });
+    expect(done(await run('suggest_meeting_times', { attendees: ['ada@example.com'], from: '2026-11-10', to: '2026-11-11', account: 'WORK' }))).toMatchObject({ account: 'work (tess@work.example)' });
+  });
+
+  it('refuses other people\'s free/busy for an account signed in without that scope, saying how to get it', async () => {
+    const account = { id: connection.id, label: 'tess@example.com', isDefault: true, status: 'connected' as const, via: 'connect' as const, scopes: [CALENDAR_SCOPES[0], CALENDAR_SCOPES[1]] };
+    connection = { ...connection, account };
+    expect(await run('availability', { people: ['ada@example.com'] })).toMatchObject({ status: 'failed', error: { class: 'caller', code: 'needs-permission', message: containing('through fnloom.com') } });
+    expect(google.calls.some((call) => call.startsWith('freebusy'))).toBe(false);
+  });
+
   it('shows on each change\'s card what it does and who Google will email', async () => {
     const made = z.object({ id: z.string() }).parse(done(await run('create_event', { title: 'Review', start: '2026-11-10T15:00:00Z', end: '2026-11-10T16:00:00Z', attendees: ['ada@example.com', 'sam@example.com'] })));
     expect(cardText(await card('create_event', { title: 'Kickoff', start: '2026-11-12T15:00:00Z', attendees: ['ada@example.com'] }))).toContain('**Who will be told:** ada@example.com (Google sends each an invitation)');
