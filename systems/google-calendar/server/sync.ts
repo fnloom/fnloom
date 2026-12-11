@@ -8,6 +8,7 @@
  * - **Changes:** `events.list` with the sync token gives what changed since; an event called off or deleted comes as
  *   `cancelled` and leaves the copy. A sync token Google no longer knows (410) is `SyncExpired`: the engine copies
  *   everything again.
+ * - Times come in the person's zone (their `ctx.run.user.timeZone`), as the calendar fns give them.
  * - Every call goes through the person's calendar session (a fresh token) and the API's retrying of a busy Google.
  */
 import { eventRecordValue, msOf } from '@fnloom/calendar-kit/sync';
@@ -16,10 +17,12 @@ import { z } from 'zod';
 import { eventOf, type CalendarSession } from './calendar.ts';
 import type { GoogleApi } from './google.ts';
 
-/** The person's calendar for a sync fn. */
+/** The person's calendar for a sync fn, and their zone. */
 export interface GoogleSyncClient {
   readonly session: CalendarSession;
   readonly api: GoogleApi;
+  /** The IANA zone Google gives times in (the person's); each calendar's own when absent. */
+  readonly timeZone?: string | undefined;
 }
 
 /** Where a listing goes on. */
@@ -52,7 +55,7 @@ export class GoogleCalendarSync implements SyncSource<GoogleSyncClient> {
         timeMax: new Date(read.now + (read.settings.aheadDays ?? 730) * 86_400_000).toISOString(),
       }
       : {};
-    const answer = await client.session.call((token) => client.api.changes(token, read.scope.id, { ...window, syncToken: at.sync, pageToken: at.page, maxResults: 250 }));
+    const answer = await client.session.call((token) => client.api.changes(token, read.scope.id, { ...window, syncToken: at.sync, pageToken: at.page, maxResults: 250, timeZone: client.timeZone }));
     const items: SyncItem[] = [];
     const removed: string[] = [];
     for (const event of answer.items) {

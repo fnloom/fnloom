@@ -13,7 +13,7 @@ import { changeProblem, cardFor, toldBy, type ChangeArgs, type ChangeFn, type Se
 import { freeSpans, suggestTimes, workWindows, type Span, type Workday } from '@fnloom/calendar-kit/free';
 import { RuleProblem, endBefore, formatRule, parseRule, restFrom, ruleLine, untilBefore } from '@fnloom/calendar-kit/rrule';
 import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
-import { instantOfWall, isoIn, zoneOr } from '@fnloom/calendar-kit/zones';
+import { instantOfWall, isoIn, knownZone, zoneOr } from '@fnloom/calendar-kit/zones';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
 import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type OwnOf, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
 import { SyncEngine, syncFnImpls, syncKindImpl, syncLifecycle, type SyncClock, type SyncDb } from '@fnloom/sdk/server/sync';
@@ -113,7 +113,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
   const syncFns = syncFnImpls<GoogleSyncClient, CalendarConfigValue>(sync, {
     notConnected: 'Your Google Calendar isn\'t connected: connect it on the Calendar page first.',
     // a preview only reads: a token it refreshes isn't handed back
-    open: ({ connection, config, caller }) => ({ api, session: sessionFor(config, connection, caller, () => Promise.resolve()) }),
+    open: ({ connection, config, caller, timeZone }) => ({ api, session: sessionFor(config, connection, caller, () => Promise.resolve()), ...(timeZone !== undefined && knownZone(timeZone) ? { timeZone } : {}) }),
     problem: (error) => (error instanceof GoogleProblem
       ? { class: PROBLEM_CLASS[error.code], message: error.message, code: error.code === 'expired' || error.code === 'unauthorized' ? 'reconnect' : error.code }
       : undefined),

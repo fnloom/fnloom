@@ -7,21 +7,22 @@
  *   the cursor.
  * - **Changes:** the delta link gives what changed since, and `@removed` for events deleted or called off. One
  *   Microsoft no longer knows (410) is `SyncExpired`: the engine copies everything again.
- * - Times come back in UTC for now. TODO(time zones): use the person's zone (`ctx.person.timeZone`) once it is merged.
+ * - Times come back in the person's zone (their `ctx.run.user.timeZone`, UTC when unknown), with its offset, as the
+ *   calendar fns give them.
  */
 import { eventRecordValue, msOf } from '@fnloom/calendar-kit/sync';
 import { SyncExpired, SyncRefused, type SyncItem, type SyncPage, type SyncRead, type SyncScopeRef, type SyncSource } from '@fnloom/sdk/server/sync';
 import { eventOf, type CalendarSession } from './calendar.ts';
 import type { GraphApi } from './graph.ts';
+import { zoneOr } from './zones.ts';
 
-/** The person's calendar for a sync fn. */
+/** The person's calendar for a sync fn, and their zone. */
 export interface OutlookSyncClient {
   readonly session: CalendarSession;
   readonly api: GraphApi;
+  /** The IANA zone times are read in (the person's); UTC when absent. */
+  readonly timeZone?: string | undefined;
 }
-
-/** The zone synced times are in (see the TODO above). */
-const SYNC_ZONE = 'UTC';
 
 /** Outlook calendars as the sync engine lists them. */
 export class OutlookCalendarSync implements SyncSource<OutlookSyncClient> {
@@ -43,9 +44,10 @@ export class OutlookCalendarSync implements SyncSource<OutlookSyncClient> {
         end: new Date(read.now + (read.settings.aheadDays ?? 730) * 86_400_000).toISOString(),
       }
       : {};
-    const answer = await client.session.call((token) => client.api.changes(token, read.scope.id, { ...window, link: read.position, timeZone: SYNC_ZONE }));
+    const zone = zoneOr(client.timeZone);
+    const answer = await client.session.call((token) => client.api.changes(token, read.scope.id, { ...window, link: read.position, timeZone: zone }));
     const items: SyncItem[] = answer.items.map((event) => {
-      const value = eventOf(event, read.scope.id, SYNC_ZONE);
+      const value = eventOf(event, read.scope.id, zone);
       return { id: event.id, at: msOf(value.end), value: eventRecordValue(value, read.settings.keep) };
     });
     if (answer.next !== undefined) { return { items, removed: answer.removed, next: answer.next }; }

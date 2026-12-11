@@ -106,6 +106,23 @@ describe('google-calendar sync', () => {
     expect(titles()).toEqual(['Dentist', 'Long ago', 'Standup', 'Standup', 'Standup']);
   });
 
+  it('asks Google for times in the person\'s zone, across a daylight saving change, the instants unchanged', async () => {
+    // Berlin goes back an hour on 25 October 2026: before it +02:00, after it +01:00
+    google.add('primary', { summary: 'Before', start: { dateTime: '2026-10-24T07:00:00Z' }, end: { dateTime: '2026-10-24T08:00:00Z' } });
+    google.add('primary', { summary: 'After', start: { dateTime: '2026-10-26T08:00:00Z' }, end: { dateTime: '2026-10-26T09:00:00Z' } });
+    const asBerlin = async (fn: string, args: Json) => done(await kit.hub.run(QualifiedName.parse(`google-calendar/${fn}`), args, {
+      connection, run: kit.hub.runInfo(QualifiedName.parse(`google-calendar/${fn}`), { user: { ...TEST_USER, timeZone: 'Europe/Berlin' } }),
+    }));
+    await asBerlin('sync_on', { scopes: ['primary'] });
+    await asBerlin('sync_now', {});
+    const Times = z.object({ title: z.string(), start: z.string(), at: z.number() }).loose();
+    const times = records().map((record) => Times.parse(record.value)).filter((one) => one.title === 'Before' || one.title === 'After').sort((a, b) => a.at - b.at);
+    expect(times.map((one) => [one.title, one.start, one.at])).toEqual([
+      ['Before', '2026-10-24T09:00:00+02:00', Date.parse('2026-10-24T07:00:00Z')],
+      ['After', '2026-10-26T09:00:00+01:00', Date.parse('2026-10-26T08:00:00Z')],
+    ]);
+  });
+
   it('follows changes from the sync token: added, changed, deleted; ext kept', async () => {
     await call('sync_on', { scopes: ['primary'] });
     await call('sync_now', {});

@@ -165,6 +165,8 @@ export interface ChangesQuery {
   readonly timeMin?: string | undefined;
   readonly timeMax?: string | undefined;
   readonly maxResults: number;
+  /** The zone Google gives event times in (else each calendar's own): the person's. */
+  readonly timeZone?: string | undefined;
 }
 
 /** A sync page. */
@@ -289,7 +291,7 @@ export class FetchGoogleApi implements GoogleApi {
   async changes(accessToken: string, calendar: string, query: ChangesQuery): Promise<ChangesPage> {
     const url = new URL(`${this.#endpoints.calendar}/calendars/${encodeURIComponent(calendar)}/events`);
     const params: Record<string, string | undefined> = {
-      singleEvents: 'true', showDeleted: 'true', maxResults: String(query.maxResults), pageToken: query.pageToken,
+      singleEvents: 'true', showDeleted: 'true', maxResults: String(query.maxResults), pageToken: query.pageToken, timeZone: query.timeZone,
       // Google takes the window only without a sync token
       ...(query.syncToken === undefined ? { timeMin: query.timeMin, timeMax: query.timeMax } : { syncToken: query.syncToken }),
     };

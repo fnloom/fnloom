@@ -5,7 +5,7 @@
  * services can hold is taken: FREQ (daily, weekly, monthly, yearly), INTERVAL, COUNT, UNTIL, BYDAY (with an ordinal for
  * "the second Tuesday", "the last Friday"), BYMONTHDAY and BYMONTH.
  */
-import { addDays } from './zones.ts';
+import { addDays, knownZone, wallAt } from './zones.ts';
 
 /** The days, as RRULE spells them, Sunday first (`Date.getUTCDay()` order). */
 export const RULE_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
@@ -118,9 +118,18 @@ export function untilInstant(until: string): number {
   return Date.parse(`${date}T${until.slice(9, 11)}:${until.slice(11, 13)}:${until.slice(13, 15)}Z`);
 }
 
-/** The date an `UNTIL` names (its date part: a UTC time's day as written). */
-export function untilDate(until: string): string {
-  return `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}`;
+/**
+ * The date an `UNTIL` names. A date alone, or with no zone, is its date part as written. A UTC time in a series' `zone`
+ * is the last local day it reaches: its day there, or the day before when the series' occurrences start (`startTime`,
+ * `HH:MM:SS` on the wall clock) later in the day than the `UNTIL` does there. East of UTC the day as written can be a
+ * day early (losing the last occurrence), west of it a day late (adding one).
+ */
+export function untilDate(until: string, zone?: string, startTime?: string): string {
+  const written = `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}`;
+  if (until.length === 8 || zone === undefined || !knownZone(zone)) { return written; }
+  const wall = wallAt(untilInstant(until), zone);
+  const day = wall.slice(0, 10);
+  return startTime !== undefined && startTime.padEnd(8, ':00').slice(0, 8) > wall.slice(11, 19) ? addDays(day, -1) : day;
 }
 
 /**
@@ -176,10 +185,11 @@ const graphDay = (day: RuleDay): GraphDay => GRAPH_DAYS[RULE_DAYS.indexOf(day)] 
 const ruleDay = (day: string): RuleDay => RULE_DAYS[GRAPH_DAYS.findIndex((name) => name === day.toLowerCase())] ?? 'SU';
 
 /**
- * A rule as Graph's recurrence, for a series whose first occurrence is on `startDate` (in `zone`). Throws `RuleProblem`
- * for a rule Graph can't hold (several days in a monthly rule).
+ * A rule as Graph's recurrence, for a series whose first occurrence is on `startDate` (in `zone`), at `startTime`
+ * (`HH:MM:SS` there; absent for an all-day series), which places a UTC `UNTIL` on the right local day. Throws
+ * `RuleProblem` for a rule Graph can't hold (several days in a monthly rule).
  */
-export function graphRecurrence(rule: Rule, startDate: string, zone: string): GraphRecurrence {
+export function graphRecurrence(rule: Rule, startDate: string, zone: string, startTime?: string): GraphRecurrence {
   const nth = rule.byDay?.find((d) => d.n !== undefined);
   const day = Number(startDate.slice(8, 10));
   const month = Number(startDate.slice(5, 7));
@@ -207,7 +217,7 @@ export function graphRecurrence(rule: Rule, startDate: string, zone: string): Gr
   const range: GraphRange = rule.count !== undefined
     ? { type: 'numbered', startDate, numberOfOccurrences: rule.count, recurrenceTimeZone: zone }
     : rule.until !== undefined
-      ? { type: 'endDate', startDate, endDate: untilDate(rule.until), recurrenceTimeZone: zone }
+      ? { type: 'endDate', startDate, endDate: untilDate(rule.until, zone, startTime), recurrenceTimeZone: zone }
       : { type: 'noEnd', startDate, recurrenceTimeZone: zone };
   return { pattern, range };
 }

@@ -115,6 +115,21 @@ describe('outlook-calendar sync', () => {
     expect(JSON.stringify(titled('Dentist').value)).toContain('Main St');
   });
 
+  it('reads times in the person\'s zone, across a daylight saving change, the instants unchanged', async () => {
+    // Los Angeles springs forward on 14 March 2027: an event before it is -08:00, one after -07:00
+    graph.add(MAIN, { subject: 'Before', start: utc(Date.parse('2027-03-13T17:00:00Z')), end: utc(Date.parse('2027-03-13T18:00:00Z')) });
+    graph.add(MAIN, { subject: 'After', start: utc(Date.parse('2027-03-15T16:00:00Z')), end: utc(Date.parse('2027-03-15T17:00:00Z')) });
+    const asLa = (fn: string, args: Json) => kit.hub.run(QualifiedName.parse(`outlook-calendar/${fn}`), args, {
+      connection, run: kit.hub.runInfo(QualifiedName.parse(`outlook-calendar/${fn}`), { user: { ...TEST_USER, timeZone: 'America/Los_Angeles' } }),
+    });
+    done(await asLa('sync_on', { scopes: ['primary'] }));
+    done(await asLa('sync_now', {}));
+    const Times = z.object({ start: z.string(), at: z.number() }).loose();
+    expect(Times.parse(titled('Before').value)).toMatchObject({ start: '2027-03-13T09:00:00-08:00', at: Date.parse('2027-03-13T17:00:00Z') });
+    expect(Times.parse(titled('After').value)).toMatchObject({ start: '2027-03-15T09:00:00-07:00', at: Date.parse('2027-03-15T16:00:00Z') });
+    expect(graph.requests.filter((request) => request.path.endsWith('/calendarView/delta')).every((request) => (request.prefer ?? '').includes('America/Los_Angeles'))).toBe(true);
+  });
+
   it('copies everything again when the delta link expired, keeping ext', async () => {
     await call('sync_on', { scopes: ['primary'] });
     await call('sync_now', {});

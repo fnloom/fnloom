@@ -39,8 +39,11 @@ interface ScopeArgs {
 
 /** How a system opens its service for a sync fn. */
 export interface SyncFnsOptions<C, Cfg> {
-  /** The service as the person's connection reaches it (a token, a refresh hook). */
-  open(input: { readonly connection: RunConnection; readonly config: Cfg; readonly caller: SyncRun['run']['user']['id']; readonly preview: boolean }): C;
+  /**
+   * The service as the person's connection reaches it (a token, a refresh hook). `timeZone` is the person's (IANA), for
+   * a service that gives times in a zone it is asked for; absent when unknown.
+   */
+  open(input: { readonly connection: RunConnection; readonly config: Cfg; readonly caller: SyncRun['run']['user']['id']; readonly timeZone?: string | undefined; readonly preview: boolean }): C;
   /** How a thrown error reads as a fn failure; undefined: not the service's (thrown on). */
   problem(error: unknown): SyncFailure | undefined;
   /** What a person with no connection is told. */
@@ -74,22 +77,22 @@ export function syncFnImpls<C, Cfg>(engine: SyncEngine<C>, options: SyncFnsOptio
       return { refused: failure.message };
     }
   }
-  const client = (ctx: { readonly connection?: RunConnection | undefined; readonly config: Cfg }, caller: SyncRun['run']['user']['id'], preview: boolean): C => {
+  const client = (ctx: { readonly connection?: RunConnection | undefined; readonly config: Cfg }, user: SyncRun['run']['user'], preview: boolean): C => {
     if (ctx.connection === undefined) { throw new SyncRefused('not-connected', options.notConnected); }
-    return options.open({ connection: ctx.connection, config: ctx.config, caller, preview });
+    return options.open({ connection: ctx.connection, config: ctx.config, caller: user.id, ...(user.timeZone === undefined ? {} : { timeZone: user.timeZone }), preview });
   };
   return {
     sync_status: { run: <R>(_args: unknown, ctx: RunCtx<R, Cfg>) => guarded(ctx, (run) => engine.status(run)) },
     sync_on: {
       run: <R>(args: SyncOnArgs, ctx: RunCtx<R, Cfg> & { readonly fns: { readonly saveFn: (input: Parameters<SaveSyncFn>[0]) => PromiseLike<unknown> } }) =>
-        guarded(ctx, (run) => engine.on(run, client(ctx, ctx.run.user.id, false), args, async (input) => { await ctx.fns.saveFn(input); })),
-      preview: (args: SyncOnArgs, ctx: PreviewCtxLike<Cfg>) => previewing(ctx, (run) => engine.onCard(run, client(ctx, ctx.user.id, true), args), false),
+        guarded(ctx, (run) => engine.on(run, client(ctx, ctx.run.user, false), args, async (input) => { await ctx.fns.saveFn(input); })),
+      preview: (args: SyncOnArgs, ctx: PreviewCtxLike<Cfg>) => previewing(ctx, (run) => engine.onCard(run, client(ctx, ctx.user, true), args), false),
     },
     sync_pause: { run: <R>(args: ScopeArgs, ctx: RunCtx<R, Cfg>) => guarded(ctx, (run) => engine.change(run, args.scopes, 'pause')) },
     sync_resume: { run: <R>(args: ScopeArgs, ctx: RunCtx<R, Cfg>) => guarded(ctx, (run) => engine.change(run, args.scopes, 'resume')) },
     sync_off: { run: <R>(args: ScopeArgs, ctx: RunCtx<R, Cfg>) => guarded(ctx, (run) => engine.change(run, args.scopes, 'off')) },
     sync_start_over: { run: <R>(args: ScopeArgs, ctx: RunCtx<R, Cfg>) => guarded(ctx, (run) => engine.change(run, args.scopes, 'start-over')) },
-    sync_now: { run: <R>(args: ScopeArgs & { readonly due?: boolean | undefined }, ctx: RunCtx<R, Cfg>) => guarded(ctx, (run) => engine.now(run, client(ctx, ctx.run.user.id, false), { scopes: args.scopes, due: args.due, config: ctx.config })) },
+    sync_now: { run: <R>(args: ScopeArgs & { readonly due?: boolean | undefined }, ctx: RunCtx<R, Cfg>) => guarded(ctx, (run) => engine.now(run, client(ctx, ctx.run.user, false), { scopes: args.scopes, due: args.due, config: ctx.config })) },
     sync_delete_records: {
       run: <R>(args: ScopeArgs, ctx: RunCtx<R, Cfg>) => guarded(ctx, (run) => engine.deleteRecords(run, args.scopes)),
       preview: (args: ScopeArgs, ctx: PreviewCtxLike<Cfg>) => previewing(ctx, (run) => engine.deleteCard(run, args.scopes), true),

@@ -6,7 +6,7 @@
  * deleted alone. Other people's free/busy (`freebusy.query`) comes from `people`. Used by the `*.test.ts` files only.
  */
 import { parseRule, ruleDates, ruleLine, untilInstant } from '@fnloom/calendar-kit/rrule';
-import { addDays } from '@fnloom/calendar-kit/zones';
+import { addDays, isoIn } from '@fnloom/calendar-kit/zones';
 import { SyncExpired } from '@fnloom/sdk/server/sync';
 import { GoogleProblem, type Account, type ChangesPage, type ChangesQuery, type EventQuery, type EventWrite, type FreeBusyAnswer, type GoogleApi, type GoogleCalendarEntry, type GoogleEvent, type OAuthClient, type SendUpdates, type TokenAnswer } from './google.ts';
 
@@ -148,7 +148,9 @@ export class FakeGoogleApi implements GoogleApi {
         ...[...kept.events.keys()].filter((id) => !now.some((event) => event.id === id)).map((id): GoogleEvent => ({ id, status: 'cancelled' })),
       ];
       const from = Number(query.pageToken ?? '0');
-      const items = all.slice(from, from + 2);
+      // Google gives times in the zone asked for (else each calendar's own); the instants are the same
+      const zoned = (time: GoogleEvent['start']): GoogleEvent['start'] => (time?.dateTime === undefined || query.timeZone === undefined ? time : { ...time, dateTime: isoIn(Date.parse(time.dateTime), query.timeZone) });
+      const items = all.slice(from, from + 2).map((event) => (event.status === 'cancelled' ? event : { ...event, start: zoned(event.start), end: zoned(event.end) }));
       if (from + 2 < all.length) { return { items, nextPageToken: String(from + 2) }; }
       this.#tokens += 1;
       const token = `sync-${String(this.#tokens)}`;

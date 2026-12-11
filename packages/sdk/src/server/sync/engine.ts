@@ -102,7 +102,8 @@ export interface SyncClock {
 /** What a sync fn's run gives the engine. */
 export interface SyncRun {
   readonly connection: RunConnection | undefined;
-  readonly run: { readonly user: { readonly id: ActorId } };
+  /** The person the run is for; their IANA time zone, when known, is the one a service's times are read in. */
+  readonly run: { readonly user: { readonly id: ActorId; readonly timeZone?: string | undefined } };
   readonly store: unknown;
 }
 
