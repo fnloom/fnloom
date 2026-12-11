@@ -6,7 +6,7 @@
  * so the client and its tests share one source of truth.
  */
 import type { ProviderModelDecl } from '@fnloom/core';
-import { g, provider, system } from '@fnloom/sdk';
+import { type Infer, action, g, provider, system } from '@fnloom/sdk';
 import { z } from 'zod';
 
 /** EmbeddingGemma-300m's vector size. */
@@ -33,16 +33,40 @@ function gemmaModel(task: GemmaTask): ProviderModelDecl {
   };
 }
 
+/** What the config page's `check_service` learns about a service at an address. */
+export const ServiceCheck = g.obj({
+  url: g.field(g.text(), { docs: 'The address checked.' }),
+  state: g.field(g.enum(['ready', 'loading', 'unreachable', 'wrong']), {
+    docs: 'ready: EmbeddingGemma answers; loading: it answers but its model is still loading; unreachable: nothing answered; wrong: something answered that is not the EmbeddingGemma service.',
+  }),
+  model: g.optional(g.text()),
+  device: g.field(g.optional(g.text()), { docs: 'Where the model runs: cuda (a graphics card), mps (Apple silicon) or cpu.' }),
+  dim: g.field(g.optional(g.num({ min: 0, whole: true })), { docs: 'Numbers per vector (768 for EmbeddingGemma).' }),
+  maxBatch: g.field(g.optional(g.num({ min: 0, whole: true })), { docs: 'The most texts it takes in one request.' }),
+  problem: g.field(g.optional(g.text()), { docs: 'What went wrong, in words.' }),
+});
+export type ServiceCheckValue = Infer<typeof ServiceCheck>;
+
 /** The embedder system's contract. */
 export const embedderSystem = system('embedder', {
   description: 'Text embeddings from the local EmbeddingGemma service.',
   about: 'Turns text into numbers (embeddings) for the hub\'s search by meaning, on a local EmbeddingGemma service. It has no fns for the chat to call and no fn kinds; it works behind hub/fns_search and the resource search. Nothing to reach for.',
   grants: { hub: [] },
+  // its config page (client/EmbedderConfig.vue): where the service is, with a check that asks it what it runs
+  configComponent: { component: 'EmbedderConfig', mode: 'replace', actions: ['check_service'] },
 }).with({
   config: g.obj({
     // the service's base URL; when absent, the system's FNLOOM_EMBEDDER_URL (default http://127.0.0.1:8760)
     url: g.field(g.optional(g.text({ pattern: '^https?://' })), { docs: 'The EmbeddingGemma service, `http://127.0.0.1:8760`. Leave empty for the system\'s default.' }),
   }),
+  // the config page's check (`configComponent.actions`): sent by an admin, before the system has a config
+  actions: {
+    check_service: action({
+      description: 'Ask the EmbeddingGemma service at an address (the system\'s default when `url` is null) whether it answers, and what it runs: model, device, vector size and batch size.',
+      input: g.obj({ url: g.field(g.nullable(g.text()), { docs: 'The address to check; null checks the system\'s default (FNLOOM_EMBEDDER_URL).' }) }),
+      returns: ServiceCheck,
+    }),
+  },
   providers: {
     gemma: provider({ description: 'EmbeddingGemma-300m on the local service: documents and queries in one 768-number space.', models: GemmaTask.options.map(gemmaModel) }),
   },
@@ -71,9 +95,9 @@ export const GemmaEmbedResponse = z.object({
 export type GemmaEmbedResponse = z.infer<typeof GemmaEmbedResponse>;
 
 /** `GET /health` response. */
-export const GemmaHealth = z.object({ status: z.enum(['ok', 'loading']), model: z.string(), dim: z.number().int() });
+export const GemmaHealth = z.object({ status: z.enum(['ok', 'loading']), model: z.string(), dim: z.number().int(), device: z.string().optional() });
 export type GemmaHealth = z.infer<typeof GemmaHealth>;
 
 /** `GET /info` response: the parts the client sizes its batches by. */
-export const GemmaInfo = z.object({ model: z.string(), dim: z.number().int(), max_batch: z.number().int().min(1) });
+export const GemmaInfo = z.object({ model: z.string(), dim: z.number().int(), max_batch: z.number().int().min(1), device: z.string().optional() });
 export type GemmaInfo = z.infer<typeof GemmaInfo>;

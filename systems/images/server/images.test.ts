@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { reject } from '@ayepi/core';
 import { HubModelInfo, Json, QualifiedName, ResourceRecord, SystemPackageManifest, mintId, type ContentRef, type ImageEstimate, type ModelForward, type RunSettled } from '@fnloom/core';
 import { hub, manifestOf, type ImageCallOptions, type ModelInput, type ModelOutput } from '@fnloom/sdk';
-import { testHub, type TestSystem } from '@fnloom/sdk/testing';
+import { TEST_USER, testHub, type TestSystem } from '@fnloom/sdk/testing';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -271,6 +271,14 @@ describe('images', () => {
     running.hub.onModels = () => Promise.resolve([info('gpt-image-2', ['image']), { ...info('gpt-5', []), capabilities: ['chat'] }].map((model) => HubModelInfo.parse(model)));
     const listed = await running.call('models', { edit: true });
     expect(listed.result.items.map((item) => [item.role, item.cost])).toEqual([[true, 0.04], [false, 0.04]]);
+  });
+
+  it('prices the image models for the config page, before any run', async () => {
+    const { kit: running } = await start();
+    const info = (id: string, roles: string[]) => ({ id, provider: 'openai', name: id, capabilities: ['image'], tier: 'flagship', roles });
+    running.hub.onModels = () => Promise.resolve([info('gpt-image-2', ['image'])].map((model) => HubModelInfo.parse(model)));
+    const priced = await running.hub.peer().call('configAction', { action: 'price_models', input: {}, actor: TEST_USER.id });
+    expect(priced).toMatchObject({ result: { items: [{ role: true, cost: 0.04, provider: 'openai' }, { role: false, cost: 0.04 }] } });
   });
 
   it('says when the model dropped the mask, so the change may spill', async () => {

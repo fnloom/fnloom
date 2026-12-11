@@ -15,7 +15,7 @@
  * - **The client**: a card under every write, the Images page (`/s/images/library`), and image actions every picture in
  *   the app offers (Edit…, Variations, Remove background, Save to my images, Open in Images).
  */
-import { agents, context, fn, g, hub, imageAction, linear, system, type } from '@fnloom/sdk';
+import { type Infer, action, agents, context, fn, g, hub, imageAction, linear, system, type } from '@fnloom/sdk';
 import {
   AsNewArg, Before, ExpectArg, How, IdArg, ImageShape, ImageView, LayerShape, LibraryArg, MARKUP_DOCS, MarkupInput, MaskUse, ModelArg, Origin, PictureArg, QualityArg,
   SharedBefore, SharedShape, ShapeShape, StepKind, Waiting,
@@ -108,6 +108,10 @@ const OpShape = g.obj({
   quality: g.field(g.optional(g.num({ min: 1, max: 100, whole: true })), { docs: 'compress (or convert to jpeg or webp): 1 to 100, lower is smaller (default 80).' }),
 });
 
+/** The image models a person may use, each priced for one picture (the `models` fn's and the config page's `price_models`). */
+export const ModelPrices = g.obj({ items: g.list(g.obj({ id: g.text(), name: g.text(), provider: g.optional(g.text()), cost: g.optional(g.num({ min: 0 })), mask: g.optional(MaskUse), role: g.bool(), problem: g.optional(g.text()) })) });
+export type ModelPricesValue = Infer<typeof ModelPrices>;
+
 /** The images system's contract. */
 export const images = system('images', {
   description: 'Pictures the person keeps in their images library: made from words, edited (with marks that say where), varied, cut out from their background, cropped, resized and converted, marked up and shared, with every version kept.',
@@ -133,6 +137,8 @@ export const images = system('images', {
     imageAction({ name: 'save', label: 'Save to my images', icon: 'image', description: 'Keep the picture in your images library.' }),
     imageAction({ name: 'open', label: 'Open in Images', icon: 'external', description: 'Open the picture on the Images page.' }),
   ],
+  // its config page (client/ImagesConfig.vue): when to ask before spending, with the image models priced beside it
+  configComponent: { component: 'ImagesConfig', mode: 'replace', actions: ['price_models'] },
   pages: [
     { segment: LIBRARY_PAGE, title: 'Images', description: 'Your pictures and the shared library: find them by words or by what they show, open one to see its history, mark it up and edit it.', icon: 'image', nav: 'main', component: 'LibraryPage' },
   ],
@@ -142,6 +148,14 @@ export const images = system('images', {
     config: g.obj({
       askOver: g.field(g.optional(g.num({ min: 0, max: 1000 })), { docs: 'Ask the person before a picture call whose estimated cost is over this many dollars (default 0.25); 0 asks before every picture call, whatever it costs.' }),
     }),
+    // the config page's check (`configComponent.actions`): sent by an admin, before the system has a config
+    actions: {
+      price_models: action({
+        description: 'The image models the hub offers, each priced for one medium square picture, so the config page shows what a picture costs beside the limit. No model is called.',
+        input: g.obj({}),
+        returns: ModelPrices,
+      }),
+    },
   })
   .with({
     fns: {
@@ -390,7 +404,7 @@ export const images = system('images', {
           size: g.field(g.optional(g.text({ pattern: '^\\d{2,5}x\\d{2,5}$' })), { docs: 'The size to price (default 1024x1024).' }),
           edit: g.field(g.optional(g.bool()), { docs: 'Price an edit with a painted area (default a new picture).' }),
         }),
-        returns: g.obj({ items: g.list(g.obj({ id: g.text(), name: g.text(), provider: g.optional(g.text()), cost: g.optional(g.num({ min: 0 })), mask: g.optional(MaskUse), role: g.bool(), problem: g.optional(g.text()) })) }),
+        returns: ModelPrices,
         roles: ['image'],
         visibility: 'user',
         examples: [{ args: {} }, { args: { quality: 'high', edit: true } }],

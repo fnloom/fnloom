@@ -265,7 +265,7 @@ function page(path: string[], records: DataRecord[], outcomes: RunOutcome[] = []
   // the page never runs a fn here: every run answers an error (a typed stub would repeat every fn's signature)
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a stub of every fn, never called
   const run = new Proxy({}, { get: () => () => Promise.reject(new Error('not used')) }) as SystemClient<ImagesContract['defs']>['run'];
-  const system: SystemClient<ImagesContract['defs']> = { online: true, send: {}, run };
+  const system: SystemClient<ImagesContract['defs']> = { online: true, send: { price_models: () => ({ id: undefined, status: 'failed', result: Promise.reject(new Error('not used')) }) }, run };
   const wrapper = mount(LibraryPage, { props: { page: 'library', path, host, system }, global: { provide: { [APP_COMPONENTS]: components } } });
   return { wrapper, query, went, notes, ...fake };
 }

@@ -226,12 +226,13 @@ export function unitWords(stored: number, units: readonly ConfigUnit[]): string 
   return `${String(amount)} ${label}`;
 }
 
-/** Read a typed amount in a unit back to the stored number (whole), or undefined when blank or not a number. */
-export function storedOf(text: string, unit: ConfigUnit): number | undefined {
+/** Read a typed amount in a unit back to the stored number (whole unless `whole` is false), or undefined when blank or not a number. */
+export function storedOf(text: string, unit: ConfigUnit, whole = true): number | undefined {
   const trimmed = text.trim();
   if (trimmed === '') { return undefined; }
   const amount = Number(trimmed);
-  return Number.isFinite(amount) ? Math.round(amount * unit.factor) : undefined;
+  if (!Number.isFinite(amount)) { return undefined; }
+  return whole ? Math.round(amount * unit.factor) : amount * unit.factor;
 }
 
 // ─── secrets ──────────────────────────────────────────────────────────────────

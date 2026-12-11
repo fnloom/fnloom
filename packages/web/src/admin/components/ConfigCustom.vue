@@ -10,8 +10,9 @@
  * and draft, the problems, Save and Discard), so the SDK's config kit draws it like the app's own settings. A component
  * drawn with the kit's `ConfigPage` has its Save in the kit's footer, and this card's own Save row steps aside.
  */
-import type { GinTypeDef, InstanceName, Json } from '@fnloom/core';
+import { SECRET_KEPT, type GinTypeDef, type InstanceName, type Json } from '@fnloom/core';
 import { APP_PARTS, CONFIG_HOST, type ConfigHost } from '@fnloom/sdk';
+import { jsonAt } from '@fnloom/sdk/client-ui/state';
 import { computed, inject, provide, reactive, ref, shallowRef, watch, type Component } from 'vue';
 import { useRouter } from 'vue-router';
 import { GIN_TYPES, LOCAL_TYPES } from '../../gin/types.ts';
@@ -50,11 +51,15 @@ watch(() => props.target, async (target) => {
   }
 }, { immediate: true });
 
-/** gin's problems with a value, one sentence each. */
+/**
+ * gin's problems with a value, one sentence each. A secret the hub keeps comes as `SECRET_KEPT` in its place, which a
+ * secret that is a record of text (an MCP server's environment, header values) doesn't fit: no problem is found there.
+ */
 function check(value: Json): string[] {
   const checker = types.checker(props.type);
   if (checker === undefined) { return []; }
-  return checker(value).map((issue) => (issue.path === '' ? issue.message : `${issue.path}: ${issue.message}`));
+  const kept = (path: string): boolean => path.split('.').some((_, at, parts) => jsonAt(value, parts.slice(0, at + 1).join('.')) === SECRET_KEPT);
+  return checker(value).filter((issue) => !kept(issue.path)).map((issue) => (issue.path === '' ? issue.message : `${issue.path}: ${issue.message}`));
 }
 
 const system = computed(() => props.loader.client(props.target.system, props.instance));
