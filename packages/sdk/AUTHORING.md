@@ -286,10 +286,12 @@ const advancedOpen = ref(false);
 #### `systems/template/client/config.test.ts`
 
 ```ts
+// @vitest-environment happy-dom
 /**
  * The config page: its own problems (pure, so tested without drawing), and the page mounted with the SDK's fake host
  * (`@fnloom/sdk/client-ui/testing`): a first run says where to start, a typed field is handed back with `change`, and
- * Test connection sends the config action. Keep these passing as the page grows.
+ * Test connection sends the config action. Keep these passing as the page grows. The page draws in happy-dom (the line
+ * above), so `harness test` runs it as the app's own tests do.
  */
 import type { Delivery, SystemClient } from '@fnloom/sdk';
 import { fakeHost, fakeHub } from '@fnloom/sdk/client-ui/testing';
@@ -461,6 +463,8 @@ Say in one or two sentences what this system is for and who would use it.
   "devDependencies": {
     "@types/node": "^22.20.5",
     "@vitejs/plugin-vue": "^6.0.10",
+    "@vue/test-utils": "^2.4.6",
+    "happy-dom": "^20.14.6",
     "typescript": "~5.9",
     "vite": "^8.3.6",
     "vitest": "^5.1.0"
