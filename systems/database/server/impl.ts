@@ -13,10 +13,11 @@ import { CallFailed, ginAs, sampleArgs, wireType, type FnCtx, type Fleets, type 
 import { AuthoringError } from '@fnloom/sdk/server';
 import { z } from 'zod';
 import { QUERY_KIND, ResultData, database, type DatabaseContract } from '../shared/index.ts';
-import { ParamValues, QueryPayload, WriteResult, type AskWhichDatabase, type AuthorArgs, type Connection, type QueryAnswer as QueryAnswerValue, DatabaseConfig, type InstanceAnswer, type InstanceOp, type ReadInstanceOp, type SchemaArgs, type SchemaChanged } from '../shared/shapes.ts';
+import { ParamValues, QueryPayload, WriteResult, type AskWhichDatabase, type AuthorArgs, Connection, type QueryAnswer as QueryAnswerValue, DatabaseConfig, type InstanceAnswer, type InstanceOp, type ReadInstanceOp, type SchemaArgs, type SchemaChanged } from '../shared/shapes.ts';
 import type { Enricher } from './author.ts';
 import { argProblems, argsTypeOf, effectsOf, signatureOf, type CompiledQuery } from './compile.ts';
-import type { Database } from './drivers/index.ts';
+import { checkConnection } from './config-checks.ts';
+import { openDatabase, type Database } from './drivers/index.ts';
 import type { DatabaseSettings } from './env.ts';
 import { DatabaseInstance, changeWords, widens, type HubSide, type ScanReport } from './instance.ts';
 import { QueryService, callArgs, drillFor, isProblem, mayUse, notYours, queryInstance, type QueryProblem, type QueryRunCtx } from './queries.ts';
@@ -494,6 +495,15 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
   }
 
   const impl: SystemImpl<DatabaseContract['defs']> = {
+    // the config page's check (`configComponent.actions`): sent before there is a valid config, so it checks the
+    // connection it is sent; only a kept secret is read from the saved config, when there is one
+    actions: {
+      test_connection: (input, ctx) => {
+        let saved: Connection | undefined;
+        try { saved = DatabaseConfig.safeParse(ctx.config).data?.connection; } catch { saved = undefined; }
+        return checkConnection(Connection.parse(input.connection), { dataDir: deps.dataDir, saved, open: deps.open ?? openDatabase });
+      },
+    },
     lifecycle: {
       started: async (ctx) => { await configure(ctx.config, ctx); },
       configured: async (ctx) => { await configure(ctx.config, ctx); },

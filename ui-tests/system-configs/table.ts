@@ -125,6 +125,41 @@ const CLAUDE: readonly ConfigShot[] = [
   },
 ];
 
+// ─── database ─────────────────────────────────────────────────────────────────
+
+const DB_TEST = 'css:[data-testid="database-test"] [data-testid="config-check-run"]';
+const DB_ACTIONS = { test_connection: { result: { ok: true, dialect: 'postgres', tables: 14 } } };
+const DB_FILLED = {
+  label: 'Shop orders', connection: { kind: 'postgres', url: '•••• kept' }, data: 'read-write', schema: 'none',
+  enrich: { on: true, model: 'openrouter/anthropic/claude-haiku' }, audience: { visibility: 'shared', with: ['act_01JADA', 'act_01JBEN'] },
+};
+
+const DATABASE: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: { test_connection: { result: { ok: true, dialect: 'sqlite', made: true, where: '/var/fnloom/systems/database/instances/main/data/data.db' } } }, review: true },
+  { state: 'filled', config: DB_FILLED, actions: DB_ACTIONS },
+  {
+    state: 'filled-sqlserver',
+    config: { ...DB_FILLED, label: 'Warehouse', connection: { kind: 'sqlserver', host: 'sql.example.com', database: 'warehouse', user: 'fnloom', password: '•••• kept' }, data: 'read-only', enrich: { on: false }, audience: { visibility: 'public', with: [] } },
+    actions: DB_ACTIONS,
+  },
+  {
+    state: 'invalid',
+    config: { label: '', connection: { kind: 'sqlite-file', path: 'shop.db' }, data: 'read-only', schema: 'none', enrich: { on: false }, audience: { visibility: 'shared', with: [] } },
+    actions: DB_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true,
+  },
+  { state: 'check-ok', config: DB_FILLED, actions: DB_ACTIONS, press: [DB_TEST], waitFor: 'config-check-outcome' },
+  {
+    state: 'needs-sign-in', config: DB_FILLED,
+    actions: { test_connection: { result: { ok: false, dialect: 'postgres', refused: true, problem: 'The database refused this user name or password.' } } },
+    press: [DB_TEST], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'check-failed', config: { ...DB_FILLED, connection: { kind: 'sqlite-file', path: '/home/ada/data/old-shop.db' } },
+    actions: { test_connection: { result: { ok: false, dialect: 'sqlite', problem: 'There is no file there on this machine.' } } },
+    press: [DB_TEST], waitFor: 'config-check-outcome',
+  },
+];
+
 // ─── code ─────────────────────────────────────────────────────────────────────
 
 const CODE_TRIAL = 'css:[data-testid="code-trial"] [data-testid="config-check-run"]';
@@ -183,6 +218,7 @@ const API: readonly ConfigShot[] = [
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
   claude: CLAUDE,
+  database: DATABASE,
   code: CODE,
   api: API,
 };
