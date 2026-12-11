@@ -141,12 +141,45 @@ const SCHEDULE: readonly ConfigShot[] = [
   { state: 'invalid', config: { minGap: 10_000, perPerson: 0 }, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
 ];
 
+// ─── web ──────────────────────────────────────────────────────────────────────
+
+const WEB_MACHINE = { result: { searchKey: false, render: 'auto', allowPrivate: false, maxBytes: 20_971_520, timeout: 30_000, chrome: null } };
+const WEB_OK = {
+  machine: WEB_MACHINE,
+  test_search: { result: { ok: true, source: 'config', results: 1, first: 'fnloom: the agent harness' } },
+  check_browser: { result: { ok: true, took: 1_840, chrome: 'the Chrome puppeteer installed' } },
+};
+const SEARCH = 'css:[data-testid="web-test-search"] [data-testid="config-check-run"]';
+const BROWSER = 'css:[data-testid="web-check-browser"] [data-testid="config-check-run"]';
+const WEB: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: WEB_OK, review: true },
+  { state: 'first-run-machine-key', config: null, actions: { ...WEB_OK, machine: { result: { ...WEB_MACHINE.result, searchKey: true, chrome: '/usr/bin/chromium' } } } },
+  { state: 'filled', config: { tavilyKey: KEPT, render: 'always', allowPrivate: true, maxBytes: 52_428_800, timeout: 60_000 }, actions: WEB_OK, waitFor: 'web-max-bytes' },
+  { state: 'invalid', config: { tavilyKey: 'tvly abc 123', timeout: 500 }, actions: WEB_OK, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  { state: 'check-ok', config: { tavilyKey: KEPT }, actions: WEB_OK, press: [SEARCH, BROWSER], waitFor: 'config-check-outcome' },
+  {
+    state: 'check-failed', config: { tavilyKey: KEPT },
+    actions: {
+      ...WEB_OK,
+      test_search: { result: { ok: false, source: 'config', results: 0, problem: 'Tavily refused the key: Unauthorized: missing or invalid API key.' } },
+      check_browser: { result: { ok: false, took: 120, chrome: 'the Chrome puppeteer installed', problem: 'Could not find Chrome (ver. 143.0.7499.40).' } },
+    },
+    press: [SEARCH, BROWSER], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'needs-sign-in', config: {},
+    actions: { ...WEB_OK, test_search: { result: { ok: false, source: 'none', results: 0, problem: 'No Tavily key: paste one here, or set TAVILY_API_KEY where web runs.' } } },
+    press: [SEARCH], waitFor: 'config-check-outcome',
+  },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
   'google-calendar': GOOGLE_CALENDAR,
   'outlook-calendar': OUTLOOK_CALENDAR,
   schedule: SCHEDULE,
+  web: WEB,
 };
 
 /** A system's rows: its own, else a first run. */
