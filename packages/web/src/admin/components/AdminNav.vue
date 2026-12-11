@@ -57,11 +57,12 @@ function page(direction: -1 | 1): void {
         </RouterLink>
       </li>
     </ul>
-    <!-- swiping and the keyboard reach every link, so the arrows stay out of the tab order -->
-    <button v-if="edges === 'start' || edges === 'both'" type="button" class="arrow start" tabindex="-1" aria-label="Scroll the admin sections back" data-testid="admin-nav-back" @click="page(-1)">
+    <!-- swiping and the keyboard reach every link, so the arrows stay out of the tab order; they float over the strip's
+         faded end on purpose (data-layer) -->
+    <button v-if="edges === 'start' || edges === 'both'" type="button" class="arrow start" data-layer tabindex="-1" aria-label="Scroll the admin sections back" data-testid="admin-nav-back" @click="page(-1)">
       <UiIcon name="chevron-left" :size="16" />
     </button>
-    <button v-if="edges === 'end' || edges === 'both'" type="button" class="arrow end" tabindex="-1" aria-label="Scroll the admin sections on" data-testid="admin-nav-on" @click="page(1)">
+    <button v-if="edges === 'end' || edges === 'both'" type="button" class="arrow end" data-layer tabindex="-1" aria-label="Scroll the admin sections on" data-testid="admin-nav-on" @click="page(1)">
       <UiIcon name="chevron-right" :size="16" />
     </button>
   </nav>

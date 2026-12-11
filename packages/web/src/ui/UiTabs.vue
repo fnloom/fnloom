@@ -88,11 +88,12 @@ const slots = defineSlots<{ default?: (props: { value: V }) => unknown }>();
           <span v-if="tab.count !== undefined && tab.count > 0" class="count">{{ countLabel(tab.count) }}</span>
         </button>
       </div>
-      <!-- touch swipes the strip and the keyboard moves between tabs, so the arrows stay out of the tab order -->
-      <button v-if="edges === 'start' || edges === 'both'" type="button" class="arrow start" tabindex="-1" aria-label="Scroll tabs back" data-testid="tabs-back" @click="page(-1)">
+      <!-- touch swipes the strip and the keyboard moves between tabs, so the arrows stay out of the tab order; they float
+           over the strip's faded end on purpose (data-layer) -->
+      <button v-if="edges === 'start' || edges === 'both'" type="button" class="arrow start" data-layer tabindex="-1" aria-label="Scroll tabs back" data-testid="tabs-back" @click="page(-1)">
         <UiIcon name="chevron-left" :size="16" />
       </button>
-      <button v-if="edges === 'end' || edges === 'both'" type="button" class="arrow end" tabindex="-1" aria-label="Scroll tabs on" data-testid="tabs-on" @click="page(1)">
+      <button v-if="edges === 'end' || edges === 'both'" type="button" class="arrow end" data-layer tabindex="-1" aria-label="Scroll tabs on" data-testid="tabs-on" @click="page(1)">
         <UiIcon name="chevron-right" :size="16" />
       </button>
     </div>
