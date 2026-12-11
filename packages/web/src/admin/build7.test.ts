@@ -266,6 +266,21 @@ describe('a system’s own config component', () => {
     expect(wrapper.emitted('save')?.[0]).toEqual([{ folder: '/notes' }]);
   });
 
+  it('never takes a native change event bubbling from a radio inside the component for its config', async () => {
+    // a component that hands its draft back through `change` (the prop), with a radio of its own: its native `change`
+    // bubbles to the root, where the page listens for the component's old `change` emit
+    const Radios = defineComponent({
+      props: { config: { type: null, required: false, default: undefined }, type: { type: null, required: true }, validate: { type: Function, required: true }, system: { type: null, required: true } },
+      setup() { return () => h('div', { 'data-testid': 'radios' }, [h('input', { type: 'radio', name: 'way', 'data-testid': 'way' })]); },
+    });
+    const { made } = loader({ NotesConfig: Radios });
+    const wrapper = mount(ConfigCustom, { props: { target, loader: made, type: TYPE, value: { folder: '/old' } satisfies Json } });
+    await flushPromises();
+    await wrapper.find('[data-testid="way"]').trigger('change');
+    expect(wrapper.find('[data-testid="config-custom-save"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('[data-testid="config-custom-problems"]').exists()).toBe(false);
+  });
+
   it('finds no problem with a kept secret that is a record (an environment), though its type wants a record', async () => {
     const { made } = loader({ NotesConfig });
     const type = wireType(g.obj({ folder: g.text({ minLength: 1 }), env: g.optional(g.record(g.text())) }));

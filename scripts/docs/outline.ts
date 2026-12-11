@@ -150,7 +150,7 @@ export const OUTLINE: readonly Topic[] = [
       'FrameProps', 'InputProps', 'MarkdownProps', 'IconProps', 'EmptyProps', 'LoadStateProps', 'ReasoningProps', 'TypingProps',
       'PageRuns', 'PageRunsOptions', 'PageInbox', 'PageNotify', 'PageFormat', 'PartTone', 'ButtonProps', 'SelectChoice', 'SelectProps', 'TextareaProps', 'DialogProps', 'PopoverProps', 'FormProps', 'BannerProps', 'BadgeProps', 'SkeletonProps',
       'FnPillProps', 'ApprovalProps', 'ConversationCall', 'ConversationPiece', 'ConversationEntry', 'ConversationProps', 'ComposerProps',
-      'APP_PARTS', 'AppParts', 'AppPartComponents', 'AppPlace', 'TabChoice', 'TabsProps', 'SegmentChoice', 'SegmentedProps', 'SwitchProps', 'ChipInputProps', 'IconButtonProps', 'CardProps', 'FnListProps', 'FactItem', 'FactsProps', 'ConfirmProps',
+      'APP_PARTS', 'AppParts', 'AppPartComponents', 'AppPlace', 'TabChoice', 'TabsProps', 'SegmentChoice', 'SegmentedProps', 'SwitchProps', 'ChipInputProps', 'IconButtonProps', 'CardProps', 'FnListProps', 'FactItem', 'FactsProps', 'ConfirmProps', 'SignInAppProps',
       'safeHref', 'RESOURCE_LINK', 'APP_PATH',
     ],
   },

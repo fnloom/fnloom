@@ -12,6 +12,7 @@ import { markRaw } from 'vue';
 import ConfirmDialog from '../admin/components/ConfirmDialog.vue';
 import FactList from '../admin/components/FactList.vue';
 import LoadState from '../admin/components/LoadState.vue';
+import SignInAppPart from '../admin/components/SignInAppPart.vue';
 import AppPage from '../app/AppPage.vue';
 import ReasoningBlock from '../chat/components/ReasoningBlock.vue';
 import { formatBytes, formatCost } from '../chat/logic/format.ts';
@@ -69,6 +70,7 @@ export const APP_PART_COMPONENTS: AppPartComponents = Object.freeze({
   FnList: markRaw(PageFnList),
   Facts: markRaw(FactList),
   Confirm: markRaw(ConfirmDialog),
+  SignInApp: markRaw(SignInAppPart),
 });
 
 /** Money and times as the app writes them (`PageHost.format`): the chat's cost, and the app's relative and full times. */

@@ -52,6 +52,14 @@ export interface FactItem {
 export interface FactsProps { facts: readonly FactItem[]; testid: string }
 /** Props of the app's ask before something that can't be taken back (`v-model:open`, `@confirm`): what happens, and its button. */
 export interface ConfirmProps { open: boolean; title: string; body: string; confirm: string; busy?: boolean; danger?: boolean }
+/**
+ * Props of the app's sign-in setting for one provider (`google`, `microsoft`, `dropbox`, `github`, `gitlab`), as
+ * Settings › Hub › Sign-in apps draws it: through fnloom.com or the hub's own OAuth app (its client id and secret, a
+ * self-hosted server's address, a Microsoft directory), the redirect URL to register, and what signs in to it. A
+ * system's config page shows it beside its own settings; it is a hub setting shared by every system that signs in to
+ * the provider, so it saves on its own (admins only), never with the page's Save.
+ */
+export interface SignInAppProps { provider: string; testid?: string }
 
 /** The app's form and admin parts, as `AppParts.components`. */
 export interface AppPartComponents {
@@ -67,6 +75,8 @@ export interface AppPartComponents {
   readonly Facts: Component<FactsProps>;
   /** The ask before something that can't be taken back. */
   readonly Confirm: Component<ConfirmProps>;
+  /** One provider's sign-in setting (fnloom.com or the hub's own OAuth app), saved on its own; for config pages. */
+  readonly SignInApp: Component<SignInAppProps>;
 }
 
 /**

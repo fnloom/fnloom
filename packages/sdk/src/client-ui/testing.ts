@@ -84,7 +84,7 @@ export function fakeComponents(): SharedComponents {
 
 /** The app's admin parts as stand-ins. */
 export function fakeAppComponents(): AppPartComponents {
-  const names = ['Tabs', 'Segmented', 'Switch', 'ChipInput', 'IconButton', 'Card', 'FnList', 'Facts', 'Confirm'] as const;
+  const names = ['Tabs', 'Segmented', 'Switch', 'ChipInput', 'IconButton', 'Card', 'FnList', 'Facts', 'Confirm', 'SignInApp'] as const;
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- every name of AppPartComponents is a stand-in here; a stand-in takes any props
   return Object.fromEntries(names.map((name) => [name, standIn(name)])) as unknown as AppPartComponents;
 }
