@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/source-systems.ts."
 question: "Which core types does packages/core/src/source-systems.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/source-systems.ts."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.stores-ts"
 suggest: "none"
@@ -68,6 +68,8 @@ type SourceChoicesRequest = {
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
   } | undefined;
   parent?: string | undefined;
 };
@@ -125,6 +127,8 @@ type SourceListRequest = {
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
   } | undefined;
   page?: string | undefined;
 };
@@ -155,6 +159,8 @@ type SourceReadRequest = {
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
   } | undefined;
   maxTotalBytes?: number | undefined;
   listedAt?: string | undefined;
@@ -182,6 +188,8 @@ type SourceWatchRequest = {
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
   } | undefined;
 };
 ```

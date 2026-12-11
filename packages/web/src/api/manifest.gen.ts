@@ -5610,7 +5610,9 @@ export const manifest = {
         "connection",
         "settings",
         "fns",
-        "share"
+        "share",
+        "name",
+        "isDefault"
       ],
       "f": [],
       "hasBody": true,

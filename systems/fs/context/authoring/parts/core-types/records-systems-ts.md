@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/records/systems.ts."
 question: "Which core types does packages/core/src/records/systems.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/records/systems.ts."
 askedBy: "system"
-lastModified: "2026-12-06"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.registries-ts"
 suggest: "none"
@@ -114,6 +114,9 @@ type FnRecord = {
       to: "replicas";
     } | undefined;
     connectKey?: ConnectKey | {
+      arg: string;
+    } | undefined;
+    connectAccount?: {
       arg: string;
     } | undefined;
     needs?: {

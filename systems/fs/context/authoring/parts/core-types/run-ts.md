@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/run.ts."
 question: "Which core types does packages/core/src/run.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/run.ts."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.sensitivity-ts"
 suggest: "none"
@@ -475,7 +475,7 @@ type RunUpdate = {
     message?: string | undefined;
   } | {
     steps: Record<string, {
-      status: "done" | "failed" | "active" | "skipped" | "pending";
+      status: "done" | "failed" | "active" | "pending" | "skipped";
       detail?: string | undefined;
     }>;
   };
@@ -509,7 +509,7 @@ const, type · declared in `packages/core/src/run.ts`
 The status of one progress step.
 
 ```ts
-type StepStatus = "done" | "failed" | "active" | "skipped" | "pending";
+type StepStatus = "done" | "failed" | "active" | "pending" | "skipped";
 ```
 
 #### <a id="core-timeinfo"></a>`TimeInfo`

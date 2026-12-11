@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import { ShareRule } from './access.ts';
-import { ConnectProvider, ProviderConnect, ProviderToken } from './connect-providers.ts';
+import { ConnectProvider, ProviderConnect, ProviderToken, SignInVia } from './connect-providers.ts';
 import { GinTypeDef } from './gin.ts';
 import { PickOption } from './pickers.ts';
 import { ActorId, ConnectionId, InstanceName, Json, LocalName, QualifiedName, SecretId, SYSTEM_NAME_PATTERN, SystemName, Timestamp } from './primitives.ts';
@@ -99,6 +99,13 @@ export const ConnectionAccount = z.object({
 });
 export type ConnectionAccount = z.infer<typeof ConnectionAccount>;
 
+/**
+ * The person's own name for one of their accounts ("work", "personal"), shown beside the account's label (its email)
+ * and usable instead of it wherever an account is named (a fn's `account` arg).
+ */
+export const AccountName = z.string().trim().min(1).max(60);
+export type AccountName = z.infer<typeof AccountName>;
+
 /** The hub's row for a person's connection to a system (table `connections`). */
 export const UserConnection = z.object({
   id: ConnectionId,
@@ -112,9 +119,28 @@ export const UserConnection = z.object({
    * are `ProviderCredentials`, refreshed by the hub.
    */
   provider: ConnectProvider.optional(),
+  /**
+   * For a provider sign-in: how it was made (`connect`: through fnloom.com; `own`: the hub's own app, or a pasted
+   * token), and the scopes the provider granted. Kept in plain beside the sealed tokens so systems (`RunAccount`,
+   * `ProviderToken`) and pages can tell without opening them; rows stored before were filled from their tokens.
+   */
+  via: SignInVia.optional(),
+  scopes: z.array(z.string()).optional(),
   owner: ActorId,
   status: ConnectionStatus,
   account: ConnectionAccount.optional(),
+  /**
+   * Several accounts per person: a person may connect a system more than once (a work and a personal Google account),
+   * each its own row with its own credentials, settings, fn switches and sharing. `name` is the person's own name for
+   * this one ("work"); absent, it goes by its account's label.
+   */
+  name: AccountName.optional(),
+  /**
+   * The account a person's calls use when they name none: one of their connections to the same system (and instance or
+   * key) is the default. The first account connected is; another becomes it when the person says so, or when the
+   * default is disconnected. Rows stored before several accounts were given it (data step `connections.default-account`).
+   */
+  isDefault: z.boolean().optional(),
   /** The credentials (tokens) as a secret owned by `owner`; absent while pending. */
   credentials: SecretId.optional(),
   /**
@@ -156,8 +182,37 @@ export const ConnectPage = z.object({
 });
 export type ConnectPage = z.infer<typeof ConnectPage>;
 
-/** What a run that acts as a person carries (`RunRequest.connection`): the connection and its revealed credentials. */
-export const RunConnection = z.object({ id: ConnectionId, owner: ActorId, credentials: Json, settings: Json });
+/**
+ * One of a person's accounts as a run sees it (`RunConnection.account`, `accounts`): never its credentials. `label` is
+ * the account as the provider or system names it (its email), `name` the person's own name for it ("work").
+ */
+export const RunAccount = z.object({
+  id: ConnectionId,
+  label: z.string(),
+  name: AccountName.optional(),
+  /** The account used when a call names none. */
+  isDefault: z.boolean(),
+  status: ConnectionStatus,
+  /**
+   * A provider sign-in's way (`connect`: fnloom.com, `own`: the hub's own app or a pasted token) and the scopes
+   * granted: a system chooses its behaviour by them (`SignInVia`). Absent for a system's own sign-in (OAuth or form).
+   */
+  via: SignInVia.optional(),
+  scopes: z.array(z.string()).optional(),
+});
+export type RunAccount = z.infer<typeof RunAccount>;
+
+/**
+ * What a run that acts as a person carries (`RunRequest.connection`): the connection and its revealed credentials.
+ * `account` is the account it is (absent from an older hub); `accounts` are all the run's person's own accounts to the
+ * same system (and instance or key), the default first, so a fn can list them; only this one's credentials are sent.
+ * A run acting as an account someone else shared lists just that one: a person's accounts are theirs to see.
+ */
+export const RunConnection = z.object({
+  id: ConnectionId, owner: ActorId, credentials: Json, settings: Json,
+  account: RunAccount.optional(),
+  accounts: z.array(RunAccount).optional(),
+});
 export type RunConnection = z.infer<typeof RunConnection>;
 
 /** Hub → system: begin connecting (`connectStart`). `state` goes through the provider and back to the hub unchanged. */
@@ -197,11 +252,22 @@ export const ConnectionUpdate = z.object({
 });
 export type ConnectionUpdate = z.infer<typeof ConnectionUpdate>;
 
-/** Web: change a connection's settings, fn switches or sharing. */
+/** Web: change a connection's settings, fn switches, sharing, name, or whether it is the default account. */
 export const ConnectionChange = z.object({
   connection: ConnectionId,
   settings: Json.optional(),
   fns: z.record(LocalName, ConnectionFnOption).optional(),
   share: ShareRule.optional(),
+  /** The person's own name for the account ("work"); `null` clears it (the account then goes by its label). */
+  name: AccountName.nullable().optional(),
+  /** `true`: make it the default account (the one before stops being it). Only a connected account can be. */
+  isDefault: z.literal(true).optional(),
 });
+
+/**
+ * How a fn names the account it acts as (`FnDecl.connectAccount`): the arg whose value is one of the person's accounts
+ * (its email, their name for it, or its id). A call without it, or of a fn that says none, uses the default account.
+ */
+export const FnConnectAccount = z.object({ arg: LocalName });
+export type FnConnectAccount = z.infer<typeof FnConnectAccount>;
 export type ConnectionChange = z.infer<typeof ConnectionChange>;

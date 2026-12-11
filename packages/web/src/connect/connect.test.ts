@@ -5,7 +5,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
-import { ActorId, SystemName, type ConnectPage } from '@fnloom/core';
+import { ActorId, ConnectionId, SystemName, type ConnectPage } from '@fnloom/core';
 import App from '../app/App.vue';
 import { navEntries } from '../app/nav.ts';
 import { ROUTES } from '../app/routes.ts';
@@ -15,7 +15,7 @@ import { STORES } from '../state/stores.ts';
 import { CALENDAR_DECL, calendarConnection, fakeConnectionsApi } from '../test/connections.ts';
 import { fakeCaller, fakeStores, tokens } from '../test/fakes.ts';
 import { fakePickerApi } from '../test/pickers.ts';
-import { connectNav, fnRows, pageConnections, pickedSettings, settingsPicks, withFnOption } from './logic.ts';
+import { accountTitle, connectedAs, connectNav, fnRows, pageConnections, pickedSettings, settingsPicks, withFnOption } from './logic.ts';
 import { ConnectionsStore } from './store.ts';
 
 const CALENDAR = SystemName.parse('calendar');
@@ -200,6 +200,82 @@ describe('the connect page', () => {
     team?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await flushPromises();
     expect(api.updateConnection.calls[0]?.[0].settings).toEqual({ defaultCalendar: 'team' });
+    app.unmount();
+  });
+});
+
+describe('several accounts per person', () => {
+  const ada = (id: string, label: string, change: Partial<Parameters<typeof calendarConnection>[1]> = {}) =>
+    calendarConnection('act_ada', { id: ConnectionId.parse(id), account: { label }, ...change });
+
+  it('lists the person’s accounts, the default first, and edits the default until another is chosen', () => {
+    const work = ada('cnx_work', 'ada@work.example', { isDefault: true, createdAt: 2 });
+    const home = ada('cnx_home', 'ada@home.example', { createdAt: 1, updatedAt: 9 });
+    const split = pageConnections(page({ connections: [home, work] }), ActorId.parse('act_ada'));
+    expect(split.accounts.map((c) => c.id)).toEqual(['cnx_work', 'cnx_home']);
+    expect(split.own?.id).toBe('cnx_work');
+    expect(pageConnections(page({ connections: [home, work] }), ActorId.parse('act_ada'), home.id).own?.id).toBe('cnx_home');
+    expect(connectedAs([work, home])).toBe('ada@work.example unless you name another account');
+    expect(connectedAs([{ ...work, name: 'work' }])).toBe('work (ada@work.example)');
+    expect(connectedAs([{ ...work, status: 'expired' }, home])).toBeUndefined();
+    expect([accountTitle({ ...home, name: 'Personal' }), accountTitle(home)]).toEqual(['Personal', 'ada@home.example']);
+  });
+
+  it('shows every account with its default, and makes another the default, names it and disconnects it', async () => {
+    const work = ada('cnx_work', 'ada@work.example', { isDefault: true, createdAt: 2 });
+    const home = ada('cnx_home', 'ada@home.example', { createdAt: 3 });
+    const { api, app } = await visit({ connections: [work, home] });
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="connection-account-row"]')];
+    expect(rows.map((row) => row.dataset['account'])).toEqual(['ada@work.example', 'ada@home.example']);
+    expect(rows[0]?.querySelector('[data-testid="connection-account-default"]')).not.toBeNull();
+    expect(rows[1]?.querySelector('[data-testid="connection-account-default"]')).toBeNull();
+    expect(testid('connect-start-add')?.textContent).toContain('Add another account');
+
+    // choosing the other account shows its own settings
+    rows[1]?.querySelector<HTMLButtonElement>('.pick')?.click();
+    await flushPromises();
+    expect(document.body.textContent).toContain('Settings for ada@home.example');
+
+    // its menu: make it the default
+    rows[1]?.querySelector<HTMLButtonElement>('[data-testid="connection-account-menu"]')?.click();
+    await flushPromises();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent.includes('Make default'))?.click();
+    await flushPromises();
+    expect(api.updateConnection.calls.at(-1)?.[0]).toEqual({ connection: 'cnx_home', isDefault: true });
+    expect(document.querySelector('[data-account="ada@home.example"] [data-testid="connection-account-default"]')).not.toBeNull();
+
+    // name it
+    document.querySelector<HTMLButtonElement>('[data-account="ada@home.example"] [data-testid="connection-account-menu"]')?.click();
+    await flushPromises();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent.includes('Name it'))?.click();
+    await flushPromises();
+    const input = document.querySelector<HTMLInputElement>('[data-testid="connection-account-name"] input') ?? document.querySelector<HTMLInputElement>('input[placeholder="ada@home.example"]');
+    if (input === null) throw new Error('no name field');
+    input.value = 'Personal';
+    input.dispatchEvent(new Event('input'));
+    testid('connection-account-save')?.click();
+    await flushPromises();
+    expect(api.updateConnection.calls.at(-1)?.[0]).toEqual({ connection: 'cnx_home', name: 'Personal' });
+
+    // disconnect the work account: the other stays
+    document.querySelector<HTMLButtonElement>('[data-account="ada@work.example"] [data-testid="connection-account-menu"]')?.click();
+    await flushPromises();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent.includes('Disconnect'))?.click();
+    await flushPromises();
+    expect(api.disconnect.calls.at(-1)?.[0]).toEqual({ connection: 'cnx_work' });
+    expect(testid('connection-accounts')).toBeNull();
+    expect(testid('connection-account')?.textContent).toContain('Personal');
+    app.unmount();
+  });
+
+  it('adds another account through the same sign-in once one is connected', async () => {
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
+    const { api, app } = await visit({ connections: [ada('cnx_work', 'ada@work.example', { isDefault: true })] });
+    expect(testid('connect-start')).toBeNull();
+    testid('connect-start-add')?.click();
+    await flushPromises();
+    expect(api.connect.calls).toEqual([[{ system: CALENDAR }]]);
+    expect(assign).toHaveBeenCalledWith('https://accounts.example.com/sign-in');
     app.unmount();
   });
 });

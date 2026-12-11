@@ -34,5 +34,9 @@
   "store.tool-cost-shares-repriced": {
     "rev": 1,
     "fingerprint": "a076a8ad438589e5"
+  },
+  "connections.default-account": {
+    "rev": 1,
+    "fingerprint": "79a4305305a38fdf"
   }
 }

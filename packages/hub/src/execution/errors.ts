@@ -21,6 +21,18 @@ export function notConnected(key: UnconnectedKey): FnError {
   return { class: 'caller', message, code: 'not-connected', data: { system: key.system, key: key.key, link: key.link } };
 }
 
+/**
+ * A call that named one of the person's accounts (`FnDecl.connectAccount`) they have none of: a caller problem, with
+ * the accounts they may name, so the model can call again with one of them (or none, for the default).
+ */
+export function noAccount(fn: string, gate: { readonly page: string; readonly named: string; readonly accounts: readonly string[] }): FnError {
+  const have = gate.accounts.length === 0 ? 'no accounts connected yet' : `these accounts: ${gate.accounts.join(', ')}`;
+  return {
+    class: 'caller', code: 'unknown-account', data: { accounts: [...gate.accounts] },
+    message: `${fn} acts as one of your accounts, and "${gate.named}" isn't one of them. You have ${have}. Name one of those, or leave the account out for your default; more are added on the ${gate.page} page.`,
+  };
+}
+
 /** A run could not be started: the fn is unknown, unavailable, not a declared dep, or its args don't fit. */
 export class RunRefused extends Error {
   override readonly name = 'RunRefused';

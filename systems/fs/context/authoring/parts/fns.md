@@ -7,7 +7,7 @@ summary: "Declaring a native fn: description, instructions, args, returns, examp
 question: "How do I declare a native fn and its options?"
 when: "When declaring a fn: its description, instructions, args, result, examples, effects and the other options."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-11"
 parent: "fs/authoring.topics.fns"
 next: "fs/authoring.handlers-progress"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -149,6 +149,39 @@ gives the provider's sign-in URL (pass the hub's `state` through), `finish` turn
 credentials (or a `problem`), `disconnect` revokes them. In a run, `ctx.connection` is the connection it acts as
 (credentials and the person's settings), and `ctx.updateConnection({ credentials })` hands refreshed tokens back.
 A fn that adds a fn for the person (a saved form) gives it to them with `ctx.shareFn(name, { visibility, with })`.
+
+**Several accounts per person.** A person may connect a system more than once (a work and a personal Google account);
+each account is its own connection, with its own credentials, settings, switches and sharing, and one is their default.
+A fn that should work on any of them takes the account as an arg: add `account: accountArg()` to its args and
+`connectAccount: { arg: 'account' }` to its declaration. The hub reads the arg before the run starts and picks that
+account's connection: the person's name for it (`work`), its email, or its id, matched without regard to case. Without
+the arg, or for a fn that declares no `connectAccount`, the run acts as the default account, as every fn did before, so
+an existing system keeps working unchanged. An account the person has none of is refused before anything runs, with
+the accounts they do have, so the model can call again. In the run, `ctx.connection.account` is the account picked and
+`ctx.connection.accounts` all of the person's accounts to the system, the default first (`accountsOf(ctx.connection)`
+lists them without credentials, for a fn that tells the model what it can name). A run acting as an account someone
+else shared lists only that one. The convention for models and agents: name the account only when the person did
+("on my work calendar" → `account: 'work'`); leave it out otherwise.
+
+**How an account was signed in.** Each provider sign-in says how it was made, and a system chooses its behaviour by
+it: `via` is `connect` for a sign-in through fnloom.com (fnloom Connect, whose apps allow only the scopes fnloom.com
+lists) and `own` for one through the hub's own OAuth app for the provider (or a token the person pasted), and `scopes`
+are the scopes the provider granted. A fn reads them on `ctx.connection.account` (and every account in
+`ctx.connection.accounts`); a provider-flow fn's `ctx.connection.credentials` and every source call's
+`request.connection` (`ProviderToken`) carry them too. `hasScopes(signIn, ...scopes)` checks the grant. Google Drive
+through `connect` has only `drive.file`, so it works on the files the person picks; through `own` with
+`drive.readonly` it reads the whole Drive. A system that `connect` can't serve at all (Gmail) fails with a message
+saying to set up the hub's own Google app (Settings › Sign-in apps). Both are absent from an older hub, and for a
+system's own sign-in (an OAuth or form flow it runs itself).
+
+```ts
+list_events: fn({
+  description: 'List the person’s events between two times.',
+  args: g.obj({ from: g.text(), to: g.text(), account: accountArg() }),
+  connectAccount: { arg: 'account' },
+  returns: Events,
+}),
+```
 
 ```ts
 buy: fn({

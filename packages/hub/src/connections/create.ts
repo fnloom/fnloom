@@ -26,6 +26,8 @@ export const connectionsModule: ModuleFactory<'connections'> = ({ hub }) => {
   });
   return {
     services: service,
+    // provider sign-ins stored before their way (fnloom.com or the hub's own app) and scopes were kept in plain get them
+    hooks: { work: { up: async () => { await service.fillSignInWays().catch((error: unknown) => { hub.log.warn('connection.ways-fill-failed', { error: error instanceof Error ? error.message : String(error) }); }); } } },
     linkPlugins: [plugin({ name: 'connections', spec: CONNECTIONS_LINK_SPEC }).handlers(() => ({
       connectionUpdate: async ({ data, link }): Promise<void> => { await service.refreshed(link.system, data, link.instance); },
     }))],

@@ -7,21 +7,27 @@
  * A system whose sign-in the hub makes itself (`flow: 'provider'`: Google, Microsoft, GitHub…) offers connecting through
  * fnloom.com and, when the hub has its own app for that provider, through that app. The hub's redirect back from the
  * provider lands here, with `?problem=` when connecting failed.
+ *
+ * Several accounts per person: a person may connect more than one account (a work and a personal Google account). The
+ * page lists them, the default first (the one the chat uses when nobody names an account), with making another the
+ * default, naming, reconnecting and disconnecting each, and "Add another account". Choosing an account shows its own
+ * settings, switches and sharing below.
  */
 import { safeHref } from '@fnloom/sdk';
-import { PROVIDER_LABELS, SystemName, type ConnectionFnOption, type ConnectionView, type Json, type ShareRule } from '@fnloom/core';
+import { PROVIDER_LABELS, SystemName, type ConnectionFnOption, type ConnectionId, type ConnectionView, type Json, type ShareRule } from '@fnloom/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppPage from '../app/AppPage.vue';
 import { links, ROUTES } from '../app/routes.ts';
 import { useRouteQuery } from '../app/url.ts';
+import AccountsList from '../connect/AccountsList.vue';
 import ConnectionFns from '../connect/ConnectionFns.vue';
 import ConnectionSettingsPicks from '../connect/ConnectionSettingsPicks.vue';
 import InstanceConnectCard from '../connect/InstanceConnectCard.vue';
-import { fnRows, instanceCards, pageConnections, pageIcon, scopedPage, settingsPicks, STATUS_WORDS, withFnOption, type InstanceCard } from '../connect/logic.ts';
+import { accountTitle, fnRows, instanceCards, pageConnections, pageIcon, scopedPage, settingsPicks, STATUS_WORDS, withFnOption, type InstanceCard } from '../connect/logic.ts';
 import GinForm from '../gin/GinForm.vue';
 import { useStores } from '../state/stores.ts';
-import { UiBadge, UiBanner, UiButton, UiCard, UiEmpty, UiIcon, UiSkeleton, UiVisibility, relativeTime } from '../ui/index.ts';
+import { UiBadge, UiBanner, UiButton, UiCard, UiEmpty, UiIcon, UiInput, UiSkeleton, UiVisibility, relativeTime } from '../ui/index.ts';
 import { useNow } from '../ui/now.ts';
 import SecureAddressHelp from '../components/SecureAddressHelp.vue';
 
@@ -36,9 +42,19 @@ const system = computed(() => { const read = SystemName.safeParse(route.params['
 const page = computed(() => (system.value === undefined ? undefined : store.page(system.value)));
 /** Build 9: the page of an instance- or key-scoped system, connected to an instance (or an API service) at a time. */
 const scoped = computed(() => page.value !== undefined && scopedPage(page.value));
-const mine = computed(() => (page.value === undefined || scoped.value ? undefined : pageConnections(page.value, session.user.value?.id)));
+/** The account whose settings and switches the page edits (absent: the default). */
+const selected = ref<ConnectionId | undefined>(undefined);
+const mine = computed(() => (page.value === undefined || scoped.value ? undefined : pageConnections(page.value, session.user.value?.id, selected.value)));
 const own = computed(() => mine.value?.own);
+const accounts = computed(() => mine.value?.accounts ?? []);
+/** More than one account: the page names which one the cards below are for. */
+const several = computed(() => accounts.value.length > 1);
 const connected = computed(() => own.value?.status === 'connected');
+/** A form system's form is open to add another account (or connect one again). */
+const adding = ref(false);
+/** The one account's name being edited (with several, each row of the list edits its own). */
+const renaming = ref(false);
+const nameDraft = ref('');
 const rows = computed(() => (page.value === undefined ? [] : fnRows(page.value, own.value)));
 const isAdmin = computed(() => session.user.value?.role === 'admin');
 const cards = computed(() => (page.value === undefined ? [] : instanceCards(page.value, session.user.value?.id, isAdmin.value)));
@@ -98,13 +114,39 @@ async function connect(form?: Json, card?: InstanceCard, via?: 'fnloom' | 'hub')
     return;
   }
   problem.value = '';
+  adding.value = false;
+  selected.value = started.value.connection.id;
   toasts.ok('Connected');
 }
 
 async function disconnect(connection: ConnectionView | undefined = own.value): Promise<void> {
   if (connection === undefined) { return; }
   const done = await store.disconnect(connection.id);
-  if (done.ok) { toasts.ok('Disconnected', 'Its credentials were deleted.'); }
+  if (done.ok) {
+    if (selected.value === connection.id) { selected.value = undefined; }
+    toasts.ok('Disconnected', several.value ? 'Its credentials were deleted; your other accounts stay connected.' : 'Its credentials were deleted.');
+  }
+}
+
+/** Disconnect one of the person's accounts by id. */
+async function disconnectAccount(id: ConnectionId): Promise<void> {
+  await disconnect(accounts.value.find((c) => c.id === id));
+}
+
+async function makeDefault(id: ConnectionId): Promise<void> {
+  const done = await store.update({ connection: id, isDefault: true });
+  if (done.ok) { toasts.ok('Default account changed', `The chat uses ${accountTitle(done.value)} when nobody names an account.`); }
+}
+
+async function rename(id: ConnectionId, name: string | null): Promise<void> {
+  await store.update({ connection: id, name });
+}
+
+/** Sign in to an account again (it expired): signing in to the same account renews it; a form system opens its form. */
+async function reconnect(id: ConnectionId): Promise<void> {
+  selected.value = id;
+  if (formFlow.value !== undefined) { adding.value = true; return; }
+  await connect(undefined, undefined, providerButtons.value[0]?.via);
 }
 
 async function setFn(local: string, change: Partial<ConnectionFnOption>): Promise<void> {
@@ -160,12 +202,20 @@ const share = computed({
         <SecureAddressHelp class="pad" :problem="store.saving.problem.value" />
       </UiCard>
 
-      <UiCard v-else class="account" compact data-testid="connection-account">
-        <div class="account-row">
+      <UiCard
+        v-else class="account" compact data-testid="connection-account"
+        :title="accounts.length > 1 ? 'Your accounts' : ''"
+        :subtitle="accounts.length > 1 ? 'The chat uses the default unless you name another (“on my work calendar”). Choose one to change its settings.' : ''"
+      >
+        <AccountsList
+          v-if="several" :accounts="accounts" :selected="own?.id" selectable :busy="store.saving.busy.value"
+          @select="selected = $event" @make-default="makeDefault" @rename="rename" @reconnect="reconnect" @disconnect="disconnectAccount"
+        />
+        <div v-else class="account-row">
           <span class="mark" aria-hidden="true"><UiIcon :name="pageIcon(page)" :size="20" /></span>
           <div class="who">
             <template v-if="own !== undefined">
-              <span class="label">{{ own.account?.label ?? 'Your account' }}</span>
+              <span class="label">{{ accountTitle(own) }}<span v-if="own.name !== undefined && own.account !== undefined" class="email"> {{ own.account.label }}</span></span>
               <span class="detail">
                 <UiBadge :tone="STATUS_WORDS[own.status].tone" dot>{{ STATUS_WORDS[own.status].label }}</UiBadge>
                 <span>{{ accountDetail }}</span>
@@ -191,15 +241,33 @@ const share = computed({
             >
               {{ own === undefined ? 'Connect' : 'Reconnect' }}
             </UiButton>
+            <UiButton v-if="own !== undefined" variant="ghost" icon="edit" :disabled="store.saving.busy.value" data-testid="connect-rename" @click="renaming = !renaming; nameDraft = own.name ?? ''">Name</UiButton>
             <UiButton v-if="own !== undefined" variant="ghost" icon="x" :loading="store.saving.busy.value" data-testid="connect-remove" @click="disconnect()">Disconnect</UiButton>
           </div>
         </div>
-        <p v-if="own?.problem" class="problem">{{ own.problem }}</p>
-        <p v-if="providerFlow !== undefined && !connected" class="note" data-testid="connect-sealed">Through fnloom.com, the sign-in is passed to this hub sealed, so only this hub can read it; fnloom.com keeps nothing.</p>
+        <form v-if="renaming && own !== undefined && !several" class="rename" @submit.prevent="renaming = false; rename(own.id, nameDraft.trim() === '' ? null : nameDraft.trim())">
+          <UiInput v-model="nameDraft" label="Name" :placeholder="own.account?.label ?? 'work, personal…'" hint="A name for this account, like work or personal; the chat can use it. Leave empty to go by its email." size="sm" autofocus data-testid="connect-name" />
+          <UiButton size="sm" type="submit" data-testid="connect-name-save">Save</UiButton>
+        </form>
+        <p v-if="own?.problem && !several" class="problem">{{ own.problem }}</p>
+        <p v-if="providerFlow !== undefined && !connected && !several" class="note" data-testid="connect-sealed">Through fnloom.com, the sign-in is passed to this hub sealed, so only this hub can read it; fnloom.com keeps nothing.</p>
         <GinForm
-          v-if="formFlow !== undefined && !connected && page.ready" :type="formFlow" submit-label="Connect" :busy="store.saving.busy.value" :cancellable="false" label="Sign-in"
-          @submit="connect($event)"
+          v-if="formFlow !== undefined && (own === undefined || adding) && page.ready" :type="formFlow" :submit-label="own === undefined ? 'Connect' : 'Add account'" :busy="store.saving.busy.value" :cancellable="own !== undefined" label="Sign-in"
+          @submit="connect($event)" @cancel="adding = false"
         />
+        <div v-if="accounts.some((c) => c.status === 'connected') && page.ready && !needsSetup" class="add" data-testid="connect-add">
+          <template v-if="providerFlow !== undefined">
+            <UiButton
+              v-for="button in providerButtons" :key="button.testid" variant="secondary" size="sm" icon="plus" :loading="store.saving.busy.value"
+              :data-testid="`${button.testid}-add`" @click="connect(undefined, undefined, button.via)"
+            >
+              {{ providerButtons.length > 1 && button.via === 'hub' ? `Add another account with this hub’s ${PROVIDER_LABELS[providerFlow.provider]} app` : 'Add another account' }}
+            </UiButton>
+          </template>
+          <UiButton v-else-if="formFlow === undefined" variant="secondary" size="sm" icon="plus" :loading="store.saving.busy.value" data-testid="connect-start-add" @click="connect()">Add another account</UiButton>
+          <UiButton v-else-if="!adding" variant="secondary" size="sm" icon="plus" data-testid="connect-form-add" @click="adding = true">Add another account</UiButton>
+          <span class="note">Signing in to an account you already have connects it again.</span>
+        </div>
         <p v-if="store.saving.problem.value !== ''" class="problem" role="alert">{{ store.saving.problem.value }}</p>
         <SecureAddressHelp :problem="store.saving.problem.value" />
         <ul v-if="(mine?.shared.length ?? 0) > 0" class="shared" aria-label="Shared with you">
@@ -210,16 +278,16 @@ const share = computed({
       </UiCard>
 
       <div v-if="!scoped" class="columns" :class="{ split: connected }">
-        <UiCard title="What it may do" :subtitle="connected ? 'Fns that are off are hidden from the chat. Ask first waits for your approval each time.' : 'Connect first to change these.'" compact>
+        <UiCard :title="several && own !== undefined ? `What it may do as ${accountTitle(own)}` : 'What it may do'" :subtitle="connected ? 'Fns that are off are hidden from the chat. Ask first waits for your approval each time.' : 'Connect first to change these.'" compact>
           <ConnectionFns :rows="rows" :hints="hints" :disabled="!connected || store.saving.busy.value" @change="setFn" />
         </UiCard>
 
         <div v-if="connected && own !== undefined" class="side">
-          <UiCard title="Settings" compact>
+          <UiCard :title="several ? `Settings for ${accountTitle(own)}` : 'Settings'" compact>
             <ConnectionSettingsPicks v-if="picks !== undefined" :picks="picks" :settings="own.settings" @save="saveSettings($event, true)" />
             <GinForm v-else :key="own.id" :type="page.decl.settings" :initial="own.settings" submit-label="Save settings" :busy="store.saving.busy.value" :cancellable="false" label="Settings" @submit="saveSettings" />
           </UiCard>
-          <UiCard v-if="chat.access.multiUser.value && share !== undefined" title="Sharing" subtitle="People you share with act as you through these fns." compact data-testid="connection-sharing">
+          <UiCard v-if="chat.access.multiUser.value && share !== undefined" :title="several ? `Sharing ${accountTitle(own)}` : 'Sharing'" subtitle="People you share with act as you through these fns." compact data-testid="connection-sharing">
             <UiVisibility v-model="share" :people="chat.pickers.people()" label="Who can use it" />
           </UiCard>
         </div>
@@ -241,6 +309,10 @@ const share = computed({
 .detail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text-dim); font-size: var(--text-sm); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .problem { margin: var(--space-2) 0 0; color: var(--danger); font-size: var(--text-sm); }
+.email { margin-left: var(--space-1); font-weight: normal; color: var(--text-dim); font-size: var(--text-sm); }
+.rename { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); margin-top: var(--space-3); }
+.add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.add .note { margin: 0; }
 .note { margin: var(--space-2) 0 0; color: var(--text-dim); font-size: var(--text-sm); }
 .shared { margin: var(--space-3) 0 0; padding: var(--space-2) 0 0; list-style: none; border-top: 1px solid var(--border); display: grid; gap: var(--space-1); color: var(--text-dim); font-size: var(--text-sm); }
 .instances { display: grid; margin: 0; padding: 0; list-style: none; }
