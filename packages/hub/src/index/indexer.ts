@@ -25,6 +25,7 @@
  * images is indexed, as before.
  */
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { during } from '../metrics/loop.ts';
 import type { Logger } from '@ayepi/log';
 import {
   INDEXED_KINDS, QualifiedName, ResourceUri, SystemName, compositeKey, itemShare, splitName, type AttributionShare, type ContextDecl, type ContextRecord, type EmbedInput, type FnDecl, type IndexEntry,
@@ -931,6 +932,7 @@ export class StoreIndexer implements Indexer {
   }
 
   #queue(key: string, task: () => Promise<unknown>): void {
-    this.#serial.run(task).catch((error: unknown) => { this.#options.log.warn(`${key}.failed`, { error: messageOf(error) }); });
+    // named, so a hold of the hub's loop while it runs says which indexing it was
+    this.#serial.run(() => during(key, task)).catch((error: unknown) => { this.#options.log.warn(`${key}.failed`, { error: messageOf(error) }); });
   }
 }

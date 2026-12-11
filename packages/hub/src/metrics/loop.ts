@@ -6,10 +6,14 @@
  *
  * Holds are found by a timer that should fire every `TICK` ms: when it fires late by more than the threshold, nothing
  * else could run for that long. The timer is unref'd, so it never keeps a process alive.
+ *
+ * A hold no named work overlapped says what was named last before it (`after`). With `FNLOOM_LOOP_PROFILE=on` a
+ * sampling profiler (`loop-profile.ts`) also names the functions that held it, in `hub.loop.profile`.
  */
 import { monitorEventLoopDelay, performance, type IntervalHistogram } from 'node:perf_hooks';
 import type { Logger } from '@ayepi/log';
 import type { LoopHold, LoopView, LoopWindow } from '@fnloom/core';
+import { LoopProfiler } from './loop-profile.ts';
 
 /** How often the hold timer is meant to fire, in milliseconds. */
 const TICK = 20;
@@ -19,6 +23,8 @@ const HOLDS_KEPT = 20;
 const MINUTES_KEPT = 60;
 /** How many spans of named work are kept to explain holds. */
 const SPANS_KEPT = 64;
+/** How many labels a hold lists. */
+const LABELS_SHOWN = 6;
 const MINUTE = 60_000;
 
 /** A stretch of named work: when it started and ended, on `performance.now()`'s clock. */
@@ -37,11 +43,7 @@ const spans: Span[] = [];
  */
 export function during<T>(label: string, work: () => T): T {
   const span: Span = { label, start: performance.now(), end: undefined };
-  spans.push(span);
-  if (spans.length > SPANS_KEPT) {
-    const ended = spans.findIndex((one) => one.end !== undefined);
-    spans.splice(ended < 0 ? 0 : ended, 1);
-  }
+  keep(span);
   const end = (): void => { span.end = performance.now(); };
   try {
     const result = work();
@@ -57,9 +59,48 @@ export function during<T>(label: string, work: () => T): T {
   }
 }
 
-/** The labels of named work that overlapped a stretch of time (on `performance.now()`'s clock), each once. */
+/**
+ * Name work that ends later, when the returned function is called (a request, ended when its answer is sent): like
+ * `during` for work that isn't one call or one promise.
+ */
+export function begin(label: string): () => void {
+  const span: Span = { label, start: performance.now(), end: undefined };
+  keep(span);
+  return () => { span.end ??= performance.now(); };
+}
+
+/** Keep a span, dropping the oldest ended one past `SPANS_KEPT`. */
+function keep(span: Span): void {
+  spans.push(span);
+  if (spans.length > SPANS_KEPT) {
+    const ended = spans.findIndex((one) => one.end !== undefined);
+    spans.splice(ended < 0 ? 0 : ended, 1);
+  }
+}
+
+/**
+ * The labels of named work that overlapped a stretch of time (on `performance.now()`'s clock), each once, the latest
+ * started first (a stream open for minutes overlaps every hold, so it comes last), at most `LABELS_SHOWN`.
+ */
 export function labelsDuring(from: number, to: number): string[] {
-  return [...new Set(spans.filter((span) => span.start <= to && (span.end ?? Infinity) >= from).map((span) => span.label))];
+  const overlapped = spans.filter((span) => span.start <= to && (span.end ?? Infinity) >= from).sort((a, b) => b.start - a.start);
+  return [...new Set(overlapped.map((span) => span.label))].slice(0, LABELS_SHOWN);
+}
+
+/** The labels of the last few pieces of named work that started before `at`, latest first. */
+export function labelsBefore(at: number, count = 3): string[] {
+  return [...new Set(spans.filter((span) => span.start <= at).sort((a, b) => b.start - a.start).map((span) => span.label))].slice(0, count);
+}
+
+/**
+ * A `logWith` for request telemetry that also names the call's work after its path (`link /upload`), so a hold
+ * during it says which call it was.
+ */
+export function namedCalls(kind: string, logWith: <T>(add: object, inner: () => T) => T): <T>(add: object, inner: () => T) => T {
+  return (add, inner) => {
+    const path = 'path' in add && typeof add.path === 'string' ? add.path : '?';
+    return during(`${kind} ${path}`, () => logWith(add, inner));
+  };
 }
 
 /** Nanoseconds to milliseconds, to a tenth. */
@@ -73,6 +114,8 @@ export interface LoopWatchOptions {
   readonly clock: () => number;
   /** Holds longer than this are logged and kept (`FNLOOM_LOOP_HELD`). */
   readonly threshold: number;
+  /** Profile each hold and log the functions that held the loop (`FNLOOM_LOOP_PROFILE`); off unless set. */
+  readonly profile?: boolean;
 }
 
 /** The hub's event-loop numbers. */
@@ -85,6 +128,7 @@ export class LoopWatch {
   #ticker: ReturnType<typeof setInterval> | undefined;
   #roller: ReturnType<typeof setInterval> | undefined;
   #last = 0;
+  #profiler: LoopProfiler | undefined;
 
   constructor(options: LoopWatchOptions) {
     this.#o = options;
@@ -101,6 +145,16 @@ export class LoopWatch {
     this.#ticker.unref();
     this.#roller = setInterval(() => { this.#roll(); }, MINUTE);
     this.#roller.unref();
+    if (this.#o.profile === true) {
+      const log = this.#o.log;
+      this.#profiler = new LoopProfiler({
+        report: (hold, profile) => {
+          log.warn('hub.loop.profile', { ms: hold.ms, during: hold.during.join(', ') || 'unknown', samples: profile.samples, self: profile.self.join('; '), code: profile.code.join('; ') });
+        },
+        failed: (error) => { log.warn('hub.loop.profile.off', { error: error instanceof Error ? error.message : String(error) }); },
+      });
+      void this.#profiler.start();
+    }
   }
 
   stop(): void {
@@ -109,6 +163,8 @@ export class LoopWatch {
     this.#ticker = undefined;
     this.#roller = undefined;
     this.#histogram?.disable();
+    this.#profiler?.stop();
+    this.#profiler = undefined;
   }
 
   /** The numbers as the Workers page shows them. */
@@ -150,10 +206,14 @@ export class LoopWatch {
     const late = now - this.#last - TICK;
     this.#last = now;
     if (late <= this.#o.threshold) return;
-    const hold: LoopHold = { at: this.#o.clock() - Math.round(late), ms: Math.round(late), during: labelsDuring(now - late, now) };
+    const from = now - late;
+    // reading a profile holds the loop itself: that's the profiler's, not a hold to report
+    if (this.#profiler?.own(from, now) === true) return;
+    const hold: LoopHold = { at: this.#o.clock() - Math.round(late), ms: Math.round(late), during: labelsDuring(from, now) };
     this.#held.push(hold);
     if (this.#held.length > HOLDS_KEPT) this.#held.shift();
-    this.#o.log.warn('hub.loop.held', { ms: hold.ms, during: hold.during.join(', ') || 'unknown' });
+    this.#o.log.warn('hub.loop.held', { ms: hold.ms, during: hold.during.join(', ') || 'unknown', ...(hold.during.length === 0 && labelsBefore(from).length > 0 ? { after: labelsBefore(from).join(', ') } : {}) });
+    this.#profiler?.explain({ from, to: now, ms: hold.ms, during: hold.during });
   }
 }
 
