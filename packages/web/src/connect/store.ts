@@ -2,7 +2,7 @@
  * The connect pages: every per-person system the hub offers, with the asker's connections. Loaded once for the nav
  * and again when a page opens; every change answers with the stored connection, which replaces the one held.
  */
-import type { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionId, ConnectionView, ConnectKey, ConnectPage, ConnectProvider, InstanceName, Json, SourceKind, SystemName } from '@fnloom/core';
+import type { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionId, ConnectionSource, ConnectionView, ConnectKey, ConnectPage, ConnectProvider, InstanceName, Json, SourceKind, SystemName } from '@fnloom/core';
 import { computed } from 'vue';
 import type { ConnectionsApi } from '../api/connections.ts';
 import { Loaded, Task, type Outcome } from '../state/loaded.ts';
@@ -99,6 +99,14 @@ export class ConnectionsStore {
       if (change.isDefault === true) { await this.load(true); }
     }
     return done;
+  }
+
+  /**
+   * The person's sources that sign in with an account (what disconnecting it would pause until they sign in again), to
+   * warn first. None when the hub couldn't say: disconnecting then goes on as it did before the warning.
+   */
+  async sourcesUsing(connection: ConnectionId): Promise<readonly ConnectionSource[]> {
+    try { return await this.#api.connectionSources.call({ connection }); } catch { return []; }
   }
 
   /** Disconnect: the system forgets the account and the hub deletes the credentials. The person's other accounts stay. */

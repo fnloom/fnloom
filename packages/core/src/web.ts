@@ -87,7 +87,7 @@ import { EmbedderChoice, EmbedderView } from './embedders.ts';
 import { ModelPoolView } from './model-pools.ts';
 import { AutoPairChoice, AutoPairView } from './auto-pair.ts';
 import { AccessInfo, AccessTarget, AccessView, Sharing } from './access.ts';
-import { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionView, ConnectKey, ConnectPage, SourceSignIn } from './connections.ts';
+import { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionSource, ConnectionView, ConnectKey, ConnectPage, SourceSignIn } from './connections.ts';
 import { PickOption, PickQuery } from './pickers.ts';
 import { RequestEstimate, RequestEstimateQuery, RequestWarning, RequestWarningView } from './request-warning.ts';
 import { SessionCost, SpendingVisibility, SpendingVisibilityView, SpendPeriod, SpendQuery, SpendReport } from './spending.ts';
@@ -1472,6 +1472,8 @@ export const connectionsSlice = mergeSpecs(spec({
     sourceConnections: { body: z.object({ kind: SourceKind }), response: z.array(SourceSignIn), ws: 'sourceConnections' },
     updateConnection: { body: ConnectionChange, response: ConnectionView, ws: 'updateConnection' },
     disconnect: { body: z.object({ connection: ConnectionId }), response: z.object({ ok: z.boolean() }), ws: 'disconnect' },
+    /** The person's own context sources that sign in with one of their accounts: what disconnecting it would pause, to say so first. */
+    connectionSources: { body: z.object({ connection: ConnectionId }), response: z.array(ConnectionSource), ws: 'connectionSources' },
   }),
 }), spec({
   /**

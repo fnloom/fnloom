@@ -4,15 +4,16 @@
  * the default chosen for them, another one picked, "Add another account" for a new one, and an account that wasn't
  * granted Drive signed in to again with Drive's access too (the same account, not a new one).
  */
-import { SystemName } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SourceWizard from './components/SourceWizard.vue';
-import { DRIVE_KIND, fakeSources, googleAccount, SAMPLE_KINDS, SourcesDouble } from './test/fakes.ts';
+import { DRIVE_KIND, fakeSources, googleAccount, SAMPLE_KINDS, SourcesDouble, T_SOURCES } from './test/fakes.ts';
 
 const KINDS = [...SAMPLE_KINDS.filter((one) => one.kind !== 'google-drive'), DRIVE_KIND];
 const RETURN_TO = '/context?tab=sources&signedIn=1';
 const DRIVE_PICKED = 'https://www.googleapis.com/auth/drive.file';
+/** A time after the accounts were made (an account renewed in place). */
+const T_LATER = T_SOURCES + 60_000;
 
 afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks(); });
 
@@ -106,7 +107,8 @@ describe('the Drive wizard reuses the person\'s Google accounts', () => {
     // a new account: no account named to sign in to again
     expect(signIn.connectSource.calls).toEqual([[{ kind: 'google-drive', returnTo: RETURN_TO, via: 'fnloom' }]]);
     expect(open).toHaveBeenCalled();
-    state.connections = [...state.connections, googleAccount('cnx_new', 'ada@new.example', { system: SystemName.parse('google-drive') })];
+    // one account everywhere: the new account is on the provider's connect page, like any other
+    state.connections = [...state.connections, googleAccount('cnx_new', 'ada@new.example')];
     await backFromTab();
     expect(checked()).toBe('cnx_new');
     expect(q('[data-testid="source-signin-waiting"]')).toBeNull();
@@ -114,6 +116,26 @@ describe('the Drive wizard reuses the person\'s Google accounts', () => {
     expect(q('[data-testid="source-add-account"]')).not.toBeNull();
     await saveIt();
     expect(api.add.calls[0]?.[0]).toMatchObject({ connection: 'cnx_new' });
+    wrapper.unmount();
+  });
+
+  it('adds another account that turns out to be one they have: that account, renewed in place with Drive, is chosen', async () => {
+    signInTab();
+    const state = new SourcesDouble(false);
+    state.connections = [googleAccount('cnx_work', 'ada@work.example', { isDefault: true }), googleAccount('cnx_home', 'ada@home.example', { missingScopes: [DRIVE_PICKED] })];
+    const { wrapper, signIn, api } = await atDrive(state);
+    expect(checked()).toBe('cnx_work');
+    await click('[data-testid="source-add-account"]');
+    await click('[data-testid="source-signin-fnloom"]');
+    expect(signIn.connectSource.calls).toEqual([[{ kind: 'google-drive', returnTo: RETURN_TO, via: 'fnloom' }]]);
+    // Google's chooser: they picked their home account, which the hub renewed in place (the same id, Drive granted now)
+    state.connections = [googleAccount('cnx_work', 'ada@work.example', { isDefault: true }), googleAccount('cnx_home', 'ada@home.example', { updatedAt: T_LATER })];
+    await backFromTab();
+    expect(checked()).toBe('cnx_home');
+    expect(q('[data-testid="source-signin-waiting"]')).toBeNull();
+    expect(q('[data-testid="source-add-account"]')).not.toBeNull();
+    await saveIt();
+    expect(api.add.calls[0]?.[0]).toMatchObject({ connection: 'cnx_home' });
     wrapper.unmount();
   });
 

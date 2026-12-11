@@ -689,6 +689,8 @@ export function mockHub(options: MockHubOptions): MockHub {
       connect: () => build4.connect(),
       updateConnection: ({ data }) => build4.updateConnection(data),
       disconnect: ({ data }) => build4.disconnect(data.connection),
+      // the sources that sign in with an account (the warning before disconnecting it), from the Sources tab's double
+      connectionSources: ({ data }) => sourceState.sources.filter((one) => one.connection === data.connection).map((one) => ({ id: one.id, name: one.name, kind: one.kind })),
       signInWays: () => ({ fnloom: true, hub: false }),
       connectCode: () => build4.connectCode(),
       connectCodeStatus: ({ data }) => build4.codeStatus(data.id),
@@ -823,7 +825,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'previewSelection', 'modelLimits', 'setModelLimits', 'modelRoles', 'setModelRole', 'clearModelRole', 'modelCalls', 'modelCall', 'fnMetrics', 'fnMetricsDays',
     'mcps', 'mcp', 'createMcp', 'updateMcp', 'rotateMcpSecret', 'deleteMcp', 'previewMcp', 'mcpSessions', 'pairing', 'instances', 'describeInstance', 'installPackage', 'removeInstance', 'exportSystemData', 'addInstance', 'readFn', 'systemPages', 'systemInstances',
     'autoPairs', 'revokeAutoPair', 'suggestDecision', 'setSuggestDecision', 'previewSuggestions',
-    'pick', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect', 'signInWays', 'connectCode', 'connectCodeStatus', 'cancelConnectCode', 'sourceConnections', 'connectSource',
+    'pick', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect', 'signInWays', 'connectCode', 'connectCodeStatus', 'cancelConnectCode', 'sourceConnections', 'connectSource', 'connectionSources',
     'contexts', 'contextItem', 'remember', 'updateMemory', 'forget', 'linkContext', 'unlinkContext',
     'contextMetadata', 'setContextStatus', 'contextReview', 'mergeContext', 'notDuplicate', 'reextractContext', 'newContextStatus', 'setNewContextStatus', 'listValues', 'contextPlans', 'contextPlan', 'answerPlan', 'contextGroups', 'addContextGroup', 'contextProposals',
     'traceContext', 'contextTraces', 'contextTrace', 'contextCosts', 'contextActivity', 'contextHealth', 'contextUsage', 'contextFeedback', 'contextTests', 'runContextTests', 'contextPrefs', 'setContextPrefs',

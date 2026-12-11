@@ -5948,6 +5948,26 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "connectionSources": {
+      "method": "POST",
+      "path": "/connectionSources",
+      "ws": "connectionSources",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "connection"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "signInApps": {
       "method": "POST",
       "path": "/signInApps",

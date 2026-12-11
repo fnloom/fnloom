@@ -2,11 +2,12 @@
  * One sign-in for the connect page and the sources: sources that signed in on their own before (a sign-in row of the
  * kind's system) are pointed at the owner's connect-page account for the same email and provider at start, when that
  * account is connected and covers the kind's scopes. Anything else (no such account, another email, another owner,
- * an account without Drive, a source with no sign-in or one already on an account) keeps working as it was, its own
- * sign-in never deleted; running it again changes nothing.
+ * an account without Drive, a source with no sign-in or one already on an account) keeps working as it was. A source's
+ * own sign-in no source names any more is folded into that account (removed) when the account covers the kind; one a
+ * source still names is never deleted. Running it again changes nothing.
  */
 import {
-  ActorId, ConnectionId, ContextSourceRecord, DEFAULT_SOURCE_RULES, IDS, missingGrantedScopes, SystemName, type ConnectDecl, type Manifest, type SystemRecord, type UserConnection,
+  ActorId, ConnectionId, ContextSourceRecord, DEFAULT_SOURCE_RULES, IDS, missingGrantedScopes, SecretId, SystemName, type ConnectDecl, type Manifest, type SystemRecord, type UserConnection,
 } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { AesSecretVault, SecretBox } from '../api/secrets.ts';
@@ -113,8 +114,10 @@ describe('sources that signed in on their own, moved to the connect page\'s acco
     expect(await w.linked('csr_ben')).toBe(bens);
     expect(await w.linked('csr_none')).toBeUndefined();
     expect(await w.linked('csr_on_cal')).toBe(work);
-    // nothing is deleted: the old sign-in stays (another source, or nothing, may still use it)
-    expect(await w.store.table('connections').get(ownWork)).toMatchObject({ status: 'connected' });
+    // one account everywhere: the old sign-in no source names any more is folded into the account (removed); the
+    // ones a source still names stay, and keep working
+    expect(await w.store.table('connections').get(ownWork)).toBeUndefined();
+    for (const kept of [ownHome, ownOther, ownUnnamed, bens]) expect(await w.store.table('connections').get(kept)).toMatchObject({ status: 'connected' });
 
     // again: nothing more to move
     expect(await w.service.linkSourceSignIns()).toBe(0);
@@ -132,5 +135,20 @@ describe('sources that signed in on their own, moved to the connect page\'s acco
     const fresh = await w.connection('cnx_cal_fresh', { system: CAL, via: 'own', account: { label: 'ada@work.example' }, scopes: [CAL_EVENTS, DRIVE_ALL] });
     expect(await w.service.linkSourceSignIns()).toBe(1);
     expect(await w.linked('csr_old')).toBe(fresh);
+    expect(await w.store.table('connections').get(ownExpired)).toBeUndefined();
+  });
+
+  it('folds a sign-in no source names into the account for its email only when that account covers the kind', async () => {
+    const w = await world();
+    // unused sign-ins: one whose calendar account lacks Drive, one whose account covers it, one with no account
+    const lacking = await w.connection('cnx_src_lacking', { system: DRIVE, account: { label: 'ada@home.example' }, scopes: [DRIVE_PICKED] });
+    await w.connection('cnx_cal_home', { system: CAL, account: { label: 'ada@home.example' }, scopes: [CAL_EVENTS] });
+    const covered = await w.connection('cnx_src_covered', { system: DRIVE, account: { label: 'ada@work.example' }, scopes: [DRIVE_PICKED], credentials: SecretId.parse('sec_old') });
+    await w.connection('cnx_cal_work', { system: CAL, account: { label: 'ada@work.example' }, scopes: [CAL_EVENTS, DRIVE_PICKED] });
+    const alone = await w.connection('cnx_src_alone', { system: DRIVE, account: { label: 'ada@other.example' }, scopes: [DRIVE_PICKED] });
+    expect(await w.service.linkSourceSignIns()).toBe(0);
+    expect(await w.store.table('connections').get(covered)).toBeUndefined();
+    expect(await w.store.table('connections').get(lacking)).toMatchObject({ status: 'connected' });
+    expect(await w.store.table('connections').get(alone)).toMatchObject({ status: 'connected' });
   });
 });

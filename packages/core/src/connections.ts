@@ -11,7 +11,8 @@ import { ShareRule } from './access.ts';
 import { ConnectProvider, ProviderConnect, ProviderToken, SignInVia } from './connect-providers.ts';
 import { GinTypeDef } from './gin.ts';
 import { PickOption } from './pickers.ts';
-import { ActorId, ConnectionId, InstanceName, Json, LocalName, QualifiedName, SecretId, SYSTEM_NAME_PATTERN, SystemName, Timestamp } from './primitives.ts';
+import { ActorId, ConnectionId, IDS, InstanceName, Json, LocalName, QualifiedName, SecretId, SYSTEM_NAME_PATTERN, SystemName, Timestamp } from './primitives.ts';
+import { SourceKind } from './source-kinds.ts';
 
 /** A per-person fn's switches: whether it is on, and whether it must ask before acting. */
 export const ConnectionFnOption = z.object({ on: z.boolean(), ask: z.boolean() });
@@ -174,6 +175,13 @@ export type ConnectionView = z.infer<typeof ConnectionView>;
  */
 export const SourceSignIn = ConnectionView.extend({ missingScopes: z.array(z.string()).optional() });
 export type SourceSignIn = z.infer<typeof SourceSignIn>;
+
+/**
+ * One of the person's context sources that signs in with an account of theirs: what disconnecting that account would
+ * pause (until they sign in again), so the connect page and Settings › Connections can say so first.
+ */
+export const ConnectionSource = z.object({ id: IDS.contextSource, name: z.string(), kind: SourceKind });
+export type ConnectionSource = z.infer<typeof ConnectionSource>;
 
 /**
  * Sign in with a code (fnloom Connect only): for a browser fnloom.com can't send back to the hub (a phone on plain

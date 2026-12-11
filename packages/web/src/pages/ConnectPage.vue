@@ -13,7 +13,8 @@
  * Several accounts per person: a person may connect more than one account (a work and a personal Google account). The
  * page lists them, the default first (the one the chat uses when nobody names an account), with making another the
  * default, naming, reconnecting and disconnecting each, and "Add another account". Choosing an account shows its own
- * settings, switches and sharing below.
+ * settings, switches and sharing below. Disconnecting an account sources sign in with asks first, listing them: they
+ * pause until the person signs in again (`DisconnectWarning`).
  */
 import { safeHref } from '@fnloom/sdk';
 import { PROVIDER_LABELS, SystemName, ownAppGuide, type CodeSignIn, type ConnectionFnOption, type ConnectionId, type ConnectionView, type Json, type ShareRule } from '@fnloom/core';
@@ -24,6 +25,8 @@ import { links, ROUTES } from '../app/routes.ts';
 import { useRouteQuery } from '../app/url.ts';
 import AccountsList from '../connect/AccountsList.vue';
 import CodeSignInDialog from '../connect/CodeSignInDialog.vue';
+import DisconnectWarning from '../connect/DisconnectWarning.vue';
+import { useDisconnectWarning } from '../connect/disconnect.ts';
 import ConnectionFns from '../connect/ConnectionFns.vue';
 import ConnectionSettingsPicks from '../connect/ConnectionSettingsPicks.vue';
 import InstanceConnectCard from '../connect/InstanceConnectCard.vue';
@@ -164,13 +167,20 @@ async function connect(form?: Json, card?: InstanceCard, via?: 'fnloom' | 'hub' 
   toasts.ok('Connected');
 }
 
-async function disconnect(connection: ConnectionView | undefined = own.value): Promise<void> {
-  if (connection === undefined) { return; }
+async function disconnectNow(connection: ConnectionView): Promise<void> {
   const done = await store.disconnect(connection.id);
   if (done.ok) {
     if (selected.value === connection.id) { selected.value = undefined; }
     toasts.ok('Disconnected', several.value ? 'Its credentials were deleted; your other accounts stay connected.' : 'Its credentials were deleted.');
   }
+}
+
+/** Disconnecting asks first when sources sign in with the account. */
+const warning = useDisconnectWarning(store, disconnectNow);
+const warningOpen = warning.open;
+
+async function disconnect(connection: ConnectionView | undefined = own.value): Promise<void> {
+  await warning.ask(connection);
 }
 
 /** Disconnect one of the person's accounts by id. */
@@ -288,7 +298,7 @@ const share = computed({
               {{ own === undefined ? 'Connect' : 'Reconnect' }}
             </UiButton>
             <UiButton v-if="own !== undefined" variant="ghost" icon="edit" :disabled="store.saving.busy.value" data-testid="connect-rename" @click="renaming = !renaming; nameDraft = own.name ?? ''">Name</UiButton>
-            <UiButton v-if="own !== undefined" variant="ghost" icon="x" :loading="store.saving.busy.value" data-testid="connect-remove" @click="disconnect()">Disconnect</UiButton>
+            <UiButton v-if="own !== undefined" variant="ghost" icon="x" :loading="store.saving.busy.value || warning.checking.value" data-testid="connect-remove" @click="disconnect()">Disconnect</UiButton>
           </div>
         </div>
         <form v-if="renaming && own !== undefined && !several" class="rename" @submit.prevent="renaming = false; rename(own.id, nameDraft.trim() === '' ? null : nameDraft.trim())">
@@ -343,6 +353,7 @@ const share = computed({
         </div>
       </div>
     </div>
+    <DisconnectWarning v-model:open="warningOpen" :asked="warning.asking.value" :busy="store.saving.busy.value" @confirm="warning.confirm" />
   </AppPage>
 </template>
 

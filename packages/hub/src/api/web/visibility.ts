@@ -71,6 +71,7 @@ export function connectionsPlugin(hub: HubServices, systems: ReturnType<typeof s
       },
       updateConnection: ({ data, user }) => person.connection_update(data, user),
       disconnect: ({ data, user }) => person.connection_disconnect(data, user),
+      connectionSources: ({ data, user }) => hub.connections.connectionSources(user.id, data.connection),
     }));
 }
 

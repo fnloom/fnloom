@@ -2,7 +2,7 @@
  * Fake connection callers: one per-person system (`calendar`, an OAuth flow) whose page the test sets up, ready or
  * not. `connect` answers a sign-in address; changes and disconnecting edit the page in memory.
  */
-import { ActorId, ConnectDecl, ConnectionId, SystemName, type CodeSignInStatus, type ConnectionView, type ConnectPage } from '@fnloom/core';
+import { ActorId, ConnectDecl, ConnectionId, SystemName, type CodeSignInStatus, type ConnectionSource, type ConnectionView, type ConnectPage } from '@fnloom/core';
 import { fakeCaller } from './fakes.ts';
 
 /** The fake system's declaration: three fns, one off and two that ask first. */
@@ -27,8 +27,11 @@ export function calendarConnection(owner = 'act_me', change: Partial<ConnectionV
 /** What the fake `connectCodeStatus` answers now (a test moves it on). */
 export const codeAnswer: { now: CodeSignInStatus } = { now: { status: 'waiting' } };
 
-/** Fake `connectPages`, `connect`, `updateConnection` and `disconnect`, over one page (and the source sign-in callers, answering nothing much). */
-export function fakeConnectionsApi(page: Partial<ConnectPage> = {}) {
+/**
+ * Fake `connectPages`, `connect`, `updateConnection` and `disconnect`, over one page (and the source sign-in callers,
+ * answering nothing much). `sources`: the person's sources that sign in with each account (`connectionSources`).
+ */
+export function fakeConnectionsApi(page: Partial<ConnectPage> = {}, sources: Readonly<Record<string, readonly ConnectionSource[]>> = {}) {
   let held: ConnectPage = { system: SystemName.parse('calendar'), decl: CALENDAR_DECL, ready: true, connections: [], ...page };
   return {
     connectPages: fakeCaller<'connectPages'>(() => Promise.resolve([held])),
@@ -57,6 +60,7 @@ export function fakeConnectionsApi(page: Partial<ConnectPage> = {}) {
       held = { ...held, connections: held.connections.map((c) => (c.id === connection ? next : isDefault === true && c.owner === next.owner ? { ...c, isDefault: false } : c)) };
       return Promise.resolve(next);
     }),
+    connectionSources: fakeCaller<'connectionSources'>(({ connection }) => Promise.resolve([...(sources[connection] ?? [])])),
     disconnect: fakeCaller<'disconnect'>(({ connection }) => {
       const gone = held.connections.find((c) => c.id === connection);
       held = { ...held, connections: held.connections.filter((c) => c.id !== connection) };

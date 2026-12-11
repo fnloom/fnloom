@@ -2,17 +2,20 @@
 /**
  * Settings › Connections: every per-person system's accounts the person connected, in one place (several accounts per
  * person: a work and a personal Google account). Each system lists its accounts, the default first, with making another
- * the default, naming and disconnecting each; adding an account (or connecting one again) opens the system's page,
+ * the default, naming and disconnecting each (an account sources sign in with asks first, listing them: they pause
+ * until the person signs in again); adding an account (or connecting one again) opens the system's page,
  * where its sign-in starts. A system connected per instance or service (MCP servers, API services) says how many and
  * links to its page. Only the person sees their accounts.
  */
-import { PROVIDER_LABELS, type ConnectionId, type ConnectPage } from '@fnloom/core';
+import { PROVIDER_LABELS, type ConnectionId, type ConnectionView, type ConnectPage } from '@fnloom/core';
 import { computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { links } from '../app/routes.ts';
 import { useStores } from '../state/stores.ts';
 import { UiBanner, UiButton, UiCard, UiEmpty, UiIcon, UiSkeleton } from '../ui/index.ts';
 import AccountsList from './AccountsList.vue';
+import DisconnectWarning from './DisconnectWarning.vue';
+import { useDisconnectWarning } from './disconnect.ts';
 import { accountTitle, connectedAs, pageConnections, pageIcon, scopedPage } from './logic.ts';
 
 const { chat, session, toasts } = useStores();
@@ -41,9 +44,17 @@ async function rename(id: ConnectionId, name: string | null): Promise<void> {
   await store.update({ connection: id, name });
 }
 
-async function disconnect(id: ConnectionId): Promise<void> {
-  const done = await store.disconnect(id);
+async function disconnectNow(connection: ConnectionView): Promise<void> {
+  const done = await store.disconnect(connection.id);
   if (done.ok) { toasts.ok('Disconnected', 'Its credentials were deleted.'); }
+}
+
+/** Disconnecting asks first when sources sign in with the account. */
+const warning = useDisconnectWarning(store, disconnectNow);
+const warningOpen = warning.open;
+
+async function disconnect(id: ConnectionId): Promise<void> {
+  await warning.ask(rows.value.flatMap((row) => row.accounts).find((one) => one.id === id));
 }
 </script>
 
@@ -61,7 +72,7 @@ async function disconnect(id: ConnectionId): Promise<void> {
         <UiButton size="sm" variant="ghost" icon="arrow-up-right" :data-testid="`settings-connection-open-${row.page.system}`" @click="open(row.page)">Open</UiButton>
       </template>
       <AccountsList
-        v-if="!row.scoped && row.accounts.length > 0" :accounts="row.accounts" :busy="store.saving.busy.value"
+        v-if="!row.scoped && row.accounts.length > 0" :accounts="row.accounts" :busy="store.saving.busy.value || warning.checking.value"
         @make-default="makeDefault" @rename="rename" @disconnect="disconnect" @reconnect="open(row.page)"
       />
       <p v-else-if="row.scoped" class="none">
@@ -78,6 +89,7 @@ async function disconnect(id: ConnectionId): Promise<void> {
         <span v-else-if="!row.page.ready" class="note">An admin hasn't set it up yet.</span>
       </div>
     </UiCard>
+    <DisconnectWarning v-model:open="warningOpen" :asked="warning.asking.value" :busy="store.saving.busy.value" @confirm="warning.confirm" />
   </div>
 </template>
 

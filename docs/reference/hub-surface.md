@@ -691,7 +691,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-393 endpoints and 3 event channels; 162 endpoints are for admins only, and 132 are also hub fns.
+394 endpoints and 3 event channels; 162 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1153,6 +1153,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `sourceConnections` | POST | signed in | `{ kind: SourceKind }` | `SourceSignIn[]` |  | The person's own accounts with a source kind's provider, to pick one for a source: their connect pages' accounts and other sources' sign-ins, each account once, with the scopes the kind needs that one wasn't granted. |
 | `updateConnection` | POST | signed in | `ConnectionChange` | `ConnectionView` | `hub/connection_update` | Change one of the person's connected accounts: its settings, which fns use it, who it is shared with, its name ("work"), or make it their default account (the one used when a call names none). |
 | `disconnect` | POST | signed in | `{ connection: ConnectionId }` | `{ ok: boolean }` | `hub/connection_disconnect` | Disconnect one of the person's connected accounts. |
+| `connectionSources` | POST | signed in | `{ connection: ConnectionId }` | `ConnectionSource[]` |  | The person's own context sources that sign in with one of their accounts: what disconnecting it would pause, to say so first. |
 | `signInApps` | POST | signed in, admin | `{}` | `SignInAppView[]` |  |  |
 | `setSignInApp` | POST | signed in, admin | `SignInAppInput` | `SignInAppView[]` |  | Body: What setting an own app takes. |
 | `clearSignInApp` | POST | signed in, admin | `{ provider: ConnectProvider }` | `SignInAppView[]` |  |  |

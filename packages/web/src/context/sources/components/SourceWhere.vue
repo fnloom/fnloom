@@ -118,7 +118,7 @@ function choose(id: string): void {
 let loaded = false;
 async function refresh(): Promise<void> {
   if (connect.value === undefined) { return; }
-  const before = new Set(connections.value.map((one) => one.id));
+  const before = new Map(connections.value.map((one) => [one.id, one.updatedAt]));
   listing.value = true;
   const result = await props.store.connections(props.info.kind);
   listing.value = false;
@@ -135,6 +135,10 @@ async function refresh(): Promise<void> {
   }
   const fresh = ready.find((one) => !before.has(one.id));
   if (fresh !== undefined) { waiting.value = false; signInAgain.value = false; adding.value = false; renewing.value = undefined; choose(fresh.id); return; }
+  // "Add another account" signed in to an account the person already has: that one was renewed in place (one account
+  // everywhere), with the kind's access too
+  const added = adding.value ? ready.find((one) => one.updatedAt > (before.get(one.id) ?? one.updatedAt) && (one.missingScopes ?? []).length === 0) : undefined;
+  if (added !== undefined) { waiting.value = false; adding.value = false; choose(added.id); return; }
   const again = renewing.value === undefined ? undefined : ready.find((one) => one.id === renewing.value && (one.missingScopes ?? []).length === 0);
   if (again !== undefined) { waiting.value = false; signInAgain.value = false; renewing.value = undefined; choose(again.id); }
 }
