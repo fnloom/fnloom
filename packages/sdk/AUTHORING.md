@@ -7091,6 +7091,39 @@ interface ProviderRef<N extends QualifiedName> {
 
 Refers to: [`QualifiedName`](#core-qualifiedname).
 
+#### `embedLaneOf`
+
+function · `import { embedLaneOf } from '@fnloom/sdk'`
+
+Who waits for an embed call a provider serves (`EmbedLane`: `chat`, `chat-work` or `background`), from the call's
+metadata, where the SDK puts the lane the hub sent; `background` when it names none (an older hub). A provider whose
+service queues work serves it in this order: `embedLaneOf(ctx)` in its `embed(request, ctx)`.
+
+```ts
+function embedLaneOf(ctx: { readonly metadata?: unknown; } | undefined): EmbedLane;
+```
+
+#### `EmbedLane`
+
+const, type · `import { EmbedLane } from '@fnloom/sdk'`
+
+```ts
+type EmbedLane = "chat" | "chat-work" | "background";
+```
+
+#### `EMBED_LANES`
+
+const · `import { EMBED_LANES } from '@fnloom/sdk'`
+
+Who waits for an embedding, highest first: `chat` (the query embedding for a person's chat message: the turn's
+suggestions and memory search), `chat-work` (any other embedding while a chat turn runs, such as fns that search),
+`background` (indexing, context background jobs, re-embedding). The hub serves its embedding queues in this order and
+tells a system's provider the lane, so a service that queues work can serve it in this order too.
+
+```ts
+const EMBED_LANES: readonly ["chat", "chat-work", "background"];
+```
+
 ## 19. Resources, embedders and sectioners
 
 ### Resources
@@ -24200,7 +24233,7 @@ type LimitHit = {
   kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
   value: number;
   unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
-  scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+  scope: "turn" | "person" | "call" | "chat" | "hub" | "subagent";
   changeBy: "admin" | "person";
   where: {
     place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
@@ -24405,7 +24438,7 @@ type RunRequest = {
           kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
           value: number;
           unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
-          scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+          scope: "turn" | "person" | "call" | "chat" | "hub" | "subagent";
           changeBy: "admin" | "person";
           where: {
             place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
@@ -24434,7 +24467,7 @@ type RunRequest = {
           kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
           value: number;
           unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
-          scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+          scope: "turn" | "person" | "call" | "chat" | "hub" | "subagent";
           changeBy: "admin" | "person";
           where: {
             place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
@@ -28959,9 +28992,9 @@ The operations a run can narrow while it runs.
 
 ```ts
 type AllowedOperations = {
+  background: boolean;
   cancel: boolean;
   pause: boolean;
-  background: boolean;
 };
 ```
 
@@ -29000,7 +29033,7 @@ type FnError = {
     kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
     value: number;
     unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
-    scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+    scope: "turn" | "person" | "call" | "chat" | "hub" | "subagent";
     changeBy: "admin" | "person";
     where: {
       place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
@@ -29055,7 +29088,7 @@ type HandlerAnswer = {
       kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
       value: number;
       unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
-      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      scope: "turn" | "person" | "call" | "chat" | "hub" | "subagent";
       changeBy: "admin" | "person";
       where: {
         place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
@@ -29176,7 +29209,7 @@ type OutcomeWire = {
       kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
       value: number;
       unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
-      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      scope: "turn" | "person" | "call" | "chat" | "hub" | "subagent";
       changeBy: "admin" | "person";
       where: {
         place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
@@ -29210,7 +29243,7 @@ type OutcomeWire = {
       kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
       value: number;
       unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
-      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      scope: "turn" | "person" | "call" | "chat" | "hub" | "subagent";
       changeBy: "admin" | "person";
       where: {
         place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
@@ -29319,7 +29352,7 @@ type RunSettled = {
       kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
       value: number;
       unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
-      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      scope: "turn" | "person" | "call" | "chat" | "hub" | "subagent";
       changeBy: "admin" | "person";
       where: {
         place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
@@ -29348,7 +29381,7 @@ type RunSettled = {
       kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
       value: number;
       unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
-      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      scope: "turn" | "person" | "call" | "chat" | "hub" | "subagent";
       changeBy: "admin" | "person";
       where: {
         place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
@@ -29418,9 +29451,9 @@ type RunUpdate = {
 } | {
   type: "allowed";
   operations: {
+    background: boolean;
     cancel: boolean;
     pause: boolean;
-    background: boolean;
   };
 } | {
   type: "cost";
@@ -29483,7 +29516,7 @@ type UndoOutcome = {
       kind: "budget" | "turn-time" | "turn-steps" | "turn-cost" | "turn-tokens" | "turn-calls" | "subagent-time" | "subagent-steps" | "subagent-cost" | "subagent-tokens" | "subagent-calls" | "subagent-depth" | "fn-timeout" | "bash-timeout" | "glob-limit" | "context-window" | "output-tokens" | "rate-limit" | "provider-spend" | "tool-failures" | "llm-fn-spend";
       value: number;
       unit: "steps" | "tokens" | "calls" | "ms" | "usd" | "results" | "levels" | "failures";
-      scope: "turn" | "person" | "call" | "hub" | "chat" | "subagent";
+      scope: "turn" | "person" | "call" | "chat" | "hub" | "subagent";
       changeBy: "admin" | "person";
       where: {
         place: "turn" | "compaction" | "agent" | "chat" | "subagent" | "admin-limits" | "admin-models" | "admin-providers" | "system-config";
@@ -30033,9 +30066,9 @@ type SystemEvent = {
   } | {
     type: "allowed";
     operations: {
+      background: boolean;
       cancel: boolean;
       pause: boolean;
-      background: boolean;
     };
   } | {
     type: "cost";

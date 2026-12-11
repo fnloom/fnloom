@@ -319,7 +319,7 @@ export class ContextSweeper {
     const pairs: Pair[] = [];
     const compare = new Set(options.compare);
     await this.#deps.search().search({
-      text, kinds: ['context'], limit: options.nearest, match: 'semantic',
+      text, kinds: ['context'], limit: options.nearest, match: 'semantic', lane: 'background',
       keep: async (hit) => {
         const name = QualifiedName.safeParse(hit.key);
         if (!name.success || name.data === record.name) return false;

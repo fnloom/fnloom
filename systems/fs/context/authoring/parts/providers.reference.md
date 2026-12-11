@@ -7,7 +7,7 @@ summary: "Signatures and options for model providers."
 question: "What are the exact signatures and options in the API of model providers?"
 when: "When writing code for model providers and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-11"
 parent: "fs/authoring.providers"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -90,3 +90,36 @@ interface ProviderRef<N extends QualifiedName> {
 ```
 
 Refers to: [`QualifiedName`](context:fs/authoring.core-types.primitives-ts#core-qualifiedname).
+
+#### `embedLaneOf`
+
+function · `import { embedLaneOf } from '@fnloom/sdk'`
+
+Who waits for an embed call a provider serves (`EmbedLane`: `chat`, `chat-work` or `background`), from the call's
+metadata, where the SDK puts the lane the hub sent; `background` when it names none (an older hub). A provider whose
+service queues work serves it in this order: `embedLaneOf(ctx)` in its `embed(request, ctx)`.
+
+```ts
+function embedLaneOf(ctx: { readonly metadata?: unknown; } | undefined): EmbedLane;
+```
+
+#### `EmbedLane`
+
+const, type · `import { EmbedLane } from '@fnloom/sdk'`
+
+```ts
+type EmbedLane = "chat" | "chat-work" | "background";
+```
+
+#### `EMBED_LANES`
+
+const · `import { EMBED_LANES } from '@fnloom/sdk'`
+
+Who waits for an embedding, highest first: `chat` (the query embedding for a person's chat message: the turn's
+suggestions and memory search), `chat-work` (any other embedding while a chat turn runs, such as fns that search),
+`background` (indexing, context background jobs, re-embedding). The hub serves its embedding queues in this order and
+tells a system's provider the lane, so a service that queues work can serve it in this order too.
+
+```ts
+const EMBED_LANES: readonly ["chat", "chat-work", "background"];
+```

@@ -1,21 +1,39 @@
 /**
  * Embedding requests from everywhere (indexing, search, suggestions as people type, systems asking the hub) are
  * gathered into batches with `@ayepi/work`'s batch work: inputs (texts, and images for the image space) queued within a short wait go to their embedder in
- * one call. Requests come in two lanes, each its own batch type with its own in-memory queue and `priorityDoer`:
- * `interactive` (a person or an agent is waiting: search and suggestions) and `background` (indexing, systems
- * embedding their data). A reindex fills only the background lane, which runs a few batches at a time, so what a
- * person types never queues behind it. The queues are in memory: an embed is only worth doing for a caller that is
- * still waiting.
+ * one call. Requests come in three lanes (core's `EmbedLane`), each its own batch type with its own in-memory queue and
+ * `priorityDoer`: `chat` (the query embedding for a person's chat message: the turn's suggestions and memory search),
+ * `chat-work` (any other embedding while a chat turn runs: fns that search, mentions, other searches) and `background`
+ * (indexing, context background jobs, re-embedding). A reindex fills only the background lane, which runs a few
+ * batches at a time, so what a person types never queues behind it; the embedder pools then serve the lanes in that
+ * order (`pool.ts`), and a system's provider is told the lane so its service can too. The queues are in memory: an
+ * embed is only worth doing for a caller that is still waiting.
  */
 import type { Logger } from '@ayepi/log';
 import { createWork, defineBatchWork, memoryQueue, priorityDoer } from '@ayepi/work';
-import type { AttributionShare, EmbedInput, EmbedTask, QualifiedName } from '@fnloom/core';
+import type { AttributionShare, EmbedInput, EmbedLane, EmbedTask, Priority, QualifiedName } from '@fnloom/core';
 import { messageOf } from '../catalog/scope.ts';
 import type { Embedders } from './index.ts';
 import { systemTags } from '../execution/queue-tags.ts';
 
-/** Who waits for an embedding: a person or agent now, or the index catching up. */
-export type EmbedLane = 'interactive' | 'background';
+export type { EmbedLane } from '@fnloom/core';
+
+/** The lanes a person or agent waits on now: their inputs never wait behind background ones, and a refusal fails them at once. */
+export function waitedOn(lane: EmbedLane): boolean {
+  return lane !== 'background';
+}
+
+/**
+ * The priority an embed call of a lane takes on the hub's shared model-call queue: a chat message's query ahead of
+ * everything (it is tiny and the turn waits on it), other chat-time work as a person's, background as background.
+ */
+export function lanePriority(lane: EmbedLane): Priority {
+  switch (lane) {
+    case 'chat': return 'urgent';
+    case 'chat-work': return 'interactive';
+    case 'background': return 'background';
+  }
+}
 
 /** One input (a text or an image) to embed with one embedder. */
 interface EmbedItem {
@@ -77,18 +95,19 @@ function laneWork<L extends EmbedLane>(lane: L, options: EmbedBatcherOptions) {
   });
 }
 
-/** Batches embed calls per embedder, in two lanes. */
+/** Batches embed calls per embedder, in three lanes. */
 export class EmbedBatcher {
   readonly #lanes;
   readonly #work;
 
   constructor(options: EmbedBatcherOptions) {
     const { log } = options;
-    const interactive = laneWork('interactive', options);
+    const chat = laneWork('chat', options);
+    const chatWork = laneWork('chat-work', options);
     const background = laneWork('background', options);
-    this.#lanes = { interactive, background } as const;
+    this.#lanes = { chat, 'chat-work': chatWork, background } as const;
     this.#work = createWork({
-      work: [interactive, background] as const,
+      work: [chat, chatWork, background] as const,
       // in this process only (each lane its own memory queue and doer), tagged like the hub's shared queues
       tags: systemTags,
       pollInterval: options.poll,

@@ -3,7 +3,7 @@
  * provider's `document` and `query` embedding models. The parts are behind these interfaces so tests use fakes (a fake `fetch`, a fake
  * sleep) and `createEmbedderImpl` wires them to the contract.
  */
-import type { ConfigOf } from '@fnloom/sdk';
+import type { ConfigOf, EmbedLane } from '@fnloom/sdk';
 import type { EmbedderContract, GemmaHealth, GemmaTask } from '../shared/index.ts';
 
 /** The embedder system's config. */
@@ -11,8 +11,8 @@ export type EmbedderConfig = ConfigOf<EmbedderContract['defs']>;
 
 /** Talks to the EmbeddingGemma service. An interface so tests use a fake. */
 export interface GemmaClient {
-  /** One 768-number vector per text, in order. */
-  embed(texts: readonly string[], task: GemmaTask, signal?: AbortSignal): Promise<number[][]>;
+  /** One 768-number vector per text, in order; `lane` (who waits: chat, chat-work or background) lets the service serve it in order. */
+  embed(texts: readonly string[], task: GemmaTask, options?: { readonly signal?: AbortSignal; readonly lane?: EmbedLane }): Promise<number[][]>;
   health(signal?: AbortSignal): Promise<GemmaHealth>;
 }
 

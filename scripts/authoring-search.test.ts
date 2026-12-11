@@ -75,7 +75,7 @@ async function rig() {
   }
   await store.text.upsert(items.map((item) => ({ kind: item.kind, key: item.key, text: item.text })));
   const embedders = new FlatEmbedders();
-  const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 1, background: 1 } });
+  const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { chat: 1, 'chat-work': 1, background: 1 } });
   const hybrid = new HybridSearch({ vectors: store.vectors, text: store.text }, { FNLOOM_SEARCH_RRF_K: 60, FNLOOM_SEARCH_DEPTH: 4 });
   const index = new IndexSearch({ store, hybrid, embedders, batcher, log, document: DOCUMENT, overfetch: 3, embedWait: 1_000 });
   const views = new CatalogFnViews(catalog);

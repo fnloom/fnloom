@@ -133,7 +133,7 @@ async function setup() {
   const describer = { describe: () => Promise.resolve({ problems: ['no kinds'] }) };
   const catalog = new StoreCatalog({ store, bus, log, clock: () => 5, describer });
   const embedders = new FakeEmbedders();
-  const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 2, background: 1 } });
+  const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { chat: 2, 'chat-work': 2, background: 1 } });
   const router = new FakeRouter();
   // sections as written (one per heading): these tiny documents test indexing, not shaping (`sectioners.test.ts`)
   const sectioning = new Sectioning({ store, catalog, router, shape: { minChars: 0, maxChars: 100_000 } });
@@ -773,13 +773,13 @@ describe('embed lanes', () => {
     const embedders = new FakeEmbedders();
     embedders.document = new SlowCrawl(DOCUMENT);
     embedders.connect();
-    const batcher = new EmbedBatcher({ embedders, log: ctx.log, size: 1, wait: 1, poll: 2, concurrency: { interactive: 1, background: 1 } });
+    const batcher = new EmbedBatcher({ embedders, log: ctx.log, size: 1, wait: 1, poll: 2, concurrency: { chat: 1, 'chat-work': 1, background: 1 } });
     try {
       const done: string[] = [];
       const crawl = batcher.embed(DOCUMENT, ['crawl'], 'background').then(() => { done.push('crawl'); });
       await settle(10);
       const next = batcher.embed(DOCUMENT, ['next'], 'background').then(() => { done.push('next'); });
-      expect(await batcher.embed(DOCUMENT, ['a product'], 'interactive')).toEqual([[1, 0, 0.1]]);
+      expect(await batcher.embed(DOCUMENT, ['a product'], 'chat')).toEqual([[1, 0, 0.1]]);
       expect(done).toEqual([]);
       release();
       await Promise.all([crawl, next]);
@@ -823,17 +823,17 @@ describe('embedders from systems', () => {
     // each batch is one call through the hub AI, pinned to the model on the system's provider: a model call of the
     // index's own work, priced and recorded by the hub AI like every other embed
     expect(asked).toEqual([
-      { model: 'document', provider: 'vectors/local', site: { purpose: 'index' }, priority: 'background', inputs: 2 },
-      { model: 'document', provider: 'vectors/local', site: { purpose: 'index' }, priority: 'background', inputs: 1 },
+      { model: 'document', provider: 'vectors/local', lane: 'background', site: { purpose: 'index' }, priority: 'background', inputs: 2 },
+      { model: 'document', provider: 'vectors/local', lane: 'background', site: { purpose: 'index' }, priority: 'background', inputs: 1 },
     ]);
     const recorded = (await calls.list({})).items.filter((c) => c.modality === 'embed').sort((a, b) => (a.units.modality === 'embed' ? a.units.texts : 0) - (b.units.modality === 'embed' ? b.units.texts : 0));
     expect(recorded).toMatchObject([
       { modality: 'embed', provider: 'vectors/local', model: 'document', purpose: 'index', status: 'done', units: { modality: 'embed', texts: 1, characters: 3, dimensions: 3 } },
       { modality: 'embed', provider: 'vectors/local', model: 'document', purpose: 'index', status: 'done', units: { modality: 'embed', texts: 2, characters: 3, dimensions: 3 } },
     ]);
-    // a search waits as interactive
-    expect(await embedders.get(DOCUMENT)?.embed(['q'], 'interactive')).toEqual([[1, 0, 0]]);
-    expect(asked.at(-1)).toMatchObject({ priority: 'interactive' });
+    // a chat message's query goes ahead of everything on the model-call queue, and its lane goes with it
+    expect(await embedders.get(DOCUMENT)?.embed(['q'], 'chat')).toEqual([[1, 0, 0]]);
+    expect(asked.at(-1)).toMatchObject({ lane: 'chat', priority: 'urgent' });
 
     system.behaviour.embed = (texts) => texts.map(() => [1]);
     await expect(embedders.get(DOCUMENT)?.embed(['x'])).rejects.toThrow('returned a vector of 1 numbers, not 3');
@@ -874,7 +874,7 @@ describe('embedders from systems', () => {
     expect(options[1]?.prefixes).toEqual({ document: 'passage: ', query: 'query: ' });
     // aeye applies the task: the hub sends it and no prefix, cutting text to the model's window (about 3 characters a token)
     expect(await embedders.get('openrouter/intfloat/e5-tiny')?.embed(['a stored note that is long'], 'background', 'document')).toEqual([[1, 0, 0, 0]]);
-    expect(await embedders.get('openai/text-embedding-3-tiny')?.embed(['find'], 'interactive', 'query')).toEqual([[1, 0, 0, 0]]);
+    expect(await embedders.get('openai/text-embedding-3-tiny')?.embed(['find'], 'chat', 'query')).toEqual([[1, 0, 0, 0]]);
     expect(sent).toEqual([
       { inputs: ['a stored note that is long'], task: 'document', provider: 'openrouter', model: 'intfloat/e5-tiny' },
       { inputs: ['find'], task: 'query', provider: 'openai', model: 'text-embedding-3-tiny' },
@@ -957,7 +957,7 @@ describe('embedders over a hub run', () => {
       offered, connections: rig.links, bus: rig.bus, log: said.log, document: DOCUMENT, query: QUERY, batch: 2,
       ai: () => ({ embed: (input, ...rest) => { embedded += input.inputs.length; return ai.embed(input, ...rest); }, serves: (provider) => reloads.serves(provider) }),
     });
-    const batcher = new EmbedBatcher({ embedders, log: rig.log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 2, background: 1 } });
+    const batcher = new EmbedBatcher({ embedders, log: rig.log, size: 8, wait: 1, poll: 2, concurrency: { chat: 2, 'chat-work': 2, background: 1 } });
     const router = new FakeRouter();
     const sectioning = new Sectioning({ store: rig.store, catalog: rig.catalog, router, shape: { minChars: 0, maxChars: 100_000 } });
     const indexer = new StoreIndexer({

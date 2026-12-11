@@ -89,7 +89,7 @@ export const OUTLINE: readonly Topic[] = [
   { id: 'hooks', title: 'Hooks', exports: ['hook', 'HookDef', 'HookImpl', 'HookContribution', 'hookBlock', 'HookRef', 'AnyHookRef'] },
   { id: 'mentions', title: 'Mentions', exports: ['mention', 'MentionDef', 'MentionImpl', 'MentionOption', 'MentionCtx', 'MentionRef'] },
   { id: 'actions', title: 'Actions', exports: ['action', 'ActionDef', 'ActionImpl', 'ActionCtx', 'ActionRef'] },
-  { id: 'providers', title: 'Model providers', exports: ['provider', 'ProviderInput', 'ProviderDef', 'ProviderImpl', 'ProviderRef'] },
+  { id: 'providers', title: 'Model providers', exports: ['provider', 'ProviderInput', 'ProviderDef', 'ProviderImpl', 'ProviderRef', 'embedLaneOf', 'EmbedLane', 'EMBED_LANES'] },
   {
     id: 'resources',
     title: 'Resources, embedders and sectioners',

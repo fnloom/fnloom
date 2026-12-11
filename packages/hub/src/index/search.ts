@@ -3,7 +3,9 @@
  * words at once, merged by reciprocal rank (the store's `HybridSearch`). With no embedder connected, when embedding
  * the query fails or takes longer than `embedWait` (the embedder is busy, say indexing), or when the vectors can't be
  * searched with it (no vectors stored yet, or the query is another size), it is words alone, so a person or agent
- * waiting never waits on the embedder for long. Results can be limited to some systems and to what a `keep` check lets
+ * waiting never waits on the embedder for long (`FNLOOM_SEARCH_EMBED_WAIT`, 1.5 s by default). The query is embedded
+ * in the search's lane (`SearchQuery.lane`: `chat` for a chat message, `chat-work` by default, `background` for
+ * context background jobs), so a chat message's query goes ahead of other embedding work. Results can be limited to some systems and to what a `keep` check lets
  * through (what the person asking may see); a key `prefix` and `excludeKeys` are applied by the database itself. Each hit says its place
  * in the order (`rank`, a share of the best) and, whenever the vectors were searched and it has one, its similarity of
  * meaning to the query (`similarity`, `store/hybrid.ts`); a search asking for `meaning` (suggestions) gets only hits
@@ -24,7 +26,7 @@ import { type EmbedInput, type IndexedKind, type QualifiedName, type SearchHit, 
 import { messageOf } from '../catalog/scope.ts';
 import type { FusedHit, HybridQuery, HybridSearch } from '../store/hybrid.ts';
 import type { HubStore } from '../store/index.ts';
-import type { EmbedBatcher } from './batch.ts';
+import type { EmbedBatcher, EmbedLane } from './batch.ts';
 import type { Embedder, Embedders, ImageSpace, Search, SearchQuery } from './index.ts';
 
 /** What search needs. */
@@ -124,6 +126,7 @@ export class IndexSearch implements Search {
     const { embedders } = this.#options;
     const document = this.#document();
     const semantic = query.match !== 'text';
+    const lane = query.lane ?? 'chat-work';
     const space = embedders.images();
     // pictures are searched apart in a second space, and by their captions alone with no space (vectors left from one aren't asked)
     const apart = space === undefined || !space.shared;
@@ -131,12 +134,12 @@ export class IndexSearch implements Search {
     const imageKinds = apart ? query.kinds.filter((kind) => kind === 'image') : [];
     const asks: SpaceAsk[] = [];
     if (textKinds.length > 0) {
-      const vector = !semantic ? undefined : query.image === undefined ? await this.#textVector(query.text)
-        : space?.shared === true ? await this.#vector(space.embedder, query.image) : undefined;
+      const vector = !semantic ? undefined : query.image === undefined ? await this.#textVector(query.text, lane)
+        : space?.shared === true ? await this.#vector(space.embedder, query.image, lane) : undefined;
       asks.push({ kinds: textKinds, table: document, vector });
     }
     if (imageKinds.length > 0) {
-      const vector = semantic && space !== undefined ? await this.#imageSpaceVector(space, query) : undefined;
+      const vector = semantic && space !== undefined ? await this.#imageSpaceVector(space, query, lane) : undefined;
       asks.push({ kinds: imageKinds, table: space?.embedder.name ?? document, vector });
     }
     return asks;
@@ -162,26 +165,27 @@ export class IndexSearch implements Search {
   }
 
   /** The text query's embedding by the query embedder, or undefined to search by words alone. */
-  #textVector(text: string): Promise<number[] | undefined> {
+  #textVector(text: string, lane: EmbedLane): Promise<number[] | undefined> {
     const active = this.#options.embedders.active();
-    return active === undefined || text.trim() === '' ? Promise.resolve(undefined) : this.#vector(active.query, text);
+    return active === undefined || text.trim() === '' ? Promise.resolve(undefined) : this.#vector(active.query, text, lane);
   }
 
   /** The query's vector in a second image space: the picture's, or the text's when the space shares it with text. */
-  #imageSpaceVector(space: ImageSpace, query: SearchQuery): Promise<number[] | undefined> {
-    if (query.image !== undefined) { return this.#vector(space.embedder, query.image); }
-    return space.crossModal && query.text.trim() !== '' ? this.#vector(space.embedder, query.text) : Promise.resolve(undefined);
+  #imageSpaceVector(space: ImageSpace, query: SearchQuery, lane: EmbedLane): Promise<number[] | undefined> {
+    if (query.image !== undefined) { return this.#vector(space.embedder, query.image, lane); }
+    return space.crossModal && query.text.trim() !== '' ? this.#vector(space.embedder, query.text, lane) : Promise.resolve(undefined);
   }
 
   /**
    * An input's embedding by an embedder, or undefined (words alone) when it fails or takes longer than `embedWait`.
    * A text asked again while its embedding is on its way, or soon after, shares it (`QueryVectors`): one message's
    * searches (its suggestions, its memories) embed it once, and wait for it at most `embedWait` together, never one
-   * wait after another.
+   * wait after another. It is embedded in the lane of the search that asked first (`SearchQuery.lane`): a chat
+   * message's ahead of other chat-time work, and both ahead of background work, in the hub and in the embedder.
    */
-  async #vector(embedder: Embedder, input: EmbedInput): Promise<number[] | undefined> {
+  async #vector(embedder: Embedder, input: EmbedInput, lane: EmbedLane): Promise<number[] | undefined> {
     const asked = typeof input === 'string' ? this.#queries.get(embedder.name, input) : undefined;
-    const pending = asked ?? this.#embedding(embedder, input);
+    const pending = asked ?? this.#embedding(embedder, input, lane);
     const wait = pending.deadline - performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => { resolve(undefined); }, Math.max(0, wait)); });
@@ -202,8 +206,8 @@ export class IndexSearch implements Search {
   }
 
   /** Start embedding an input for a search, kept for the searches that ask for the same text soon after. */
-  #embedding(embedder: Embedder, input: EmbedInput): QueryVector {
-    const vector = this.#options.batcher.embed(embedder.name, [input], 'interactive', 'query').then((vectors) => vectors[0]);
+  #embedding(embedder: Embedder, input: EmbedInput, lane: EmbedLane): QueryVector {
+    const vector = this.#options.batcher.embed(embedder.name, [input], lane, 'query').then((vectors) => vectors[0]);
     const pending: QueryVector = { vector, deadline: performance.now() + this.#options.embedWait, slow: false };
     if (typeof input === 'string') { this.#queries.keep(embedder.name, input, pending); }
     // a failed embedding is not kept: the next search asks again

@@ -109,7 +109,8 @@ export class ProviderServer {
     if (provider.embed === undefined) { throw reject(400, 'NOT_EMBEDDING', `provider ${data.provider} can't embed`); }
     const texts = data.inputs.filter((input): input is string => !isEmbedImage(input));
     const what = texts.length === data.inputs.length ? { texts } : { inputs: data.inputs.map((input) => (isEmbedImage(input) ? compact(input) : input)) };
-    const response = await provider.embed({ ...what, model: data.model }, { metadata: { model: data.model }, signal });
+    // the lane (who waits: `EmbedLane`) rides in the metadata, for a provider whose service queues by it
+    const response = await provider.embed({ ...what, model: data.model }, { metadata: { model: data.model, ...(data.lane === undefined ? {} : { lane: data.lane }) }, signal });
     const vectors = [...response.embeddings].sort((a, b) => a.index - b.index).map((e) => e.embedding);
     const tokens = response.usage?.text?.input;
     return { vectors, ...(tokens === undefined ? {} : { tokens }) };

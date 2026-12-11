@@ -158,8 +158,22 @@ export function isEmbedImage(input: EmbedInput): input is EmbedImage {
   return typeof input !== 'string';
 }
 
-/** Hub → system: embed inputs (texts and images, aeye's one `inputs` list) with one of its providers' embedding models. */
-export const ProviderEmbed = z.object({ provider: LocalName, model: z.string(), inputs: z.array(EmbedInput).min(1) });
+/**
+ * Who waits for an embedding, highest first: `chat` (the query embedding for a person's chat message: the turn's
+ * suggestions and memory search), `chat-work` (any other embedding while a chat turn runs, such as fns that search),
+ * `background` (indexing, context background jobs, re-embedding). The hub serves its embedding queues in this order and
+ * tells a system's provider the lane, so a service that queues work can serve it in this order too.
+ */
+export const EMBED_LANES = ['chat', 'chat-work', 'background'] as const;
+export const EmbedLane = z.enum(EMBED_LANES);
+export type EmbedLane = z.infer<typeof EmbedLane>;
+
+/**
+ * Hub → system: embed inputs (texts and images, aeye's one `inputs` list) with one of its providers' embedding models.
+ * `lane`: who waits for them (`EmbedLane`); older hubs don't send it, and it is dropped for systems built with an older
+ * SDK (protocol 1), so a provider takes a missing lane as `background`.
+ */
+export const ProviderEmbed = z.object({ provider: LocalName, model: z.string(), inputs: z.array(EmbedInput).min(1), lane: EmbedLane.optional() });
 export type ProviderEmbed = z.infer<typeof ProviderEmbed>;
 
 /** The system's embeddings, one per input in order, with the tokens it billed when known. */

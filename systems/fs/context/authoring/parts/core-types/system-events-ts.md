@@ -71,9 +71,9 @@ type SystemEvent = {
   } | {
     type: "allowed";
     operations: {
+      background: boolean;
       cancel: boolean;
       pause: boolean;
-      background: boolean;
     };
   } | {
     type: "cost";

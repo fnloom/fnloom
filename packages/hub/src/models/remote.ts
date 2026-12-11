@@ -16,7 +16,7 @@ import type {
 import { embeddingImageURL, embeddingInputs, isEmbeddingImage } from '@aeye/ai';
 import { fillRequest, getResponseFromChunks, planRequest, type Chunk, type Request, type Response } from '@aeye/core';
 import {
-  qualify, type Compact, type DecisionAnswer as WireDecisionAnswer, type EmbedInput as WireEmbedInput, type DecisionQuestion as WireDecisionQuestion, type LiveProviderModel, type ProviderChat, type ProviderModelDecl,
+  EmbedLane, qualify, type Compact, type DecisionAnswer as WireDecisionAnswer, type EmbedInput as WireEmbedInput, type DecisionQuestion as WireDecisionQuestion, type LiveProviderModel, type ProviderChat, type ProviderModelDecl,
   type InstanceName, type Same, type SystemName, type SystemProviderDecl,
 } from '@fnloom/core';
 import type { Logger } from '@ayepi/log';
@@ -92,6 +92,13 @@ export function modelIdOf(metadata: unknown): string | undefined {
   if (typeof model === 'string') return model;
   if (typeof model === 'object' && model !== null && 'id' in model && typeof model.id === 'string') return model.id;
   return undefined;
+}
+
+/** An embed call's lane in its metadata (`HubCallMetadata.lane`), when it names one. */
+function laneOf(metadata: unknown): EmbedLane | undefined {
+  if (typeof metadata !== 'object' || metadata === null || !('lane' in metadata)) return undefined;
+  const lane = EmbedLane.safeParse(metadata.lane);
+  return lane.success ? lane.data : undefined;
 }
 
 /** The model a non-chat call is for: the one aeye selected, else the request's own. */
@@ -191,7 +198,9 @@ export class RemoteProvider implements Provider<SystemProviderDecl> {
     if (id === undefined) throw new RemoteProviderError(`${this.name} needs a model to embed with`, 'model');
     const connection = this.#connection();
     const inputs = await Promise.all(embeddingInputs(request).map(wireEmbedInput));
-    const result = await connection.peer.call('providerEmbed', { provider: this.config.name, model: id, inputs }, this.#options(connection, ctx?.signal));
+    // the lane (who waits for it) lets the system's service serve it in order; a system built with an older SDK never sees it
+    const lane = laneOf(ctx?.metadata);
+    const result = await connection.peer.call('providerEmbed', { provider: this.config.name, model: id, inputs, ...(lane === undefined ? {} : { lane }) }, this.#options(connection, ctx?.signal));
     return {
       embeddings: result.vectors.map((embedding, index) => ({ embedding, index })),
       model: id,

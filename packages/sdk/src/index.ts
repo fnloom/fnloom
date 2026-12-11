@@ -50,7 +50,8 @@ export {
 export { ResultBlock, ResultBlockType, ResultColumnInfo, ResultFn, NextPage } from './results.ts';
 export type { CheckImpl, FnImpl } from './impl.ts';
 export type { ProvidedBytes, ProvidedRead, ResourceProvider } from './resources.ts';
-export { provider, providerDecl, type ProviderDef, type ProviderInput, type ProviderImpl } from './providers.ts';
+export { embedLaneOf, provider, providerDecl, type ProviderDef, type ProviderInput, type ProviderImpl } from './providers.ts';
+export { EMBED_LANES, EmbedLane } from '@fnloom/core';
 export { ConnectionNeeded, type SourceCtx, type SourceFile, type SourceImpl, type SourceWatchCtx } from './sources.ts';
 export { ACCOUNT_ARG_DOCS, accountArg, accountsOf, accountWords, hasScopes, type AccountListing } from './accounts.ts';
 export {

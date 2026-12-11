@@ -546,6 +546,34 @@ OpenRouter's `:batch` models). The hub leaves them out of every model list (`exe
 one for a job or a chat (`isLiveModel` in core's `admin.ts`), and refuses a chat that names one, naming the model it
 batches (`batchOf`) to use instead.
 
+### Embedding lanes: a chat message's query first
+
+Every embedding has a lane (core's `EmbedLane`), highest first:
+
+1. **`chat`**: the query embedding for a person's chat message: the turn's suggestions (`IndexSuggester`, also while
+   they type) and memory search (`MessageEnricher` recall).
+2. **`chat-work`**: any other embedding a person or agent waits on, chiefly while a chat turn runs: fns that search
+   (`hub/fns_search`, `searchFns`, record and example search), mentions, the context list's search. A search that
+   names no lane gets this one (`SearchQuery.lane`).
+3. **`background`**: indexing and re-embedding (`StoreIndexer`), and the context background jobs' searches (the
+   duplicate check, the owners' sweep).
+
+The lane decides the order everywhere the embedding waits: the hub's batcher has a queue per lane (`index/batch.ts`);
+each embedding pool serves its lanes highest first, with an express slot beyond an instance's concurrency for the chat
+lanes and one more for `chat` alone (`index/pool.ts`); the model-call queue takes a `chat` call as `urgent`,
+`chat-work` as `interactive`, `background` as `background` (`lanePriority`); and a system's provider is told the lane
+(`providerEmbed`'s `lane`, which the SDK puts in the call's metadata: `embedLaneOf(ctx)`), so the embedder system
+sends it to its service. The EmbeddingGemma service (product's `services/embedder`) serves its slots by lane instead
+of first come, first served, splits every request into small chunks so a chat query waits for one running chunk at
+most, keeps queue places only the chat lanes may take, and reports its lanes on `/health`. It is backward compatible
+both ways: an older service ignores the lane, and a request with none (an older hub or SDK) is background. A search waits for its query's embedding at most `FNLOOM_SEARCH_EMBED_WAIT`
+(1.5 s), then goes by words alone.
+
+Phil's decision (2026-12-11), verbatim: "I would do both as well for embed and chat requests. Chat requests should
+have highest priority embedding work, then any other chat stuff like fns that use it, then background embedding work
+for like ctx background stuff is last". "Both": lower the meaning-search wait to about 1.5 s, and let chat lookups go
+before other embedding work.
+
 ## Lanes and what they own
 
 The lanes, their directories and who owns what:

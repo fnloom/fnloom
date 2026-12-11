@@ -3,18 +3,19 @@
  * service's tasks (`document`, `query`). The SDK serves the hub's `providerEmbed` and `providerModels` calls with it;
  * it lists its models only while the service answers with EmbeddingGemma's size, so the hub sees what is served now.
  */
-import type { ProviderImpl } from '@fnloom/sdk';
+import { embedLaneOf, type EmbedLane, type ProviderImpl } from '@fnloom/sdk';
 import { GEMMA_DIMENSIONS, GEMMA_WINDOW, GemmaTask } from '../shared/index.ts';
 import type { GemmaClient } from './index.ts';
 
 /** The aeye provider a system's provider implementation makes (the SDK's `ProviderImpl`). */
 type AeyeProvider = ReturnType<ProviderImpl>;
 type EmbedRequest = Parameters<NonNullable<AeyeProvider['embed']>>[0];
+type EmbedContext = Parameters<NonNullable<AeyeProvider['embed']>>[1];
 type EmbedResponse = Awaited<ReturnType<NonNullable<AeyeProvider['embed']>>>;
 type ModelList = Awaited<ReturnType<NonNullable<AeyeProvider['listModels']>>>;
 
-/** How the provider embeds a task's texts (the client, with the query cache in front for queries). */
-export type TaskEmbed = (texts: string[], task: GemmaTask) => Promise<number[][]>;
+/** How the provider embeds a task's texts in a lane (the client, with the query cache in front for queries). */
+export type TaskEmbed = (texts: string[], task: GemmaTask, lane: EmbedLane) => Promise<number[][]>;
 
 /** The task a model id names. */
 function taskOf(model: EmbedRequest['model']): GemmaTask {
@@ -50,11 +51,12 @@ export class GemmaProvider implements AeyeProvider {
     }));
   }
 
-  async embed(request: EmbedRequest): Promise<EmbedResponse> {
+  async embed(request: EmbedRequest, ctx?: EmbedContext): Promise<EmbedResponse> {
     const task = taskOf(request.model);
     const texts = request.texts;
     if (texts === undefined) { throw new Error('EmbeddingGemma embeds text only.'); }
-    const vectors = await this.#embed([...texts], task);
+    // the lane the hub sent (who waits), so the service serves a chat query before indexing
+    const vectors = await this.#embed([...texts], task, embedLaneOf(ctx));
     return { embeddings: vectors.map((embedding, index) => ({ embedding, index })), model: task };
   }
 }

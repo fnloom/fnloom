@@ -6,7 +6,7 @@
  * so the client and its tests share one source of truth.
  */
 import type { ProviderModelDecl } from '@fnloom/core';
-import { type Infer, action, g, provider, system } from '@fnloom/sdk';
+import { EmbedLane, type Infer, action, g, provider, system } from '@fnloom/sdk';
 import { z } from 'zod';
 
 /** EmbeddingGemma-300m's vector size. */
@@ -81,6 +81,8 @@ export const GemmaEmbedRequest = z.object({
   task: GemmaTask,
   normalize: z.boolean(),
   truncate: z.boolean(),
+  /** Who waits (chat, chat-work, background): the service serves its queue in that order; a missing lane is background. */
+  lane: EmbedLane.optional(),
 });
 export type GemmaEmbedRequest = z.infer<typeof GemmaEmbedRequest>;
 
