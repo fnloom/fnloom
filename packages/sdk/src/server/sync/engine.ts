@@ -489,7 +489,8 @@ export class SyncEngine<C> {
           await rows.putScope(row);
           continue;
         }
-        const from = window(row.settings) === 0 ? undefined : now - row.settings.backDays * 86_400_000;
+        // "how far back" 0 is everything: no item is too old
+        const from = row.settings.backDays === 0 ? undefined : now - row.settings.backDays * 86_400_000;
         for (const item of page.items) {
           read += 1;
           if (await this.#upsert(rows, row, item, from)) { written += 1; }
