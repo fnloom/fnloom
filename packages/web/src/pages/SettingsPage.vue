@@ -25,6 +25,8 @@ import LicenseSection from '../license/LicenseSection.vue';
 import SignInLimitsCards from '../admin/components/SignInLimitsCards.vue';
 import SignInAppsCard from '../admin/components/SignInAppsCard.vue';
 import ChatSuggestionsCard from '../admin/components/ChatSuggestionsCard.vue';
+import NotifyMeSettingsCard from '../admin/components/NotifyMeSettingsCard.vue';
+import ChatNoticesCard from '../components/ChatNoticesCard.vue';
 import ThemePicker from '../components/ThemePicker.vue';
 import InstallCard from '../components/InstallCard.vue';
 import PhoneCard from '../components/PhoneCard.vue';
@@ -87,7 +89,7 @@ const addedAt = (value: string) => added.value.find((entry) => entry.value === v
 const WHERE = {
   appearance: 'These apply on this device.',
   app: 'Install the app on this device, or use it on your phone.',
-  notifications: 'These apply on this device.',
+  notifications: 'Notifications on this device, and which chats may notify you.',
   account: 'Your account on this hub.',
   connections: 'The accounts you connected (Google, Microsoft…). Only you see them.',
   hub: 'These apply to everyone on this hub.',
@@ -209,6 +211,7 @@ async function rename(name: string | null): Promise<void> {
             />
             <UiBanner v-if="push.problem.value !== ''" tone="danger">{{ push.problem.value }}</UiBanner>
           </UiCard>
+          <ChatNoticesCard />
         </div>
         <ConnectionsSettings v-else-if="value === 'connections'" />
         <UpdatesSection v-else-if="value === 'updates' && isAdmin" />
@@ -236,6 +239,7 @@ async function rename(name: string | null): Promise<void> {
           <RequestWarningCard />
           <ModelVisibilityCard />
           <ChatSuggestionsCard />
+          <NotifyMeSettingsCard />
           <UiCard title="Chat compaction" subtitle="When a chat nears its model's window, the model summarizes it and reads that in place of the earlier messages. A person's own settings and a chat's own win over these." data-testid="hub-compaction-card">
             <CompactionSettingsForm
               :value="compaction.hub.value?.value" :resolved="compaction.hub.value?.defaults" :busy="compaction.savingHub.busy.value" :problem="compaction.savingHub.problem.value"

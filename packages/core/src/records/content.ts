@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ActorId, ApprovalId, NotificationId, PairingId, PushId, QualifiedName, RunId, SectionRuleId, SessionId, SystemName, Timestamp } from '../primitives.ts';
 import { ContentRef, FormKind, ResourceLink, ResourceStat, ResourceUri, SectionKey, SectionMatch } from '../resources.ts';
 import { ResourceSource } from '../resource-forms.ts';
+import { NotifyAction, NotifyAnswered, NotifyMeLink, NotifyUrgency } from '../notify-me.ts';
 
 /** The hub's row for a resource. */
 export const ResourceRecord = z.object({
@@ -150,6 +151,8 @@ export const NotificationReason = z.enum([
   'context',
   /** Updates: a new version, a question from the installer, an action a release needs, an update finished or failed. */
   'update',
+  /** A chat's agent told its person something (`hub/notify_me`, `notify-me.ts`). */
+  'chat-notice',
 ]);
 export type NotificationReason = z.infer<typeof NotificationReason>;
 
@@ -177,7 +180,8 @@ export type PageLink = z.infer<typeof PageLink>;
 
 /** Where a notification leads. */
 export const NotificationLink = z.union([
-  z.object({ session: SessionId }),
+  /** A chat; with `open`, a run, resource or message in it (`hub/notify_me`'s `link`). */
+  z.object({ session: SessionId, open: NotifyMeLink.optional() }),
   z.object({ approval: ApprovalId }),
   z.object({ pairing: PairingId }),
   z.object({ run: RunId }),
@@ -233,6 +237,14 @@ export const Notification = z.object({
    * on the phone (the key is the push's tag), so a run that repeats leaves one item, not forty.
    */
   key: z.string().min(1).max(NOTIFICATION_KEY).optional(),
+  /** How urgent it is (`hub/notify_me`): the Inbox marks a `high` one and quietens a `low` one; absent is `normal`. */
+  urgency: NotifyUrgency.optional(),
+  /** Buttons it offers (`hub/notify_me`): a press is sent into its chat as the person's message. */
+  actions: z.array(NotifyAction).optional(),
+  /** It offers a text reply (`hub/notify_me`): the reply page sends it into its chat. */
+  reply: z.literal(true).optional(),
+  /** Its answer, once given (a button or a reply): no other is taken. */
+  answered: NotifyAnswered.optional(),
   createdAt: Timestamp,
 });
 export type Notification = z.infer<typeof Notification>;

@@ -15,6 +15,7 @@ import type { OutsideImagesStore } from './outside-images.ts';
 import type { LimitsStore } from './limits.ts';
 import type { LayoutStore } from './layout.ts';
 import type { PushStore } from './push.ts';
+import type { NoticesStore } from './notices.ts';
 import type { HttpsStore } from './https.ts';
 import type { UpdatesStore } from './updates.ts';
 import type { LicenseStore } from './license.ts';
@@ -69,6 +70,8 @@ export interface Stores {
   readonly account: AccountStore;
   /** Web push on this device. */
   readonly push: PushStore;
+  /** Chat notices (`hub/notify_me`): answering one, the reply page, and the person's and admin's settings. */
+  readonly notices: NoticesStore;
   /** Installing the app on this device. */
   readonly install: InstallStore;
   /** The hub's https: its switch, and what a phone needs to use it. */

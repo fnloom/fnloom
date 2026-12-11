@@ -7,7 +7,7 @@
  * mode. A session with no fn mode set leaves it all to the policies, as before. Where the mode lets a call through to
  * a card anyway, the verdict's `note` says why on the card.
  */
-import { effectsLine, flagsVerdict, type FnRecord, type Json, type RunId, type SensitivityFlag, type Session } from '@fnloom/core';
+import { effectsLine, flagsVerdict, TELLS_PERSON_TAG, type FnRecord, type Json, type RunId, type SensitivityFlag, type Session } from '@fnloom/core';
 import { MODE_RANK, type AutoModeClassifier, type FnFactsService, type FnModeGate, type ModeVerdict } from './index.ts';
 
 /** The words for what each mode allows. */
@@ -15,6 +15,11 @@ const ALLOWS = { read: 'only reads', write: 'reads and writes, but not deletes',
 
 /** The mode picker's words for the ceiling modes, for the card's note. */
 const CEILING = { read: 'Read only', write: 'Up to write', delete: 'Up to delete' } as const;
+
+/** Whether a fn is a hub fn that only tells the chat's own person something (`TELLS_PERSON_TAG`). */
+export function tellsPerson(fn: Pick<FnRecord, 'system' | 'decl'>): boolean {
+  return fn.system === 'hub' && fn.decl.tags.includes(TELLS_PERSON_TAG);
+}
 
 /** The gate over the facts and the classifier. */
 export class SessionModeGate implements FnModeGate {
@@ -39,6 +44,8 @@ export class SessionModeGate implements FnModeGate {
     }
     const mode = (await this.#facts().modes([input.fn.name])).get(input.fn.name) ?? 'write';
     if (chat === 'auto') {
+      // a hub fn that only tells the chat's own person something (`hub/notify_me`) needs no classifier
+      if (tellsPerson(input.fn) && !always) return { effect: 'allow', reason: `${input.fn.name} only tells you something, so auto mode let it go ahead.` };
       // a read goes ahead on its own, unless it touches sensitive files its rules ask about: the classifier weighs those
       const sensitive = flagsVerdict(input.flags).effect !== 'pass';
       if (mode === 'read' && !sensitive) return { effect: 'pass' };

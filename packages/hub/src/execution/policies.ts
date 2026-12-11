@@ -12,7 +12,7 @@
  * or the hub's own rule (`ApprovalDeciders`) settles it, and a decider that fails denies it.
  */
 import {
-  mintId, OWN_TAG, READ_TAG, SUBAGENT_FN, SUBAGENT_KEY, type ActorId, type ActorKind, type ActorMatch, type Approval, type ApprovalId, type Approver, type FnMatch, type FnRecord, type Policy, type PolicyDecision, type QualifiedName,
+  mintId, OWN_TAG, READ_TAG, TELLS_PERSON_TAG, SUBAGENT_FN, SUBAGENT_KEY, type ActorId, type ActorKind, type ActorMatch, type Approval, type ApprovalId, type Approver, type FnMatch, type FnRecord, type Policy, type PolicyDecision, type QualifiedName,
   type Json, type Remember, type Run, type RunId, type SessionId, type Verdict, problemLine,
 } from '@fnloom/core';
 import { reject } from '@ayepi/core';
@@ -27,12 +27,14 @@ import { allRows, PAGE, rows } from '../store/rows.ts';
 const MAX_SUBAGENT_CHATS = 64;
 
 /**
- * With no matching policy: `read` fns (tagged, or whose effects say they only read, as a saved read query's do) and
+ * With no matching policy: a hub fn that only tells the chat's person something (`TELLS_PERSON_TAG`), `read` fns (tagged, or whose effects say they only read, as a saved read query's do) and
  * agents are allowed (an agent acts only through its tools, and each tool call is decided on its own), and so is a system's call of a hub fn that changes only what that system owns (`own`);
  * anything else asks the turn's user.
  */
 export function fallback(fn: FnRecord, caller?: ActorKind): Policy['decision'] {
   if (onlyReads(fn)) return { effect: 'allow' };
+  // a hub fn that only tells the chat's own person something (`hub/notify_me`): no card unless a policy asks
+  if (fn.decl.tags.includes(TELLS_PERSON_TAG) && fn.system === HUB_SYSTEM) return { effect: 'allow' };
   if (fn.decl.tags.includes(OWN_TAG) && fn.system === HUB_SYSTEM && caller === 'system') return { effect: 'allow' };
   return { effect: 'ask', approver: { by: 'turn-user' } };
 }

@@ -139,6 +139,16 @@ export class InboxStore {
     }
   }
 
+  /**
+   * A chat notice answered from here (`hub/notify_me`): shown at once as the hub will send it back, read and settled
+   * with what was answered, its buttons gone.
+   */
+  answered(id: NotificationId, outcome: string, answered: NonNullable<Notification['answered']>): void {
+    const held = this.items.value.find((n) => n.id === id);
+    if (held === undefined) { return; }
+    this.#replace(held, { ...held, read: true, resolved: outcome, answered });
+  }
+
   /** Mark every unread notification shown as read. */
   async markAllRead(): Promise<boolean> {
     return this.markRead(this.items.value.filter((n) => !n.read).map((n) => n.id));

@@ -59,6 +59,7 @@ import ginEditors from './gin-editors.ts';
 import composer from './composer.ts';
 import header from './header.ts';
 import inbox from './inbox.ts';
+import chatNotices from './chat-notices.ts';
 import invoke from './invoke.ts';
 import liveRuns from './live-runs.ts';
 import markdown from './markdown.ts';
@@ -106,7 +107,7 @@ import viewers from './viewers.ts';
 export const FEATURES: readonly Feature[] = [
   signIn, chatShell, urlState, urlReload, responsive, header, themes, motion, scrolling, markdown, messageActions, messageDetails, reasoning, timestamps,
   runCards, runDrawer, fnDisplay, fnSignature, turnTree, costAndRetries, renderers, composer, mentions, commands, suggestions, people, budget, limits, sessionSettings, modelPicker, shortcuts, accessibility,
-  inbox, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatPolish, compactionCost, composerFit, costWarning, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, states,
+  inbox, chatNotices, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatPolish, compactionCost, composerFit, costWarning, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, qrPairing,

@@ -329,6 +329,7 @@ function asks(decl: FnDecl): string {
   if (decl.approval !== undefined) { return 'always, with a preview'; }
   if (decl.tags.includes('read')) { return 'no (`read`)'; }
   if (decl.tags.includes('own')) { return 'not when a system calls it (`own`)'; }
+  if (decl.tags.includes('tells-person')) { return 'no, unless a policy asks (`tells-person`); not in Read-only chats'; }
   return 'yes, unless a policy allows';
 }
 

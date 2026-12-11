@@ -14,6 +14,7 @@ import {
   FnLive, GinTypeDef, LlmFnLimits, LlmFnSpec, LlmFnSaved, LlmFnTry, LlmFnTryArgs, MakeLlmArgs, LIST_NAMES, querySlice, Section, settingsSlice, systemsSlice, LlmContentPart, ModelLimits, LINK_TARGET_KINDS, type Display,
   FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, NameRefusal, ShareRule, type RegistryEffect,
   ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, ChatsListArgs, ChatsListPage, ChatSendArgs, ChatSendResult, ChatInstancesArgs, ChatInstancesResult, CHAT_SEND_COST, CHATS_LIST_LIMIT, RECEIVED_MESSAGE_TAG, SubagentArgs, SubagentResult, subagentLimitsSentence, effectiveLimits, LIMITS_DEFAULT, LimitHit,
+  NOTIFY_PLATFORMS, NOTIFIED_MESSAGE_TAG, NotifyMeArgs, NotifyMeResult, TELLS_PERSON_TAG,
   type QualifiedName, MARK_KINDS, MARKUP_MAX_SHAPES, MARK_MAX_POINTS, MARK_TEXT_MAX, VaultClearArgs, VaultDeclare, VaultEntryView, VaultList, VaultListQuery, VaultName, VaultSetArgs, VaultSetAnswer, VaultShare, VaultUsesPage, VaultUsesQuery,
 } from '@fnloom/core';
 import { z } from 'zod';
@@ -607,6 +608,35 @@ const instanceFns = {
     },
     // the person's own choice, every time: no chat mode, classifier or remembered answer stands in for it
     approval: { preview: true, remember: false },
+    effects: { mode: 'write', free: true },
+  }),
+};
+
+/**
+ * A chat's agent tells its person something (`core/notify-me.ts`): an Inbox item, a notification on their devices, or
+ * both, with buttons or a reply that come back into the chat as their message.
+ */
+const notifyMeFns = {
+  notify_me: fn({
+    description: 'Notify the person (or people) of this chat: an item in their Inbox, a notification on their phone and computers, or both, with up to two buttons (a reply is one); what they press or write comes back into this chat as their message. Only this chat\'s people get it.',
+    instructions: `Use it only when the person asked to hear about something ("tell me when the export is done", "ping me if it fails"), or when something needs them and they may not be looking: you are waiting on their answer or decision, a long job finished, or something failed that they must fix. Never for routine progress, never to say you started or are still working, never twice about the same thing, and never as a reply to them while they are talking with you here (just answer). Pick \`channels\` to match what they asked: only \`inbox\` when they said not to buzz their phone, only \`device\` when they asked for a ping; otherwise leave it out for both. Write \`title\` and \`body\` as plain, short sentences that make sense on a lock screen, with no markdown and no secrets: the notification shows on their devices. Offer \`actions\` (two buttons at most; \`reply\` takes one of the two) when they choose between a few answers ("Approve" / "Hold"), and \`reply: true\` when they should write something back; their answer arrives later in this chat inside a <${NOTIFIED_MESSAGE_TAG}> element with the button's \`action\` id, so don't wait for it in this turn. Use \`urgency: "high"\` only for something that needs them soon, and \`low\` for what can wait. \`tag\` replaces an earlier notice with the same tag (a status that changes) instead of adding another. \`image\` and \`icon\` take only a hub image resource's uri the person may open, never a web address. ${NOTIFY_PLATFORMS} It is refused when the admin turned it off or limits how often (a few per chat an hour, some per person a day), or the person said chats may not notify them: then tell them in the chat instead. It returns, per person, whether it reached their Inbox and their devices (and why not: no device set up, quiet hours, Inbox only), and what they may answer with until when. Read-only chats can't use it.`,
+    args: ginAs(NotifyMeArgs), returns: ginAs(NotifyMeResult),
+    examples: [
+      { args: { title: 'Export finished', body: 'The March sales export is ready: 4,210 rows in sales-march.csv.' }, note: 'The person asked to hear when a long job is done.' },
+      { args: { title: 'Deploy is waiting on you', body: 'Staging passed. Deploy version 2.4 to production?', actions: [{ id: 'deploy', title: 'Deploy' }, { id: 'hold', title: 'Hold' }], urgency: 'high' }, note: 'A decision with two answers, as buttons.' },
+      { args: { title: 'Which venue?', body: 'Both venues are free on the 14th. Which should I book, and for how many?', reply: true, channels: ['device'] }, note: 'A question they answer in words, on their phone only, as they asked.' },
+      { args: { title: 'Nightly backup failed', body: 'The disk is full. Open the run to see what failed.', link: { run: 'run_01HZX9' }, channels: ['inbox'], tag: 'backup-status' }, note: 'Inbox only, leading to the failed run, replacing the last status.' },
+    ],
+    status: {
+      active: { one: 'Notifying you…', many: 'Notifying you…' },
+      retry: { one: 'Notifying you again…', many: 'Notifying you again…' },
+      done: { one: 'Notified you', many: 'Notified you {n} times' },
+      failed: { one: 'Could not notify you', many: 'Could not notify you' },
+    },
+    // it changes nothing and reaches only this chat's people: no card in any mode unless a policy (the person's
+    // "always ask" for it, an admin's rule) says so, and auto mode lets it go without its classifier; not a read, so a
+    // Read-only chat can't call it
+    tags: [TELLS_PERSON_TAG], display: 'message',
     effects: { mode: 'write', free: true },
   }),
 };
@@ -1618,7 +1648,7 @@ const hubContract = system('hub', {
       tables: sectioner({ description: 'One section per table (large tables in row groups, the header repeated).', match: { form: 'table' } }),
     },
   })
-  .with({ fns: { ...readFns, ...writeFns, ...personFns, ...exploreFns, ...dataFns, ...vaultFns, ...contextFns, ...chatSearchFns, ...subagentFns, ...chatMessageFns, ...instanceFns } })
+  .with({ fns: { ...readFns, ...writeFns, ...personFns, ...exploreFns, ...dataFns, ...vaultFns, ...contextFns, ...chatSearchFns, ...subagentFns, ...chatMessageFns, ...instanceFns, ...notifyMeFns } })
   .with(({ fns, kinds }) => {
     // the tools mode's own six: search, load and drop for fns and for context. Every other fn the chat starts with
     // (examples, following runs, asking people…) comes with the injected item that explains it (packages/hub/context/)

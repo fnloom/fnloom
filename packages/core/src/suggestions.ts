@@ -25,6 +25,7 @@ import { ActorId, ModelCallId, QualifiedName, Timestamp } from './primitives.ts'
 import { SPENDING_VISIBILITY_OPTION, SpendingVisibility } from './spending.ts';
 import { MODEL_VISIBILITY_OPTION, ModelVisibility } from './model-visibility.ts';
 import { REQUEST_WARNING_OPTION, RequestWarning } from './request-warning.ts';
+import { NOTIFY_ME_OPTION, NotifyMeSettings } from './notify-me.ts';
 
 /** Who chose: the score threshold (no model picks), the decision model (or an LLM), or the graph contextor's selection. */
 export const SUGGESTION_DECIDERS = ['score', 'decision', 'graph'] as const;
@@ -273,5 +274,7 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(MODELS_FEED_DATA_OPTION), value: ModelsFeedData, setBy: ActorId, updatedAt: Timestamp }),
   /** The admin's turn and subagent limit ceilings and subagent defaults (`limits.ts`). */
   z.object({ key: z.literal(LIMITS_OPTION), value: LimitSettings, setBy: ActorId, updatedAt: Timestamp }),
+  /** Whether chats' agents may notify their people, how often and how (`notify-me.ts`). */
+  z.object({ key: z.literal(NOTIFY_ME_OPTION), value: NotifyMeSettings, setBy: ActorId, updatedAt: Timestamp }),
 ]);
 export type HubOption = z.infer<typeof HubOption>;
