@@ -29,7 +29,7 @@ describe('the sender\'s time zone', () => {
     await w.store.table('actors').update(w.admin.id, { timeZone: 'Pacific/Chatham', placeSource: 'manual' });
     const sent = await w.chat.turns.send({ session: w.session.id, author: w.admin.id, parts: [{ type: 'text', text: 'hi' }], client: CLIENT });
     expect((await w.store.table('turns').get(sent.turn))?.user.timeZone).toBe('Pacific/Chatham');
-    expect((await w.store.table('actors').get(w.admin.id))?.timeZone).toBe('Pacific/Chatham');
+    expect(await w.store.table('actors').get(w.admin.id)).toMatchObject({ timeZone: 'Pacific/Chatham' });
   });
 });
 

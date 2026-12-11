@@ -68,10 +68,11 @@ export function placeOf(profile: ProfilePlace, client?: Pick<ClientInfo, 'timeZo
   const manual = profile.placeSource === 'manual';
   const zones = manual ? [profile.timeZone, client?.timeZone] : [client?.timeZone, profile.timeZone];
   const timeZone = zones.find((zone): zone is string => zone !== undefined && knownZone(zone)) ?? fallback.timeZone;
-  const pick = <K extends 'locale' | 'hourCycle' | 'weekStart'>(key: K): Place[K] => (manual ? profile[key] ?? client?.[key] : client?.[key] ?? profile[key]);
-  const hourCycle = pick('hourCycle');
-  const weekStart = pick('weekStart');
-  return { timeZone, locale: pick('locale') ?? fallback.locale, ...(hourCycle === undefined ? {} : { hourCycle }), ...(weekStart === undefined ? {} : { weekStart }) };
+  const [first, second] = manual ? [profile, client] : [client, profile];
+  const locale = first?.locale ?? second?.locale ?? fallback.locale;
+  const hourCycle = first?.hourCycle ?? second?.hourCycle;
+  const weekStart = first?.weekStart ?? second?.weekStart;
+  return { timeZone, locale, ...(hourCycle === undefined ? {} : { hourCycle }), ...(weekStart === undefined ? {} : { weekStart }) };
 }
 
 /**
