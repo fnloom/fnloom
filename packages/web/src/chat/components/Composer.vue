@@ -5,6 +5,11 @@
  * 16px text so phones don't zoom. Enter sends on a hardware keyboard (Shift+Enter breaks the line); on touch Enter
  * breaks the line and the button sends; Ctrl/Cmd+Enter always sends. Mention chips show highlighted in the text.
  *
+ * The text always has the box's full width, with the attach, dictate and send row under it. Only on a short, wide screen
+ * (a phone on its side) does a one-line message sit beside the row, to save height; as soon as it needs a second line
+ * the box stacks and stays stacked until it is emptied, so it never flips back and forth while typing (the same
+ * textarea moves, so focus and the caret stay put). A phone upright with its keyboard up is short but narrow: stacked.
+ *
  * Around it: the picker (`@`, `/`, `!`) floating above, with arrow keys and Enter working only while it is open;
  * the reply or edit strip; the command argument hint; staged files (a picture can be marked up); attach (pick, drop,
  * paste images, or take a photo on a phone, which opens the markup component first); dictation;
@@ -105,6 +110,8 @@ const mirror = ref<HTMLElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 const cameraInput = ref<HTMLInputElement | null>(null);
 const dragging = ref(false);
+/** The text needs more than one line: the box stacks (only matters on a short, wide screen) until it is emptied. */
+const stacked = ref(false);
 
 /** The text cut at each chip, so the mirror can mark them. */
 const segments = computed(() => {
@@ -135,7 +142,22 @@ function fit(): void {
   if (el === null) { return; }
   el.style.height = 'auto';
   el.style.height = `${el.scrollHeight}px`;
+  stack(el);
   if (mirror.value !== null) { mirror.value.scrollTop = el.scrollTop; }
+}
+
+/** Stack the box once the text needs a second line; unstack only when it is empty again (no flip-flop as it wraps). */
+function stack(el: HTMLTextAreaElement): void {
+  if (props.text === '' && el.value === '') { stacked.value = false; return; }
+  if (stacked.value) { return; }
+  const style = getComputedStyle(el);
+  const line = Number.parseFloat(style.lineHeight) || 24;
+  const padding = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0);
+  if (el.value.includes('\n') || el.scrollHeight - padding > line * 1.5) {
+    stacked.value = true;
+    // its width changes, so its height is measured again once laid out
+    void nextTick(fit);
+  }
 }
 
 function onInput(event: Event): void {
@@ -301,7 +323,7 @@ defineExpose({ focus: () => { area.value?.focus(); } });
       <span class="heard-text">{{ voice.heard }}</span>
     </div>
 
-    <div class="box">
+    <div class="box" :class="{ stacked }" data-testid="composer-box">
       <div class="field">
         <div ref="mirror" class="mirror" aria-hidden="true"><template v-for="(segment, i) in segments" :key="i"><mark v-if="segment.chip" class="chip">{{ segment.text }}</mark><template v-else>{{ segment.text }}</template></template>&#8203;</div>
         <textarea
@@ -406,9 +428,13 @@ defineExpose({ focus: () => { area.value?.focus(); } });
 .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); animation: ui-pulse 1s var(--ease-in-out) infinite; }
 .transcribing { padding: 0 var(--space-2); color: var(--text-dim); font-size: var(--text-sm); }
 .answerers { margin: 0; padding: 0 var(--space-3); color: var(--text-faint); font-size: var(--text-xs); }
-/* a short screen (a phone on its side): the box is one row, its tools beside the text, and the who-answers line goes, so the thread keeps its height */
+/* a short screen (a phone on its side, or upright with its keyboard up): the who-answers line goes, so the thread keeps its height */
 @media (max-height: 499.98px) {
-  .box { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
   .answerers { display: none; }
+}
+/* short and wide (a phone on its side): a one-line message sits beside its tools to save a row; a longer one stacks.
+   An upright phone with its keyboard up is short too, but too narrow to share a row without squishing the text. */
+@media (max-height: 499.98px) and (min-width: 600px) {
+  .box:not(.stacked) { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 }
 </style>

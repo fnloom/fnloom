@@ -526,6 +526,38 @@ describe('Composer', () => {
     expect(idle.find('[data-testid="heard"]').exists()).toBe(false);
   });
 
+  it('keeps the text on its own full-width row above the tools, and stacks for good once it needs a second line', async () => {
+    const composer = mount(Composer, { props: base, attachTo: document.body });
+    const box = composer.get('[data-testid=composer-box]');
+    // the text field comes first, the tools row under it
+    expect(box.element.firstElementChild?.classList.contains('field')).toBe(true);
+    expect(box.element.lastElementChild?.classList.contains('tools')).toBe(true);
+    expect(box.classes()).not.toContain('stacked');
+    const area = composer.get('textarea');
+    area.element.focus();
+    await composer.setProps({ text: 'one' });
+    await nextTick();
+    await nextTick();
+    expect(box.classes()).not.toContain('stacked');
+    await composer.setProps({ text: 'one\ntwo' });
+    await nextTick();
+    await nextTick();
+    expect(box.classes()).toContain('stacked');
+    // back to one line: it stays stacked (no flipping while typing), and the same textarea keeps focus
+    await composer.setProps({ text: 'one' });
+    await nextTick();
+    await nextTick();
+    expect(box.classes()).toContain('stacked');
+    expect(composer.get('textarea').element).toBe(area.element);
+    expect(document.activeElement).toBe(area.element);
+    // emptied (sent): one row again
+    await composer.setProps({ text: '' });
+    await nextTick();
+    await nextTick();
+    expect(box.classes()).not.toContain('stacked');
+    composer.unmount();
+  });
+
   it('sends on Enter with a keyboard, breaks lines with Shift+Enter, and leaves Enter to the textarea on touch', () => {
     const composer = mount(Composer, { props: base, attachTo: document.body });
     const area = composer.get('textarea').element;

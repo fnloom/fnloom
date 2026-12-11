@@ -1,9 +1,14 @@
 /**
  * The message box on a small screen (plan 2026-12-08, Phase 3 items 6 and 8): the `/` and `!` pickers fit the room
  * above the box and scroll, keeping the highlighted option in view with the arrow keys; with the keyboard up (the
- * screen's height cut, as a phone's keyboard does) the box and the row under it stay on screen.
+ * screen's height cut, as a phone's keyboard does) the box and the row under it stay on screen. Typing with the keyboard
+ * up, the text keeps the box's whole width above its tools (an upright phone's page is short then, but narrow); on a
+ * phone on its side a one-line message sits beside the tools and the box stacks once it wraps.
  */
-import { check, clearComposer, compose, find, feature, isPhone, openSession, settle, tid } from '../kit.ts';
+import { check, clearComposer, compose, find, feature, isPhone, openSession, settle, tid, VIEWPORTS } from '../kit.ts';
+import { textFullWidth } from './composer.ts';
+
+const LONG = 'Let\'s create a "random" system and connect it. It has one fn which generates a random number between two numbers';
 
 export default feature({
   id: 'composer-fit', ref: 'plan 2026-12-08 Phase 3 items 6, 8', title: 'Pickers fit and scroll; the keyboard never hides the status row',
@@ -32,6 +37,40 @@ export default feature({
       check(shown, `the highlighted ${trigger} option stays in view`);
       await ctx.shot(trigger === '/' ? 'commands' : 'invoke');
       await page.keyboard.press('Escape');
+      await clearComposer(page);
+    }
+
+    if (ctx.viewport === 'phone') {
+      // the keyboard up with interactive-widget=resizes-content (the app's meta): the page itself gets short
+      const { width, height, deviceScaleFactor, isMobile, hasTouch } = VIEWPORTS.phone;
+      await page.setViewport({ width, height: 460, deviceScaleFactor, isMobile, hasTouch });
+      await settle(page, 300);
+      await compose(page, LONG);
+      await settle(page, 300);
+      const typed = await textFullWidth(page);
+      check(typed.ok, `with the keyboard up the text keeps the box's width, its tools underneath (${typed.detail})`);
+      await ctx.shot('keyboard-typing');
+      await clearComposer(page);
+      await page.setViewport({ width, height, deviceScaleFactor, isMobile, hasTouch });
+      await settle(page, 300);
+    }
+    if (ctx.viewport === 'landscape') {
+      await compose(page, 'Hi');
+      await settle(page, 200);
+      const inline = await page.$eval(tid('composer-box'), (box) => {
+        const field = box.querySelector('textarea')?.getBoundingClientRect();
+        const tools = box.querySelector('.tools')?.getBoundingClientRect();
+        return field !== undefined && tools !== undefined && tools.left >= field.right - 1;
+      });
+      check(inline, 'on a phone on its side a one-line message sits beside its tools');
+      await ctx.shot('one-line');
+      await page.type(tid('composer-input'), ` ${LONG} ${LONG}`);
+      await settle(page, 300);
+      const stacked = await textFullWidth(page);
+      check(stacked.ok, `once it wraps the text takes the box's width, its tools underneath (${stacked.detail})`);
+      const focused = await page.$eval(tid('composer-input'), (el) => el === document.activeElement && el instanceof HTMLTextAreaElement && el.selectionStart === el.value.length);
+      check(focused, 'the box keeps focus and the caret at the end as it stacks');
+      await ctx.shot('wrapped');
       await clearComposer(page);
     }
 
