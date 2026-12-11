@@ -76,9 +76,48 @@ const FS: readonly ConfigShot[] = [
   },
 ];
 
+// ─── the calendars (google-calendar, outlook-calendar) ─────────────────────────
+
+/** The hub's kept marker for a saved secret (`SECRET_KEPT`), as the admin pages get it. */
+const KEPT = '•••• kept';
+/** Press the calendar page's Check button. */
+const CHECK_APP = (prefix: string): string => `css:[data-testid="${prefix}-check"] [data-testid="config-check-run"]`;
+/** The tunables a calendar's `machine` action lists. */
+const calendarMachine = (env: string, service: string): MockActionAnswer => ({
+  result: {
+    settings: [
+      { env: `${env}_TIMEOUT`, label: `One call to ${service} may take`, value: 20_000, kind: 'duration' },
+      { env: `${env}_RETRIES`, label: `Tries again when ${service} is busy`, value: 2, kind: 'count' },
+      { env: `${env}_RETRY_WAIT`, label: 'Longest wait before trying again', value: 10_000, kind: 'duration' },
+      { env: `${env}_LIMIT`, label: 'Events a list gives', value: 25, kind: 'count' },
+      { env: `${env}_LIST_AHEAD`, label: 'A list looks ahead', value: 604_800_000, kind: 'duration' },
+      { env: `${env}_FREE_AHEAD`, label: 'Free time looks ahead', value: 604_800_000, kind: 'duration' },
+    ],
+  },
+});
+
+const GOOGLE_ID = '204815-7fq2l9c0.apps.googleusercontent.com';
+const GOOGLE_OK = { check_client: { result: { verdict: 'ok', detail: 'Bad Request' } }, machine: calendarMachine('CALENDAR', 'Google') };
+const GOOGLE_CALENDAR: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: GOOGLE_OK, review: true },
+  { state: 'filled', config: { clientId: GOOGLE_ID, clientSecret: KEPT }, actions: GOOGLE_OK },
+  { state: 'invalid', config: { clientId: 'my-calendar-app', hubUrl: 'https://hub.example.com' }, actions: GOOGLE_OK, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  { state: 'check-ok', config: { clientId: GOOGLE_ID, clientSecret: KEPT }, actions: GOOGLE_OK, press: [CHECK_APP('gcal')], waitFor: 'config-check-outcome' },
+  {
+    state: 'check-failed', config: { clientId: GOOGLE_ID, clientSecret: KEPT },
+    actions: { ...GOOGLE_OK, check_client: { result: { verdict: 'bad-secret', detail: 'Unauthorized' } } }, press: [CHECK_APP('gcal')], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'needs-sign-in', config: { clientId: GOOGLE_ID, clientSecret: KEPT },
+    actions: { ...GOOGLE_OK, check_client: { result: { verdict: 'gone', detail: 'The OAuth client was deleted.' } } }, press: [CHECK_APP('gcal')], waitFor: 'config-check-outcome',
+  },
+  { state: 'advanced', config: { clientId: GOOGLE_ID, clientSecret: KEPT }, actions: GOOGLE_OK, press: ['config-advanced-toggle'], waitFor: 'gcal-machine' },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
+  'google-calendar': GOOGLE_CALENDAR,
 };
 
 /** A system's rows: its own, else a first run. */
