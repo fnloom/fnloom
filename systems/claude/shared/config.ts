@@ -1,7 +1,8 @@
 /**
  * What the claude config page's checks answer (`configComponent.actions`): a folder listing for the folder picker (the
  * kit's `FolderList`), what a path is (`PathCheck`), Claude Code on this machine (`ClaudeAccount`: does it run, who it
- * is signed in as, the models it offers) and whether a hub MCP lets its secret in (`HubMcpCheck`).
+ * is signed in as, the models it offers), the hub MCPs the hub lets it give its sessions (`HubMcpChoices`), and whether
+ * one mints a session token and answers with it (`HubMcpCheck`).
  */
 import { action, g, type Infer } from '@fnloom/sdk';
 
@@ -28,8 +29,27 @@ export const ClaudeAccount = g.obj({
   problem: g.optional(g.text()),
 });
 
-/** Whether a hub MCP answered, and let its secret in. */
-export const HubMcpCheck = g.obj({ reached: g.bool(), accepted: g.bool(), status: g.optional(g.num({ whole: true })), problem: g.optional(g.text()) });
+/** One hub MCP the Claude system may give its sessions, as its config page offers it. */
+export const HubMcpChoice = g.obj({
+  id: g.text(),
+  name: g.text(),
+  slug: g.text(),
+  url: g.field(g.text(), { docs: 'Its address, the hub\'s own.' }),
+  runsAs: g.field(g.obj({ id: g.text(), name: g.text() }), { docs: 'The person its calls run as: only their sessions get its tools.' }),
+  exposes: g.field(g.text(), { docs: 'What it exposes now, in a few words.' }),
+});
+
+/** The hub MCPs that let the Claude system give its sessions their tools: enabled, with `claude` among their grantees. */
+export const HubMcpChoices = g.obj({ items: g.list(HubMcpChoice) });
+
+/** Whether the hub minted a session token for a hub MCP, and the MCP answered with it. */
+export const HubMcpCheck = g.obj({
+  minted: g.field(g.bool(), { docs: 'Whether the hub gave a session token for it.' }),
+  reached: g.bool(),
+  accepted: g.bool(),
+  status: g.optional(g.num({ whole: true })),
+  problem: g.optional(g.text()),
+});
 
 /** The config page's actions, sent by an admin before claude has a valid config. */
 export const CONFIG_ACTIONS = {
@@ -48,9 +68,14 @@ export const CONFIG_ACTIONS = {
     input: g.obj({}),
     returns: ClaudeAccount,
   }),
+  hub_mcps: action({
+    description: 'The hub MCPs the hub lets the Claude system give its sessions (enabled, with claude among their grantees), each with who it runs as and what it exposes.',
+    input: g.obj({}),
+    returns: HubMcpChoices,
+  }),
   check_hub_mcp: action({
-    description: 'Say whether a hub MCP answers at its address and lets its secret in (a kept secret is the saved one).',
-    input: g.obj({ url: g.text(), secret: g.text() }),
+    description: 'Ask the hub for a short session token for a hub MCP, and say whether the MCP answers with it.',
+    input: g.obj({ mcp: g.text({ minLength: 1 }) }),
     returns: HubMcpCheck,
   }),
 };
@@ -59,3 +84,4 @@ export type FolderListValue = Infer<typeof FolderList>;
 export type PathCheckValue = Infer<typeof PathCheck>;
 export type ClaudeAccountValue = Infer<typeof ClaudeAccount>;
 export type HubMcpCheckValue = Infer<typeof HubMcpCheck>;
+export type HubMcpChoiceValue = Infer<typeof HubMcpChoice>;

@@ -22,13 +22,17 @@ import type { HubMcpPrompts, HubMcpResources } from './sources.ts';
 /** The realm a refused bearer is challenged with. */
 const REALM = 'harness';
 
-/** Who a bearer lets in on one MCP: its endpoint secret, or a session token minted from it. */
+/**
+ * Who a bearer lets in on one MCP: its endpoint secret (`secret`), one of its session secrets (`secret:<label>`), or a
+ * session token minted from it (`token:<label>`). Checked on every request, so a revoked session secret or an expired
+ * token is refused at its next one.
+ */
 export class McpBearer implements McpAuthorizer {
   readonly #mcp: HubMcpId;
-  readonly #registry: () => Pick<McpRegistry, 'record'>;
+  readonly #registry: () => Pick<McpRegistry, 'record' | 'sessionSecretByDigest'>;
   readonly #tokens: () => Pick<McpTokens, 'verify'>;
 
-  constructor(mcp: HubMcpId, registry: () => Pick<McpRegistry, 'record'>, tokens: () => Pick<McpTokens, 'verify'>) {
+  constructor(mcp: HubMcpId, registry: () => Pick<McpRegistry, 'record' | 'sessionSecretByDigest'>, tokens: () => Pick<McpTokens, 'verify'>) {
     this.#mcp = mcp;
     this.#registry = registry;
     this.#tokens = tokens;
@@ -40,7 +44,12 @@ export class McpBearer implements McpAuthorizer {
     const record = await this.#registry().record(this.#mcp);
     const refused: McpAuthDecision = { ok: false, status: 401, message: 'the bearer token is not valid here', challenge: `Bearer realm="${REALM}", error="invalid_token"` };
     if (record?.enabled !== true) return refused;
-    if (token.startsWith(SECRET_PREFIX)) return sameDigest(secretDigest(token), record.secretDigest) ? { ok: true, auth: { subject: 'secret', scopes: [] } } : refused;
+    if (token.startsWith(SECRET_PREFIX)) {
+      const digest = secretDigest(token);
+      if (sameDigest(digest, record.secretDigest)) return { ok: true, auth: { subject: 'secret', scopes: [] } };
+      const session = await this.#registry().sessionSecretByDigest(record.id, digest);
+      return session === undefined ? refused : { ok: true, auth: { subject: `secret:${session.label}`, scopes: [] } };
+    }
     const claims = await this.#tokens().verify(token);
     return claims?.mcp === record.id ? { ok: true, auth: { subject: `token:${claims.label}`, scopes: [] } } : refused;
   }
@@ -73,7 +82,7 @@ export interface FaceParts {
 
 /** What the endpoints use. */
 export interface HubMcpEndpointsDeps {
-  readonly registry: () => Pick<McpRegistry, 'record'>;
+  readonly registry: () => Pick<McpRegistry, 'record' | 'sessionSecretByDigest'>;
   readonly tokens: () => Pick<McpTokens, 'verify'>;
   readonly list: () => Promise<readonly HubMcp[]>;
   /** The tools, resources and prompts of one MCP. */

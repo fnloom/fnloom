@@ -19,7 +19,7 @@
  *   session with that agent, and an MCP server an `mcp` instance (`McpServerConfig`).
  */
 import { z } from 'zod';
-import { ActorId, InstanceName, Json, RunId, SessionId, Timestamp, type ConfigPath } from '@fnloom/core';
+import { ActorId, HubMcpId, InstanceName, Json, RunId, SessionId, Timestamp } from '@fnloom/core';
 
 /** The bundled system that runs Claude Code sessions. */
 export const CLAUDE_SYSTEM = 'claude';
@@ -84,22 +84,16 @@ export const ClaudeInstanceConfig = z.object({
   /** A live session with nothing to do is closed (it stays resumable) after this long, in milliseconds. */
   idleClose: z.number().int().min(60_000).default(3_600_000).describe('A running session with nothing to do is closed after this long, in milliseconds (at least a minute). It can be picked up again later.'),
   /**
-   * A hub MCP (its URL and secret, a config secret) given as the `harness` MCP server to the sessions of `person`, so
-   * Claude can call the fns that MCP's rules expose; each call is a hub run with its approvals. The hub runs every call
-   * on it as the person the MCP was made for, so only that person's sessions get it (another person's session would
-   * act with their access); absent `person`, no session does.
+   * A hub MCP, by its id, whose tools sessions get as the `harness` MCP server, so Claude can call the fns that MCP's
+   * rules expose; each call is a hub run with its approvals. The hub supplies its address and a short-lived token for
+   * each session (`ctx.connectHubMcp`), renewed while the session runs; no address or secret is configured here. The
+   * hub runs every call on it as the person it runs as, so only that person's sessions get it.
    */
   hubMcp: z.object({
-    url: z.url().describe('The hub MCP\'s address (Admin › MCP shows it when it is made).'),
-    secret: z.string().min(1).describe('The hub MCP\'s secret. Kept as a secret.'),
-    /** The person the hub MCP was made for: the one whose sessions it is given to. */
-    person: ActorId.optional().describe('The person the hub MCP was made for (their id, `act_…`): only their sessions get it. No session does when empty.'),
-  }).optional().describe('Give the sessions of one person this hub\'s tools, through a hub MCP made for them: each tool Claude calls is a hub run with its approvals.'),
+    mcp: HubMcpId.describe('The hub MCP\'s id (`mcp_…`), picked from the ones that let the Claude system give its sessions their tools (Admin › MCP).'),
+  }).optional().describe('Give sessions this hub\'s tools through a hub MCP: only the sessions of the person it runs as get them, and each tool Claude calls is a hub run with its approvals.'),
 });
 export type ClaudeInstanceConfig = z.infer<typeof ClaudeInstanceConfig>;
-
-/** The secret config paths of a `claude` instance. */
-export const CLAUDE_CONFIG_SECRETS = ['hubMcp.secret'] as const satisfies readonly ConfigPath[];
 
 /**
  * Where a session is. `working`: on a turn. `waiting`: blocked on a person (an approval or a question). `idle`: live,

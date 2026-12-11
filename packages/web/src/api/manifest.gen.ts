@@ -4746,6 +4746,68 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "mcpSecrets": {
+      "method": "POST",
+      "path": "/mcpSecrets",
+      "ws": "mcpSecrets",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "mcp"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "createMcpSecret": {
+      "method": "POST",
+      "path": "/createMcpSecret",
+      "ws": "createMcpSecret",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "mcp",
+        "label"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "revokeMcpSecret": {
+      "method": "POST",
+      "path": "/revokeMcpSecret",
+      "ws": "revokeMcpSecret",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "mcp",
+        "secret"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "pairing": {
       "method": "POST",
       "path": "/pairing",

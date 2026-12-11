@@ -430,6 +430,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       key: input.key,
       actor: input.actor,
       caller: input.caller,
+      ...(input.via === undefined ? {} : { via: input.via }),
       ...(connection?.state === 'ready' ? { connection: connection.connection.id } : {}),
       ...(input.llmCall === undefined ? {} : { llmCall: input.llmCall }),
       ...(input.toolCallId === undefined ? {} : { toolCallId: input.toolCallId }),

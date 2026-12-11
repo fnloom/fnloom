@@ -1,7 +1,10 @@
 /**
  * Hub MCPs (build 2 design 3.11): the list, making one (its secret shown once, hidden until revealed), its rules
- * (include and exclude editors with the live preview beside or below them), saving, what it exposes, connecting and
- * trying it with its secret, and its activity, each tab in the URL. The MCP made here is deleted afterwards.
+ * (include and exclude editors with the live preview beside or below them), saving, what it exposes, connecting a
+ * Claude Code session by hand (the command, the `.mcp.json` and a session secret made for one session, shown once,
+ * listed, then revoked), trying it with its secret, and its activity, each tab in the URL. The settings dialog's switch
+ * lets the Claude system give its sessions the tools, and the grantees show in words. The MCP made here is deleted
+ * afterwards.
  */
 import { HubMcpId } from '@fnloom/core';
 import { BUILD_2_VIEWPORTS, check, feature, find, inEachScheme, open, pickIn, settle, show, tid } from '../kit.ts';
@@ -54,6 +57,41 @@ export default feature({
         await open(ctx, `/admin/mcps/${id}/activity`, 'main');
         await shot('activity');
       });
+
+      // a session secret for one remote session: made with its label, shown once, listed, then revoked
+      await open(ctx, `/admin/mcps/${id}/connect`, tid('mcp-session-secrets'));
+      await find(page, 'mcp-secrets-none');
+      await page.type(`${tid('mcp-secret-label')} input`, 'laptop');
+      await page.click(tid('mcp-secret-new'));
+      await find(page, 'secret-dialog', 15_000);
+      await ctx.shot('session-secret');
+      await page.click(tid('secret-done'));
+      await settle(page);
+      await find(page, 'mcp-secrets');
+      check((await page.$eval(tid('mcp-connect-secret'), (el) => el.textContent)).includes('laptop'), 'the snippets use the session secret just made');
+      await show(page, tid('mcp-connect-claude'));
+      await ctx.shot('connect-card');
+      await show(page, tid('mcp-session-secrets'));
+      await ctx.shot('session-secrets');
+      check((await api.hub.call('mcpSecrets', { mcp: id })).some((item) => item.label === 'laptop'), 'the session secret is kept');
+      await page.click(tid('mcp-secret-revoke-laptop'));
+      await find(page, 'confirm');
+      await ctx.shot('revoke');
+      await page.click(tid('confirm'));
+      await find(page, 'mcp-secrets-none', 10_000);
+      check((await api.hub.call('mcpSecrets', { mcp: id })).length === 0, 'the session secret is revoked');
+
+      // its settings: the Claude system's switch, and the grantees in words
+      await open(ctx, `/admin/mcps/${id}`, tid('mcp-grantees'));
+      await page.click(tid('mcp-settings'));
+      await find(page, 'mcp-claude-grant');
+      await ctx.shot('settings-claude');
+      const granted = await page.$eval(`${tid('mcp-claude-grant')} [role="switch"]`, (el) => el.getAttribute('aria-checked'));
+      await page.click(`${tid('mcp-claude-grant')} [role="switch"]`);
+      await page.click(tid('mcp-save'));
+      await page.waitForFunction(() => document.querySelector('[data-testid="mcp-form"]') === null, { timeout: 10_000 });
+      const words = await page.$eval(tid('mcp-grantees'), (el) => el.textContent);
+      check(granted === 'true' ? words.includes('No system') : words.includes('The Claude system gives its sessions these tools'), 'the grantees show in words');
 
       // try it as a client, with the secret
       await open(ctx, `/admin/mcps/${id}/connect`, tid('mcp-try-secret'));

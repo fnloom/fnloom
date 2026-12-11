@@ -17,7 +17,7 @@
  */
 import { context, fn, ginAs, hub, kind, linear, system, type } from '@fnloom/sdk';
 import {
-  CLAUDE_CONFIG_SECRETS, CLAUDE_SYSTEM, ClaudeAllowMode, ClaudeAnswer, ClaudeControl, ClaudeImport, ClaudeInstanceConfig, ClaudePermit, ClaudeSession, ClaudeSend, ClaudeStart,
+  CLAUDE_SYSTEM, ClaudeAllowMode, ClaudeAnswer, ClaudeControl, ClaudeImport, ClaudeInstanceConfig, ClaudePermit, ClaudeSession, ClaudeSend, ClaudeStart,
   ClaudeTranscriptPage, ClaudeTranscriptQuery, ClaudeTurn,
 } from './session.ts';
 import {
@@ -74,7 +74,6 @@ export const claude = system(CLAUDE_SYSTEM, {
     { name: 'attention', title: 'Needs attention', description: 'The approvals and questions Claude waits on, answered by the session\'s person; never called by the model.' },
     { name: 'imports', title: 'Imports', description: 'Claude\'s agents, skills and MCP servers, made harness fns, context and MCP servers.' },
   ],
-  configSecrets: [...CLAUDE_CONFIG_SECRETS],
   // sessions are person-owned records; approvals and questions are proposed runs; agents are saved as fns
   grants: { hub: ['data', 'approvals', 'fns'], calls: ['hub/fns_save', 'hub/add_instance', 'hub/system_get'] },
   // the fleet in the sidebar while the system is live, and one session's page reached from it (client/ draws both)
@@ -82,8 +81,9 @@ export const claude = system(CLAUDE_SYSTEM, {
     { segment: CLAUDE_PAGES.fleet, title: 'Claude', description: 'Your Claude Code sessions on every machine: what each is doing, and what waits on you.', icon: 'code', nav: 'main', component: 'FleetPage' },
     { segment: CLAUDE_PAGES.session, title: 'Claude session', description: 'One Claude Code session: its transcript, tasks and what waits on you, with a message box.', icon: 'code', nav: 'hidden', component: 'SessionPage' },
   ],
-  // its config page (client/ClaudeConfig.vue): folders picked on this machine, Claude Code checked, the hub MCP tested
-  configComponent: { component: 'ClaudeConfig', mode: 'replace', actions: ['browse_folders', 'check_folder', 'check_claude', 'check_hub_mcp'] },
+  // its config page (client/ClaudeConfig.vue): folders picked on this machine, Claude Code checked, a hub MCP picked
+  // from the ones the hub lets it use and tested
+  configComponent: { component: 'ClaudeConfig', mode: 'replace', actions: ['browse_folders', 'check_folder', 'check_claude', 'hub_mcps', 'check_hub_mcp'] },
 })
   .with({
     config: ginAs(ClaudeInstanceConfig),

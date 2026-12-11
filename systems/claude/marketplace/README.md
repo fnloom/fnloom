@@ -14,6 +14,10 @@ and follow their tasks. It can also bring Claude's agents, skills and MCP server
 
 - Claude Code installed on the computer it runs on, signed in (a claude.ai plan or an `ANTHROPIC_API_KEY`).
 - The folders sessions may start in, chosen on its config page, and a model and permission mode for new sessions.
+- To give sessions this hub's tools: a hub MCP (Admin › Hub MCP) with "Let the Claude system give its sessions these
+  tools" on, picked on its config page. The hub gives each session the MCP's address and a short-lived token of its
+  own, renewed while it runs; nothing is pasted. Only the sessions of the person the MCP runs as get its tools, and
+  each tool call is a hub run with its approvals.
 
 ## Limits
 

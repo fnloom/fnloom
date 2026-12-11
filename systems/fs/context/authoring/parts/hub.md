@@ -18,8 +18,8 @@ choices:
     when: "Pick this for: Which hub fns work with context questions, statuses and plans?"
   - to: "fs/authoring.hub.hub-fns-load"
     when: "Pick this for hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get, hub/fns_save, hub/fns_remove, hub/fns_allow_runs, hub/llm_save, hub/llm_try, hub/llm_remove,…"
-  - to: "fs/authoring.hub.hub-update-notes"
-    when: "Pick this for hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete, hub/ctx_from_resource, hub/remember, hub/forget, hub/session_create,…"
+  - to: "fs/authoring.hub.hub-update-status"
+    when: "Pick this for hub/update_status, hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete, hub/ctx_from_resource, hub/remember, hub/forget,…"
   - to: "fs/authoring.hub.hub-ctx-proposals"
     when: "Pick this for hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hub/ctx_export, hub/ctx_import, hub/ctx_review, hub/ctx_status, hub/ctx_merge, hub/ctx_not_duplicate, hub/ctx_trace, hub/chat_search,…"
   - to: "fs/authoring.hub.hub-update-mcp"
@@ -45,8 +45,8 @@ This is the hub contract as the SDK declares it now:
 
 This part is in 5 pieces; load the one you need:
 
-- [hub/fns_load … hub/update_status](context:fs/authoring.hub.hub-fns-load)
-- [hub/update_notes … hub/ctx_revert](context:fs/authoring.hub.hub-update-notes)
+- [hub/fns_load … hub/item_versions](context:fs/authoring.hub.hub-fns-load)
+- [hub/update_status … hub/ctx_revert](context:fs/authoring.hub.hub-update-status)
 - [hub/ctx_proposals … hub/create_mcp](context:fs/authoring.hub.hub-ctx-proposals)
 - [hub/update_mcp … hub/system_store_backups](context:fs/authoring.hub.hub-update-mcp)
 - [Kinds of hub … Sectioners of hub](context:fs/authoring.hub.kinds-of-hub)

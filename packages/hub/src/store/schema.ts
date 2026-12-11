@@ -106,6 +106,8 @@ export const TABLE_INDEXES: { readonly [K in TableName]?: IndexSpec<K> } = {
   contextLinks: [['from'], ['toKey']],
   // a person's connections
   connections: [['owner']],
+  // an MCP's session secrets, listed by MCP and a bearer looked up by its digest
+  mcpSecrets: [['mcp'], ['digest']],
   itemSwitches: [['system'], ['section']],
   refusals: [['system', 'at'], ['at'], ['rule', 'at']],
   // build 8

@@ -9,7 +9,7 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { jsonOf, KindDescription, qualify, type ApprovalPreview, type ContextDecl, type ImportReport, type InputProblem, type Json, type ProposedRun, type RunInfo, type UserInfo } from '@fnloom/core';
+import { jsonOf, KindDescription, qualify, type ApprovalPreview, type HubMcpId, type McpConnectAnswer, type ContextDecl, type ImportReport, type InputProblem, type Json, type ProposedRun, type RunInfo, type UserInfo } from '@fnloom/core';
 import { MCP_SYSTEM, type McpServerConfig } from '@fnloom/system-mcp/servers';
 import { CallFailed, canonicalJson, ginAs, wireType, type Data, type ProposeOptions, type StoredRecord, type SystemCtx, type SystemImpl } from '@fnloom/sdk';
 import type { SystemPatch } from '@fnloom/sdk/server';
@@ -18,9 +18,9 @@ import {
   ImportablesQuery, claude, type ClaudeContract, type ClaudeImportable, type ClaudeMcpServerSummary, type ClaudeSessionId, type ImportOutcome,
 } from '../shared/index.ts';
 import { checkClaude, checkFolder, checkHubMcp, listFolders, MACHINE, type FetchLike, type FolderProbe } from './config-checks.ts';
-import type { ClaudeDriver, DriverOpen, FoundImportable } from './driver.ts';
+import type { ClaudeDriver, DriverOpen, FoundImportable, HubMcpAccess } from './driver.ts';
 import type { ClaudeSettings } from './env.ts';
-import { NOT_WAITING, SessionFleet, oneLine, type FleetHub } from './fleet.ts';
+import { NOT_WAITING, SessionFleet, oneLine, type FleetHub, type HubMcpKeep } from './fleet.ts';
 import { mcpServerLines, modePreview } from './preview.ts';
 
 /** What the impl needs of the running system: declaring imported skills as context. */
@@ -37,7 +37,7 @@ export interface ClaudeDeps {
   readonly now?: () => number;
   /** What the config page's folder picker reads of the machine (`config-checks.ts`); this machine when left out. */
   readonly folders?: FolderProbe;
-  /** How the config page's hub MCP check sends; `fetch` when left out. */
+  /** How the config page's hub MCP check reaches the MCP; `fetch` when left out. */
   readonly fetch?: FetchLike;
 }
 
@@ -89,6 +89,11 @@ export function allowedFolder(folder: string, config: ClaudeInstanceConfig): str
     const rel = relative(real, wanted);
     return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
   }) ? wanted : undefined;
+}
+
+/** The label a session's hub MCP token carries, which the runs of its calls show: its title and the start of its id. */
+export function sessionLabel(value: Pick<ClaudeSession, 'title' | 'session'>): string {
+  return `Claude session: ${oneLine(value.title, 80)} (${value.session.slice(0, 8)})`;
 }
 
 /** The statuses of a session with a live handle, which a restart leaves without one. */
@@ -160,23 +165,36 @@ export function createClaudeImpl(deps: ClaudeDeps): { readonly impl: SystemImpl<
   /** A request for another machine's session is the caller's mistake. */
   const elsewhere = (other: string): InputProblem[] => [{ path: 'instance', message: `This is the claude instance "${instance}"; session calls for "${other}" go to that instance (call with on: "${other}").` }];
 
-  /** The open request of a session the fleet makes live. */
-  function openOf(value: ClaudeSession, resume: boolean, config: ClaudeInstanceConfig): DriverOpen {
-    return { session: value.session, resume, folder: value.folder, model: value.model, permissionMode: value.permissionMode, agent: value.agent, hubMcp: hubMcpOf(value, config) };
+  /** The open request of a session the fleet makes live, and how its hub MCP token is kept fresh when it has one. */
+  async function openOf(value: ClaudeSession, resume: boolean, config: ClaudeInstanceConfig): Promise<{ open: DriverOpen; keep?: HubMcpKeep }> {
+    const base = { session: value.session, resume, folder: value.folder, model: value.model, permissionMode: value.permissionMode, agent: value.agent };
+    const mcp = config.hubMcp?.mcp;
+    if (mcp === undefined) { return { open: base }; }
+    const renew = (): Promise<(HubMcpAccess & { expiresAt: number }) | undefined> => hubMcpOf(value, mcp);
+    const first = await renew();
+    return first === undefined ? { open: base } : { open: { ...base, hubMcp: { url: first.url, token: first.token } }, keep: { expiresAt: first.expiresAt, renew } };
   }
 
   /**
-   * The hub MCP a session gets: the configured one, only when the session is its person's. The hub runs each call on it
-   * as that person, so another person's session would call fns with their access and connections.
+   * The configured hub MCP for a session: its address and a token of the session's own from the hub, labelled with the
+   * session (its runs show it). The hub refuses a session of anyone but the person the MCP runs as (each call runs as
+   * them, so another person's session would act with their access), and an MCP that is gone, off, or doesn't let the
+   * Claude system give its sessions its tools; the session then has only Claude Code's own tools.
    */
-  function hubMcpOf(value: ClaudeSession, config: ClaudeInstanceConfig): DriverOpen['hubMcp'] {
-    const mcp = config.hubMcp;
-    if (mcp === undefined) { return undefined; }
-    if (mcp.person !== value.owner) {
-      system?.log.info('claude.hub_mcp_withheld', { session: value.session, reason: mcp.person === undefined ? 'no person set on the hub MCP' : 'the session is another person\'s' });
+  async function hubMcpOf(value: ClaudeSession, mcp: HubMcpId): Promise<(HubMcpAccess & { expiresAt: number }) | undefined> {
+    if (system === undefined) { return undefined; }
+    let answer: McpConnectAnswer;
+    try {
+      answer = await system.connectHubMcp({ mcp, label: sessionLabel(value), person: value.owner });
+    } catch (error) {
+      system.log.warn('claude.hub_mcp_failed', { session: value.session, problem: error instanceof Error ? error.message : String(error) });
       return undefined;
     }
-    return { url: mcp.url, secret: mcp.secret };
+    if (!answer.ok) {
+      system.log.info('claude.hub_mcp_withheld', { session: value.session, reason: answer.reason });
+      return undefined;
+    }
+    return { url: answer.url, token: answer.token, expiresAt: answer.expiresAt };
   }
 
   /** Wait for the turn when asked; else the session as it is now. */
@@ -224,7 +242,8 @@ export function createClaudeImpl(deps: ClaudeDeps): { readonly impl: SystemImpl<
       waiting: [], asking: [], tasks: [], turns: 0, costUsd: 0, startedAt: at, updatedAt: at,
     };
     const saved = await side.data.save(claude.types.Session, value);
-    fleet.open(saved.id, value, openOf(value, false, config), args.prompt, config.idleClose);
+    const opening = await openOf(value, false, config);
+    fleet.open(saved.id, value, opening.open, args.prompt, config.idleClose, opening.keep);
     const modeAsked = asked === undefined ? undefined : await askMode(value, asked, side);
     const turn = await turnOf(value.session, args.wait, side);
     return modeAsked !== undefined && 'done' in turn ? { done: { ...turn.done, modeAsked } } : turn;
@@ -242,7 +261,8 @@ export function createClaudeImpl(deps: ClaudeDeps): { readonly impl: SystemImpl<
     if (!fleet.send(args.session, args.text)) {
       if (fleet.size >= config.maxLive) { return { failed: `${String(config.maxLive)} sessions are live on this machine, the most it runs at once: stop one first.` }; }
       const value: ClaudeSession = { ...record.value, ...(side.run.session === undefined ? {} : { chat: side.run.session }), waiting: [], asking: [] };
-      fleet.open(record.id, value, openOf(value, true, config), args.text, config.idleClose);
+      const opening = await openOf(value, true, config);
+      fleet.open(record.id, value, opening.open, args.text, config.idleClose, opening.keep);
     }
     return turnOf(args.session, args.wait, side);
   }
@@ -320,16 +340,13 @@ export function createClaudeImpl(deps: ClaudeDeps): { readonly impl: SystemImpl<
       stopping: async () => { await fleet.stopAll(); },
     },
     // the config page's checks (`configComponent.actions`): sent before claude has a valid config, so they check what
-    // they are sent; only a kept hub MCP secret is read from the saved config, when there is one
+    // they are sent; the hub MCPs to pick from and their tokens are the hub's
     actions: {
       browse_folders: (input) => listFolders(input.path, deps.folders ?? MACHINE),
       check_folder: (input) => checkFolder(input.path, deps.folders ?? MACHINE),
       check_claude: () => checkClaude(deps.driver),
-      check_hub_mcp: (input, ctx) => {
-        let saved: string | undefined;
-        try { saved = configOf(ctx.config)?.hubMcp?.secret; } catch { saved = undefined; }
-        return checkHubMcp(input, saved, deps.fetch);
-      },
+      hub_mcps: async (_input, ctx) => ({ items: await ctx.hubMcps() }),
+      check_hub_mcp: (input, ctx) => checkHubMcp(input.mcp, ctx, deps.fetch),
     },
     events: {
       run: (event, ctx) => {

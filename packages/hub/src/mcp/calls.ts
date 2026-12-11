@@ -1,7 +1,7 @@
 /**
  * One MCP tool call as a real run (`McpRunner`): a turn for the MCP's person (their limits, at interactive priority),
  * the run of the fn with that person as its actor and the MCP's actor as its caller (so policies, approvals, budgets,
- * the ledger and metrics all apply), a wait bounded by `FNLOOM_HUB_MCP_ASK_TIMEOUT` while it needs approval and
+ * the ledger and metrics all apply; the label of a session token or session secret it came with kept as the run's `via`), a wait bounded by `FNLOOM_HUB_MCP_ASK_TIMEOUT` while it needs approval and
  * `FNLOOM_HUB_MCP_RUN_TIMEOUT` in all, the run cancelled when the client goes away, and the outcome as an MCP result:
  * done is its value (structured when it is an object), refused input is an error the model can correct, a failure or
  * a cancel is an error. Each MCP may start `FNLOOM_HUB_MCP_RATE` calls a minute.
@@ -10,7 +10,7 @@ import { errorResult, jsonResult, type McpCaller, type McpToolResult } from '@ay
 import type { PeopleRules } from '../access/people.ts';
 import type { Logger } from '@ayepi/log';
 import type { Limiter } from '@ayepi/rate';
-import { mintId, messageOf, problemLine, UserView, type HubMcp, type InputProblem, type InstanceName, type Json, type QualifiedName, type Run, type RunId, type Turn } from '@fnloom/core';
+import { mcpSubjectLabel, mintId, messageOf, problemLine, UserView, type HubMcp, type InputProblem, type InstanceName, type Json, type QualifiedName, type Run, type RunId, type Turn } from '@fnloom/core';
 import { userInfo } from '../api/web/access.ts';
 import type { LimitResolver, RunService } from '../execution/index.ts';
 import { timeInfo } from '../execution/time.ts';
@@ -75,7 +75,10 @@ export class McpRunner {
   /** Run `fn` with `args` for an MCP's client (on a fleet's instance `on`, when named) and answer with its outcome. */
   async call(mcp: HubMcp, fn: QualifiedName, args: Json, caller: McpCaller, signal: AbortSignal, on?: InstanceName): Promise<McpToolResult> {
     const { log, clock, bus } = this.#deps;
-    const refused = (reason: string): void => { bus?.publish('mcp.call', { mcp: mcp.id, fn, actor: mcp.user, refused: reason }); };
+    // the session token's or session secret's label (a Claude session, `laptop`): kept on the run and told with the call
+    const via = mcpSubjectLabel(caller.auth?.subject);
+    const labelled = via === undefined ? {} : { label: via };
+    const refused = (reason: string): void => { bus?.publish('mcp.call', { mcp: mcp.id, fn, actor: mcp.user, refused: reason, ...labelled }); };
     const rate = await this.#deps.rate.check(mcp.id, { now: clock() });
     if (!rate.allowed) {
       log.warn('mcp.call.refused', { mcp: mcp.id, fn, reason: 'rate' });
@@ -94,7 +97,7 @@ export class McpRunner {
     try {
       started = await this.#deps.runs().start({
         fn, args, turn: turn.id, key: `mcp:${caller.session}`, actor: mcp.user, caller: mcp.actor, priority: turn.limits.priority, background: false, handlers: [],
-        ...(on === undefined ? {} : { on }),
+        ...(on === undefined ? {} : { on }), ...(via === undefined ? {} : { via }),
       });
     } catch (error) {
       await this.#end(turn, 'failed');
@@ -103,7 +106,7 @@ export class McpRunner {
       return errorResult(messageOf(error));
     }
     log.info('mcp.call', { mcp: mcp.id, fn, run: started.run, label: caller.auth?.subject ?? 'secret', session: caller.session });
-    bus?.publish('mcp.call', { mcp: mcp.id, fn, actor: mcp.user, run: started.run });
+    bus?.publish('mcp.call', { mcp: mcp.id, fn, actor: mcp.user, run: started.run, ...labelled });
     await this.#store(turn, started.run);
     const answer = await this.#await(mcp, started.run, started.settled, signal);
     const run = await this.#deps.runs().get(started.run);

@@ -5,13 +5,15 @@
  */
 import type { ClaudeAccountValue } from '../shared/config.ts';
 import type { ClaudePermissionMode, ClaudeSessionId, ClaudeTranscriptItem } from '../shared/session.ts';
-import { sliceOf, type ClaudeDriver, type DriverEvent, type DriverOpen, type DriverPage, type FoundImportable, type LiveSession, type PermitDecision, type PermitRequest, type QuestionReply, type QuestionRequest, type SessionListener, type StoredSession, type TranscriptRequest, type TranscriptSlice } from './driver.ts';
+import { sliceOf, type ClaudeDriver, type DriverEvent, type DriverOpen, type DriverPage, type FoundImportable, type HubMcpAccess, type LiveSession, type PermitDecision, type PermitRequest, type QuestionReply, type QuestionRequest, type SessionListener, type StoredSession, type TranscriptRequest, type TranscriptSlice } from './driver.ts';
 
 /** One session the fake opened, and what happened to it. */
 export class FakeSession implements LiveSession {
   readonly open: DriverOpen;
   readonly sent: string[] = [];
   readonly modes: ClaudePermissionMode[] = [];
+  /** Each fresh hub MCP token it was given while live, in order. */
+  readonly hubMcps: HubMcpAccess[] = [];
   interrupts = 0;
   closed = false;
   readonly #listener: SessionListener;
@@ -33,6 +35,11 @@ export class FakeSession implements LiveSession {
 
   setMode(mode: ClaudePermissionMode): Promise<void> {
     this.modes.push(mode);
+    return Promise.resolve();
+  }
+
+  setHubMcp(access: HubMcpAccess): Promise<void> {
+    this.hubMcps.push(access);
     return Promise.resolve();
   }
 

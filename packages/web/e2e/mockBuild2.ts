@@ -7,12 +7,12 @@
  */
 import { fixture } from './fixture.ts';
 import {
-  HubMcpView, InstanceRef, McpScopePreview, ModelCall, QualifiedName, mintId, type ChatCapabilities, type FnMatch, type HubMcpId, type HubMcpInput, type InstanceName, type InstanceView,
+  HubMcpView, InstanceRef, McpScopePreview, McpSessionSecretView, ModelCall, QualifiedName, mintId, type ChatCapabilities, type FnMatch, type HubMcpId, type HubMcpInput, type InstanceName, type InstanceView,
   type LlmInteraction, type McpRules, type ModelLimits, type ModelLimitsView, type ModelRole, type ModelRoleView, type PairingId, type PairingRequest,
   type RoleChoice, type SystemName, type FnMetricsQuery,
 } from '@fnloom/core';
 import {
-  fleet, fnDays, fnMetrics, instanceView, limitsView, mcpSession, mcpView, modelCallsOfEach, roleView, roleViews,
+  fleet, fnDays, fnMetrics, instanceView, limitsView, mcpSecret, mcpSession, mcpView, modelCallsOfEach, roleView, roleViews,
 } from '../src/admin/test/build2.ts';
 import { FS_CONFIG } from '../src/admin/test/fakes.ts';
 import type { MockAdmin } from './mockAdmin.ts';
@@ -189,7 +189,36 @@ export class MockBuild2 {
   }
 
   sessions(id: HubMcpId) {
-    return this.mcp(id).sessions === 0 ? [] : [mcpSession({ mcp: id }), mcpSession({ mcp: id, session: 'mcs_2', label: 'secret', client: { name: 'mcp-inspector', version: '0.9' }, calls: 4 })];
+    return this.mcp(id).sessions === 0 ? [] : [
+      mcpSession({ mcp: id }), mcpSession({ mcp: id, session: 'mcs_2', label: 'secret:laptop', client: { name: 'claude-code', version: '2.1.0' }, calls: 4 }),
+    ];
+  }
+
+  /** Each MCP's session secrets, once asked (the first MCP starts with a laptop's, used an hour ago, and a cloud session's, never used). */
+  readonly #secrets = new Map<HubMcpId, McpSessionSecretView[]>();
+
+  sessionSecrets(id: HubMcpId): McpSessionSecretView[] {
+    this.mcp(id);
+    if (!this.#secrets.has(id) && id === mcpView().id) {
+      const now = this.#now();
+      this.#secrets.set(id, [
+        mcpSecret({ createdAt: now - 2 * 86_400_000, lastUsedAt: now - 3_600_000 }), mcpSecret({ id: 'mcs_cloud', label: 'cloud session 12', createdAt: now - 3 * 3_600_000, lastUsedAt: undefined }),
+      ]);
+    }
+    return this.#secrets.get(id) ?? [];
+  }
+
+  issueSecret(id: HubMcpId, label: string, by: string): { item: McpSessionSecretView; secret: string } {
+    this.sessionSecrets(id);
+    const item = fixture(McpSessionSecretView, { id: mintId('mcpSecret'), mcp: id, label: label.trim(), createdBy: by, createdAt: this.#now() });
+    this.#secrets.set(id, [item, ...(this.#secrets.get(id) ?? [])]);
+    return { item, secret: `hmcp_${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 10)}` };
+  }
+
+  revokeSecret(id: HubMcpId, secret: string): { ok: boolean } {
+    const list = this.#secrets.get(id) ?? [];
+    this.#secrets.set(id, list.filter((item) => item.id !== secret));
+    return { ok: list.some((item) => item.id === secret) };
   }
 
   // ─── Pairing, fleets, packages and data ─────────────────────────────────────

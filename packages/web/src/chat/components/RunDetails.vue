@@ -112,6 +112,7 @@ const json = computed(() => JSON.stringify(props.record ?? props.run ?? null, nu
       </div>
       <dl class="facts">
         <template v-if="run.instance"><dt>Instance</dt><dd data-testid="run-instance">@{{ run.instance }}</dd></template>
+        <template v-if="run.via"><dt>Through</dt><dd data-testid="run-via">{{ run.via }}</dd></template>
         <template v-if="elapsed !== undefined"><dt>{{ isSettled(run.status) ? 'Took' : 'Running for' }}</dt><dd data-testid="run-elapsed">{{ formatDuration(elapsed) }}</dd></template>
         <template v-if="run.startedAt"><dt>Started</dt><dd>{{ fullTime(run.startedAt) }}</dd></template>
         <template v-if="run.status === 'awaiting-approval' && (run.raisedAt ?? run.createdAt) !== undefined"><dt>Waiting</dt><dd><ApprovalWait :since="run.raisedAt ?? run.createdAt ?? 0" :left="run.timeLeft" :now="now" /></dd></template>

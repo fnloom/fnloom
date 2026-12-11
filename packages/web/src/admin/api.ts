@@ -120,6 +120,9 @@ function hubCallers(hub: Hub) {
     /** The live preview of draft rules: only the latest draft's answer counts. */
     previewMcp: hub.caller('previewMcp', { lastOnly: true }),
     mcpSessions: hub.caller('mcpSessions', { dedupe: true }),
+    mcpSecrets: hub.caller('mcpSecrets', { dedupe: true }),
+    createMcpSecret: hub.caller('createMcpSecret'),
+    revokeMcpSecret: hub.caller('revokeMcpSecret'),
     // pairing pages, fleets, packages and data
     pairing: hub.caller('pairing', { dedupe: true }),
     instances: hub.caller('instances', { dedupe: true }),

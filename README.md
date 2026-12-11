@@ -238,7 +238,12 @@ A chat's settings also answer "what would a message get?" with the context and t
 An admin makes hub MCPs under **Admin › Hub MCP**: each is an MCP endpoint at `<hub>/mcp/<slug>` with its own secret
 (shown once) and include/exclude rules over systems, fns, types, context and resources. Point an MCP client at the
 URL with the secret as its bearer token, or, for clients that speak stdio only, run `fnloom mcp <slug>` with the
-secret in `FNLOOM_MCP_SECRET` in its environment (`--secret` works too, but other programs can see it).
+secret in `FNLOOM_MCP_SECRET` in its environment (`--secret` works too, but other programs can see it). The **Connect**
+tab's **Connect a Claude Code session** card gives the `claude mcp add` command and a `.mcp.json`, and makes a
+**session secret** for each remote session (labelled, shown once, revoked on its own). An MCP that lets the Claude
+system give its sessions its tools is picked on that system's config page; the hub then gives each session it starts
+the MCP's address and a short-lived token of its own, renewed while it runs (docs/using.md, "Give Claude Code this
+hub's tools").
 
 ### The CLI
 

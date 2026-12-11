@@ -19,7 +19,7 @@ import { ModelCall, type ModelRole, ModelRoleRecord } from '../model-calls.ts';
 import { ModelCalibration, ModelLimitsRecord } from '../modes.ts';
 import { InstanceRecord } from '../package.ts';
 import { FormRecord } from '../resource-forms.ts';
-import { HubMcp } from './mcps.ts';
+import { HubMcp, McpSessionSecret } from './mcps.ts';
 import { AutoPairSecret } from '../auto-pair.ts';
 import { HubOption } from '../suggestions.ts';
 import { AccessRecord } from '../access.ts';
@@ -145,6 +145,7 @@ export const HUB_TABLES = {
   } satisfies TableDef<typeof ModelRoleRecord, ModelRole>,
   fnMetrics: byFields(FnMetricsDay, 'fn', 'day'),
   mcps: byField(HubMcp, 'id'),
+  mcpSecrets: byField(McpSessionSecret, 'id'),
   autoPairSecrets: byField(AutoPairSecret, 'id'),
   hubOptions: byField(HubOption, 'key'),
   access: byField(AccessRecord, 'key'),

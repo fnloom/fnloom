@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-68 endpoints a system calls on the hub, 50 the hub calls on a system.
+70 endpoints a system calls on the hub, 50 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -98,6 +98,8 @@ as its fields. The last column is the endpoint's doc comment in `link.ts`, empty
 | `models` (`mo`) | linked system; capability `ai` | `{}` | `HubModelInfo[]` | The models the system may use, with the roles they fill, for its aeye (`ctx.ai()` / `hubAi()`). The hub answers calls outside runs too, charged to the system's own budget and limits, and records every one. |
 | `grantPairing` (`gp`) | linked system; capability `approvals` | `PairingGrantRequest` | `PairingGrant` | An approved install run (`fs/install_system`, approver `admins`) asks for a one-time pairing token bound to its subject. Refused unless `run` is this system instance's running, approved run whose stored preview has an equal `subject`. |
 | `notifyAdmins` (`na`) | linked system | `AdminNotice` |  | Tell the hub's admins something about this system that needs a person (`ctx.notifyAdmins`), e.g. a hosted system disabled after too many crashes. Each admin gets an inbox item that links to the system's page. |
+| `hubMcps` (`hmc`) | linked system | `{}` | `GrantedHubMcp[]` | The hub MCPs that name this system among their grantees and are on (`ctx.hubMcps`), for its config page: each with its address, the person its calls run as and what it exposes. Never a secret. |
+| `mcpConnect` (`hmt`) | linked system | `MintMcpTokenArgs` | `McpConnectAnswer` | A short-lived session token for one of those MCPs, with its full address (`ctx.connectHubMcp`), for a session the system starts or keeps running (`hub/mint_mcp_token` from outside a run). Answered with why not when the MCP is gone or off, the system isn't a grantee, or `person` isn't the MCP's own person. |
 | `notify` (`nf`) | linked system | `{ run: RunId, notice: SystemNotice }` |  | Tell the person a run of this system is for something (`ctx.notify`): an inbox item and a push, to them only. Refused unless the run is this instance's and still acting. |
 | `kindFns` (`kf`) | linked system; capability `runs` | `KindFnsQuery` | `KindFnsPage` | Capability `runs` (owner-runs.ts): the fns of one of this system's kinds, with owner, title, version and payload, a page at a time (`ctx.runs.kindFns`). |
 | `startRun` (`sru`) | linked system; capability `runs` | `StartAsOwner` | `StartedRun` | Capability `runs`: start a run of a fn of one of this system's kinds, as its owner, outside any run and chat (`ctx.runs.start`). Refused unless the owner can still use the hub, the system is live and the owner may run it. |
@@ -672,10 +674,11 @@ The MCP servers the hub offers other tools, and their tokens.
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
-| `hub/mint_mcp_token` | Mint a short-lived token for a hub MCP, for a session this system starts (a Claude session, for one). Only a grantee system's runs may call it. | admins | yes, unless a policy allows | the model and people | `obj{
+| `hub/mint_mcp_token` | Mint a short-lived token for a hub MCP, with its address, for a session this system starts (a Claude session, for one). Only a grantee system's runs may call it. | admins | yes, unless a policy allows | the model and people | `obj{
   /* mcp id */ mcp: text,
-  label: text{minLength=1},
-  ttl?: num{whole=true, min=1000}
+  label: text{minLength=1, maxLength=120},
+  ttl?: num{whole=true, min=1000},
+  person?: text
 }` |
 | `hub/create_mcp` | Make a hub MCP: an MCP endpoint with its own route and secret, exposing the systems, fns, types, context and resources its rules include. | admins | yes, unless a policy allows | the model and people | `obj{ slug, name, instructions, rules, toolMode, user, grantees, origins, enabled … }` |
 | `hub/update_mcp` | Change a hub MCP's name, rules, tool mode or person, or turn it on or off. | admins | yes, unless a policy allows | the model and people | `obj{ slug?, name?, instructions?, rules?, toolMode?, user?, grantees?, origins?, enabled?, mcp … }` |
@@ -692,7 +695,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-399 endpoints and 3 event channels; 167 endpoints are for admins only, and 132 are also hub fns.
+402 endpoints and 3 event channels; 170 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1025,6 +1028,9 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `deleteMcp` | POST | signed in, admin | `{ mcp: HubMcpId }` | `{ ok: boolean }` | `hub/delete_mcp` | Delete a hub MCP. |
 | `previewMcp` | POST | signed in, admin | `{ rules: McpRules }` | `McpScopePreview` | `hub/preview_mcp` | What draft rules would expose now, before saving. |
 | `mcpSessions` | POST | signed in, admin | `{ mcp: HubMcpId }` | `McpSessionView[]` | `hub/mcp_sessions_list` | The clients connected to one hub MCP now. |
+| `mcpSecrets` | POST | signed in, admin | `{ mcp: HubMcpId }` | `McpSessionSecretView[]` |  | An MCP's session secrets (each an extra secret for one remote session), newest first; never the secrets themselves. |
+| `createMcpSecret` | POST | signed in, admin | `{ mcp: HubMcpId, label: McpSecretLabel }` | `{ item: McpSessionSecretView, secret: string }` |  | A new secret for one remote session, with its label: the answer holds the secret, the only time it is shown. |
+| `revokeMcpSecret` | POST | signed in, admin | `{ mcp: HubMcpId, secret: McpSecretId }` | `{ ok: boolean }` |  | Revoke a session secret: calls with it are refused from now on; the main secret and other sessions are untouched. |
 
 ### `packaging`
 

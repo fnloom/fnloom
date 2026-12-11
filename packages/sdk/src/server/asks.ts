@@ -1,12 +1,12 @@
 /**
- * The runtime's side of `ctx.propose`, `ctx.decide`, `ctx.fleet`, `ctx.searchFns` and `ctx.notifyAdmins`: proposing a run that waits for approval (`propose` on the hub
+ * The runtime's side of `ctx.propose`, `ctx.decide`, `ctx.fleet`, `ctx.searchFns`, `ctx.notifyAdmins` and `ctx.hubMcps`: proposing a run that waits for approval (`propose` on the hub
  * link) and asking the decision model to choose (`decide`). One builder each, used by the run context and, for
  * proposals, the system context.
  */
 import {
-  AdminNotice, InstanceConnect, Json, LocalName, type DecideAnswer, type DecideCandidate, type FleetInstance, type FnExamplesPage, type FnSearchPage, type ProposedRun, type RunId,
+  AdminNotice, InstanceConnect, Json, LocalName, MintMcpTokenArgs, type DecideAnswer, type GrantedHubMcp, type McpConnectAnswer, type DecideCandidate, type FleetInstance, type FnExamplesPage, type FnSearchPage, type ProposedRun, type RunId,
 } from '@fnloom/core';
-import type { AdminNotices, ResultUpdates, DecideOptions, Decisions, Fleets, FnSearch, InstanceConnects, ProposeOptions, Proposals } from '../ctx.ts';
+import type { AdminNotices, HubMcpGrants, ResultUpdates, DecideOptions, Decisions, Fleets, FnSearch, InstanceConnects, ProposeOptions, Proposals } from '../ctx.ts';
 import { canonicalJson, sha256 } from '../manifest.ts';
 import type { AnyFnRef } from '../refs.ts';
 import type { HubAccess } from './link.ts';
@@ -76,6 +76,20 @@ export function adminNotices(hub: HubAccess, signal: AbortSignal): AdminNotices 
     notifyAdmins: async (notice): Promise<void> => {
       const link = await hub.ready(signal);
       await link.call('notifyAdmins', AdminNotice.parse(notice));
+    },
+  };
+}
+
+/** `hubMcps` and `connectHubMcp` for a context: the hub MCPs that name this system, and session tokens for them. */
+export function hubMcpGrants(hub: HubAccess, signal: AbortSignal): HubMcpGrants {
+  return {
+    hubMcps: async (): Promise<GrantedHubMcp[]> => {
+      const link = await hub.ready(signal);
+      return await link.call('hubMcps', {});
+    },
+    connectHubMcp: async (input): Promise<McpConnectAnswer> => {
+      const link = await hub.ready(signal);
+      return await link.call('mcpConnect', MintMcpTokenArgs.parse(input));
     },
   };
 }

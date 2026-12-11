@@ -7,7 +7,7 @@ summary: "Every core type the SDK refers to, with its fields."
 question: "What fields does a core type the SDK refers to have?"
 when: "When looking up one core type the SDK refers to by name."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-11"
 parent: "fs/authoring.topics.examples"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -95,6 +95,8 @@ choices:
     when: "Pick this for From packages/core/src/records/chat.ts."
   - to: "fs/authoring.core-types.records-content-ts"
     when: "Pick this for From packages/core/src/records/content.ts."
+  - to: "fs/authoring.core-types.records-mcps-ts"
+    when: "Pick this for From packages/core/src/records/mcps.ts."
   - to: "fs/authoring.core-types.records-runs-ts"
     when: "Pick this for From packages/core/src/records/runs.ts."
   - to: "fs/authoring.core-types.records-systems-ts"
@@ -136,7 +138,7 @@ choices:
 The wire shapes from `@fnloom/core` that the SDK's declarations refer to, each resolved to plain TypeScript. Each is a
 zod schema in core with its type inferred from it; import the type (and the schema, to parse) from `@fnloom/core`.
 
-This part is in 58 pieces; load the one you need:
+This part is in 59 pieces; load the one you need:
 
 - [From packages/core/src/access.ts](context:fs/authoring.core-types.access-ts)
 - [From packages/core/src/admin.ts](context:fs/authoring.core-types.admin-ts)
@@ -179,6 +181,7 @@ This part is in 58 pieces; load the one you need:
 - [From packages/core/src/records/actors.ts](context:fs/authoring.core-types.records-actors-ts)
 - [From packages/core/src/records/chat.ts](context:fs/authoring.core-types.records-chat-ts)
 - [From packages/core/src/records/content.ts](context:fs/authoring.core-types.records-content-ts)
+- [From packages/core/src/records/mcps.ts](context:fs/authoring.core-types.records-mcps-ts)
 - [From packages/core/src/records/runs.ts](context:fs/authoring.core-types.records-runs-ts)
 - [From packages/core/src/records/systems.ts](context:fs/authoring.core-types.records-systems-ts)
 - [From packages/core/src/registries.ts](context:fs/authoring.core-types.registries-ts)

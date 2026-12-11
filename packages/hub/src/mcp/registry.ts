@@ -8,7 +8,10 @@ import { randomBytes } from 'node:crypto';
 import type { PeopleRules } from '../access/people.ts';
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
-import { DAY_MS, mintId, type ActorId, type HubMcp, type HubMcpId, type HubMcpInput, type HubMcpView, type McpActor, type McpSlug, type Timestamp } from '@fnloom/core';
+import {
+  DAY_MS, mintId, type ActorId, type HubMcp, type HubMcpId, type HubMcpInput, type HubMcpView, type McpActor, type McpSecretId, type McpSessionSecret, type McpSessionSecretView, type McpSlug,
+  type Timestamp,
+} from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
 import { MCP_PATH } from '../api/http.ts';
 import type { HubStore } from '../store/index.ts';
@@ -27,6 +30,9 @@ export function newSecret(): string {
 export function secretDigest(secret: string): string {
   return sha256Hex(secret);
 }
+
+/** How often a session secret's last use is written: once a minute at most, so a busy session doesn't write every call. */
+const LAST_USED_STEP = 60_000;
 
 /** The first moment of a time's UTC day. */
 function dayStart(at: Timestamp): Timestamp {
@@ -67,6 +73,10 @@ export class StoreMcpRegistry implements McpRegistry {
 
   record(mcp: HubMcpId): Promise<HubMcp | undefined> {
     return this.#deps.store.table('mcps').get(mcp);
+  }
+
+  urlOf(mcp: Pick<HubMcp, 'slug'>): string {
+    return `${this.#deps.publicUrl.replace(/\/$/, '')}${MCP_PATH}/${mcp.slug}`;
   }
 
   async bySlug(slug: McpSlug): Promise<HubMcp | undefined> {
@@ -117,14 +127,49 @@ export class StoreMcpRegistry implements McpRegistry {
   async remove(mcp: HubMcpId, by: ActorId): Promise<boolean> {
     const record = await this.record(mcp);
     if (record === undefined) return false;
+    const secrets = await allRows(this.#deps.store.table('mcpSecrets'), { where: { mcp } });
     await this.#deps.store.tx(async (tx) => {
       await tx.table('mcps').remove(mcp);
+      for (const secret of secrets) await tx.table('mcpSecrets').remove(secret.id);
       // the actor stays (runs are attributed to it), switched off
       await tx.table('actors').update(record.actor, { disabled: true });
     });
     this.#deps.log.info('mcp.removed', { mcp, by });
     this.#deps.bus.publish('mcp.changed', { mcp, removed: true });
     return true;
+  }
+
+  async sessionSecrets(mcp: HubMcpId): Promise<McpSessionSecretView[]> {
+    const rows = await allRows(this.#deps.store.table('mcpSecrets'), { where: { mcp } });
+    return rows.sort((a, b) => b.createdAt - a.createdAt).map(secretView);
+  }
+
+  async addSessionSecret(mcp: HubMcpId, label: string, by: ActorId): Promise<{ item: McpSessionSecretView; secret: string }> {
+    await this.#found(mcp);
+    const secret = newSecret();
+    const row: McpSessionSecret = { id: mintId('mcpSecret'), mcp, label: label.trim(), digest: secretDigest(secret), createdBy: by, createdAt: this.#deps.clock() };
+    await this.#deps.store.table('mcpSecrets').insert(row);
+    this.#deps.log.info('mcp.session-secret.created', { mcp, secret: row.id, label: row.label, by });
+    return { item: secretView(row), secret };
+  }
+
+  async revokeSessionSecret(mcp: HubMcpId, secret: McpSecretId, by: ActorId): Promise<boolean> {
+    const row = await this.#deps.store.table('mcpSecrets').get(secret);
+    if (row?.mcp !== mcp) return false;
+    await this.#deps.store.table('mcpSecrets').remove(secret);
+    this.#deps.log.info('mcp.session-secret.revoked', { mcp, secret, label: row.label, by });
+    return true;
+  }
+
+  async sessionSecretByDigest(mcp: HubMcpId, digest: string): Promise<McpSessionSecret | undefined> {
+    const row = (await this.#deps.store.table('mcpSecrets').find({ where: { digest }, limit: 1 })).items[0];
+    if (row?.mcp !== mcp) return undefined;
+    const now = this.#deps.clock();
+    if (row.lastUsedAt === undefined || now - row.lastUsedAt >= LAST_USED_STEP) {
+      // its last use is a hint for the admin page: a write that fails never refuses the call
+      await this.#deps.store.table('mcpSecrets').update(row.id, { lastUsedAt: now }).catch(() => undefined);
+    }
+    return row;
   }
 
   async #found(mcp: HubMcpId): Promise<HubMcp> {
@@ -150,6 +195,12 @@ export class StoreMcpRegistry implements McpRegistry {
   async #view(record: HubMcp): Promise<HubMcpView> {
     const { secretDigest: _digest, ...shown } = record;
     const callsToday = await this.#deps.store.table('runs').count({ caller: record.actor, createdAt: { gte: dayStart(this.#deps.clock()) } });
-    return { ...shown, url: `${this.#deps.publicUrl.replace(/\/$/, '')}${MCP_PATH}/${record.slug}`, sessions: this.#deps.sessions(record.id), callsToday };
+    return { ...shown, url: this.urlOf(record), sessions: this.#deps.sessions(record.id), callsToday };
   }
+}
+
+/** A session secret as the admin page lists it. */
+function secretView(row: McpSessionSecret): McpSessionSecretView {
+  const { digest: _digest, ...shown } = row;
+  return shown;
 }

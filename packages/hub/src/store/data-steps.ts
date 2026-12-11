@@ -21,6 +21,7 @@ import type { Logger } from '@ayepi/log';
 import type { DataStepHeader, DataStepHeaderInput } from '@fnloom/core';
 import { migrateOldVersions } from '../catalog/versions.ts';
 import { migrateApiServices } from '../link/migrate-api.ts';
+import { migrateClaudeHubMcp, slugOfAddress } from '../link/migrate-claude-mcp.ts';
 import { migrateLegacyInstances } from '../link/migrate.ts';
 import { migrateWidgets, upgradedWidgetDecl } from '../tables/migrate.ts';
 import { HubMeta, type DataStep } from './hub-meta.ts';
@@ -69,6 +70,11 @@ export const HUB_DATA_STEPS = {
    * their default account, the newest connected one (`connections/accounts.ts`).
    */
   defaultAccounts: { id: 'connections.default-account', rev: 1, kind: 'expand', since: '0.12.0' },
+  /**
+   * The claude system's config with a hub MCP's address and secret pasted in keeps the MCP's id instead (the address
+   * names it), or drops it with a notice to the admins; the pasted secret is removed either way (`link/migrate-claude-mcp.ts`).
+   */
+  claudeHubMcp: { id: 'link.claude-hub-mcp', rev: 1, kind: 'data', since: '0.12.0' },
   /** Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above). */
   fnNames: { id: 'store.fn-names', rev: 1, kind: 'data', since: '0.0.0', onVersionChange: true },
 } as const satisfies Record<string, DataStepHeader>;
@@ -86,6 +92,7 @@ export const DATA_STEP_SOURCES: Readonly<Record<string, ReadonlyArray<(...args: 
   [HUB_DATA_STEPS.toolCosts.id]: [backfillToolCosts],
   [HUB_DATA_STEPS.toolCostsRepriced.id]: [repriceToolCosts],
   [HUB_DATA_STEPS.defaultAccounts.id]: [markDefaultAccounts],
+  [HUB_DATA_STEPS.claudeHubMcp.id]: [migrateClaudeHubMcp, slugOfAddress],
 };
 
 /** A step's code fingerprint: its functions' text, whitespace collapsed (a reformat doesn't count, a change does). */
@@ -96,7 +103,7 @@ export function stepFingerprint(fns: ReadonlyArray<(...args: never[]) => unknown
 /** Every data step header the hub has. */
 export function hubDataStepHeaders(): DataStepHeader[] {
   return [HUB_DATA_STEPS.fnVersions, HUB_DATA_STEPS.widgets, HUB_DATA_STEPS.fnNames, HUB_DATA_STEPS.legacyInstances, HUB_DATA_STEPS.contextGroupTree, HUB_DATA_STEPS.changeGroups, HUB_DATA_STEPS.feedbackItems,
-    HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.toolCosts, HUB_DATA_STEPS.toolCostsRepriced, HUB_DATA_STEPS.defaultAccounts];
+    HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.toolCosts, HUB_DATA_STEPS.toolCostsRepriced, HUB_DATA_STEPS.defaultAccounts, HUB_DATA_STEPS.claudeHubMcp];
 }
 
 /** Run data steps against a store: recorded in its `_hub` when it keeps one, else all of them. */

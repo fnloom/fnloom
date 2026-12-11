@@ -97,25 +97,46 @@ const CLAUDE_SIGNED_IN = {
     models: [{ value: 'default', name: 'Default (recommended)' }, { value: 'opus', name: 'Opus', about: 'Most capable, for complex work' }, { value: 'sonnet', name: 'Sonnet', about: 'Fast and capable, for everyday tasks' }, { value: 'haiku', name: 'Haiku', about: 'Fastest, for quick answers' }],
   },
 };
-const CLAUDE_ACTIONS = { browse_folders: FS_FOLDERS, check_folder: CLAUDE_CHECKS, check_claude: CLAUDE_SIGNED_IN, check_hub_mcp: { result: { reached: true, accepted: true, status: 200 } } };
+/** The hub MCPs the hub lets the Claude system give its sessions: one runs as the admin, one as another person. */
+const CLAUDE_MCPS = {
+  result: {
+    items: [
+      { id: 'mcp_ada_claude', name: 'Ada’s Claude sessions', slug: 'ada-claude', url: 'https://hub.example.com/mcp/ada-claude', runsAs: { id: 'act_admin', name: 'Ada' }, exposes: '14 fns from fs, notes and mail, 2 context items' },
+      { id: 'mcp_build_bot', name: 'Build checks', slug: 'build-checks', url: 'https://hub.example.com/mcp/build-checks', runsAs: { id: 'act_grace', name: 'Grace' }, exposes: '3 fns from code' },
+    ],
+  },
+};
+const CLAUDE_ACTIONS = {
+  browse_folders: FS_FOLDERS, check_folder: CLAUDE_CHECKS, check_claude: CLAUDE_SIGNED_IN, hub_mcps: CLAUDE_MCPS,
+  check_hub_mcp: { result: { minted: true, reached: true, accepted: true, status: 200 } },
+};
+/** No hub MCP lets the Claude system give its sessions its tools yet. */
+const CLAUDE_NO_MCPS = { ...CLAUDE_ACTIONS, hub_mcps: { result: { items: [] } } };
 const CLAUDE_FILLED = {
   folders: [{ path: '/home/ada/projects', label: 'Projects' }, { path: '/home/ada/notes' }],
   model: 'sonnet', permissionMode: 'default', maxLive: 8, idleClose: 3_600_000,
-  hubMcp: { url: 'https://hub.example.com/mcp/ada-claude', secret: '•••• kept', person: 'act_admin' },
+  hubMcp: { mcp: 'mcp_ada_claude' },
 };
+/** The same machine, its sessions given no hub tools. */
+const { hubMcp: _hubMcp, ...CLAUDE_NO_HUB } = CLAUDE_FILLED;
 const CLAUDE_CHECK = 'css:[data-testid="claude-check"] [data-testid="config-check-run"]';
+const CLAUDE_HUB_CHECK = 'css:[data-testid="claude-hub-check"] [data-testid="config-check-run"]';
 
 const CLAUDE: readonly ConfigShot[] = [
   { state: 'first-run', config: null, actions: CLAUDE_ACTIONS, review: true },
   { state: 'filled', config: CLAUDE_FILLED, actions: CLAUDE_ACTIONS, press: ['config-advanced-toggle'] },
+  // no hub MCP qualifies: the page says so and leads to Admin › MCP
+  { state: 'no-mcp', config: CLAUDE_NO_HUB, actions: CLAUDE_NO_MCPS, waitFor: 'claude-hub-none' },
+  // the one picked before is no longer offered
+  { state: 'mcp-gone', config: { ...CLAUDE_FILLED, hubMcp: { mcp: 'mcp_removed' } }, actions: CLAUDE_ACTIONS, waitFor: 'claude-hub-gone' },
   {
     state: 'invalid',
-    config: { folders: [{ path: 'code' }, { path: '/home/ada/old-code' }, { path: '/home/ada/old-code/' }], permissionMode: 'default', maxLive: 8, idleClose: 3_600_000, hubMcp: { url: 'hub.local', secret: '', person: 'ada' } },
+    config: { folders: [{ path: 'code' }, { path: '/home/ada/old-code' }, { path: '/home/ada/old-code/' }], permissionMode: 'default', maxLive: 8, idleClose: 3_600_000 },
     actions: CLAUDE_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true,
   },
   {
     state: 'check-ok', config: CLAUDE_FILLED, actions: CLAUDE_ACTIONS,
-    press: [CLAUDE_CHECK, 'css:[data-testid="claude-hub-check"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome',
+    press: [CLAUDE_CHECK, CLAUDE_HUB_CHECK], waitFor: 'config-check-outcome',
   },
   {
     state: 'needs-sign-in', config: CLAUDE_FILLED,
@@ -127,9 +148,9 @@ const CLAUDE: readonly ConfigShot[] = [
     actions: {
       ...CLAUDE_ACTIONS,
       check_claude: { result: { runs: false, signedIn: false, models: [], problem: 'Claude Code couldn’t be started on this machine: install it, or set CLAUDE_EXECUTABLE to where it is.' } },
-      check_hub_mcp: { result: { reached: true, accepted: false, status: 401, problem: 'The hub MCP refused this secret.' } },
+      check_hub_mcp: { result: { minted: false, reached: false, accepted: false, problem: 'That hub MCP doesn’t let this system give its sessions its tools: an admin turns that on in Admin › MCP.' } },
     },
-    press: [CLAUDE_CHECK, 'css:[data-testid="claude-hub-check"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome',
+    press: [CLAUDE_CHECK, CLAUDE_HUB_CHECK], waitFor: 'config-check-outcome',
   },
 ];
 

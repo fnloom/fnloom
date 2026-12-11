@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * The hub MCPs: each with its route, whether it is on, how its tools are offered, the sessions open on it now and its
- * calls today; each opens its page. "New MCP" (`?create=1`) makes one, then opens it with its secret shown once.
+ * The hub MCPs: each with its route, whether it is on, how its tools are offered, which systems give their sessions its
+ * tools (in words), the sessions open on it now and its calls today; each opens its page. "New MCP" (`?create=1`) makes one, then opens it with its secret shown once.
  */
 import type { HubMcpInput } from '@fnloom/core';
 import { computed, onMounted } from 'vue';
@@ -15,7 +15,7 @@ import { UiBadge, UiButton, UiEmpty, UiIcon } from '../../ui/index.ts';
 import LoadState from '../components/LoadState.vue';
 import McpDialog from '../components/McpDialog.vue';
 import ProNote from '../../pro/ProNote.vue';
-import { selectorSize, TOOL_MODE_WORDS } from '../logic/mcps.ts';
+import { granteeWords, selectorSize, TOOL_MODE_WORDS } from '../logic/mcps.ts';
 
 const { admin, session } = useStores();
 const mcps = admin.mcps;
@@ -62,6 +62,7 @@ async function make(input: HubMcpInput): Promise<void> {
               </span>
               <code class="route">/mcp/{{ mcp.slug }}</code>
               <span class="detail">{{ selectorSize(mcp.rules.include) }} included · {{ selectorSize(mcp.rules.exclude) }} excluded</span>
+              <span class="detail" data-testid="mcp-row-grantees">{{ granteeWords(mcp.grantees) }}</span>
             </span>
             <span class="figures">
               <span><strong>{{ mcp.sessions }}</strong> {{ mcp.sessions === 1 ? 'session' : 'sessions' }} now</span>

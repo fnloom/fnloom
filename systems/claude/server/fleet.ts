@@ -4,13 +4,14 @@
  * `ClaudeSession` value, which is written to its hub record a debounce later. A tool use or a question becomes a
  * proposed run (`permit` / `answer`) for the session's person, and the request waits in `#waiting` until that run is
  * approved (its fn calls `settle`) or declined (the run event calls `declined`). Nothing here survives a restart: the
- * requests are gone and their runs fail plainly; the sessions stay in Claude's store, resumable.
+ * requests are gone and their runs fail plainly; the sessions stay in Claude's store, resumable. A session given the
+ * hub's tools has its hub MCP token renewed while it is live (`HubMcpKeep`), between turns when it can.
  */
 import { randomUUID } from 'node:crypto';
 import { proposalKeyFor, type ApprovalPreview, type GinTypeDef, type Json, type RecordId, type RunId, type SessionId } from '@fnloom/core';
 import type { ClaudePermissionMode, ClaudeSession, ClaudeSessionId, ClaudeTask } from '../shared/session.ts';
 import { g, wireType, type Log } from '@fnloom/sdk';
-import type { ClaudeDriver, DriverEvent, DriverOpen, LiveSession, PermitDecision, PermitRequest, QuestionReply, SessionListener, TaskChange } from './driver.ts';
+import type { ClaudeDriver, DriverEvent, DriverOpen, HubMcpAccess, LiveSession, PermitDecision, PermitRequest, QuestionReply, SessionListener, TaskChange } from './driver.ts';
 import { permitPreview, questionPreview } from './preview.ts';
 
 /** A run the fleet proposes for a session's person. */
@@ -43,6 +44,22 @@ export interface FleetOptions {
   readonly log: Log;
 }
 
+/**
+ * A session's hub MCP token, kept fresh while it is live: when it expires, and how to get a fresh one (the hub mints
+ * it; `undefined` when the hub refused, and the session keeps the one it has until it runs out).
+ */
+export interface HubMcpKeep {
+  readonly expiresAt: number;
+  renew(): Promise<(HubMcpAccess & { readonly expiresAt: number }) | undefined>;
+}
+
+/** A token is renewed once half its life is gone. */
+export const MCP_RENEW_AT = 0.5;
+/** A token this close to expiring is renewed even mid-turn (a reconnect may cut a call in flight). */
+export const MCP_RENEW_FORCE = 120_000;
+/** How long a renewal waits for a turn to end, or before trying again after a failure. */
+export const MCP_RENEW_RETRY = 30_000;
+
 /** How a turn a run waits on ended. */
 export type TurnEnd = { readonly ok: boolean; readonly text: string; readonly costUsd: number } | { readonly ended: true; readonly problem?: string | undefined };
 
@@ -61,6 +78,8 @@ interface Entry {
   idleClose: number;
   writeTimer?: NodeJS.Timeout | undefined;
   idleTimer?: NodeJS.Timeout | undefined;
+  /** When its hub MCP token is renewed next. */
+  mcpTimer?: NodeJS.Timeout | undefined;
 }
 
 /** What `settle` says when the request is gone. */
@@ -95,14 +114,16 @@ export class SessionFleet {
 
   /**
    * Make a session live: start (or resume) it with the driver, mirrored as `record`, and send `prompt` as its first
-   * message. A live session with nothing to do closes after `idleClose` ms.
+   * message. A live session with nothing to do closes after `idleClose` ms. With `keep`, its hub MCP token is renewed
+   * before it expires for as long as the session is live.
    */
-  open(record: RecordId, value: ClaudeSession, open: DriverOpen, prompt: string, idleClose: number): void {
+  open(record: RecordId, value: ClaudeSession, open: DriverOpen, prompt: string, idleClose: number, keep?: HubMcpKeep): void {
     const listener = this.#listener(open.session);
     const entry: Entry = { record, value: { ...value, status: 'working' }, handle: this.#driver.open(open, listener), turnWaiters: new Set(), watchers: new Set(), idleClose };
     this.#live.set(open.session, entry);
     entry.handle.send(prompt);
     this.#write(entry);
+    if (keep !== undefined) { this.#keepMcp(open.session, entry, keep.expiresAt, keep); }
   }
 
   /** Queue a message to a live session; it is working until the turn ends. */
@@ -309,11 +330,41 @@ export class SessionFleet {
     }
   }
 
+  /** Renew a session's hub MCP token once half its life is gone. */
+  #keepMcp(session: ClaudeSessionId, entry: Entry, expiresAt: number, keep: HubMcpKeep): void {
+    clearTimeout(entry.mcpTimer);
+    const left = expiresAt - this.#options.now();
+    entry.mcpTimer = setTimeout(() => { void this.#renewMcp(session, entry, expiresAt, keep); }, Math.max(1_000, Math.floor(left * MCP_RENEW_AT)));
+  }
+
+  /**
+   * Give a live session a fresh hub MCP token. A reconnect may cut a hub call in flight, so a session in a turn waits
+   * for it to end, unless its token is about to run out; a failed renewal is tried again while time is left.
+   */
+  async #renewMcp(session: ClaudeSessionId, entry: Entry, expiresAt: number, keep: HubMcpKeep): Promise<void> {
+    if (this.#live.get(session) !== entry) { return; }
+    const left = expiresAt - this.#options.now();
+    const later = (ms: number): void => { entry.mcpTimer = setTimeout(() => { void this.#renewMcp(session, entry, expiresAt, keep); }, ms); };
+    if (entry.value.status === 'working' && left > MCP_RENEW_FORCE) { later(Math.min(MCP_RENEW_RETRY, left - MCP_RENEW_FORCE)); return; }
+    try {
+      const fresh = await keep.renew();
+      if (this.#live.get(session) !== entry) { return; }
+      if (fresh === undefined) { this.#options.log.warn('claude.hub_mcp_not_renewed', { session, expiresAt }); return; }
+      await entry.handle.setHubMcp({ url: fresh.url, token: fresh.token });
+      this.#options.log.info('claude.hub_mcp_renewed', { session, expiresAt: fresh.expiresAt });
+      this.#keepMcp(session, entry, fresh.expiresAt, keep);
+    } catch (error) {
+      this.#options.log.warn('claude.hub_mcp_renew_failed', { session, problem: error instanceof Error ? error.message : String(error) });
+      if (this.#live.get(session) === entry && expiresAt - this.#options.now() > MCP_RENEW_RETRY) { later(MCP_RENEW_RETRY); }
+    }
+  }
+
   /** A session is no longer live: closed or failed, its requests withdrawn and its waiters told. */
   #end(session: ClaudeSessionId, entry: Entry, problem: string | undefined): void {
     if (this.#live.get(session) !== entry) { return; }
     this.#live.delete(session);
     clearTimeout(entry.idleTimer);
+    clearTimeout(entry.mcpTimer);
     for (const [id, waiting] of [...this.#waiting.entries()]) {
       if (waiting.session !== session) { continue; }
       this.#take(id);

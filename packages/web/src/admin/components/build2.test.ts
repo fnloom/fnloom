@@ -3,10 +3,10 @@
  * dialog, the model call details, the day bars, the instance list and the package drop.
  */
 import { pickIn } from '../../test/pickers.ts';
-import { SystemName } from '@fnloom/core';
+import { ActorId, SystemName } from '@fnloom/core';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fleet, limitsView, mcpView, modelCall, roleView, scopePreview, fnDays } from '../test/build2.ts';
+import { fleet, limitsView, mcpSecret, mcpView, modelCall, roleView, scopePreview, fnDays } from '../test/build2.ts';
 import { T0 } from '../../chat/test/fakes.ts';
 import { model } from '../test/fakes.ts';
 import { dayBars } from '../logic/metrics.ts';
@@ -14,6 +14,7 @@ import DayBars from './DayBars.vue';
 import DecisionDialog from './DecisionDialog.vue';
 import InstanceList from './InstanceList.vue';
 import McpConnect from './McpConnect.vue';
+import McpDialog from './McpDialog.vue';
 import McpPreview from './McpPreview.vue';
 import McpSelectorEditor from './McpSelectorEditor.vue';
 import ModelCallDetails from './ModelCallDetails.vue';
@@ -149,15 +150,50 @@ describe('hub MCPs', () => {
     expect(preview.findAll('[data-testid=mcp-warning]')).toHaveLength(1);
   });
 
-  it('McpConnect puts the secret in the snippets only when it is known, and asks to try it', async () => {
+  it('McpConnect says what connecting a Claude Code session does, puts the secret in the snippets only when it is known, and asks to try it', async () => {
     const without = mount(McpConnect, { props: { mcp: mcpView() } });
+    expect(without.get('[data-testid=mcp-connect-claude]').text()).toContain('Gives a Claude Code session on any machine the tools this MCP exposes');
     expect(without.get('[data-testid=mcp-claude]').text()).toContain('<secret>');
+    expect(without.get('[data-testid=mcp-json]').text()).toContain('mcpServers');
+    expect(without.get('[data-testid=mcp-connect-cloud]').text()).toContain('claude.ai/code use the same address');
     expect(without.get('[data-testid=mcp-try]').attributes('disabled')).toBeDefined();
-    const known = mount(McpConnect, { props: { mcp: mcpView(), secret: 'hmcp_abc', tried: { server: { name: 'harness', version: '1' }, tools: [{ name: 'fs_read' }] } } });
+    const known = mount(McpConnect, { props: { mcp: mcpView(), secret: 'hmcp_abc', secretLabel: 'laptop', tried: { server: { name: 'harness', version: '1' }, tools: [{ name: 'fs_read' }] } } });
     expect(known.get('[data-testid=mcp-claude]').text()).toContain('hmcp_abc');
+    expect(known.get('[data-testid=mcp-connect-secret]').text()).toContain('the session secret “laptop”');
     expect(known.get('[data-testid=mcp-tried]').text()).toContain('1 tool');
-    await known.get('form').trigger('submit');
+    await known.get('.try').trigger('submit');
     expect(known.emitted('try')?.[0]).toEqual(['']);
+  });
+
+  it('McpConnect lists session secrets with their uses, makes a new one with a label, and asks to revoke one', async () => {
+    const connect = mount(McpConnect, { props: { mcp: mcpView(), secrets: [mcpSecret(), mcpSecret({ id: 'mcs_cloud', label: 'cloud session 12', lastUsedAt: undefined })] } });
+    const rows = connect.findAll('[data-testid=mcp-secrets] li');
+    expect(rows.map((row) => row.attributes('data-secret'))).toEqual(['laptop', 'cloud session 12']);
+    expect(rows[0]?.text()).toContain('last used');
+    expect(rows[1]?.text()).toContain('never used');
+    await connect.get('[data-testid=mcp-secret-label] input').setValue('  laptop 2 ');
+    await connect.get('.issue').trigger('submit');
+    expect(connect.emitted('issue')?.[0]).toEqual(['laptop 2']);
+    // with no label typed, it is named after how many there are
+    await connect.get('.issue').trigger('submit');
+    expect(connect.emitted('issue')?.[1]).toEqual(['session 3']);
+    await connect.get('[data-testid="mcp-secret-revoke-laptop"]').trigger('click');
+    expect(connect.emitted('revoke')?.[0]?.[0]).toMatchObject({ id: 'mcs_laptop' });
+    const none = mount(McpConnect, { props: { mcp: mcpView(), secrets: [] } });
+    expect(none.get('[data-testid=mcp-secrets-none]').text()).toContain('None yet');
+  });
+
+  it('McpDialog adds and removes the Claude system with its switch, keeping other grantees', async () => {
+    const dialog = mount(McpDialog, { ...inBody, props: { open: false, mcp: mcpView({ grantees: ['claude'] }), people: [{ id: ActorId.parse('act_ada'), name: 'Ada' }], me: undefined } });
+    await reveal(dialog);
+    expect(find('[data-testid=mcp-claude-grant] [role=switch]').getAttribute('aria-checked')).toBe('true');
+    await click('[data-testid=mcp-claude-grant] [role=switch]');
+    await click('[data-testid=mcp-save]');
+    expect(dialog.emitted('save')?.[0]?.[0]).toMatchObject({ grantees: [] });
+    await click('[data-testid=mcp-claude-grant] [role=switch]');
+    await click('[data-testid=mcp-save]');
+    expect(dialog.emitted('save')?.[1]?.[0]).toMatchObject({ grantees: ['claude'] });
+    dialog.unmount();
   });
 
   it('SecretDialog hides the secret until revealed', async () => {

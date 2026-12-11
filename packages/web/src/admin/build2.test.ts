@@ -2,12 +2,15 @@
  * Build 2's admin logic and stores: model roles and limits, hub MCP rules and probes, fn metrics, model calls,
  * instances, packages and the pairing page, each on fakes.
  */
-import { DURATION_BUCKETS, HubMcpId, InstanceName, ModelCallId, PairingId, QualifiedName, SystemName, type McpSelector } from '@fnloom/core';
+import { DURATION_BUCKETS, HubMcpId, InstanceName, McpSecretId, ModelCallId, PairingId, QualifiedName, SystemName, type McpSelector } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { fakeCaller } from '../test/fakes.ts';
 import { limitsView, mcpView, modelCall, roleView } from './test/build2.ts';
 import { fakeAdmin, model, pairing, systemView, T0 } from './test/fakes.ts';
-import { addEntry, connectSnippets, entryText, readFnMatch, readResourceSelector, removeEntry, selectorSize, slugOf } from './logic/mcps.ts';
+import {
+  addEntry, claudeGranted, connectSnippets, credentialWords, entryText, granteeWords, otherGrantees, readFnMatch, readResourceSelector, removeEntry, selectorSize, slugOf, suggestedSecretLabel,
+  withClaude,
+} from './logic/mcps.ts';
 import { dayBars, failureRate, figures, fixedByModel, niceMax, percentile } from './logic/metrics.ts';
 import { callPurpose, callTook, sizeText, unitsText } from './logic/model-calls.ts';
 import { hasLanguage, limitsDraft, limitsOf, modelsFor, resolvedText, roleChoiceOf, roleDraft, roleLanguage, roleWorks, streamingText } from './logic/roles.ts';
@@ -161,6 +164,42 @@ describe('hub MCP rules', () => {
     expect(admin.mcp.tried.problem.value).toBe("Couldn't reach the MCP with that secret.");
     admin.mcp.close();
     expect(admin.mcp.secret.value).toBe('');
+  });
+
+  it('switches the Claude system in and out of the grantees, and says the grantees in words', () => {
+    expect(claudeGranted(['claude'])).toBe(true);
+    expect(withClaude(['notes'], true)).toEqual(['claude', 'notes']);
+    expect(withClaude(['claude', 'notes'], false)).toEqual(['notes']);
+    expect(withClaude(['claude'], true)).toEqual(['claude']);
+    expect(otherGrantees(['claude', 'notes'])).toEqual(['notes']);
+    expect(granteeWords([])).toBe('No system gives its sessions these tools.');
+    expect(granteeWords(['claude'])).toBe('The Claude system gives its sessions these tools.');
+    expect(granteeWords(['notes', 'claude'])).toBe('The Claude system and the notes system give their sessions these tools.');
+  });
+
+  it('reads a session’s credential and suggests a label for a new session secret', () => {
+    expect(credentialWords('secret')).toEqual({ name: 'Main secret', how: 'The MCP’s own secret' });
+    expect(credentialWords('secret:laptop')).toEqual({ name: 'laptop', how: 'Session secret' });
+    expect(credentialWords('token:Claude session: Fix the test (0b7c3c56)')).toEqual({ name: 'Claude session: Fix the test (0b7c3c56)', how: 'Session token' });
+    expect(suggestedSecretLabel(2)).toBe('session 3');
+  });
+
+  it('lists session secrets, issues one (kept to show once) and revokes one', async () => {
+    const { admin, api } = fakeAdmin();
+    const id = HubMcpId.parse('mcp_claude');
+    await admin.mcp.open(id);
+    await admin.mcp.loadSecrets();
+    expect(admin.mcp.sessionSecrets.value.value?.map((item) => item.label)).toEqual(['laptop']);
+    const issued = await admin.mcp.issueSecret('cloud session 12');
+    expect(issued.ok).toBe(true);
+    expect(api.createMcpSecret.calls[0]?.[0]).toEqual({ mcp: id, label: 'cloud session 12' });
+    expect(admin.mcp.issued.value).toEqual({ label: 'cloud session 12', secret: 'hmcp_session-secret' });
+    expect(admin.mcp.sessionSecrets.value.value?.map((item) => item.label)).toEqual(['cloud session 12', 'laptop']);
+    await admin.mcp.revokeSecret(McpSecretId.parse('mcs_laptop'));
+    expect(api.revokeMcpSecret.calls[0]?.[0]).toEqual({ mcp: id, secret: 'mcs_laptop' });
+    expect(admin.mcp.sessionSecrets.value.value?.map((item) => item.label)).toEqual(['cloud session 12']);
+    admin.mcp.close();
+    expect(admin.mcp.issued.value).toBeUndefined();
   });
 
   it('makes an MCP and lists it', async () => {

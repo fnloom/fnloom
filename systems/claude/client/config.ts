@@ -1,11 +1,11 @@
 /**
  * claude's config page's logic (`ClaudeConfig.vue`): the config it starts from, a new folder, the permission modes in
- * words, the models to choose from, what the checks found in words, and the problems people must fix before saving
- * (in their words, by field path).
+ * words, the models to choose from, the hub MCPs to pick from and where that picker is, what the checks found in words,
+ * and the problems people must fix before saving (in their words, by field path).
  */
-import { pathProblem, SECRET_KEPT, type CheckOutcome, type ConfigOption, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
+import { pathProblem, type CheckOutcome, type ConfigOption, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import type { ConfigViewOf } from '@fnloom/sdk';
-import { type claude, type ClaudeAccountValue, type ClaudePermissionMode, type HubMcpCheckValue } from '../shared/index.ts';
+import { type claude, type ClaudeAccountValue, type ClaudePermissionMode, type HubMcpCheckValue, type HubMcpChoiceValue } from '../shared/index.ts';
 
 /** claude's config, as the page edits it. */
 export type ClaudeConfig = NonNullable<ConfigViewOf<typeof claude>['config']>;
@@ -58,21 +58,45 @@ export function claudeOutcome(found: ClaudeAccountValue): CheckOutcome {
 
 /** What the hub MCP check found, as the check row says it. */
 export function hubMcpOutcome(found: HubMcpCheckValue): CheckOutcome {
-  if (found.accepted) { return { ok: true, title: 'The hub MCP let this secret in' }; }
-  if (found.reached && (found.status === 401 || found.status === 403)) { return { ok: false, title: 'The hub MCP refused this secret', detail: 'Copy it again from where the hub MCP was made, or make a new one on Admin › MCP.', status: 'needs-sign-in' }; }
+  if (found.accepted) { return { ok: true, title: 'The hub gave a session token and the hub MCP answered', detail: 'Sessions get a token like it each, renewed while they run.' }; }
+  if (!found.minted) { return { ok: false, title: 'The hub didn’t give a session token', detail: found.problem }; }
+  if (found.reached && (found.status === 401 || found.status === 403)) { return { ok: false, title: 'The hub MCP refused the token', detail: found.problem, status: 'needs-sign-in' }; }
   if (found.reached) { return { ok: false, title: 'The hub MCP answered, but not as expected', detail: found.problem }; }
   return { ok: false, title: 'The hub MCP didn’t answer', detail: found.problem };
 }
 
-/** Whether a text is a web address (`https://…` or `http://…`). */
-function webAddress(text: string): boolean {
-  try { const url = new URL(text.trim()); return url.protocol === 'https:' || url.protocol === 'http:'; } catch { return false; }
+/** Where admins make hub MCPs and let the Claude system use one. */
+export const MCP_PAGE = '/admin/mcps';
+
+/** The choice that gives sessions no hub tools. */
+export const NO_HUB_MCP = '';
+
+/**
+ * The hub MCP choices: none, then each hub MCP the hub lets the Claude system use, with the person it runs as and what
+ * it exposes (`items` undefined while they load).
+ */
+export function hubMcpOptions(items: readonly HubMcpChoiceValue[]): readonly ConfigOption[] {
+  return [
+    { value: NO_HUB_MCP, label: 'None', about: 'Sessions have only Claude Code’s own tools.' },
+    ...items.map((item) => ({ value: item.id, label: item.name, about: `Runs as ${item.runsAs.name}, so only their sessions get it. ${item.exposes}` })),
+  ];
 }
 
 /**
- * The problems to fix before saving, by field path: at least one folder, each a full path and not twice; a hub MCP
- * with a web address and a secret.
+ * Where the hub MCP picker is: still loading, none to pick (make one in Admin › MCP), the picked one offered, or a
+ * picked one the hub no longer offers (gone, off, or no longer letting the Claude system use it).
  */
+export type HubMcpState = 'loading' | 'none-available' | 'ready' | 'picked' | 'gone';
+
+/** The picker's state from what the hub offers and what is saved. */
+export function hubMcpState(items: readonly HubMcpChoiceValue[] | undefined, picked: string | undefined): HubMcpState {
+  if (items === undefined) { return 'loading'; }
+  if (picked !== undefined && !items.some((item) => item.id === picked)) { return 'gone'; }
+  if (picked !== undefined) { return 'picked'; }
+  return items.length === 0 ? 'none-available' : 'ready';
+}
+
+/** The problems to fix before saving, by field path: at least one folder, each a full path and not twice. */
 export function claudeProblems(config: ClaudeConfig): ConfigProblems {
   const out: Record<string, string[]> = {};
   const add = (path: string, line: string): void => { (out[path] ??= []).push(line); };
@@ -85,17 +109,5 @@ export function claudeProblems(config: ClaudeConfig): ConfigProblems {
     if (seen.has(key)) { add(`folders.${String(at)}.path`, 'This folder is already in the list.'); }
     seen.add(key);
   });
-  const mcp = config.hubMcp;
-  if (mcp !== undefined) {
-    if (mcp.url.trim() === '') { add('hubMcp.url', 'Paste the hub MCP’s address.'); }
-    else if (!webAddress(mcp.url)) { add('hubMcp.url', 'That isn’t a web address: it starts with https:// (or http://).'); }
-    if (mcp.secret === '') { add('hubMcp.secret', 'Paste the hub MCP’s secret.'); }
-    if (mcp.person !== undefined && !/^act_[A-Za-z0-9]+$/u.test(mcp.person)) { add('hubMcp.person', 'That isn’t a person here: remove it and pick them by name.'); }
-  }
   return out;
-}
-
-/** Whether the hub MCP's secret is the saved one (never shown). */
-export function secretKept(config: ClaudeConfig): boolean {
-  return config.hubMcp?.secret === SECRET_KEPT;
 }

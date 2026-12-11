@@ -3,20 +3,25 @@
  * claude's config page, drawn with the SDK's config kit: whether Claude Code runs on this machine and who it is signed
  * in as (a check that also lists its models), the folders sessions may start in (each picked with a folder browser
  * that claude answers from this machine), how new sessions start (model, how much they may do without asking), the
- * hub's tools for one person's sessions (a hub MCP, tested), and under Advanced how many run at once and when an idle
- * one closes. A first run says where to start. The page saves; this only hands the draft back with `change`.
+ * hub's tools for sessions (a hub MCP picked from the ones the hub lets the Claude system use, each with who it runs as
+ * and what it exposes, then checked: the hub mints a session token and the MCP answers with it), and under Advanced how
+ * many run at once and when an idle one closes. A first run says where to start. The page saves; this only hands the
+ * draft back with `change`.
  */
 import type { ConfigViewOf } from '@fnloom/sdk';
 import {
-  ConfigAdvanced, ConfigCheck, ConfigChoice, ConfigList, ConfigNumber, ConfigPage, ConfigPathPicker, ConfigPeople, ConfigSecret, ConfigSection, ConfigStart, ConfigText, ConfigToggle,
+  ConfigAdvanced, ConfigCheck, ConfigChoice, ConfigList, ConfigNumber, ConfigPage, ConfigPathPicker, ConfigSection, ConfigStart, ConfigText,
 } from '@fnloom/sdk/client-ui';
 import { problemAt, problemsByPath, useConfigParts, type CheckOutcome, type ConfigProblems, type FolderList, type PathCheck } from '@fnloom/sdk/client-ui/state';
-import { computed, ref, watch } from 'vue';
-import type { claude, ClaudeAccountValue } from '../shared/index.ts';
-import { claudeOutcome, claudeProblems, DEFAULTS, EMPTY_CONFIG, hubMcpOutcome, MODE_OPTIONS, modelOptions, modeOf, newFolder, type ClaudeConfig, type ClaudeFolderValue } from './config.ts';
+import { computed, onMounted, ref, watch } from 'vue';
+import type { claude, ClaudeAccountValue, HubMcpChoiceValue } from '../shared/index.ts';
+import {
+  claudeOutcome, claudeProblems, DEFAULTS, EMPTY_CONFIG, hubMcpOptions, hubMcpOutcome, hubMcpState, MCP_PAGE, MODE_OPTIONS, modelOptions, modeOf, newFolder, NO_HUB_MCP, type ClaudeConfig,
+  type ClaudeFolderValue,
+} from './config.ts';
 
 const props = defineProps<ConfigViewOf<typeof claude>>();
-const { Button, Badge, Banner } = useConfigParts();
+const { Button, Badge, Banner, Icon } = useConfigParts();
 
 const config = computed((): ClaudeConfig => props.config ?? EMPTY_CONFIG);
 function set(patch: Partial<ClaudeConfig>): void {
@@ -54,21 +59,32 @@ const model = computed({
 });
 const mode = computed({ get: (): string => config.value.permissionMode ?? DEFAULTS.permissionMode, set: (value: string) => { set({ permissionMode: modeOf(value) }); } });
 
-// ── the hub's tools, through a hub MCP ──
-const hubOn = computed({
-  get: () => config.value.hubMcp !== undefined,
-  set: (on: boolean) => { const { hubMcp: _, ...rest } = config.value; props.change(on ? { ...rest, hubMcp: { url: '', secret: '' } } : rest); },
+// ── the hub's tools, through a hub MCP the hub lets the Claude system use ──
+const offered = ref<readonly HubMcpChoiceValue[] | undefined>();
+const offerProblem = ref('');
+async function loadOffered(): Promise<void> {
+  offerProblem.value = '';
+  try { offered.value = (await props.system.send.hub_mcps({}).result).items; } catch (error) {
+    offered.value = [];
+    offerProblem.value = `The hub MCPs couldn’t be listed: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+onMounted(() => { void loadOffered(); });
+const picked = computed(() => config.value.hubMcp?.mcp);
+const hubState = computed(() => hubMcpState(offered.value, picked.value));
+const hubOptions = computed(() => hubMcpOptions([
+  ...(offered.value ?? []),
+  // a saved pick the hub no longer offers stays shown, so it can be seen and changed
+  ...(hubState.value === 'gone' && picked.value !== undefined ? [{ id: picked.value, name: 'The hub MCP picked before', slug: '', url: '', runsAs: { id: '', name: 'its person' }, exposes: 'The hub no longer offers it.' }] : []),
+]));
+const hubMcp = computed({
+  get: (): string => picked.value ?? NO_HUB_MCP,
+  set: (value: string) => { const { hubMcp: _, ...rest } = config.value; props.change(value === NO_HUB_MCP ? rest : { ...rest, hubMcp: { mcp: value } }); },
 });
-function hubMcp(patch: Partial<NonNullable<ClaudeConfig['hubMcp']>>): void {
-  const next = { url: '', secret: '', ...config.value.hubMcp, ...patch };
-  if (next.person === undefined || next.person.trim() === '') { const { person: _, ...rest } = next; set({ hubMcp: rest }); return; }
-  set({ hubMcp: next });
-}
-const mcp = computed(() => config.value.hubMcp ?? { url: '', secret: '' });
+const pickedItem = computed(() => offered.value?.find((item) => item.id === picked.value));
 async function testHub(): Promise<CheckOutcome> {
-  return hubMcpOutcome(await props.system.send.check_hub_mcp({ url: mcp.value.url, secret: mcp.value.secret }).result);
+  return hubMcpOutcome(await props.system.send.check_hub_mcp({ mcp: picked.value ?? '' }).result);
 }
-const hubWait = computed(() => (config.value.hubMcp?.url.trim() === '' ? 'Paste its address first.' : config.value.hubMcp?.secret === '' ? 'Paste its secret first.' : ''));
 
 // ── advanced ──
 const advancedOpen = ref((config.value.maxLive ?? DEFAULTS.maxLive) !== DEFAULTS.maxLive || (config.value.idleClose ?? DEFAULTS.idleClose) !== DEFAULTS.idleClose);
@@ -122,24 +138,33 @@ const advancedOpen = ref((config.value.maxLive ?? DEFAULTS.maxLive) !== DEFAULTS
       <ConfigChoice v-model="mode" label="How much it may do without asking" :options="MODE_OPTIONS" look="cards" testid="claude-mode" />
     </ConfigSection>
 
-    <ConfigSection title="This hub’s tools for Claude" about="Let one person’s sessions use this hub’s fns, through a hub MCP made for them. Each tool Claude calls is a hub run, with its approvals." icon="link" testid="claude-hub">
-      <ConfigToggle v-model="hubOn" label="Give Claude this hub’s tools" help="Off: sessions have only Claude Code’s own tools." testid="claude-hub-on" />
-      <template v-if="hubOn">
-        <ConfigText
-          :model-value="mcp.url" label="Hub MCP address" help="Shown on Admin › MCP when the hub MCP is made." type="url" placeholder="https://hub.example.com/mcp/…"
-          :problem="at('hubMcp.url')" mono required testid="claude-hub-url" @update:model-value="hubMcp({ url: $event })"
+    <ConfigSection
+      title="This hub’s tools for Claude" about="Each tool Claude calls is a hub run, with its approvals. The hub gives every session a token of its own, renewed while it runs."
+      icon="link" testid="claude-hub"
+    >
+      <template #status>
+        <component :is="Badge" v-if="pickedItem" tone="ok">{{ pickedItem.name }}</component>
+      </template>
+      <p v-if="hubState === 'loading'" class="note" data-testid="claude-hub-loading">Asking the hub which hub MCPs Claude may use…</p>
+      <template v-else>
+        <ConfigChoice
+          v-if="hubState !== 'none-available'" v-model="hubMcp" label="Give sessions this hub’s tools" :options="hubOptions" look="cards"
+          help="Only the hub MCPs that let the Claude system give its sessions their tools are listed. Only the sessions of the person a hub MCP runs as get it."
+          testid="claude-hub-mcp"
         />
-        <ConfigSecret
-          :model-value="mcp.secret" label="Hub MCP secret" help="Shown once, when the hub MCP is made." :problem="at('hubMcp.secret')" required
-          testid="claude-hub-secret" @update:model-value="hubMcp({ secret: $event ?? '' })"
+        <component :is="Banner" v-if="offerProblem !== ''" tone="danger" data-testid="claude-hub-problem">{{ offerProblem }}</component>
+        <component :is="Banner" v-else-if="hubState === 'none-available'" tone="neutral" data-testid="claude-hub-none">
+          No hub MCP lets the Claude system give its sessions its tools yet. Make one in Admin › MCP and turn on “Let the Claude system give its sessions these tools”.
+        </component>
+        <component :is="Banner" v-else-if="hubState === 'gone'" tone="warn" data-testid="claude-hub-gone">
+          The hub MCP picked before is gone, turned off, or no longer lets the Claude system use it, so sessions don’t get its tools. Pick another, or None.
+        </component>
+        <div class="links">
+          <a class="go" :href="MCP_PAGE" data-testid="claude-hub-admin"><component :is="Icon" name="external" :size="16" />{{ hubState === 'none-available' ? 'Make one in Admin › MCP' : 'Admin › MCP' }}</a>
+        </div>
+        <ConfigCheck
+          v-if="pickedItem" :run="testHub" label="Check the hub MCP" about="Asks the hub for a session token and connects with it, as a session would." testid="claude-hub-check"
         />
-        <ConfigPeople
-          :model-value="mcp.person === undefined || mcp.person === '' ? [] : [mcp.person]" label="Made for" :kinds="['person']" :max="1"
-          help="The person the hub MCP was made for: only their sessions get these tools, since every call runs as them."
-          :problem="at('hubMcp.person')" testid="claude-hub-person" @update:model-value="hubMcp({ person: $event[0] ?? '' })"
-        />
-        <component :is="Banner" v-if="(mcp.person ?? '') === ''" tone="warn" data-testid="claude-hub-nobody">Without a person, no session gets these tools.</component>
-        <ConfigCheck :run="testHub" label="Test the hub MCP" :disabled="hubWait !== ''" :wait-for="hubWait" testid="claude-hub-check" />
       </template>
     </ConfigSection>
 
@@ -159,4 +184,7 @@ const advancedOpen = ref((config.value.maxLive ?? DEFAULTS.maxLive) !== DEFAULTS
 <style scoped>
 .head { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .note { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
+.links { display: flex; }
+.go { display: inline-flex; align-items: center; gap: var(--space-1); width: fit-content; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); font-weight: var(--weight-medium); text-decoration: none; }
+.go:hover { border-color: var(--border-strong); }
 </style>

@@ -1629,11 +1629,11 @@ const hubContract = system('hub', {
       }),
       // ─── Hub MCP session tokens for grantee systems ───
       mint_mcp_token: fn({
-        description: 'Mint a short-lived token for a hub MCP, for a session this system starts (a Claude session, for one). Only a grantee system\'s runs may call it.',
-        instructions: 'Only a grantee system calls it, when it starts a session that should reach the hub through MCP. Pass the token to that session only and never show it to a person.',
+        description: 'Mint a short-lived token for a hub MCP, with its address, for a session this system starts (a Claude session, for one). Only a grantee system\'s runs may call it.',
+        instructions: 'Only a grantee system calls it, when it starts a session that should reach the hub through MCP. Give the session the address and the token (as a bearer token) and never show the token to a person. Name the session\'s person in `person` when you know it: a session of anyone but the MCP\'s own person is refused.',
         args: ginAs(MintMcpTokenArgs),
         examples: [{ args: { mcp: 'mcp_01HZX3', label: 'claude session for the release notes', ttl: 600000 }, note: 'A ten-minute token for one session.' }],
-        returns: g.obj({ token: g.text(), expiresAt: g.timestamp() }),
+        returns: g.obj({ url: g.text(), token: g.text(), expiresAt: g.timestamp() }),
         tags: [ADMIN_TAG],
       }),
     },
