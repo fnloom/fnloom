@@ -723,7 +723,10 @@ export class StoreCatalog implements Catalog {
         const name = qualify(system, decl.name);
         const existing = await tx.table('context').get(name);
         const by = declaredBy('context', decl.name);
-        if (changedNames.has(name) || force || existing?.declaredBy !== by || existing.status === 'pending_removal') {
+        // an injected item split by the metadata job before such items stayed whole is written again, so the job sees
+        // it (`needsMetadata`) and makes it whole, back in the prompts
+        const splitInjected = existing?.split?.into !== undefined && decl.inject !== undefined;
+        if (changedNames.has(name) || force || existing?.declaredBy !== by || existing.status === 'pending_removal' || splitInjected) {
           const version = await hashOf(decl);
           // a new declaration keeps what people set on the item (its status, its system's switch) and what the hub found
           // about it (metadata, flags, splits); a new item starts as the admin's setting for new context says

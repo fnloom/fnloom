@@ -77,7 +77,9 @@ export class ExtractionWriter {
 
   /** Write one extraction of `record` (read again first, so a change meanwhile is not lost). */
   async apply(record: ContextRecord, extraction: Extraction): Promise<Applied> {
-    const asked = extraction.questions.length > this.#deps.maxSplit ? extraction.questions.slice(0, 1) : extraction.questions;
+    // an item injected into agents' prompts is read there whole, and its split items would not be injected: it stays
+    // whole (its first question), so splitting it never takes it out of the prompts
+    const asked = extraction.questions.length > this.#deps.maxSplit || record.decl.inject !== undefined ? extraction.questions.slice(0, 1) : extraction.questions;
     // a question whose part of the text is too small to stand alone joins its neighbour (`contextFit`); one left is no split
     const minChars = this.#deps.minChars ?? DEFAULT_CONTEXT_MIN_CHARS;
     const questions = asked.length < 2 ? asked : joinThinPieces(asked,

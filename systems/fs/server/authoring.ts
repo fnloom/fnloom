@@ -60,6 +60,8 @@ export function templateNote(folder: string | undefined): string {
     '## Making a system here',
     '',
     where,
+    'When fs has several machines (the `on` choice) or roots, and the person hasn\'t said where the new system goes, ask',
+    'them which one before writing anything: a root may be a working copy of the harness itself.',
     'Start a new system with `harness system new <name>`, which copies it to `systems/<name>` and fills in the name. Without',
     'the CLI, copy the folder with fs/bash (`cp -r systems/template systems/<name>`: paths in bash use forward slashes) and',
     'replace the word `template` (the name, `templateEnv`, `TemplateDeps`, …) with the new name in every file. Then write the',

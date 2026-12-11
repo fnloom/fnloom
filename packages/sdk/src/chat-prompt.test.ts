@@ -102,6 +102,13 @@ describe('the chat system prompts', () => {
     expect(CHAT_BASE).toContain('Never fill it in yourself');
   });
 
+  // an agent asked to make and connect something asked the person how, though a guide said how step by step
+  it('lean toward searching context, and offering to do the work, before asking how or saying it can\'t', () => {
+    expect(CHAT_BASE).toContain('**Search before you ask how, or say you can\'t.**');
+    expect(CHAT_BASE).toMatch(/search context with hub\/ctx_search in plain words[^\n]*offer to do the work/);
+    expect(CHAT_SMALL_BASE).toContain('find_ctx first, then offer to do it');
+  });
+
   it('say each rule once', () => {
     for (const words of ['until a result says so', 'The result comes by itself later', 'Never fill it in yourself']) {
       expect(count(CHAT_BASE, words), words).toBe(1);
