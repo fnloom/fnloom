@@ -165,7 +165,8 @@ describe('google-calendar over the link', () => {
   });
 
   it('signs in through the hub: runs use the fresh token the hub hands over, and never refresh it themselves', async () => {
-    expect(hub.manifests[0]?.connect?.how).toEqual({ flow: 'provider', provider: 'google', scopes: CALENDAR_CONNECT.how.scopes });
+    // the sign-in the hub gets is the declaration's: scopes with the extras, fnloomScopes the base (fns.test.ts checks both)
+    expect(hub.manifests[0]?.connect?.how).toEqual(CALENDAR_CONNECT.how);
     const tokens = await google.exchange(CONFIG, 'good-code');
     const token = { token: tokens.access_token, provider: 'google' as const, account: FAKE_ACCOUNT.email, expiresAt: NOW + 3_600_000 };
     // the hub asks for the account right after the sign-in: its calendars fill the settings pickers again
