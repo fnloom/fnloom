@@ -6,17 +6,25 @@
  * the run carries. Its fns are the calendar kit's (`@fnloom/calendar-kit/shapes`), the same as google-calendar's, in
  * Outlook's words.
  */
-import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, type ServiceWords } from '@fnloom/calendar-kit/shapes';
+import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, signInScopes, type ServiceWords } from '@fnloom/calendar-kit/shapes';
 import { ConnectDecl } from '@fnloom/core';
 import { type Infer, type ValueOf, g, system, type, wireType } from '@fnloom/sdk';
 
 /**
- * The delegated permissions the hub's sign-in asks Microsoft for: read and write the person's calendars (events,
- * answers, cancelling, their own and other people's free/busy with `getSchedule`), and read calendars shared with them
- * (`findMeetingTimes`, for meeting times). fnloom Connect must allow every one before the hub offers signing in through
- * fnloom.com.
+ * The delegated permission every sign-in asks Microsoft for: read and write the person's calendars (events, answers,
+ * cancelling, their own and other people's free/busy with `getSchedule`). What fnloom Connect allows today, so signing
+ * in through fnloom.com stays offered.
  */
-export const CALENDAR_SCOPES = ['Calendars.ReadWrite', 'Calendars.Read.Shared'] as const;
+export const CALENDAR_BASE_SCOPES = ['Calendars.ReadWrite'] as const;
+
+/**
+ * The extra: read calendars shared with the person (`findMeetingTimes`, for `suggest_meeting_times`). Asked of the
+ * hub's own Microsoft app; through fnloom.com only once fnloom Connect allows it.
+ */
+export const CALENDAR_EXTRA_SCOPES = ['Calendars.Read.Shared'] as const;
+
+/** Every permission the calendar can use. */
+export const CALENDAR_SCOPES = [...CALENDAR_BASE_SCOPES, ...CALENDAR_EXTRA_SCOPES] as const;
 
 /** A calendar event, as the fns give it (the calendar kit's shape, the same in google-calendar). */
 export const Event = type({
@@ -90,7 +98,8 @@ const parsedConnect = ConnectDecl.parse({
   description: 'Connect your Outlook calendar (Microsoft 365 or Outlook.com) so the chat can see your events and free time and, asking you first, add and change them.',
   icon: 'calendar',
   // the hub signs the person in to Microsoft itself (fnloom Connect, or its own Microsoft app) and hands each run a fresh token
-  how: { flow: 'provider', provider: 'microsoft', scopes: [...CALENDAR_SCOPES] },
+  // the extras only where they can't cost the fnloom.com sign-in (`signInScopes`)
+  how: { flow: 'provider', provider: 'microsoft', ...signInScopes(CALENDAR_BASE_SCOPES, CALENDAR_EXTRA_SCOPES) },
   settings: wireType(ConnectionSettings),
   fns: CALENDAR_DEFAULTS satisfies Record<OutlookFn, { on: boolean; ask: boolean }>,
 });

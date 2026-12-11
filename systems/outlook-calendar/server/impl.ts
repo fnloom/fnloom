@@ -14,10 +14,10 @@
 import { changeProblem, cardFor, toldBy, type ChangeArgs, type ChangeFn, type ServiceTelling } from '@fnloom/calendar-kit/cards';
 import { freeSpans, workWindows, type Span, type Workday } from '@fnloom/calendar-kit/free';
 import { RuleProblem, graphRecurrence, parseRule, restFrom, ruleOfGraph, type GraphRecurrence } from '@fnloom/calendar-kit/rrule';
-import type { Scope } from '@fnloom/calendar-kit/shapes';
+import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
 import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
-import type { EventValue, OutlookConfigValue, OutlookContract } from '../shared/index.ts';
+import { CALENDAR_EXTRA_SCOPES, type EventValue, type OutlookConfigValue, type OutlookContract } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, matches, timeOf, timesOf, graphTime, writeOf, type When } from './calendar.ts';
 import { CalendarConnector } from './connector.ts';
 import type { OutlookSettings } from './env.ts';
@@ -356,6 +356,13 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           const r = rangeOf(args, 0, s.OUTLOOK_FREE_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
+          // meeting times need the shared-calendars permission (`findMeetingTimes`), which an older sign-in may not hold
+          const account = ctx.connection?.account;
+          if (missingScopes(account, CALENDAR_EXTRA_SCOPES).length > 0) {
+            return ctx.fail('caller', account?.via === 'connect'
+              ? 'This Microsoft account was signed in through fnloom.com, which doesn\'t allow meeting times across people yet. Sign in again on the Outlook Calendar page to allow free/busy once it does, or ask an admin to set up the hub\'s own Microsoft app (Settings › Sign-in apps); availability works meanwhile.'
+              : 'This Microsoft account\'s sign-in doesn\'t allow meeting times across people: sign in again on the Outlook Calendar page to allow free/busy.', { code: 'needs-permission' });
+          }
           const windows = workWindows(range(r), zone, workdayOf(args));
           const limit = args.limit ?? 5;
           if (windows.length === 0) { return ctx.done({ suggestions: [], problems: [], ...accountOf(ctx.connection) }); }

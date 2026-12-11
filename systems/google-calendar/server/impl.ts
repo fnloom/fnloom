@@ -12,11 +12,11 @@
 import { changeProblem, cardFor, toldBy, type ChangeArgs, type ChangeFn, type ServiceTelling } from '@fnloom/calendar-kit/cards';
 import { freeSpans, suggestTimes, workWindows, type Span, type Workday } from '@fnloom/calendar-kit/free';
 import { RuleProblem, endBefore, formatRule, parseRule, restFrom, ruleLine, untilBefore } from '@fnloom/calendar-kit/rrule';
-import type { Scope } from '@fnloom/calendar-kit/shapes';
+import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
 import { instantOfWall, isoIn, zoneOr } from '@fnloom/calendar-kit/zones';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
-import { accountWords, accountsOf, hasScopes, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
-import type { CalendarConfigValue, CalendarContract, EventValue } from '../shared/index.ts';
+import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
+import { CALENDAR_EXTRA_SCOPES, type CalendarConfigValue, type CalendarContract, type EventValue } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, instantOf, responseOf, timeOf, writeOf } from './calendar.ts';
 import type { CalendarSettings } from './env.ts';
 import { CalendarConnector } from './connector.ts';
@@ -38,9 +38,6 @@ export function clientOf(config: CalendarConfigValue): OAuthClient | undefined {
 const PROBLEM_CLASS: Record<GoogleProblemCode, FnError['class']> = {
   unauthorized: 'fatal', expired: 'fatal', forbidden: 'caller', scope: 'caller', 'not-found': 'caller', invalid: 'caller', busy: 'retry', network: 'retry', garbled: 'retry',
 };
-
-/** The scope other people's free/busy needs. */
-const FREEBUSY = 'https://www.googleapis.com/auth/calendar.events.freebusy';
 
 /** How Google tells people, for the cards: it can always make a change quietly (`sendUpdates=none`). */
 const TELLING: ServiceTelling = { name: 'Google', canStayQuiet: true };
@@ -265,10 +262,10 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
    */
   function othersAllowed(connection: RunConnection | undefined): void {
     const account = connection?.account;
-    if (account?.scopes === undefined || hasScopes(account, FREEBUSY)) { return; }
-    throw new GoogleProblem('scope', account.via === 'connect'
-      ? 'This Google account was signed in through fnloom.com without permission to see other people\'s free/busy: connect it again on the Calendar page (once fnloom.com allows it), or ask an admin to set up the hub\'s own Google app.'
-      : 'This Google account\'s sign-in doesn\'t allow seeing other people\'s free/busy: connect it again on the Calendar page to allow it.');
+    if (missingScopes(account, CALENDAR_EXTRA_SCOPES).length === 0) { return; }
+    throw new GoogleProblem('scope', account?.via === 'connect'
+      ? 'This Google account was signed in through fnloom.com, which doesn\'t allow seeing other people\'s free/busy yet. Sign in again on the Calendar page to allow free/busy once it does, or ask an admin to set up the hub\'s own Google app (Settings › Sign-in apps).'
+      : 'This Google account\'s sign-in doesn\'t allow seeing other people\'s free/busy: sign in again on the Calendar page to allow free/busy.');
   }
 
   const connector = new CalendarConnector(api, deps.now);

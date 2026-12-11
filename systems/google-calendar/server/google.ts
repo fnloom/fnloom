@@ -171,7 +171,7 @@ export const GOOGLE_SCOPES = ['openid', 'email', ...CALENDAR_SCOPES] as const;
 function problemFor(status: number, text: string): GoogleProblem {
   const detail = text.slice(0, 300);
   if (status === 401) { return new GoogleProblem('unauthorized', `Google refused the access token: ${detail}`); }
-  if (status === 403 && /insufficient|ACCESS_TOKEN_SCOPE/i.test(text)) { return new GoogleProblem('scope', 'Your Google sign-in doesn\'t allow this yet: connect your calendar again on the Calendar page to allow it.'); }
+  if (status === 403 && /insufficient|ACCESS_TOKEN_SCOPE/i.test(text)) { return new GoogleProblem('scope', 'Your Google sign-in doesn\'t allow this yet: sign in again on the Calendar page to allow free/busy.'); }
   if (status === 403) { return new GoogleProblem(/rate|quota/i.test(text) ? 'busy' : 'forbidden', `Google refused: ${detail}`); }
   if (status === 404 || status === 410) { return new GoogleProblem('not-found', 'Google has no such event or calendar.'); }
   if (status === 429 || status >= 500) { return new GoogleProblem('busy', `Google is busy (${status}).`); }

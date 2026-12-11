@@ -243,7 +243,7 @@ function detailOf(text: string): string {
 function problemFor(status: number, text: string): GraphProblem {
   const detail = detailOf(text);
   if (status === 401) { return new GraphProblem('unauthorized', `Microsoft refused the access token: ${detail}`); }
-  if (status === 403 && /ErrorAccessDenied.*scope|insufficient privileges|Authorization_RequestDenied/i.test(text)) { return new GraphProblem('scope', 'Your Microsoft sign-in doesn\'t allow this yet: connect your Outlook calendar again on its page to allow it (other people\'s free/busy and meeting times need a work or school account).'); }
+  if (status === 403 && /ErrorAccessDenied.*scope|insufficient privileges|Authorization_RequestDenied/i.test(text)) { return new GraphProblem('scope', 'Your Microsoft sign-in doesn\'t allow this yet: sign in again on the Outlook Calendar page to allow free/busy (other people\'s free/busy and meeting times need a work or school account).'); }
   if (status === 403) { return new GraphProblem('forbidden', `Microsoft refused: ${detail}`); }
   if (status === 404 || status === 410) { return new GraphProblem('not-found', 'Outlook has no such event or calendar.'); }
   if (status === 429 || status >= 500) { return new GraphProblem('busy', `Outlook is busy (${status}); try again shortly.`); }

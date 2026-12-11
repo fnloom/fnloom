@@ -11,7 +11,7 @@ import { serve, type RunningSystem } from '@fnloom/sdk/server';
 import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { CALENDAR_SCOPES, OUTLOOK_CONNECT, outlookCalendar } from '../shared/index.ts';
+import { CALENDAR_BASE_SCOPES, CALENDAR_SCOPES, OUTLOOK_CONNECT, outlookCalendar } from '../shared/index.ts';
 import { outlookEnv } from './env.ts';
 import { FAKE_CLIENT, FAKE_ENDPOINTS, FAKE_OWNER, FakeGraph, MAIN, WORK } from './fake.ts';
 import { FetchGraphApi, GRAPH_SCOPES } from './graph.ts';
@@ -66,8 +66,25 @@ describe('outlook-calendar fns', () => {
 
   it('signs in with the calendar and shared-calendar permissions', () => {
     expect(CALENDAR_SCOPES).toEqual(['Calendars.ReadWrite', 'Calendars.Read.Shared']);
-    expect(OUTLOOK_CONNECT.how.scopes).toEqual([...CALENDAR_SCOPES]);
+    const how = z.object({ scopes: z.array(z.string()), fnloomScopes: z.array(z.string()).optional() }).parse(OUTLOOK_CONNECT.how);
+    expect(how.fnloomScopes ?? how.scopes).toEqual([...CALENDAR_BASE_SCOPES]);
+    if (how.fnloomScopes !== undefined) { expect(how.scopes).toEqual([...CALENDAR_SCOPES]); }
     expect(GRAPH_SCOPES).toEqual(['offline_access', 'https://graph.microsoft.com/Calendars.ReadWrite', 'https://graph.microsoft.com/Calendars.Read.Shared']);
+  });
+
+  it('still offers the sign-in through fnloom.com with the permissions fnloom Connect allows today', () => {
+    // fnloom.com's Microsoft list (fnloom-site server/src/connect/providers.ts, 2026-12-10)
+    const today = new Set(['openid', 'email', 'profile', 'offline_access', 'User.Read', 'Files.Read.All', 'Sites.Read.All', 'Calendars.ReadWrite', 'Calendars.Read']);
+    const how = z.object({ scopes: z.array(z.string()), fnloomScopes: z.array(z.string()).optional() }).parse(hub.manifests[0]?.connect?.how);
+    expect((how.fnloomScopes ?? how.scopes).filter((scope) => !today.has(scope))).toEqual([]);
+  });
+
+  it('refuses meeting times for an account without the shared-calendars permission, saying to sign in again; free/busy still works', async () => {
+    graph.people.set('ada@example.com', []);
+    connection = { ...connection, account: { id: connection.id, label: FAKE_OWNER.address, isDefault: true, status: 'connected', via: 'connect', scopes: ['https://graph.microsoft.com/Calendars.ReadWrite'] } };
+    expect(await run('suggest_meeting_times', { attendees: ['ada@example.com'] })).toMatchObject({ status: 'failed', error: { class: 'caller', code: 'needs-permission', message: containing('Sign in again on the Outlook Calendar page to allow free/busy') } });
+    expect(requests('POST', '/me/findMeetingTimes')).toHaveLength(0);
+    expect(done(await run('availability', { people: ['ada@example.com'] }))).toMatchObject({ people: [{ email: 'ada@example.com', busy: [] }] });
   });
 
   it('lists the person\'s calendars, marking the ones the chat reads', async () => {

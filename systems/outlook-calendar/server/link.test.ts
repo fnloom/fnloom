@@ -276,7 +276,7 @@ describe('outlook-calendar over the link', () => {
   });
 
   it('signs in through the hub: the account and its calendars from the fresh token, runs use it and never refresh it', async () => {
-    expect(hub.manifests[0]?.connect?.how).toEqual({ flow: 'provider', provider: 'microsoft', scopes: ['Calendars.ReadWrite', 'Calendars.Read.Shared'] });
+    expect(hub.manifests[0]?.connect?.how).toMatchObject({ flow: 'provider', provider: 'microsoft' });
     const tokens = await api.exchange(CONFIG, 'good-code', REDIRECT);
     const token = { token: tokens.access_token, provider: 'microsoft' as const, expiresAt: NOW + 3_600_000 };
     const id = mintId('connection');

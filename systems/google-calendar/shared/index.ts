@@ -5,20 +5,27 @@
  * may use the connection. Every fn acts as the person whose connection the run carries. Its fns are the calendar
  * kit's (`@fnloom/calendar-kit/shapes`), the same as outlook-calendar's, in Google's words.
  */
-import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, type ServiceWords } from '@fnloom/calendar-kit/shapes';
+import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, signInScopes, type ServiceWords } from '@fnloom/calendar-kit/shapes';
 import { ConnectDecl } from '@fnloom/core';
 import { type Infer, type ValueOf, g, system, type, wireType } from '@fnloom/sdk';
 
 /**
- * The scopes the hub's sign-in asks Google for: the calendar list, the events (read, add, change, delete, answer
- * invitations), and the free/busy of calendars the person can see (other people's, for `availability` and
- * `suggest_meeting_times`). fnloom Connect must allow every one before the hub offers signing in through fnloom.com.
+ * The scopes every sign-in asks Google for: the calendar list, and the events (read, add, change, delete, answer
+ * invitations). What fnloom Connect allows today, so signing in through fnloom.com stays offered.
  */
-export const CALENDAR_SCOPES = [
+export const CALENDAR_BASE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
   'https://www.googleapis.com/auth/calendar.events',
-  'https://www.googleapis.com/auth/calendar.events.freebusy',
 ] as const;
+
+/**
+ * The extra: the free/busy of calendars the person can see (other people's, for `availability` and
+ * `suggest_meeting_times`). Asked of the hub's own Google app; through fnloom.com only once fnloom Connect allows it.
+ */
+export const CALENDAR_EXTRA_SCOPES = ['https://www.googleapis.com/auth/calendar.events.freebusy'] as const;
+
+/** Every scope the calendar can use. */
+export const CALENDAR_SCOPES = [...CALENDAR_BASE_SCOPES, ...CALENDAR_EXTRA_SCOPES] as const;
 
 /** A calendar event, as the fns give it (the calendar kit's shape, the same in outlook-calendar). */
 export const Event = type({
@@ -91,7 +98,8 @@ const parsedConnect = ConnectDecl.parse({
   description: 'Connect your Google Calendar so the chat can see your events and free time and, asking you first, add and change them.',
   icon: 'calendar',
   // the hub signs the person in to Google itself (fnloom Connect, or its own Google client) and hands each run a fresh token
-  how: { flow: 'provider', provider: 'google', scopes: [...CALENDAR_SCOPES] },
+  // the extras only where they can't cost the fnloom.com sign-in (`signInScopes`)
+  how: { flow: 'provider', provider: 'google', ...signInScopes(CALENDAR_BASE_SCOPES, CALENDAR_EXTRA_SCOPES) },
   settings: wireType(ConnectionSettings),
   fns: CALENDAR_DEFAULTS satisfies Record<CalendarFn, { on: boolean; ask: boolean }>,
 });

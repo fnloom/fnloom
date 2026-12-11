@@ -418,7 +418,7 @@ The config each one takes:
   for *Accounts in any organizational directory and personal Microsoft accounts* (or fewer, with `MICROSOFT_TENANT` to
   match), platform **Web**, the delegated Graph permissions `Calendars.ReadWrite`, `Calendars.Read.Shared`,
   `offline_access` and `User.Read`, and a client secret. Google's app asks for `calendar.calendarlist.readonly`,
-  `calendar.events` and `calendar.events.freebusy` (see [connect.md](connect.md#the-calendars-scopes)). In an organization that limits which apps people may approve, an admin grants consent once.
+  `calendar.events` and, for other people's free/busy, `calendar.events.freebusy` (`Calendars.Read.Shared` is likewise only for meeting times; see [connect.md](connect.md#the-calendars-scopes)). In an organization that limits which apps people may approve, an admin grants consent once.
   With `FNLOOM_CONNECT_SERVICE=off` and no app of your own, the calendar pages say they need setting up. Microsoft has
   no way for an app to give up one person's access, so disconnecting deletes fnloom's copy of the tokens; remove the
   app at myapps.microsoft.com (work or school) or account.live.com/consent/Manage (personal).

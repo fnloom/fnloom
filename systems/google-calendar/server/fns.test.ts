@@ -12,7 +12,7 @@ import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
 import { isoIn } from '@fnloom/calendar-kit/zones';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { CALENDAR_CONNECT, CALENDAR_SCOPES, googleCalendar } from '../shared/index.ts';
+import { CALENDAR_BASE_SCOPES, CALENDAR_CONNECT, CALENDAR_EXTRA_SCOPES, CALENDAR_SCOPES, googleCalendar } from '../shared/index.ts';
 import { calendarEnv } from './env.ts';
 import { FAKE_ACCOUNT, FakeGoogleApi } from './fake.ts';
 import { FetchGoogleApi, GOOGLE_SCOPES } from './google.ts';
@@ -69,9 +69,21 @@ describe('google-calendar fns', () => {
       'https://www.googleapis.com/auth/calendar.events',
       'https://www.googleapis.com/auth/calendar.events.freebusy',
     ]);
-    expect(CALENDAR_CONNECT.how.scopes).toEqual([...CALENDAR_SCOPES]);
+    expect(CALENDAR_EXTRA_SCOPES).toEqual(['https://www.googleapis.com/auth/calendar.events.freebusy']);
+    // the system's own (older) sign-in asks for everything
     expect(GOOGLE_SCOPES).toEqual(['openid', 'email', ...CALENDAR_SCOPES]);
-    expect(hub.manifests[0]?.connect?.how).toEqual({ flow: 'provider', provider: 'google', scopes: [...CALENDAR_SCOPES] });
+    // the hub's sign-in: the extras go to the hub's own app only, when the hub knows a scope list per way (fnloomScopes)
+    const how = z.object({ scopes: z.array(z.string()), fnloomScopes: z.array(z.string()).optional() }).parse(CALENDAR_CONNECT.how);
+    expect(how.fnloomScopes ?? how.scopes).toEqual([...CALENDAR_BASE_SCOPES]);
+    if (how.fnloomScopes !== undefined) { expect(how.scopes).toEqual([...CALENDAR_SCOPES]); }
+  });
+
+  it('still offers the sign-in through fnloom.com with the scopes fnloom Connect allows today', () => {
+    // fnloom.com's Google list (fnloom-site server/src/connect/providers.ts, 2026-12-10); the hub offers the fnloom.com
+    // way only when it lists every scope that way asks for (ProviderSignIns.fnloomWhyNot)
+    const today = new Set(['openid', 'email', 'profile', 'https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.calendarlist.readonly']);
+    const how = z.object({ scopes: z.array(z.string()), fnloomScopes: z.array(z.string()).optional() }).parse(hub.manifests[0]?.connect?.how);
+    expect((how.fnloomScopes ?? how.scopes).filter((scope) => !today.has(scope))).toEqual([]);
   });
 
   it('lists the person\'s calendars, marking the ones the chat reads', async () => {
@@ -241,11 +253,16 @@ describe('google-calendar fns', () => {
     expect(done(await run('suggest_meeting_times', { attendees: ['ada@example.com'], from: '2026-11-10', to: '2026-11-11', account: 'WORK' }))).toMatchObject({ account: 'work (tess@work.example)' });
   });
 
-  it('refuses other people\'s free/busy for an account signed in without that scope, saying how to get it', async () => {
+  it('refuses other people\'s free/busy for an account signed in without that scope, saying to sign in again', async () => {
     const account = { id: connection.id, label: 'tess@example.com', isDefault: true, status: 'connected' as const, via: 'connect' as const, scopes: [CALENDAR_SCOPES[0], CALENDAR_SCOPES[1]] };
     connection = { ...connection, account };
     expect(await run('availability', { people: ['ada@example.com'] })).toMatchObject({ status: 'failed', error: { class: 'caller', code: 'needs-permission', message: containing('through fnloom.com') } });
+    expect(await run('suggest_meeting_times', { attendees: ['ada@example.com'] })).toMatchObject({ status: 'failed', error: { code: 'needs-permission' } });
+    connection = { ...connection, account: { ...account, via: 'own' as const } };
+    expect(await run('availability', { people: ['ada@example.com'] })).toMatchObject({ status: 'failed', error: { code: 'needs-permission', message: containing('sign in again on the Calendar page to allow free/busy') } });
     expect(google.calls.some((call) => call.startsWith('freebusy'))).toBe(false);
+    // the rest of the calendar works with the base scopes
+    expect(await run('list_events', {})).toMatchObject({ status: 'done' });
   });
 
   it('shows on each change\'s card what it does and who Google will email', async () => {

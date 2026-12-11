@@ -4,6 +4,7 @@
  * model sees the same fns with the same args in both, each saying what its own service does differently. Each system
  * maps these to its service's API in its own `server/`.
  */
+import { ProviderConnect } from '@fnloom/core';
 import { type GinType, type Infer, accountArg, fn, g } from '@fnloom/sdk';
 
 /** How a person answered an invitation: `organizer` for their own meeting, `none` when they haven't answered. */
@@ -429,3 +430,26 @@ export const CALENDAR_DEFAULTS = {
   remove_attendees: { on: true, ask: true },
   respond_event: { on: true, ask: true },
 } as const;
+
+/**
+ * The scopes a calendar's sign-in asks for, split so the extras never cost the fnloom.com sign-in: `base` is what fnloom
+ * Connect allows today (so "Sign in through fnloom.com" stays offered), `extras` what other people's free/busy and
+ * meeting times need. A hub that knows `fnloomScopes` (a scope list per sign-in way) asks its own app for both and
+ * fnloom.com for the base; an older one, whose contract has no `fnloomScopes`, asks for the base only. Until a sign-in
+ * holds the extras, `availability` and `suggest_meeting_times` say to sign in again to allow them (`missingScopes`).
+ */
+export function signInScopes(base: readonly string[], extras: readonly string[]): { scopes: string[]; fnloomScopes?: string[] } {
+  return 'fnloomScopes' in ProviderConnect.shape ? { scopes: [...base, ...extras], fnloomScopes: [...base] } : { scopes: [...base] };
+}
+
+/**
+ * The scopes of `wanted` an account's sign-in wasn't granted (compared by their last part, so Graph's
+ * `https://graph.microsoft.com/Calendars.Read.Shared` and `Calendars.Read.Shared` match); none when the sign-in names
+ * no scopes (an older hub: the service then says whether it may).
+ */
+export function missingScopes(account: { readonly scopes?: readonly string[] | undefined } | undefined, wanted: readonly string[]): string[] {
+  if (account?.scopes === undefined) { return []; }
+  const tail = (scope: string) => scope.slice(scope.lastIndexOf('/') + 1).toLowerCase();
+  const granted = new Set(account.scopes.map(tail));
+  return wanted.filter((scope) => !granted.has(tail(scope)));
+}
