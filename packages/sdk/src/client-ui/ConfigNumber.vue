@@ -19,7 +19,7 @@ const { Input, Select } = useConfigParts();
 
 const PLAIN: readonly ConfigUnit[] = [{ value: '', label: '', factor: 1 }];
 const units = computed(() => props.units ?? (props.kind === 'duration' ? DURATION_UNITS : props.kind === 'size' ? SIZE_UNITS : PLAIN));
-const pick = (stored: number | undefined): ConfigUnit => units.value.find((u) => u.value === props.unit && stored === undefined) ?? bestUnit(stored ?? props.fallback, units.value);
+const pick = (stored: number | undefined): ConfigUnit => units.value.find((u) => u.value === props.unit && (stored === undefined || stored === 0)) ?? bestUnit(stored ?? props.fallback, units.value);
 const shown = ref<ConfigUnit>(pick(value.value));
 const text = ref(value.value === undefined ? '' : String(value.value / shown.value.factor));
 // a value set from outside (a reset, another draft) is shown in its best unit

@@ -5,7 +5,7 @@
  */
 import { clientOutcome, type ClientCheckValue, type ClientOutcome } from '@fnloom/calendar-kit/config';
 import type { ConfigOf } from '@fnloom/sdk';
-import type { ConfigProblems } from '@fnloom/sdk/client-ui/state';
+import { syncLimitProblems, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import type { CalendarContract } from '../shared/index.ts';
 
 /** google-calendar's config. */
@@ -38,6 +38,7 @@ export function googleProblems(config: GoogleCalendarConfig): ConfigProblems {
   if (id !== '' && secret === '') { out['clientSecret'] = ['Add the client secret too: the app is only used with both.']; }
   if (id === '' && secret !== '') { out['clientId'] = ['Add the client ID too, or clear the secret.']; }
   if (id !== '' && !id.endsWith(CLIENT_ID_END)) { out['clientId'] = [`A Google client ID ends in ${CLIENT_ID_END}: copy it from Google Cloud › Clients.`]; }
+  Object.assign(out, syncLimitProblems(config.syncMaxMegabytes));
   return out;
 }
 

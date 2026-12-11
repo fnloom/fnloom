@@ -264,6 +264,15 @@ export function storedOf(text: string, unit: ConfigUnit, whole = true): number |
   return whole ? Math.round(amount * unit.factor) : amount * unit.factor;
 }
 
+// ─── sync ───────────────────────────────────────────────────────────────────────
+
+/** The room each person's synced copy may take (`syncMaxMegabytes`, `ConfigSync`), in words: a whole number of MB, at least 1. */
+export function syncLimitProblems(megabytes: number | undefined): ConfigProblems {
+  if (megabytes === undefined) { return {}; }
+  if (!Number.isInteger(megabytes) || megabytes < 1) { return { syncMaxMegabytes: ['Give each person at least 1 MB, or leave it empty for no limit.'] }; }
+  return {};
+}
+
 // ─── secrets ──────────────────────────────────────────────────────────────────
 
 /** A secret field's state: kept by the hub (sealed, never shown), typed now, or not set. */

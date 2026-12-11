@@ -5,7 +5,7 @@
  */
 import { clientOutcome, type ClientCheckValue, type ClientOutcome } from '@fnloom/calendar-kit/config';
 import type { ConfigOf } from '@fnloom/sdk';
-import type { ConfigOption, ConfigProblems } from '@fnloom/sdk/client-ui/state';
+import { syncLimitProblems, type ConfigOption, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import type { OutlookContract } from '../shared/index.ts';
 
 /** outlook-calendar's config. */
@@ -61,6 +61,7 @@ export function outlookProblems(config: OutlookCalendarConfig): ConfigProblems {
   if (tenant !== undefined && tenantChoice(tenant) === 'directory' && !GUID.test(tenant) && !DOMAIN.test(tenant)) {
     out['tenant'] = ['Give the directory’s tenant ID (a GUID) or its domain, such as contoso.onmicrosoft.com.'];
   }
+  Object.assign(out, syncLimitProblems(config.syncMaxMegabytes));
   return out;
 }
 
