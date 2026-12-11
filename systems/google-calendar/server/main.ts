@@ -10,7 +10,7 @@ const { host, log } = loggedHost(googleCalendar.name);
 
 const impl = createCalendarImpl({
   settings,
-  api: new FetchGoogleApi({ fetch: (input, init) => fetch(input, init), timeout: settings.CALENDAR_TIMEOUT }),
+  api: new FetchGoogleApi({ fetch: (input, init) => fetch(input, init), timeout: settings.CALENDAR_TIMEOUT, retry: { retries: settings.CALENDAR_RETRIES, maxWait: settings.CALENDAR_RETRY_WAIT } }),
   now: () => Date.now(),
 });
 

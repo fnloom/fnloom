@@ -53,6 +53,7 @@
     "systems/web",
     "systems/template",
     "systems/input",
+    "systems/calendar-kit",
     "systems/google-calendar",
     "systems/outlook-calendar",
     "systems/database",

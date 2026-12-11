@@ -2,14 +2,22 @@
  * Microsoft's identity platform and Microsoft Graph, behind `GraphApi`: `FetchGraphApi` calls the real endpoints with a
  * `fetch` (the OAuth 2 code flow with `offline_access`, token refresh, the account's calendars, `calendarView` pages
  * followed through `@odata.nextLink`, one event, and creating, changing and deleting events), asking Graph for times in
- * the person's zone and for plain-text bodies (`Prefer` headers), and waiting out throttling (`429` and `Retry-After`).
+ * the person's zone and for plain-text bodies (`Prefer` headers), a series' occurrences, cancelling with a message,
+ * answering invitations, other people's free/busy (`getSchedule`) and meeting times (`findMeetingTimes`), and waiting
+ * out a busy Graph (429 or a 5xx: `Retry-After`, else backing off, as google-calendar does, with the calendar kit's
+ * `sendRetrying`).
  * Tests run it against `FakeGraph` (`fake.ts`), a fake of these endpoints. Every answer is checked with the zod schemas
  * here, and every failure is a `GraphProblem` with a code the fns can act on.
  */
+import { DEFAULT_RETRY, sendRetrying, sleep, type RetryPolicy } from '@fnloom/calendar-kit/retry';
+import type { GraphRecurrence } from '@fnloom/calendar-kit/rrule';
 import { z } from 'zod';
+import { CALENDAR_SCOPES } from '../shared/index.ts';
+
+export type { RetryPolicy };
 
 /** What can go wrong talking to Microsoft. */
-export type GraphProblemCode = 'unauthorized' | 'expired' | 'forbidden' | 'not-found' | 'invalid' | 'busy' | 'network' | 'garbled';
+export type GraphProblemCode = 'unauthorized' | 'expired' | 'forbidden' | 'scope' | 'not-found' | 'invalid' | 'busy' | 'network' | 'garbled';
 
 /** A failed Microsoft call. */
 export class GraphProblem extends Error {
@@ -48,12 +56,28 @@ export const GraphCalendar = z.object({
   isDefaultCalendar: z.boolean().nullish(),
   canEdit: z.boolean().nullish(),
   owner: GraphEmail.nullish(),
+  hexColor: z.string().nullish(),
 });
 export type GraphCalendar = z.infer<typeof GraphCalendar>;
 
 /** An event's start or end: a wall clock and the zone it is in (Graph's `dateTimeTimeZone`). */
 export const GraphTime = z.object({ dateTime: z.string(), timeZone: z.string().nullish() });
 export type GraphTime = z.infer<typeof GraphTime>;
+
+/** Graph's recurrence (`patternedRecurrence`), as the calendar kit reads it. */
+export const GraphRecurrenceSchema = z.object({
+  pattern: z.looseObject({ type: z.string(), interval: z.number().optional(), daysOfWeek: z.array(z.string()).nullish(), dayOfMonth: z.number().nullish(), month: z.number().nullish(), index: z.string().nullish(), firstDayOfWeek: z.string().nullish() }),
+  range: z.looseObject({ type: z.string(), startDate: z.string(), endDate: z.string().nullish(), numberOfOccurrences: z.number().nullish(), recurrenceTimeZone: z.string().nullish() }),
+});
+
+/** A guest of an event, with their answer (`none`, `organizer`, `tentativelyAccepted`, `accepted`, `declined`, `notResponded`). */
+export const GraphAttendee = z.object({
+  emailAddress: GraphEmail.nullish(),
+  /** `required`, `optional` or `resource`. */
+  type: z.string().nullish(),
+  status: z.object({ response: z.string().nullish() }).nullish(),
+});
+export type GraphAttendee = z.infer<typeof GraphAttendee>;
 
 /** A Graph event (the fields this system reads). */
 export const GraphEvent = z.object({
@@ -65,13 +89,26 @@ export const GraphEvent = z.object({
   end: GraphTime.nullish(),
   isAllDay: z.boolean().nullish(),
   isCancelled: z.boolean().nullish(),
+  isOrganizer: z.boolean().nullish(),
   location: z.object({ displayName: z.string().nullish() }).nullish(),
-  attendees: z.array(z.object({ emailAddress: GraphEmail.nullish(), type: z.string().nullish() })).nullish(),
+  attendees: z.array(GraphAttendee).nullish(),
   organizer: z.object({ emailAddress: GraphEmail.nullish() }).nullish(),
+  /** The person's own answer. */
+  responseStatus: z.object({ response: z.string().nullish() }).nullish(),
   webLink: z.string().nullish(),
   /** `singleInstance`, `occurrence`, `exception` (a changed occurrence) or `seriesMaster`. */
   type: z.string().nullish(),
   seriesMasterId: z.string().nullish(),
+  /** When an occurrence was due before it was moved. */
+  originalStart: z.string().nullish(),
+  recurrence: GraphRecurrenceSchema.nullish(),
+  /** `free`, `tentative`, `busy`, `oof`, `workingElsewhere`. */
+  showAs: z.string().nullish(),
+  isReminderOn: z.boolean().nullish(),
+  reminderMinutesBeforeStart: z.number().nullish(),
+  onlineMeeting: z.object({ joinUrl: z.string().nullish() }).nullish(),
+  onlineMeetingProvider: z.string().nullish(),
+  onlineMeetingUrl: z.string().nullish(),
 });
 export type GraphEvent = z.infer<typeof GraphEvent>;
 
@@ -84,8 +121,33 @@ export const EventWrite = z.object({
   isAllDay: z.boolean(),
   location: z.object({ displayName: z.string() }),
   attendees: z.array(z.object({ emailAddress: z.object({ address: z.string(), name: z.string().optional() }), type: z.enum(['required', 'optional', 'resource']) })),
+  recurrence: GraphRecurrenceSchema.nullable(),
+  isReminderOn: z.boolean(),
+  reminderMinutesBeforeStart: z.number(),
 }).partial();
-export type EventWrite = z.infer<typeof EventWrite>;
+export type EventWrite = Omit<z.infer<typeof EventWrite>, 'recurrence'> & { recurrence?: GraphRecurrence | null };
+
+/** How a person answers an invitation, as Graph's action is named. */
+export type GraphAnswer = 'accept' | 'decline' | 'tentativelyAccept';
+
+/** One person's busy times (`getSchedule`), or why they can't be seen. */
+export const ScheduleInfo = z.object({
+  scheduleId: z.string(),
+  scheduleItems: z.array(z.object({ status: z.string().nullish(), start: GraphTime, end: GraphTime })).nullish(),
+  error: z.object({ message: z.string().nullish(), responseCode: z.string().nullish() }).nullish(),
+});
+export type ScheduleInfo = z.infer<typeof ScheduleInfo>;
+
+/** Meeting times Graph suggests (`findMeetingTimes`). */
+export const MeetingTimes = z.object({
+  meetingTimeSuggestions: z.array(z.object({
+    confidence: z.number().nullish(),
+    meetingTimeSlot: z.object({ start: GraphTime, end: GraphTime }),
+    attendeeAvailability: z.array(z.object({ attendee: z.object({ emailAddress: GraphEmail.nullish() }).nullish(), availability: z.string().nullish() })).nullish(),
+  })).default([]),
+  emptySuggestionsReason: z.string().nullish(),
+});
+export type MeetingTimes = z.infer<typeof MeetingTimes>;
 
 /** A page of a collection: its items and the link to the next page. */
 export const pageOf = <T extends z.ZodType>(item: T) => z.object({ value: z.array(item).default([]), '@odata.nextLink': z.string().optional() });
@@ -123,6 +185,16 @@ export interface GraphApi {
   create(accessToken: string, calendar: string, event: EventWrite, timeZone: string): Promise<GraphEvent>;
   update(accessToken: string, calendar: string, id: string, changes: EventWrite, timeZone: string): Promise<GraphEvent>;
   remove(accessToken: string, calendar: string, id: string): Promise<void>;
+  /** A series' occurrences in a range, earliest first. */
+  instances(accessToken: string, calendar: string, id: string, query: { start: string; end: string; timeZone: string }): Promise<GraphEvent[]>;
+  /** Cancel a meeting the person organizes, sending its guests the cancellation with a comment. */
+  cancel(accessToken: string, calendar: string, id: string, comment: string | undefined): Promise<void>;
+  /** Answer an invitation; `send`: tell the organizer. */
+  respond(accessToken: string, calendar: string, id: string, answer: GraphAnswer, comment: string | undefined, send: boolean): Promise<void>;
+  /** People's busy times in a range (`getSchedule`). */
+  schedule(accessToken: string, query: { people: readonly string[]; start: string; end: string; timeZone: string }): Promise<ScheduleInfo[]>;
+  /** Meeting times for people (`findMeetingTimes`) in the given slots. */
+  meetingTimes(accessToken: string, query: { people: readonly string[]; slots: ReadonlyArray<{ start: string; end: string }>; minutes: number; timeZone: string; max: number }): Promise<MeetingTimes>;
 }
 
 /** Microsoft's addresses (tests point them at a fake). */
@@ -140,24 +212,17 @@ export const GRAPH_ENDPOINTS: GraphEndpoints = {
 };
 
 /**
- * The delegated permissions asked for: read and write the person's calendars, and a refresh token to keep working
- * without them. The account's name comes from its main calendar's owner, so no profile permission is needed.
+ * The delegated permissions the system's own (older) sign-in asks for: the calendar ones (`CALENDAR_SCOPES`), and a
+ * refresh token to keep working without the person. The account's name comes from its main calendar's owner, so no
+ * profile permission is needed.
  */
-export const GRAPH_SCOPES = ['offline_access', 'https://graph.microsoft.com/Calendars.ReadWrite'] as const;
+export const GRAPH_SCOPES = ['offline_access', ...CALENDAR_SCOPES.map((scope) => `https://graph.microsoft.com/${scope}`)] as const;
 
 /** The calendar `primary` means: the account's main one. */
 export const PRIMARY = 'primary';
 
 /** The event fields read. */
-const SELECT = 'id,subject,body,bodyPreview,start,end,isAllDay,isCancelled,location,attendees,organizer,webLink,type,seriesMasterId';
-
-/** How throttling is waited out. */
-export interface RetryPolicy {
-  /** Tries after the first. */
-  readonly retries: number;
-  /** The longest wait asked for (`Retry-After`) that is waited out; a longer one fails as busy. */
-  readonly maxWait: number;
-}
+const SELECT = 'id,subject,body,bodyPreview,start,end,isAllDay,isCancelled,isOrganizer,location,attendees,organizer,responseStatus,webLink,type,seriesMasterId,originalStart,recurrence,showAs,isReminderOn,reminderMinutesBeforeStart,onlineMeeting,onlineMeetingProvider,onlineMeetingUrl';
 
 /** What Microsoft said went wrong, from its error body (Graph's `error.message`, the token endpoint's `error_description`). */
 function detailOf(text: string): string {
@@ -178,20 +243,11 @@ function detailOf(text: string): string {
 function problemFor(status: number, text: string): GraphProblem {
   const detail = detailOf(text);
   if (status === 401) { return new GraphProblem('unauthorized', `Microsoft refused the access token: ${detail}`); }
+  if (status === 403 && /ErrorAccessDenied.*scope|insufficient privileges|Authorization_RequestDenied/i.test(text)) { return new GraphProblem('scope', 'Your Microsoft sign-in doesn\'t allow this yet: sign in again on the Outlook Calendar page to allow free/busy (other people\'s free/busy and meeting times need a work or school account).'); }
   if (status === 403) { return new GraphProblem('forbidden', `Microsoft refused: ${detail}`); }
   if (status === 404 || status === 410) { return new GraphProblem('not-found', 'Outlook has no such event or calendar.'); }
   if (status === 429 || status >= 500) { return new GraphProblem('busy', `Outlook is busy (${status}); try again shortly.`); }
   return new GraphProblem('invalid', `Microsoft refused the request (${status}): ${detail}`);
-}
-
-/** The wait a throttled answer asks for, in ms: `Retry-After` in seconds or as a date. */
-function retryAfter(response: Response, now: number): number | undefined {
-  const header = response.headers.get('retry-after');
-  if (header === null) { return undefined; }
-  const seconds = Number(header);
-  if (Number.isFinite(seconds)) { return Math.max(0, seconds * 1_000); }
-  const at = Date.parse(header);
-  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
 }
 
 /** `GraphApi` over `fetch`. */
@@ -206,8 +262,8 @@ export class FetchGraphApi implements GraphApi {
     this.#fetch = options.fetch;
     this.#endpoints = options.endpoints ?? GRAPH_ENDPOINTS;
     this.#timeout = options.timeout;
-    this.#retry = options.retry ?? { retries: 2, maxWait: 10_000 };
-    this.#sleep = options.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms); }));
+    this.#retry = options.retry ?? DEFAULT_RETRY;
+    this.#sleep = options.sleep ?? sleep;
   }
 
   authUrl(client: OAuthClient, redirect: string, state: string): string {
@@ -289,6 +345,45 @@ export class FetchGraphApi implements GraphApi {
     await this.#json('DELETE', this.#eventUrl(calendar, id), accessToken);
   }
 
+  async instances(accessToken: string, calendar: string, id: string, query: { start: string; end: string; timeZone: string }): Promise<GraphEvent[]> {
+    const url = new URL(`${this.#eventUrl(calendar, id)}/instances`);
+    for (const [key, value] of Object.entries({ startDateTime: query.start, endDateTime: query.end, $select: SELECT, $top: '100' })) { url.searchParams.set(key, value); }
+    const items: GraphEvent[] = [];
+    let next: string | undefined = url.href;
+    while (next !== undefined) {
+      const page = pageOf(GraphEvent).parse(await this.#json('GET', next, accessToken, undefined, query.timeZone));
+      items.push(...page.value);
+      next = this.#nextOf(page['@odata.nextLink']);
+    }
+    return items;
+  }
+
+  async cancel(accessToken: string, calendar: string, id: string, comment: string | undefined): Promise<void> {
+    await this.#json('POST', `${this.#eventUrl(calendar, id)}/cancel`, accessToken, comment === undefined ? {} : { comment });
+  }
+
+  async respond(accessToken: string, calendar: string, id: string, answer: GraphAnswer, comment: string | undefined, send: boolean): Promise<void> {
+    await this.#json('POST', `${this.#eventUrl(calendar, id)}/${answer}`, accessToken, { sendResponse: send, ...(comment === undefined ? {} : { comment }) });
+  }
+
+  async schedule(accessToken: string, query: { people: readonly string[]; start: string; end: string; timeZone: string }): Promise<ScheduleInfo[]> {
+    const body = { schedules: query.people, startTime: { dateTime: query.start, timeZone: query.timeZone }, endTime: { dateTime: query.end, timeZone: query.timeZone }, availabilityViewInterval: 15 };
+    return z.object({ value: z.array(ScheduleInfo).default([]) }).parse(await this.#json('POST', `${this.#endpoints.graph}/me/calendar/getSchedule`, accessToken, body, query.timeZone)).value;
+  }
+
+  async meetingTimes(accessToken: string, query: { people: readonly string[]; slots: ReadonlyArray<{ start: string; end: string }>; minutes: number; timeZone: string; max: number }): Promise<MeetingTimes> {
+    const body = {
+      attendees: query.people.map((address) => ({ type: 'required', emailAddress: { address } })),
+      timeConstraint: { activityDomain: 'unrestricted', timeSlots: query.slots.map((slot) => ({ start: { dateTime: slot.start, timeZone: query.timeZone }, end: { dateTime: slot.end, timeZone: query.timeZone } })) },
+      meetingDuration: `PT${query.minutes}M`,
+      maxCandidates: query.max,
+      isOrganizerOptional: false,
+      returnSuggestionReasons: true,
+      minimumAttendeePercentage: 0,
+    };
+    return MeetingTimes.parse(await this.#json('POST', `${this.#endpoints.graph}/me/findMeetingTimes`, accessToken, body, query.timeZone));
+  }
+
   #authority(client: OAuthClient, what: 'authorize' | 'token'): string {
     return `${this.#endpoints.login}/${encodeURIComponent(client.tenant ?? 'common')}/oauth2/v2.0/${what}`;
   }
@@ -327,31 +422,25 @@ export class FetchGraphApi implements GraphApi {
   }
 
   async #send(url: string, init: RequestInit): Promise<unknown> {
-    for (let attempt = 0; ; attempt += 1) {
-      let response: Response;
+    const send = async (): Promise<Response> => {
       try {
-        response = await this.#fetch(url, { ...init, signal: AbortSignal.timeout(this.#timeout) });
+        return await this.#fetch(url, { ...init, signal: AbortSignal.timeout(this.#timeout) });
       } catch (error) {
         throw new GraphProblem('network', `Couldn't reach Microsoft: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
-      const text = await response.text();
-      // throttled (or briefly unavailable): wait as long as asked, when that is short enough, and try again
-      if ([429, 503, 504].includes(response.status)) {
-        const wait = retryAfter(response, Date.now()) ?? 1_000 * 2 ** attempt;
-        if (attempt < this.#retry.retries && wait <= this.#retry.maxWait) {
-          await this.#sleep(wait);
-          continue;
-        }
-        throw new GraphProblem('busy', `Outlook is busy (${response.status}); try again in ${Math.max(1, Math.ceil(wait / 1_000))} seconds.`);
-      }
-      if (!response.ok) { throw problemFor(response.status, text); }
-      if (text.trim() === '') { return {}; }
-      try {
-        const parsed: unknown = JSON.parse(text);
-        return parsed;
-      } catch (error) {
-        throw new GraphProblem('garbled', 'Microsoft answered with something that is not JSON.', { cause: error });
-      }
+    };
+    // throttled or briefly unavailable (429, a 5xx): wait as long as asked, or back off, a few times, then fail as busy
+    const { response, text } = await sendRetrying(send, {
+      policy: this.#retry, sleep: this.#sleep, now: () => Date.now(), busy: (status) => status === 429 || status >= 500,
+      gaveUp: (status, wait) => new GraphProblem('busy', `Outlook is busy (${status}); try again in ${Math.max(1, Math.ceil(wait / 1_000))} seconds.`),
+    });
+    if (!response.ok) { throw problemFor(response.status, text); }
+    if (text.trim() === '') { return {}; }
+    try {
+      const parsed: unknown = JSON.parse(text);
+      return parsed;
+    } catch (error) {
+      throw new GraphProblem('garbled', 'Microsoft answered with something that is not JSON.', { cause: error });
     }
   }
 }

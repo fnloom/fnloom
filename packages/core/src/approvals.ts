@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { GinTypeDef } from './gin.ts';
 import { ActorId, ApprovalId, FnKindName, IDS, InstanceName, InstanceRef, Json, LocalName, RunId, SessionId, SystemName, Timestamp } from './primitives.ts';
 import { ChatSendTarget } from './chat-messages.ts';
+import { RunConnection } from './connections.ts';
 import { InstallChecks } from './checks.ts';
 import { SystemGrants } from './grants.ts';
 import { ResultTable } from './registries.ts';
@@ -134,6 +135,11 @@ export const PreviewRequest = z.object({
   kind: FnKindName.optional(),
   /** A kind fn's payload, since the kind's system works out the preview from it. */
   payload: Json.optional(),
+  /**
+   * A per-person fn's connection the run will act as (credentials revealed, as the run gets them), so the preview can
+   * read what the run would touch at the service (the guests a calendar change would tell). Absent for other fns.
+   */
+  connection: RunConnection.optional(),
 });
 export type PreviewRequest = z.infer<typeof PreviewRequest>;
 

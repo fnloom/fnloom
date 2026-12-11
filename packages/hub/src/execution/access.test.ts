@@ -9,6 +9,7 @@ import { AGENT, ALICE, executionRig, type ExecutionRig } from './testing.ts';
 
 const read = fn({ description: 'Read a file.', args: g.obj({ path: g.text() }), returns: g.text(), tags: ['read'] });
 const listEvents = fn({ description: 'List events.', args: g.obj({}), returns: g.text(), tags: ['read'] });
+const deleteEvent = fn({ description: 'Delete an event.', args: g.obj({ id: g.text() }), returns: g.text(), approval: { preview: true, remember: true } });
 
 const CONNECTION: UserConnection = {
   id: ConnectionId.parse('cnx_1'), system: SystemName.parse('cal'), owner: ALICE, status: 'connected', settings: {}, fns: {},
@@ -30,6 +31,7 @@ async function started(access: AccessScope, unconnected: ExecutionDeps['connecti
   });
   rig.catalog.add('fs', 'read', read);
   rig.catalog.add('cal', 'list_events', listEvents);
+  rig.catalog.add('cal', 'delete_event', deleteEvent);
   await rig.module.start();
   return rig;
 }
@@ -39,7 +41,7 @@ const input = (turn: Turn, name: QualifiedName, args: Json = {}): RunInput => ({
 });
 
 /** The record a fn name has as a ref. */
-const isCal = (record: Pick<FnRecord, 'name'>): boolean => record.name === 'cal/list_events';
+const isCal = (record: Pick<FnRecord, 'name'>): boolean => record.name.startsWith('cal/');
 
 describe('visibility at a run start', () => {
   it('refuses a fn its person may not see as if it did not exist', async () => {
@@ -66,6 +68,15 @@ describe('visibility at a run start', () => {
     // an agent's call (not the person's own) to a fn kept on "ask first" waits for the connection's owner
     const { run } = await asking.module.runs.start({ ...input(await asking.turn(), 'cal/list_events'), caller: AGENT });
     expect((await asking.module.runs.get(run))?.status).toBe('awaiting-approval');
+  });
+
+  it('hands a per-person fn\'s preview the connection the run will act as, so its card can read the service', async () => {
+    const ready = { state: 'ready' as const, connection: CONNECTION, option: { on: true, ask: true } };
+    const r = await started(scope([], (record) => (isCal(record) ? ready : undefined)));
+    const cal = r.connect('cal');
+    const { run } = await r.module.runs.start(input(await r.turn(), 'cal/delete_event', { id: 'e1' }));
+    expect((await r.module.runs.get(run))?.status).toBe('awaiting-approval');
+    expect(cal.previews[0]).toMatchObject({ run, fn: 'delete_event', args: { id: 'e1' }, user: { id: ALICE }, connection: { id: CONNECTION.id, owner: ALICE, credentials: { token: 't' } } });
   });
 
   it('acts as the connection chosen at the start, failing rather than act as another one after approval', async () => {

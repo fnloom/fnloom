@@ -22,6 +22,32 @@ Switching a provider from one way to the other asks the people who signed in the
 connections show as needing a new sign-in; a source that used one pauses until it is reconnected). `FNLOOM_CONNECT_SERVICE=off`
 turns fnloom.com off; then only "Use your own app" is offered, and the page says why.
 
+## The calendars' scopes
+
+What google-calendar and outlook-calendar ask for. The **base** scopes are what fnloom Connect allows today, so
+"Sign in through fnloom.com" stays offered; the **extras** are asked of a hub's own app only (`signInScopes` in
+`systems/calendar-kit`: `scopes` both, `fnloomScopes` the base, on a hub that knows a scope list per sign-in way;
+on an older hub, the base only).
+
+| System | Scope | Base or extra | Why |
+|---|---|---|---|
+| google-calendar | `https://www.googleapis.com/auth/calendar.calendarlist.readonly` | base | the person's calendars (`list_calendars`, the settings pickers) |
+| | `https://www.googleapis.com/auth/calendar.events` | base | read, add, change, cancel and delete events; invite guests; answer invitations |
+| | `https://www.googleapis.com/auth/calendar.events.freebusy` | extra | other people's free/busy (`availability`, `suggest_meeting_times`) |
+| outlook-calendar | `Calendars.ReadWrite` | base | events, answers, cancelling, free/busy (`getSchedule`, so `availability`) |
+| | `Calendars.Read.Shared` | extra | meeting times across people (`findMeetingTimes`, so `suggest_meeting_times`) |
+
+- An account whose sign-in lacks an extra gets `needs-permission` from the fns that need it, saying to sign in again to
+  allow free/busy (through fnloom.com: once it allows them, or with the hub's own app); everything else works.
+- **For fnloom.com Connect to give the extras:** its Google app adds `calendar.events.freebusy` (a sensitive scope:
+  the OAuth consent screen's scopes and the app's verification), its Microsoft app the delegated Graph permission
+  `Calendars.Read.Shared`, and the Connect server's provider lists name them. Then the calendars' `fnloomScopes`
+  can take the extras too.
+- **A hub's own app** adds the same: the scope on Google's OAuth consent screen, the delegated permission on the Entra
+  app (an organization that limits consent grants it again).
+- Other people's free/busy and meeting times on Outlook work for work and school accounts only: Graph's
+  `getSchedule` and `findMeetingTimes` don't support personal Microsoft accounts.
+
 ## How fnloom Connect keeps tokens safe
 
 1. For each sign-in the hub makes a one-time key pair and a signed state, and sends the browser to fnloom.com with

@@ -1,17 +1,28 @@
 /**
  * The Outlook Calendar implementation: every fn acts as the person whose connection the run carries (the hub picks it:
- * the caller's own, else one shared with them, and leaves out fns the person switched off or asks first where they
- * said so), and hands refreshed tokens back with `ctx.updateConnection`. Times are read and written in the person's
- * zone (`ctx.run.time.timeZone`). Its connect flow (`connect`) is what the hub's connect page drives.
+ * the caller's own, else one shared with them, and leaves out fns the person switched off), and hands refreshed tokens
+ * back with `ctx.updateConnection`. Times are read and written in the person's zone (`ctx.run.time.timeZone`). Every
+ * change asks first: its `preview` reads the event as the person (the hub hands the preview the connection) and says,
+ * with the calendar kit's card, what changes and who Outlook will tell (Outlook always tells the guests of a meeting the
+ * person organizes, so a quiet change to one is refused).
+ *
+ * A change to a repeating event acts on the occurrences asked for: `this` (the occurrence's own id), `series` (the
+ * series master, its times moved by as much as the occurrence moves), or `following` (the series ends the day before
+ * this occurrence, and a new series, with the changes, starts at it). Its connect flow (`connect`) is what the hub's
+ * connect page drives.
  */
-import type { FnError } from '@fnloom/core';
-import type { FnCtx, FnTypes, Outcome, SystemImpl } from '@fnloom/sdk';
-import type { EventValue, OutlookConfigValue, OutlookContract } from '../shared/index.ts';
-import { CalendarSession, endAfter, eventOf, matches, timeOf, timesOf, graphTime, writeOf, type When } from './calendar.ts';
+import { changeProblem, cardFor, toldBy, type ChangeArgs, type ChangeFn, type ServiceTelling } from '@fnloom/calendar-kit/cards';
+import { freeSpans, workWindows, type Span, type Workday } from '@fnloom/calendar-kit/free';
+import { RuleProblem, graphRecurrence, parseRule, restFrom, ruleOfGraph, type GraphRecurrence } from '@fnloom/calendar-kit/rrule';
+import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
+import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
+import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
+import { CALENDAR_EXTRA_SCOPES, type EventValue, type OutlookConfigValue, type OutlookContract } from '../shared/index.ts';
+import { CalendarSession, endAfter, eventOf, guestList, matches, timeOf, timesOf, graphTime, writeOf, type When } from './calendar.ts';
 import { CalendarConnector } from './connector.ts';
 import type { OutlookSettings } from './env.ts';
-import { GraphProblem, type GraphApi, type GraphProblemCode, type OAuthClient } from './graph.ts';
-import { instantIn, instantOfWall, zoneOr } from './zones.ts';
+import { GraphProblem, type EventWrite, type GraphApi, type GraphEvent, type GraphProblemCode, type OAuthClient } from './graph.ts';
+import { addDays, instantIn, instantOfWall, isoIn, wallAt, zoneOr } from './zones.ts';
 
 /** Everything the implementation is built from. */
 export interface OutlookDeps {
@@ -22,8 +33,21 @@ export interface OutlookDeps {
 
 /** The error class each Microsoft problem fails a run with. */
 const PROBLEM_CLASS: Record<GraphProblemCode, FnError['class']> = {
-  unauthorized: 'fatal', expired: 'fatal', forbidden: 'caller', 'not-found': 'caller', invalid: 'caller', busy: 'retry', network: 'retry', garbled: 'retry',
+  unauthorized: 'fatal', expired: 'fatal', forbidden: 'caller', scope: 'caller', 'not-found': 'caller', invalid: 'caller', busy: 'retry', network: 'retry', garbled: 'retry',
 };
+
+/** How Outlook tells people, for the cards: it always tells the guests of a meeting the person organizes. */
+const TELLING: ServiceTelling = { name: 'Outlook', canStayQuiet: false };
+
+/** A failure of a fn's own (not Microsoft's), with its code. */
+class Refused extends Error {
+  override readonly name = 'Refused';
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 type OutlookCtx<T extends FnTypes> = FnCtx<T, OutlookConfigValue>;
 
@@ -32,34 +56,62 @@ function instantOfWhen(when: When, zone: string): number {
   return 'date' in when ? instantOfWall(`${when.date}T00:00:00`, zone) ?? Date.parse(when.date) : instantOfWall(when.dateTime, when.timeZone) ?? Number.NaN;
 }
 
+/** When a Graph time is, as an instant. */
+function instantOfGraph(time: { dateTime: string; timeZone?: string | null | undefined } | null | undefined, zone: string): number {
+  return time === null || time === undefined ? Number.NaN : instantOfWall(time.dateTime, time.timeZone ?? zone) ?? Number.NaN;
+}
+
 /** The admin's own Entra app from the config, when both halves are set (older connections refresh with it). */
 export function clientOf(config: OutlookConfigValue): OAuthClient | undefined {
   return config.clientId === undefined || config.clientSecret === undefined ? undefined : { clientId: config.clientId, clientSecret: config.clientSecret, ...(config.tenant === undefined ? {} : { tenant: config.tenant }) };
 }
 
+/** The fields of an event that a new series copies from the old one. */
+function copied(master: GraphEvent): EventWrite {
+  const content = master.body?.content ?? undefined;
+  return {
+    ...(master.subject === null || master.subject === undefined ? {} : { subject: master.subject }),
+    ...(content === undefined ? {} : { body: { contentType: master.body?.contentType?.toLowerCase() === 'html' ? 'html' : 'text', content } }),
+    ...(master.location?.displayName === null || master.location?.displayName === undefined ? {} : { location: { displayName: master.location.displayName } }),
+    attendees: guestList((master.attendees ?? []).flatMap((a) => (a.emailAddress?.address === null || a.emailAddress?.address === undefined ? [] : [a.emailAddress.address])), master.attendees ?? []),
+    ...(master.isAllDay === null || master.isAllDay === undefined ? {} : { isAllDay: master.isAllDay }),
+  };
+}
+
+/** The account a run acts as, in words, for a result that says which it used (absent from an older hub). */
+const accountOf = (connection: RunConnection | undefined): { account?: string } => (connection?.account === undefined ? {} : { account: accountWords(connection.account) });
+
 /** Build the implementation. */
 export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract['defs']> {
   const s = deps.settings;
+  const api = deps.api;
+
+  /** The person's calendar for a run's (or a preview's) connection, as `caller`. */
+  const sessionFor = (config: OutlookConfigValue, connection: RunConnection, caller: ActorId, update: (update: ConnectionUpdate) => Promise<void>): CalendarSession =>
+    new CalendarSession({ api, client: clientOf(config), connection, caller, now: deps.now, skew: s.OUTLOOK_REFRESH_SKEW, update });
 
   /** Run fn code with the person's calendar, turning Microsoft's problems into failures and a missing connection into one. */
   async function withCalendar<T extends FnTypes>(ctx: OutlookCtx<T>, work: (calendar: CalendarSession, zone: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
     const connection = ctx.connection;
     if (connection === undefined) { return ctx.fail('caller', 'Your Outlook calendar isn\'t connected: connect it on the Outlook Calendar page first.', { code: 'not-connected' }); }
     try {
-      const calendar = new CalendarSession({ api: deps.api, client: clientOf(ctx.config), connection, caller: ctx.run.user.id, now: deps.now, skew: s.OUTLOOK_REFRESH_SKEW, update: (update) => ctx.updateConnection(update.update) });
+      const calendar = sessionFor(ctx.config, connection, ctx.run.user.id, (update) => ctx.updateConnection(update.update));
       return await work(calendar, zoneOr(ctx.run.time.timeZone));
     } catch (error) {
+      if (error instanceof Refused) { return ctx.fail('caller', error.message, { code: error.code }); }
+      if (error instanceof RuleProblem) { return ctx.invalid([{ path: 'recurrence', message: error.message }]); }
       if (!(error instanceof GraphProblem)) { throw error; }
       ctx.log.warn('outlook.graph.failed', { code: error.code });
-      return ctx.fail(PROBLEM_CLASS[error.code], error.message, { code: error.code === 'expired' || error.code === 'unauthorized' ? 'reconnect' : error.code });
+      const code = error.code === 'expired' || error.code === 'unauthorized' ? 'reconnect' : error.code === 'scope' ? 'needs-permission' : error.code;
+      return ctx.fail(PROBLEM_CLASS[error.code], error.message, { code });
     }
   }
 
-  /** Events from the calendars in a range, earliest first, cut to the limit; a search keeps only the events with its words. */
-  async function eventsIn(calendar: CalendarSession, calendars: string[], range: { from: string; to: string; q?: string }, limit: number, zone: string): Promise<{ events: EventValue[]; more: boolean }> {
-    const search = range.q === undefined ? {} : { match: matches(range.q), pageSize: s.OUTLOOK_SEARCH_PAGE, maxPages: s.OUTLOOK_SEARCH_PAGES };
+  /** Events from the calendars in a range, earliest first, cut to the limit; `keep` filters them (a search reads page after page). */
+  async function eventsIn(calendar: CalendarSession, calendars: string[], range: { from: string; to: string }, limit: number, zone: string, keep?: (event: GraphEvent) => boolean): Promise<{ events: EventValue[]; more: boolean }> {
+    const search = keep === undefined ? {} : { match: keep, pageSize: s.OUTLOOK_SEARCH_PAGE, maxPages: s.OUTLOOK_SEARCH_PAGES };
     const pages = await Promise.all(calendars.map(async (id) => {
-      const page = await calendar.call((token) => deps.api.events(token, id, { start: range.from, end: range.to, timeZone: zone, limit, ...search }));
+      const page = await calendar.call((token) => api.events(token, id, { start: range.from, end: range.to, timeZone: zone, limit, ...search }));
       return { more: page.more, events: page.items.map((event) => eventOf(event, id, zone)) };
     }));
     const at = (event: EventValue): number => (event.allDay ? instantOfWall(`${event.start}T00:00:00`, zone) ?? 0 : Date.parse(event.start));
@@ -75,31 +127,262 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
     return to === undefined ? { bad: 'to' } : { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
   }
 
+  /** The working day from the args. */
+  const workdayOf = (args: { dayStart?: string | undefined; dayEnd?: string | undefined; weekends?: boolean | undefined }): Workday => ({ start: args.dayStart ?? '09:00', end: args.dayEnd ?? '17:00', weekends: args.weekends ?? false });
+
+  /** The series an occurrence belongs to (itself, for a series master; none for a single event). */
+  const seriesOf = (event: GraphEvent): string | undefined => (event.type === 'seriesMaster' ? event.id : event.seriesMasterId ?? undefined);
+
+  /** How many occurrences of a series come before one that starts at `start` (an instant). */
+  async function doneBefore(calendar: CalendarSession, id: string, master: GraphEvent, start: number, zone: string): Promise<number> {
+    const first = master.recurrence?.range.startDate;
+    const from = first === undefined ? start - 3_650 * 86_400_000 : instantOfWall(`${first}T00:00:00`, zone) ?? start;
+    const before = await calendar.call((token) => api.instances(token, id, master.id, { start: new Date(from).toISOString(), end: new Date(start).toISOString(), timeZone: zone }));
+    return before.filter((occurrence) => instantOfGraph(occurrence.start, zone) < start).length;
+  }
+
+  /** The series' recurrence ending the day before `date`. */
+  function endedBefore(master: GraphEvent, date: string, zone: string): GraphRecurrence {
+    const recurrence = master.recurrence;
+    const rule = ruleOfGraph(recurrence);
+    if (recurrence === null || recurrence === undefined || rule === undefined) { throw new Refused('not-repeating', 'This event\'s series has a repeat pattern that can\'t be split; change the whole series instead.'); }
+    const { count: _count, until: _until, ...rest } = rule;
+    return graphRecurrence({ ...rest, until: addDays(date, -1).replace(/-/g, '') }, recurrence.range.startDate, recurrence.range.recurrenceTimeZone ?? zone);
+  }
+
+  /**
+   * Make a change to an event, for the occurrences `scope` names: `write` gives the change from the event it lands on
+   * (the occurrence, or the series); `moved` is the occurrence's new start and end, if it moves. Gives the event as it
+   * is now (the new series, for `following`).
+   */
+  async function change(calendar: CalendarSession, id: string, event: GraphEvent, scope: Scope | undefined, write: (base: GraphEvent) => EventWrite, moved: { start?: When | undefined; end?: When | undefined }, zone: string): Promise<GraphEvent> {
+    const series = seriesOf(event);
+    const times = {
+      ...(moved.start === undefined ? {} : { start: graphTime(moved.start, zone), isAllDay: 'date' in moved.start }),
+      ...(moved.end === undefined ? {} : { end: graphTime(moved.end, zone) }),
+    };
+    // a single event, the series itself (whatever the scope), or only this occurrence: the change lands on it
+    if (series === undefined || series === event.id || scope === undefined || scope === 'this') {
+      return calendar.call((token) => api.update(token, id, event.id, { ...write(event), ...times }, zone));
+    }
+    const master = await calendar.call((token) => api.event(token, id, series, zone));
+    const occurrence = instantOfGraph(event.start, zone);
+    const done = scope === 'following' ? await doneBefore(calendar, id, master, occurrence, zone) : 0;
+    if (scope === 'series' || done === 0) {
+      // the whole series: a new start moves every occurrence by as much as this one moves; a new end sets their length
+      const delta = moved.start === undefined ? 0 : instantOfWhen(moved.start, zone) - occurrence;
+      const length = moved.end === undefined ? undefined : instantOfWhen(moved.end, zone) - (moved.start === undefined ? occurrence : instantOfWhen(moved.start, zone));
+      let movedSeries: EventWrite = {};
+      if (delta !== 0 || length !== undefined) {
+        const masterZone = master.start?.timeZone ?? zone;
+        const start = instantOfGraph(master.start, zone) + delta;
+        const end = length === undefined ? instantOfGraph(master.end, zone) + delta : start + length;
+        const startWall = wallAt(start, masterZone);
+        movedSeries = { start: { dateTime: startWall, timeZone: masterZone }, end: { dateTime: wallAt(end, masterZone), timeZone: masterZone } };
+        // the series' first date moves with it
+        const range = master.recurrence?.range;
+        if (master.recurrence !== null && master.recurrence !== undefined && range !== undefined && range.startDate !== startWall.slice(0, 10)) {
+          const rule = ruleOfGraph(master.recurrence);
+          if (rule !== undefined) { movedSeries = { ...movedSeries, recurrence: graphRecurrence(rule, startWall.slice(0, 10), range.recurrenceTimeZone ?? masterZone) }; }
+        }
+      }
+      return calendar.call((token) => api.update(token, id, master.id, { ...write(master), ...movedSeries }, zone));
+    }
+    // this and following: the old series ends the day before this occurrence; a new one starts at it, with the changes
+    const date = wallAt(occurrence, zone).slice(0, 10);
+    const rule = ruleOfGraph(master.recurrence);
+    const ended = endedBefore(master, date, zone);
+    await calendar.call((token) => api.update(token, id, master.id, { recurrence: ended }, zone));
+    const changes = write(master);
+    const start = times.start ?? { dateTime: event.start?.dateTime ?? '', timeZone: event.start?.timeZone ?? zone };
+    const end = times.end ?? { dateTime: event.end?.dateTime ?? '', timeZone: event.end?.timeZone ?? zone };
+    const next: EventWrite = {
+      ...copied(master), ...changes, start, end,
+      recurrence: changes.recurrence ?? graphRecurrence(restFrom(rule ?? { freq: 'DAILY', interval: 1 }, done), start.dateTime.slice(0, 10), zone),
+    };
+    return calendar.call((token) => api.create(token, id, next, zone));
+  }
+
+  /** Delete an event for the occurrences `scope` names. */
+  async function remove(calendar: CalendarSession, id: string, event: GraphEvent, scope: Scope | undefined, zone: string): Promise<void> {
+    const series = seriesOf(event);
+    if (series === undefined || series === event.id || scope === undefined || scope === 'this') {
+      await calendar.call((token) => api.remove(token, id, event.id));
+      return;
+    }
+    const master = await calendar.call((token) => api.event(token, id, series, zone));
+    const occurrence = instantOfGraph(event.start, zone);
+    const done = scope === 'following' ? await doneBefore(calendar, id, master, occurrence, zone) : 0;
+    if (scope === 'series' || done === 0) {
+      await calendar.call((token) => api.remove(token, id, series));
+      return;
+    }
+    await calendar.call((token) => api.update(token, id, master.id, { recurrence: endedBefore(master, wallAt(occurrence, zone).slice(0, 10), zone) }, zone));
+  }
+
+  /** What would stop a change, as the fn's failure. */
+  function check(fn: ChangeFn, args: ChangeArgs, event: EventValue | undefined): void {
+    const problem = changeProblem(fn, args, event, TELLING);
+    if (problem !== undefined) { throw new Refused('not-allowed', problem); }
+  }
+
+  /**
+   * A change fn's card: the event read as the person (the hub hands the preview their connection), and what the change
+   * does and who Outlook will tell. Refused when the event can't be read, or the change can't be made.
+   */
+  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<OutlookConfigValue>): Promise<PreviewAnswer> {
+    const zone = zoneOr(ctx.user.timeZone);
+    if (args.id === undefined || ctx.connection === undefined) {
+      const problem = changeProblem(fn, args, undefined, TELLING);
+      return problem === undefined ? { preview: cardFor(fn, args, undefined, zone, TELLING) } : { refused: problem };
+    }
+    const eventId = args.id;
+    try {
+      // a preview only reads: a token it refreshes isn't handed back (the run refreshes again if it needs to)
+      const calendar = sessionFor(ctx.config, ctx.connection, ctx.user.id, () => Promise.resolve());
+      const id = calendar.calendarFor(args.calendar);
+      const event = eventOf(await calendar.call((token) => api.event(token, id, eventId, zone)), id, zone);
+      const problem = changeProblem(fn, args, event, TELLING);
+      return problem === undefined ? { preview: cardFor(fn, args, event, zone, TELLING) } : { refused: problem };
+    } catch (error) {
+      if (error instanceof GraphProblem || error instanceof RuleProblem) { return { refused: error.message }; }
+      throw error;
+    }
+  }
+
+  /** Busy spans of events: not cancelled, not shown as free, not declined; all-day ones from their midnights. */
+  function busyOf(events: readonly GraphEvent[], zone: string): Span[] {
+    return events.filter((event) => event.isCancelled !== true && event.showAs !== 'free' && event.responseStatus?.response !== 'declined').map((event) => ({
+      start: event.isAllDay === true ? instantOfWall(`${event.start?.dateTime.slice(0, 10) ?? ''}T00:00:00`, zone) ?? 0 : instantOfGraph(event.start, zone),
+      end: event.isAllDay === true ? instantOfWall(`${event.end?.dateTime.slice(0, 10) ?? ''}T00:00:00`, zone) ?? 0 : instantOfGraph(event.end, zone),
+    }));
+  }
+
+  /** Who Outlook can't show, in words. */
+  const unseen = (detail: string | null | undefined): string => `Outlook can't see this person's calendar${detail === null || detail === undefined || detail === '' ? '' : ` (${detail})`}.`;
+
   const badTime = (path: string) => [{ path, message: 'Give an ISO date-time with its offset (2026-11-08T09:00:00-05:00) or a date (2026-11-08).' }];
   const mixed = [{ path: 'end', message: 'Give the start and the end both as dates (all day) or both as date-times.' }];
   const backwards = [{ path: 'end', message: 'The end must be after the start (for all day, the day after the last day).' }];
+  const range = (r: { from: string; to: string }): Span => ({ start: Date.parse(r.from), end: Date.parse(r.to) });
 
-  const connector = new CalendarConnector(deps.api, deps.now);
+  /** The start and end args as Graph times, checked; a problem for `invalid`, else the times. */
+  function movedOf(args: { start?: string | undefined; end?: string | undefined }, zone: string): { start?: When | undefined; end?: When | undefined } | { problems: Array<{ path: string; message: string }> } {
+    const start = args.start === undefined ? undefined : timeOf(args.start, zone);
+    if (args.start !== undefined && start === undefined) { return { problems: badTime('start') }; }
+    const end = args.end === undefined ? undefined : timeOf(args.end, zone);
+    if (args.end !== undefined && end === undefined) { return { problems: badTime('end') }; }
+    if (start !== undefined && end !== undefined) {
+      if (('date' in start) !== ('date' in end)) { return { problems: mixed }; }
+      if (!(instantOfWhen(end, zone) > instantOfWhen(start, zone))) { return { problems: backwards }; }
+    }
+    return { start, end };
+  }
+
+  const connector = new CalendarConnector(api, deps.now);
   return {
     fns: {
       list_events: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
-          const range = rangeOf(args, 0, s.OUTLOOK_LIST_AHEAD, zone);
-          if ('bad' in range) { return ctx.invalid(badTime(range.bad)); }
-          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), range, args.limit ?? s.OUTLOOK_LIMIT, zone));
+          const r = rangeOf(args, 0, s.OUTLOOK_LIST_AHEAD, zone);
+          if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
+          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), r, args.limit ?? s.OUTLOOK_LIMIT, zone));
         }),
       },
       search_events: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
-          const range = rangeOf(args, s.OUTLOOK_SEARCH_BACK, s.OUTLOOK_SEARCH_AHEAD, zone);
-          if ('bad' in range) { return ctx.invalid(badTime(range.bad)); }
-          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), { ...range, q: args.query }, args.limit ?? s.OUTLOOK_LIMIT, zone));
+          if (args.query === undefined && args.attendee === undefined && args.organizer === undefined && args.calendar === undefined) {
+            return ctx.invalid([{ path: 'query', message: 'Give words (query), a guest (attendee), an organizer, or a calendar to search.' }]);
+          }
+          const r = rangeOf(args, s.OUTLOOK_SEARCH_BACK, s.OUTLOOK_SEARCH_AHEAD, zone);
+          if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
+          const has = (text: string | null | undefined, part: string) => text?.toLowerCase().includes(part.toLowerCase()) === true;
+          const words = args.query === undefined ? undefined : matches(args.query);
+          const filtered = words !== undefined || args.attendee !== undefined || args.organizer !== undefined;
+          const keep = (event: GraphEvent): boolean => (words === undefined || words(event))
+            && (args.attendee === undefined || (event.attendees ?? []).some((a) => has(a.emailAddress?.address, args.attendee ?? '') || has(a.emailAddress?.name, args.attendee ?? '')))
+            && (args.organizer === undefined || has(event.organizer?.emailAddress?.address, args.organizer) || has(event.organizer?.emailAddress?.name, args.organizer));
+          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), r, args.limit ?? s.OUTLOOK_LIMIT, zone, filtered ? keep : undefined));
         }),
       },
       get_event: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           const id = calendar.calendarFor(args.calendar);
-          return ctx.done(eventOf(await calendar.call((token) => deps.api.event(token, id, args.id, zone)), id, zone));
+          return ctx.done(eventOf(await calendar.call((token) => api.event(token, id, args.id, zone)), id, zone));
+        }),
+      },
+      list_accounts: {
+        run: (_args, ctx) => Promise.resolve(ctx.done({ accounts: accountsOf(ctx.connection).map(({ scopes, ...account }) => ({ ...account, ...(scopes === undefined ? {} : { scopes: [...scopes] }) })) })),
+      },
+      list_calendars: {
+        run: (_args, ctx) => withCalendar(ctx, async (calendar) => {
+          const entries = await calendar.call((token) => api.calendars(token));
+          const calendars = entries.map((entry) => {
+            const id = entry.isDefaultCalendar === true ? 'primary' : entry.id;
+            return {
+              id, name: entry.name ?? entry.id, primary: entry.isDefaultCalendar === true, canEdit: entry.canEdit !== false, used: calendar.used(id),
+              ...(entry.hexColor === null || entry.hexColor === undefined || entry.hexColor === '' ? {} : { color: entry.hexColor }),
+            };
+          }).filter((entry) => calendar.reaches(entry.id));
+          return ctx.done({ calendars });
+        }),
+      },
+      find_free_time: {
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
+          const r = rangeOf(args, 0, s.OUTLOOK_FREE_AHEAD, zone);
+          if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
+          const found = await Promise.all(calendar.calendarsFor(args.calendar).map(async (id) => (await calendar.call((token) => api.events(token, id, { start: r.from, end: r.to, timeZone: zone, limit: 1_000, pageSize: 250 }))).items));
+          const free = freeSpans(workWindows(range(r), zone, workdayOf(args)), busyOf(found.flat(), zone), args.minutes ?? 30);
+          const limit = args.limit ?? 10;
+          return ctx.done({ slots: free.slice(0, limit).map((span) => ({ start: isoIn(span.start, zone), end: isoIn(span.end, zone), minutes: Math.round((span.end - span.start) / 60_000) })), more: free.length > limit });
+        }),
+      },
+      availability: {
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
+          const r = rangeOf(args, 0, s.OUTLOOK_FREE_AHEAD, zone);
+          if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
+          const found = await calendar.call((token) => api.schedule(token, { people: args.people, start: wallAt(Date.parse(r.from), zone), end: wallAt(Date.parse(r.to), zone), timeZone: zone }));
+          return ctx.done({
+            ...accountOf(ctx.connection),
+            people: args.people.map((email) => {
+              const info = found.find((entry) => entry.scheduleId.toLowerCase() === email.toLowerCase());
+              if (info === undefined || info.error !== null && info.error !== undefined) { return { email, busy: [], problem: unseen(info?.error?.message) }; }
+              return { email, busy: (info.scheduleItems ?? []).filter((item) => item.status !== 'free').map((item) => ({ start: isoIn(instantOfGraph(item.start, zone), zone), end: isoIn(instantOfGraph(item.end, zone), zone) })) };
+            }),
+          });
+        }),
+      },
+      suggest_meeting_times: {
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
+          const r = rangeOf(args, 0, s.OUTLOOK_FREE_AHEAD, zone);
+          if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
+          // meeting times need the shared-calendars permission (`findMeetingTimes`), which an older sign-in may not hold
+          const account = ctx.connection?.account;
+          if (missingScopes(account, CALENDAR_EXTRA_SCOPES).length > 0) {
+            return ctx.fail('caller', account?.via === 'connect'
+              ? 'This Microsoft account was signed in through fnloom.com, which doesn\'t allow meeting times across people yet. Sign in again on the Outlook Calendar page to allow free/busy once it does, or ask an admin to set up the hub\'s own Microsoft app (Settings › Sign-in apps); availability works meanwhile.'
+              : 'This Microsoft account\'s sign-in doesn\'t allow meeting times across people: sign in again on the Outlook Calendar page to allow free/busy.', { code: 'needs-permission' });
+          }
+          const windows = workWindows(range(r), zone, workdayOf(args));
+          const limit = args.limit ?? 5;
+          if (windows.length === 0) { return ctx.done({ suggestions: [], problems: [], ...accountOf(ctx.connection) }); }
+          const found = await calendar.call((token) => api.meetingTimes(token, { people: args.attendees, slots: windows.map((w) => ({ start: wallAt(w.start, zone), end: wallAt(w.end, zone) })), minutes: args.minutes ?? 30, timeZone: zone, max: Math.max(limit, 5) }));
+          const suggestions = found.meetingTimeSuggestions.map((suggestion) => {
+            const availability = new Map((suggestion.attendeeAvailability ?? []).map((a) => [a.attendee?.emailAddress?.address?.toLowerCase() ?? '', a.availability ?? 'unknown']));
+            const known = args.attendees.filter((email) => (availability.get(email.toLowerCase()) ?? 'unknown') !== 'unknown');
+            return {
+              start: isoIn(instantOfGraph(suggestion.meetingTimeSlot.start, zone), zone), end: isoIn(instantOfGraph(suggestion.meetingTimeSlot.end, zone), zone),
+              free: ['you', ...known.filter((email) => availability.get(email.toLowerCase()) === 'free')],
+              busy: known.filter((email) => availability.get(email.toLowerCase()) !== 'free'),
+            };
+          }).toSorted((a, b) => a.busy.length - b.busy.length || Date.parse(a.start) - Date.parse(b.start)).slice(0, limit);
+          // someone Outlook couldn't see in any suggestion is a problem, not free
+          const unknown = args.attendees.filter((email) => found.meetingTimeSuggestions.length > 0 && found.meetingTimeSuggestions.every((suggestion) => (suggestion.attendeeAvailability ?? []).every((a) => a.attendee?.emailAddress?.address?.toLowerCase() !== email.toLowerCase() || a.availability === 'unknown')));
+          const problems = [
+            ...unknown.map((email) => ({ email, problem: unseen(undefined) })),
+            ...(found.meetingTimeSuggestions.length === 0 && found.emptySuggestionsReason !== null && found.emptySuggestionsReason !== undefined ? [{ email: 'everyone', problem: `Outlook found no time (${found.emptySuggestionsReason}).` }] : []),
+          ];
+          return ctx.done({ suggestions, problems, ...accountOf(ctx.connection) });
         }),
       },
       create_event: {
@@ -110,40 +393,106 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           if (end === undefined) { return ctx.invalid(badTime('end')); }
           if (('date' in start) !== ('date' in end)) { return ctx.invalid(mixed); }
           if (!(instantOfWhen(end, zone) > instantOfWhen(start, zone))) { return ctx.invalid(backwards); }
+          check('create_event', args, undefined);
+          const firstDate = 'date' in start ? start.date : start.dateTime.slice(0, 10);
+          const recurrence = args.recurrence === undefined ? undefined : graphRecurrence(parseRule(args.recurrence), firstDate, zone);
           const id = calendar.calendarFor(args.calendar);
-          const made = await calendar.call((token) => deps.api.create(token, id, { ...writeOf(args), ...timesOf(start, end, zone) }, zone));
-          ctx.log.info('outlook.created', { calendar: id });
+          const made = await calendar.call((token) => api.create(token, id, { ...writeOf(args), ...timesOf(start, end, zone), ...(recurrence === undefined ? {} : { recurrence }) }, zone));
+          ctx.log.info('outlook.created', { calendar: id, repeating: recurrence !== undefined });
           return ctx.done(eventOf(made, id, zone));
         }),
+        preview: (args, ctx) => preview('create_event', args, ctx),
       },
       update_event: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
-          const start = args.start === undefined ? undefined : timeOf(args.start, zone);
-          if (args.start !== undefined && start === undefined) { return ctx.invalid(badTime('start')); }
-          const end = args.end === undefined ? undefined : timeOf(args.end, zone);
-          if (args.end !== undefined && end === undefined) { return ctx.invalid(badTime('end')); }
-          if (start !== undefined && end !== undefined) {
-            if (('date' in start) !== ('date' in end)) { return ctx.invalid(mixed); }
-            if (!(instantOfWhen(end, zone) > instantOfWhen(start, zone))) { return ctx.invalid(backwards); }
-          }
-          const times = {
-            ...(start === undefined ? {} : { start: graphTime(start, zone), isAllDay: 'date' in start }),
-            ...(end === undefined ? {} : { end: graphTime(end, zone) }),
-          };
+          const moved = movedOf(args, zone);
+          if ('problems' in moved) { return ctx.invalid(moved.problems); }
+          const rule = args.recurrence === undefined ? undefined : parseRule(args.recurrence);
           const id = calendar.calendarFor(args.calendar);
-          const changed = await calendar.call((token) => deps.api.update(token, id, args.id, { ...writeOf(args), ...times }, zone));
-          ctx.log.info('outlook.updated', { calendar: id });
+          const event = await calendar.call((token) => api.event(token, id, args.id, zone));
+          if (rule !== undefined && event.type !== 'seriesMaster' && event.type !== 'singleInstance' && (args.scope ?? 'this') === 'this') {
+            return ctx.invalid([{ path: 'scope', message: 'A repeat rule belongs to the series: give scope series or following.' }]);
+          }
+          check('update_event', args, eventOf(event, id, zone));
+          const changed = await change(calendar, id, event, args.scope, (base) => {
+            const firstDate = moved.start === undefined ? (base.recurrence?.range.startDate ?? base.start?.dateTime.slice(0, 10) ?? '') : 'date' in moved.start ? moved.start.date : moved.start.dateTime.slice(0, 10);
+            return { ...writeOf(args, base.attendees ?? []), ...(rule === undefined ? {} : { recurrence: graphRecurrence(rule, firstDate, zone) }) };
+          }, moved, zone);
+          ctx.log.info('outlook.updated', { calendar: id, scope: args.scope ?? 'this' });
           return ctx.done(eventOf(changed, id, zone));
         }),
+        preview: (args, ctx) => preview('update_event', args, ctx),
       },
       delete_event: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           const id = calendar.calendarFor(args.calendar);
-          const event = await calendar.call((token) => deps.api.event(token, id, args.id, zone));
-          await calendar.call((token) => deps.api.remove(token, id, args.id));
-          ctx.log.info('outlook.deleted', { calendar: id });
-          return ctx.done({ deleted: true, title: eventOf(event, id, zone).title });
+          const event = await calendar.call((token) => api.event(token, id, args.id, zone));
+          const value = eventOf(event, id, zone);
+          check('delete_event', args, value);
+          await remove(calendar, id, event, args.scope, zone);
+          ctx.log.info('outlook.deleted', { calendar: id, scope: args.scope ?? 'this' });
+          return ctx.done({ deleted: true, title: value.title, told: toldBy('delete_event', args, value) });
         }),
+        preview: (args, ctx) => preview('delete_event', args, ctx),
+      },
+      cancel_event: {
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
+          const id = calendar.calendarFor(args.calendar);
+          const event = await calendar.call((token) => api.event(token, id, args.id, zone));
+          const value = eventOf(event, id, zone);
+          check('cancel_event', args, value);
+          const target = args.scope === 'series' ? seriesOf(event) ?? event.id : event.id;
+          await calendar.call((token) => api.cancel(token, id, target, args.message));
+          ctx.log.info('outlook.cancelled', { calendar: id, scope: args.scope ?? 'this' });
+          return ctx.done({ cancelled: true, title: value.title, told: toldBy('cancel_event', args, value) });
+        }),
+        preview: (args, ctx) => preview('cancel_event', args, ctx),
+      },
+      add_attendees: {
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
+          const id = calendar.calendarFor(args.calendar);
+          const event = await calendar.call((token) => api.event(token, id, args.id, zone));
+          check('add_attendees', args, eventOf(event, id, zone));
+          const changed = await change(calendar, id, event, args.scope, (base) => {
+            const had = base.attendees ?? [];
+            const emails = [...had.flatMap((a) => (a.emailAddress?.address === null || a.emailAddress?.address === undefined ? [] : [a.emailAddress.address])), ...args.attendees];
+            return { attendees: guestList([...new Map(emails.map((email) => [email.toLowerCase(), email])).values()], had, args.optional === true) };
+          }, {}, zone);
+          ctx.log.info('outlook.invited', { calendar: id, count: args.attendees.length });
+          return ctx.done(eventOf(changed, id, zone));
+        }),
+        preview: (args, ctx) => preview('add_attendees', args, ctx),
+      },
+      remove_attendees: {
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
+          const id = calendar.calendarFor(args.calendar);
+          const event = await calendar.call((token) => api.event(token, id, args.id, zone));
+          check('remove_attendees', args, eventOf(event, id, zone));
+          const gone = new Set(args.attendees.map((email) => email.toLowerCase()));
+          const missing = args.attendees.filter((email) => !(event.attendees ?? []).some((a) => a.emailAddress?.address?.toLowerCase() === email.toLowerCase()));
+          if (missing.length > 0) { return ctx.invalid([{ path: 'attendees', message: `Not guests of this event: ${missing.join(', ')}.` }]); }
+          const changed = await change(calendar, id, event, args.scope, (base) => {
+            const kept = (base.attendees ?? []).filter((a) => !gone.has(a.emailAddress?.address?.toLowerCase() ?? ''));
+            return { attendees: guestList(kept.flatMap((a) => (a.emailAddress?.address === null || a.emailAddress?.address === undefined ? [] : [a.emailAddress.address])), kept) };
+          }, {}, zone);
+          ctx.log.info('outlook.uninvited', { calendar: id, count: args.attendees.length });
+          return ctx.done(eventOf(changed, id, zone));
+        }),
+        preview: (args, ctx) => preview('remove_attendees', args, ctx),
+      },
+      respond_event: {
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
+          const id = calendar.calendarFor(args.calendar);
+          const event = await calendar.call((token) => api.event(token, id, args.id, zone));
+          const value = eventOf(event, id, zone);
+          check('respond_event', args, value);
+          const target = args.scope === 'series' ? seriesOf(event) ?? event.id : event.id;
+          const answer = args.response === 'accept' ? 'accept' : args.response === 'decline' ? 'decline' : 'tentativelyAccept';
+          await calendar.call((token) => api.respond(token, id, target, answer, args.comment, args.notify !== false));
+          ctx.log.info('outlook.responded', { calendar: id, response: args.response });
+          return ctx.done({ response: args.response === 'accept' ? 'accepted' : args.response === 'decline' ? 'declined' : 'maybe', title: value.title, told: toldBy('respond_event', args, value) });
+        }),
+        preview: (args, ctx) => preview('respond_event', args, ctx),
       },
     },
     // the hub signs the person in (fnloom Connect or its own Microsoft app) and keeps the tokens; with the fresh token

@@ -1,0 +1,20 @@
+{
+  "name": "@fnloom/calendar-kit",
+  "private": true,
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "What google-calendar and outlook-calendar share: the one fn shape (Event, args, returns), RRULE handling, free time, approval cards and retrying. Not a system of its own.",
+  "exports": {
+    "./shapes": "./shared/shapes.ts",
+    "./rrule": "./shared/rrule.ts",
+    "./free": "./shared/free.ts",
+    "./cards": "./shared/cards.ts",
+    "./retry": "./shared/retry.ts",
+    "./zones": "./shared/zones.ts"
+  },
+  "dependencies": {
+    "@fnloom/core": "*",
+    "@fnloom/sdk": "*"
+  }
+}

@@ -7,16 +7,24 @@
  * - **Paging:** `$top` and `$skip`, with `@odata.nextLink` while there is more; pages never exceed `maxPageSize`.
  * - **Time zones:** events keep the zone they were written in; answers give wall clocks in the zone the `Prefer:
  *   outlook.timezone` header asks for (UTC without one), and bodies as text or HTML (`outlook.body-content-type`).
- * - **Repeating events:** a series (`recurrence`: daily or weekly, until a date, a count or no end) is expanded by
- *   `calendarView` into occurrences, each with its own id and `seriesMasterId`; an occurrence can be changed (it
- *   becomes an `exception`) or deleted alone, and the series as a whole by its id.
+ * - **Repeating events:** a series (`recurrence`: daily, weekly or monthly on a day, until a date, a count or no end;
+ *   the calendar kit expands it) is expanded by `calendarView` and `/instances` into occurrences, each with its own
+ *   id and `seriesMasterId`; an occurrence can be changed (it becomes an `exception`) or deleted alone, and the
+ *   series as a whole by its id (its recurrence too).
+ * - **Meetings:** the person organizes what they create (`isOrganizer`); others' meetings are added with an
+ *   organizer; `/cancel` (organizer only, with its comment), `/accept`, `/decline` and `/tentativelyAccept` (with
+ *   a comment and `sendResponse`) are recorded in `cancellations` and `answers`.
+ * - **Free/busy:** `getSchedule` and `findMeetingTimes` from `people` (other people's busy times) and the person's
+ *   own events; someone missing can't be seen.
  * - **All-day events:** `isAllDay` with midnight starts and ends, refused otherwise.
  * - **Throttling:** `throttle(n, seconds)` answers the next n Graph calls with 429 and `Retry-After`.
  *
  * Every request is recorded. Used by the `*.test.ts` files only.
  */
+import { suggestTimes } from '@fnloom/calendar-kit/free';
+import { ruleDates, ruleOfGraph } from '@fnloom/calendar-kit/rrule';
 import { z } from 'zod';
-import { EventWrite, type GraphEndpoints } from './graph.ts';
+import { EventWrite, GraphRecurrenceSchema, type GraphEndpoints } from './graph.ts';
 import { addDays, instantOfWall, knownZone, wallAt } from './zones.ts';
 
 /** The fake account's owner, as its calendars name it. */
@@ -30,11 +38,8 @@ export const MAIN = 'AAMkCal-main';
 export const WORK = 'AAMkCal-work';
 export const HOLIDAYS = 'AAMkCal-holidays';
 
-/** A series' pattern and range, as Graph's `patternedRecurrence` (the daily and weekly patterns). */
-export const Recurrence = z.object({
-  pattern: z.object({ type: z.enum(['daily', 'weekly']), interval: z.number().int().min(1), daysOfWeek: z.array(z.enum(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'])).optional() }),
-  range: z.object({ type: z.enum(['endDate', 'noEnd', 'numbered']), startDate: z.string(), endDate: z.string().optional(), numberOfOccurrences: z.number().int().optional() }),
-});
+/** A series' pattern and range, as Graph's `patternedRecurrence`. */
+export const Recurrence = GraphRecurrenceSchema;
 export type Recurrence = z.infer<typeof Recurrence>;
 
 type Time = { dateTime: string; timeZone: string };
@@ -48,6 +53,8 @@ interface Fields {
   isAllDay: boolean;
   start: Time;
   end: Time;
+  /** The person's own answer to someone else's meeting. */
+  answer: string;
 }
 
 interface Stored extends Fields {
@@ -81,8 +88,6 @@ export interface FakeRequest {
   readonly prefer?: string;
 }
 
-const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
-const dayIndex = (date: string): number => new Date(`${date}T00:00:00Z`).getUTCDay();
 const daysBetween = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 /** A Graph error answer. */
@@ -94,11 +99,17 @@ function graphError(status: number, code: string, message: string, headers: Reco
 export class FakeGraph {
   readonly requests: FakeRequest[] = [];
   readonly calendars = [
-    { id: MAIN, name: 'Calendar', isDefaultCalendar: true, canEdit: true, owner: FAKE_OWNER },
+    { id: MAIN, name: 'Calendar', isDefaultCalendar: true, canEdit: true, owner: FAKE_OWNER, hexColor: '#e74856' },
     { id: WORK, name: 'Work', isDefaultCalendar: false, canEdit: true, owner: FAKE_OWNER },
     { id: HOLIDAYS, name: 'United States holidays', isDefaultCalendar: false, canEdit: false, owner: FAKE_OWNER },
   ];
   readonly events: Stored[] = [];
+  /** Other people's busy times by email (as instants); one missing is a calendar Outlook can't see. */
+  readonly people = new Map<string, Array<{ start: number; end: number }>>();
+  /** Meetings cancelled with `/cancel`, with their comment. */
+  readonly cancellations: Array<{ id: string; comment: string | undefined }> = [];
+  /** Invitations answered, with the comment and whether the organizer was told. */
+  readonly answers: Array<{ id: string; action: string; comment: string | undefined; sendResponse: boolean }> = [];
   readonly live = new Set<string>();
   readonly refreshTokens = new Set<string>();
   /** Whether tokens come with a refresh token (when `offline_access` is asked for). */
@@ -122,11 +133,11 @@ export class FakeGraph {
   }
 
   /** Put an event straight in a calendar (a series with `recurrence`); gives its id. */
-  add(calendar: string, event: { subject: string; start: Time; end: Time; isAllDay?: boolean; recurrence?: Recurrence; location?: string; body?: string; attendees?: string[]; organizer?: Person }): string {
+  add(calendar: string, event: { subject: string; start: Time; end: Time; isAllDay?: boolean; recurrence?: Recurrence; location?: string; body?: string; attendees?: string[]; organizer?: Person; answer?: string }): string {
     const stored: Stored = {
       id: this.#newId(), calendar, subject: event.subject, body: { contentType: 'html', content: event.body === undefined ? '' : `<html><body><p>${event.body}</p></body></html>` },
       location: event.location ?? '', attendees: (event.attendees ?? []).map((address) => ({ emailAddress: { address }, type: 'required' })),
-      isAllDay: event.isAllDay ?? false, start: event.start, end: event.end, organizer: event.organizer ?? FAKE_OWNER, isCancelled: false,
+      isAllDay: event.isAllDay ?? false, start: event.start, end: event.end, organizer: event.organizer ?? FAKE_OWNER, isCancelled: false, answer: event.answer ?? 'notResponded',
       ...(event.recurrence === undefined ? {} : { recurrence: Recurrence.parse(event.recurrence) }),
       exceptions: new Map(), cancelled: new Set(),
     };
@@ -192,6 +203,10 @@ export class FakeGraph {
   #graph(url: URL, method: string, body: string, prefer: string | undefined): Response {
     const path = url.pathname.slice(new URL(FAKE_ENDPOINTS.graph).pathname.length);
     if (path === '/me/calendars' && method === 'GET') { return this.#page(url, this.calendars, 10); }
+    if (path === '/me/calendar/getSchedule' && method === 'POST') { return this.#schedule(body); }
+    if (path === '/me/findMeetingTimes' && method === 'POST') { return this.#meetingTimes(body); }
+    const action = /^(\/me\/(?:calendar|calendars\/[^/]+)\/events\/[^/]+)\/(instances|cancel|accept|decline|tentativelyAccept)$/.exec(path);
+    if (action !== null) { return this.#action(url, action[1] ?? '', action[2] ?? '', method, body, prefer); }
     const match = /^\/me\/(?:calendar|calendars\/([^/]+))\/(calendarView|events)(?:\/([^/]+))?$/.exec(path);
     if (match === null) { return graphError(400, 'BadRequest', `Resource not found for the segment '${path}'.`); }
     const calendarId = match[1] === undefined ? MAIN : decodeURIComponent(match[1]);
@@ -217,11 +232,12 @@ export class FakeGraph {
       if (!calendar.canEdit) { return graphError(403, 'ErrorAccessDenied', 'Access is denied. Check credentials and try again.'); }
       const write = this.#write(body);
       if (typeof write === 'string') { return graphError(400, 'ErrorInvalidRequest', write); }
-      const fields = { subject: '', body: { contentType: 'html' as const, content: '' }, location: '', attendees: [], isAllDay: false, ...write };
+      const fields = { subject: '', body: { contentType: 'html' as const, content: '' }, location: '', attendees: [], isAllDay: false, answer: 'organizer', ...write };
       if (fields.start === undefined || fields.end === undefined) { return graphError(400, 'ErrorInvalidRequest', 'Your request can\'t be completed. The start and end times are required.'); }
       const problem = this.#timesProblem({ ...fields, start: fields.start, end: fields.end });
       if (problem !== undefined) { return graphError(400, 'ErrorInvalidRequest', problem); }
-      const stored: Stored = { ...fields, start: fields.start, end: fields.end, id: this.#newId(), calendar: calendarId, organizer: FAKE_OWNER, isCancelled: false, exceptions: new Map(), cancelled: new Set() };
+      const { recurrence, ...rest } = fields;
+      const stored: Stored = { ...rest, start: fields.start, end: fields.end, id: this.#newId(), calendar: calendarId, organizer: FAKE_OWNER, isCancelled: false, exceptions: new Map(), cancelled: new Set(), ...(recurrence === undefined || recurrence === null ? {} : { recurrence }) };
       this.events.push(stored);
       return Response.json(show(this.#single(stored)), { status: 201 });
     }
@@ -241,7 +257,9 @@ export class FakeGraph {
       const problem = this.#timesProblem(merged);
       if (problem !== undefined) { return graphError(400, 'ErrorInvalidRequest', problem); }
       if (found.date === undefined) {
-        Object.assign(found.stored, write);
+        const { recurrence, ...rest } = write;
+        Object.assign(found.stored, rest);
+        if (recurrence !== undefined) { if (recurrence === null) { delete found.stored.recurrence; } else { found.stored.recurrence = recurrence; } }
         // moving a whole series puts every occurrence back on the pattern
         if (write.start !== undefined || write.end !== undefined) { found.stored.exceptions.clear(); }
       } else {
@@ -254,12 +272,12 @@ export class FakeGraph {
   }
 
   /** A write's fields, or what is wrong with it. */
-  #write(body: string): Partial<Fields> | string {
+  #write(body: string): (Partial<Fields> & { recurrence?: Recurrence | null }) | string {
     let parsed: unknown;
     try { parsed = JSON.parse(body); } catch { return 'Cannot read the request body.'; }
     const write = EventWrite.safeParse(parsed);
     if (!write.success) { return `Invalid event: ${write.error.issues.map((issue) => issue.path.join('.')).join(', ')}`; }
-    const { subject, body: content, start, end, isAllDay, location, attendees } = write.data;
+    const { subject, body: content, start, end, isAllDay, location, attendees, recurrence } = write.data;
     return {
       ...(subject === undefined ? {} : { subject }),
       ...(content === undefined ? {} : { body: content }),
@@ -268,6 +286,7 @@ export class FakeGraph {
       ...(isAllDay === undefined ? {} : { isAllDay }),
       ...(location === undefined ? {} : { location: location.displayName }),
       ...(attendees === undefined ? {} : { attendees: attendees.map((attendee) => ({ emailAddress: attendee.emailAddress, type: attendee.type })) }),
+      ...(recurrence === undefined ? {} : { recurrence }),
     };
   }
 
@@ -319,20 +338,9 @@ export class FakeGraph {
 
   /** The dates a series happens on (deleted ones left out), up to a bound. */
   *#dates(stored: Stored, until: string): Generator<string> {
-    const recurrence = stored.recurrence;
-    if (recurrence === undefined) { return; }
-    const first = recurrence.range.startDate;
-    const last = recurrence.range.type === 'endDate' ? recurrence.range.endDate ?? until : until;
-    const weekStart = (date: string) => addDays(date, -dayIndex(date));
-    let count = 0;
-    for (let date = first; date <= last && date <= until; date = addDays(date, 1)) {
-      const { pattern } = recurrence;
-      const on = pattern.type === 'daily'
-        ? daysBetween(first, date) % pattern.interval === 0
-        : (pattern.daysOfWeek ?? [DAYS[dayIndex(first)]]).includes(DAYS[dayIndex(date)] ?? 'sunday') && (daysBetween(weekStart(first), weekStart(date)) / 7) % pattern.interval === 0;
-      if (!on) { continue; }
-      count += 1;
-      if (recurrence.range.type === 'numbered' && count > (recurrence.range.numberOfOccurrences ?? 0)) { return; }
+    const rule = ruleOfGraph(stored.recurrence);
+    if (rule === undefined || stored.recurrence === undefined) { return; }
+    for (const date of ruleDates(rule, stored.recurrence.range.startDate, until)) {
       if (!stored.cancelled.has(date)) { yield date; }
     }
   }
@@ -383,7 +391,9 @@ export class FakeGraph {
       isAllDay: event.isAllDay,
       isCancelled: event.isCancelled,
       location: { displayName: event.location },
-      attendees: event.attendees.map((attendee) => ({ type: attendee.type, status: { response: 'none' }, emailAddress: { name: attendee.emailAddress.name ?? attendee.emailAddress.address, address: attendee.emailAddress.address } })),
+      attendees: event.attendees.map((attendee) => ({ type: attendee.type, status: { response: attendee.emailAddress.address === FAKE_OWNER.address ? event.answer : 'none' }, emailAddress: { name: attendee.emailAddress.name ?? attendee.emailAddress.address, address: attendee.emailAddress.address } })),
+      isOrganizer: event.organizer.address === FAKE_OWNER.address,
+      responseStatus: { response: event.organizer.address === FAKE_OWNER.address ? 'organizer' : event.answer },
       organizer: { emailAddress: { name: event.organizer.name ?? event.organizer.address, address: event.organizer.address } },
       webLink: `https://outlook.office365.com/owa/?itemid=${encodeURIComponent(event.id)}&exvsurl=1&path=/calendar/item`,
       type: event.type,
@@ -391,6 +401,95 @@ export class FakeGraph {
       ...(event.recurrence === undefined ? {} : { recurrence: event.recurrence }),
     };
     return select === undefined ? full : Object.fromEntries(Object.entries(full).filter(([key]) => key === 'id' || select.includes(key)));
+  }
+
+  /** An event's `/instances`, `/cancel` or answer. */
+  #action(url: URL, eventPath: string, action: string, method: string, body: string, prefer: string | undefined): Response {
+    const match = /^\/me\/(?:calendar|calendars\/([^/]+))\/events\/([^/]+)$/.exec(eventPath);
+    const calendarId = match?.[1] === undefined ? MAIN : decodeURIComponent(match[1]);
+    const found = this.#find(calendarId, decodeURIComponent(match?.[2] ?? ''));
+    if (found === undefined) { return graphError(404, 'ErrorItemNotFound', 'The specified object was not found in the store.'); }
+    if (action === 'instances') {
+      if (method !== 'GET' || found.stored.recurrence === undefined || found.date !== undefined) { return graphError(400, 'ErrorInvalidRequest', 'The instances of a series master only.'); }
+      const zoneAsked = /outlook\.timezone="([^"]+)"/.exec(prefer ?? '')?.[1];
+      const zone = zoneAsked !== undefined && knownZone(zoneAsked) ? zoneAsked : 'UTC';
+      const from = Date.parse(url.searchParams.get('startDateTime') ?? '');
+      const to = Date.parse(url.searchParams.get('endDateTime') ?? '');
+      const occurrences = this.#view(calendarId, from, to, zone).filter((event) => event.seriesMasterId === found.stored.id);
+      return this.#page(url, occurrences.map((event) => this.#render(event, zone, true, undefined)), 100);
+    }
+    if (method !== 'POST') { return graphError(405, 'ErrorInvalidRequest', 'The OData request is not supported.'); }
+    const read = z.object({ comment: z.string().optional(), sendResponse: z.boolean().optional() }).safeParse(body === '' ? {} : JSON.parse(body));
+    if (!read.success) { return graphError(400, 'ErrorInvalidRequest', 'Invalid body.'); }
+    const mine = found.stored.organizer.address === FAKE_OWNER.address;
+    if (action === 'cancel') {
+      if (!mine) { return graphError(400, 'ErrorAccessDenied', 'Your request can\'t be completed. You need to be an organizer to cancel a meeting.'); }
+      this.cancellations.push({ id: found.resolved.id, comment: read.data.comment });
+      if (found.date === undefined) { this.events.splice(this.events.indexOf(found.stored), 1); } else { found.stored.cancelled.add(found.date); }
+      return new Response(null, { status: 202 });
+    }
+    if (mine) { return graphError(400, 'ErrorInvalidRequest', 'Your request can\'t be completed. You can\'t respond to this meeting because you\'re the meeting organizer.'); }
+    const answer = action === 'accept' ? 'accepted' : action === 'decline' ? 'declined' : 'tentativelyAccepted';
+    this.answers.push({ id: found.resolved.id, action, comment: read.data.comment, sendResponse: read.data.sendResponse ?? true });
+    if (found.date === undefined) { found.stored.answer = answer; } else { found.stored.exceptions.set(found.date, { ...found.stored.exceptions.get(found.date), answer }); }
+    return new Response(null, { status: 202 });
+  }
+
+  /** Busy spans of someone, as instants: the person's own events, or `people`; undefined for one that can't be seen. */
+  #busyOf(address: string, from: number, to: number): Array<{ start: number; end: number }> | undefined {
+    if (address.toLowerCase() === FAKE_OWNER.address) {
+      return this.#view(MAIN, from, to, 'UTC').map((event) => this.#span(event, 'UTC')).filter((span) => span.end > from && span.start < to);
+    }
+    return this.people.get(address.toLowerCase())?.filter((span) => span.end > from && span.start < to);
+  }
+
+  /** `getSchedule`: each person's busy items in the window, or an error for one that can't be seen. */
+  #schedule(body: string): Response {
+    const read = z.object({ schedules: z.array(z.string()), startTime: z.object({ dateTime: z.string(), timeZone: z.string() }), endTime: z.object({ dateTime: z.string(), timeZone: z.string() }) }).safeParse(JSON.parse(body));
+    if (!read.success) { return graphError(400, 'ErrorInvalidRequest', 'Invalid getSchedule body.'); }
+    const zone = read.data.startTime.timeZone;
+    const from = instantOfWall(read.data.startTime.dateTime, zone) ?? 0;
+    const to = instantOfWall(read.data.endTime.dateTime, read.data.endTime.timeZone) ?? 0;
+    return Response.json({ value: read.data.schedules.map((scheduleId) => {
+      const busy = this.#busyOf(scheduleId, from, to);
+      if (busy === undefined) { return { scheduleId, error: { message: 'The specified user could not be found.', responseCode: 'ErrorMailRecipientNotFound' } }; }
+      return { scheduleId, scheduleItems: busy.map((span) => ({ status: 'busy', start: { dateTime: `${wallAt(span.start, zone)}.0000000`, timeZone: zone }, end: { dateTime: `${wallAt(span.end, zone)}.0000000`, timeZone: zone } })) };
+    }) });
+  }
+
+  /** `findMeetingTimes`: slots of the duration in the time slots, everyone free first (the kit ranks them). */
+  #meetingTimes(body: string): Response {
+    const Time = z.object({ dateTime: z.string(), timeZone: z.string() });
+    const read = z.object({
+      attendees: z.array(z.object({ emailAddress: z.object({ address: z.string() }) })),
+      timeConstraint: z.object({ timeSlots: z.array(z.object({ start: Time, end: Time })) }),
+      meetingDuration: z.string(), maxCandidates: z.number().optional(),
+    }).safeParse(JSON.parse(body));
+    if (!read.success) { return graphError(400, 'ErrorInvalidRequest', 'Invalid findMeetingTimes body.'); }
+    const minutes = Number(/^PT(\d+)M$/.exec(read.data.meetingDuration)?.[1] ?? '30');
+    const windows = read.data.timeConstraint.timeSlots.map((slot) => ({ start: instantOfWall(slot.start.dateTime, slot.start.timeZone) ?? 0, end: instantOfWall(slot.end.dateTime, slot.end.timeZone) ?? 0 }));
+    const zone = read.data.timeConstraint.timeSlots[0]?.start.timeZone ?? 'UTC';
+    const from = Math.min(...windows.map((w) => w.start));
+    const to = Math.max(...windows.map((w) => w.end));
+    const people = new Map<string, Array<{ start: number; end: number }>>([[FAKE_OWNER.address, this.#busyOf(FAKE_OWNER.address, from, to) ?? []]]);
+    const unseen = new Set<string>();
+    for (const attendee of read.data.attendees) {
+      const busy = this.#busyOf(attendee.emailAddress.address, from, to);
+      if (busy === undefined) { unseen.add(attendee.emailAddress.address); } else { people.set(attendee.emailAddress.address, busy); }
+    }
+    // Graph never suggests a time the organizer is busy
+    const slots = suggestTimes(windows, people, minutes, read.data.maxCandidates ?? 5).filter((slot) => !slot.busy.includes(FAKE_OWNER.address));
+    return Response.json({
+      emptySuggestionsReason: slots.length === 0 ? 'OrganizerUnavailable' : '',
+      meetingTimeSuggestions: slots.map((slot) => ({
+        confidence: slot.busy.length === 0 ? 100 : 50,
+        meetingTimeSlot: { start: { dateTime: `${wallAt(slot.start, zone)}.0000000`, timeZone: zone }, end: { dateTime: `${wallAt(slot.end, zone)}.0000000`, timeZone: zone } },
+        attendeeAvailability: read.data.attendees.map((attendee) => ({
+          attendee: { type: 'required', emailAddress: { address: attendee.emailAddress.address } },
+          availability: unseen.has(attendee.emailAddress.address) ? 'unknown' : slot.busy.includes(attendee.emailAddress.address) ? 'busy' : 'free',
+        })),
+      })),
+    });
   }
 
   /** A page of a collection by `$top` and `$skip`, with the next page's link while there is more. */

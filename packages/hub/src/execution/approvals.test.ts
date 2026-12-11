@@ -47,6 +47,8 @@ describe('fns that always ask', () => {
     const { run, settled } = await r.module.runs.start(input(turn, 'fs/write', { table: 'orders' }));
     expect((await r.module.runs.get(run))?.status).toBe('awaiting-approval');
     expect(fs.previews[0]).toMatchObject({ run, fn: 'write', args: { table: 'orders' }, user: { id: ALICE } });
+    // a fn that acts as no person's account gets no connection with its preview
+    expect(fs.previews[0]?.connection).toBeUndefined();
     const approval = lastApproval(r);
     expect(approval.preview?.title).toBe('Do it');
     await r.module.policies.answer(approval.id, { by: ALICE, approve: true, remember: 'once' });

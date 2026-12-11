@@ -73,13 +73,15 @@ describe('google-calendar over the link', () => {
     running = undefined;
   });
 
-  it('is named as system.json says; its connect declaration covers every fn, deleting off by default', () => {
+  it('is named as system.json says; its connect declaration covers every fn, deleting on (and asking) by default', () => {
     expect(googleCalendar.name).toBe(packageManifest.name);
-    expect(ConnectDecl.parse(CALENDAR_CONNECT).fns).toMatchObject({ list_events: { on: true, ask: false }, create_event: { on: true, ask: true }, delete_event: { on: false } });
+    expect(ConnectDecl.parse(CALENDAR_CONNECT).fns).toMatchObject({ list_events: { on: true, ask: false }, create_event: { on: true, ask: true }, delete_event: { on: true, ask: true }, cancel_event: { on: true, ask: true } });
     expect(Object.keys(CALENDAR_CONNECT.fns).sort()).toEqual(hub.manifests[0]?.fns.map((f) => f.name).sort());
     // every fn is in one of its API groups, which the hub indexes (`<system>/api.<group>`)
-    expect(hub.manifests[0]?.groups?.map((group) => group.name)).toEqual(['events', 'changes']);
-    for (const decl of hub.manifests[0]?.fns ?? []) { expect(['events', 'changes'], decl.name).toContain(decl.group); }
+    expect(hub.manifests[0]?.groups?.map((group) => group.name)).toEqual(['events', 'schedule', 'changes']);
+    for (const decl of hub.manifests[0]?.fns ?? []) { expect(['events', 'schedule', 'changes'], decl.name).toContain(decl.group); }
+    // every change asks first, with a card (its preview), and the person may say "always allow" for it
+    for (const decl of hub.manifests[0]?.fns ?? []) { expect(decl.approval, decl.name).toEqual(decl.group === 'changes' ? { preview: true, remember: true } : undefined); }
   });
 
   it('may reach every Google host it calls (its process’s proxy lets through only its grants.network)', () => {
@@ -106,7 +108,7 @@ describe('google-calendar over the link', () => {
   it('creates, lists, searches, reads, changes and deletes events as the person', async () => {
     await connect({ calendars: ['primary', 'work'] });
     const made = done(await run('google-calendar/create_event', { title: 'Dentist', start: '2026-11-09T09:00:00-05:00', location: 'Main St', attendees: ['sam@example.com'] }));
-    expect(made).toMatchObject({ title: 'Dentist', calendar: 'primary', allDay: false, start: '2026-11-09T09:00:00-05:00', end: '2026-11-09T15:00:00.000Z', attendees: ['sam@example.com'] });
+    expect(made).toMatchObject({ title: 'Dentist', calendar: 'primary', allDay: false, start: '2026-11-09T09:00:00-05:00', end: '2026-11-09T15:00:00.000Z', attendees: [{ email: 'sam@example.com', response: 'none' }], myResponse: 'organizer' });
     done(await run('google-calendar/create_event', { title: 'Offsite', start: '2026-11-10', calendar: 'work' }));
     expect(google.stored.get('work')?.[0]).toMatchObject({ start: { date: '2026-11-10' }, end: { date: '2026-11-11' } });
 
@@ -119,7 +121,8 @@ describe('google-calendar over the link', () => {
     const { id } = z.object({ id: z.string() }).parse(made);
     expect(done(await run('google-calendar/update_event', { id, title: 'Dentist (moved)', start: '2026-11-09T10:00:00-05:00' }))).toMatchObject({ title: 'Dentist (moved)', start: '2026-11-09T10:00:00-05:00', location: 'Main St' });
     expect(done(await run('google-calendar/get_event', { id }))).toMatchObject({ title: 'Dentist (moved)' });
-    expect(done(await run('google-calendar/delete_event', { id }))).toEqual({ deleted: true, title: 'Dentist (moved)' });
+    expect(done(await run('google-calendar/delete_event', { id }))).toEqual({ deleted: true, title: 'Dentist (moved)', told: ['sam@example.com'] });
+    expect(google.calls).toContain(`remove primary ${id} send=all`);
     expect(await run('google-calendar/get_event', { id })).toMatchObject({ status: 'failed', error: { class: 'caller', code: 'not-found' } });
   });
 
@@ -237,6 +240,6 @@ describe('FetchGoogleApi', () => {
     const garbled = api(() => new Response('<html>', { status: 200 }));
     await expect(garbled.google.calendars('t')).rejects.toMatchObject({ code: 'garbled' });
     const empty = api(() => new Response(null, { status: 204 }));
-    await expect(empty.google.remove('t', 'primary', 'e')).resolves.toBeUndefined();
+    await expect(empty.google.remove('t', 'primary', 'e', 'all')).resolves.toBeUndefined();
   });
 });
