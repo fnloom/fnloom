@@ -398,7 +398,7 @@ export class SystemRuntime<C extends ContractShape> {
   async #preview(data: PreviewRequest, signal: AbortSignal): Promise<PreviewAnswer> {
     const target = this.#parts.table.target(data.fn, data.kind ?? 'native');
     if (typeof target === 'string') { throw reject(404, 'NOT_FOUND', target); }
-    const ctx = { ...this.systemCtx(signal), run: data.run, user: data.user };
+    const ctx = { ...this.systemCtx(signal), run: data.run, user: data.user, ...(data.connection === undefined ? {} : { connection: data.connection }) };
     switch (target.kind) {
       case 'native': {
         if (target.impl.preview === undefined) { return { refused: `${data.fn} has no preview.` }; }

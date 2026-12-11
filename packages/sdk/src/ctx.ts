@@ -417,6 +417,11 @@ export interface Decisions {
 export interface PreviewCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemCtx<Cfg, O> {
   readonly run: RunId;
   readonly user: UserInfo;
+  /**
+   * A per-person fn's connection the run will act as (as `FnCtx.connection`), so the preview can read what the run
+   * would touch at the service (the guests a calendar change would tell); undefined for other fns.
+   */
+  readonly connection?: RunConnection | undefined;
 }
 
 /**

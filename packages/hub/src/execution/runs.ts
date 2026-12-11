@@ -14,7 +14,7 @@ import {
   ARGS_CHECK_KEY_PREFIX, clip, compact, CONCISE_LIMITS, FN_MODES, type ArgRepair, type GinCheck, INVALID_INPUT_CODE, isSettled, isUnsettled, MAIN_INSTANCE, mintId, problemLine, splitName, SystemName, type ActorId, type AllowedOperations, type FnRecord, type Json, type OutcomeWire, type ProgressReport,
   type ProgressWire, type ResumeWire, type Run, type RunId, type RunInfo, type RunRequest, type RunSettled, type RunStatus, type RunText, type RunUpdate,
   type Session, type Turn, type TurnId, type UndoOutcome, type Usd, type RunControlAction, type FnError, type InputProblem, type InvalidInput, type Compact,
-  flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type QualifiedName, qualify,
+  flagsVerdict, proposalSubjectOf, type CompareFork, type SessionId, type ApprovalPreview, type ProposalAsk, type Approver, type PreviewPart, type SensitivityFlag, type InstanceName, type ProposedRun, type ProposeRun, type UserInfo, type UserConnection, type QualifiedName, qualify,
   SUBAGENT_FN, SUBAGENT_KEY, subagentAllows, subagentRefusal, limitHit, type LimitHit,
 } from '@fnloom/core';
 import { HUB_SYSTEM, systemAvailability } from '../catalog/availability.ts';
@@ -615,7 +615,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
         : modeParts.length > 0 ? { title: `Allow ${fn.name}?`, parts: modeParts, irreversible: false } : undefined;
     const preview = fn.decl.approval?.preview === true
       ? async (): Promise<ApprovalPreview | undefined> => {
-        const answer = await this.#preview(run, fn, turn.user);
+        const answer = await this.#preview(run, fn, turn.user, connection?.state === 'ready' ? connection.connection : undefined);
         if ('preview' in answer) {
           if (answer.ask !== undefined) previewed.ask = answer.ask;
           return { ...answer.preview, parts: [...flagParts, ...modeParts, ...answer.preview.parts] };
@@ -807,7 +807,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
    * asked; or how the run settles instead: invalid input with the system's reason, or a retryable failure when the
    * system can't be reached. An install card is checked against the hub's instances and gets its summary (`installCard`).
    */
-  async #preview(run: Run, fn: FnRecord, user: UserInfo): Promise<{ preview: ApprovalPreview; ask?: ProposalAsk } | { refused: OutcomeWire }> {
+  async #preview(run: Run, fn: FnRecord, user: UserInfo, acting?: UserConnection): Promise<{ preview: ApprovalPreview; ask?: ProposalAsk } | { refused: OutcomeWire }> {
     // a hub fn's card is the hub's own (`HubFns.registerPreview`)
     if (executorKind(fn) === 'hub') {
       const own = await this.#executors.get('hub')?.approvalPreview?.(run, user);
@@ -819,8 +819,11 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const away = (why: string): { refused: OutcomeWire } => ({ refused: { status: 'failed', error: fnError('retry', `${run.fn} can't show what it would do: ${why}`, 'unavailable') } });
     if (connection === undefined) return away(`${system} is not connected`);
     try {
+      // a per-person fn's preview reads the service as the account the run will act as (the guests a change would tell)
+      const asAccount = acting === undefined ? undefined : await this.#deps.connections.forRun(acting);
       const answer = await connection.peer.call('preview', {
         run: run.id, fn: splitName(run.fn).local, args: run.args, user,
+        ...(asAccount === undefined ? {} : { connection: asAccount }),
         ...(fn.decl.kind === 'native' ? {} : { kind: fn.decl.kind }),
         ...(fn.decl.payload === undefined ? {} : { payload: fn.decl.payload }),
       }, { signal: connection.signal });
