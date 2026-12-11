@@ -534,6 +534,7 @@ type Manifest = {
   configComponent?: {
     component: string;
     mode: "replace" | "beside";
+    actions?: string[] | undefined;
   } | undefined;
   pages?: {
     segment: string;

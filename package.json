@@ -98,13 +98,21 @@
     "ui-tests": "tsx ui-tests/run.ts",
     "ui-tests:go-live": "tsx ui-tests/go-live.ts",
     "ui-tests:mock": "tsx ui-tests/mock.ts",
+    "ui-tests:configs": "tsx ui-tests/mock.ts --configs",
     "charts:shots": "tsx scripts/chart-shots.ts",
     "gallery": "tsx scripts/gallery.ts",
     "app:images": "tsx scripts/app-images.ts",
     "site:shots": "tsx scripts/site-shots.ts",
     "brand:mark": "tsx scripts/brand-mark.ts",
     "mock:serve": "tsx scripts/mock-serve.ts",
-    "test:stack": "tsx scripts/test-stack.ts",
+    "test:stack": "tsx scripts/test-stack.ts",
+
+
+
+
+
+
+
     "bench:heavy": "tsx scripts/bench-heavy.ts",
     "marketplace:first-party": "tsx scripts/release/publish-first-party.ts",
     "release:pack": "npm run build && tsx scripts/release/pack.ts --skip-build",

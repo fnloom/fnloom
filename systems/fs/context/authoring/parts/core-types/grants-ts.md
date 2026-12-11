@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/grants.ts."
 question: "Which core types does packages/core/src/grants.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/grants.ts."
 askedBy: "system"
-lastModified: "2026-12-06"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.hostrefusal"
 suggest: "none"
@@ -23,12 +23,15 @@ const, type · declared in `packages/core/src/grants.ts`
 
 A system's own config component (a Vue component exported by its client bundle under `component`). `replace` draws
 it instead of the gin form; `beside` draws it under the form. It gets the config, its gin type, a validate callback
-and the system's client; the hub still checks the value with the gin type before saving.
+and the system's client; the hub still checks the value with the gin type before saving. `actions` names the
+system's actions the component may send while it is drawn (an admin's config checks: list folders, test a
+connection): they run before the system has a valid config, without a chat, and only for an admin.
 
 ```ts
 type ConfigComponentDecl = {
   component: string;
   mode: "replace" | "beside";
+  actions?: string[] | undefined;
 };
 ```
 

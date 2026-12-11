@@ -5,6 +5,7 @@
  * the run's code. `FNLOOM_UI_ONLY` and `FNLOOM_UI_VIEWPORTS` pass through. Nothing else needs to be running.
  *
  *   FNLOOM_UI_ONLY=context-graph,viewers npx tsx ui-tests/mock.ts
+ *   npx tsx ui-tests/mock.ts --configs     # every system's config page in its states (`npm run ui-tests:configs`)
  */
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ import { z } from 'zod';
 import { buildFsClient, buildWidgetsClient } from '../packages/web/e2e/mockBuild6.ts';
 import { MOCK_ADMIN, serveMockHub } from '../packages/web/e2e/mockHub.ts';
 import { mockSystemPages } from '../packages/web/e2e/mockPages.ts';
+import { mockConfigSystems } from './system-configs/systems.ts';
 
 /** The ports the mock run uses (the web lane's range, clear of the owner's stack). */
 const mockRunEnv = env({
@@ -31,13 +33,19 @@ const runner = fileURLToPath(new URL('./run.ts', import.meta.url));
 // the web app, the widgets system's client (every chart is drawn by it) and fs's (its bash and install cards)
 if (!settings.FNLOOM_UI_MOCK_NO_BUILD) { await build({ root: web, logLevel: 'warn' }); await buildWidgetsClient(); await buildFsClient(); }
 // the mcp and api systems' admin pages, from their built clients
-const hub = serveMockHub(settings.FNLOOM_UI_MOCK_HUB_PORT, { needsAdmin: false, notifyEvery: 0, logEvery: 0, pages: await mockSystemPages() });
+// `--configs`: only every first-party system's config page (`system-configs`), with the clients of those that draw
+// their own, which take the place of the samples the other features use (fs's, the database's)
+const configsRun = process.argv.includes('--configs');
+if (configsRun) { process.env['FNLOOM_UI_ONLY'] = 'system-configs'; }
+const configs = configsRun ? await mockConfigSystems({ build: !settings.FNLOOM_UI_MOCK_NO_BUILD }) : [];
+const hub = serveMockHub(settings.FNLOOM_UI_MOCK_HUB_PORT, { needsAdmin: false, notifyEvery: 0, logEvery: 0, pages: await mockSystemPages(), configs });
 const server = await preview({
   root: web,
   logLevel: 'warn',
   preview: {
     host: '0.0.0.0', port: settings.FNLOOM_UI_MOCK_WEB_PORT, strictPort: true,
-    proxy: { '/api': { target: hubUrl, changeOrigin: true }, '/ws': { target: hubUrl.replace('http', 'ws'), ws: true } },
+    // systems' client builds are served at /clients, as the hub serves them
+    proxy: { '/api': { target: hubUrl, changeOrigin: true }, '/clients': { target: hubUrl, changeOrigin: true }, '/ws': { target: hubUrl.replace('http', 'ws'), ws: true } },
   },
 });
 console.info('ui.mock', { web: webUrl, hub: hubUrl });

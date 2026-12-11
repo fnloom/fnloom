@@ -10,6 +10,7 @@ import type { ClaimsCtx, FnCtx, FnTypes, HookContribution, Log, Outcome, Preview
 import type { StoreSource } from '@fnloom/sdk/server';
 import { COMMAND_TIMEOUT_MIN, fs, type FsContract } from '../shared/index.ts';
 import { commandTimeout, CommandRunner, outputOf, timeoutStop, type CommandOutcome } from './commands.ts';
+import { checkFolder, commandLimitsOf, listFolders, MACHINE, type FolderProbe } from './config-checks.ts';
 import { authoringStart, PackagedAuthoring, type AuthoringSource } from './authoring.ts';
 import type { FsSettings } from './env.ts';
 import { FileService } from './files.ts';
@@ -54,6 +55,8 @@ export interface FsDeps {
   readonly now: () => number;
   /** The environment fs started with: `bash` commands get only its basics and what the config allows (`commandEnv`). */
   readonly baseEnv: Readonly<Record<string, string | undefined>>;
+  /** What the config page's folder picker reads of the machine (`config-checks.ts`); this machine when left out. */
+  readonly folders?: FolderProbe;
   /**
    * Building, starting and supervising systems written here (`install_system` and the rest); absent when this fs
    * can't build systems (a packed fs without `@fnloom/build`), and those fns say so.
@@ -383,8 +386,9 @@ export function createFsImpl(deps: FsDeps): FsServer {
             if (!await confirm({ command: args.command, reason: verdict.reason })) { return ctx.invalid(`"${args.command}" was not confirmed, so it didn't run.`); }
           }
           // a timeout over the most a command may have is lowered to it; one longer than the turn has left, to that
-          const plan = commandTimeout(args.timeout, commands.timeouts, ctx.budget.remaining().time);
-          const run = await commands.run({ command: args.command, cwd: args.cwd, timeout: plan.timeout }, {
+          const limits = commandLimitsOf(ctx.config, commands.timeouts);
+          const plan = commandTimeout(args.timeout, limits, ctx.budget.remaining().time);
+          const run = await commands.run({ command: args.command, cwd: args.cwd, timeout: plan.timeout, maxTimeout: limits.maxTimeout }, {
             guard: guard(ctx.config),
             policy: await ctx.setting(fs.settings.shell),
             sessionCwd: state.cwd,
@@ -401,7 +405,7 @@ export function createFsImpl(deps: FsDeps): FsServer {
           switch (run.ended) {
             case 'cancelled': return ctx.cancelled({ partial: result });
             case 'timeout': {
-              const stopped = timeoutStop(plan, commands.timeouts, { turn: ctx.run.turn, session: ctx.run.session });
+              const stopped = timeoutStop(plan, limits, { turn: ctx.run.turn, session: ctx.run.session });
               return ctx.fail('caller', stopped.message, { code: 'timeout', data: outputOf(run), limit: stopped.limit });
             }
             case 'exit': return ctx.done(result);
@@ -525,6 +529,11 @@ export function createFsImpl(deps: FsDeps): FsServer {
         hover: (target, ctx) => mentions.hover(guard(ctx.config), target, ctx.user, sensitivity(ctx.config), ctx.signal),
         llm: (target, ctx) => mentions.llm(guard(ctx.config), target),
       },
+    },
+    // the config page's folder picker (`configComponent.actions`): sent before fs has a valid config, so they never read it
+    actions: {
+      folders: (input) => listFolders(input.path, deps.folders ?? MACHINE),
+      check_folder: (input) => checkFolder(input.path, deps.folders ?? MACHINE),
     },
     resources,
     lifecycle: {

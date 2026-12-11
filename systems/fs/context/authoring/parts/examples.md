@@ -45,19 +45,21 @@ choices:
     when: "Pick this for scripts/docs/example/system.json."
   - to: "fs/authoring.examples.tsconfig-json"
     when: "Pick this for scripts/docs/example/tsconfig.json."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-1-174"
-    when: "Pick this for systems/fs/shared/index.ts, lines 1-174."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-175-346"
-    when: "Pick this for systems/fs/shared/index.ts, lines 175-346."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-347-548"
-    when: "Pick this for systems/fs/shared/index.ts, lines 347-548."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-549-710"
-    when: "Pick this for systems/fs/shared/index.ts, lines 549-710."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-1-163"
+    when: "Pick this for systems/fs/shared/index.ts, lines 1-163."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-164-338"
+    when: "Pick this for systems/fs/shared/index.ts, lines 164-338."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-339-518"
+    when: "Pick this for systems/fs/shared/index.ts, lines 339-518."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-519-688"
+    when: "Pick this for systems/fs/shared/index.ts, lines 519-688."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-689-758"
+    when: "Pick this for systems/fs/shared/index.ts, lines 689-758."
 ---
 
 ## 32. Worked examples
 
-This part is in 20 pieces; load the one you need:
+This part is in 21 pieces; load the one you need:
 
 - [scripts/docs/example/client/FindView.vue](context:fs/authoring.examples.client-findview-vue)
 - [scripts/docs/example/client/NoteCard.vue](context:fs/authoring.examples.client-notecard-vue)
@@ -75,9 +77,10 @@ This part is in 20 pieces; load the one you need:
 - [scripts/docs/example/shared/index.ts](context:fs/authoring.examples.shared-index-ts)
 - [scripts/docs/example/system.json](context:fs/authoring.examples.system-json)
 - [scripts/docs/example/tsconfig.json](context:fs/authoring.examples.tsconfig-json)
-- [systems/fs/shared/index.ts, lines 1-174](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-1-174)
-- [systems/fs/shared/index.ts, lines 175-346](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-175-346)
-- [systems/fs/shared/index.ts, lines 347-548](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-347-548)
-- [systems/fs/shared/index.ts, lines 549-710](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-549-710)
+- [systems/fs/shared/index.ts, lines 1-163](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-1-163)
+- [systems/fs/shared/index.ts, lines 164-338](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-164-338)
+- [systems/fs/shared/index.ts, lines 339-518](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-339-518)
+- [systems/fs/shared/index.ts, lines 519-688](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-519-688)
+- [systems/fs/shared/index.ts, lines 689-758](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-689-758)
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.

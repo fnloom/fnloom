@@ -30,6 +30,8 @@ export interface CommandRequest {
   /** The folder asked for, if any (absolute, or relative to the session's working folder). */
   readonly cwd: string | undefined;
   readonly timeout: number | undefined;
+  /** The longest it may run, when the config sets its own (`commands.maxTimeout`); else the machine's. */
+  readonly maxTimeout?: number | undefined;
 }
 
 /** What the command runner needs from the context it runs in. */
@@ -120,7 +122,7 @@ export class CommandRunner {
       const yes = await scope.confirm({ command: request.command, reason: 'It isn\'t one of your safe commands, or it reaches outside the folders.' });
       if (!yes) { throw new FsProblem('denied', `"${request.command}" was not confirmed, so it didn't run.`); }
     }
-    const timeout = Math.min(request.timeout ?? this.limits.timeout, this.limits.maxTimeout);
+    const timeout = Math.min(request.timeout ?? this.limits.timeout, request.maxTimeout ?? this.limits.maxTimeout);
     let problem: string | undefined;
     const failed = (error: unknown) => { problem = error instanceof Error ? error.message : String(error); return undefined; };
     const session = await scope.capture?.(cwd).catch(failed);
@@ -179,7 +181,7 @@ export function timeoutStop(plan: CommandTimeout, limits: { readonly maxTimeout:
   }
   const longer = plan.own < limits.maxTimeout
     ? `Run it again with a longer \`timeout\` (up to ${durationWords(limits.maxTimeout)}), or in smaller steps.`
-    : 'That is the most a command may run here: run it in smaller steps, or ask the person to raise the system\'s FS_COMMAND_TIMEOUT_MAX.';
+    : 'That is the most a command may run here: run it in smaller steps, or ask the person to have an admin raise "Longest a command may run" in fs\'s config (Advanced).';
   return {
     message: `The command's own time limit (${durationWords(plan.own)}) stopped it before it finished. ${longer}`,
     limit: limitHit('bash-timeout', plan.own, { max: limits.maxTimeout, fn: 'fs/bash', where: { place: 'system-config', system: 'fs', setting: plan.own < limits.maxTimeout ? 'FS_COMMAND_TIMEOUT' : 'FS_COMMAND_TIMEOUT_MAX' } }),

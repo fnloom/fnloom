@@ -83,8 +83,11 @@ export interface FeatureContext {
   readonly mock: boolean;
   /** An absolute URL on the harness under test. */
   url(path: string): string;
-  /** Save a screenshot of this step and check its layout. */
-  shot(step: string): Promise<void>;
+  /**
+   * Save a screenshot of this step and check its layout. `folder` puts it in a folder of its own under the feature's
+   * (`shots/system-configs/fs/phone-first-run.png`).
+   */
+  shot(step: string, options?: { readonly folder?: string }): Promise<void>;
 }
 
 /** One UI feature to drive and check. */
@@ -102,6 +105,12 @@ export interface Feature {
   readonly viewports?: readonly ViewportName[];
   /** Why it needs a real hub (a live system the mock hub has no stand-in for): the mock run skips it, saying why. */
   readonly realHubOnly?: string;
+  /** Why it needs the mock hub (it sets state only the mock can): a run against a real hub skips it, saying why. */
+  readonly mockOnly?: string;
+  /** Keep its shots folder between runs: the feature clears what it shoots again itself (a run of some systems' configs). */
+  readonly keepShots?: boolean;
+  /** Why it runs only when named in `FNLOOM_UI_ONLY` (a mock set up for it alone): any other run skips it, saying why. */
+  readonly alone?: string;
   run(ctx: FeatureContext): Promise<void>;
 }
 

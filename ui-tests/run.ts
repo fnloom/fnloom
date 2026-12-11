@@ -61,18 +61,20 @@ async function runOne(feature: Feature, viewport: ViewportName, context: Browser
     await feature.run({
       page, viewport, fixtures: made, api, mock: settings.FNLOOM_UI_MOCK,
       url: (path) => new URL(path, base).toString(),
-      shot: async (name) => {
-        step = name;
+      shot: async (name, options) => {
+        step = options?.folder === undefined ? name : `${options.folder}/${name}`;
         await settle(page, 250);
-        const file = join(dir, `${viewport}-${name}.png`);
+        const folder = options?.folder === undefined ? dir : join(dir, options.folder);
+        mkdirSync(folder, { recursive: true });
+        const file = join(folder, `${viewport}-${name}.png`);
         await page.screenshot({ path: file });
         shots.push(file);
-        problems.push(...(await layoutProblems(page)).map((p) => ({ ...p, detail: `${name}: ${p.detail}` })));
+        problems.push(...(await layoutProblems(page)).map((p) => ({ ...p, detail: `${step}: ${p.detail}` })));
         const refused = await page.evaluate(() => {
           const kept: unknown = Reflect.get(globalThis, '__csp');
           return Array.isArray(kept) ? kept.splice(0).map(String) : [];
         });
-        problems.push(...[...new Set(refused)].map((detail) => ({ rule: 'csp' as const, detail: `${name}: ${detail}` })));
+        problems.push(...[...new Set(refused)].map((detail) => ({ rule: 'csp' as const, detail: `${step}: ${detail}` })));
       },
     });
     return { feature: feature.id, viewport, shots, problems, took: Date.now() - started };
@@ -88,8 +90,11 @@ const settings = uiEnv.parse();
 const only = new Set(settings.FNLOOM_UI_ONLY.split(',').map((s) => s.trim()).filter((s) => s !== ''));
 const picked = FEATURES.filter((f) => only.size === 0 || only.has(f.id));
 // against the mock hub, the features that need a live system it has no stand-in for are left out, each said why
-const skipped = settings.FNLOOM_UI_MOCK ? picked.filter((f) => f.realHubOnly !== undefined) : [];
-for (const f of skipped) { console.info(`skip   ${f.id.padEnd(36)} ${f.realHubOnly ?? ''}`); }
+// and against a real hub, the features that set state only the mock can
+// and, unless named, the features that run alone on a mock set up for them
+const why = (f: Feature): string | undefined => (f.alone !== undefined && !only.has(f.id) ? f.alone : settings.FNLOOM_UI_MOCK ? f.realHubOnly : f.mockOnly);
+const skipped = picked.filter((f) => why(f) !== undefined);
+for (const f of skipped) { console.info(`skip   ${f.id.padEnd(36)} ${why(f) ?? ''}`); }
 const chosen = picked.filter((f) => !skipped.includes(f));
 const screens = new Set(settings.FNLOOM_UI_VIEWPORTS.split(',').map((s) => s.trim()).filter((s) => s !== ''));
 const base = settings.FNLOOM_UI_URL;
@@ -97,7 +102,7 @@ const base = settings.FNLOOM_UI_URL;
 const api = await signIn(base, { email: settings.FNLOOM_UI_EMAIL, password: settings.FNLOOM_UI_PASSWORD });
 console.info('ui.fixtures', { base });
 const made = await fixtures(api, base, settings.FNLOOM_UI_TURN_TIMEOUT);
-for (const f of chosen) { rmSync(join(SHOTS, f.id), { recursive: true, force: true }); }
+for (const f of chosen) { if (f.keepShots !== true) { rmSync(join(SHOTS, f.id), { recursive: true, force: true }); } }
 
 const browser = await puppeteer.launch({ headless: settings.FNLOOM_UI_HEADLESS });
 const results: FeatureResult[] = [];
