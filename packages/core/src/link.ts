@@ -47,8 +47,17 @@ import {
 
 // ─── Handshake ────────────────────────────────────────────────────────────────
 
-/** The version of this protocol: the newest this code speaks. */
-export const LINK_PROTOCOL = 1;
+/**
+ * The version of this protocol: the newest this code speaks.
+ *
+ * - `1`: systems built with `@fnloom/sdk` up to 0.11. Such a system refuses a call whose body has a top-level key its
+ *   endpoint doesn't know (`key "…" does not belong to this endpoint`), so the hub sends it only the keys protocol 1
+ *   has (`LINK_V1_BODY_KEYS`, `fitLinkBody`) and none of the endpoints added since. Keys added deeper in a body reach
+ *   it and are dropped there (its schemas strip what they don't know).
+ * - `2`: the system drops top-level keys it doesn't know too (the SDK's link), so the hub sends it every field; a
+ *   field added later needs no new protocol as long as a system that doesn't know it can do without it.
+ */
+export const LINK_PROTOCOL = 2;
 
 /**
  * The oldest link protocol this code still speaks. A change to the protocol keeps the previous one accepted for at
@@ -73,6 +82,77 @@ export function agreedProtocol(hello: { readonly protocol: number; readonly prot
   const theirs = hello.protocols ?? { min: hello.protocol, max: hello.protocol };
   const top = Math.min(theirs.max, hub.max);
   return top >= Math.max(theirs.min, hub.min) ? top : undefined;
+}
+
+/** The first link protocol whose systems drop top-level body keys they don't know instead of refusing the call. */
+export const LINK_TOLERANT_PROTOCOL = 2;
+
+/**
+ * The top-level body keys of each endpoint a protocol-1 system serves (`systemLinkSpec` as `@fnloom/sdk` 0.9 to 0.11
+ * built it; `null`: a body that is not an object, or none, which is never checked key by key). Pinned: a published
+ * system can't change, so this never changes either.
+ */
+export const LINK_V1_BODY_KEYS: Readonly<Record<string, readonly string[] | null>> = {
+  paired: ['pairing'],
+  run: ['approved', 'args', 'budget', 'configVersion', 'connection', 'deadline', 'fn', 'handlers', 'kind', 'payload', 'resume', 'run'],
+  control: ['action', 'run'],
+  undo: ['fn', 'fnPayload', 'kind', 'payload', 'run'],
+  handler: ['args', 'call', 'handler', 'key', 'run'],
+  child: ['key', 'parent', 'run', 'update'],
+  check: ['kind', 'payload'],
+  context: ['actor', 'args', 'name', 'session', 'time', 'user'],
+  roots: null,
+  list: ['cursor', 'uri'],
+  stat: ['uri'],
+  read: ['uri', 'want'],
+  sections: ['sectioner', 'uri', 'version'],
+  watch: ['on', 'uris'],
+  content: ['length', 'offset', 'ref'],
+  hook: ['hook', 'message'],
+  mentions: ['actor', 'provider', 'query', 'request', 'session', 'time', 'user'],
+  mentionHover: ['actor', 'provider', 'session', 'target', 'time', 'user'],
+  mentionText: ['actor', 'provider', 'session', 'target', 'time', 'user'],
+  event: null,
+  action: ['action', 'actor', 'delivery', 'input', 'run', 'session', 'time', 'user'],
+  form: ['delivery', 'run', 'value'],
+  restart: ['reason'],
+  stop: ['reason', 'timeout'],
+  configure: ['previous', 'value', 'version'],
+  export: ['timeout'],
+  validate: null,
+  preview: ['args', 'fn', 'kind', 'payload', 'run', 'user'],
+  estimate: ['args', 'history', 'kind', 'payload'],
+  providerChat: ['model', 'provider', 'request', 'run', 'stream'],
+  providerEmbed: ['inputs', 'model', 'provider'],
+  providerDecide: ['input', 'model', 'provider', 'questions'],
+  providerModels: ['provider'],
+  connectStart: ['connection', 'instance', 'key', 'owner', 'redirect', 'state'],
+  connectFinish: ['answer', 'connection', 'instance', 'key', 'owner', 'redirect'],
+  connectAccount: ['connection', 'owner', 'token'],
+  disconnect: ['credentials', 'id', 'owner'],
+  sourceList: ['connection', 'kind', 'page', 'source'],
+  sourceRead: ['connection', 'file', 'kind', 'listedAt', 'maxBytes', 'maxTotalBytes', 'source'],
+  sourceChoices: ['connection', 'field', 'kind', 'location', 'parent'],
+  sourceWatch: ['connection', 'kind', 'on', 'source'],
+  flags: ['args', 'fn', 'kind', 'payload', 'run', 'user'],
+  claims: ['args', 'caller', 'fn', 'session', 'user'],
+  checkArgs: ['args', 'deadline', 'fn', 'run', 'user'],
+  storeProbe: ['to'],
+  storeMove: ['from', 'move', 'to'],
+  storeMoveEnd: ['from', 'move', 'outcome', 'to'],
+  storeDiscard: null,
+};
+
+/**
+ * The body the hub may send a system that speaks `protocol` on `endpoint`: all of `data` from protocol 2 on; for
+ * protocol 1, only the top-level keys it knows (`LINK_V1_BODY_KEYS`), or `undefined` when it has no such endpoint.
+ */
+export function fitLinkBody(protocol: number, endpoint: string, data: unknown): { data: unknown } | undefined {
+  if (protocol >= LINK_TOLERANT_PROTOCOL) return { data };
+  if (!Object.hasOwn(LINK_V1_BODY_KEYS, endpoint)) return undefined;
+  const keys = LINK_V1_BODY_KEYS[endpoint];
+  if (keys === null || keys === undefined || typeof data !== 'object' || data === null || Array.isArray(data)) return { data };
+  return { data: Object.fromEntries(Object.entries(data).filter(([key]) => keys.includes(key))) };
 }
 
 /** The first call from a system. A new name starts pairing; a known name gets a challenge. */

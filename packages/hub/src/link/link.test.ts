@@ -1,5 +1,5 @@
 import { ApiError } from '@ayepi/core';
-import { ApprovalId, InstanceName, MAIN_INSTANCE, MessageId, noFnStats, QualifiedName, ResourceUri, RunId, SessionId, SystemName, TurnId, type InstallSubject, type InstanceRef, type KindDescription, type Manifest } from '@fnloom/core';
+import { ApprovalId, InstanceName, LINK_PROTOCOL, MAIN_INSTANCE, MessageId, noFnStats, QualifiedName, ResourceUri, RunId, SessionId, SystemName, TurnId, type InstallSubject, type InstanceRef, type KindDescription, type Manifest } from '@fnloom/core';
 import { g, wireType } from '@fnloom/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, declOf, manifestFor, orders, shop, vectors } from '../catalog/fixtures.ts';
@@ -113,8 +113,17 @@ describe('link protocols and the SDK version', () => {
     await pairDirectly(rig, system);
     system.speaks = { protocol: 9, protocols: { min: 1, max: 9 }, sdk: '0.9.0' };
     const welcome = await system.connect();
-    expect(welcome).toMatchObject({ protocol: 1 });
-    expect(await rig.store.table('instances').get(main('shop'))).toMatchObject({ sdk: '0.9.0', protocol: 1 });
+    expect(welcome).toMatchObject({ protocol: LINK_PROTOCOL });
+    expect(await rig.store.table('instances').get(main('shop'))).toMatchObject({ sdk: '0.9.0', protocol: LINK_PROTOCOL });
+    expect(rig.links.connection(SystemName.parse('shop'))?.protocol).toBe(LINK_PROTOCOL);
+  });
+
+  it('agrees on protocol 1 with a system built with an SDK from before ranges were told apart (0.11 and older)', async () => {
+    const system = new FakeSystem(rig.app, 'shop', shopManifest);
+    await pairDirectly(rig, system);
+    system.speaks = { protocol: 1, protocols: { min: 1, max: 1 }, sdk: '0.11.0' };
+    expect(await system.connect()).toMatchObject({ protocol: 1 });
+    expect(rig.links.connection(SystemName.parse('shop'))?.protocol).toBe(1);
   });
 });
 

@@ -5,9 +5,9 @@
  * everything but the handshake. A system may have many instances connected at once (a fleet); a newer connection of
  * the same instance replaces the older one, and leaves the other instances alone.
  */
-import { peers, type Peer, type Peers, type WsConn } from '@ayepi/core';
+import { ApiError, peers, type Peer, type Peers, type WsConn } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
-import { MAIN_INSTANCE, instanceLabel, systemLinkSpec, type InstanceName, type InstanceRef, type LinkSession, type StopReason, type SystemLinkSpec, type SystemName } from '@fnloom/core';
+import { LINK_TOLERANT_PROTOCOL, MAIN_INSTANCE, fitLinkBody, instanceLabel, systemLinkSpec, type InstanceName, type InstanceRef, type LinkSession, type StopReason, type SystemLinkSpec, type SystemName } from '@fnloom/core';
 import type { ConnectionChange, LinkService, SystemConnection } from './index.ts';
 import { messageOf } from '../catalog/scope.ts';
 
@@ -37,6 +37,31 @@ export function heldPeer(peer: Peer<SystemLinkSpec>, ref: InstanceRef, hold: () 
       };
       // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- every held endpoint answers once, so its call is a promise of the same answer, after the hold
       return after() as ReturnType<typeof peer.call<typeof name>>;
+    },
+  };
+}
+
+/**
+ * A connection's peer for a system that speaks link `protocol`: from protocol 2 on, the peer itself; for protocol 1
+ * (a system built with `@fnloom/sdk` 0.11 or older, which refuses a key it doesn't know), each call carries only the
+ * keys that protocol has (`fitLinkBody`), and an endpoint added since is refused here as the system would refuse it.
+ */
+export function protocolPeer(peer: Peer<SystemLinkSpec>, protocol: number): Peer<SystemLinkSpec> {
+  if (protocol >= LINK_TOLERANT_PROTOCOL) return peer;
+  return {
+    get conn() { return peer.conn; },
+    get open() { return peer.open; },
+    get signal() { return peer.signal; },
+    on: peer.on,
+    call: (name, ...args) => {
+      const fitted = fitLinkBody(protocol, name, args[0]);
+      if (fitted === undefined) {
+        const refused = (): Promise<unknown> => Promise.reject(new ApiError(404, 'NOT_FOUND', `this system speaks link protocol ${String(protocol)}, which has no "${name}"; rebuild it with a newer @fnloom/sdk`));
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the endpoints protocol 1 lacks all answer once, so a refusal stands for the answer
+        return refused() as ReturnType<typeof peer.call<typeof name>>;
+      }
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the same call with fewer top-level keys, each of which the endpoint's body already allows
+      return peer.call(name, ...([fitted.data, ...args.slice(1)] as typeof args));
     },
   };
 }
@@ -76,9 +101,9 @@ export class PeerLinkService implements LinkService {
     this.#hold = hold;
   }
 
-  /** The handshake proved who is on `conn`: it is now that instance's connection. */
-  establish(conn: WsConn, session: LinkSession, role?: 'worker'): SystemConnection {
-    const peer = heldPeer(this.peers.of(conn), { system: session.system, instance: session.instance }, () => this.#hold);
+  /** The handshake proved who is on `conn`: it is now that instance's connection, speaking link `protocol`. */
+  establish(conn: WsConn, session: LinkSession, role?: 'worker', protocol: number = LINK_TOLERANT_PROTOCOL): SystemConnection {
+    const peer = heldPeer(protocolPeer(this.peers.of(conn), protocol), { system: session.system, instance: session.instance }, () => this.#hold);
     const key = instanceLabel(session);
     const previous = this.#connections.get(key);
     const fields = { system: session.system, instance: session.instance, boot: session.boot };
@@ -87,7 +112,7 @@ export class PeerLinkService implements LinkService {
       this.#sessions.delete(previous.peer.conn);
       this.#log.info('link.replaced', { ...fields, previous: previous.boot });
     }
-    const connection: SystemConnection = { ...fields, connectedAt: this.#clock(), peer, signal: peer.signal, ...(role === undefined ? {} : { role }) };
+    const connection: SystemConnection = { ...fields, connectedAt: this.#clock(), peer, signal: peer.signal, protocol, ...(role === undefined ? {} : { role }) };
     this.#sessions.set(conn, session);
     this.#connections.set(key, connection);
     this.#log.info('link.connected', fields);
