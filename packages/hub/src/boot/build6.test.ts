@@ -1,16 +1,20 @@
 /** Build 6: the pieces without a rig of their own: the auto mode gate and approval fns, the link's models and reads, and the Systems page's calls to a host. */
 import { reject } from '@ayepi/core';
-import { ApprovalId, InstanceName, MAIN_INSTANCE, QualifiedName, RunId, SectionKey, SystemName, noFnStats, type FnRecord, type RunSettled, type LinkSession, type ModelRoleView, type Session } from '@fnloom/core';
+import { ApprovalId, InstanceName, MAIN_INSTANCE, QualifiedName, RunId, SectionKey, SessionId, SystemName, noFnStats, type FnRecord, type RunSettled, type LinkSession, type ModelRoleView, type Session } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { openScope } from '../access/index.ts';
 import { SessionModeGate } from '../fns/gate.ts';
 import { linkModels } from '../models/create.ts';
 import { linkReadHandlers } from '../link/reads.ts';
+import { chatInstanceReads, INSTANCE_OFF } from '../resources/chat-instances.ts';
 import { viaHost } from '../api/admin-ops.ts';
 import { RunRefused } from '../execution/errors.ts';
 import type { RunInput } from '../execution/index.ts';
 import { linkPayload, testStore } from '../testing.ts';
 import { ALICE, ALICE_INFO, OPEN_LIMITS } from '../execution/testing.ts';
+
+/** A matcher for text containing `text`. */
+const containing = (text: string): unknown => expect.stringContaining(text);
 
 const FS = SystemName.parse('fs');
 
@@ -104,6 +108,38 @@ describe('link reads as the run\'s person', () => {
     await expect(handlers.resourceSections(call({ uri: 'file:///work/a.md', run: RunId.parse('run_1') }))).rejects.toMatchObject({ status: 403, code: 'RUN_SETTLED' });
     await store.table('runs').update(RunId.parse('run_1'), { undo: { file: 'a.md' } });
     expect(await handlers.resourceSections(call({ uri: 'file:///work/a.md', run: RunId.parse('run_1') }))).toEqual([]);
+  });
+});
+
+describe('link reads for a run in a chat', () => {
+  it('refuses a resource on an instance the chat turned off, naming it, and reads the rest', async () => {
+    const store = await testStore();
+    const chat = SessionId.parse('ses_chat');
+    const laptop = InstanceName.parse('laptop');
+    await store.table('sessions').insert({
+      id: chat, title: 'Chat', owner: ALICE, agent: QualifiedName.parse('hub/chat'), participants: [], systems: 'all', tools: [], context: [], status: 'idle', transcript: [],
+      createdAt: 0, updatedAt: 0, archived: false, instances: { [FS]: [MAIN_INSTANCE] },
+    });
+    await store.table('turns').insert({ id: 'trn_1', actor: ALICE, user: ALICE_INFO, time: { now: 0, timeZone: 'UTC', local: '' }, status: 'running', limits: OPEN_LIMITS, cost: 0, errors: 'feed-back', createdAt: 0 });
+    await store.table('runs').insert({
+      id: RunId.parse('run_1'), fn: QualifiedName.parse('fs/read'), fnVersion: 'v1', kind: 'native', system: FS, root: RunId.parse('run_1'), turn: 'trn_1', key: 'k', actor: ALICE, caller: ALICE,
+      args: {}, status: 'running', allowed: { cancel: true, pause: false, background: false }, cost: 0, totalCost: 0, priority: 'interactive', background: false, attempt: 1, errors: [], stateChanges: [], createdAt: 0,
+      session: chat,
+    });
+    const reads: string[] = [];
+    const handlers = linkReadHandlers({
+      store: () => store,
+      access: (actor) => Promise.resolve(openScope(actor)),
+      router: () => ({ read: (uri) => { reads.push(uri); return Promise.resolve({ stat: { uri, name: 'a', type: 'file', version: 'v1' }, text: { inline: 'whole' } }); } }),
+      reader: () => ({ read: () => Promise.reject(new Error('not read')), outline: () => Promise.resolve([]) }),
+      pairing: () => ({ grant: () => Promise.reject(reject(403, 'NO', 'no')) }),
+      inChat: chatInstanceReads({ store: () => store, route: (uri) => ({ system: FS, instance: uri.startsWith('file://laptop/') ? laptop : MAIN_INSTANCE }) }),
+    });
+    const fs: LinkSession = { system: FS, instance: MAIN_INSTANCE, boot: 'b' };
+    await expect(handlers.resource(linkPayload({ uri: 'file://laptop/a.md', want: ['text' as const], run: RunId.parse('run_1') }, fs)))
+      .rejects.toMatchObject({ status: 403, code: INSTANCE_OFF, message: containing('fs laptop, which is turned off in this chat') });
+    expect(reads).toEqual([]);
+    expect((await handlers.resource(linkPayload({ uri: 'file://main/a.md', want: ['text' as const], run: RunId.parse('run_1') }, fs))).text).toEqual({ inline: 'whole' });
   });
 });
 

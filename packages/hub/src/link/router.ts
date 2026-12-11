@@ -5,11 +5,12 @@
  * connected. With none connected, the call goes to the system's default instance (`InstanceKeeper.defaultOf`). Otherwise the call is refused as invalid input naming the choices, which an agent retries with `on`.
  *
  * A call in a chat follows the chat's instance choice (`Session.instances`, `core/records/chat-instances.ts`) first: an
- * instance the chat turned off is never picked and a call naming it is refused; the only instance the chat uses takes
- * the call (waited for when away); with several on, `on` picks among them. A chat that hasn't chosen, with several
- * instances connected, never has one picked for it: not by `on` from the agent, not the default, not `main`. Only a
- * resource URI in the args (the person's own file) places such a call; anything else is refused, telling the agent to
- * ask the person (`hub/chat_instances`) with each instance's description and roots.
+ * instance the chat turned off is never picked and a call naming it (in `on`, or a resource URI of it in the args) is
+ * refused; the only instance the chat uses takes the call (waited for when away); with several on, `on` picks among
+ * them. A chat that hasn't chosen, with several instances connected, never has one picked for it: not by `on` from the
+ * agent, not the default, not `main`. Only a resource URI in the args (the person's own file) places such a call;
+ * anything else is refused, telling the agent to ask the person (`hub/chat_instances`) with each instance's
+ * description and roots.
  * A fn's own routing comes first (build 5): `instance` always goes to that instance; `any` takes the first of `on`, the
  * pin, the default instance and any connected one, and is never refused as ambiguous; `replicas` goes to the least
  * busy of the system's worker replicas (connections whose hello said `role: 'worker'`), else as `any`. Worker
@@ -169,6 +170,9 @@ export class FleetRouter implements InstanceRouter {
     if (input.routing?.to === 'instance') return allowed(input.routing.instance) ? pick(input.routing.instance) : { invalid: turnedOff(system, input.routing.instance, chosen ?? []) };
     const live = connected.filter(allowed);
     if (input.on !== undefined && !allowed(input.on)) return { invalid: turnedOff(system, input.on, chosen ?? []) };
+    // a resource in the args served by an instance the chat turned off is not read here either
+    const offUri = chosen === undefined ? undefined : this.#offUri(system, input.args, connected, allowed);
+    if (offUri !== undefined) return { invalid: turnedOff(system, offUri, chosen ?? []) };
     if (chosen !== undefined) {
       // the chat's own choice: `on` among it (waited for when away), the only one, a URI's, else the person's to say
       if (input.on !== undefined) return live.includes(input.on) || live.length === 0 ? pick(input.on) : { invalid: ambiguous(system, live, input.on) };
@@ -221,6 +225,16 @@ export class FleetRouter implements InstanceRouter {
     const pinned = input.session === undefined ? undefined : this.#pins.get(input.session)?.get(system);
     const wanted = [pinned, (await this.#store.table('systems').get(system))?.defaultInstance, fallback];
     return wanted.find((name) => name !== undefined && choices.includes(name)) ?? choices[0] ?? fallback;
+  }
+
+  /** An instance of the system the chat turned off that a resource URI in the args belongs to, if any. */
+  #offUri(system: SystemName, args: Json, connected: readonly InstanceName[], allowed: (name: InstanceName) => boolean): InstanceName | undefined {
+    for (const uri of urisIn(args)) {
+      const route = this.#resources.route(uri);
+      const instance = route === undefined ? authorityInstance(uri, connected) : route.system === system ? route.instance : undefined;
+      if (instance !== undefined && !allowed(instance)) return instance;
+    }
+    return undefined;
   }
 
   /** The one instance the resource URIs in the args belong to (by the root serving them, else their authority). */

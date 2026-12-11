@@ -2,8 +2,8 @@
  * Which instances of a fleet a chat uses. A system can run several instances at once (`fs` on a laptop and in a
  * sandbox); each chat chooses among them in its settings, under the system's switch. A system the chat hasn't chosen
  * for uses whichever instance is the only one connected; with several, the agent asks the person and never picks one
- * itself (`hub/chat_instances` asks on a card). An instance turned off in a chat is not offered there and its calls are
- * refused.
+ * itself (`hub/chat_instances` asks on a card). An instance turned off in a chat is not offered there, its calls are
+ * refused, and its resources are not read for the chat's agent (`hub/resources/chat-instances.ts`).
  *
  * What the agent and the person read about each instance: its description (an admin's, else the machine it runs on and
  * its roots) and, for a system that serves files, its roots: names, absolute paths and whether they can be written.
