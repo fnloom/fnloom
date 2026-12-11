@@ -7,10 +7,11 @@ import { fnOfModelNameByRule, KindDescription, QualifiedName, splitName, Json } 
 import { CODE_KIND, CodeFnSpec, VAULT_SCOPE, vaultReads, vaultType } from '../shared/program.ts';
 import { CallFailed, hub, sampleArgs, type FnCtx, type KindCheckCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
 import {
-  ProgramError, calleesMode, checkProgram, hubProgramHost, kindCheckLookups, kindRunLookups, runProgram, storedProgramScope, type ProgramCheck, type ProgramLookups,
+  ProgramError, calleesMode, programDefaults, checkProgram, hubProgramHost, kindCheckLookups, kindRunLookups, runProgram, storedProgramScope, type ProgramCheck, type ProgramLookups,
 } from '@fnloom/sdk/program';
 import { AuthoringError } from '@fnloom/sdk/server';
 import type { CodeContract } from '../shared/index.ts';
+import { tryProgram } from './config-checks.ts';
 import { CodeAuthoring, codeAuthoring, type EditedCode } from './authoring.ts';
 import type { CodeSettings } from './env.ts';
 
@@ -56,6 +57,11 @@ async function edited(name: string, fns: MakeFns): Promise<EditedCode | string> 
 /** Build the code implementation. */
 export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']> {
   return {
+    // the config page's checks (`configComponent.actions`): the machine's limits, and a test run within the page's
+    actions: {
+      program_defaults: () => Promise.resolve(programDefaults()),
+      try_program: (input) => tryProgram(input.limits),
+    },
     fns: {
       save_code: {
         async run(args, ctx) {
@@ -144,7 +150,7 @@ export function createCodeImpl(_deps: CodeDeps): SystemImpl<CodeContract['defs']
           try {
             const vault = program.parse(vaultType(needs)).parse(read.values);
             const result = await runProgram({
-              program, expr: check.expr, args: spec.args, returns: spec.returns, calls: check.calls, signal: ctx.signal, owned: { [VAULT_SCOPE]: vault },
+              program, expr: check.expr, args: spec.args, returns: spec.returns, calls: check.calls, signal: ctx.signal, owned: { [VAULT_SCOPE]: vault }, limits: ctx.config.limits,
               call: async (fn, input): Promise<Json> => ctx.call(fn, input),
             }, args);
             return ctx.done(result);

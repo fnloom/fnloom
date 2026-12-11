@@ -8,7 +8,7 @@
 import { client } from '@ayepi/core/client';
 import { ActorId, ResourceUri, hubWebSpec, Json, jsonOf, mintId, QualifiedName, RecordId, type DataRecord, type HubWebSpec, type RunId } from '@fnloom/core';
 import { z } from 'zod';
-import { APP_COMPONENTS, CHAT_HOST, RESULT_VIEW, type ChatHost, type ImageActionHost, type ImageActionView, type PageHost, type PageRunsOptions, type ImageProps, type ResourceViewerProps, type ResultViewProps, type RunOutcome, type SharedComponents, type SystemClient } from '@fnloom/sdk';
+import { APP_COMPONENTS, CHAT_HOST, RESULT_VIEW, type ChatHost, type Delivery, type ImageActionHost, type ImageActionView, type PageHost, type PageRunsOptions, type ImageProps, type ResourceViewerProps, type ResultViewProps, type RunOutcome, type SharedComponents, type SystemClient } from '@fnloom/sdk';
 import { ClientRuntime, type ClientBridge } from '@fnloom/sdk/client';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -171,7 +171,9 @@ function fakeSystem(): { system: SystemClient<ArtifactsContract['defs']>; runs: 
     deck_move_slide: start('deck_move_slide'), deck_remove_slide: start('deck_remove_slide'), deck_notes: start('deck_notes'), deck_style: start('deck_style'),
     page_outline: start('page_outline'), page_read: start('page_read'), page_edit: start('page_edit'),
   };
-  return { system: { online: true, send: {}, run }, runs };
+  // the config page's checks answer nothing here (config.test.ts gives its own)
+  const unanswered = <R>(): Delivery<R> => { const result = Promise.reject(new Error('no config actions here')); result.catch(() => undefined); return { id: undefined, status: 'failed', result }; };
+  return { system: { online: true, send: { artifact_defaults: unanswered, check_renderers: unanswered }, run }, runs };
 }
 
 describe('the chat card', () => {

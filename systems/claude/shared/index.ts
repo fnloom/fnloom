@@ -23,7 +23,9 @@ import {
 import {
   AgentPayload, AnswerOutcome, ControlOutcome, DiskSessionsPage, DiskSessionsQuery, FoldersList, FoldersQuery, ImportOutcome, ImportablesList, ImportablesQuery, ImportedSkill, PermitOutcome,
 } from './shapes.ts';
+import { CONFIG_ACTIONS } from './config.ts';
 
+export * from './config.ts';
 export * from './session.ts';
 export * from './shapes.ts';
 
@@ -80,9 +82,13 @@ export const claude = system(CLAUDE_SYSTEM, {
     { segment: CLAUDE_PAGES.fleet, title: 'Claude', description: 'Your Claude Code sessions on every machine: what each is doing, and what waits on you.', icon: 'code', nav: 'main', component: 'FleetPage' },
     { segment: CLAUDE_PAGES.session, title: 'Claude session', description: 'One Claude Code session: its transcript, tasks and what waits on you, with a message box.', icon: 'code', nav: 'hidden', component: 'SessionPage' },
   ],
+  // its config page (client/ClaudeConfig.vue): folders picked on this machine, Claude Code checked, the hub MCP tested
+  configComponent: { component: 'ClaudeConfig', mode: 'replace', actions: ['browse_folders', 'check_folder', 'check_claude', 'check_hub_mcp'] },
 })
   .with({
     config: ginAs(ClaudeInstanceConfig),
+    // the config page's checks (`configComponent.actions`): sent by an admin before claude has a valid config
+    actions: CONFIG_ACTIONS,
     types: {
       Session,
       Skill,

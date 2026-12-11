@@ -1,0 +1,35 @@
+/**
+ * The artifacts system's config and what its config page's checks answer. Nothing is needed to start: every field left
+ * out keeps the machine's setting (`ARTIFACTS_*`), and the page shows what that is.
+ */
+import { action, g, type Infer } from '@fnloom/sdk';
+
+/** The artifacts system's config: each field overrides the machine's `ARTIFACTS_*` setting of the same meaning. */
+export const ArtifactsConfig = g.obj({
+  useBrowser: g.field(g.optional(g.bool()), { docs: 'Draw diagrams with the web system\'s browser when it is connected, for the best look (ARTIFACTS_USE_BROWSER, on unless changed). Off: only the built-in renderer, which draws fewer kinds of diagram.' }),
+  browserTimeout: g.field(g.optional(g.duration()), { docs: 'How long the browser may take to draw one diagram or page, in milliseconds (ARTIFACTS_BROWSER_TIMEOUT: 20 s unless changed; 1 s to 60 s).' }),
+  renderWidth: g.field(g.optional(g.num({ whole: true, min: 400, max: 1600 })), { docs: 'How wide a picture of an artifact is drawn when the request names no width, in pixels (ARTIFACTS_RENDER_WIDTH: 1024 unless changed).' }),
+  readLines: g.field(g.optional(g.num({ whole: true, min: 10, max: 2000 })), { docs: 'How many lines of an artifact the chat reads at once when it names no limit (ARTIFACTS_READ_LINES: 400 unless changed).' }),
+  maxSource: g.field(g.optional(g.num({ whole: true, min: 1000, max: 5_000_000 })), { docs: 'The largest an artifact may be, in characters (ARTIFACTS_MAX_SOURCE: a million unless changed).' }),
+  checkProblems: g.field(g.optional(g.num({ whole: true, min: 1, max: 50 })), { docs: 'How many problems one check lists, errors first (ARTIFACTS_CHECK_PROBLEMS: 6 unless changed).' }),
+});
+export type ArtifactsConfigValue = Infer<typeof ArtifactsConfig>;
+
+/** One renderer tried on a sample. */
+const RendererCheck = g.obj({ ok: g.bool(), ms: g.optional(g.num({ min: 0 })), problem: g.optional(g.text()) });
+
+/** Each renderer tried: diagrams (Mermaid's checker), PDF (the typesetter) and pictures (PNG). */
+export const RenderersCheck = g.obj({ diagrams: RendererCheck, pdf: RendererCheck, pictures: RendererCheck });
+export type RenderersCheckValue = Infer<typeof RenderersCheck>;
+
+/** The machine's settings: what each empty field keeps. */
+export const ArtifactDefaults = g.obj({
+  useBrowser: g.bool(), browserTimeout: g.num({ whole: true }), renderWidth: g.num({ whole: true }), readLines: g.num({ whole: true }), maxSource: g.num({ whole: true }), checkProblems: g.num({ whole: true }),
+});
+export type ArtifactDefaultsValue = Infer<typeof ArtifactDefaults>;
+
+/** The config page's actions, sent by an admin before or after a config is saved. */
+export const CONFIG_ACTIONS = {
+  artifact_defaults: action({ description: 'The machine\'s ARTIFACTS_* settings: what each empty config field keeps.', input: g.obj({}), returns: ArtifactDefaults }),
+  check_renderers: action({ description: 'Try each renderer on a tiny sample (a diagram, a PDF page, a picture): whether it works here, and how long it took.', input: g.obj({}), returns: RenderersCheck }),
+};

@@ -10,9 +10,9 @@
  * aggregates, the table's key); the model gets a `ResultBlock` that says so. Writes and schema changes only run once a person approves them.
  */
 import { ResultTable, type FnEffects } from '@fnloom/core';
-import { agents, attachment, context, fn, g, ginAs, hub, kind, system, type Infer } from '@fnloom/sdk';
+import { action, agents, attachment, context, fn, g, ginAs, hub, kind, system, type Infer } from '@fnloom/sdk';
 import {
-  ApplyArgs, AuthorArgs, CONFIG_SECRETS, DatabaseConfig, DatabasePick, DrillArgs, DatabaseSummary, PickArgs, InstanceAnswer, InstanceOp, ReadInstanceOp, ParamValues, QueryAgentAnswer, QueryAnswer, QueryPayload, QueryRun,
+  ApplyArgs, AuthorArgs, CONFIG_SECRETS, Connection, DatabaseConfig, DatabasePick, DrillArgs, DatabaseSummary, PickArgs, InstanceAnswer, InstanceOp, ReadInstanceOp, ParamValues, QueryAgentAnswer, QueryAnswer, QueryPayload, QueryRun,
   type QueryHow,
   SchemaArgs, SchemaChanged, TableArgs, TableFnsArgs, TableFnsGenerateArgs, TableFnsGenerated, TableFnsList, TablesInfo,
 } from './shapes.ts';
@@ -97,6 +97,18 @@ function exampleAnswer(how: QueryHow, why: string, status: string, rows: { id: n
 }
 
 /** The database system's contract. */
+/** What the config page's connection test found. */
+export const ConnectionCheck = g.obj({
+  ok: g.bool(),
+  dialect: g.enum(['sqlite', 'postgres', 'sqlserver']),
+  tables: g.field(g.optional(g.num({ whole: true, min: 0 })), { docs: 'How many tables it has.' }),
+  made: g.field(g.optional(g.bool()), { docs: 'A new SQLite file isn\'t there yet: it will be made on the first start.' }),
+  where: g.field(g.optional(g.text()), { docs: 'Where a new SQLite file is (or will be).' }),
+  refused: g.field(g.optional(g.bool()), { docs: 'The database answered, but refused the sign-in.' }),
+  problem: g.optional(g.text()),
+});
+export type ConnectionCheckValue = Infer<typeof ConnectionCheck>;
+
 export const database = system('database', {
   description: 'Query and change SQL databases (SQLite, Postgres, SQL Server): every table is a type, and every query asked for is kept in the hub as a fn for next time.',
   about: [
@@ -114,12 +126,22 @@ export const database = system('database', {
     { name: 'instances', title: 'Instances', description: 'Work forwarded to the instance that holds a database; called by this system\'s own tools only.' },
   ],
   configSecrets: [...CONFIG_SECRETS],
+  // its config page (client/DatabaseConfig.vue): the connection by kind, tested before saving
+  configComponent: { component: 'DatabaseConfig', mode: 'replace', actions: ['test_connection'] },
   // the query authoring agent and enrichment use models; writes and schema changes wait for approval; get_query asks
   // the decision model to pick a database; saved queries are hub fns it searches (the link's search), reads and saves
   grants: { hub: ['ai', 'approvals', 'decide', 'search', 'fns'], calls: ['hub/fns_get', 'hub/fns_save'] },
 })
   .with({
     config: ginAs(DatabaseConfig),
+    // the config page's check (`configComponent.actions`): sent by an admin before the database has a valid config
+    actions: {
+      test_connection: action({
+        description: 'Open a connection read-only and say whether it answered, its dialect and how many tables it has (a new SQLite file is not made).',
+        input: g.obj({ connection: ginAs(Connection) }),
+        returns: ConnectionCheck,
+      }),
+    },
     attachments: {
       result: attachment({ description: 'Rows a query read, drawn by the app\'s result view with the visuals that fit them (a table always).', data: ResultData }),
     },

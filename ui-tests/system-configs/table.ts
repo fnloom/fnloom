@@ -76,9 +76,172 @@ const FS: readonly ConfigShot[] = [
   },
 ];
 
+// ─── claude ───────────────────────────────────────────────────────────────────
+
+/** claude's folder picker and checks on a made-up machine: the code folder there, an old one gone. */
+const CLAUDE_CHECKS: MockActionAnswer = {
+  cases: [{ input: { path: '/home/ada/old-code' }, answer: { result: { exists: false, folder: false, writable: false } } }],
+  otherwise: { result: { exists: true, folder: true, writable: true } },
+};
+const CLAUDE_SIGNED_IN = {
+  result: {
+    runs: true, signedIn: true, email: 'ada@example.com', how: 'claude.ai (max)',
+    models: [{ value: 'default', name: 'Default (recommended)' }, { value: 'opus', name: 'Opus', about: 'Most capable, for complex work' }, { value: 'sonnet', name: 'Sonnet', about: 'Fast and capable, for everyday tasks' }, { value: 'haiku', name: 'Haiku', about: 'Fastest, for quick answers' }],
+  },
+};
+const CLAUDE_ACTIONS = { browse_folders: FS_FOLDERS, check_folder: CLAUDE_CHECKS, check_claude: CLAUDE_SIGNED_IN, check_hub_mcp: { result: { reached: true, accepted: true, status: 200 } } };
+const CLAUDE_FILLED = {
+  folders: [{ path: '/home/ada/projects', label: 'Projects' }, { path: '/home/ada/notes' }],
+  model: 'sonnet', permissionMode: 'default', maxLive: 8, idleClose: 3_600_000,
+  hubMcp: { url: 'https://hub.example.com/mcp/ada-claude', secret: '•••• kept', person: 'act_01JADA' },
+};
+const CLAUDE_CHECK = 'css:[data-testid="claude-check"] [data-testid="config-check-run"]';
+
+const CLAUDE: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: CLAUDE_ACTIONS, review: true },
+  { state: 'filled', config: CLAUDE_FILLED, actions: CLAUDE_ACTIONS, press: ['config-advanced-toggle'] },
+  {
+    state: 'invalid',
+    config: { folders: [{ path: 'code' }, { path: '/home/ada/old-code' }, { path: '/home/ada/old-code/' }], permissionMode: 'default', maxLive: 8, idleClose: 3_600_000, hubMcp: { url: 'hub.local', secret: '', person: 'ada' } },
+    actions: CLAUDE_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true,
+  },
+  {
+    state: 'check-ok', config: CLAUDE_FILLED, actions: CLAUDE_ACTIONS,
+    press: [CLAUDE_CHECK, 'css:[data-testid="claude-hub-check"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'needs-sign-in', config: CLAUDE_FILLED,
+    actions: { ...CLAUDE_ACTIONS, check_claude: { result: { runs: true, signedIn: false, models: [], problem: 'Claude Code runs, but isn’t signed in: run `claude` once on this machine and sign in, or give it an ANTHROPIC_API_KEY.' } } },
+    press: [CLAUDE_CHECK], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'check-failed', config: CLAUDE_FILLED,
+    actions: {
+      ...CLAUDE_ACTIONS,
+      check_claude: { result: { runs: false, signedIn: false, models: [], problem: 'Claude Code couldn’t be started on this machine: install it, or set CLAUDE_EXECUTABLE to where it is.' } },
+      check_hub_mcp: { result: { reached: true, accepted: false, status: 401, problem: 'The hub MCP refused this secret.' } },
+    },
+    press: [CLAUDE_CHECK, 'css:[data-testid="claude-hub-check"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome',
+  },
+];
+
+// ─── database ─────────────────────────────────────────────────────────────────
+
+const DB_TEST = 'css:[data-testid="database-test"] [data-testid="config-check-run"]';
+const DB_ACTIONS = { test_connection: { result: { ok: true, dialect: 'postgres', tables: 14 } } };
+const DB_FILLED = {
+  label: 'Shop orders', connection: { kind: 'postgres', url: '•••• kept' }, data: 'read-write', schema: 'none',
+  enrich: { on: true, model: 'openrouter/anthropic/claude-haiku' }, audience: { visibility: 'shared', with: ['act_01JADA', 'act_01JBEN'] },
+};
+
+const DATABASE: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: { test_connection: { result: { ok: true, dialect: 'sqlite', made: true, where: '/var/fnloom/systems/database/instances/main/data/data.db' } } }, review: true },
+  { state: 'filled', config: DB_FILLED, actions: DB_ACTIONS },
+  {
+    state: 'filled-sqlserver',
+    config: { ...DB_FILLED, label: 'Warehouse', connection: { kind: 'sqlserver', host: 'sql.example.com', database: 'warehouse', user: 'fnloom', password: '•••• kept' }, data: 'read-only', enrich: { on: false }, audience: { visibility: 'public', with: [] } },
+    actions: DB_ACTIONS,
+  },
+  {
+    state: 'invalid',
+    config: { label: '', connection: { kind: 'sqlite-file', path: 'shop.db' }, data: 'read-only', schema: 'none', enrich: { on: false }, audience: { visibility: 'shared', with: [] } },
+    actions: DB_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true,
+  },
+  { state: 'check-ok', config: DB_FILLED, actions: DB_ACTIONS, press: [DB_TEST], waitFor: 'config-check-outcome' },
+  {
+    state: 'needs-sign-in', config: DB_FILLED,
+    actions: { test_connection: { result: { ok: false, dialect: 'postgres', refused: true, problem: 'The database refused this user name or password.' } } },
+    press: [DB_TEST], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'check-failed', config: { ...DB_FILLED, connection: { kind: 'sqlite-file', path: '/home/ada/data/old-shop.db' } },
+    actions: { test_connection: { result: { ok: false, dialect: 'sqlite', problem: 'There is no file there on this machine.' } } },
+    press: [DB_TEST], waitFor: 'config-check-outcome',
+  },
+];
+
+// ─── code ─────────────────────────────────────────────────────────────────────
+
+const CODE_TRIAL = 'css:[data-testid="code-trial"] [data-testid="config-check-run"]';
+const CODE_ACTIONS = {
+  program_defaults: { result: { timeout: 30_000, maxCalls: 50, maxComplexity: 600 } },
+  try_program: { result: { ok: true, ms: 2.4, result: '{"total":108.25,"note":"100 at 8.25%"}' } },
+};
+
+const CODE: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: CODE_ACTIONS, review: true },
+  { state: 'filled', config: { limits: { timeout: 60_000, maxCalls: 100 } }, actions: CODE_ACTIONS },
+  { state: 'invalid', config: { limits: { timeout: 20, maxCalls: 10 } }, actions: CODE_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  { state: 'check-ok', config: { limits: { timeout: 60_000 } }, actions: CODE_ACTIONS, press: [CODE_TRIAL], waitFor: 'config-check-outcome' },
+  {
+    state: 'check-failed', config: { limits: { timeout: 100 } },
+    actions: { ...CODE_ACTIONS, try_program: { result: { ok: false, problem: 'The program ran past 100 ms.' } } }, press: [CODE_TRIAL], waitFor: 'config-check-outcome',
+  },
+  { state: 'offline', config: {}, actions: { program_defaults: { error: 'code isn’t connected, so it can’t check this now.' }, try_program: { error: 'code isn’t connected, so it can’t check this now.' } }, press: [CODE_TRIAL], waitFor: 'config-check-outcome' },
+];
+
+// ─── api ──────────────────────────────────────────────────────────────────────
+
+const API_DEFAULTS = { result: { maxRedirects: 5, timeout: 30_000, maxCalls: 50, maxComplexity: 600 } };
+const API_SERVICES = {
+  result: {
+    more: false,
+    items: [
+      { name: 'github', label: 'GitHub', baseUrl: 'https://api.github.com', auth: 'bearer', per: 'person', shared: true, allowPrivate: false, openapi: true },
+      { name: 'weather', label: 'Open-Meteo weather', baseUrl: 'https://api.open-meteo.com/v1', auth: 'none', shared: true, allowPrivate: false },
+      { name: 'home_assistant', label: 'Home Assistant', baseUrl: 'http://homeassistant.local:8123/api', auth: 'bearer', per: 'shared', shared: true, allowPrivate: true },
+      { name: 'shop_admin', label: 'Shop admin API', baseUrl: 'https://shop.example.com/admin/api/2026-10', auth: 'headers', per: 'shared', shared: false, allowPrivate: false },
+    ],
+  },
+};
+const API_CHECKS: MockActionAnswer = {
+  cases: [
+    { input: { name: 'github' }, answer: { result: { reached: true, status: 401, ms: 142 } } },
+    { input: { name: 'weather' }, answer: { result: { reached: true, status: 200, ms: 96 } } },
+    { input: { name: 'home_assistant' }, answer: { result: { reached: false, problem: 'This machine couldn’t reach homeassistant.local:8123.' } } },
+  ],
+  otherwise: { result: { reached: true, status: 503, ms: 1200 } },
+};
+const API_ACTIONS = { request_defaults: API_DEFAULTS, services: API_SERVICES, check_service: API_CHECKS };
+const apiCheck = (name: string): string => `css:[data-testid="api-check-${name}"] [data-testid="config-check-run"]`;
+
+const API: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: { ...API_ACTIONS, services: { result: { items: [], more: false } } }, review: true },
+  { state: 'filled', config: { maxRedirects: 3, limits: { timeout: 20_000, maxCalls: 10 } }, actions: API_ACTIONS, waitFor: 'api-service-list' },
+  { state: 'invalid', config: { maxRedirects: 40, limits: { timeout: 20 } }, actions: API_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  { state: 'check-ok', config: {}, actions: API_ACTIONS, press: [apiCheck('weather'), apiCheck('github')], waitFor: 'config-check-outcome' },
+  { state: 'check-failed', config: {}, actions: API_ACTIONS, press: [apiCheck('home_assistant'), apiCheck('shop_admin')], waitFor: 'config-check-outcome' },
+  { state: 'offline', config: {}, actions: { request_defaults: { error: 'api isn’t connected, so it can’t check this now.' }, services: { error: 'api isn’t connected, so it can’t check this now.' } }, waitFor: 'api-services-offline' },
+];
+
+// ─── artifacts ────────────────────────────────────────────────────────────────
+
+const ARTIFACTS_CHECK = 'css:[data-testid="artifacts-check"] [data-testid="config-check-run"]';
+const ARTIFACTS_ACTIONS = {
+  artifact_defaults: { result: { useBrowser: true, browserTimeout: 20_000, renderWidth: 1024, readLines: 400, maxSource: 1_000_000, checkProblems: 6 } },
+  check_renderers: { result: { diagrams: { ok: true, ms: 184 }, pdf: { ok: true, ms: 312 }, pictures: { ok: true, ms: 41 } } },
+};
+
+const ARTIFACTS: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: ARTIFACTS_ACTIONS, review: true },
+  { state: 'filled', config: { browserTimeout: 30_000, renderWidth: 1280, readLines: 600, maxSource: 2_000_000 }, actions: ARTIFACTS_ACTIONS },
+  { state: 'invalid', config: { renderWidth: 2_400, readLines: 5, checkProblems: 80 }, actions: ARTIFACTS_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  { state: 'check-ok', config: {}, actions: ARTIFACTS_ACTIONS, press: [ARTIFACTS_CHECK], waitFor: 'config-check-outcome' },
+  {
+    state: 'check-failed', config: { useBrowser: false },
+    actions: { ...ARTIFACTS_ACTIONS, check_renderers: { result: { diagrams: { ok: false, problem: 'Mermaid didn’t load: Cannot find module ‘mermaid’.' }, pdf: { ok: true, ms: 290 }, pictures: { ok: true, ms: 38 } } } },
+    press: [ARTIFACTS_CHECK], waitFor: 'config-check-outcome',
+  },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
+  claude: CLAUDE,
+  database: DATABASE,
+  code: CODE,
+  api: API,
+  artifacts: ARTIFACTS,
 };
 
 /** A system's rows: its own, else a first run. */
