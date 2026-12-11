@@ -7,7 +7,7 @@
 import type { ExprDef, Type, TypeDef } from '@aeye/gin';
 import { isGinExprDef, Json, type QualifiedName } from '@fnloom/core';
 import { HttpMethod, type ApiFnSpec, type ApiService, type HttpExchange } from '../shared/services.ts';
-import { checkProgram, runProgram, type ProgramCheck, type ProgramScope } from '@fnloom/sdk/program';
+import { checkProgram, runProgram, type ProgramCheck, type ProgramScope , type ProgramLimitsValue } from '@fnloom/sdk/program';
 import { ginAs } from '@fnloom/sdk';
 import { HttpRequest, HttpResponse } from '../shared/http.ts';
 import { prepare, RequestRefused, revealRequest, send, unecho, withStandIns, type SendCtx } from './http.ts';
@@ -123,6 +123,8 @@ export interface ApiRun {
   readonly service: ApiService;
   readonly send: SendCtx;
   readonly call: (fn: QualifiedName, args: Json) => Promise<Json>;
+  /** How far its programs may go, as the api config sets it (the machine's when absent). */
+  readonly limits?: ProgramLimitsValue | undefined;
 }
 
 /** What one api fn run gave: the exchange, and the result (absent when the request was only prepared). */
@@ -138,7 +140,7 @@ export interface ApiOutcome {
 export async function runApi(run: ApiRun, args: Json, options: { prepareOnly?: boolean } = {}): Promise<ApiOutcome> {
   const { program, spec, check } = run;
   if (check.request.expr === undefined) throw new Error('The request program does not parse.');
-  const built = await runProgram({ program, expr: check.request.expr, args: spec.args, returns: { name: REQUEST_TYPE }, calls: check.request.calls, call: run.call, signal: run.send.signal }, args);
+  const built = await runProgram({ program, expr: check.request.expr, args: spec.args, returns: { name: REQUEST_TYPE }, calls: check.request.calls, call: run.call, signal: run.send.signal, limits: run.limits }, args);
   const request = HttpRequest.parse(built);
   // the fn's mode (and so its approval) came from the method written literally; a program that changed it after (a `set`
   // on the request) would send a write or a delete as a read, so it is never sent
@@ -156,7 +158,7 @@ export async function runApi(run: ApiRun, args: Json, options: { prepareOnly?: b
   }
   const response = responseType(program, spec.responseType).parse(sent.response);
   const result = await runProgram({
-    program, expr: check.output.expr, args: spec.args, returns: spec.returns, calls: check.output.calls, call: run.call, signal: run.send.signal, owned: { [RESPONSE_SCOPE]: response },
+    program, expr: check.output.expr, args: spec.args, returns: spec.returns, calls: check.output.calls, call: run.call, signal: run.send.signal, owned: { [RESPONSE_SCOPE]: response }, limits: run.limits,
   }, args);
   return { exchange: sent.exchange, result };
 }

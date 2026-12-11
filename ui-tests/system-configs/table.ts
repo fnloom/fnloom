@@ -96,10 +96,45 @@ const CODE: readonly ConfigShot[] = [
   { state: 'offline', config: {}, actions: { program_defaults: { error: 'code isn’t connected, so it can’t check this now.' }, try_program: { error: 'code isn’t connected, so it can’t check this now.' } }, press: [CODE_TRIAL], waitFor: 'config-check-outcome' },
 ];
 
+// ─── api ──────────────────────────────────────────────────────────────────────
+
+const API_DEFAULTS = { result: { maxRedirects: 5, timeout: 30_000, maxCalls: 50, maxComplexity: 600 } };
+const API_SERVICES = {
+  result: {
+    more: false,
+    items: [
+      { name: 'github', label: 'GitHub', baseUrl: 'https://api.github.com', auth: 'bearer', per: 'person', shared: true, allowPrivate: false, openapi: true },
+      { name: 'weather', label: 'Open-Meteo weather', baseUrl: 'https://api.open-meteo.com/v1', auth: 'none', shared: true, allowPrivate: false },
+      { name: 'home_assistant', label: 'Home Assistant', baseUrl: 'http://homeassistant.local:8123/api', auth: 'bearer', per: 'shared', shared: true, allowPrivate: true },
+      { name: 'shop_admin', label: 'Shop admin API', baseUrl: 'https://shop.example.com/admin/api/2026-10', auth: 'headers', per: 'shared', shared: false, allowPrivate: false },
+    ],
+  },
+};
+const API_CHECKS: MockActionAnswer = {
+  cases: [
+    { input: { name: 'github' }, answer: { result: { reached: true, status: 401, ms: 142 } } },
+    { input: { name: 'weather' }, answer: { result: { reached: true, status: 200, ms: 96 } } },
+    { input: { name: 'home_assistant' }, answer: { result: { reached: false, problem: 'This machine couldn’t reach homeassistant.local:8123.' } } },
+  ],
+  otherwise: { result: { reached: true, status: 503, ms: 1200 } },
+};
+const API_ACTIONS = { request_defaults: API_DEFAULTS, services: API_SERVICES, check_service: API_CHECKS };
+const apiCheck = (name: string): string => `css:[data-testid="api-check-${name}"] [data-testid="config-check-run"]`;
+
+const API: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: { ...API_ACTIONS, services: { result: { items: [], more: false } } }, review: true },
+  { state: 'filled', config: { maxRedirects: 3, limits: { timeout: 20_000, maxCalls: 10 } }, actions: API_ACTIONS, waitFor: 'api-service-list' },
+  { state: 'invalid', config: { maxRedirects: 40, limits: { timeout: 20 } }, actions: API_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  { state: 'check-ok', config: {}, actions: API_ACTIONS, press: [apiCheck('weather'), apiCheck('github')], waitFor: 'config-check-outcome' },
+  { state: 'check-failed', config: {}, actions: API_ACTIONS, press: [apiCheck('home_assistant'), apiCheck('shop_admin')], waitFor: 'config-check-outcome' },
+  { state: 'offline', config: {}, actions: { request_defaults: { error: 'api isn’t connected, so it can’t check this now.' }, services: { error: 'api isn’t connected, so it can’t check this now.' } }, waitFor: 'api-services-offline' },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
   code: CODE,
+  api: API,
 };
 
 /** A system's rows: its own, else a first run. */
