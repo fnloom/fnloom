@@ -27,6 +27,8 @@ import CodeSignInDialog from '../connect/CodeSignInDialog.vue';
 import ConnectionFns from '../connect/ConnectionFns.vue';
 import ConnectionSettingsPicks from '../connect/ConnectionSettingsPicks.vue';
 import InstanceConnectCard from '../connect/InstanceConnectCard.vue';
+import SyncSection from '../connect/SyncSection.vue';
+import { hasSync } from '../connect/sync.ts';
 import { accountTitle, codeFirst, fnRows, instanceCards, pageConnections, pageIcon, scopedPage, settingsPicks, STATUS_WORDS, withFnOption, type InstanceCard } from '../connect/logic.ts';
 import GinForm from '../gin/GinForm.vue';
 import type { Outcome } from '../state/loaded.ts';
@@ -336,6 +338,8 @@ const share = computed({
           <UiCard v-if="chat.access.multiUser.value && share !== undefined" :title="several ? `Sharing ${accountTitle(own)}` : 'Sharing'" subtitle="People you share with act as you through these fns." compact data-testid="connection-sharing">
             <UiVisibility v-model="share" :people="chat.pickers.people()" label="Who can use it" />
           </UiCard>
+          <!-- a system that syncs (mail, calendars): the account's syncs and their controls -->
+          <SyncSection v-if="hasSync(page.decl.fns)" :key="own.id" :system="page.system" :connection="own.id" :label="own.account?.label" />
         </div>
       </div>
     </div>

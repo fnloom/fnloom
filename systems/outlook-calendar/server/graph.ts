@@ -11,6 +11,7 @@
  */
 import { DEFAULT_RETRY, sendRetrying, sleep, type RetryPolicy } from '@fnloom/calendar-kit/retry';
 import type { GraphRecurrence } from '@fnloom/calendar-kit/rrule';
+import { SyncExpired } from '@fnloom/sdk/server/sync';
 import { z } from 'zod';
 import { CALENDAR_SCOPES } from '../shared/index.ts';
 
@@ -23,9 +24,12 @@ export type GraphProblemCode = 'unauthorized' | 'expired' | 'forbidden' | 'scope
 export class GraphProblem extends Error {
   override readonly name = 'GraphProblem';
   readonly code: GraphProblemCode;
-  constructor(code: GraphProblemCode, message: string, options?: { cause?: unknown }) {
+  /** Microsoft's HTTP status, when it answered with one. */
+  readonly status: number | undefined;
+  constructor(code: GraphProblemCode, message: string, options?: { cause?: unknown; status?: number }) {
     super(message, options);
     this.code = code;
+    this.status = options?.status;
   }
 }
 
@@ -195,6 +199,19 @@ export interface GraphApi {
   schedule(accessToken: string, query: { people: readonly string[]; start: string; end: string; timeZone: string }): Promise<ScheduleInfo[]>;
   /** Meeting times for people (`findMeetingTimes`) in the given slots. */
   meetingTimes(accessToken: string, query: { people: readonly string[]; slots: ReadonlyArray<{ start: string; end: string }>; minutes: number; timeZone: string; max: number }): Promise<MeetingTimes>;
+  /**
+   * A page of a calendar's `calendarView/delta` for sync: from a window (`start`/`end`), or from a link it gave
+   * (`link`: a next page or the delta link). A delta link Microsoft no longer knows (410) throws `SyncExpired`.
+   */
+  changes(accessToken: string, calendar: string, query: { readonly link?: string | undefined; readonly start?: string | undefined; readonly end?: string | undefined; readonly timeZone: string }): Promise<ChangesPage>;
+}
+
+/** A page of a calendar's delta for sync: events, the ids gone, and where it goes on (`next`) or the cursor (`delta`). */
+export interface ChangesPage {
+  readonly items: GraphEvent[];
+  readonly removed: string[];
+  readonly next?: string;
+  readonly delta?: string;
 }
 
 /** Microsoft's addresses (tests point them at a fake). */
@@ -245,7 +262,7 @@ function problemFor(status: number, text: string): GraphProblem {
   if (status === 401) { return new GraphProblem('unauthorized', `Microsoft refused the access token: ${detail}`); }
   if (status === 403 && /ErrorAccessDenied.*scope|insufficient privileges|Authorization_RequestDenied/i.test(text)) { return new GraphProblem('scope', 'Your Microsoft sign-in doesn\'t allow this yet: sign in again on the Outlook Calendar page to allow free/busy (other people\'s free/busy and meeting times need a work or school account).'); }
   if (status === 403) { return new GraphProblem('forbidden', `Microsoft refused: ${detail}`); }
-  if (status === 404 || status === 410) { return new GraphProblem('not-found', 'Outlook has no such event or calendar.'); }
+  if (status === 404 || status === 410) { return new GraphProblem('not-found', 'Outlook has no such event or calendar.', { status }); }
   if (status === 429 || status >= 500) { return new GraphProblem('busy', `Outlook is busy (${status}); try again shortly.`); }
   return new GraphProblem('invalid', `Microsoft refused the request (${status}): ${detail}`);
 }
@@ -389,6 +406,33 @@ export class FetchGraphApi implements GraphApi {
   }
 
   /** The account's main calendar is `/me/calendar`; another is `/me/calendars/<id>`. */
+  async changes(accessToken: string, calendar: string, query: { readonly link?: string | undefined; readonly start?: string | undefined; readonly end?: string | undefined; readonly timeZone: string }): Promise<ChangesPage> {
+    let url = query.link === undefined ? undefined : this.#nextOf(query.link);
+    if (url === undefined) {
+      const view = new URL(`${this.#calendarPath(calendar)}/calendarView/delta`);
+      view.searchParams.set('startDateTime', query.start ?? new Date(0).toISOString());
+      view.searchParams.set('endDateTime', query.end ?? new Date(Date.UTC(2100, 0, 1)).toISOString());
+      url = view.href;
+    }
+    let answer: unknown;
+    try {
+      answer = await this.#json('GET', url, accessToken, undefined, query.timeZone);
+    } catch (error) {
+      if (error instanceof GraphProblem && error.status === 410) { throw new SyncExpired('Outlook no longer has the changes since the last sync.'); }
+      throw error;
+    }
+    const page = z.object({ value: z.array(z.record(z.string(), z.unknown())).default([]), '@odata.nextLink': z.string().optional(), '@odata.deltaLink': z.string().optional() }).parse(answer);
+    const items: GraphEvent[] = [];
+    const removed: string[] = [];
+    for (const raw of page.value) {
+      if ('@removed' in raw) { if (typeof raw['id'] === 'string') { removed.push(raw['id']); } continue; }
+      items.push(GraphEvent.parse(raw));
+    }
+    const next = this.#nextOf(page['@odata.nextLink']);
+    const delta = this.#nextOf(page['@odata.deltaLink']);
+    return { items, removed, ...(next === undefined ? {} : { next }), ...(delta === undefined ? {} : { delta }) };
+  }
+
   #calendarPath(calendar: string): string {
     return calendar === PRIMARY ? `${this.#endpoints.graph}/me/calendar` : `${this.#endpoints.graph}/me/calendars/${encodeURIComponent(calendar)}`;
   }

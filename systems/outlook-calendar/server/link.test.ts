@@ -8,7 +8,8 @@
 import { readFileSync } from 'node:fs';
 import { ConnectDecl, SystemPackageManifest, mintId, type Json, type OutcomeWire, type QualifiedName, type RunConnection } from '@fnloom/core';
 import { hostAllowed, serve, type RunningSystem } from '@fnloom/sdk/server';
-import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
+import { FakeHub, TEST_USER, openMemoryStore } from '@fnloom/sdk/server/testing';
+import { syncMigrations } from '@fnloom/sdk/server/sync';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { OUTLOOK_CONNECT, outlookCalendar } from '../shared/index.ts';
@@ -82,7 +83,7 @@ describe('outlook-calendar over the link', () => {
     api = new FetchGraphApi({ fetch: graph.fetch, endpoints: FAKE_ENDPOINTS, timeout: 5_000, retry: { retries: 2, maxWait: 10_000 }, sleep: (ms) => { waits.push(ms); return Promise.resolve(); } });
     const impl = createOutlookImpl({ settings: outlookEnv.parse(), api, now: () => NOW });
     hub = new FakeHub({ config: CONFIG });
-    running = await serve(outlookCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version }, hub.host());
+    running = await serve(outlookCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version, store: { migrations: syncMigrations } }, hub.host({ storeConnect: () => openMemoryStore() }));
     await running.ready();
   });
   afterEach(async () => {
@@ -94,10 +95,12 @@ describe('outlook-calendar over the link', () => {
     expect(outlookCalendar.name).toBe(packageManifest.name);
     expect(ConnectDecl.parse(OUTLOOK_CONNECT).fns).toMatchObject({ list_events: { on: true, ask: false }, create_event: { on: true, ask: true }, delete_event: { on: true, ask: true }, cancel_event: { on: true, ask: true } });
     expect(Object.keys(OUTLOOK_CONNECT.fns).sort()).toEqual(hub.manifests[0]?.fns.map((f) => f.name).sort());
-    expect(hub.manifests[0]?.groups?.map((group) => group.name)).toEqual(['events', 'schedule', 'changes']);
-    for (const decl of hub.manifests[0]?.fns ?? []) { expect(['events', 'schedule', 'changes'], decl.name).toContain(decl.group); }
-    // every change asks first, with a card (its preview), and the person may say "always allow" for it
-    for (const decl of hub.manifests[0]?.fns ?? []) { expect(decl.approval, decl.name).toEqual(decl.group === 'changes' ? { preview: true, remember: true } : undefined); }
+    expect(hub.manifests[0]?.groups?.map((group) => group.name)).toEqual(['events', 'schedule', 'changes', 'sync']);
+    for (const decl of hub.manifests[0]?.fns ?? []) { expect(['events', 'schedule', 'changes', 'sync'], decl.name).toContain(decl.group); }
+    // every change asks first, with a card (its preview), and the person may say "always allow" for it; turning sync
+    // on asks once (it stores a copy), deleting the copy every time
+    const asks: Record<string, unknown> = { sync_on: { preview: true, remember: true }, sync_delete_records: { preview: true, remember: false } };
+    for (const decl of hub.manifests[0]?.fns ?? []) { expect(decl.approval, decl.name).toEqual(decl.group === 'changes' ? { preview: true, remember: true } : asks[decl.name]); }
   });
 
   it('may reach every Microsoft host it calls (its process’s proxy lets through only its grants.network)', () => {

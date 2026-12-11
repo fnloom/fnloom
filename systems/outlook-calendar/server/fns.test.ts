@@ -8,7 +8,8 @@
 import { readFileSync } from 'node:fs';
 import { QualifiedName, SystemPackageManifest, mintId, type Json, type OutcomeWire, type PreviewAnswer, type RunConnection } from '@fnloom/core';
 import { serve, type RunningSystem } from '@fnloom/sdk/server';
-import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
+import { FakeHub, TEST_USER, openMemoryStore } from '@fnloom/sdk/server/testing';
+import { syncMigrations } from '@fnloom/sdk/server/sync';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { CALENDAR_BASE_SCOPES, CALENDAR_SCOPES, OUTLOOK_CONNECT, outlookCalendar } from '../shared/index.ts';
@@ -54,7 +55,7 @@ describe('outlook-calendar fns', () => {
     const api = new FetchGraphApi({ fetch: graph.fetch, endpoints: FAKE_ENDPOINTS, timeout: 5_000, sleep: () => Promise.resolve() });
     const impl = createOutlookImpl({ settings: outlookEnv.parse(), api, now: () => NOW });
     hub = new FakeHub({ config: FAKE_CLIENT });
-    running = await serve(outlookCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version }, hub.host());
+    running = await serve(outlookCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version, store: { migrations: syncMigrations } }, hub.host({ storeConnect: () => openMemoryStore() }));
     await running.ready();
     const tokens = await api.exchange(FAKE_CLIENT, 'good-code', 'https://hub.example/cb');
     connection = { id: mintId('connection'), owner: TEST_USER.id, credentials: { token: tokens.access_token, provider: 'microsoft', expiresAt: NOW + 3_600_000 }, settings: {} };

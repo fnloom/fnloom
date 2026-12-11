@@ -10,6 +10,8 @@
     "./server": "./src/server/index.ts",
     "./server/testing": "./src/server/testing.ts",
     "./server/socket-guard": "./src/server/socket-guard.ts",
+    "./server/sync": "./src/server/sync/index.ts",
+    "./sync": "./src/sync/shapes.ts",
     "./program": "./src/program/index.ts",
     "./build": "./src/build.ts",
     "./client": "./src/client-runtime.ts",

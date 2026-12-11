@@ -7,6 +7,7 @@
  * `GoogleProblem` with a code the fns can act on.
  */
 import { DEFAULT_RETRY, sendRetrying, sleep, type RetryPolicy } from '@fnloom/calendar-kit/retry';
+import { SyncExpired } from '@fnloom/sdk/server/sync';
 import { z } from 'zod';
 import { CALENDAR_SCOPES } from '../shared/index.ts';
 
@@ -17,9 +18,12 @@ export type GoogleProblemCode = 'unauthorized' | 'expired' | 'forbidden' | 'scop
 export class GoogleProblem extends Error {
   override readonly name = 'GoogleProblem';
   readonly code: GoogleProblemCode;
-  constructor(code: GoogleProblemCode, message: string, options?: { cause?: unknown }) {
+  /** Google's HTTP status, when it answered with one. */
+  readonly status: number | undefined;
+  constructor(code: GoogleProblemCode, message: string, options?: { cause?: unknown; status?: number }) {
     super(message, options);
     this.code = code;
+    this.status = options?.status;
   }
 }
 
@@ -146,7 +150,26 @@ export interface GoogleApi {
   remove(accessToken: string, calendar: string, id: string, sendUpdates: SendUpdates): Promise<void>;
   /** Busy times of calendars or people (by email) in a range (`freebusy.query`). */
   freebusy(accessToken: string, query: { timeMin: string; timeMax: string; items: readonly string[] }): Promise<FreeBusyAnswer>;
+  /**
+   * A page of a calendar's events for sync (`events.list` with `singleEvents` and `showDeleted`): a window's events
+   * (`timeMin`/`timeMax`), or the changes since a `syncToken`; deleted ones come with `status: 'cancelled'`. The last
+   * page gives `nextSyncToken`. A sync token Google no longer knows (410) throws `SyncExpired`.
+   */
+  changes(accessToken: string, calendar: string, query: ChangesQuery): Promise<ChangesPage>;
 }
+
+/** What a sync page asks for. */
+export interface ChangesQuery {
+  readonly syncToken?: string | undefined;
+  readonly pageToken?: string | undefined;
+  readonly timeMin?: string | undefined;
+  readonly timeMax?: string | undefined;
+  readonly maxResults: number;
+}
+
+/** A sync page. */
+export const ChangesPage = z.object({ items: z.array(GoogleEvent).default([]), nextPageToken: z.string().optional(), nextSyncToken: z.string().optional() });
+export type ChangesPage = z.infer<typeof ChangesPage>;
 
 /** Google's addresses (tests point them at a fake server). */
 export interface GoogleEndpoints {
@@ -175,7 +198,7 @@ function problemFor(status: number, text: string): GoogleProblem {
   if (status === 401) { return new GoogleProblem('unauthorized', `Google refused the access token: ${detail}`); }
   if (status === 403 && /insufficient|ACCESS_TOKEN_SCOPE/i.test(text)) { return new GoogleProblem('scope', 'Your Google sign-in doesn\'t allow this yet: sign in again on the Calendar page to allow free/busy.'); }
   if (status === 403) { return new GoogleProblem(/rate|quota/i.test(text) ? 'busy' : 'forbidden', `Google refused: ${detail}`); }
-  if (status === 404 || status === 410) { return new GoogleProblem('not-found', 'Google has no such event or calendar.'); }
+  if (status === 404 || status === 410) { return new GoogleProblem('not-found', 'Google has no such event or calendar.', { status }); }
   if (status === 429 || status >= 500) { return new GoogleProblem('busy', `Google is busy (${status}).`); }
   return new GoogleProblem('invalid', `Google refused the request (${status}): ${detail}`);
 }
@@ -261,6 +284,22 @@ export class FetchGoogleApi implements GoogleApi {
 
   async freebusy(accessToken: string, query: { timeMin: string; timeMax: string; items: readonly string[] }): Promise<FreeBusyAnswer> {
     return FreeBusyAnswer.parse(await this.#json('POST', `${this.#endpoints.calendar}/freeBusy`, accessToken, { timeMin: query.timeMin, timeMax: query.timeMax, items: query.items.map((id) => ({ id })) }));
+  }
+
+  async changes(accessToken: string, calendar: string, query: ChangesQuery): Promise<ChangesPage> {
+    const url = new URL(`${this.#endpoints.calendar}/calendars/${encodeURIComponent(calendar)}/events`);
+    const params: Record<string, string | undefined> = {
+      singleEvents: 'true', showDeleted: 'true', maxResults: String(query.maxResults), pageToken: query.pageToken,
+      // Google takes the window only without a sync token
+      ...(query.syncToken === undefined ? { timeMin: query.timeMin, timeMax: query.timeMax } : { syncToken: query.syncToken }),
+    };
+    for (const [key, value] of Object.entries(params)) { if (value !== undefined) { url.searchParams.set(key, value); } }
+    try {
+      return ChangesPage.parse(await this.#json('GET', url.href, accessToken));
+    } catch (error) {
+      if (error instanceof GoogleProblem && error.status === 410) { throw new SyncExpired('Google no longer has the changes since the last sync.'); }
+      throw error;
+    }
   }
 
   #query(query: EventQuery): Record<string, string> {

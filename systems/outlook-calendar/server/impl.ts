@@ -16,12 +16,14 @@ import { freeSpans, workWindows, type Span, type Workday } from '@fnloom/calenda
 import { RuleProblem, graphRecurrence, parseRule, restFrom, ruleOfGraph, type GraphRecurrence } from '@fnloom/calendar-kit/rrule';
 import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
-import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
-import { CALENDAR_EXTRA_SCOPES, type EventValue, type OutlookConfigValue, type OutlookContract } from '../shared/index.ts';
+import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type OwnOf, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
+import { SyncEngine, syncFnImpls, syncKindImpl, syncLifecycle, type SyncClock, type SyncDb } from '@fnloom/sdk/server/sync';
+import { CALENDAR_EXTRA_SCOPES, CALENDAR_SYNC_WORDS, outlookCalendar, type EventValue, type OutlookConfigValue, type OutlookContract } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, matches, timeOf, timesOf, graphTime, writeOf, type When } from './calendar.ts';
 import { CalendarConnector } from './connector.ts';
 import type { OutlookSettings } from './env.ts';
 import { GraphProblem, type EventWrite, type GraphApi, type GraphEvent, type GraphProblemCode, type OAuthClient } from './graph.ts';
+import { OutlookCalendarSync, type OutlookSyncClient } from './sync.ts';
 import { addDays, instantIn, instantOfWall, isoIn, wallAt, zoneOr } from './zones.ts';
 
 /** Everything the implementation is built from. */
@@ -29,6 +31,12 @@ export interface OutlookDeps {
   readonly settings: OutlookSettings;
   readonly api: GraphApi;
   readonly now: () => number;
+  /** Calendar sync's timer: how often it looks for due syncs (ms; 0: never by itself, a test ticks it). */
+  readonly syncTick?: number;
+  /** The clock calendar sync reads (a test's fake one); `now` by default. */
+  readonly syncClock?: SyncClock;
+  /** Handed the sync engine once it is made (a test ticks its timer). */
+  readonly onSyncEngine?: (engine: SyncEngine<OutlookSyncClient>) => void;
 }
 
 /** The error class each Microsoft problem fails a run with. */
@@ -49,7 +57,9 @@ class Refused extends Error {
   }
 }
 
-type OutlookCtx<T extends FnTypes> = FnCtx<T, OutlookConfigValue>;
+/** What the system's ctx holds of its own (its sync store and kind). */
+type CalendarOwn = OwnOf<OutlookContract['defs'], SyncDb>;
+type OutlookCtx<T extends FnTypes> = FnCtx<T, OutlookConfigValue, CalendarOwn>;
 
 /** Where a start or end is, for comparing them: a date's midnight in the zone, or the wall clock's instant. */
 function instantOfWhen(when: When, zone: string): number {
@@ -82,13 +92,27 @@ function copied(master: GraphEvent): EventWrite {
 const accountOf = (connection: RunConnection | undefined): { account?: string } => (connection?.account === undefined ? {} : { account: accountWords(connection.account) });
 
 /** Build the implementation. */
-export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract['defs']> {
+export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract['defs'], SyncDb> {
   const s = deps.settings;
   const api = deps.api;
 
   /** The person's calendar for a run's (or a preview's) connection, as `caller`. */
   const sessionFor = (config: OutlookConfigValue, connection: RunConnection, caller: ActorId, update: (update: ConnectionUpdate) => Promise<void>): CalendarSession =>
     new CalendarSession({ api, client: clientOf(config), connection, caller, now: deps.now, skew: s.OUTLOOK_REFRESH_SKEW, update });
+
+  /** Calendar sync: the person's calendars copied as their own Calendar event records (`sync.ts`, the SDK's engine). */
+  const sync = new SyncEngine<OutlookSyncClient>({
+    words: CALENDAR_SYNC_WORDS, type: outlookCalendar.types.CalendarEvent, kind: outlookCalendar.kinds.sync, source: new OutlookCalendarSync(),
+    clock: deps.syncClock ?? { now: deps.now }, ...(deps.syncTick === undefined ? {} : { tick: deps.syncTick }),
+  });
+  deps.onSyncEngine?.(sync);
+  const syncFns = syncFnImpls<OutlookSyncClient, OutlookConfigValue>(sync, {
+    notConnected: 'Your Outlook calendar isn\'t connected: connect it on the Outlook Calendar page first.',
+    open: ({ connection, config, caller }) => ({ api, session: sessionFor(config, connection, caller, () => Promise.resolve()) }),
+    problem: (error) => (error instanceof GraphProblem
+      ? { class: PROBLEM_CLASS[error.code], message: error.message, code: error.code === 'expired' || error.code === 'unauthorized' ? 'reconnect' : error.code }
+      : undefined),
+  });
 
   /** Run fn code with the person's calendar, turning Microsoft's problems into failures and a missing connection into one. */
   async function withCalendar<T extends FnTypes>(ctx: OutlookCtx<T>, work: (calendar: CalendarSession, zone: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
@@ -230,7 +254,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
    * A change fn's card: the event read as the person (the hub hands the preview their connection), and what the change
    * does and who Outlook will tell. Refused when the event can't be read, or the change can't be made.
    */
-  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<OutlookConfigValue>): Promise<PreviewAnswer> {
+  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<OutlookConfigValue, CalendarOwn>): Promise<PreviewAnswer> {
     const zone = zoneOr(ctx.user.timeZone);
     if (args.id === undefined || ctx.connection === undefined) {
       const problem = changeProblem(fn, args, undefined, TELLING);
@@ -281,7 +305,9 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
 
   const connector = new CalendarConnector(api, deps.now);
   return {
+    kinds: { sync: syncKindImpl(sync) },
     fns: {
+      ...syncFns,
       list_events: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           const r = rangeOf(args, 0, s.OUTLOOK_LIST_AHEAD, zone);
@@ -499,6 +525,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
     // the calendars name the account and fill the settings pickers
     connect: { account: (request) => connector.account(request.token.token) },
     lifecycle: {
+      ...syncLifecycle(sync),
       configured: (ctx) => {
         ctx.log.info('outlook.configured', { ownApp: clientOf(ctx.config) !== undefined, tenant: ctx.config.tenant ?? 'common' });
         return Promise.resolve();
