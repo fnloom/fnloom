@@ -52,8 +52,8 @@ async function save(): Promise<void> {
       description="Your devices stay quiet in these hours, in your time zone; the Inbox still gets everything."
     />
     <div v-if="form.quiet && form.allow === 'on'" class="times">
-      <UiInput v-model="form.from" label="From" type="time" :error="timeProblem" data-testid="chat-notices-from" />
-      <UiInput v-model="form.to" label="To" type="time" data-testid="chat-notices-to" />
+      <UiInput v-model="form.from" label="From" placeholder="22:00" hint="HH:MM, 24-hour." :error="timeProblem" data-testid="chat-notices-from" />
+      <UiInput v-model="form.to" label="To" placeholder="07:00" data-testid="chat-notices-to" />
     </div>
     <template #footer>
       <UiButton variant="primary" :disabled="!dirty" :loading="notices.savingMine.busy.value" data-testid="save-chat-notices" @click="save">Save</UiButton>

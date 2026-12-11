@@ -1,6 +1,6 @@
 /** `hub/notify_me`: who is told, where, how often, the off switches, links, pictures, and answers with their token. */
 import { describe, expect, it } from 'vitest';
-import { IDS, NOTIFY_ME_DEFAULT, notifiedMessageXml, QualifiedName, type ActorId, type NotifyMeSettings, type ResourceUri, type RunId, type SessionId, type UserInfo } from '@fnloom/core';
+import { IDS, NOTIFY_ME_DEFAULT, notifiedMessageXml, QualifiedName, type ActorId, type NotifyMeSettings, type ResourceUri, type SessionId, type UserInfo } from '@fnloom/core';
 import { pushPayload } from '../api/push.ts';
 import { NotifyMeRefused, NotifyMeService } from './notify-me.ts';
 import { chatWorld, makeRun } from './testing.ts';
