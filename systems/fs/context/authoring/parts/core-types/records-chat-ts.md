@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/records/chat.ts."
 question: "Which core types does packages/core/src/records/chat.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/records/chat.ts."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.records-content-ts"
 suggest: "none"
@@ -216,6 +216,19 @@ type MessagePart = {
     label?: string | undefined;
     description?: string | undefined;
   }[];
+  instances?: {
+    name: SystemName;
+    instances: {
+      name: InstanceName;
+      description: string;
+      roots: {
+        name: string;
+        path: string;
+        writable?: boolean | undefined;
+      }[];
+      on: boolean;
+    }[];
+  }[] | undefined;
 } | {
   type: "kept-effects";
   variants: {

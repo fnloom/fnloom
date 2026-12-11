@@ -7482,12 +7482,12 @@ This is the hub contract as the SDK declares it now:
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out).
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 
@@ -7554,7 +7554,9 @@ This is the hub contract as the SDK declares it now:
     description: text,
     index: enum<text>{all, "on-read", none},
     ignore: list<text>,
-    watch: bool
+    watch: bool,
+    path?: text,
+    writable?: bool
   }>
   ```
 - `hub/explore_list`: What a folder holds, live from the system that serves it, a page at a time. Tags: `read`.
@@ -8012,6 +8014,11 @@ This is the hub contract as the SDK declares it now:
 
   ```text
   (obj{ to, text … }) => obj{ chats, note … }
+  ```
+- `hub/chat_instances`: Ask the person which instances (machines) of a system this chat should use, when the system has several and the chat hasn't chosen, or the person asked for another one: a card lists every instance with its description and roots, the ones you propose ticked, and what they tick becomes this chat's choice. Calls to that system then go to the chosen instance.
+
+  ```text
+  (obj{system: text, instances: list<text>, why?: text{maxLength=300}}) => obj{system: text, instances: list<text>}
   ```
 - `hub/read_table`: Run a read fn that returns a table, as a child run of the caller, as its person, and give the table. Tags: `read`.
 
@@ -8493,7 +8500,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/instances_list`: One system's instances, with their status, version, config (secrets masked) and host. Tags: `admin`, `read`.
 
   ```text
-  (obj{system: text}) => list<obj{ system, instance, description, status, keyFingerprint, version, manifestHash, client?, contract?, sdk?, protocol?, config?, installed?, host?, dirs?, pairedAt?, pairedBy?, lastSeenAt?, address?, connect?, store? … }>
+  (obj{system: text}) => list<obj{ system, instance, description, machine?, roots?, status, keyFingerprint, version, manifestHash, client?, contract?, sdk?, protocol?, config?, installed?, host?, dirs?, pairedAt?, pairedBy?, lastSeenAt?, address?, connect?, store? … }>
   ```
 - `hub/suggest_decision_get`: The suggestions setting: who picks what each message is offered (a decision model, an LLM, or none: the best by similarity over the threshold), and its limits. Tags: `admin`, `read`.
 
@@ -23639,6 +23646,7 @@ type Hello = {
   } | undefined;
   sdk?: string | undefined;
   instances?: "one" | "many" | undefined;
+  machine?: string | undefined;
   contractHash?: string | undefined;
   pairingToken?: string | undefined;
   autoPair?: {
@@ -26541,7 +26549,7 @@ type SystemPackageManifest = {
     node?: string | undefined;
   };
   instances: "one" | "many";
-  runsOn: "anywhere" | "machine";
+  runsOn: "machine" | "anywhere";
   hub?: string | undefined;
   client?: {
     entry: string;
@@ -27225,6 +27233,19 @@ type MessagePart = {
     label?: string | undefined;
     description?: string | undefined;
   }[];
+  instances?: {
+    name: SystemName;
+    instances: {
+      name: InstanceName;
+      description: string;
+      roots: {
+        name: string;
+        path: string;
+        writable?: boolean | undefined;
+      }[];
+      on: boolean;
+    }[];
+  }[] | undefined;
 } | {
   type: "kept-effects";
   variants: {
@@ -28121,6 +28142,8 @@ type ResourceRoot = {
   index: "none" | "all" | "on-read";
   ignore: string[];
   watch: boolean;
+  path?: string | undefined;
+  writable?: boolean | undefined;
 };
 ```
 

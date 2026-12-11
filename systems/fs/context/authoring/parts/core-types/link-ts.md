@@ -64,6 +64,7 @@ type Hello = {
   } | undefined;
   sdk?: string | undefined;
   instances?: "one" | "many" | undefined;
+  machine?: string | undefined;
   contractHash?: string | undefined;
   pairingToken?: string | undefined;
   autoPair?: {

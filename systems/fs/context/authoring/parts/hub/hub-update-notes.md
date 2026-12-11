@@ -99,12 +99,12 @@ niche: "developer"
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out).
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 
@@ -171,7 +171,9 @@ niche: "developer"
     description: text,
     index: enum<text>{all, "on-read", none},
     ignore: list<text>,
-    watch: bool
+    watch: bool,
+    path?: text,
+    writable?: bool
   }>
   ```
 - `hub/explore_list`: What a folder holds, live from the system that serves it, a page at a time. Tags: `read`.
