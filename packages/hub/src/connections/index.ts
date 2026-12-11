@@ -79,8 +79,11 @@ export interface ConnectionService {
   connectSource(asker: ActorId, system: SystemName, kind: SourceKind, options?: SignInOptions): Promise<ConnectStart>;
   /** A pasted token for a source kind that takes one (`tokenPaste`), checked with the provider (at `baseUrl` for a self-hosted one). */
   connectToken(asker: ActorId, system: SystemName, kind: SourceKind, token: string, baseUrl?: string): Promise<ConnectionView>;
-  /** Which ways a person can sign in to a provider on this hub now (for these scopes), and why fnloom.com can't when it can't. */
-  signInWays(provider: ConnectProvider, scopes?: readonly string[]): Promise<SignInWays>;
+  /**
+   * Which ways a person can sign in to a provider on this hub now (for these scopes), and why fnloom.com can't when it
+   * can't. `fnloomScopes`: what is asked for through fnloom.com instead (`ProviderConnect.fnloomScopes`; default `scopes`).
+   */
+  signInWays(provider: ConnectProvider, scopes?: readonly string[], fnloomScopes?: readonly string[]): Promise<SignInWays>;
   /** Admins: how each provider's sign-ins are made (fnloom.com or the hub's own app), what needs them, the redirect to register. */
   signInApps(): Promise<SignInAppView[]>;
   /** Admins: use the hub's own app for a provider from now on (fnloom.com is never asked for it); its sign-ins connect again. */

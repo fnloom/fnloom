@@ -1372,7 +1372,7 @@ export const connectionsSlice = mergeSpecs(spec({
     /** A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. */
     connectToken: { body: z.object({ kind: SourceKind, token: z.string().min(1).max(4000), baseUrl: SecureBaseUrl.optional() }), response: ConnectionView, ws: 'connectToken' },
     /** The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. */
-    signInWays: { body: z.object({ provider: ConnectProvider, scopes: z.array(z.string().max(300)).max(40).optional() }), response: z.object({ fnloom: z.boolean(), hub: z.boolean(), why: z.string().optional() }), ws: 'signInWays' },
+    signInWays: { body: z.object({ provider: ConnectProvider, scopes: z.array(z.string().max(300)).max(40).optional(), fnloomScopes: z.array(z.string().max(300)).max(40).optional() }), response: z.object({ fnloom: z.boolean(), hub: z.boolean(), why: z.string().optional() }), ws: 'signInWays' },
     /** The person's own sign-ins for a source kind, to pick one for a source. */
     sourceConnections: { body: z.object({ kind: SourceKind }), response: z.array(ConnectionView), ws: 'sourceConnections' },
     updateConnection: { body: ConnectionChange, response: ConnectionView, ws: 'updateConnection' },

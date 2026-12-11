@@ -6,7 +6,7 @@
  * a run's connection carrying only the access token).
  */
 import { createHash } from 'node:crypto';
-import { ActorId, ConnectionNeeded, ProviderCredentials, SystemName, type ConnectDecl, type Manifest, type SystemRecord } from '@fnloom/core';
+import { ActorId, ConnectionNeeded, ProviderCredentials, SystemName, connectScopes, restrictedScopes, type ConnectDecl, type Manifest, type SystemRecord } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AesSecretVault, SecretBox } from '../api/secrets.ts';
@@ -16,7 +16,7 @@ import { connectionsEnv } from './env.ts';
 import type { ConnectStart } from './index.ts';
 import { ProviderSignIns, providerSettings, SignInProblem, type ProviderSettings } from './providers.ts';
 import { open, seal, sealKeys } from './seal.ts';
-import { StoreConnectionService } from './service.ts';
+import { oldAccessNotice, StoreConnectionService } from './service.ts';
 
 const aNumber: unknown = expect.any(Number);
 /** A request's body as text (the tests send strings). */
@@ -80,7 +80,7 @@ function fakeRelay(options: { up?: Record<string, boolean> } = {}) {
 }
 
 /** Every scope the tests ask fnloom.com for. */
-const SCOPES = ['openid', 'email', 'offline_access', 'User.Read', 'Files.Read.All', 'read:user', 'repo', 'read_user', 'https://www.googleapis.com/auth/drive.readonly', 'https://www.googleapis.com/auth/calendar.events'];
+const SCOPES = ['openid', 'email', 'offline_access', 'User.Read', 'Files.Read.All', 'read:user', 'repo', 'read_user', 'https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/calendar.events'];
 
 const settings = (over: Partial<ProviderSettings> = {}): ProviderSettings => ({ service: SERVICE, clients: {}, ...over });
 
@@ -101,17 +101,17 @@ describe('provider sign-ins', () => {
     expect(await signIns.ways('google')).toEqual({ fnloom: true, hub: false });
     expect(await signIns.ways('dropbox')).toEqual({ fnloom: false, hub: false, why: 'fnloom.com doesn\'t sign in to Dropbox yet.' });
     expect(await signIns.defaultWay('google')).toBe('fnloom');
-    const { url, pending } = await signIns.begin('google', 'fnloom', ['https://www.googleapis.com/auth/drive.readonly'], REDIRECT, 'signed-state');
+    const { url, pending } = await signIns.begin('google', 'fnloom', ['https://www.googleapis.com/auth/drive.file'], REDIRECT, 'signed-state');
     const start = new URL(url);
     expect(`${start.origin}${start.pathname}`).toBe(`${SERVICE}/google/start`);
     expect(start.searchParams.get('return')).toBe(REDIRECT);
-    expect(start.searchParams.get('scopes')).toBe('openid email https://www.googleapis.com/auth/drive.readonly');
+    expect(start.searchParams.get('scopes')).toBe('openid email https://www.googleapis.com/auth/drive.file');
     expect(start.searchParams.get('key')).toBe(pending.keys?.publicKey);
     // the private half never leaves the hub
     expect(url).not.toContain('PRIVATE');
-    const back = relay.approve(url, { accessToken: 'at-1', refreshToken: 'rt-1', expiresIn: 3600, scope: 'openid email drive.readonly' });
+    const back = relay.approve(url, { accessToken: 'at-1', refreshToken: 'rt-1', expiresIn: 3600, scope: 'openid email drive.file' });
     const credentials = await signIns.finish(pending, back, REDIRECT);
-    expect(credentials).toEqual({ kind: 'provider', provider: 'google', via: 'fnloom', accessToken: 'at-1', refreshToken: 'rt-1', expiresAt: now + 3_600_000, scopes: ['openid', 'email', 'drive.readonly'] });
+    expect(credentials).toEqual({ kind: 'provider', provider: 'google', via: 'fnloom', accessToken: 'at-1', refreshToken: 'rt-1', expiresAt: now + 3_600_000, scopes: ['openid', 'email', 'drive.file'] });
     // a handle works once
     await expect(signIns.finish(pending, back, REDIRECT)).rejects.toThrow(/expired or was already claimed/);
     // a refusal at the provider comes back as words
@@ -161,19 +161,21 @@ describe('provider sign-ins', () => {
   });
 });
 
+const DRIVE_ALL = 'https://www.googleapis.com/auth/drive.readonly';
+const DRIVE_PICKED = 'https://www.googleapis.com/auth/drive.file';
 const ADA = ActorId.parse('act_ada');
 const BEN = ActorId.parse('act_ben');
 const DRIVE = SystemName.parse('drive-files');
 const CAL = SystemName.parse('cal');
 
 /** A connection service with a system offering a Drive source kind, and a calendar connecting through the hub. */
-async function world(hub: { url?: string; httpsLinks?: readonly string[] } = {}) {
+async function world(hub: { url?: string; httpsLinks?: readonly string[]; clients?: ProviderSettings['clients'] } = {}) {
   const store = await testStore();
   const relay = fakeRelay();
   const now = { at: 1_000_000 };
   const driveManifest: Manifest = {
     ...testManifest(DRIVE),
-    sources: { 'google-drive': { label: 'Drive', about: 'A folder.', schedules: ['manual'], connect: { provider: 'google', scopes: ['https://www.googleapis.com/auth/drive.readonly'], tokenPaste: true } } },
+    sources: { 'google-drive': { label: 'Drive', about: 'A folder.', schedules: ['manual'], connect: { provider: 'google', scopes: [DRIVE_ALL], fnloomScopes: [DRIVE_PICKED], tokenPaste: true } } },
   };
   const calDecl: ConnectDecl = {
     title: 'Calendar', description: 'Yours.', how: { flow: 'provider', provider: 'google', scopes: ['https://www.googleapis.com/auth/calendar.events'] }, settings: { name: 'object', props: {} }, fns: {},
@@ -187,7 +189,7 @@ async function world(hub: { url?: string; httpsLinks?: readonly string[] } = {})
     await store.table('systems').insert(row);
   }
   const secrets = new AesSecretVault({ store, box: new SecretBox(TEST_KEYS.secretKey), clock: () => now.at });
-  const signIns = new ProviderSignIns(settings(), { fetch: relay.fetcher, clock: () => now.at });
+  const signIns = new ProviderSignIns(settings(hub.clients === undefined ? {} : { clients: hub.clients }), { fetch: relay.fetcher, clock: () => now.at });
   // a pasted token is checked with the provider: GitHub-style `/user` answers for the good one
   const tokenFetch: typeof fetch = async (_input, init) => {
     const auth = new Headers(init?.headers).get('authorization');
@@ -325,5 +327,85 @@ describe('provider connections', () => {
     const run = await service.forRun(row);
     expect(run.credentials).toEqual({ token: 'cal-at', provider: 'google', account: 'Google', expiresAt: aNumber });
     expect(JSON.stringify(run)).not.toContain('cal-rt');
+  });
+});
+
+describe('no restricted Google scope through fnloom Connect', () => {
+  it('knows Google\'s restricted scopes (Gmail, full Drive) and nothing else\'s', () => {
+    expect(restrictedScopes('google', ['openid', DRIVE_PICKED, 'https://www.googleapis.com/auth/calendar.events'])).toEqual([]);
+    expect(restrictedScopes('google', [DRIVE_ALL, 'https://www.googleapis.com/auth/drive', 'https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send', 'https://mail.google.com/']))
+      .toHaveLength(5);
+    expect(restrictedScopes('microsoft', ['Mail.Read', 'Files.Read.All'])).toEqual([]);
+  });
+
+  it('picks a sign-in\'s scopes by the way it is made', () => {
+    const connect = { scopes: [DRIVE_ALL], fnloomScopes: [DRIVE_PICKED] };
+    expect(connectScopes(connect, 'fnloom')).toEqual([DRIVE_PICKED]);
+    expect(connectScopes(connect, 'hub')).toEqual([DRIVE_ALL]);
+    expect(connectScopes({ scopes: ['repo'] }, 'fnloom')).toEqual(['repo']);
+  });
+
+  it('never offers or starts one through fnloom.com, even when fnloom.com lists it', async () => {
+    // a listing that (wrongly) names drive.readonly and Gmail
+    const fetcher: typeof fetch = () => Promise.resolve(Response.json({ providers: { google: { scopes: ['openid', 'email', DRIVE_ALL, 'https://www.googleapis.com/auth/gmail.readonly'] } } }));
+    const signIns = new ProviderSignIns(settings(), { fetch: fetcher });
+    const ways = await signIns.ways('google', [DRIVE_ALL]);
+    expect(ways).toMatchObject({ fnloom: false, hub: false });
+    expect(ways.why).toContain('restricted scope');
+    expect(ways.why).toContain('hub\'s own Google app');
+    expect((await signIns.ways('google', ['https://www.googleapis.com/auth/gmail.readonly'])).fnloom).toBe(false);
+    await expect(signIns.begin('google', 'fnloom', [DRIVE_ALL], REDIRECT, 's')).rejects.toThrow(/restricted scope/);
+    await expect(signIns.begin('google', 'fnloom', ['https://mail.google.com/'], REDIRECT, 's')).rejects.toBeInstanceOf(SignInProblem);
+    // the narrower ask a system makes through fnloom.com is fine
+    const listing: typeof fetch = () => Promise.resolve(Response.json({ providers: { google: { scopes: ['openid', 'email', DRIVE_PICKED] } } }));
+    expect(await new ProviderSignIns(settings(), { fetch: listing }).ways('google', [DRIVE_ALL], [DRIVE_PICKED])).toEqual({ fnloom: true, hub: false });
+  });
+
+  it('asks Google for drive.file through fnloom.com, and for full Drive through the hub\'s own Google app', async () => {
+    const connect = await world();
+    expect(await connect.service.signInWays('google', [DRIVE_ALL], [DRIVE_PICKED])).toEqual({ fnloom: true, hub: false });
+    expect((await connect.service.signInWays('google', [DRIVE_ALL])).fnloom).toBe(false);
+    const started = await connect.service.connectSource(ADA, DRIVE, 'google-drive');
+    if (!('url' in started)) throw new Error('expected a URL');
+    expect(new URL(started.url).searchParams.get('scopes')).toBe(`openid email ${DRIVE_PICKED}`);
+
+    const own = await world({ clients: { google: { clientId: 'own-client', clientSecret: 'own-secret' } } });
+    const mine = await own.service.connectSource(ADA, DRIVE, 'google-drive');
+    if (!('url' in mine)) throw new Error('expected a URL');
+    const auth = new URL(mine.url);
+    expect(auth.host).toBe('accounts.google.com');
+    expect(auth.searchParams.get('client_id')).toBe('own-client');
+    expect(auth.searchParams.get('scope')).toBe(`openid email ${DRIVE_ALL}`);
+    // Settings › Sign-in apps: fnloom.com can (with drive.file), and an own app needs full Drive
+    const apps = await connect.service.signInApps();
+    const google = apps.find((app) => app.provider === 'google');
+    expect(google?.fnloom).toEqual({ available: true });
+    expect(google?.needs).toContainEqual({ what: 'Drive', scopes: [DRIVE_ALL] });
+  });
+
+  it('keeps an old fnloom.com sign-in with full Drive working, and says so on its account line', async () => {
+    const { service, relay } = await world();
+    const started = await service.connectSource(ADA, DRIVE, 'google-drive');
+    if (!('url' in started)) throw new Error('expected a URL');
+    // Google gave drive.readonly (granted before fnloom.com stopped asking for it, include_granted_scopes)
+    const back = relay.approve(started.url, { accessToken: 'old-at', refreshToken: 'old-rt', expiresIn: 3600, scope: `openid email ${DRIVE_ALL}` });
+    expect((await service.callback(back, browserOf(started))).problem).toBeUndefined();
+    const [view] = await service.providerConnections(ADA, DRIVE);
+    if (view === undefined) throw new Error('no connection');
+    expect((await service.providerToken(view.id, ADA)).token).toBe('old-at');
+    const [after] = await service.providerConnections(ADA, DRIVE);
+    expect(after?.account?.detail).toBe(oldAccessNotice('google', [DRIVE_ALL]));
+    expect(after?.account?.detail).toContain('all of Google Drive');
+    expect(after?.account?.detail).toContain('keeps working until you sign in again');
+    expect(after?.status).toBe('connected');
+
+    // a new sign-in with only drive.file has no such line
+    const fresh = await service.connectSource(ADA, DRIVE, 'google-drive');
+    if (!('url' in fresh)) throw new Error('expected a URL');
+    expect((await service.callback(relay.approve(fresh.url, { accessToken: 'new-at', expiresIn: 3600, scope: `openid email ${DRIVE_PICKED}` }), browserOf(fresh))).problem).toBeUndefined();
+    const newest = (await service.providerConnections(ADA, DRIVE)).find((one) => one.id !== view.id);
+    if (newest === undefined) throw new Error('no new connection');
+    await service.providerToken(newest.id, ADA);
+    expect((await service.providerConnections(ADA, DRIVE)).find((one) => one.id === newest.id)?.account?.detail).toBe('Signed in through fnloom.com');
   });
 });

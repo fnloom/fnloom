@@ -3,6 +3,22 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
+## Unreleased
+
+### Sign-ins
+
+- **No restricted Google scopes through fnloom.com.** fnloom.com's Google app never asks for Gmail or full Drive
+  (`drive`, `drive.readonly`): those need a paid yearly security assessment. A system that needs one is offered only
+  the hub's own Google app, and Settings › Sign-in apps says why. New guide: docs/connect.md, "Use your own Google
+  app", with what each Google system does either way.
+- **Fewer scopes through fnloom.com.** A sign-in may ask for other scopes through fnloom.com (`fnloomScopes` on a
+  system's `connect`): Google Drive asks for `drive.file` there (the files a person picks) and `drive.readonly`
+  through the hub's own app.
+- A Google sign-in made through fnloom.com that still holds full Drive keeps working, and its account line says so
+  until it is made again.
+- A source's choices can include a page to open (`SourceChoice.link`), such as fnloom.com's Drive picker; the wizard
+  shows it as a link and lists the choices again when the person comes back.
+
 ## 0.11.0 (2026-12-06)
 
 Suggested replies in the chat, clearer status messages for MCP actions, and a model list that updates every day.

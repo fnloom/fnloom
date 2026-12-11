@@ -52,7 +52,7 @@ const providerFlow = computed(() => (page.value?.decl.how.flow === 'provider' ? 
 /** The ways to sign in to that provider here (through fnloom.com until the hub says). */
 const ways = ref<{ readonly fnloom: boolean; readonly hub: boolean; readonly why?: string | undefined }>({ fnloom: true, hub: false });
 watch(providerFlow, async (flow) => {
-  if (flow !== undefined) { ways.value = await store.signInWays(flow.provider, flow.scopes); }
+  if (flow !== undefined) { ways.value = await store.signInWays(flow.provider, flow.scopes, flow.fnloomScopes); }
 }, { immediate: true });
 /** Neither way can sign in to the provider on this hub now (fnloom.com off or not offering it, and no own app): it needs setting up. */
 const needsSetup = computed(() => providerFlow.value !== undefined && !ways.value.fnloom && !ways.value.hub);

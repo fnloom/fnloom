@@ -5,7 +5,8 @@
  * ```ts
  * export const drive = system('google-drive', { description: '…', capability: 'context.sources' }).with({
  *   sources: { 'google-drive': { label: 'Google Drive', about: '…', schedules: ['manual', 'periodic', 'live'],
- *     connect: { provider: 'google', scopes: ['https://www.googleapis.com/auth/drive.readonly'] },
+ *     // full Drive through the hub's own Google app; through fnloom.com only the files the person picks
+ *     connect: { provider: 'google', scopes: ['https://www.googleapis.com/auth/drive.readonly'], fnloomScopes: ['https://www.googleapis.com/auth/drive.file'] },
  *     location: [{ name: 'folder', label: 'Folder', pick: true }] } },
  * });
  * drive.implement({ sources: { 'google-drive': { list, read, choices, watch } } });

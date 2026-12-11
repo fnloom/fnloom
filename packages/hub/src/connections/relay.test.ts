@@ -38,7 +38,7 @@ describe.skipIf(RELAY === undefined)('the hub through a running fnloom Connect',
     for (const provider of ['google', 'microsoft', 'dropbox', 'github', 'gitlab'] as const) {
       expect((await signIns.ways(provider)).fnloom).toBe(true);
     }
-    const scopes = ['https://www.googleapis.com/auth/drive.readonly'];
+    const scopes = ['https://www.googleapis.com/auth/drive.file'];
     const { url, pending } = await signIns.begin('google', 'fnloom', scopes, RETURN, 'hub-state-1');
     const back = await browse(url);
     expect(back['state']).toBe('hub-state-1');

@@ -246,10 +246,13 @@ export class SourcesStore {
     return new Task().run(() => this.#deps.signIn.sourceConnections.call({ kind }), "Couldn't load your sign-ins.");
   }
 
-  /** The ways to sign in to a provider here for the scopes a kind asks (through fnloom.com when it can't tell). */
-  async signInWays(provider: ConnectProvider, scopes?: readonly string[]): Promise<SignInWays> {
+  /**
+   * The ways to sign in to a provider here for the scopes a kind asks (through fnloom.com when it can't tell);
+   * `fnloomScopes`: what it asks for through fnloom.com instead (`ProviderConnect.fnloomScopes`).
+   */
+  async signInWays(provider: ConnectProvider, scopes?: readonly string[], fnloomScopes?: readonly string[]): Promise<SignInWays> {
     try {
-      return await this.#deps.signIn.signInWays.call({ provider, ...(scopes === undefined ? {} : { scopes: [...scopes] }) });
+      return await this.#deps.signIn.signInWays.call({ provider, ...(scopes === undefined ? {} : { scopes: [...scopes] }), ...(fnloomScopes === undefined ? {} : { fnloomScopes: [...fnloomScopes] }) });
     } catch {
       return { fnloom: true, hub: false };
     }

@@ -55,9 +55,9 @@ export class ConnectionsStore {
    * The ways to sign in to a provider here, for these scopes: through fnloom.com, this hub's own app, and why fnloom.com
    * can't when it can't (through fnloom.com when the hub can't tell).
    */
-  async signInWays(provider: ConnectProvider, scopes: readonly string[] = []): Promise<{ readonly fnloom: boolean; readonly hub: boolean; readonly why?: string | undefined }> {
+  async signInWays(provider: ConnectProvider, scopes: readonly string[] = [], fnloomScopes?: readonly string[]): Promise<{ readonly fnloom: boolean; readonly hub: boolean; readonly why?: string | undefined }> {
     try {
-      return await this.#api.signInWays.call({ provider, scopes: [...scopes] });
+      return await this.#api.signInWays.call({ provider, scopes: [...scopes], ...(fnloomScopes === undefined ? {} : { fnloomScopes: [...fnloomScopes] }) });
     } catch {
       return { fnloom: true, hub: false };
     }

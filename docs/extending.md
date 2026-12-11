@@ -670,7 +670,8 @@ export const drive = system('google-drive', { description: '…', capability: 'c
   sources: { 'google-drive': {
     label: 'Google Drive', about: 'A Drive folder, kept in step through its change feed.', icon: 'folder',
     schedules: ['manual', 'periodic', 'live'],
-    connect: { provider: 'google', scopes: ['https://www.googleapis.com/auth/drive.readonly'] },
+    // full Drive through the hub's own Google app; through fnloom.com (no restricted scopes) the files a person picks
+    connect: { provider: 'google', scopes: ['https://www.googleapis.com/auth/drive.readonly'], fnloomScopes: ['https://www.googleapis.com/auth/drive.file'] },
     location: [{ name: 'folder', label: 'Folder', pick: true, required: true }],
   } },
 });
@@ -683,7 +684,8 @@ drive.implement({ sources: { 'google-drive': { list, read, choices, watch } } })
   `externalId`; an unmarked file with a known id is a new file, since ids like git blob ids are shared by copies).
   The last page gives the new `cursor`. A file may carry its `sharing` at the service.
 - `read` gives one file's bytes, at most `maxBytes`; the hub also stops a sync past its total (`maxTotalBytes`).
-- `choices` gives the values of a `pick` location field, one level of a tree at a time (`parent`, `more`).
+- `choices` gives the values of a `pick` location field, one level of a tree at a time (`parent`, `more`). A choice
+  with `link` (https) is a page to open instead (a provider's file picker); the wizard asks again when the person is back.
 - `watch` (a kind with `live`) watches the service's change feed, calls `ctx.changed()`, and asks `ctx.token()` for a
   fresh token.
 - Every call carries the source's sign-in as a fresh `ProviderToken` (`request.connection`), made and refreshed by the

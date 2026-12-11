@@ -93,12 +93,19 @@ async function refresh(): Promise<void> {
   if (fresh !== undefined) { waiting.value = false; signInAgain.value = false; choose(fresh.id); }
 }
 
-function focused(): void { void refresh(); }
+/** A choice's page was opened (the Drive picker): its choices are asked for again when this tab gets focus back. */
+let relist = false;
+function linkOpened(): void { relist = true; }
+
+function focused(): void {
+  void refresh();
+  if (relist && browsing.value !== undefined) { relist = false; void load({ ...browsing.value }); }
+}
 
 onMounted(async () => {
   if (connect.value === undefined) { return; }
   window.addEventListener('focus', focused);
-  await Promise.all([refresh(), props.store.signInWays(connect.value.provider, connect.value.scopes).then((found) => { ways.value = found; })]);
+  await Promise.all([refresh(), props.store.signInWays(connect.value.provider, connect.value.scopes, connect.value.fnloomScopes).then((found) => { ways.value = found; })]);
 });
 onUnmounted(() => { window.removeEventListener('focus', focused); });
 
@@ -256,7 +263,10 @@ const accountLine = (one: ConnectionView): string => [one.account?.detail, one.s
             <p v-else-if="browsing.options.length === 0" class="dim">Nothing here.</p>
             <ul v-else class="options">
               <li v-for="option in browsing.options" :key="option.value" :data-choice="option.value">
-                <button type="button" class="choice" data-testid="source-choice" @click="pick(option)">
+                <a v-if="option.link !== undefined && safeHref(option.link) !== undefined" class="choice link" :href="safeHref(option.link)" target="_blank" rel="noopener noreferrer" data-testid="source-choice-link" @click="linkOpened">
+                  <span>{{ option.label }}</span><span v-if="option.hint" class="dim">{{ option.hint }}</span>
+                </a>
+                <button v-else-if="option.link === undefined" type="button" class="choice" data-testid="source-choice" @click="pick(option)">
                   <span>{{ option.label }}</span><span v-if="option.hint" class="dim">{{ option.hint }}</span>
                 </button>
                 <UiButton v-if="option.more" size="sm" variant="ghost" icon="chevron-right" :aria-label="`Open ${option.label}`" data-testid="source-choice-open" @click="openChoice(option)">Open</UiButton>
@@ -294,4 +304,5 @@ p { margin: 0; }
 .options li { display: flex; gap: var(--space-2); align-items: center; }
 .choice { display: flex; flex: 1; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; overflow-wrap: anywhere; }
 .choice:hover { background: var(--surface-2); }
+a.choice.link { color: var(--accent, var(--text)); text-decoration: underline; }
 </style>
