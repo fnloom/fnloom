@@ -431,7 +431,6 @@ export function mockHub(options: MockHubOptions): MockHub {
       changeLimit: ({ data }) => limits.change(data),
       requestLimit: () => ({ asked: 1 }),
       subagentView: ({ data }) => limits.view(data),
-      subagentChats: ({ data }) => limits.chats(data.parent),
       outsideImages: () => ({ value: state.outsideImages }),
       setOutsideImages: ({ data }) => { state.outsideImages = data.value; return { value: data.value, setBy: state.account?.user.id, updatedAt: Date.now() }; },
       chatSuggestions: () => ({ value: chat.chatSuggestions }),
@@ -801,7 +800,7 @@ export function mockHub(options: MockHubOptions): MockHub {
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
     'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'setPlace', 'account', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
-    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'subagentChats', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
+    'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',

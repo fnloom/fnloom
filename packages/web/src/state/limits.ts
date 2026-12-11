@@ -3,7 +3,7 @@
  * or subagent's limit from where it shows (and carrying on), asking the admins for more, and subagents' views for
  * their cards, their opened chats and the chat list.
  */
-import { effectiveLimits, LIMITS_DEFAULT, type ChangeLimitBody, type EffectiveLimits, type ChangeLimitResult, type LimitHit, type LimitSettings, type LimitSettingsView, type RunId, type SessionId, type SubagentChat, type SubagentView } from '@fnloom/core';
+import { effectiveLimits, LIMITS_DEFAULT, type ChangeLimitBody, type EffectiveLimits, type ChangeLimitResult, type LimitHit, type LimitSettings, type LimitSettingsView, type RunId, type SessionId, type SubagentView } from '@fnloom/core';
 import { computed, shallowRef } from 'vue';
 import type { LimitsApi } from '../api/limits.ts';
 import { Task, type Outcome } from './loaded.ts';
@@ -59,26 +59,8 @@ export class LimitsStore {
     }
   }
 
-  /** The person's subagent chats (or one chat's); empty when they can't be read. */
-  async subagentChats(parent?: SessionId): Promise<readonly SubagentChat[]> {
-    try {
-      return await this.#api.subagentChats.call(parent === undefined ? {} : { parent });
-    } catch {
-      return [];
-    }
-  }
-
-  /** The person's subagent chats, for the chat list (each under the chat that started it). */
-  readonly subagentList = shallowRef<readonly SubagentChat[]>([]);
-
-  /** Read the person's subagent chats again (the chat list shows them under their chats). */
-  async loadSubagentChats(): Promise<void> {
-    this.subagentList.value = await this.subagentChats();
-  }
-
   /** Forget the settings on sign-out. */
   clear(): void {
     this.view.value = undefined;
-    this.subagentList.value = [];
   }
 }

@@ -506,7 +506,7 @@ reports back. Steps are rounds of fn calls (`stepsTaken`). It reads a brief with
 once to wrap up near its time, steps or spend (`<limit_warning>`, and its waits end), reports back when every call
 waits on approval for `FNLOOM_SUBAGENT_BLOCKED`, and never answers empty (`partialAnswer`). `resume: <session>` carries
 a stopped one on in its chat (`StoreSubagentService.resume`); a person's message in its chat joins its running turn
-(`TurnService.send`, `#toSubagent`); `subagentView` / `subagentChats` show it.
+(`TurnService.send`, `#toSubagent`); `subagentView` shows it (its card and its opened chat).
 
 ### Limits that are hit
 

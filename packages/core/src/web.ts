@@ -20,7 +20,7 @@ import { AnswerNotice, NoticeAnswered, NoticeReplyView, NotifyMePerson, NotifyMe
 import { AnswerModels, AnswerModelsQuery, ChatModelView, ModelVisibility, ModelVisibilityView } from './model-visibility.ts';
 import { HttpsView, PhoneSignInMade } from './https.ts';
 import { ChangeLimitBody, ChangeLimitResult, LimitSettings, LimitSettingsView, RequestLimitBody } from './limits.ts';
-import { SubagentChat, SubagentView } from './subagent.ts';
+import { SubagentView } from './subagent.ts';
 import { UpdateNotesQuery, UpdateNotesView, UpdateSettings, UpdatesView, UpdateStatus } from './update-control.ts';
 import { CapabilitiesView, ExtensionView } from './capabilities.ts';
 import { HubLicenseView, LicenseReleasesView } from './hub-license.ts';
@@ -1187,8 +1187,6 @@ export const limitsSlice = mergeSpecs(
       requestLimit: { body: RequestLimitBody, response: z.object({ asked: z.number().int() }), ws: 'requestLimit' },
       /** A subagent as its card and opened chat show it: its limits, what it has used, how it stopped (by its call, agent run or chat). */
       subagentView: { body: z.object({ run: RunId.optional(), session: SessionId.optional() }), response: SubagentView, ws: 'subagentView' },
-      /** The subagents a person's chats started (or one chat's), newest first, for the chat list. */
-      subagentChats: { body: z.object({ parent: SessionId.optional() }), response: z.array(SubagentChat), ws: 'subagentChats' },
     }),
   }),
   spec({

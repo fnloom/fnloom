@@ -1,18 +1,15 @@
 /**
- * Subagents as a person sees them (`SubagentView`, `SubagentChat`): its card and its opened chat show its limits, what
+ * Subagents as a person sees them (`SubagentView`): its card and its opened chat show its limits, what
  * it has used of them (steps, model calls, spend, time), when its time runs out, the limit it stopped at and whether
- * it can be carried on; the chat list lists each chat's subagents under it. Only the person whose subagent it is (or
+ * it can be carried on. Only the person whose subagent it is (or
  * an admin) sees it.
  */
-import { isSettled, SUBAGENT_FN, SUBAGENT_KEY, type Run, type RunId, type Session, type SessionId, type SubagentChat, type SubagentView, type UserView } from '@fnloom/core';
+import { isSettled, SUBAGENT_FN, SUBAGENT_KEY, type Run, type RunId, type Session, type SessionId, type SubagentView, type UserView } from '@fnloom/core';
 import { callsOf } from '../boot/subagent-fns.ts';
 import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
 import { ChatError } from './errors.ts';
 import { ModelNames, subagentModels } from './model-visibility.ts';
-
-/** How many subagent chats the chat list gets at most. */
-const LISTED = 200;
 
 /** The subagent a call, agent run or chat names, as its card shows it. */
 export async function subagentView(store: HubStore, at: { run?: RunId | undefined; session?: SessionId | undefined }, user: Pick<UserView, 'id' | 'role'>, now: number): Promise<SubagentView> {
@@ -37,18 +34,6 @@ export async function subagentView(store: HubStore, at: { run?: RunId | undefine
     // the models its agent called, for someone the hub shows model names
     ...((await ModelNames.for(store, user)).shown ? { models: await subagentModels(store, session.id) } : {}),
   };
-}
-
-/** A person's subagent chats (all, or one chat's), newest first. */
-export async function subagentChats(store: HubStore, user: Pick<UserView, 'id'>, parent?: SessionId): Promise<SubagentChat[]> {
-  const found = (await store.table('sessions').find({ where: { owner: user.id, subagentOf: { exists: true }, archived: false }, order: [['updatedAt', 'desc']], limit: LISTED })).items;
-  const out: SubagentChat[] = [];
-  for (const session of found) {
-    const from = session.subagent?.chat;
-    if (from === undefined || (parent !== undefined && from !== parent)) continue;
-    out.push({ session: session.id, title: session.title, parent: from, working: session.status === 'running', updatedAt: session.updatedAt });
-  }
-  return out;
 }
 
 /** The subagent chat a call, an agent run or a chat id names. */

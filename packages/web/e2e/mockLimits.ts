@@ -6,7 +6,7 @@
  */
 import {
   ChatMessage, effectiveLimits, Json, LIMITS_DEFAULT, limitHit, limitInfo, limitValueText, mintId, Run, Session, SubagentResult, type ChangeLimitBody, type ChangeLimitResult, type LimitSettings, type LimitSettingsView,
-  type RunId, type SessionId, type SubagentChat, type SubagentView, type TurnId,
+  type RunId, type SessionId, type SubagentView, type TurnId,
 } from '@fnloom/core';
 import { fixture } from './fixture.ts';
 import type { MockChat } from './mockChat.ts';
@@ -71,12 +71,6 @@ export class MockLimits {
     const found = [...this.#subagents.values()].find((sub) => sub.call === at.run || sub.session === at.session || sub.view.agent === at.run);
     if (found === undefined) { throw new Error('No such subagent.'); }
     return found.view;
-  }
-
-  chats(parent?: SessionId): SubagentChat[] {
-    return [...this.#subagents.values()]
-      .filter(() => parent === undefined || parent === this.session)
-      .map((sub) => ({ session: sub.session, title: this.#chat.session(sub.session).title, parent: this.session, working: sub.view.working, updatedAt: this.#now() }));
   }
 
   #seed(): { session: SessionId; turn: TurnId } {

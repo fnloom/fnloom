@@ -1,4 +1,4 @@
-import { effectiveLimits, LIMIT_INFO, LIMIT_KINDS, LIMITS_DEFAULT, LIMITS_VERSION, limitHit, SubagentChat, SubagentView, type LimitHit } from '@fnloom/core';
+import { effectiveLimits, LIMIT_INFO, LIMIT_KINDS, LIMITS_DEFAULT, LIMITS_VERSION, limitHit, SubagentView, type LimitHit } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
@@ -6,9 +6,8 @@ import { bumpLabel, carryOnLabel, limitInput, limitPage, mayChangeLimit, moreOf,
 import LimitCeilings from '../../../admin/components/LimitCeilings.vue';
 import { STORES } from '../../../state/stores.ts';
 import { fakeApi, fakeCaller, fakeStores } from '../../../test/fakes.ts';
-import { run, summary } from '../../test/fakes.ts';
+import { run } from '../../test/fakes.ts';
 import BackgroundStrip from '../BackgroundStrip.vue';
-import SessionList from '../SessionList.vue';
 import TurnNotice from '../TurnNotice.vue';
 import SubagentBar from './SubagentBar.vue';
 import SubagentPanel from './SubagentPanel.vue';
@@ -205,35 +204,8 @@ describe('a subagent on its card', () => {
 });
 
 describe('a subagent opened as a chat', () => {
-  async function stores(subs: object[]) {
-    const api = fakeApi();
-    api.limits.subagentChats = fakeCaller<'subagentChats'>(() => Promise.resolve(subs.map((sub) => SubagentChat.parse(sub))));
-    return fakeStores({ api, signedIn: true });
-  }
-
-  it('lists a chat\'s subagents under it in the chat list, and opens one', async () => {
-    const parent = summary({ id: 'ses_parent', title: 'Plan the fixes' });
-    const other = summary({ id: 'ses_other', title: 'Something else' });
-    const fakes = await stores([
-      { session: 'ses_sub1', title: 'Read the approval code', parent: 'ses_parent', working: true, updatedAt: 2 },
-      { session: 'ses_sub2', title: 'Check the bash parser', parent: 'ses_parent', working: false, updatedAt: 1 },
-    ]);
-    const list = mount(SessionList, {
-      props: { items: [parent, other], current: 'ses_sub1', search: '', archived: false, loading: false, loaded: true, hasMore: false, loadingMore: false, creating: false, now: 0 },
-      global: { provide: { [STORES]: fakes.stores }, stubs: { ListSearch: true, SessionRow: { props: ['session'], template: '<li class="session-row">{{ session.title }}</li>' } } },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await nextTick();
-    const rows = list.findAll('li').map((li) => li.text());
-    expect(rows).toEqual(['Plan the fixes', 'Read the approval code', 'Check the bash parser', 'Something else']);
-    const subs = list.findAll('[data-testid=subagent-chat-row] button');
-    expect(subs[0]?.attributes('aria-current')).toBe('page');
-    await subs[1]?.trigger('click');
-    expect(list.emitted('open')).toEqual([['ses_sub2']]);
-  });
-
   it('shows a breadcrumb back to the chat that started it, and Wrap up while it works', async () => {
-    const fakes = await stores([]);
+    const fakes = fakeStores({ api: fakeApi(), signedIn: true });
     const bar = mount(SubagentBar, {
       props: { call: 'run_call', parent: 'ses_parent', working: true, now: 0 },
       global: { provide: { [STORES]: fakes.stores }, stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
