@@ -1268,6 +1268,29 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "configAction": {
+      "method": "POST",
+      "path": "/configAction",
+      "ws": "configAction",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "system",
+        "action",
+        "input",
+        "instance"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "enableSystem": {
       "method": "POST",
       "path": "/enableSystem",

@@ -22,7 +22,7 @@ import ConfigWithCustom from '../admin/components/ConfigWithCustom.vue';
 import StorePlacementStep from '../admin/components/StorePlacementStep.vue';
 import { emptyPlacement, placementInput, type PlacementDraft } from '../admin/logic/stores.ts';
 import { secretFields } from '../admin/logic/instances.ts';
-import { configComponentsOf, configTarget } from '../admin/state/config-component.ts';
+import { configActionSender, configComponentsOf, configTarget } from '../admin/state/config-component.ts';
 import LoadState from '../admin/components/LoadState.vue';
 import { useStores } from '../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCard, UiEmpty, UiIcon, UiInput, UiSpinner, fullTime } from '../ui/index.ts';
@@ -69,7 +69,7 @@ watch(paired, (system) => { if (system !== undefined) { void systems.open(system
 const view = computed(() => (paired.value !== undefined && systems.view.value.value?.name === paired.value ? systems.view.value.value : undefined));
 const review = computed(() => (paired.value !== undefined && reviews.review.value.value?.system === paired.value ? reviews.review.value.value : undefined));
 const installed = computed(() => (review.value?.stage ?? view.value?.stage) === 'installed');
-const loader = configComponentsOf(chat);
+const loader = configComponentsOf(chat, configActionSender(admin.configActions));
 const target = computed(() => (review.value === undefined ? undefined : configTarget(review.value)));
 /** Its config again after pairing: when the hub refused the one given, or the system draws its own settings. */
 const showConfig = computed(() => view.value?.configType !== undefined && (phase.value === 'needs-config' || target.value !== undefined));

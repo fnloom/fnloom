@@ -1,0 +1,172 @@
+/**
+ * The config kit: problems by field path, changes counted as people see them, absolute paths and words for a relative
+ * one, units; and its parts drawn with the app's stand-ins: a kept secret replaced and kept again, a list's rows added,
+ * moved and removed, the folder picker refusing a relative path, checking a typed one and browsing through the
+ * system, a check's outcome, and the page's footer saying what is unsaved and saving through the page's host.
+ */
+import { SECRET_KEPT, type Json } from '@fnloom/core';
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent, h, reactive, ref } from 'vue';
+import { CONFIG_HOST, type ConfigHost } from '../client.ts';
+import {
+  bestUnit, countChanges, DURATION_UNITS, isAbsolutePath, mergeProblems, pathProblem, problemAt, problemsByPath, storedOf, unitWords, type FolderList,
+} from './config-kit.ts';
+import ConfigCheck from './ConfigCheck.vue';
+import ConfigList from './ConfigList.vue';
+import ConfigNumber from './ConfigNumber.vue';
+import ConfigPage from './ConfigPage.vue';
+import ConfigPathPicker from './ConfigPathPicker.vue';
+import ConfigSecret from './ConfigSecret.vue';
+import { fakeHost, fakeHub } from './testing.ts';
+
+afterEach(() => { document.body.innerHTML = ''; });
+const { provide } = fakeHost({ hub: fakeHub({}).hub, system: 'fs', page: 'config' });
+const global = { provide };
+
+describe('the config kit’s logic', () => {
+  it('keys problems by field path, however the path is written', () => {
+    const problems = problemsByPath(['roots[0].path: must be absolute', 'roots.0.name: Required.', 'Something about the whole config']);
+    expect(problems).toEqual({ 'roots.0.path': ['must be absolute'], 'roots.0.name': ['Required.'], '': ['Something about the whole config'] });
+    expect(problemAt(mergeProblems({ 'roots.0.path': ['Type the full path.'] }, problems), 'roots[0].path')).toBe('Type the full path.');
+  });
+
+  it('counts the fields that differ, a list row at a time', () => {
+    expect(countChanges({ a: 1, list: [{ x: 1 }] }, { a: 1, list: [{ x: 1 }] })).toBe(0);
+    expect(countChanges({ a: 1, list: [{ x: 1 }] }, { a: 2, list: [{ x: 2, y: 3 }, { x: 4 }] })).toBe(3);
+    expect(countChanges(undefined, { roots: [], name: 'n' })).toBe(1);
+  });
+
+  it('takes only full paths, and says what is wrong with the rest', () => {
+    for (const path of ['/home/ada', 'C:\\Users\\ada', 'D:/work', '\\\\server\\share']) { expect(isAbsolutePath(path)).toBe(true); }
+    for (const path of ['test', './x', 'notes/a', '~/x', 'C:x']) { expect(isAbsolutePath(path)).toBe(false); }
+    expect(pathProblem('test')).toContain('is a relative path');
+    expect(pathProblem('~/notes')).toContain('~ isn’t expanded');
+    expect(pathProblem('')).toBe('Pick a folder, or type its full path.');
+    expect(pathProblem('', { required: false })).toBe('');
+  });
+
+  it('shows a duration in the unit it is whole in, and reads typed amounts back', () => {
+    expect(bestUnit(120_000, DURATION_UNITS).value).toBe('min');
+    expect(bestUnit(1_500, DURATION_UNITS).value).toBe('ms');
+    expect(unitWords(60_000, DURATION_UNITS)).toBe('1 minute');
+    expect(unitWords(600_000, DURATION_UNITS)).toBe('10 minutes');
+    expect(storedOf('2.5', { value: 's', label: 'seconds', factor: 1_000 })).toBe(2_500);
+    expect(storedOf('', { value: 's', label: 'seconds', factor: 1_000 })).toBeUndefined();
+  });
+});
+
+describe('the config kit’s parts', () => {
+  it('never shows a kept secret: Replace types a new one, Keep the saved one goes back', async () => {
+    const value = ref<string | undefined>(SECRET_KEPT);
+    const wrapper = mount(ConfigSecret, { props: { label: 'API key', modelValue: value.value, 'onUpdate:modelValue': (next: string | undefined) => { value.value = next; void wrapper.setProps({ modelValue: next }); } }, global });
+    expect(wrapper.find('[data-testid="secret-state"]').text()).toBe('Set');
+    expect(wrapper.html()).not.toContain(SECRET_KEPT);
+    await wrapper.find('[data-testid="secret-replace"]').trigger('click');
+    expect(value.value).toBe('');
+    await wrapper.find('[data-testid="secret-input"] input').setValue('sk-new');
+    expect(value.value).toBe('sk-new');
+    expect(wrapper.find('[data-testid="secret-state"]').text()).toBe('New, unsaved');
+    await wrapper.find('[data-testid="secret-keep"]').trigger('click');
+    expect(value.value).toBe(SECRET_KEPT);
+  });
+
+  it('adds, moves and removes a list’s rows', async () => {
+    const items = ref<readonly string[]>(['a', 'b']);
+    const wrapper = mount(ConfigList<string>, {
+      props: { items: items.value, make: () => 'new', 'onUpdate:items': (next: readonly string[]) => { items.value = next; void wrapper.setProps({ items: next }); } },
+      slots: { item: ({ item }: { item: string }) => h('span', { class: 'value' }, item) },
+      global,
+    });
+    await wrapper.find('[data-testid="config-list-add"]').trigger('click');
+    expect(items.value).toEqual(['a', 'b', 'new']);
+    await wrapper.findAll('[data-part="IconButton"]').filter((button) => button.attributes('label') === 'Move row 1 down')[0]?.trigger('click');
+    expect(items.value).toEqual(['b', 'a', 'new']);
+    await wrapper.findAll('[data-testid="config-list-remove"]')[2]?.trigger('click');
+    expect(items.value).toEqual(['b', 'a']);
+  });
+
+  it('checks a number against its range in words', async () => {
+    const wrapper = mount(ConfigNumber, { props: { label: 'Timeout', modelValue: 120_000, kind: 'duration', min: 1_000 }, global });
+    expect(wrapper.find('[data-testid="number-input"]').attributes('data-value')).toBe('"2"');
+    await wrapper.find('[data-testid="number-input"] input').setValue('0.5');
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([30_000]);
+    await wrapper.find('[data-testid="number-input"] input').setValue('0.001');
+    expect(wrapper.find('[data-testid="config-problem"]').text()).toContain('At least 1 second');
+  });
+
+  it('refuses a relative folder, checks a full one, and browses through the system', async () => {
+    vi.useFakeTimers();
+    const check = vi.fn(() => Promise.resolve({ exists: true, folder: true, writable: false }));
+    const listings: Record<string, FolderList> = {
+      top: { path: null, parent: null, folders: [{ name: 'Home', path: '/home/ada' }] },
+      '/home/ada': { path: '/home/ada', parent: '/home', folders: [{ name: 'notes', path: '/home/ada/notes' }] },
+    };
+    const list = vi.fn((path: string | null) => Promise.resolve(listings[path ?? 'top'] ?? { path, parent: null, folders: [] }));
+    const path = ref('test');
+    const wrapper = mount(ConfigPathPicker, {
+      props: { label: 'Folder', modelValue: path.value, list, check, wantsWrite: true, 'onUpdate:modelValue': (next: string) => { path.value = next; void wrapper.setProps({ modelValue: next }); } },
+      global,
+    });
+    expect(wrapper.find('[data-testid="config-problem"]').text()).toContain('relative path');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(check).not.toHaveBeenCalled();
+    await wrapper.setProps({ modelValue: '/home/ada/notes' });
+    await vi.advanceTimersByTimeAsync(500);
+    await flushPromises();
+    expect(check).toHaveBeenCalledWith('/home/ada/notes');
+    expect(wrapper.find('[data-testid="path-check"]').text()).toContain('can’t be written to');
+    vi.useRealTimers();
+    await wrapper.find('[data-testid="path-browse"]').trigger('click');
+    await flushPromises();
+    expect(list).toHaveBeenCalledWith('/home/ada/notes');
+    await wrapper.setProps({ modelValue: '' });
+    await wrapper.find('[data-testid="path-browse"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-path="/home/ada"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-testid="path-choose"]').trigger('click');
+    expect(path.value).toBe('/home/ada');
+  });
+
+  it('runs a check, and says how it went even when it throws', async () => {
+    // the app's button stand-in may answer a click more than once, so each step answers the same way whatever the count
+    let fails = false;
+    const wrapper = mount(ConfigCheck, { props: { run: () => (fails ? Promise.reject(new Error('down')) : Promise.resolve({ ok: true, title: 'Connected as ada' })) }, global });
+    await wrapper.find('[data-testid="config-check-run"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.attributes('data-outcome')).toBe('ok');
+    expect(wrapper.find('[data-testid="config-status"]').attributes('data-status')).toBe('connected');
+    fails = true;
+    await wrapper.find('[data-testid="config-check-run"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.attributes('data-outcome')).toBe('failed');
+    expect(wrapper.find('[data-testid="config-check-outcome"]').text()).toContain('The check failed');
+  });
+
+  it('says what is unsaved and what stops saving, and saves through the page', async () => {
+    const saves: Json[] = [];
+    const claimed = vi.fn(() => () => undefined);
+    const saved: Json = { roots: [] };
+    const draft: Json = { roots: [{ path: '/x' }] };
+    const problems: string[] = [];
+    const host: { -readonly [K in keyof ConfigHost]: ConfigHost[K] } = reactive({
+      saved, draft, problems, busy: false,
+      save: () => { saves.push(host.draft ?? null); }, revert: () => { host.draft = host.saved; }, claimSave: claimed,
+    });
+    const Page = defineComponent({ props: { problems: { type: Object, default: () => ({}) } }, setup: (p) => () => h(ConfigPage, { problems: p.problems }) });
+    const wrapper = mount(Page, { global: { provide: { ...provide, [CONFIG_HOST]: host } } });
+    expect(claimed).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('1 unsaved change');
+    await wrapper.find('[data-testid="config-save"]').trigger('click');
+    expect(saves.at(-1)).toEqual({ roots: [{ path: '/x' }] });
+    await wrapper.setProps({ problems: { 'roots.0.path': ['Type the full path.'] } });
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('1 problem to fix');
+    expect(wrapper.find('[data-testid="config-save"]').attributes('data-value')).toBeUndefined();
+    await wrapper.find('[data-testid="config-footer-status"]').trigger('click');
+    expect(wrapper.find('[data-testid="config-footer-problems"]').text()).toBe('Type the full path.');
+    await wrapper.setProps({ problems: {} });
+    await wrapper.find('[data-testid="config-discard"]').trigger('click');
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('All changes saved');
+  });
+});

@@ -95,7 +95,8 @@ host, the app provides `AppParts` (`inject(APP_PARTS)`): the admin pages' own pa
 host's components and the admin parts together), `useAppParts()`, `usePageHost()`, `plainClick`, the state helpers
 (`Loaded`, `Task`, `problemText`, `checkPaths`, `draftFields`), and for a remote service's forms the sign-in draft and
 kept secrets (`authDraft`, `authCandidate`, `checkConfig`, `withoutKept`) with `RemoteAuthFields`, `PairRowsEditor`,
-`InstanceNameField`, `AddServiceDialog` and `ServiceRows`. Its tests use `@fnloom/sdk/client-ui/testing` (`fakeHub`,
+`InstanceNameField`, `AddServiceDialog` and `ServiceRows`; and the config kit for a system's own config page
+(`ConfigPage`, `ConfigSection`, `ConfigPathPicker`, `ConfigCheck`, …: **Config, events, lifecycle and data**). Its tests use `@fnloom/sdk/client-ui/testing` (`fakeHub`,
 `fakeHost`: mount with `global: { provide: made.provide }`).
 
 <!-- include: scripts/docs/example/shared/index.ts#pages -->

@@ -123,7 +123,7 @@ export const OUTLINE: readonly Topic[] = [
     ],
   },
   { id: 'calling', title: 'Calling other fns', exports: ['Callers', 'Caller', 'CallOptions', 'FnCall', 'Settled', 'CallFailed', 'HandlerFailed'] },
-  { id: 'lifecycle', title: 'Config, events, lifecycle and data', exports: ['Lifecycle', 'EventHandlers'] },
+  { id: 'lifecycle', title: 'Config, events, lifecycle and data', exports: ['ConfigView', 'ConfigViewOf', 'ConfigHost', 'CONFIG_HOST', 'Lifecycle', 'EventHandlers'] },
   {
     id: 'owner-runs',
     title: 'Runs a system starts by itself, and notices',

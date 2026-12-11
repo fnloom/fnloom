@@ -21,7 +21,7 @@ calls on a system. Every endpoint has a short `ws` id, so frames stay small. Lar
 moves as a `ContentRef`, read a slice at a time (`content`) or uploaded in base64 chunks (`upload`), within the limits
 the hub sends in its `Welcome` (`limits: { maxFrame, maxChunk, heartbeat }`).
 
-68 endpoints a system calls on the hub, 49 the hub calls on a system.
+68 endpoints a system calls on the hub, 50 the hub calls on a system.
 
 **Handshake.** A system says `hello` with its name, instance, boot id and public key. A known key gets a nonce to
 sign, and `prove` makes the socket that instance's connection and returns the `Welcome` (its config, a short-lived
@@ -153,6 +153,7 @@ author writes the fns, hooks, resources and providers they reach rather than the
 | `mentionText` (`mt`) | the hub | `{ session: SessionId, actor: ActorId, user: UserInfo, time: TimeInfo, provider: string, target: Json }` | `{ text: string }` | A mention's text for the LLM, asked for when the message is sent. |
 | `event` (`ev`) | the hub | `SystemEvent` |  | Body: Hub events a system can subscribe to. |
 | `action` (`ac`) | the hub | `{ session: SessionId, actor: ActorId, user: UserInfo, time: TimeInfo, delivery: DeliveryId, action: string, input: Json, run?: RunId }` | `{ result: Json }` | Deliver a stored action. Replies with the result; the hub keeps it with the delivery. |
+| `configAction` (`cfa`) | the hub | `{ action: string, input: Json, actor: ActorId }` | `{ result: Json }` | One of the actions the system's config component may send (`ConfigComponentDecl.actions`), sent by an admin from a config page: answered at once, before the system has a valid config, with no session or delivery. |
 | `form` (`fm`) | the hub | `{ delivery: DeliveryId, run: RunId, value: Json }` |  | Deliver a form submission to the run waiting in `ctx.form()`. |
 | `restart` (`rt`) | the hub | `{ reason: string }` |  | Restart: the system shuts down and its process exits with the restart code, so whatever supervises it starts it again. |
 | `stop` (`sp`) | the hub | `{ reason: StopReason, timeout: Duration }` |  | Stop for a reason; the system runs `lifecycle.stopping` first, within `timeout`. |
@@ -689,7 +690,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-375 endpoints and 3 event channels; 156 endpoints are for admins only, and 132 are also hub fns.
+376 endpoints and 3 event channels; 157 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -793,6 +794,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `approvePairing` | POST | signed in, admin | `{ pairing: PairingId, approve: boolean, instance?: InstanceName, config?: Json, autoPair?: AutoPairChoice, store?: StorePlacementInput }` | `{ system?: SystemName }` | `hub/approve_pairing` | Approve or refuse; an approval may name the instance and set the config in the same step (the QR pairing page), and say where its store lives (`store`, for a system that said it keeps one; with the system by default). |
 | `createPairingToken` | POST | signed in, admin | `{ name?: SystemName, expiresIn: Duration, autoPair?: AutoPairChoice }` | `{ token: string, expiresAt: Timestamp }` | `hub/create_pairing_token` | Make a one-time pairing token a new system can pair with, optionally for one system name. |
 | `configureSystem` | POST | signed in, admin | `{ system: SystemName, config: Json, instance?: InstanceName }` | `{ version: number } \| { problems: string[] }` | `hub/configure_system` | Set a system's config: one instance's (each fs machine has its own folders), else its default instance's. Refused unless valid. |
+| `configAction` | POST | signed in, admin | `{ system: SystemName, action: string, input: Json, instance?: InstanceName }` | `{ result: Json }` |  | Send one of the actions a system's config component may send (its contract's `configComponent.actions`: list folders, test a connection) as the admin on a config page; answered at once, before the system has a valid config. |
 | `enableSystem` | POST | signed in, admin | `{ system: SystemName, functions?: boolean, renderers?: boolean, context?: boolean }` | `{ enabled: SystemEnabled }` | `hub/enable_system` | Turn a system's functions, renderers and context (every item of it, build 6) on or off separately. |
 | `switchItem` | POST | signed in, admin | `SwitchItem` | `{ on: boolean }` | `hub/switch_item` | Turn one of a system's fns or context items on or off by itself (`FnRecord.disabled`, `ContextRecord.disabled`). |
 | `switchPart` | POST | signed in, admin | `SwitchPart` | `{ on: boolean }` |  | Body: Any other item a system page lists (types, roots, kinds, commands, components, providers, examples, ...), by its system and its listed name (`SystemPart.name`, a root's URI). Off items are kept in `itemSwitches`. |

@@ -128,10 +128,12 @@ export interface InputView<T> {
  * The props of a system's own config component (`system({ configComponent })`), drawn instead of or beside the gin
  * form on the review, system and pairing pages. It edits a draft and hands it back with `change`; the page saves it,
  * and the hub checks it with the config's gin type before it is stored. `system` (from `WithSystem`) reaches the
- * system for live checks, such as testing a connection through an action.
+ * system for live checks: `system.send.<action>(input)` sends one of the actions `configComponent.actions` names,
+ * answered at once (before the system has a valid config, without a chat). The parts of `@fnloom/sdk/client-ui`'s
+ * config kit (`ConfigPage`, `ConfigSection`, …) draw it the way the app draws its own settings.
  */
 export interface ConfigView<Cfg> {
-  /** The config as saved now; undefined before the first save. */
+  /** The config being edited: as saved until the component calls `change`, then the draft it handed back; undefined before the first save. */
   config: Cfg | undefined;
   /** The config's gin type, for its fields' docs and checks. */
   type: GinType<Cfg>;
@@ -140,6 +142,30 @@ export interface ConfigView<Cfg> {
   /** Hand the edited config to the page, which saves it after checking. */
   change(value: Cfg): void;
 }
+
+/**
+ * What the page that draws a config component offers its parts (`inject(CONFIG_HOST)`): the saved config and the draft,
+ * the problems the config's gin type finds in the draft, whether a save is under way, and Save. The config kit's
+ * footer (`ConfigPage`) reads it to say what is unsaved and to save; a component never needs it itself.
+ */
+export interface ConfigHost {
+  /** The config as saved (secret fields as the hub's kept marker); undefined before the first save. */
+  readonly saved: Json | undefined;
+  /** The draft the component handed back last (the saved config until then). */
+  readonly draft: Json | undefined;
+  /** The gin type's problems with the draft, one line each (`roots.0.path: …`). */
+  readonly problems: readonly string[];
+  readonly busy: boolean;
+  /** Save the draft. */
+  save(): void;
+  /** Throw the draft away: the component is drawn with the saved config again. */
+  revert(): void;
+  /** A part that draws its own Save (the kit's footer) says so while it is drawn, so the page hides its own; returns the undo. */
+  claimSave(): () => void;
+}
+
+/** Where the page that draws a config component provides `ConfigHost`. */
+export const CONFIG_HOST: InjectionKey<ConfigHost> = Symbol.for('harness.configHost');
 
 // ─── System pages ─────────────────────────────────────────────────────────────
 
@@ -287,6 +313,9 @@ export interface PageView {
   path: readonly string[];
   host: PageHost;
 }
+
+/** The props of a contract's config component: `defineProps<ConfigViewOf<typeof fs>>()`. */
+export type ConfigViewOf<S extends AnyContract> = ConfigView<Infer<S['defs']['config']>> & WithSystem<S['defs']>;
 
 /** The props of one of a contract's pages: `defineProps<PageViewOf<typeof claude>>()`. */
 export type PageViewOf<S extends AnyContract> = PageView & WithSystem<S['defs']>;

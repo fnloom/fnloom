@@ -12,3 +12,9 @@ export {
   type AuthDraft, type AuthSecret, type CheckedConfig, type PairRow, type RemoteAuthKind,
 } from './remote-config.ts';
 export type { ServiceRow, StatusLook } from './service-rows.ts';
+export {
+  bestUnit, countChanges, DURATION_UNITS, folderName, hasProblemUnder, isAbsolutePath, jsonAt, mergeProblems, pathCheckWords, pathProblem, problemAt, problemCount, problemPath,
+  problemsByPath, SECRET_KEPT, secretState, SIZE_UNITS, STATUS_WORDS, storedOf, unitWords,
+  type CheckOutcome, type ConfigOption, type ConfigProblems, type ConfigStatusKind, type ConfigUnit, type FolderEntry, type FolderList, type PathCheck, type SecretState,
+} from './config-kit.ts';
+export { useConfigHost, useConfigParts } from './config-parts.ts';

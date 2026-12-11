@@ -155,14 +155,19 @@ export class SystemRuntime<C extends ContractShape> {
 
   /** The system's context for hooks, mentions, actions, context, events and lifecycle events. */
   systemCtx(signal: AbortSignal = this.#parts.signal): SystemCtx<ConfigOf<C>> {
-    const env = this.#parts.env;
     const current = this.#parts.config.current;
-    if (current === undefined) { throw reject(409, 'NEEDS_CONFIG', `${env.system} has no valid config yet.`); }
+    if (current === undefined) { throw reject(409, 'NEEDS_CONFIG', `${this.#parts.env.system} has no valid config yet.`); }
+    return this.#ctxWith(current.value, signal);
+  }
+
+  /** The system's context with a given config (a config action's, before there is one: `undefined`). */
+  #ctxWith<V>(config: V, signal: AbortSignal): Omit<SystemCtx<ConfigOf<C>>, 'config'> & { readonly config: V } {
+    const env = this.#parts.env;
     const llm = new HubLlm({ hub: env.hub, content: env.content }, signal);
     return {
       ...env.place,
       system: env.system,
-      config: current.value,
+      config,
       llm,
       ai: () => llm.listed(),
       resources: new HubResources(env.hub, env.content, { signal }),
@@ -259,6 +264,8 @@ export class SystemRuntime<C extends ContractShape> {
       },
       event: async ({ data }) => { await held(); await this.#event(data); },
       action: async ({ data, signal }) => { await held(signal); return this.#action(data, signal); },
+      // a config page's check: never held for the start (it is how an admin gets to a config that starts it)
+      configAction: async ({ data, signal }) => { await this.#parts.storeReady?.(signal); return this.#configAction(data, signal); },
       form: ({ data }) => { runs.form(data.run, data.value); },
       restart: ({ data }) => { host.restart(data.reason); },
       stop: ({ data }) => host.stop(data.reason, data.timeout),
@@ -680,6 +687,35 @@ export class SystemRuntime<C extends ContractShape> {
     }
   }
 
+  /**
+   * One of the actions the config component may send (`configComponent.actions`), from an admin's config page: the
+   * system's context, with no session, delivery or session state (reading one throws), and `config` the valid one it
+   * has, else reading it throws too (the action checks the candidate it is sent, not the saved config).
+   */
+  async #configAction(data: { action: string; input: Json; actor: ActorId }, signal: AbortSignal): Promise<{ result: Json }> {
+    const { contract, impl: implemented } = this.#parts.table;
+    if (!(contract.configComponent?.actions ?? []).includes(data.action)) {
+      throw reject(403, 'NOT_A_CONFIG_ACTION', `${data.action} is not one of the actions ${contract.name}'s config page may send.`);
+    }
+    const def = contract.defs.actions[data.action];
+    const impl = implemented.actions?.[data.action];
+    if (def === undefined || impl === undefined) { throw reject(404, 'NOT_FOUND', `No action ${data.action}.`); }
+    const env = this.#parts.env;
+    const log = env.log.with({ action: data.action, config: true });
+    const current = this.#parts.config.current;
+    const base: object = this.#ctxWith(current?.value, signal);
+    const ctx: object = { ...base, log, files: env.files({ content: env.content, signal }), fetch: env.fetch, ...withoutRun, run: undefined, actor: data.actor };
+    const noChat = 'it was sent from a config page, not a chat';
+    Object.defineProperties(ctx, {
+      session: missing('ctx.session', noChat), user: missing('ctx.user', noChat), time: missing('ctx.time', noChat),
+      delivery: missing('ctx.delivery', noChat), state: missing('ctx.state', noChat),
+      ...(current === undefined ? { config: missing('ctx.config', `${env.system} has no valid config yet; check the value the action was sent`) } : {}),
+    });
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- see the doc comment: an action's context with the chat's parts throwing
+    const result = await impl(decodeOrThrow(def.input, data.input, 'The action input'), ctx as ActionCtx<Record<string, unknown>>);
+    return { result: encodeOrThrow(def.returns, result, 'The action result') };
+  }
+
   async #action(
     data: AskerWire & { session: SessionId; delivery: DeliveryId; action: string; input: Json; run?: RunId | undefined },
     signal: AbortSignal,
@@ -706,6 +742,11 @@ export class SystemRuntime<C extends ContractShape> {
     const result = await impl(decodeOrThrow(def.input, data.input, 'The action input'), ctx);
     return { result: encodeOrThrow(def.returns, result, 'The action result') };
   }
+}
+
+/** A context field a config action (`configComponent.actions`) has no value for: reading it throws, saying why. */
+function missing(field: string, why: string): PropertyDescriptor {
+  return { enumerable: true, get: () => { throw reject(409, 'NOT_IN_CONFIG_ACTION', `${field} is not there in a config action: ${why}`); } };
 }
 
 /** What an action sent from outside a run's renderer gets for the run-only services. */

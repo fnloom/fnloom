@@ -163,7 +163,7 @@ export class FakeSystem {
         return { data: this.dataDir };
       },
       run: notHere, control: notHere, undo: notHere, handler: notHere, child: notHere, deadline: notHere, context: notHere, hook: notHere, mentions: notHere,
-      mentionHover: notHere, mentionText: notHere, action: notHere, form: notHere, restart: notHere,
+      mentionHover: notHere, mentionText: notHere, action: notHere, configAction: notHere, form: notHere, restart: notHere,
       validate: notHere, preview: notHere, flags: notHere, claims: notHere, checkArgs: notHere, estimate: notHere, providerChat: notHere, providerDecide: notHere, connectStart: notHere, connectFinish: notHere, disconnect: notHere, connectAccount: notHere, sourceList: notHere, sourceRead: notHere, sourceChoices: notHere, sourceWatch: notHere,
       storeProbe: notHere, storeMove: notHere, storeMoveEnd: notHere, storeDiscard: notHere,
     })]);

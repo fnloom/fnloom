@@ -568,6 +568,11 @@ export const systemLinkSpec = spec({
     event: endpoint({ body: SystemEvent, ws: 'ev' }),
     /** Deliver a stored action. Replies with the result; the hub keeps it with the delivery. */
     action: endpoint({ body: Asker.extend({ delivery: DeliveryId, action: z.string(), input: Json, run: RunId.optional() }), response: z.object({ result: Json }), ws: 'ac' }),
+    /**
+     * One of the actions the system's config component may send (`ConfigComponentDecl.actions`), sent by an admin from
+     * a config page: answered at once, before the system has a valid config, with no session or delivery.
+     */
+    configAction: endpoint({ body: z.object({ action: z.string(), input: Json, actor: ActorId }), response: z.object({ result: Json }), ws: 'cfa' }),
     /** Deliver a form submission to the run waiting in `ctx.form()`. */
     form: endpoint({ body: z.object({ delivery: DeliveryId, run: RunId, value: Json }), ws: 'fm' }),
     /** Restart: the system shuts down and its process exits with the restart code, so whatever supervises it starts it again. */

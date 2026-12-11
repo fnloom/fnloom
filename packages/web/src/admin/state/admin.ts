@@ -56,6 +56,8 @@ export interface AdminDeps {
 
 /** Every admin store. */
 export class AdminStore {
+  /** Sending a system's config actions from its config page (`config-component.ts`). */
+  readonly configActions: Pick<AdminApi, 'configAction'>;
   readonly actors: ActorsDirectory;
   readonly systems: SystemsStore;
   readonly system: SystemStore;
@@ -116,6 +118,7 @@ export class AdminStore {
 
   constructor(deps: AdminDeps) {
     const { api } = deps;
+    this.configActions = { configAction: api.configAction };
     this.actors = new ActorsDirectory(api);
     this.systems = new SystemsStore(api, deps.userEvents);
     this.system = new SystemStore(api, deps.userEvents, deps.systemLogs);

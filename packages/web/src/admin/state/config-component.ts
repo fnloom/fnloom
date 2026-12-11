@@ -5,16 +5,18 @@
  * system's renderers) is registered too, so the component's `client` can send the system's actions.
  *
  * The component gets `ConfigViewProps` and emits `change` with a new value; the page saves it, and the hub still
- * checks it against the config type.
+ * checks it against the config type. Its `system` sends the actions its contract lets a config page send
+ * (`configComponent.actions`) through the hub's `configAction`, answered at once, before the system has a config.
  *
  * A build runs as the admin looking at it, so one is imported only once an admin approved it (`SystemReview.clientApproved`:
  * the system went live, or the change to its build was approved); until then the page says so, and the hub would not
  * serve it anyway.
  */
-import type { ClientAssets, ConfigComponentDecl, GinTypeDef, Json, SystemName, SystemReview } from '@fnloom/core';
+import type { ClientAssets, ConfigComponentDecl, GinTypeDef, InstanceName, Json, SystemName, SystemReview } from '@fnloom/core';
 import type { ContractShape, SystemClient } from '@fnloom/sdk';
 import { isClientModule, type ClientRuntime } from '@fnloom/sdk/client';
 import { markRaw, type Component } from 'vue';
+import type { AdminApi } from '../api.ts';
 import { clientFileUrl } from '../logic/review.ts';
 
 /** What a system's config component is given. */
@@ -24,9 +26,11 @@ export interface ConfigViewProps {
   /** The config's gin type. */
   readonly type: GinTypeDef;
   /** The problems gin finds with a value (none when it fits); the hub checks again when it is saved. */
-  readonly validate: (value: Json) => readonly string[];
-  /** The system's client, for live checks such as trying a connection. */
-  readonly client: SystemClient<ContractShape>;
+  readonly validate: (value: Json) => Promise<string[]>;
+  /** The system's client, for live checks such as trying a connection (its config actions). */
+  readonly system: SystemClient<ContractShape>;
+  /** Hand the edited config to the page (a component may also emit `change`). */
+  readonly change: (value: Json) => void;
 }
 
 /** Where a system's config component is: its client build, the export the contract names, and whether it may load. */
@@ -41,11 +45,18 @@ export interface ConfigComponentRef {
 /** What a page shows in place of a config component whose build isn't approved yet. */
 export const UNAPPROVED_CONFIG = 'Its settings page loads once you approve it.';
 
-/** What loading needs: importing a build, sharing the app's modules first, and the runtime its renderers join. */
+/** One of a system's config actions sent to the hub (`configAction`): its result, as JSON. */
+export type SendConfigAction = (call: { readonly system: SystemName; readonly action: string; readonly input: Json; readonly instance?: InstanceName | undefined }) => Promise<Json>;
+
+/**
+ * What loading needs: importing a build, sharing the app's modules first, the runtime its renderers join, and sending
+ * a config action to the hub.
+ */
 export interface ConfigComponentDeps {
   readonly import: (url: string) => Promise<unknown>;
   readonly share: () => Promise<void>;
-  readonly runtime: Pick<ClientRuntime, 'register' | 'systemClient'>;
+  readonly runtime: Pick<ClientRuntime, 'register' | 'configClient'>;
+  readonly act: SendConfigAction;
 }
 
 /** Whether a value can be drawn as a Vue component: a component's options object or a function. */
@@ -69,14 +80,16 @@ export class ConfigComponents {
   async load(ref: ConfigComponentRef): Promise<Component> {
     if (!ref.approved) { throw new Error(UNAPPROVED_CONFIG); }
     const exports = await this.#build(clientFileUrl(ref.system, ref.client));
-    const component = exports[ref.decl.component];
+    // a named export, or the one its client module registers (`client(contract, { configs })`)
+    const main = exports['default'];
+    const component = exports[ref.decl.component] ?? (isClientModule(main) ? main.renderers.configs?.[ref.decl.component] : undefined);
     if (!isComponent(component)) { throw new Error(`${ref.system}'s client build has no config component named ${ref.decl.component}.`); }
     return component;
   }
 
-  /** What a system's component calls back into the system with. */
-  client(system: SystemName): SystemClient<ContractShape> {
-    return this.#deps.runtime.systemClient(system);
+  /** What a system's component calls back into the system with (an instance's, when it is that instance's config). */
+  client(system: SystemName, instance?: InstanceName): SystemClient<ContractShape> {
+    return this.#deps.runtime.configClient(system, (action, input) => this.#deps.act({ system, action, input, instance }));
   }
 
   #build(url: string): Promise<Readonly<Record<string, unknown>>> {
@@ -103,17 +116,23 @@ export class ConfigComponents {
 /** The app's loader, one per set of stores (made the first time a page asks). */
 const LOADERS = new WeakMap<object, ConfigComponents>();
 
-/** The config components loader of the app whose chat renderers `chat` holds. */
-export function configComponentsOf(chat: { readonly renderers: { readonly runtime: ClientRuntime } }): ConfigComponents {
+/** The config components loader of the app whose chat renderers `chat` holds, sending config actions with `act`. */
+export function configComponentsOf(chat: { readonly renderers: { readonly runtime: ClientRuntime } }, act: SendConfigAction): ConfigComponents {
   const known = LOADERS.get(chat);
   if (known !== undefined) { return known; }
   const made = new ConfigComponents({
     import: async (url) => { const loaded: unknown = await import(/* @vite-ignore */ url); return loaded; },
     share: async () => { (await import('../../chat/shared.ts')).shareChatModules(); },
     runtime: chat.renderers.runtime,
+    act,
   });
   LOADERS.set(chat, made);
   return made;
+}
+
+/** Config actions sent with the admin's `configAction` caller. */
+export function configActionSender(api: Pick<AdminApi, 'configAction'>): SendConfigAction {
+  return async ({ system, action, input, instance }) => (await api.configAction.call({ system, action, input, ...(instance === undefined ? {} : { instance }) })).result;
 }
 
 /** Where a reviewed contract's own config component is, when it names one and ships a client build. */

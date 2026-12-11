@@ -5,7 +5,7 @@
 import {
   fnLocalNameProblem, owesExamples, DeclaredLink, InjectDecl, GENERAL_GROUP, Json, LinkTarget, Manifest, SystemName, splitName, SYSTEM_EVENT_TYPES,
   type ActionDecl, type ClientAssets, type ConnectDecl, type ContextDecl, type FnDecl, type HandlerDecl, type InstanceName, type ProviderModelDecl, type QualifiedName, type SystemEventType, type SystemProviderDecl,
-  type TypeDecl, type ApiGroupDecl, GinTypeDef, RecordType,
+  type TypeDecl, type ApiGroupDecl, type ConfigComponentDecl, GinTypeDef, RecordType,
 } from '@fnloom/core';
 import { z } from 'zod';
 import type { AnyContextDef, AnyTypeDef, ContextLinkTarget, InjectInput } from './declare.ts';
@@ -181,6 +181,17 @@ function referencedSystems(system: string, defs: ContractShape): string[] {
   return [...new Set([...names].map((n) => splitName(n).system))].filter((s) => s !== system).sort();
 }
 
+/** A config component's declaration, refused when it names an action the contract doesn't declare (or one twice). */
+function checkedConfigComponent(system: string, decl: ConfigComponentDecl, actions: readonly ActionDecl[]): ConfigComponentDecl {
+  const declared = new Set(actions.map((action) => action.name));
+  const named = decl.actions ?? [];
+  for (const name of named) {
+    if (!declared.has(name)) { throw new Error(`system ${system}'s configComponent names action ${name}, which its contract doesn't declare.`); }
+  }
+  if (new Set(named).size !== named.length) { throw new Error(`system ${system}'s configComponent names an action twice.`); }
+  return named.length === 0 ? { component: decl.component, mode: decl.mode } : { ...decl, actions: [...named] };
+}
+
 /** The body of a manifest: everything but its hash. */
 export function manifestBody(contract: AnyContract, options: ManifestOptions): Omit<Manifest, 'hash'> {
   const defs = contract.defs;
@@ -240,7 +251,7 @@ export function manifestBody(contract: AnyContract, options: ManifestOptions): O
     ...(contract.configSecrets.length === 0 ? {} : { configSecrets: checkedSecrets(contract.name, wireType(defs.config), contract.configSecrets) }),
     ...(contract.vault.length === 0 ? {} : { vault: contract.vault.map((need) => ({ ...need })) }),
     ...(contract.grants === undefined ? {} : { grants: contract.grants }),
-    ...(contract.configComponent === undefined ? {} : { configComponent: contract.configComponent }),
+    ...(contract.configComponent === undefined ? {} : { configComponent: checkedConfigComponent(contract.name, contract.configComponent, actions) }),
     ...(contract.pages.length === 0 ? {} : { pages: contract.pages.map((page) => ({ ...page })) }),
     ...(contract.groups.length === 0 ? {} : { groups: checkedGroups(contract.name, contract.groups, fns) }),
     ...(defs.store === undefined ? {} : { store: { ...defs.store, engines: [...defs.store.engines] } }),

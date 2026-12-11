@@ -25,6 +25,11 @@ export class MockReviews {
     return this.review(system).stage;
   }
 
+  /** Keep a system's review as given (a config page's system, with its client build and config component). */
+  put(review: SystemReview): void {
+    this.#reviews.set(review.system, review);
+  }
+
   /** A system's review, made the first time it is asked for. */
   review(system: SystemName): SystemReview {
     const known = this.#reviews.get(system);

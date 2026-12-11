@@ -29,6 +29,8 @@ function systemCallers(hub: Hub) {
     approvePairing: hub.caller('approvePairing'),
     createPairingToken: hub.caller('createPairingToken'),
     configureSystem: hub.caller('configureSystem'),
+    /** One of the actions a system's config component may send (list folders, test a connection), answered at once. */
+    configAction: hub.caller('configAction'),
     enableSystem: hub.caller('enableSystem'),
     /** One fn or context item of a system on or off by itself. */
     switchItem: hub.caller('switchItem'),

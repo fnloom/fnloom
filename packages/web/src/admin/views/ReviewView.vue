@@ -34,7 +34,7 @@ import { secretFields } from '../logic/instances.ts';
 import { checksConcerns, checksLine, checksWarn, declaredItems, fnReviews, STAGE_ABOUT, STAGE_LOOK, type DeclaredItem, type FnReview } from '../logic/review.ts';
 import { partGroups } from '../logic/systems.ts';
 import { PartTab, ReviewTab } from '../sections.ts';
-import { configComponentsOf, configTarget } from '../state/config-component.ts';
+import { configActionSender, configComponentsOf, configTarget } from '../state/config-component.ts';
 
 const { admin, chat, toasts } = useStores();
 const store = admin.review;
@@ -54,7 +54,7 @@ const groups = computed(() => (others.value === undefined ? [] : partGroups(othe
 const roots = computed(() => parts.roots.value.value ?? []);
 const changes = computed(() => review.value?.pending?.changes ?? []);
 const rule = ref<RefusalRule | 'all'>('all');
-const loader = configComponentsOf(chat);
+const loader = configComponentsOf(chat, configActionSender(admin.configActions));
 const target = computed(() => (review.value === undefined ? undefined : configTarget(review.value)));
 const view = computed(() => system.view.value.value);
 const problems = ref<readonly string[]>([]);

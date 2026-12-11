@@ -219,6 +219,7 @@ export function fakeAdminApi() {
     approvePairing: fakeCaller<'approvePairing'>(() => Promise.resolve({})),
     createPairingToken: fakeCaller<'createPairingToken'>(({ expiresIn }) => Promise.resolve({ token: 'ptk-secret-123', expiresAt: T0 + expiresIn })),
     configureSystem: fakeCaller<'configureSystem'>(() => Promise.resolve({ version: 3 })),
+    configAction: fakeCaller<'configAction'>(() => Promise.resolve({ result: null })),
     enableSystem: fakeCaller<'enableSystem'>(({ functions, renderers, context }) => Promise.resolve({ enabled: { functions: functions ?? true, renderers: renderers ?? true, context: context ?? true } })),
     switchItem: fakeCaller<'switchItem'>(({ on }) => Promise.resolve({ on })),
     removeSystem: fakeCaller<'removeSystem'>(() => Promise.resolve({ fnsUnavailable: 12 })),

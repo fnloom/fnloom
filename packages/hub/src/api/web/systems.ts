@@ -15,6 +15,7 @@ import { allRows } from '../../store/rows.ts';
 import { defaultInstanceOf } from '../../link/status.ts';
 import { maskSecrets } from '../../link/config-secrets.ts';
 import { partCount } from '../system-parts.ts';
+import { configAction } from '../../link/config-actions.ts';
 import { storeInstance, storeOps } from '../store-ops.ts';
 
 /** An instance as the admin pages see it: its config's secret fields as `SECRET_KEPT`. */
@@ -81,6 +82,7 @@ export function systemsPlugin(hub: HubServices, auth: ReturnType<typeof authPlug
       approvePairing: ({ data, user }) => ops.approve_pairing(data, user.id),
       createPairingToken: ({ data, user }) => ops.create_pairing_token(data, user.id),
       configureSystem: ({ data, user }) => ops.configure_system(data, user.id),
+      configAction: ({ data, user }) => configAction(hub, data, user.id),
       enableSystem: ({ data, user }) => ops.enable_system(data, user.id),
       switchItem: ({ data, user }) => ops.switch_item(data, user.id),
       switchPart: ({ data, user }) => hub.link.lifecycle.switchPart(data, user.id),
