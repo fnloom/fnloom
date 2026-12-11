@@ -6,7 +6,7 @@ allow, add, change and cancel events for them.
 ## What you can ask
 
 - "What's on my calendar this week?"
-- "When are Sam and I both free for 45 minutes on Thursday?"
+- "When are Sam and I both free for 45 minutes on Thursday?" (needs your hub's own Google app)
 - "Move the design review to 4pm and tell the guests."
 - "Decline Friday's planning meeting with a note that I'm away."
 - "Keep a copy of my work calendar here so I can search it."

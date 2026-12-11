@@ -18,6 +18,7 @@ run commands, and look at git history. Run one on each machine you want to reach
 
 ## Limits
 
-- It never reaches outside the chosen folders, and the sensitive files an admin lists ask before they are touched.
+- Its file fns never reach outside the chosen folders. A shell command that reaches outside them asks first, and with
+  the shell turned off commands are refused. The sensitive files an admin lists ask before they are touched.
 - Shell commands and deleting files are marked as deletes, so your policies decide when they ask; commands stop after
   a time limit.

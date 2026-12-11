@@ -16,5 +16,6 @@ Each service is a record with its base URL and how it signs in; people sign in p
 
 ## Limits
 
-- Requests go only to the services an admin added; a test request is a GET or HEAD and saves nothing.
+- Requests go only to the services added on its page or from the chat. A service the chat adds is seen only by the
+  person whose chat added it, until an admin shares it. A test request is a GET or HEAD and saves nothing.
 - Credentials are sent from the vault and never shown in results.

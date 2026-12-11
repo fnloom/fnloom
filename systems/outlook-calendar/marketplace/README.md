@@ -14,6 +14,8 @@ free time, and, as they allow, add, change and cancel events for them.
 
 - Each person signs in with Microsoft on its page (through fnloom Connect, or your hub's own Microsoft app). It asks
   to see and change the events in their calendars, and to see the calendars others share with them.
+- Other people's free/busy and calendars shared with the person need your hub's own Microsoft app (not fnloom Connect)
+  and a Microsoft 365 work or school account (not Outlook.com).
 - Nothing for an admin to set up on a new hub: the config page only matters for calendars connected before the hub
   signed people in itself, and for how much room synced calendars may take.
 

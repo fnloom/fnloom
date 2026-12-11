@@ -7,7 +7,7 @@ understands, and every query it writes is kept as a fn to run again.
 
 - "How many orders shipped last month, by region?"
 - "Show the ten customers with the most open tickets."
-- "Keep that query so I can run it every Monday."
+- "Keep that query so I can run it every Monday." (with the Schedule system)
 - "Add a notes column to the projects table."
 
 ## What it needs

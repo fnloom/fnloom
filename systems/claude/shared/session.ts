@@ -90,7 +90,7 @@ export const ClaudeInstanceConfig = z.object({
    * hub runs every call on it as the person it runs as, so only that person's sessions get it.
    */
   hubMcp: z.object({
-    mcp: HubMcpId.describe('The hub MCP\'s id (`mcp_…`), picked from the ones that let the Claude system give its sessions their tools (Admin › MCP).'),
+    mcp: HubMcpId.describe('The hub MCP\'s id (`mcp_…`), picked from the ones that let the Claude system give its sessions their tools (Admin › Hub MCP).'),
   }).optional().describe('Give sessions this hub\'s tools through a hub MCP: only the sessions of the person it runs as get them, and each tool Claude calls is a hub run with its approvals.'),
 });
 export type ClaudeInstanceConfig = z.infer<typeof ClaudeInstanceConfig>;

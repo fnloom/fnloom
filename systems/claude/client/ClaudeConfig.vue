@@ -154,13 +154,13 @@ const advancedOpen = ref((config.value.maxLive ?? DEFAULTS.maxLive) !== DEFAULTS
         />
         <component :is="Banner" v-if="offerProblem !== ''" tone="danger" data-testid="claude-hub-problem">{{ offerProblem }}</component>
         <component :is="Banner" v-else-if="hubState === 'none-available'" tone="neutral" data-testid="claude-hub-none">
-          No hub MCP lets the Claude system give its sessions its tools yet. Make one in Admin › MCP and turn on “Let the Claude system give its sessions these tools”.
+          No hub MCP lets the Claude system give its sessions its tools yet. Make one in Admin › Hub MCP and turn on “Let the Claude system give its sessions these tools”.
         </component>
         <component :is="Banner" v-else-if="hubState === 'gone'" tone="warn" data-testid="claude-hub-gone">
           The hub MCP picked before is gone, turned off, or no longer lets the Claude system use it, so sessions don’t get its tools. Pick another, or None.
         </component>
         <div class="links">
-          <a class="go" :href="MCP_PAGE" data-testid="claude-hub-admin"><component :is="Icon" name="external" :size="16" />{{ hubState === 'none-available' ? 'Make one in Admin › MCP' : 'Admin › MCP' }}</a>
+          <a class="go" :href="MCP_PAGE" data-testid="claude-hub-admin"><component :is="Icon" name="external" :size="16" />{{ hubState === 'none-available' ? 'Make one in Admin › Hub MCP' : 'Admin › Hub MCP' }}</a>
         </div>
         <ConfigCheck
           v-if="pickedItem" :run="testHub" label="Check the hub MCP" about="Asks the hub for a session token and connects with it, as a session would." testid="claude-hub-check"

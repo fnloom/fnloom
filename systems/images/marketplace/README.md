@@ -5,7 +5,8 @@ cropped, resized and marked up, each kept with its versions in the person's libr
 
 ## What you can ask
 
-- "Make a banner for the launch post, wide, with the product name in bold."
+- "Make a banner for the launch post, wide, with the product name in bold." (how well text comes out depends on
+  the image model)
 - "Remove the background from this photo."
 - "Crop it to a square and make it 512 pixels."
 - "Show me three variations of the logo."

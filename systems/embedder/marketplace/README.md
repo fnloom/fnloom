@@ -11,6 +11,7 @@ context, resources and records.
 ## What it needs
 
 - The address of a running EmbeddingGemma service (`FNLOOM_EMBEDDER_URL`, or on its config page).
+- An admin picks it as the model search finds meaning with: Admin › Models › Roles › Search meaning.
 
 ## Limits
 

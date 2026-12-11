@@ -119,7 +119,7 @@ describe('claude’s config page', () => {
     expect(changes.at(-1)?.hubMcp).toBeUndefined();
   });
 
-  it('says when no hub MCP qualifies, with the way to Admin › MCP', async () => {
+  it('says when no hub MCP qualifies, with the way to Admin › Hub MCP', async () => {
     const { wrapper } = page({ ...EMPTY_CONFIG, folders: [{ path: '/home/ada/code' }] }, []);
     await flushPromises();
     expect(wrapper.find('[data-testid="claude-hub-none"]').text()).toContain('Let the Claude system give its sessions these tools');
