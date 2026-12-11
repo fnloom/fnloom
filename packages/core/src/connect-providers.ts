@@ -51,13 +51,51 @@ export const ProviderScope = z.string().min(1).max(300).regex(/^[\w.:/\-+]+$/, '
 /**
  * How a system's sign-in is made by the hub: the provider and the scopes it asks for. `tokenPaste`: a person may paste a
  * token instead (with `baseUrl`, for a self-hosted GitHub or GitLab).
+ *
+ * `fnloomScopes`: the scopes asked for instead when the sign-in goes through fnloom Connect, for a system that works
+ * with less there (fnloom.com never asks Google for a restricted scope, so Google Drive asks for `drive.file`, the files
+ * a person picks, through fnloom.com, and `drive.readonly` through the hub's own Google app). Absent: `scopes` both ways.
  */
 export const ProviderConnect = z.object({
   provider: ConnectProvider,
   scopes: z.array(ProviderScope).max(40),
+  fnloomScopes: z.array(ProviderScope).max(40).optional(),
   tokenPaste: z.boolean().optional(),
 });
 export type ProviderConnect = z.infer<typeof ProviderConnect>;
+
+/** The scopes a sign-in asks for, by the way it is made (`fnloomScopes` through fnloom Connect, when given). */
+export function connectScopes(connect: Pick<ProviderConnect, 'scopes' | 'fnloomScopes'>, via: ConnectVia): readonly string[] {
+  return via === 'fnloom' && connect.fnloomScopes !== undefined ? connect.fnloomScopes : connect.scopes;
+}
+
+/**
+ * Google's restricted scopes (Google's OAuth scope list, "Restricted"): `https://mail.google.com/` and Drive's broad
+ * scopes here, and every Gmail scope by its prefix. An app that asks for one needs Google's restricted-scope
+ * verification and a yearly CASA security assessment, which fnloom.com's Google app doesn't have: fnloom Connect never
+ * asks Google for one (fnloom.com refuses too). Gmail and full Drive sign in only through a hub's own Google app
+ * (docs/install.md, "Use your own Google app").
+ */
+export const RESTRICTED_GOOGLE_SCOPES: readonly string[] = [
+  'https://mail.google.com/',
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/drive.metadata',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+  'https://www.googleapis.com/auth/drive.activity',
+  'https://www.googleapis.com/auth/drive.activity.readonly',
+  'https://www.googleapis.com/auth/drive.photos.readonly',
+  'https://www.googleapis.com/auth/drive.scripts',
+];
+
+/** The scopes of a list fnloom Connect never asks a provider for (Google's restricted ones; the other providers have none). */
+export function restrictedScopes(provider: ConnectProvider, scopes: readonly string[]): string[] {
+  if (provider !== 'google') return [];
+  return scopes.filter((scope) => {
+    const s = scope.trim().toLowerCase().replace(/^http:/, 'https:');
+    return RESTRICTED_GOOGLE_SCOPES.includes(s) || /^https:\/\/www\.googleapis\.com\/auth\/gmail(\.|$)/.test(s) || /^https:\/\/mail\.google\.com\/?$/.test(s);
+  });
+}
 
 /** What the hub keeps (as the connection's secret) for a provider connection. Never sent to a system as is. */
 export const ProviderCredentials = z.object({

@@ -9,7 +9,7 @@ import { ApiError } from '@ayepi/core/client';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STORES } from '../../state/stores.ts';
-import { failingCaller, fakeStores } from '../../test/fakes.ts';
+import { failingCaller, fakeCaller, fakeStores } from '../../test/fakes.ts';
 import SourceDetail from './components/SourceDetail.vue';
 import SourceWizard from './components/SourceWizard.vue';
 import { addArgs, asksWhere, blankDraft, draftOf, KIND_ICONS, KIND_WORDS, listedByHub, updateArgs, whereProblem, withLocationField } from './logic/sources.ts';
@@ -221,6 +221,35 @@ describe('the wizard\'s sign-in and location step', () => {
     expect(signIn.connectToken.calls).toEqual([[{ kind: 'github', token: 'ghp_secret', baseUrl: 'https://git.example.com' }]]);
     expect(checked()).toBe('cnx_token1');
     expect(q('[data-testid="source-connections"]')?.textContent).toContain('A pasted token for https://git.example.com');
+    wrapper.unmount();
+  });
+
+  it('shows a choice that is a page to open (the Drive picker) as a link, and asks for the choices again when the tab comes back', async () => {
+    const state = new SourcesDouble(false);
+    state.connections = [githubConnection('cnx_gh_ada', 'ada-codes')];
+    const { wrapper, api } = await atWhere(state);
+    let picked = false;
+    api.choices = fakeCaller<'sourceChoices'>(() => Promise.resolve([
+      { value: 'pick', label: 'Pick files in Google Drive', hint: 'Opens fnloom.com', link: 'https://fnloom.com/api/connect/google/pick?login_hint=ada%40example.com' },
+      { value: 'bad', label: 'Not https', link: 'javascript:alert(1)' },
+      ...(picked ? [{ value: 'file-1', label: 'Plan.docx' }] : []),
+    ]));
+    await browse('repo');
+    const link = q<HTMLAnchorElement>('[data-testid="source-choice-link"]');
+    expect(link?.getAttribute('href')).toBe('https://fnloom.com/api/connect/google/pick?login_hint=ada%40example.com');
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.getAttribute('rel')).toContain('noopener');
+    // a link that isn't a web address is never shown, and never as a value to choose
+    expect(document.body.textContent).not.toContain('Not https');
+    expect(choiceWords()).toEqual([]);
+    link?.addEventListener('click', (event) => { event.preventDefault(); });
+    link?.click();
+    picked = true;
+    const before = api.choices.calls.length;
+    window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    expect(api.choices.calls.length).toBe(before + 1);
+    expect(choiceWords()).toEqual(['Plan.docx']);
     wrapper.unmount();
   });
 

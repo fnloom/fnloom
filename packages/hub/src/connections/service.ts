@@ -8,7 +8,7 @@ import { reject } from '@ayepi/core';
 import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
-import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, SecureBaseUrl, signInVia, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
+import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, connectScopes, restrictedScopes, ProviderCredentials, SecureBaseUrl, signInVia, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
 import { SignInProblem, type PendingSignIn, type ProviderSignIns, type RenewSignIn, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
 import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
@@ -93,6 +93,16 @@ const REFRESH_SKEW = 5 * 60_000;
 export function connectionView(row: UserConnection): ConnectionView {
   const { credentials: _credentials, ...view } = row;
   return view;
+}
+
+/**
+ * The account line of a sign-in made through fnloom.com that still holds a restricted scope fnloom.com no longer asks
+ * for: it keeps working until it is made again, which then gets only what fnloom.com allows (or the hub's own app).
+ */
+export function oldAccessNotice(provider: ConnectProvider, scopes: readonly string[]): string {
+  const label = PROVIDER_LABELS[provider];
+  const what = [...new Set(scopes.map((scope) => (/gmail|mail\.google\.com/i.test(scope) ? 'Gmail' : /\/auth\/drive/i.test(scope) ? `all of ${label} Drive` : scope)))].join(' and ');
+  return `Signed in through fnloom.com with access to ${what}, which fnloom.com no longer gives. It keeps working until you sign in again; after that, through fnloom.com you pick the files it may read, or an admin sets up the hub's own ${label} app for full access.`;
 }
 
 /** The switches of a fn of an instance-scoped system that neither the connection nor the declaration names. */
@@ -199,7 +209,7 @@ export class StoreConnectionService implements ConnectionService {
         throw error;
       }
     }
-    if (how.flow.flow === 'provider') return this.#startProvider({ ...row, provider: how.flow.provider }, how.flow.scopes, options);
+    if (how.flow.flow === 'provider') return this.#startProvider({ ...row, provider: how.flow.provider }, how.flow, options);
     await this.#begin(row);
     const window = this.#deps.settings.FNLOOM_CONNECT_WINDOW;
     const browser = randomSecret();
@@ -245,7 +255,7 @@ export class StoreConnectionService implements ConnectionService {
       id: mintId('connection', this.#deps.random), system, provider: connect.provider, owner: asker, status: 'pending', settings: {}, fns: {},
       share: { visibility: 'private', with: [] }, createdAt: now, updatedAt: now,
     };
-    return this.#startProvider(row, connect.scopes, options);
+    return this.#startProvider(row, connect, options);
   }
 
   async connectToken(asker: ActorId, system: SystemName, kind: SourceKind, token: string, baseUrl?: string): Promise<ConnectionView> {
@@ -290,8 +300,8 @@ export class StoreConnectionService implements ConnectionService {
     return filled;
   }
 
-  async signInWays(provider: ConnectProvider, scopes: readonly string[] = []): Promise<SignInWays> {
-    return this.#deps.signIns === undefined ? { fnloom: false, hub: false, why: 'This hub signs in to no providers.' } : this.#deps.signIns.ways(provider, scopes);
+  async signInWays(provider: ConnectProvider, scopes: readonly string[] = [], fnloomScopes: readonly string[] = scopes): Promise<SignInWays> {
+    return this.#deps.signIns === undefined ? { fnloom: false, hub: false, why: 'This hub signs in to no providers.' } : this.#deps.signIns.ways(provider, scopes, fnloomScopes);
   }
 
   async signInApps(): Promise<SignInAppView[]> {
@@ -299,10 +309,11 @@ export class StoreConnectionService implements ConnectionService {
     const out: SignInAppView[] = [];
     for (const provider of CONNECT_PROVIDERS) {
       const wanted = needs.filter((need) => need.provider === provider);
-      const scopes = [...new Set(wanted.flatMap((need) => need.scopes))];
       const signIns = this.#deps.signIns;
       const own = await signIns?.ownApp(provider);
-      const whyNot = signIns === undefined ? 'This hub signs in to no providers.' : await signIns.fnloomWhyNot(provider, scopes);
+      // through fnloom.com each asks for its fnloomScopes when it has them (Google Drive: drive.file)
+      const fnloomScopes = [...new Set(wanted.flatMap((need) => need.fnloomScopes ?? need.scopes))];
+      const whyNot = signIns === undefined ? 'This hub signs in to no providers.' : await signIns.fnloomWhyNot(provider, fnloomScopes);
       out.push({
         provider, label: PROVIDER_LABELS[provider], use: own !== undefined ? 'own' : whyNot === undefined ? 'fnloom' : 'none',
         ...(own === undefined ? {} : { own: { clientId: own.clientId, ...(own.baseUrl === undefined ? {} : { baseUrl: own.baseUrl }), ...(own.tenant === undefined ? {} : { tenant: own.tenant }), from: own.from } }),
@@ -352,14 +363,15 @@ export class StoreConnectionService implements ConnectionService {
   }
 
   /** What signs in to each provider on this hub: systems that connect through the hub, and the source kinds systems offer. */
-  async #providerNeeds(): Promise<Array<{ provider: ConnectProvider; what: string; scopes: string[] }>> {
+  async #providerNeeds(): Promise<Array<{ provider: ConnectProvider; what: string; scopes: string[]; fnloomScopes?: string[] }>> {
     const records = (await allRows(this.#deps.store.table('systems'))).filter((record) => record.status !== 'removed');
     const manifests = await mapConcurrent(records, (record) => this.#deps.catalog.manifest(record.name));
     return manifests.flatMap((manifest) => {
       if (manifest === undefined) return [];
       const how = manifest.connect?.how;
-      const own = how?.flow === 'provider' ? [{ provider: how.provider, what: manifest.connect?.title ?? manifest.name, scopes: [...how.scopes] }] : [];
-      const kinds = Object.values(manifest.sources ?? {}).flatMap((decl) => (decl.connect === undefined ? [] : [{ provider: decl.connect.provider, what: decl.label, scopes: [...decl.connect.scopes] }]));
+      const fnloomOf = (connect: ProviderConnect) => (connect.fnloomScopes === undefined ? {} : { fnloomScopes: [...connect.fnloomScopes] });
+      const own = how?.flow === 'provider' ? [{ provider: how.provider, what: manifest.connect?.title ?? manifest.name, scopes: [...how.scopes], ...fnloomOf(how) }] : [];
+      const kinds = Object.values(manifest.sources ?? {}).flatMap((decl) => (decl.connect === undefined ? [] : [{ provider: decl.connect.provider, what: decl.label, scopes: [...decl.connect.scopes], ...fnloomOf(decl.connect) }]));
       return [...own, ...kinds];
     });
   }
@@ -405,11 +417,26 @@ export class StoreConnectionService implements ConnectionService {
       // a sign-in stored before the way was kept in plain: filled the first time its token is used
       await this.#table().update(row.id, { via: signInVia(credentials.via), scopes: [...credentials.scopes] });
     }
+    await this.#noticeOldAccess(row, credentials);
     return {
       token: credentials.accessToken, provider: credentials.provider, ...(row.account === undefined ? {} : { account: row.account.label }),
       ...(credentials.baseUrl === undefined ? {} : { baseUrl: credentials.baseUrl }), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }),
       via: signInVia(credentials.via), scopes: [...credentials.scopes],
     };
+  }
+
+  /**
+   * A sign-in made through fnloom.com before it stopped giving a restricted scope (Google Drive's drive.readonly, before
+   * 2026-12-10) keeps it, and keeps working, until it is made again. Its account line says so, once.
+   */
+  async #noticeOldAccess(row: UserConnection, credentials: ProviderCredentials): Promise<void> {
+    if (credentials.via !== 'fnloom' || row.account === undefined) return;
+    const kept = restrictedScopes(credentials.provider, credentials.scopes);
+    if (kept.length === 0) return;
+    const detail = oldAccessNotice(credentials.provider, kept);
+    if (row.account.detail === detail) return;
+    await this.#table().update(row.id, { account: { ...row.account, detail }, updatedAt: this.#deps.clock() });
+    this.#changed();
   }
 
   /** A source kind's sign-in, from the system that offers it. */
@@ -425,7 +452,7 @@ export class StoreConnectionService implements ConnectionService {
   }
 
   /** Begin a provider sign-in the hub makes itself: the pending row, the one-time secrets in memory, and where to send the person. */
-  async #startProvider(row: UserConnection, scopes: readonly string[], options: SignInOptions): Promise<ConnectStart> {
+  async #startProvider(row: UserConnection, connect: Pick<ProviderConnect, 'scopes' | 'fnloomScopes'>, options: SignInOptions): Promise<ConnectStart> {
     const provider = row.provider;
     if (provider === undefined) { throw reject(500, 'NO_PROVIDER', 'a provider sign-in without a provider'); }
     const returnTo = options.returnTo;
@@ -433,7 +460,7 @@ export class StoreConnectionService implements ConnectionService {
     const signIns = this.#signIns();
     let via: Exclude<ConnectVia, 'token'>;
     try {
-      via = options.via ?? await signIns.defaultWay(provider, scopes);
+      via = options.via ?? await signIns.defaultWay(provider, connect.scopes, connect.fnloomScopes ?? connect.scopes);
     } catch (error) {
       if (error instanceof SignInProblem) { throw reject(503, 'NO_SIGN_IN', error.message); }
       throw error;
@@ -456,7 +483,7 @@ export class StoreConnectionService implements ConnectionService {
     const renew = await this.#renewing(row, options.renew);
     let started: { url: string; pending: PendingSignIn };
     try {
-      started = await signIns.begin(provider, via, scopes, redirect, state, renew);
+      started = await signIns.begin(provider, via, connectScopes(connect, via), redirect, state, renew);
     } catch (error) {
       if (error instanceof SignInProblem) { throw reject(503, 'NO_SIGN_IN', error.message); }
       throw error;

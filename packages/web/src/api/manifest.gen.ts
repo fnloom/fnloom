@@ -5567,7 +5567,8 @@ export const manifest = {
       "q": [],
       "b": [
         "provider",
-        "scopes"
+        "scopes",
+        "fnloomScopes"
       ],
       "f": [],
       "hasBody": true,

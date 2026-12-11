@@ -23,7 +23,8 @@ const bodyText = (init: RequestInit | undefined): string => (typeof init?.body =
 const SERVICE = 'https://relay.test/api/connect';
 const ADMIN = ActorId.parse('act_admin');
 const DRIVE = SystemName.parse('drive-files');
-const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+// drive.file: fnloom.com never asks Google for a restricted scope such as drive.readonly
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
 /** fnloom.com's list: Google with the Drive scope; it can be taken offline. */
 function relay() {
@@ -50,7 +51,8 @@ describe('fnloom.com\'s list of providers', () => {
     let now = 0;
     const signIns = new ProviderSignIns({ service: SERVICE, clients: {} }, { fetch: r.fetcher, clock: () => now });
     expect(await signIns.ways('google', [DRIVE_SCOPE])).toEqual({ fnloom: true, hub: false });
-    expect(await signIns.ways('google', ['https://www.googleapis.com/auth/gmail.readonly'])).toMatchObject({ fnloom: false, why: matching(/doesn't allow .*gmail.readonly for Google/) });
+    expect(await signIns.ways('google', ['https://www.googleapis.com/auth/gmail.readonly'])).toMatchObject({ fnloom: false, why: matching(/never signs in to Google with .*gmail.readonly \(a restricted scope\)/) });
+    expect(await signIns.ways('google', ['https://www.googleapis.com/auth/calendar.readonly'])).toMatchObject({ fnloom: false, why: matching(/doesn't allow .*calendar.readonly for Google/) });
     expect(await signIns.ways('dropbox')).toMatchObject({ fnloom: false, why: 'fnloom.com doesn\'t sign in to Dropbox yet.' });
     expect(r.state.asked).toHaveLength(1);
     // offline: the last answer stands

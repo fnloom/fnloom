@@ -48,6 +48,62 @@ on an older hub, the base only).
 - Other people's free/busy and meeting times on Outlook work for work and school accounts only: Graph's
   `getSchedule` and `findMeetingTimes` don't support personal Microsoft accounts.
 
+## What fnloom.com never signs in with
+
+fnloom.com's Google app asks only for scopes Google calls *sensitive* at most. Google's *restricted* scopes (every Gmail
+scope and `https://mail.google.com/`, and Drive's broad ones such as `drive` and `drive.readonly`) need a yearly paid
+security assessment (CASA) that fnloom.com doesn't have, so neither fnloom.com nor the hub ever asks for one through
+fnloom Connect (`RESTRICTED_GOOGLE_SCOPES` in `@fnloom/core`). A system that needs one is offered only "Use your own
+app", and Settings › Sign-in apps says why. Some systems ask for less through fnloom.com instead (`fnloomScopes`,
+below): Google Drive through fnloom.com reads only the files a person picks.
+
+A Google Drive sign-in made through fnloom.com before 2026-12-10 holds `drive.readonly`: it keeps working, with a
+note on its account line, until it is made again; after that it gets only what fnloom.com allows.
+
+## Use your own Google app
+
+A Google app of your own (a Google Cloud project with an OAuth client) is how a hub gets all of a person's Google Drive
+and, once the Gmail system is out, Gmail. It costs nothing. Without Google's verification it is limited to 100 people
+in all, and each sees Google's "Google hasn't verified this app" warning once; that is fine for a household or a small
+team. In a Google Workspace organization, an **Internal** app needs no verification and has no such limit, but only
+the organization's own accounts can use it.
+
+What each Google system does each way:
+
+| System | Through fnloom.com | Through your own Google app |
+|---|---|---|
+| Google Drive (source) | `drive.file`: only the files the person picks in Google's picker on fnloom.com (the source's **Pick files in Google Drive** choice opens it), and the changes to them. A folder picked on its own brings nothing in: pick the files in it. | `drive.readonly`: any folder or shared drive, all of My Drive, kept in step through Drive's change feed. |
+| Google Calendar | `calendar.events` and `calendar.calendarlist.readonly` (the base scopes, [above](#the-calendars-scopes)). | The same, plus `calendar.events.freebusy` for other people's free/busy. |
+| Gmail (coming) | Never (Gmail's scopes are restricted). | Every Gmail scope it asks for. |
+
+Steps (Google Cloud console, https://console.cloud.google.com; about 15 minutes):
+
+1. **A project**: the project picker > **New project** (any name, such as "fnloom at home").
+2. **APIs**: APIs & Services > Library: turn on the **Google Drive API** and the **Google Calendar API** (and, for the
+   Gmail system, the **Gmail API**).
+3. **Google Auth Platform** (https://console.cloud.google.com/auth/overview) > Get started. **Branding**: an app name
+   people will see on Google's consent page, your email as the support and developer contact. Authorized domains
+   only matter for a hub on a public domain.
+4. **Audience**: **External** (or **Internal** for a Workspace organization's own accounts). Then **Publish app**, so
+   the publishing status is **In production**. In *Testing*, Google lets in only the test users you list and its
+   refresh tokens run out after 7 days (everyone signs in again weekly). In production you list no test users: anyone
+   with the link can sign in, up to the 100-person limit until the app is verified. Don't ask Google to verify it;
+   the warning is expected.
+5. **Data access** > Add or remove scopes: `openid`, `…/auth/userinfo.email`, `https://www.googleapis.com/auth/drive.readonly`,
+   `https://www.googleapis.com/auth/calendar.events`, `https://www.googleapis.com/auth/calendar.calendarlist.readonly`,
+   `https://www.googleapis.com/auth/calendar.events.freebusy` (other people's free/busy; and the Gmail system's, when you add it). **Settings › Sign-in apps** lists the exact scopes this hub's systems
+   ask for, under Google.
+6. **Clients** > Create client > **Web application**. **Authorized redirect URIs**: the hub's
+   `<FNLOOM_URL>/connect/callback`, as Settings › Sign-in apps shows it (`http://localhost:4420/connect/callback`
+   on the hub's own computer; Google takes plain `http` only for `localhost`, otherwise an `https` address on a
+   public domain, not a bare network address like `192.168.1.20`). Create, and copy the **client id** and **client
+   secret**.
+7. In fnloom: **Settings › Sign-in apps › Google**, enter the client id and secret. (Or give them to `fnloom start`
+   as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, which become the hub's `FNLOOM_OAUTH_GOOGLE_CLIENT_ID` and
+   `_SECRET`; one entered in Settings wins.)
+8. People who had signed in to Google through fnloom.com sign in again (their sign-ins say so). On Google's page each
+   person sees "Google hasn't verified this app": **Advanced** > **Go to <your app> (unsafe)**, then allows access.
+
 ## How fnloom Connect keeps tokens safe
 
 1. For each sign-in the hub makes a one-time key pair and a signed state, and sends the browser to fnloom.com with
@@ -94,8 +150,12 @@ acts through that one account and sees no others; admins see only how many sign-
 
 A system that acts as a person at one of these providers declares `connect: { …, how: { flow: 'provider', provider,
 scopes } }` and needs no connect code: its runs get `RunConnection.credentials` as a fresh `ProviderToken`. A system
-that offers a kind of context source declares it in `sources` with `connect: { provider, scopes, tokenPaste? }`; every
-source call carries the source's token as `request.connection`. Throw `ConnectionNeeded` when the service refuses a
+that offers a kind of context source declares it in `sources` with `connect: { provider, scopes, fnloomScopes?,
+tokenPaste? }`; every source call carries the source's token as `request.connection`. `fnloomScopes` are asked for
+instead when the sign-in goes through fnloom.com (it never takes a restricted Google scope): Google Drive declares
+`scopes: [drive.readonly]` and `fnloomScopes: [drive.file]`, and works with what the sign-in was given. A `pick`
+field's choices may include one with `link` (an https page, such as fnloom.com's Drive picker): the wizard shows it
+as a link and asks for the choices again when the person comes back. Throw `ConnectionNeeded` when the service refuses a
 token: the person is asked to sign in again. See [extending.md](extending.md#systems-that-offer-context-sources).
 
 To let a call pick one of the person's accounts, a fn adds `account: accountArg()` (from `@fnloom/sdk`) to its args and

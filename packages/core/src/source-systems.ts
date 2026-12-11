@@ -91,7 +91,12 @@ export const SourceChoicesRequest = z.object({
 export type SourceChoicesRequest = z.infer<typeof SourceChoicesRequest>;
 
 /** One value to pick; `more`: it has values inside (a folder with folders), which the wizard opens with it as `parent`. */
-export const SourceChoice = PickOption.extend({ more: z.boolean().optional() });
+/**
+ * `link`: not a value but a page to open (https), where the person makes more values available: Google Drive signed in
+ * through fnloom.com reads only the files picked for it, so its first choice opens fnloom.com's Drive picker. The
+ * wizard shows it as a link that opens in a new tab, and lists the choices again when the tab gets focus back.
+ */
+export const SourceChoice = PickOption.extend({ more: z.boolean().optional(), link: z.url({ protocol: /^https$/ }).max(2000).optional() });
 export type SourceChoice = z.infer<typeof SourceChoice>;
 
 export const SourceChoicesAnswer = z.object({ options: z.array(SourceChoice).max(1000) });

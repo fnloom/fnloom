@@ -13,7 +13,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { ConnectionNeeded, PROVIDER_LABELS, type ConnectProvider, type ConnectVia, type ProviderCredentials } from '@fnloom/core';
+import { ConnectionNeeded, PROVIDER_LABELS, restrictedScopes, type ConnectProvider, type ConnectVia, type ProviderCredentials } from '@fnloom/core';
 import { open, sealKeys, type SealKeys } from './seal.ts';
 
 /** Where a provider's OAuth and account endpoints are. */
@@ -178,17 +178,21 @@ export class ProviderSignIns {
 
   /**
    * The ways a person can sign in to a provider on this hub now, for these scopes. A provider with its own app uses
-   * only that (fnloom Connect is never asked); otherwise fnloom.com, when it lists the provider with every scope.
+   * only that (fnloom Connect is never asked); otherwise fnloom.com, when it lists the provider with every scope it
+   * would be asked for (`fnloomScopes`: what a system asks for through fnloom.com instead, `ProviderConnect.fnloomScopes`).
    */
-  async ways(provider: ConnectProvider, scopes: readonly string[] = []): Promise<SignInWays> {
+  async ways(provider: ConnectProvider, scopes: readonly string[] = [], fnloomScopes: readonly string[] = scopes): Promise<SignInWays> {
     if (await this.ownApp(provider) !== undefined) return { fnloom: false, hub: true };
-    const why = await this.fnloomWhyNot(provider, scopes);
+    const why = await this.fnloomWhyNot(provider, fnloomScopes);
     return why === undefined ? { fnloom: true, hub: false } : { fnloom: false, hub: false, why };
   }
 
   /** Why fnloom.com can't sign in to a provider with these scopes now, or undefined when it can. */
   async fnloomWhyNot(provider: ConnectProvider, scopes: readonly string[]): Promise<string | undefined> {
     const label = PROVIDER_LABELS[provider];
+    // never a restricted scope through fnloom.com (Gmail, full Drive), whatever its list says
+    const restricted = restrictedScopes(provider, scopes);
+    if (restricted.length > 0) return `fnloom.com never signs in to ${label} with ${restricted.join(', ')} (a restricted scope); it needs the hub's own ${label} app.`;
     if (this.#settings.service === undefined) return 'fnloom Connect is turned off on this hub (FNLOOM_CONNECT_SERVICE=off).';
     const listing = await this.listing();
     if (listing === undefined) return 'fnloom.com can\'t be reached right now to check; try again later.';
@@ -200,8 +204,8 @@ export class ProviderSignIns {
   }
 
   /** The way to use when the person didn't choose: the hub's own app when it has one, else fnloom Connect when it can. */
-  async defaultWay(provider: ConnectProvider, scopes: readonly string[] = []): Promise<Exclude<ConnectVia, 'token'>> {
-    const ways = await this.ways(provider, scopes);
+  async defaultWay(provider: ConnectProvider, scopes: readonly string[] = [], fnloomScopes: readonly string[] = scopes): Promise<Exclude<ConnectVia, 'token'>> {
+    const ways = await this.ways(provider, scopes, fnloomScopes);
     if (ways.hub) return 'hub';
     if (ways.fnloom) return 'fnloom';
     throw new SignInProblem(`This hub can't sign in to ${PROVIDER_LABELS[provider]}: ${ways.why ?? ''} An admin can add the hub's own ${PROVIDER_LABELS[provider]} app in Settings › Sign-in apps.`.replace(/\s+/g, ' '));
@@ -239,6 +243,8 @@ export class ProviderSignIns {
       if (service === undefined) throw new SignInProblem('fnloom Connect is turned off on this hub.');
       // an admin chose the hub's own app for this provider: fnloom.com is never asked
       if (await this.ownApp(provider) !== undefined) throw new SignInProblem(`This hub signs in to ${PROVIDER_LABELS[provider]} with its own app.`);
+      const restricted = restrictedScopes(provider, scopes);
+      if (restricted.length > 0) throw new SignInProblem(`fnloom.com never signs in to ${PROVIDER_LABELS[provider]} with ${restricted.join(', ')} (a restricted scope). An admin can add the hub's own ${PROVIDER_LABELS[provider]} app in Settings › Sign-in apps.`);
       const keys = sealKeys();
       const url = new URL(`${service.replace(/\/+$/, '')}/${provider}/start`);
       url.searchParams.set('return', redirect);

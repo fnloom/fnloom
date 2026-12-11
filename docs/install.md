@@ -419,7 +419,10 @@ The config each one takes:
   match), platform **Web**, the delegated Graph permissions `Calendars.ReadWrite`, `Calendars.Read.Shared`,
   `offline_access` and `User.Read`, and a client secret. Google's app asks for `calendar.calendarlist.readonly`,
   `calendar.events` and, for other people's free/busy, `calendar.events.freebusy` (`Calendars.Read.Shared` is likewise only for meeting times; see [connect.md](connect.md#the-calendars-scopes)). In an organization that limits which apps people may approve, an admin grants consent once.
-  With `FNLOOM_CONNECT_SERVICE=off` and no app of your own, the calendar pages say they need setting up. Microsoft has
+  With `FNLOOM_CONNECT_SERVICE=off` and no app of your own, the calendar pages say they need setting up. All of
+  Google Drive (a Pro source) and Gmail need your own Google app: fnloom.com never asks Google for their restricted
+  scopes, so through it a Drive source reads only the files each person picks. Step by step, with what each Google
+  system does either way: [connect.md, "Use your own Google app"](connect.md#use-your-own-google-app). Microsoft has
   no way for an app to give up one person's access, so disconnecting deletes fnloom's copy of the tokens; remove the
   app at myapps.microsoft.com (work or school) or account.live.com/consent/Manage (personal).
 - **embedder**: an EmbeddingGemma service: `{ "url": "http://127.0.0.1:8760" }`. Search by meaning, suggestions
