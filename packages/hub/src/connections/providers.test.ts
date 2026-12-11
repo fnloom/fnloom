@@ -125,6 +125,11 @@ describe('provider sign-ins', () => {
     expect(start.searchParams.get('key')).toBe(pending.keys?.publicKey);
     // the private half never leaves the hub
     expect(url).not.toContain('PRIVATE');
+    // adding an account names none; renewing one names it to fnloom.com, which passes it on (as the code sign-in does)
+    expect(start.searchParams.has('login_hint')).toBe(false);
+    const renewed = new URL((await signIns.begin('google', 'fnloom', ['https://www.googleapis.com/auth/drive.file'], REDIRECT, 'signed-state', { hint: 'ada@example.com' })).url);
+    expect(renewed.searchParams.get('login_hint')).toBe('ada@example.com');
+    expect(new URL((await signIns.begin('google', 'fnloom', [], REDIRECT, 's', {})).url).searchParams.has('login_hint')).toBe(false);
     const back = relay.approve(url, { accessToken: 'at-1', refreshToken: 'rt-1', expiresIn: 3600, scope: 'openid email drive.file' });
     const credentials = await signIns.finish(pending, back, REDIRECT);
     expect(credentials).toEqual({ kind: 'provider', provider: 'google', via: 'fnloom', accessToken: 'at-1', refreshToken: 'rt-1', expiresAt: now + 3_600_000, scopes: ['openid', 'email', 'drive.file'] });
