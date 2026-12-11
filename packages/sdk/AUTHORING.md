@@ -3653,6 +3653,8 @@ type ClaimsRequest = {
     }[];
     timeZone: string;
     locale: string;
+    hourCycle?: "h12" | "h23" | undefined;
+    weekStart?: number | undefined;
   };
   caller: string;
   session?: string | undefined;
@@ -8421,7 +8423,11 @@ This is the hub contract as the SDK declares it now:
     kind: literal<text>{value="user"},
     email: text,
     role: enum<text>{admin, member},
-    timeZone?: text
+    timeZone?: text,
+    locale?: text,
+    hourCycle?: enum<text>{h12, h23},
+    weekStart?: num{whole=true, min=1, max=7},
+    placeSource?: enum<text>{device, manual}
   }, obj{
     /* actor id */ id: text,
     name: text,
@@ -22383,7 +22389,7 @@ How a stored type keeps its records (`TypeDecl.records`).
 
 ```ts
 type RecordStorage = {
-  shape: "table" | "value";
+  shape: "value" | "table";
   owner: "shared" | "person";
   search: {
     text: string[];
@@ -23050,7 +23056,7 @@ type PreviewAnswer = {
       } | undefined;
       meta?: Record<string, z.core.util.JSONType> | undefined;
       records?: {
-        shape: "table" | "value";
+        shape: "value" | "table";
         owner: "shared" | "person";
         search: {
           text: string[];
@@ -23736,6 +23742,8 @@ type RunRequest = {
       }[];
       timeZone: string;
       locale: string;
+      hourCycle?: "h12" | "h23" | undefined;
+      weekStart?: number | undefined;
     };
     time: {
       now: number;
@@ -24711,6 +24719,8 @@ type HookInput = {
     }[];
     timeZone: string;
     locale: string;
+    hourCycle?: "h12" | "h23" | undefined;
+    weekStart?: number | undefined;
   };
   time: {
     now: number;
@@ -24886,7 +24896,7 @@ type Manifest = {
     } | undefined;
     meta?: Record<string, z.core.util.JSONType> | undefined;
     records?: {
-      shape: "table" | "value";
+      shape: "value" | "table";
       owner: "shared" | "person";
       search: {
         text: string[];
@@ -25428,7 +25438,7 @@ type ManifestPatch = {
       } | undefined;
       meta?: Record<string, z.core.util.JSONType> | undefined;
       records?: {
-        shape: "table" | "value";
+        shape: "value" | "table";
         owner: "shared" | "person";
         search: {
           text: string[];
@@ -25931,7 +25941,7 @@ type TypeDecl = {
   } | undefined;
   meta?: Record<string, z.core.util.JSONType> | undefined;
   records?: {
-    shape: "table" | "value";
+    shape: "value" | "table";
     owner: "shared" | "person";
     search: {
       text: string[];
@@ -27042,6 +27052,10 @@ type UserView = {
   role: "admin" | "member";
   kind: "user";
   timeZone?: string | undefined;
+  locale?: string | undefined;
+  hourCycle?: "h12" | "h23" | undefined;
+  weekStart?: number | undefined;
+  placeSource?: "device" | "manual" | undefined;
 };
 ```
 
@@ -27515,7 +27529,7 @@ type TypeDefinitions = {
     } | undefined;
     meta?: Record<string, z.core.util.JSONType> | undefined;
     records?: {
-      shape: "table" | "value";
+      shape: "value" | "table";
       owner: "shared" | "person";
       search: {
         text: string[];
@@ -28554,6 +28568,8 @@ type RunInfo = {
     }[];
     timeZone: string;
     locale: string;
+    hourCycle?: "h12" | "h23" | undefined;
+    weekStart?: number | undefined;
   };
   time: {
     now: number;
@@ -28792,7 +28808,10 @@ type UndoOutcome = {
 
 const, type · declared in `packages/core/src/run.ts`
 
-The person a turn is for, as every system sees them. Time zone and locale come from their browser.
+The person a turn is for, as every system sees them. Time zone, locale, hour cycle and first day of the week are
+theirs: what they set in Settings, else what their browser last reported (the browser of the message that started a
+chat turn), else the hub's default zone (`FNLOOM_TIME_ZONE`). A scheduled or background run gets the same, so "9 am"
+and "today" are the person's, never the server's.
 
 ```ts
 type UserInfo = {
@@ -28806,6 +28825,8 @@ type UserInfo = {
   }[];
   timeZone: string;
   locale: string;
+  hourCycle?: "h12" | "h23" | undefined;
+  weekStart?: number | undefined;
 };
 ```
 

@@ -183,6 +183,8 @@ type ClaimsRequest = {
     }[];
     timeZone: string;
     locale: string;
+    hourCycle?: "h12" | "h23" | undefined;
+    weekStart?: number | undefined;
   };
   caller: string;
   session?: string | undefined;

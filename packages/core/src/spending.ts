@@ -99,11 +99,37 @@ export const SessionCost = z.object({
 });
 export type SessionCost = z.infer<typeof SessionCost>;
 
-/** Where a period starts, at `now` (midnight of the hub's day for today); undefined for all time. */
-export function periodStart(period: SpendPeriod, now: number): number | undefined {
+/**
+ * The instant a day starts in a zone: midnight there (on a day a daylight saving change skips midnight, the first
+ * moment of the day). An unknown zone is UTC.
+ */
+export function dayStartIn(now: number, timeZone: string): number {
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch {
+    return now - (now % 86_400_000);
+  }
+  // the zone's offset at a moment: its wall clock read as UTC, less the moment
+  const offset = (at: number): number => {
+    const parts = Object.fromEntries(format.formatToParts(new Date(at)).map((p) => [p.type, p.value]));
+    const wall = Date.UTC(Number(parts['year']), Number(parts['month']) - 1, Number(parts['day']), Number(parts['hour']), Number(parts['minute']), Number(parts['second']));
+    return wall - Math.floor(at / 1_000) * 1_000;
+  };
+  const wallNow = now + offset(now);
+  const midnight = wallNow - (((wallNow % 86_400_000) + 86_400_000) % 86_400_000);
+  // midnight's own offset may differ from now's (a change earlier today): settle it
+  const first = midnight - offset(midnight - offset(now));
+  const second = midnight - offset(first);
+  // a skipped midnight has no instant: `second` then reads as the day before, and `first` is the change itself
+  return second + offset(second) === midnight ? second : first;
+}
+
+/** Where a period starts, at `now` (midnight in `timeZone` for today: the viewer's, else UTC); undefined for all time. */
+export function periodStart(period: SpendPeriod, now: number, timeZone = 'UTC'): number | undefined {
   const day = 24 * 60 * 60 * 1_000;
   switch (period) {
-    case 'today': { const start = new Date(now); start.setHours(0, 0, 0, 0); return start.getTime(); }
+    case 'today': return dayStartIn(now, timeZone);
     case 'week': return now - 7 * day;
     case 'month': return now - 30 * day;
     case 'all': return undefined;

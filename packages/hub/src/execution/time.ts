@@ -2,7 +2,7 @@
  * The person's current time, as the chat module and every system get it: now, their zone (UTC when the platform
  * doesn't know the one given) and the local time with its offset.
  */
-import type { TimeInfo } from '@fnloom/core';
+import type { ClientInfo, DevicePlace, TimeInfo, UserActor, UserInfo } from '@fnloom/core';
 
 /** Whether the platform knows an IANA time zone. */
 export function knownZone(timeZone: string): boolean {
@@ -28,6 +28,80 @@ export function localTime(now: number, timeZone: string): string {
 export function timeInfo(now: number, timeZone: string): TimeInfo {
   const zone = knownZone(timeZone) ? timeZone : 'UTC';
   return { now, timeZone: zone, local: localTime(now, zone) };
+}
+
+/** A person's time zone and formats, as `UserInfo` carries them. */
+export type Place = Pick<UserInfo, 'timeZone' | 'locale' | 'hourCycle' | 'weekStart'>;
+
+/** The machine's own zone (UTC on most servers). */
+export function machineZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/**
+ * The hub's default place, for a person whose zone it doesn't know yet and for work with no person behind it (a
+ * system's own runs): `FNLOOM_TIME_ZONE`, else the machine's zone. Boot sets it once (`setHubPlace`).
+ */
+let hubPlace: Place = { timeZone: 'UTC', locale: 'en-US' };
+
+/** Set the hub's default place (boot, and tests); an unknown zone falls back to UTC. */
+export function setHubPlace(place: { timeZone?: string | undefined; locale?: string | undefined }): Place {
+  const timeZone = place.timeZone !== undefined && place.timeZone !== '' && knownZone(place.timeZone) ? place.timeZone : 'UTC';
+  hubPlace = { timeZone, locale: place.locale !== undefined && place.locale !== '' ? place.locale : 'en-US' };
+  return hubPlace;
+}
+
+/** The hub's default place. */
+export function defaultPlace(): Place {
+  return hubPlace;
+}
+
+/** The place fields a profile may hold. */
+type ProfilePlace = Pick<UserActor, 'timeZone' | 'locale' | 'hourCycle' | 'weekStart' | 'placeSource'>;
+
+/**
+ * Where a person is for a turn: what they set by hand wins; else the browser that sent the request; else what their
+ * browser last reported (kept on their profile); else the hub's default. A zone the platform doesn't know is skipped.
+ */
+export function placeOf(profile: ProfilePlace, client?: Pick<ClientInfo, 'timeZone' | 'locale' | 'hourCycle' | 'weekStart'>): Place {
+  const fallback = defaultPlace();
+  const manual = profile.placeSource === 'manual';
+  const zones = manual ? [profile.timeZone, client?.timeZone] : [client?.timeZone, profile.timeZone];
+  const timeZone = zones.find((zone): zone is string => zone !== undefined && knownZone(zone)) ?? fallback.timeZone;
+  const pick = <K extends 'locale' | 'hourCycle' | 'weekStart'>(key: K): Place[K] => (manual ? profile[key] ?? client?.[key] : client?.[key] ?? profile[key]);
+  const hourCycle = pick('hourCycle');
+  const weekStart = pick('weekStart');
+  return { timeZone, locale: pick('locale') ?? fallback.locale, ...(hourCycle === undefined ? {} : { hourCycle }), ...(weekStart === undefined ? {} : { weekStart }) };
+}
+
+/**
+ * The profile change that keeps a browser's report (undefined when nothing changes): only for a person who follows
+ * their browser, and only a zone the platform knows.
+ */
+export function devicePatch(profile: ProfilePlace, device: DevicePlace): Partial<ProfilePlace> | undefined {
+  if (profile.placeSource === 'manual' || !knownZone(device.timeZone)) return undefined;
+  const same = device.timeZone === profile.timeZone && device.locale === profile.locale
+    && (device.hourCycle ?? profile.hourCycle) === profile.hourCycle && (device.weekStart ?? profile.weekStart) === profile.weekStart;
+  if (same) return undefined;
+  return {
+    timeZone: device.timeZone, locale: device.locale,
+    ...(device.hourCycle === undefined ? {} : { hourCycle: device.hourCycle }), ...(device.weekStart === undefined ? {} : { weekStart: device.weekStart }),
+  };
+}
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+
+/**
+ * How a person reads dates and times, for the model: `en-GB, 24-hour clock, week starts Monday`. Undefined when only
+ * the locale is known (a browser too old to say more, or no browser yet): the locale alone says little.
+ */
+export function formatsText(place: Place): string | undefined {
+  if (place.hourCycle === undefined && place.weekStart === undefined) return undefined;
+  return [
+    place.locale,
+    ...(place.hourCycle === undefined ? [] : [place.hourCycle === 'h12' ? '12-hour clock' : '24-hour clock']),
+    ...(place.weekStart === undefined ? [] : [`week starts ${WEEKDAYS[place.weekStart - 1] ?? 'Monday'}`]),
+  ].join(', ');
 }
 
 /** The weekday name of a moment in a zone ("Saturday"). */

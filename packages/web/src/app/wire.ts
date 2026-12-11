@@ -7,7 +7,8 @@ import { AdminStore } from '../admin/state/admin.ts';
 import { createApi } from '../api/index.ts';
 import { HUB_CLIENT } from '../chat/state/hub-client.ts';
 import { XhrFileSender } from '../chat/api.ts';
-import { browserClient, ChatStore } from '../chat/state/chat.ts';
+import { watch } from 'vue';
+import { browserClient, browserPlace, ChatStore } from '../chat/state/chat.ts';
 import { browserSpeech, MediaRecorderSource, MicrophonePcm } from '../chat/state/voice.ts';
 import { createHub } from '../api/client.ts';
 import { browserMovingWindow } from '../updates/moving.ts';
@@ -110,6 +111,9 @@ export function createStores(win: Window): Stores {
   });
   const pages = new SystemPagesStore({ api: api.pages, events: api.userEvents, hub });
   resyncOnReconnect({ session, connection, inbox, chat, admin, pages });
+  // the hub keeps this browser's time zone for the person's schedules and background work (unless they set theirs)
+  const account = new AccountStore(api.auth, session);
+  watch(() => session.user.value?.id, (id) => { if (id !== undefined) { void account.reportDevice(browserPlace()); } }, { immediate: true });
   return {
     session,
     identity: new IdentityStore(api.identity, api.userEvents, win.localStorage),
@@ -126,7 +130,7 @@ export function createStores(win: Window): Stores {
     chat,
     admin,
     signInForm: () => new SignInForm(api.auth, session, win.localStorage),
-    account: new AccountStore(api.auth),
+    account,
     resources,
     context: new ContextStore({ api: api.context, events: api.contextEvents }),
     contextInsight: new ContextInsightStore({ api: api.insight, events: api.traceEvents }),

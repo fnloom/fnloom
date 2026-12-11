@@ -19,7 +19,7 @@ import type { HubServices } from '../../boot/index.ts';
 import { ACCESS_TOKEN } from '../auth.ts';
 import { clientAddress, limitKey } from '../client-address.ts';
 import { normalEmail, signInLimits } from '../identities.ts';
-import { deviceOf, type FullHandlers } from './access.ts';
+import { changePlace, deviceOf, type FullHandlers } from './access.ts';
 import { personViews } from './person-views.ts';
 import { inScopes, NO_KEY_SIGN_INS, type KeySignIns } from '../key-sign-ins.ts';
 
@@ -180,6 +180,11 @@ export function authPlugin(hub: HubServices, options: AuthPluginOptions) {
         hub.log.info('auth.signed-out', { user: user.id });
       },
       me: ({ user }) => user,
+      setPlace: async ({ data, user, jwt }) => {
+        // an admin acting as someone doesn't move them to the admin's own zone
+        const actingAs = (await hub.store.table('authSessions').get(jwt.session))?.actingAs !== undefined;
+        return UserView.parse(await changePlace(hub, user.id, data, actingAs));
+      },
       account: async ({ user }) => {
         const actor = await hub.store.table('actors').get(user.id);
         const [view] = actor === undefined ? [] : await personViews(hub, [actor]);

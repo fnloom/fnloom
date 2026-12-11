@@ -336,6 +336,8 @@ type RunInfo = {
     }[];
     timeZone: string;
     locale: string;
+    hourCycle?: "h12" | "h23" | undefined;
+    weekStart?: number | undefined;
   };
   time: {
     now: number;
@@ -574,7 +576,10 @@ type UndoOutcome = {
 
 const, type · declared in `packages/core/src/run.ts`
 
-The person a turn is for, as every system sees them. Time zone and locale come from their browser.
+The person a turn is for, as every system sees them. Time zone, locale, hour cycle and first day of the week are
+theirs: what they set in Settings, else what their browser last reported (the browser of the message that started a
+chat turn), else the hub's default zone (`FNLOOM_TIME_ZONE`). A scheduled or background run gets the same, so "9 am"
+and "today" are the person's, never the server's.
 
 ```ts
 type UserInfo = {
@@ -588,5 +593,7 @@ type UserInfo = {
   }[];
   timeZone: string;
   locale: string;
+  hourCycle?: "h12" | "h23" | undefined;
+  weekStart?: number | undefined;
 };
 ```

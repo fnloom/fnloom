@@ -191,6 +191,7 @@ export function fakeApi() {
         ...tokens().user, disabled: false, createdAt: 0, breakGlass: false, password: false,
         identities: [{ provider: 'acme', label: 'Acme', email: tokens().user.email, lastSignInAt: 0 }], groups: [{ id: ActorId.parse('act_team'), name: 'Team', synced: true }],
       })),
+      setPlace: fakeCaller<'setPlace'>(({ source, ...place }) => Promise.resolve({ ...tokens().user, ...place, placeSource: source === 'manual' ? 'manual' as const : 'device' as const })),
     },
     identity: {
       identity: fakeCaller<'identity'>(() => Promise.resolve({ name: 'Test hub', source: 'setting' as const, version: '1.0.0' })),

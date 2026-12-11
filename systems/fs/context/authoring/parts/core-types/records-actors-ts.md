@@ -281,5 +281,9 @@ type UserView = {
   role: "admin" | "member";
   kind: "user";
   timeZone?: string | undefined;
+  locale?: string | undefined;
+  hourCycle?: "h12" | "h23" | undefined;
+  weekStart?: number | undefined;
+  placeSource?: "device" | "manual" | undefined;
 };
 ```
