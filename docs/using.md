@@ -332,7 +332,11 @@ happens, each message with who wrote it.
   **Marketplace** choice of **Admin › Systems › Install**, the one the install dialog opens on (beside Zip, npm, Folder
   and Git). **Install** downloads one, checks it carries the marketplace's signature and hasn't been changed, shows what
   it is and what it can do, and installs it once you confirm; review what it adds on its page, then press Go live. A
-  newer version shows **Update**. Systems that come with fnloom Pro or Enterprise show what they need until a license
+  system you have shows **Installed · v1.2.0** (and how many instances when there are several), and its button says
+  what pressing it does: **Installed · v1.2.0**, greyed out, when that version is listed; **Install upgrade (v1.2.0 →
+  v1.3.0)** when a newer one is, which upgrades the system you have (every instance of it) after its review rather than
+  adding another; and **Install downgrade**, greyed out, when the listed version is older than yours, since downgrades
+  aren't supported. A system that runs many instances also offers **Add another instance**, on its page. Systems that come with fnloom Pro or Enterprise show what they need until a license
   is entered (**Enter a license**), or that your license doesn't include them. On a hub that runs on a server, systems
   that work with the computer they run on (fs, claude) show **Runs on your own computer** and the command that runs
   one on your computer, connected to the hub (`fnloom system run fs --hub https://hub.example.com`). Systems nobody

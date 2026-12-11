@@ -2,9 +2,10 @@
 /**
  * The install dialog's Marketplace choice: the marketplace searched as you type (the same store and listings as Browse
  * systems), each listing a compact `MarketplaceListingCard` with what it offers here: Install (the shared review →
- * install flow, `useMarketplaceInstall`), Installed or Update, a paid system's lock with why, the command line for one
- * nobody packaged, or, on a hub that runs on a server, the command that runs a system that works with the computer it
- * runs on on your own computer. After an install it opens the system's page; `leave` asks the dialog to close.
+ * install flow, `useMarketplaceInstall`), a disabled Installed · vX, Install upgrade (vX → vY), a disabled Install
+ * downgrade, a paid system's lock with why, the command line for one nobody packaged, or, on a hub that runs on a
+ * server, the command that runs a system that works with the computer it runs on on your own computer. After an
+ * install it opens the system's page; `leave` asks the dialog to close.
  */
 import { SystemName } from '@fnloom/core';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -67,7 +68,7 @@ const { reviewing, reviewOpen, start, confirm } = useMarketplaceInstall({
         />
       </li>
     </ul>
-    <MarketplaceReviewDialog v-model:open="reviewOpen" :review="reviewing?.review" @confirm="confirm" />
+    <MarketplaceReviewDialog v-model:open="reviewOpen" :review="reviewing?.review" :listing="reviewing?.listing" @confirm="confirm" />
   </div>
 </template>
 

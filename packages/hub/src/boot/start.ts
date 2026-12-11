@@ -256,6 +256,11 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
         return { name: installed.name, version: installed.version };
       },
       installedVersion: async (ref) => (await hub.store.table('instances').get(ref))?.installed?.version,
+      // the listings' installed instances (the ones the hub runs) and whether the system runs one or many
+      installs: async (system) => {
+        const [rows, record] = await Promise.all([allRows(hub.store.table('instances'), { where: { system } }), hub.store.table('systems').get(system)]);
+        return { instances: rows.flatMap((row) => (row.installed === undefined ? [] : [{ instance: row.instance, version: row.installed.version }])), mode: record?.instances };
+      },
       // the review: the paired instance it would take over, and what its contract changes over the one the hub has
       instance: (ref) => hub.store.table('instances').get(ref),
       manifest: (name) => hub.catalog.manifest(name),

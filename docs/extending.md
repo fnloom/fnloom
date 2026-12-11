@@ -570,7 +570,11 @@ asks every source that is on; the web API's `marketplaceSearch`, `marketplaceRev
 (admins) are the Browse systems page and the install dialog's Marketplace choice. A package installs only after its
 review (what it is, what it asks for, what its `contract.json` adds, the scan of every script in it, a paired instance
 it would replace), and only as the bytes reviewed (`sha256`); taking over a paired instance the hub doesn't run needs
-`replace`.
+`replace`. Each listing says what the hub has of it: `installed` (its `main` instance's version, else the first
+instance's), `instance` (which one), `instances` (how many) and `instanceMode`. A review or install that names the
+installed `instance` upgrades the system in place (every instance moves to the new version) when the listed version is
+newer in semver order (a prerelease before its release); the same or an older version is refused (409
+`ALREADY_INSTALLED`): downgrades aren't supported, since a system's store migrations only go forward.
 
 ### Hub fns (`hubFns`)
 

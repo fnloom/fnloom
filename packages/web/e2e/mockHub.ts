@@ -77,7 +77,7 @@ export const mockHubEnv = env({
 /** Browse systems' one listing: a signed package from the public marketplace. */
 const MARKET_LISTING: MarketplaceListingView = {
   name: SystemName.parse('notes'), title: 'Notes', description: 'Quick notes your agents can read and write.', version: '1.2.0', publisher: 'acme', verifiedPublisher: true,
-  reviewed: false, categories: ['knowledge'], downloads: 42, source: 'public', update: false, runsOn: 'anywhere',
+  reviewed: false, categories: ['knowledge'], downloads: 42, source: 'public', update: false, runsOn: 'anywhere', instances: 0,
   install: { type: 'package', version: '1.2.0', url: 'https://fnloom.com/p/notes-1.2.0.zip', sha256: 'a'.repeat(64), size: 20480, signature: 'sig' },
 };
 
@@ -89,7 +89,8 @@ function packageAt(name: string, version: string): MarketplaceListingView['insta
 /**
  * Every listing the mock's marketplace answers, as a hub that runs on a server sees them: the package above, a paid
  * system without a license, fs (it works with the computer it runs on: run it on your own), one nobody packaged and
- * one installed.
+ * installed ones: the version listed (Web), an older prerelease under a newer listing (Calendar, two instances: an
+ * upgrade) and a newer version than the one listed (Weather: a downgrade, refused).
  */
 const MARKET_LISTINGS: MarketplaceListingView[] = [
   MARKET_LISTING,
@@ -102,7 +103,18 @@ const MARKET_LISTINGS: MarketplaceListingView[] = [
     downloads: 0, runsOn: 'machine', blocked: 'machine', install: packageAt('fs', '0.2.0'),
   },
   { ...MARKET_LISTING, name: SystemName.parse('crm'), title: 'CRM', description: 'Contacts and deals.', publisher: 'acme', verifiedPublisher: false, downloads: 3, blocked: 'source-only', install: { type: 'npm', spec: '@acme/fnloom-crm' } },
-  { ...MARKET_LISTING, name: SystemName.parse('web'), title: 'Web', description: 'Search the web and read pages.', version: '0.3.0', publisher: 'fnloom', reviewed: true, downloads: 0, installed: '0.3.0', install: packageAt('web', '0.3.0') },
+  {
+    ...MARKET_LISTING, name: SystemName.parse('web'), title: 'Web', description: 'Search the web and read pages.', version: '0.3.0', publisher: 'fnloom', reviewed: true, downloads: 0,
+    installed: '0.3.0', instance: InstanceName.parse('main'), instances: 1, instanceMode: 'one', install: packageAt('web', '0.3.0'),
+  },
+  {
+    ...MARKET_LISTING, name: SystemName.parse('calendar'), title: 'Calendar', description: 'Events and free time across calendars.', version: '1.4.0', publisher: 'fnloom', reviewed: true,
+    downloads: 12, installed: '1.4.0-beta.2', instance: InstanceName.parse('main'), instances: 2, instanceMode: 'many', update: true, install: packageAt('calendar', '1.4.0'),
+  },
+  {
+    ...MARKET_LISTING, name: SystemName.parse('weather'), title: 'Weather', description: 'Forecasts and alerts for places you name.', version: '2.0.0', publisher: 'acme', downloads: 7,
+    installed: '2.1.0', instance: InstanceName.parse('main'), instances: 1, instanceMode: 'one', install: packageAt('weather', '2.0.0'),
+  },
 ];
 
 /** What installing it would do, as the hub's review says. */
@@ -751,7 +763,11 @@ export function mockHub(options: MockHubOptions): MockHub {
       vaultFnNeeds: ({ data }) => vault.vaultFnNeeds.call(data),
       // Browse systems: one signed package from the public marketplace, its review, and its install
       marketplaceSearch: () => ({ listings: MARKET_LISTINGS, sources: [{ name: 'public', capability: 'marketplace.public' }], problems: [], hub: { runsOn: 'server' as const, url: 'https://hub.example.com' } }),
-      marketplaceReview: () => MARKET_REVIEW,
+      // Calendar is installed (1.4.0-beta.2): its review is the upgrade to the 1.4.0 listed
+      marketplaceReview: ({ data }) => (data.name === 'calendar' ? {
+        ...MARKET_REVIEW, name: data.name, version: '1.4.0',
+        preview: { ...MARKET_REVIEW.preview, title: 'Upgrade Calendar 1.4.0-beta.2 → 1.4.0', parts: [{ type: 'text' as const, text: 'Events and free time across calendars.\n\nFrom the public marketplace, published by fnloom; its SHA-256 and the marketplace\'s signature checked out.' }] },
+      } : MARKET_REVIEW),
       marketplaceInstall: () => ({ system: SystemName.parse('notes'), instance: InstanceName.parse('main'), version: '1.2.0' }),
     }));
 

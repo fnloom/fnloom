@@ -1,6 +1,6 @@
 /**
  * The install dialog's Marketplace choice: the first choice and the one a new system opens on; the listings with what
- * each offers here (Install, Installed, a paid system's lock with why, the command line for one nobody packaged, and
+ * each offers here (Install, Installed · vX, Install upgrade, a disabled Install downgrade, a paid system's lock with why, the command line for one nobody packaged, and
  * on a hub that runs on a server the command that runs a system that works with the computer it runs on, connected to
  * this hub), and Install going through the package's review before the hub installs it. The Zip, npm, Folder and Git
  * choices stay.
@@ -18,7 +18,7 @@ afterEach(() => { document.body.innerHTML = ''; });
 
 const base: MarketplaceListingView = {
   name: SystemName.parse('notes'), title: 'Notes', description: 'Quick notes.', verifiedPublisher: true, reviewed: true, publisher: 'fnloom', categories: [], downloads: 0,
-  source: 'public', update: false, runsOn: 'anywhere',
+  source: 'public', update: false, runsOn: 'anywhere', instances: 0,
   install: { type: 'package', version: '1.1.0', url: 'https://fnloom.com/p/notes.zip', sha256: 'a'.repeat(64), size: 10, signature: 'sig' },
 };
 const LISTINGS: MarketplaceListingView[] = [
@@ -26,7 +26,9 @@ const LISTINGS: MarketplaceListingView[] = [
   { ...base, name: SystemName.parse('github'), title: 'GitHub', edition: 'pro', capability: 'context.sources', blocked: 'locked', install: { type: 'license', edition: 'pro' } },
   { ...base, name: SystemName.parse('fs'), title: 'Files', runsOn: 'machine', blocked: 'machine' },
   { ...base, name: SystemName.parse('crm'), title: 'CRM', blocked: 'source-only', install: { type: 'npm', spec: '@acme/crm' } },
-  { ...base, name: SystemName.parse('web'), title: 'Web', installed: '1.1.0' },
+  { ...base, name: SystemName.parse('web'), title: 'Web', installed: '1.1.0', instance: InstanceName.parse('main'), instances: 1, instanceMode: 'one' },
+  { ...base, name: SystemName.parse('calendar'), title: 'Calendar', installed: '1.1.0-beta.2', instance: InstanceName.parse('main'), instances: 2, instanceMode: 'many', update: true },
+  { ...base, name: SystemName.parse('weather'), title: 'Weather', installed: '1.2.0', instance: InstanceName.parse('main'), instances: 1, instanceMode: 'one' },
 ];
 
 async function open(hub: MarketplaceHubView = { runsOn: 'server', url: 'https://hub.example.com' }) {
@@ -75,7 +77,51 @@ describe('the install dialog’s Marketplace choice', () => {
     expect(card('fs')?.textContent).toContain('fnloom system run fs --hub https://hub.example.com');
     expect(card('fs')?.querySelector('[data-testid="install-fs"]')).toBeNull();
     expect(card('crm')?.textContent).toContain('fnloom system install @acme/crm');
-    expect(card('web')?.textContent).toContain('Installed 1.1.0');
+  });
+
+  it('marks what is installed, and the button says what pressing it does', async () => {
+    await open();
+    const button = (name: string): HTMLButtonElement | null | undefined => card(name)?.querySelector<HTMLButtonElement>(`[data-testid="install-${name}"]`);
+    const badge = (name: string): string | undefined => card(name)?.querySelector('[data-testid="installed-badge"]')?.textContent.trim();
+    expect(badge('notes')).toBeUndefined();
+    expect(button('notes')?.textContent.trim()).toBe('Install');
+    expect(button('notes')?.disabled).toBe(false);
+    expect(badge('web')).toBe('Installed · v1.1.0');
+    expect(card('web')?.getAttribute('data-action')).toBe('installed');
+    expect(button('web')?.textContent.trim()).toBe('Installed · v1.1.0');
+    expect(button('web')?.disabled).toBe(true);
+    expect(badge('calendar')).toBe('Installed · v1.1.0-beta.2 · 2 instances');
+    expect(button('calendar')?.textContent.trim()).toBe('Install upgrade (v1.1.0-beta.2 → v1.1.0)');
+    expect(button('calendar')?.disabled).toBe(false);
+    expect(card('calendar')?.querySelector('[data-testid="add-another-instance"]')).not.toBeNull();
+    expect(card('web')?.querySelector('[data-testid="add-another-instance"]')).toBeNull();
+    expect(button('weather')?.textContent.trim()).toBe('Install downgrade (v1.2.0 → v1.1.0)');
+    expect(button('weather')?.disabled).toBe(true);
+    expect(button('weather')?.closest('[title]')?.getAttribute('title')).toBe("Downgrades aren't supported");
+    expect(card('weather')?.querySelector('[data-testid="downgrade-note"]')?.textContent).toBe("Downgrades aren't supported");
+  });
+
+  it('upgrades the installed instance through the review, not a fresh install beside it', async () => {
+    const { api } = await open();
+    card('calendar')?.querySelector<HTMLElement>('[data-testid="install-calendar"]')?.click();
+    await flushPromises();
+    expect(api.marketplace.marketplaceReview.calls.map((args) => args[0])).toEqual([{ source: 'public', name: 'calendar', instance: 'main' }]);
+    const review = document.body.querySelector('[data-testid="marketplace-review"]');
+    expect(review?.querySelector('[data-testid="review-installed"]')?.textContent.trim()).toBe('Installed · v1.1.0-beta.2 · 2 instances');
+    expect(review?.textContent).toContain('It upgrades all 2 instances.');
+    const confirm = document.body.querySelector<HTMLElement>('[data-testid="review-install"]');
+    expect(confirm?.textContent.trim()).toBe('Install upgrade (v1.1.0-beta.2 → v1.1.0)');
+    confirm?.click();
+    await flushPromises();
+    expect(api.marketplace.marketplaceInstall.calls.map((args) => args[0])).toEqual([{ source: 'public', name: 'calendar', instance: 'main', sha256: 'b'.repeat(64) }]);
+    expect(api.marketplace.installSystem.calls).toEqual([]);
+  });
+
+  it('adds another instance of a system that runs many on its page', async () => {
+    const { router } = await open();
+    card('calendar')?.querySelector<HTMLElement>('[data-testid="add-another-instance"]')?.click();
+    await vi.waitFor(() => { expect(router.currentRoute.value.params).toMatchObject({ name: 'calendar', tab: 'instances' }); }, { timeout: 10_000 });
+    expect(document.body.querySelector('[data-testid="install-marketplace"]')).toBeNull();
   });
 
   it('runs the review, then installs the package reviewed and opens the system', async () => {
