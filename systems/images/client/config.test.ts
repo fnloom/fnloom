@@ -23,9 +23,9 @@ const PRICES: ModelPricesValue = {
 describe('the images config logic', () => {
   it('reads the spending choice and checks a limit', () => {
     expect([spendChoice({}), spendChoice({ askOver: 0 }), spendChoice({ askOver: 2 })]).toEqual(['usual', 'always', 'over']);
-    expect(imagesProblems({ askOver: 2000 })).toEqual({ askOver: ['At most $1000.'] });
+    expect(imagesProblems({ askOver: 2000 })).toEqual({ askOver: ['At most $1,000.00.'] });
     expect(imagesProblems({ askOver: 0.5 })).toEqual({});
-    expect([money(0.25), money(1), money(0.004)]).toEqual(['$0.25', '$1', '$0.004']);
+    expect([money(0.25), money(1), money(0.004)]).toEqual(['$0.25', '$1.00', '$0.004']);
     expect([asksFirst(0.04, 0), asksFirst(0.04, 0.25), asksFirst(0.6, 0.25)]).toEqual([true, false, true]);
   });
 

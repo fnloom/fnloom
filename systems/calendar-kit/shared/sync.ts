@@ -1,5 +1,5 @@
 /**
- * Calendar sync, what both calendar systems share (phase 1, Phil 2026-12-10/11): the synced record's shape ("Calendar
+ * Calendar sync, what both calendar systems share: the synced record's shape ("Calendar
  * event", a person-owned type each system declares) and the sync fns' words. The engine is the SDK's
  * (`@fnloom/sdk/server/sync`); each system lists its own calendars' changes (Google's `syncToken`, Graph's
  * `calendarView/delta`).

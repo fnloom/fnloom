@@ -3,6 +3,7 @@
  * always, or a limit of the admin's), the problems to fix before saving, and what pricing the image models found,
  * each model's price set against the limit, in words.
  */
+import { formatCost } from '@fnloom/core';
 import type { ConfigOf } from '@fnloom/sdk';
 import type { CheckOutcome, ConfigOption, ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import { DEFAULT_ASK_OVER, type ImagesContract, type ModelPricesValue } from '../shared/index.ts';
@@ -25,11 +26,9 @@ export function spendChoice(config: ImagesConfigValue): SpendChoice {
   return config.askOver === 0 ? 'always' : 'over';
 }
 
-/** Dollars as people read them: `$0.25`, `$1`, `$0.004`. */
+/** Dollars as people read them, as everywhere (`formatCost`): `$0.25`, `$1.00`, `$0.004`. */
 export function money(dollars: number): string {
-  if (dollars === 0) { return '$0'; }
-  if (dollars < 0.01) { return `$${dollars.toFixed(3)}`; }
-  return Number.isInteger(dollars) ? `$${String(dollars)}` : `$${dollars.toFixed(2)}`;
+  return formatCost(dollars);
 }
 
 /** The three choices, in words. */

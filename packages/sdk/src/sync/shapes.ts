@@ -28,7 +28,7 @@ export type SyncState = typeof SYNC_STATES[number];
 
 /** The shortest time between two background syncs of a scope, in minutes. */
 export const SYNC_MIN_EVERY = 5;
-/** The default time between two background syncs, in minutes (Phil, 2026-12-10). */
+/** The default time between two background syncs, in minutes. */
 export const SYNC_DEFAULT_EVERY = 5;
 
 /** What a system says in the sync fns' words. */
