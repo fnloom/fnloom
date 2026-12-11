@@ -97,15 +97,17 @@ describe('two fs instances at once', () => {
     expect(text).toContain('Only the desk instance serves this.');
     // the main instance still serves its own root
     const readme = await me.hub.call('resource', { uri: fileUri(join(ROOT, 'README.md')), want: ['text'] });
-    expect(readme.text !== undefined && 'inline' in readme.text ? readme.text.inline : '').toContain('# harness');
+    expect(readme.text !== undefined && 'inline' in readme.text ? readme.text.inline : '').toContain('# fnloom');
   });
 
+  // a chat that hasn't chosen its machines never has one picked for it: the agent is told to ask the person
   it('refuse a call that names no machine as invalid input naming both', async () => {
     const run = await invoke(me, session, QualifiedName.parse('fs/read'), { path: 'README.md', limit: 1 });
     expect(run.status).toBe('invalid-input');
     expect(run.outcome).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'on' }] } });
     const message = run.outcome?.status === 'invalid-input' ? run.outcome.invalid.problems[0]?.message ?? '' : '';
-    expect(message).toContain('on=main');
-    expect(message).toContain('on=desk');
+    expect(message).toContain('ask the person with hub/chat_instances');
+    expect(message).toContain('main: ');
+    expect(message).toContain('desk: ');
   });
 });

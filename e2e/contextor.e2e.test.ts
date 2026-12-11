@@ -52,7 +52,7 @@ describe('the static toolset with a free model', () => {
   it('runs fs/read by name with the run tool, as a run of fs/read itself', async () => {
     const { turn, answer } = await ask(me, watch, 'Use the run tool to run the fn fs/read with the args {"path": "README.md", "limit": 5}, then tell me the first heading of the file.', settings.FNLOOM_E2E_TURN_TIMEOUT);
     expect(answer.status).toBe('done');
-    expect(textOf(answer)).toMatch(/harness/i);
+    expect(textOf(answer)).toMatch(/fnloom/i);
     const tree = await me.hub.call('tree', { turn });
     const runs = runsOf(tree).map((node) => node.run);
     expect(runs.some((run) => run.fn === READ && run.status === 'done')).toBe(true);
