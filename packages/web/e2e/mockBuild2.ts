@@ -214,6 +214,16 @@ export class MockBuild2 {
     return ref;
   }
 
+  /** An admin describes an instance (blank: its machine and roots). */
+  describe(input: { system: SystemName; instance: InstanceName; description: string }): InstanceView {
+    const list = this.instancesOf(input.system);
+    const found = list.find((i) => i.instance === input.instance);
+    if (found === undefined) { throw new Error(`no instance ${input.system}@${input.instance}`); }
+    const described = { ...found, description: input.description.trim() };
+    this.instances.set(input.system, list.map((i) => (i.instance === input.instance ? described : i)));
+    return described;
+  }
+
   removeInstance(ref: InstanceRef): { ok: boolean } {
     const list = this.instancesOf(ref.system);
     this.instances.set(ref.system, list.filter((i) => i.instance !== ref.instance));
