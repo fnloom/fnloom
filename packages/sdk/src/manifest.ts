@@ -80,6 +80,7 @@ export function fnDecl(name: string, def: AnyFnDef): FnDecl {
     ...(def.approval === undefined ? {} : { approval: { ...def.approval } }),
     ...(def.routing === undefined ? {} : { routing: def.routing }),
     ...(def.connectKey === undefined ? {} : { connectKey: def.connectKey }),
+    ...(def.connectAccount === undefined ? {} : { connectAccount: { ...def.connectAccount } }),
     ...(def.effects === undefined ? {} : { effects: def.effects }),
     ...(def.promptExamples === undefined ? {} : { promptExamples: def.promptExamples }),
     ...(def.group === undefined ? {} : { group: def.group }),

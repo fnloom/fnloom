@@ -7,7 +7,7 @@ summary: "Core types: ContextDecl, FnDecl, FnEffects, FnExample, FnLive, FnMode,
 question: "What fields do the core types ContextDecl, FnDecl, FnEffects, FnExample, FnLive, FnMode and 6 more have?"
 when: "When code uses the core types ContextDecl, FnDecl, FnEffects, FnExample, FnLive, FnMode and 6 more."
 askedBy: "system"
-lastModified: "2026-12-06"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifest"
 suggest: "none"
@@ -180,6 +180,9 @@ type FnDecl = {
     to: "replicas";
   } | undefined;
   connectKey?: ConnectKey | {
+    arg: string;
+  } | undefined;
+  connectAccount?: {
     arg: string;
   } | undefined;
   needs?: {

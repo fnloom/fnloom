@@ -3,23 +3,54 @@
  * person's own, else the system's default), the nav entries the pages add, and plain words for a connection's state.
  */
 import type {
-  ActorId, ConnectionAccount, ConnectionFnOption, ConnectionStatus, ConnectionView, ConnectKey, ConnectPage, GinTypeDef, InstanceConnect, InstanceName, Json, PickOption, SystemName,
+  ActorId, ConnectionAccount, ConnectionFnOption, ConnectionId, ConnectionStatus, ConnectionView, ConnectKey, ConnectPage, GinTypeDef, InstanceConnect, InstanceName, Json, PickOption, SystemName,
 } from '@fnloom/core';
 import { ICONS, type IconName } from '../ui/icons.ts';
 import type { Tone } from '../ui/types.ts';
 
-/** A page's connections as the person sees them: their own (newest first), and the ones others shared with them. */
+/** A page's connections as the person sees them: their own accounts (the default first), and the ones others shared with them. */
 export interface PageConnections {
-  /** The person's own connection the page edits: the newest, if any. */
+  /** The person's own account the page edits: the one picked (`selected`), else their default, else the newest. */
   readonly own: ConnectionView | undefined;
+  /** Every account of the person's own to the system, the default first, then the oldest first. */
+  readonly accounts: readonly ConnectionView[];
   /** Connections other people shared with this person (read only here). */
   readonly shared: readonly ConnectionView[];
 }
 
-/** Split a page's connections into the person's own and the shared ones. */
-export function pageConnections(page: ConnectPage, me: ActorId | undefined): PageConnections {
+/** A person's accounts in the order they are shown: the default first, then the oldest first. */
+export function accountOrder(a: ConnectionView, b: ConnectionView): number {
+  return (b.isDefault === true ? 1 : 0) - (a.isDefault === true ? 1 : 0) || a.createdAt - b.createdAt;
+}
+
+/** Split a page's connections into the person's own accounts (`selected` the one edited) and the shared ones. */
+export function pageConnections(page: ConnectPage, me: ActorId | undefined, selected?: ConnectionId): PageConnections {
   const newest = [...page.connections].sort((a, b) => b.updatedAt - a.updatedAt);
-  return { own: newest.find((c) => c.owner === me), shared: newest.filter((c) => c.owner !== me) };
+  const accounts = newest.filter((c) => c.owner === me).sort(accountOrder);
+  const own = accounts.find((c) => c.id === selected) ?? accounts.find((c) => c.isDefault === true) ?? newest.find((c) => c.owner === me);
+  return { own, accounts, shared: newest.filter((c) => c.owner !== me) };
+}
+
+/** An account's name as the person sees it: their name for it, else its label (its email). */
+export function accountTitle(connection: Pick<ConnectionView, 'name' | 'account'>): string {
+  return connection.name ?? connection.account?.label ?? 'Your account';
+}
+
+/** An account's label under its name, when the person named it (the email the name stands for). */
+export function accountSubtitle(connection: Pick<ConnectionView, 'name' | 'account'>): string | undefined {
+  return connection.name !== undefined && connection.account !== undefined && connection.name !== connection.account.label ? connection.account.label : undefined;
+}
+
+/**
+ * "Connected as" in words: which account the chat uses when nobody names one (the default, when it is connected), and
+ * whether others can be named. Undefined when the default isn't connected (the chat then can't act as the person).
+ */
+export function connectedAs(accounts: readonly ConnectionView[]): string | undefined {
+  const main = accounts.find((c) => c.isDefault === true) ?? (accounts.length === 1 ? accounts[0] : undefined);
+  if (main?.status !== 'connected') { return undefined; }
+  const label = main.account?.label ?? accountTitle(main);
+  const named = main.name !== undefined && main.name !== label ? `${main.name} (${label})` : label;
+  return accounts.some((c) => c.id !== main.id && c.status === 'connected') ? `${named} unless you name another account` : named;
 }
 
 /** One fn's row on the page: its local name, its full name, and the switches in force. */
@@ -167,7 +198,7 @@ export function instanceCards(page: ConnectPage, me: ActorId | undefined, isAdmi
     const flow: InstanceCard['flow'] = how === undefined ? 'none' : how === 'provider' ? 'oauth' : how;
     return {
       ...entry,
-      own: mine.find((c) => c.owner === me),
+      own: mine.find((c) => c.owner === me && c.isDefault === true) ?? mine.find((c) => c.owner === me),
       shared: mine.filter((c) => c.owner !== me),
       flow,
       mayConnect: flow !== 'none' && (!entry.connect.share || isAdmin),

@@ -429,7 +429,7 @@ export function executionModule(options: {
       config: hub.link.config,
       roles: { resolve: (role) => hub.models.roles.resolve(role) },
       access: { scope: (actor) => hub.access.scope(actor) },
-      connections: { forRun: (connection) => hub.connections.forRun(connection), unconnected: (record, args) => hub.connections.unconnected(record, args) },
+      connections: { forRun: (connection, actor) => hub.connections.forRun(connection, actor), unconnected: (record, args) => hub.connections.unconnected(record, args) },
       // read when a run needs it: the vault module is built after this one
       vault: {
         get guard() { return hub.vault.guard; },

@@ -635,7 +635,7 @@ Your settings, how you sign in, who sees what, and per-person connections.
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
 | `hub/access_set` | Set who may see a system, fn, resource root or connection: private, shared with some, or public. Who sees a context item is its group's (hub/ctx_move, hub/ctx_group_update). | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ target, sharing … }` |
-| `hub/connection_update` | Change one of the person's connected accounts: its settings, which fns use it, or who it is shared with. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ connection, settings?, fns?, share? … }` |
+| `hub/connection_update` | Change one of the person's connected accounts: its settings, which fns use it, who it is shared with, its name ("work"), or make it their default account (the one used when a call names none). | anyone who sees it | yes, unless a policy allows | the model and people | `obj{ connection, settings?, fns?, share?, name?, isDefault? … }` |
 | `hub/connection_disconnect` | Disconnect one of the person's connected accounts. | anyone who sees it | yes, unless a policy allows | the model and people | `obj{
   /* connection id */ connection: text
 }` |
@@ -1134,7 +1134,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `connectToken` | POST | signed in | `{ kind: SourceKind, token: string, baseUrl?: SecureBaseUrl }` | `ConnectionView` |  | A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. |
 | `signInWays` | POST | signed in | `{ provider: ConnectProvider, scopes?: string[] }` | `{ fnloom: boolean, hub: boolean, why?: string }` |  | The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. |
 | `sourceConnections` | POST | signed in | `{ kind: SourceKind }` | `ConnectionView[]` |  | The person's own sign-ins for a source kind, to pick one for a source. |
-| `updateConnection` | POST | signed in | `ConnectionChange` | `ConnectionView` | `hub/connection_update` | Change one of the person's connected accounts: its settings, which fns use it, or who it is shared with. |
+| `updateConnection` | POST | signed in | `ConnectionChange` | `ConnectionView` | `hub/connection_update` | Change one of the person's connected accounts: its settings, which fns use it, who it is shared with, its name ("work"), or make it their default account (the one used when a call names none). |
 | `disconnect` | POST | signed in | `{ connection: ConnectionId }` | `{ ok: boolean }` | `hub/connection_disconnect` | Disconnect one of the person's connected accounts. |
 | `signInApps` | POST | signed in, admin | `{}` | `SignInAppView[]` |  |  |
 | `setSignInApp` | POST | signed in, admin | `SignInAppInput` | `SignInAppView[]` |  | Body: What setting an own app takes. |

@@ -654,7 +654,9 @@ export interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own>
   readonly form: [T['form']] extends [never] ? undefined : () => Promise<T['form']>;
   /**
    * The person's connection this run acts as (a per-person system's fn, `connect` in the contract): its credentials
-   * and settings, which the hub picked (the caller's own, else one shared with them). `undefined` otherwise.
+   * and settings, which the hub picked (the caller's own, else one shared with them). `undefined` otherwise. A person
+   * may connect several accounts: the hub picks the one the call's `connectAccount` arg names, else their default.
+   * `connection.account` is the account picked; `connection.accounts` all of the person's own (`accountsOf`).
    */
   readonly connection: RunConnection | undefined;
   /**

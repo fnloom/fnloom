@@ -34,19 +34,25 @@ export function fakeConnectionsApi(page: Partial<ConnectPage> = {}) {
     connectToken: fakeCaller<'connectToken'>(() => Promise.reject(new Error('no tokens here'))),
     signInWays: fakeCaller<'signInWays'>(() => Promise.resolve({ fnloom: true, hub: false })),
     sourceConnections: fakeCaller<'sourceConnections'>(() => Promise.resolve([])),
-    updateConnection: fakeCaller<'updateConnection'>(({ connection, settings, fns, share }) => {
+    updateConnection: fakeCaller<'updateConnection'>(({ connection, settings, fns, share, name, isDefault }) => {
       const found = held.connections.find((c) => c.id === connection);
       if (found === undefined) { return Promise.reject(new Error('no such connection')); }
       const next: ConnectionView = {
         ...found, ...(settings === undefined ? {} : { settings }), ...(fns === undefined ? {} : { fns }),
         ...(share === undefined ? {} : { share: { visibility: share.visibility, with: share.with.map((id) => ActorId.parse(id)) } }),
+        ...(name === undefined || name === null ? {} : { name }), ...(isDefault === true ? { isDefault: true } : {}),
         updatedAt: found.updatedAt + 1,
       };
-      held = { ...held, connections: held.connections.map((c) => (c.id === connection ? next : c)) };
+      if (name === null) { delete next.name; }
+      held = { ...held, connections: held.connections.map((c) => (c.id === connection ? next : isDefault === true && c.owner === next.owner ? { ...c, isDefault: false } : c)) };
       return Promise.resolve(next);
     }),
     disconnect: fakeCaller<'disconnect'>(({ connection }) => {
+      const gone = held.connections.find((c) => c.id === connection);
       held = { ...held, connections: held.connections.filter((c) => c.id !== connection) };
+      // the default went: the newest of the owner's other accounts becomes it
+      const next = gone?.isDefault === true ? held.connections.filter((c) => c.owner === gone.owner).sort((a, b) => b.createdAt - a.createdAt)[0] : undefined;
+      if (next !== undefined) { held = { ...held, connections: held.connections.map((c) => (c.id === next.id ? { ...c, isDefault: true } : c)) }; }
       return Promise.resolve({ ok: true });
     }),
   };

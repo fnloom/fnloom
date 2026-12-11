@@ -63,23 +63,32 @@ export class ConnectionsStore {
     }
   }
 
-  /** Change a connection's settings, fn switches or sharing. */
+  /** Change a connection's settings, fn switches, sharing, name, or make it the default account. */
   async update(change: ConnectionChange): Promise<Outcome<ConnectionView>> {
     const done = await this.saving.run(() => this.#api.updateConnection.call(change), 'Couldn’t save the change.');
-    if (done.ok) { this.#put(done.value); }
+    if (done.ok) {
+      this.#put(done.value);
+      // a new default: the one before stopped being it, so the person's other accounts are read again
+      if (change.isDefault === true) { await this.load(true); }
+    }
     return done;
   }
 
-  /** Disconnect: the system forgets the account and the hub deletes the credentials. */
+  /** Disconnect: the system forgets the account and the hub deletes the credentials. The person's other accounts stay. */
   async disconnect(connection: ConnectionId): Promise<Outcome<boolean>> {
+    const wasDefault = this.pages.value.value?.some((p) => p.connections.some((c) => c.id === connection && c.isDefault === true)) === true;
     const done = await this.saving.run(async () => (await this.#api.disconnect.call({ connection })).ok, 'Couldn’t disconnect.');
-    if (done.ok) { this.#drop(connection); }
+    if (done.ok) {
+      this.#drop(connection);
+      // the default went: another of the person's accounts became it
+      if (wasDefault) { await this.load(true); }
+    }
     return done;
   }
 
   /** Put a stored connection in its page, replacing the one held. */
   #put(connection: ConnectionView): void {
-    this.#edit(connection.system, (list) => [connection, ...list.filter((c) => c.id !== connection.id)]);
+    this.#edit(connection.system, (list) => (list.some((c) => c.id === connection.id) ? list.map((c) => (c.id === connection.id ? connection : c)) : [connection, ...list]));
   }
 
   #drop(id: ConnectionId): void {

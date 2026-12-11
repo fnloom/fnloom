@@ -2830,6 +2830,39 @@ credentials (or a `problem`), `disconnect` revokes them. In a run, `ctx.connecti
 (credentials and the person's settings), and `ctx.updateConnection({ credentials })` hands refreshed tokens back.
 A fn that adds a fn for the person (a saved form) gives it to them with `ctx.shareFn(name, { visibility, with })`.
 
+**Several accounts per person.** A person may connect a system more than once (a work and a personal Google account);
+each account is its own connection, with its own credentials, settings, switches and sharing, and one is their default.
+A fn that should work on any of them takes the account as an arg: add `account: accountArg()` to its args and
+`connectAccount: { arg: 'account' }` to its declaration. The hub reads the arg before the run starts and picks that
+account's connection: the person's name for it (`work`), its email, or its id, matched without regard to case. Without
+the arg, or for a fn that declares no `connectAccount`, the run acts as the default account, as every fn did before, so
+an existing system keeps working unchanged. An account the person has none of is refused before anything runs, with
+the accounts they do have, so the model can call again. In the run, `ctx.connection.account` is the account picked and
+`ctx.connection.accounts` all of the person's accounts to the system, the default first (`accountsOf(ctx.connection)`
+lists them without credentials, for a fn that tells the model what it can name). A run acting as an account someone
+else shared lists only that one. The convention for models and agents: name the account only when the person did
+("on my work calendar" → `account: 'work'`); leave it out otherwise.
+
+**How an account was signed in.** Each provider sign-in says how it was made, and a system chooses its behaviour by
+it: `via` is `connect` for a sign-in through fnloom.com (fnloom Connect, whose apps allow only the scopes fnloom.com
+lists) and `own` for one through the hub's own OAuth app for the provider (or a token the person pasted), and `scopes`
+are the scopes the provider granted. A fn reads them on `ctx.connection.account` (and every account in
+`ctx.connection.accounts`); a provider-flow fn's `ctx.connection.credentials` and every source call's
+`request.connection` (`ProviderToken`) carry them too. `hasScopes(signIn, ...scopes)` checks the grant. Google Drive
+through `connect` has only `drive.file`, so it works on the files the person picks; through `own` with
+`drive.readonly` it reads the whole Drive. A system that `connect` can't serve at all (Gmail) fails with a message
+saying to set up the hub's own Google app (Settings › Sign-in apps). Both are absent from an older hub, and for a
+system's own sign-in (an OAuth or form flow it runs itself).
+
+```ts
+list_events: fn({
+  description: 'List the person’s events between two times.',
+  args: g.obj({ from: g.text(), to: g.text(), account: accountArg() }),
+  connectAccount: { arg: 'account' },
+  returns: Events,
+}),
+```
+
 ```ts
 buy: fn({
   description: 'Buy an item.', args: g.obj({ count: g.num({ whole: true }) }), returns: g.obj({ total: g.num() }),
@@ -2988,6 +3021,13 @@ interface FnInput<
    */
   connectKey?: FnConnectKey;
   /**
+   * For a per-person `connect` system: the arg that names which of the person's accounts the call acts as, usually
+   * `{ arg: 'account' }` with `account: accountArg()` in its args. The hub picks that account's connection (by its email,
+   * the person's name for it, or its id) before the run starts; without the arg, the default account. The run sees it
+   * as `ctx.connection.account`, and every account of the person's as `ctx.connection.accounts`.
+   */
+  connectAccount?: FnConnectAccount;
+  /**
    * What it does to data: its mode (`read`, `write`, `delete`), the named types it reads and writes, and whether its own
    * work is free (reading a file). The hub works out the rest and folds in what it uses (`FnFacts`).
    */
@@ -3034,7 +3074,7 @@ interface FnInput<
 }
 ```
 
-Refers to: [`Audience`](#core-audience), [`Display`](#core-display), [`FnConnectKey`](#core-fnconnectkey), [`FnEffects`](#core-fneffects), [`FnLimits`](#core-fnlimits), [`FnRouting`](#core-fnrouting), [`ModelRole`](#core-modelrole), [`Operations`](#core-operations), [`ProposalApprover`](#core-proposalapprover).
+Refers to: [`Audience`](#core-audience), [`Display`](#core-display), [`FnConnectAccount`](#core-fnconnectaccount), [`FnConnectKey`](#core-fnconnectkey), [`FnEffects`](#core-fneffects), [`FnLimits`](#core-fnlimits), [`FnRouting`](#core-fnrouting), [`ModelRole`](#core-modelrole), [`Operations`](#core-operations), [`ProposalApprover`](#core-proposalapprover).
 
 #### `FnExampleOf`
 
@@ -3092,6 +3132,8 @@ interface FnDef<T extends FnTypes> {
   readonly routing: FnRouting | undefined;
   /** For a key-scoped `connect` system: the key it acts through, fixed or read from an arg (`FnDecl.connectKey`). */
   readonly connectKey: FnConnectKey | undefined;
+  /** For a per-person system a person may connect several accounts to: the arg naming the account (`FnDecl.connectAccount`). */
+  readonly connectAccount: FnConnectAccount | undefined;
   /** What it does to data, as declared. */
   readonly effects: FnEffects | undefined;
   /** How many examples go into the prompt with it. */
@@ -3113,7 +3155,7 @@ interface FnDef<T extends FnTypes> {
 }
 ```
 
-Refers to: [`Audience`](#core-audience), [`Display`](#core-display), [`FnApproval`](#core-fnapproval), [`FnConnectKey`](#core-fnconnectkey), [`FnEffects`](#core-fneffects), [`FnLimits`](#core-fnlimits), [`FnRouting`](#core-fnrouting), [`ModelRole`](#core-modelrole), [`Operations`](#core-operations).
+Refers to: [`Audience`](#core-audience), [`Display`](#core-display), [`FnApproval`](#core-fnapproval), [`FnConnectAccount`](#core-fnconnectaccount), [`FnConnectKey`](#core-fnconnectkey), [`FnEffects`](#core-fneffects), [`FnLimits`](#core-fnlimits), [`FnRouting`](#core-fnrouting), [`ModelRole`](#core-modelrole), [`Operations`](#core-operations).
 
 #### `AnyFnDef`
 
@@ -3427,6 +3469,84 @@ The token names a template uses: `'{fn} read {args.path|a file}'` → `'fn' | 'a
 type TokensOf<S extends string> = S extends `${string}{${infer Token}}${infer Rest}`
 ? (Token extends `${infer Name}|${string}` ? Name : Token) | TokensOf<Rest>
 : never;
+```
+
+#### `accountArg`
+
+function · `import { accountArg } from '@fnloom/sdk'`
+
+The `account` arg of a fn that declares `connectAccount: { arg: 'account' }`: optional text, documented for models.
+
+```ts
+function accountArg(docs?: string): FieldSpec<OptionalType<string>>;
+```
+
+#### `ACCOUNT_ARG_DOCS`
+
+const · `import { ACCOUNT_ARG_DOCS } from '@fnloom/sdk'`
+
+The words every `account` arg carries, so a model knows what to put there.
+
+```ts
+const ACCOUNT_ARG_DOCS: "Which of the person's connected accounts to act as: its email (ada@work.example), the name they gave it (\"work\"), or its id. Leave it out for their default account.";
+```
+
+#### `accountsOf`
+
+function · `import { accountsOf } from '@fnloom/sdk'`
+
+The run's person's accounts to this system, the default first, for a fn that lists them (no credentials). A run from
+an older hub, which names no accounts, lists the one it acts as.
+
+```ts
+function accountsOf(connection: RunConnection | undefined): AccountListing[];
+```
+
+Refers to: [`RunConnection`](#core-runconnection).
+
+#### `accountWords`
+
+function · `import { accountWords } from '@fnloom/sdk'`
+
+How an account is named in words: the person's name for it with its label ("work (ada@work.example)"), or the label.
+
+```ts
+function accountWords(account: Pick<RunAccount, "label" | "name">): string;
+```
+
+Refers to: [`RunAccount`](#core-runaccount).
+
+#### `AccountListing`
+
+interface · `import { AccountListing } from '@fnloom/sdk'`
+
+An account as a fn result shows it: its label, the person's name for it, whether it is the default, and its state.
+
+```ts
+interface AccountListing {
+  readonly id: string;
+  readonly email: string;
+  readonly name?: string | undefined;
+  readonly isDefault: boolean;
+  readonly connected: boolean;
+  /** A provider sign-in's way: `connect` (fnloom.com) or `own` (the hub's own app, or a pasted token). */
+  readonly via?: SignInVia | undefined;
+  /** The scopes the provider granted. */
+  readonly scopes?: readonly string[] | undefined;
+}
+```
+
+Refers to: [`SignInVia`](#core-signinvia).
+
+#### `hasScopes`
+
+function · `import { hasScopes } from '@fnloom/sdk'`
+
+Whether a sign-in (an account, or a source's provider token) was granted every one of these scopes. A sign-in that
+names no scopes (from an older hub) is taken to have none.
+
+```ts
+function hasScopes(signIn: { readonly scopes?: readonly string[] | undefined; } | undefined, ...wanted: readonly string[]): boolean;
 ```
 
 #### `fillClaims`
@@ -7339,7 +7459,7 @@ This is the hub contract as the SDK declares it now:
   ```text
   (obj{ target, sharing … }) => obj{ target, sharing, editable … }
   ```
-- `hub/connection_update`: Change one of the person's connected accounts: its settings, which fns use it, or who it is shared with.
+- `hub/connection_update`: Change one of the person's connected accounts: its settings, which fns use it, who it is shared with, its name ("work"), or make it their default account (the one used when a call names none).
 
   ```text
   (obj{
@@ -7349,8 +7469,10 @@ This is the hub contract as the SDK declares it now:
     share?: obj{
       visibility: enum<text>{private, shared, public},
       with: list<text>
-    }
-  }) => obj{ id, system, instance?, key?, provider?, owner, status, account?, server?, expiresAt?, settings, fns, share, problem?, createdAt, updatedAt … }
+    },
+    name?: nullable<text{minLength=1, maxLength=60}>,
+    isDefault?: literal<bool>{value=true}
+  }) => obj{ id, system, instance?, key?, provider?, via?, scopes?, owner, status, account?, name?, isDefault?, server?, expiresAt?, settings, fns, share, problem?, createdAt, updatedAt … }
   ```
 - `hub/connection_disconnect`: Disconnect one of the person's connected accounts.
 
@@ -9309,7 +9431,7 @@ const, type · `import { RunningStatus } from '@fnloom/sdk/server'`
 Where a running system is (`RunningSystem.status`).
 
 ```ts
-type RunningStatus = "pairing" | "stopped" | "needs-config" | "connected" | "disconnected" | "connecting";
+type RunningStatus = "pairing" | "connected" | "stopped" | "needs-config" | "disconnected" | "connecting";
 ```
 
 #### `SystemImpl`
@@ -9956,7 +10078,9 @@ interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extend
   readonly form: [T['form']] extends [never] ? undefined : () => Promise<T['form']>;
   /**
    * The person's connection this run acts as (a per-person system's fn, `connect` in the contract): its credentials
-   * and settings, which the hub picked (the caller's own, else one shared with them). `undefined` otherwise.
+   * and settings, which the hub picked (the caller's own, else one shared with them). `undefined` otherwise. A person
+   * may connect several accounts: the hub picks the one the call's `connectAccount` arg names, else their default.
+   * `connection.account` is the account picked; `connection.accounts` all of the person's own (`accountsOf`).
    */
   readonly connection: RunConnection | undefined;
   /**
@@ -21601,7 +21725,24 @@ type ProviderToken = {
   account?: string | undefined;
   baseUrl?: string | undefined;
   expiresAt?: number | undefined;
+  via?: "connect" | "own" | undefined;
+  scopes?: string[] | undefined;
 };
+```
+
+#### <a id="core-signinvia"></a>`SignInVia`
+
+const, type · declared in `packages/core/src/connect-providers.ts`
+
+How a person's provider sign-in was made, as systems see it (`ProviderToken.via`, `RunAccount.via`): `connect`
+through fnloom.com (fnloom Connect, whose apps allow only the scopes it lists: Google Drive's `drive.file`, no Gmail),
+or `own` through anything else: the hub's own OAuth app for the provider (an admin's, or the hub's settings'), or a
+token the person pasted. A system chooses its behaviour by it and by the scopes granted: Drive through `connect` works
+on picked files; through `own` with `drive.readonly`, on the whole Drive; a system that `connect` can't serve at all
+says to set up the hub's own app.
+
+```ts
+type SignInVia = "connect" | "own";
 ```
 
 ### From `packages/core/src/connections.ts`
@@ -21624,6 +21765,8 @@ type ConnectAccountRequest = {
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
   };
 };
 ```
@@ -21780,6 +21923,19 @@ type ConnectStart = {
 };
 ```
 
+#### <a id="core-fnconnectaccount"></a>`FnConnectAccount`
+
+const, type · declared in `packages/core/src/connections.ts`
+
+How a fn names the account it acts as (`FnDecl.connectAccount`): the arg whose value is one of the person's accounts
+(its email, their name for it, or its id). A call without it, or of a fn that says none, uses the default account.
+
+```ts
+type FnConnectAccount = {
+  arg: string;
+};
+```
+
 #### <a id="core-fnconnectkey"></a>`FnConnectKey`
 
 const, type · declared in `packages/core/src/connections.ts`
@@ -21819,11 +21975,33 @@ type InstanceConnect = {
 };
 ```
 
+#### <a id="core-runaccount"></a>`RunAccount`
+
+const, type · declared in `packages/core/src/connections.ts`
+
+One of a person's accounts as a run sees it (`RunConnection.account`, `accounts`): never its credentials. `label` is
+the account as the provider or system names it (its email), `name` the person's own name for it ("work").
+
+```ts
+type RunAccount = {
+  id: string;
+  label: string;
+  isDefault: boolean;
+  status: "failed" | "pending" | "connected" | "expired";
+  name?: string | undefined;
+  via?: "connect" | "own" | undefined;
+  scopes?: string[] | undefined;
+};
+```
+
 #### <a id="core-runconnection"></a>`RunConnection`
 
 const, type · declared in `packages/core/src/connections.ts`
 
 What a run that acts as a person carries (`RunRequest.connection`): the connection and its revealed credentials.
+`account` is the account it is (absent from an older hub); `accounts` are all the run's person's own accounts to the
+same system (and instance or key), the default first, so a fn can list them; only this one's credentials are sent.
+A run acting as an account someone else shared lists just that one: a person's accounts are theirs to see.
 
 ```ts
 type RunConnection = {
@@ -21831,6 +22009,24 @@ type RunConnection = {
   owner: string;
   credentials: z.core.util.JSONType;
   settings: z.core.util.JSONType;
+  account?: {
+    id: string;
+    label: string;
+    isDefault: boolean;
+    status: "failed" | "pending" | "connected" | "expired";
+    name?: string | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
+  } | undefined;
+  accounts?: {
+    id: string;
+    label: string;
+    isDefault: boolean;
+    status: "failed" | "pending" | "connected" | "expired";
+    name?: string | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
+  }[] | undefined;
 };
 ```
 
@@ -22911,6 +23107,9 @@ type PreviewAnswer = {
       connectKey?: ConnectKey | {
         arg: string;
       } | undefined;
+      connectAccount?: {
+        arg: string;
+      } | undefined;
       needs?: {
         name: string;
         type?: TypeDef$1<any> | undefined;
@@ -23555,6 +23754,24 @@ type RunRequest = {
     owner: string;
     credentials: z.core.util.JSONType;
     settings: z.core.util.JSONType;
+    account?: {
+      id: string;
+      label: string;
+      isDefault: boolean;
+      status: "failed" | "pending" | "connected" | "expired";
+      name?: string | undefined;
+      via?: "connect" | "own" | undefined;
+      scopes?: string[] | undefined;
+    } | undefined;
+    accounts?: {
+      id: string;
+      label: string;
+      isDefault: boolean;
+      status: "failed" | "pending" | "connected" | "expired";
+      name?: string | undefined;
+      via?: "connect" | "own" | undefined;
+      scopes?: string[] | undefined;
+    }[] | undefined;
   } | undefined;
   approved?: {
     by: string;
@@ -24214,6 +24431,9 @@ type FnDecl = {
   connectKey?: ConnectKey | {
     arg: string;
   } | undefined;
+  connectAccount?: {
+    arg: string;
+  } | undefined;
   needs?: {
     name: string;
     type?: TypeDef$1<any> | undefined;
@@ -24713,6 +24933,9 @@ type Manifest = {
       to: "replicas";
     } | undefined;
     connectKey?: ConnectKey | {
+      arg: string;
+    } | undefined;
+    connectAccount?: {
       arg: string;
     } | undefined;
     needs?: {
@@ -25248,6 +25471,9 @@ type ManifestPatch = {
         to: "replicas";
       } | undefined;
       connectKey?: ConnectKey | {
+        arg: string;
+      } | undefined;
+      connectAccount?: {
         arg: string;
       } | undefined;
       needs?: {
@@ -26480,7 +26706,7 @@ type Approval = {
   } | {
     by: "hub";
   };
-  status: "pending" | "approved" | "denied" | "expired";
+  status: "pending" | "expired" | "approved" | "denied";
   decisions: {
     by: string;
     approve: boolean;
@@ -27073,6 +27299,9 @@ type FnRecord = {
       to: "replicas";
     } | undefined;
     connectKey?: ConnectKey | {
+      arg: string;
+    } | undefined;
+    connectAccount?: {
       arg: string;
     } | undefined;
     needs?: {
@@ -28348,7 +28577,7 @@ type RunUpdate = {
     message?: string | undefined;
   } | {
     steps: Record<string, {
-      status: "done" | "failed" | "active" | "skipped" | "pending";
+      status: "done" | "failed" | "active" | "pending" | "skipped";
       detail?: string | undefined;
     }>;
   };
@@ -28382,7 +28611,7 @@ const, type · declared in `packages/core/src/run.ts`
 The status of one progress step.
 
 ```ts
-type StepStatus = "done" | "failed" | "active" | "skipped" | "pending";
+type StepStatus = "done" | "failed" | "active" | "pending" | "skipped";
 ```
 
 #### <a id="core-timeinfo"></a>`TimeInfo`
@@ -28595,6 +28824,8 @@ type SourceChoicesRequest = {
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
   } | undefined;
   parent?: string | undefined;
 };
@@ -28652,6 +28883,8 @@ type SourceListRequest = {
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
   } | undefined;
   page?: string | undefined;
 };
@@ -28682,6 +28915,8 @@ type SourceReadRequest = {
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
   } | undefined;
   maxTotalBytes?: number | undefined;
   listedAt?: string | undefined;
@@ -28709,6 +28944,8 @@ type SourceWatchRequest = {
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
   } | undefined;
 };
 ```
@@ -28945,7 +29182,7 @@ type SystemEvent = {
       message?: string | undefined;
     } | {
       steps: Record<string, {
-        status: "done" | "failed" | "active" | "skipped" | "pending";
+        status: "done" | "failed" | "active" | "pending" | "skipped";
         detail?: string | undefined;
       }>;
     };

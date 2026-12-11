@@ -24,6 +24,22 @@ export type ConnectProvider = z.infer<typeof ConnectProvider>;
 export const ConnectVia = z.enum(['fnloom', 'hub', 'token']);
 export type ConnectVia = z.infer<typeof ConnectVia>;
 
+/**
+ * How a person's provider sign-in was made, as systems see it (`ProviderToken.via`, `RunAccount.via`): `connect`
+ * through fnloom.com (fnloom Connect, whose apps allow only the scopes it lists: Google Drive's `drive.file`, no Gmail),
+ * or `own` through anything else: the hub's own OAuth app for the provider (an admin's, or the hub's settings'), or a
+ * token the person pasted. A system chooses its behaviour by it and by the scopes granted: Drive through `connect` works
+ * on picked files; through `own` with `drive.readonly`, on the whole Drive; a system that `connect` can't serve at all
+ * says to set up the hub's own app.
+ */
+export const SignInVia = z.enum(['connect', 'own']);
+export type SignInVia = z.infer<typeof SignInVia>;
+
+/** How a sign-in made one way (`ConnectVia`) shows to systems. */
+export function signInVia(via: ConnectVia): SignInVia {
+  return via === 'fnloom' ? 'connect' : 'own';
+}
+
 /** A provider's words, for buttons and pages. */
 export const PROVIDER_LABELS: Readonly<Record<ConnectProvider, string>> = {
   google: 'Google', microsoft: 'Microsoft', dropbox: 'Dropbox', github: 'GitHub', gitlab: 'GitLab',
@@ -70,6 +86,10 @@ export const ProviderToken = z.object({
   account: z.string().optional(),
   baseUrl: z.url().optional(),
   expiresAt: Timestamp.optional(),
+  /** How the sign-in was made (`SignInVia`): a system chooses what it can do by it. Absent from an older hub. */
+  via: SignInVia.optional(),
+  /** The scopes the provider granted (as it said, else as asked). Absent from an older hub. */
+  scopes: z.array(z.string()).optional(),
 });
 export type ProviderToken = z.infer<typeof ProviderToken>;
 

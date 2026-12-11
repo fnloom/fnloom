@@ -30,6 +30,7 @@ import { rebuildGroupTree, syncGroupTree } from './context-tree.ts';
 import { fillChangeGroups, fillFeedbackItems, fillSyncSpend } from './column-fills.ts';
 import { contextScope, fillContextScope } from './derived.ts';
 import { backfillToolCosts, repriceToolCosts } from '../execution/tool-costs.ts';
+import { markDefaultAccounts } from '../connections/accounts.ts';
 
 /**
  * The headers of the hub's data steps, the one list (the release tooling snapshots it, `scripts/release/flags.ts`).
@@ -63,6 +64,11 @@ export const HUB_DATA_STEPS = {
   toolCosts: { id: 'store.tool-cost-shares', rev: 1, kind: 'expand', since: '0.11.0' },
   /** Tool cost shares that add up to more than their call cost (token weights once read as dollars), split again. */
   toolCostsRepriced: { id: 'store.tool-cost-shares-repriced', rev: 1, kind: 'data', since: '0.11.0' },
+  /**
+   * Several accounts per person: every person's connections to a system stored before it (one used, the newest) get
+   * their default account, the newest connected one (`connections/accounts.ts`).
+   */
+  defaultAccounts: { id: 'connections.default-account', rev: 1, kind: 'expand', since: '0.12.0' },
   /** Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above). */
   fnNames: { id: 'store.fn-names', rev: 1, kind: 'data', since: '0.0.0', onVersionChange: true },
 } as const satisfies Record<string, DataStepHeader>;
@@ -79,6 +85,7 @@ export const DATA_STEP_SOURCES: Readonly<Record<string, ReadonlyArray<(...args: 
   [HUB_DATA_STEPS.contextScope.id]: [fillContextScope, contextScope],
   [HUB_DATA_STEPS.toolCosts.id]: [backfillToolCosts],
   [HUB_DATA_STEPS.toolCostsRepriced.id]: [repriceToolCosts],
+  [HUB_DATA_STEPS.defaultAccounts.id]: [markDefaultAccounts],
 };
 
 /** A step's code fingerprint: its functions' text, whitespace collapsed (a reformat doesn't count, a change does). */
@@ -89,7 +96,7 @@ export function stepFingerprint(fns: ReadonlyArray<(...args: never[]) => unknown
 /** Every data step header the hub has. */
 export function hubDataStepHeaders(): DataStepHeader[] {
   return [HUB_DATA_STEPS.fnVersions, HUB_DATA_STEPS.widgets, HUB_DATA_STEPS.fnNames, HUB_DATA_STEPS.legacyInstances, HUB_DATA_STEPS.contextGroupTree, HUB_DATA_STEPS.changeGroups, HUB_DATA_STEPS.feedbackItems,
-    HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.toolCosts, HUB_DATA_STEPS.toolCostsRepriced];
+    HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.toolCosts, HUB_DATA_STEPS.toolCostsRepriced, HUB_DATA_STEPS.defaultAccounts];
 }
 
 /** Run data steps against a store: recorded in its `_hub` when it keeps one, else all of them. */

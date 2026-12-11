@@ -8,7 +8,7 @@ import { reject } from '@ayepi/core';
 import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
-import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, SecureBaseUrl, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
+import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, ProviderCredentials, SecureBaseUrl, signInVia, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
 import { SignInProblem, type PendingSignIn, type ProviderSignIns, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
 import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
@@ -26,6 +26,7 @@ import type { PeopleRules } from '../access/people.ts';
 import type { ConnectionsEnv } from './env.ts';
 import { fnloomReturnBase, knownOrigin, NO_SECURE_RETURN } from './return-address.ts';
 import type { CallbackAnswer, ConnectBinding, ConnectionService, ConnectStart, UnconnectedKey } from './index.ts';
+import { accountKey, accountOrder, chooseAccount, namedAccount, nextDefault, runAccount, sameGroup, type AccountChoice } from './accounts.ts';
 
 /** Where providers send people back to, under the hub's public URL. */
 export const CONNECT_CALLBACK_PATH = '/connect/callback';
@@ -266,6 +267,24 @@ export class StoreConnectionService implements ConnectionService {
     return connectionView(await this.#finish(row, { account: { label, detail: 'A pasted token' }, credentials: Json.parse(credentials) }));
   }
 
+  /**
+   * Provider sign-ins stored before their way and scopes were kept in plain (`UserConnection.via`, `scopes`): each
+   * filled from its sealed tokens (fnloom.com's are `connect`, the hub's own app's and pasted tokens `own`). Run once
+   * at start; idempotent. The number of rows filled.
+   */
+  async fillSignInWays(): Promise<number> {
+    let filled = 0;
+    for (const row of await allRows(this.#table(), { where: { status: { in: ['connected', 'expired'] } } })) {
+      if (row.provider === undefined || row.via !== undefined) continue;
+      const read = ProviderCredentials.safeParse(await this.#credentials(row).catch(() => undefined));
+      if (!read.success) continue;
+      await this.#table().update(row.id, { via: signInVia(read.data.via), scopes: [...read.data.scopes] });
+      filled += 1;
+    }
+    if (filled > 0) this.#deps.log.info('connection.ways-filled', { filled });
+    return filled;
+  }
+
   async signInWays(provider: ConnectProvider, scopes: readonly string[] = []): Promise<SignInWays> {
     return this.#deps.signIns === undefined ? { fnloom: false, hub: false, why: 'This hub signs in to no providers.' } : this.#deps.signIns.ways(provider, scopes);
   }
@@ -374,13 +393,17 @@ export class StoreConnectionService implements ConnectionService {
         throw error;
       }
       const secret = await this.#store(row, Json.parse(credentials));
-      await this.#table().update(row.id, { credentials: secret, updatedAt: this.#deps.clock(), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }) });
+      await this.#table().update(row.id, { credentials: secret, updatedAt: this.#deps.clock(), via: signInVia(credentials.via), scopes: [...credentials.scopes], ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }) });
       if (row.credentials !== undefined) await this.#deps.secrets.remove(row.credentials);
       this.#deps.log.info('connection.refreshed', { connection: row.id, provider: row.provider });
+    } else if (row.via === undefined) {
+      // a sign-in stored before the way was kept in plain: filled the first time its token is used
+      await this.#table().update(row.id, { via: signInVia(credentials.via), scopes: [...credentials.scopes] });
     }
     return {
       token: credentials.accessToken, provider: credentials.provider, ...(row.account === undefined ? {} : { account: row.account.label }),
       ...(credentials.baseUrl === undefined ? {} : { baseUrl: credentials.baseUrl }), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }),
+      via: signInVia(credentials.via), scopes: [...credentials.scopes],
     };
   }
 
@@ -455,7 +478,7 @@ export class StoreConnectionService implements ConnectionService {
         const label = account ?? PROVIDER_LABELS[credentials.provider];
         const detail = credentials.via === 'fnloom' ? 'Signed in through fnloom.com' : 'Signed in through this hub';
         // a system that signs in this way names the account's choices (its calendars) from the fresh token
-        const told = await this.#systemAccount(row, { token: credentials.accessToken, provider: credentials.provider, account: label, ...(credentials.baseUrl === undefined ? {} : { baseUrl: credentials.baseUrl }) });
+        const told = await this.#systemAccount(row, { token: credentials.accessToken, provider: credentials.provider, account: label, via: signInVia(credentials.via), scopes: [...credentials.scopes], ...(credentials.baseUrl === undefined ? {} : { baseUrl: credentials.baseUrl }) });
         result = {
           account: { label, detail, ...(told?.choices === undefined ? {} : { choices: told.choices }) },
           credentials: Json.parse(credentials), ...(credentials.expiresAt === undefined ? {} : { expiresAt: credentials.expiresAt }),
@@ -528,10 +551,24 @@ export class StoreConnectionService implements ConnectionService {
     if (change.share?.visibility === 'shared') await this.#deps.people?.onlyOwn(change.share.with, { sharing: true });
     const unknown = await this.#unknownFns(row, decl, Object.keys(change.fns ?? {}));
     if (unknown.length > 0) { throw reject(422, 'UNKNOWN_FN', `${row.system} has no per-person fn ${unknown.join(', ')}`); }
+    if (change.isDefault === true && row.status !== 'connected') { throw reject(409, 'NOT_CONNECTED', 'Only a connected account can be the default; connect it again first.'); }
+    const group = change.name === undefined && change.isDefault === undefined ? [] : await this.#group(row);
+    if (typeof change.name === 'string') {
+      // a name tells the person's accounts apart, so two of them can't share one
+      const name = change.name.trim().toLocaleLowerCase();
+      const taken = group.find((other) => other.id !== row.id && (other.name?.trim().toLocaleLowerCase() === name || other.account?.label.trim().toLocaleLowerCase() === name));
+      if (taken !== undefined) { throw reject(409, 'NAME_TAKEN', `Another of your accounts is already called "${change.name}".`); }
+    }
+    if (change.isDefault === true) {
+      // one default per person per system (instance or key): the one before stops being it
+      for (const other of group) { if (other.id !== row.id && other.isDefault === true) await this.#table().update(other.id, { isDefault: false, updatedAt: this.#deps.clock() }); }
+    }
     const updated = await this.#table().update(row.id, {
       ...(change.settings === undefined ? {} : { settings: change.settings }),
       ...(change.fns === undefined ? {} : { fns: { ...row.fns, ...change.fns } }),
       ...(change.share === undefined ? {} : { share: { visibility: change.share.visibility, with: change.share.visibility === 'shared' ? [...new Set(change.share.with)] : [] } }),
+      ...(change.name === undefined ? {} : { name: change.name === null ? undefined : change.name.trim() }),
+      ...(change.isDefault === true ? { isDefault: true } : {}),
       updatedAt: this.#deps.clock(),
     });
     this.#changed();
@@ -549,6 +586,11 @@ export class StoreConnectionService implements ConnectionService {
     }
     if (row.credentials !== undefined) await this.#deps.secrets.remove(row.credentials);
     const removed = await this.#table().remove(row.id);
+    // the person's other accounts stay; when this one was the default, the newest connected one left becomes it
+    if (row.isDefault === true) {
+      const next = nextDefault(await this.#group(row), row.id);
+      if (next !== undefined) await this.#table().update(next.id, { isDefault: true, updatedAt: this.#deps.clock() });
+    }
     this.#changed();
     return removed;
   }
@@ -583,11 +625,22 @@ export class StoreConnectionService implements ConnectionService {
 
   async gate(actor: ActorId, groups: ReadonlySet<ActorId>): Promise<ConnectionGate> {
     const decls = new Map<string, { system: SystemName; decl: ConnectDecl }>((await this.#decls()).map((entry) => [entry.system, entry]));
-    // the database keeps to connected rows of systems that connect; who may use each (its JSON sharing) is checked here
-    const usable = (await allRows(this.#table(), { where: { status: 'connected', system: { in: [...decls.values()].map((entry) => entry.system) } } }))
-      .filter((row) => letsIn({ owner: row.owner, ...row.share }, actor, groups))
-      .sort((a, b) => (a.owner === actor ? 0 : 1) - (b.owner === actor ? 0 : 1) || b.createdAt - a.createdAt);
+    const systems = [...decls.values()].map((entry) => entry.system);
+    // the database keeps to connected rows of systems that connect; who may use each (its JSON sharing) is checked here.
+    // The person's default accounts are read whatever their state: an expired default is not swapped for another account
+    const { usable, defaults } = await flow()
+      .step('usable', async () => (await allRows(this.#table(), { where: { status: 'connected', system: { in: systems } } }))
+        .filter((row) => letsIn({ owner: row.owner, ...row.share }, actor, groups))
+        .sort((a, b) => (a.owner === actor ? 0 : 1) - (b.owner === actor ? 0 : 1) || b.createdAt - a.createdAt))
+      .step('defaults', () => allRows(this.#table(), { where: { owner: actor, isDefault: true, system: { in: systems } } }))
+      .run();
     const connects = await this.#instanceConnects([...decls.values()].filter((entry) => entry.decl.scope === 'instance').map((entry) => entry.system));
+    /** The connection a call acts as among the usable ones to a system's instance or key: the account it names, else the default. */
+    const choose = (record: FnRef, args: Json | undefined, at: { instance?: InstanceName | undefined; key?: ConnectKey | undefined }): AccountChoice => {
+      const group = { owner: actor, system: record.system, instance: at.instance, key: at.key };
+      const rows = usable.filter((row) => row.system === record.system && row.instance === at.instance && row.key === at.key);
+      return chooseAccount(rows, actor, namedAccount(record.decl?.connectAccount?.arg, args), defaults.find((row) => sameGroup(row, group)));
+    };
     return {
       fn: (record: FnRef, args?: Json): FnConnection | undefined => {
         const entry = decls.get(record.system);
@@ -598,8 +651,13 @@ export class StoreConnectionService implements ConnectionService {
           // unbounded): without a connection to the key the fn acts as no one. A run start then reads the one key's
           // record (`unconnected`) and refuses a call to a key that signs in before any approval is asked
           const key = fnKey(record.decl?.connectKey, args);
-          const connection = key === undefined ? undefined : usable.find((row) => row.system === record.system && row.key === key);
-          if (connection === undefined) return undefined;
+          const chosen = key === undefined ? undefined : choose(record, args, { key });
+          if (chosen?.found === undefined) {
+            // no connection to the key acts as no one; one it names that the person hasn't is refused, naming theirs
+            const gate = chosen === undefined ? undefined : missingGate(entry.decl, chosen);
+            return gate?.state === 'no-account' ? gate : undefined;
+          }
+          const connection = chosen.found;
           const option = connection.fns[local] ?? entry.decl.fns[local] ?? entry.decl.defaults ?? ON_WITHOUT_ASKING;
           return option.on ? { state: 'ready', connection, option } : { state: 'off' };
         }
@@ -607,15 +665,17 @@ export class StoreConnectionService implements ConnectionService {
           // every fn that runs on an instance people connect to acts as the person
           const instance = record.decl?.routing?.to === 'instance' ? record.decl.routing.instance : undefined;
           if (instance === undefined || connects.get(instanceKey(record.system, instance))?.flow === undefined) return undefined;
-          const connection = usable.find((row) => row.system === record.system && row.instance === instance);
-          if (connection === undefined) return { state: 'missing', page: entry.decl.title };
+          const chosen = choose(record, args, { instance });
+          if (chosen.found === undefined) return missingGate(entry.decl, chosen);
+          const connection = chosen.found;
           const option = connection.fns[local] ?? entry.decl.fns[local] ?? entry.decl.defaults ?? ON_WITHOUT_ASKING;
           return option.on ? { state: 'ready', connection, option } : { state: 'off' };
         }
         const declared = entry?.decl.fns[local];
         if (entry === undefined || declared === undefined) return undefined;
-        const connection = usable.find((row) => row.system === record.system && row.instance === undefined);
-        if (connection === undefined) return { state: 'missing', page: entry.decl.title };
+        const chosen = choose(record, args, {});
+        if (chosen.found === undefined) return missingGate(entry.decl, chosen);
+        const connection = chosen.found;
         const option = connection.fns[local] ?? declared;
         return option.on ? { state: 'ready', connection, option } : { state: 'off' };
       },
@@ -634,12 +694,13 @@ export class StoreConnectionService implements ConnectionService {
     return { system, key, label: entry.label, shared: entry.connect.share, link: new URL(`/connect/${system}`, this.#deps.hubUrl).toString() };
   }
 
-  async forRun(connection: UserConnection): Promise<RunConnection> {
+  async forRun(connection: UserConnection, actor?: ActorId): Promise<RunConnection> {
+    const accounts = await this.#runAccounts(connection, actor);
     if (connection.provider !== undefined) {
       // a sign-in the hub made: the system gets a fresh access token, never the refresh token
       try {
         const token = await this.providerToken(connection.id, connection.owner);
-        return { id: connection.id, owner: connection.owner, credentials: Json.parse(token), settings: connection.settings };
+        return { id: connection.id, owner: connection.owner, credentials: Json.parse(token), settings: connection.settings, ...accounts };
       } catch (error) {
         if (error instanceof ConnectionNeeded || error instanceof SignInProblem) { throw reject(409, 'NOT_CONNECTED', error.message); }
         throw error;
@@ -647,7 +708,31 @@ export class StoreConnectionService implements ConnectionService {
     }
     const credentials = await this.#credentials(connection);
     if (credentials === undefined) { throw reject(409, 'NOT_CONNECTED', `the ${connection.system} connection has no credentials; connect again`); }
-    return { id: connection.id, owner: connection.owner, credentials, settings: connection.settings };
+    return { id: connection.id, owner: connection.owner, credentials, settings: connection.settings, ...accounts };
+  }
+
+  /**
+   * The accounts a run acting as a connection names (`RunConnection.account`, `accounts`): the one it is, and the run's
+   * person's own accounts to the same system, instance or key, the default first. A run acting as someone else's shared
+   * connection (or for no one named) lists only that one: a person's other accounts are theirs to see.
+   */
+  async #runAccounts(connection: UserConnection, actor: ActorId | undefined): Promise<Pick<RunConnection, 'account' | 'accounts'>> {
+    const account = runAccount(connection);
+    if (actor === undefined || actor !== connection.owner) return { account, accounts: [account] };
+    const group = (await this.#group(connection)).filter((row) => row.status !== 'pending').sort(accountOrder);
+    return { account, accounts: group.map(runAccount) };
+  }
+
+  /** Every connection of a person's to the same system, instance and key as this one (this one included). */
+  async #group(row: UserConnection): Promise<UserConnection[]> {
+    return (await allRows(this.#table(), { where: { owner: row.owner, system: row.system } })).filter((other) => sameGroup(other, row));
+  }
+
+  /** Whether a connection is one of a person's accounts to a system's page (not a source's sign-in, which a source names itself). */
+  async #isAccount(row: UserConnection): Promise<boolean> {
+    const decl = (await this.#deps.catalog.manifest(row.system))?.connect;
+    if (decl === undefined) return false;
+    return row.provider === undefined || decl.scope === 'instance' || decl.scope === 'key' || (decl.how.flow === 'provider' && decl.how.provider === row.provider);
   }
 
   #table() {
@@ -809,19 +894,37 @@ export class StoreConnectionService implements ConnectionService {
       this.#changed();
       return failed;
     }
-    const secret = await this.#store(row, result.credentials);
+    // several accounts per person: signing in to an account the person already has (connecting it again, after it
+    // expired) renews that one, keeping its settings, switches, sharing, name and the sources that name it; another
+    // account is added beside the others, the default when the person has none yet
+    const account = await this.#isAccount(row);
+    const group = account ? (await this.#group(row)).filter((other) => other.id !== row.id && other.status !== 'pending') : [];
+    const key = accountKey({ account: result.account, provider: row.provider });
+    const same = key === undefined ? undefined : group.find((other) => accountKey(other) === key);
+    const target = same ?? row;
+    const secret = await this.#store(target, result.credentials);
     // a self-hosted server's host, kept plain so the system's process may be let reach it (`CONNECTION_SERVERS`)
     const provider = ProviderCredentials.safeParse(result.credentials);
     const server = provider.success && provider.data.baseUrl !== undefined ? new URL(provider.data.baseUrl).hostname : undefined;
-    const connected = await this.#table().update(row.id, {
+    const connected = await this.#table().update(target.id, {
       status: 'connected', account: result.account, credentials: secret, problem: undefined, updatedAt: now, server,
       ...(result.expiresAt === undefined ? {} : { expiresAt: result.expiresAt }),
+      // how a provider sign-in was made and what it was granted, in plain for systems to choose by
+      ...(provider.success ? { via: signInVia(provider.data.via), scopes: [...provider.data.scopes] } : {}),
+      ...(same === undefined && account && !group.some((other) => other.isDefault === true) ? { isDefault: true } : {}),
     }).catch(async (error: unknown) => {
       // the row went (a new sign-in replaced it): its secret must not outlive it
       await this.#deps.secrets.remove(secret);
       throw error;
     });
-    this.#deps.log.info('connection.connected', { connection: row.id, system: row.system });
+    if (same !== undefined) {
+      // the renewed account's old secret, and the sign-in's own row, go
+      if (same.credentials !== undefined) await this.#deps.secrets.remove(same.credentials);
+      await this.#table().remove(row.id);
+      this.#deps.log.info('connection.renewed', { connection: same.id, system: row.system });
+    } else {
+      this.#deps.log.info('connection.connected', { connection: row.id, system: row.system });
+    }
     this.#changed();
     return connected;
   }
@@ -835,6 +938,13 @@ export class StoreConnectionService implements ConnectionService {
     const text = await this.#deps.secrets.reveal(row.credentials);
     return text === undefined ? undefined : Json.parse(JSON.parse(text));
   }
+}
+
+/** A call found no connection to act as: it named an account the person has none of (with theirs), else none at all. */
+function missingGate(decl: ConnectDecl, chosen: AccountChoice): FnConnection {
+  return 'named' in chosen && chosen.named !== undefined && chosen.accounts.length > 0
+    ? { state: 'no-account', page: decl.title, named: chosen.named, accounts: chosen.accounts }
+    : { state: 'missing', page: decl.title };
 }
 
 /** A key record as its page shows it, with how people connect; undefined when the record isn't a `ConnectKeyRecord`. */

@@ -7,7 +7,7 @@ summary: "The hub contract: hub/update_notes, hub/resource_convert, hub/resource
 question: "What do the hub fns hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete, hub/ctx_from_resource and 41 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete, hub/ctx_from_resource and 41 more."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-11"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-ctx-decide"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -140,7 +140,7 @@ niche: "developer"
   ```text
   (obj{ target, sharing … }) => obj{ target, sharing, editable … }
   ```
-- `hub/connection_update`: Change one of the person's connected accounts: its settings, which fns use it, or who it is shared with.
+- `hub/connection_update`: Change one of the person's connected accounts: its settings, which fns use it, who it is shared with, its name ("work"), or make it their default account (the one used when a call names none).
 
   ```text
   (obj{
@@ -150,8 +150,10 @@ niche: "developer"
     share?: obj{
       visibility: enum<text>{private, shared, public},
       with: list<text>
-    }
-  }) => obj{ id, system, instance?, key?, provider?, owner, status, account?, server?, expiresAt?, settings, fns, share, problem?, createdAt, updatedAt … }
+    },
+    name?: nullable<text{minLength=1, maxLength=60}>,
+    isDefault?: literal<bool>{value=true}
+  }) => obj{ id, system, instance?, key?, provider?, via?, scopes?, owner, status, account?, name?, isDefault?, server?, expiresAt?, settings, fns, share, problem?, createdAt, updatedAt … }
   ```
 - `hub/connection_disconnect`: Disconnect one of the person's connected accounts.
 

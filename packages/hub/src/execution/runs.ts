@@ -21,7 +21,7 @@ import { HUB_SYSTEM, systemAvailability } from '../catalog/availability.ts';
 import { installCard } from '../link/install.ts';
 import { agentNames } from '../catalog/injections.ts';
 import { DeadlineTimers, deadlineError, runDeadline, type RunDeadline } from './deadlines.ts';
-import { fnError, HubStopping, messageOf, notConnected, ResultUpdateRefused, RunRefused, RunStopped, RunTimedOut } from './errors.ts';
+import { fnError, HubStopping, messageOf, noAccount, notConnected, ResultUpdateRefused, RunRefused, RunStopped, RunTimedOut } from './errors.ts';
 import { allRows, rows } from '../store/rows.ts';
 import { SystemGone } from './executors.ts';
 import { AGENT_KIND, type Ledger, type LimitResolver, type PolicyEngine, type RunInput, type RunService } from './index.ts';
@@ -361,6 +361,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     }
     const connection = access.connection(fn, input.args);
     if (connection?.state === 'missing' && !blockedCall) throw new RunRefused(fnError('retry', `${input.fn} acts as you: connect your account on the ${connection.page} page first.`, 'unavailable'));
+    if (connection?.state === 'no-account' && !blockedCall) throw new RunRefused(noAccount(input.fn, connection));
     // a call through a key that signs in, with no connection to it, could only fail in the run: refused before any
     // approval is asked for it
     const unconnected = connection === undefined && !blockedCall ? await this.#deps.connections.unconnected(fn, input.args) : undefined;
@@ -820,7 +821,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     if (connection === undefined) return away(`${system} is not connected`);
     try {
       // a per-person fn's preview reads the service as the account the run will act as (the guests a change would tell)
-      const asAccount = acting === undefined ? undefined : await this.#deps.connections.forRun(acting);
+      const asAccount = acting === undefined ? undefined : await this.#deps.connections.forRun(acting, user.id);
       const answer = await connection.peer.call('preview', {
         run: run.id, fn: splitName(run.fn).local, args: run.args, user,
         ...(asAccount === undefined ? {} : { connection: asAccount }),
@@ -1553,7 +1554,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     if (gate.state !== 'ready' || gate.connection.id !== run.connection) {
       throw new RunRefused(fnError('retry', `${fn.name} was started to act as an account that is no longer connected or shared with you; ask again.`, 'unavailable'));
     }
-    return { connection: await this.#deps.connections.forRun(gate.connection) };
+    return { connection: await this.#deps.connections.forRun(gate.connection, turn.user.id) };
   }
 
   /** Who and when a run is for, as its system reads it (`RunInfo`). */

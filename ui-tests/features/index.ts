@@ -51,6 +51,7 @@ import fnSignature from './fn-signature.ts';
 import fnMetrics from './fn-metrics.ts';
 import hubMcps from './hub-mcps.ts';
 import instances from './instances.ts';
+import connectAccounts from './connect-accounts.ts';
 import invalidInput from './invalid-input.ts';
 import ginEditors from './gin-editors.ts';
 import composer from './composer.ts';
@@ -106,7 +107,7 @@ export const FEATURES: readonly Feature[] = [
   inbox, settings, invoke, drawerLive, liveRuns, turnControls, chatList, chatSteady, chatPolish, compactionCost, composerFit, chatManage, modelShown, attachments, uploads, undo, reconnect, connection, states,
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,
-  modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, qrPairing,
+  modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, qrPairing,
   streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, approvalCards, widgetsCharts, widgetChrome, widgetDrill,
   schedulePages, security, systemStorage, contextReview, contextTabs, contextPlans, phone, phoneSignIn, chatMessages,
 ];

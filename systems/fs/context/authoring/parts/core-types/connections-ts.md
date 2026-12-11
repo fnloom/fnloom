@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/connections.ts."
 question: "Which core types does packages/core/src/connections.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/connections.ts."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.context-files-ts"
 suggest: "none"
@@ -35,6 +35,8 @@ type ConnectAccountRequest = {
     account?: string | undefined;
     baseUrl?: string | undefined;
     expiresAt?: number | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
   };
 };
 ```
@@ -191,6 +193,19 @@ type ConnectStart = {
 };
 ```
 
+#### <a id="core-fnconnectaccount"></a>`FnConnectAccount`
+
+const, type · declared in `packages/core/src/connections.ts`
+
+How a fn names the account it acts as (`FnDecl.connectAccount`): the arg whose value is one of the person's accounts
+(its email, their name for it, or its id). A call without it, or of a fn that says none, uses the default account.
+
+```ts
+type FnConnectAccount = {
+  arg: string;
+};
+```
+
 #### <a id="core-fnconnectkey"></a>`FnConnectKey`
 
 const, type · declared in `packages/core/src/connections.ts`
@@ -230,11 +245,33 @@ type InstanceConnect = {
 };
 ```
 
+#### <a id="core-runaccount"></a>`RunAccount`
+
+const, type · declared in `packages/core/src/connections.ts`
+
+One of a person's accounts as a run sees it (`RunConnection.account`, `accounts`): never its credentials. `label` is
+the account as the provider or system names it (its email), `name` the person's own name for it ("work").
+
+```ts
+type RunAccount = {
+  id: string;
+  label: string;
+  isDefault: boolean;
+  status: "failed" | "pending" | "connected" | "expired";
+  name?: string | undefined;
+  via?: "connect" | "own" | undefined;
+  scopes?: string[] | undefined;
+};
+```
+
 #### <a id="core-runconnection"></a>`RunConnection`
 
 const, type · declared in `packages/core/src/connections.ts`
 
 What a run that acts as a person carries (`RunRequest.connection`): the connection and its revealed credentials.
+`account` is the account it is (absent from an older hub); `accounts` are all the run's person's own accounts to the
+same system (and instance or key), the default first, so a fn can list them; only this one's credentials are sent.
+A run acting as an account someone else shared lists just that one: a person's accounts are theirs to see.
 
 ```ts
 type RunConnection = {
@@ -242,5 +279,23 @@ type RunConnection = {
   owner: string;
   credentials: z.core.util.JSONType;
   settings: z.core.util.JSONType;
+  account?: {
+    id: string;
+    label: string;
+    isDefault: boolean;
+    status: "failed" | "pending" | "connected" | "expired";
+    name?: string | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
+  } | undefined;
+  accounts?: {
+    id: string;
+    label: string;
+    isDefault: boolean;
+    status: "failed" | "pending" | "connected" | "expired";
+    name?: string | undefined;
+    via?: "connect" | "own" | undefined;
+    scopes?: string[] | undefined;
+  }[] | undefined;
 };
 ```

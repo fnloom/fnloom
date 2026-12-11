@@ -227,7 +227,9 @@ describe('provider connections', () => {
     expect(ProviderCredentials.parse(JSON.parse((await secrets.reveal(row?.credentials ?? 'sec_x')) ?? '{}'))).toMatchObject({ refreshToken: 'rt-1', via: 'fnloom' });
 
     // fresh: handed out as is; someone else's ask is refused
-    expect(await service.providerToken(view.id, ADA)).toEqual({ token: 'at-1', provider: 'google', account: 'Google', expiresAt: now.at + 3_600_000 });
+    const fresh = await service.providerToken(view.id, ADA);
+    expect(fresh).toEqual({ token: 'at-1', provider: 'google', account: 'Google', expiresAt: now.at + 3_600_000, via: 'connect', scopes: fresh.scopes });
+    expect(fresh.scopes?.length).toBeGreaterThan(0);
     await expect(service.providerToken(view.id, BEN)).rejects.toBeInstanceOf(ConnectionNeeded);
     // about to run out: refreshed first (once for two askers), and the old secret replaced
     now.at += 3_590_000;
@@ -303,7 +305,7 @@ describe('provider connections', () => {
     const hosted = await pasteService.connectToken(ADA, DRIVE, 'google-drive', 'good-token', 'https://git.example.com:8443/');
     expect((await store.table('connections').get(hosted.id))?.server).toBe('git.example.com');
     expect(view).toMatchObject({ provider: 'google', status: 'connected', account: { label: 'ada@example.com', detail: 'A pasted token' } });
-    expect(await pasteService.providerToken(view.id, ADA)).toEqual({ token: 'good-token', provider: 'google', account: 'ada@example.com' });
+    expect(await pasteService.providerToken(view.id, ADA)).toEqual({ token: 'good-token', provider: 'google', account: 'ada@example.com', via: 'own', scopes: [] });
     await expect(pasteService.connectToken(ADA, DRIVE, 'google-drive', 'bad-token')).rejects.toThrow(/refused that token/);
     // a self-hosted server's address must be https (http only on this computer): the token would go in the clear
     for (const baseUrl of ['http://git.example.com', 'http://192.168.1.5:8080']) {
@@ -323,7 +325,8 @@ describe('provider connections', () => {
     const row = await store.table('connections').get(connection.id);
     if (row === undefined) throw new Error('no row');
     const run = await service.forRun(row);
-    expect(run.credentials).toEqual({ token: 'cal-at', provider: 'google', account: 'Google', expiresAt: aNumber });
+    expect(run.credentials).toMatchObject({ token: 'cal-at', provider: 'google', account: 'Google', expiresAt: aNumber, via: 'connect' });
+    expect(Object.keys(run.credentials ?? {}).sort()).toEqual(['account', 'expiresAt', 'provider', 'scopes', 'token', 'via']);
     expect(JSON.stringify(run)).not.toContain('cal-rt');
   });
 });
