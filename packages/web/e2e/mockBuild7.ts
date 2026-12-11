@@ -48,13 +48,13 @@ export class MockReviews {
     return { stage: 'live', hash: request.hash };
   }
 
-  /** Approve the pending changes by their hash. */
+  /** Approve the pending changes by their hash: what waited comes on, except the items kept off. */
   approve(request: GoLiveRequest): { hash: string } {
     const current = this.review(request.system);
-    const { pending, ...rest } = current;
+    const { pending, held: _held, ...rest } = current;
     if (pending?.hash !== request.hash) { throw new Error('Those changes are no longer waiting.'); }
     const live = { version: pending.version, hash: pending.hash, grants: current.manifest.grants ?? {}, runtime: [], by: ADMIN, at: this.#now() };
-    this.#reviews.set(request.system, SystemReview.parse({ ...rest, live, off: request.off }));
+    this.#reviews.set(request.system, withClient(SystemReview.parse({ ...rest, live, off: request.off })));
     return { hash: pending.hash };
   }
 
@@ -68,7 +68,16 @@ export class MockReviews {
     const declined = pending.changes.filter((change) => decision.decline.some((ref) => ref.section === change.section && ref.name === change.name))
       .map((change) => ({ section: change.section, name: change.name, change: change.change, origin: change.origin, version: pending.version, by: ADMIN, at: this.#now() }));
     const live = changes.length > 0 ? current.live : { version: pending.version, hash: pending.hash, grants: current.manifest.grants ?? {}, runtime: [], by: ADMIN, at: this.#now() };
-    this.#reviews.set(decision.system, SystemReview.parse({ ...rest, live, declined: [...declined, ...current.declined], ...(changes.length === 0 ? {} : { pending: { ...pending, changes } }) }));
+    // approved items come on unless kept off; they wait no more
+    const key = (item: Pick<ItemRef, 'name'> & { readonly section: string }): string => `${item.section}:${item.name}`;
+    const approved = new Set(decision.approve.map(key));
+    const kept = new Set(decision.off.map(key));
+    const off = rest.off.filter((item) => !approved.has(key(item)) || kept.has(key(item)));
+    const held = rest.held?.filter((item) => !decided.has(key(item)));
+    const { held: _held, ...others } = rest;
+    this.#reviews.set(decision.system, withClient(SystemReview.parse({
+      ...others, off, ...(held === undefined || held.length === 0 ? {} : { held }), live, declined: [...declined, ...current.declined], ...(changes.length === 0 ? {} : { pending: { ...pending, changes } }),
+    })));
     return { hash: live?.hash ?? pending.hash, waiting: changes.length };
   }
 
@@ -79,12 +88,29 @@ export class MockReviews {
     return { ok: pending !== undefined };
   }
 
-  /** Switch one item of a system on or off. */
+  /** Switch one item of a system on or off (its client build too, which its config page needs). */
   switchItem(system: SystemName, item: ItemRef, on: boolean): { on: boolean } {
     const current = this.review(system);
     const rest = current.off.filter((off) => off.section !== item.section || off.name !== item.name);
-    this.#reviews.set(system, { ...current, off: on ? rest : [...rest, { section: item.section, name: item.name }] });
+    const held = current.held?.filter((one) => one.section !== item.section || one.name !== item.name);
+    this.#reviews.set(system, withClient({ ...current, off: on ? rest : [...rest, { section: item.section, name: item.name }], ...(held === undefined ? {} : { held }) }));
     return { on };
+  }
+
+  /**
+   * Set a config page's system's client build and config component (`MockConfigState.ownPage`): approved, as `review`
+   * has them; waiting in a pending review of a new version; or switched off by an admin.
+   */
+  ownPage(review: SystemReview, state: 'approved' | 'waiting' | 'off'): void {
+    const parts = [{ section: 'components' as const, name: `${review.system}: client build` }, { section: 'components' as const, name: `${review.system}: config component` }];
+    if (state === 'approved') { this.#reviews.set(review.system, review); return; }
+    if (state === 'off') { this.#reviews.set(review.system, { ...review, off: parts, clientApproved: false }); return; }
+    const pending = {
+      version: '1.1.0', hash: `${review.manifest.hash}-2`, by: 'contract' as const, since: this.#now() - 20 * 60_000,
+      summary: { line: '2 components changed', counts: [{ section: 'components' as const, added: 0, changed: 2, removed: 0 }], flags: [] }, fns: [],
+      changes: parts.map((part) => ({ ...part, change: 'changed' as const, origin: 'contract' as const, before: {}, after: {} })),
+    };
+    this.#reviews.set(review.system, SystemReview.parse({ ...review, off: parts, held: parts, clientApproved: false, pending }));
   }
 
   /** The system a qualified name belongs to. */
@@ -158,6 +184,14 @@ export class MockReviews {
       ...review({ system, manifest }), stage: 'live', live, checks: undefined, refusals: { total: 0, last: [] }, ...(pending === undefined ? {} : { pending }),
     });
   }
+}
+
+/** A review whose client build may load (`clientApproved`) once it is neither switched off nor waiting for review. */
+function withClient(review: SystemReview): SystemReview {
+  if (review.manifest.client === undefined) { return review; }
+  const build = `${review.system}: client build`;
+  const blocked = review.off.some((item) => item.section === 'components' && item.name === build);
+  return { ...review, clientApproved: !blocked };
 }
 
 /** A picture standing in for a preview shot: the component in its state, sized and coloured for its viewport and theme. */

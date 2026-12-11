@@ -2,10 +2,11 @@
 /**
  * A system's config on its review, system and pairing pages: the gin form made from its config type, and, when its
  * contract names one (build 7), its own config component, drawn instead of the form (`replace`) or under it
- * (`beside`). Both save the same way; the hub checks the value with the gin type either way.
+ * (`beside`). Both save the same way; the hub checks the value with the gin type either way. Drawn instead, the form
+ * still stands in while the system's own page can't load: its build isn't approved, is switched off, or failed to load.
  */
-import { isGinTypeDef, type Json } from '@fnloom/core';
-import { computed } from 'vue';
+import { isGinTypeDef, type ItemRef, type Json } from '@fnloom/core';
+import { computed, ref } from 'vue';
 import type { ConfigComponentRef, ConfigComponents } from '../state/config-component.ts';
 import ConfigCustom from './ConfigCustom.vue';
 import { UiBanner } from '../../ui/index.ts';
@@ -24,13 +25,17 @@ const props = withDefaults(defineProps<{
   /** The system's own config component, when its contract names one. */
   target?: ConfigComponentRef | undefined;
   loader?: ConfigComponents | undefined;
-}>(), { version: undefined, setAt: undefined, busy: false, problems: () => [], secrets: () => [], target: undefined, loader: undefined });
-const emit = defineEmits<{ save: [value: Json] }>();
+  /** Turning the system's own page's parts back on. */
+  turning?: boolean;
+}>(), { version: undefined, setAt: undefined, busy: false, problems: () => [], secrets: () => [], target: undefined, loader: undefined, turning: false });
+const emit = defineEmits<{ save: [value: Json]; turnOn: [parts: readonly ItemRef[]] }>();
 
 const ginType = computed(() => (isGinTypeDef(props.type) ? props.type : undefined));
 const custom = computed(() => (props.target !== undefined && props.loader !== undefined && ginType.value !== undefined ? { target: props.target, loader: props.loader, type: ginType.value } : undefined));
-// the form stands in for a system's own settings until its build is approved
-const showForm = computed(() => custom.value === undefined || custom.value.target.decl.mode === 'beside' || !custom.value.target.approved);
+/** Whether the system's own page is held, loading, drawn or failed to load. */
+const state = ref<'held' | 'loading' | 'ready' | 'failed'>('loading');
+// the form stands in for a system's own settings until its build is approved, and when it fails to load
+const showForm = computed(() => custom.value === undefined || custom.value.target.decl.mode === 'beside' || !custom.value.target.approved || state.value === 'failed');
 </script>
 
 <template>
@@ -43,7 +48,10 @@ const showForm = computed(() => custom.value === undefined || custom.value.targe
       <p class="lead">The hub refused this config:</p>
       <ul class="problems"><li v-for="problem in problems" :key="problem">{{ problem }}</li></ul>
     </UiBanner>
-    <ConfigCustom v-if="custom" :target="custom.target" :loader="custom.loader" :type="custom.type" :value="value" :busy="busy" @save="emit('save', $event)" />
+    <ConfigCustom
+      v-if="custom" :target="custom.target" :loader="custom.loader" :type="custom.type" :value="value" :busy="busy" :turning="turning"
+      @save="emit('save', $event)" @turn-on="emit('turnOn', $event)" @state="state = $event"
+    />
   </div>
 </template>
 

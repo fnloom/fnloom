@@ -30,6 +30,11 @@ export const MockConfigState = z.object({
   actions: z.record(z.string(), MockActionAnswer).optional(),
   /** How the hub signs in to each provider in this state (by provider; the rest as `mockSignInApp` makes them). */
   signInApps: z.array(SignInAppView).optional(),
+  /**
+   * Its own config page's client build and config component: approved (the default), waiting in a pending review, or
+   * switched off by an admin.
+   */
+  ownPage: z.enum(['approved', 'waiting', 'off']).optional(),
 });
 export type MockConfigState = z.infer<typeof MockConfigState>;
 

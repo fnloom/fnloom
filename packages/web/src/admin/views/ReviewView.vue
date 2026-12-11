@@ -88,6 +88,11 @@ async function switchItem(item: ItemRef, on: boolean): Promise<void> {
 }
 const switchDeclared = (item: DeclaredItem, on: boolean): Promise<void> => switchItem({ section: item.section, name: item.name }, on);
 
+/** Switch the system's own settings page back on (its client build and config component). */
+async function turnOnConfig(parts: readonly ItemRef[]): Promise<void> {
+  if (!await store.turnOn(parts)) { toasts.error(store.switching.problem.value || 'Couldn’t switch it on.'); }
+}
+
 /** The fn being test-called, and the run its last test started. */
 const testing = ref<FnReview | undefined>(undefined);
 const testRun = ref<RunId | undefined>(undefined);
@@ -175,7 +180,8 @@ async function save(config: Json): Promise<void> {
         <LoadState v-else-if="tab === 'config'" :loading="system.view.loading.value" :problem="system.view.problem.value" :ready="view !== undefined" :empty="false" @retry="name && system.open(name)">
           <ConfigWithCustom
             v-if="view" :type="view.configType" :value="view.config?.value" :version="view.config?.version" :set-at="view.config?.setAt" :needs-config="view.needsConfig" :now="now"
-            :busy="system.config.busy.value" :problems="problems" :secrets="secretFields(view.configSecrets, view.config?.value)" :target="target" :loader="loader" @save="save"
+            :busy="system.config.busy.value" :problems="problems" :secrets="secretFields(view.configSecrets, view.config?.value)" :target="target" :loader="loader"
+            :turning="store.switching.busy.value" @save="save" @turn-on="turnOnConfig"
           />
         </LoadState>
         <ChecksView v-else-if="tab === 'checks'" :checks="review.checks" :preview-urls="review.previewUrls ?? {}" />

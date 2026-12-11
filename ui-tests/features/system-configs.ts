@@ -34,7 +34,9 @@ function chosen(): string[] {
 /** Set a system's state on the mock hub. */
 async function setState(ctx: FeatureContext, system: string, shot: ConfigShot): Promise<void> {
   const response = await fetch(ctx.url('/api/mock-config'), {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system, config: shot.config, actions: shot.actions ?? {}, ...(shot.signInApps === undefined ? {} : { signInApps: shot.signInApps }) }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      system, config: shot.config, actions: shot.actions ?? {}, ...(shot.signInApps === undefined ? {} : { signInApps: shot.signInApps }), ...(shot.ownPage === undefined ? {} : { ownPage: shot.ownPage }),
+    }),
   });
   check(response.ok, `the mock hub refused ${system}'s ${shot.state} state: ${await response.text()}`);
 }
@@ -68,12 +70,13 @@ async function wholePage(ctx: FeatureContext): Promise<() => Promise<void>> {
 }
 
 /** Open a system's config page (or its review's Config tab) and wait until its config is drawn. */
-async function openConfig(ctx: FeatureContext, system: string, where: 'system' | 'review'): Promise<void> {
+async function openConfig(ctx: FeatureContext, system: string, where: 'system' | 'review', ownPage: ConfigShot['ownPage'] = 'approved'): Promise<void> {
   const path = where === 'system' ? `/admin/systems/${system}/config` : `/admin/systems/${system}/review/config`;
   await ctx.page.goto(ctx.url(path), { waitUntil: 'networkidle0' });
   const own = CONFIG_SYSTEMS[system]?.configComponent !== undefined;
-  // a system's own page has the kit's footer; the hub's form, its form or its empty state
-  await ctx.page.waitForSelector(own ? tid('config-footer') : '.config .ui-card, .config .ui-empty, [data-testid="gin-form"]', { timeout: 20_000 });
+  // a system's own page has the kit's footer, or the card saying why it isn't loaded; the hub's form, its form or its empty state
+  const held = ownPage === 'waiting' ? tid('config-custom-unapproved') : tid('config-custom-off');
+  await ctx.page.waitForSelector(own && ownPage === 'approved' ? tid('config-footer') : own ? held : '.config .ui-card, .config .ui-empty, [data-testid="gin-form"]', { timeout: 20_000 });
   await settle(ctx.page, 500);
 }
 
@@ -81,7 +84,7 @@ async function openConfig(ctx: FeatureContext, system: string, where: 'system' |
 async function shootState(ctx: FeatureContext, system: string, shot: ConfigShot, where: 'system' | 'review'): Promise<void> {
   // light first, whatever the page before it was left in (a new viewport's first shot once came out dark)
   await ctx.page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
-  await openConfig(ctx, system, where);
+  await openConfig(ctx, system, where, shot.ownPage);
   for (const target of shot.press ?? []) { await press(ctx.page, target); }
   if (shot.waitFor !== undefined) { await ctx.page.waitForSelector(tid(shot.waitFor), { timeout: 15_000 }); await settle(ctx.page, 300); }
   const name = where === 'system' ? shot.state : `review-${shot.state}`;

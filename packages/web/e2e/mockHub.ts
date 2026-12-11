@@ -366,6 +366,8 @@ export function mockHub(options: MockHubOptions): MockHub {
     const view = admin.system(state.system);
     const config = state.config === null ? undefined : { value: state.config, version: (view.config?.version ?? 0) + 1, setBy: owner(), setAt: Date.now() };
     admin.systems.set(view.name, { ...view, config, needsConfig: config === undefined, status: config === undefined ? 'needs-config' : 'connected' });
+    const reviewed = configs.systems.find((one) => one.view.name === state.system)?.review;
+    if (reviewed !== undefined) { reviews.ownPage(reviewed, state.ownPage ?? 'approved'); }
   };
   const withInstances = (view: ReturnType<MockAdmin['system']>): ReturnType<MockAdmin['system']> => ({ ...view, instances: build2.instancesOf(view.name), stage: reviews.stage(view.name) });
   /** Tell every signed-in browser about a change (set once the app exists). */

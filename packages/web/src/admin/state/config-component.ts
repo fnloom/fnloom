@@ -12,7 +12,7 @@
  * the system went live, or the change to its build was approved); until then the page says so, and the hub would not
  * serve it anyway.
  */
-import type { ClientAssets, ConfigComponentDecl, GinTypeDef, InstanceName, Json, SystemName, SystemReview } from '@fnloom/core';
+import type { ClientAssets, ConfigComponentDecl, GinTypeDef, InstanceName, ItemRef, Json, SystemName, SystemReview } from '@fnloom/core';
 import type { ContractShape, SystemClient } from '@fnloom/sdk';
 import { isClientModule, type ClientRuntime } from '@fnloom/sdk/client';
 import { markRaw, type Component } from 'vue';
@@ -40,10 +40,26 @@ export interface ConfigComponentRef {
   readonly decl: ConfigComponentDecl;
   /** Whether an admin approved this build; an unapproved one is never imported. */
   readonly approved: boolean;
+  /**
+   * Why it isn't loaded, when it isn't approved: it waits for review (`pending`: in the review's pending changes), or an
+   * admin switched off its client build or config component (`parts`, which turning it on switches back on).
+   */
+  readonly blocked?: { readonly why: 'review'; readonly pending: boolean } | { readonly why: 'off'; readonly parts: readonly ItemRef[] } | undefined;
 }
 
 /** What a page shows in place of a config component whose build isn't approved yet. */
 export const UNAPPROVED_CONFIG = 'Its settings page loads once you approve it.';
+
+/** What a page shows in place of a config component whose client build or config component is switched off. */
+export const SWITCHED_OFF_CONFIG = 'Its settings page is switched off.';
+
+/** The switchable parts a system's own settings page needs: its client build, and its config component when it names one. */
+export function configParts(system: SystemName, withComponent: boolean): ItemRef[] {
+  return [
+    { section: 'components', name: `${system}: client build` },
+    ...(withComponent ? [{ section: 'components' as const, name: `${system}: config component` }] : []),
+  ];
+}
 
 /** One of a system's config actions sent to the hub (`configAction`): its result, as JSON. */
 export type SendConfigAction = (call: { readonly system: SystemName; readonly action: string; readonly input: Json; readonly instance?: InstanceName | undefined }) => Promise<Json>;
@@ -135,8 +151,22 @@ export function configActionSender(api: Pick<AdminApi, 'configAction'>): SendCon
   return async ({ system, action, input, instance }) => (await api.configAction.call({ system, action, input, ...(instance === undefined ? {} : { instance }) })).result;
 }
 
-/** Where a reviewed contract's own config component is, when it names one and ships a client build. */
-export function configTarget(review: Pick<SystemReview, 'manifest' | 'clientApproved'>): ConfigComponentRef | undefined {
+/**
+ * Where a reviewed contract's own config component is, when it names one and ships a client build. It loads once its
+ * build is approved and neither its build nor its config component is switched off or waits for review; otherwise
+ * `blocked` says which.
+ */
+export function configTarget(review: Pick<SystemReview, 'manifest' | 'clientApproved'> & Partial<Pick<SystemReview, 'off' | 'held' | 'pending'>>): ConfigComponentRef | undefined {
   const { name, client, configComponent } = review.manifest;
-  return client === undefined || configComponent === undefined ? undefined : { system: name, client, decl: configComponent, approved: review.clientApproved === true };
+  if (client === undefined || configComponent === undefined) { return undefined; }
+  const key = (item: ItemRef): string => `${item.section}:${item.name}`;
+  const held = new Set((review.held ?? []).map(key));
+  const off = new Set((review.off ?? []).map(key));
+  const parts = configParts(name, true);
+  const switchedOff = parts.filter((part) => off.has(key(part)) && !held.has(key(part)));
+  const waiting = parts.some((part) => held.has(key(part)));
+  const ref = { system: name, client, decl: configComponent };
+  if (switchedOff.length > 0) { return { ...ref, approved: false, blocked: { why: 'off', parts: switchedOff } }; }
+  if (review.clientApproved === true && !waiting) { return { ...ref, approved: true }; }
+  return { ...ref, approved: false, blocked: { why: 'review', pending: waiting || review.pending !== undefined } };
 }

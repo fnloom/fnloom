@@ -28,6 +28,11 @@ export interface ConfigShot {
   readonly waitFor?: string;
   /** Shoot the review page's Config tab in this state too (`review-<state>`). */
   readonly review?: boolean;
+  /**
+   * Its own config page's client build and config component: approved (the default), waiting in a pending review (the
+   * card offers the review), or switched off (the card offers to turn it on).
+   */
+  readonly ownPage?: 'approved' | 'waiting' | 'off';
   /** Shoot the whole page (taller than the screen) rather than the screen; default true. */
   readonly whole?: boolean;
   /**
@@ -82,6 +87,10 @@ const FS: readonly ConfigShot[] = [
     actions: { folders: { error: 'fs isn’t connected, so it can’t check this now.' }, check_folder: { error: 'fs isn’t connected, so it can’t check this now.' } },
     press: ['path-browse'], waitFor: 'path-browser', whole: false,
   },
+  // its own page while it waits for review (with the button to the review), switched off, and turned back on from there
+  { state: 'page-waiting', config: { roots: [PROJECTS, NOTES] }, actions: FS_ACTIONS, ownPage: 'waiting', waitFor: 'config-custom-review', review: true },
+  { state: 'page-off', config: { roots: [PROJECTS, NOTES] }, actions: FS_ACTIONS, ownPage: 'off', waitFor: 'config-custom-turn-on' },
+  { state: 'page-turned-on', config: { roots: [PROJECTS, NOTES] }, actions: FS_ACTIONS, ownPage: 'off', press: ['config-custom-turn-on'], waitFor: 'config-footer' },
 ];
 
 // ─── claude ───────────────────────────────────────────────────────────────────
