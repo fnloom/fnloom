@@ -22,8 +22,12 @@ export interface ProviderEndpoints {
   readonly token: string;
   /** Who signed in: a GET (POST for Dropbox) with the access token. */
   readonly account: string;
-  /** Extra authorize parameters (offline access, the account chooser). */
+  /** Extra authorize parameters (offline access, the account chooser) for adding an account. */
   readonly extra: Readonly<Record<string, string>>;
+  /** Renewing an account the person already has: parameters that replace `extra`'s (no account chooser). */
+  readonly renew?: Readonly<Record<string, string>>;
+  /** The authorize parameter that names the account to sign in as (its email), when the provider takes one. */
+  readonly hint?: string;
   /** Scopes always asked for, so the account can be named and the token refreshed. */
   readonly always: readonly string[];
 }
@@ -33,11 +37,14 @@ export function providerEndpoints(provider: ConnectProvider, base?: string, tena
   switch (provider) {
     case 'google': return {
       auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', account: 'https://openidconnect.googleapis.com/v1/userinfo',
-      extra: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' }, always: ['openid', 'email'],
+      // adding an account always shows Google's account chooser (the browser may be signed in to another); renewing one
+      // names it instead
+      extra: { access_type: 'offline', prompt: 'select_account consent', include_granted_scopes: 'true' }, renew: { prompt: 'consent' }, hint: 'login_hint',
+      always: ['openid', 'email'],
     };
     case 'microsoft': return {
       auth: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/authorize`, token: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, account: 'https://graph.microsoft.com/v1.0/me',
-      extra: { prompt: 'select_account' }, always: ['openid', 'email', 'offline_access', 'User.Read'],
+      extra: { prompt: 'select_account' }, hint: 'login_hint', always: ['openid', 'email', 'offline_access', 'User.Read'],
     };
     case 'dropbox': return {
       auth: 'https://www.dropbox.com/oauth2/authorize', token: 'https://api.dropboxapi.com/oauth2/token', account: 'https://api.dropboxapi.com/2/users/get_current_account',
@@ -53,6 +60,13 @@ export function providerEndpoints(provider: ConnectProvider, base?: string, tena
       return { auth: `${web}/oauth/authorize`, token: `${web}/oauth/token`, account: `${web}/api/v4/user`, extra: {}, always: ['read_user'] };
     }
   }
+}
+
+/** The extra authorize parameters for adding an account, or for renewing one (with its email as the provider's hint). */
+export function authorizeExtra(endpoints: ProviderEndpoints, renew?: RenewSignIn): Record<string, string> {
+  if (renew === undefined) return { ...endpoints.extra };
+  const hint = renew.hint !== undefined && endpoints.hint !== undefined ? { [endpoints.hint]: renew.hint } : {};
+  return { ...endpoints.extra, ...endpoints.renew, ...hint };
 }
 
 /** The hub's own OAuth client for a provider. */
@@ -71,6 +85,12 @@ export interface ProviderSettings {
   readonly service: string | undefined;
   /** The hub's own clients, by provider. */
   readonly clients: Readonly<Partial<Record<ConnectProvider, OwnClient>>>;
+}
+
+/** Signing in to an account the person already has again (it expired): the account's name, to point the provider at it. */
+export interface RenewSignIn {
+  /** The account's email address (its label), when it is one. */
+  readonly hint?: string | undefined;
 }
 
 /** A sign-in started and not yet back: kept in memory only (a restart means connecting again). */
@@ -208,8 +228,12 @@ export class ProviderSignIns {
     return this.#listing.providers;
   }
 
-  /** Where to send the person, and what to keep until they come back. `redirect` is the hub's `/connect/callback`. */
-  async begin(provider: ConnectProvider, via: Exclude<ConnectVia, 'token'>, scopes: readonly string[], redirect: string, state: string): Promise<{ url: string; pending: PendingSignIn }> {
+  /**
+   * Where to send the person, and what to keep until they come back. `redirect` is the hub's `/connect/callback`.
+   * `renew`: signing in to an account the person already has again (the hub's own app names it to the provider;
+   * fnloom Connect asks as for any account).
+   */
+  async begin(provider: ConnectProvider, via: Exclude<ConnectVia, 'token'>, scopes: readonly string[], redirect: string, state: string, renew?: RenewSignIn): Promise<{ url: string; pending: PendingSignIn }> {
     if (via === 'fnloom') {
       const service = this.#settings.service;
       if (service === undefined) throw new SignInProblem('fnloom Connect is turned off on this hub.');
@@ -230,7 +254,7 @@ export class ProviderSignIns {
     const params: Record<string, string> = {
       client_id: client.clientId, redirect_uri: redirect, response_type: 'code', state,
       scope: [...new Set([...endpoints.always, ...scopes])].join(' '),
-      code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...endpoints.extra,
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...authorizeExtra(endpoints, renew),
     };
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     return { url: url.href, pending: { provider, via, scopes, verifier, baseUrl: client.baseUrl } };

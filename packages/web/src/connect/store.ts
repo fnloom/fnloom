@@ -16,6 +16,8 @@ export interface ConnectHow {
   readonly via?: 'fnloom' | 'hub' | undefined;
   /** An app path to come back to (absent: the system's connect page). */
   readonly returnTo?: string | undefined;
+  /** Signing in to this account of the person's again (absent: adding one). */
+  readonly renew?: ConnectionId | undefined;
 }
 
 /** Every connect page, and changing a connection. */
@@ -45,7 +47,7 @@ export class ConnectionsStore {
    * to one instance of an instance-scoped system (an MCP server) or one key of a key-scoped one (an API service).
    */
   async connect(system: SystemName, form?: Json, target?: ConnectTarget, how: ConnectHow = {}): Promise<Outcome<ConnectStarted>> {
-    const body = { system, ...(form === undefined ? {} : { form }), ...target, ...(how.via === undefined ? {} : { via: how.via }), ...(how.returnTo === undefined ? {} : { returnTo: how.returnTo }) };
+    const body = { system, ...(form === undefined ? {} : { form }), ...target, ...(how.via === undefined ? {} : { via: how.via }), ...(how.returnTo === undefined ? {} : { returnTo: how.returnTo }), ...(how.renew === undefined ? {} : { renew: how.renew }) };
     const done = await this.saving.run(() => this.#api.connect.call(body), 'Couldn’t start connecting.');
     if (done.ok && 'connection' in done.value) { this.#put(done.value.connection); }
     return done;
