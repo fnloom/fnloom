@@ -2,7 +2,8 @@
  * Chats messaging chats (`hub/chats_list`, `hub/chat_send`, `core/chat-messages.ts`).
  *
  * **Listing.** The chats a person can see, as `sessions.list` finds them (their own, and those shared with them), with
- * their subagents' hidden chats too (never an A/B compare's fork) and archived ones (filtered by `archived`), newest real
+ * their subagents' hidden chats too (never an A/B compare's fork) and archived ones (filtered by `archived`; a subagent's
+ * chat counts as archived when the chat it works under is, `archivedChat`), newest real
  * activity first (`chatActivity`: the last message or run, never `updatedAt`), each with that time from now in words. Each gets its status worked
  * out from its runs: an approval or a question waiting on a person (and since when), a pause, work going on; or, when
  * nothing is going on, how its last work ended (a limit, an error, a person's stop) or idle. Filters by status and
@@ -177,8 +178,18 @@ export async function chatActivity(store: HubStore, session: Pick<Session, 'id' 
   return Math.max(session.createdAt, message.items[0]?.createdAt ?? 0, last === undefined ? 0 : runActivity(last));
 }
 
+/**
+ * Whether a chat counts as archived: the person archived it, or it is a subagent's chat and the chat it works under is
+ * archived (a subagent's chat goes with its chat: the person is done with both).
+ */
+export async function archivedChat(store: HubStore, session: Pick<Session, 'archived' | 'subagent'>): Promise<boolean> {
+  if (session.archived) return true;
+  const parent = session.subagent?.chat;
+  return parent !== undefined && (await store.table('sessions').get(parent))?.archived === true;
+}
+
 /** One instance the list may show: a chat (or subagent's chat) or a model loop, with when it was last active. */
-type Candidate = { readonly at: number; readonly session: Session; readonly self: boolean } | { readonly at: number; readonly run: Run };
+type Candidate = { readonly at: number; readonly session: Session; readonly self: boolean; readonly archived: boolean } | { readonly at: number; readonly run: Run };
 
 /**
  * The chats and model loops a person can see, newest activity first, filtered and paged (`hub/chats_list`). Each
@@ -195,12 +206,16 @@ export async function listChats(
   let cut = false;
   if (args.kind === undefined || args.kind === 'chat' || args.kind === 'subagent') {
     const kind = args.kind === 'chat' ? { subagentOf: { exists: false } } : args.kind === 'subagent' ? { subagentOf: { exists: true } } : {};
-    const archived = args.archived === 'only' ? { archived: true } : args.archived === 'exclude' ? { archived: false } : {};
+    const ownership = [{ owner: at.viewer }, { id: selectOf('sessionShares', 'session', { user: at.viewer }) }];
+    // archived ones only: those archived, and the person's subagents' chats, whose chat may be (`archivedChat`, below)
+    const where = args.archived === 'only'
+      ? { ...kind, $or: [{ archived: true, $or: ownership }, { archived: false, subagentOf: { exists: true }, owner: at.viewer }] }
+      : { ...(args.archived === 'exclude' ? { archived: false } : {}), ...kind, $or: ownership };
     let cursor: string | undefined;
     let scanned = 0;
     do {
       const page = await store.table('sessions').find({
-        where: { ...archived, ...kind, $or: [{ owner: at.viewer }, { id: selectOf('sessionShares', 'session', { user: at.viewer }) }] },
+        where,
         order: [['updatedAt', 'desc']], limit: SCAN_PAGE, ...(cursor === undefined ? {} : { cursor }),
       });
       const kept: { session: Session; self: boolean }[] = [];
@@ -213,7 +228,8 @@ export async function listChats(
         kept.push({ session, self });
       }
       // ordered by its real last activity (a message or a run), never by `updatedAt`, which a rename or archiving moves
-      candidates.push(...await Promise.all(kept.map(async (one) => ({ ...one, at: await chatActivity(store, one.session) }))));
+      const read = await Promise.all(kept.map(async (one) => ({ ...one, at: await chatActivity(store, one.session), archived: await archivedChat(store, one.session) })));
+      candidates.push(...read.filter((one) => (args.archived === 'only' ? one.archived : args.archived === 'exclude' ? !one.archived : true)));
       cursor = page.cursor;
     } while (cursor !== undefined && scanned < SCAN_MAX);
     cut ||= cursor !== undefined;
@@ -249,7 +265,7 @@ export async function listChats(
     matched++;
     const known = status ?? await statusOf(store, candidate, at.now);
     chats.push('session' in candidate
-      ? await listed(store, candidate.session, { ...at, status: known, self: candidate.self, names, activity: candidate.at })
+      ? await listed(store, candidate.session, { ...at, status: known, self: candidate.self, names, activity: candidate.at, archived: candidate.archived })
       : await listedLoop(store, candidate.run, { now: at.now, status: known }));
   }
   // the chat it is called from, named apart from the others, so the model never takes one of them for its own
@@ -268,7 +284,7 @@ function statusOf(store: HubStore, candidate: Candidate, now: number): Promise<S
 /** One chat as the list gives it. */
 async function listed(
   store: HubStore, session: Session,
-  at: { readonly viewer: ActorId; readonly now: number; readonly status: StatusOf; readonly self: boolean; readonly names: Map<string, string>; readonly activity: number },
+  at: { readonly viewer: ActorId; readonly now: number; readonly status: StatusOf; readonly self: boolean; readonly names: Map<string, string>; readonly activity: number; readonly archived: boolean },
 ): Promise<ListedChat> {
   const parentKey = session.subagent?.chat;
   const parent = parentKey === undefined ? undefined : await store.table('sessions').get(parentKey);
@@ -277,7 +293,7 @@ async function listed(
   return {
     key: session.id, name: session.title, kind: session.subagent === undefined ? 'chat' : 'subagent', status: at.status.status,
     ...(at.status.waiting === undefined ? {} : { waiting: at.status.waiting }), ...(at.status.stopped === undefined ? {} : { stopped: at.status.stopped }),
-    ...(session.archived ? { archived: true as const } : {}),
+    ...(at.archived ? { archived: true as const } : {}),
     updated: agoWords(at.now - at.activity), updatedAt: at.activity,
     ...(parent === undefined ? {} : { parent: { key: parent.id, name: parent.title } }),
     ...(owner === undefined ? {} : { owner }),
@@ -410,11 +426,11 @@ export async function sendTargets(
   return Promise.all(keysOf(args).map(async (key): Promise<ChatSendTarget> => {
     try {
       const target = await checkTarget(deps, sender, key);
-      const [status, activity, delivery] = await Promise.all([chatStatus(deps.store, target, now), chatActivity(deps.store, target), deliveryOf(deps.store, target)]);
+      const [status, activity, delivery, archived] = await Promise.all([chatStatus(deps.store, target, now), chatActivity(deps.store, target), deliveryOf(deps.store, target), archivedChat(deps.store, target)]);
       return {
         key, name: target.title, kind: target.subagent === undefined ? 'chat' : 'subagent', status: status.status,
-        ...(target.archived ? { archived: true as const } : {}), updated: agoWords(now - activity), updatedAt: activity, delivery,
-        ...untickedWhy(target, status.status, now - activity, deps.idleUntick ?? 0),
+        ...(archived ? { archived: true as const } : {}), updated: agoWords(now - activity), updatedAt: activity, delivery,
+        ...untickedWhy(archived, status.status, now - activity, deps.idleUntick ?? 0),
       };
     } catch (error) {
       if (!(error instanceof ChatSendRefused)) throw error;
@@ -426,11 +442,11 @@ export async function sendTargets(
 }
 
 /**
- * Why the card starts a chat unticked: it is archived, or it has been idle longer than `idleUntick` (and isn't working);
+ * Why the card starts a chat unticked: it is archived (`archivedChat`), or it has been idle longer than `idleUntick` (and isn't working);
  * nothing for a running or recently active chat.
  */
-function untickedWhy(target: Session, status: ListedChatStatus, idle: number, idleUntick: number): { unticked?: string } {
-  if (target.archived) return { unticked: 'archived' };
+function untickedWhy(archived: boolean, status: ListedChatStatus, idle: number, idleUntick: number): { unticked?: string } {
+  if (archived) return { unticked: 'archived' };
   const working = status === 'running' || status === 'waiting' || status === 'paused';
   if (!working && idleUntick > 0 && idle > idleUntick) return { unticked: `idle ${agoWords(idle).replace(/ ago$/, '')}` };
   return {};
@@ -457,8 +473,8 @@ export async function sendToChats(
   for (const key of picked) {
     try {
       const target = await checkTarget(deps, sender, key);
-      if (target.archived && approved?.some((one) => one.key === key && one.cantSend === undefined) !== true) {
-        throw new ChatSendRefused(`"${target.title}" is archived: a message goes to an archived chat only when the person ticks it on the card.`, 'archived');
+      if (await archivedChat(deps.store, target) && approved?.some((one) => one.key === key && one.cantSend === undefined) !== true) {
+        throw new ChatSendRefused(`"${target.title}" is archived (or the chat it works under is): a message goes to an archived chat only when the person ticks it on the card.`, 'archived');
       }
       chats.push(await sendToChat(deps, sender, target, args.text));
     } catch (error) {
