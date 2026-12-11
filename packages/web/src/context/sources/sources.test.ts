@@ -71,7 +71,7 @@ describe('sources, the pure parts', () => {
     expect(scheduleText({ mode: 'manual' })).toBe('By hand');
     expect(scheduleText({ mode: 'periodic', every: 'daily' })).toBe('Every day');
     expect(scheduleText({ mode: 'periodic', every: 'custom', minutes: 180 })).toBe('Every 3 hours');
-    expect(budgetText({ budget: { maxCost: 5, period: 'month' } }, 0.42)).toBe('$0.42 of $5.00 this month');
+    expect(budgetText({ budget: { maxCost: 5, period: 'month' } }, 0.42)).toBe('$0.42 of $5.00 this month (UTC)');
     expect(budgetText({}, 0)).toBe('$0 spent, no budget');
   });
 

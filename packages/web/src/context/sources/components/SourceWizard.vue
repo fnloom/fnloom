@@ -197,7 +197,7 @@ const scheduleOptions = computed(() => (['manual', 'periodic', 'live'] as const)
   value, label: { manual: 'By hand', periodic: 'On a schedule', live: 'Live' }[value] + (modes.value.has(value) ? '' : ' (not for this kind yet)'), disabled: !modes.value.has(value),
 })));
 const everyOptions = [{ value: 'hourly' as const, label: 'Every hour' }, { value: 'daily' as const, label: 'Every day' }, { value: 'weekly' as const, label: 'Every week' }, { value: 'custom' as const, label: 'Every so many minutes' }];
-const periodOptions = [{ value: 'day' as const, label: 'Per day' }, { value: 'week' as const, label: 'Per week' }, { value: 'month' as const, label: 'Per month' }, { value: 'total' as const, label: 'In all' }];
+const periodOptions = [{ value: 'day' as const, label: 'Per day (UTC)' }, { value: 'week' as const, label: 'Per week (UTC, from Monday)' }, { value: 'month' as const, label: 'Per month (UTC)' }, { value: 'total' as const, label: 'In all' }];
 const personalOptions = (['hold', 'flag', 'off'] as const).map((value) => ({ value, label: PERSONAL_WORDS[value] }));
 const groupOptions = computed(() => props.groups.map((group) => ({ value: group.value, label: group.label })));
 const title = computed(() => (editing.value ? `Change ${props.source?.source.name ?? 'source'}` : 'Add a source'));

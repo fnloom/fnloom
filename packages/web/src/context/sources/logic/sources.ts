@@ -95,7 +95,7 @@ export function minutesText(minutes: number): string {
 export function budgetText(source: Pick<ContextSourceRecord, 'budget'>, spent: number): string {
   const budget = source.budget;
   if (budget === undefined) { return `${formatCost(spent)} spent, no budget`; }
-  const period = { day: 'today', week: 'this week', month: 'this month', total: 'in all' }[budget.period];
+  const period = { day: 'today (UTC)', week: 'this week (UTC, from Monday)', month: 'this month (UTC)', total: 'in all' }[budget.period];
   return `${formatCost(spent)} of ${formatCost(budget.maxCost)} ${period}`;
 }
 

@@ -138,8 +138,8 @@ async function remove(): Promise<void> {
           v-else-if="tab === 'activity'" :loading="store.sessions.loading.value" :problem="store.sessions.problem.value" :ready="store.sessions.value.value !== undefined"
           :empty="(store.sessions.value.value?.length ?? 0) === 0" @retry="store.loadSessions()"
         >
-          <template #empty><UiEmpty icon="link" title="No sessions open" :body="`${view.callsToday} calls today. Sessions show here while a client is connected.`" /></template>
-          <p class="dim">{{ view.callsToday }} calls today.</p>
+          <template #empty><UiEmpty icon="link" title="No sessions open" :body="`${view.callsToday} calls today (UTC day). Sessions show here while a client is connected.`" /></template>
+          <p class="dim">{{ view.callsToday }} calls today (UTC day).</p>
           <ul class="sessions" data-testid="mcp-sessions">
             <li v-for="item in store.sessions.value.value ?? []" :key="item.session" class="session">
               <span class="name">{{ item.label }}</span>
