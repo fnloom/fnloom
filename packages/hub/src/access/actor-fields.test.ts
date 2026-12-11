@@ -33,6 +33,8 @@ const WEB: Readonly<Record<string, { readonly paths: readonly string[]; readonly
   shareSession: { paths: ['.user'], gate: 'chat slice shareSession: onlyOwn with sharing (enterprise people/shared-chats.test)' },
   traceContext: { paths: ['.asPerson'], gate: 'context trace: only an admin tests as another person' },
   setModelVisibility: { paths: ['.value.except[]'], gate: 'model-visibility slice: adminOnly; who sees model names, never who is acting (api/web/model-visibility.test "refuses a member setting it")' },
+  setChatSettingsPolicy: { paths: ['.value.actors[].actor'], gate: 'chat-policy slice: adminOnly; whose chat settings a rule defaults, locks or hides, never who is acting (api/web/chat-policy.test "…only admins set them")' },
+  setNotifyMeSettings: { paths: ['.value.groups[]'], gate: 'inbox slice: adminOnly; the groups only narrow which of a chat\'s own people a notice may reach, never who is acting (chat/notify-me.test "…outside the admin\'s groups")' },
   toolUsage: { paths: ['.person'], gate: 'spending slice: adminOnly; a filter on whose calls are counted, never who is acting' },
 };
 
@@ -43,6 +45,7 @@ const LINK: Readonly<Record<string, { readonly paths: readonly string[]; readonl
   shareFn: { paths: ['.share.with[]'], gate: 'access give → #write: onlyOwn with sharing' },
   propose: { paths: ['.for'], gate: 'runs propose: waits for that person\'s approval, about their own run or record; a kept person never signs in to give it' },
   saveRecord: { paths: ['.owner'], gate: 'data save: onlyOwn' },
+  mcpConnect: { paths: ['.person'], gate: 'mcp tokens mint: refused unless it is the MCP\'s own person, whom every call runs as; it never picks who acts (mcp.test "give the Claude system its MCPs…")' },
 };
 
 /** Every endpoint of a spec that names an actor, with its paths. */

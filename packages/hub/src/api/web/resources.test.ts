@@ -41,6 +41,7 @@ describe('resources endpoints', () => {
         context: { fromResource: (args, who) => { push('fromResource', args, who); return Promise.resolve({ created: [], updated: [], links: 0 }); } },
       },
     });
+    // browsing groups by the viewer's day, and an import files under it, so both carry their time zone
     const who = { actor: me };
     await expect(web.client.call('browseResources', { group: 'type' }, as)).resolves.toMatchObject({ facets: [{ value: 'document' }] });
     await web.client.call('resourceForms', { uri }, as);
@@ -52,8 +53,8 @@ describe('resources endpoints', () => {
     await expect(web.client.call('deleteResource', { uri }, as)).resolves.toEqual({ deleted: true, referencedBy: 0 });
     await web.client.call('contextFromResource', { uri }, as);
     expect(calls).toEqual([
-      ['browse', { group: 'type' }, who], ['forms', uri, who], ['read', { uri, maxChars: 10 }, who], ['ensure', uri, 'description', who],
-      ['download', uri, undefined, who], ['import', { url: 'https://site.dev/' }, who], ['rename', uri, 'b.md', who], ['remove', uri, who],
+      ['browse', { group: 'type' }, { ...who, timeZone: 'UTC' }], ['forms', uri, who], ['read', { uri, maxChars: 10 }, who], ['ensure', uri, 'description', who],
+      ['download', uri, undefined, who], ['import', { url: 'https://site.dev/' }, { ...who, timeZone: 'UTC' }], ['rename', uri, 'b.md', who], ['remove', uri, who],
       ['fromResource', { uri, copy: 'live' }, { ...who, admin: true }],
     ]);
   });

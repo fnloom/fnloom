@@ -131,7 +131,7 @@ describe('the registry', () => {
     const route = { name: extensionRouteName('one', 'admin', 'audit') };
     const groups = adminNavGroups(route, {}, [], extensions.adminNav(route));
     const rules = groups.find((group) => group.id === 'rules');
-    expect(rules?.entries.map((entry) => entry.label)).toEqual(['Policies', 'Actor settings', 'Vault', 'Audit']);
+    expect(rules?.entries.map((entry) => entry.label)).toEqual(['Policies', 'Actor settings', 'Chat settings', 'Vault', 'Audit']);
     expect(rules?.active).toBe(true);
     expect(groups.slice(-2).map((group) => [group.label, group.icon])).toEqual([['Licenses', 'layers'], ['Odd', 'layers']]);
     const onTab = { name: extensionRouteName('one', 'people', 'directory') };

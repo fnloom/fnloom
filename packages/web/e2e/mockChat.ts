@@ -1169,12 +1169,12 @@ export class MockChat {
       return run.id;
     };
     const runs = [
-      step('fs/search_files', { query: 'routeHelper' }, ['src/app/routes.ts', 'src/app/links.ts'], 300, 0),
-      step('fs/search_files', { query: 'linkTo(' }, ['src/app/links.ts'], 280, 1),
-      step('fs/search_files', { query: 'routes.test' }, ['src/app/routes.test.ts'], 260, 2),
-      step('fs/edit_file', { path: 'src/app/routes.ts' }, 'ok', 900, 3),
-      step('fs/edit_file', { path: 'src/app/links.ts' }, 'ok', 700, 4),
-      step('fs/run_command', { command: 'npm test -- routes' }, '12 passed', 4_200, 5),
+      step('fs/grep', { pattern: 'routeHelper' }, ['src/app/routes.ts', 'src/app/links.ts'], 300, 0),
+      step('fs/grep', { pattern: 'linkTo(' }, ['src/app/links.ts'], 280, 1),
+      step('fs/grep', { pattern: 'routes.test' }, ['src/app/routes.test.ts'], 260, 2),
+      step('fs/edit', { path: 'src/app/routes.ts' }, 'ok', 900, 3),
+      step('fs/edit', { path: 'src/app/links.ts' }, 'ok', 700, 4),
+      step('fs/bash', { command: 'npm test -- routes' }, '12 passed', 4_200, 5),
       // a file sent to the person: a fn that is never grouped (`ungrouped`), so it stands as its own card at every level
       step('fs/send_file', { path: 'reports/routes-test.txt' }, { name: 'routes-test.txt', mime: 'text/plain', size: 1_284 }, 150, 6),
     ];
