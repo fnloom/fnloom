@@ -1,13 +1,14 @@
 /**
  * Build 6: the hub link calls that read what people may or may not see, each checked as the person of the run it
  * names (its turn's user), or as the system itself without a run: `resource` (a whole read, or only some sections'
- * text) and `resourceSections`. And `grantPairing`, the one-time token an approved install run asks for. The run a
+ * text) and `resourceSections`. A run in a chat reads nothing an instance the chat turned off serves. And `grantPairing`, the one-time token an approved install run asks for. The run a
  * call names must be the asking system's own. The access and resource services are looked up when a call arrives.
  */
 import { reject as refuse, spec, type HandlerFor } from '@ayepi/core';
 import { plugin } from '@ayepi/plugin';
 import { hubLinkSpec, instanceLabel, isSettled, type ActorId, type LinkSession, type ResourceRead, type ResourceUri, type RunId, type SectionKey } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
+import type { ChatInstanceReads } from '../resources/chat-instances.ts';
 import type { Asking, ResourceReader } from '../resources/index.ts';
 import { runIsOf } from '../execution/link-handlers.ts';
 import { PROPOSED_KEY } from '../execution/runs.ts';
@@ -31,6 +32,8 @@ export interface LinkReadDeps {
   readonly router: () => Pick<ResourceRouter, 'read'>;
   readonly reader: () => Pick<ResourceReader, 'read' | 'outline'>;
   readonly pairing: () => Pick<StorePairingService, 'grant'>;
+  /** Refuses a read for a run in a chat of a resource on an instance the chat turned off (`resources/chat-instances.ts`). */
+  readonly inChat?: ChatInstanceReads;
 }
 
 /**
@@ -70,6 +73,8 @@ export function linkReadHandlers(deps: LinkReadDeps): ReadsHandlers {
     resource: async ({ data, link, signal }): Promise<ResourceRead> => {
       const { asking, scope } = await readerOf(deps, link, data.run);
       needSeen(scope, data.uri);
+      // a whole read goes straight to the instance, past the forms service's own check
+      await deps.inChat?.(data.uri, asking);
       const read = await deps.router().read(data.uri, data.want, signal);
       if (data.sections === undefined) return read;
       // only the named sections' text, in the order asked, each under its heading line

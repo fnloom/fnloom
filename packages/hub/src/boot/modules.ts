@@ -19,6 +19,7 @@ import { runIsOf } from '../execution/link-handlers.ts';
 import { buildSystems, type HubSystems } from '../link/build.ts';
 import { linkServicesPlugin, serviceCatalog } from '../link/services.ts';
 import { linkReadsPlugin } from '../link/reads.ts';
+import { chatInstanceReads } from '../resources/chat-instances.ts';
 import { ownerRunsPlugin } from '../link/owner-runs.ts';
 import { adminReadOperations, exploreOperations, personOperations, type AdminReadOperations, type ExploreOperations, type PersonOperations } from '../api/person-ops.ts';
 import { registerPersonFns } from './person-fns.ts';
@@ -203,6 +204,7 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           notifications: () => hub.chat.notifications, sharing: () => hub.access, bus: () => hub.bus, clock: hub.clock, log: hub.log,
         }), linkReadsPlugin({
           store: () => hub.store, access: (actor) => hub.access.scope(actor), router: () => hub.link.resources, reader: () => hub.resources.reader, pairing: () => hub.link.pairing,
+          inChat: chatInstanceReads({ store: () => hub.store, route: (uri) => hub.link.resources.route(uri) }),
         })],
       };
     },

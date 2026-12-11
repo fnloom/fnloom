@@ -3,6 +3,7 @@
  * map of system resources, model-made forms that count their calls, a context graph and an indexer that keep what
  * they were told, and `resourcesRig`, which puts the real services together over them. Tests only.
  */
+import type { ChatInstanceReads } from './chat-instances.ts';
 import { memoryPubSub, memoryQueue, memoryStore } from '@ayepi/work';
 import { HubTasks } from '../workers/hub-tasks.ts';
 import { workersEnv } from '../workers/env.ts';
@@ -197,7 +198,7 @@ export const SESSION = SessionId.parse('ses_one');
 
 /** The resources module's real services over the test doubles. */
 /** `sectionShape`: how the reader shapes sections (the env defaults when absent). */
-export async function resourcesRig(options: { pieceTokens?: number; maxRows?: number; owners?: boolean; sectionShape?: SectionShape; capabilities?: { has(name: string): boolean } } = {}) {
+export async function resourcesRig(options: { pieceTokens?: number; maxRows?: number; owners?: boolean; sectionShape?: SectionShape; capabilities?: { has(name: string): boolean }; inChat?: ChatInstanceReads } = {}) {
   const store = await testStore();
   const { log, records } = memoryLog();
   const time = { now: Date.UTC(2026, 10, 7, 12) };
@@ -222,7 +223,7 @@ export async function resourcesRig(options: { pieceTokens?: number; maxRows?: nu
     ports: { queue: memoryQueue(), store: memoryStore(), pubsub: memoryPubSub() }, content: { put: (bytes, mime) => content.put(bytes, mime), bytes: () => Promise.reject(new Error('no content by hash in tests')) },
     settings: { ...workersEnv.parse(), poll: 50 }, enabled: () => true, log, boot: 'test',
   });
-  const forms = new StoreFormService({ store, content, raw, converters, models, log, clock, settings, tasks: () => tasks, onForms: (record) => { changed.push(record.uri); } });
+  const forms = new StoreFormService({ store, content, raw, converters, models, log, clock, settings, tasks: () => tasks, onForms: (record) => { changed.push(record.uri); }, ...(options.inChat === undefined ? {} : { inChat: options.inChat }) });
   const reader = new FormReader({ store, content, forms, readChars: settings.FNLOOM_READ_CHARS, ...(options.sectionShape === undefined ? {} : { sectionShape: options.sectionShape }) });
   const library = new HubResourceLibrary({ store, content, forms: () => forms, fetcher, converters, indexer: () => indexer, bus, log, clock, settings, hubActor: HUB_ACTOR });
   const contexts: QualifiedName[] = [];
