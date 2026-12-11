@@ -8,7 +8,18 @@
  * - **date**: today, yesterday, this week, this month, then by month (modified time, else when the hub saw it).
  */
 import { FORMAT_FAMILIES, type FormatFamily, type ResourceFacet, type ResourceGrouping, type ResourceQuery, type ResourceRecord } from '@fnloom/core';
-import { familyOfStat } from './rules.ts';
+import { dayOf, familyOfStat } from './rules.ts';
+
+/** Where a grouping is read from: the folder browsed, now, and the viewer's zone (their days for the date grouping). */
+export interface GroupContext {
+  readonly under?: string | undefined;
+  readonly now: number;
+  /** IANA; the hub's default zone when absent. */
+  readonly timeZone?: string | undefined;
+}
+
+/** A local day (`2026-11-07`) as a count of days, so days apart is a subtraction (whatever DST did that day). */
+const dayNumber = (day: string): number => Math.round(Date.parse(`${day}T00:00:00Z`) / DAY);
 
 /** How each family is named in the browser's groups. */
 export const FAMILY_LABELS: Readonly<Record<FormatFamily, string>> = {
@@ -42,7 +53,7 @@ function timeOf(record: ResourceRecord): number {
 }
 
 /** A resource's value and label in one grouping. */
-export function groupOf(record: ResourceRecord, grouping: ResourceGrouping, context: { under?: string | undefined; now: number }): { value: string; label: string } {
+export function groupOf(record: ResourceRecord, grouping: ResourceGrouping, context: GroupContext): { value: string; label: string } {
   switch (grouping) {
     case 'type': {
       const family = familyOfStat(record.stat);
@@ -64,13 +75,16 @@ export function groupOf(record: ResourceRecord, grouping: ResourceGrouping, cont
     }
     case 'path': return folderBelow(record.stat.uri, context.under) ?? { value: '', label: 'Here' };
     case 'date': {
-      const today = Math.floor(context.now / DAY);
-      const day = Math.floor(timeOf(record) / DAY);
+      // the viewer's calendar days: "today" starts at their midnight, not UTC's
+      const todayDate = dayOf(context.now, context.timeZone);
+      const dayDate = dayOf(timeOf(record), context.timeZone);
+      const today = dayNumber(todayDate);
+      const day = dayNumber(dayDate);
       if (day >= today) { return { value: 'today', label: 'Today' }; }
       if (day === today - 1) { return { value: 'yesterday', label: 'Yesterday' }; }
       if (day > today - 7) { return { value: 'week', label: 'This week' }; }
-      const month = new Date(timeOf(record)).toISOString().slice(0, 7);
-      if (month === new Date(context.now).toISOString().slice(0, 7)) { return { value: 'month', label: 'This month' }; }
+      const month = dayDate.slice(0, 7);
+      if (month === todayDate.slice(0, 7)) { return { value: 'month', label: 'This month' }; }
       return { value: month, label: month };
     }
   }
@@ -91,17 +105,17 @@ export function matches(record: ResourceRecord, query: ResourceQuery): boolean {
 }
 
 /** Whether a record is in the query's chosen group value (always, when none is chosen). */
-export function inGroup(record: ResourceRecord, query: ResourceQuery, now: number): boolean {
-  return query.group === undefined || query.in === undefined || groupOf(record, query.group, { under: query.under, now }).value === query.in;
+export function inGroup(record: ResourceRecord, query: ResourceQuery, now: number, timeZone?: string): boolean {
+  return query.group === undefined || query.in === undefined || groupOf(record, query.group, { under: query.under, now, timeZone }).value === query.in;
 }
 
 /** Counts one grouping's values as records go by, so a browse keeps only its page and the counts. */
 export class FacetCounter {
   readonly #counts = new Map<string, ResourceFacet>();
   readonly #grouping: ResourceGrouping;
-  readonly #context: { under?: string | undefined; now: number };
+  readonly #context: GroupContext;
 
-  constructor(grouping: ResourceGrouping, context: { under?: string | undefined; now: number }) {
+  constructor(grouping: ResourceGrouping, context: GroupContext) {
     this.#grouping = grouping;
     this.#context = context;
   }
