@@ -15,7 +15,7 @@ import { RuleProblem, endBefore, formatRule, parseRule, restFrom, ruleLine, unti
 import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
 import { instantOfWall, isoIn, zoneOr } from '@fnloom/calendar-kit/zones';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
-import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
+import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type OwnOf, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
 import { SyncEngine, syncFnImpls, syncKindImpl, syncLifecycle, type SyncClock, type SyncDb } from '@fnloom/sdk/server/sync';
 import { CALENDAR_EXTRA_SCOPES, CALENDAR_SYNC_WORDS, googleCalendar, type CalendarConfigValue, type CalendarContract, type EventValue } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, instantOf, responseOf, timeOf, writeOf } from './calendar.ts';
@@ -60,7 +60,9 @@ class Refused extends Error {
   }
 }
 
-type CalendarCtx<T extends FnTypes> = FnCtx<T, CalendarConfigValue>;
+/** What the system's ctx holds of its own (its sync store and kind). */
+type CalendarOwn = OwnOf<CalendarContract['defs'], SyncDb>;
+type CalendarCtx<T extends FnTypes> = FnCtx<T, CalendarConfigValue, CalendarOwn>;
 
 /** Whether Google tells the guests. */
 const sendOf = (notify: boolean | undefined): SendUpdates => (notify === false ? 'none' : 'all');
@@ -106,16 +108,12 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
   const sync = new SyncEngine<GoogleSyncClient>({
     words: CALENDAR_SYNC_WORDS, type: googleCalendar.types.CalendarEvent, kind: googleCalendar.kinds.sync, source: new GoogleCalendarSync(),
     clock: deps.syncClock ?? { now: deps.now }, ...(deps.syncTick === undefined ? {} : { tick: deps.syncTick }),
-    maxBytes: (config) => {
-      const mb = (config as CalendarConfigValue | undefined)?.syncMaxMegabytes;
-      return mb === undefined ? undefined : mb * 1_048_576;
-    },
   });
   deps.onSyncEngine?.(sync);
-  const syncFns = syncFnImpls(sync, {
+  const syncFns = syncFnImpls<GoogleSyncClient, CalendarConfigValue>(sync, {
     notConnected: 'Your Google Calendar isn\'t connected: connect it on the Calendar page first.',
     // a preview only reads: a token it refreshes isn't handed back
-    open: ({ connection, config, caller }) => ({ api, session: sessionFor(config as CalendarConfigValue, connection, caller as ActorId, () => Promise.resolve()) }),
+    open: ({ connection, config, caller }) => ({ api, session: sessionFor(config, connection, caller, () => Promise.resolve()) }),
     problem: (error) => (error instanceof GoogleProblem
       ? { class: PROBLEM_CLASS[error.code], message: error.message, code: error.code === 'expired' || error.code === 'unauthorized' ? 'reconnect' : error.code }
       : undefined),
@@ -245,7 +243,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
    * A change fn's card: the event read as the person (the hub hands the preview their connection), and what the change
    * does and who Google will email. Refused when the event can't be read, or the change can't be made.
    */
-  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<CalendarConfigValue>): Promise<PreviewAnswer> {
+  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<CalendarConfigValue, CalendarOwn>): Promise<PreviewAnswer> {
     const zone = zoneOr(ctx.user.timeZone);
     if (args.id === undefined || ctx.connection === undefined) { return { preview: cardFor(fn, args, undefined, zone, TELLING) }; }
     const eventId = args.id;

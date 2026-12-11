@@ -46,7 +46,7 @@ export class OutlookCalendarSync implements SyncSource<OutlookSyncClient> {
     const answer = await client.session.call((token) => client.api.changes(token, read.scope.id, { ...window, link: read.position, timeZone: SYNC_ZONE }));
     const items: SyncItem[] = answer.items.map((event) => {
       const value = eventOf(event, read.scope.id, SYNC_ZONE);
-      return { id: event.id, at: msOf(value.end), value: eventRecordValue(value, read.settings.keep) as unknown as SyncItem['value'] };
+      return { id: event.id, at: msOf(value.end), value: eventRecordValue(value, read.settings.keep) };
     });
     if (answer.next !== undefined) { return { items, removed: answer.removed, next: answer.next }; }
     if (answer.delta === undefined) { throw new Error('Outlook gave a last page without a delta link.'); }

@@ -16,7 +16,7 @@ import { freeSpans, workWindows, type Span, type Workday } from '@fnloom/calenda
 import { RuleProblem, graphRecurrence, parseRule, restFrom, ruleOfGraph, type GraphRecurrence } from '@fnloom/calendar-kit/rrule';
 import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
-import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
+import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type OwnOf, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
 import { SyncEngine, syncFnImpls, syncKindImpl, syncLifecycle, type SyncClock, type SyncDb } from '@fnloom/sdk/server/sync';
 import { CALENDAR_EXTRA_SCOPES, CALENDAR_SYNC_WORDS, outlookCalendar, type EventValue, type OutlookConfigValue, type OutlookContract } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, matches, timeOf, timesOf, graphTime, writeOf, type When } from './calendar.ts';
@@ -57,7 +57,9 @@ class Refused extends Error {
   }
 }
 
-type OutlookCtx<T extends FnTypes> = FnCtx<T, OutlookConfigValue>;
+/** What the system's ctx holds of its own (its sync store and kind). */
+type CalendarOwn = OwnOf<OutlookContract['defs'], SyncDb>;
+type OutlookCtx<T extends FnTypes> = FnCtx<T, OutlookConfigValue, CalendarOwn>;
 
 /** Where a start or end is, for comparing them: a date's midnight in the zone, or the wall clock's instant. */
 function instantOfWhen(when: When, zone: string): number {
@@ -102,15 +104,11 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
   const sync = new SyncEngine<OutlookSyncClient>({
     words: CALENDAR_SYNC_WORDS, type: outlookCalendar.types.CalendarEvent, kind: outlookCalendar.kinds.sync, source: new OutlookCalendarSync(),
     clock: deps.syncClock ?? { now: deps.now }, ...(deps.syncTick === undefined ? {} : { tick: deps.syncTick }),
-    maxBytes: (config) => {
-      const mb = (config as OutlookConfigValue | undefined)?.syncMaxMegabytes;
-      return mb === undefined ? undefined : mb * 1_048_576;
-    },
   });
   deps.onSyncEngine?.(sync);
-  const syncFns = syncFnImpls(sync, {
+  const syncFns = syncFnImpls<OutlookSyncClient, OutlookConfigValue>(sync, {
     notConnected: 'Your Outlook calendar isn\'t connected: connect it on the Outlook Calendar page first.',
-    open: ({ connection, config, caller }) => ({ api, session: sessionFor(config as OutlookConfigValue, connection, caller as ActorId, () => Promise.resolve()) }),
+    open: ({ connection, config, caller }) => ({ api, session: sessionFor(config, connection, caller, () => Promise.resolve()) }),
     problem: (error) => (error instanceof GraphProblem
       ? { class: PROBLEM_CLASS[error.code], message: error.message, code: error.code === 'expired' || error.code === 'unauthorized' ? 'reconnect' : error.code }
       : undefined),
@@ -256,7 +254,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
    * A change fn's card: the event read as the person (the hub hands the preview their connection), and what the change
    * does and who Outlook will tell. Refused when the event can't be read, or the change can't be made.
    */
-  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<OutlookConfigValue>): Promise<PreviewAnswer> {
+  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<OutlookConfigValue, CalendarOwn>): Promise<PreviewAnswer> {
     const zone = zoneOr(ctx.user.timeZone);
     if (args.id === undefined || ctx.connection === undefined) {
       const problem = changeProblem(fn, args, undefined, TELLING);

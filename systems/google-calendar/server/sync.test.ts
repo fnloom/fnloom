@@ -33,6 +33,12 @@ function done(outcome: OutcomeWire): Json {
   return outcome.result;
 }
 
+/** A record that must be there. */
+function need(record: DataRecord | undefined): DataRecord {
+  if (record === undefined) { throw new Error('no such record'); }
+  return record;
+}
+
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 describe('google-calendar sync', () => {
@@ -43,11 +49,11 @@ describe('google-calendar sync', () => {
   let connection: RunConnection;
   let token = '';
 
-  const connectionFor = (id: string, label: string): RunConnection => {
-    const account = { id: id as ConnectionId, label, isDefault: true, status: 'connected' as const };
-    return { id: id as ConnectionId, owner: TEST_USER.id, credentials: { token, provider: 'google', expiresAt: START + 365 * DAY }, settings: {}, account, accounts: [account] };
+  const connectionFor = (id: ConnectionId, label: string): RunConnection => {
+    const account = { id: id, label, isDefault: true, status: 'connected' as const };
+    return { id: id, owner: TEST_USER.id, credentials: { token, provider: 'google', expiresAt: START + 365 * DAY }, settings: {}, account, accounts: [account] };
   };
-  const run = (fn: string, args: Json, as: RunConnection = connection) => kit.hub.run(`google-calendar/${fn}` as never, args, { connection: as });
+  const run = (fn: string, args: Json, as: RunConnection = connection) => kit.hub.run(QualifiedName.parse(`google-calendar/${fn}`), args, { connection: as });
   const call = async (fn: string, args: Json, as: RunConnection = connection): Promise<Json> => done(await run(fn, args, as));
   const records = (): DataRecord[] => kit.hub.data.of(TYPE);
   const value = (record: DataRecord) => z.object({ providerId: z.string(), title: z.string(), calendar: z.string(), accountId: z.string(), syncing: z.boolean(), description: z.string().optional(), seriesId: z.string().optional(), ext: z.record(z.string(), z.unknown()).optional() }).loose().parse(record.value);
@@ -85,20 +91,20 @@ describe('google-calendar sync', () => {
     const after = Status.parse(await call('sync_now', {}));
     expect(after.syncs).toMatchObject([{ items: 4, phase: 'up to date' }]);
     expect(titles()).toEqual(['Dentist', 'Standup', 'Standup', 'Standup']);
-    const dentist = records().find((record) => value(record).title === 'Dentist') as DataRecord;
+    const dentist = need(records().find((record) => value(record).title === 'Dentist'));
     expect(value(dentist)).toMatchObject({ calendar: 'primary', description: 'Bring the form.', syncing: true, accountId: connection.id });
     expect(records().filter((record) => value(record).seriesId !== undefined)).toHaveLength(3);
     // basic keeps no notes
     await call('sync_on', { scopes: ['primary'], keep: 'basic' });
     await call('sync_now', {});
-    expect(value(byProvider(value(dentist).providerId) as DataRecord).description).toBeUndefined();
+    expect(value(need(byProvider(value(dentist).providerId))).description).toBeUndefined();
   });
 
   it('follows changes from the sync token: added, changed, deleted; ext kept', async () => {
     await call('sync_on', { scopes: ['primary'] });
     await call('sync_now', {});
-    const dentist = records().find((record) => value(record).title === 'Dentist') as DataRecord;
-    kit.hub.data.save({ type: TYPE, id: dentist.id, value: { ...value(dentist), ext: { person: { tags: ['health'] } } } } as never);
+    const dentist = need(records().find((record) => value(record).title === 'Dentist'));
+    kit.hub.data.save({ type: TYPE, id: dentist.id, value: Json.parse({ ...value(dentist), ext: { person: { tags: ['health'] } } }) });
     const stored = google.stored.get('primary') ?? [];
     const kept = stored.find((event) => event.summary === 'Dentist');
     if (kept !== undefined) { kept.location = 'Main St'; }
@@ -107,7 +113,7 @@ describe('google-calendar sync', () => {
     now += 60_000;
     await call('sync_now', {});
     expect(titles()).toEqual(['Dentist', 'Lunch']);
-    const after = byProvider(value(dentist).providerId) as DataRecord;
+    const after = need(byProvider(value(dentist).providerId));
     expect(after.id).toBe(dentist.id);
     expect(after.value).toMatchObject({ location: 'Main St', ext: { person: { tags: ['health'] } } });
   });
@@ -115,14 +121,14 @@ describe('google-calendar sync', () => {
   it('copies everything again when the sync token expired, keeping ext', async () => {
     await call('sync_on', { scopes: ['primary'] });
     await call('sync_now', {});
-    const dentist = records().find((record) => value(record).title === 'Dentist') as DataRecord;
-    kit.hub.data.save({ type: TYPE, id: dentist.id, value: { ...value(dentist), ext: { triage: { prep: true } } } } as never);
+    const dentist = need(records().find((record) => value(record).title === 'Dentist'));
+    kit.hub.data.save({ type: TYPE, id: dentist.id, value: Json.parse({ ...value(dentist), ext: { triage: { prep: true } } }) });
     google.stored.set('primary', (google.stored.get('primary') ?? []).filter((event) => event.summary !== 'Standup'));
     google.expireSyncTokens();
     now += 60_000;
     expect(Status.parse(await call('sync_now', {})).note).toContain('started over');
     expect(titles()).toEqual(['Dentist']);
-    expect(value(byProvider(value(dentist).providerId) as DataRecord).ext).toEqual({ triage: { prep: true } });
+    expect(value(need(byProvider(value(dentist).providerId))).ext).toEqual({ triage: { prep: true } });
   });
 
   it('pauses, resumes, turns off into a frozen copy and deletes it', async () => {
@@ -151,7 +157,7 @@ describe('google-calendar sync', () => {
     await engine.tick();
     expect(kit.hub.starts).toHaveLength(1);
     const fn = QualifiedName.parse(`google-calendar/${backgroundName(TEST_USER.id)}`);
-    done(await kit.hub.run(fn, {}, { kind: 'google-calendar/sync', payload: {}, run: kit.hub.runInfo(fn) } as never));
+    done(await kit.hub.run(fn, {}, { kind: QualifiedName.parse('google-calendar/sync'), payload: {}, run: kit.hub.runInfo(fn) }));
     expect(records()).toHaveLength(4);
     now += 4 * 60_000;
     await engine.tick();

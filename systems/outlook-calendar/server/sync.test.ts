@@ -33,6 +33,12 @@ function done(outcome: OutcomeWire): Json {
   return outcome.result;
 }
 
+/** A record that must be there. */
+function need(record: DataRecord | undefined): DataRecord {
+  if (record === undefined) { throw new Error('no such record'); }
+  return record;
+}
+
 /** A wall clock in UTC, as the fake takes event times. */
 const utc = (ms: number) => ({ dateTime: new Date(ms).toISOString().slice(0, 19), timeZone: 'UTC' });
 
@@ -45,16 +51,16 @@ describe('outlook-calendar sync', () => {
   let connection: RunConnection;
   let token = '';
 
-  const connectionFor = (id: string, label: string): RunConnection => {
-    const account = { id: id as ConnectionId, label, isDefault: true, status: 'connected' as const };
-    return { id: id as ConnectionId, owner: TEST_USER.id, credentials: { token, provider: 'microsoft', expiresAt: START + 365 * DAY }, settings: {}, account, accounts: [account] };
+  const connectionFor = (id: ConnectionId, label: string): RunConnection => {
+    const account = { id: id, label, isDefault: true, status: 'connected' as const };
+    return { id: id, owner: TEST_USER.id, credentials: { token, provider: 'microsoft', expiresAt: START + 365 * DAY }, settings: {}, account, accounts: [account] };
   };
-  const run = (fn: string, args: Json, as: RunConnection = connection) => kit.hub.run(`outlook-calendar/${fn}` as never, args, { connection: as });
+  const run = (fn: string, args: Json, as: RunConnection = connection) => kit.hub.run(QualifiedName.parse(`outlook-calendar/${fn}`), args, { connection: as });
   const call = async (fn: string, args: Json, as: RunConnection = connection): Promise<Json> => done(await run(fn, args, as));
   const records = (): DataRecord[] => kit.hub.data.of(TYPE);
   const value = (record: DataRecord) => z.object({ providerId: z.string(), title: z.string(), calendar: z.string(), accountId: z.string(), syncing: z.boolean(), location: z.string().optional(), ext: z.record(z.string(), z.unknown()).optional() }).loose().parse(record.value);
   const titles = () => records().map((record) => value(record).title).sort();
-  const titled = (title: string) => records().find((record) => value(record).title === title) as DataRecord;
+  const titled = (title: string) => need(records().find((record) => value(record).title === title));
 
   beforeEach(async () => {
     now = START;
@@ -96,7 +102,7 @@ describe('outlook-calendar sync', () => {
     await call('sync_on', { scopes: ['primary'] });
     await call('sync_now', {});
     const dentist = titled('Dentist');
-    kit.hub.data.save({ type: TYPE, id: dentist.id, value: { ...value(dentist), ext: { person: { tags: ['health'] } } } } as never);
+    kit.hub.data.save({ type: TYPE, id: dentist.id, value: Json.parse({ ...value(dentist), ext: { person: { tags: ['health'] } } }) });
     const stored = graph.events.find((event) => event.subject === 'Dentist');
     if (stored !== undefined) { stored.location = 'Main St'; }
     graph.events.splice(graph.events.findIndex((event) => event.subject === 'Standup'), 1);
@@ -113,7 +119,7 @@ describe('outlook-calendar sync', () => {
     await call('sync_on', { scopes: ['primary'] });
     await call('sync_now', {});
     const dentist = titled('Dentist');
-    kit.hub.data.save({ type: TYPE, id: dentist.id, value: { ...value(dentist), ext: { triage: { prep: true } } } } as never);
+    kit.hub.data.save({ type: TYPE, id: dentist.id, value: Json.parse({ ...value(dentist), ext: { triage: { prep: true } } }) });
     graph.events.splice(graph.events.findIndex((event) => event.subject === 'Standup'), 1);
     graph.expireDeltas();
     now += 60_000;
@@ -146,7 +152,7 @@ describe('outlook-calendar sync', () => {
     await engine.tick();
     expect(kit.hub.starts).toHaveLength(1);
     const fn = QualifiedName.parse(`outlook-calendar/${backgroundName(TEST_USER.id)}`);
-    done(await kit.hub.run(fn, {}, { kind: 'outlook-calendar/sync', payload: {}, run: kit.hub.runInfo(fn) } as never));
+    done(await kit.hub.run(fn, {}, { kind: QualifiedName.parse('outlook-calendar/sync'), payload: {}, run: kit.hub.runInfo(fn) }));
     expect(records()).toHaveLength(4);
     now += 29 * 60_000;
     await engine.tick();

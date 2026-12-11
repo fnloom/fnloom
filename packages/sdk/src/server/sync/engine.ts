@@ -26,7 +26,7 @@
  *   row before each page.
  */
 import { createHash } from 'node:crypto';
-import { KindDescription, QualifiedName, type ActorId, type Json, type JsonObject, type RecordId, type RunConnection } from '@fnloom/core';
+import { KindDescription, QualifiedName, type ActorId, type Json, type JsonObject, type RunConnection } from '@fnloom/core';
 import type { Data, KindFn, Own, StoredType, SystemCtx } from '../../ctx.ts';
 import type { AnyKindRef, AnyPageRef } from '../../refs.ts';
 import type { SystemStore } from '../../store.ts';
@@ -38,7 +38,8 @@ export interface SyncItem {
   readonly id: string;
   /** When it is (received, starts), ms; an item older than the window is not added. */
   readonly at?: number | undefined;
-  readonly value: JsonObject;
+  /** Its record's fields (JSON: the system's record shape). */
+  readonly value: Readonly<Record<string, unknown>>;
 }
 
 /** A page of a scope's listing. */
@@ -141,7 +142,7 @@ export interface SyncEngineOptions<C> {
   readonly pageBudget?: number;
   /** The most record changes a chore makes a tick (500). */
   readonly choreBudget?: number;
-  /** The most room one person's copy may take, in bytes (an admin's limit); undefined: no limit. */
+  /** The most room one person's copy may take, in bytes (an admin's limit); undefined: no limit. Default: the config's `syncMaxMegabytes`. */
   readonly maxBytes?: (config: unknown) => number | undefined;
 }
 
@@ -472,7 +473,7 @@ export class SyncEngine<C> {
         const current = await rows.scope(row.id);
         if (current?.state !== 'on' || current.chore !== undefined) { return 'stopped'; }
         row = current;
-        const limit = this.#o.maxBytes?.(config);
+        const limit = (this.#o.maxBytes ?? configMaxBytes)(config);
         if (limit !== undefined && row.phase === 'full' && (await this.#ownerBytes(rows, row.owner)) >= limit) {
           await rows.putScope({ ...row, error: `The copy reached the hub's limit of ${bytesWords(limit)} for one person: it keeps following changes but copies no more until there is room (an admin sets the limit).`, errorAt: now, nextDue: now + this.#every(row), started: undefined });
           return 'at the storage limit';
@@ -533,7 +534,9 @@ export class SyncEngine<C> {
     // an item older than the window is only kept up to date when it is in the copy already
     if (had === undefined && from !== undefined && item.at !== undefined && item.at < from) { return false; }
     const now = this.#clock.now();
-    const value: JsonObject = { ...item.value, providerId: item.id, account: scope.accountLabel, accountId: scope.account, syncedAt: new Date(now).toISOString(), syncing: true };
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a record's fields are JSON (the system's record shape, checked by the hub on save)
+    const fields = item.value as JsonObject;
+    const value: JsonObject = { ...fields, providerId: item.id, account: scope.accountLabel, accountId: scope.account, syncedAt: new Date(now).toISOString(), syncing: true };
     const hash = hashOf(value);
     const bytes = Buffer.byteLength(JSON.stringify(value));
     const inScope = had !== undefined && had.scopes.includes(scope.scope);
@@ -560,8 +563,8 @@ export class SyncEngine<C> {
   async #write(data: Data, record: string | undefined, owner: string, value: JsonObject): Promise<string> {
     const type = this.#o.type;
     for (let attempt = 0; attempt < 4 && record !== undefined; attempt += 1) {
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a record id the engine kept
-      const existing = await data.get(type, record as RecordId);
+       
+      const existing = await data.get(type, record);
       if (existing === undefined) { break; }
       const ext = extOf(existing.value);
       try {
@@ -572,8 +575,8 @@ export class SyncEngine<C> {
         if (attempt === 3 || !movedOn(error)) { throw error; }
       }
     }
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the owner a scope row keeps is an actor id
-    const saved = await data.save(type, value, { owner: owner as ActorId });
+     
+    const saved = await data.save(type, value, { owner: owner });
     return saved.id;
   }
 
@@ -598,8 +601,8 @@ export class SyncEngine<C> {
       if (others.some((other) => other?.state === 'on' || other?.state === 'paused')) { return; }
       if (!item.syncing) { return; }
       const data = this.#data();
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a record id the engine kept
-      const existing = await data.get(this.#o.type, item.record as RecordId);
+       
+      const existing = await data.get(this.#o.type, item.record);
       if (existing !== undefined && typeof existing.value === 'object' && existing.value !== null && !Array.isArray(existing.value)) {
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a record of the engine's own type: an object
         await data.save(this.#o.type, { ...(existing.value as JsonObject), syncing: false }, { id: existing.id });
@@ -608,8 +611,8 @@ export class SyncEngine<C> {
       return;
     }
     if (rest.length > 0) { await rows.putItem({ ...item, scopes: rest, seen }); return; }
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a record id the engine kept
-    await this.#data().remove(this.#o.type, item.record as RecordId);
+     
+    await this.#data().remove(this.#o.type, item.record);
     await rows.removeItem(item.id);
   }
 
@@ -738,6 +741,13 @@ export class SyncEngine<C> {
   #data(): Data {
     return this.#system().data;
   }
+}
+
+/** The admin's limit from a config's `syncMaxMegabytes` (the field every syncing system's config has), in bytes. */
+export function configMaxBytes(config: unknown): number | undefined {
+  if (typeof config !== 'object' || config === null || !('syncMaxMegabytes' in config)) { return undefined; }
+  const mb = config.syncMaxMegabytes;
+  return typeof mb === 'number' && mb > 0 ? mb * 1_048_576 : undefined;
 }
 
 /** The days a sync's window spans (0: everything). */

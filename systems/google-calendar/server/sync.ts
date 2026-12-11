@@ -58,7 +58,7 @@ export class GoogleCalendarSync implements SyncSource<GoogleSyncClient> {
     for (const event of answer.items) {
       if (event.status === 'cancelled') { removed.push(event.id); continue; }
       const value = eventOf(event, read.scope.id);
-      items.push({ id: event.id, at: msOf(value.end), value: eventRecordValue(value, read.settings.keep) as unknown as SyncItem['value'] });
+      items.push({ id: event.id, at: msOf(value.end), value: eventRecordValue(value, read.settings.keep) });
     }
     if (answer.nextPageToken !== undefined) { return { items, removed, next: JSON.stringify({ ...(at.sync === undefined ? {} : { sync: at.sync }), page: answer.nextPageToken }) }; }
     if (answer.nextSyncToken === undefined) { throw new Error('Google gave a last page without a sync token.'); }

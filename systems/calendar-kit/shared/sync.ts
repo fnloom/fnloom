@@ -31,13 +31,16 @@ export function eventRecordShape() {
 }
 export type EventRecordValue = Infer<ReturnType<typeof eventRecordShape>>;
 
+/** The fields searched by words (and, with the title, embedded for meaning). */
+const SEARCHED: Array<'title' | 'location' | 'description' | 'guests' | 'organizer'> = ['title', 'location', 'description', 'guests', 'organizer'];
+
 /** The record type's declaration, the same in both systems: the person's own, searched by words and meaning. */
 export function eventRecordType(service: string) {
   return {
     description: `A calendar event from the person's ${service}, kept by calendar sync as their own record: when, title, place, guests and their answers, how it repeats, its video call, the description when the sync keeps notes, and \`ext\` for fields other processes add.`,
     shape: eventRecordShape(),
-    display: { label: 'Calendar event', plural: 'Calendar events', icon: 'calendar', title: 'title', subtitle: 'start' },
-    records: { shape: 'table' as const, owner: 'person' as const, search: { text: ['title', 'location', 'description', 'guests', 'organizer'] as Array<'title' | 'location' | 'description' | 'guests' | 'organizer'>, embed: true } },
+    display: { label: 'Calendar event', plural: 'Calendar events', icon: 'calendar', title: 'title' as const, subtitle: 'start' as const },
+    records: { shape: 'table' as const, owner: 'person' as const, search: { text: SEARCHED, embed: true } },
   };
 }
 
