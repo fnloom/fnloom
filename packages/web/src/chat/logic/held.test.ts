@@ -122,7 +122,7 @@ describe('heldBanners', () => {
   const t = (turn: string, runs: Shown[]) => ({ turn: TurnId.parse(turn), runs });
   const waiting = (key = 'install:m1') => [{ name: database, held: true, heldKey: key }, { name: claude, held: true, heldKey: 'install:c1' }];
 
-  it('shows none for a held fn a search only listed (Phil\'s case), and one for a refused load', () => {
+  it('shows none for a held fn a search only listed (while its system waits), and one for a refused load', () => {
     expect([...heldBanners([t('trn_1', [listed('claude/send')])], waiting())]).toEqual([]);
     expect([...heldBanners([t('trn_1', [refused('database/create_table')])], waiting())]).toEqual([['trn_1', [{ system: database, fns: ['database/create_table'] }]]]);
   });
