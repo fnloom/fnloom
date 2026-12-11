@@ -83,7 +83,7 @@ export function hubMcpOptions(items: readonly HubMcpChoiceValue[]): readonly Con
 }
 
 /**
- * Where the hub MCP picker is: still loading, none to pick (make one in Admin › MCP), the picked one offered, or a
+ * Where the hub MCP picker is: still loading, none to pick (make one in Admin › Hub MCP), the picked one offered, or a
  * picked one the hub no longer offers (gone, off, or no longer letting the Claude system use it).
  */
 export type HubMcpState = 'loading' | 'none-available' | 'ready' | 'picked' | 'gone';

@@ -504,7 +504,7 @@ browser. Its main secret (`hmcp_…`) is shown once, when it is made or rotated.
 - **Sessions the Claude system starts.** In the MCP's **Settings**, turn on **Let the Claude system give its sessions
   these tools** (the MCP's card then says "The Claude system gives its sessions these tools"). On the Claude system's
   config page, **Give sessions this hub's tools** lists the hub MCPs that allow it, each with the person it runs as and
-  what it exposes (none, with a link to Admin › MCP, until one allows it); pick one and press **Check the hub MCP**,
+  what it exposes (none, with a link to Admin › Hub MCP, until one allows it); pick one and press **Check the hub MCP**,
   which asks the hub for a session token and connects with it. You paste no address and no secret: for each session it
   starts (or picks up again), the Claude system asks the hub for the MCP's address and a short-lived token of the
   session's own (`FNLOOM_HUB_MCP_TOKEN_TTL`, an hour by default), labelled with the session's title, and renews it while

@@ -6,7 +6,7 @@ again.
 ## What you can ask
 
 - "Chart orders per week from the sales database as a line chart, and keep it."
-- "Show open tickets as cards grouped by owner."
+- "Show my open tickets as cards, newest first."
 - "Draw my saved revenue widget for this quarter."
 
 ## What it needs
@@ -17,4 +17,5 @@ again.
 ## Limits
 
 - A proposed widget is a preview until the person saves it.
-- It draws what its fn returns; refreshing a widget runs that fn again.
+- It draws what its fn returns; refreshing a widget runs that fn again. A chart of totals needs a fn that already
+  groups and totals (a query with the sum or count).

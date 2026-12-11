@@ -7,7 +7,7 @@ chat's model picker.
 
 - "Is Ollama running, and which models does it have?"
 - "Pull qwen3:8b and offer it in the chat."
-- "Remove the models nobody uses to free disk space."
+- "Remove the models we tried last month to free disk space."
 
 ## What it needs
 
@@ -16,5 +16,6 @@ chat's model picker.
 
 ## Limits
 
-- Installing, starting, stopping, pulling and removing ask first.
+- Its fns are for admins: installing, starting, stopping, pulling and removing each ask an admin first. A pulled model
+  shows in the model picker once an admin offers it.
 - Local models answer only as well as the model and the machine allow.

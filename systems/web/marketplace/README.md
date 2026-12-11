@@ -19,5 +19,6 @@ quoted and turned into context later.
 ## Limits
 
 - It reaches public addresses only, unless an admin allows private ones (your own network) on its config page.
-- Each page download is capped in size and time; a crawl follows links a few levels deep, not a whole site.
+- Each page download is capped in size and time; a crawl follows links one level deep unless asked
+  for more, at most three, not a whole site.
 - Pages behind a sign-in aren't read.

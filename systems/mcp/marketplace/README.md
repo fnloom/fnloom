@@ -5,13 +5,13 @@ prompts become /commands, and its resources can be browsed.
 
 ## What you can ask
 
-- "Add the GitHub MCP server and show me what it offers."
+- "Add the GitHub MCP server and show me what it offers." (an admin: adding a server asks an admin first)
 - "Is the docs server connected?"
 - "Refresh the tools of the analytics server."
 
 ## What it needs
 
-- Each server's address (or command) and how it signs in, on its config page. Servers that need a person's own
+- An admin adds each server, on its config page or from the chat, with its address (or command) and how it signs in. Servers that need a person's own
   account ask each person to sign in.
 
 ## Limits

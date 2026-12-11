@@ -21,6 +21,7 @@ and follow their tasks. It can also bring Claude's agents, skills and MCP server
 
 ## Limits
 
-- It runs only on a computer of yours, never on a hub on a server.
+- It runs on each machine it is installed on (one instance per machine), where Claude Code is installed and signed
+  in; its sessions work on that machine's files.
 - Sessions work inside their folders with the permission mode you pick; importing asks first.
 - What a session costs is what your Claude plan or key is charged.

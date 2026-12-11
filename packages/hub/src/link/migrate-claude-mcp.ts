@@ -84,7 +84,7 @@ export async function migrateClaudeHubMcp(deps: ClaudeMcpMigrationDeps): Promise
       deps.bus.publish('system.notice', {
         system: CLAUDE,
         title: `Let the Claude system use ${mcp.name}`,
-        body: `${instanceWords(row)} now gives its sessions the hub MCP ${mcp.name} without a pasted secret (it was removed). Turn on “Let the Claude system give its sessions these tools” in Admin › MCP › ${mcp.name}, or sessions won’t get its tools.`,
+        body: `${instanceWords(row)} now gives its sessions the hub MCP ${mcp.name} without a pasted secret (it was removed). Turn on “Let the Claude system give its sessions these tools” in Admin › Hub MCP › ${mcp.name}, or sessions won’t get its tools.`,
       });
     }
   }

@@ -12,10 +12,13 @@ change is checked, drawn as a picture, and can be exported.
 
 ## What it needs
 
-- Nothing to set up. The Web system lets it draw every kind of Mermaid diagram; Widgets and Images add charts and
-  pictures.
+- Nothing to set up. The Web system draws its Mermaid diagrams (flowcharts, sequence diagrams and more); Widgets and
+  Images add charts and pictures.
 
 ## Limits
 
-- Exports are PDF, Word, Excel, CSV, PowerPoint, HTML, SVG and PNG.
-- Each artifact keeps its versions; removing one deletes it for good, and sharing asks first.
+- Exports, by kind: a document as PDF, Word, HTML, Markdown or a PNG of a page; a diagram as SVG, PNG, PDF or
+  Mermaid; a sheet as Excel, CSV, JSON or a PNG of a range; a deck as PDF, PowerPoint, HTML, Markdown or a PNG of a
+  slide; a page as HTML, PDF or PNG.
+- Each artifact keeps its versions. Removing one takes it out of the library; its versions stay, and undo brings it
+  back. Sharing asks first, as every change does unless a rule allows it.

@@ -52,7 +52,7 @@ function refusalOf(error: unknown): { reason: McpConnectRefusal; problem: string
   const code: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
   switch (code) {
     case 'MCP_NOT_FOUND': return { reason: 'missing', problem: 'That hub MCP is gone or turned off.' };
-    case 'NOT_A_GRANTEE': return { reason: 'not-granted', problem: 'That hub MCP doesn’t let this system give its sessions its tools: an admin turns that on in Admin › MCP.' };
+    case 'NOT_A_GRANTEE': return { reason: 'not-granted', problem: 'That hub MCP doesn’t let this system give its sessions its tools: an admin turns that on in Admin › Hub MCP.' };
     case 'NOT_THE_MCP_PERSON': return { reason: 'other-person', problem: 'That hub MCP runs as another person, so this session doesn’t get its tools.' };
     default: return undefined;
   }

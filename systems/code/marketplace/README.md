@@ -10,7 +10,7 @@ Small programs kept as fns: a calculation or a piece of logic the chat writes on
 
 ## What it needs
 
-- Nothing to set up. Its config page sets how long a program may run and how much memory it may use.
+- Nothing to set up. Its config page sets how long a program may run and how many fns it may call.
 
 ## Limits
 
