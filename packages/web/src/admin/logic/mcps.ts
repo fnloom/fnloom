@@ -1,8 +1,8 @@
 /**
  * Hub MCPs as the admin pages show them: the five parts of a rule selector (systems, fns, types, context, resources)
  * with their words, reading and writing one part's entries as text, an empty rule set, a slug made from a name, the
- * connect snippets (Claude Code's `claude mcp add` and a `.mcp.json`), and the words of each tool mode. Pure, so it
- * is tested alone.
+ * connect snippets (Claude Code's `claude mcp add` and a `.mcp.json`), the words of each tool mode, the Claude system's
+ * switch over the grantees and the grantees in words, and how a session's credential reads. Pure, so it is tested alone.
  */
 import {
   FnMatch, McpSelector, McpSlug, NameGlob, ResourceSelector, SystemName, type GinExprDef, type HubMcpView, type McpRules, type McpToolMode,
@@ -147,4 +147,59 @@ export function connectSnippets(mcp: Pick<HubMcpView, 'slug' | 'url'>, origin: s
     claude: `claude mcp add --transport http ${mcp.slug} ${url} --header "${header}"`,
     json: JSON.stringify({ mcpServers: { [mcp.slug]: { type: 'http', url, headers: { Authorization: `Bearer ${secret}` } } } }, null, 2),
   };
+}
+
+/** The Claude system's name, as an MCP's grantees name it. */
+export const CLAUDE_SYSTEM = 'claude';
+
+/** Whether an MCP lets the Claude system give its sessions its tools. */
+export function claudeGranted(grantees: readonly string[]): boolean {
+  return grantees.includes(CLAUDE_SYSTEM);
+}
+
+/** The grantees with the Claude system added or taken away (the others kept, in their order). */
+export function withClaude(grantees: readonly string[], on: boolean): string[] {
+  const others = grantees.filter((name) => name !== CLAUDE_SYSTEM);
+  return on ? [CLAUDE_SYSTEM, ...others] : others;
+}
+
+/** The grantees other than the Claude system (the dialog's "other systems" picker). */
+export function otherGrantees(grantees: readonly string[]): string[] {
+  return grantees.filter((name) => name !== CLAUDE_SYSTEM);
+}
+
+/** A system's name in a sentence: the Claude system by its name, another as itself. */
+function systemWords(name: string): string {
+  return name === CLAUDE_SYSTEM ? 'the Claude system' : `the ${name} system`;
+}
+
+/** Names in a sentence: `a`, `a and b`, `a, b and c`. */
+function listWords(names: readonly string[]): string {
+  return names.length <= 1 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
+}
+
+/**
+ * The grantees in words, for an MCP's card: which systems give their sessions its tools (each with a token of the
+ * session's own), or that none does.
+ */
+export function granteeWords(grantees: readonly string[]): string {
+  if (grantees.length === 0) { return 'No system gives its sessions these tools.'; }
+  const names = [...(claudeGranted(grantees) ? [CLAUDE_SYSTEM] : []), ...otherGrantees(grantees)].map(systemWords);
+  const sentence = `${listWords(names)} ${grantees.length === 1 ? 'gives its' : 'give their'} sessions these tools.`;
+  return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}`;
+}
+
+/**
+ * How an open session's credential reads on the Activity tab: the main secret, a session secret by its label, or a
+ * session token a system minted (a Claude session's) by its label.
+ */
+export function credentialWords(label: string): { readonly name: string; readonly how: string } {
+  if (label.startsWith('secret:')) { return { name: label.slice('secret:'.length), how: 'Session secret' }; }
+  if (label.startsWith('token:')) { return { name: label.slice('token:'.length), how: 'Session token' }; }
+  return { name: 'Main secret', how: 'The MCP’s own secret' };
+}
+
+/** A label for a new session secret, suggested from how many there are (`session 3`). */
+export function suggestedSecretLabel(count: number): string {
+  return `session ${String(count + 1)}`;
 }

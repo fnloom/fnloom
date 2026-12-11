@@ -4,7 +4,7 @@
  * branded types and a schema change breaks the fixtures), and the mock hub's data is made from the same builders.
  */
 import {
-  DURATION_BUCKETS, FnMetrics, InstanceRef, FnMetricsDay, HubMcpView, InstanceView, McpScopePreview, McpSessionView, MODEL_ROLES, ModelCall, ModelLimitsView, ModelRoleView, type ModelRole,
+  DURATION_BUCKETS, FnMetrics, InstanceRef, FnMetricsDay, HubMcpView, InstanceView, McpScopePreview, McpSessionSecretView, McpSessionView, MODEL_ROLES, ModelCall, ModelLimitsView, ModelRoleView, type ModelRole,
 } from '@fnloom/core';
 import { fakeCaller } from '../../test/fakes.ts';
 import { T0 } from '../../chat/test/fakes.ts';
@@ -114,6 +114,11 @@ export function mcpView(overrides: Loose<HubMcpView> = {}): HubMcpView {
   });
 }
 
+/** A session secret of the Claude sessions MCP, used an hour ago. */
+export function mcpSecret(overrides: Loose<McpSessionSecretView> = {}): McpSessionSecretView {
+  return McpSessionSecretView.parse({ id: 'mcs_laptop', mcp: 'mcp_claude', label: 'laptop', createdBy: 'act_ada', createdAt: T0 - 2 * DAY, lastUsedAt: T0 - 3_600_000, ...overrides });
+}
+
 /** What rules expose now. */
 export function scopePreview(overrides: Loose<McpScopePreview> = {}): McpScopePreview {
   return McpScopePreview.parse({
@@ -124,7 +129,7 @@ export function scopePreview(overrides: Loose<McpScopePreview> = {}): McpScopePr
 
 /** An open session on a hub MCP. */
 export function mcpSession(overrides: Loose<McpSessionView> = {}): McpSessionView {
-  return McpSessionView.parse({ mcp: 'mcp_claude', session: 'mcs_1', label: 'claude session 3', client: { name: 'claude-code', version: '2.1.0' }, since: T0 - 40 * 60_000, lastCallAt: T0 - 60_000, calls: 21, ...overrides });
+  return McpSessionView.parse({ mcp: 'mcp_claude', session: 'mcs_1', label: 'token:Claude session: Fix the checkout test (0b7c3c56)', client: { name: 'claude-code', version: '2.1.0' }, since: T0 - 40 * 60_000, lastCallAt: T0 - 60_000, calls: 21, ...overrides });
 }
 
 /** One instance of a system. */
@@ -165,6 +170,9 @@ export function fakeBuild2Api() {
     deleteMcp: fakeCaller<'deleteMcp'>(() => Promise.resolve({ ok: true })),
     previewMcp: fakeCaller<'previewMcp'>(() => Promise.resolve(scopePreview())),
     mcpSessions: fakeCaller<'mcpSessions'>(() => Promise.resolve([mcpSession()])),
+    mcpSecrets: fakeCaller<'mcpSecrets'>(() => Promise.resolve([mcpSecret()])),
+    createMcpSecret: fakeCaller<'createMcpSecret'>(({ label }) => Promise.resolve({ item: mcpSecret({ id: 'mcs_new', label, lastUsedAt: undefined, createdAt: T0 }), secret: 'hmcp_session-secret' })),
+    revokeMcpSecret: fakeCaller<'revokeMcpSecret'>(() => Promise.resolve({ ok: true })),
     instances: fakeCaller<'instances'>(() => Promise.resolve(fleet())),
     describeInstance: fakeCaller<'describeInstance'>(({ system, instance, description }) => Promise.resolve({ ...(fleet().find((i) => i.system === system && i.instance === instance) ?? instanceView()), description })),
     installPackage: fakeCaller<'installPackage'>(({ instance }) => Promise.resolve(InstanceRef.parse({ system: 'fs', instance: instance ?? 'main' }))),

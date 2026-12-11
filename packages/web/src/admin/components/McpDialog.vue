@@ -1,15 +1,16 @@
 <script setup lang="ts">
 /**
  * Making a hub MCP, or changing its settings: its name (the route follows it until edited), route, instructions sent
- * to clients, how fns are offered, whose permissions its runs use, the systems that may mint session tokens for it
- * (picked), the browser origins allowed (typed), and whether it is on. Rules are edited on its page; a new MCP starts exposing nothing.
+ * to clients, how fns are offered, whose permissions its runs use, whether the Claude system may give its sessions
+ * these tools (a switch that adds or removes `claude` in its grantees) and any other systems that may (picked), the
+ * browser origins allowed (typed), and whether it is on. Rules are edited on its page; a new MCP starts exposing nothing.
  */
 import type { ActorId, HubMcpInput, HubMcpView, McpToolMode } from '@fnloom/core';
 import { HubMcpInput as McpInput } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import HubPicker from '../../components/pickers/HubPicker.vue';
 import { UiBanner, UiButton, UiChipInput, UiDialog, UiInput, UiSegmented, UiSelect, UiSwitch, UiTextarea, type SegmentOption, type SelectOption } from '../../ui/index.ts';
-import { emptyRules, slugOf, TOOL_MODE_WORDS } from '../logic/mcps.ts';
+import { claudeGranted, emptyRules, otherGrantees, slugOf, TOOL_MODE_WORDS, withClaude } from '../logic/mcps.ts';
 
 const props = withDefaults(defineProps<{
   /** The MCP being changed; absent to make one. */
@@ -55,6 +56,12 @@ watch(name, (value) => { if (!slugEdited.value) { slug.value = slugOf(value) ?? 
 const MODES: readonly SegmentOption<McpToolMode>[] = (['each', 'static'] as const).map((mode) => ({ value: mode, label: TOOL_MODE_WORDS[mode].label }));
 const people = computed<SelectOption<ActorId>[]>(() => [{ value: '', label: 'Choose a person' }, ...props.people.map((p) => ({ value: p.id, label: p.name }))]);
 const readOrigin = (text: string): string | undefined => (text === '' ? undefined : text);
+/** The Claude system's switch over the grantees, and the other systems picked beside it. */
+const claude = computed({ get: () => claudeGranted(grantees.value), set: (on: boolean) => { grantees.value = withClaude(grantees.value, on); } });
+const others = computed({
+  get: () => otherGrantees(grantees.value),
+  set: (picked: readonly string[]) => { grantees.value = [...(claudeGranted(grantees.value) ? withClaude([], true) : []), ...otherGrantees(picked)]; },
+});
 
 /** The input the fields make, checked with the hub's own schema. */
 const checked = computed(() => McpInput.safeParse({
@@ -88,8 +95,13 @@ function save(): void {
         <p class="hint">{{ TOOL_MODE_WORDS[toolMode].about }}</p>
       </div>
       <UiSelect v-model="user" :options="people" label="Runs as" hint="Its runs use this person's permissions, budgets and approvals." required :error="problemOf('user')" data-testid="mcp-user" />
+      <UiSwitch
+        v-model="claude" label="Let the Claude system give its sessions these tools"
+        description="Each Claude Code session it starts for the person this runs as gets a short-lived token of its own, renewed while it runs."
+        data-testid="mcp-claude-grant"
+      />
       <HubPicker
-        v-model="grantees" source="system" label="Systems that may mint session tokens" placeholder="Search systems" hint="A grantee's runs get short-lived tokens for their own sessions."
+        v-model="others" source="system" label="Other systems that may do the same" placeholder="Search systems" hint="Each gets short-lived tokens for the sessions it starts."
         :error="problemOf('grantees')" testid="mcp-grantees"
       />
       <UiChipInput v-model="origins" label="Browser origins" placeholder="https://claude.ai" hint="Enter adds one. None allows only requests with no Origin header." :read="readOrigin" refusal="Type an origin." />

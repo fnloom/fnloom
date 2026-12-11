@@ -121,6 +121,7 @@ function openTree(): void {
           <UiBadge v-if="run.status === 'failed' || run.status === 'awaiting-approval'" :tone="STATUS_LOOK[run.status].tone">{{ STATUS_LOOK[run.status].word }}</UiBadge>
           <UiBadge v-if="run.attempt > 1" tone="warn">Try {{ run.attempt }}</UiBadge>
           <UiBadge v-if="run.background">Background</UiBadge>
+          <UiBadge v-if="run.via" :title="`Called through a hub MCP credential labelled ${run.via}`" data-testid="run-via">{{ run.via }}</UiBadge>
         </template>
         <template #figures>
           <span>{{ formatCost(run.totalCost) }}</span>

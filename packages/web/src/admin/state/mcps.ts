@@ -3,16 +3,17 @@
  * rules as a draft with the live preview of what they expose (asked again as the draft changes, only the latest
  * answer counting), saving, enabling, rotating its secret, deleting it, its open sessions, and trying it from the
  * browser with its secret. A secret is shown once, when it is made or rotated: the store keeps it in memory only
- * until the page closes.
+ * until the page closes. Session secrets (one extra secret per remote session) are listed, made (the new one kept,
+ * with its label, until the page closes) and revoked.
  */
-import type { HubMcpId, HubMcpInput, HubMcpView, McpRules, McpScopePreview, McpSessionView } from '@fnloom/core';
+import type { HubMcpId, HubMcpInput, HubMcpView, McpRules, McpScopePreview, McpSecretId, McpSessionSecretView, McpSessionView } from '@fnloom/core';
 import { computed, ref, shallowRef } from 'vue';
 import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { AdminApi } from '../api.ts';
 import type { McpProbe, ProbeResult } from '../probe.ts';
 
 type McpsApi = Pick<AdminApi, 'mcps' | 'createMcp'>;
-type McpApi = Pick<AdminApi, 'mcp' | 'updateMcp' | 'rotateMcpSecret' | 'deleteMcp' | 'previewMcp' | 'mcpSessions'>;
+type McpApi = Pick<AdminApi, 'mcp' | 'updateMcp' | 'rotateMcpSecret' | 'deleteMcp' | 'previewMcp' | 'mcpSessions' | 'mcpSecrets' | 'createMcpSecret' | 'revokeMcpSecret'>;
 
 /** The MCPs list. */
 export class McpsStore {
@@ -51,6 +52,12 @@ export class McpStore {
   readonly remove = new Task();
   /** The secret made or rotated on this page, until it closes. */
   readonly secret = ref('');
+  /** The MCP's session secrets (no secret in them). */
+  readonly sessionSecrets = new Loaded<readonly McpSessionSecretView[]>();
+  readonly issue = new Task();
+  readonly revoke = new Task();
+  /** The session secret made on this page, with its label, until it closes (shown once). */
+  readonly issued = shallowRef<{ readonly label: string; readonly secret: string } | undefined>(undefined);
   readonly tried = new Loaded<ProbeResult>();
   /** Whether the draft differs from the saved rules. */
   readonly changed = computed(() => this.draft.value !== undefined && JSON.stringify(this.draft.value) !== JSON.stringify(this.view.value.value?.rules));
@@ -78,6 +85,8 @@ export class McpStore {
     this.tried.reset();
     this.draft.value = undefined;
     this.secret.value = '';
+    this.sessionSecrets.reset();
+    this.issued.value = undefined;
   }
 
   /** Change the draft rules and ask what they would expose. */
@@ -128,6 +137,33 @@ export class McpStore {
     const id = this.id.value;
     if (id === undefined) { return; }
     await this.sessions.load(() => this.#api.mcpSessions.call({ mcp: id }), "Couldn't load this MCP's sessions.", quiet);
+  }
+
+  async loadSecrets(quiet = false): Promise<void> {
+    const id = this.id.value;
+    if (id === undefined) { return; }
+    await this.sessionSecrets.load(() => this.#api.mcpSecrets.call({ mcp: id }), "Couldn't load this MCP's session secrets.", quiet);
+  }
+
+  /** A new secret for one remote session, with its label; kept to show once. */
+  async issueSecret(label: string): Promise<Outcome<{ item: McpSessionSecretView; secret: string }>> {
+    const id = this.id.value;
+    if (id === undefined) { return { ok: false, problem: 'No MCP is open.' }; }
+    const result = await this.issue.run(() => this.#api.createMcpSecret.call({ mcp: id, label }), "Couldn't make that secret.");
+    if (result.ok) {
+      this.issued.value = { label: result.value.item.label, secret: result.value.secret };
+      this.sessionSecrets.set([result.value.item, ...(this.sessionSecrets.value.value ?? [])]);
+    }
+    return result;
+  }
+
+  /** Revoke a session secret: that session is cut off; the rest go on. */
+  async revokeSecret(secret: McpSecretId): Promise<Outcome<{ ok: boolean }>> {
+    const id = this.id.value;
+    if (id === undefined) { return { ok: false, problem: 'No MCP is open.' }; }
+    const result = await this.revoke.run(() => this.#api.revokeMcpSecret.call({ mcp: id, secret }), "Couldn't revoke that secret.");
+    if (result.ok) { this.sessionSecrets.set((this.sessionSecrets.value.value ?? []).filter((item) => item.id !== secret)); }
+    return result;
   }
 
   /** Try the MCP as a client would, with `secret` (the one shown on this page when blank). */
