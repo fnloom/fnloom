@@ -124,8 +124,53 @@ closed diff still says which file changed and how many lines (+5 −0). What you
 kind of card, in every chat and on every device you sign in on. While an answer is still coming in, what it has
 already drawn stays where it is.
 
-**Chat settings › View** holds **Group fn calls** (on this device), **Hide reasoning**, and **Show diffs**: open,
-collapsed (the default: the file and its +/− counts, opened with a tap), or summary only (one line per change).
+**Detail** (chat settings › Look & detail, or Settings › Appearance) says how much of each answer's work you see, in
+every chat and on every device:
+
+| Detail | Fn calls | Reasoning |
+|---|---|---|
+| Detailed with reasoning | every call on its own row | shown where it happened |
+| Detailed | every call on its own row | left out |
+| Grouped with reasoning (the default) | calls in a row fold into one section | shown |
+| Grouped | calls in a row fold into one section | left out |
+| Dense | one line per answer | in the line's opened view |
+
+**Dense** draws each answer as one line and then its words: the line sums up what the answer did ("Searched 3 files,
+edited 2 files and ran command") and names the latest fn with its live status. While the answer comes in the line
+changes in place, never its size, so nothing below it moves. Tap it to see the work (grouped, with reasoning); an
+answer you opened stays open on that device. A call waiting for your approval or answer still shows its card.
+
+The older **Group fn calls** and **Hide reasoning** switches became Detail: if you had changed either, you start at the
+level they amounted to (both off: Detailed with reasoning; grouping off and reasoning hidden: Detailed; and so on).
+**Show diffs** sits beside Detail: open, collapsed (the default: the file and its +/− counts, opened with a tap), or
+summary only (one line per change).
+
+### Chat settings
+
+A chat's settings come in sections you open and close with a tap: **Look & detail**, **Model & reasoning**, **Agent &
+instructions**, **Systems & instances**, **Limits & cost**, **Compaction** and **Sharing**. Which are open is remembered
+for you, on every device.
+
+- **Reasoning effort** (Off, Low, Medium, High, or the model's default) asks a model that reasons to think less or more
+  before it answers; **Keep reasoning between turns** says whether its earlier turns' reasoning goes back to it, where its
+  provider supports that. A model that doesn't reason ignores both.
+- **Instructions for this chat** don't replace the agent's own system prompt. They go to the model with your next
+  message, in a hidden block, and again whenever you change them (or after the chat is compacted), so the agent's system
+  prompt, and the provider's cache of it, stays the same.
+
+**What went into a message.** A message of yours that carried something hidden to the model shows **+N hidden** under
+it: tap it to see each part as the model read it (the chat's instructions, settings you changed, citations going on or
+off, your local time, what was loaded for you, systems that came or went).
+
+**Change lines.** When you change something in chat settings that changes what the model gets (the model, reasoning,
+agent, chat mode, instructions, context, citations, systems), a small line marks the place in the chat ("Switched model
+to …", "Changed the chat's instructions"). Tap it to see each change, old → new, and a text's changed lines. The model
+is told the same with your next message. Changes the agent makes itself, or that the hub makes, leave no line.
+
+**Set by your admin.** An admin can give any chat setting a default, lock it, or hide it, for everyone or for some
+people or groups (**Admin › Rules › Chat settings**). A locked setting still shows, with "Set by your admin" under it,
+and can't be changed (the hub refuses it, from the app or a fn); a hidden one isn't shown. A new chat starts with the
+admin's defaults. Everyone's rules apply first, then a group's, then a person's own.
 
 ### Your chats
 

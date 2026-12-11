@@ -76,7 +76,7 @@ const emit = defineEmits<{
   /** This chat's chat mode or contextor; `null` goes back to the agent's. */
   mode: [mode: ChatModeConfig | null];
   contextor: [contextor: ContextorConfig | null];
-  /** This chat's system prompt; `null` goes back to the agent's own instructions. */
+  /** This chat's own instructions (sent with the person's message); `null` takes them away. */
   instructions: [text: string | null];
   /** Ask what a message would get from the contextor now. */
   preview: [text: string];
@@ -131,7 +131,7 @@ function setReasoning(next: { effort?: ReasoningEffortChoice | 'default'; keep?:
 
 const compacted = computed(() => (props.compaction === undefined ? undefined : inForce(props.compaction.compactions)));
 
-/** The system prompt being edited, saved with Save (long text, so not on every key). */
+/** The chat's instructions being edited, saved with Save (long text, so not on every key). */
 const prompt = ref(props.session.instructions ?? '');
 watch(() => props.session.instructions, (now) => { prompt.value = now ?? ''; });
 const promptChanged = computed(() => prompt.value.trim() !== (props.session.instructions ?? '').trim());
