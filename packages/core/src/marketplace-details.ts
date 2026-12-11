@@ -266,13 +266,13 @@ export interface MarketplaceExtras {
   readonly readme?: string | undefined;
   readonly screenshots?: readonly MarketplaceScreenshot[] | undefined;
   /** What it asks to do beyond its own folders (`system.json` `permissions`). */
-  readonly permissions?: { readonly childProcess?: boolean | undefined; readonly workerThreads?: boolean | undefined } | undefined;
+  readonly permissions?: { readonly childProcess?: boolean | undefined; readonly workers?: boolean | undefined } | undefined;
 }
 
 /** A system's details, from its contract (when its package carries one) and what its package adds. */
 export function marketplaceDetailsOf(contract: Manifest | undefined, extras: MarketplaceExtras): MarketplaceDetails {
   const readme = extras.readme?.trim();
-  const permissions = [...(extras.permissions?.childProcess === true ? ['Start other programs'] : []), ...(extras.permissions?.workerThreads === true ? ['Start worker threads'] : [])];
+  const permissions = [...(extras.permissions?.childProcess === true ? ['Start other programs'] : []), ...(extras.permissions?.workers === true ? ['Start worker threads'] : [])];
   const base = {
     version: extras.version, description: extras.description, permissions,
     ...(readme === undefined || readme === '' ? {} : { readme: readme.slice(0, MAX_MARKETPLACE_README) }),
