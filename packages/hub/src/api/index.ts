@@ -93,8 +93,8 @@ export interface ContentStore {
   uploadedBy?(hash: string, by: ActorId): Promise<boolean>;
   /** How many bytes are stored under a hash, read from the store (not from what anyone declared); undefined when none are. */
   size?(hash: string): Promise<number | undefined>;
-  /** A presigned download that saves as `name`. */
-  presignDownload(ref: ContentRef, name: string): Promise<string>;
+  /** A presigned download that saves as `name`, good for `ttl` ms (the hub's `FNLOOM_PRESIGN_TTL` when not given). */
+  presignDownload(ref: ContentRef, name: string, ttl?: number): Promise<string>;
   /**
    * Delete the bytes stored under a hash (a context source's absolute removal, once nothing else keeps them); false when
    * none were. Absent on a store that can't delete.

@@ -118,6 +118,8 @@ export const KindDecl = z.object({
   estimates: z.boolean().optional(),
   /** How every fn of this kind asks before it runs; the hub copies it onto each fn saved of the kind. */
   approval: FnApproval.optional(),
+  /** Every fn of this kind shows as its own card, never grouped (`FnDecl.ungrouped`). */
+  ungrouped: z.literal(true).optional(),
 });
 export type KindDecl = z.infer<typeof KindDecl>;
 
@@ -285,6 +287,11 @@ export const FnDecl = z.object({
   /** What its renderer's form submits. */
   form: GinTypeDef.optional(),
   display: Display,
+  /**
+   * Its runs always show as their own card: never folded into a group of fn calls, nor into the Dense detail level's
+   * one line, at every detail level (something made for the person: a notice sent, a file to download, a widget).
+   */
+  ungrouped: z.literal(true).optional(),
   limits: FnLimits,
   visibility: Audience,
   tags: z.array(z.string()),
@@ -613,6 +620,8 @@ export const KindDescription = z.object({
   status: StatusTemplates.optional(),
   limits: FnLimits.optional(),
   display: Display.optional(),
+  /** This payload's fn shows as its own card, never grouped (`FnDecl.ungrouped`), over the fn's own. */
+  ungrouped: z.literal(true).optional(),
   /** Every run of this payload's fn waits for approval (a write query), as `FnDecl.approval`. */
   approval: FnApproval.optional(),
   /** What this payload's fn does to data (a query's mode and the tables it reads and writes), over the fn's own. */

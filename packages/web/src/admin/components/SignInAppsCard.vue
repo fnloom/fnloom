@@ -4,9 +4,11 @@
  * provider signs in through fnloom.com (recommended: no app to set up; the sign-in comes back sealed so only this hub
  * can read it) or through an app of the hub's own: its client id and secret (and a self-hosted GitHub or GitLab's
  * address), with the redirect URL to register and where to make one. It says why fnloom.com can't be used when it
- * can't, what signs in to each, and that switching asks the people already signed in to sign in again.
+ * can't, what signs in to each, and that switching asks the people already signed in to sign in again. "Check this app"
+ * asks the provider whether it knows the app's client id and secret (the one typed, else the saved one), with no one
+ * signing in, and says what it answered.
  */
-import type { ConnectProvider, SignInAppView } from '@fnloom/core';
+import type { ConnectProvider, SignInAppCheck, SignInAppView } from '@fnloom/core';
 import { computed, onMounted, ref } from 'vue';
 import { useStores } from '../../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCard, UiInput } from '../../ui/index.ts';
@@ -20,6 +22,9 @@ type Way = 'fnloom' | 'own';
 const chosen = ref<Partial<Record<ConnectProvider, Way>>>({});
 const forms = ref<Partial<Record<ConnectProvider, { clientId: string; clientSecret: string; baseUrl: string; tenant: string }>>>({});
 const problems = ref<Partial<Record<ConnectProvider, string>>>({});
+/** What "Check this app" found, per provider (until the form changes). */
+const checks = ref<Partial<Record<ConnectProvider, SignInAppCheck>>>({});
+const checking = ref<ConnectProvider | undefined>(undefined);
 
 onMounted(() => { void store.load(); });
 
@@ -45,6 +50,28 @@ function choose(app: SignInAppView, way: Way): void {
 
 function setForm(app: SignInAppView, key: 'clientId' | 'clientSecret' | 'baseUrl' | 'tenant', value: string): void {
   forms.value = { ...forms.value, [app.provider]: { ...formOf(app), [key]: value } };
+  checks.value = { ...checks.value, [app.provider]: undefined };
+}
+
+/** Whether there is an app to check: one typed with its secret, or one saved. */
+const checkable = (app: SignInAppView): boolean => (formOf(app).clientSecret.trim() !== '' && formOf(app).clientId.trim() !== '') || app.own !== undefined;
+
+const CHECK_TONES: Record<SignInAppCheck['result'], 'ok' | 'warn' | 'danger'> = { ok: 'ok', 'bad-client': 'danger', redirect: 'warn', unreachable: 'warn', unknown: 'warn' };
+
+/** Ask the provider whether it knows the app typed (with its secret), else the saved one. */
+async function check(app: SignInAppView): Promise<void> {
+  const form = formOf(app);
+  const typed = form.clientSecret.trim() !== '';
+  const baseUrl = form.baseUrl.trim();
+  const tenant = app.provider === 'microsoft' ? form.tenant.trim() : '';
+  checking.value = app.provider;
+  problems.value = { ...problems.value, [app.provider]: '' };
+  const done = await store.checkApp({
+    provider: app.provider,
+    ...(typed ? { clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim(), ...(baseUrl === '' ? {} : { baseUrl }), ...(tenant === '' || tenant === 'common' ? {} : { tenant }) } : {}),
+  });
+  checking.value = undefined;
+  if (done.ok) { checks.value = { ...checks.value, [app.provider]: done.value }; } else { problems.value = { ...problems.value, [app.provider]: done.problem }; }
 }
 
 async function save(app: SignInAppView): Promise<void> {
@@ -127,9 +154,19 @@ const people = (count: number): string => `${String(count)} ${count === 1 ? 'per
         <UiBanner v-if="switching(app) && app.connections > 0" tone="warn" data-testid="sign-in-app-switch">
           Switching asks {{ people(app.connections) }} to sign in to {{ app.label }} again.
         </UiBanner>
+        <UiBanner v-if="checks[app.provider] !== undefined" :tone="CHECK_TONES[checks[app.provider]?.result ?? 'unknown']" data-testid="sign-in-app-check-result" :data-result="checks[app.provider]?.result">
+          {{ checks[app.provider]?.message }}
+          <span v-if="checks[app.provider]?.detail" class="dim block">{{ app.label }} said: {{ checks[app.provider]?.detail }}</span>
+        </UiBanner>
         <p v-if="problems[app.provider]" class="problem" role="alert">{{ problems[app.provider] }}</p>
-        <div v-if="switching(app) || (wayOf(app) === 'own' && formOf(app).clientSecret !== '')">
-          <UiButton variant="primary" size="sm" :loading="store.save.busy.value" data-testid="sign-in-app-save" @click="save(app)">Save</UiButton>
+        <div v-if="switching(app) || (wayOf(app) === 'own' && (formOf(app).clientSecret !== '' || checkable(app)))" class="actions">
+          <UiButton v-if="switching(app) || formOf(app).clientSecret !== ''" variant="primary" size="sm" :loading="store.save.busy.value" data-testid="sign-in-app-save" @click="save(app)">Save</UiButton>
+          <UiButton
+            v-if="wayOf(app) === 'own' && checkable(app)" variant="secondary" size="sm" :loading="checking === app.provider" data-testid="sign-in-app-check"
+            title="Ask the provider whether it knows this client id and secret; no one signs in and nothing is saved." @click="check(app)"
+          >
+            Check this app
+          </UiButton>
         </div>
       </li>
     </ul>
@@ -153,6 +190,7 @@ const people = (count: number): string => `${String(count)} ${count === 1 ? 'per
 .dim { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
 .warn { color: var(--warn); font-size: var(--text-sm); }
 .problem { margin: 0; color: var(--danger); font-size: var(--text-sm); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 p { margin: 0; }
 </style>

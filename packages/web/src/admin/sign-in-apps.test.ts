@@ -89,4 +89,37 @@ describe('the sign-in apps card', () => {
     expect(api.setSignInApp.calls).toEqual([[{ provider: 'microsoft', clientId: 'entra-app', clientSecret: 'shh', tenant: 'organizations' }]]);
     wrapper.unmount();
   });
+
+  it('checks the app typed, then the saved one, saying what the provider answered, and saves nothing', async () => {
+    const { wrapper, api } = await card();
+    inProvider('github', '[data-testid="sign-in-app-own"]')?.click();
+    await flushPromises();
+    // nothing typed and nothing saved: nothing to check
+    expect(inProvider('github', '[data-testid="sign-in-app-check"]')).toBeNull();
+    type('github', 'sign-in-app-client-id', 'good-id');
+    type('github', 'sign-in-app-secret', 'wrong');
+    await flushPromises();
+    inProvider('github', '[data-testid="sign-in-app-check"]')?.click();
+    await flushPromises();
+    expect(api.checkSignInApp.calls).toEqual([[{ provider: 'github', clientId: 'good-id', clientSecret: 'wrong' }]]);
+    const result = () => inProvider('github', '[data-testid="sign-in-app-check-result"]');
+    expect(result()?.getAttribute('data-result')).toBe('bad-client');
+    expect(result()?.textContent).toContain('GitHub said: invalid_client');
+    // changing the form clears the answer; the right secret checks out
+    type('github', 'sign-in-app-secret', 'good-secret');
+    await flushPromises();
+    expect(result()).toBeNull();
+    inProvider('github', '[data-testid="sign-in-app-check"]')?.click();
+    await flushPromises();
+    expect(result()?.getAttribute('data-result')).toBe('ok');
+    expect(api.setSignInApp.calls).toEqual([]);
+    // saved: the saved app is checked, with no secret sent
+    inProvider('github', '[data-testid="sign-in-app-save"]')?.click();
+    await flushPromises();
+    inProvider('github', '[data-testid="sign-in-app-check"]')?.click();
+    await flushPromises();
+    expect(api.checkSignInApp.calls.at(-1)).toEqual([{ provider: 'github' }]);
+    expect(result()?.getAttribute('data-result')).toBe('ok');
+    wrapper.unmount();
+  });
 });

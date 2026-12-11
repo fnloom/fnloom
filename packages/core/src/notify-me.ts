@@ -295,7 +295,8 @@ export function inQuietHours(quiet: QuietHours | undefined, at: number, timeZone
 
 /**
  * What a chat notice's push carries besides the notification (`PushPayload.notice`), for the service worker: its
- * buttons and reply, the answer token, and the device options. Pictures are short-lived links to the hub's own files.
+ * buttons and reply, the answer token, and the device options. Pictures are links to the hub's own files, good for the
+ * notice's answer window (`tokenHours`) and no longer.
  */
 export const NoticePush = z.object({
   /** Whether it is in the person's Inbox too (a click then opens it there, marking it read), else on the device only. */

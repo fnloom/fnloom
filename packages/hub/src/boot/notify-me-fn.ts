@@ -20,7 +20,7 @@ export function notifyMeOf(hub: HubServices): NotifyMeService {
     service = new NotifyMeService({
       store: () => hub.store, clock: () => hub.clock(), notifications: () => hub.chat.notifications, turns: () => hub.chat.turns,
       seesUri: async (user, uri) => (await hub.access.scope(user)).seesUri(uri),
-      presign: (ref, name) => hub.api.content.presignDownload(ref, name),
+      presign: (ref, name, ttl) => hub.api.content.presignDownload(ref, name, ttl),
       bus: () => hub.bus, log: hub.log,
     });
     services.set(hub, service);

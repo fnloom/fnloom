@@ -53,6 +53,7 @@ type PreviewAnswer = {
           role?: "group" | "measure" | "attribute" | undefined;
           key?: boolean | undefined;
           editable?: boolean | undefined;
+          untrusted?: boolean | undefined;
         }[];
         rows: z.core.util.JSONType[][];
         offset: number;
@@ -241,6 +242,7 @@ type PreviewAnswer = {
           embed: boolean;
         };
         writers?: "admins" | undefined;
+        untrusted?: string[] | undefined;
       } | undefined;
     }[];
     settings: {
@@ -288,6 +290,7 @@ type PreviewAnswer = {
         approver?: "person" | "admins" | undefined;
         standing?: boolean | undefined;
       } | undefined;
+      ungrouped?: true | undefined;
     }[];
     fns: {
       name: string;
@@ -352,6 +355,7 @@ type PreviewAnswer = {
       resume?: TypeDef$1<any> | undefined;
       state?: TypeDef$1<any> | undefined;
       form?: TypeDef$1<any> | undefined;
+      ungrouped?: true | undefined;
       niche?: "admin" | "developer" | "reference" | undefined;
       examples?: {
         args: z.core.util.JSONType;

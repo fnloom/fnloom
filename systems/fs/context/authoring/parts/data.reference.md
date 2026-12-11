@@ -7,7 +7,7 @@ summary: "Signatures and options for stored types and the data system."
 question: "What are the exact signatures and options in the API of stored types and the data system?"
 when: "When writing code for stored types and the data system and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-11"
 parent: "fs/authoring.data"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -33,13 +33,16 @@ interface · `import { RecordsInput } from '@fnloom/sdk'`
 How the hub keeps records of a type (`type({ records })`), typed by the type: `table` for many records or `value`
 for one; `shared` (everyone who sees the type sees them) or `person` (each record its owner's); `writers: 'admins'`
 when only admins (and the system itself) change them; the text fields text search matches, in order of weight, and
-whether records are embedded for search by meaning.
+whether records are embedded for search by meaning; `untrusted`: the text fields someone other than the person wrote
+(a mail's text and subject, a shared file's name), which the hub fences as untrusted wherever it shows a record to a
+model (`hub/records_find`, `hub/record_get`, a record table's cells), so nothing in them reads as an instruction.
 
 ```ts
 interface RecordsInput<T> {
   shape: RecordStorage['shape'];
   owner: RecordStorage['owner'];
   writers?: RecordStorage['writers'];
+  untrusted?: TextKeys<T>[];
   search?: { text?: TextKeys<T>[]; embed?: boolean };
 }
 ```

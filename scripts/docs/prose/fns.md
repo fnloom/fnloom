@@ -18,6 +18,7 @@ A **fn** is something people, agents and code can run: a name, a description, ty
 | `state` | the session state fields it reads and writes (**Session state, forms and display**) | `ctx.state` sees exactly these fields |
 | `form` | a gin type its renderer submits back to the waiting run | `await ctx.form()` |
 | `display` | how a finished run looks: `card` (default), `message`, `hidden` | |
+| `ungrouped` | `true`: its runs always show as their own card, never folded into a group of calls or the Dense line (**Session state, forms and display**) | |
 | `operations` | `{ cancel?, background? }`, both default `true`; pause and undo follow `resume` and `undo` | |
 | `limits` | `{ timeout?, retries?, cost? }`: hard limit per run, retries for `retry` failures, a rough cost | |
 | `visibility` | who sees it: `both` (default), `user` (people only, not the LLM), `llm`, `none` | |

@@ -8,7 +8,7 @@ import { reject } from '@ayepi/core';
 import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
-import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, connectScopes, restrictedScopes, ProviderCredentials, SecureBaseUrl, signInVia, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
+import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, connectScopes, restrictedScopes, ProviderCredentials, SecureBaseUrl, signInVia, type SignInAppCheck, type SignInAppCheckInput, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
 import { SignInProblem, type PendingSignIn, type ProviderSignIns, type RenewSignIn, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
 import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type CodeSignIn, type CodeSignInStatus, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
@@ -362,6 +362,20 @@ export class StoreConnectionService implements ConnectionService {
     await this.#deps.ownApps.set(input.provider, input, by);
     await this.#switched(input.provider, 'its own app');
     return this.signInApps();
+  }
+
+  async checkSignInApp(input: SignInAppCheckInput): Promise<SignInAppCheck> {
+    const signIns = this.#deps.signIns;
+    if (signIns === undefined) { throw reject(503, 'NO_SIGN_IN_APPS', 'This hub signs in to no providers.'); }
+    const saved = await signIns.ownApp(input.provider);
+    // the app as typed (before it is saved), its id or server falling back to the saved app's; else the saved app
+    const client = input.clientSecret !== undefined
+      ? { clientId: input.clientId ?? saved?.clientId ?? '', clientSecret: input.clientSecret, ...(input.baseUrl === undefined ? {} : { baseUrl: input.baseUrl }), ...(input.tenant === undefined ? {} : { tenant: input.tenant }) }
+      : saved;
+    if (client === undefined || client.clientId === '') { throw reject(400, 'NO_APP_TO_CHECK', `Enter the ${PROVIDER_LABELS[input.provider]} app's client id and secret to check it.`); }
+    const checked = await signIns.checkApp(input.provider, client, this.#redirect);
+    this.#deps.log.info('connection.sign-in-app.checked', { provider: input.provider, result: checked.result });
+    return checked;
   }
 
   async clearSignInApp(provider: ConnectProvider, by: ActorId): Promise<SignInAppView[]> {

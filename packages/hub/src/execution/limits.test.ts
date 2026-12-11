@@ -1,7 +1,8 @@
-import { ActorId, BudgetId, LedgerId, PriorityRuleId, RunId, SessionId, TurnId, type BudgetRule, type PriorityRule, type UserInfo } from '@fnloom/core';
+import { ActorId, BudgetId, CHAT_SETTINGS_POLICY_OPTION, QualifiedName, LedgerId, PriorityRuleId, RunId, SessionId, TurnId, type BudgetRule, type PriorityRule, type UserInfo } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { testStore } from '../testing.ts';
 import { applicableBudgets, HubLimitResolver, priorityRank, resolveBudgets, resolvePriority } from './limits.ts';
+import { sessionPriorityRule } from '../chat/sessions.ts';
 import { LedgerSpend } from './spend.ts';
 import { testSettings } from './testing.ts';
 
@@ -113,5 +114,22 @@ describe('the resolver', () => {
     expect(limits.turn.cost).toBeCloseTo(0.25);
     expect(limits.limitedBy).toBe(total.id);
     expect(limits.budgets[0]?.remaining).toBeCloseTo(0.25);
+  });
+
+  it('drops the priority a chat chose once its owner’s admin locks Priority, keeping an admin’s ceiling on the chat', async () => {
+    const store = await testStore();
+    const resolver = new HubLimitResolver({ store, clock: () => 1_000_000, settings: testSettings() }, new LedgerSpend(store));
+    await store.table('sessions').insert({
+      id: SES, title: 'Old', owner: ADA, agent: QualifiedName.parse('hub/chat'), participants: [], systems: 'all', tools: [], context: [], status: 'idle', transcript: [], createdAt: 1, updatedAt: 1, archived: false,
+    });
+    await store.table('priorityRules').insert(rule({ scope: 'user', user: ADA }, { default: 'urgent' }));
+    // the chat's own choice (and an admin's ceiling on the same rule)
+    await store.table('priorityRules').insert({ id: sessionPriorityRule(SES), target: { scope: 'session', session: SES }, default: 'background', max: 'normal', setBy: ADA });
+    expect(await resolver.resolve({ user: ada, session: SES, turn: TRN })).toMatchObject({ priority: 'background', priorityFrom: { default: 'session' } });
+    await store.table('hubOptions').put({ key: CHAT_SETTINGS_POLICY_OPTION, value: { everyone: { priority: { lock: true } }, actors: [] }, setBy: ADA, updatedAt: 1 });
+    // the chat's choice no longer counts: her own default, capped by the ceiling still on the chat
+    expect(await resolver.resolve({ user: ada, session: SES, turn: TRN })).toMatchObject({ priority: 'normal', priorityFrom: { default: 'user', cappedBy: 'session' } });
+    // a run in no chat is as it was
+    expect((await resolver.resolve({ user: ada })).priority).toBe('urgent');
   });
 });

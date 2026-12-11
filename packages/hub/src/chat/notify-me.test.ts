@@ -9,18 +9,20 @@ import { chatWorld, makeRun } from './testing.ts';
 /** A world with a chat, its owner, and the service over the chat module. */
 async function world(options: { sees?: (user: ActorId, uri: ResourceUri) => boolean; tokens?: string[] } = {}) {
   const w = await chatWorld();
+  // each picture link made, with how long it is good for
+  const presigned: Array<{ name: string; ttl: number }> = [];
   const tokens = [...(options.tokens ?? ['token-one-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'token-two-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'token-three-ccccccccccccccccccccccccccccccc'])];
   const service = new NotifyMeService({
     store: () => w.store, clock: () => w.deps.clock(), notifications: () => w.chat.notifications, turns: () => w.chat.turns,
     seesUri: (user, uri) => Promise.resolve(options.sees?.(user, uri) ?? true),
-    presign: (ref, name) => Promise.resolve(`/files/content/${ref.hash}/${name}?sig=x`),
+    presign: (ref, name, ttl) => { presigned.push({ name, ttl }); return Promise.resolve(`/files/content/${ref.hash}/${name}?sig=x`); },
     bus: () => w.bus, log: w.deps.log,
     token: () => tokens.shift() ?? 'token-spare-ddddddddddddddddddddddddddddddd',
   });
   const info = (id: ActorId, name = 'Ada'): UserInfo => ({ id, name, email: `${name.toLowerCase()}@example.com`, role: 'admin', groups: [], timeZone: 'UTC', locale: 'en' });
   const caller = (session: SessionId = w.session.id, who: UserInfo = info(w.admin.id), run = 'run_notify1') => ({ id: IDS.run.parse(run), session, user: who });
   const settings = (patch: Partial<NotifyMeSettings>) => service.setSettings({ ...NOTIFY_ME_DEFAULT, ...patch }, w.admin.id);
-  return { ...w, service, info, caller, settings };
+  return { ...w, service, info, caller, settings, presigned };
 }
 
 /** A push payload: an object of fields. */
@@ -204,7 +206,7 @@ describe('hub/notify_me\'s links and pictures', () => {
     await expect(w.service.send(w.caller(), { title: 'x', body: 'y', link: { run: IDS.run.parse('run_mine'), message: IDS.message.parse('msg_x') } })).rejects.toThrow(/at most one/);
   });
 
-  it('leads to a resource and shows pictures only the people may open, as short-lived hub links', async () => {
+  it('leads to a resource and shows pictures only the people may open, as hub links that last as long as its answer window', async () => {
     const hidden = 'files://secret/plan.png';
     const w = await world({ sees: (_user, uri) => uri !== hidden });
     w.push.subscribed.add(w.admin.id);
@@ -215,6 +217,11 @@ describe('hub/notify_me\'s links and pictures', () => {
     await w.service.send(w.caller(), { title: 'x', body: 'y', image: 'files://pics/cat.png', link: { resource: 'files://pics/cat.png' } });
     const [sent] = pushes(w);
     expect(sent?.payload['notice']).toMatchObject({ image: `/files/content/${'a'.repeat(64)}/image.png?sig=x` });
+    // good for the notice's answer window (24 hours by default), and no longer
+    expect(w.presigned).toEqual([{ name: 'image.png', ttl: 24 * 3_600_000 }]);
+    await w.settings({ tokenHours: 2 });
+    await w.service.send(w.caller(), { title: 'x', body: 'y', icon: 'files://pics/cat.png' });
+    expect(w.presigned.at(-1)).toEqual({ name: 'icon.png', ttl: 2 * 3_600_000 });
     await expect(w.service.send(w.caller(), { title: 'x', body: 'y', image: hidden })).rejects.toThrow(/may open/);
     await expect(w.service.send(w.caller(), { title: 'x', body: 'y', link: { resource: hidden } })).rejects.toThrow(/can't lead there/);
     await expect(w.service.send(w.caller(), { title: 'x', body: 'y', icon: 'https://evil.example/x.png' })).rejects.toThrow(/not an image resource/);

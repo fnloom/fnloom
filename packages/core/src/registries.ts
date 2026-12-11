@@ -188,6 +188,11 @@ export const ResultColumn = z.object({
   key: z.boolean().optional(),
   /** Widget pass: the person may change this column in place (a stored record's field on the Data page). */
   editable: z.boolean().optional(),
+  /**
+   * Its cells were written by someone other than the person (a stored type's `records.untrusted` field): the model reads
+   * them fenced as untrusted (`tableModelView`); the person's table shows them as they are.
+   */
+  untrusted: z.boolean().optional(),
 });
 export type ResultColumn = z.infer<typeof ResultColumn>;
 

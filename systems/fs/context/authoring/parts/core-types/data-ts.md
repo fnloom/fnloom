@@ -174,6 +174,7 @@ type RecordStorage = {
     embed: boolean;
   };
   writers?: "admins" | undefined;
+  untrusted?: string[] | undefined;
 };
 ```
 

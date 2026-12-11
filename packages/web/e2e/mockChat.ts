@@ -199,6 +199,8 @@ export class MockChat {
     // `satisfies` the schema's input, so a field the schema gains breaks this at compile time, not at the first call
     const capabilities = {
       voiceInput: false, voiceOutput: false, uploads: true, meaning: false, display: {},
+      // the first-party fns whose runs are never grouped (`FnDecl.ungrouped`)
+      ungrouped: ['hub/notify_me', 'hub/chat_send', 'fs/send_file', 'widgets/make_widget', 'widgets/save_widget'],
       mentions: [{ provider: 'fs/files', title: 'Files', of: 'fs/Entry' }],
       methods: [{ type: 'fs/Entry', method: 'reveal', fn: 'fs/Entry.reveal', description: 'Show it in the file manager', args: { name: 'obj', props: { self: { type: { name: 'fs/Entry' } } } } }],
       commands: [
@@ -1173,6 +1175,8 @@ export class MockChat {
       step('fs/edit_file', { path: 'src/app/routes.ts' }, 'ok', 900, 3),
       step('fs/edit_file', { path: 'src/app/links.ts' }, 'ok', 700, 4),
       step('fs/run_command', { command: 'npm test -- routes' }, '12 passed', 4_200, 5),
+      // a file sent to the person: a fn that is never grouped (`ungrouped`), so it stands as its own card at every level
+      step('fs/send_file', { path: 'reports/routes-test.txt' }, { name: 'routes-test.txt', mime: 'text/plain', size: 1_284 }, 150, 6),
     ];
     const call = (id: RunId): MessagePart => ({ type: 'call', run: id, fn: this.runs.get(id)?.fn ?? QualifiedName.parse('fs/read_file') });
     this.#add(chat.id, {

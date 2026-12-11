@@ -224,9 +224,9 @@ export class FileContentStore implements ContentStore {
     return this.#o.files.delete(contentKey(hash));
   }
 
-  async presignDownload(ref: ContentRef, name: string): Promise<string> {
+  async presignDownload(ref: ContentRef, name: string, ttl?: number): Promise<string> {
     const safe = name.replace(/[/\\]/g, '_').trim() || ref.hash;
-    return this.#o.presign.presignDownload(`${contentKey(ref.hash)}/${safe}`, { expiresIn: this.#seconds() });
+    return this.#o.presign.presignDownload(`${contentKey(ref.hash)}/${safe}`, { expiresIn: this.#seconds(ttl) });
   }
 
   async #discard(upload: string): Promise<void> {
@@ -243,7 +243,7 @@ export class FileContentStore implements ContentStore {
   }
 
   /** `@ayepi/files` takes seconds. */
-  #seconds(): number {
-    return Math.max(1, Math.round(this.#o.presignTtl / 1000));
+  #seconds(ttl = this.#o.presignTtl): number {
+    return Math.max(1, Math.round(ttl / 1000));
   }
 }

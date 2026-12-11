@@ -21,6 +21,7 @@ import type { HubStore } from '../store/index.ts';
 import type { AccessScope } from '../access/index.ts';
 import { keepSeen } from '../access/hits.ts';
 import { seesContextNamed } from '../access/scope.ts';
+import { runningChat } from '../chat/setting-policy.ts';
 import { allowsFn, allowsSystem, searchSystems } from '../chat/support.ts';
 import type { HubFnCtx, HubFns, HubUndoCtx } from '../execution/executors.ts';
 import type { HandlerRelay } from '../execution/handlers.ts';
@@ -109,7 +110,8 @@ async function askerOf(deps: HubFnDeps, ctx: HubFnCtx): Promise<Asker> {
     deps.access(ctx.request.run.user.id),
   ]);
   if (session === undefined) { throw new Error('this fn only works inside a chat session'); }
-  return { session, access };
+  // the chat as its turns run it: the systems its owner's admin locked are the admin's
+  return { session: await runningChat(deps.store(), session), access };
 }
 
 /** Index hits of one kind for a session's systems, only those its person may see. */
@@ -214,7 +216,8 @@ export async function loadKept(deps: HubFnDeps, asker: Asker, page: FnSearchPage
   if (kinds.size === 0 || max === 0) return page;
   const { access } = asker;
   // read again: a load in the same step may have changed the session meanwhile
-  const session = (await deps.store().table('sessions').get(asker.session.id)) ?? asker.session;
+  const row = await deps.store().table('sessions').get(asker.session.id);
+  const session = row === undefined ? asker.session : await runningChat(deps.store(), row);
   const fns: QualifiedName[] = [];
   if (kinds.has('fn')) {
     for (const hit of page.items) {
@@ -357,7 +360,7 @@ export function registerHubFns(fns: HubFns, deps: HubFnDeps): void {
     const actor = ctx.request.run.user.id;
     const id = ctx.request.run.session;
     const [session, scope, access] = await Promise.all([
-      id === undefined ? undefined : deps.store().table('sessions').get(id),
+      id === undefined ? undefined : deps.store().table('sessions').get(id).then((row) => (row === undefined ? undefined : runningChat(deps.store(), row))),
       deps.mcpScope === undefined ? undefined : deps.mcpScope(ctx.request.run.caller),
       deps.access(actor),
     ]);

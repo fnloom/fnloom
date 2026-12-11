@@ -108,4 +108,14 @@ describe('FileContentStore', () => {
     expect(res.headers.get('content-disposition')).toContain('q3_report.csv');
     expect(await res.text()).toBe('report');
   });
+
+  it('presigns a download for the hub’s time, or for as long as its caller asks', async () => {
+    const asked: Array<number | undefined> = [];
+    const presign = { presignUpload: () => Promise.resolve(''), presignDownload: (_key: string, options?: { expiresIn?: number }) => { asked.push(options?.expiresIn); return Promise.resolve(''); } };
+    const content = new FileContentStore({ files: new NamedContentFiles(new MemoryFiles()), presign, maxUpload: 100, presignTtl: 600_000, clock: () => 0 });
+    const ref = await content.put(bytes('report'), 'text/csv');
+    await content.presignDownload(ref, 'a.csv');
+    await content.presignDownload(ref, 'a.csv', 24 * 3_600_000);
+    expect(asked).toEqual([600, 86_400]);
+  });
 });

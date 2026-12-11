@@ -56,6 +56,7 @@ type Manifest = {
         embed: boolean;
       };
       writers?: "admins" | undefined;
+      untrusted?: string[] | undefined;
     } | undefined;
   }[];
   settings: {
@@ -103,6 +104,7 @@ type Manifest = {
       approver?: "person" | "admins" | undefined;
       standing?: boolean | undefined;
     } | undefined;
+    ungrouped?: true | undefined;
   }[];
   fns: {
     name: string;
@@ -167,6 +169,7 @@ type Manifest = {
     resume?: TypeDef$1<any> | undefined;
     state?: TypeDef$1<any> | undefined;
     form?: TypeDef$1<any> | undefined;
+    ungrouped?: true | undefined;
     niche?: "admin" | "developer" | "reference" | undefined;
     examples?: {
       args: z.core.util.JSONType;

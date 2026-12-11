@@ -423,6 +423,11 @@ export const ChatCapabilities = z.object({
    * qualified name). A fn not listed keeps its card.
    */
   display: z.record(z.string(), Display),
+  /**
+   * The fns whose runs always show as their own card, never folded into a group or the Dense line (`FnDecl.ungrouped`,
+   * or their kind's), by qualified name.
+   */
+  ungrouped: z.array(z.string()).optional(),
   /** Fns a user may run with `!`. */
   invocations: z.array(z.object({ fn: QualifiedName, description: z.string(), args: GinTypeDef })),
   /**

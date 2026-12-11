@@ -54,6 +54,7 @@ type ManifestPatch = {
           embed: boolean;
         };
         writers?: "admins" | undefined;
+        untrusted?: string[] | undefined;
       } | undefined;
     }[] | undefined;
     settings?: {
@@ -101,6 +102,7 @@ type ManifestPatch = {
         approver?: "person" | "admins" | undefined;
         standing?: boolean | undefined;
       } | undefined;
+      ungrouped?: true | undefined;
     }[] | undefined;
     fns?: {
       name: string;
@@ -165,6 +167,7 @@ type ManifestPatch = {
       resume?: TypeDef$1<any> | undefined;
       state?: TypeDef$1<any> | undefined;
       form?: TypeDef$1<any> | undefined;
+      ungrouped?: true | undefined;
       niche?: "admin" | "developer" | "reference" | undefined;
       examples?: {
         args: z.core.util.JSONType;
@@ -557,6 +560,7 @@ type TypeDecl = {
       embed: boolean;
     };
     writers?: "admins" | undefined;
+    untrusted?: string[] | undefined;
   } | undefined;
 };
 ```

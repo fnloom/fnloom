@@ -143,6 +143,23 @@ export function groupPieces(
   return out;
 }
 
+/**
+ * The pieces with each call that stands on its own (`alone`: a fn that declared it is never grouped, `ungrouped`) cut
+ * out of its run of calls into a piece of its own, so the calls around it still group and it never does. The first
+ * part keeps the piece's key; the others add `.<n>`.
+ */
+export function splitAlone(pieces: readonly AnswerPiece[], alone: (run: RunView['id']) => boolean): AnswerPiece[] {
+  return pieces.flatMap((piece): AnswerPiece[] => {
+    if (piece.kind !== 'runs' || !piece.runs.some(alone)) { return [piece]; }
+    const parts: Array<Array<RunView['id']>> = [];
+    for (const run of piece.runs) {
+      const last = parts.at(-1);
+      if (alone(run) || last === undefined || last.some(alone)) { parts.push([run]); } else { last.push(run); }
+    }
+    return parts.map((runs, i) => ({ kind: 'runs', key: i === 0 ? piece.key : `${piece.key}.${String(i)}`, runs }));
+  });
+}
+
 /** A piece of fn calls. */
 type RunsPiece = Extract<AnswerPiece, { kind: 'runs' }>;
 /** What separates two reasoning steps merged into one block, so each still reads as its own paragraph. */

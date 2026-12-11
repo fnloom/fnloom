@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/registries.ts."
 question: "Which core types does packages/core/src/registries.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/registries.ts."
 askedBy: "system"
-lastModified: "2026-11-29"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.resources-ts"
 suggest: "none"
@@ -224,6 +224,7 @@ type ResultColumn = {
   role?: "group" | "measure" | "attribute" | undefined;
   key?: boolean | undefined;
   editable?: boolean | undefined;
+  untrusted?: boolean | undefined;
 };
 ```
 
@@ -259,6 +260,7 @@ type ResultTable = {
     role?: "group" | "measure" | "attribute" | undefined;
     key?: boolean | undefined;
     editable?: boolean | undefined;
+    untrusted?: boolean | undefined;
   }[];
   rows: z.core.util.JSONType[][];
   offset: number;

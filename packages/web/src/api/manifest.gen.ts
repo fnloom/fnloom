@@ -6009,6 +6009,30 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "checkSignInApp": {
+      "method": "POST",
+      "path": "/checkSignInApp",
+      "ws": "checkSignInApp",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "provider",
+        "clientId",
+        "clientSecret",
+        "baseUrl",
+        "tenant"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "pick": {
       "method": "POST",
       "path": "/pick",

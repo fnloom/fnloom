@@ -9,7 +9,7 @@ when: "When copying from systems/fs/shared/index.ts, lines 1-174 of a working sy
 askedBy: "system"
 lastModified: "2026-12-11"
 parent: "fs/authoring.examples"
-next: "fs/authoring.examples.systems-fs-shared-index-ts-lines-175-346"
+next: "fs/authoring.examples.systems-fs-shared-index-ts-lines-175-348"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
 niche: "developer"

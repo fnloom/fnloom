@@ -8,6 +8,7 @@ import { QualifiedName, splitName, type ActorId, type ContextRecord, type Detail
 import { hub, HUB_READ_ENDPOINTS } from '@fnloom/sdk';
 import type { Catalog } from '../catalog/index.ts';
 import type { SessionService } from '../chat/index.ts';
+import { runningChat } from '../chat/setting-policy.ts';
 import { allowsSystem } from '../chat/support.ts';
 import { InvalidArgs, type HubFnCtx, type HubFns } from '../execution/executors.ts';
 import type { Search } from '../index/index.ts';
@@ -44,7 +45,9 @@ export interface ContextorFnDeps {
 /** The session a run is in, if any. */
 async function sessionOf(deps: ContextorFnDeps, ctx: HubFnCtx): Promise<Session | undefined> {
   const id: SessionId | undefined = ctx.request.run.session;
-  return id === undefined ? undefined : deps.store().table('sessions').get(id);
+  const session = id === undefined ? undefined : await deps.store().table('sessions').get(id);
+  // the chat as its turns run it: the systems its owner's admin locked are the admin's
+  return session === undefined ? undefined : runningChat(deps.store(), session);
 }
 
 /** The session a run is in, refused when it has none (loading only makes sense in a chat). */

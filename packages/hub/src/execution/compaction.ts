@@ -37,6 +37,7 @@ import { AUTO_MODEL } from '../contextor/limits.ts';
 import { PromptTooLarge } from '../contextor/planner.ts';
 import { splitThinking } from '../contextor/render.ts';
 import { isPersonMessage } from '../contextor/history.ts';
+import { chatPolicyFor } from '../chat/setting-policy.ts';
 import { messageOf } from './errors.ts';
 import type { ModelResolver } from './models.ts';
 import type { ExecutionBase, ExecutionDeps, LlmEngine } from './ports.ts';
@@ -367,9 +368,14 @@ export class HubCompactor {
     return resolveCompaction({ person: await this.personSettings(actor), admin: (await this.adminSettings()).value }, this.defaults);
   }
 
-  /** What a chat compacts by: its own settings, then its owner's, then the admin's, then the hub's. */
+  /**
+   * What a chat compacts by: its own settings, then its owner's, then the admin's, then the hub's. When its owner's
+   * admin locked the chat's Compaction (the chat settings policy), its own settings don't count, in a chat that set
+   * them before the lock too.
+   */
   async settings(session: Pick<Session, 'owner' | 'compactionSettings'>): Promise<ResolvedCompaction> {
-    return resolveCompaction({ chat: session.compactionSettings, person: await this.personSettings(session.owner), admin: (await this.adminSettings()).value }, this.defaults);
+    const locked = session.compactionSettings !== undefined && (await chatPolicyFor(this.#deps.store, session.owner)).settings.compaction?.locked === true;
+    return resolveCompaction({ chat: locked ? undefined : session.compactionSettings, person: await this.personSettings(session.owner), admin: (await this.adminSettings()).value }, this.defaults);
   }
 
   /**

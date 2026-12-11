@@ -156,6 +156,7 @@ type FnDecl = {
   resume?: TypeDef$1<any> | undefined;
   state?: TypeDef$1<any> | undefined;
   form?: TypeDef$1<any> | undefined;
+  ungrouped?: true | undefined;
   niche?: "admin" | "developer" | "reference" | undefined;
   examples?: {
     args: z.core.util.JSONType;
@@ -462,6 +463,7 @@ type KindDescription = {
     cost?: number | undefined;
   } | undefined;
   display?: "message" | "card" | "hidden" | undefined;
+  ungrouped?: true | undefined;
   approval?: {
     preview: boolean;
     remember: boolean;

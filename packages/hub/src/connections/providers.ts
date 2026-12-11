@@ -17,7 +17,8 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { ConnectionNeeded, PROVIDER_LABELS, restrictedScopes, type ConnectProvider, type ConnectVia, type ProviderCredentials } from '@fnloom/core';
+import { ConnectionNeeded, PROVIDER_LABELS, restrictedScopes, type ConnectProvider, type ConnectVia, type ProviderCredentials, type SignInAppCheck } from '@fnloom/core';
+import { checkSignInApp } from './app-check.ts';
 import { open, sealKeys, type SealKeys } from './seal.ts';
 
 /** Where a provider's OAuth and account endpoints are. */
@@ -201,6 +202,11 @@ export class ProviderSignIns {
     this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
     this.#clock = options.clock ?? (() => Date.now());
     this.#timeout = options.timeout ?? 20_000;
+  }
+
+  /** "Check this app": whether the provider knows a client id and secret (`app-check.ts`); nothing is kept. */
+  checkApp(provider: ConnectProvider, client: OwnClient, redirect: string): Promise<SignInAppCheck> {
+    return checkSignInApp({ provider, client, redirect, fetch: this.#fetch, timeout: Math.min(this.#timeout, 15_000) });
   }
 
   /** The hub's own app for a provider: the one an admin entered, else the hub's settings'; undefined: none. */

@@ -92,6 +92,8 @@ export const widgets = system(WIDGETS_SYSTEM, {
         // a widget only reads; its row actions ask for themselves
         approveChanges: false,
         status,
+        // a widget is drawn for the person: never folded into a group or the Dense line
+        ungrouped: true,
       }),
     },
     fns: {
@@ -128,6 +130,8 @@ export const widgets = system(WIDGETS_SYSTEM, {
         },
         // the agent is a model call of the run; it reads its source and keeps nothing
         effects: { mode: 'read' },
+        // the proposal's preview and its Save button are for the person: never folded into a group or the Dense line
+        ungrouped: true,
         tags: ['widgets', 'read'],
       }),
       draw: fn({
@@ -173,6 +177,7 @@ export const widgets = system(WIDGETS_SYSTEM, {
           failed: { one: 'Saving {args.name} failed', many: '{n} widgets were not saved' },
         },
         effects: { mode: 'write', free: true, registry: [{ thing: 'fns', action: 'create', kind: WIDGET_KIND }] },
+        ungrouped: true,
         tags: ['widgets', 'write'],
       }),
     },

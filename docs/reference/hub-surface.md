@@ -691,7 +691,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-393 endpoints and 3 event channels; 162 endpoints are for admins only, and 132 are also hub fns.
+394 endpoints and 3 event channels; 163 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1156,6 +1156,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `signInApps` | POST | signed in, admin | `{}` | `SignInAppView[]` |  |  |
 | `setSignInApp` | POST | signed in, admin | `SignInAppInput` | `SignInAppView[]` |  | Body: What setting an own app takes. |
 | `clearSignInApp` | POST | signed in, admin | `{ provider: ConnectProvider }` | `SignInAppView[]` |  |  |
+| `checkSignInApp` | POST | signed in, admin | `SignInAppCheckInput` | `SignInAppCheck` |  | "Check this app": ask the provider whether a client id and secret are good, with no one signing in. |
 
 ### `picker`
 

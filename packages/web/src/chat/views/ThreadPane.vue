@@ -210,6 +210,12 @@ function viewOf(run: RunView): RenderView<'fn'> | undefined {
   return chat.renderers.fnView(run, thread.stateOf(run.id));
 }
 
+/** The fns whose runs always show as their own card (`FnDecl.ungrouped`), never grouped or in the Dense line. */
+const ungroupedFns = computed(() => new Set(caps.value.value?.ungrouped ?? []));
+function ungroupedOf(run: RunView): boolean {
+  return ungroupedFns.value.has(run.fn);
+}
+
 /** How a fn's finished runs look in the thread, as its system declared. */
 function displayOf(run: RunView): Display {
   return caps.value.value?.display[run.fn] ?? 'card';
@@ -919,7 +925,7 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
           <AssistantAnswer
             :messages="item.messages" :author-name="nameOf(item.author)" :now="now" :streaming="item.streaming" :failed="item.failed"
             :runs-of="(m: ChatMessage) => thread.runsOf(m)" :live-of="(m: ChatMessage) => thread.liveOf(m)" :collapsed="(run: RunView) => chat.collapse.isCollapsed(run, rowKind(run.id, run.fn))"
-            :view-of="viewOf" :display-of="displayOf" :attachment-view="attachmentView" :actions="answerActions(item.turn)" :flash="item.messages.some((m) => m.id === flash)"
+            :view-of="viewOf" :display-of="displayOf" :ungrouped-of="ungroupedOf" :attachment-view="attachmentView" :actions="answerActions(item.turn)" :flash="item.messages.some((m) => m.id === flash)"
             :status-line="item.turn === liveTurn ? liveLine : undefined" :navigate="navigate" :grouped="shape.grouped"
             :cites-of="(m: ChatMessage) => thread.citesOf(m)" :run-of="(id: RunId) => thread.runs.value.get(id)" :reveal="revealing"
             :can-review="auth.user.value?.role === 'admin'" :held="held.get(item.turn) ?? []" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="!shape.reasoning" :dense="shape.dense"

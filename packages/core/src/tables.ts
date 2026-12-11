@@ -18,6 +18,7 @@ import { FnMode } from './manifest.ts';
 import { partialNote } from './partial.ts';
 import { InstanceName, Json, LocalName, QualifiedName, RunId } from './primitives.ts';
 import { ResultTable } from './registries.ts';
+import { fenceUntrusted } from './untrusted.ts';
 import { ResultFacts, VisualBinding } from './visuals.ts';
 
 // ─── What a shown result carries ──────────────────────────────────────────────
@@ -189,10 +190,11 @@ export interface TableReading {
 
 /**
  * A table result as the chat model sees it: the summary with who sees the rows, the column names and the first
- * `reading.rows` rows. Watched, the person has the whole table; unwatched, the summary says no one sees them.
+ * `reading.rows` rows. Watched, the person has the whole table; unwatched, the summary says no one sees them. The cells
+ * of a column marked `untrusted` (written by someone other than the person) are fenced as untrusted.
  */
 export function tableModelView(summary: string, table: ResultTable, reading: TableReading): TableModelView {
-  const rows = table.rows.slice(0, reading.rows);
+  const rows = fencedRows(table, table.rows.slice(0, reading.rows));
   const more = table.rows.length - rows.length;
   const held = more > 0 ? `: answer from the first ${String(rows.length)}, and say the answer covers only those` : `: answer from them`;
   const seen = reading.watched ? `${summary}, shown to the person` : `${summary}. Nobody is watching this run, so no one sees them${held}`;
@@ -204,6 +206,20 @@ export function tableModelView(summary: string, table: ResultTable, reading: Tab
     ? partialNote({ unit: 'rows', offset: table.offset, shown: rows.length, ...(total === undefined ? {} : { total }), rest })
     : undefined;
   return { summary: seen, columns: table.columns.map((column) => column.name), rows, more, ...(partial === undefined ? {} : { partial }) };
+}
+
+/** Rows with the text cells of the table's untrusted columns fenced (`untrusted.ts`). */
+function fencedRows(table: ResultTable, rows: ResultTable['rows']): ResultTable['rows'] {
+  const fenced = table.columns.flatMap((column, at) => (column.untrusted === true ? [{ at, what: column.label ?? column.name }] : []));
+  if (fenced.length === 0) return rows;
+  return rows.map((row) => {
+    const out = [...row];
+    for (const { at, what } of fenced) {
+      const cell = out[at];
+      if (typeof cell === 'string' && cell !== '') out[at] = fenceUntrusted(cell, { what });
+    }
+    return out;
+  });
 }
 
 /** How many rows a table holds, as the model reads it: "12 rows (more held back)". */

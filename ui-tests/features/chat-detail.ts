@@ -1,6 +1,6 @@
 /**
  * Chat detail levels and what went into a message (2026-12-11): one mock turn (reasoning, three searches, two edits,
- * a test run, words) at each of the five Detail levels; Dense opened; Dense streaming a new turn in place (its line
+ * a test run, a file sent to the person, words) at each of the five Detail levels; Dense opened; Dense streaming a new turn in place (its line
  * never moves); the person's message's "+N hidden" list; the line a settings change left, opened; the chat settings
  * in sections, with a setting locked by the admin; and Admin › Chat settings. Against the mock hub (its "Rename the
  * route helpers" chat), or a real stack with such a chat.
@@ -58,6 +58,9 @@ export default feature({
       check((groups.length > 0) === g, `${detail}: groups ${String(g)} (${String(groups.length)})`);
       check((reasoning.length > 0) === r, `${detail}: reasoning ${String(r)} (${String(reasoning.length)})`);
       check((dense.length > 0) === d, `${detail}: dense line ${String(d)}`);
+      // the file sent to the person is a fn that is never grouped: its own card at every level, in no group
+      const sent = await page.$$eval(`${tid('run-card')}[data-fn="fs/send_file"]`, (cards) => cards.map((card) => card.closest('[data-testid="run-group"]') === null));
+      check(sent.length === 1 && sent[0] === true, `${detail}: the sent file is its own card, outside any group (${JSON.stringify(sent)})`);
       await ctx.shot(`level-${detail}`);
     }
 

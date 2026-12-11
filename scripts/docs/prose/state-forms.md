@@ -32,3 +32,12 @@ The renderer is in **The client**.
 `display` decides what stays in the chat once a run is done: `card` (the default: the fn's renderer, or the hub's card),
 `message` (the card turns into a plain message; good for forms and questions), or `hidden` (bookkeeping the person
 needn't see). While it runs, every run shows its live status.
+
+`ungrouped: true` says a fn's runs always stand as their own card (or line, with `display: 'message'`), at every
+Detail level: never folded into a group of fn calls, and never summed up into the Dense level's one line. Use it for
+what a fn makes for the person to see or use, not for the work around it: a notice it sent (`hub/notify_me`), a
+message to other chats (`hub/chat_send`'s "Sent to"), a file to download (`fs/send_file`), a widget or its proposal
+(the widgets system's `make_widget`, `save_widget` and every `widgets/widget` fn). A kind can say it for all its fns
+(`kind({ ungrouped: true })`), and a kind's `describe` for one payload's fn. A run waiting on the person (an
+approval, a question) stands out without it: Dense shows its card under the line, and its group stays open until it is
+answered. Attachments and links a run adds (`ctx.attach`, `ctx.link`) are never grouped either.

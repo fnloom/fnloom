@@ -205,3 +205,29 @@ export const SignInAppInput = z.object({
   tenant: MicrosoftTenant.optional(),
 });
 export type SignInAppInput = z.infer<typeof SignInAppInput>;
+
+/**
+ * "Check this app": the app to check. With a secret, the app as typed (before it is saved); without one, the provider's
+ * app as saved (or set in the hub's settings).
+ */
+export const SignInAppCheckInput = z.object({
+  provider: ConnectProvider, clientId: z.string().trim().min(1).max(500).optional(), clientSecret: z.string().trim().min(1).max(2000).optional(),
+  baseUrl: SecureBaseUrl.optional(), tenant: MicrosoftTenant.optional(),
+});
+export type SignInAppCheckInput = z.infer<typeof SignInAppCheckInput>;
+
+/**
+ * What the provider said of an app, asked without anyone signing in (a token exchange with a code that can't be right):
+ * `ok`, it knows the client and its secret (it only refused the made-up code); `bad-client`, it doesn't know the client
+ * id or the secret is wrong; `redirect`, it knows the client but the redirect URL isn't registered with it;
+ * `unreachable`, it couldn't be reached; `unknown`, it answered something else (`detail` has its words).
+ */
+export const SignInAppCheck = z.object({
+  provider: ConnectProvider,
+  result: z.enum(['ok', 'bad-client', 'redirect', 'unreachable', 'unknown']),
+  /** In words, for the admin. */
+  message: z.string(),
+  /** The provider's own error code and words, when it gave them. */
+  detail: z.string().optional(),
+});
+export type SignInAppCheck = z.infer<typeof SignInAppCheck>;

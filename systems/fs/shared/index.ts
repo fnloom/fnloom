@@ -229,6 +229,8 @@ export const fs = system('fs', {
           done: { one: 'Sent {args.path}', many: 'Sent {n} files' },
           failed: { one: 'Sending {args.path} failed', many: '{n} file sends failed' },
         },
+        // a file for the person: its card stands on its own, never folded into a group or the Dense line
+        ungrouped: true,
         tags: ['read'],
       }),
       edit: fn({

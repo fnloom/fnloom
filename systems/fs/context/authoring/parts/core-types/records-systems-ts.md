@@ -90,6 +90,7 @@ type FnRecord = {
     resume?: TypeDef$1<any> | undefined;
     state?: TypeDef$1<any> | undefined;
     form?: TypeDef$1<any> | undefined;
+    ungrouped?: true | undefined;
     niche?: "admin" | "developer" | "reference" | undefined;
     examples?: {
       args: z.core.util.JSONType;
@@ -224,6 +225,7 @@ type TypeDefinitions = {
         embed: boolean;
       };
       writers?: "admins" | undefined;
+      untrusted?: string[] | undefined;
     } | undefined;
     declaredBy?: "contract" | "runtime" | undefined;
     version?: string | undefined;

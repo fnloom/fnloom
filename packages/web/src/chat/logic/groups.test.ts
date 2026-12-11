@@ -4,7 +4,7 @@
  */
 import { RunId } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import { groupPieces, mergeReasoning, REASONING_JOIN } from './groups.ts';
+import { groupPieces, mergeReasoning, REASONING_JOIN, splitAlone } from './groups.ts';
 import type { AnswerPiece } from './thread.ts';
 
 const reasoning = (key: string, text: string): AnswerPiece => ({ kind: 'reasoning', key, text });
@@ -101,5 +101,15 @@ describe('groupPieces while an answer streams (no reflow)', () => {
     expect(drawn(groupPieces(settled, true, shown))).toEqual(['runs:run_1', 'reasoning:So', 'text:Here it is.']);
     // in the view that watched it stream, the group and the reasoning inside it stay where they were
     expect(drawn(groupPieces(settled, true, shown, undefined, { kept: new Set(['s1']) }))).toEqual(['group:s1[runs:run_1 reasoning:So]', 'text:Here it is.']);
+  });
+});
+
+describe('splitAlone (fns that are never grouped)', () => {
+  it('cuts each such call out of its run of calls, keeping the first key and the order', () => {
+    const pieces = [runs('s0', 'run_a', 'run_b', 'run_sent', 'run_c', 'run_d'), text('s1', 'Done.')];
+    expect(splitAlone(pieces, (run) => run === 'run_sent')).toEqual([runs('s0', 'run_a', 'run_b'), runs('s0.1', 'run_sent'), runs('s0.2', 'run_c', 'run_d'), text('s1', 'Done.')]);
+    expect(splitAlone(pieces, () => false)).toEqual(pieces);
+    // two in a row are two pieces
+    expect(shape(splitAlone([runs('s0', 'run_x', 'run_y')], () => true))).toEqual(['runs:run_x', 'runs:run_y']);
   });
 });

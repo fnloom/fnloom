@@ -1,5 +1,5 @@
 import { agent, fn, g, system } from '@fnloom/sdk';
-import { IDS, CHAT_READ_FN, CHAT_SEARCH_FN, COMPACTION_OPTION, COMPACTION_SETTING, COMPACTION_TAG, compactionMessage, isCompactionText, workingTranscript, type Compaction, type LlmMessage, type Turn } from '@fnloom/core';
+import { IDS, CHAT_READ_FN, CHAT_SETTINGS_POLICY_OPTION, CHAT_SEARCH_FN, COMPACTION_OPTION, COMPACTION_SETTING, COMPACTION_TAG, compactionMessage, isCompactionText, workingTranscript, type Compaction, type LlmMessage, type Turn } from '@fnloom/core';
 import type { Chunk } from '@aeye/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AGENT_KIND, type AgentKind, type RunInput } from './index.ts';
@@ -305,6 +305,9 @@ describe('the model a compaction uses', () => {
     expect(r.provider.requests[1]?.maxTokens).toBe(3_750);
     await r.store.table('sessions').update(SESSION, { compactionSettings: { threshold: 95 } });
     expect((await r.module.compaction.settings(present(await r.store.table('sessions').get(SESSION)))).threshold).toBe(95);
+    // an admin locks Compaction: the chat's own settings, set before the lock, no longer count; the admin's do
+    await r.store.table('hubOptions').put({ key: CHAT_SETTINGS_POLICY_OPTION, value: { everyone: { compaction: { lock: true } }, actors: [] }, setBy: ALICE, updatedAt: 1 });
+    expect((await r.module.compaction.settings(present(await r.store.table('sessions').get(SESSION)))).threshold).toBe(40);
   });
 });
 

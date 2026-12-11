@@ -5,7 +5,7 @@
  * to the hub's index. The implementation is `StoreDataService` (`data/service.ts`).
  */
 import type {
-  ActorId, DataRecord, DataSetPage, InputProblem, DataSetQuery, RecordGet, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordTableQuery, RecordUpdate,
+  ActorId, DataRecord, QualifiedName, DataSetPage, InputProblem, DataSetQuery, RecordGet, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordTableQuery, RecordUpdate,
   RecordVersionsPage, RecordVersionsQuery, ResultTable, RunId, SystemName,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
@@ -47,4 +47,9 @@ export interface DataService {
   remove(input: RecordRemove, asker: DataAsker): Promise<boolean>;
   /** A record's history, newest first. */
   versions(query: RecordVersionsQuery, asker: DataAsker): Promise<RecordVersionsPage>;
+  /**
+   * A stored type's untrusted fields (`RecordStorage.untrusted`): written by someone other than the person, fenced
+   * wherever a record is put in front of a model. None for a type that names none (or isn't stored).
+   */
+  untrusted(type: QualifiedName): Promise<readonly string[]>;
 }
