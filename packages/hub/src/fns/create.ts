@@ -20,6 +20,7 @@ import { SessionModeGate } from './gate.ts';
 import type { Asker, FnsServices } from './index.ts';
 import { StoreFnSearch } from './search.ts';
 import { DecidedFnSearch, latestUserText, SearchDecisions } from './decided.ts';
+import { pace } from '../store/paced.ts';
 
 /** The slice of `hubLinkSpec` this module answers. */
 export const FNS_LINK_SPEC = spec({ endpoints: { searchFns: hubLinkSpec.endpoints.searchFns, fnExamples: hubLinkSpec.endpoints.fnExamples, examples: hubLinkSpec.endpoints.examples } });
@@ -79,6 +80,8 @@ async function follow(services: Pick<FnsServices, 'examples' | 'facts'>, changed
 export async function catchUp(hub: Pick<HubServices, 'store'>, services: Pick<FnsServices, 'examples' | 'facts'>): Promise<number> {
   let done = 0;
   for await (const fn of rows(hub.store.table('fns'), { order: [['name', 'asc']] })) {
+    // a start-up pass over every fn: it lets requests in as it goes
+    await pace();
     if ((await hub.store.table('fnFacts').get(fn.name)) === undefined) {
       await follow(services, [fn], []);
     } else if ((fn.decl.examples ?? []).length > 0 && (await hub.store.table('fnExamples').count({ fn: fn.name })) === 0) {

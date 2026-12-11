@@ -14,6 +14,7 @@
  * hello and of each socket linked.
  */
 import { rememberHello } from '../updates/system-facts.ts';
+import { namedCalls } from '../metrics/loop.ts';
 import { reject as refuse, spec, type HandlerFor, type ImplFor, type WsConn } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import { telemetry } from '@ayepi/otel/server';
@@ -337,7 +338,7 @@ export function linkPlugin(handshake: LinkHandshake, options: Pick<LinkHandlerOp
   const { log, clock } = options;
   return plugin({ name: 'link', spec: LINK_SPEC, state: () => handshake })
     .middleware(telemetry.server(linkTel, {
-      logger: log, logWith: (add, inner) => log.logWith(add, inner), now: clock,
+      logger: log, logWith: namedCalls('link', (add, inner) => log.logWith(add, inner)), now: clock,
       response: { status: true, duration: true, error: true },
       overrides: { progress: { request: false, response: false }, log: { request: false, response: false } },
     }))

@@ -18,6 +18,7 @@ import { SQLITE_SQL } from './sqlite-sql.ts';
 import { StoreError } from './errors.ts';
 import { WITHIN_CHUNK, type IndexWhere, type VectorIndex } from './index.ts';
 import { during } from '../metrics/loop.ts';
+import { pacedAtomic } from './paced.ts';
 import type { VectorReader } from './vector-thread.ts';
 
 /**
@@ -172,14 +173,12 @@ export class SqliteVectorIndex implements VectorIndex {
     const table = this.#table(embedder);
     if (table === undefined) throw new StoreError('unknown-embedder', `the store has no vectors for embedder ${embedder}: ensure its size first`);
     for (const entry of entries) this.#check(embedder, entry.vector);
-    if (entries.length === 0) return;
-    await this.#scope.atomic(async ({ db }) => {
-      for (const { kind, key, vector } of entries) {
-        const id = compositeKey(kind, key);
-        // vec0 has no upsert: replace by deleting first
-        await sql`delete from ${sql.table(table)} where id = ${id}`.execute(db);
-        await sql`insert into ${sql.table(table)} (id, embedding, kind, key) values (${id}, ${vectorBlob(vector)}, ${kind}, ${key})`.execute(db);
-      }
+    // in a few short transactions, so many vectors don't hold the hub's loop (`pacedAtomic`)
+    await pacedAtomic(this.#scope, entries, async ({ db }, { kind, key, vector }) => {
+      const id = compositeKey(kind, key);
+      // vec0 has no upsert: replace by deleting first
+      await sql`delete from ${sql.table(table)} where id = ${id}`.execute(db);
+      await sql`insert into ${sql.table(table)} (id, embedding, kind, key) values (${id}, ${vectorBlob(vector)}, ${kind}, ${key})`.execute(db);
     });
   }
 

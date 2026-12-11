@@ -31,6 +31,7 @@ import { StepRetry } from './failures.ts';
 import { priorityRank } from './limits.ts';
 import { classifyEnvelope, systemTags, tag } from './queue-tags.ts';
 import type { ExecutionBase } from './ports.ts';
+import { during } from '../metrics/loop.ts';
 
 /**
  * The work engine's own message that wakes its idle workers (`@ayepi/work` subscribes to its pub/sub for it, and sends
@@ -137,12 +138,12 @@ export class ExecutionQueues {
       store: ports.rate,
     });
     this.#runWork = defineWork('run', async (job: RunJob, ctx) => {
-      await this.#handlers.run(job, ctx.signal);
+      await during('run', () => this.#handlers.run(job, ctx.signal));
       return ctx.void();
     }, { retry: { attempts: 1 }, doer: unlimitedDoer(), logContext: (job) => ({ run: job.run }) });
     this.#llmWork = defineWork('llm', async (job: LlmJob, ctx) => {
       try {
-        await this.#handlers.llm(job, ctx.signal);
+        await during('model call', () => this.#handlers.llm(job, ctx.signal));
       } catch (error) {
         const delay = transientDelay(error);
         if (delay === undefined) throw error;

@@ -26,6 +26,7 @@ import type { Logger } from '@ayepi/log';
 import { createWork, defineWork, memoryBackend, WorkDelayError, type PubSub, type Queue, type Store } from '@ayepi/work';
 import type { NamedLeases } from '../updates/ownership.ts';
 import { systemTags, tag } from '../execution/queue-tags.ts';
+import { during } from '../metrics/loop.ts';
 
 /** What a job's run is told: the firing's key, and which attempt this is (above 1 after a handoff or a crash). */
 export interface JobRunInfo {
@@ -255,7 +256,7 @@ export class JobScheduler {
     const running = { controller, handoff: false };
     this.#running.set(job.name, running);
     try {
-      await job.run(controller.signal, info);
+      await during(`job ${job.name}`, () => job.run(controller.signal, info));
     } catch (error) {
       if (!running.handoff) this.#log.warn('job.failed', { job: job.name, key: info.key }, error);
     } finally {

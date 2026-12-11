@@ -12,7 +12,7 @@
  * a web page, tables for a spreadsheet), and the reader hears each section diff (snapshot context goes stale).
  *
  * Store calls are synchronous SQLite work, so long loops (a backfill of thousands of items at startup) give way to
- * the event loop every `ROWS_PER_TURN` rows, and requests keep being answered meanwhile. Embedding goes a chunk at a
+ * the event loop every `PACE_BUDGET` ms of work (`store/paced.ts`), and requests keep being answered meanwhile. Embedding goes a chunk at a
  * time, each chunk's vectors saved as it finishes: a failure keeps what was done, halves the chunk (a busy embedder
  * that timed out on a big one may manage a smaller one; it is back to full once a catch-up gets through), and a
  * backfill is tried again later (the wait doubling up to a most). `status` tells how far it has got.
@@ -25,6 +25,8 @@
  * images is indexed, as before.
  */
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { during } from '../metrics/loop.ts';
+import { pace } from '../store/paced.ts';
 import type { Logger } from '@ayepi/log';
 import {
   INDEXED_KINDS, QualifiedName, ResourceUri, SystemName, compositeKey, itemShare, splitName, type AttributionShare, type ContextDecl, type ContextRecord, type EmbedInput, type FnDecl, type IndexEntry,
@@ -111,12 +113,12 @@ function itemHash(text: string, item: Pick<IndexItem, 'image' | 'embedText'>): s
 /** How long background writes gather before their catch-up starts (ms). */
 const CATCH_UP_WAIT = 25;
 
-/** How many rows a loop of store calls handles before it gives way to the event loop. */
-const ROWS_PER_TURN = 100;
-
-/** Give way to the event loop after every `ROWS_PER_TURN`th row (`index` counts from 0). */
-async function breathe(index: number): Promise<void> {
-  if (index % ROWS_PER_TURN === ROWS_PER_TURN - 1) { await nextTurn(); }
+/**
+ * Give way to the event loop between rows of a loop of store calls, once paced work has run `PACE_BUDGET` ms since it
+ * last did (`pace`): by time, not by count, since a row can cost a few microseconds or a few milliseconds.
+ */
+async function breathe(): Promise<void> {
+  await pace();
 }
 
 /** The kinds a system's contract contributes. */
@@ -322,8 +324,8 @@ export class StoreIndexer implements Indexer {
     const items = given.flatMap((item) => [item, ...contextSectionItems(item), ...(pictures ? contextImageItems(item) : [])]);
     await this.#dropOldParts(items);
     const rows: IndexEntry[] = [];
-    for (const [index, item] of items.entries()) {
-      await breathe(index);
+    for (const item of items) {
+      await breathe();
       const text = item.text.slice(0, maxText);
       const embedText = item.embedText?.slice(0, maxText);
       const hash = itemHash(text, { ...item, ...(embedText === undefined ? {} : { embedText }) });
@@ -370,8 +372,8 @@ export class StoreIndexer implements Indexer {
       }
     }
     const building = this.#buildingSpace()?.document;
-    for (const [index, key] of keys.entries()) {
-      await breathe(index);
+    for (const key of keys) {
+      await breathe();
       await store.table('index').remove({ embedder: document, kind, key });
       if (building !== undefined) { await store.table('index').remove({ embedder: building, kind, key }); }
     }
@@ -393,6 +395,7 @@ export class StoreIndexer implements Indexer {
     const document = this.#document();
     const missing: IndexItem[] = [];
     for await (const record of storedRows(store.table('context'))) {
+      await breathe();
       const items = contextIndexItems(record.name, record.decl, record.system);
       const first = items.flatMap((item) => contextSectionItems(item))[0];
       const index = store.table('index');
@@ -609,10 +612,8 @@ export class StoreIndexer implements Indexer {
     if (this.#seeded.has(space)) { return; }
     const { store } = this.#options;
     let copied = 0;
-    let at = 0;
     for await (const row of storedRows(store.table('index'), { where: { embedder: this.#document() } })) {
-      await breathe(at);
-      at += 1;
+      await breathe();
       const there = await store.table('index').get({ embedder: space, kind: row.kind, key: row.key });
       if (there?.hash === row.hash) { continue; }
       const { vectorHash: _vector, ...bare } = row;
@@ -646,7 +647,7 @@ export class StoreIndexer implements Indexer {
     for await (const row of storedRows(store.table('index'), { where: { embedder: space } })) { byKind.set(row.kind, [...(byKind.get(row.kind) ?? []), row.key]); }
     let dropped = 0;
     for (const [kind, keys] of byKind) {
-      for (const [index, key] of keys.entries()) { await breathe(index); await store.table('index').remove({ embedder: space, kind, key }); }
+      for (const key of keys) { await breathe(); await store.table('index').remove({ embedder: space, kind, key }); }
       await store.vectors.remove(space, kind, keys);
       dropped += keys.length;
     }
@@ -931,6 +932,7 @@ export class StoreIndexer implements Indexer {
   }
 
   #queue(key: string, task: () => Promise<unknown>): void {
-    this.#serial.run(task).catch((error: unknown) => { this.#options.log.warn(`${key}.failed`, { error: messageOf(error) }); });
+    // named, so a hold of the hub's loop while it runs says which indexing it was
+    this.#serial.run(() => during(key, task)).catch((error: unknown) => { this.#options.log.warn(`${key}.failed`, { error: messageOf(error) }); });
   }
 }

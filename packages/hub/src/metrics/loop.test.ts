@@ -1,7 +1,7 @@
 /** The event-loop watch: a stretch that holds the loop is caught, with what was running then. */
 import { memoryLog } from '../testing.ts';
 import { afterEach, describe, expect, it } from 'vitest';
-import { during, labelsDuring, LoopWatch } from './loop.ts';
+import { begin, during, labelsBefore, labelsDuring, LoopWatch, namedCalls } from './loop.ts';
 
 /** Hold the loop for `ms`. */
 function hold(ms: number): void {
@@ -43,5 +43,16 @@ describe('the loop watch', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(watch.view().held).toEqual([]);
     expect(records.some((entry) => entry.msg === 'hub.loop.held')).toBe(false);
+  });
+});
+
+describe('naming work', () => {
+  it('names a call by its path for the hold, and says what came last before a hold nothing overlapped', async () => {
+    const named = namedCalls('link', (_add, inner) => inner());
+    expect(await named({ path: '/upload' }, () => Promise.resolve(3))).toBe(3);
+    const ended = begin('web /send');
+    ended();
+    const at = performance.now() + 1;
+    expect(labelsBefore(at)).toEqual(expect.arrayContaining(['web /send', 'link /upload']));
   });
 });

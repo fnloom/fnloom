@@ -11,6 +11,7 @@ import type { Db, Scope } from './db.ts';
 import { SQLITE_SQL } from './sqlite-sql.ts';
 import { WITHIN_CHUNK, type IndexedItem, type TextIndex, type TextQuery } from './index.ts';
 import { chunks } from './vectors.ts';
+import { pacedAtomic } from './paced.ts';
 
 /** The id of a doc, as read back. */
 const DocId = TextDoc.pick({ id: true });
@@ -50,17 +51,15 @@ export class SqliteTextIndex implements TextIndex {
     this.#scope = scope;
   }
 
+  /** Index texts; many are written in a few short transactions (`pacedAtomic`), so the hub's loop isn't held. */
   async upsert(entries: ReadonlyArray<{ kind: IndexedKind; key: string; text: string }>): Promise<void> {
-    if (entries.length === 0) return;
-    await this.#scope.atomic(async ({ db }) => {
-      for (const { kind, key, text } of entries) {
-        const found = await db.selectFrom('_text_docs').select('id').where('kind', '=', kind).where('key', '=', key).executeTakeFirst();
-        const id = found === undefined
-          ? DocId.parse(await db.insertInto('_text_docs').values({ kind, key }).returning('id').executeTakeFirstOrThrow()).id
-          : DocId.parse(found).id;
-        await db.deleteFrom(TEXT_FTS).where('rowid', '=', id).execute();
-        await db.insertInto(TEXT_FTS).values({ rowid: id, text }).execute();
-      }
+    await pacedAtomic(this.#scope, entries, async ({ db }, { kind, key, text }) => {
+      const found = await db.selectFrom('_text_docs').select('id').where('kind', '=', kind).where('key', '=', key).executeTakeFirst();
+      const id = found === undefined
+        ? DocId.parse(await db.insertInto('_text_docs').values({ kind, key }).returning('id').executeTakeFirstOrThrow()).id
+        : DocId.parse(found).id;
+      await db.deleteFrom(TEXT_FTS).where('rowid', '=', id).execute();
+      await db.insertInto(TEXT_FTS).values({ rowid: id, text }).execute();
     });
   }
 

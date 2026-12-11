@@ -17,6 +17,7 @@ import { authSlice, AccessClaims, AuthSessionId, hubAuth, SIGN_IN_HANDOFF_COOKIE
 import { PeopleRules } from '../../access/people.ts';
 import type { HubServices } from '../../boot/index.ts';
 import { ACCESS_TOKEN } from '../auth.ts';
+import { namedCalls } from '../../metrics/loop.ts';
 import { clientAddress, limitKey } from '../client-address.ts';
 import { normalEmail, signInLimits } from '../identities.ts';
 import { changePlace, deviceOf, type FullHandlers } from './access.ts';
@@ -96,7 +97,7 @@ export function authPlugin(hub: HubServices, options: AuthPluginOptions) {
   };
   return plugin({ name: 'web.auth', spec: authSlice })
     .middleware(telemetry.server(tel, {
-      logger: hub.log, logWith: (add, inner) => hub.log.logWith(add, inner), echoRequestId: true, now: hub.clock,
+      logger: hub.log, logWith: namedCalls('web', (add, inner) => hub.log.logWith(add, inner)), echoRequestId: true, now: hub.clock,
       response: { status: true, duration: true, error: true },
       overrides: { presence: { request: false, response: false } },
     }))

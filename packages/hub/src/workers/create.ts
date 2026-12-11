@@ -144,7 +144,7 @@ export const workersModule: ModuleFactory<'workers'> = ({ hub, jobQueue, hubHost
     },
   });
   let setting: { value: WorkersSetting; setBy?: ActorId; updatedAt?: number } = { value: WORKERS_DEFAULT };
-  const loop = new LoopWatch({ log, clock: () => hub.clock(), threshold: tuning.FNLOOM_LOOP_HELD });
+  const loop = new LoopWatch({ log, clock: () => hub.clock(), threshold: tuning.FNLOOM_LOOP_HELD, profile: tuning.FNLOOM_LOOP_PROFILE === 'on' });
   const paused = (pool: string): boolean => setting.value.paused?.includes(pool) ?? false;
   const tasks = new HubTasks({
     ports: { queue: ports.queue(WORKER_QUEUE), store: ports.work.store, pubsub: ports.work.pubsub },

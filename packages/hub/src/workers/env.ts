@@ -29,6 +29,7 @@ export const workersEnv = env({
   FNLOOM_WORKER_MAX_INPUT_MB: z.number().int().min(1).max(1_000).default(200).describe('The largest message (a task\'s inputs, or its outputs) a remote worker\'s connection carries, in megabytes.'),
   FNLOOM_WORKERS_METRICS_TOKEN: z.string().min(32).optional().describe('A token that reads the worker pools\' queue depth (`/internal/workers/depth`, and `/internal/workers/metrics` in Prometheus text) for an autoscaler. Unset: those routes answer 404.'),
   FNLOOM_LOOP_HELD: z.number().int().min(10).default(100).describe('A stretch over this many milliseconds in which the hub\'s event loop ran nothing else is logged (`hub.loop.held`) and listed under Admin › Workers.'),
+  FNLOOM_LOOP_PROFILE: z.enum(['on', 'off']).default('off').describe('`on`: a sampling profiler runs in the hub, and each `hub.loop.held` is followed by `hub.loop.profile`, naming the functions that held the loop and the fnloom code they ran under. Costs a few percent of the hub\'s CPU; for finding what makes the hub stall.'),
 });
 
 /** The parsed workers tunables. */
