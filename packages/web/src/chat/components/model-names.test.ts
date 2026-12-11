@@ -77,7 +77,7 @@ describe('where the model shows', () => {
     expect(mount(ComposerMeta, { props: { ...props, model: '', compact: false } }).find('[data-testid=model-chip]').exists()).toBe(false);
   });
 
-  it('puts a quiet model tag in an answer\'s head', () => {
+  it('keeps the model out of an answer\'s head (the (i) turn details name it)', () => {
     const answer = mount(AssistantAnswer, {
       props: {
         messages: [message({ role: 'assistant', author: 'act_agent', parts: [{ type: 'text', text: 'Done.' }] })], authorName: 'Chat agent', now: 0, streaming: false, failed: false,
@@ -85,9 +85,7 @@ describe('where the model shows', () => {
         modelTag: { text: 'Auto → Nemotron', title: 'Auto → Nemotron (openrouter/auto → nvidia/nemotron): 1 call' },
       },
     });
-    const tag = answer.get('[data-testid=answer-model]');
-    expect(tag.text()).toBe('Auto → Nemotron');
-    expect(tag.attributes('title')).toContain('openrouter/auto');
+    expect(answer.find('[data-testid=answer-model]').exists()).toBe(false);
   });
 
   it('names a model call by its friendly name with its id on hover, and a hidden one plainly', () => {
