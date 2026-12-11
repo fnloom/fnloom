@@ -1,7 +1,8 @@
 /**
  * The fleet over a scripted Claude and a recording hub: what a session reports reaches its record (debounced), a tool
  * use and a question become proposals for the owner whose key the record names first, approval and decline settle
- * them, an interrupt withdraws them, and a session that ends tells whoever waits on its turn.
+ * them, an interrupt withdraws them, a session that ends tells whoever waits on its turn, and a session's hub MCP
+ * token is renewed while it is live.
  */
 import { ActorId, InstanceName, RunId, mintId, type RecordId } from '@fnloom/core';
 import type { ClaudeSession } from '../shared/session.ts';
@@ -123,6 +124,55 @@ describe('SessionFleet', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(live.closed).toBe(true);
       expect(fleet.isLive(SESSION)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('renews a session’s hub MCP token before it expires, waiting for a turn to end, and stops when the session closes', async () => {
+    vi.useFakeTimers();
+    try {
+      const driver = new FakeClaudeDriver();
+      const fleet = new SessionFleet(driver, () => recordingHub(), { instance: 'main', debounce: 0, lastTextMax: 40, previewMax: 500, now: () => Date.now(), log: silent });
+      const hour = 3_600_000;
+      let minted = 0;
+      const renew = vi.fn(() => { minted += 1; return Promise.resolve({ url: 'https://hub.example/mcp/claude', token: `token-${String(minted + 1)}`, expiresAt: Date.now() + hour }); });
+      fleet.open(RECORD, value(), { session: SESSION, resume: false, folder: 'C:/code/shop', permissionMode: 'default', hubMcp: { url: 'https://hub.example/mcp/claude', token: 'token-1' } }, 'Fix the test', 10 * hour, { expiresAt: Date.now() + hour, renew });
+      const live = driver.live(SESSION);
+      // half its life gone mid-turn: a reconnect could cut a call in flight, so it waits
+      await vi.advanceTimersByTimeAsync(hour / 2);
+      expect(renew).not.toHaveBeenCalled();
+      live.emit({ type: 'result', ok: true, text: 'Done.', costUsd: 0, turns: 1 });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(live.hubMcps).toEqual([{ url: 'https://hub.example/mcp/claude', token: 'token-2' }]);
+      // the fresh one is renewed in its turn too
+      await vi.advanceTimersByTimeAsync(hour / 2);
+      expect(live.hubMcps.map((access) => access.token)).toEqual(['token-2', 'token-3']);
+      fleet.stop(SESSION);
+      await vi.advanceTimersByTimeAsync(2 * hour);
+      expect(renew).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('renews mid-turn once the token is about to run out, and tries again after a failure', async () => {
+    vi.useFakeTimers();
+    try {
+      const driver = new FakeClaudeDriver();
+      const fleet = new SessionFleet(driver, () => recordingHub(), { instance: 'main', debounce: 0, lastTextMax: 40, previewMax: 500, now: () => Date.now(), log: silent });
+      const ttl = 600_000;
+      const renew = vi.fn()
+        .mockRejectedValueOnce(new Error('the hub is restarting'))
+        .mockResolvedValue({ url: 'https://hub.example/mcp/claude', token: 'fresh', expiresAt: Date.now() + 10 * ttl });
+      fleet.open(RECORD, value(), { session: SESSION, resume: false, folder: 'C:/code/shop', permissionMode: 'default' }, 'Fix the test', 10 * ttl, { expiresAt: Date.now() + ttl, renew });
+      const live = driver.live(SESSION);
+      // still working when only two minutes are left: renewed anyway (the first try fails, the next works)
+      await vi.advanceTimersByTimeAsync(ttl - 120_000);
+      expect(renew).toHaveBeenCalledTimes(1);
+      expect(live.hubMcps).toEqual([]);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(live.hubMcps).toEqual([{ url: 'https://hub.example/mcp/claude', token: 'fresh' }]);
     } finally {
       vi.useRealTimers();
     }

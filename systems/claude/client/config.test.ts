@@ -1,18 +1,20 @@
 /**
- * claude's config page: the problems people must fix (no folder, a relative or repeated one, a hub MCP without an
- * address or secret, a person who isn't an id), the checks in words, the model choices, and the page itself: a first
- * run says where to start, a folder added hands the draft back, Check Claude Code lists its models, and a hub MCP is
- * switched on and tested through claude's config actions.
+ * claude's config page: the problems people must fix (no folder, a relative or repeated one), the checks in words, the
+ * model choices, the hub MCP picker's state, and the page itself: a first run says where to start, a folder added hands
+ * the draft back, Check Claude Code lists its models, and a hub MCP is picked from the ones the hub offers (or the page
+ * says none qualify, or the picked one is gone) and checked through claude's config actions.
  */
 import type { Delivery } from '@fnloom/sdk';
 import { fakeHost, fakeHub } from '@fnloom/sdk/client-ui/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { claude, type ClaudeAccountValue } from '../shared/index.ts';
-import { claudeOutcome, claudeProblems, EMPTY_CONFIG, hubMcpOutcome, modelOptions, newFolder, type ClaudeConfig } from './config.ts';
+import { claude, type ClaudeAccountValue, type HubMcpChoiceValue } from '../shared/index.ts';
+import { claudeOutcome, claudeProblems, EMPTY_CONFIG, hubMcpOptions, hubMcpOutcome, hubMcpState, modelOptions, newFolder, type ClaudeConfig } from './config.ts';
 import ClaudeConfigPage from './ClaudeConfig.vue';
 
 afterEach(() => { document.body.innerHTML = ''; });
+
+const CLAUDE_MCP: HubMcpChoiceValue = { id: 'mcp_claude', name: 'Claude sessions', slug: 'claude', url: 'https://hub.example/mcp/claude', runsAs: { id: 'act_ada', name: 'Ada' }, exposes: '3 fns from notes' };
 
 const SIGNED_IN: ClaudeAccountValue = { runs: true, signedIn: true, email: 'ada@example.com', how: 'claude.ai (max)', models: [{ value: 'sonnet', name: 'Sonnet' }, { value: 'opus', name: 'Opus' }] };
 
@@ -25,20 +27,24 @@ describe('claude’s config problems', () => {
     expect(claudeProblems({ ...EMPTY_CONFIG, folders: [{ path: 'C:\\code', label: 'Code' }] })).toEqual({});
   });
 
-  it('asks a hub MCP for a web address, a secret and a person picked by name', () => {
-    const problems = claudeProblems({ ...EMPTY_CONFIG, folders: [{ path: '/srv' }], hubMcp: { url: 'hub.local', secret: '', person: 'ada' } });
-    expect(problems['hubMcp.url']?.[0]).toContain('isn’t a web address');
-    expect(problems['hubMcp.secret']).toEqual(['Paste the hub MCP’s secret.']);
-    expect(problems['hubMcp.person']?.[0]).toContain('pick them by name');
-    expect(claudeProblems({ ...EMPTY_CONFIG, folders: [{ path: '/srv' }], hubMcp: { url: 'https://hub.example/mcp/x', secret: 's', person: 'act_ada' } })).toEqual({});
+  it('offers the hub MCPs the hub lets Claude use, and says where the picker is', () => {
+    expect(hubMcpOptions([CLAUDE_MCP]).map((option) => [option.value, option.label])).toEqual([['', 'None'], ['mcp_claude', 'Claude sessions']]);
+    expect(hubMcpOptions([CLAUDE_MCP])[1]?.about).toBe('Runs as Ada, so only their sessions get it. 3 fns from notes');
+    expect(hubMcpState(undefined, undefined)).toBe('loading');
+    expect(hubMcpState([], undefined)).toBe('none-available');
+    expect(hubMcpState([CLAUDE_MCP], undefined)).toBe('ready');
+    expect(hubMcpState([CLAUDE_MCP], 'mcp_claude')).toBe('picked');
+    expect(hubMcpState([], 'mcp_claude')).toBe('gone');
   });
 
   it('says what the checks found', () => {
     expect(claudeOutcome(SIGNED_IN)).toEqual({ ok: true, title: 'Signed in as ada@example.com', detail: 'Signs in through claude.ai (max). 2 models to choose from.' });
     expect(claudeOutcome({ runs: true, signedIn: false, models: [], problem: 'sign in' })).toMatchObject({ ok: false, status: 'needs-sign-in' });
     expect(claudeOutcome({ runs: false, signedIn: false, models: [], problem: 'not installed' })).toMatchObject({ ok: false, title: 'Claude Code didn’t start', detail: 'not installed' });
-    expect(hubMcpOutcome({ reached: true, accepted: false, status: 401, problem: 'refused' })).toMatchObject({ ok: false, status: 'needs-sign-in' });
-    expect(hubMcpOutcome({ reached: false, accepted: false, problem: 'unreachable' })).toMatchObject({ ok: false, title: 'The hub MCP didn’t answer' });
+    expect(hubMcpOutcome({ minted: true, reached: true, accepted: true, status: 200 })).toMatchObject({ ok: true, title: 'The hub gave a session token and the hub MCP answered' });
+    expect(hubMcpOutcome({ minted: false, reached: false, accepted: false, problem: 'not a grantee' })).toMatchObject({ ok: false, title: 'The hub didn’t give a session token', detail: 'not a grantee' });
+    expect(hubMcpOutcome({ minted: true, reached: true, accepted: false, status: 401, problem: 'refused' })).toMatchObject({ ok: false, status: 'needs-sign-in' });
+    expect(hubMcpOutcome({ minted: true, reached: false, accepted: false, problem: 'unreachable' })).toMatchObject({ ok: false, title: 'The hub MCP didn’t answer' });
   });
 
   it('offers Claude Code’s default, its models, and a saved model it no longer lists', () => {
@@ -53,13 +59,14 @@ function answered<R>(value: R): Delivery<R> {
 }
 
 /** claude's config page with a fake system answering its checks, recording each `change`. */
-function page(config: ClaudeConfig | undefined) {
+function page(config: ClaudeConfig | undefined, offered: readonly HubMcpChoiceValue[] = [CLAUDE_MCP]) {
   const changes: ClaudeConfig[] = [];
   const send = {
+    hub_mcps: vi.fn((_input: Record<string, never>) => answered({ items: [...offered] })),
     browse_folders: vi.fn((input: { path: string | null }) => answered({ path: input.path, parent: null, folders: [{ name: 'code', path: '/home/ada/code' }] })),
     check_folder: vi.fn((_input: { path: string }) => answered({ exists: true, folder: true, writable: true })),
     check_claude: vi.fn((_input: Record<string, never>) => answered(SIGNED_IN)),
-    check_hub_mcp: vi.fn((_input: { url: string; secret: string }) => answered({ reached: true, accepted: true, status: 200 })),
+    check_hub_mcp: vi.fn((_input: { mcp: string }) => answered({ minted: true, reached: true, accepted: true, status: 200 })),
   };
   const { provide } = fakeHost({ hub: fakeHub({}).hub, system: 'claude', page: 'config' });
   const run = new Proxy({}, { get: () => () => Promise.reject(new Error('no runs here')) });
@@ -96,16 +103,35 @@ describe('claude’s config page', () => {
     expect(changes.at(-1)?.model).toBe('opus');
   });
 
-  it('switches on the hub’s tools, and tests the hub MCP with what is typed', async () => {
+  it('picks a hub MCP the hub offers, keeps its id, and checks it', async () => {
     const { wrapper, send, changes } = page({ ...EMPTY_CONFIG, folders: [{ path: '/home/ada/code' }] });
-    await wrapper.find('[data-testid="claude-hub-on"] input[type="checkbox"]').setValue(true);
-    expect(changes.at(-1)?.hubMcp).toEqual({ url: '', secret: '' });
-    await wrapper.find('[data-testid="claude-hub-url"] input').setValue('https://hub.example/mcp/ada');
-    await wrapper.find('[data-testid="claude-hub-secret"] input').setValue('s3cret');
+    await flushPromises();
+    expect(send.hub_mcps).toHaveBeenCalledWith({});
+    expect(wrapper.find('[data-testid="claude-hub-check"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="claude-hub-mcp"] [data-choice="mcp_claude"] input').setValue(true);
+    expect(changes.at(-1)?.hubMcp).toEqual({ mcp: 'mcp_claude' });
     await wrapper.find('[data-testid="claude-hub-check"] [data-testid="config-check-run"]').trigger('click');
     await flushPromises();
-    expect(send.check_hub_mcp).toHaveBeenCalledWith({ url: 'https://hub.example/mcp/ada', secret: 's3cret' });
-    expect(wrapper.find('[data-testid="claude-hub-nobody"]').exists()).toBe(true);
+    expect(send.check_hub_mcp).toHaveBeenCalledWith({ mcp: 'mcp_claude' });
+    expect(wrapper.find('[data-testid="claude-hub-check"] [data-testid="config-check-outcome"]').text()).toContain('The hub gave a session token');
+    // None takes it off
+    await wrapper.find('[data-testid="claude-hub-mcp"] [data-choice=""] input').setValue(true);
+    expect(changes.at(-1)?.hubMcp).toBeUndefined();
+  });
+
+  it('says when no hub MCP qualifies, with the way to Admin › MCP', async () => {
+    const { wrapper } = page({ ...EMPTY_CONFIG, folders: [{ path: '/home/ada/code' }] }, []);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="claude-hub-none"]').text()).toContain('Let the Claude system give its sessions these tools');
+    expect(wrapper.find('[data-testid="claude-hub-admin"]').attributes('href')).toBe('/admin/mcps');
+    expect(wrapper.find('[data-testid="claude-hub-mcp"]').exists()).toBe(false);
+  });
+
+  it('says when the picked hub MCP is no longer offered', async () => {
+    const { wrapper } = page({ ...EMPTY_CONFIG, folders: [{ path: '/home/ada/code' }], hubMcp: { mcp: 'mcp_old' } });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="claude-hub-gone"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="claude-hub-check"]').exists()).toBe(false);
   });
 
   it('keeps the parts it doesn’t change as they are', async () => {

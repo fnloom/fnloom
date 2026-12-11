@@ -12,7 +12,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   getSessionInfo, getSessionMessages, getSubagentMessages, listSessions, query,
-  type AccountInfo, type CanUseTool, type McpServerStatus, type ModelInfo, type McpServerStatusConfig, type OnElicitation, type OnUserDialog, type Options, type PermissionResult, type Query, type SDKMessage, type SDKSessionInfo, type SDKUserMessage, type SessionMessage,
+  type AccountInfo, type CanUseTool, type McpHttpServerConfig, type McpServerStatus, type ModelInfo, type McpServerStatusConfig, type OnElicitation, type OnUserDialog, type Options, type PermissionResult, type Query, type SDKMessage, type SDKSessionInfo, type SDKUserMessage, type SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { isJsonObject, jsonOf, type JsonObject } from '@fnloom/core';
 import { McpServerConfig } from '@fnloom/system-mcp/servers';
@@ -20,7 +20,7 @@ import { z } from 'zod';
 import type { ClaudeAccountValue } from '../shared/config.ts';
 import { ClaudeSessionId, type ClaudeTask, type ClaudeTaskKind, type ClaudeTranscriptItem } from '../shared/session.ts';
 import { g, wireType } from '@fnloom/sdk';
-import { sliceOf, type ClaudeDriver, type DriverEvent, type DriverOpen, type DriverPage, type FoundImportable, type LiveSession, type SessionListener, type StoredSession, type TaskChange, type TranscriptRequest, type TranscriptSlice } from './driver.ts';
+import { sliceOf, type ClaudeDriver, type DriverEvent, type DriverOpen, type DriverPage, type FoundImportable, type HubMcpAccess, type LiveSession, type SessionListener, type StoredSession, type TaskChange, type TranscriptRequest, type TranscriptSlice } from './driver.ts';
 import { AskUserQuestionInput, askUserQuestionForm, elicitationForm } from './questions.ts';
 import { itemsOf, toolLine } from './transcript.ts';
 
@@ -293,6 +293,14 @@ function mcpScope(scope: string | undefined): 'user' | 'project' | 'local' | 'pl
 }
 
 /** Claude Code through the Agent SDK. */
+/** The name a session knows the hub MCP by (its tools are `mcp__harness__…`). */
+export const HUB_MCP_SERVER = 'harness';
+
+/** The hub MCP as a session's HTTP MCP server: its address, with the session's token as a bearer token. */
+export function hubMcpServer(access: HubMcpAccess): McpHttpServerConfig {
+  return { type: 'http', url: access.url, headers: { Authorization: `Bearer ${access.token}` } };
+}
+
 export class AgentSdkDriver implements ClaudeDriver {
   readonly #options: AgentSdkOptions;
 
@@ -320,7 +328,7 @@ export class AgentSdkDriver implements ClaudeDriver {
         permissionMode: open.permissionMode,
         ...(open.model === undefined ? {} : { model: open.model }),
         ...(open.agent === undefined ? {} : { agent: open.agent }),
-        ...(open.hubMcp === undefined ? {} : { mcpServers: { harness: { type: 'http', url: open.hubMcp.url, headers: { Authorization: `Bearer ${open.hubMcp.secret}` } } } }),
+        ...(open.hubMcp === undefined ? {} : { mcpServers: { [HUB_MCP_SERVER]: hubMcpServer(open.hubMcp) } }),
         ...callbacks(listener, this.#options.dialogKinds),
       },
     });
@@ -338,6 +346,12 @@ export class AgentSdkDriver implements ClaudeDriver {
       send: (text) => { input.push(text); },
       interrupt: async () => { await live.interrupt(); },
       setMode: (mode) => live.setPermissionMode(mode),
+      // naming the server replaces it: it reconnects with the fresh token
+      setHubMcp: async (access) => {
+        const result = await live.setMcpServers({ [HUB_MCP_SERVER]: hubMcpServer(access) });
+        const problem = result.errors[HUB_MCP_SERVER];
+        if (problem !== undefined) { throw new Error(`The hub MCP didn't reconnect: ${problem}`); }
+      },
       close: () => { input.end(); live.close(); },
     };
   }

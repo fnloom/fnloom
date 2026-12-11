@@ -8,7 +8,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { ActorId, jsonOf, mintId, qualify, SystemView, type DataRecord } from '@fnloom/core';
+import { ActorId, HubMcpId, jsonOf, McpSlug, mintId, qualify, SystemView, type DataRecord, type Json } from '@fnloom/core';
 import { McpServerConfig } from '@fnloom/system-mcp/servers';
 import type { ClaudeInstanceConfig, ClaudeTranscriptItem } from '../shared/session.ts';
 import { TEST_USER, testHub, type TestSystem } from '@fnloom/sdk/testing';
@@ -120,15 +120,47 @@ describe('claude system', () => {
     expect(kit.records('Session')[0]?.value).toMatchObject({ owner: member.id, permissionMode: 'default' });
   });
 
-  it("gives the hub MCP only to its person's sessions, since the hub runs its calls as that person", async () => {
-    const hubMcp = { url: 'http://127.0.0.1:4720/mcp/claude', secret: 'mcp-secret', person: TEST_USER.id };
-    const { kit, driver } = await setup([], { hubMcp });
+  it("gives each session of the hub MCP's person a token of its own from the hub, labelled with the session, and none to another person's", async () => {
+    const mcp = HubMcpId.parse('mcp_claude');
+    const { kit, driver } = await setup([], { hubMcp: { mcp } });
+    kit.hub.hubMcps = [{ id: mcp, name: 'Claude sessions', slug: McpSlug.parse('claude'), url: 'https://hub.example/mcp/claude', runsAs: { id: TEST_USER.id, name: 'Ada' }, exposes: '3 fns from notes' }];
     const own = await kit.call('start_session', { folder: FOLDER, prompt: 'Use the harness.' });
-    expect(driver.live(own.result.session).open.hubMcp).toEqual({ url: hubMcp.url, secret: hubMcp.secret });
+    // the hub supplies the address and the token; the config holds neither
+    expect(driver.live(own.result.session).open.hubMcp).toEqual({ url: 'https://hub.example/mcp/claude', token: 'token-1' });
+    expect(kit.hub.mcpConnects).toEqual([{ mcp, person: TEST_USER.id, label: `Claude session: Use the harness. (${own.result.session.slice(0, 8)})` }]);
     const member = { ...MEMBER, id: ActorId.parse('act_member') };
     const started = await kit.run('start_session', { folder: FOLDER, prompt: 'Use the harness.' }, { run: kit.hub.runInfo(qualify('claude', 'start_session'), { user: member }) });
     const session = z.object({ session: z.string() }).parse(started.outcome.status === 'done' ? started.outcome.result : {}).session;
+    // every call runs as the MCP's person: the hub refuses a token for anyone else's session
+    expect(kit.hub.mcpConnects.at(-1)).toMatchObject({ person: member.id });
     expect(driver.live(session).open.hubMcp).toBeUndefined();
+  });
+
+  it('starts a session without the hub’s tools when its hub MCP is gone', async () => {
+    const { kit, driver } = await setup([], { hubMcp: { mcp: HubMcpId.parse('mcp_gone') } });
+    const { result } = await kit.call('start_session', { folder: FOLDER, prompt: 'Use the harness.' });
+    expect(result.status).toBe('working');
+    expect(driver.live(result.session).open.hubMcp).toBeUndefined();
+  });
+
+  it('lists the hub MCPs the hub offers it, and checks one by minting a token and connecting with it', async () => {
+    const mcp = HubMcpId.parse('mcp_claude');
+    const sent: Array<{ url: string; auth: string | undefined }> = [];
+    const driver = new FakeClaudeDriver();
+    const server = createClaudeImpl({
+      settings: claudeEnv.parse(), driver,
+      fetch: (url, init) => { sent.push({ url, auth: init.headers['authorization'] }); return Promise.resolve({ status: 200 }); },
+    });
+    const served = await testHub(claude, server.impl, { config: { folders: [{ path: ROOT, label: 'Code' }] } });
+    kit = served;
+    const offered = { id: mcp, name: 'Claude sessions', slug: McpSlug.parse('claude'), url: 'https://hub.example/mcp/claude', runsAs: { id: TEST_USER.id, name: 'Ada' }, exposes: '3 fns from notes' };
+    served.hub.hubMcps = [offered];
+    const action = async (name: string, input: Json): Promise<unknown> => (await served.hub.peer().call('configAction', { action: name, input, actor: TEST_USER.id })).result;
+    expect(await action('hub_mcps', {})).toEqual({ items: [offered] });
+    expect(await action('check_hub_mcp', { mcp })).toEqual({ minted: true, reached: true, accepted: true, status: 200 });
+    expect(sent).toEqual([{ url: 'https://hub.example/mcp/claude', auth: 'Bearer token-1' }]);
+    expect(served.hub.mcpConnects[0]).toMatchObject({ mcp, label: 'Claude config check', ttl: 60_000 });
+    expect(await action('check_hub_mcp', { mcp: 'mcp_gone' })).toMatchObject({ minted: false, problem: 'That hub MCP is gone or turned off.' });
   });
 
   it('sends with wait, following the turn as progress and answering with Claude\'s reply', async () => {

@@ -19,8 +19,14 @@ export interface DriverOpen {
   readonly permissionMode: ClaudePermissionMode;
   /** An imported Claude agent the main thread runs as. */
   readonly agent?: string | undefined;
-  /** The hub MCP every session gets as the `harness` server. */
-  readonly hubMcp?: { readonly url: string; readonly secret: string } | undefined;
+  /** The hub MCP the session gets as the `harness` server: its address and the session's own token, from the hub. */
+  readonly hubMcp?: HubMcpAccess | undefined;
+}
+
+/** How a session reaches a hub MCP: the address the hub gave and a session token, sent as a bearer token. */
+export interface HubMcpAccess {
+  readonly url: string;
+  readonly token: string;
 }
 
 /** A change to one of the session's tasks: the fields it reports, the rest kept. */
@@ -80,6 +86,8 @@ export interface LiveSession {
   /** Stop the current turn; the session stays live. */
   interrupt(): Promise<void>;
   setMode(mode: ClaudePermissionMode): Promise<void>;
+  /** Give the session a fresh token for its hub MCP (the `harness` server reconnects with it). */
+  setHubMcp(access: HubMcpAccess): Promise<void>;
   /** End the process; Claude's store keeps the session for a resume. */
   close(): void;
 }

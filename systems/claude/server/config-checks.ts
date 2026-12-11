@@ -2,13 +2,14 @@
  * The config page's checks (the contract's `configComponent.actions`), which an admin's config page sends before
  * claude has a valid config: list the folders in a folder for the folder picker (the drives, `/` and the home folder
  * at the top), say whether a path is a folder sessions can start in, whether Claude Code runs here and who it is
- * signed in as (with the models it offers), and whether a hub MCP answers with its secret. They read only names,
+ * signed in as (with the models it offers), and whether a hub MCP the hub mints a token for answers with it. They read only names,
  * access and Claude Code's own account, never a file's content, and refuse a relative path rather than resolve it.
  */
 import { access, constants, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse } from 'node:path';
-import { SECRET_KEPT } from '@fnloom/core';
+import { HubMcpId, type McpConnectAnswer } from '@fnloom/core';
+import type { HubMcpGrants } from '@fnloom/sdk';
 import type { ClaudeAccountValue, FolderListValue, HubMcpCheckValue, PathCheckValue } from '../shared/index.ts';
 
 /** The most folders one listing returns. */
@@ -114,25 +115,35 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 /** How long a hub MCP check waits for an answer. */
 export const HUB_MCP_TIMEOUT = 10_000;
 
+/** How long the check's token lasts: it is used once, at once. */
+export const CHECK_TOKEN_TTL = 60_000;
+
+/** The label the check's token shows on the MCP's activity. */
+export const CHECK_LABEL = 'Claude config check';
+
 /**
- * Whether a hub MCP answers its `initialize` with this secret: reached and let in, reached but the secret refused,
- * or not reached. A secret the page shows as kept (`SECRET_KEPT`) is the saved one, when there is one.
+ * Whether a hub MCP works for the Claude system: the hub mints a short session token for it (refused when the MCP is
+ * gone or off, or doesn't let the Claude system give its sessions its tools), and the MCP answers its `initialize`
+ * with that token at the address the hub gave.
  */
-export async function checkHubMcp(input: { readonly url: string; readonly secret: string }, saved: string | undefined, send: FetchLike = fetch): Promise<HubMcpCheckValue> {
-  let url: URL;
-  try { url = new URL(input.url); } catch { return { reached: false, accepted: false, problem: 'That isn’t a web address (it starts with https:// or http://).' }; }
-  const secret = input.secret === SECRET_KEPT ? saved : input.secret;
-  if (secret === undefined || secret === '') { return { reached: false, accepted: false, problem: 'Paste the hub MCP’s secret first.' }; }
+export async function checkHubMcp(mcp: string, hub: Pick<HubMcpGrants, 'connectHubMcp'>, send: FetchLike = fetch): Promise<HubMcpCheckValue> {
+  const id = HubMcpId.safeParse(mcp);
+  if (!id.success) { return { minted: false, reached: false, accepted: false, problem: 'Pick a hub MCP first.' }; }
+  let connection: McpConnectAnswer;
+  try { connection = await hub.connectHubMcp({ mcp: id.data, label: CHECK_LABEL, ttl: CHECK_TOKEN_TTL }); } catch (error) {
+    return { minted: false, reached: false, accepted: false, problem: `The hub didn’t give a token: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  if (!connection.ok) { return { minted: false, reached: false, accepted: false, problem: connection.problem }; }
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fnloom-claude-config', version: '1' } } });
   try {
-    const answer = await send(url.toString(), {
-      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${secret}` }, body, signal: AbortSignal.timeout(HUB_MCP_TIMEOUT),
+    const answer = await send(connection.url, {
+      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${connection.token}` }, body, signal: AbortSignal.timeout(HUB_MCP_TIMEOUT),
     });
-    if (answer.status === 401 || answer.status === 403) { return { reached: true, accepted: false, status: answer.status, problem: 'The hub MCP refused this secret.' }; }
-    if (answer.status >= 400) { return { reached: true, accepted: false, status: answer.status, problem: `The address answered ${String(answer.status)}: is it the hub MCP’s address?` }; }
-    return { reached: true, accepted: true, status: answer.status };
+    if (answer.status === 401 || answer.status === 403) { return { minted: true, reached: true, accepted: false, status: answer.status, problem: 'The hub MCP refused the token the hub gave.' }; }
+    if (answer.status >= 400) { return { minted: true, reached: true, accepted: false, status: answer.status, problem: `The hub MCP answered ${String(answer.status)}.` }; }
+    return { minted: true, reached: true, accepted: true, status: answer.status };
   } catch (error) {
     const late = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-    return { reached: false, accepted: false, problem: late ? `No answer within ${String(HUB_MCP_TIMEOUT / 1000)} s.` : 'This machine couldn’t reach that address.' };
+    return { minted: true, reached: false, accepted: false, problem: late ? `No answer within ${String(HUB_MCP_TIMEOUT / 1000)} s.` : `This machine couldn’t reach the hub MCP at ${connection.url}: is the hub’s public address one this machine can reach?` };
   }
 }

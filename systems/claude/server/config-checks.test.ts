@@ -6,7 +6,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SECRET_KEPT } from '@fnloom/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { accountOf } from './agent-sdk.ts';
 import { checkClaude, checkFolder, checkHubMcp, listFolders, type FetchLike } from './config-checks.ts';
@@ -56,13 +55,24 @@ describe('the Claude Code check', () => {
 });
 
 describe('the hub MCP check', () => {
-  it('sends its secret, the saved one when kept, and says what came back', async () => {
+  const minted = { connectHubMcp: () => Promise.resolve({ ok: true as const, url: 'https://hub.test/mcp/a', token: 'tok', expiresAt: 60_000 }) };
+
+  it('asks the hub for a token, connects with it at the address the hub gave, and says what came back', async () => {
     const send = vi.fn<FetchLike>(() => Promise.resolve({ status: 200 }));
-    expect(await checkHubMcp({ url: 'https://hub.test/mcp/a', secret: SECRET_KEPT }, 'saved', send)).toEqual({ reached: true, accepted: true, status: 200 });
-    expect(send.mock.calls[0]?.[1].headers['authorization']).toBe('Bearer saved');
-    expect(await checkHubMcp({ url: 'https://hub.test/mcp/a', secret: 'x' }, undefined, () => Promise.resolve({ status: 401 }))).toMatchObject({ reached: true, accepted: false, problem: 'The hub MCP refused this secret.' });
-    expect(await checkHubMcp({ url: 'https://hub.test/mcp/a', secret: 'x' }, undefined, () => Promise.reject(new Error('ECONNREFUSED')))).toMatchObject({ reached: false, problem: 'This machine couldn’t reach that address.' });
-    expect(await checkHubMcp({ url: 'hub', secret: 'x' }, undefined, send)).toMatchObject({ reached: false, problem: expect.stringContaining('web address') });
-    expect(await checkHubMcp({ url: 'https://hub.test/mcp/a', secret: SECRET_KEPT }, undefined, send)).toMatchObject({ problem: 'Paste the hub MCP’s secret first.' });
+    expect(await checkHubMcp('mcp_a', minted, send)).toEqual({ minted: true, reached: true, accepted: true, status: 200 });
+    expect(send.mock.calls[0]?.[0]).toBe('https://hub.test/mcp/a');
+    expect(send.mock.calls[0]?.[1].headers['authorization']).toBe('Bearer tok');
+    expect(await checkHubMcp('mcp_a', minted, () => Promise.resolve({ status: 401 }))).toMatchObject({ minted: true, reached: true, accepted: false, problem: 'The hub MCP refused the token the hub gave.' });
+    const unreached = await checkHubMcp('mcp_a', minted, () => Promise.reject(new Error('ECONNREFUSED')));
+    expect(unreached).toMatchObject({ minted: true, reached: false });
+    expect(unreached.problem).toContain('couldn’t reach the hub MCP at https://hub.test/mcp/a');
+  });
+
+  it('says why the hub gave no token, and asks for a pick first', async () => {
+    const send = vi.fn<FetchLike>(() => Promise.resolve({ status: 200 }));
+    const refused = { connectHubMcp: () => Promise.resolve({ ok: false as const, reason: 'not-granted' as const, problem: 'That hub MCP doesn’t let this system give its sessions its tools.' }) };
+    expect(await checkHubMcp('mcp_a', refused, send)).toEqual({ minted: false, reached: false, accepted: false, problem: 'That hub MCP doesn’t let this system give its sessions its tools.' });
+    expect(await checkHubMcp('', minted, send)).toMatchObject({ minted: false, problem: 'Pick a hub MCP first.' });
+    expect(send).not.toHaveBeenCalled();
   });
 });
