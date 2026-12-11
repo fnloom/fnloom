@@ -196,7 +196,9 @@ lowest:
 - **The chat's own model, reading its prompt cache:** the same request the chat just sent (instructions, fns and
   messages), with the fns declared but not callable, so the provider's prompt cache reads almost all of it. Only while
   that cache is likely warm: the chat's last answer came from the same model within *Prompt cache lasts* (5 minutes
-  unless changed). If the provider refuses this request, the next cheapest way writes it.
+  unless changed; the hub's default is FNLOOM_PROMPT_CACHE_MINUTES, once FNLOOM_COMPACT_OLD_MINUTES, still read). If
+  the provider refuses this request, the next cheapest way writes it. A draft's cost estimate (**Warn before costly
+  requests**, under *See what it costs*) counts the cache the same way.
 - **The chat's own model without fns:** the fn calls and results written out as text. Nothing is read from a cache.
 - **The compaction model** (the **Compaction** role under **Admin › Models › Roles**, when set), the same way.
 
@@ -579,6 +581,19 @@ decimal places at most ($0.0123, $0.70); a cost under $0.0001 shows as "<$0.0001
 - **Settings › Hub › Show people their own spending** decides what people who aren't admins see: nothing, their own
   spend (their chats' totals and **Settings › Account › Your spending**, by chat and by model), or that and their
   limits. Admins see everything.
+- **Settings › Hub › Warn before costly requests** (off unless set) gives a dollar amount per request. While you write
+  in a chat, a quiet line above the message box says "This request may be above the $0.50 threshold" when sending it
+  may cost more than that. Hover it, or tap it, for the estimate: the model, the input, cached and output tokens, and
+  why the prompt cache was or wasn't counted ("the last request was 3 min ago, within the 5 min the prompt cache
+  lasts"). Its × hides it for that message. It is one model request, not a whole answer: each fn call the answer
+  makes is another request, so it says "may". The estimate is *(prompt tokens not cached × input price + cached
+  prompt tokens × cached-input price + expected answer × output price)*, where the prompt is the chat's last request
+  (as its provider reported it) plus its answer, your text and your files (a chat with no request yet: the request its
+  agent would send now, with its instructions and fn definitions); it is cached while the last request went to the
+  same model within *Prompt cache lasts* (the same setting compaction uses; 5 minutes unless changed) and the model has
+  a cached-input price; the expected answer is the chat's usual answer size (1,000 tokens before its first). It needs
+  the model and its prices: a model chosen per call, a router ("Auto →") or a model with no listed prices gives no
+  estimate and no warning. People shown no spending get the warning without any figure.
 
 ## Set limits
 

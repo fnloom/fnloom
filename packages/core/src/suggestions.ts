@@ -24,6 +24,7 @@ import { ACTION_MESSAGES_OPTION, ActionMessagesSettings } from './action-message
 import { ActorId, ModelCallId, QualifiedName, Timestamp } from './primitives.ts';
 import { SPENDING_VISIBILITY_OPTION, SpendingVisibility } from './spending.ts';
 import { MODEL_VISIBILITY_OPTION, ModelVisibility } from './model-visibility.ts';
+import { REQUEST_WARNING_OPTION, RequestWarning } from './request-warning.ts';
 
 /** Who chose: the score threshold (no model picks), the decision model (or an LLM), or the graph contextor's selection. */
 export const SUGGESTION_DECIDERS = ['score', 'decision', 'graph'] as const;
@@ -262,6 +263,8 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(SPENDING_VISIBILITY_OPTION), value: SpendingVisibility, setBy: ActorId, updatedAt: Timestamp }),
   /** Who sees which model a chat uses (`model-visibility.ts`). */
   z.object({ key: z.literal(MODEL_VISIBILITY_OPTION), value: ModelVisibility, setBy: ActorId, updatedAt: Timestamp }),
+  /** The dollar threshold a chat's draft is warned over (`request-warning.ts`). */
+  z.object({ key: z.literal(REQUEST_WARNING_OPTION), value: RequestWarning, setBy: ActorId, updatedAt: Timestamp }),
   /** Whether the hub pulls the model list from fnloom.com each day (`models-sync.ts`). */
   z.object({ key: z.literal(MODELS_SYNC_OPTION), value: ModelsSyncSetting, setBy: ActorId, updatedAt: Timestamp }),
   /** The hub's last pull of the model list and the copy it keeps (`models-sync.ts`). */

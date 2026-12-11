@@ -7831,6 +7831,46 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "requestWarning": {
+      "method": "POST",
+      "path": "/requestWarning",
+      "ws": "requestWarning",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "requestEstimate": {
+      "method": "POST",
+      "path": "/requestEstimate",
+      "ws": "requestEstimate",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "session",
+        "text",
+        "attachments"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "spending": {
       "method": "POST",
       "path": "/spending",
@@ -7856,6 +7896,26 @@ export const manifest = {
       "method": "POST",
       "path": "/setSpendingVisibility",
       "ws": "setSpendingVisibility",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "value"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setRequestWarning": {
+      "method": "POST",
+      "path": "/setRequestWarning",
+      "ws": "setRequestWarning",
       "httpOnly": false,
       "streamIn": null,
       "itemsIn": false,

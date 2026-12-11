@@ -207,6 +207,8 @@ export function fakeChatApi() {
     run: fakeCaller<'run'>(({ run: id }) => Promise.resolve(run({ id }))),
     llmCall: fakeCaller<'llmCall'>(({ id }) => Promise.resolve(llmCall({ id }))),
     suggest: fakeCaller<'suggest'>(() => Promise.resolve([])),
+    requestWarning: fakeCaller<'requestWarning'>(() => Promise.resolve({ on: false, value: {} })),
+    requestEstimate: fakeCaller<'requestEstimate'>(() => Promise.resolve({ warn: false })),
     mentions: fakeCaller<'mentions'>(({ query }) => Promise.resolve([{ label: `${query || 'harness'}.md`, hint: 'docs/', target: { path: `docs/${query}.md` } }])),
     mentionHover: fakeCaller<'mentionHover'>(() => Promise.resolve(({ hover: { title: 'harness.md', subtitle: 'docs/', fields: [{ label: 'Size', value: '12 KB' }] } }))),
     waiting: fakeCaller<'waiting'>(() => Promise.resolve({ approvals: [], handlers: [] })),

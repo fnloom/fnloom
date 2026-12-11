@@ -32,7 +32,7 @@ import {
   type ActorId, type Compaction, type CompactionCheck, type CompactionEstimate, type CompactionOption, type CompactionId, type CompactionModelWhy, type CompactionsView, type CompactionTrigger, type ModelCall,
   type ResolvedCompaction, type Run, type Session, type SessionCompacted, type SessionId, type Turn, type CompactionSettingFrom,
 } from '@fnloom/core';
-import type { PlannedPrompt, TokenEstimates } from '../contextor/index.ts';
+import type { PlannedPrompt, TokenEstimates, TokenEstimator } from '../contextor/index.ts';
 import { AUTO_MODEL } from '../contextor/limits.ts';
 import { PromptTooLarge } from '../contextor/planner.ts';
 import { splitThinking } from '../contextor/render.ts';
@@ -84,7 +84,8 @@ export interface CompactionDefaults {
   readonly FNLOOM_COMPACT_SHARE: number;
   readonly FNLOOM_COMPACT_MIN_TOKENS: number;
   readonly FNLOOM_COMPACT_MAX_TOKENS: number;
-  readonly FNLOOM_COMPACT_OLD_MINUTES: number;
+  /** How long a prompt cache counts as warm (minutes); also read as FNLOOM_COMPACT_OLD_MINUTES. Shared with the request cost estimate. */
+  readonly FNLOOM_PROMPT_CACHE_MINUTES: number;
 }
 
 /** Settings at each level, highest first: the chat's, the person's, the admin's. */
@@ -105,7 +106,7 @@ export function resolveCompaction(levels: CompactionLevels, defaults: Compaction
   };
   const threshold = pick('threshold', defaults.FNLOOM_COMPACT_AT);
   const size = pick('size', { share: defaults.FNLOOM_COMPACT_SHARE });
-  const old = pick('oldChatMinutes', defaults.FNLOOM_COMPACT_OLD_MINUTES);
+  const old = pick('oldChatMinutes', defaults.FNLOOM_PROMPT_CACHE_MINUTES);
   const always = pick('alwaysCompactionModel', false);
   const min = Math.min(defaults.FNLOOM_COMPACT_MIN_TOKENS, defaults.FNLOOM_COMPACT_MAX_TOKENS);
   return {
@@ -243,17 +244,28 @@ interface Plan {
   readonly whyText: string;
 }
 
-/** A chat's agent's last model call since the compaction in force: its model, when it ended, its prompt's tokens. */
+/** A chat's agent's last model call since the compaction in force: its model, when it ended, its prompt's and its answer's tokens. */
 export interface LastCall {
   readonly model: string;
   readonly provider: string;
   readonly at: number;
   readonly prompt: number;
+  readonly output: number;
 }
 
 /** Whether a model call went to `model` (a bare id, or `provider/id`). */
-function sameModel(call: Pick<ModelCall, 'model' | 'provider'>, model: string): boolean {
+export function sameModel(call: Pick<ModelCall, 'model' | 'provider'>, model: string): boolean {
   return call.model === model || `${call.provider}/${call.model}` === model;
+}
+
+/**
+ * Whether a chat's prompt cache is likely still warm for a request to `model` now: its agent's last call went to the
+ * same model (not one chosen per call) within the cache's lifetime (`oldChatMinutes`, "Prompt cache lasts"; 0: never).
+ * The one rule a compaction's `cached` way and a draft's cost estimate (`request-cost.ts`) both go by.
+ */
+export function cacheWarm(last: Pick<LastCall, 'model' | 'provider' | 'at'> | undefined, model: string, minutes: number, now: number): boolean {
+  if (last === undefined || model === AUTO_MODEL || !sameModel(last, model)) return false;
+  return minutes > 0 && now - last.at <= minutes * 60_000;
 }
 
 /** What a summary call wrote. */
@@ -364,17 +376,36 @@ export class HubCompactor {
    * The chat's prompt now: its agent's last call's, as the provider reported it, or, when a compaction is newer than
    * that call, the estimate after it; with when the chat last called a model (its agent or a compaction).
    */
-  async size(session: Pick<Session, 'id' | 'compacted'>): Promise<{ tokens: number; lastCallAt?: number; last?: LastCall }> {
+  async size(session: Pick<Session, 'id' | 'compacted'>): Promise<{ tokens: number; lastCallAt?: number; last?: LastCall; typicalOutput?: number }> {
     const calls = (await this.#deps.store.table('modelCalls').find({ where: { session: session.id, modality: 'chat' }, order: [['startedAt', 'desc']], limit: LOOKBACK })).items;
-    const last = calls.find(agentChat);
+    const agents = calls.filter(agentChat);
+    const last = agents[0];
     const warm = calls.find((call) => call.status === 'done' && (agentChat(call) || call.purpose === COMPACTION_PURPOSE));
+    // what the chat's agent usually answers with: the mean answer of its recent calls
+    const outputs = agents.flatMap((call) => (call.units.modality === 'chat' ? [call.units.output] : []));
+    const typical = outputs.length === 0 ? {} : { typicalOutput: Math.round(outputs.reduce((sum, one) => sum + one, 0) / outputs.length) };
     const active = session.compacted === undefined ? undefined : await this.#deps.store.table('compactions').get(session.compacted.compaction);
     const lastCallAt = warm?.startedAt;
-    if (active?.tokensAfter !== undefined && (last === undefined || last.startedAt < active.createdAt)) return { tokens: active.tokensAfter, ...(lastCallAt === undefined ? {} : { lastCallAt }) };
+    if (active?.tokensAfter !== undefined && (last === undefined || last.startedAt < active.createdAt)) return { tokens: active.tokensAfter, ...(lastCallAt === undefined ? {} : { lastCallAt }), ...typical };
     const tokens = last?.units.modality === 'chat' ? promptTokenCount(last.units) : 0;
+    const output = last?.units.modality === 'chat' ? last.units.output : 0;
     // the chat's agent's last call, whose prompt (the same prefix a compaction's own request starts with) its provider may still have cached
-    const agent: LastCall | undefined = last === undefined ? undefined : { model: last.model, provider: last.provider, at: last.endedAt ?? last.startedAt, prompt: tokens };
-    return { tokens, ...(lastCallAt === undefined ? {} : { lastCallAt }), ...(agent === undefined ? {} : { last: agent }) };
+    const agent: LastCall | undefined = last === undefined ? undefined : { model: last.model, provider: last.provider, at: last.endedAt ?? last.startedAt, prompt: tokens, output };
+    return { tokens, ...(lastCallAt === undefined ? {} : { lastCallAt }), ...(agent === undefined ? {} : { last: agent }), ...typical };
+  }
+
+  /**
+   * The tokens of the request a chat's agent would send now with no new message (its system prompt, fn declarations
+   * and conversation, as the contextor plans them), for a chat with no call of its agent to measure from. Nothing is
+   * called; undefined when it can't be planned (the agent is gone, or the chat doesn't fit the model).
+   */
+  async plannedTokens(session: Session, user: ActorId, model: string, metadata: HubCallMetadata): Promise<number | undefined> {
+    try {
+      return (await this.#deps.request({ session, user, model, metadata, ask: '' })).planned.estimate;
+    } catch (error) {
+      this.#deps.log.info('compaction.planned-failed', { session: session.id, model, error: messageOf(error) });
+      return undefined;
+    }
   }
 
   /** The model a chat answers with: its own choice, else its agent fn's, else the chat role's. */
@@ -561,8 +592,13 @@ export class HubCompactor {
     return record;
   }
 
+  /** A model's token estimator (its limits and calibration), when the hub has the contextor's. */
+  async estimator(model: string): Promise<TokenEstimator | undefined> {
+    return this.#deps.tokens === undefined ? undefined : this.#deps.tokens.forModel(model);
+  }
+
   /** A model's text prices from the hub's model list, when it has them. */
-  #prices(model: string, provider: string | undefined): CompactionPrices | undefined {
+  prices(model: string, provider: string | undefined): CompactionPrices | undefined {
     const models = this.#deps.llm.models?.() ?? [];
     const found = models.find((one) => (one.id === model || `${one.provider}/${one.id}` === model) && (provider === undefined || one.provider === provider))
       ?? models.find((one) => one.id === model || `${one.provider}/${one.id}` === model);
@@ -586,13 +622,12 @@ export class HubCompactor {
     const now = this.#deps.clock();
     const last = size.last;
     const age = last === undefined ? Number.POSITIVE_INFINITY : now - last.at;
-    const sameAsLast = last !== undefined && chat.model !== AUTO_MODEL && sameModel(last, chat.model);
-    const warm = sameAsLast && settings.oldChatMinutes > 0 && age <= settings.oldChatMinutes * 60_000;
+    const warm = cacheWarm(last, chat.model, settings.oldChatMinutes, now);
     const draft = async (option: CompactionOption, model: string, metadata: HubCallMetadata): Promise<Candidate[]> => {
       const writerMax = tokens === undefined ? 4096 : (await tokens.forModel(model)).limits.maxOutputTokens;
       const { target, maxOutput } = summaryTarget(settings, window, writerMax);
       const { request, planned } = await this.#deps.request({ session: input.session, user: input.by, model, metadata, ask: compactionPrompt(target) });
-      const prices = this.#prices(model, metadata.provider);
+      const prices = this.prices(model, metadata.provider);
       const make = (kind: CompactionOption, sent: Request, cached: number): Candidate => {
         const estimate = { option: kind, model, input: planned.estimate, cached: Math.min(cached, planned.estimate), output: target };
         const cost = compactionCost(estimate, prices);
@@ -603,7 +638,7 @@ export class HubCompactor {
       // the cache only pays where the model reads one: a model priced without a cached-input price reads none
       const caches = prices === undefined || prices.cached !== undefined;
       // the same request the chat sends, fns declared but not callable: only the ask after it is new to the cache
-      return warm && caches ? [make('cached', { ...request, toolChoice: 'none', maxTokens: maxOutput }, last.prompt), plain] : [plain];
+      return warm && caches && last !== undefined ? [make('cached', { ...request, toolChoice: 'none', maxTokens: maxOutput }, last.prompt), plain] : [plain];
     };
     const roleMetadata: HubCallMetadata | undefined = role === undefined ? undefined : { model: role.model, provider: role.provider };
     const candidates: Candidate[] = [];

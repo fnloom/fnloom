@@ -28,6 +28,7 @@ import { SessionListStore } from './sessions.ts';
 import type { RetryPolicy } from '../../state/retry.ts';
 import { SelectionPreview } from './preview.ts';
 import { DraftSuggestions } from './suggest.ts';
+import { DraftCostWarning } from './request-cost.ts';
 import { THREAD_SETTINGS, ThreadStore, type PageLooking, type ThreadSettings } from './thread.ts';
 import { sendFile, UploadQueue, type MarkedCopier, type Previews } from './uploads.ts';
 import { VisualHost } from './visuals.ts';
@@ -106,6 +107,7 @@ export class ChatStore {
   readonly #threads = new Map<SessionId, ThreadStore>();
   readonly #composers = new Map<SessionId, ComposerStore>();
   readonly #suggestions = new Map<SessionId, DraftSuggestions>();
+  readonly #costWarnings = new Map<SessionId, DraftCostWarning>();
   readonly #previews = new Map<SessionId, SelectionPreview>();
   #voice: VoiceStore | null | undefined;
   /** Stops listening for approvals answered anywhere. */
@@ -225,6 +227,15 @@ export class ChatStore {
     if (known !== undefined) { return known; }
     const made = new DraftSuggestions(this.#deps.api, id);
     this.#suggestions.set(id, made);
+    return made;
+  }
+
+  /** A session's request cost warning while writing (the admin's threshold). */
+  costWarning(id: SessionId): DraftCostWarning {
+    const known = this.#costWarnings.get(id);
+    if (known !== undefined) { return known; }
+    const made = new DraftCostWarning(this.#deps.api, id, this.#deps.clock);
+    this.#costWarnings.set(id, made);
     return made;
   }
 
