@@ -186,6 +186,11 @@ export const SystemReview = z.object({
   /** The changes admins declined, newest first. */
   declined: z.array(DeclinedChange).default([]),
   off: z.array(ItemRef),
+  /**
+   * The items in `off` only because they wait in the pending review, not switched off by an admin: approving the review
+   * turns them on. A request to go live or approve never lists them (`keptOff`). Absent: none.
+   */
+  held: z.array(ItemRef).optional(),
   refusals: z.object({ total: z.number().int().min(0), last: z.array(RefusalRecord).max(10) }),
   /** Short-lived links to the checks' preview images, by content hash, so the gallery can show them (made per read, never stored). */
   previewUrls: z.record(z.string(), z.string()).optional(),
@@ -196,6 +201,16 @@ export const SystemReview = z.object({
   clientApproved: z.boolean().optional(),
 });
 export type SystemReview = z.infer<typeof SystemReview>;
+
+/**
+ * The items a request to go live or approve a review keeps off: the ones switched off, never the ones off only while
+ * they wait for review (`SystemReview.held`). Those come on when approved; listing them would switch them off for good.
+ */
+export function keptOff(review: Pick<SystemReview, 'off' | 'held'>): ItemRef[] {
+  const key = (item: ItemRef): string => `${item.section}:${item.name}`;
+  const held = new Set((review.held ?? []).map(key));
+  return review.off.filter((item) => !held.has(key(item)));
+}
 
 /** Go live, or approve a pending review: the hash the admin reviewed (refused if it moved since) and the items to keep off. */
 export const GoLiveRequest = z.object({ system: SystemName, hash: z.string().min(1), off: z.array(ItemRef).default([]) });

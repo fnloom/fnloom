@@ -28,8 +28,8 @@ export async function systemReview(
   hub: Pick<HubServices, 'store' | 'catalog' | 'fns' | 'log'> & { readonly link: Pick<HubServices['link'], 'lifecycle'>; readonly api: { readonly content: Pick<ContentStore, 'presignDownload'> } },
   system: SystemName,
 ): Promise<SystemReview> {
-  const [record, manifest, fns, review, off, approved, agents] = await Promise.all([
-    hub.store.table('systems').get(system), hub.catalog.manifest(system), hub.catalog.fns({ system }), hub.link.lifecycle.review(system), hub.link.lifecycle.offItems(system),
+  const [record, manifest, fns, review, parts, approved, agents] = await Promise.all([
+    hub.store.table('systems').get(system), hub.catalog.manifest(system), hub.catalog.fns({ system }), hub.link.lifecycle.review(system), hub.link.lifecycle.offParts(system),
     hub.link.lifecycle.approvedClient(system), agentNames(hub.store),
   ]);
   if (record === undefined || manifest === undefined) { throw reject(404, 'NO_SYSTEM', `${system} hasn't sent its contract yet`); }
@@ -46,7 +46,8 @@ export async function systemReview(
   ]);
   const previewUrls = await previewLinks(hub.api.content, review?.checks?.tests?.previews ?? []);
   return {
-    system, stage: record.stage ?? 'live', manifest, facts, off, refusals: { total, last: last.items },
+    system, stage: record.stage ?? 'live', manifest, facts, off: [...parts.switched, ...parts.held], refusals: { total, last: last.items },
+    ...(parts.held.length === 0 ? {} : { held: parts.held }),
     ...(Object.keys(previewUrls).length === 0 ? {} : { previewUrls }),
     ...(review?.checks === undefined ? {} : { checks: review.checks }),
     ...(review?.live === undefined ? {} : { live: review.live }),
