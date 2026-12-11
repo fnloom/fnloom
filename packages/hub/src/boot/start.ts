@@ -68,6 +68,7 @@ import { webPlugins } from '../api/web/index.ts';
 import { MemoryEventBus } from '../bus/memory.ts';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import { JwtSystemTokens } from '../link/tokens.ts';
+import { tolerantLinkServer } from '../link/connections.ts';
 import type { HubStore } from '../store/index.ts';
 import { parseHubSettings, type HubSettings } from './env.ts';
 import { HUB_INFO, HUB_PACKAGE_DIR } from './info.ts';
@@ -539,7 +540,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     // https on the port follows the admin's switch, read before the first connection
     await api.https.load();
     const front = new HttpFront({
-      web, link, mcp: { fetch: (request) => hub.mcp.endpoints.handle(request) }, heartbeat: settings.httpEnv.FNLOOM_WS_HEARTBEAT,
+      // a newer SDK's call with a key this hub doesn't know loses the key instead of being refused
+      web, link: tolerantLinkServer(link), mcp: { fetch: (request) => hub.mcp.endpoints.handle(request) }, heartbeat: settings.httpEnv.FNLOOM_WS_HEARTBEAT,
       health: {
         live: () => lc.isLive(), ready: () => lc.isReady(),
         // what an update checks before it sends people to this hub (`/readyz?handover=1`)

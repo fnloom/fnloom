@@ -3,10 +3,9 @@
  * through a typed ayepi client and serves `systemLinkSpec` back over the same socket (ayepi peers). The socket is a
  * `LinkSocket` from a `LinkTransport`, so tests run the whole link in memory.
  */
-import { client, wsTransport, type AnySpec, type ApiClient, type ClientWs, type Serves, type WsState } from '@ayepi/core';
+import { ApiError, client, wsTransport, type AnySpec, type ApiClient, type ClientWs, type Serves, type WsState } from '@ayepi/core';
 import WebSocket from 'ws';
-import { z } from 'zod';
-import { hubLinkSpec, systemLinkSpec, type HubLinkSpec, type LinkLimits } from '@fnloom/core';
+import { dropUnknownKeys, fitLinkBody, hubLinkSpec, LINK_V1_HUB_BODY_KEYS, refusedUnknownKey, systemLinkSpec, type HubLinkSpec, type LinkLimits } from '@fnloom/core';
 
 /** The typed hub, as a system calls it. */
 export type HubLink = ApiClient<HubLinkSpec>;
@@ -90,45 +89,62 @@ export function httpBase(url: string): string {
 
 /**
  * The typed hub client over a socket, serving `serve` (the system's `systemLinkSpec` server) back on it. What it
- * serves takes calls with top-level keys it doesn't know (`tolerantServes`): link protocol 2.
+ * serves takes calls with top-level keys it doesn't know (`tolerantServes`), and what it sends fits the hub's link
+ * protocol (`protocolHub`): link protocol 2.
  */
 export function hubClient(url: string, socket: LinkSocket, serve: Serves): HubLink {
-  return client<HubLinkSpec>({ baseUrl: httpBase(url), manifest: hubLinkSpec, ws: socket, serve: tolerantServes(serve), prefer: 'ws', validate: hubLinkSpec });
-}
-
-/**
- * The top-level keys each endpoint of `served` takes, by its socket id; absent for one whose body is not an object (its
- * schema alone checks it).
- */
-function keysByWs(served: AnySpec): ReadonlyMap<string, ReadonlySet<string>> {
-  const keys = new Map<string, ReadonlySet<string>>();
-  for (const [name, def] of Object.entries(served.endpoints)) {
-    const { body, params, query, files, ws } = def.cfg;
-    if (body !== undefined && !(body instanceof z.ZodObject)) continue;
-    const shape = (schema: unknown): string[] => (schema instanceof z.ZodObject ? Object.keys(schema.shape) : []);
-    keys.set(ws ?? name, new Set([...shape(body), ...shape(params), ...shape(query), ...Object.keys(files ?? {})]));
-  }
-  return keys;
+  return protocolHub(client<HubLinkSpec>({ baseUrl: httpBase(url), manifest: hubLinkSpec, ws: socket, serve: tolerantServes(serve), prefer: 'ws', validate: hubLinkSpec }));
 }
 
 /**
  * `serve` taking a call from the hub whose body has top-level keys it doesn't know: they are dropped before the call
- * is checked, as its schemas drop unknown keys deeper in. ayepi refuses such a call (`key "…" does not belong to this
- * endpoint`), so without this a hub sending a field added after this SDK was built would break every call to it.
- * That makes the SDK speak link protocol 2; the hub sends protocol-1 systems only the keys they know.
+ * is checked, as its schemas drop unknown keys deeper in (`dropUnknownKeys`). Without this a hub sending a field added
+ * after this SDK was built would break every call to it. The hub sends protocol-1 systems only the keys they know.
  */
 export function tolerantServes(serve: Serves, served: AnySpec = systemLinkSpec): Serves {
-  const keys = keysByWs(served);
-  const fit = (raw: string): string => {
-    let frame: unknown;
-    try { frame = JSON.parse(raw); } catch { return raw; }
-    if (typeof frame !== 'object' || frame === null || !('type' in frame) || typeof frame.type !== 'string' || 'method' in frame) return raw;
-    const known = keys.get(frame.type);
-    const data = 'data' in frame ? frame.data : undefined;
-    if (known === undefined || typeof data !== 'object' || data === null || Array.isArray(data)) return raw;
-    const entries = Object.entries(data);
-    if (entries.every(([key]) => known.has(key))) return raw;
-    return JSON.stringify({ ...frame, data: Object.fromEntries(entries.filter(([key]) => known.has(key))) });
-  };
+  const fit = dropUnknownKeys(served);
   return { ws: { open: (send, req) => serve.ws.open(send, req), message: (conn, raw) => serve.ws.message(conn, fit(raw)), close: (conn) => { serve.ws.close(conn); } } };
+}
+
+/**
+ * The hub client fitted to the hub's link protocol. A hub of 0.11 or older (protocol 1) refuses a call with a top-level
+ * key it doesn't know, so:
+ * - until the hub has said its protocol (each `hello` starts again), a call it refuses for such a key goes once more
+ *   with only the keys protocol 1 has (`LINK_V1_HUB_BODY_KEYS`), and the hub is taken as protocol 1 from then on;
+ * - once `prove` is answered, the welcome's `protocol` says (absent: 1). From protocol 2 on every call goes whole; on
+ *   protocol 1 each carries only the keys that protocol has, and an endpoint the hub doesn't have is refused here.
+ */
+export function protocolHub(hub: HubLink): HubLink {
+  let protocol: number | undefined;
+  const learn = (name: string, answer: unknown): unknown => {
+    if (name === 'prove' && typeof answer === 'object' && answer !== null) {
+      const said = 'protocol' in answer ? answer.protocol : undefined;
+      protocol = typeof said === 'number' ? said : 1;
+    }
+    return answer;
+  };
+  return new Proxy(hub, {
+    get: (target, key, receiver): unknown => {
+      const value: unknown = Reflect.get(target, key, receiver);
+      if (typeof value !== 'function') { return value; }
+      if (key !== 'call') { return value.bind(target); }
+      const fitted = (at: number, name: string, args: unknown[]): unknown => {
+        const fit = fitLinkBody(at, name, args[0], LINK_V1_HUB_BODY_KEYS);
+        if (fit === undefined) { return Promise.reject(new ApiError(404, 'NOT_FOUND', `the hub speaks link protocol ${String(at)}, which has no "${name}"; update the hub`)); }
+        const sent: unknown = Reflect.apply(value, target, [name, fit.data, ...args.slice(1)]);
+        return sent instanceof Promise ? sent.then((answer: unknown) => learn(name, answer)) : sent;
+      };
+      return (name: string, ...args: unknown[]): unknown => {
+        if (name === 'hello') { protocol = undefined; }
+        if (protocol !== undefined) { return fitted(protocol, name, args); }
+        const sent: unknown = Reflect.apply(value, target, [name, ...args]);
+        if (!(sent instanceof Promise)) { return sent; }
+        return sent.then((answer: unknown) => learn(name, answer), (error: unknown) => {
+          if (!refusedUnknownKey(error)) { throw error; }
+          protocol = 1;
+          return fitted(1, name, args);
+        });
+      };
+    },
+  });
 }

@@ -1,7 +1,8 @@
 /** What the hub may send a system on each link protocol. */
+import type { AnySpec } from '@ayepi/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { fitLinkBody, LINK_PROTOCOL_MIN, LINK_PROTOCOLS, LINK_TOLERANT_PROTOCOL, LINK_V1_BODY_KEYS, systemLinkSpec } from './link.ts';
+import { dropUnknownKeys, fitLinkBody, hubLinkSpec, LINK_PROTOCOL_MIN, LINK_PROTOCOLS, LINK_TOLERANT_PROTOCOL, LINK_V1_BODY_KEYS, LINK_V1_HUB_BODY_KEYS, refusedUnknownKey, systemLinkSpec } from './link.ts';
 
 describe('link protocols', () => {
   it('still speaks protocol 1, which every system published up to 0.11 speaks', () => {
@@ -9,9 +10,9 @@ describe('link protocols', () => {
     expect(LINK_PROTOCOLS.max).toBeGreaterThanOrEqual(LINK_TOLERANT_PROTOCOL);
   });
 
-  it('keeps every endpoint and key protocol 1 has: a protocol-1 system is sent nothing it can not take', () => {
-    const bodies = new Map<string, unknown>(Object.entries(systemLinkSpec.endpoints).map(([name, def]) => [name, 'body' in def.cfg ? def.cfg.body : undefined]));
-    for (const [name, keys] of Object.entries(LINK_V1_BODY_KEYS)) {
+  it.each([['system', systemLinkSpec, LINK_V1_BODY_KEYS], ['hub', hubLinkSpec, LINK_V1_HUB_BODY_KEYS]] as const)('keeps every endpoint and key a protocol-1 %s has: it is sent nothing it can not take', (_side, served: AnySpec, table) => {
+    const bodies = new Map<string, unknown>(Object.entries(served.endpoints).map(([name, def]) => [name, 'body' in def.cfg ? def.cfg.body : undefined]));
+    for (const [name, keys] of Object.entries(table)) {
       const body = bodies.get(name);
       expect(bodies.has(name), name).toBe(true);
       if (keys === null) continue;
@@ -28,5 +29,20 @@ describe('link protocols', () => {
     // a body that is not an object is passed as it is: its schema alone checks it
     expect(fitLinkBody(1, 'event', { type: 'x' })).toEqual({ data: { type: 'x' } });
     expect(fitLinkBody(LINK_TOLERANT_PROTOCOL, 'preview', body)).toEqual({ data: body });
+  });
+
+  it('sends a protocol-1 hub only the keys it knows', () => {
+    expect(fitLinkBody(1, 'startRun', { fn: 'a/b', args: {}, key: 'k', timeZone: 'Europe/Paris' }, LINK_V1_HUB_BODY_KEYS)).toEqual({ data: { fn: 'a/b', args: {}, key: 'k' } });
+    expect(fitLinkBody(1, 'hubMcps', {}, LINK_V1_HUB_BODY_KEYS)).toBeUndefined();
+    expect(refusedUnknownKey(Object.assign(new Error('key "machine" does not belong to this endpoint'), { code: 'VALIDATION' }))).toBe(true);
+    expect(refusedUnknownKey(new Error('no'))).toBe(false);
+  });
+
+  it('drops the top-level keys an endpoint does not take from a call frame, and leaves every other frame alone', () => {
+    const fit = dropUnknownKeys(hubLinkSpec);
+    expect(JSON.parse(fit(JSON.stringify({ id: '1', type: 'sru', data: { fn: 'a/b', args: {}, key: 'k', later: 1 } })))).toEqual({ id: '1', type: 'sru', data: { fn: 'a/b', args: {}, key: 'k' } });
+    const whole = JSON.stringify({ id: '2', type: 'sru', data: { fn: 'a/b', args: {}, key: 'k' } });
+    expect(fit(whole)).toBe(whole);
+    for (const other of [JSON.stringify({ id: '3', $status: 200, data: { x: 1 } }), JSON.stringify({ id: '4', type: 'elsewhere', data: { x: 1 } }), 'not json']) expect(fit(other)).toBe(other);
   });
 });

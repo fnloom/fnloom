@@ -4,7 +4,7 @@
  * system (ayepi peers). Every endpoint has a short explicit `ws` id so frames stay small. Large content never rides
  * in a frame: it moves as a `ContentRef` fetched in chunks.
  */
-import { ctx, endpoint, middleware, spec, use } from '@ayepi/core';
+import { ctx, endpoint, middleware, spec, use, type AnySpec } from '@ayepi/core';
 import { telemetry } from '@ayepi/otel';
 import { z } from 'zod';
 import { LlmForward, LlmForwardChunk } from './llm.ts';
@@ -50,12 +50,13 @@ import {
 /**
  * The version of this protocol: the newest this code speaks.
  *
- * - `1`: systems built with `@fnloom/sdk` up to 0.11. Such a system refuses a call whose body has a top-level key its
- *   endpoint doesn't know (`key "…" does not belong to this endpoint`), so the hub sends it only the keys protocol 1
- *   has (`LINK_V1_BODY_KEYS`, `fitLinkBody`) and none of the endpoints added since. Keys added deeper in a body reach
- *   it and are dropped there (its schemas strip what they don't know).
- * - `2`: the system drops top-level keys it doesn't know too (the SDK's link), so the hub sends it every field; a
- *   field added later needs no new protocol as long as a system that doesn't know it can do without it.
+ * - `1`: systems built with `@fnloom/sdk` up to 0.11, and hubs up to 0.11. Either refuses a call whose body has a
+ *   top-level key its endpoint doesn't know (`key "…" does not belong to this endpoint`), so the other side sends it
+ *   only the keys protocol 1 has (`fitLinkBody` over `LINK_V1_BODY_KEYS` or `LINK_V1_HUB_BODY_KEYS`) and none of
+ *   the endpoints added since. Keys added deeper in a body reach it and are dropped there (its schemas strip what they
+ *   don't know).
+ * - `2`: both sides drop top-level keys they don't know too (`dropUnknownKeys`), so each sends the other every field;
+ *   a field added later needs no new protocol as long as a side that doesn't know it can do without it.
  */
 export const LINK_PROTOCOL = 2;
 
@@ -84,7 +85,10 @@ export function agreedProtocol(hello: { readonly protocol: number; readonly prot
   return top >= Math.max(theirs.min, hub.min) ? top : undefined;
 }
 
-/** The first link protocol whose systems drop top-level body keys they don't know instead of refusing the call. */
+/**
+ * The first link protocol whose systems and hubs drop top-level body keys they don't know instead of refusing the call
+ * (`dropUnknownKeys` on both sides of the link).
+ */
 export const LINK_TOLERANT_PROTOCOL = 2;
 
 /**
@@ -144,15 +148,114 @@ export const LINK_V1_BODY_KEYS: Readonly<Record<string, readonly string[] | null
 };
 
 /**
- * The body the hub may send a system that speaks `protocol` on `endpoint`: all of `data` from protocol 2 on; for
- * protocol 1, only the top-level keys it knows (`LINK_V1_BODY_KEYS`), or `undefined` when it has no such endpoint.
+ * The top-level body keys of each endpoint a protocol-1 hub serves (`hubLinkSpec` as the 0.11 hub has it; `null` as
+ * in `LINK_V1_BODY_KEYS`). What a system built with this SDK sends a hub that speaks only protocol 1. Pinned.
  */
-export function fitLinkBody(protocol: number, endpoint: string, data: unknown): { data: unknown } | undefined {
+export const LINK_V1_HUB_BODY_KEYS: Readonly<Record<string, readonly string[] | null>> = {
+  hello: [
+    'autoPair', 'boot', 'contractHash', 'instance', 'instances', 'manifestHash', 'name', 'pairingToken', 'protocol',
+    'protocols', 'publicKey', 'role', 'sdk', 'version',
+  ],
+  prove: ['signature'],
+  pairingInfo: ['configSecrets', 'configType', 'description', 'instance', 'pairing', 'store'],
+  manifest: [
+    'about', 'actions', 'attachments', 'capability', 'client', 'config', 'configComponent', 'configSecrets', 'connect',
+    'context', 'contributes', 'description', 'events', 'fns', 'grants', 'groups', 'hash', 'hooks', 'kinds', 'mentions',
+    'name', 'pages', 'providers', 'registries', 'requires', 'resources', 'runtime', 'sectioners', 'settings',
+    'sources', 'store', 'types', 'vault', 'version',
+  ],
+  patch: ['hash', 'lists', 'remove', 'roots', 'upsert'],
+  call: ['args', 'background', 'budget', 'fn', 'handlers', 'key', 'on', 'parent'],
+  handle: ['args', 'handler', 'run'],
+  control: ['action', 'run'],
+  progress: ['progress', 'run'],
+  allow: ['operations', 'run'],
+  undoWith: ['run', 'undo'],
+  updateResult: ['result', 'run'],
+  attach: ['item', 'run'],
+  types: ['names', 'run'],
+  fnShape: ['name'],
+  resourcesChanged: ['changes'],
+  llm: ['model', 'request', 'run', 'stream'],
+  model: null,
+  modelImage: [
+    'background', 'count', 'drafts', 'fidelity', 'format', 'image', 'mask', 'modality', 'model', 'prompt', 'quality',
+    'references', 'run', 'seed', 'size',
+  ],
+  modelEstimate: [
+    'background', 'count', 'drafts', 'fidelity', 'format', 'image', 'mask', 'modality', 'model', 'prompt', 'quality',
+    'references', 'run', 'seed', 'size',
+  ],
+  resource: ['run', 'sections', 'uri', 'want'],
+  resourceSections: ['run', 'uri'],
+  content: ['length', 'offset', 'ref', 'run'],
+  upload: ['chunk', 'last', 'mime', 'upload'],
+  setting: ['run', 'setting'],
+  stateGet: ['owner'],
+  stateSet: ['clear', 'owner', 'patch', 'version'],
+  log: ['fields', 'key', 'level'],
+  connectionUpdate: ['connection', 'update'],
+  sourceChanged: ['source'],
+  sourceToken: ['source'],
+  instanceConnect: ['flow', 'share', 'title'],
+  shareFn: ['fn', 'run', 'share'],
+  usableFns: ['fns', 'run'],
+  propose: ['approver', 'args', 'ask', 'chat', 'fn', 'for', 'key', 'parent', 'preview'],
+  decide: ['candidates', 'max', 'question', 'run'],
+  fleet: [],
+  searchFns: [
+    'available', 'effects', 'filters', 'instance', 'items', 'kinds', 'limit', 'match', 'modes', 'names', 'niches',
+    'off', 'offset', 'order', 'returnNotApplicable', 'run', 'scopes', 'semanticOver', 'statuses', 'systems', 'text',
+    'types', 'visibility',
+  ],
+  fnExamples: ['fn', 'limit', 'offset', 'query'],
+  examples: ['fn', 'remove', 'upsert'],
+  models: [],
+  grantPairing: ['run', 'subject'],
+  notifyAdmins: ['body', 'title'],
+  notify: ['notice', 'run'],
+  kindFns: ['changedSince', 'cursor', 'kind', 'limit'],
+  startRun: ['args', 'fn', 'key', 'maxSpend', 'priority'],
+  notifyOwner: ['fn', 'notice'],
+  reportRefusal: ['attempt', 'detail', 'instance', 'rule'],
+  mentionResources: ['limit', 'query', 'request', 'roots'],
+  records: ['query', 'run', 'search', 'type'],
+  record: ['id', 'run', 'type'],
+  recordTable: ['limit', 'offset', 'query', 'run', 'search', 'type'],
+  saveRecord: ['expect', 'id', 'owner', 'run', 'type', 'value'],
+  removeRecord: ['id', 'run', 'type'],
+  vaultRead: ['host', 'names', 'run'],
+  storeOpen: [],
+  storeRun: ['lease', 'params', 'sql'],
+  storeBegin: [],
+  storeCommit: ['lease'],
+  storeRollback: ['lease'],
+  storeSnapshot: [],
+  storeRestore: ['snapshot'],
+  storeStatus: ['engine', 'error', 'measure', 'migrations', 'state'],
+  storeExport: ['move'],
+  storeDownload: ['length', 'move', 'offset'],
+  storeUpload: ['chunk', 'move', 'offset'],
+  storeUploadDone: ['bytes', 'hash', 'move'],
+  storeMoveProgress: ['move', 'progress'],
+};
+
+/**
+ * The body a side of the link may send a peer that speaks `protocol` on `endpoint`: all of `data` from protocol 2 on;
+ * for protocol 1, only the top-level keys that peer knows (`keys`: `LINK_V1_BODY_KEYS` for a system,
+ * `LINK_V1_HUB_BODY_KEYS` for a hub), or `undefined` when it has no such endpoint.
+ */
+export function fitLinkBody(protocol: number, endpoint: string, data: unknown, keys: Readonly<Record<string, readonly string[] | null>> = LINK_V1_BODY_KEYS): { data: unknown } | undefined {
   if (protocol >= LINK_TOLERANT_PROTOCOL) return { data };
-  if (!Object.hasOwn(LINK_V1_BODY_KEYS, endpoint)) return undefined;
-  const keys = LINK_V1_BODY_KEYS[endpoint];
-  if (keys === null || keys === undefined || typeof data !== 'object' || data === null || Array.isArray(data)) return { data };
-  return { data: Object.fromEntries(Object.entries(data).filter(([key]) => keys.includes(key))) };
+  if (!Object.hasOwn(keys, endpoint)) return undefined;
+  const known = keys[endpoint];
+  if (known === null || known === undefined || typeof data !== 'object' || data === null || Array.isArray(data)) return { data };
+  return { data: Object.fromEntries(Object.entries(data).filter(([key]) => known.includes(key))) };
+}
+
+/** Whether `error` is a peer refusing a call for a top-level key its endpoint doesn't know (a protocol-1 peer). */
+export function refusedUnknownKey(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'VALIDATION' && error.message.includes('does not belong to this endpoint');
 }
 
 /** The first call from a system. A new name starts pairing; a known name gets a challenge. */
@@ -757,3 +860,30 @@ export type SystemLinkSpec = typeof systemLinkSpec;
  * failed or ran late). The hub refuses the export then, since a copy made meanwhile might not be whole.
  */
 export const EXPORT_NOT_READY = 'EXPORT_NOT_READY';
+
+/**
+ * A link socket's frame fitter for the endpoints of `served`: a call frame whose body has top-level keys its endpoint
+ * doesn't take comes back without them; any other frame (a raw body, an answer, another spec's endpoint) as it came.
+ * ayepi refuses such a call (`key "…" does not belong to this endpoint`), so each side of the link passes what it
+ * receives through this first and a field the other side added later can't break it (link protocol 2).
+ */
+export function dropUnknownKeys(served: AnySpec): (raw: string) => string {
+  const keys = new Map<string, ReadonlySet<string>>();
+  const shape = (schema: unknown): string[] => (schema instanceof z.ZodObject ? Object.keys(schema.shape) : []);
+  for (const [name, def] of Object.entries(served.endpoints)) {
+    const { body, params, query, files, ws } = def.cfg;
+    if (body !== undefined && !(body instanceof z.ZodObject)) continue;
+    keys.set(ws ?? name, new Set([...shape(body), ...shape(params), ...shape(query), ...Object.keys(files ?? {})]));
+  }
+  return (raw) => {
+    let frame: unknown;
+    try { frame = JSON.parse(raw); } catch { return raw; }
+    if (typeof frame !== 'object' || frame === null || !('type' in frame) || typeof frame.type !== 'string' || 'method' in frame) return raw;
+    const known = keys.get(frame.type);
+    const data = 'data' in frame ? frame.data : undefined;
+    if (known === undefined || typeof data !== 'object' || data === null || Array.isArray(data)) return raw;
+    const entries = Object.entries(data);
+    if (entries.every(([key]) => known.has(key))) return raw;
+    return JSON.stringify({ ...frame, data: Object.fromEntries(entries.filter(([key]) => known.has(key))) });
+  };
+}

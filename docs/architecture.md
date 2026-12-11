@@ -447,7 +447,10 @@ only process on its data:
   hub speaks `LINK_PROTOCOL_MIN..LINK_PROTOCOL` and answers the one agreed; a protocol-1 system, built with an SDK up to
   0.11, refuses a body key it doesn't know, so its connection's peer sends only the keys protocol 1 has and none of the
   endpoints added since, `protocolPeer` over `LINK_V1_BODY_KEYS`; from protocol 2 the SDK drops unknown top-level keys,
-  `tolerantServes`, and gets every field), `system.json` names the hub versions it is
+  `tolerantServes`, and gets every field. The other way round a hub up to 0.11 refuses such keys too: the SDK's
+  `protocolHub` sends a hello it refuses for one again with only the protocol-1 keys, and once the welcome says protocol
+  1 sends only those, `LINK_V1_HUB_BODY_KEYS`; a hub from protocol 2 drops a newer SDK's unknown keys on its
+  `/link` socket, `tolerantLinkServer`), `system.json` names the hub versions it is
   for (`hub`), and the web app sends `x-fnloom-ui` (`<version>;<apiEpoch>;<build>`; the socket's `ui` parameter); a
   window whose API generation the hub doesn't accept gets `409 ui-outdated` (core `uiVerdict`); another version gets
   `x-fnloom-ui-verdict: reload-offered` (a rebuild of the same version, or a `dev` app, is `ok`). Windows from before

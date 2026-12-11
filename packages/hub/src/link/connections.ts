@@ -5,9 +5,9 @@
  * everything but the handshake. A system may have many instances connected at once (a fleet); a newer connection of
  * the same instance replaces the older one, and leaves the other instances alone.
  */
-import { ApiError, peers, type Peer, type Peers, type WsConn } from '@ayepi/core';
+import { ApiError, peers, type AnySpec, type Peer, type Peers, type Server, type WsConn } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
-import { LINK_TOLERANT_PROTOCOL, MAIN_INSTANCE, fitLinkBody, instanceLabel, systemLinkSpec, type InstanceName, type InstanceRef, type LinkSession, type StopReason, type SystemLinkSpec, type SystemName } from '@fnloom/core';
+import { LINK_TOLERANT_PROTOCOL, MAIN_INSTANCE, dropUnknownKeys, fitLinkBody, hubLinkSpec, instanceLabel, systemLinkSpec, type InstanceName, type InstanceRef, type LinkSession, type StopReason, type SystemLinkSpec, type SystemName } from '@fnloom/core';
 import type { ConnectionChange, LinkService, SystemConnection } from './index.ts';
 import { messageOf } from '../catalog/scope.ts';
 
@@ -64,6 +64,21 @@ export function protocolPeer(peer: Peer<SystemLinkSpec>, protocol: number): Peer
       return peer.call(name, ...([fitted.data, ...args.slice(1)] as typeof args));
     },
   };
+}
+
+/**
+ * The hub link server as the systems' sockets reach it: a call whose body has top-level keys its endpoint doesn't take
+ * loses them first (`dropUnknownKeys` over `served`), so a field a newer SDK sends can't break this hub (link protocol
+ * 2). Only its socket side differs.
+ */
+export function tolerantLinkServer(app: Server<AnySpec>, served: AnySpec = hubLinkSpec): Server<AnySpec> {
+  const fit = dropUnknownKeys(served);
+  const ws: Server<AnySpec>['ws'] = {
+    open: (send, req) => app.ws.open(send, req),
+    message: (conn, raw) => app.ws.message(conn, fit(raw)),
+    close: (conn) => { app.ws.close(conn); },
+  };
+  return new Proxy(app, { get: (target, key): unknown => (key === 'ws' ? ws : Reflect.get(target, key, target)) });
 }
 
 /** The link service over a `Peers` registry. */

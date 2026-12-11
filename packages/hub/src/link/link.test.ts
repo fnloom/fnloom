@@ -7,6 +7,7 @@ import { settle } from '../testing.ts';
 import { fingerprint, makeKeyPair, signNonce } from './keys.ts';
 import { checkedInstall } from './install.ts';
 import { FakeSystem, linkRig, pairDirectly, type LinkRig } from './rig.ts';
+import { tolerantLinkServer } from './connections.ts';
 import { UNKNOWN_ADDRESS } from '../api/client-address.ts';
 
 const q = (name: string) => QualifiedName.parse(name);
@@ -97,6 +98,21 @@ describe('pairing with a code', () => {
     const system = new FakeSystem(rig.app, 'shop', shopManifest, { publicKey: 'bm90IGEga2V5', privateKey: 'x' });
     system.open();
     expect(await statusOf(system.hello())).toEqual({ status: 400, code: 'BAD_KEY' });
+  });
+});
+
+describe('a call from a system built with a newer SDK', () => {
+  it('loses the top-level keys this hub does not know instead of being refused', async () => {
+    // what a newer SDK sends: a key this hub has never heard of
+    const body = { changes: [], addedLater: true };
+    const plain = new FakeSystem(rig.app, 'shop', shopManifest);
+    await pairDirectly(rig, plain);
+    await plain.start();
+    await expect(plain.sdk.call('resourcesChanged', body)).rejects.toThrow('key "addedLater" does not belong to this endpoint');
+    plain.drop();
+    const newer = new FakeSystem(tolerantLinkServer(rig.app), 'shop', shopManifest, plain.keys);
+    await newer.start();
+    await expect(newer.sdk.call('resourcesChanged', body)).resolves.toBeUndefined();
   });
 });
 
