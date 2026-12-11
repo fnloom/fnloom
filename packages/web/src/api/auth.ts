@@ -26,6 +26,7 @@ export function authApi(hub: Hub, tokenless: Hub = hub) {
     account: hub.caller('account', { dedupe: true }),
     /** Your time zone and date formats: this browser's report, set by hand, or back to following the browser. */
     setPlace: hub.caller('setPlace'),
+    hubClock: hub.caller('hubClock'),
   };
 }
 

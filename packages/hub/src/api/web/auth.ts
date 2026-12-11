@@ -185,6 +185,7 @@ export function authPlugin(hub: HubServices, options: AuthPluginOptions) {
         const actingAs = (await hub.store.table('authSessions').get(jwt.session))?.actingAs !== undefined;
         return UserView.parse(await changePlace(hub, user.id, data, actingAs));
       },
+      hubClock: () => ({ now: hub.clock() }),
       account: async ({ user }) => {
         const actor = await hub.store.table('actors').get(user.id);
         const [view] = actor === undefined ? [] : await personViews(hub, [actor]);

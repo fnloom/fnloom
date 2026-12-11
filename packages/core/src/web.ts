@@ -356,6 +356,8 @@ export const authSlice = mergeSpecs(
        * changes it. `auto`: go back to following your browser, starting with this one's.
        */
       setPlace: { body: PlaceChange, response: UserView, ws: 'setPlace' },
+      /** The hub's clock, so a browser can tell when its own is wrong (the app warns past a minute). */
+      hubClock: { body: z.object({}), response: z.object({ now: Timestamp }), ws: 'hubClock' },
       /** Your own account as the People list shows it: how you sign in and the groups you are in. */
       account: { method: 'GET', response: PersonView, ws: 'account' },
     }),

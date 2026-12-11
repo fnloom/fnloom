@@ -16,7 +16,7 @@ import { browserMovingWindow } from '../updates/moving.ts';
 import { withTraffic } from '../api/traffic.ts';
 import { ClientLogs, clientLogsCaller } from '../state/client-logs.ts';
 import { BrowserLock, SessionKeeper, SignInForm } from '../state/auth.ts';
-import { AccountStore } from '../state/account.ts';
+import { AccountStore, warnClock } from '../state/account.ts';
 import { ConnectionStore, PING_TIMEOUT } from '../state/connection.ts';
 import { InboxStore } from '../state/inbox.ts';
 import { LayoutStore } from '../state/layout.ts';
@@ -115,7 +115,8 @@ export function createStores(win: Window): Stores {
   resyncOnReconnect({ session, connection, inbox, chat, admin, pages });
   // the hub keeps this browser's time zone for the person's schedules and background work (unless they set theirs)
   const account = new AccountStore(api.auth, session);
-  watch(() => session.user.value?.id, (id) => { if (id !== undefined) { void account.reportDevice(browserPlace()); } }, { immediate: true });
+  const toasts = new Toasts();
+  watch(() => session.user.value?.id, (id) => { if (id !== undefined) { void account.reportDevice(browserPlace()); void warnClock(account, toasts); } }, { immediate: true });
   // every date and time the app shows is in the person's zone and clock when they set theirs by hand
   watch(() => session.user.value, (user) => { setPersonFormats(user); }, { immediate: true });
   return {
@@ -128,7 +129,7 @@ export function createStores(win: Window): Stores {
     keeper,
     theme: new ThemeStore({ store: win.localStorage, media: (query) => win.matchMedia(query), root: win.document.documentElement }),
     layout: new LayoutStore(win.localStorage),
-    toasts: new Toasts(),
+    toasts,
     inbox,
     connection,
     chat,

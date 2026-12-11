@@ -30,6 +30,21 @@ export function timeInfo(now: number, timeZone: string): TimeInfo {
   return { now, timeZone: zone, local: localTime(now, zone) };
 }
 
+/** How far a browser's clock may be from the hub's before it is called wrong: a minute. */
+export const CLOCK_SKEW_WARN = 60_000;
+
+/**
+ * How far a browser's clock is ahead of the hub's (ms; negative: behind), when it is off by more than
+ * `CLOCK_SKEW_WARN`; undefined when it is close enough. `travel` is how long the report took to arrive, at most, which
+ * isn't counted against the browser.
+ */
+export function clockSkew(clientNow: number, hubNow: number, travel = 0): number | undefined {
+  const ahead = clientNow - hubNow;
+  // the browser read its clock before the hub read its own: up to `travel` behind is the trip, not a wrong clock
+  const off = ahead < 0 ? Math.min(0, ahead + travel) : ahead;
+  return Math.abs(off) > CLOCK_SKEW_WARN ? off : undefined;
+}
+
 /** A person's time zone and formats, as `UserInfo` carries them. */
 export type Place = Pick<UserInfo, 'timeZone' | 'locale' | 'hourCycle' | 'weekStart'>;
 

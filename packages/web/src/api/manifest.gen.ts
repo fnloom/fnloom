@@ -199,6 +199,24 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "hubClock": {
+      "method": "POST",
+      "path": "/hubClock",
+      "ws": "hubClock",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "account": {
       "method": "GET",
       "path": "/account",
