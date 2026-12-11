@@ -35,6 +35,8 @@ problem in words under the field:
   component's own by field path (`ConfigProblems`); the type's are added for paths it says nothing about. A first run
   whose empty config already fits the type (every field has a default) can be saved as it stands: the footer says
   "Ready to save as it is" and Save keeps `{}`, so a component never hands an empty config back just to enable Save.
+  `recommend` names a step the page still suggests ("Ready to save · search needs a key"). On a first run the fields
+  hold their problems back until each is edited, or Save is pressed, which then shows them all instead of saving.
 - `ConfigSection`: a title, one line saying what it is for, an `icon`, a `status` slot (a chip) and its fields as rows.
 - `ConfigField` (a row: label, `help`, the control, `problem`), `ConfigText`, `ConfigSecret` (masked with show and
   hide; a kept secret reads "Set" with Replace and Clear and is never shown), `ConfigToggle`, `ConfigNumber` (a count
@@ -46,6 +48,8 @@ problem in words under the field:
   writable. A relative path is refused in words, never taken.
 - `ConfigPeople`: people and groups searched by name (`kinds`, `max` 1 for one person), each a chip with their name;
   the config keeps their actor ids. It lists the hub's people as admins see them, through the app.
+- `ConfigSync`: a syncing system's sync (`syncFns`) in words from its `SyncWords` (off until each person turns it on,
+  how often, how far back, what it keeps) and the one admin setting, `syncMaxMegabytes`, typed in MB or GB.
 - `ConfigCheck`: a Test connection button that runs a config action and shows it working, then a `ConfigStatus` chip
   (connected, needs sign-in, error) with the outcome's title and line (`CheckOutcome`). A check that isn't of a
   connection names its chip's word with `success` (`Works`, `Ready`, `Found`) and `failure`, and an outcome may
