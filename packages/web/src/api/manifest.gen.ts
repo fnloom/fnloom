@@ -6620,6 +6620,44 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "hubTimeZone": {
+      "method": "POST",
+      "path": "/hubTimeZone",
+      "ws": "hubTimeZone",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "setHubTimeZone": {
+      "method": "POST",
+      "path": "/setHubTimeZone",
+      "ws": "setHubTimeZone",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "timeZone"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "itemVersions": {
       "method": "POST",
       "path": "/itemVersions",

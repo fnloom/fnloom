@@ -3,7 +3,7 @@
  * kept live by the user channel's `identity` event, so a rename shows in every open tab without a reload. The last
  * name seen is kept on this device, so the brand doesn't flash the default name while the hub answers.
  */
-import { DEFAULT_HUB_NAME, HubDisplayName, type HubIdentity, type HubNameSource, type UserEvent } from '@fnloom/core';
+import { DEFAULT_HUB_NAME, HubDisplayName, type HubIdentity, type HubNameSource, type HubTimeZoneSource, type HubTimeZoneView, type UserEvent } from '@fnloom/core';
 import { computed, shallowRef } from 'vue';
 import { BEFORE_SIGN_IN } from '../api/auth.ts';
 import type { IdentityApi } from '../api/identity.ts';
@@ -32,6 +32,10 @@ export class IdentityStore {
   readonly version = computed(() => this.identity.value?.version ?? '');
   /** Saving a new name. */
   readonly saving = new Task();
+  /** The hub's default time zone (admins, Settings › Hub); undefined until loaded. */
+  readonly zone = shallowRef<HubTimeZoneView | undefined>(undefined);
+  /** Loading or saving the hub's zone. */
+  readonly zoneSaving = new Task();
 
   constructor(api: IdentityApi, events: UserEvents, store?: KeyValueStore) {
     this.#api = api;
@@ -66,6 +70,19 @@ export class IdentityStore {
     return outcome;
   }
 
+  /** Read the hub's default time zone (admins). */
+  async loadZone(): Promise<void> {
+    const outcome = await this.zoneSaving.run(() => this.#api.hubTimeZone.call({}), "Couldn't load the hub's time zone.");
+    if (outcome.ok) { this.zone.value = outcome.value; }
+  }
+
+  /** Set the hub's default time zone (admins), or clear it (`null`) to go back to FNLOOM_TIME_ZONE or the machine's. */
+  async setZone(timeZone: string | null): Promise<Outcome<HubTimeZoneView>> {
+    const outcome = await this.zoneSaving.run(() => this.#api.setHubTimeZone.call({ timeZone }), "Couldn't save the time zone.");
+    if (outcome.ok) { this.zone.value = outcome.value; }
+    return outcome;
+  }
+
   #onEvent(event: UserEvent): void {
     if (event.type === 'identity') { this.#take(event.identity); }
   }
@@ -86,6 +103,13 @@ export const NAME_SOURCE_WORDS = {
   env: 'From the hub’s FNLOOM_NAME setting.',
   default: 'The default name.',
 } as const satisfies Record<HubNameSource, string>;
+
+/** What Settings › Hub says about where the hub's zone in use came from. */
+export const ZONE_SOURCE_WORDS = {
+  setting: 'Set here.',
+  env: 'From the hub’s FNLOOM_TIME_ZONE setting.',
+  machine: 'The zone of the computer the hub runs on.',
+} as const satisfies Record<HubTimeZoneSource, string>;
 
 /** Check a typed name the way the hub will: the name to save, or why it can't be. */
 export function checkHubName(text: string): { readonly ok: true; readonly name: string } | { readonly ok: false; readonly problem: string } {

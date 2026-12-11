@@ -691,7 +691,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-393 endpoints and 3 event channels; 162 endpoints are for admins only, and 132 are also hub fns.
+395 endpoints and 3 event channels; 164 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1229,6 +1229,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `identity` | GET | open |  | `HubIdentity` |  | The hub's display name, where it came from, and its version. |
 | `setHubName` | POST | signed in, admin | `SetHubName` | `HubIdentity` |  | Body: The admin sets the name, or clears the setting (`null`) to go back to the env's or the default. |
+| `hubTimeZone` | POST | signed in, admin | `{}` | `HubTimeZoneView` |  | The hub's default time zone in use, where it came from, and the env's and the machine's. |
+| `setHubTimeZone` | POST | signed in, admin | `SetHubTimeZone` | `HubTimeZoneView` |  | Set the hub's default time zone (a zone the hub doesn't know: 400), or clear it (`null`) to go back to `FNLOOM_TIME_ZONE` or the machine's. |
 
 ### `versions`
 

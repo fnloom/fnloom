@@ -7,7 +7,7 @@ import { SIGN_IN_APPS_OPTION, SignInApps } from './connect-providers.ts';
 import { z } from 'zod';
 import { LIMITS_OPTION, LimitSettings } from './limits.ts';
 import { AutoClassifier, SearchItemKind } from './fn-facts.ts';
-import { HUB_NAME_OPTION, HubDisplayName } from './identity.ts';
+import { HUB_NAME_OPTION, HUB_TIME_ZONE_OPTION, HubDisplayName, IanaZone } from './identity.ts';
 import { ImageEmbedding } from './image-embeddings.ts';
 import { EmbedderChoice, IndexSpace } from './embedders.ts';
 import { RoleModel } from './model-calls.ts';
@@ -229,6 +229,8 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(SEARCH_DECISION_OPTIONS.context), value: SearchDecision, setBy: ActorId, updatedAt: Timestamp }),
   /** Build 8: the hub's display name, set by an admin (`identity.ts`). */
   z.object({ key: z.literal(HUB_NAME_OPTION), value: HubDisplayName, setBy: ActorId, updatedAt: Timestamp }),
+  /** The admin's default time zone for the hub (`identity.ts`); `FNLOOM_TIME_ZONE` and the machine's when unset. */
+  z.object({ key: z.literal(HUB_TIME_ZONE_OPTION), value: IanaZone, setBy: ActorId, updatedAt: Timestamp }),
   /** The index's embedder pair (`embedders.ts`); absent, the env pair. */
   z.object({ key: z.literal('embedder'), value: EmbedderChoice, setBy: ActorId, updatedAt: Timestamp }),
   /** The space the index serves search from (`embedders.ts`), kept across restarts while a new one is built. */
