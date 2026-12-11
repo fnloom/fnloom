@@ -2,7 +2,7 @@
 /**
  * One variant of an A/B compare being set up: its name and what it changes of the chat's settings, each edited with
  * the chat's own picker (the model picker, the agent and fn mode menus' choices, the chat mode and contextor settings)
- * and the system prompt. A setting left alone is the chat's; every changed one shows as a chip and can be put back.
+ * and the chat's instructions. A setting left alone is the chat's; every changed one shows as a chip and can be put back.
  */
 import type { ChatCapabilities, ChatFnMode, CompareSettings, QualifiedName, Session, SystemName } from '@fnloom/core';
 import { computed, ref } from 'vue';
@@ -101,7 +101,7 @@ function toggleSystem(name: SystemName, on: boolean): void {
       @change="set('contextor', $event ?? undefined)"
     />
     <UiTextarea
-      label="System prompt" :rows="2" :max-rows="8" :model-value="s.instructions ?? ''" :placeholder="session.instructions ?? 'The agent’s own instructions'" :data-testid="`variant-prompt-${index}`"
+      label="Instructions" :rows="2" :max-rows="8" :model-value="s.instructions ?? ''" :placeholder="session.instructions ?? 'The chat’s own, or none'" :data-testid="`variant-prompt-${index}`"
       @update:model-value="set('instructions', $event.trim() === '' ? undefined : $event)"
     />
     <UiSwitch

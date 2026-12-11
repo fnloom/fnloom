@@ -77,6 +77,10 @@ describe('ChatView', () => {
   it('opens chat settings and saves a notify choice', async () => {
     const { app, api } = await start('/chat/ses_1?panel=settings');
     expect(app.find('[data-testid=session-settings]').exists()).toBe(true);
+    // Sharing and Limits & cost start closed: a tap opens each
+    await app.get('[data-testid=settings-toggle-sharing]').trigger('click');
+    await app.get('[data-testid=settings-toggle-limits]').trigger('click');
+    await flushPromises();
     await app.findAll('[data-testid=session-notify] [role=radio]')[1]?.trigger('click');
     await flushPromises();
     expect(api.updateSession.calls.at(-1)?.[0]).toEqual({ session: 'ses_1', notify: 'replies' });

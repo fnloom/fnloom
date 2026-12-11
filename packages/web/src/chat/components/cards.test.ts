@@ -299,32 +299,30 @@ describe('SessionSettings', () => {
     const record = session({ model: { model: 'meta/llama-free' } });
     const settings = mount(SessionSettings, {
       props: {
-        session: record, systems: [], notify: 'all', agent: 'Chat agent', nameOf: () => 'Ada',
+        session: record, systems: [], notify: 'all', agent: 'Chat agent', nameOf: () => 'Ada', openSections: ['look', 'model', 'agent', 'systems', 'limits', 'compaction', 'sharing'],
         agents: [{ fn: 'hub/chat', description: 'The chat agent.' }, { fn: 'fs/explore', description: 'Explores the files.' }],
         models: MODELS,
       },
     });
     expect(settings.text()).toContain('The chat agent.');
     expect(settings.get('[data-testid=session-model]').text()).toContain('Llama (free)');
-    await settings.get('select').setValue('fs/explore');
+    await settings.get('[data-testid=session-agent] select').setValue('fs/explore');
     await settings.get('[data-testid=change-model]').trigger('click');
     expect(settings.emitted('agent')).toEqual([['fs/explore']]);
     expect(settings.emitted('pickModel')).toHaveLength(1);
     expect(settings.get('[data-testid=people]').text()).toContain('Ada');
   });
 
-  it('sets how the chat looks: group fn calls, hide reasoning and how diffs show (Phase 3 items 2 and 4)', async () => {
+  it('sets how the chat looks: the Detail level and how diffs show', async () => {
     const settings = mount(SessionSettings, {
-      props: { session: session(), systems: [], notify: 'all', agent: 'Chat agent', nameOf: () => 'Ada', view: { groupRuns: true, hideReasoning: false, diffs: 'open' } },
+      props: { session: session(), systems: [], notify: 'all', agent: 'Chat agent', nameOf: () => 'Ada', view: { detail: 'grouped-reasoning', diffs: 'open' } },
     });
-    const view = settings.get('[data-testid=session-view]');
-    expect(view.text()).toContain('Group fn calls');
-    expect(view.text()).toContain('Show diffs');
-    await view.get('[data-testid=view-hide-reasoning] [role=switch]').trigger('click');
-    await view.get('[data-testid=view-group-runs] [role=switch]').trigger('click');
-    await view.findAll('[data-testid=view-diffs] button').find((b) => b.text() === 'Summary only')?.trigger('click');
-    expect(settings.emitted('hideReasoning')).toEqual([[true]]);
-    expect(settings.emitted('groupRuns')).toEqual([[false]]);
+    const look = settings.get('[data-testid=settings-section-look]');
+    expect(look.text()).toContain('Detail');
+    expect(look.text()).toContain('Show diffs');
+    await look.get('[data-testid=view-detail] select').setValue('dense');
+    await look.findAll('[data-testid=view-diffs] button').find((b) => b.text() === 'Summary only')?.trigger('click');
+    expect(settings.emitted('detail')).toEqual([['dense']]);
     expect(settings.emitted('diffs')).toEqual([['summary']]);
   });
 
@@ -336,7 +334,7 @@ describe('SessionSettings', () => {
         { name: 'sandbox', description: 'A throwaway folder.', roots: [{ name: 'test', path: '/srv/sandbox/test', writable: false }], connected: false, on: true },
       ],
     });
-    const settings = mount(SessionSettings, { props: { session: session(), systems: [fs], notify: 'all', agent: 'Chat agent', nameOf: () => 'Ada' } });
+    const settings = mount(SessionSettings, { props: { session: session(), systems: [fs], notify: 'all', agent: 'Chat agent', nameOf: () => 'Ada', openSections: ['look', 'model', 'agent', 'systems', 'limits', 'compaction', 'sharing'] } });
     const list = settings.get('[data-testid=instances-fs]');
     expect(list.text()).toContain('All on: the agent asks you which to use');
     expect(list.text()).toContain('A throwaway folder.');

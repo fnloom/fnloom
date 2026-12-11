@@ -438,3 +438,35 @@ describe('only answering when addressed', () => {
     expect((await w.chat.sessions.update(w.session.id, { addressedOnly: false }, w.admin.id)).addressedOnly).toBe(false);
   });
 });
+
+describe('change lines', () => {
+  it('a person’s own change to what the model gets leaves one line with old → new; the agent’s, the hub’s and other changes leave none', async () => {
+    const w = await chatWorld();
+    const notes = async () => (await w.store.table('messages').find({ where: { session: w.session.id, role: 'note' }, order: [['createdAt', 'asc']], limit: 20 })).items;
+    // not the person's own (the agent's hub/session_update, a new chat's defaults): nothing
+    await w.chat.sessions.update(w.session.id, { instructions: 'Be brief.' }, w.admin.id);
+    // the person's own, but nothing the model gets: nothing
+    await w.chat.sessions.update(w.session.id, { title: 'Plans', notify: 'replies', folder: 'Work' }, w.admin.id, { explicit: true });
+    expect(await notes()).toEqual([]);
+    await w.chat.sessions.update(w.session.id, { instructions: 'Be thorough.', model: { model: 'big-model' } }, w.admin.id, { explicit: true });
+    // the same values again change nothing, so they leave no line
+    await w.chat.sessions.update(w.session.id, { model: { model: 'big-model' } }, w.admin.id, { explicit: true });
+    const [line, ...rest] = await notes();
+    expect(rest).toEqual([]);
+    expect(line?.author).toBe(w.admin.id);
+    expect(line?.parts).toEqual([{
+      type: 'settings-change', by: w.admin.id,
+      changes: [{ setting: 'model', label: 'Model', to: 'big-model' }, { setting: 'instructions', label: 'Instructions', from: 'Be brief.', to: 'Be thorough.' }],
+    }]);
+    await settle();
+    expect(w.bus.of('message').some((event) => event.message.id === line?.id)).toBe(true);
+    await w.chat.sessions.update(w.session.id, { citations: true, reasoning: { effort: 'high' } }, w.admin.id, { explicit: true });
+    expect((await notes()).at(-1)?.parts).toEqual([{
+      type: 'settings-change', by: w.admin.id,
+      changes: [{ setting: 'reasoningEffort', label: 'Reasoning effort', to: 'High' }, { setting: 'citations', label: 'Use citations', from: 'Off', to: 'On' }],
+    }]);
+    expect((await w.store.table('sessions').get(w.session.id))?.reasoning).toEqual({ effort: 'high' });
+    await w.chat.sessions.update(w.session.id, { reasoning: null }, w.admin.id, { explicit: true });
+    expect((await w.store.table('sessions').get(w.session.id))?.reasoning).toBeUndefined();
+  });
+});

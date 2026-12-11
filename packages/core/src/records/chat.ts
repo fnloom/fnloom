@@ -17,7 +17,7 @@ import { Display } from '../run.ts';
 import { AnnouncedSystems, SystemChange, SystemInstancesChange } from './announced.ts';
 import { ChatInstance } from './chat-instances.ts';
 import { CompareFork, KeptVariant, SessionSettings } from './compare.ts';
-import { Citation, CitationsTold } from './citations.ts';
+import { Citation, CitationsTold, InstructionsTold } from './citations.ts';
 import { CompactionSettings, SessionCompacted } from './compaction.ts';
 import { ReceivedFrom } from '../chat-messages.ts';
 import { NotifiedVia } from '../notify-me.ts';
@@ -117,6 +117,12 @@ export const Session = z.object({
   announcedSystems: AnnouncedSystems.optional(),
   /** What the model has been told about citations: absent until the first turn takes the snapshot. */
   citationsTold: CitationsTold.optional(),
+  /**
+   * What the model has been told of the chat's own instructions (`SessionSettings.instructions`): their text (absent:
+   * none), and the compaction in force then. They are told again when they change, or when a compaction since has
+   * summarized the message that told them.
+   */
+  instructionsTold: InstructionsTold.optional(),
   /** The fixed region the planner last built (instructions, injected section, systems list): rebuilt at a turn only when it changes. */
   fixed: FixedRegionStamp.optional(),
   status: SessionStatus,
@@ -224,6 +230,22 @@ export const LoadedForYouPart = z.object({
 });
 export type LoadedForYouPart = z.infer<typeof LoadedForYouPart>;
 
+/** What the hub tells the model with a message, by kind (`ToldPart`). */
+export const TOLD_KINDS = ['instructions', 'settings', 'citations', 'brief'] as const;
+export const ToldKind = z.enum(TOLD_KINDS);
+export type ToldKind = z.infer<typeof ToldKind>;
+
+/** Something the hub told the model with a message (see `MessagePart`). */
+export const ToldPart = z.object({ type: z.literal('told'), kind: ToldKind, title: z.string(), text: z.string() });
+export type ToldPart = z.infer<typeof ToldPart>;
+
+/**
+ * One chat setting the person changed (a `settings-change` note): which (`chat-settings.ts`'s key), in words, and its
+ * value before and after in words (absent: the agent's own, or nothing).
+ */
+export const SettingChange = z.object({ setting: z.string().max(40), label: z.string(), from: z.string().optional(), to: z.string().optional() });
+export type SettingChange = z.infer<typeof SettingChange>;
+
 /** A piece of a message. */
 export const MessagePart = z.discriminatedUnion('type', [
   TextPart,
@@ -254,11 +276,19 @@ export const MessagePart = z.discriminatedUnion('type', [
   /** On an undo note of an A/B compared turn: what its variants did that the undo left as it is, by variant. */
   z.object({ type: z.literal('kept-effects'), variants: z.array(KeptVariant) }),
   LoadedForYouPart,
+  /**
+   * Something the hub told the model with this message that the person didn't write (`told.ts`): the chat's
+   * instructions, the settings the person changed, citations going on or off, a subagent's brief. `text` is exactly
+   * what the model read; the chat lists it under the message's "+N hidden".
+   */
+  ToldPart,
+  /** On a note: the chat settings the person changed (a "Changed system prompt" line in the chat that opens to show old → new). */
+  z.object({ type: z.literal('settings-change'), by: ActorId, changes: z.array(SettingChange) }),
 ]);
 export type MessagePart = z.infer<typeof MessagePart>;
 
 /** The parts the chat hides (they still go to the model): what the hub or a hook added, a form's answers, and system changes. */
-export const HIDDEN_PART_TYPES = ['extra', 'hook', 'input-answer', 'systems-changed', 'loaded-for-you'] as const satisfies readonly MessagePart['type'][];
+export const HIDDEN_PART_TYPES = ['extra', 'hook', 'input-answer', 'systems-changed', 'loaded-for-you', 'told'] as const satisfies readonly MessagePart['type'][];
 const HIDDEN_PARTS: ReadonlySet<string> = new Set(HIDDEN_PART_TYPES);
 
 /** Whether the chat hides a part (it shows in debug mode only). */

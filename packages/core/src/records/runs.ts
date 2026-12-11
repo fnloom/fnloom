@@ -10,7 +10,7 @@ import { RunText } from '../status.ts';
 import { GraphSelection, SelectionReport } from '../modes.ts';
 import { ResolvedLimits } from './spend.ts';
 import { AnnouncedSystems } from './announced.ts';
-import { CitationsTold } from './citations.ts';
+import { CitationsTold, InstructionsTold } from './citations.ts';
 import { KeptVariant, TurnCompare } from './compare.ts';
 import { SessionCompacted } from './compaction.ts';
 import { ModelCallFailure } from '../model-failure.ts';
@@ -201,6 +201,8 @@ export const TurnStart = z.object({
   announcedSystems: AnnouncedSystems.optional(),
   /** What the model had been told about citations (`Session.citationsTold`), so an undone turn's change is told again. */
   citationsTold: CitationsTold.optional(),
+  /** What the model had been told of the chat's instructions (`Session.instructionsTold`), so an undone turn's are told again. */
+  instructionsTold: InstructionsTold.optional(),
   /** The compaction in force when the turn started, so undoing it puts that back (and undoes any made since). */
   compacted: SessionCompacted.optional(),
 });

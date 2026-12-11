@@ -108,7 +108,7 @@ export default feature({
 
     // chat settings: how the chat looks, then "Summary only"
     await openSettings(ctx);
-    const view = await find(page, 'session-view');
+    const view = await find(page, 'settings-section-look');
     await view.scrollIntoView();
     await settle(page, 400);
     await ctx.shot('view-settings');

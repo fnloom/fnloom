@@ -104,6 +104,11 @@ export function chatApi(hub: Hub) {
     setMyCompaction: hub.caller('setMyCompaction'),
     myChatView: hub.caller('myChatView', { dedupe: true }),
     setMyChatView: hub.caller('setMyChatView'),
+    /** The person's chat settings policy: what their admin gave a default, locked or hid (`core/chat-settings.ts`). */
+    myChatPolicy: hub.caller('myChatPolicy', { dedupe: true }),
+    /** The chat settings policy as admins set it (Admin › Chat settings), and setting it. */
+    chatSettingsPolicy: hub.caller('chatSettingsPolicy'),
+    setChatSettingsPolicy: hub.caller('setChatSettingsPolicy'),
     hubCompaction: hub.caller('hubCompaction', { dedupe: true }),
     setHubCompaction: hub.caller('setHubCompaction'),
     ...pickerApi(hub),

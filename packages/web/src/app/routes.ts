@@ -64,6 +64,7 @@ export const ROUTES = {
   limits: 'limits',
   policies: 'policies',
   actorSettings: 'actor-settings',
+  chatSettings: 'chat-settings',
   /** People: the tabs extensions add (`/admin/people/<id>`); a hub for one person has none. */
   people: 'people',
   /** A page fnloom Pro or Enterprise adds, shown locked while no extension brings it (`/admin/pro/<feature>`, `pro/`). */
@@ -247,6 +248,7 @@ export const links = {
   limits: (tab: LimitsTab = 'budgets'): RouteLocationRaw => ({ name: ROUTES.limits, params: tab === 'budgets' ? {} : { tab } }),
   policies: (): RouteLocationRaw => ({ name: ROUTES.policies }),
   actorSettings: (): RouteLocationRaw => ({ name: ROUTES.actorSettings }),
+  chatSettings: (): RouteLocationRaw => ({ name: ROUTES.chatSettings }),
   /** People: it opens the first tab an extension adds. */
   people: (): RouteLocationRaw => ({ name: ROUTES.people }),
   /** The runs browser; `query` narrows it (`q`, a written query: `queryParam('runs', ...)`) or opens one (`run`). */
@@ -442,6 +444,7 @@ export const routes: RouteRecordRaw[] = [
       { path: 'pro/:feature', name: ROUTES.proFeature, component: () => import('../pro/ProFeatureView.vue'), meta: { title: 'fnloom Pro' } },
       { path: 'people', name: ROUTES.people, component: () => import('../admin/views/PeopleView.vue'), meta: { title: 'People' } },
       { path: 'actor-settings', name: ROUTES.actorSettings, component: () => import('../admin/views/ActorSettingsView.vue'), meta: { title: 'Actor settings' } },
+      { path: 'chat-settings', name: ROUTES.chatSettings, component: () => import('../admin/views/ChatSettingsView.vue'), meta: { title: 'Chat settings' } },
       { path: 'runs', name: ROUTES.runs, component: () => import('../admin/views/RunsView.vue'), meta: { title: 'Runs' } },
       { path: 'llm', name: ROUTES.llmCalls, component: () => import('../admin/views/LlmCallsView.vue'), meta: { title: 'LLM calls' } },
       { path: 'model-calls', name: ROUTES.modelCalls, component: () => import('../admin/views/ModelCallsView.vue'), meta: { title: 'Model calls' } },

@@ -11,7 +11,7 @@
  * agent keeps its conversation on its run. The run's `resume` holds the loop's state (`AgentState`), so a pause, a
  * cancel or a restart picks up exactly where it was.
  */
-import type { ChatMessage } from '@fnloom/core';
+import { chatInstructionsXml, instructionsToTell, lockedSession, reasonRequest, settingsChangedXml, type ChatMessage, type SettingChange, type ToldPart } from '@fnloom/core';
 import { fillRequest, planRequest, Prompt, ToolInputError, type Context, type Message, type PromptInput, type Request, type Streamer, type Usage } from '@aeye/core';
 import { a, fillDeferred, LENIENT, plainDeferred, type Bindable, type Bundle } from '@aeye/schema';
 import { LlmPayloadType, parseValue, type LlmPayload } from '@fnloom/sdk';
@@ -27,6 +27,7 @@ import { bindable, isObjectBound, jsonSchemaOf } from '../catalog/signature.ts';
 import type { MessageEnricher } from '../chat/index.ts';
 import { ensureAgentActor, escapeAttribute, escapeBody, INTERRUPTED } from '../chat/support.ts';
 import { citationsNotice, withCiteId } from '../chat/cite-rule.ts';
+import { chatPolicyFor } from '../chat/setting-policy.ts';
 import { pictureParts, SEND_FN, shownMessage, type ConversationMedia } from '../chat/shown.ts';
 import type { Asking } from '../resources/index.ts';
 import type { CallPlan, ExposedTo, ModelCallOut, PlannedPrompt, PromptPlanner, TokenEstimates } from '../contextor/index.ts';
@@ -534,9 +535,10 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const payload = parseValue(LlmPayloadType, fn.decl.payload);
     const metadata = await this.#deps.models.resolve(input.model === undefined ? session.model ?? ModelChoice.optional().parse(payload.model) : { model: input.model }, input.user);
     const model = metadata.model ?? AUTO_MODEL;
-    const instructions = session.instructions ?? payload.instructions;
-    const cites = citationsNotice(session.citationsTold, session.citations === true);
-    const message = cites.notice === undefined ? input.message : `${cites.notice}\n\n${input.message}`;
+    // the agent's own system prompt: a chat's own instructions ride on the message (`#told`), never in it
+    const instructions = payload.instructions;
+    const told = toldText(await this.#told(await this.#withLocks(session), undefined, false));
+    const message = told === '' ? input.message : `${told}\n\n${input.message}`;
     const planned = await this.#deps.planner.draft({
       session, agent: fn, model, instructions, user: input.user,
       transcript: await this.#media([...workingTranscript(session), { role: 'user', content: message }], model, { actor: input.user, session: session.id }),
@@ -584,7 +586,8 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const fn = await this.#deps.catalog.fn(session.agent);
     if (fn === undefined) throw new Error(`${session.agent} no longer exists`);
     const payload = parseValue(LlmPayloadType, fn.decl.payload);
-    const instructions = session.instructions ?? payload.instructions;
+    // the agent's own system prompt, as the chat's calls send it (a chat's own instructions are on its messages)
+    const instructions = payload.instructions;
     const planned = await this.#deps.planner.draft({
       session, agent: fn, model: input.model, instructions, user: input.user,
       transcript: await this.#media([...workingTranscript(session), { role: 'user', content: input.ask }], input.model, { actor: input.user, session: session.id }),
@@ -653,8 +656,9 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       state = { ...state, ...this.#saved(conversation) };
       await store.table('runs').update(run.id, { resume: Json.parse(state) });
     }
-    // a chat's own system prompt (`Session.instructions`, a compare variant's too) wins over its agent fn's
-    const instructions = session?.instructions ?? payload.instructions;
+    // the agent fn's own system prompt; a chat's own instructions (`Session.instructions`, a compare variant's too) go
+    // to the model on the person's message (`#told`), so the system prompt and its cache stay the agent's
+    const instructions = payload.instructions;
     if (state.pending.length > 0) {
       // Answered and saved at once, so a job that runs again (after a rate limit) never answers twice.
       const replies = await this.#replies(state.pending, { session, agent: fn, model, access: await this.#deps.access.scope(turn.user.id) });
@@ -714,7 +718,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     if (session !== undefined && given.seeded === true) await this.compaction.auto({ session: session.id, run, turn, model, metadata, trigger: 'mid-turn', signal });
     // read again after a compaction (its summary, the search fns it loads); a compacted chat's model reads the summary in
     // place of the messages it stands for
-    const current = session === undefined ? undefined : (await store.table('sessions').get(session.id)) ?? session;
+    const current = session === undefined ? undefined : await this.#withLocks((await store.table('sessions').get(session.id)) ?? session);
     const planned = await this.#deps.planner.plan({
       session: current, turn, agent: fn, model, instructions, cached: state.selection,
       // shown resources and images as this model takes them: pictures for one that sees, blocks it can ask about otherwise
@@ -755,7 +759,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       schemaDelivery: tools.length > 0 ? 'prompt' : 'auto',
       // the session is the prompt cache's key: OpenAI routes a conversation's calls to its cache (`prompt_cache_key`), and
       // aeye prices the part of the prompt the session's last call sent as a cache read (a tighter estimate)
-      config: { maxTokens: planned.maxTokens, ...(run.session === undefined ? {} : { cacheKey: run.session }) },
+      config: { maxTokens: planned.maxTokens, ...(run.session === undefined ? {} : { cacheKey: run.session }), ...reasonConfig(session?.reasoning) },
       retool: () => tools,
       toolExecution: payload.toolExecution,
       metadata,
@@ -990,7 +994,13 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
    */
   async #session(run: Run): Promise<Session | undefined> {
     if (run.session === undefined || (run.parent !== undefined && !isSubagentAgent(run))) return undefined;
-    return this.#deps.store.table('sessions').get(run.session);
+    const session = await this.#deps.store.table('sessions').get(run.session);
+    return session === undefined ? undefined : this.#withLocks(session);
+  }
+
+  /** A chat as its turns use it: the settings its owner's admin locked are the admin's (`lockedSession`). */
+  async #withLocks(session: Session): Promise<Session> {
+    return lockedSession(session, await chatPolicyFor(this.#deps.store, session.owner));
   }
 
   /** The conversation an agent run continues. */
@@ -1007,17 +1017,63 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     if (message === undefined) return;
     const row = await this.#deps.store.table('messages').get(message);
     if (row === undefined) return;
-    const cites = citationsNotice(session.citationsTold, session.citations === true);
-    if (cites.told !== session.citationsTold) await this.#deps.store.table('sessions').update(session.id, { citationsTold: cites.told });
+    // what the hub tells the model with this message (`#told`), kept on it so the chat can show it ("+N hidden"); told
+    // once: a step that runs again reads what was recorded. A compare fork reads its chat's message: what it is told is
+    // its own, and isn't recorded on that message.
+    const own = row.session === session.id;
+    const recorded = own ? row.parts.filter((part): part is ToldPart => part.type === 'told') : [];
+    const told = recorded.length > 0 ? recorded : await this.#told(session, row, true);
+    if (own && recorded.length === 0 && told.length > 0) {
+      const updated = await this.#deps.store.table('messages').update(row.id, { parts: [...row.parts, ...told] });
+      this.#deps.bus.publish('message', { message: updated });
+    }
     // a suggested fn's example args as the model would send them for that fn here
     const asks = suggestedExamples(row);
     const written = asks.length === 0 ? [] : await this.#deps.planner.writeArgs(prompt, asks);
     const rendered = this.#deps.enrich.render(row, new Map(asks.map((ask, index) => [ask.fn, written[index] ?? JSON.stringify(ask.args)])));
     // a chat shared with other people: the model reads who wrote each message, so it answers the right person
     const text = `${await this.#covered(row.covers ?? [])}${await this.#from(session, row.author)}${rendered}`;
+    const head = toldText(told);
+    await conversation.append([{ role: 'user', content: head === '' ? text : `${head}\n\n${text}` }]);
+  }
+
+  /**
+   * What the hub tells the model with a person's message, as `told` parts (each exactly the text the model reads): a
+   * subagent's brief (how it works, its limits), citations going on or off, the settings the person changed since
+   * their last message (their `settings-change` notes), and the chat's own instructions (the first time, when they
+   * changed, or again after a compaction). `record`: what was told is noted on the chat (`citationsTold`,
+   * `instructionsTold`), so it isn't told again; a preview records nothing.
+   */
+  async #told(session: Session, row: ChatMessage | undefined, record: boolean): Promise<ToldPart[]> {
+    const { store } = this.#deps;
+    const out: ToldPart[] = [];
     // a subagent reads how it works and what its limits are with each message it is handed (its command, a follow-up)
-    const brief = session.subagent === undefined ? '' : `${subagentBrief(session.subagent)}\n\n`;
-    await conversation.append([{ role: 'user', content: `${brief}${cites.notice === undefined ? text : `${cites.notice}\n\n${text}`}` }]);
+    if (session.subagent !== undefined) out.push({ type: 'told', kind: 'brief', title: 'How a subagent works', text: subagentBrief(session.subagent) });
+    const cites = citationsNotice(session.citationsTold, session.citations === true);
+    if (record && cites.told !== session.citationsTold) await store.table('sessions').update(session.id, { citationsTold: cites.told });
+    if (cites.notice !== undefined) out.push({ type: 'told', kind: 'citations', title: session.citations === true ? 'Citations turned on' : 'Citations turned off', text: cites.notice });
+    if (row !== undefined) {
+      const changed = settingsChangedXml(await this.#changesBefore(row));
+      if (changed !== undefined) out.push({ type: 'told', kind: 'settings', title: 'Settings you changed', text: changed });
+    }
+    const compaction = session.compacted?.compaction;
+    const tell = instructionsToTell(session.instructionsTold, session.instructions, compaction);
+    if (tell !== undefined) {
+      const title = tell.text === undefined ? 'Instructions removed' : tell.why === 'changed' ? 'Changed instructions' : 'Chat instructions';
+      out.push({ type: 'told', kind: 'instructions', title, text: chatInstructionsXml(tell.text, tell.why) });
+      if (record) await store.table('sessions').update(session.id, { instructionsTold: { ...(tell.text === undefined ? {} : { text: tell.text }), ...(compaction === undefined ? {} : { compaction }) } });
+    }
+    return out;
+  }
+
+  /** The settings the person changed between their last message and this one (the chat's `settings-change` notes), oldest first. */
+  async #changesBefore(row: ChatMessage): Promise<SettingChange[]> {
+    const { store } = this.#deps;
+    const before = (await store.table('messages').find({ where: { session: row.session, role: 'user', createdAt: { lt: row.createdAt } }, order: [['createdAt', 'desc']], limit: 1 })).items[0];
+    const notes = (await store.table('messages').find({
+      where: { session: row.session, role: 'note', createdAt: { gt: before?.createdAt ?? 0, lte: row.createdAt } }, order: [['createdAt', 'asc']], limit: 100,
+    })).items;
+    return notes.flatMap((note) => note.parts.flatMap((part) => (part.type === 'settings-change' ? part.changes : [])));
   }
 
   /**
@@ -1989,4 +2045,15 @@ function shownOf(args: Json): LlmMessage[] {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return [];
   const { uri, section } = args;
   return typeof uri === 'string' ? [shownMessage(uri, typeof section === 'string' ? section : undefined)] : [];
+}
+
+/** What `told` parts say to the model, in order, before the person's words. */
+export function toldText(told: readonly ToldPart[]): string {
+  return told.map((part) => part.text).join('\n\n');
+}
+
+/** A chat's reasoning controls as the agent prompt's config (`reason`); nothing when it sets none. */
+function reasonConfig(reasoning: Session['reasoning']): { reason?: { effort?: 'none' | 'low' | 'medium' | 'high'; context?: 'all_turns' | 'current_turn' } } {
+  const reason = reasonRequest(reasoning);
+  return reason === undefined ? {} : { reason: { ...reason } };
 }

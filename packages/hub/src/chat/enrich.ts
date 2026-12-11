@@ -428,7 +428,9 @@ export class HubMessageEnricher implements MessageEnricher {
         // the model reads its own reasoning and fn calls from the transcript, never from the message
         case 'reasoning': case 'call': break;
         // an undo note's list of what A/B variants left done is for people; the model never reads notes
-        case 'kept-effects': break;
+        case 'kept-effects': case 'settings-change': break;
+        // what the hub told the model with the message: put first by the agent loop (`#seed`), as it was recorded
+        case 'told': break;
         case 'mention':
           inline.push(`<mention provider="${escapeAttribute(part.provider)}" label="${escapeAttribute(part.label)}">${escapeBody(part.text)}</mention>`);
           break;

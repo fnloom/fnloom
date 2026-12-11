@@ -20,10 +20,10 @@ choices:
     when: "Pick this for hub/fns_load, hub/fns_drop, hub/fns_search, hub/ctx_search, hub/fns_examples, hub/fns_get, hub/fns_save, hub/fns_remove, hub/fns_allow_runs, hub/llm_save, hub/llm_try, hub/llm_remove,…"
   - to: "fs/authoring.hub.hub-update-notes"
     when: "Pick this for hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete, hub/ctx_from_resource, hub/remember, hub/forget, hub/session_create,…"
-  - to: "fs/authoring.hub.hub-ctx-decide"
-    when: "Pick this for hub/ctx_decide, hub/ctx_sweep, hub/ctx_export, hub/ctx_import, hub/ctx_review, hub/ctx_status, hub/ctx_merge, hub/ctx_not_duplicate, hub/ctx_trace, hub/chat_search, hub/chat_read,…"
-  - to: "fs/authoring.hub.hub-add-instance"
-    when: "Pick this for hub/add_instance, hub/remove_instance, hub/suggest_decision_set, hub/search_decision_set, hub/auto_pair_revoke, hub/system_reimport, hub/export_system_data, hub/ctx_injection_set,…"
+  - to: "fs/authoring.hub.hub-ctx-proposals"
+    when: "Pick this for hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hub/ctx_export, hub/ctx_import, hub/ctx_review, hub/ctx_status, hub/ctx_merge, hub/ctx_not_duplicate, hub/ctx_trace, hub/chat_search,…"
+  - to: "fs/authoring.hub.hub-update-mcp"
+    when: "Pick this for hub/update_mcp, hub/rotate_mcp_secret, hub/delete_mcp, hub/preview_mcp, hub/install_package, hub/add_instance, hub/remove_instance, hub/suggest_decision_set, hub/search_decision_set,…"
   - to: "fs/authoring.hub.kinds-of-hub"
     when: "Pick this for Kinds of hub, Types of hub, Mentions of hub, Sectioners of hub."
   - to: "fs/authoring.hub.reference"
@@ -46,9 +46,9 @@ This is the hub contract as the SDK declares it now:
 This part is in 5 pieces; load the one you need:
 
 - [hub/fns_load … hub/update_status](context:fs/authoring.hub.hub-fns-load)
-- [hub/update_notes … hub/ctx_proposals](context:fs/authoring.hub.hub-update-notes)
-- [hub/ctx_decide … hub/install_package](context:fs/authoring.hub.hub-ctx-decide)
-- [hub/add_instance … hub/system_store_backups](context:fs/authoring.hub.hub-add-instance)
+- [hub/update_notes … hub/ctx_revert](context:fs/authoring.hub.hub-update-notes)
+- [hub/ctx_proposals … hub/create_mcp](context:fs/authoring.hub.hub-ctx-proposals)
+- [hub/update_mcp … hub/system_store_backups](context:fs/authoring.hub.hub-update-mcp)
 - [Kinds of hub … Sectioners of hub](context:fs/authoring.hub.kinds-of-hub)
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.

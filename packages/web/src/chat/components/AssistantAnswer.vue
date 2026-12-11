@@ -11,11 +11,18 @@
  * (`held`, worked out across the thread by `heldBanners`), linking to its review for someone who can review. With citations on, each cite in the words is a `[n]` chip (`CiteChip`) whose
  * "Show in result" brings the cited run's card into view (opening its group); an answer that cited nothing says so at
  * its foot.
+ *
+ * At the Dense Detail level (`dense`) the answer is one line (`DenseLine`: a summary of what it did and the latest fn
+ * with its status) and then its words, attachments and links; a call that waits on the person still shows its card.
+ * Tapping the line opens the grouped view with reasoning under it (`denseOpen`, the caller's, per answer). The line is
+ * there from the answer's first draw while it arrives and stays once drawn, so nothing moves when it starts or ends.
  */
 import type { ChatMessage, Display, Link, MessagePart, RunId } from '@fnloom/core';
 import { computed, h, ref, watch, type VNode } from 'vue';
 import { UiAvatar, UiIcon, UiMarkdown, fullTime, relativeTime } from '../../ui/index.ts';
-import { groupPieces, mergeReasoning, type GroupedPiece } from '../logic/groups.ts';
+import { groupPieces, mergeReasoning, needsPerson, type GroupedPiece } from '../logic/groups.ts';
+import { denseLatest, denseSummary } from '../logic/dense.ts';
+import DenseLine from './DenseLine.vue';
 import type { HeldSystem } from '../logic/held.ts';
 import { lineHasNews, runResult, runShows, withRetries, type RunView, type StatusLine as Line } from '../logic/runs.ts';
 import { showsRows } from '../../components/tables/tables.ts';
@@ -73,13 +80,17 @@ const props = withDefaults(defineProps<{
   reveal?: { readonly run: RunId; readonly at: number } | undefined;
   /** Whether a group starts collapsed: the person's last choice for groups, else `fallback`. */
   groupStarts?: (fallback: boolean) => boolean;
-  /** Leave the model's reasoning out (the chat settings' "Hide reasoning"). */
+  /** Leave the model's reasoning out (a Detail level without reasoning). */
   hideReasoning?: boolean;
+  /** The Dense Detail level: one line, then the words (the line opens the grouped view with reasoning). */
+  dense?: boolean;
+  /** Whether this answer's dense line is open (the caller remembers it per answer). */
+  denseOpen?: boolean;
   /** The models that wrote it, as a quiet tag in its head (every model with its calls on hover); none when unknown or hidden. */
   modelTag?: { readonly text: string; readonly title: string } | undefined;
 }>(), {
   modelTag: undefined,
-  groupStarts: (fallback: boolean): boolean => fallback, hideReasoning: false,
+  groupStarts: (fallback: boolean): boolean => fallback, hideReasoning: false, dense: false, denseOpen: false,
   citesOf: (message: ChatMessage): readonly ChatCite[] => message.citations ?? [], runOf: (): undefined => undefined, reveal: undefined,
   grouped: true, canReview: false, held: () => [], displayOf: () => (): Display => 'card', liveOf: (): undefined => undefined, statusLine: undefined, waiting: false, flash: false, navigate: undefined });
 
@@ -97,7 +108,16 @@ const emit = defineEmits<{
   groupToggle: [collapsed: boolean];
   /** The person dismissed a system's held-for-review banner. */
   dismissHeld: [system: HeldSystem['system']];
+  /** The person opened or closed the dense line. */
+  denseToggle: [open: boolean];
 }>();
+
+/** Reasoning is left out: never in Dense (its opened view has it). */
+const hide = computed(() => !props.dense && props.hideReasoning);
+/** Calls are grouped: always in Dense. */
+const grouping = computed(() => props.dense || props.grouped);
+/** The dense line is closed: the answer shows as its line and its words. */
+const denseClosed = computed(() => props.dense && !props.denseOpen);
 
 /**
  * The calls of a piece that take a place in the answer's shape: by their fn's display, not their status, so a call
@@ -107,7 +127,7 @@ const placedIn = (ids: readonly RunId[]): number => runsIn(ids).filter((run) => 
 /** Each message's pieces, reasoning next to reasoning (nothing shown between) merged into one block; none when hidden. */
 const pieced = computed(() => new Map(props.messages.map((m) => {
   const merged = mergeReasoning(answerPieces(m, props.liveOf(m)), (piece) => placedIn(piece.runs));
-  return [m.id, props.hideReasoning ? merged.filter((piece) => piece.kind !== 'reasoning') : merged];
+  return [m.id, hide.value ? merged.filter((piece) => piece.kind !== 'reasoning') : merged];
 })));
 const piecesOf = (message: ChatMessage): AnswerPiece[] => pieced.value.get(message.id) ?? [];
 /** Reasoning still arriving: the last piece of a streaming message. */
@@ -135,7 +155,7 @@ const groupedPieces = computed(() => {
   return new Map(props.messages.map((m) => {
     const live = m.status === 'streaming';
     const kept = keptGroups.get(m.id) ?? new Set<string>();
-    const pieces = groupPieces(piecesOf(m), props.grouped, (piece) => placedIn(piece.runs), (piece) => shownIn(piece.runs).some((run) => showsRows(runResult(run))), { live, kept });
+    const pieces = groupPieces(piecesOf(m), grouping.value, (piece) => placedIn(piece.runs), (piece) => shownIn(piece.runs).some((run) => showsRows(runResult(run))), { live, kept });
     if (live) {
       for (const piece of pieces) { if (piece.kind === 'group') { kept.add(piece.key); } }
       if (kept.size > 0) { keptGroups.set(m.id, kept); }
@@ -193,12 +213,35 @@ function setGroup(id: string, open: boolean, byPerson = false): void {
 
 /** Keep a place for the reasoning row at the foot of an answer still arriving, so reasoning that starts moves nothing. */
 const reasoningSlot = computed(() => {
-  if (!props.streaming || props.hideReasoning) { return false; }
+  if (!props.streaming || hide.value || denseClosed.value) { return false; }
   const last = props.messages.at(-1);
   if (last === undefined || last.status !== 'streaming') { return false; }
   const tail = groupedOf(last).at(-1);
   return tail !== undefined && tail.kind !== 'reasoning' && !(tail.kind === 'group' && tail.steps.at(-1)?.kind === 'reasoning');
 });
+
+/** The answer's runs that show, in the order they were called: what the dense line sums up. */
+const answerRuns = computed(() => props.messages.flatMap((m) => piecesOf(m).flatMap((piece) => (piece.kind === 'runs' ? shownIn(piece.runs) : []))));
+/** The answer reasoned (its reasoning is never left out of what Dense counts). */
+const reasoned = computed(() => props.messages.some((m) => m.parts.some((part) => part.type === 'reasoning')) || props.messages.some((m) => (props.liveOf(m) ?? []).some((seg) => seg.kind === 'reasoning')));
+/** Drawn while the answer arrived: the dense line stays once the answer is done, even with nothing to sum up. */
+let denseKept = false;
+const denseShows = computed(() => {
+  if (!props.dense) { return false; }
+  if (props.streaming || answerRuns.value.length > 0 || reasoned.value) { denseKept = true; }
+  return denseKept;
+});
+const dense = computed(() => ({
+  summary: denseSummary(answerRuns.value, { reasoned: reasoned.value, streaming: props.streaming }),
+  latest: denseLatest(answerRuns.value),
+  status: answerRuns.value.length === 0 ? undefined : (answerRuns.value.find(needsPerson) ?? answerRuns.value.find((run) => run.status === 'running') ?? answerRuns.value.at(-1))?.status,
+}));
+/** In a closed dense answer, the calls that wait on the person: their cards still show, so they can be answered. */
+const waitingRuns = computed(() => (denseClosed.value ? answerRuns.value.filter(needsPerson) : []));
+/** What a closed dense answer shows of a message: its words, attachments and links, in order. */
+const contentOf = (message: ChatMessage): GroupedPiece[] => groupedOf(message).filter((piece) => piece.kind === 'text' || piece.kind === 'attachment' || piece.kind === 'link');
+/** The pieces drawn for a message: all of them, or only its content while the dense line is closed. */
+const drawnOf = (message: ChatMessage): GroupedPiece[] => (denseClosed.value ? contentOf(message) : groupedOf(message));
 
 /** Each message's cite chips by marker index, drawn in its words. */
 const cites = computed(() => new Map(props.messages.map((m) => [m.id, citesByIndex(props.citesOf(m))])));
@@ -248,8 +291,16 @@ function setReasoning(id: string, open: boolean): void {
         </button>
       </header>
       <div class="body">
+        <DenseLine
+          v-if="denseShows" :open="denseOpen" :summary="dense.summary" :latest="dense.latest" :status="dense.status" :streaming="streaming"
+          @update:open="emit('denseToggle', $event)"
+        />
+        <RunList
+          v-if="waitingRuns.length > 0" :runs="waitingRuns" :now="now" :collapsed="collapsed" :view-of="viewOf" :show-of="showOf"
+          @open="emit('runOpen', $event)" @toggle="(id, c) => emit('runToggle', id, c)" @background="emit('background', $event)"
+        />
         <template v-for="message in messages" :key="message.id">
-          <template v-for="piece in groupedOf(message)" :key="`${message.id}-${piece.key}`">
+          <template v-for="piece in drawnOf(message)" :key="`${message.id}-${piece.key}`">
             <ReasoningBlock
               v-if="piece.kind === 'reasoning'" :text="piece.text" :thinking="thinking(message, piece)"
               :open="openReasoning.has(keyOf(message, piece))" @update:open="setReasoning(keyOf(message, piece), $event)"
@@ -272,8 +323,8 @@ function setReasoning(id: string, open: boolean): void {
         </template>
         <ReasoningBlock v-if="reasoningSlot" class="reasoning-slot" :text="''" :thinking="false" :open="false" aria-hidden="true" inert data-testid="reasoning-slot" />
         <HeldBanner v-for="system in held" :key="system.system" :held="system" :can-review="canReview" @dismiss="emit('dismissHeld', system.system)" />
-        <StatusLine v-if="statusLine && lineHasNews(statusLine)" :line="statusLine" @tree="emit('tree')" />
-        <TypingDots v-else-if="pending" :label="`${authorName} is working`" data-testid="answer-typing" />
+        <StatusLine v-if="statusLine && lineHasNews(statusLine) && !denseClosed" :line="statusLine" @tree="emit('tree')" />
+        <TypingDots v-else-if="pending && !denseShows" :label="`${authorName} is working`" data-testid="answer-typing" />
         <p v-if="uncited" class="uncited" data-testid="answer-uncited"><UiIcon name="info" :size="14" /><span>No citations: this answer doesn’t point to any tool result.</span></p>
       </div>
       <div v-if="!pending" class="meta">

@@ -82,7 +82,7 @@ describe('CompactionSettingsForm', () => {
 
 describe('the chat settings’ compaction', () => {
   it('shows the chat’s size against its window and offers Compact now unless it is answering', async () => {
-    const props = { session: session(), systems: [], notify: 'all' as const, agent: 'Chat', nameOf: () => 'Ada', compaction: compactionsView() };
+    const props = { session: session(), systems: [], notify: 'all' as const, agent: 'Chat', nameOf: () => 'Ada', compaction: compactionsView(), openSections: ['look', 'model', 'agent', 'systems', 'limits', 'compaction', 'sharing'] };
     const settings = mount(SessionSettings, { props });
     const section = settings.get('[data-testid=session-compaction]');
     expect(section.text()).toContain('62k of 128k tokens');

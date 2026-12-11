@@ -256,5 +256,19 @@ type MessagePart = {
     fns?: `${string}/${string}`[] | undefined;
   }[];
   toolset?: "tools" | "static" | undefined;
+} | {
+  type: "told";
+  kind: "instructions" | "settings" | "citations" | "brief";
+  title: string;
+  text: string;
+} | {
+  type: "settings-change";
+  by: string;
+  changes: {
+    setting: string;
+    label: string;
+    from?: string | undefined;
+    to?: string | undefined;
+  }[];
 };
 ```

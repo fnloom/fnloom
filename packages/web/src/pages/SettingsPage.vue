@@ -31,7 +31,7 @@ import ThemePicker from '../components/ThemePicker.vue';
 import InstallCard from '../components/InstallCard.vue';
 import PhoneCard from '../components/PhoneCard.vue';
 import CompactionSettingsForm from '../chat/components/CompactionSettingsForm.vue';
-import type { CompactionSettings } from '@fnloom/core';
+import { CHAT_DETAILS, CHAT_DETAIL_WORDS, LOCKED_NOTE, type ChatDetail, type CompactionSettings } from '@fnloom/core';
 import { UiAvatar, UiBadge, UiBanner, UiButton, UiCard, UiSelect, UiSwitch, UiTabs, relativeTime, type TabItem } from '../ui/index.ts';
 import { CONNECTION_SHOW_CHOICES, type ConnectionShow } from '../state/connection.ts';
 import { useNow } from '../ui/now.ts';
@@ -116,7 +116,10 @@ const PUSH_TEXT = {
 
 const collapsed = computed({ get: () => layout.collapsed, set: (value: boolean) => { layout.collapsed = value; } });
 const connectionShow = computed({ get: () => connection.show.value, set: (value: ConnectionShow) => { connection.show.value = value; } });
-const groupRuns = computed({ get: () => layout.groupRuns, set: (value: boolean) => { layout.groupRuns = value; } });
+/** How much of an answer's work shows (Detail), the person's on every device; their admin may have locked it. */
+const detail = computed({ get: () => chat.viewPrefs.detail, set: (value: ChatDetail) => { void chat.viewPrefs.setDetail(value); } });
+const DETAILS = CHAT_DETAILS.map((value) => ({ value, label: CHAT_DETAIL_WORDS[value].label }));
+const detailLocked = computed(() => chat.viewPrefs.setting('detail').locked);
 const user = session.user;
 const pushOn = computed({
   get: () => push.state.value === 'on',
@@ -186,11 +189,9 @@ async function rename(name: string | null): Promise<void> {
           <UiCard title="Connection" subtitle="When a banner says the hub can't be reached on this device. A drop while this page is hidden never shows.">
             <UiSelect v-model="connectionShow" :options="CONNECTION_SHOW_CHOICES" label="Show connection status" data-testid="connection-show" />
           </UiCard>
-          <UiCard title="Chat">
-            <UiSwitch
-              v-model="groupRuns" label="Group fn calls" description="Fn calls made one after another fold into one section that lists them by fn, the latest first."
-              data-testid="group-runs-switch"
-            />
+          <UiCard v-if="!chat.viewPrefs.setting('detail').hidden" title="Chat" :subtitle="`${CHAT_DETAIL_WORDS[detail].about} On all your devices.`">
+            <UiSelect v-model="detail" :options="DETAILS" label="Detail" :disabled="detailLocked" data-testid="detail-select" />
+            <p v-if="detailLocked" class="dim note">{{ LOCKED_NOTE }}</p>
           </UiCard>
         </div>
         <div v-else-if="value === 'app'" class="stack">

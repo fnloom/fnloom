@@ -6,7 +6,7 @@
  */
 import {
   type ChatAccess, type Participant, type SessionShare,
-  ACTIVE_RUN_STATUSES, IDS, SessionSummary, isUnsettled, mintId, patchInstances, type InstanceName, type ActorId, type ChatMessage, type Page, type Presence, type Priority, type PriorityRule, type QualifiedName,
+  ACTIVE_RUN_STATUSES, IDS, describeChanges, SessionSummary, isUnsettled, mintId, patchInstances, type InstanceName, type ActorId, type ChatMessage, type Page, type Presence, type Priority, type PriorityRule, type QualifiedName,
   type Run, type RunId, type Session, type Turn, type SessionControls, type SessionId, type SessionPatch, type SystemName, type Compact, type SessionListQuery, type MessageListQuery, type SessionControlAction, type Detail,
 } from '@fnloom/core';
 import { hub } from '@fnloom/sdk';
@@ -156,10 +156,11 @@ export class StoreSessionService implements SessionService {
     id: SessionId,
     patch: SessionPatch,
     by: ActorId,
+    options: { readonly explicit?: boolean } = {},
   ): Promise<Session> {
     const session = await this.require(id, by);
-    const { notify, priority, model, mode, contextor, fnMode, instructions, citations, compactionSettings, ...owned } = patch;
-    const choices = model !== undefined || mode !== undefined || contextor !== undefined || fnMode !== undefined || instructions !== undefined || citations !== undefined || compactionSettings !== undefined;
+    const { notify, priority, model, mode, contextor, fnMode, instructions, citations, compactionSettings, reasoning, ...owned } = patch;
+    const choices = model !== undefined || mode !== undefined || contextor !== undefined || fnMode !== undefined || instructions !== undefined || citations !== undefined || compactionSettings !== undefined || reasoning !== undefined;
     if ((Object.keys(owned).length > 0 || priority !== undefined || choices) && session.owner !== by) { throw new ChatError('forbidden', 'Only the owner can change this session.'); }
     const agent = owned.agent !== undefined && owned.agent !== session.agent ? await this.#people.agent(owned.agent) : undefined;
     // the people are changed on the row as it is inside the write's transaction, never on the one read above, so a
@@ -193,6 +194,8 @@ export class StoreSessionService implements SessionService {
       // the chat mode picker's choice (build 6 feedback: it was dropped here, so the picker never saved it)
       ...(fnMode === undefined || fnMode === null ? {} : { fnMode }),
       ...(instructions === undefined || instructions === null ? {} : { instructions }),
+      // how hard the model reasons here (`reasoning.ts`); an empty one is none
+      ...(reasoning === undefined || reasoning === null || Object.keys(reasoning).length === 0 ? {} : { reasoning }),
       // "Use citations": the next message tells the model when it changed (`chat/cite-rule.ts`)
       ...(citations === undefined ? {} : { citations }),
       // the chat's own compaction settings (`records/compaction.ts`); an empty one is none
@@ -200,12 +203,29 @@ export class StoreSessionService implements SessionService {
     });
     const result = await this.#clear(updated, {
       model: model === null, mode: mode === null, contextor: contextor === null, fnMode: fnMode === null, instructions: instructions === null,
+      reasoning: reasoning === null || (reasoning !== undefined && Object.keys(reasoning).length === 0),
       compactionSettings: compactionSettings === null || (compactionSettings !== undefined && Object.keys(compactionSettings).length === 0),
       folder: owned.folder === null,
       instances: owned.instances !== undefined && instances === undefined,
     });
     this.#deps.log.info('chat.session.updated', { session: id, by, fields: Object.keys(patch) });
+    if (options.explicit === true) { await this.#changeNote(session, result, by); }
     return result;
+  }
+
+  /**
+   * The line a person's own change of the chat's settings leaves in the chat (a `settings-change` note): what changed
+   * of what the model gets, each old → new. Nothing for a change that leaves those as they were.
+   */
+  async #changeNote(before: Session, after: Session, by: ActorId): Promise<void> {
+    const changes = describeChanges(before, after);
+    if (changes.length === 0) { return; }
+    const note: ChatMessage = {
+      id: mintId('message', this.#deps.random), session: after.id, turn: mintId('turn', this.#deps.random), author: by, role: 'note',
+      parts: [{ type: 'settings-change', by, changes }], runs: [], status: 'done', replyAll: false, answerers: [], createdAt: this.#deps.clock(),
+    };
+    await this.#deps.store.table('messages').insert(note);
+    this.#deps.bus.publish('message', { message: note });
   }
 
   async delete(id: SessionId, by: ActorId): Promise<boolean> {
@@ -370,16 +390,16 @@ export class StoreSessionService implements SessionService {
   }
 
   /** Take the session's own model, mode, contextor, fn mode or system prompt away (each `true` one), so its agent fn's choice applies again. */
-  async #clear(session: Session, clear: { readonly model: boolean; readonly mode: boolean; readonly contextor: boolean; readonly fnMode: boolean; readonly instructions: boolean; readonly compactionSettings: boolean; readonly folder: boolean; readonly instances?: boolean }): Promise<Session> {
+  async #clear(session: Session, clear: { readonly model: boolean; readonly mode: boolean; readonly contextor: boolean; readonly fnMode: boolean; readonly instructions: boolean; readonly reasoning?: boolean; readonly compactionSettings: boolean; readonly folder: boolean; readonly instances?: boolean }): Promise<Session> {
     const gone = (clear.model && session.model !== undefined) || (clear.mode && session.mode !== undefined) || (clear.contextor && session.contextor !== undefined)
       || (clear.fnMode && session.fnMode !== undefined) || (clear.instructions && session.instructions !== undefined) || (clear.compactionSettings && session.compactionSettings !== undefined) || (clear.folder && session.folder !== undefined)
-      || (clear.instances === true && session.instances !== undefined);
+      || (clear.instances === true && session.instances !== undefined) || (clear.reasoning === true && session.reasoning !== undefined);
     if (!gone) { return session; }
     // the whole row is written back, so it is read in the same transaction: a share made meanwhile is kept
     const cleared = await this.#deps.store.tx(async (tx) => {
       const row = await tx.table('sessions').get(session.id);
       if (row === undefined) { throw new ChatError('not-found', 'No such session.'); }
-      const { model, mode, contextor, fnMode, instructions, compactionSettings, folder, instances, ...rest } = row;
+      const { model, mode, contextor, fnMode, instructions, reasoning, compactionSettings, folder, instances, ...rest } = row;
       return tx.table('sessions').put({
         ...rest,
         ...(clear.model || model === undefined ? {} : { model }),
@@ -387,6 +407,7 @@ export class StoreSessionService implements SessionService {
         ...(clear.contextor || contextor === undefined ? {} : { contextor }),
         ...(clear.fnMode || fnMode === undefined ? {} : { fnMode }),
         ...(clear.instructions || instructions === undefined ? {} : { instructions }),
+        ...(clear.reasoning === true || reasoning === undefined ? {} : { reasoning }),
         ...(clear.compactionSettings || compactionSettings === undefined ? {} : { compactionSettings }),
         ...(clear.folder || folder === undefined ? {} : { folder }),
         ...(clear.instances === true || instances === undefined ? {} : { instances }),

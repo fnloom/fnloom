@@ -1,5 +1,5 @@
 import { agent, fn, g, system } from '@fnloom/sdk';
-import { MAIN_INSTANCE, RunId, type LlmMessage, SystemName, type ProposedRun, type Run, type RunSettled, type TableReading, type Turn } from '@fnloom/core';
+import { CHAT_SETTINGS_POLICY_OPTION, MAIN_INSTANCE, MessageId, RunId, TurnId, type LlmMessage, SystemName, type ProposedRun, type Run, type RunSettled, type TableReading, type Turn } from '@fnloom/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { backgroundReply, backgroundResult, INTERRUPTED, RunConversation, settledReply, stateOf } from './agent.ts';
 import { AGENT_KIND, type AgentKind, type RunInput } from './index.ts';
@@ -45,6 +45,11 @@ async function started(options: Parameters<typeof executionRig>[0] = {}): Promis
 }
 const readDef = fn({ description: 'Read a file.', args: g.obj({ path: g.text() }), returns: g.text(), tags: ['read'] });
 const writeDef = fn({ description: 'Write a file.', args: g.obj({ path: g.text(), text: g.text() }), returns: g.bool() });
+
+/** A transcript message's text (its parts' JSON when it has parts). */
+function textOf(content: LlmMessage['content'] | undefined): string {
+  return typeof content === 'string' ? content : JSON.stringify(content);
+}
 
 function agentInput(turn: Turn, fnName: RunInput['fn'] = 'tools/helper', args: RunInput['args'] = {}): RunInput & { kind: AgentKind } {
   return {
@@ -106,7 +111,7 @@ describe('a session agent', () => {
     expect(stateOf(row)).toMatchObject({ iteration: 1, pending: [], seeded: true });
   });
 
-  it('answers with the chat’s own system prompt when it has one (a compare variant’s, say), instead of its fn’s', async () => {
+  it('sends the chat’s own instructions on the person’s message in a <chat_instructions> block, never in the system prompt, and records it on the message', async () => {
     const r = await started();
     await r.session();
     await r.store.table('sessions').update(SESSION, { instructions: 'Answer like a pirate.' });
@@ -115,8 +120,75 @@ describe('a session agent', () => {
     const { run } = await r.module.agents.start(agentInput(turn));
     await runTo(r, run);
     const system = JSON.stringify(r.provider.requests[0]?.messages[0]);
-    expect(system).toContain('Answer like a pirate.');
-    expect(system).not.toContain('Be helpful.');
+    expect(system).toContain('Be helpful.');
+    expect(system).not.toContain('pirate');
+    const session = await r.store.table('sessions').get(SESSION);
+    const first = textOf(session?.transcript[0]?.content);
+    expect(first).toMatch(/^<chat_instructions note="[^"]+">\nAnswer like a pirate\.\n<\/chat_instructions>\n\nHi$/);
+    expect(session?.instructionsTold).toEqual({ text: 'Answer like a pirate.' });
+    // the message says what went into it: the chat can list it under "+1 hidden"
+    const message = turn.message === undefined ? undefined : await r.store.table('messages').get(turn.message);
+    expect(message?.parts.filter((part) => part.type === 'told')).toEqual([{ type: 'told', kind: 'instructions', title: 'Chat instructions', text: first.slice(0, first.indexOf('\n\nHi')) }]);
+  });
+
+  it('tells the instructions once, again when they change, and that they are gone when removed', async () => {
+    const r = await started();
+    await r.session();
+    await r.store.table('sessions').update(SESSION, { instructions: 'Be brief.' });
+    const say = async (text: string): Promise<string> => {
+      const turn = await r.turn({ session: SESSION, text });
+      r.provider.script(says('ok'));
+      const { run } = await r.module.agents.start(agentInput(turn));
+      await runTo(r, run);
+      const transcript = (await r.store.table('sessions').get(SESSION))?.transcript ?? [];
+      return textOf(transcript.filter((m) => m.role === 'user').at(-1)?.content);
+    };
+    expect(await say('one')).toContain('Be brief.');
+    expect(await say('two')).toBe('two');
+    await r.store.table('sessions').update(SESSION, { instructions: 'Be thorough.' });
+    const changed = await say('three');
+    expect(changed).toContain('<chat_instructions changed="true"');
+    expect(changed).toContain('Be thorough.');
+    const { instructions: _gone, ...rest } = (await r.store.table('sessions').get(SESSION)) ?? await r.session();
+    await r.store.table('sessions').put(rest);
+    expect(await say('four')).toContain('removed this chat\'s own instructions');
+    expect(await say('five')).toBe('five');
+  });
+
+  it('tells the model the settings the person changed since their last message, from the chat’s change lines', async () => {
+    const r = await started();
+    await r.session();
+    const at = r.time.now;
+    await r.store.table('messages').insert({
+      id: MessageId.parse('msg_note_1'), session: SESSION, turn: TurnId.parse('trn_note_1'), author: ALICE, role: 'note', runs: [], status: 'done', replyAll: false, answerers: [], createdAt: at - 1,
+      parts: [{ type: 'settings-change', by: ALICE, changes: [{ setting: 'model', label: 'Model', from: 'old-model', to: 'new-model' }, { setting: 'instructions', label: 'Instructions', to: 'Be brief.' }] }],
+    });
+    const turn = await r.turn({ session: SESSION, text: 'Hi' });
+    r.provider.script(says('ok'));
+    const { run } = await r.module.agents.start(agentInput(turn));
+    await runTo(r, run);
+    const first = textOf((await r.store.table('sessions').get(SESSION))?.transcript[0]?.content);
+    expect(first).toContain('<settings_changed');
+    expect(first).toContain('- Model: old-model → new-model.');
+    // the instructions have their own block (none here: the chat has none), never a settings line
+    expect(first).not.toContain('Instructions:');
+    const message = turn.message === undefined ? undefined : await r.store.table('messages').get(turn.message);
+    expect(message?.parts.flatMap((part) => (part.type === 'told' ? [part.kind] : []))).toEqual(['settings']);
+  });
+
+  it('asks the model for the chat’s reasoning effort, and keeps an admin’s locked instructions whatever the chat holds', async () => {
+    const r = await started();
+    await r.session();
+    await r.store.table('sessions').update(SESSION, { instructions: 'Answer like a pirate.', reasoning: { effort: 'high', keep: 'drop' } });
+    await r.store.table('hubOptions').put({ key: CHAT_SETTINGS_POLICY_OPTION, value: { everyone: { instructions: { default: 'Be brief.', lock: true } }, actors: [] }, setBy: ALICE, updatedAt: 1 });
+    const turn = await r.turn({ session: SESSION, text: 'Hi' });
+    r.provider.script(says('ok'));
+    const { run } = await r.module.agents.start(agentInput(turn));
+    await runTo(r, run);
+    expect(r.provider.requests[0]?.reason).toEqual({ effort: 'high', context: 'current_turn' });
+    const first = textOf((await r.store.table('sessions').get(SESSION))?.transcript[0]?.content);
+    expect(first).toContain('Be brief.');
+    expect(first).not.toContain('pirate');
   });
 
   it('previews the request its next step would send, calling no model and keeping nothing', async () => {

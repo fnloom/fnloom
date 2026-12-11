@@ -457,12 +457,14 @@ onBeforeUnmount(() => {
           v-else-if="url.top.value === 'panel' && record && thread" :session="record" :systems="chat.capabilities.value.value?.systems ?? []" :notify="thread.notify.value"
           :agent="agentName(record.agent)" :agents="chat.capabilities.value.value?.agents ?? []" :models="chat.capabilities.value.value?.models ?? []"
           :priority="thread.limits.value?.priority" :name-of="nameOf" :preview="previewView"
-          :compaction="thread.compaction.value" :compacting="thread.compacting.value" :running="thread.running.value" :view="{ groupRuns: layout.groupRuns, hideReasoning: chat.viewPrefs.hideReasoning, diffs: chat.viewPrefs.diffs }" @notify="thread.update({ notify: $event })"
+          :compaction="thread.compaction.value" :compacting="thread.compacting.value" :running="thread.running.value" :view="{ detail: chat.viewPrefs.detail, diffs: chat.viewPrefs.diffs }"
+          :policy="chat.viewPrefs.policy.value" :open-sections="chat.viewPrefs.settingsOpen" @notify="thread.update({ notify: $event })"
           @systems="thread.update({ systems: $event })" @instances="thread.update({ instances: $event })" @priority="thread.update({ priority: $event })" @agent="thread.update({ agent: $event })"
           @pick-model="url.open('panel', 'model')" @mode="thread.update({ mode: $event })" @contextor="thread.update({ contextor: $event })" @instructions="thread.update({ instructions: $event })"
           @preview="preview?.preview($event)" @citations="thread.update({ citations: $event })" @compact-now="compactNow"
           @compaction-settings="saveCompaction"
-          @group-runs="layout.groupRuns = $event" @hide-reasoning="chat.viewPrefs.setHideReasoning($event)" @diffs="chat.viewPrefs.setDiffs($event)"
+          @detail="chat.viewPrefs.setDetail($event)" @diffs="chat.viewPrefs.setDiffs($event)" @reasoning="thread.update({ reasoning: $event })"
+          @open-sections="chat.viewPrefs.setSettingsOpen($event)"
         />
       </PanelFrame>
     </PanelHost>

@@ -234,7 +234,7 @@ type PreviewAnswer = {
       } | undefined;
       meta?: Record<string, z.core.util.JSONType> | undefined;
       records?: {
-        shape: "table" | "value";
+        shape: "value" | "table";
         owner: "shared" | "person";
         search: {
           text: string[];

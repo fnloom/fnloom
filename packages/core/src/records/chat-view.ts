@@ -5,6 +5,14 @@
 import { z } from 'zod';
 import { QualifiedName } from '../primitives.ts';
 
+/**
+ * How much of an answer's work the chat shows (Detail): every call row or grouped, reasoning shown or not, or `dense`:
+ * one summary line per answer above its words, which opens to the grouped view with reasoning (`chat-settings.ts`).
+ */
+export const CHAT_DETAILS = ['detailed-reasoning', 'detailed', 'grouped-reasoning', 'grouped', 'dense'] as const;
+export const ChatDetail = z.enum(CHAT_DETAILS);
+export type ChatDetail = z.infer<typeof ChatDetail>;
+
 /** Whether a kind of card starts open or collapsed. */
 export const CardFold = z.enum(['open', 'collapsed']);
 export type CardFold = z.infer<typeof CardFold>;
@@ -25,8 +33,12 @@ export const ChatViewPrefs = z.object({
   cards: z.record(z.string().max(200), CardFold).optional(),
   /** How diff cards, and the call rows that made them, start. Unset: diffs collapsed to their one line, rows as other rows. */
   diffs: DiffShow.optional(),
-  /** Leave the model's reasoning out of the chat. */
+  /** How much of an answer's work shows (Detail). Unset: read from the older `hideReasoning` and this device's grouping. */
+  detail: ChatDetail.optional(),
+  /** Leave the model's reasoning out of the chat. Replaced by `detail`: read once to migrate, never written. */
   hideReasoning: z.boolean().optional(),
+  /** The chat settings sections the person left open (`chat-settings.ts`'s sections), so the panel opens as they left it. */
+  settingsOpen: z.array(z.string().max(40)).max(20).optional(),
   /** Show fn signatures as gin code rather than a list of args. */
   signatureCode: z.boolean().optional(),
   /**

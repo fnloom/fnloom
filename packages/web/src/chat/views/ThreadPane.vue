@@ -42,13 +42,14 @@ import HandlerCard from '../components/HandlerCard.vue';
 import HoverCard from '../components/HoverCard.vue';
 import InvocationForm from '../components/InvocationForm.vue';
 import NoteRow from '../components/NoteRow.vue';
+import SettingsChangeRow from '../components/SettingsChangeRow.vue';
 import ReceivedRow from '../components/ReceivedRow.vue';
 import PendingAnswer from '../components/PendingAnswer.vue';
 import PendingMessage from '../components/PendingMessage.vue';
 import Starters from '../components/Starters.vue';
 import TurnNotice from '../components/TurnNotice.vue';
 import CompareDialog from '../components/CompareDialog.vue';
-import { RECEIVED_CARD_KIND, type CompareVariantInput } from '@fnloom/core';
+import { detailShape, RECEIVED_CARD_KIND, type CompareVariantInput } from '@fnloom/core';
 import type { ApprovalView, ComposerHandle, HeaderAction, MessageAction, RenderView, ScrollerHandle, Starter } from '../components/types.ts';
 import UserMessage from '../components/UserMessage.vue';
 import ConfirmDialog from '../../admin/components/ConfirmDialog.vue';
@@ -100,7 +101,7 @@ const emit = defineEmits<{
   compare: [turn: TurnId];
 }>();
 
-const { chat, toasts, session: auth, connection, layout, data, resources, contextInsight, limits } = useStores();
+const { chat, toasts, session: auth, connection, data, resources, contextInsight, limits, modelVisibility } = useStores();
 const router = useRouter();
 const thread = chat.thread(props.session);
 const composer = chat.composer(props.session);
@@ -136,6 +137,8 @@ function answerTag(messages: readonly ChatMessage[]): { readonly text: string; r
 /** The person owns this chat (its settings, title, archive and delete are theirs); false for a chat shared with them. */
 const owned = computed(() => record.value === undefined || record.value.owner === me.value);
 const agent = computed(() => (record.value === undefined ? 'Agent' : agentName(record.value.agent)));
+/** How answers draw at the person's Detail level: grouped, with reasoning, dense. */
+const shape = computed(() => detailShape(chat.viewPrefs.detail));
 const items = computed(() => threadItems(thread.messages.value, me.value, now.value, { debug: props.debug, compactions: thread.compactions.value }));
 
 // ── compaction ────────────────────────────────────────────────────────────────
@@ -917,19 +920,25 @@ defineExpose({ focusComposer: () => { composerBox.value?.focus(); } });
             :messages="item.messages" :author-name="nameOf(item.author)" :now="now" :streaming="item.streaming" :failed="item.failed"
             :runs-of="(m: ChatMessage) => thread.runsOf(m)" :live-of="(m: ChatMessage) => thread.liveOf(m)" :collapsed="(run: RunView) => chat.collapse.isCollapsed(run, rowKind(run.id, run.fn))"
             :view-of="viewOf" :display-of="displayOf" :attachment-view="attachmentView" :actions="answerActions(item.turn)" :flash="item.messages.some((m) => m.id === flash)"
-            :status-line="item.turn === liveTurn ? liveLine : undefined" :navigate="navigate" :grouped="layout.groupRuns"
+            :status-line="item.turn === liveTurn ? liveLine : undefined" :navigate="navigate" :grouped="shape.grouped"
             :cites-of="(m: ChatMessage) => thread.citesOf(m)" :run-of="(id: RunId) => thread.runs.value.get(id)" :reveal="revealing"
-            :can-review="auth.user.value?.role === 'admin'" :held="held.get(item.turn) ?? []" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="chat.viewPrefs.hideReasoning" :model-tag="answerTag(item.messages)" @action="act($event, item.messages)"
+            :can-review="auth.user.value?.role === 'admin'" :held="held.get(item.turn) ?? []" :group-starts="(fallback: boolean) => chat.collapse.groupStarts(fallback)" :hide-reasoning="!shape.reasoning" :dense="shape.dense"
+            :dense-open="chat.viewPrefs.denseOpen(item.key)" :model-tag="answerTag(item.messages)" @action="act($event, item.messages)"
             @run-open="emit('run', $event)" @run-toggle="(id, collapsed) => toggleRun(id, collapsed)"
             @collapse-all="(collapsed) => collapseAll(item.messages, collapsed)" @background="thread.toBackground($event)" @tree="emit('tree', item.turn)"
             @link="openLink" @show-run="showRun"
             @group-toggle="(collapsed: boolean) => void chat.viewPrefs.setCards([GROUP_KIND], collapsed ? 'collapsed' : 'open')"
+            @dense-toggle="(open: boolean) => chat.viewPrefs.setDenseOpen(item.key, open)"
             @dismiss-held="dismissHeld"
           />
         </template>
         <ReceivedRow
           v-else-if="item.kind === 'received'" :message="item.message" :now="now" :flash="flash === item.message.id"
           :collapsed="chat.collapse.isFolded(item.key, RECEIVED_CARD_KIND, true)" @toggle="(collapsed) => chat.collapse.set(item.key, collapsed, RECEIVED_CARD_KIND)"
+        />
+        <SettingsChangeRow
+          v-else-if="item.message.parts.some((part) => part.type === 'settings-change')" :message="item.message" :flash="flash === item.message.id"
+          :who="item.message.author === me ? '' : nameOf(item.message.author)" :models-shown="modelVisibility.shown.value"
         />
         <NoteRow v-else :message="item.message" :undone="item.undone" :flash="flash === item.message.id" />
       </template>

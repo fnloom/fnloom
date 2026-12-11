@@ -6,7 +6,7 @@
  * place (`citeMarker`), which the chat draws as a `[n]` chip.
  */
 import { z } from 'zod';
-import { Json, QualifiedName, RunId } from '../primitives.ts';
+import { CompactionId, Json, QualifiedName, RunId } from '../primitives.ts';
 
 /** The tag the model writes a cite in. */
 export const CITE_TAG = 'cite';
@@ -124,3 +124,10 @@ export type Citation = z.infer<typeof Citation>;
  */
 export const CitationsTold = z.object({ prompt: z.boolean(), on: z.boolean() });
 export type CitationsTold = z.infer<typeof CitationsTold>;
+
+/**
+ * What the model has been told of a chat's own instructions (`Session.instructionsTold`): their text (absent: none),
+ * and the compaction in force when it was told.
+ */
+export const InstructionsTold = z.object({ text: z.string().optional(), compaction: CompactionId.optional() });
+export type InstructionsTold = z.infer<typeof InstructionsTold>;

@@ -13,7 +13,7 @@ import { PROPOSED_CHANGE, RESCAN_PREVIEW } from './mockDatabase.ts';
 import { existsSync } from 'node:fs';
 import { FS_CLIENT, INSTALL_PREVIEW, INSTALL_RESULT, MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import {
-  splitName, patchInstances, Approval, type ChatInstance, InstanceName, SystemName, type SessionInstancesPatch, type ChatSendTarget, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
+  splitName, patchInstances, describeChanges, Approval, type ChatInstance, InstanceName, SystemName, type SessionInstancesPatch, type ChatSendTarget, ChatCapabilities, WIDGET_KIND, ChatMessage, HandlerCall, isSettled, LlmInteraction, LlmInteractionId, ModelCallId, ResolvedLimits, Run, RunId, Session, mintId, type ActorId, type ApprovalId, Json, type MessagePart, type OutgoingPart,
   QualifiedName, ContentRef, ResourceUri, CHAT_SUGGESTIONS_DEFAULT, type ChatSuggestionsSetting, type HandlerCallId, type RunUpdate, type SessionControlAction, type SessionControls, type SessionEvent, type LimitHit, type SessionId, type SessionSummary, type TreeNode, type TurnId,
 } from '@fnloom/core';
 import type { z } from 'zod';
@@ -163,6 +163,9 @@ export interface MockStory {
 }
 
 /** The mock chat's state and its handlers' logic. */
+/** The mock chat the Detail levels are shown on. */
+export const DETAIL_CHAT = 'Rename the route helpers';
+
 export class MockChat {
   readonly #owner: () => ActorId;
   #emit: EmitSession = () => undefined;
@@ -279,10 +282,16 @@ export class MockChat {
     folder?: string | null;
     /** Which instances of a fleet the chat uses; a system's `null` clears its choice. */
     instances?: SessionInstancesPatch;
-  }): Session {
+    /** The chat's own instructions and reasoning controls; `null` takes them away. Citations on or off. */
+    instructions?: string | null;
+    reasoning?: Session['reasoning'] | null;
+    citations?: boolean;
+  }, explicit = false): Session {
     const current = this.session(id);
-    const { notify, model, mode, contextor, fnMode, folder, instances, ...rest } = change;
-    const { model: _model, mode: _mode, contextor: _contextor, fnMode: _fnMode, folder: _folder, instances: _instances, ...kept } = current;
+    const { notify, model, mode, contextor, fnMode, folder, instances, instructions, reasoning, ...rest } = change;
+    const { model: _model, mode: _mode, contextor: _contextor, fnMode: _fnMode, folder: _folder, instances: _instances, instructions: _instructions, reasoning: _reasoning, ...kept } = current;
+    const nextInstructions = instructions === undefined ? current.instructions : instructions ?? undefined;
+    const nextReasoning = reasoning === undefined ? current.reasoning : reasoning ?? undefined;
     const nextInstances = instances === undefined ? current.instances : patchInstances(current.instances, instances);
     const nextFolder = folder === undefined ? current.folder : folder ?? undefined;
     const nextModel = model === undefined ? current.model : model ?? undefined;
@@ -294,10 +303,14 @@ export class MockChat {
       ...(nextModel === undefined ? {} : { model: nextModel }), ...(nextMode === undefined ? {} : { mode: nextMode }), ...(nextContextor === undefined ? {} : { contextor: nextContextor }),
       ...(nextFnMode === undefined ? {} : { fnMode: nextFnMode }), ...(nextFolder === undefined ? {} : { folder: nextFolder }),
       ...(nextInstances === undefined ? {} : { instances: nextInstances }),
+      ...(nextInstructions === undefined ? {} : { instructions: nextInstructions }), ...(nextReasoning === undefined ? {} : { reasoning: nextReasoning }),
       participants: notify === undefined ? current.participants : current.participants.map((p) => (p.actor === this.#owner() ? { ...p, notify } : p)),
     };
     this.sessions.set(id, next);
     this.#emit(id, { type: 'session', session: summary(next) });
+    // the person's own change to what the model gets leaves its line, as the hub's does
+    const changes = explicit ? describeChanges(current, next) : [];
+    if (changes.length > 0) { this.#add(id, { turn: mintId('turn'), author: this.#owner(), role: 'note', status: 'done', parts: [{ type: 'settings-change', by: this.#owner(), changes }] }); }
     return next;
   }
 
@@ -1125,6 +1138,56 @@ export class MockChat {
   }
 
   /**
+   * Chat detail levels (2026-12-11): one turn with reasoning, a stretch of calls (three searches, two edits, a test
+   * run) and words between and after them, drawn the same at each Detail level; before it the line a change of the
+   * chat's instructions and model left, and the person's message records what went to the model with it.
+   */
+  #seedDetail(now: number): void {
+    const chat = this.create(DETAIL_CHAT);
+    this.sessions.set(chat.id, { ...chat, instructions: 'Answer in short bullet points.', model: { model: 'anthropic/claude-sonnet-4' }, updatedAt: now - 15_000 });
+    const turn = mintId('turn');
+    this.#add(chat.id, {
+      turn: mintId('turn'), author: this.#owner(), role: 'note', status: 'done', createdAt: now - 130_000,
+      parts: [{ type: 'settings-change', by: this.#owner(), changes: [
+        { setting: 'model', label: 'Model', from: 'openrouter/auto', to: 'anthropic/claude-sonnet-4' },
+        { setting: 'instructions', label: 'Instructions', from: 'Be brief.', to: 'Answer in short bullet points.\nName every file you change.' },
+      ] }],
+    });
+    this.#add(chat.id, {
+      turn, author: this.#owner(), role: 'user', status: 'done', createdAt: now - 120_000, parts: [
+        { type: 'text', text: 'Rename the route helpers and make sure the tests still pass.' },
+        { type: 'told', kind: 'settings', title: 'Settings you changed', text: '<settings_changed note="The person changed these chat settings since their last message.">\n- Model: openrouter/auto → anthropic/claude-sonnet-4.\n</settings_changed>' },
+        { type: 'told', kind: 'instructions', title: 'Changed instructions', text: '<chat_instructions changed="true">\nAnswer in short bullet points.\nName every file you change.\n</chat_instructions>' },
+      ],
+    });
+    const at = now - 110_000;
+    const step = (fn: string, args: Json, result: Json, ms: number, i: number): RunId => {
+      const run = this.#run(chat.id, turn, QualifiedName.parse(fn), args, AGENT);
+      this.runs.set(run.id, { ...run, status: 'done', createdAt: at + i * 2_000, startedAt: at + i * 2_000, endedAt: at + i * 2_000 + ms, outcome: { status: 'done', result } });
+      return run.id;
+    };
+    const runs = [
+      step('fs/search_files', { query: 'routeHelper' }, ['src/app/routes.ts', 'src/app/links.ts'], 300, 0),
+      step('fs/search_files', { query: 'linkTo(' }, ['src/app/links.ts'], 280, 1),
+      step('fs/search_files', { query: 'routes.test' }, ['src/app/routes.test.ts'], 260, 2),
+      step('fs/edit_file', { path: 'src/app/routes.ts' }, 'ok', 900, 3),
+      step('fs/edit_file', { path: 'src/app/links.ts' }, 'ok', 700, 4),
+      step('fs/run_command', { command: 'npm test -- routes' }, '12 passed', 4_200, 5),
+    ];
+    const call = (id: RunId): MessagePart => ({ type: 'call', run: id, fn: this.runs.get(id)?.fn ?? QualifiedName.parse('fs/read_file') });
+    this.#add(chat.id, {
+      turn, author: AGENT, role: 'assistant', status: 'done', createdAt: now - 90_000, runs,
+      parts: [
+        { type: 'reasoning', text: 'The helpers are named in two files. I will find every use first, then rename, then run the route tests.' },
+        ...runs.slice(0, 3).map(call),
+        { type: 'reasoning', text: 'Three uses in two files; the test file only imports them.' },
+        ...runs.slice(3).map(call),
+        { type: 'text', text: '- Renamed `routeHelper` to `routeFor` in `src/app/routes.ts` and `src/app/links.ts`.\n- The route tests pass (12 of 12).' },
+      ],
+    });
+  }
+
+  /**
    * Build 9: the chat a Claude session was started from, with two runs the claude system proposed for the person (a
    * tool Claude wants to use, and a question with a form) waiting in it; the waiting runs, for the session's record.
    */
@@ -1190,6 +1253,7 @@ export class MockChat {
     this.#seedChanges(now);
     this.#seedRelease(now);
     this.#seedActions(now);
+    this.#seedDetail(now);
     const turn = mintId('turn');
     const refused = this.#refused(router.id, turn, 'fs/read_file', RunId.parse('run_agent'));
     this.runs.set(refused.id, { ...refused, startedAt: now - DAY - 62_000, endedAt: now - DAY - 62_000 });

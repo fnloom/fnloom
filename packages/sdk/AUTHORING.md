@@ -3380,6 +3380,11 @@ interface PreviewCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemCtx<Cf
    * would touch at the service (the guests a calendar change would tell); undefined for other fns.
    */
   readonly connection?: RunConnection | undefined;
+  /**
+   * The run is the chat's own (a live chat turn's call), not a scheduled or background run, a nested agent's or an MCP
+   * call (`RunInfo.inChat`). False when the hub doesn't say (an older hub).
+   */
+  readonly inChat?: boolean | undefined;
 }
 ```
 
@@ -7487,12 +7492,12 @@ This is the hub contract as the SDK declares it now:
     agent?: text,
     systems?: or<list<text>, literal<text>{value="all"}>,
     title?: text
-  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_update`: Change a session: its title, systems, agent, priority, model, chat mode or contextor, or archive it or file it in a folder of the chat list (`folder`; `null` takes it out).
 
   ```text
-  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
+  (obj{ title?, systems?, agent?, archived?, priority?, notify?, model?, mode?, contextor?, fnMode?, instructions?, reasoning?, citations?, compactionSettings?, addressedOnly?, folder?, instances?, session … }) => obj{ id, title, owner, agent, model?, mode?, contextor?, fnMode?, systems, instances?, instructions?, reasoning?, citations?, selection?, participants, forkOf?, fork?, subagentOf?, subagent?, tools, context, loadDetails?, suggested?, announcedSystems?, citationsTold?, instructionsTold?, fixed?, status, transcript, compacted?, turnLimits?, compactionSettings?, messagesIndexed?, addressedOnly?, chatSuggestions?, folder?, createdAt, updatedAt, archived … }
   ```
 - `hub/session_delete`: Delete a session and its messages.
 
@@ -8024,6 +8029,11 @@ This is the hub contract as the SDK declares it now:
 
   ```text
   (obj{system: text, instances: list<text>, why?: text{maxLength=300}}) => obj{system: text, instances: list<text>}
+  ```
+- `hub/notify_me`: Notify the person (or people) of this chat: an item in their Inbox, a notification on their phone and computers, or both, with up to two buttons (a reply is one); what they press or write comes back into this chat as their message. Only this chat's people get it. Tags: `tells-person`.
+
+  ```text
+  (obj{ title, body, channels?, link?, urgency?, actions?, reply?, requireInteraction?, silent?, tag?, renotify?, image?, icon? … }) => obj{ people, answers?, note? … }
   ```
 - `hub/read_table`: Run a read fn that returns a table, as a child run of the caller, as its person, and give the table. Tags: `read`.
 
@@ -27300,6 +27310,20 @@ type MessagePart = {
     fns?: `${string}/${string}`[] | undefined;
   }[];
   toolset?: "tools" | "static" | undefined;
+} | {
+  type: "told";
+  kind: "instructions" | "settings" | "citations" | "brief";
+  title: string;
+  text: string;
+} | {
+  type: "settings-change";
+  by: string;
+  changes: {
+    setting: string;
+    label: string;
+    from?: string | undefined;
+    to?: string | undefined;
+  }[];
 };
 ```
 
