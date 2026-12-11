@@ -1,5 +1,5 @@
 /**
- * The warning before disconnecting an account that sources use (Phil, 2026-12-11: "Yes, warn and list them"): on the
+ * The warning before disconnecting an account that sources use: on the
  * connect page and in Settings › Connections, an account sources sign in with asks first, listing them and saying they
  * pause until the person signs in again; Cancel keeps it, Disconnect disconnects it. An account no source uses is
  * disconnected at once, as before.

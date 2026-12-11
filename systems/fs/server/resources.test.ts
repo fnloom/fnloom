@@ -41,6 +41,7 @@ describe('FsResources', () => {
   it('serves each root with its index mode', async () => {
     expect(await resources.roots()).toEqual([{
       uri: fileUri(tmp.path), name: 'work', description: `Files under ${tmp.path} (read-only).`, index: 'on-read', ignore: ['**/node_modules/**'], watch: true,
+      path: tmp.path, writable: false,
     }]);
   });
 

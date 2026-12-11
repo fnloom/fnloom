@@ -45,7 +45,8 @@ describe('layoutOf', () => {
   it('takes the union of a union row’s fields', () => {
     const layout = layoutOf('actors', Actor);
     expect(Object.fromEntries(layout)).toEqual({
-      id: 'text', name: 'text', about: 'text', createdAt: 'integer', disabled: 'bool', kind: 'text', email: 'text', role: 'text', timeZone: 'text',
+      id: 'text', name: 'text', about: 'text', createdAt: 'integer', disabled: 'bool', kind: 'text', email: 'text', role: 'text',
+      timeZone: 'text', locale: 'text', hourCycle: 'text', weekStart: 'integer', placeSource: 'text',
       fn: 'text', system: 'text', mcp: 'text',
     });
   });

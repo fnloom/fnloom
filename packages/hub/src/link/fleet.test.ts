@@ -227,6 +227,8 @@ describe('routing a call to an instance', () => {
     expect(await rig.router.route({ system: FS, args: { path: 'file://desk/work/a.md' }, session })).toEqual({ instance: { system: FS, instance: 'desk' } });
     // a fn any instance may run the same way isn't held up
     expect(await rig.router.route({ system: FS, args: {}, session, routing: { to: 'any' } })).toMatchObject({ instance: { system: FS } });
+    // the system's own run forwarding to the instance that holds what it is about goes there
+    expect(await rig.router.route({ system: FS, args: {}, session, on: DESK, fromFleet: true })).toEqual({ instance: { system: FS, instance: 'desk' } });
   });
 
   it('uses the instance the chat chose, refuses the ones it turned off, and lets on pick among several it chose', async () => {
@@ -244,6 +246,8 @@ describe('routing a call to an instance', () => {
     expect(await rig.router.route({ system: FS, args: {}, session: two })).toEqual({ invalid: ambiguous(FS, [LAPTOP, DESK]) });
     expect(await rig.router.route({ system: FS, args: {}, session: two, on: LAPTOP })).toEqual({ instance: { system: FS, instance: 'laptop' } });
     expect(await rig.router.route({ system: FS, args: {}, session: two, on: attic })).toEqual({ invalid: turnedOff(FS, attic, [DESK, LAPTOP]) });
+    // even the system's own forwarding never reaches an instance the chat turned off
+    expect(await rig.router.route({ system: FS, args: {}, session: one, on: LAPTOP, fromFleet: true })).toEqual({ invalid: turnedOff(FS, LAPTOP, [DESK]) });
   });
 
   it('finds URIs in nested args and reads instance names from their authority', () => {

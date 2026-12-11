@@ -95,7 +95,9 @@ describe('installing from the chat', () => {
     // installed, not live: nothing is offered until an admin reviews it and goes live
     expect((await me.hub.call('system', { system: GREET })).stage).toBe('installed');
     const search = await invoke(me, session, QualifiedName.parse('hub/fns_search'), { systems: ['greet'] });
-    expect(JSON.stringify(search.outcome)).not.toContain('greet/hello');
+    // the model sees its fns, each marked held until then (`hub/fns_search` keeps what can't be used, saying why)
+    expect(search.outcome).toMatchObject({ status: 'done', result: { items: expect.arrayContaining([expect.objectContaining({ name: 'greet/hello', available: false, blocked: expect.objectContaining({ code: 'held' }) })]) } });
+    expect(JSON.stringify(search.outcome)).not.toContain('"available":true');
     const early = await invoke(me, session, QualifiedName.parse('greet/hello'), { name: 'Ana' }).then((got) => got.status, () => 'refused');
     expect(early).not.toBe('done');
     const review = await goLive(me, GREET);

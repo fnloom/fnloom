@@ -227,6 +227,8 @@ export interface RouteAsk {
   readonly session?: SessionId | undefined;
   /** The fn's own routing (`FnDecl.routing`): always one instance, or whichever is first available. */
   readonly routing?: FnRouting | undefined;
+  /** The call is a system's own run forwarding to another instance of its fleet: its `on` is the system's, not an agent's. */
+  readonly fromFleet?: boolean | undefined;
 }
 
 /** An instance a session is pinned to, or no pin for that system. */

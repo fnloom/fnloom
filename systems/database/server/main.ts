@@ -1,10 +1,11 @@
 /**
  * The database system's process, one per database instance: the enricher over the hub's models (its enrichments are
  * kept with the table types in the hub), served to the hub. Once serving, the lifecycle opens and scans the configured
- * database. Its rows are drawn by the app's own result view, so it has no client bundle. Saved queries are the hub's fns;
+ * database. Its rows are drawn by the app's own result view; its client is its config page. Saved queries are the hub's fns;
  * nothing is restored here.
  */
-import { loggedHost, placeFolders, serve, type RunningSystem } from '@fnloom/sdk/server';
+import { join } from 'node:path';
+import { loggedHost, placeFolders, rendererFolder, serve, type RunningSystem } from '@fnloom/sdk/server';
 import { database } from '../shared/index.ts';
 import { LlmEnricher } from './author.ts';
 import { databaseEnv } from './env.ts';
@@ -13,6 +14,7 @@ const settings = databaseEnv.parse();
 const { dataDir } = placeFolders(settings.FNLOOM_SYSTEM_STATE, settings);
 const instance = settings.FNLOOM_INSTANCE;
 const { host, log } = loggedHost(database.name);
+const clientFolder = await rendererFolder({ main: import.meta.url, outDir: join(settings.FNLOOM_SYSTEM_STATE, 'client') });
 
 // the running system, once `serve()` returns: table types wait for it, so nothing here depends on
 // the lifecycle starting only after the hub's welcome
@@ -34,6 +36,7 @@ log.info('database.serving', { hub: settings.FNLOOM_HUB, instance });
 const running = await serve(database, server.impl, {
   hub: settings.FNLOOM_HUB,
   state: settings.FNLOOM_SYSTEM_STATE,
+  client: clientFolder,
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
 resolveRunning(running);
