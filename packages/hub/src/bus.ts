@@ -83,6 +83,8 @@ export interface HubEvents {
   'model.role.changed': { role: ModelRole };
   /** Zero data retention is required and these models the hub is set to use can't keep it (none: all can, or it's off). */
   'zdr.problems': { problems: readonly ZdrUse[] };
+  /** Search names embedders of the removed `embedder` system (none: it names none now); `index/embedder-gone.ts`. */
+  'index.embedders.gone': { embedders: readonly string[] };
   /** A hub MCP was made, changed, given a new secret or removed: its endpoint is rebuilt (or taken down). */
   'mcp.changed': { mcp: HubMcpId; removed: boolean };
   /**

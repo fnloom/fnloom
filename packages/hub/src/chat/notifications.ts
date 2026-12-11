@@ -18,6 +18,7 @@ import { messageOf } from './errors.ts';
 import type { ApproverDirectory, Delivered, DeliverOptions, NotificationInput, NotificationService, PresenceTracker } from './index.ts';
 import { activeAdmins } from '../api/events.ts';
 import { allRows } from '../store/rows.ts';
+import { EMBEDDER_GONE_KEY, EMBEDDER_GONE_LINK, embedderGoneNotice } from '../index/embedder-gone.ts';
 
 /** How many already-notified event ids are remembered, so a repeated event doesn't notify twice. */
 const REMEMBERED = 2_000;
@@ -170,6 +171,7 @@ export class StoreNotifications implements NotificationService {
       bus.subscribe('budget.reached', (e) => { this.#guard('budget', e.run === undefined ? this.#workBudget(e.budget, e.purpose, e.reason) : this.#budget(e.budget, e.run, e.reason)); }),
       bus.subscribe('system.paused', (e) => { this.#guard('system', this.#paused(e.system, e.refusals)); }),
       bus.subscribe('zdr.problems', (e) => { this.#guard('zdr', this.#zdr(e.problems)); }),
+      bus.subscribe('index.embedders.gone', (e) => { this.#guard('embedders', this.#embeddersGone(e.embedders)); }),
       bus.subscribe('system.notice', (e) => { this.#guard('system', this.#admins((user) => this.notify({ user, reason: 'system-notice', title: `${e.system}: ${e.title}`, body: e.body, link: { system: e.system } }))); }),
       bus.subscribe('run.update', (e) => {
         if (e.update.type === 'status' && isSettled(e.update.status)) {
@@ -222,6 +224,19 @@ export class StoreNotifications implements NotificationService {
       user, reason: 'zdr-models', key: 'zdr-models', tone: 'failed', title, body: `Calls to them are refused until they are changed: ${list}`,
       link: { models: first?.fix ?? { tab: 'roles' } },
     }));
+  }
+
+  /**
+   * Search names embedders of the removed `embedder` system: one item per admin (replaced in place) leading to the
+   * Search meaning dialog; resolved once nothing names them (`index/embedder-gone.ts`).
+   */
+  async #embeddersGone(gone: readonly string[]): Promise<void> {
+    if (gone.length === 0) {
+      await this.resolveKeyed('system-notice', EMBEDDER_GONE_KEY, 'A new embedder is chosen');
+      return;
+    }
+    const { title, body } = embedderGoneNotice(gone);
+    await this.#admins((user) => this.notify({ user, reason: 'system-notice', key: EMBEDDER_GONE_KEY, tone: 'failed', title, body, link: { models: { ...EMBEDDER_GONE_LINK } } }));
   }
 
   /** Whether a run ended by running out of time (its last error is a timeout), so its expired approvals timed out. */

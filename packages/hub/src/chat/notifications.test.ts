@@ -297,6 +297,27 @@ describe('notifications from hub events', () => {
     expect((await w.chat.notifications.list(w.admin.id, {})).items[0]).toMatchObject({ read: true, resolved: 'All models keep zero data retention' });
     stop();
   });
+
+  it('tell admins once when search still names the removed embedder system\'s models, resolved once an admin picks others', async () => {
+    const w = await chatWorld();
+    await w.user('Bo');
+    const stop = w.chat.start();
+    w.bus.publish('index.embedders.gone', { embedders: ['embedder/document', 'embedder/query'] });
+    await settle();
+    // a second start says it again: still one item
+    w.bus.publish('index.embedders.gone', { embedders: ['embedder/document', 'embedder/query'] });
+    await settle();
+    const items = (await w.chat.notifications.list(w.admin.id, {})).items;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ reason: 'system-notice', key: 'embedder-gone', title: 'Search needs a new embedder', link: { models: { tab: 'roles', embedder: '1' } }, read: false });
+    expect(items[0]?.body).toContain('embedder/document, embedder/query');
+    expect(items[0]?.body).toContain('embeddinggemma');
+    expect((await w.chat.notifications.list(IDS.actor.parse('act_bo'), {})).items).toEqual([]);
+    w.bus.publish('index.embedders.gone', { embedders: [] });
+    await settle();
+    expect((await w.chat.notifications.list(w.admin.id, {})).items[0]).toMatchObject({ read: true, resolved: 'A new embedder is chosen' });
+    stop();
+  });
 });
 
 describe('approvers', () => {

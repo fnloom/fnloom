@@ -137,7 +137,7 @@ async function hubIndex(providers: () => OfferedProvider[], seen: Seen[], env: {
   const log = memoryLog().log;
   const bus = new RecordingBus();
   const catalog = new FixtureCatalog();
-  const choices: EmbedderSettings = new EmbedderSettings({ store, clock: () => 5, env, embedders: () => embedders, indexer: () => indexer });
+  const choices: EmbedderSettings = new EmbedderSettings({ store, clock: () => 5, env, embedders: () => embedders, indexer: () => indexer, bus, imageSetting: () => Promise.resolve({ use: 'text' as const }) });
   const embedders = embeddersOver(providers, fakeAi(seen), choices, env.document, env.query);
   const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { chat: 2, 'chat-work': 2, background: 4 } });
   const indexer: StoreIndexer = new StoreIndexer({
@@ -148,39 +148,52 @@ async function hubIndex(providers: () => OfferedProvider[], seen: Seen[], env: {
   const stop = indexer.start();
   await embedders.refresh();
   return {
-    store, embedders, indexer, search, choices,
+    store, embedders, indexer, search, choices, bus,
     async close() { stop(); await batcher.stop(); embedders.stop(); },
   };
 }
 
 describe('choosing the embedder', () => {
+  it('tells the admins when search still names the removed embedder system\'s models, and that it is over once others are chosen', async () => {
+    const desk = offered('ollama', 'desk', [model(GEMMA, { version: 'sha:1', prefixes: PREFIXES })]);
+    // a hub set up before the embedder system was removed: its env pair (or Search meaning) names that system's models
+    const index = await hubIndex(() => [desk], [], { document: q('embedder/document'), query: q('embedder/query') });
+    await index.choices.announceGone();
+    expect(index.bus.of('index.embedders.gone')).toEqual([{ embedders: ['embedder/document', 'embedder/query'] }]);
+    expect((await index.choices.view()).meaning).toBe(false);
+    // the admin picks Ollama's EmbeddingGemma: the notice is over
+    expect(await index.choices.set({ document: POOLED, query: POOLED }, ADMIN)).toMatchObject({ value: { document: POOLED, query: POOLED } });
+    expect(index.bus.of('index.embedders.gone').at(-1)).toEqual({ embedders: [] });
+    await index.close();
+  });
+
   it('refuses a pair that is not connected or not one space, and says why', async () => {
-    const gemma = offered('embedder', 'gemma', [model('document', { space: 'gemma-300m' }), model('query', { space: 'gemma-300m' }), model('other', { dimensions: 5 }), model('pics', { capabilities: ['imageEmbedding'] })]);
-    const index = await hubIndex(() => [gemma], [], { document: q('embedder/document'), query: q('embedder/query') });
-    expect(await index.choices.set({ document: q('embedder/nope'), query: q('embedder/query') }, ADMIN)).toEqual({ problem: 'embedder/nope is not connected.' });
-    expect(await index.choices.set({ document: q('embedder/document'), query: q('embedder/other') }, ADMIN)).toEqual({ problem: 'embedder/document gives 3 numbers and embedder/other 5: they aren\'t one space.' });
-    expect(await index.choices.set({ document: q('embedder/pics'), query: q('embedder/pics') }, ADMIN)).toEqual({ problem: 'embedder/pics: It embeds pictures only.' });
+    const gemma = offered('vectors', 'gemma', [model('document', { space: 'gemma-300m' }), model('query', { space: 'gemma-300m' }), model('other', { dimensions: 5 }), model('pics', { capabilities: ['imageEmbedding'] })]);
+    const index = await hubIndex(() => [gemma], [], { document: q('vectors/document'), query: q('vectors/query') });
+    expect(await index.choices.set({ document: q('vectors/nope'), query: q('vectors/query') }, ADMIN)).toEqual({ problem: 'vectors/nope is not connected.' });
+    expect(await index.choices.set({ document: q('vectors/document'), query: q('vectors/other') }, ADMIN)).toEqual({ problem: 'vectors/document gives 3 numbers and vectors/other 5: they aren\'t one space.' });
+    expect(await index.choices.set({ document: q('vectors/pics'), query: q('vectors/pics') }, ADMIN)).toEqual({ problem: 'vectors/pics: It embeds pictures only.' });
     const view = await index.choices.view();
-    expect(view).toMatchObject({ value: { document: 'embedder/document', query: 'embedder/query' }, from: 'env', meaning: true });
-    expect(view.options.find((o) => o.embedder === 'embedder/pics')?.unavailable).toBe('It embeds pictures only.');
+    expect(view).toMatchObject({ value: { document: 'vectors/document', query: 'vectors/query' }, from: 'env', meaning: true });
+    expect(view.options.find((o) => o.embedder === 'vectors/pics')?.unavailable).toBe('It embeds pictures only.');
     // the declared space pairs two models
-    const set = await index.choices.set({ document: q('embedder/query'), query: q('embedder/document') }, ADMIN);
+    const set = await index.choices.set({ document: q('vectors/query'), query: q('vectors/document') }, ADMIN);
     expect(set).toMatchObject({ from: 'setting', setBy: ADMIN });
     await index.close();
   });
 
   it('serves a new pair at once on an empty index, and moves rows stored under an embedder that never connected', async () => {
     const desk = offered('ollama', 'desk', [model(GEMMA, { prefixes: PREFIXES })]);
-    const empty = await hubIndex(() => [desk], [], { document: q('embedder/missing'), query: q('embedder/missing') });
+    const empty = await hubIndex(() => [desk], [], { document: q('vectors/missing'), query: q('vectors/missing') });
     const view = await empty.choices.set({ document: POOLED, query: POOLED }, ADMIN);
     expect(view).toMatchObject({ serving: { document: POOLED }, meaning: true });
     expect('building' in view).toBe(false);
     await empty.close();
     // regression (live run 2026-11-30): rows stored while the env embedder was never connected were left behind, so
     // the new space served nothing; they are built into it like any other change
-    const index = await hubIndex(() => [desk], [], { document: q('embedder/missing'), query: q('embedder/missing') });
+    const index = await hubIndex(() => [desk], [], { document: q('vectors/missing'), query: q('vectors/missing') });
     await index.indexer.upsert([{ kind: 'fn', key: 'shop/find', text: 'find products 1' }, { kind: 'fn', key: 'shop/list', text: 'list products 2' }]);
-    expect(await index.choices.set({ document: POOLED, query: POOLED }, ADMIN)).toMatchObject({ serving: { document: 'embedder/missing' } });
+    expect(await index.choices.set({ document: POOLED, query: POOLED }, ADMIN)).toMatchObject({ serving: { document: 'vectors/missing' } });
     await expect.poll(() => index.embedders.serving().document, { timeout: 5_000 }).toBe(POOLED);
     await index.indexer.idle();
     expect(await index.indexer.status()).toMatchObject({ items: 2, pending: 0 });

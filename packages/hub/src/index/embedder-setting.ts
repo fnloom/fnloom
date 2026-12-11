@@ -5,8 +5,10 @@
  * without a restart: a new query embedder for the same documents at once; a new document embedder starts a build of
  * its space while search keeps the served one (`StoreIndexer`), unless the index is empty, when it is served at once.
  */
-import { ActorId, EmbedderChoice, embedderPairProblem, IndexSpace, type EmbedderView } from '@fnloom/core';
+import { ActorId, EmbedderChoice, embedderPairProblem, IndexSpace, type EmbedderView, type ImageEmbedding } from '@fnloom/core';
+import type { EventBus } from '../bus.ts';
 import type { HubStore } from '../store/index.ts';
+import { goneEmbedders } from './embedder-gone.ts';
 import type { EmbedderChoices, SystemEmbedders } from './embedders.ts';
 import type { Indexer } from './index.ts';
 
@@ -22,6 +24,10 @@ export interface EmbedderSettingsOptions {
   /** The embedders and the indexer, looked up when used (they are built with this setting). */
   readonly embedders: () => Pick<SystemEmbedders, 'refresh' | 'options' | 'leftOut' | 'pools' | 'active' | 'serving'>;
   readonly indexer: () => Pick<Indexer, 'status'>;
+  /** Where the embedders of the removed `embedder` system that search still names are told (`index/embedder-gone.ts`). */
+  readonly bus?: Pick<EventBus, 'publish'>;
+  /** The pictures setting, read when that check runs. */
+  readonly imageSetting?: () => Promise<ImageEmbedding>;
 }
 
 /** Reads and sets the index's embedders, and keeps the served space. */
@@ -49,6 +55,16 @@ export class EmbedderSettings implements EmbedderChoices {
   async serve(space: IndexSpace): Promise<void> {
     const by = (await this.#row())?.setBy ?? HUB_ACTOR;
     await this.#o.store.table('hubOptions').put({ key: 'indexSpace', value: IndexSpace.parse(space), setBy: by, updatedAt: this.#o.clock() });
+  }
+
+  /**
+   * Tell whether search names embedders of the removed `embedder` system (`index.embedders.gone`; none once an admin
+   * picked others), so the admins hear of it: at start and after each choice.
+   */
+  async announceGone(): Promise<void> {
+    if (this.#o.bus === undefined) { return; }
+    const embedders = goneEmbedders(await this.choice(), await this.#o.imageSetting?.());
+    this.#o.bus.publish('index.embedders.gone', { embedders });
   }
 
   /** The setting for the admin page: the pair and where it came from, every embedder, the spaces and the pools. */
@@ -87,6 +103,7 @@ export class EmbedderSettings implements EmbedderChoices {
       await tx.table('hubOptions').put({ key: 'embedder', value: choice, setBy: by, updatedAt: now });
     });
     await this.#o.embedders().refresh();
+    await this.announceGone();
     return this.view();
   }
 }
