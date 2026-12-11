@@ -4,8 +4,21 @@
   "version": "0.3.0",
   "description": "Use the tools, prompts and resources of MCP servers: each server added is an instance, its tools are fns, its prompts are /commands and its resources are browsable.",
   "protocol": 1,
-  "server": { "entry": "server/main.ts", "external": {} },
-  "client": { "entry": "client/index.ts" },
+  "server": {
+    "entry": "server/main.ts",
+    "external": {}
+  },
+  "client": {
+    "entry": "client/index.ts"
+  },
   "instances": "many",
-  "permissions": { "childProcess": true }
+  "permissions": {
+    "childProcess": true
+  },
+  "screenshots": [
+    {
+      "path": "marketplace/config-desktop-light.png",
+      "title": "Config page"
+    }
+  ]
 }

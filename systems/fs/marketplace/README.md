@@ -1,0 +1,23 @@
+# Files
+
+Files and a shell on a computer, over the folders an admin picks. The chat can read, search and edit files there,
+run commands, and look at git history. Run one on each machine you want to reach.
+
+## What you can ask
+
+- "Find where the retry limit is set in the projects folder and raise it to 5."
+- "What changed in this repository since Monday?"
+- "Run the tests in the api folder and tell me what failed."
+- "Zip the reports folder and send it to me."
+
+## What it needs
+
+- A computer of yours for it to run on, connected to the hub (`fnloom system run fs --hub <hub URL>` on a hub that
+  runs on a server).
+- The folders it may use, chosen on its config page, each readable or writable.
+
+## Limits
+
+- It never reaches outside the chosen folders, and the sensitive files an admin lists ask before they are touched.
+- Shell commands and deleting files are marked as deletes, so your policies decide when they ask; commands stop after
+  a time limit.

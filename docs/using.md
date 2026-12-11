@@ -433,7 +433,10 @@ happens, each message with who wrote it.
 - **The marketplace:** **Admin › Systems › Browse systems** lists the systems people publish, and so does the
   **Marketplace** choice of **Admin › Systems › Install**, the one the install dialog opens on (beside Zip, npm, Folder
   and Git). **Install** downloads one, checks it carries the marketplace's signature and hasn't been changed, shows what
-  it is and what it can do, and installs it once you confirm; review what it adds on its page, then press Go live. A
+  it is and what it can do, and installs it once you confirm; review what it adds on its page, then press Go live.
+  **Details** (or a listing's name) opens its page: pictures of its config page, what it is for and what to ask, every
+  fn grouped with whether it reads, changes, deletes, sends or asks first, what it signs in to with each permission in
+  words, what it keeps, its config, and whether it is Free or comes with Pro or Enterprise. A
   system you have shows **Installed · v1.2.0** (and how many instances when there are several), and its button says
   what pressing it does: **Installed · v1.2.0**, greyed out, when that version is listed; **Install upgrade (v1.2.0 →
   v1.3.0)** when a newer one is, which upgrades the system you have (every instance of it) after its review rather than

@@ -2,13 +2,14 @@
  * Building a system folder, as `harness system build` and fs's `install_system` do: typecheck it, check its
  * contract's name equals `system.json`'s, check its context folder, bundle `server/` into one self-contained
  * `dist/server/main.js` (everything inlined but `server.external` and Node's own modules), build `client/` into
- * `dist/client/`, copy `context/` into `dist/context/`, write `dist/system.json` with the built entries and
+ * `dist/client/`, copy `context/` into `dist/context/` and `marketplace/` (its README, icon and screenshots for the
+ * marketplace) into `dist/marketplace/`, write `dist/system.json` with the built entries and
  * `dist/contract.json` with the contract's manifest and hash, and scan the bundle. The contract is read once, in the
  * builder's sandboxed child process (no file writes, network or child processes), so no system code runs in the
  * builder, and pairing can bind an approved install to the hash in `contract.json` without running the server.
  */
 import { join } from 'node:path';
-import { Manifest, PACKAGE_MANIFEST_FILE, type SystemPackageManifest } from '@fnloom/core';
+import { MARKETPLACE_FOLDER, Manifest, PACKAGE_MANIFEST_FILE, type SystemPackageManifest } from '@fnloom/core';
 import { authoredNameWarnings, CONTEXT_FOLDER, contextFolderLinks, declaredNames, formatContextProblem, packageManifestText } from '@fnloom/sdk/server';
 import { contractHash, hub, manifestOf } from '@fnloom/sdk';
 import { z } from 'zod';
@@ -133,6 +134,8 @@ export async function buildSystem(dir: string, deps: BuildDeps, options: BuildOp
   await builder.bundleServer({ entry: join(dir, manifest.server.entry), outDir: join(dist, 'server'), fileName: BUILT.server.slice('server/'.length), external: Object.keys(manifest.server.external) });
   if (manifest.client !== undefined) { await builder.buildClient({ entry: join(dir, manifest.client.entry), outDir: join(dist, 'client') }); }
   if (hasContext) { await files.copy(context, join(dist, CONTEXT_FOLDER)); }
+  const marketplace = join(dir, MARKETPLACE_FOLDER);
+  if ((await files.stat(marketplace))?.kind === 'folder') { await files.copy(marketplace, join(dist, MARKETPLACE_FOLDER)); }
   const built = builtManifest(manifest);
   await files.write(join(dist, PACKAGE_MANIFEST_FILE), packageManifestText(built));
   const written: BuiltContract = { manifest: read, hash: await contractHash(read) };

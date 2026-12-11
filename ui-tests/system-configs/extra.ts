@@ -13,9 +13,14 @@ import { pathToFileURL } from 'node:url';
 import type { AnyContract } from '@fnloom/sdk';
 import type { ConfigShot } from './table.ts';
 
-/** One system from outside: its contract, where its client starts (absent: it has no config page of its own), its states. */
+/**
+ * One system from outside: its contract, where its client starts (absent: it has no config page of its own), its
+ * states, and its folder (`npm run marketplace:shots` writes its marketplace screenshot into `<folder>/marketplace/`).
+ */
 export interface ConfigExtraSystem {
   readonly contract: AnyContract;
+  /** The system's folder (where its `system.json` is), absolute. */
+  readonly folder?: string | undefined;
   readonly client?: string | undefined;
   readonly shots?: readonly ConfigShot[] | undefined;
 }

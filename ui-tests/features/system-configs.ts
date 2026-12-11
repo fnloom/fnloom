@@ -7,12 +7,16 @@
  * `FNLOOM_UI_CONFIGS=fs,mcp` shoots only those systems; `FNLOOM_UI_CONFIG_EXTRA` adds systems kept outside this
  * repository (`system-configs/extra.ts`). Runs alone, on a mock set up for it:
  * `npm run ui-tests:configs` (`ui-tests/mock.ts --configs`).
+ *
+ * `FNLOOM_UI_CONFIG_MARKETPLACE=true` (`npm run marketplace:shots`) shoots only each system's marketplace screenshot:
+ * the state `marketplaceShot` picks, at desktop, light, as the screen shows it, to `desktop-marketplace.png`; the
+ * script then copies it into the system's `marketplace/config-desktop-light.png`.
  */
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'puppeteer';
 import { CONFIG_SYSTEMS, hasConfig } from '../system-configs/systems.ts';
-import { shotsOf, type ConfigShot } from '../system-configs/table.ts';
+import { marketplaceShot, shotsOf, type ConfigShot } from '../system-configs/table.ts';
 import { check, feature, settle, tid, VIEWPORTS, type FeatureContext } from '../kit.ts';
 
 /** Where a state that failed leaves its screen. */
@@ -102,6 +106,27 @@ export default feature({
   async run(ctx) {
     // a state that fails is noted and the rest are still shot; the feature fails at the end, naming each
     const failed: string[] = [];
+    if (process.env['FNLOOM_UI_CONFIG_MARKETPLACE'] === 'true') {
+      if (ctx.viewport !== 'desktop') return;
+      for (const system of chosen()) {
+        const shot = marketplaceShot(system);
+        if (shot === undefined) continue;
+        try {
+          await setState(ctx, system, shot);
+          await ctx.page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+          await openConfig(ctx, system, 'system');
+          for (const target of shot.press ?? []) { await press(ctx.page, target); }
+          if (shot.waitFor !== undefined) { await ctx.page.waitForSelector(tid(shot.waitFor), { timeout: 15_000 }); await settle(ctx.page, 300); }
+          await ctx.page.evaluate(() => { document.scrollingElement?.scrollTo(0, 0); for (const el of document.querySelectorAll('*')) { if (el.scrollTop > 0) el.scrollTop = 0; } });
+          await settle(ctx.page, 300);
+          await ctx.shot('marketplace', { folder: system });
+        } catch (error) {
+          failed.push(`${system}/marketplace: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      check(failed.length === 0, `shots that failed: ${failed.join(' | ')}`);
+      return;
+    }
     for (const system of chosen()) {
       // this viewport's shots of the systems shot now are made again; other systems' stay
       const folder = `${SHOTS}${system}`;

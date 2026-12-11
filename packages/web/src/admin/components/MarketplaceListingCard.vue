@@ -9,7 +9,8 @@
  * why and what to do (Enter a license, or About Pro/Enterprise), the command line for one nobody packaged, or, on a
  * hub that runs on a server, the command that runs a system that works with the computer it runs on on your own
  * computer, connected to this hub.
- * `compact` is the dialog's denser row.
+ * `compact` is the dialog's denser row. Its title and Details lead to the listing's details page (its fns, sign-ins,
+ * README and screenshots); on that page (`detailed`) they are left out.
  */
 import { SystemName, type MarketplaceListingView } from '@fnloom/core';
 import { computed } from 'vue';
@@ -28,7 +29,9 @@ const props = withDefaults(defineProps<{
   /** Say which source listed it (more than one source is on). */
   showSource?: boolean;
   compact?: boolean;
-}>(), { hubUrl: undefined, showSource: false, compact: false });
+  /** Drawn on the listing's own details page: no link to it. */
+  detailed?: boolean;
+}>(), { hubUrl: undefined, showSource: false, compact: false, detailed: false });
 const emit = defineEmits<{ install: []; leave: [] }>();
 
 const { marketplace: market } = useStores();
@@ -50,6 +53,14 @@ async function addInstance(): Promise<void> {
   await router.push(links.system(SystemName.parse(props.listing.name), 'instances'));
 }
 
+/** The listing's details page. */
+const detailsLink = computed(() => links.marketplaceListing(props.listing.source, props.listing.name));
+
+async function openDetails(): Promise<void> {
+  emit('leave');
+  await router.push(detailsLink.value);
+}
+
 async function enterLicense(): Promise<void> {
   emit('leave');
   await router.push(links.settings('license'));
@@ -60,7 +71,10 @@ async function enterLicense(): Promise<void> {
   <div class="listing" :class="{ compact }" :data-testid="`listing-${listing.name}`" :data-action="action">
     <div class="head">
       <div class="titles">
-        <h3 class="title">{{ listing.title ?? listing.name }}</h3>
+        <h3 class="title">
+          <span v-if="detailed">{{ listing.title ?? listing.name }}</span>
+          <a v-else :href="router.resolve(detailsLink).href" class="title-link" :data-testid="`details-${listing.name}`" @click.prevent="openDetails">{{ listing.title ?? listing.name }}</a>
+        </h3>
         <p class="meta">
           <span v-if="listing.title !== undefined" class="name">{{ listing.name }}</span>
           <span v-if="listed !== undefined" data-testid="listed-version">{{ listed }}</span>
@@ -106,6 +120,7 @@ async function enterLicense(): Promise<void> {
         <span v-if="action === 'downgrade'" class="hint" data-testid="downgrade-note">{{ button.reason }}</span>
         <UiButton v-if="anotherInstance" variant="ghost" icon="plus" :size="compact ? 'sm' : 'md'" data-testid="add-another-instance" @click="addInstance">Add another instance</UiButton>
       </template>
+      <UiButton v-if="!detailed" variant="ghost" icon="info" :size="compact ? 'sm' : 'md'" :data-testid="`open-details-${listing.name}`" @click="openDetails">Details</UiButton>
       <a v-if="listing.homepage !== undefined" class="homepage" :href="listing.homepage" target="_blank" rel="noopener noreferrer">About it</a>
     </div>
   </div>
@@ -118,6 +133,8 @@ async function enterLicense(): Promise<void> {
 .titles { min-width: 0; }
 .title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-strong); }
 .compact .title { font-size: var(--text-sm); }
+.title-link { color: inherit; text-decoration: none; }
+.title-link:hover { color: var(--accent); text-decoration: underline; }
 .meta { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 2px 0 0; color: var(--text-muted); font-size: var(--text-xs); }
 .name { font-family: var(--font-mono); }
 .badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }

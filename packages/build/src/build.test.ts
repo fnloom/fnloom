@@ -150,12 +150,13 @@ describe('buildSystem', () => {
     expect(result).toMatchObject({ ok: false, stage: 'context', problems: [expect.stringContaining('todo/gone')] });
   });
 
-  it('builds, copies the context folder into dist, writes the contract and its hash, and scans the bundle', async () => {
-    const dir = await folder({ 'system.json': systemJson, 'context/a.md': header('key: a\ndescription: A.\nsummary: A.\nfns: [notes/add]') });
+  it('builds, copies the context and marketplace folders into dist, writes the contract and its hash, and scans the bundle', async () => {
+    const dir = await folder({ 'system.json': systemJson, 'context/a.md': header('key: a\ndescription: A.\nsummary: A.\nfns: [notes/add]'), 'marketplace/README.md': '# Notes\n' });
     const result = await buildSystem(dir, { builder, files: new NodeFiles() });
     if (!result.ok) { throw new Error(result.problems.join('\n')); }
     expect(result.scan.builtins).toEqual(['child_process']);
     expect(await readFile(join(dir, 'dist', 'context', 'a.md'), 'utf8')).toContain('key: a');
+    expect(await readFile(join(dir, 'dist', 'marketplace', 'README.md'), 'utf8')).toBe('# Notes\n');
     expect(JSON.parse(await readFile(join(dir, 'dist', 'system.json'), 'utf8'))).toMatchObject({ name: 'notes', server: { entry: 'server/main.js' } });
     const written = BuiltContract.parse(JSON.parse(await readFile(join(dir, 'dist', CONTRACT_FILE), 'utf8')));
     expect(written).toEqual(result.contract);

@@ -4,7 +4,18 @@
   "version": "0.3.0",
   "description": "Web API requests kept as fns, like code: one instance authors api fns that call external services, each service a record with its base URL and sign-in; people connect per service.",
   "protocol": 1,
-  "server": { "entry": "server/main.ts", "external": {} },
-  "client": { "entry": "client/index.ts" },
-  "instances": "one"
+  "server": {
+    "entry": "server/main.ts",
+    "external": {}
+  },
+  "client": {
+    "entry": "client/index.ts"
+  },
+  "instances": "one",
+  "screenshots": [
+    {
+      "path": "marketplace/config-desktop-light.png",
+      "title": "Config page"
+    }
+  ]
 }

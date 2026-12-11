@@ -55,6 +55,8 @@ export const ROUTES = {
   systems: 'systems',
   /** Browse systems: the marketplace sources' listings, to install from. */
   marketplace: 'marketplace',
+  /** One listing's details: its fns, sign-ins, README and screenshots, with Install. */
+  marketplaceListing: 'marketplace-listing',
   system: 'system',
   review: 'review',
   instance: 'instance',
@@ -226,6 +228,8 @@ export const links = {
   systems: (query: RouteQuery<typeof ROUTES.systems> = {}): RouteLocationRaw => ({ name: ROUTES.systems, ...queryOf(ROUTES.systems, query) }),
   /** Browse systems, with words searched for. */
   marketplace: (query: RouteQuery<typeof ROUTES.marketplace> = {}): RouteLocationRaw => ({ name: ROUTES.marketplace, ...queryOf(ROUTES.marketplace, query) }),
+  /** One marketplace listing's details, by its source and name. */
+  marketplaceListing: (source: string, name: string): RouteLocationRaw => ({ name: ROUTES.marketplaceListing, params: { source, name } }),
   /** A system's page, on one of its tabs (the overview's URL has no tab). */
   system: (name: SystemName, tab: SystemTab = 'overview'): RouteLocationRaw => ({ name: ROUTES.system, params: tab === 'overview' ? { name } : { name, tab } }),
   /** A system's review (build 7): what it declares, before it goes live or when changes wait (the fns tab's URL has no tab). */
@@ -432,6 +436,7 @@ export const routes: RouteRecordRaw[] = [
       { path: '', name: ROUTES.admin, redirect: { name: ROUTES.systems } },
       { path: 'systems', name: ROUTES.systems, component: () => import('../admin/views/SystemsView.vue'), meta: { title: 'Systems' } },
       { path: 'browse-systems', name: ROUTES.marketplace, component: () => import('../admin/views/MarketplaceView.vue'), meta: { title: 'Browse systems' } },
+      { path: 'browse-systems/:source/:name', name: ROUTES.marketplaceListing, component: () => import('../admin/views/MarketplaceListingView.vue'), meta: { title: 'System details' } },
       { path: `systems/:name/review/:tab(${tabs(ReviewTab)})?`, name: ROUTES.review, component: () => import('../admin/views/ReviewView.vue'), meta: { title: 'Review' } },
       { path: `systems/:name/:tab(${tabs(SystemTab)})?`, name: ROUTES.system, component: () => import('../admin/views/SystemView.vue'), meta: { title: 'System' } },
       { path: `systems/:name/instances/:instance/:tab(${tabs(InstanceTab)})?`, name: ROUTES.instance, component: () => import('../admin/views/InstanceView.vue'), meta: { title: 'Instance' } },

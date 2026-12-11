@@ -3,7 +3,7 @@ import { InstanceName, SystemName, type MarketplaceListingView, type Marketplace
 import { describe, expect, it } from 'vitest';
 import type { MarketplaceApi } from '../api/marketplace.ts';
 import { fakeCaller } from '../test/fakes.ts';
-import { commandLineOf, editionUrl, hasLicense, installedLabel, instanceOf, listingAction, listingButton, listingVersion, lockedNote, lockedText, MarketplaceStore, runCommandOf } from './state/marketplace.ts';
+import { commandLineOf, editionLabel, editionUrl, fnAbilities, hasLicense, installedLabel, instanceOf, listingAction, listingButton, listingVersion, lockedNote, lockedText, MarketplaceStore, runCommandOf } from './state/marketplace.ts';
 import { LICENSE_VIEW } from '../test/fakes.ts';
 
 const base: MarketplaceListingView = {
@@ -128,7 +128,8 @@ describe('the Browse systems store', () => {
       source: request.source, name: SystemName.parse(request.name), instance: InstanceName.parse('main'), version: '1.1.0', sha256: 'b'.repeat(64),
       replaces: { version: '0.9.0', status: 'online' }, preview: { title: 'Replace notes@main 0.9.0 with notes 1.1.0', parts: [], irreversible: false },
     }));
-    const api: MarketplaceApi = { marketplaceSearch: search, marketplaceReview: reviewing, marketplaceInstall: installing, installSystem: carried, upgradeSystem: upgrading };
+    const details = fakeCaller<'marketplaceDetails'>(() => Promise.reject(new Error('no details here')));
+    const api: MarketplaceApi = { marketplaceSearch: search, marketplaceDetails: details, marketplaceReview: reviewing, marketplaceInstall: installing, installSystem: carried, upgradeSystem: upgrading };
     return { api, search, reviewing, installing, carried, upgrading };
   }
 
@@ -193,5 +194,34 @@ describe('the Browse systems store', () => {
     const outcome = await store.install(base, '');
     expect(outcome.ok).toBe(false);
     expect(store.installing.problem.value).not.toBe('');
+  });
+});
+
+describe('a listing\'s details', () => {
+  const fn = { name: 'send', description: 'Send it.', mode: 'write' as const, sends: false, free: false, models: [], asPerson: false, admin: false };
+
+  it('says Free, Pro or Enterprise', () => {
+    expect(editionLabel(base)).toBe('Free');
+    expect(editionLabel({ ...base, edition: 'pro' })).toBe('Pro');
+    expect(editionLabel({ ...base, edition: 'enterprise' })).toBe('Enterprise');
+  });
+
+  it('shows what each fn can do as chips: its mode, sends, asks first, as you, and what it costs', () => {
+    expect(fnAbilities({ ...fn, mode: 'read', free: true }).map((one) => one.label)).toEqual(['Reads', 'Free to run']);
+    expect(fnAbilities({ ...fn, sends: true, asks: 'person', asPerson: true }).map((one) => one.label)).toEqual(['Changes', 'Sends', 'Asks first', 'As you']);
+    expect(fnAbilities({ ...fn, mode: 'delete', asks: 'admins', admin: true, cost: 0.25 }).map((one) => one.label)).toEqual(['Deletes', 'An admin approves', 'Admin', 'About $0.25 a call']);
+    expect(fnAbilities({ ...fn, models: ['image'] }).map((one) => one.label)).toEqual(['Changes', 'Uses a model (image)']);
+  });
+
+  it('loads a listing\'s details', async () => {
+    const view = { listing: base, note: 'Nobody packaged it.' };
+    const none = (): Promise<never> => Promise.reject(new Error('not in this test'));
+    const api: MarketplaceApi = {
+      marketplaceSearch: fakeCaller<'marketplaceSearch'>(none), marketplaceDetails: fakeCaller<'marketplaceDetails'>(() => Promise.resolve(view)), marketplaceReview: fakeCaller<'marketplaceReview'>(none),
+      marketplaceInstall: fakeCaller<'marketplaceInstall'>(none), installSystem: fakeCaller<'installSystem'>(none), upgradeSystem: fakeCaller<'upgradeSystem'>(none),
+    };
+    const store = new MarketplaceStore(api);
+    await store.loadDetails('public', 'notes');
+    expect(store.details.value?.note).toBe('Nobody packaged it.');
   });
 });

@@ -576,6 +576,22 @@ installed `instance` upgrades the system in place (every instance moves to the n
 newer in semver order (a prerelease before its release); the same or an older version is refused (409
 `ALREADY_INSTALLED`): downgrades aren't supported, since a system's store migrations only go forward.
 
+`marketplaceDetails` (`{ source, name }`, admins) answers one listing with its details (`MarketplaceDetailsView` in
+`@fnloom/core`, `marketplace-details.ts`), the Browse systems details page. For a `package` or `bundled` listing the
+hub downloads and checks the package as a review does (size, SHA-256, signature, its `system.json`), installs nothing,
+and reads the details from it, kept by its SHA-256: from `contract.json` (`marketplaceDetailsOf`) its fns by API group,
+each with its mode, whether it sends (`SENDS_TAG`), asks first (`approval`), costs (`effects.free`, `limits.cost`,
+`roles`) or acts as the person (`connect.fns`); its record types, source kinds, config fields (secret or not), the
+providers it signs in to with each scope in words (`scopeWords`, and the fewer `fnloomScopes` through fnloom Connect),
+the systems it requires and the hosts it reaches; from the package, `marketplace/README.md` and the screenshots its
+`system.json` lists (`screenshots`, files under `marketplace/`, 600 KB at most each, sent as data URLs). A `license`
+listing's details come from the copy the installed extension package carries (`HubExtension.systems`: its
+`system.json`, `dist/contract.json`, `marketplace/README.md` and screenshots), else from the contract installed here;
+`npm` and `git` listings and a package that can't be read answer the listing with a `note` instead. A system kept
+outside this repository gets the same by shipping `marketplace/README.md`, listing its screenshots, and running
+`npm run marketplace:shots` with `FNLOOM_UI_CONFIG_EXTRA` naming its config-page module (whose systems give their
+`folder`).
+
 ### Hub fns (`hubFns`)
 
 Fns of the hub's own `hub` system that chat calls (`extensions/hub-fns.ts`): an admin's People writes, say, done by

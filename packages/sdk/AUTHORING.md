@@ -410,6 +410,28 @@ declare module '*.vue' {
 }
 ```
 
+#### `systems/template/marketplace/README.md`
+
+```md
+# Your system's name
+
+Say in one or two sentences what this system is for and who would use it.
+
+## What you can ask
+
+- Two to four things a person can ask the chat to do with it, in their own words.
+
+## What it needs
+
+- The keys, sign-ins or machine it needs, and where each is set (its config page, the vault, an environment variable).
+
+## Limits
+
+- What it doesn't do, what asks first, and anything that costs money.
+
+<!-- Keep this file short and concrete: it is the long description on the marketplace's details page. -->
+```
+
 #### `systems/template/package.json`
 
 ```json
@@ -15439,6 +15461,28 @@ must equal `name`. Its schema (`SystemPackageManifest` in `@fnloom/core`, as JSO
     "homepage": {
       "type": "string",
       "format": "uri"
+    },
+    "screenshots": {
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "path",
+          "title"
+        ]
+      }
     }
   },
   "required": [
@@ -15472,6 +15516,26 @@ must equal `name`. Its schema (`SystemPackageManifest` in `@fnloom/core`, as JSO
   `marketplace/icon.png`, 256 KB at most), `categories` (up to three of `data`, `code`, `knowledge`, `files`,
   `models`, `time`, `ops`, `business`), `keywords` (words people search for) and `homepage` (its repository or docs).
   A `marketplace/README.md` in the package is the listing page's long description.
+
+### What the marketplace shows about it
+
+Browse systems has a details page for every listing. Most of it comes from the system's contract, so nothing is
+written twice: its fns by API group (`groups`, `group`), each with its description and what it can do (reads, changes
+or deletes from `effects.mode` or the `read` tag, **Sends** from the `sends` tag (`SENDS_TAG`) on a fn that sends
+something to other people or places, **Asks first** from `approval`, and its cost from `effects.free`, `limits.cost`
+or the model `roles` it needs), its record types, source kinds and config fields (their `docs`, and which are secret),
+and the providers it signs people in to with each scope in words. Give fns and config fields good first sentences:
+they are what people read there.
+
+The rest comes from the `marketplace/` folder, which the build copies into the package:
+
+- `marketplace/README.md`: a short, concrete page in markdown: what it is for, what people can ask the chat to do with
+  it, what it needs (keys, sign-ins, a machine) and its limits. Plain words and general examples; no HTML (it is drawn
+  safely, the way the chat draws markdown). `harness system new` starts one.
+- Screenshots, listed in `system.json` `screenshots` (`[{ "path": "marketplace/config-desktop-light.png", "title":
+  "Config page" }]`, at most six, PNG, JPEG or WebP, 600 KB at most each). In the fnloom repository `npm run
+  marketplace:shots` makes each system's config page screenshot (desktop, light) with the config-page ui-tests, writes
+  it to `marketplace/config-desktop-light.png` and lists it first.
 
 ### Publishing to the marketplace
 
@@ -27113,6 +27177,10 @@ type SystemPackageManifest = {
   categories?: string[] | undefined;
   keywords?: string[] | undefined;
   homepage?: string | undefined;
+  screenshots?: {
+    path: string;
+    title: string;
+  }[] | undefined;
 };
 ```
 

@@ -9,8 +9,8 @@
  * On a hub that runs on a server, a system that works with the computer it runs on (`runsOn: machine`: fs, claude)
  * shows the command that runs it on a person's own computer, connected to this hub, instead of Install.
  */
-import type { HubLicenseView, InstanceName, MarketplaceListingView, MarketplaceReview, MarketplaceSearchView } from '@fnloom/core';
-import { compareVersions, MAIN_INSTANCE, SystemName } from '@fnloom/core';
+import type { HubLicenseView, InstanceName, MarketplaceDetailsView, MarketplaceFn, MarketplaceListingView, MarketplaceReview, MarketplaceSearchView } from '@fnloom/core';
+import { compareVersions, formatCost, MAIN_INSTANCE, SystemName } from '@fnloom/core';
 import { ref, shallowRef } from 'vue';
 import { Task, type Outcome } from '../../state/loaded.ts';
 import type { MarketplaceApi } from '../../api/marketplace.ts';
@@ -154,6 +154,36 @@ function refuseUnchanged(listing: MarketplaceListingView): void {
   if (action === 'downgrade') throw new Error(`Downgrades aren't supported: ${listing.title ?? listing.name} ${listing.installed ?? ''} is newer than the ${listingVersion(listing) ?? ''} listed.`);
 }
 
+/** The edition a listing comes with, in words: Free, Pro or Enterprise. */
+export function editionLabel(listing: Pick<MarketplaceListingView, 'edition'>): 'Free' | 'Pro' | 'Enterprise' {
+  return listing.edition === 'enterprise' ? 'Enterprise' : listing.edition === 'pro' ? 'Pro' : 'Free';
+}
+
+/** One thing a fn can do, as a chip on the details page: its words, its tone, and what it means. */
+export interface FnAbility {
+  readonly key: string;
+  readonly label: string;
+  readonly tone: 'neutral' | 'ok' | 'warn' | 'danger' | 'accent';
+  readonly title: string;
+}
+
+/** What a fn can do, as chips: reads, changes or deletes; sends; asks first; acts as you; admin; what it costs. */
+export function fnAbilities(fn: MarketplaceFn): FnAbility[] {
+  const out: FnAbility[] = [];
+  if (fn.mode === 'read') out.push({ key: 'read', label: 'Reads', tone: 'ok', title: 'Only reads: it changes nothing.' });
+  else if (fn.mode === 'write') out.push({ key: 'write', label: 'Changes', tone: 'warn', title: 'Adds or changes things.' });
+  else out.push({ key: 'delete', label: 'Deletes', tone: 'danger', title: 'Can delete things.' });
+  if (fn.sends) out.push({ key: 'sends', label: 'Sends', tone: 'warn', title: 'Sends something to other people or places (an invitation, a message).' });
+  if (fn.asks === 'admins') out.push({ key: 'asks', label: 'An admin approves', tone: 'accent', title: 'Every call waits for an admin to approve it.' });
+  else if (fn.asks === 'person') out.push({ key: 'asks', label: 'Asks first', tone: 'accent', title: 'Every call waits for your approval, with a preview of what it will do.' });
+  if (fn.asPerson) out.push({ key: 'as-person', label: 'As you', tone: 'neutral', title: 'Acts as you, through your own sign-in.' });
+  if (fn.admin) out.push({ key: 'admin', label: 'Admin', tone: 'neutral', title: 'For admins.' });
+  if (fn.cost !== undefined && fn.cost > 0) out.push({ key: 'cost', label: `About ${formatCost(fn.cost)} a call`, tone: 'neutral', title: 'A rough cost per call.' });
+  else if (fn.models.length > 0) out.push({ key: 'cost', label: `Uses a model (${fn.models.join(', ')})`, tone: 'neutral', title: 'Its calls cost what the model set for that role costs.' });
+  else if (fn.free) out.push({ key: 'cost', label: 'Free to run', tone: 'neutral', title: 'Its own work costs nothing.' });
+  return out;
+}
+
 /** The Browse systems page's state. */
 export class MarketplaceStore {
   readonly #api: MarketplaceApi;
@@ -174,6 +204,19 @@ export class MarketplaceStore {
     const asked = ++this.#asked;
     const outcome = await this.searching.run(() => this.#api.marketplaceSearch.call({ text, limit: 50 }), "Couldn't search the marketplace.");
     if (outcome.ok && asked === this.#asked) this.view.value = outcome.value;
+  }
+
+  /** The open listing's details. */
+  readonly details = shallowRef<MarketplaceDetailsView | undefined>(undefined);
+  readonly detailing = new Task();
+  #detailsAsked = 0;
+
+  /** Read one listing's details (its fns, sign-ins, README and screenshots); an answer to an earlier ask is dropped. */
+  async loadDetails(source: string, name: string): Promise<void> {
+    const asked = ++this.#detailsAsked;
+    if (this.details.value?.listing.source !== source || this.details.value.listing.name !== name) this.details.value = undefined;
+    const outcome = await this.detailing.run(() => this.#api.marketplaceDetails.call({ source, name }), `Couldn't read the details of ${name}.`);
+    if (outcome.ok && asked === this.#detailsAsked) this.details.value = outcome.value;
   }
 
   /** What installing a listing would do, for the admin to confirm: a package's review from the hub. */

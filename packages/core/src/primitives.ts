@@ -276,6 +276,13 @@ export const ADMIN_TAG = 'admin';
 export const TELLS_PERSON_TAG = 'tells-person';
 
 /**
+ * The tag that marks a fn as sending something to people or places beyond the person and the hub: an invitation, a
+ * message, a reply to an organizer. It changes nothing on its own (its mode still says what it does to data); the
+ * marketplace's details list it as "Sends", so people know before they install it.
+ */
+export const SENDS_TAG = 'sends';
+
+/**
  * System names the hub keeps for context it owns: memory (`memory/prefers-pnpm`) and context made from resources
  * (`resource/harness-md-decided-3f9a1c2e`). Pairing refuses them, so such a name can never collide with a real system.
  */

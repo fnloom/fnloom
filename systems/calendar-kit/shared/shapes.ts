@@ -4,7 +4,7 @@
  * model sees the same fns with the same args in both, each saying what its own service does differently. Each system
  * maps these to its service's API in its own `server/`.
  */
-import { ProviderConnect } from '@fnloom/core';
+import { ProviderConnect, SENDS_TAG } from '@fnloom/core';
 import { type GinType, type Infer, accountArg, fn, g } from '@fnloom/sdk';
 
 /** How a person answered an invitation: `organizer` for their own meeting, `none` when they haven't answered. */
@@ -304,7 +304,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       }),
       returns: event,
       status: status('Adding {args.title}…', 'Added {output.title}', 'Adding {args.title} failed'),
-      tags: ['write', 'calendar'],
+      tags: ['write', 'calendar', SENDS_TAG],
     }),
     update_event: fn({
       connectAccount: ACCOUNT,
@@ -327,7 +327,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       }),
       returns: event,
       status: status('Changing an event…', 'Changed {output.title}', 'Changing the event failed'),
-      tags: ['write', 'calendar'],
+      tags: ['write', 'calendar', SENDS_TAG],
     }),
     delete_event: fn({
       connectAccount: ACCOUNT,
@@ -343,7 +343,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       args: withAccount({ id: id(), calendar: calendar(), scope: scope(), notify: notify('Tell the guests it is cancelled (default true).') }),
       returns: g.obj({ deleted: g.bool(), title: g.text(), told }),
       status: status('Deleting an event…', 'Deleted {output.title}', 'Deleting the event failed'),
-      tags: ['write', 'calendar'],
+      tags: ['write', 'calendar', SENDS_TAG],
     }),
     cancel_event: fn({
       connectAccount: ACCOUNT,
@@ -356,7 +356,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       args: withAccount({ id: id(), calendar: calendar(), message: g.field(g.optional(g.text({ maxLength: 2_000 })), { docs: 'What to tell the guests.' }), scope: g.field(g.optional(g.enum(['this', 'series'])), { docs: 'For a repeating meeting: this (default) occurrence, or the whole series. To stop it from one occurrence on, use delete_event with scope following.' }) }),
       returns: g.obj({ cancelled: g.bool(), title: g.text(), told }),
       status: status('Cancelling a meeting…', 'Cancelled {output.title}', 'Cancelling the meeting failed'),
-      tags: ['write', 'calendar'],
+      tags: ['write', 'calendar', SENDS_TAG],
     }),
     add_attendees: fn({
       connectAccount: ACCOUNT,
@@ -369,7 +369,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       args: withAccount({ id: id(), calendar: calendar(), attendees: emails('The email addresses to invite.'), optional: g.field(g.optional(g.bool()), { docs: 'Invite them as optional (default false).' }), scope: scope(), notify: notify('Send the invitations and updates (default true).') }),
       returns: event,
       status: status('Inviting guests…', 'Invited guests to {output.title}', 'Inviting guests failed'),
-      tags: ['write', 'calendar'],
+      tags: ['write', 'calendar', SENDS_TAG],
     }),
     remove_attendees: fn({
       connectAccount: ACCOUNT,
@@ -382,7 +382,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       args: withAccount({ id: id(), calendar: calendar(), attendees: emails('The email addresses to take off.'), scope: scope(), notify: notify('Tell the guests (default true).') }),
       returns: event,
       status: status('Removing guests…', 'Removed guests from {output.title}', 'Removing guests failed'),
-      tags: ['write', 'calendar'],
+      tags: ['write', 'calendar', SENDS_TAG],
     }),
     respond_event: fn({
       connectAccount: ACCOUNT,
@@ -405,7 +405,7 @@ export function calendarFns<E extends CalendarEvent>(event: GinType<E>, w: Servi
       }),
       returns: g.obj({ response: g.enum(RESPONSES), title: g.text(), told }),
       status: status('Answering an invitation…', 'Answered {output.title}', 'Answering the invitation failed'),
-      tags: ['write', 'calendar'],
+      tags: ['write', 'calendar', SENDS_TAG],
     }),
   };
 }

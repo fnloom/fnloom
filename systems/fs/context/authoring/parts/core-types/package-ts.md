@@ -92,5 +92,9 @@ type SystemPackageManifest = {
   categories?: string[] | undefined;
   keywords?: string[] | undefined;
   homepage?: string | undefined;
+  screenshots?: {
+    path: string;
+    title: string;
+  }[] | undefined;
 };
 ```

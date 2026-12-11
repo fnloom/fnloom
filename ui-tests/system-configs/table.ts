@@ -30,6 +30,11 @@ export interface ConfigShot {
   readonly review?: boolean;
   /** Shoot the whole page (taller than the screen) rather than the screen; default true. */
   readonly whole?: boolean;
+  /**
+   * The state the marketplace's screenshot shows (`marketplaceShot`): the row that says so, else `filled`, else the
+   * first row.
+   */
+  readonly marketplace?: boolean;
 }
 
 // ─── fs ───────────────────────────────────────────────────────────────────────
@@ -502,6 +507,12 @@ export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   web: WEB,
   template: TEMPLATE,
 };
+
+/** The row the marketplace's config screenshot shows (`npm run marketplace:shots`): the one marked, else filled, else the first. */
+export function marketplaceShot(system: string): ConfigShot | undefined {
+  const rows = shotsOf(system);
+  return rows.find((row) => row.marketplace === true) ?? rows.find((row) => row.state === 'filled') ?? rows[0];
+}
 
 /** A system's rows: its own (a system from outside, its module's), else a first run. */
 export function shotsOf(system: string): readonly ConfigShot[] {

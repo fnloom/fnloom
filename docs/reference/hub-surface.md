@@ -692,7 +692,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-398 endpoints and 3 event channels; 166 endpoints are for admins only, and 132 are also hub fns.
+399 endpoints and 3 event channels; 167 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1358,6 +1358,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
 | `marketplaceSearch` | POST | signed in, admin | `{ text?: string, limit?: number }` | `MarketplaceSearchView` |  | Listings matching the words (every listing when empty), from every source that is on, with what is installed here. |
+| `marketplaceDetails` | POST | signed in, admin | `MarketplaceDetailsRequest` | `MarketplaceDetailsView` |  | One listing with its details (`MarketplaceDetailsView`): its fns by group with what each can do, its records, source kinds, config fields and sign-ins (scopes in words), from the contract its package carries, and the README and screenshots it ships under `marketplace/`. Locked and unpackaged listings come with a note instead. |
 | `marketplaceReview` | POST | signed in, admin | `MarketplaceReviewRequest` | `MarketplaceReview` |  | Download and check a listing, and say what installing it would do (its contract and changes, what it asks for, the scan of its code, the instance it would replace), for the admin to confirm before it installs. |
 | `marketplaceInstall` | POST | signed in, admin | `MarketplaceInstallRequest` | `{ system: SystemName, instance: InstanceName, version: string }` |  | Install a reviewed listing (or upgrade the installed instance to its newer version): a package installs only as the bytes reviewed (`sha256`), and over a paired instance only with `replace`. |
 
