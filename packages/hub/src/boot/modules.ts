@@ -65,6 +65,7 @@ import { registerTableFns, tableServiceOf } from '../tables/fns.ts';
 import type { TableService } from '../tables/index.ts';
 import { migrateWidgets } from '../tables/migrate.ts';
 import { dataStep, fnNamesStep, HUB_DATA_STEPS, runDataSteps } from '../store/data-steps.ts';
+import { markDefaultAccounts } from '../connections/accounts.ts';
 import { rebuildGroupTree } from '../store/context-tree.ts';
 import { fillChangeGroups, fillFeedbackItems, fillSyncSpend } from '../store/column-fills.ts';
 import { fillContextScope } from '../store/derived.ts';
@@ -160,6 +161,8 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           dataStep(HUB_DATA_STEPS.toolCosts, () => backfillToolCosts(store, log, (model) => knownModels.find((one) => one.id === model)?.pricing.text)),
           // shares kept while a free or priceless model's call was split at a dollar a token, split again
           dataStep(HUB_DATA_STEPS.toolCostsRepriced, () => repriceToolCosts(store, log, (model) => knownModels.find((one) => one.id === model)?.pricing.text)),
+          // several accounts per person: the connections stored before it get their default account
+          dataStep(HUB_DATA_STEPS.defaultAccounts, () => markDefaultAccounts(store)),
         ], { version: HUB_INFO.version, clock });
         await catalog.indexStoredFns();
         await importHubContract(catalog, context.hub.log, context.extensionFns?.decls() ?? []);

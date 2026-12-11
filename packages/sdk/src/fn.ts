@@ -5,7 +5,7 @@
 import {
   messageOf,
   type Audience, type Display, type FnError, type FnLimits, type FnValidation, type InputVerdict, type InvalidInput, type Json, type Operations, type OutputVerdict, type ProgressDecl, type ProgressWire,
-  type StatusTemplates, type StepStatus, type Usd, type FnApproval, type FnEffects, type FnRouting, type FnConnectKey, type ProposalApprover, type ModelRole,
+  type StatusTemplates, type StepStatus, type Usd, type FnApproval, type FnEffects, type FnRouting, type FnConnectKey, type FnConnectAccount, type ProposalApprover, type ModelRole,
 } from '@fnloom/core';
 import { encodeValue, json, type GinType } from './gin.ts';
 import type { ValidateCtx } from './ctx.ts';
@@ -222,6 +222,8 @@ export interface FnDef<T extends FnTypes> {
   readonly routing: FnRouting | undefined;
   /** For a key-scoped `connect` system: the key it acts through, fixed or read from an arg (`FnDecl.connectKey`). */
   readonly connectKey: FnConnectKey | undefined;
+  /** For a per-person system a person may connect several accounts to: the arg naming the account (`FnDecl.connectAccount`). */
+  readonly connectAccount: FnConnectAccount | undefined;
   /** What it does to data, as declared. */
   readonly effects: FnEffects | undefined;
   /** How many examples go into the prompt with it. */
@@ -311,6 +313,13 @@ export interface FnInput<
    */
   connectKey?: FnConnectKey;
   /**
+   * For a per-person `connect` system: the arg that names which of the person's accounts the call acts as, usually
+   * `{ arg: 'account' }` with `account: accountArg()` in its args. The hub picks that account's connection (by its email,
+   * the person's name for it, or its id) before the run starts; without the arg, the default account. The run sees it
+   * as `ctx.connection.account`, and every account of the person's as `ctx.connection.accounts`.
+   */
+  connectAccount?: FnConnectAccount;
+  /**
    * What it does to data: its mode (`read`, `write`, `delete`), the named types it reads and writes, and whether its own
    * work is free (reading a file). The hub works out the rest and folds in what it uses (`FnFacts`).
    */
@@ -398,6 +407,7 @@ export function fn<
     approval: def.approval === undefined ? undefined : { preview: def.approval.preview ?? true, remember: def.approval.remember ?? false, ...(def.approval.approver === undefined ? {} : { approver: def.approval.approver }) },
     routing: def.routing,
     connectKey: def.connectKey,
+    connectAccount: def.connectAccount,
     effects: def.effects,
     promptExamples: def.promptExamples,
     group: def.group,
@@ -488,6 +498,7 @@ export function kindFn<N extends `${string}/${string}`, P, A, R, const T extends
     approval: undefined,
     routing: def.routing,
     connectKey: undefined,
+    connectAccount: undefined,
     effects: def.effects,
     promptExamples: def.promptExamples,
     group: def.group,

@@ -44,6 +44,26 @@ picks it per sign-in: `FNLOOM_URL` when that is https; else the address the brow
 plain http page afterwards. With the hub's secure address turned off, a browser on plain http on the network is told
 to open the secure address, or to connect from the hub's own computer.
 
+## Several accounts per person
+
+A person may connect more than one account to a system, such as a work and a personal Google account. On the
+system's page (and in **Settings › Connections**, which lists every system's accounts in one place) each account shows
+its email, the name the person gave it ("work"), its state and whether it is the **default**: the account the chat uses
+when nobody names one. The first account connected is the default; **Make default** moves it, and disconnecting the
+default makes the newest connected account left the default. **Add another account** signs in again: signing in to an
+account that is already connected (after it expired, say) renews that one, keeping its settings, switches, sharing and
+name, rather than adding it twice. Each account has its own settings, fn switches and sharing, and its own tokens,
+refreshed on their own.
+
+A fn whose system lets a call name the account (`connectAccount`, below) takes it as its `account` arg: "add it to my
+work calendar" acts as the account named `work`, or as `ada@work.example`. A call that names none uses the default; one
+that names an account the person hasn't connected is refused, listing the ones they have. When the default needs
+connecting again, calls that name no account wait for that rather than quietly use another account.
+
+Accounts are private: only their person sees them, names them or picks the default. Someone an account is shared with
+acts through that one account and sees no others; admins see only how many sign-ins each provider has
+(**Settings › Sign-in apps**). Connections stored before several accounts each became their person's default.
+
 ## For system authors
 
 A system that acts as a person at one of these providers declares `connect: { …, how: { flow: 'provider', provider,
@@ -51,3 +71,17 @@ scopes } }` and needs no connect code: its runs get `RunConnection.credentials` 
 that offers a kind of context source declares it in `sources` with `connect: { provider, scopes, tokenPaste? }`; every
 source call carries the source's token as `request.connection`. Throw `ConnectionNeeded` when the service refuses a
 token: the person is asked to sign in again. See [extending.md](extending.md#systems-that-offer-context-sources).
+
+To let a call pick one of the person's accounts, a fn adds `account: accountArg()` (from `@fnloom/sdk`) to its args and
+`connectAccount: { arg: 'account' }` to its declaration. The hub picks that account's connection before the run
+starts; the run sees it as `ctx.connection.account`, and every account of the person's to the system as
+`ctx.connection.accounts` (the default first; `accountsOf(ctx.connection)` lists them without credentials). A fn that
+declares nothing acts as the default account. The authoring guide (`packages/sdk/AUTHORING.md`, Per-person systems)
+has the details.
+
+Each provider sign-in also says how it was made, so a system can choose what to do: `via` is `connect` (through
+fnloom.com, limited to the scopes fnloom.com allows) or `own` (the hub's own app, or a pasted token), and `scopes` are
+the scopes granted. They are on `ctx.connection.account`, on every `ProviderToken` (a provider-flow run's credentials,
+a source call's `request.connection`), and kept in plain on the connection (sign-ins made before were filled from their
+tokens when the hub started). Google Drive through `connect` works on picked files (`drive.file`); through `own` with
+`drive.readonly`, on the whole Drive; Gmail can't go through fnloom.com, so it asks for the hub's own Google app.

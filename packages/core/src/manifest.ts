@@ -10,7 +10,7 @@ import { ADMIN_TAG, ActorKind, Audience, LocalName, Duration, FnKindName, Instan
 import { SectionMatch, Link } from './resources.ts';
 import { Display, FnLimits, Operations, ProgressDecl, TimeInfo, UserInfo } from './run.ts';
 import { StatusTemplates } from './status.ts';
-import { ConnectDecl, ConnectKey, FnConnectKey } from './connections.ts';
+import { ConnectDecl, ConnectKey, FnConnectAccount, FnConnectKey } from './connections.ts';
 import { CapabilityName } from './capabilities.ts';
 import { SourceKindDecls } from './source-kinds.ts';
 import { SystemProviderDecl } from './system-providers.ts';
@@ -306,6 +306,12 @@ export const FnDecl = z.object({
    * its kind, `KindDescription.connectKey`) or read from one of its args. Absent, it acts as no person.
    */
   connectKey: FnConnectKey.optional(),
+  /**
+   * For a per-person `connect` system a person may connect several accounts to (a work and a personal Google account):
+   * the arg that names which account the call acts as (its email, the person's name for it, or its id). A call without
+   * it, or of a fn that says none, acts as the person's default account (`RunConnection.accounts` lists them all).
+   */
+  connectAccount: FnConnectAccount.optional(),
   /**
    * The vault entries it needs (`vault.ts`): a code fn reads them as `vault.<name>`, an api fn sends their placeholders.
    * A need its person has no value for, or may not use, makes it unavailable to them.

@@ -9,7 +9,7 @@
  */
 import type { Viewer } from '../store/visibility.ts';
 import type {
-  AccessInfo, AccessTarget, AccessView, ActorId, ConnectionFnOption, ContextRecord, FnConnectKey, FnRecord, FnRouting, Json, FnShare, FnUsable, Sharing, ShareRule, SystemName, UserConnection,
+  AccessInfo, AccessTarget, AccessView, ActorId, ConnectionFnOption, ContextRecord, FnConnectAccount, FnConnectKey, FnRecord, FnRouting, Json, FnShare, FnUsable, Sharing, ShareRule, SystemName, UserConnection,
 } from '@fnloom/core';
 
 /** The parts of a fn record access looks at. */
@@ -17,7 +17,7 @@ export interface FnRef {
   readonly name: FnRecord['name'];
   readonly system: string;
   /** Its tags, when the caller has the record: an `admin` fn is hidden from everyone but admins (build 6). */
-  readonly decl?: { readonly tags: readonly string[]; readonly routing?: FnRouting | undefined; readonly connectKey?: FnConnectKey | undefined };
+  readonly decl?: { readonly tags: readonly string[]; readonly routing?: FnRouting | undefined; readonly connectKey?: FnConnectKey | undefined; readonly connectAccount?: FnConnectAccount | undefined };
 }
 
 /** The parts of a type record access looks at. */
@@ -44,6 +44,8 @@ export interface ContextRef {
 export type FnConnection =
   | { readonly state: 'off' }
   | { readonly state: 'missing'; readonly page: string }
+  /** The call named an account (`FnDecl.connectAccount`) the person has none of: `accounts` are the ones they may name. */
+  | { readonly state: 'no-account'; readonly page: string; readonly named: string; readonly accounts: readonly string[] }
   | { readonly state: 'ready'; readonly connection: UserConnection; readonly option: ConnectionFnOption };
 
 /** How the per-person fns stand for one person (made by the connections module). */

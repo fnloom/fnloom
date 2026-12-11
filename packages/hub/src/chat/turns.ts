@@ -18,6 +18,7 @@ import { finishedParts } from './streams.ts';
 import { citeParts, nextCiteNumber, resolveCites, streamedCite } from './cites.ts';
 import type { ChatDeps } from './deps.ts';
 import { ChatError, messageOf } from './errors.ts';
+import { noAccount } from '../execution/errors.ts';
 import { AGENT_KIND } from '../execution/index.ts';
 import { isAttached, type AttachedPart, type MentionService, type MessageEnricher, type NotificationService, type PresenceTracker, type ReplyRule, type TurnEnd, type TurnService } from './index.ts';
 import type { People } from './people.ts';
@@ -275,6 +276,7 @@ export class StoreTurnService implements TurnService {
     if (fn === undefined || !access.seesFn(fn)) { throw new ChatError('not-found', `No fn ${input.fn}.`); }
     const connection = access.connection(fn, input.args);
     if (connection?.state === 'missing') { throw new ChatError('unavailable', `${input.fn} acts as you: connect your account on the ${connection.page} page first.`); }
+    if (connection?.state === 'no-account') { throw new ChatError('invalid', noAccount(input.fn, connection).message); }
     if (!allowsSystem(session, fn.system)) { throw new ChatError('unavailable', `The ${fn.system} system is not enabled in this session.`); }
     if (fn.available !== true) { throw new ChatError('unavailable', `${input.fn} can't be used now: ${fn.available.detail}.`); }
     const turn = mintId('turn', this.#deps.random);

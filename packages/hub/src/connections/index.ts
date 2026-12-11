@@ -114,5 +114,9 @@ export interface ConnectionService {
    */
   unconnected(record: FnRef, args?: Json): Promise<UnconnectedKey | undefined>;
   /** What a run acting as a connection carries: its credentials revealed. */
-  forRun(connection: UserConnection): Promise<RunConnection>;
+  /**
+   * `actor`: whom the run is for; when they own the connection the run also names their other accounts to the system
+   * (`RunConnection.accounts`), else only this one.
+   */
+  forRun(connection: UserConnection, actor?: ActorId): Promise<RunConnection>;
 }

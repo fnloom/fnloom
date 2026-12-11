@@ -20,6 +20,7 @@ import { useStores } from '../state/stores.ts';
 import type { PushState } from '../state/push.ts';
 import HubNameCard from '../components/HubNameCard.vue';
 import UpdatesSection from '../updates/UpdatesSection.vue';
+import ConnectionsSettings from '../connect/ConnectionsSettings.vue';
 import LicenseSection from '../license/LicenseSection.vue';
 import SignInLimitsCards from '../admin/components/SignInLimitsCards.vue';
 import SignInAppsCard from '../admin/components/SignInAppsCard.vue';
@@ -73,6 +74,7 @@ const tabs = computed<readonly TabItem<string>[]>(() => [
   { value: 'app', label: 'App' },
   { value: 'notifications', label: 'Notifications' },
   { value: 'account', label: 'Account' },
+  { value: 'connections', label: 'Connections' },
   ...(isAdmin.value ? [{ value: 'hub' as const, label: 'Hub' }, { value: 'updates' as const, label: 'Updates' }, { value: 'license' as const, label: 'License' }] : []),
   ...added.value.map((entry) => ({ value: entry.value, label: entry.label })),
 ]);
@@ -85,6 +87,7 @@ const WHERE = {
   app: 'Install the app on this device, or use it on your phone.',
   notifications: 'These apply on this device.',
   account: 'Your account on this hub.',
+  connections: 'The accounts you connected (Google, Microsoft…). Only you see them.',
   hub: 'These apply to everyone on this hub.',
   updates: 'New versions of fnloom: what changed, checking they work here, and installing them.',
   license: 'The license on this hub, and installing what it comes with.',
@@ -205,6 +208,7 @@ async function rename(name: string | null): Promise<void> {
             <UiBanner v-if="push.problem.value !== ''" tone="danger">{{ push.problem.value }}</UiBanner>
           </UiCard>
         </div>
+        <ConnectionsSettings v-else-if="value === 'connections'" />
         <UpdatesSection v-else-if="value === 'updates' && isAdmin" />
         <LicenseSection v-else-if="value === 'license' && isAdmin" />
         <div v-else-if="value === 'hub' && isAdmin" class="stack">

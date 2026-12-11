@@ -2,7 +2,8 @@
  * The mock hub's build 4 state: pickers' options (systems, fns, people and groups from the mock admin; a few of each
  * other kind) and visibility kept in memory, on a hub with more than one person so the controls show. It adds a
  * Google Calendar system (configured, so its page is ready) whose connect page and connections are kept in memory:
- * connecting answers at once with a connected account, as the redirect back would.
+ * connecting answers at once with a connected account, as the redirect back would. Several accounts per person: each
+ * connect adds the next of Ada's accounts (work, then personal), the first the default; a fourth renews the first.
  */
 import {
   AccessTarget, accessKey, ActorId, ConnectDecl, ConnectionId, SystemName, type AccessView, type ConnectionChange, type ConnectionView, type ConnectPage, type PickOption, type PickQuery,
@@ -39,6 +40,9 @@ const CALENDAR_CONNECT: ConnectDecl = ConnectDecl.parse({
   },
 });
 
+/** The mock person's Google accounts, connected in this order. */
+const MOCK_ACCOUNTS = ['ada@example.com', 'ada@work.example', 'ada@home.example'] as const;
+
 /** What each calendar fn does, for the picker's hints. */
 const CALENDAR_FNS: Readonly<Record<string, string>> = {
   list_events: 'List your events between two times.', search_events: 'Find your events by words.', get_event: 'Read one event in full.',
@@ -71,20 +75,33 @@ export class MockBuild4 {
     return [{ system: CALENDAR, decl: CALENDAR_CONNECT, ready: true, connections: this.#connections }];
   }
 
-  /** Connecting: the mock signs in at once, as the redirect back from Google would. */
+  /** Connecting: the mock signs in at once, as the redirect back from Google would, to the next of the person's accounts. */
   connect(): { connection: ConnectionView } {
     const at = Date.now();
+    const owner = this.#owner();
+    const mine = this.#connections.filter((c) => c.owner === owner);
+    const label = MOCK_ACCOUNTS.find((email) => !mine.some((c) => c.account?.label === email));
+    if (label === undefined) {
+      // every account is connected: signing in again renews the first
+      const first = mine.find((c) => c.account?.label === MOCK_ACCOUNTS[0]);
+      if (first !== undefined) {
+        const renewed: ConnectionView = { ...first, status: 'connected', updatedAt: at };
+        this.#connections = this.#connections.map((c) => (c.id === first.id ? renewed : c));
+        return { connection: renewed };
+      }
+    }
     const made: ConnectionView = {
-      id: ConnectionId.parse(`cnx_${at.toString(36)}`), system: CALENDAR, owner: this.#owner(), status: 'connected',
+      id: ConnectionId.parse(`cnx_${at.toString(36)}${mine.length}`), system: CALENDAR, owner, status: 'connected',
+      ...(mine.some((c) => c.isDefault === true) ? {} : { isDefault: true }),
       account: {
-        label: 'ada@example.com', detail: 'Google',
+        label: label ?? 'ada@example.com', detail: 'Google',
         choices: {
           calendars: [{ value: 'primary', label: 'ada@example.com', hint: 'Primary', icon: 'calendar' }, { value: 'team', label: 'Team', icon: 'calendar' }, { value: 'holidays', label: 'Holidays', icon: 'calendar' }],
           defaultCalendar: [{ value: 'primary', label: 'ada@example.com', hint: 'Primary', icon: 'calendar' }, { value: 'team', label: 'Team', icon: 'calendar' }],
         },
       }, settings: {}, fns: {}, share: { visibility: 'private', with: [] }, createdAt: at, updatedAt: at,
     };
-    this.#connections = [made, ...this.#connections.filter((c) => c.owner !== made.owner)];
+    this.#connections = [made, ...this.#connections];
     return { connection: made };
   }
 
@@ -94,15 +111,25 @@ export class MockBuild4 {
     const next: ConnectionView = {
       ...found, ...(change.settings === undefined ? {} : { settings: change.settings }), ...(change.fns === undefined ? {} : { fns: change.fns }),
       ...(change.share === undefined ? {} : { share: { visibility: change.share.visibility, with: readActors(change.share.with) } }), updatedAt: Date.now(),
+      ...(change.isDefault === true ? { isDefault: true } : {}),
     };
-    this.#connections = this.#connections.map((c) => (c.id === next.id ? next : c));
+    if (change.name !== undefined) {
+      if (change.name === null) { delete next.name; } else { next.name = change.name.trim(); }
+    }
+    // one default per person: the one before stops being it
+    this.#connections = this.#connections.map((c) => (c.id === next.id ? next : change.isDefault === true && c.owner === next.owner ? { ...c, isDefault: false } : c));
     return next;
   }
 
   disconnect(id: ConnectionId): { ok: boolean } {
-    const before = this.#connections.length;
+    const gone = this.#connections.find((c) => c.id === id);
     this.#connections = this.#connections.filter((c) => c.id !== id);
-    return { ok: this.#connections.length < before };
+    // the default went: the newest of the person's other accounts becomes it
+    if (gone?.isDefault === true) {
+      const next = this.#connections.filter((c) => c.owner === gone.owner).sort((a, b) => b.createdAt - a.createdAt)[0];
+      if (next !== undefined) this.#connections = this.#connections.map((c) => (c.id === next.id ? { ...c, isDefault: true } : c));
+    }
+    return { ok: gone !== undefined };
   }
 
   /** A picker's options, or the labels of values. */

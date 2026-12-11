@@ -46,6 +46,7 @@ export const OUTLINE: readonly Topic[] = [
     exports: [
       'fn', 'FnInput', 'FnExampleOf', 'FnDef', 'AnyFnDef', 'FnTypes', 'NativeFnTypes', 'TypesOf', 'Deps', 'FnRef', 'AnyFnRef', 'FnValidators', 'ValidateCtx', 'PreviewCtx',
       'DEFAULT_STATUS', 'StatusTemplates', 'StatusForms', 'RunPhase', 'StatusInput', 'CheckedStatus', 'CheckedTemplate', 'OneTokens', 'ManyTokens', 'PathsOf', 'TokensOf',
+      'accountArg', 'ACCOUNT_ARG_DOCS', 'accountsOf', 'accountWords', 'AccountListing', 'hasScopes',
       'fillClaims', 'ClaimsRequest', 'ClaimsInput', 'CheckedClaim', 'ClaimTokens', 'ToolClaims', 'ClaimsCtx', 'ALL_CLAIMS',
       'FnCheckInput', 'FnCheckTypes', 'CheckTypesOf', 'CheckCtx', 'CheckProblems', 'CheckImpl',
       'fnsMissingExamples', 'checkExamples', 'MissingExamplesError',

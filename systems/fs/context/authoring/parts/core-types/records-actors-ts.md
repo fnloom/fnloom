@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/records/actors.ts."
 question: "Which core types does packages/core/src/records/actors.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/records/actors.ts."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.records-chat-ts"
 suggest: "none"
@@ -45,7 +45,7 @@ type Approval = {
   } | {
     by: "hub";
   };
-  status: "pending" | "approved" | "denied" | "expired";
+  status: "pending" | "expired" | "approved" | "denied";
   decisions: {
     by: string;
     approve: boolean;

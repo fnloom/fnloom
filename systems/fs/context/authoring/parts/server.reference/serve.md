@@ -7,7 +7,7 @@ summary: "The server: serve and the implementation: reference: serve, ServeOptio
 question: "What are the exact signatures and options of serve, ServeOptions, McpServe, RunningSystem, RunningStatus, SystemImpl and 12 more?"
 when: "When code uses serve, ServeOptions, McpServe, RunningSystem, RunningStatus, SystemImpl and 12 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-11"
 parent: "fs/authoring.server.reference"
 next: "fs/authoring.server.reference.system-env"
 suggest: "none"
@@ -164,7 +164,7 @@ const, type · `import { RunningStatus } from '@fnloom/sdk/server'`
 Where a running system is (`RunningSystem.status`).
 
 ```ts
-type RunningStatus = "pairing" | "stopped" | "needs-config" | "connected" | "disconnected" | "connecting";
+type RunningStatus = "pairing" | "connected" | "stopped" | "needs-config" | "disconnected" | "connecting";
 ```
 
 #### `SystemImpl`

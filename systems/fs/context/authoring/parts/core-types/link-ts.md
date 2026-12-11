@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/link.ts."
 question: "Which core types does packages/core/src/link.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/link.ts."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.llm-fns-ts"
 suggest: "none"
@@ -256,6 +256,24 @@ type RunRequest = {
     owner: string;
     credentials: z.core.util.JSONType;
     settings: z.core.util.JSONType;
+    account?: {
+      id: string;
+      label: string;
+      isDefault: boolean;
+      status: "failed" | "pending" | "connected" | "expired";
+      name?: string | undefined;
+      via?: "connect" | "own" | undefined;
+      scopes?: string[] | undefined;
+    } | undefined;
+    accounts?: {
+      id: string;
+      label: string;
+      isDefault: boolean;
+      status: "failed" | "pending" | "connected" | "expired";
+      name?: string | undefined;
+      via?: "connect" | "own" | undefined;
+      scopes?: string[] | undefined;
+    }[] | undefined;
   } | undefined;
   approved?: {
     by: string;
