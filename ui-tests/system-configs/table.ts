@@ -76,9 +76,27 @@ const FS: readonly ConfigShot[] = [
   },
 ];
 
+// ─── embedder ─────────────────────────────────────────────────────────────────
+
+/** The EmbeddingGemma service answering on a machine with a graphics card. */
+const EMBEDDER_READY: MockActionAnswer = { result: { url: 'http://gpu-box.local:8760', state: 'ready', model: 'embeddinggemma-300m', device: 'cuda', dim: 768, maxBatch: 256 } };
+
+const EMBEDDER: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: { check_service: { result: { url: 'http://127.0.0.1:8760', state: 'ready', model: 'embeddinggemma-300m', device: 'cpu', dim: 768, maxBatch: 64 } } }, review: true },
+  { state: 'filled', config: { url: 'http://gpu-box.local:8760' }, actions: { check_service: EMBEDDER_READY }, press: ['config-advanced-toggle'] },
+  { state: 'invalid', config: { url: 'gpu-box.local:8760' }, actions: { check_service: EMBEDDER_READY }, press: ['config-footer-status'], waitFor: 'config-footer-problems' },
+  { state: 'check-ok', config: { url: 'http://gpu-box.local:8760' }, actions: { check_service: EMBEDDER_READY }, press: ['config-check-run'], waitFor: 'config-check-outcome' },
+  {
+    state: 'check-failed', config: {},
+    actions: { check_service: { result: { url: 'http://127.0.0.1:8760', state: 'unreachable', problem: 'Nothing answered there: is the service running, and is the address right?' } } },
+    press: ['config-check-run'], waitFor: 'config-check-outcome',
+  },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
+  embedder: EMBEDDER,
 };
 
 /** A system's rows: its own, else a first run. */
