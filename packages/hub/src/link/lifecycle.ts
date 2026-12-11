@@ -105,6 +105,8 @@ export function manifestItems(manifest: Manifest): Map<string, ManifestItem> {
 
 /** What changed from one manifest to the next, item by item. */
 export function contractChanges(before: Manifest | undefined, after: Manifest): ContractChange[] {
+  // the same manifest (the catalog keeps its own when an import changed nothing): nothing changed
+  if (before === after) return [];
   const was = before === undefined ? new Map<string, ManifestItem>() : manifestItems(before);
   const now = manifestItems(after);
   const changes: ContractChange[] = [];
