@@ -38,7 +38,7 @@ const lines = computed((): readonly string[] => {
       <li v-for="line in lines" :key="line"><component :is="Icon" name="check" :size="14" /><span>{{ line }}</span></li>
     </ul>
     <ConfigNumber
-      v-model="megabytes" label="Room for each person’s copy" :units="UNITS" :min="1" :problem="problem"
+      v-model="megabytes" label="Room for each person’s copy" :units="UNITS" unit="MB" :min="1" :problem="problem"
       help="Empty: no limit. At the limit a sync keeps following changes but copies no more." :testid="`${testid}-limit`"
     />
   </div>
