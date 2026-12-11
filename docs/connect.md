@@ -54,7 +54,8 @@ fnloom.com's Google app asks only for scopes Google calls *sensitive* at most. G
 scope and `https://mail.google.com/`, and Drive's broad ones such as `drive` and `drive.readonly`) need a yearly paid
 security assessment (CASA) that fnloom.com doesn't have, so neither fnloom.com nor the hub ever asks for one through
 fnloom Connect (`RESTRICTED_GOOGLE_SCOPES` in `@fnloom/core`). A system that needs one is offered only "Use your own
-app", and Settings › Sign-in apps says why. Some systems ask for less through fnloom.com instead (`fnloomScopes`,
+app", and Settings › Sign-in apps says why. Until the hub has its own Google app, such a system's connect page says
+it needs setting up and links the guide below (`ownAppGuide` in `@fnloom/core`). Some systems ask for less through fnloom.com instead (`fnloomScopes`,
 below): Google Drive through fnloom.com reads only the files a person picks.
 
 A Google Drive sign-in made through fnloom.com before 2026-12-10 holds `drive.readonly`: it keeps working, with a
@@ -63,7 +64,7 @@ note on its account line, until it is made again; after that it gets only what f
 ## Use your own Google app
 
 A Google app of your own (a Google Cloud project with an OAuth client) is how a hub gets all of a person's Google Drive
-and, once the Gmail system is out, Gmail. It costs nothing. Without Google's verification it is limited to 100 people
+and Gmail (the Pro `gmail` system). It costs nothing. Without Google's verification it is limited to 100 people
 in all, and each sees Google's "Google hasn't verified this app" warning once; that is fine for a household or a small
 team. In a Google Workspace organization, an **Internal** app needs no verification and has no such limit, but only
 the organization's own accounts can use it.
@@ -74,13 +75,13 @@ What each Google system does each way:
 |---|---|---|
 | Google Drive (source) | `drive.file`: only the files the person picks in Google's picker on fnloom.com (the source's **Pick files in Google Drive** choice opens it), and the changes to them. A folder picked on its own brings nothing in: pick the files in it. | `drive.readonly`: any folder or shared drive, all of My Drive, kept in step through Drive's change feed. |
 | Google Calendar | `calendar.events` and `calendar.calendarlist.readonly` (the base scopes, [above](#the-calendars-scopes)). | The same, plus `calendar.events.freebusy` for other people's free/busy. |
-| Gmail (coming) | Never (Gmail's scopes are restricted). | Every Gmail scope it asks for. |
+| Gmail (Pro) | Never (Gmail's scopes are restricted). | `gmail.modify` (read, label, archive, trash, draft and send; not permanent delete) and `contacts.readonly` + `contacts.other.readonly` (finding an address). |
 
 Steps (Google Cloud console, https://console.cloud.google.com; about 15 minutes):
 
 1. **A project**: the project picker > **New project** (any name, such as "fnloom at home").
 2. **APIs**: APIs & Services > Library: turn on the **Google Drive API** and the **Google Calendar API** (and, for the
-   Gmail system, the **Gmail API**).
+   Gmail system, the **Gmail API** and the **People API**, which finds contacts).
 3. **Google Auth Platform** (https://console.cloud.google.com/auth/overview) > Get started. **Branding**: an app name
    people will see on Google's consent page, your email as the support and developer contact. Authorized domains
    only matter for a hub on a public domain.
@@ -91,8 +92,10 @@ Steps (Google Cloud console, https://console.cloud.google.com; about 15 minutes)
    the warning is expected.
 5. **Data access** > Add or remove scopes: `openid`, `…/auth/userinfo.email`, `https://www.googleapis.com/auth/drive.readonly`,
    `https://www.googleapis.com/auth/calendar.events`, `https://www.googleapis.com/auth/calendar.calendarlist.readonly`,
-   `https://www.googleapis.com/auth/calendar.events.freebusy` (other people's free/busy; and the Gmail system's, when you add it). **Settings › Sign-in apps** lists the exact scopes this hub's systems
-   ask for, under Google.
+   `https://www.googleapis.com/auth/calendar.events.freebusy` (other people's free/busy), and for Gmail
+   `https://www.googleapis.com/auth/gmail.modify`, `https://www.googleapis.com/auth/contacts.readonly` and
+   `https://www.googleapis.com/auth/contacts.other.readonly` (Gmail's is restricted: fine for your own app, up to the
+   100-person limit). **Settings › Sign-in apps** lists the exact scopes this hub's systems ask for, under Google.
 6. **Clients** > Create client > **Web application**. **Authorized redirect URIs**: the hub's
    `<FNLOOM_URL>/connect/callback`, as Settings › Sign-in apps shows it (`http://localhost:4420/connect/callback`
    on the hub's own computer; Google takes plain `http` only for `localhost`, otherwise an `https` address on a

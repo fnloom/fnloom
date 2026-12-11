@@ -149,6 +149,12 @@ export const PreviewRequest = z.object({
    * read what the run would touch at the service (the guests a calendar change would tell). Absent for other fns.
    */
   connection: RunConnection.optional(),
+  /**
+   * The run is the chat's own (`RunInfo.inChat`): a live chat turn's call, not a scheduled or background run, a nested
+   * agent's or an MCP call. A standing rule may cover only chat calls unless the person said otherwise (mail's
+   * always-send-to rules). Absent from an older hub: treat as not in a chat.
+   */
+  inChat: z.boolean().optional(),
 });
 export type PreviewRequest = z.infer<typeof PreviewRequest>;
 

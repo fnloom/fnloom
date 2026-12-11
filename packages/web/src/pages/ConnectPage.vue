@@ -16,7 +16,7 @@
  * settings, switches and sharing below.
  */
 import { safeHref } from '@fnloom/sdk';
-import { PROVIDER_LABELS, SystemName, type CodeSignIn, type ConnectionFnOption, type ConnectionId, type ConnectionView, type Json, type ShareRule } from '@fnloom/core';
+import { PROVIDER_LABELS, SystemName, ownAppGuide, type CodeSignIn, type ConnectionFnOption, type ConnectionId, type ConnectionView, type Json, type ShareRule } from '@fnloom/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppPage from '../app/AppPage.vue';
@@ -74,6 +74,8 @@ const ways = ref<{ readonly fnloom: boolean; readonly hub: boolean; readonly why
 watch(providerFlow, async (flow) => {
   if (flow !== undefined) { ways.value = await store.signInWays(flow.provider, flow.scopes, flow.fnloomScopes); }
 }, { immediate: true });
+/** The guide to setting up the hub's own app, when only that can sign in for this system (a restricted Google scope: Gmail). */
+const guide = computed(() => (providerFlow.value === undefined ? undefined : ownAppGuide(providerFlow.value.provider, providerFlow.value.scopes)));
 /** Neither way can sign in to the provider on this hub now (fnloom.com off or not offering it, and no own app): it needs setting up. */
 const needsSetup = computed(() => providerFlow.value !== undefined && !ways.value.fnloom && !ways.value.hub);
 /** A provider sign-in's way: through fnloom.com (sent back here), with a code through fnloom.com, or the hub's own app. */
@@ -220,6 +222,7 @@ const share = computed({
       <UiBanner v-if="needsSetup && providerFlow !== undefined" tone="warn" data-testid="connect-needs-setup">
         {{ page.decl.title }} needs setting up before anyone can connect: {{ ways.why ?? `this hub can’t sign in to ${PROVIDER_LABELS[providerFlow.provider]} yet.` }}
         An admin can add this hub’s own {{ PROVIDER_LABELS[providerFlow.provider] }} app in Settings › Hub › Sign-in apps.
+        <template v-if="guide !== undefined">The guide: <a :href="guide" target="_blank" rel="noopener noreferrer" data-testid="connect-own-app-guide">Use your own {{ PROVIDER_LABELS[providerFlow.provider] }} app</a>.</template>
         <template v-if="isAdmin" #actions>
           <UiButton size="sm" data-testid="connect-sign-in-apps" @click="router.push(links.settings('hub'))">Set it up</UiButton>
         </template>

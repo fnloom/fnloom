@@ -212,7 +212,20 @@ describe('the connect page', () => {
     expect(testid('connect-needs-setup')?.textContent).toContain('Sign-in apps');
     expect(testid('connect-fnloom')).toBeNull();
     expect(testid('connect-hub')).toBeNull();
+    // a calendar's scopes can go through fnloom.com: no own-app guide
+    expect(testid('connect-own-app-guide')).toBeNull();
     off.app.unmount();
+  });
+
+  it('links the "Use your own Google app" guide when a system\'s scope is restricted (Gmail)', async () => {
+    const decl = { ...CALENDAR_DECL, title: 'Gmail', how: { flow: 'provider' as const, provider: 'google' as const, scopes: ['https://www.googleapis.com/auth/gmail.modify'] } };
+    const why = 'fnloom.com never signs in to Google with https://www.googleapis.com/auth/gmail.modify (a restricted scope); it needs the hub\'s own Google app.';
+    const gmail = await visit({ decl }, false, undefined, { fnloom: false, hub: false, why });
+    expect(testid('connect-needs-setup')?.textContent).toContain('restricted scope');
+    const link = testid('connect-own-app-guide');
+    expect(link?.getAttribute('href')).toBe('https://github.com/fnloom/fnloom/blob/main/docs/connect.md#use-your-own-google-app');
+    expect(link?.textContent).toBe('Use your own Google app');
+    gmail.app.unmount();
   });
 
   it('never follows a script or data sign-in address a system sent (H2)', async () => {

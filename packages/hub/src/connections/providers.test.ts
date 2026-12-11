@@ -6,7 +6,7 @@
  * a run's connection carrying only the access token).
  */
 import { createHash } from 'node:crypto';
-import { ActorId, ConnectionId, ConnectionNeeded, ProviderCredentials, SystemName, connectScopes, restrictedScopes, type ConnectDecl, type Manifest, type SystemRecord } from '@fnloom/core';
+import { ActorId, ConnectionId, ConnectionNeeded, ProviderCredentials, SystemName, connectScopes, ownAppGuide, restrictedScopes, type ConnectDecl, type Manifest, type SystemRecord } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AesSecretVault, SecretBox } from '../api/secrets.ts';
@@ -382,6 +382,10 @@ describe('no restricted Google scope through fnloom Connect', () => {
     expect(restrictedScopes('google', [DRIVE_ALL, 'https://www.googleapis.com/auth/drive', 'https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send', 'https://mail.google.com/']))
       .toHaveLength(5);
     expect(restrictedScopes('microsoft', ['Mail.Read', 'Files.Read.All'])).toEqual([]);
+    // a connect page links the own-app guide only for a sign-in that needs a restricted scope
+    expect(ownAppGuide('google', ['https://www.googleapis.com/auth/gmail.modify'])).toMatch(/docs\/connect\.md#use-your-own-google-app$/);
+    expect(ownAppGuide('google', ['https://www.googleapis.com/auth/calendar.events'])).toBeUndefined();
+    expect(ownAppGuide('microsoft', ['Mail.ReadWrite'])).toBeUndefined();
   });
 
   it('picks a sign-in\'s scopes by the way it is made', () => {

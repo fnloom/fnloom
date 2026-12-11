@@ -166,6 +166,13 @@ describe('a standing rule a preview names', () => {
     expect(await went.settled).toMatchObject({ status: 'done' });
     expect(await r.store.table('approvals').count({})).toBe(0);
     expect(previews).toBe(1);
+    // a sessionless run (a schedule's, a background one) isn't the chat's own: the preview says so, for rules that cover
+    // only chat calls (mail's always-send-to rules)
+    expect(fs.previews.at(-1)?.inChat).toBeUndefined();
+    const chat = await r.module.runs.start({ ...input(turn, 'fs/send', { id: 'd0' }), key: 'k0', session: SESSION });
+    expect(await chat.settled).toMatchObject({ status: 'done' });
+    expect(fs.previews.at(-1)?.inChat).toBe(true);
+    previews = 1;
     // not covered: the card, from the same one preview
     covered = false;
     const asked = await r.module.runs.start({ ...input(turn, 'fs/send', { id: 'd2' }), key: 'k2' });
