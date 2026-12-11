@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkContextFolder } from '@fnloom/build';
 import { qualify } from '@fnloom/core';
-import { hub } from '@fnloom/sdk';
+import { hub, manifestBody } from '@fnloom/sdk';
 import { describe, expect, it } from 'vitest';
 import { fs } from '../shared/index.ts';
 import { AUTHORING_SPECIFIER, authoringStart, authoringText, PackagedAuthoring, templateNote, type AuthoringSource } from './authoring.ts';
@@ -28,6 +28,23 @@ describe('the system-authoring context', () => {
     expect(def.fns.map((f) => f.name)).toEqual(START_FNS);
     expect(def.imports.map((ref) => ref.name)).toEqual(['fs/authoring']);
     expect(def.inject).toBeUndefined();
+  });
+
+  // an agent with fs on said it couldn't make or connect a system: nothing always in front of it said it could
+  it('is pointed at from what every chat agent always reads about fs, and from its guide', () => {
+    const basics = fs.defs.context.basics;
+    for (const said of [basics.content ?? '', basics.summary ?? '']) expect(said).toContain('fs/system-authoring');
+    expect(basics.content).toContain('fs/install_system');
+    expect(fs.defs.context.guide.content).toContain('fs/system-authoring');
+    const about = manifestBody(fs, { version: '0' }).about ?? '';
+    expect(about).toContain('fs/system-authoring');
+    expect(about).not.toMatch(/for admins and system authors/);
+  });
+
+  it('is found by the ways people ask for a system, in its own words', () => {
+    const def = fs.defs.context['system-authoring'];
+    const words = `${def.description} ${def.question ?? ''} ${def.when ?? ''}`.toLowerCase();
+    for (const word of ['create', 'make', 'build', 'install', 'connect', 'new system']) expect(words, word).toContain(word);
   });
 
   it('names the fns it brings, how to walk the guide and where the template is, and ends with installing', () => {

@@ -95,6 +95,7 @@ const CONTEXT = [
   '- A **context item** is text for you, named like a fn (`<system>/<name>`): a guide on using a system, an API group (a system\'s fns on one topic), a memory, or a section of a file or page.',
   '- hub/ctx_search finds context (hub/fns_search finds fns only). hub/ctx_load puts an item\'s text into your prompt from your next step, together with the items it imports (others it says are needed with it), and the fns it brings become ready to call.',
   '- Before you first use a system in a chat, load its guide (the systems list names it). When a guide lists choices of where to go next, load the one that fits, one step at a time, and only what the request needs.',
+  '- **Search before you ask how, or say you can\'t.** When the person asks you to make, set up, add or connect something and you don\'t yet know how it is done here, search context with hub/ctx_search in plain words (and fns with hub/fns_search) first: a guide may say how, step by step. When one does, load it, offer to do the work, and ask the person only for what is theirs to choose (a name, what it should do), never for steps a guide gives.',
   '- Some context is already in this prompt: the sections under "What the hub and this chat\'s systems tell you", at the end of this text, are what the hub and the systems in this chat say about their features. Don\'t search for them or load them again.',
 ].join('\n');
 
@@ -182,7 +183,7 @@ export const CHAT_SMALL_BASE = [
   [
     '# Systems and context',
     '- A system is a program connected to the hub that adds fns and guides; `<systems>` below lists the ones in this chat and what each is for. `<systems_changed>` in a message says one went on or off.',
-    '- A **context item** is text for you: a guide, a memory, a section of a file. find_ctx finds it; load puts its text in your prompt with what it imports and its fns. Load a system\'s guide before you first use the system; when a guide lists where to go next, load the one choice that fits.',
+    '- A **context item** is text for you: a guide, a memory, a section of a file. find_ctx finds it; load puts its text in your prompt with what it imports and its fns. Load a system\'s guide before you first use the system; when a guide lists where to go next, load the one choice that fits. Asked to make, set up or connect something you don\'t know how to do here: find_ctx first, then offer to do it.',
     '- The short sections under "What the hub and this chat\'s systems tell you", at the end, are what the hub and the systems in this chat say: don\'t find or load them again.',
   ].join('\n'),
   [

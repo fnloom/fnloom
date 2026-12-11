@@ -95,7 +95,8 @@ export const fs = system('fs', {
     'Files and a shell over a few folders of the person\'s machine that an admin chose (its roots); nothing outside them can be reached, and `/` is not a root: paths are relative to the first root (`notes/todo.md`) or start with a root\'s name.',
     'Its fns read, list and search files (fs/read, fs/list, fs/glob, fs/grep), change them (fs/write, fs/edit, fs/remove: each may ask the person first, and each can be undone) and run bash commands (fs/bash, fs/cd).',
     'Reach for it to look at or change the person\'s files, and to keep a lasting document they can open later (a note, a list, a summary) as a markdown file. It defines no fn kinds.',
-    'A file the person attached to a chat message is not an fs file: it is a hub resource, read with the hub\'s resource fns. Its fns for installing and hosting systems (fs/install_system, fs/system_status, fs/restart_system, fs/stop_system, fs/restart) are for admins and system authors.',
+    'A file the person attached to a chat message is not an fs file: it is a hub resource, read with the hub\'s resource fns.',
+    'It is also where a new system is made: when the person wants a system of their own (a program that adds fns, guides or pages to the hub), write its folder under a root and connect it with fs/install_system, which an admin approves before it runs; load fs/system-authoring first, the guide to writing one. fs/system_status, fs/restart_system and fs/stop_system look after the systems it hosts, and fs/restart restarts fs itself.',
     'People leave comments on files (on lines, selected text or marked areas of pictures) from the Files tab of the Machines page: fs/commented_files lists the files with comments, fs/comments and fs/comment read them, fs/comment_reply and fs/comment_resolve answer them.',
     'When an admin turned on recording, it also says what its machine is doing (fs/machine_now, fs/metrics_list, fs/metrics_read: CPU, memory, drives, network, disk and GPU over time, and fs/processes for admins).',
     'Load its guide (fs/guide) before the first file change.',
@@ -604,6 +605,8 @@ export const fs = system('fs', {
           '- How do I keep a note, a list or a summary for the person as a file? (fs/guide.documents)',
           '- How do I run a command, a build, tests or git on the person\'s machine? (fs/guide.commands)',
           '- How do I read a file the person attached to a chat message? (fs/guide.attachments)',
+          '',
+          'To make a new system and connect it to the hub, load fs/system-authoring instead: it is a guide of its own.',
         ].join('\n'),
         imports: ['paths', 'find', 'read', 'change', 'documents', 'commands', 'attachments'].map((step) => ({ ref: 'context' as const, name: `fs/guide.${step}` as const })),
         // the guide brings the fns it is about, so finding it finds them
@@ -613,7 +616,7 @@ export const fs = system('fs', {
       basics: context({
         title: 'Files',
         description: 'Where the files system works (its roots), how paths are written, what can be undone, and that an attached file is not one of its files.',
-        summary: 'The files system works only in folders an admin chose: paths are relative to the first root, never `/`. Load fs/guide first.',
+        summary: 'The files system works only in folders an admin chose: paths are relative to the first root, never `/`. Load fs/guide first. A new system is written here: fs/system-authoring.',
         // it sits in every chat agent's prompt, so its one question is the least a model must know about files
         question: 'What must every chat agent know before it touches the person\'s files?',
         when: 'Always, in every chat: it is in each chat agent\'s system prompt, so a model knows where the files system works before any request about files.',
@@ -623,6 +626,7 @@ export const fs = system('fs', {
           'The **files system** (`fs`) works only inside a few folders of the person\'s machine an admin chose (its roots). Paths are relative to the first root (`notes/todo.md`) or start with a root\'s name; `/` is outside the roots and is refused. Look before you guess a path: fs/list on `.` shows the first root, fs/glob finds files by name, and fs/read reads one.',
           'fs/write, fs/edit and fs/remove may ask the person first, and what they change can be undone with the turn; what fs/bash changes can\'t. To keep a document for the person (a note, a list, a summary), write a markdown file and tell them its path.',
           'A file the person attached to a message is not an fs file: it is kept by the hub, not under the roots. Load fs/guide before the first change.',
+          'A new **system** (a program that adds fns, guides or pages to the hub) can be written as a folder under a root and connected to the hub with fs/install_system; an admin approves it before it runs. When the person asks for one, load fs/system-authoring (how to start from the template, the guide\'s index, how to install) and do it, asking only what the system should do and its name.',
         ].join('\n'),
         fns: [fns.list, fns.read],
         inject: { into: [agents.startingWith(hub.fns.chat)] },
@@ -638,9 +642,10 @@ export const fs = system('fs', {
       // the start of writing a system: it loads the guide's index (`context/authoring/`, a graph of the SDK guide) with
       // it, and says where the template is on this machine, with the fns to write and install a system
       'system-authoring': context({
-        description: 'How to write and install a harness system: the index of its guide, where the template system is, and how to copy it.',
-        question: 'How do I start writing a new harness system on this machine?',
-        when: 'When the person runs /new-system or asks to make a new harness system (fns, types, context and screens the hub adds), before reading the guide\'s parts.',
+        // found by words alone too (a hub with no embedder): the ways people ask for a system are in its own text
+        description: 'How to create a new system and connect it to the hub: make, write, build and install a system with fns of its own, starting from the template, with the index of the guide to writing one.',
+        question: 'How do I create a new system with its own fns and connect it to the hub?',
+        when: 'When the person runs /new-system or asks to create, make, build, add, write, install or connect a new system or plugin (a program that adds fns, types, context or pages to the hub), before reading the guide\'s parts.',
         lastModified: Date.parse('2026-11-28'),
         askedBy: 'system',
         command: { name: 'new-system' },
