@@ -7,7 +7,7 @@
  * and having the catalog recompute what is available.
  */
 import {
-  MAIN_INSTANCE, instanceLabel, type InstanceName, type InstanceRecord, type InstanceRef, type SystemName, type SystemRecord, type SystemStatus,
+  MAIN_INSTANCE, instanceLabel, type InstanceName, type InstanceRoot, type ResourceRoot, type InstanceRecord, type InstanceRef, type SystemName, type SystemRecord, type SystemStatus,
 } from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
 import type { Catalog } from '../catalog/index.ts';
@@ -93,6 +93,14 @@ export class InstanceKeeper {
     });
     if (result.system !== undefined) { await this.#announced(result.system); }
     return result.saved;
+  }
+
+  /** Keep the roots an instance serves on its row (unchanged roots write nothing; an unknown instance is skipped). */
+  async rememberRoots(ref: InstanceRef, roots: readonly ResourceRoot[]): Promise<void> {
+    const kept: InstanceRoot[] = roots.map((root) => ({ name: root.name, path: root.path ?? root.uri, ...(root.writable === undefined ? {} : { writable: root.writable }) }));
+    const current = await this.get(ref);
+    if (current === undefined || JSON.stringify(current.roots ?? []) === JSON.stringify(kept)) return;
+    await this.sync(ref, { roots: kept });
   }
 
   /**

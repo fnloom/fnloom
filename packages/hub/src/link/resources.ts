@@ -95,7 +95,7 @@ export class PeerResourceRouter implements ResourceRouter {
       for (const uri of fresh) { watched.add(uri); }
       if (fresh.length > 0) { await connection.peer.call('watch', { uris: fresh, on: true }); }
       log.info('resources.roots', { system: ref.system, instance: ref.instance, roots: roots.length });
-      this.#options.bus.publish('resources.roots', { system: ref.system, roots });
+      this.#options.bus.publish('resources.roots', { system: ref.system, instance: ref.instance, roots });
     } catch (error) {
       if (this.#asked.get(key) !== asked) { return; }
       this.#roots.delete(key);

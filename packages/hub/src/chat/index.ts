@@ -51,6 +51,8 @@ export interface SessionService {
    * Set the fns and context the session's agent has loaded (`hub/fns_load`, `hub/fns_drop`, `hub/ctx_load`, `hub/load`);
    * `details` (when given) replaces the detail each is kept at (`Session.loadDetails`).
    */
+  /** Set the chat's instance choice for a system (`hub/chat_instances`, the person's answer on its card). */
+  chooseInstances(session: SessionId, system: SystemName, instances: readonly InstanceName[]): Promise<Session>;
   load(session: SessionId, loaded: { tools?: readonly QualifiedName[]; context?: readonly QualifiedName[]; details?: Readonly<Record<QualifiedName, Detail>> }): Promise<Session>;
 }
 

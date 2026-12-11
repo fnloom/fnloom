@@ -37,6 +37,7 @@ import { registerHubFns } from './hub-fns.ts';
 import { registerChatFns } from './chat-fns.ts';
 import { registerSubagentFns } from './subagent-fns.ts';
 import { registerChatMessageFns } from './chat-message-fns.ts';
+import { registerInstanceFns } from './instance-fns.ts';
 import { ChatMessageIndex } from '../chat/message-index.ts';
 import { registerLlmFns } from './llm-fns.ts';
 import { llmFnDepsOf } from '../api/web/llm-fns.ts';
@@ -299,6 +300,8 @@ export function registerHubContract(
       return module.runs;
     },
   });
+  // a fleet's instances in a chat: the person picks on a card which the chat uses (`hub/chat_instances`)
+  registerInstanceFns(module.hubFns, { store: () => hub.store, sessions: () => hub.chat.sessions });
   // chats messaging chats: the person's chats with their status, and a message into one (`hub/chats_list`, `hub/chat_send`)
   registerChatMessageFns(module.hubFns, {
     store: () => hub.store, turns: () => hub.chat.turns, clock: () => hub.clock(), chainMax: () => hub.settings.chatEnv.FNLOOM_CHAT_SEND_CHAIN_MAX,

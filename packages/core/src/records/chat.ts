@@ -14,7 +14,8 @@ import { SystemStatus } from './systems.ts';
 import { SuggestionRecord } from '../suggestions.ts';
 import { RunStatus } from '../run.ts';
 import { Display } from '../run.ts';
-import { AnnouncedSystems, SystemChange } from './announced.ts';
+import { AnnouncedSystems, SystemChange, SystemInstancesChange } from './announced.ts';
+import { ChatInstance } from './chat-instances.ts';
 import { CompareFork, KeptVariant, SessionSettings } from './compare.ts';
 import { Citation, CitationsTold } from './citations.ts';
 import { CompactionSettings, SessionCompacted } from './compaction.ts';
@@ -23,6 +24,7 @@ import { SubagentScope } from '../subagent.ts';
 import { ChatSuggestions } from '../chat-suggestions.ts';
 
 export * from './announced.ts';
+export * from './chat-instances.ts';
 export * from './citations.ts';
 export * from './compare.ts';
 export * from './compaction.ts';
@@ -247,7 +249,7 @@ export const MessagePart = z.discriminatedUnion('type', [
   z.object({ type: z.literal('attachment'), attachment: QualifiedName, data: Json, title: z.string(), run: RunId.optional(), instance: InstanceName.optional() }),
   z.object({ type: z.literal('link'), link: Link }),
   /** The systems that went on or off since the model was last told. The chat hides it; the LLM reads it before the message. */
-  z.object({ type: z.literal('systems-changed'), on: z.array(SystemChange), off: z.array(SystemChange) }),
+  z.object({ type: z.literal('systems-changed'), on: z.array(SystemChange), off: z.array(SystemChange), instances: z.array(SystemInstancesChange).optional() }),
   /** On an undo note of an A/B compared turn: what its variants did that the undo left as it is, by variant. */
   z.object({ type: z.literal('kept-effects'), variants: z.array(KeptVariant) }),
   LoadedForYouPart,
@@ -408,6 +410,11 @@ export const ChatCapabilities = z.object({
      * stays down while it waits on the same one, and shows again for a new one.
      */
     heldKey: z.string().max(200).optional(),
+    /**
+     * A fleet's instances (a system with more than one), each with its description, roots, whether it is connected and
+     * whether this chat uses it (`Session.instances`): the chat's settings list them under the system's switch.
+     */
+    instances: z.array(ChatInstance).optional(),
   })),
   /** The chat models the hub can call (no embedding or rerank models), with their prices, context and abilities, for the model picker. */
   models: z.array(ModelInfo),

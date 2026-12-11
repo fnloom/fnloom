@@ -13,6 +13,7 @@ import { ActorId, ApprovalId, InstanceName, InstanceRef, Json, PairingId, Qualif
 import { CONTENT_HASH } from './resources.ts';
 import { InstalledSystem, InstanceConfig, InstanceMode, SystemStatus } from './records/systems.ts';
 import { InstanceStore, StoreDecl, StorePlacementInput } from './stores.ts';
+import { InstanceRoot, MACHINE_NAME_MAX } from './records/chat-instances.ts';
 
 /** The package format this hub reads. */
 export const PACKAGE_FORMAT = 1;
@@ -149,8 +150,15 @@ export type HostedBy = z.infer<typeof HostedBy>;
 export const InstanceRecord = z.object({
   system: SystemName,
   instance: InstanceName,
-  /** What the instance said about itself (its machine, its purpose); shown beside its name. */
+  /**
+   * What the instance is for, as an admin described it (Admin › Systems › instance); blank reads as its machine and
+   * roots (`instanceDescription`). Shown beside its name, in a chat's settings and to the agent.
+   */
   description: z.string(),
+  /** The machine it runs on, as its hello said (`Hello.machine`). */
+  machine: z.string().max(MACHINE_NAME_MAX).optional(),
+  /** The roots it served when last asked (a system that serves resources): kept so they show while it is away too. */
+  roots: z.array(InstanceRoot).optional(),
   status: SystemStatus,
   /** A known instance must prove it holds the key with this fingerprint. */
   keyFingerprint: z.string(),

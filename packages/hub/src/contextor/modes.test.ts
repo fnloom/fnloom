@@ -43,6 +43,10 @@ describe('fleet choices in the chat modes', () => {
     expect(one.asked).toEqual(['fs']);
     const two = await rig([LAPTOP, DESK]);
     expect(machinesOf(two.view, two.instances)).toEqual([LAPTOP, DESK]);
+    // in a chat: none until the chat chooses (the person picks, never the agent), then only those it chose
+    expect(machinesOf(two.view, two.instances, {})).toEqual([]);
+    expect(machinesOf(two.view, two.instances, { instances: { [SystemName.parse('fs')]: [DESK] } })).toEqual([]);
+    expect(machinesOf(two.view, two.instances, { instances: { [SystemName.parse('fs')]: [DESK, LAPTOP] } })).toEqual([LAPTOP, DESK]);
     const plain = fnModeTool(two.view);
     const fleet = fnModeTool(two.view, [LAPTOP, DESK]);
     expect(plain?.spec.parameters).not.toHaveProperty(['properties', 'on']);

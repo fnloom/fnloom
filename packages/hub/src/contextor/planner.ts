@@ -261,7 +261,8 @@ export class HubPromptPlanner implements PromptPlanner {
     const writer = promptExamples(examplesMode(mode.type, protocol), names, info);
     // an agent that takes its injected section at summary (a small window) takes the systems list and static tools brief too
     const brief = payload.injected !== undefined && payload.injected !== 'none' && payload.injected.detail === 'summary';
-    return { mode, ctx: { estimator: await this.#deps.tokens.forModel(model), protocol, names, writer, ...(brief ? { brief } : {}) }, payload, choice, info };
+    const chat = session === undefined ? undefined : { instances: session.instances };
+    return { mode, ctx: { estimator: await this.#deps.tokens.forModel(model), protocol, names, writer, ...(brief ? { brief } : {}), ...(chat === undefined ? {} : { chat }) }, payload, choice, info };
   }
 
   async writeArgs(to: ExposedTo, calls: ReadonlyArray<{ readonly fn: QualifiedName; readonly args: Json }>): Promise<string[]> {

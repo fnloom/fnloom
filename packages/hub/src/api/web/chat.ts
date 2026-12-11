@@ -4,7 +4,7 @@
  * work to the chat and execution modules.
  */
 import { plugin } from '@ayepi/plugin';
-import { chatSlice, compact, qualify, type ChatCapabilities, type QualifiedName, type SessionId, type SystemName, type UserView } from '@fnloom/core';
+import { chatSlice, compact, instanceDescription, qualify, type ChatCapabilities, type ChatInstance, type InstanceRecord, type QualifiedName, type Session, type SessionId, type SystemName, type UserView } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { personOperations } from '../person-ops.ts';
 import { HUB_SYSTEM, systemAvailability } from '../../catalog/availability.ts';
@@ -33,9 +33,26 @@ async function agentSteps(hub: HubServices, agent: QualifiedName): Promise<numbe
 /** Whether a session lets a system's contributions in. */
 const allows = (systems: readonly SystemName[] | 'all', system: SystemName): boolean => systems === 'all' || systems.includes(system);
 
+/**
+ * A fleet's instances as a chat's settings list them (a system with more than one): each with what it is, its roots,
+ * whether it is connected and whether this chat uses it. None for a system with one instance.
+ */
+export function chatInstancesOf(rows: readonly InstanceRecord[], system: SystemName, connectedNow: () => readonly string[], chat: Pick<Session, 'instances'> | undefined): ChatInstance[] | undefined {
+  const present = rows.filter((row) => row.system === system && row.status !== 'removed').sort((a, b) => a.instance.localeCompare(b.instance));
+  if (present.length < 2) return undefined;
+  const chosen = chat?.instances?.[system];
+  const connected = connectedNow();
+  return present.map((row) => ({
+    name: row.instance, description: instanceDescription(row), ...(row.machine === undefined ? {} : { machine: row.machine }), roots: row.roots ?? [],
+    connected: connected.includes(row.instance), on: chosen === undefined || chosen.includes(row.instance),
+  }));
+}
+
 /** What the composer may offer now: every input is offered only when something can serve it. */
 export async function capabilities(hub: HubServices, user: UserView, session?: SessionId): Promise<ChatCapabilities> {
-  const scope = session === undefined ? 'all' : (await visibleSession(hub, session, user)).systems;
+  const chat = session === undefined ? undefined : await visibleSession(hub, session, user);
+  const scope = chat === undefined ? 'all' : chat.systems;
+  const instanceRows = await allRows(hub.store.table('instances'));
   const systems = (await allRows(hub.store.table('systems'), { order: [['name', 'asc']] }))
     .filter((s) => s.status !== 'removed');
   const access = await hub.access.scope(user.id);
@@ -113,7 +130,10 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
       ...(client === undefined ? [] : [{ system, url: clientUrl(system, client.hash, client.entry), hash: client.hash }]),
       ...kept.map((entry) => ({ system, url: clientUrl(system, entry.client.hash, entry.client.entry), hash: entry.client.hash, instances: entry.instances })),
     ]),
-    systems: seen.filter((s) => allows(scope, s.name)).map((s) => ({ name: s.name, status: s.status, enabled: s.enabled.functions, ...withHeld(heldKey(s)) })),
+    systems: seen.filter((s) => allows(scope, s.name)).map((s) => {
+      const instances = chatInstancesOf(instanceRows, s.name, () => hub.link.instances.connected(s.name), chat);
+      return { name: s.name, status: s.status, enabled: s.enabled.functions, ...withHeld(heldKey(s)), ...(instances === undefined ? {} : { instances }) };
+    }),
     // the picker offers models that chat: an embedding or rerank model can't answer
     models: models.filter((model) => model.capabilities.includes('chat') && !model.capabilities.some((c) => c === 'embedding' || c === 'rerank')),
   };

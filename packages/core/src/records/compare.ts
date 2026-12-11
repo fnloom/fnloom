@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { ModelChoice } from '../llm.ts';
 import { ChatFnMode, ChatModeConfig, ContextorConfig } from '../modes.ts';
+import { SessionInstances } from './chat-instances.ts';
 import { ActorId, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId, Usd } from '../primitives.ts';
 
 /** The fewest and most variants a compare runs. */
@@ -29,6 +30,11 @@ export const SessionSettings = z.object({
   fnMode: ChatFnMode.optional(),
   /** Only these systems' fns, context, mentions and hooks apply. The hub's own message extras always do. */
   systems: z.union([z.array(SystemName), z.literal('all')]),
+  /**
+   * Which instances of a fleet this chat uses, per system (`chat-instances.ts`): a system not listed has no choice, so
+   * with several instances connected the agent asks the person which to use.
+   */
+  instances: SessionInstances.optional(),
   /** The agent's system prompt here, instead of its fn's instructions. */
   instructions: z.string().optional(),
   /**

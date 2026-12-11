@@ -32,7 +32,7 @@ import { ClientInfo, RunUpdate } from './run.ts';
 import { LlmFnSaved, LlmFnSpec, LlmFnTry, LlmFnTryArgs, RunTranscript } from './llm-fns.ts';
 import { CompareChoose, CompareStart, CompareView } from './compare.ts';
 import { Actor, ActorSetting, Approval, Remember, UserView, type AccessClaims } from './records/actors.ts';
-import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, SessionFolder, SessionPerson, SessionSummary } from './records/chat.ts';
+import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, INSTANCE_DESCRIPTION_MAX, SessionFolder, SessionInstancesPatch, SessionPerson, SessionSummary } from './records/chat.ts';
 import { Compaction, CompactionCheck, CompactionSettings, CompactionsView, ResolvedCompaction } from './records/compaction.ts';
 import { ChatViewPrefs } from './records/chat-view.ts';
 import { ActionMessagesSettings, ActionMessagesView, ActionTemplateProblem, ActionTemplates, ActionTemplatesView } from './action-messages.ts';
@@ -390,6 +390,11 @@ export const SessionPatch = Session.pick({ title: true, systems: true, agent: tr
   addressedOnly: z.boolean().optional(),
   /** The folder the chat is listed under in its owner's chat list; `null` takes it out of its folder. */
   folder: SessionFolder.nullable().optional(),
+  /**
+   * Which instances of a fleet the chat uses (`Session.instances`), per system: the instances on, or `null` to clear the
+   * choice (every instance on, the agent asking which to use when several are connected). Systems left out keep theirs.
+   */
+  instances: SessionInstancesPatch.optional(),
 });
 export type SessionPatch = z.infer<typeof SessionPatch>;
 
@@ -998,6 +1003,8 @@ export const packagingSlice = spec({
     /** One pairing request for the `/pair/:pairing` page, with what the system said about itself. */
     pairing: { body: z.object({ pairing: PairingId }), response: PairingRequest, ws: 'pairing' },
     instances: { body: z.object({ system: SystemName }), response: z.array(InstanceView), ws: 'instances' },
+    /** Describe an instance for people and the agent (Admin › Systems › instance); blank goes back to its machine and roots. */
+    describeInstance: { body: z.object({ system: SystemName, instance: InstanceName, description: z.string().max(INSTANCE_DESCRIPTION_MAX) }), response: InstanceView, ws: 'describeInstance' },
     /**
      * Install a package zip (`harness system pack`) uploaded with `upload`: checked (format, protocol, file hashes, no
      * path leaving the folder), placed under `systems/<name>/versions/<version>`, paired, configured and started. A
