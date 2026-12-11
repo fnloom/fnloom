@@ -108,6 +108,35 @@ export function ownAppGuide(provider: ConnectProvider, scopes: readonly string[]
   return provider === 'google' && restrictedScopes(provider, scopes).length > 0 ? OWN_GOOGLE_APP_GUIDE : undefined;
 }
 
+/** Scopes a provider adds to (or leaves out of) what it says it granted that give no access of their own: never counted as missing. */
+const SIGN_IN_ONLY_SCOPES: ReadonlySet<string> = new Set(['offline_access', 'openid', 'profile', 'email']);
+
+/**
+ * The scopes a sign-in is asked for (a source kind's `connect`) that one of the person's existing sign-ins wasn't
+ * granted, so reusing an account they already have (one sign-in for their connect page and their sources) can ask to
+ * sign in to that account again with the extra access instead of failing later. What is needed depends on how the
+ * existing sign-in was made: through fnloom.com (`via` `connect`) the kind's `fnloomScopes` when it has them, else its
+ * `scopes`. Scopes are compared without case by their last part (Graph's `https://graph.microsoft.com/Files.Read.All`
+ * and `Files.Read.All` match), and a Google scope covers its narrower ones (`drive` covers `drive.readonly` and
+ * `drive.file`). None when the sign-in names no scopes: a pasted token (the provider checks it when it is used) or a
+ * row from before scopes were kept.
+ */
+export function missingGrantedScopes(
+  connect: Pick<ProviderConnect, 'provider' | 'scopes' | 'fnloomScopes'>,
+  signIn: { readonly via?: SignInVia | undefined; readonly scopes?: readonly string[] | undefined },
+): string[] {
+  const granted = signIn.scopes ?? [];
+  if (granted.length === 0) return [];
+  const tail = (scope: string): string => scope.trim().slice(scope.trim().lastIndexOf('/') + 1).toLowerCase();
+  const have = granted.map(tail);
+  const wanted = signIn.via === 'connect' && connect.fnloomScopes !== undefined ? connect.fnloomScopes : connect.scopes;
+  return wanted.filter((scope) => {
+    const want = tail(scope);
+    if (SIGN_IN_ONLY_SCOPES.has(want)) return false;
+    return !have.some((one) => one === want || (connect.provider === 'google' && want.startsWith(`${one}.`)));
+  });
+}
+
 /** What the hub keeps (as the connection's secret) for a provider connection. Never sent to a system as is. */
 export const ProviderCredentials = z.object({
   kind: z.literal('provider'),

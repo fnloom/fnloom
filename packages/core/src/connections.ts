@@ -11,7 +11,8 @@ import { ShareRule } from './access.ts';
 import { ConnectProvider, ProviderConnect, ProviderToken, SignInVia } from './connect-providers.ts';
 import { GinTypeDef } from './gin.ts';
 import { PickOption } from './pickers.ts';
-import { ActorId, ConnectionId, InstanceName, Json, LocalName, QualifiedName, SecretId, SYSTEM_NAME_PATTERN, SystemName, Timestamp } from './primitives.ts';
+import { ActorId, ConnectionId, IDS, InstanceName, Json, LocalName, QualifiedName, SecretId, SYSTEM_NAME_PATTERN, SystemName, Timestamp } from './primitives.ts';
+import { SourceKind } from './source-kinds.ts';
 
 /** A per-person fn's switches: whether it is on, and whether it must ask before acting. */
 export const ConnectionFnOption = z.object({ on: z.boolean(), ask: z.boolean() });
@@ -165,6 +166,22 @@ export type UserConnection = z.infer<typeof UserConnection>;
 /** A connection as its page shows it (no credentials). */
 export const ConnectionView = UserConnection.omit({ credentials: true });
 export type ConnectionView = z.infer<typeof ConnectionView>;
+
+/**
+ * One of a person's accounts with a provider as a context source's sign-in step lists it (one sign-in for the connect
+ * page and the sources): an account on a connect page (a calendar's, its default marked `isDefault`), or one another
+ * source signed in to, each account once. `missingScopes`: what the source kind needs that this account wasn't granted
+ * (`missingGrantedScopes`); the step then offers to sign in to the account again with that access too.
+ */
+export const SourceSignIn = ConnectionView.extend({ missingScopes: z.array(z.string()).optional() });
+export type SourceSignIn = z.infer<typeof SourceSignIn>;
+
+/**
+ * One of the person's context sources that signs in with an account of theirs: what disconnecting that account would
+ * pause (until they sign in again), so the connect page and Settings › Connections can say so first.
+ */
+export const ConnectionSource = z.object({ id: IDS.contextSource, name: z.string(), kind: SourceKind });
+export type ConnectionSource = z.infer<typeof ConnectionSource>;
 
 /**
  * Sign in with a code (fnloom Connect only): for a browser fnloom.com can't send back to the hub (a phone on plain

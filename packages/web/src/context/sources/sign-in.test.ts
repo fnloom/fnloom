@@ -194,9 +194,11 @@ describe('the wizard\'s sign-in and location step', () => {
     expect(checked()).toBe('cnx_gh_new');
     expect(q('[data-testid="source-signin-waiting"]')).toBeNull();
 
-    // a blocked new tab: this tab goes instead
+    // a blocked new tab: this tab goes instead (another account, now that there is one)
     open.mockReturnValue(null);
     const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
+    expect(q('[data-testid="source-signin-hub"]')).toBeNull();
+    await click('[data-testid="source-add-account"]');
     await click('[data-testid="source-signin-hub"]');
     expect(signIn.connectSource.calls.at(-1)?.[0]).toEqual({ kind: 'github', returnTo: RETURN_TO, via: 'hub' });
     expect(assign).toHaveBeenCalledWith('https://github.com/login/oauth/authorize?state=fake');

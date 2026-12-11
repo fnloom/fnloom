@@ -170,6 +170,17 @@ provider's `login_hint`, and a sign-in through fnloom.com sends it to fnloom.com
 (redirect and code alike). Adding an account names none, and Google shows its account chooser. Each account has its own settings, fn switches and sharing, and its own tokens,
 refreshed on their own.
 
+**One account everywhere** (2026-12-11). A context source's sign-in step lists the person's accounts with the kind's
+provider, and its **Add another account** makes a normal account on the provider's connect page (the kind's own
+system's page when it has one, else a page that signs in to that provider, the one the person already has accounts
+on first), asking for the page's access and the kind's together, so it shows there and in Settings › Connections like
+any other; signing in to an account the page already has renews that one. Only a provider no connect page signs in to
+(GitHub, GitLab) keeps a sign-in of the source's own. At start, a source that signed in on its own is moved to the
+person's account for the same email and provider when that account covers the kind, and a source sign-in no source
+names any more is folded into that account (removed); one a source still names keeps working as it was.
+**Disconnecting** an account sources sign in with asks first (on its page and in Settings › Connections), listing
+those sources and saying they pause until the person signs in again (`connectionSources`).
+
 A fn whose system lets a call name the account (`connectAccount`, below) takes it as its `account` arg: "add it to my
 work calendar" acts as the account named `work`, or as `ada@work.example`. A call that names none uses the default; one
 that names an account the person hasn't connected is refused, listing the ones they have. When the default needs

@@ -5784,7 +5784,8 @@ export const manifest = {
       "b": [
         "kind",
         "via",
-        "returnTo"
+        "returnTo",
+        "renew"
       ],
       "f": [],
       "hasBody": true,
@@ -5949,6 +5950,26 @@ export const manifest = {
       "method": "POST",
       "path": "/disconnect",
       "ws": "disconnect",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "connection"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "connectionSources": {
+      "method": "POST",
+      "path": "/connectionSources",
+      "ws": "connectionSources",
       "httpOnly": false,
       "streamIn": null,
       "itemsIn": false,

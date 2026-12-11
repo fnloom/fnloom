@@ -30,6 +30,8 @@ export function connectionsApi(hub: Hub) {
     sourceConnections: hub.caller('sourceConnections'),
     updateConnection: hub.caller('updateConnection', { invalidates: [CONNECTIONS_TAG] }),
     disconnect: hub.caller('disconnect', { invalidates: [CONNECTIONS_TAG] }),
+    /** The person's sources that sign in with one of their accounts (what disconnecting it would pause). */
+    connectionSources: hub.caller('connectionSources'),
   };
 }
 

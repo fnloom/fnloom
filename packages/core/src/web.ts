@@ -87,7 +87,7 @@ import { EmbedderChoice, EmbedderView } from './embedders.ts';
 import { ModelPoolView } from './model-pools.ts';
 import { AutoPairChoice, AutoPairView } from './auto-pair.ts';
 import { AccessInfo, AccessTarget, AccessView, Sharing } from './access.ts';
-import { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionView, ConnectKey, ConnectPage } from './connections.ts';
+import { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionSource, ConnectionView, ConnectKey, ConnectPage, SourceSignIn } from './connections.ts';
 import { PickOption, PickQuery } from './pickers.ts';
 import { RequestEstimate, RequestEstimateQuery, RequestWarning, RequestWarningView } from './request-warning.ts';
 import { SessionCost, SpendingVisibility, SpendingVisibilityView, SpendPeriod, SpendQuery, SpendReport } from './spending.ts';
@@ -1434,7 +1434,14 @@ export const connectionsSlice = mergeSpecs(spec({
     },
     /** Sign in for a source kind that signs in (its provider and scopes): the URL to open, tied to this browser by a cookie. */
     connectSource: {
-      body: z.object({ kind: SourceKind, via: z.enum(['fnloom', 'hub']).optional(), returnTo: AppPath.optional() }),
+      body: z.object({
+        kind: SourceKind, via: z.enum(['fnloom', 'hub']).optional(), returnTo: AppPath.optional(),
+        /**
+         * Sign in again to one of the person's own accounts with the kind's provider (from `sourceConnections`: a connect
+         * page's account or another source's sign-in), asking for what it has and what the kind needs too; absent: add one.
+         */
+        renew: ConnectionId.optional(),
+      }),
       response: z.object({ url: HttpUrl }), ws: 'connectSource', httpOnly: true,
     },
     /**
@@ -1458,10 +1465,15 @@ export const connectionsSlice = mergeSpecs(spec({
     connectToken: { body: z.object({ kind: SourceKind, token: z.string().min(1).max(4000), baseUrl: SecureBaseUrl.optional() }), response: ConnectionView, ws: 'connectToken' },
     /** The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. */
     signInWays: { body: z.object({ provider: ConnectProvider, scopes: z.array(z.string().max(300)).max(40).optional(), fnloomScopes: z.array(z.string().max(300)).max(40).optional() }), response: z.object({ fnloom: z.boolean(), hub: z.boolean(), why: z.string().optional() }), ws: 'signInWays' },
-    /** The person's own sign-ins for a source kind, to pick one for a source. */
-    sourceConnections: { body: z.object({ kind: SourceKind }), response: z.array(ConnectionView), ws: 'sourceConnections' },
+    /**
+     * The person's own accounts with a source kind's provider, to pick one for a source: their connect pages' accounts
+     * and other sources' sign-ins, each account once, with the scopes the kind needs that one wasn't granted.
+     */
+    sourceConnections: { body: z.object({ kind: SourceKind }), response: z.array(SourceSignIn), ws: 'sourceConnections' },
     updateConnection: { body: ConnectionChange, response: ConnectionView, ws: 'updateConnection' },
     disconnect: { body: z.object({ connection: ConnectionId }), response: z.object({ ok: z.boolean() }), ws: 'disconnect' },
+    /** The person's own context sources that sign in with one of their accounts: what disconnecting it would pause, to say so first. */
+    connectionSources: { body: z.object({ connection: ConnectionId }), response: z.array(ConnectionSource), ws: 'connectionSources' },
   }),
 }), spec({
   /**

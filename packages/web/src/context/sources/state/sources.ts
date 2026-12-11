@@ -11,7 +11,7 @@
 import type {
   ContextSourceAddArgs, ContextSourceId, ContextSourcesQuery, ContextSourceUpdateArgs, ContextSourceUpdated, ContextSourceView, ContextSourceRemoved, SourceAuditPage, SourceCounts, SourceDecideArgs,
   SourceDecideResult, SourceFileRecord, SourceFilesPage, SourceFilesQuery, SourceKindInfo, SourcePauseArgs, SourcePauseResult, SourcePreview, SourceReevaluateResult, SourceRollbackResult,
-  SourceDecision, SourceRules, SourceState, SourceSyncId, SourceSyncsPage, SourceSyncStarted, SourcePause, ConnectionView, ConnectProvider, SourceChoice, SourceKind,
+  SourceDecision, SourceRules, SourceState, SourceSyncId, SourceSyncsPage, SourceSyncStarted, SourcePause, ConnectionView, ConnectProvider, SourceSignIn, SourceChoice, SourceKind,
   SourceLocation, CodeSignIn, CodeSignInStatus,
 } from '@fnloom/core';
 import { ConnectionId, isConnectionNeeded } from '@fnloom/core';
@@ -241,8 +241,11 @@ export class SourcesStore {
 
   // ─── Sign-ins and locations ───
 
-  /** The person's own sign-ins a kind can use. */
-  async connections(kind: SourceKind): Promise<Outcome<ConnectionView[]>> {
+  /**
+   * The person's own accounts a kind can use: their connect pages' accounts and other sources' sign-ins with the
+   * kind's provider, each once, the default first, with what each lacks for the kind (one sign-in for both).
+   */
+  async connections(kind: SourceKind): Promise<Outcome<SourceSignIn[]>> {
     return new Task().run(() => this.#deps.signIn.sourceConnections.call({ kind }), "Couldn't load your sign-ins.");
   }
 
@@ -258,14 +261,17 @@ export class SourcesStore {
     }
   }
 
-  /** Start a sign-in for a kind: the provider's address to open, coming back to `returnTo` after. */
-  async startSignIn(kind: SourceKind, returnTo: string, via?: 'fnloom' | 'hub'): Promise<Outcome<string>> {
-    return this.signingIn.run(async () => (await this.#deps.signIn.connectSource.call({ kind, returnTo, ...(via === undefined ? {} : { via }) })).url, "Couldn't start signing in.");
+  /**
+   * Start a sign-in for a kind: the provider's address to open, coming back to `returnTo` after. `renew`: one of the
+   * person's accounts, signed in to again with what the kind needs too; absent: another account.
+   */
+  async startSignIn(kind: SourceKind, returnTo: string, via?: 'fnloom' | 'hub', renew?: ConnectionId): Promise<Outcome<string>> {
+    return this.signingIn.run(async () => (await this.#deps.signIn.connectSource.call({ kind, returnTo, ...(via === undefined ? {} : { via }), ...(renew === undefined ? {} : { renew }) })).url, "Couldn't start signing in.");
   }
 
-  /** Sign in with a code through fnloom.com for a source kind: the code to show and where to enter it. */
-  async startCodeSignIn(kind: SourceKind): Promise<Outcome<CodeSignIn>> {
-    return this.signingIn.run(() => this.#deps.signIn.connectCode.call({ kind }), "Couldn't get a code to sign in with.");
+  /** Sign in with a code through fnloom.com for a source kind (`renew`: one of the person's accounts again): the code to show and where to enter it. */
+  async startCodeSignIn(kind: SourceKind, renew?: ConnectionId): Promise<Outcome<CodeSignIn>> {
+    return this.signingIn.run(() => this.#deps.signIn.connectCode.call({ kind, ...(renew === undefined ? {} : { renew }) }), "Couldn't get a code to sign in with.");
   }
 
   /** How a code sign-in stands; undefined when the hub couldn't say this time. */

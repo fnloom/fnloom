@@ -9,7 +9,7 @@
 import type {
   ActorId, CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionId, ConnectionUpdate, ConnectionView, ConnectKey, ConnectPage, InstanceName, Json, RunConnection, SystemName, UserConnection,
 } from '@fnloom/core';
-import type { ConnectProvider, ProviderToken, SignInAppCheck, SignInAppCheckInput, SignInAppInput, SignInAppView, SourceKind } from '@fnloom/core';
+import type { ConnectionSource, ConnectProvider, ProviderToken, SignInAppCheck, SignInAppCheckInput, SignInAppInput, SignInAppView, SourceKind, SourceSignIn } from '@fnloom/core';
 import type { SignInWays } from './providers.ts';
 import type { ConnectionGate, FnRef } from '../access/index.ts';
 import type { CodeTarget, SignInOptions } from './service.ts';
@@ -107,6 +107,26 @@ export interface ConnectionService {
   checkSignInApp(input: SignInAppCheckInput): Promise<SignInAppCheck>;
   /** The asker's connected provider sign-ins to a system (for picking one for a source). */
   providerConnections(asker: ActorId, system: SystemName): Promise<ConnectionView[]>;
+  /**
+   * One sign-in for the connect page and the sources: the asker's accounts with the provider a source kind of `system`
+   * signs in to, to pick one for a source. Their accounts on connect pages (a calendar's, its default marked) and the
+   * sign-ins other sources made, connected or needing a new sign-in, each account (email) once, the default first;
+   * each with the scopes the kind needs that it wasn't granted (`missingScopes`), so the wizard can offer to sign in to
+   * it again with that access (`connectSource`'s `renew`) instead of a second sign-in.
+   */
+  sourceAccounts(asker: ActorId, system: SystemName, kind: SourceKind): Promise<SourceSignIn[]>;
+  /**
+   * Point each source that signed in on its own at the owner's connect-page account for the same email and provider,
+   * when that account is connected and covers the kind's scopes; then a source's own sign-in no source names any more
+   * is folded into that account (removed) when the account covers its system's kinds. Idempotent; run at start. The
+   * number of sources moved.
+   */
+  linkSourceSignIns(): Promise<number>;
+  /**
+   * The asker's own context sources that sign in with one of their connections (by name), so disconnecting it can
+   * list what would pause first. Someone else's connection: refused as missing.
+   */
+  connectionSources(asker: ActorId, connection: ConnectionId): Promise<ConnectionSource[]>;
   /**
    * A fresh access token for a provider connection `owner` owns, refreshed first when it is about to run out. Throws
    * `ConnectionNeeded` (and marks the connection expired) when the person must sign in again.
