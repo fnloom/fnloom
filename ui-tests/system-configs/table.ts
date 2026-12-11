@@ -166,6 +166,50 @@ const INPUT: readonly ConfigShot[] = [
   { state: 'invalid', config: { maxFields: 400 }, press: ['config-footer-status'], waitFor: 'config-footer-problems' },
 ];
 
+// ─── mcp ──────────────────────────────────────────────────────────────────────
+
+/** Linear's hosted server, each person signing in with their own account. */
+const MCP_LINEAR = { label: 'Linear', description: 'Our team’s issues and projects', transport: { type: 'http', url: 'https://mcp.linear.app/mcp' }, auth: { kind: 'oauth', per: 'person' }, approval: 'writes' };
+/** GitHub's server started as a command, its token sealed in its environment. */
+const MCP_GITHUB = {
+  label: 'GitHub', transport: { type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], env: '•••• kept' },
+  auth: { kind: 'none' }, approval: 'always', trusted: false, prompts: true, resources: false, maxTools: 100, timeout: 60_000,
+};
+const MCP_TOOLS: MockActionAnswer = {
+  result: {
+    state: 'connected', server: { name: 'linear', version: '1.4.0', protocol: '2025-06-18' }, toolCount: 6, prompts: 2,
+    tools: [
+      { name: 'list_issues', title: 'List issues', description: 'Issues matching a filter: team, state, assignee, label.', readOnly: true },
+      { name: 'get_issue', description: 'One issue with its comments, links and history.', readOnly: true },
+      { name: 'create_issue', description: 'A new issue in a team, with a title, a description and labels.' },
+      { name: 'update_issue', description: 'Change an issue’s state, assignee, priority or labels.' },
+      { name: 'add_comment', description: 'Comment on an issue.' },
+      { name: 'list_projects', description: 'The workspace’s projects and their progress.', readOnly: true },
+    ],
+  },
+};
+
+const MCP: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: { test_server: MCP_TOOLS }, review: true },
+  { state: 'filled', config: MCP_LINEAR, actions: { test_server: MCP_TOOLS } },
+  { state: 'filled-command', config: MCP_GITHUB, actions: { test_server: MCP_TOOLS } },
+  {
+    state: 'invalid', config: { label: '', transport: { type: 'http', url: 'mcp.example.com/mcp' }, auth: { kind: 'bearer', per: 'shared' }, maxTools: 5000 },
+    actions: { test_server: MCP_TOOLS }, press: ['config-footer-status'], waitFor: 'config-footer-problems',
+  },
+  { state: 'check-ok', config: MCP_LINEAR, actions: { test_server: MCP_TOOLS }, press: ['config-check-run'], waitFor: 'mcp-tools' },
+  {
+    state: 'check-failed', config: { ...MCP_LINEAR, transport: { type: 'http', url: 'https://mcp.internal.example/mcp' }, auth: { kind: 'none' } },
+    actions: { test_server: { result: { state: 'unreachable', tools: [], toolCount: 0, problem: 'The server can’t be reached: getaddrinfo ENOTFOUND mcp.internal.example' } } },
+    press: ['config-check-run'], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'needs-sign-in', config: { ...MCP_LINEAR, auth: { kind: 'bearer', per: 'shared', token: '•••• kept' } },
+    actions: { test_server: { result: { state: 'needs-auth', tools: [], toolCount: 0, problem: 'The server refused the credentials: sign in to it again.' } } },
+    press: ['config-check-run'], waitFor: 'config-check-outcome',
+  },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
@@ -173,6 +217,7 @@ export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   ollama: OLLAMA,
   images: IMAGES,
   input: INPUT,
+  mcp: MCP,
 };
 
 /** A system's rows: its own, else a first run. */

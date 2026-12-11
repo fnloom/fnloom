@@ -4,7 +4,7 @@
  * the parts of a system one kind at a time with switches, and a system's own config component.
  */
 import { ApiError } from '@ayepi/core/client';
-import { Json, SystemParts } from '@fnloom/core';
+import { Json, SECRET_KEPT, SystemParts } from '@fnloom/core';
 import { APP_COMPONENTS, g, wireType } from '@fnloom/sdk';
 import { ConfigPage } from '@fnloom/sdk/client-ui';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
@@ -264,6 +264,14 @@ describe('a system’s own config component', () => {
     await wrapper.find('[data-testid="pick"]').trigger('click');
     await wrapper.find('[data-testid="config-custom-save"]').trigger('click');
     expect(wrapper.emitted('save')?.[0]).toEqual([{ folder: '/notes' }]);
+  });
+
+  it('finds no problem with a kept secret that is a record (an environment), though its type wants a record', async () => {
+    const { made } = loader({ NotesConfig });
+    const type = wireType(g.obj({ folder: g.text({ minLength: 1 }), env: g.optional(g.record(g.text())) }));
+    const wrapper = mount(ConfigCustom, { props: { target, loader: made, type, value: { folder: '/old', env: SECRET_KEPT } satisfies Json } });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="config-custom-problems"]').exists()).toBe(false);
   });
 
   it('gives a kit-drawn component the page’s Save, its `change` and the system’s config actions', async () => {
