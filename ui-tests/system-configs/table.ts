@@ -10,6 +10,7 @@
  */
 import type { Json } from '@fnloom/core';
 import type { MockActionAnswer } from '../../packages/web/e2e/mockConfigs.ts';
+import { EXTRA_CONFIG_SYSTEMS } from './extra.ts';
 
 /** One state of a system's config page to shoot. */
 export interface ConfigShot {
@@ -19,6 +20,8 @@ export interface ConfigShot {
   readonly config: Json | null;
   /** What each config action answers (by action name): `{ result }`, `{ error, status? }`, or `{ cases: [{ input, answer }], otherwise? }`. */
   readonly actions?: Readonly<Record<string, MockActionAnswer>>;
+  /** How the hub signs in to providers in this state (Settings › Sign-in apps, `SignInAppView`s); the rest through fnloom.com. */
+  readonly signInApps?: readonly Json[];
   /** Test ids to press in order before the shot (a Test button, Browse, the footer's problem count); `css:<selector>` for any other element. */
   readonly press?: readonly string[];
   /** A test id to wait for after pressing, before the shot. */
@@ -220,7 +223,7 @@ export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   mcp: MCP,
 };
 
-/** A system's rows: its own, else a first run. */
+/** A system's rows: its own (a system from outside, its module's), else a first run. */
 export function shotsOf(system: string): readonly ConfigShot[] {
-  return CONFIG_SHOTS[system] ?? [{ state: 'first-run', config: null, review: true }];
+  return CONFIG_SHOTS[system] ?? EXTRA_CONFIG_SYSTEMS[system]?.shots ?? [{ state: 'first-run', config: null, review: true }];
 }

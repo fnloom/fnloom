@@ -2,7 +2,8 @@
  * Every first-party system's config page on the mock hub (`MockConfigSystem`), made from its real contract: listed
  * with its config type and secret fields, its review naming its config component with its client build approved, and
  * that client built where the mock serves it, for the systems that draw their own config. Systems without a config
- * component of their own show the hub's form (the "before" for Phase B).
+ * component of their own show the hub's form (the "before" for Phase B). Systems kept outside this repository come
+ * from the modules `FNLOOM_UI_CONFIG_EXTRA` names (`extra.ts`).
  */
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,16 +27,18 @@ import { schedule } from '@fnloom/system-schedule';
 import { web } from '@fnloom/system-web';
 import { widgets } from '@fnloom/system-widgets';
 import type { MockConfigSystem } from '../../packages/web/e2e/mockConfigs.ts';
+import { EXTRA_CONFIG_SYSTEMS } from './extra.ts';
 import { systemCounts, systemView } from '../../packages/web/src/admin/test/fakes.ts';
 
-/** Each first-party system's folder under `systems/` and its contract. */
+/** Each first-party system's folder under `systems/` and its contract, then the systems from outside this repository. */
 export const CONFIG_SYSTEMS: Readonly<Record<string, AnyContract>> = {
   api, artifacts, claude, code, database, embedder: embedderSystem, fs, 'google-calendar': googleCalendar, images, input, mcp, ollama,
   'outlook-calendar': outlookCalendar, schedule, web, widgets,
+  ...Object.fromEntries(Object.entries(EXTRA_CONFIG_SYSTEMS).map(([name, one]) => [name, one.contract])),
 };
 
-/** Where a system's client source starts. */
-const clientEntry = (folder: string): string => fileURLToPath(new URL(`../../systems/${folder}/client/index.ts`, import.meta.url));
+/** Where a system's client source starts: its own entry when it comes from outside, else `systems/<folder>/client`. */
+const clientEntry = (folder: string): string => EXTRA_CONFIG_SYSTEMS[folder]?.client ?? fileURLToPath(new URL(`../../systems/${folder}/client/index.ts`, import.meta.url));
 
 /**
  * The systems for the mock, each built when it draws its own config (`build`: false reuses the builds already made,

@@ -3,12 +3,13 @@
  * state: the system as the admin pages list it (its real config type), its review (its client build and config
  * component, approved), the built client the page loads it from (`/clients/<system>/<hash>/<entry>`), and what its
  * config actions answer. A script sets each system's state before a shot (`POST /api/mock-config`): its saved config
- * (none for a first run) and its config actions' answers, a result, a failure, or results by input.
+ * (none for a first run) and its config actions' answers, a result, a failure, or results by input, and how the hub
+ * signs in to each provider (Settings › Sign-in apps, which a config page shows through the `SignInApp` app part).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { reject } from '@ayepi/core';
-import { Json, SystemName, type SystemReview, type SystemView } from '@fnloom/core';
+import { CONNECT_PROVIDERS, Json, PROVIDER_LABELS, SignInAppView, SystemName, type ConnectProvider, type SignInAppInput, type SystemReview, type SystemView } from '@fnloom/core';
 import { z } from 'zod';
 
 /** What a config action answers: a result, a failure in words (with its HTTP status), or results by input. */
@@ -27,6 +28,8 @@ export const MockConfigState = z.object({
   system: SystemName,
   config: Json,
   actions: z.record(z.string(), MockActionAnswer).optional(),
+  /** How the hub signs in to each provider in this state (by provider; the rest as `mockSignInApp` makes them). */
+  signInApps: z.array(SignInAppView).optional(),
 });
 export type MockConfigState = z.infer<typeof MockConfigState>;
 
@@ -36,6 +39,28 @@ export interface MockConfigSystem {
   readonly review: SystemReview;
   /** Its built client entry on disk, when it draws its own config (served at the review's client URL). */
   readonly client?: string | undefined;
+}
+
+/** Where to make each provider's own app, in a few words (as the hub says it). */
+const APP_WORDS: Readonly<Record<ConnectProvider, string>> = {
+  google: 'In Google Cloud (console.cloud.google.com › Google Auth Platform › Clients), make a Web application client and add the redirect URL below. Turn on the APIs your systems use (Drive, Calendar).',
+  microsoft: 'In Microsoft Entra (entra.microsoft.com › App registrations), register an app for the accounts you need, add a Web redirect URI (below), make a client secret, and add the Microsoft Graph delegated permissions your systems use.',
+  dropbox: 'In the Dropbox App Console (dropbox.com/developers/apps), make a Scoped access app, add the redirect URI below, and tick the permissions your systems use.',
+  github: 'In GitHub (Settings › Developer settings › OAuth Apps, or your organization\'s), make an OAuth App with the callback URL below. For GitHub Enterprise Server, give its address.',
+  gitlab: 'In GitLab (your group or user › Applications), make a confidential application with the redirect URI below and the scopes your systems use. For a self-managed GitLab, give its address.',
+};
+
+/** A provider's sign-in setting on the mock: through fnloom.com, nobody signed in yet, unless `change` says otherwise. */
+export function mockSignInApp(provider: ConnectProvider, change: Partial<SignInAppView> = {}): SignInAppView {
+  return {
+    provider, label: PROVIDER_LABELS[provider], use: 'fnloom', fnloom: { available: true }, redirect: 'https://hub.example.com/connect/callback',
+    instructions: APP_WORDS[provider], needs: [], connections: 0, ...change,
+  };
+}
+
+/** Every provider's sign-in setting, each as `mockSignInApp` makes it unless `given` has it. */
+function signInAppsOf(given: readonly SignInAppView[] = []): SignInAppView[] {
+  return CONNECT_PROVIDERS.map((provider) => given.find((one) => one.provider === provider) ?? mockSignInApp(provider));
 }
 
 /** Where a script sets a system's state (under `/api`, which the web app's server sends to the hub). */
@@ -53,6 +78,7 @@ function matches(input: unknown, wanted: unknown): boolean {
 export class MockConfigs {
   readonly systems: readonly MockConfigSystem[];
   readonly #actions = new Map<string, Readonly<Record<string, MockActionAnswer>>>();
+  #signInApps: SignInAppView[] = signInAppsOf();
 
   constructor(systems: readonly MockConfigSystem[]) {
     this.systems = systems;
@@ -69,6 +95,29 @@ export class MockConfigs {
   /** Keep a system's config actions' answers; the caller sets its saved config. */
   setActions(system: SystemName, actions: Readonly<Record<string, MockActionAnswer>>): void {
     this.#actions.set(system, actions);
+  }
+
+  /** How the hub signs in to each provider (Settings › Sign-in apps). */
+  signInApps(): SignInAppView[] {
+    return this.#signInApps;
+  }
+
+  /** Use the hub's own app for a provider (the secret is dropped: only its client id shows). */
+  setSignInApp(input: SignInAppInput): SignInAppView[] {
+    this.#signInApps = this.#signInApps.map((one) => (one.provider === input.provider
+      ? { ...one, use: 'own' as const, own: { clientId: input.clientId, from: 'admin' as const, ...(input.baseUrl === undefined ? {} : { baseUrl: input.baseUrl }), ...(input.tenant === undefined ? {} : { tenant: input.tenant }) } }
+      : one));
+    return this.#signInApps;
+  }
+
+  /** Go back to fnloom.com for a provider (or to nothing, when fnloom.com can't sign in to it). */
+  clearSignInApp(provider: ConnectProvider): SignInAppView[] {
+    this.#signInApps = this.#signInApps.map((one) => {
+      if (one.provider !== provider) { return one; }
+      const { own: _gone, ...kept } = one;
+      return { ...kept, use: kept.fnloom.available ? 'fnloom' as const : 'none' as const };
+    });
+    return this.#signInApps;
   }
 
   /** What one of a system's config actions answers now; a failure is thrown as the hub would refuse it. */
@@ -110,6 +159,7 @@ export class MockConfigs {
         return;
       }
       this.setActions(parsed.data.system, parsed.data.actions ?? {});
+      this.#signInApps = signInAppsOf(parsed.data.signInApps);
       set(parsed.data);
       res.writeHead(204);
       res.end();
