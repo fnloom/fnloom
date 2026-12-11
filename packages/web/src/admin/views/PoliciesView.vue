@@ -44,7 +44,7 @@ async function confirmRemove(): Promise<void> {
 </script>
 
 <template>
-  <AppPage title="Policies" description="Who may run which fns, and who is asked first.">
+  <AppPage title="Policies" guide="approvals" description="Who may run which fns, and who is asked first.">
     <template #actions><UiButton variant="primary" icon="plus" data-testid="new-policy" @click="edit()">New policy</UiButton></template>
     <UiBanner tone="neutral" icon="info">With no matching policy, fns tagged <code>read</code> run, and anything else asks the person who sent the message.</UiBanner>
     <LoadState

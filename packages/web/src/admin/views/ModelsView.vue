@@ -309,7 +309,7 @@ async function confirmRemove(): Promise<void> {
 </script>
 
 <template>
-  <AppPage title="Models" description="Where the hub's LLM calls go, and the categories agents choose from.">
+  <AppPage title="Models" guide="models" description="Where the hub's LLM calls go, and the categories agents choose from.">
     <UiTabs v-model="tab" :tabs="tabs" label="Models" />
     <LoadState
       :loading="models.providers.loading.value" :problem="models.providers.problem.value || models.models.problem.value || models.categories.problem.value"

@@ -25,6 +25,8 @@ import { LayoutStore } from '../state/layout.ts';
 import type { KeyValueStore } from '../state/persisted.ts';
 import { SessionStore } from '../state/session.ts';
 import type { Stores } from '../state/stores.ts';
+import { GuideStore } from '../guide/state/guide.ts';
+import { freshFacts } from '../guide/test/facts.ts';
 import { ThemeStore, type DeviceQuery } from '../state/theme.ts';
 import { Toasts } from '../state/toasts.ts';
 import { fakeChat } from '../chat/test/fakes.ts';
@@ -248,6 +250,11 @@ export function fakeApi() {
       installHubExtension: fakeCaller<'installHubExtension'>(() => Promise.resolve(LICENSE_VIEW)),
       restartHub: fakeCaller<'restartHub'>(() => Promise.resolve(LICENSE_VIEW)),
     },
+    guide: {
+      guideFacts: fakeCaller<'guideFacts'>(() => Promise.resolve(freshFacts())),
+      myGuide: fakeCaller<'myGuide'>(() => Promise.resolve({})),
+      setMyGuide: fakeCaller<'setMyGuide'>((progress) => Promise.resolve(progress ?? {})),
+    },
     marketplace: {
       marketplaceSearch: fakeCaller<'marketplaceSearch'>(() => Promise.resolve({ listings: [], sources: [], problems: [] })),
       marketplaceDetails: fakeCaller<'marketplaceDetails'>(() => Promise.reject(new Error('no details in this test'))),
@@ -410,6 +417,7 @@ export function fakeStores(options: { signedIn?: boolean; api?: ReturnType<typeo
     updates: new UpdatesStore(api.updates),
     license: new LicenseStore(api.license),
     marketplace: new MarketplaceStore(api.marketplace),
+    guide: new GuideStore(api.guide, () => session.user.value?.role === 'admin'),
   };
   return { stores, api, events, connection, store, chat, admin, resources, context, insight, sources, fns, data, pages, vault };
 }

@@ -14,6 +14,7 @@ import { trackVisualViewport } from './viewport.ts';
 import { useRoute, useRouter } from 'vue-router';
 import InboxPanel from '../components/inbox/InboxPanel.vue';
 import InstallSheet from '../components/InstallSheet.vue';
+import TourOverlay from '../guide/components/TourOverlay.vue';
 import { COMPACT_QUERY } from '../state/layout.ts';
 import type { NoticeVia } from '../state/push-payload.ts';
 import { useStores } from '../state/stores.ts';
@@ -29,7 +30,7 @@ import { tabTitle } from './title.ts';
 import { links, noticeTarget, ROUTES } from './routes.ts';
 import { useExtensions } from '../extensions/inject.ts';
 
-const { session, identity, keeper, layout, toasts, inbox, connection, admin, chat, pages, outsideImages, install } = useStores();
+const { session, identity, keeper, layout, toasts, inbox, connection, admin, chat, pages, outsideImages, install, guide } = useStores();
 const signOut = useSignOut();
 const route = useRoute();
 const router = useRouter();
@@ -70,10 +71,13 @@ watch(signedIn, (isIn, was) => {
     void pages.load(true);
     // whether chats load images from outside the hub at once (the admin's setting)
     void outsideImages.load();
+    // the person's guide progress: whether the first-sign-in card shows
+    void guide.loadProgress();
     return;
   }
   pages.clear();
   outsideImages.clear();
+  guide.clear();
   keeper.stop();
   inbox.stop();
   identity.stop();
@@ -156,6 +160,7 @@ onBeforeUnmount(() => { stopViewport?.(); });
         @all="router.push(links.inbox())" @retry="inbox.load('all')"
       />
     </UiPopover>
+    <TourOverlay v-if="!bare" />
     <InstallSheet v-model:open="install.sheetOpen.value" :name="identity.name.value" />
     <UiToaster :toasts="toasts.items" @dismiss="toasts.dismiss($event)" @action="toasts.act($event)" @hold="toasts.hold($event)" @release="toasts.release($event)" />
   </div>

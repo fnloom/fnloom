@@ -123,7 +123,7 @@ function discard(): void {
 </script>
 
 <template>
-  <AppPage title="Chat settings" description="For each chat setting: a default, a lock (shown but can't be changed) or hidden from chat settings, for everyone or a person or group.">
+  <AppPage title="Chat settings" guide="people" description="For each chat setting: a default, a lock (shown but can't be changed) or hidden from chat settings, for everyone or a person or group.">
     <template #actions>
       <UiButton variant="ghost" :disabled="!changed || store.saving.value" data-testid="chat-policy-discard" @click="discard">Discard</UiButton>
       <UiButton variant="primary" :disabled="!changed" :loading="store.saving.value" data-testid="chat-policy-save" @click="save">Save</UiButton>

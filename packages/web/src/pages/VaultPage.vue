@@ -9,7 +9,7 @@ import VaultListPanel from '../vault/components/VaultListPanel.vue';
 </script>
 
 <template>
-  <AppPage title="Vault" description="Named values your fns need, such as API keys and account ids. Secrets are sealed: fns and chats use them without seeing them." keep-title>
+  <AppPage title="Vault" guide="privacy" description="Named values your fns need, such as API keys and account ids. Secrets are sealed: fns and chats use them without seeing them." keep-title>
     <VaultListPanel />
   </AppPage>
 </template>

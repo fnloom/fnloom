@@ -80,7 +80,7 @@ const slots = defineSlots<{ default?: (props: { value: V }) => unknown }>();
       <div ref="list" class="list edge-fade" :data-more="edges" role="tablist" :aria-label="label" data-roving @wheel="wheel">
         <button
           v-for="(tab, index) in tabs" :id="`${id}-tab-${tab.value}`" :key="tab.value" type="button" role="tab" class="tab"
-          :aria-selected="model === tab.value ? 'true' : 'false'" :aria-controls="`${id}-panel`" :tabindex="model === tab.value ? 0 : -1"
+          :aria-selected="model === tab.value ? 'true' : 'false'" :aria-controls="`${id}-panel`" :tabindex="model === tab.value ? 0 : -1" :data-testid="`tab-${tab.value}`"
           @click="model = tab.value" @keydown="roveFocus($event, index, '[role=tab]', 'horizontal', choose)"
         >
           <UiIcon v-if="tab.icon" :name="tab.icon" :size="16" />

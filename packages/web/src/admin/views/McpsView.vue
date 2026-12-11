@@ -39,7 +39,7 @@ async function make(input: HubMcpInput): Promise<void> {
 </script>
 
 <template>
-  <AppPage title="Hub MCP" description="MCP endpoints into the hub, each with its own route, secret and rules over what it exposes.">
+  <AppPage title="Hub MCP" guide="hub-mcp" description="MCP endpoints into the hub, each with its own route, secret and rules over what it exposes.">
     <template #actions>
       <UiButton variant="primary" icon="plus" data-testid="new-mcp" @click="creating = true">New MCP</UiButton>
     </template>

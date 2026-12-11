@@ -11,8 +11,13 @@ import { onBeforeUnmount, watch } from 'vue';
 import { COMPACT_QUERY } from '../state/layout.ts';
 import { useStoresIfAny } from '../state/stores.ts';
 import { useMediaQuery } from '../ui/index.ts';
+import GuideHelp from '../guide/components/GuideHelp.vue';
 
-const props = withDefaults(defineProps<{ title: string; description?: string; width?: 'readable' | 'wide' | 'full'; keepTitle?: boolean }>(), { description: '', width: 'wide', keepTitle: false });
+const props = withDefaults(defineProps<{
+  title: string; description?: string; width?: 'readable' | 'wide' | 'full'; keepTitle?: boolean;
+  /** The tour the header's **?** starts (`guide/logic/tours.ts`); none shows no **?**. */
+  guide?: string | undefined;
+}>(), { description: '', width: 'wide', keepTitle: false, guide: undefined });
 const slots = defineSlots<{ default: () => unknown; actions?: () => unknown; crumb?: () => unknown }>();
 const compact = useMediaQuery(COMPACT_QUERY);
 const layout = useStoresIfAny()?.layout;
@@ -25,13 +30,13 @@ if (layout !== undefined && props.keepTitle) {
 
 <template>
   <div class="app-page" :class="[width, { compact }]">
-    <header class="head">
+    <header class="head" data-testid="page-head">
       <div class="titles">
         <div v-if="slots.crumb" class="crumb"><slot name="crumb" /></div>
         <h1 class="title" :class="{ 'sr-only': compact }">{{ title }}</h1>
         <p v-if="description !== ''" class="description">{{ description }}</p>
       </div>
-      <div v-if="slots.actions" class="actions"><slot name="actions" /></div>
+      <div v-if="slots.actions || guide" class="actions"><slot name="actions" /><GuideHelp v-if="guide" :tour="guide" /></div>
     </header>
     <slot />
   </div>

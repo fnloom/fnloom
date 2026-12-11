@@ -41,6 +41,7 @@ import { IdentityStore } from '../state/identity.ts';
 import { SpendingStore } from '../state/spending.ts';
 import { ModelVisibilityStore } from '../state/model-visibility.ts';
 import { OutsideImagesStore } from '../state/outside-images.ts';
+import { GuideStore } from '../guide/state/guide.ts';
 import { LimitsStore } from '../state/limits.ts';
 import { GraphStore } from '../graph/state/graph.ts';
 import { RunPageStore } from '../runs/store.ts';
@@ -158,5 +159,6 @@ export function createStores(win: Window): Stores {
     updates: new UpdatesStore(api.updates),
     license: new LicenseStore(api.license),
     marketplace: new MarketplaceStore(api.marketplace),
+    guide: new GuideStore(api.guide, () => session.user.value?.role === 'admin'),
   };
 }
