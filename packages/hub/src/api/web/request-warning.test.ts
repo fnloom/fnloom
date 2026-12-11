@@ -21,10 +21,13 @@ function chat(owner: ActorId): Session {
   };
 }
 
+/** The chat model each estimate priced (`Session.model` as the compactor was handed it). */
+const priced: unknown[] = [];
+
 /** A chat on a $1 / $2 / $0.10 model whose last request, 2 minutes ago, sent 200,000 tokens and got 1,000 back. */
 function pricedCompactor(): Partial<HubCompactor> {
   return {
-    chatModel: () => Promise.resolve({ model: 'test-model', metadata: { model: 'test-model', provider: 'openrouter' } }),
+    chatModel: (session) => { priced.push(session.model); return Promise.resolve({ model: 'test-model', metadata: { model: 'test-model', provider: 'openrouter' } }); },
     prices: () => ({ input: 1, output: 2, cached: 0.1 }),
     settings: () => Promise.resolve({ threshold: 80, size: { share: 0.1 }, oldChatMinutes: 5, alwaysCompactionModel: false, minTokens: 2_000, maxTokens: 16_000, from: { threshold: 'default', size: 'default', oldChatMinutes: 'default', alwaysCompactionModel: 'default' } }),
     size: () => Promise.resolve({ tokens: 200_000, last: { model: 'test-model', provider: 'openrouter', at: clock() - 2 * 60_000, prompt: 200_000, output: 1_000 }, typicalOutput: 1_000 }),
@@ -74,6 +77,15 @@ describe('the request cost warning endpoints', () => {
     expect(await web.client.call('requestEstimate', draft, member)).toEqual({ warn: false });
     // a chat they don't see
     await expect(web.client.call('requestEstimate', { session: SessionId.parse('ses_other'), text: 'x' }, member)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('prices the model the admin locked, not the one the chat kept', async () => {
+    const { web, admin, member } = await people();
+    await web.client.call('setRequestWarning', { value: { threshold: 0.01 } }, admin);
+    await web.client.call('setChatSettingsPolicy', { value: { everyone: { model: { default: { model: 'small-model' }, lock: true } }, actors: [] } }, admin);
+    priced.length = 0;
+    await web.client.call('requestEstimate', { session: chatId, text: 'What next?' }, member);
+    expect(priced).toEqual([{ model: 'small-model' }]);
   });
 
   it('gives someone shown no spending the warning without figures, and blanks a model they may not see', async () => {

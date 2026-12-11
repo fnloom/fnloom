@@ -7,9 +7,10 @@
  */
 import { reject } from '@ayepi/core';
 import { plugin } from '@ayepi/plugin';
-import { spendingSlice } from '@fnloom/core';
+import { lockedSession, spendingSlice } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { seesModels } from '../../chat/model-visibility.ts';
+import { chatPolicyFor } from '../../chat/setting-policy.ts';
 import { DraftCosts } from '../../execution/request-cost.ts';
 import { readRequestWarning, requestEstimateAnswer, requestWarningView, setRequestWarning } from '../../metrics/request-warning.ts';
 import { hiddenCost, readSpendingVisibility, sessionCost, setSpendingVisibility, spendReport, toolUsage, withChatTitles } from '../../metrics/spending.ts';
@@ -41,7 +42,9 @@ export function spendingPlugin(hub: HubServices, systems: ReturnType<typeof syst
         const { threshold } = (await readRequestWarning(store)).value;
         // off: nothing is estimated
         if (threshold === undefined) return { warn: false };
-        const estimate = await drafts.estimate(session, user.id, { text: data.text, attachments: data.attachments });
+        // the chat as its next turn runs it: a model its owner's admin locked is the one priced (`lockedSession`)
+        const running = lockedSession(session, await chatPolicyFor(store, session.owner));
+        const estimate = await drafts.estimate(running, user.id, { text: data.text, attachments: data.attachments });
         return requestEstimateAnswer(threshold, estimate, { costsShown: await shows(user), modelsShown: await seesModels(store, user) });
       },
       mySpending: async ({ data, user }) => {
