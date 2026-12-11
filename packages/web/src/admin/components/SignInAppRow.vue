@@ -5,7 +5,8 @@
  * it) or through an app of the hub's own: its client id and secret (and a self-hosted GitHub or GitLab's address, a
  * Microsoft app's directory), with the redirect URL to register and where to make one. It says why fnloom.com can't be
  * used when it can't, what signs in to it, and that switching asks the people already signed in to sign in again.
- * It saves on its own, through the admin's sign-in apps store.
+ * It saves on its own, through the admin's sign-in apps store. A saved app's secret is never shown: it reads "Set",
+ * kept sealed, with Replace and Clear, as a config page's secret field does.
  */
 import type { SignInAppView } from '@fnloom/core';
 import { computed, ref } from 'vue';
@@ -22,6 +23,9 @@ type Way = 'fnloom' | 'own';
 const chosen = ref<Way | undefined>(undefined);
 const form = ref<{ clientId: string; clientSecret: string; baseUrl: string; tenant: string } | undefined>(undefined);
 const problem = ref('');
+/** Whether the kept secret is being replaced (or was cleared) rather than kept. */
+const replacing = ref(false);
+const cleared = ref(false);
 
 /** What the provider uses now, as a choice: its own app, else fnloom.com. */
 const current = computed((): Way => (props.app.use === 'own' ? 'own' : 'fnloom'));
@@ -45,6 +49,21 @@ function choose(next: Way): void {
 
 function setField(key: 'clientId' | 'clientSecret' | 'baseUrl' | 'tenant', value: string): void {
   form.value = { ...fields.value, [key]: value };
+  if (key === 'clientSecret' && value !== '') { cleared.value = false; }
+}
+
+/** The saved app's secret stays kept until Replace or Clear. */
+const kept = computed(() => props.app.own !== undefined && !replacing.value && fields.value.clientSecret === '');
+const secretChip = computed(() => (fields.value.clientSecret !== '' ? { tone: 'accent' as const, word: 'New, unsaved' } : cleared.value ? { tone: 'warn' as const, word: 'Not set' } : { tone: 'neutral' as const, word: 'Not set' }));
+function replace(clear: boolean): void {
+  replacing.value = true;
+  cleared.value = clear;
+  setField('clientSecret', '');
+}
+function keep(): void {
+  replacing.value = false;
+  cleared.value = false;
+  setField('clientSecret', '');
 }
 
 async function save(): Promise<void> {
@@ -67,6 +86,8 @@ async function save(): Promise<void> {
   if (!done.ok) { problem.value = done.problem; return; }
   chosen.value = undefined;
   form.value = { ...typed, clientSecret: '' };
+  replacing.value = false;
+  cleared.value = false;
   toasts.ok(`${app.label} signs in with this hub’s own app`);
 }
 
@@ -107,10 +128,24 @@ const people = (count: number): string => `${String(count)} ${count === 1 ? 'per
       <p v-if="app.own?.from === 'env'" class="dim">This app is set in the hub’s settings file; one saved here takes its place.</p>
       <div class="fields">
         <UiInput :model-value="fields.clientId" label="Client id" autocomplete="off" data-testid="sign-in-app-client-id" @update:model-value="setField('clientId', $event)" />
-        <UiInput
-          :model-value="fields.clientSecret" type="password" label="Client secret" autocomplete="off" :hint="app.own === undefined ? '' : 'Kept as a secret; enter it again to change the app.'"
-          data-testid="sign-in-app-secret" @update:model-value="setField('clientSecret', $event)"
-        />
+        <div class="secret" data-testid="sign-in-app-secret-field">
+          <span class="secret-label">Client secret</span>
+          <template v-if="kept">
+            <span class="state"><UiBadge tone="ok" dot data-testid="sign-in-app-secret-state">Set</UiBadge><span class="dim">Kept sealed: it is never shown again.</span></span>
+            <span class="buttons">
+              <UiButton size="sm" variant="secondary" icon="edit" data-testid="sign-in-app-secret-replace" @click="replace(false)">Replace</UiButton>
+              <UiButton size="sm" variant="ghost" icon="trash" data-testid="sign-in-app-secret-clear" @click="replace(true)">Clear</UiButton>
+            </span>
+          </template>
+          <template v-else>
+            <span class="state"><UiBadge :tone="secretChip.tone" dot data-testid="sign-in-app-secret-state">{{ secretChip.word }}</UiBadge></span>
+            <UiInput
+              :model-value="fields.clientSecret" type="password" label="Client secret" hide-label autocomplete="off" placeholder="Paste it here"
+              data-testid="sign-in-app-secret" @update:model-value="setField('clientSecret', $event)"
+            />
+            <UiButton v-if="app.own !== undefined" class="keep" size="sm" variant="ghost" icon="undo" data-testid="sign-in-app-secret-keep" @click="keep">Keep the saved one</UiButton>
+          </template>
+        </div>
         <UiInput
           v-if="selfHosted" :model-value="fields.baseUrl" type="url" label="Server address (self-hosted only)" :placeholder="placeholder"
           data-testid="sign-in-app-server" @update:model-value="setField('baseUrl', $event)"
@@ -142,6 +177,11 @@ const people = (count: number): string => `${String(count)} ${count === 1 ? 'per
 .own { display: grid; gap: var(--space-2); padding-left: var(--space-5); min-width: 0; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: var(--space-3); align-items: start; }
 .redirect { display: grid; gap: 2px; min-width: 0; }
+.secret { display: grid; gap: var(--space-2); align-content: start; min-width: 0; }
+.secret-label { font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.keep { justify-self: start; }
 .redirect code { overflow-wrap: anywhere; }
 .block { display: block; }
 .dim { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }

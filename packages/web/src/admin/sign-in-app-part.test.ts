@@ -32,6 +32,15 @@ describe('the sign-in app part', () => {
     await flushPromises();
     expect(api.setSignInApp.calls).toEqual([[{ provider: 'github', clientId: 'gh-client', clientSecret: 'shh', baseUrl: 'https://git.example.com' }]]);
     expect(wrapper.text()).toContain('This hub’s own app');
+    // the saved secret is kept sealed, as a config page's secret field: Set, with Replace and Clear
+    expect(wrapper.find('[data-testid="sign-in-app-secret-state"]').text()).toBe('Set');
+    expect(wrapper.find('[data-testid="sign-in-app-secret"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="sign-in-app-secret-replace"]').trigger('click');
+    expect(wrapper.find('[data-testid="sign-in-app-secret-state"]').text()).toBe('Not set');
+    await wrapper.find('[data-testid="sign-in-app-secret"] input').setValue('new');
+    expect(wrapper.find('[data-testid="sign-in-app-secret-state"]').text()).toBe('New, unsaved');
+    await wrapper.find('[data-testid="sign-in-app-secret-keep"]').trigger('click');
+    expect(wrapper.find('[data-testid="sign-in-app-secret-state"]').text()).toBe('Set');
     wrapper.unmount();
   });
 
