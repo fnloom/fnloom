@@ -8,6 +8,7 @@ import { createApi } from '../api/index.ts';
 import { HUB_CLIENT } from '../chat/state/hub-client.ts';
 import { XhrFileSender } from '../chat/api.ts';
 import { watch } from 'vue';
+import { setPersonFormats } from '../ui/place.ts';
 import { browserClient, browserPlace, ChatStore } from '../chat/state/chat.ts';
 import { browserSpeech, MediaRecorderSource, MicrophonePcm } from '../chat/state/voice.ts';
 import { createHub } from '../api/client.ts';
@@ -115,6 +116,8 @@ export function createStores(win: Window): Stores {
   // the hub keeps this browser's time zone for the person's schedules and background work (unless they set theirs)
   const account = new AccountStore(api.auth, session);
   watch(() => session.user.value?.id, (id) => { if (id !== undefined) { void account.reportDevice(browserPlace()); } }, { immediate: true });
+  // every date and time the app shows is in the person's zone and clock when they set theirs by hand
+  watch(() => session.user.value, (user) => { setPersonFormats(user); }, { immediate: true });
   return {
     session,
     identity: new IdentityStore(api.identity, api.userEvents, win.localStorage),

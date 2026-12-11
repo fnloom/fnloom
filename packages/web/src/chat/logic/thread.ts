@@ -6,6 +6,7 @@
  */
 import { changeLine, citeMarkersAsText, INPUT_ANSWER_TAG, isHiddenPart, type ActorId, type ChatMessage, type Compaction, type Link, type MessageId, type MessagePart, type ModelCallId, type OutgoingPart, type RunId, type TurnId } from '@fnloom/core';
 import { placeCompactions } from './compaction.ts';
+import { calendarDay, dateOptions, daysBetween } from '../../ui/place.ts';
 
 /** A mention in a message. */
 export type MentionPart = Extract<MessagePart, { type: 'mention' }>;
@@ -73,22 +74,18 @@ export type ThreadItem =
   /** A note; an undo note carries the messages of the turn it undid, which the thread no longer shows in place. */
   | { readonly kind: 'note'; readonly key: string; readonly message: ChatMessage; readonly undone: readonly ChatMessage[] };
 
-const DAY = 86_400_000;
-
-/** The start of a timestamp's day, in the reader's time zone. */
+/** A timestamp's day in the reader's time zone (theirs from Settings, else the browser's), as a number that names it. */
 export function dayStart(at: number): number {
-  const date = new Date(at);
-  date.setHours(0, 0, 0, 0);
-  return date.getTime();
+  return Date.parse(`${calendarDay(at)}T00:00:00Z`);
 }
 
-/** A day's name: "Today", "Yesterday", or its date ("Mon 3 Nov", with the year when it's another one). */
+/** A day's name: "Today", "Yesterday" (the calendar day before), or its date ("Mon 3 Nov", with the year when it's another one). */
 export function dayLabel(at: number, now: number, locale?: string): string {
-  const days = Math.round((dayStart(now) - dayStart(at)) / DAY);
+  const days = daysBetween(at, now);
   if (days === 0) { return 'Today'; }
   if (days === 1) { return 'Yesterday'; }
-  const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
-  return new Date(at).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+  const sameYear = calendarDay(at).slice(0, 4) === calendarDay(now).slice(0, 4);
+  return new Date(at).toLocaleDateString(locale, dateOptions({ weekday: 'short', day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) }));
 }
 
 /** The turns that were undone: the hub posts a note in the turn it undid, and only then. */
