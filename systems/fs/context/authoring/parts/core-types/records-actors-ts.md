@@ -79,6 +79,7 @@ type Approval = {
           role?: "group" | "measure" | "attribute" | undefined;
           key?: boolean | undefined;
           editable?: boolean | undefined;
+          untrusted?: boolean | undefined;
         }[];
         rows: z.core.util.JSONType[][];
         offset: number;

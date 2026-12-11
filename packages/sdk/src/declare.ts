@@ -38,12 +38,15 @@ export type TextKeys<T> = { [K in keyof T]-?: T[K] extends string | undefined ? 
  * How the hub keeps records of a type (`type({ records })`), typed by the type: `table` for many records or `value`
  * for one; `shared` (everyone who sees the type sees them) or `person` (each record its owner's); `writers: 'admins'`
  * when only admins (and the system itself) change them; the text fields text search matches, in order of weight, and
- * whether records are embedded for search by meaning.
+ * whether records are embedded for search by meaning; `untrusted`: the text fields someone other than the person wrote
+ * (a mail's text and subject, a shared file's name), which the hub fences as untrusted wherever it shows a record to a
+ * model (`hub/records_find`, `hub/record_get`, a record table's cells), so nothing in them reads as an instruction.
  */
 export interface RecordsInput<T> {
   shape: RecordStorage['shape'];
   owner: RecordStorage['owner'];
   writers?: RecordStorage['writers'];
+  untrusted?: TextKeys<T>[];
   search?: { text?: TextKeys<T>[]; embed?: boolean };
 }
 export type AnyTypeDef = TypeDef<unknown, Methods>;
@@ -68,6 +71,7 @@ export function type<T, const M extends Methods = {}>(def: {
     shape: def.records.shape,
     owner: def.records.owner,
     ...(def.records.writers === undefined ? {} : { writers: def.records.writers }),
+    ...(def.records.untrusted === undefined || def.records.untrusted.length === 0 ? {} : { untrusted: [...def.records.untrusted] }),
     search: { text: [...(def.records.search?.text ?? [])], embed: def.records.search?.embed ?? false },
   });
   return { description: def.description, shape: def.shape, display: { ...def.display }, methods: orDefault(def.methods, {}), records };

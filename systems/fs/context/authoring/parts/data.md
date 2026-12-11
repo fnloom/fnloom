@@ -7,7 +7,7 @@ summary: "Stored types: records the hub keeps, checks, versions and searches; ct
 question: "How does a system keep data that people see, search and share?"
 when: "When a system keeps records for people (notes, tasks, anything looked up later): stored types and ctx.data."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-11"
 parent: "fs/authoring.topics.types"
 next: "fs/authoring.store"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]

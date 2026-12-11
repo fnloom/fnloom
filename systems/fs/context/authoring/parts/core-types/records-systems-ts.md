@@ -224,6 +224,7 @@ type TypeDefinitions = {
         embed: boolean;
       };
       writers?: "admins" | undefined;
+      untrusted?: string[] | undefined;
     } | undefined;
     declaredBy?: "contract" | "runtime" | undefined;
     version?: string | undefined;

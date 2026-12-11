@@ -54,6 +54,7 @@ type ManifestPatch = {
           embed: boolean;
         };
         writers?: "admins" | undefined;
+        untrusted?: string[] | undefined;
       } | undefined;
     }[] | undefined;
     settings?: {
@@ -557,6 +558,7 @@ type TypeDecl = {
       embed: boolean;
     };
     writers?: "admins" | undefined;
+    untrusted?: string[] | undefined;
   } | undefined;
 };
 ```

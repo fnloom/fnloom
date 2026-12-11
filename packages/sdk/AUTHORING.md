@@ -2050,13 +2050,16 @@ interface · `import { RecordsInput } from '@fnloom/sdk'`
 How the hub keeps records of a type (`type({ records })`), typed by the type: `table` for many records or `value`
 for one; `shared` (everyone who sees the type sees them) or `person` (each record its owner's); `writers: 'admins'`
 when only admins (and the system itself) change them; the text fields text search matches, in order of weight, and
-whether records are embedded for search by meaning.
+whether records are embedded for search by meaning; `untrusted`: the text fields someone other than the person wrote
+(a mail's text and subject, a shared file's name), which the hub fences as untrusted wherever it shows a record to a
+model (`hub/records_find`, `hub/record_get`, a record table's cells), so nothing in them reads as an instruction.
 
 ```ts
 interface RecordsInput<T> {
   shape: RecordStorage['shape'];
   owner: RecordStorage['owner'];
   writers?: RecordStorage['writers'];
+  untrusted?: TextKeys<T>[];
   search?: { text?: TextKeys<T>[]; embed?: boolean };
 }
 ```
@@ -21245,6 +21248,7 @@ type ApprovalPreview = {
         role?: "group" | "measure" | "attribute" | undefined;
         key?: boolean | undefined;
         editable?: boolean | undefined;
+        untrusted?: boolean | undefined;
       }[];
       rows: z.core.util.JSONType[][];
       offset: number;
@@ -21436,6 +21440,7 @@ type ApprovedRun = {
           role?: "group" | "measure" | "attribute" | undefined;
           key?: boolean | undefined;
           editable?: boolean | undefined;
+          untrusted?: boolean | undefined;
         }[];
         rows: z.core.util.JSONType[][];
         offset: number;
@@ -22406,6 +22411,7 @@ type RecordStorage = {
     embed: boolean;
   };
   writers?: "admins" | undefined;
+  untrusted?: string[] | undefined;
 };
 ```
 
@@ -22885,6 +22891,7 @@ type PreviewAnswer = {
           role?: "group" | "measure" | "attribute" | undefined;
           key?: boolean | undefined;
           editable?: boolean | undefined;
+          untrusted?: boolean | undefined;
         }[];
         rows: z.core.util.JSONType[][];
         offset: number;
@@ -23073,6 +23080,7 @@ type PreviewAnswer = {
           embed: boolean;
         };
         writers?: "admins" | undefined;
+        untrusted?: string[] | undefined;
       } | undefined;
     }[];
     settings: {
@@ -23909,6 +23917,7 @@ type RunRequest = {
             role?: "group" | "measure" | "attribute" | undefined;
             key?: boolean | undefined;
             editable?: boolean | undefined;
+            untrusted?: boolean | undefined;
           }[];
           rows: z.core.util.JSONType[][];
           offset: number;
@@ -24913,6 +24922,7 @@ type Manifest = {
         embed: boolean;
       };
       writers?: "admins" | undefined;
+      untrusted?: string[] | undefined;
     } | undefined;
   }[];
   settings: {
@@ -25455,6 +25465,7 @@ type ManifestPatch = {
           embed: boolean;
         };
         writers?: "admins" | undefined;
+        untrusted?: string[] | undefined;
       } | undefined;
     }[] | undefined;
     settings?: {
@@ -25958,6 +25969,7 @@ type TypeDecl = {
       embed: boolean;
     };
     writers?: "admins" | undefined;
+    untrusted?: string[] | undefined;
   } | undefined;
 };
 ```
@@ -26860,6 +26872,7 @@ type Approval = {
           role?: "group" | "measure" | "attribute" | undefined;
           key?: boolean | undefined;
           editable?: boolean | undefined;
+          untrusted?: boolean | undefined;
         }[];
         rows: z.core.util.JSONType[][];
         offset: number;
@@ -27560,6 +27573,7 @@ type TypeDefinitions = {
         embed: boolean;
       };
       writers?: "admins" | undefined;
+      untrusted?: string[] | undefined;
     } | undefined;
     declaredBy?: "contract" | "runtime" | undefined;
     version?: string | undefined;
@@ -27777,6 +27791,7 @@ type ResultColumn = {
   role?: "group" | "measure" | "attribute" | undefined;
   key?: boolean | undefined;
   editable?: boolean | undefined;
+  untrusted?: boolean | undefined;
 };
 ```
 
@@ -27812,6 +27827,7 @@ type ResultTable = {
     role?: "group" | "measure" | "attribute" | undefined;
     key?: boolean | undefined;
     editable?: boolean | undefined;
+    untrusted?: boolean | undefined;
   }[];
   rows: z.core.util.JSONType[][];
   offset: number;

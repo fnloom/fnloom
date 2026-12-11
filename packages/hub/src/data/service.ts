@@ -140,11 +140,13 @@ export class StoreDataService implements DataService {
     const limit = query.limit ?? this.#deps.settings.FNLOOM_RECORD_PAGE;
     const page = await this.find({ type: query.type, query: { ...query.query, cursor: offset === 0 ? undefined : String(offset), limit }, ...(query.search === undefined ? {} : { search: query.search }) }, asker);
     const fields = stored.fields;
+    const untrusted = new Set(stored.type.records.untrusted ?? []);
     return {
       // one column per field (a scalar one editable in place), then the record's id: the key, and a ref to its type so a
       // row's actions find their record
       columns: [
-        ...fields.map((field) => ({ ...columnOf(field), ...(queryable(field) ? { editable: true } : {}) })),
+        // a field someone other than the person wrote is marked, so the model reads its cells fenced as untrusted
+        ...fields.map((field) => ({ ...columnOf(field), ...(queryable(field) ? { editable: true } : {}), ...(untrusted.has(field.name) ? { untrusted: true } : {}) })),
         { name: RECORD_ID_COLUMN, label: 'Record', kind: 'text', nullable: false, ref: stored.type.name, key: true },
       ],
       records: { type: stored.type.name, id: RECORD_ID_COLUMN },
@@ -246,6 +248,10 @@ export class StoreDataService implements DataService {
       if (!theirs) { return { items: [] }; }
     }
     return page;
+  }
+
+  async untrusted(type: QualifiedName): Promise<readonly string[]> {
+    return (await this.#deps.catalog.type(type))?.records?.untrusted ?? [];
   }
 
   // ─── Helpers ──────────────────────────────────────────────────────────────

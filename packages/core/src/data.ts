@@ -33,6 +33,12 @@ export const RecordStorage = z.object({
    * (`admins`: records whose fields grant something, such as where requests may go).
    */
   writers: z.literal('admins').optional(),
+  /**
+   * Top-level text fields written by someone other than the person (a mail's text and subject, a shared file's name):
+   * wherever the hub puts a record in front of a model (`hub/records_find`, `hub/record_get`, a record table's cells)
+   * they are fenced as untrusted (`untrusted.ts`), so nothing in them reads as an instruction.
+   */
+  untrusted: z.array(z.string().min(1)).optional(),
   search: z.object({
     /** Top-level text fields matched by text search, in order of weight. */
     text: z.array(z.string().min(1)),

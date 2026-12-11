@@ -53,6 +53,7 @@ type PreviewAnswer = {
           role?: "group" | "measure" | "attribute" | undefined;
           key?: boolean | undefined;
           editable?: boolean | undefined;
+          untrusted?: boolean | undefined;
         }[];
         rows: z.core.util.JSONType[][];
         offset: number;
@@ -241,6 +242,7 @@ type PreviewAnswer = {
           embed: boolean;
         };
         writers?: "admins" | undefined;
+        untrusted?: string[] | undefined;
       } | undefined;
     }[];
     settings: {

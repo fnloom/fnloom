@@ -56,6 +56,7 @@ type Manifest = {
         embed: boolean;
       };
       writers?: "admins" | undefined;
+      untrusted?: string[] | undefined;
     } | undefined;
   }[];
   settings: {

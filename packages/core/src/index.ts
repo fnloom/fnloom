@@ -161,6 +161,7 @@ export * from './changes.ts';
 export * from './identity.ts';
 export * from './versions.ts';
 export * from './data.ts';
+export * from './untrusted.ts';
 export * from './visuals.ts';
 export * from './tables.ts';
 export * from './csv.ts';
