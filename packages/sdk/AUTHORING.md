@@ -57,8 +57,12 @@ Everything a system contributes is namespaced by its name: the `notes` system's 
 
 **To write a system, in order:**
 
-1. Copy the template: `harness system new <name>` (it copies `systems/template` to `systems/<name>` and puts the
-   name everywhere `template` stands). **The system folder and the template** shows every file of it.
+1. Copy the template into a folder of its own: `harness system new <name> --dir <parent folder>` (it copies
+   `systems/template` to `<parent folder>/<name>` and puts the name everywhere `template` stands).
+   **The system folder and the template** shows every file of it. A system can live in any folder, and one outside the
+   hub's own install or checkout is best: never write into the hub's folder unless the person asks. The folder builds
+   on its own: it depends on `@fnloom/sdk` and `@fnloom/core` from npm, and its `tsconfig.json` extends nothing. Run
+   `npm install` in it before its tests, its build or `fs/install_system`.
 2. Write the **contract** in `shared/index.ts`: `system('<name>', { description }).with({ ... })`. Every shape is a gin
    type made with `g` (**Types with gin**). The sections from **The contract** to **The hub contract** cover each part a contract can hold.
 3. Implement it in `server/impl.ts`. The implementation's type is computed from the contract, so the compiler lists
@@ -133,6 +137,16 @@ systems/<name>/
 naming what goes there and which builder declares it, ending in `TODO`. It typechecks and its test passes as it is.
 Fill the sections you need and delete the comments of the ones you don't. These are its files, verbatim:
 
+#### `systems/template/.gitignore`
+
+```gitignore
+node_modules/
+dist/
+.types/
+.harness/
+.harness-test/
+```
+
 #### `systems/template/README.md`
 
 ````md
@@ -141,7 +155,9 @@ Fill the sections you need and delete the comments of the ones you don't. These 
 TODO: say what this system offers and who it is for, in a sentence or two.
 
 An fnloom system: a process that connects to the hub over WebSocket and adds fns, types, context and renderers.
-`fnloom system new <name>` made this folder from `systems/template`; everything still marked `TODO` is a placeholder.
+`fnloom system new <name> --dir <parent folder>` made this folder from `systems/template`; everything still marked `TODO`
+is a placeholder. It builds on its own, in any folder: it depends on `@fnloom/sdk` and `@fnloom/core` from npm, and its
+`tsconfig.json` extends nothing.
 The guide to every part of a system is `packages/sdk/AUTHORING.md` (in the chat: the `fs/system-authoring` context,
 `/new-system`).
 
@@ -150,7 +166,8 @@ The guide to every part of a system is `packages/sdk/AUTHORING.md` (in the chat:
 | Path | What it is |
 |---|---|
 | `system.json` | the package manifest: name, version, description, link protocol, entries, instances. The one source of the name and version |
-| `package.json` | npm dependencies and scripts, for development only |
+| `package.json` | npm dependencies (`@fnloom/sdk` at the hub's release) and scripts, for development only |
+| `tsconfig.json` | the compiler options, all in this file, so the folder typechecks wherever it is |
 | `shared/index.ts` | the contract: everything the system offers, with no implementation |
 | `server/impl.ts` | the implementation of the contract, built from injected dependencies |
 | `server/env.ts` | the tunables (`@ayepi/env`): hub URL, state folder, pairing token, and the system's own |
@@ -161,10 +178,14 @@ The guide to every part of a system is `packages/sdk/AUTHORING.md` (in the chat:
 ## Run it
 
 ```sh
-npm run typecheck                                  # from the fnloom repository: every project, this one included
-npx vitest run systems/template                    # its tests
-FNLOOM_HUB=ws://127.0.0.1:4300/link npx tsx systems/template/server/main.ts
+npm install                                        # in this folder: @fnloom/sdk and the rest from npm
+npm run typecheck                                  # tsc -b with this folder's tsconfig.json
+npm test                                           # its tests (vitest)
+FNLOOM_HUB=ws://127.0.0.1:4300/link npx tsx server/main.ts
 ```
+
+Inside the fnloom repository (a folder under `systems/` listed in the root `package.json` workspaces), the root
+`npm install` links the repository's own `@fnloom/sdk` and `@fnloom/core` instead.
 
 The first time it connects, the hub has never seen the name, so the system waits to be paired: it prints a pairing
 code and link (and a QR code). An admin opens the link, checks the code, fills in the config and approves. To skip
@@ -175,10 +196,13 @@ the folder it starts in), so later starts sign in on their own.
 ## Build, pack and install
 
 ```sh
-fnloom system build systems/template               # typecheck, name check, bundle server and client into dist/
-fnloom system pack systems/template                # hash every file and zip dist/ to template-<version>.zip
+fnloom system build .                              # typecheck, name check, bundle server and client into dist/
+fnloom system pack .                               # hash every file and zip dist/ to template-<version>.zip
 fnloom system install template-<version>.zip       # install on a running hub, which pairs and starts it
 ```
+
+In the chat, fs/install_system takes this folder's path and builds it the same way. Both need `npm install` run here
+first: the build takes `@fnloom/sdk` from this folder's `node_modules`.
 
 Config lives in the hub (an admin sets it, checked against the contract's config type), never in a file here. An
 installed system's data goes in the folders the hub gives it, outside this one, so upgrades keep it.
@@ -233,6 +257,10 @@ declare module '*.vue' {
   "license": "Apache-2.0",
   "type": "module",
   "description": "Development only: system.json holds this system's name, version and entries.",
+  "scripts": {
+    "typecheck": "tsc -b",
+    "test": "vitest run"
+  },
   "exports": {
     ".": "./shared/index.ts",
     "./server": "./server/index.ts",
@@ -240,10 +268,17 @@ declare module '*.vue' {
   },
   "dependencies": {
     "@ayepi/env": "^0.8.0",
-    "@fnloom/core": "*",
-    "@fnloom/sdk": "*",
+    "@fnloom/core": "^0.11.0 || 0.0.0",
+    "@fnloom/sdk": "^0.11.0 || 0.0.0",
     "vue": "^3.5.22",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@vitejs/plugin-vue": "^6.0.10",
+    "typescript": "~5.9",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.0"
   }
 }
 ```
@@ -542,10 +577,39 @@ export const template = system('template', {
 
 ```json
 {
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": ".", "outDir": "../../.types/system-template", "tsBuildInfoFile": "../../.types/system-template.tsbuildinfo", "jsx": "preserve", "types": ["vite/client", "node"] },
-  "include": ["shared", "server", "client/**/*.ts", "client/**/*.vue"],
-  "references": [{ "path": "../../packages/core" }, { "path": "../../packages/sdk" }]
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "types": ["vite/client", "node"],
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "useUnknownInCatchVariables": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "composite": true,
+    "declaration": true,
+    "declarationMap": true,
+    "emitDeclarationOnly": true,
+    "incremental": true,
+    "rootDir": ".",
+    "outDir": ".types",
+    "tsBuildInfoFile": ".types/tsbuildinfo",
+    "jsx": "preserve"
+  },
+  "include": ["shared", "server", "client/**/*.ts", "client/**/*.vue"]
 }
 ```
 
@@ -14997,7 +15061,11 @@ Every command, read from the CLI itself:
 
 `harness system new` fills the name in everywhere the template has `template`: as is in strings and paths, in camel
 case in identifiers (`templateEnv` becomes `notesDbEnv`) and Pascal case in type names (`TemplateDeps` becomes
-`NotesDbDeps`). `build` typechecks, checks the contract's name against `system.json`, bundles `server/main.ts` (all but
+`NotesDbDeps`). Made outside the repository the template is in, the new folder's `package.json` asks npm for
+`@fnloom/sdk` and `@fnloom/core` at the hub's release (`^<version>`), and `npm install` there fetches them. `build`
+(and `fs/install_system`) refuses a folder whose packages aren't installed, saying to run `npm install` in it; it
+typechecks and bundles with the folder's own `node_modules`, so a system builds the same in any folder.
+`build` typechecks, checks the contract's name against `system.json`, bundles `server/main.ts` (all but
 `server.external`) and the client into `dist/`, and writes `dist/contract.json`: the manifest the built bundle declares
 and its hash, read in a child process with no file writes, network or child processes. Pairing and install bind to that
 hash, so the contract an admin approved is the one that runs. `pack` hashes every file into `files` and zips `dist/`;

@@ -53,7 +53,11 @@ describe('the system-authoring context', () => {
     expect(text).toContain('with `hub/ctx_load`');
     expect(text).not.toContain('ctx_get');
     expect(text).toContain('The template system is at `/repo/systems/template/`');
-    expect(text).toContain('so never\n`mkdir` first');
+    expect(text).toContain('so never `mkdir` first');
+    // a folder of its own, outside the hub's, installed from npm before it builds
+    expect(text).toContain('never write into the hub\'s folder');
+    expect(text).toContain('Run `npm install` in the folder');
+    expect(text).not.toMatch(/[`( ]systems\/<name>/);
     expect(text.trimEnd().endsWith('the end of its output after a crash.')).toBe(true);
   });
 
