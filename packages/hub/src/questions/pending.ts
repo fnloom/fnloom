@@ -33,6 +33,9 @@ export function needsMetadata(record: ContextRecord): boolean {
   if (record.systemOff === true || (record.decl.content ?? '').trim() === '') return false;
   const usable = liveStatus(record.status) || record.status === 'pending_approval' || (record.status === 'hidden' && record.statusReason === SPLIT_REASON);
   if (!usable || !(hubItem(record) || record.split?.into !== undefined)) return false;
+  // an injected item split before injected items stayed whole is filled again, which makes it whole and puts it back
+  // in the prompts
+  if (record.decl.inject !== undefined && record.split?.into !== undefined) return true;
   return record.metadata?.contentHash !== metadataHash(record);
 }
 

@@ -9,6 +9,7 @@ import { StoreCatalog } from './catalog.ts';
 import { manifestFor } from './fixtures.ts';
 import type { KindDescriber } from './index.ts';
 import { agentNames, listHookExplains, listInjections } from './injections.ts';
+import { needsMetadata, SPLIT_REASON } from '../questions/pending.ts';
 
 const q = (name: string): QualifiedName => QualifiedName.parse(name);
 
@@ -87,6 +88,28 @@ describe('injections at manifest time', () => {
     expect(await catalog.context(q('crm/deals'))).toBeUndefined();
     // the rest of the contract goes in
     expect(await catalog.context(q('crm/plain'))).toBeDefined();
+  });
+
+  // the metadata job once split injected items, hiding them from every prompt; their split items were never injected
+  it('writes an injected item split before again, unchanged, so the metadata job makes it whole', async () => {
+    const { store, catalog } = await setup();
+    const manifest = await manifestFor(crmWith(['hub/chat*']));
+    await catalog.importManifest(manifest);
+    const deals = await store.table('context').get(q('crm/deals'));
+    if (deals === undefined) throw new Error('no crm/deals');
+    // stored with a stale text, so a write from the declaration shows
+    const split: ContextRecord = { ...deals, status: 'hidden', statusReason: SPLIT_REASON, split: { into: [q('crm/deals.q-1')] }, decl: { ...deals.decl, content: 'stale' } };
+    await store.table('context').put(split);
+    await catalog.importManifest(manifest);
+    const written = await store.table('context').get(q('crm/deals'));
+    expect(written).toMatchObject({ status: 'hidden', split: { into: [q('crm/deals.q-1')] }, decl: { content: 'Look the customer up first.' } });
+    expect(written === undefined ? false : needsMetadata(written)).toBe(true);
+    // a plain item split before is left as it is
+    const plain = await store.table('context').get(q('crm/plain'));
+    if (plain === undefined) throw new Error('no crm/plain');
+    await store.table('context').put({ ...plain, split: { into: [q('crm/plain.q-1')] }, decl: { ...plain.decl, content: 'stale' } });
+    await catalog.importManifest(manifest);
+    expect((await store.table('context').get(q('crm/plain')))?.decl.content).toBe('stale');
   });
 });
 

@@ -115,6 +115,30 @@ describe('metadata extraction', () => {
     expect(await r.store.table('context').get(splitItemName(q('fs/guide'), 'Are paths relative?'))).toBeUndefined();
   });
 
+  it('keeps an item injected into agents\' prompts whole, and makes one split before whole again', async () => {
+    const r = await rig();
+    const inject = { into: ['hub/chat*'], order: 10, requires: [] };
+    const base = item('hub/finding', {}, 'Find fns with a search. Find context with another search.');
+    await r.store.table('context').put({ ...base, decl: { ...base.decl, inject } });
+    r.chat.answer(metadataAnswer([{ question: 'How do I find fns?', answer: 'Find fns with a search.' }, { question: 'How do I find context?', answer: 'Find context with another search.' }]));
+    const done = await r.questions.review.reextract({ names: [q('hub/finding')] }, admin, signal());
+    expect(done.done[0]?.split).toBeUndefined();
+    expect(await r.store.table('context').get(q('hub/finding'))).toMatchObject({ status: 'active', decl: { question: 'How do I find fns?' } });
+    // one split before this rule: the job picks it up, and it is whole and active again with its split items gone
+    const part = splitItemName(q('hub/finding'), 'How do I find context?');
+    await r.store.table('context').put({ ...item('hub/finding.q-1', {}, 'Find context with another search.'), name: part, split: { from: q('hub/finding') } });
+    const was = await r.store.table('context').get(q('hub/finding'));
+    if (was === undefined) throw new Error('no item');
+    const split: ContextRecord = { ...was, status: 'hidden', statusReason: SPLIT_REASON, split: { into: [part] } };
+    expect(needsMetadata(split)).toBe(true);
+    await r.store.table('context').put(split);
+    r.chat.answer(metadataAnswer([{ question: 'How do I find fns?' }, { question: 'How do I find context?' }]));
+    await r.questions.worker.pass(signal());
+    expect(await r.store.table('context').get(q('hub/finding'))).toMatchObject({ status: 'active' });
+    expect((await r.store.table('context').get(q('hub/finding')))?.split).toBeUndefined();
+    expect(await r.store.table('context').get(part)).toBeUndefined();
+  });
+
   it('refuses to re-extract for anyone but an admin, and says why an item fails', async () => {
     const r = await rig();
     await expect(r.questions.review.reextract({ names: [q('fs/none')] }, who, signal())).rejects.toMatchObject({ status: 403 });
