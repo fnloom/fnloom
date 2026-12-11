@@ -9,6 +9,10 @@
  * with the handle. The hub claims the handle over its own connection to the relay and opens it. A refresh goes through
  * the relay too (the provider wants the client secret). The relay keeps nothing after the claim.
  *
+ * Sign in with a code (fnloom Connect only): for a browser the relay can't send back to the hub (a phone on plain http
+ * or a Tailscale address). The hub asks the relay for a user code (`beginCode`), the person enters it on fnloom.com
+ * and signs in there, and the hub polls (`pollCode`) until the sealed answer is ready. Nothing redirects to the hub.
+ *
  * The hub's own client: the usual code flow with PKCE, redirecting to `<hub>/connect/callback`.
  */
 import { createHash, randomBytes } from 'node:crypto';
@@ -104,6 +108,37 @@ export interface PendingSignIn {
   readonly verifier?: string;
   readonly baseUrl?: string | undefined;
 }
+
+/** fnloom Connect's answer to asking for a code (`POST <service>/device`). */
+const DeviceAnswer = z.object({
+  device_code: z.string().min(1).max(200),
+  user_code: z.string().min(1).max(20),
+  verification_uri: z.url(),
+  verification_uri_complete: z.url(),
+  expires_in: z.coerce.number().int().positive(),
+  interval: z.coerce.number().int().positive().max(120).default(5),
+});
+
+/** A code sign-in fnloom Connect gave: what to show the person, and the device code the hub polls with (kept in memory only). */
+export interface CodeGrant {
+  readonly deviceCode: string;
+  readonly userCode: string;
+  readonly verificationUri: string;
+  readonly verificationUriComplete: string;
+  /** Seconds from now. */
+  readonly expiresIn: number;
+  /** Seconds between polls. */
+  readonly interval: number;
+}
+
+/** What the hub tells fnloom.com about itself for the code page (the person checks it is their hub). */
+export interface CodeHub {
+  readonly name: string;
+  readonly address?: string | undefined;
+}
+
+/** A poll's answer: still waiting, wait longer, expired, or the tokens. A refusal (denied, failed) throws `SignInProblem`. */
+export type CodePoll = { readonly state: 'pending' } | { readonly state: 'slow_down'; readonly interval: number } | { readonly state: 'expired' } | { readonly state: 'done'; readonly credentials: ProviderCredentials };
 
 /** A token endpoint's answer. */
 const TokenAnswer = z.object({
@@ -276,14 +311,7 @@ export class ProviderSignIns {
       const handle = params['handle'];
       if (handle === undefined || pending.keys === undefined) throw new SignInProblem('fnloom Connect sent nothing back; connect again.');
       const sealed = await this.#relayCall<{ sealed: string }>(`${pending.provider}/claim`, { handle, key: pending.keys.publicKey });
-      let tokens: z.infer<typeof SealedTokens>;
-      try {
-        tokens = SealedTokens.parse(JSON.parse(open(sealed.sealed, pending.keys, pending.provider)));
-      } catch {
-        throw new SignInProblem('The answer from fnloom Connect couldn\'t be opened; connect again.');
-      }
-      if (tokens.provider !== pending.provider) throw new SignInProblem('fnloom Connect answered for another provider; connect again.');
-      return this.#credentials(pending, 'fnloom', tokens.accessToken, tokens.refreshToken, tokens.expiresIn, tokens.scope);
+      return this.#opened(pending, sealed.sealed);
     }
     const code = params['code'];
     if (code === undefined || code === '' || pending.verifier === undefined) throw new SignInProblem(`${PROVIDER_LABELS[pending.provider]} sent no code back; connect again.`);
@@ -292,6 +320,70 @@ export class ProviderSignIns {
       grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: pending.verifier, client_id: client.clientId, client_secret: client.clientSecret,
     });
     return this.#credentials(pending, 'hub', answer.access_token, answer.refresh_token, answer.expires_in, answer.scope);
+  }
+
+  /**
+   * Ask fnloom Connect for a code sign-in: the code to show and what to keep until it is done. `renew`: signing in to
+   * an account the person already has again (its email goes to fnloom.com as the provider's login hint).
+   */
+  async beginCode(provider: ConnectProvider, scopes: readonly string[], hub: CodeHub, renew?: RenewSignIn): Promise<{ grant: CodeGrant; pending: PendingSignIn }> {
+    const service = this.#settings.service;
+    if (service === undefined) throw new SignInProblem('fnloom Connect is turned off on this hub, so there is no code to sign in with.');
+    if (await this.ownApp(provider) !== undefined) throw new SignInProblem(`This hub signs in to ${PROVIDER_LABELS[provider]} with its own app; signing in with a code works only through fnloom.com.`);
+    const restricted = restrictedScopes(provider, scopes);
+    if (restricted.length > 0) throw new SignInProblem(`fnloom.com never signs in to ${PROVIDER_LABELS[provider]} with ${restricted.join(', ')} (a restricted scope). An admin can add the hub's own ${PROVIDER_LABELS[provider]} app in Settings › Sign-in apps.`);
+    const keys = sealKeys();
+    const body = {
+      provider, scopes: [...new Set([...providerEndpoints(provider).always, ...scopes])].join(' '), key: keys.publicKey,
+      hub: { name: hub.name, ...(hub.address === undefined ? {} : { address: hub.address }) }, ...(renew?.hint === undefined ? {} : { login_hint: renew.hint }),
+    };
+    const answer = await this.#relayCall<unknown>('device', body);
+    const read = DeviceAnswer.safeParse(answer);
+    if (!read.success) throw new SignInProblem('fnloom Connect gave no code; try again.');
+    const d = read.data;
+    return {
+      grant: { deviceCode: d.device_code, userCode: d.user_code, verificationUri: d.verification_uri, verificationUriComplete: d.verification_uri_complete, expiresIn: d.expires_in, interval: d.interval },
+      pending: { provider, via: 'fnloom', scopes, keys },
+    };
+  }
+
+  /** Ask fnloom Connect once whether a code sign-in is done. Throws `SignInProblem` when it was refused, expired or failed. */
+  async pollCode(pending: PendingSignIn, deviceCode: string): Promise<CodePoll> {
+    const service = this.#settings.service;
+    if (service === undefined || pending.keys === undefined) throw new SignInProblem('fnloom Connect is turned off on this hub.');
+    let response: Response;
+    try {
+      response = await this.#fetch(`${service.replace(/\/+$/, '')}/device/token`, {
+        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ device_code: deviceCode, key: pending.keys.publicKey }), signal: AbortSignal.timeout(this.#timeout),
+      });
+    } catch {
+      // fnloom.com didn't answer this time: the next poll tries again
+      return { state: 'pending' };
+    }
+    const answer = safeJson(await response.text());
+    const field = (name: string): unknown => (typeof answer === 'object' && answer !== null ? Reflect.get(answer, name) : undefined);
+    if (response.ok) {
+      const sealed = field('sealed');
+      if (typeof sealed !== 'string') throw new SignInProblem('fnloom Connect sent nothing back; connect again.');
+      return { state: 'done', credentials: this.#opened(pending, sealed) };
+    }
+    const error = field('error');
+    const label = PROVIDER_LABELS[pending.provider];
+    switch (error) {
+      case 'authorization_pending': return { state: 'pending' };
+      case 'slow_down': {
+        const interval = field('interval');
+        return { state: 'slow_down', interval: typeof interval === 'number' && Number.isFinite(interval) && interval > 0 ? Math.min(interval, 120) : 10 };
+      }
+      case 'access_denied': throw new SignInProblem(`The sign-in was cancelled, at fnloom.com or at ${label}.`);
+      case 'expired_token': return { state: 'expired' };
+      case 'exchange_failed': throw new SignInProblem(`${label} didn't finish the sign-in. Get a new code and try again.`);
+      default:
+        // fnloom.com is busy or restarting (429, 5xx): keep waiting; anything else ends it
+        if (response.status === 429 || response.status >= 500) return { state: 'pending' };
+        throw new SignInProblem(`fnloom Connect refused (${String(response.status)}); get a new code.`);
+    }
   }
 
   /** Fresh tokens for stored ones (through the way they were made). Throws `ConnectionNeeded` when the provider refuses. */
@@ -336,6 +428,19 @@ export class ProviderSignIns {
     return client;
   }
 
+  /** fnloom Connect's sealed answer, opened with the sign-in's one-time key. */
+  #opened(pending: PendingSignIn, sealed: string): ProviderCredentials {
+    if (pending.keys === undefined) throw new SignInProblem('fnloom Connect sent nothing back; connect again.');
+    let tokens: z.infer<typeof SealedTokens>;
+    try {
+      tokens = SealedTokens.parse(JSON.parse(open(sealed, pending.keys, pending.provider)));
+    } catch {
+      throw new SignInProblem('The answer from fnloom Connect couldn\'t be opened; connect again.');
+    }
+    if (tokens.provider !== pending.provider) throw new SignInProblem('fnloom Connect answered for another provider; connect again.');
+    return this.#credentials(pending, 'fnloom', tokens.accessToken, tokens.refreshToken, tokens.expiresIn, tokens.scope);
+  }
+
   #credentials(pending: PendingSignIn, via: Exclude<ConnectVia, 'token'>, accessToken: string, refreshToken: string | undefined, expiresIn: number | undefined, scope: string | undefined): ProviderCredentials {
     return {
       kind: 'provider', provider: pending.provider, via, accessToken, ...(refreshToken === undefined ? {} : { refreshToken }), ...expiry(this.#clock(), expiresIn),
@@ -368,7 +473,7 @@ export class ProviderSignIns {
   }
 
   /** A POST to fnloom Connect: its JSON, `ConnectionNeeded` when a refresh is refused, a `SignInProblem` otherwise. */
-  async #relayCall<T>(path: string, body: Record<string, string>): Promise<T> {
+  async #relayCall<T>(path: string, body: Record<string, unknown>): Promise<T> {
     const service = this.#settings.service;
     if (service === undefined) throw new SignInProblem('fnloom Connect is turned off on this hub.');
     let response: Response;
@@ -383,7 +488,7 @@ export class ProviderSignIns {
     const error: unknown = typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'error') : undefined;
     if (path.endsWith('/refresh') && response.status === 400 && error === 'expired') throw new ConnectionNeeded('The sign-in ran out at the provider; connect again.');
     if (!response.ok) {
-      const said: unknown = typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'message') : undefined;
+      const said: unknown = typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'message') ?? Reflect.get(answer, 'error_description') : undefined;
       const message = said ?? error;
       throw new SignInProblem(typeof message === 'string' ? message : `fnloom Connect refused (${String(response.status)}); connect again.`);
     }

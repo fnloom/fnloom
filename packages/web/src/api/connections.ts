@@ -16,6 +16,12 @@ export function connectionsApi(hub: Hub) {
     connect: hub.caller('connect', { invalidates: [CONNECTIONS_TAG] }),
     /** Sign in for a source kind: the provider's address to open (HTTP only, it sets the cookie the sign-in checks). */
     connectSource: hub.caller('connectSource', { invalidates: [CONNECTIONS_TAG] }),
+    /** Sign in with a code through fnloom.com: the code to show and where to enter it (a phone fnloom.com can't send back here). */
+    connectCode: hub.caller('connectCode', { invalidates: [CONNECTIONS_TAG] }),
+    /** How a code sign-in stands (polled while its dialog is open). */
+    connectCodeStatus: hub.caller('connectCodeStatus'),
+    /** Stop waiting for a code sign-in. */
+    cancelConnectCode: hub.caller('cancelConnectCode', { invalidates: [CONNECTIONS_TAG] }),
     /** A pasted token for a source kind (a self-hosted GitHub or GitLab with its address). */
     connectToken: hub.caller('connectToken', { invalidates: [CONNECTIONS_TAG] }),
     /** The ways a person can sign in to a provider here: through fnloom.com, this hub's own app. */

@@ -689,7 +689,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-375 endpoints and 3 event channels; 156 endpoints are for admins only, and 132 are also hub fns.
+378 endpoints and 3 event channels; 156 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1131,6 +1131,9 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `connectPages` | POST | signed in | `{}` | `ConnectPage[]` |  | The per-person systems the person may see, each with their own connections to it. |
 | `connect` | POST, HTTP only | signed in | `{ system: SystemName, instance?: InstanceName, key?: ConnectKey, form?: Json, via?: 'fnloom' \| 'hub', returnTo?: AppPath, renew?: ConnectionId }` | `{ url: HttpUrl } \| { connection: ConnectionView }` |  | Connect the person's own account to a system: a provider sign-in URL to open (tied to this browser by a cookie), or the connection when a form is enough. |
 | `connectSource` | POST, HTTP only | signed in | `{ kind: SourceKind, via?: 'fnloom' \| 'hub', returnTo?: AppPath }` | `{ url: HttpUrl }` |  | Sign in for a source kind that signs in (its provider and scopes): the URL to open, tied to this browser by a cookie. |
+| `connectCode` | POST | signed in | `{ system?: SystemName, kind?: SourceKind, instance?: InstanceName, key?: ConnectKey, renew?: ConnectionId }` | `CodeSignIn` |  | Sign in with a code through fnloom.com (a system's provider sign-in, `system`, or a source kind's, `kind`): the code to show and the link to open on any device. The hub polls fnloom.com itself; `connectCodeStatus` says how it stands. For a browser fnloom.com can't send back to the hub (a phone on plain http, a Tailscale address). |
+| `connectCodeStatus` | POST | signed in | `{ id: ConnectionId }` | `CodeSignInStatus` |  | How the person's own code sign-in stands: waiting, connected (with the account), or ended and why. |
+| `cancelConnectCode` | POST | signed in | `{ id: ConnectionId }` | `{ ok: boolean }` |  | Stop waiting for the person's own code sign-in: the code is forgotten and nothing connects. |
 | `connectToken` | POST | signed in | `{ kind: SourceKind, token: string, baseUrl?: SecureBaseUrl }` | `ConnectionView` |  | A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. |
 | `signInWays` | POST | signed in | `{ provider: ConnectProvider, scopes?: string[], fnloomScopes?: string[] }` | `{ fnloom: boolean, hub: boolean, why?: string }` |  | The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. |
 | `sourceConnections` | POST | signed in | `{ kind: SourceKind }` | `ConnectionView[]` |  | The person's own sign-ins for a source kind, to pick one for a source. |

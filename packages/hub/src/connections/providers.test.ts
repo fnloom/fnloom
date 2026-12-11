@@ -299,7 +299,7 @@ describe('provider connections', () => {
     const { service } = await world({ url: 'http://192.168.50.115:4420', httpsLinks: [] });
     const refused = await service.connectSource(ADA, DRIVE, 'google-drive', { origin: 'http://192.168.50.115:4420' }).then(() => undefined, (error: unknown) => error);
     expect(refused).toMatchObject({ status: 409 });
-    expect(refused instanceof Error ? refused.message : '').toContain('secure address');
+    expect(refused instanceof Error ? refused.message : '').toContain('Sign in with a code instead');
   });
 
   it('refuses a return path that leaves the app, and a kind that doesn\'t sign in', async () => {

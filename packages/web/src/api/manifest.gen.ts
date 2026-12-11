@@ -5533,6 +5533,70 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "connectCode": {
+      "method": "POST",
+      "path": "/connectCode",
+      "ws": "connectCode",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "system",
+        "kind",
+        "instance",
+        "key",
+        "renew"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "connectCodeStatus": {
+      "method": "POST",
+      "path": "/connectCodeStatus",
+      "ws": "connectCodeStatus",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "id"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "cancelConnectCode": {
+      "method": "POST",
+      "path": "/cancelConnectCode",
+      "ws": "cancelConnectCode",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "id"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "connectToken": {
       "method": "POST",
       "path": "/connectToken",

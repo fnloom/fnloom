@@ -3,7 +3,8 @@
  * The add-source wizard's "Sign in and location" step, for a kind that signs in or asks where its files are (a
  * repository, a branch, a folder). Sign-in: the person's own sign-ins for the kind to choose from, a new one started in
  * another tab (through fnloom.com, or this hub's own app for the provider when it has one) and picked up when this tab
- * gets focus again, or a pasted token (with a self-hosted server's address). Location: each field in order, typed, or
+ * gets focus again, a sign-in with a code through fnloom.com (first on plain http at a network address, which fnloom.com
+ * can't send a browser back to), or a pasted token (with a self-hosted server's address). Location: each field in order, typed, or
  * chosen from the service's own values a level at a time (open a folder, go back up, choose the folder you are in).
  * When the service says the sign-in must be made again, it says so above the sign-in buttons.
  */
@@ -14,6 +15,8 @@ import { UiBanner, UiButton, UiInput } from '../../../ui/index.ts';
 import { readLocation, withLocationField } from '../logic/sources.ts';
 import type { SignInWays, SourcesStore } from '../state/sources.ts';
 import SecureAddressHelp from '../../../components/SecureAddressHelp.vue';
+import CodeSignInDialog from '../../../connect/CodeSignInDialog.vue';
+import { codeFirst } from '../../../connect/logic.ts';
 
 const props = withDefaults(defineProps<{
   store: SourcesStore;
@@ -57,14 +60,28 @@ const provider = computed(() => (connect.value === undefined ? '' : PROVIDER_LAB
 const fields = computed(() => props.info.location ?? []);
 const needsSignIn = computed(() => connect.value !== undefined && props.connection === '');
 
-/** The sign-in buttons: through fnloom.com, and this hub's own app when it has one (each named only when both are offered). */
+/** This page is on plain http at a network address: fnloom.com can't send the browser back, so the code comes first. */
+const preferCode = codeFirst(window.location);
+/** The sign-in buttons: through fnloom.com, with a code, and this hub's own app when it has one (each named only when both are offered). */
 const signInButtons = computed(() => {
   const both = ways.value.fnloom && ways.value.hub;
-  const buttons: Array<{ readonly via: 'fnloom' | 'hub' | undefined; readonly label: string; readonly testid: string }> = [];
+  const buttons: Array<{ readonly via: 'fnloom' | 'hub' | 'code' | undefined; readonly label: string; readonly testid: string }> = [];
   if (ways.value.fnloom || !ways.value.hub) { buttons.push({ via: both ? 'fnloom' : undefined, label: 'Connect through fnloom.com', testid: 'source-signin-fnloom' }); }
+  if (ways.value.fnloom) {
+    const code = { via: 'code' as const, label: 'Sign in with a code', testid: 'source-signin-code' };
+    if (preferCode) { buttons.unshift(code); } else { buttons.splice(1, 0, code); }
+  }
   if (ways.value.hub) { buttons.push({ via: both ? 'hub' : undefined, label: `Use this hub’s ${provider.value} app`, testid: 'source-signin-hub' }); }
   return buttons;
 });
+/** The code sign-in dialog is open. */
+const codeOpen = ref(false);
+function beginCode() { return props.store.startCodeSignIn(props.info.kind); }
+/** A code sign-in finished: the person's sign-ins are read again, and the new one is chosen. */
+async function codeConnected(): Promise<void> {
+  signInAgain.value = false;
+  await refresh();
+}
 
 function choose(id: string): void {
   emit('update:connection', id);
@@ -110,8 +127,9 @@ onMounted(async () => {
 onUnmounted(() => { window.removeEventListener('focus', focused); });
 
 /** Start a sign-in and open the provider in a new tab (this tab when the browser blocks it). */
-async function signIn(via: 'fnloom' | 'hub' | undefined): Promise<void> {
+async function signIn(via: 'fnloom' | 'hub' | 'code' | undefined): Promise<void> {
   problem.value = '';
+  if (via === 'code') { codeOpen.value = true; return; }
   const started = await props.store.startSignIn(props.info.kind, props.returnTo, via);
   if (!started.ok) { problem.value = started.problem; return; }
   // never a `javascript:` or `data:` address
@@ -217,7 +235,11 @@ const accountLine = (one: ConnectionView): string => [one.account?.detail, one.s
       <p v-if="waiting" class="dim" data-testid="source-signin-waiting">Finish signing in in the new tab, then come back: your sign-in shows up here.</p>
       <p v-if="ways.why" class="dim" data-testid="source-signin-why">{{ ways.why }}</p>
       <p v-if="problem !== ''" class="error" role="alert">{{ problem }}</p>
-      <SecureAddressHelp :problem="problem" />
+      <SecureAddressHelp :problem="problem" :code="ways.fnloom ? () => signIn('code') : undefined" />
+      <CodeSignInDialog
+        v-if="codeOpen" v-model:open="codeOpen" :provider="provider" :begin="beginCode" :status="(id) => store.codeStatus(id)" :cancel="(id) => store.cancelCode(id)"
+        @connected="codeConnected"
+      />
       <p class="dim">Through fnloom.com, the sign-in is passed to this hub sealed, so only this hub can read it; fnloom.com keeps nothing.</p>
       <details v-if="connect.tokenPaste" class="paste" data-testid="source-token">
         <summary>Paste a token instead</summary>

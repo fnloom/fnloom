@@ -12,7 +12,7 @@ import type {
   ContextSourceAddArgs, ContextSourceId, ContextSourcesQuery, ContextSourceUpdateArgs, ContextSourceUpdated, ContextSourceView, ContextSourceRemoved, SourceAuditPage, SourceCounts, SourceDecideArgs,
   SourceDecideResult, SourceFileRecord, SourceFilesPage, SourceFilesQuery, SourceKindInfo, SourcePauseArgs, SourcePauseResult, SourcePreview, SourceReevaluateResult, SourceRollbackResult,
   SourceDecision, SourceRules, SourceState, SourceSyncId, SourceSyncsPage, SourceSyncStarted, SourcePause, ConnectionView, ConnectProvider, SourceChoice, SourceKind,
-  SourceLocation,
+  SourceLocation, CodeSignIn, CodeSignInStatus,
 } from '@fnloom/core';
 import { ConnectionId, isConnectionNeeded } from '@fnloom/core';
 import type { ConnectionsApi } from '../../../api/connections.ts';
@@ -37,7 +37,7 @@ export type SourcePick =
   | { readonly kind: 'hub' };
 
 /** The sign-in callers a source uses (the connection callers'). */
-export type SourceSignInApi = Pick<ConnectionsApi, 'connectSource' | 'connectToken' | 'signInWays' | 'sourceConnections'>;
+export type SourceSignInApi = Pick<ConnectionsApi, 'connectSource' | 'connectToken' | 'signInWays' | 'sourceConnections' | 'connectCode' | 'connectCodeStatus' | 'cancelConnectCode'>;
 
 /** How a person can sign in to a provider here. */
 export interface SignInWays {
@@ -261,6 +261,21 @@ export class SourcesStore {
   /** Start a sign-in for a kind: the provider's address to open, coming back to `returnTo` after. */
   async startSignIn(kind: SourceKind, returnTo: string, via?: 'fnloom' | 'hub'): Promise<Outcome<string>> {
     return this.signingIn.run(async () => (await this.#deps.signIn.connectSource.call({ kind, returnTo, ...(via === undefined ? {} : { via }) })).url, "Couldn't start signing in.");
+  }
+
+  /** Sign in with a code through fnloom.com for a source kind: the code to show and where to enter it. */
+  async startCodeSignIn(kind: SourceKind): Promise<Outcome<CodeSignIn>> {
+    return this.signingIn.run(() => this.#deps.signIn.connectCode.call({ kind }), "Couldn't get a code to sign in with.");
+  }
+
+  /** How a code sign-in stands; undefined when the hub couldn't say this time. */
+  async codeStatus(id: ConnectionId): Promise<CodeSignInStatus | undefined> {
+    try { return await this.#deps.signIn.connectCodeStatus.call({ id }); } catch { return undefined; }
+  }
+
+  /** Stop waiting for a code sign-in (best effort: the code runs out on its own). */
+  async cancelCode(id: ConnectionId): Promise<void> {
+    try { await this.#deps.signIn.cancelConnectCode.call({ id }); } catch { /* it ends on its own */ }
   }
 
   /** Sign in with a pasted token (with a self-hosted service's address). */

@@ -5,8 +5,18 @@
 import type {
   ActorId, ConnectionAccount, ConnectionFnOption, ConnectionId, ConnectionStatus, ConnectionView, ConnectKey, ConnectPage, GinTypeDef, InstanceConnect, InstanceName, Json, PickOption, SystemName,
 } from '@fnloom/core';
+import { isLoopbackHost } from '@fnloom/core';
 import { ICONS, type IconName } from '../ui/icons.ts';
 import type { Tone } from '../ui/types.ts';
+
+/**
+ * Whether signing in with a code is the better way from this browser: fnloom.com sends a browser back to the hub only
+ * over https or on the hub's own computer, so a page on plain http at a network address (a phone on the home network,
+ * a Tailscale address) gets the code first. On localhost or https the usual sign-in comes first.
+ */
+export function codeFirst(location: { readonly protocol: string; readonly hostname: string }): boolean {
+  return location.protocol !== 'https:' && !isLoopbackHost(location.hostname);
+}
 
 /** A page's connections as the person sees them: their own accounts (the default first), and the ones others shared with them. */
 export interface PageConnections {

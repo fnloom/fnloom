@@ -166,6 +166,35 @@ export type UserConnection = z.infer<typeof UserConnection>;
 export const ConnectionView = UserConnection.omit({ credentials: true });
 export type ConnectionView = z.infer<typeof ConnectionView>;
 
+/**
+ * Sign in with a code (fnloom Connect only): for a browser fnloom.com can't send back to the hub (a phone on plain
+ * http or a Tailscale address). The person opens `verificationUri` on any device, enters `userCode` (or opens
+ * `verificationUriComplete`, the QR code), and signs in there; the hub polls fnloom.com itself until it is done.
+ */
+export const CodeSignIn = z.object({
+  /** The sign-in's connection (pending until it is done): what its status is asked by. */
+  id: ConnectionId,
+  /** The code to type, `XXXX-XXXX`. */
+  userCode: z.string(),
+  /** Where to type it (`https://fnloom.com/connect/code`). */
+  verificationUri: z.string(),
+  /** The same with the code filled in: the link and the QR code. */
+  verificationUriComplete: z.string(),
+  /** When the code stops working. */
+  expiresAt: Timestamp,
+});
+export type CodeSignIn = z.infer<typeof CodeSignIn>;
+
+/** How a code sign-in stands: still waiting, connected (the account), or ended (failed, cancelled, expired) and why. */
+export const CodeSignInStatus = z.object({
+  status: z.enum(['waiting', 'connected', 'failed', 'cancelled', 'expired']),
+  /** Connected: the connection made or renewed (a renewed account keeps its own id). */
+  connection: ConnectionView.optional(),
+  problem: z.string().optional(),
+  expiresAt: Timestamp.optional(),
+});
+export type CodeSignInStatus = z.infer<typeof CodeSignInStatus>;
+
 /** A per-person system's page in the nav, with the asker's connections to it. */
 export const ConnectPage = z.object({
   system: SystemName,

@@ -122,9 +122,36 @@ person to confirm the hub they are connecting.
 
 fnloom.com takes only an https return address, or plain http on the hub's own computer (`localhost`). So the hub
 picks it per sign-in: `FNLOOM_URL` when that is https; else the address the browser is on, when it is https or
-`localhost`; else (a phone on `http://192.168.1.20:4420`) the hub's https address on that network, and back to the
-plain http page afterwards. With the hub's secure address turned off, a browser on plain http on the network is told
-to open the secure address, or to connect from the hub's own computer.
+`localhost`; else the hub's https address on that network, and back to the plain http page afterwards. On a phone that
+address has the hub's own certificate, which the phone warns about ("Your connection is not private"), so on a phone
+(plain http on the network, a Tailscale address) **sign in with a code** instead (below): it never sends the browser
+back to the hub. With the hub's secure address turned off, a browser on plain http on the network is told the same.
+
+## Sign in with a code
+
+For a browser fnloom.com can't send back to the hub: a phone on the home network over plain http
+(`http://192.168.1.20:4420`), or a Tailscale address. Nothing ever opens the hub's address, so there is no certificate
+warning and nothing to install on the phone.
+
+1. On the system's page (or the add-source wizard), choose **Sign in with a code**. On plain http at a network address
+   it is the first button, and the page says why; on `localhost` or https the usual sign-in comes first and the code is
+   offered beside it. When a sign-in can't come back (the "fnloom.com can only send you back…" message), the message
+   offers **Sign in with a code instead**.
+2. The hub asks fnloom.com for a code and shows it (`XXXX-XXXX`) with a **Copy** button, the link
+   (`https://fnloom.com/connect/code`) and a QR code of the link with the code filled in.
+3. Open the link on this device or any other (a computer is fine) and enter the code. fnloom.com shows the hub's name
+   (Settings › Hub's name), its address, and the internet address the request came from, the provider, and what the hub
+   will be allowed to do. Check that it is your hub, then **Continue** and sign in to the provider there. If someone
+   sent you a code, cancel: whoever runs the hub that asked would get your account.
+4. The hub asks fnloom.com every few seconds (as often as fnloom.com allows) until it is done, then stores the account
+   exactly as the usual sign-in does: through fnloom.com, with its scopes, added beside your other accounts, or renewing
+   the one it is (**Reconnect with a code** names your account to the provider). The hub's page turns from "Waiting…"
+   into "Connected as …".
+
+A code works once, for 10 minutes; **Cancel** stops the hub waiting, and **Get a new code** starts again. The tokens
+come to the hub sealed to a one-time key only the hub holds, the same as the usual sign-in. A code is only through
+fnloom.com: a provider an admin gave the hub's own app for (Settings › Sign-in apps) signs in through that app instead.
+A sign-in with a code waiting when the hub restarts ends; get a new code.
 
 ## Several accounts per person
 

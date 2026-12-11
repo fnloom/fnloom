@@ -4,9 +4,11 @@
  * Google Calendar system (configured, so its page is ready) whose connect page and connections are kept in memory:
  * connecting answers at once with a connected account, as the redirect back would. Several accounts per person: each
  * connect adds the next of Ada's accounts (work, then personal), the first the default; a fourth renews the first.
+ * An Outlook calendar signs in through fnloom.com (`flow: 'provider'`), with a code too: a code sign-in waits for two
+ * status checks (a few seconds), then connects the person's Outlook account.
  */
 import {
-  AccessTarget, accessKey, ActorId, ConnectDecl, ConnectionId, SystemName, type AccessView, type ConnectionChange, type ConnectionView, type ConnectPage, type PickOption, type PickQuery,
+  AccessTarget, accessKey, ActorId, ConnectDecl, ConnectionId, SystemName, type AccessView, type CodeSignIn, type CodeSignInStatus, type ConnectionChange, type ConnectionView, type ConnectPage, type PickOption, type PickQuery,
   type PickSource, type ShareRule,
 } from '@fnloom/core';
 import { systemCounts, systemView } from '../src/admin/test/fakes.ts';
@@ -40,6 +42,17 @@ const CALENDAR_CONNECT: ConnectDecl = ConnectDecl.parse({
   },
 });
 
+/** The Outlook calendar: a sign-in the hub makes itself, through fnloom.com (or with a code). */
+const OUTLOOK = SystemName.parse('outlook-calendar');
+const OUTLOOK_CONNECT: ConnectDecl = ConnectDecl.parse({
+  title: 'Outlook calendar',
+  description: 'Connect your Outlook calendar so the chat can see your events and, as you allow, add and change them.',
+  icon: 'calendar',
+  how: { flow: 'provider', provider: 'microsoft', scopes: ['Calendars.ReadWrite'] },
+  settings: { name: 'obj', props: {} },
+  fns: { list_events: { on: true, ask: false }, create_event: { on: true, ask: true } },
+});
+
 /** The mock person's Google accounts, connected in this order. */
 const MOCK_ACCOUNTS = ['ada@example.com', 'ada@work.example', 'ada@home.example'] as const;
 
@@ -55,6 +68,8 @@ export class MockBuild4 {
   readonly #owner: () => ActorId;
   readonly #stored = new Map<string, AccessView>();
   #connections: ConnectionView[] = [];
+  /** Code sign-ins to the Outlook calendar: how many times each was asked about, and the connection it made. */
+  readonly #codes = new Map<string, { asked: number; connection?: ConnectionView; cancelled?: boolean }>();
 
   constructor(admin: MockAdmin, owner: () => ActorId) {
     this.#admin = admin;
@@ -72,14 +87,54 @@ export class MockBuild4 {
 
   /** The connect pages: the calendar, with the asker's connections and those shared with them. */
   connectPages(): ConnectPage[] {
-    return [{ system: CALENDAR, decl: CALENDAR_CONNECT, ready: true, connections: this.#connections }];
+    return [
+      { system: CALENDAR, decl: CALENDAR_CONNECT, ready: true, connections: this.#connections.filter((c) => c.system === CALENDAR) },
+      { system: OUTLOOK, decl: OUTLOOK_CONNECT, ready: true, connections: this.#connections.filter((c) => c.system === OUTLOOK) },
+    ];
+  }
+
+  /** A code to sign in with on fnloom.com (the mock's: no fnloom.com is asked). */
+  connectCode(): CodeSignIn {
+    const id = ConnectionId.parse(`cnx_code${String(this.#codes.size + 1)}`);
+    this.#codes.set(id, { asked: 0 });
+    return {
+      id, userCode: 'BCDF-GHJK', verificationUri: 'https://fnloom.com/connect/code',
+      verificationUriComplete: 'https://fnloom.com/connect/code?code=BCDF-GHJK', expiresAt: Date.now() + 600_000,
+    };
+  }
+
+  /** A code sign-in waits for two checks, then connects the person's Outlook account. */
+  codeStatus(id: ConnectionId): CodeSignInStatus {
+    const code = this.#codes.get(id);
+    if (code === undefined) { throw new Error(`no code sign-in ${id}`); }
+    if (code.cancelled === true) { return { status: 'cancelled' }; }
+    if (code.connection !== undefined) { return { status: 'connected', connection: code.connection }; }
+    code.asked += 1;
+    if (code.asked <= 2) { return { status: 'waiting', expiresAt: Date.now() + 600_000 }; }
+    const at = Date.now();
+    const owner = this.#owner();
+    const first = !this.#connections.some((c) => c.system === OUTLOOK && c.owner === owner);
+    const made: ConnectionView = {
+      id, system: OUTLOOK, owner, status: 'connected', provider: 'microsoft', via: 'connect', scopes: ['Calendars.ReadWrite'], ...(first ? { isDefault: true } : {}),
+      account: { label: 'ada@outlook.example', detail: 'Signed in through fnloom.com' }, settings: {}, fns: {}, share: { visibility: 'private', with: [] }, createdAt: at, updatedAt: at,
+    };
+    this.#connections = [made, ...this.#connections];
+    code.connection = made;
+    return { status: 'connected', connection: made };
+  }
+
+  cancelCode(id: ConnectionId): { ok: boolean } {
+    const code = this.#codes.get(id);
+    if (code === undefined || code.connection !== undefined) { return { ok: false }; }
+    code.cancelled = true;
+    return { ok: true };
   }
 
   /** Connecting: the mock signs in at once, as the redirect back from Google would, to the next of the person's accounts. */
   connect(): { connection: ConnectionView } {
     const at = Date.now();
     const owner = this.#owner();
-    const mine = this.#connections.filter((c) => c.owner === owner);
+    const mine = this.#connections.filter((c) => c.owner === owner && c.system === CALENDAR);
     const label = MOCK_ACCOUNTS.find((email) => !mine.some((c) => c.account?.label === email));
     if (label === undefined) {
       // every account is connected: signing in again renews the first
@@ -117,7 +172,7 @@ export class MockBuild4 {
       if (change.name === null) { delete next.name; } else { next.name = change.name.trim(); }
     }
     // one default per person: the one before stops being it
-    this.#connections = this.#connections.map((c) => (c.id === next.id ? next : change.isDefault === true && c.owner === next.owner ? { ...c, isDefault: false } : c));
+    this.#connections = this.#connections.map((c) => (c.id === next.id ? next : change.isDefault === true && c.owner === next.owner && c.system === next.system ? { ...c, isDefault: false } : c));
     return next;
   }
 
@@ -126,7 +181,7 @@ export class MockBuild4 {
     this.#connections = this.#connections.filter((c) => c.id !== id);
     // the default went: the newest of the person's other accounts becomes it
     if (gone?.isDefault === true) {
-      const next = this.#connections.filter((c) => c.owner === gone.owner).sort((a, b) => b.createdAt - a.createdAt)[0];
+      const next = this.#connections.filter((c) => c.owner === gone.owner && c.system === gone.system).sort((a, b) => b.createdAt - a.createdAt)[0];
       if (next !== undefined) this.#connections = this.#connections.map((c) => (c.id === next.id ? { ...c, isDefault: true } : c));
     }
     return { ok: gone !== undefined };

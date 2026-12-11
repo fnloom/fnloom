@@ -85,7 +85,7 @@ import { EmbedderChoice, EmbedderView } from './embedders.ts';
 import { ModelPoolView } from './model-pools.ts';
 import { AutoPairChoice, AutoPairView } from './auto-pair.ts';
 import { AccessInfo, AccessTarget, AccessView, Sharing } from './access.ts';
-import { ConnectionChange, ConnectionView, ConnectKey, ConnectPage } from './connections.ts';
+import { CodeSignIn, CodeSignInStatus, ConnectionChange, ConnectionView, ConnectKey, ConnectPage } from './connections.ts';
 import { PickOption, PickQuery } from './pickers.ts';
 import { SessionCost, SpendingVisibility, SpendingVisibilityView, SpendPeriod, SpendQuery, SpendReport } from './spending.ts';
 import { ToolUsageQuery, ToolUsageReport } from './tool-costs.ts';
@@ -1371,6 +1371,23 @@ export const connectionsSlice = mergeSpecs(spec({
       body: z.object({ kind: SourceKind, via: z.enum(['fnloom', 'hub']).optional(), returnTo: AppPath.optional() }),
       response: z.object({ url: HttpUrl }), ws: 'connectSource', httpOnly: true,
     },
+    /**
+     * Sign in with a code through fnloom.com (a system's provider sign-in, `system`, or a source kind's, `kind`): the
+     * code to show and the link to open on any device. The hub polls fnloom.com itself; `connectCodeStatus` says how
+     * it stands. For a browser fnloom.com can't send back to the hub (a phone on plain http, a Tailscale address).
+     */
+    connectCode: {
+      body: z.object({
+        system: SystemName.optional(), kind: SourceKind.optional(), instance: InstanceName.optional(), key: ConnectKey.optional(),
+        /** Signing in to one of the person's own accounts again: fnloom.com points the provider at it. */
+        renew: ConnectionId.optional(),
+      }).refine((b) => (b.system === undefined) !== (b.kind === undefined), 'Name the system or the source kind, one of them.'),
+      response: CodeSignIn, ws: 'connectCode',
+    },
+    /** How the person's own code sign-in stands: waiting, connected (with the account), or ended and why. */
+    connectCodeStatus: { body: z.object({ id: ConnectionId }), response: CodeSignInStatus, ws: 'connectCodeStatus' },
+    /** Stop waiting for the person's own code sign-in: the code is forgotten and nothing connects. */
+    cancelConnectCode: { body: z.object({ id: ConnectionId }), response: z.object({ ok: z.boolean() }), ws: 'cancelConnectCode' },
     /** A pasted token for a source kind that takes one (a self-hosted GitHub or GitLab at `baseUrl`), checked with the provider first. */
     connectToken: { body: z.object({ kind: SourceKind, token: z.string().min(1).max(4000), baseUrl: SecureBaseUrl.optional() }), response: ConnectionView, ws: 'connectToken' },
     /** The ways a person can sign in to a provider on this hub: fnloom Connect, the hub's own client. */

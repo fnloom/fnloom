@@ -12,10 +12,10 @@ import { ROUTES } from '../app/routes.ts';
 import { createAppRouter } from '../app/router.ts';
 import { fakeChat, fakeChatApi } from '../chat/test/fakes.ts';
 import { STORES } from '../state/stores.ts';
-import { CALENDAR_DECL, calendarConnection, fakeConnectionsApi } from '../test/connections.ts';
+import { CALENDAR_DECL, calendarConnection, codeAnswer, fakeConnectionsApi } from '../test/connections.ts';
 import { fakeCaller, fakeStores, tokens } from '../test/fakes.ts';
 import { fakePickerApi } from '../test/pickers.ts';
-import { accountTitle, connectedAs, connectNav, fnRows, pageConnections, pickedSettings, settingsPicks, withFnOption } from './logic.ts';
+import { accountTitle, codeFirst, connectedAs, connectNav, fnRows, pageConnections, pickedSettings, settingsPicks, withFnOption } from './logic.ts';
 import { ConnectionsStore } from './store.ts';
 
 const CALENDAR = SystemName.parse('calendar');
@@ -24,6 +24,15 @@ const page = (change: Partial<ConnectPage> = {}): ConnectPage => ({ system: CALE
 afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks(); });
 
 describe('connect rules', () => {
+  it('puts the code first on plain http at a network address, where fnloom.com can’t send the browser back', () => {
+    expect(codeFirst({ protocol: 'http:', hostname: '192.168.1.20' })).toBe(true);
+    expect(codeFirst({ protocol: 'http:', hostname: '100.101.102.103' })).toBe(true);
+    expect(codeFirst({ protocol: 'http:', hostname: 'hub.tailnet.ts.net' })).toBe(true);
+    expect(codeFirst({ protocol: 'http:', hostname: 'localhost' })).toBe(false);
+    expect(codeFirst({ protocol: 'http:', hostname: '127.0.0.1' })).toBe(false);
+    expect(codeFirst({ protocol: 'https:', hostname: '192.168.1.20' })).toBe(false);
+  });
+
   it('tells the person’s own connection from the ones shared with them', () => {
     const mine = calendarConnection('act_me', { updatedAt: 5 });
     const old = calendarConnection('act_me', { id: calendarConnection('act_old').id, updatedAt: 1 });
@@ -149,6 +158,51 @@ describe('the connect page', () => {
     await flushPromises();
     expect(one.api.connect.calls).toEqual([[{ system: CALENDAR }]]);
     one.app.unmount();
+  });
+
+  it('signs in with a code: the code, a copy button, the link and its QR code, waiting, then connected', async () => {
+    const decl = { ...CALENDAR_DECL, how: { flow: 'provider' as const, provider: 'google' as const, scopes: ['https://www.googleapis.com/auth/calendar'] } };
+    codeAnswer.now = { status: 'waiting' };
+    const { api, app } = await visit({ decl });
+    // on this computer (localhost) the usual sign-in comes first, the code second
+    const buttons = [...document.querySelectorAll('[data-testid^="connect-"]')].map((b) => b.getAttribute('data-testid')).filter((id) => id === 'connect-fnloom' || id === 'connect-code');
+    expect(buttons).toEqual(['connect-fnloom', 'connect-code']);
+    expect(testid('connect-code-why')).toBeNull();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    testid('connect-code')?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.connectCode.calls).toEqual([[{ system: CALENDAR }]]);
+    expect(testid('code-value')?.textContent).toBe('BCDF-GHJK');
+    expect(testid('code-link')?.getAttribute('href')).toBe('https://fnloom.com/connect/code?code=BCDF-GHJK');
+    expect(testid('code-link')?.textContent).toContain('fnloom.com/connect/code');
+    expect(testid('code-waiting')?.textContent).toContain('Waiting for you to sign in');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(api.connectCodeStatus.calls).toEqual([[{ id: 'cnx_code1' }]]);
+    codeAnswer.now = { status: 'connected', connection: calendarConnection('act_ada', { id: ConnectionId.parse('cnx_code1'), account: { label: 'ada@example.com' } }) };
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(testid('code-connected')?.textContent).toContain('Connected as ada@example.com');
+    // connected: no more asking
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(api.connectCodeStatus.calls).toHaveLength(2);
+    expect(api.cancelConnectCode.calls).toEqual([]);
+    vi.useRealTimers();
+    app.unmount();
+  });
+
+  it('cancels a code sign-in that is waiting, and reconnects an account with its id', async () => {
+    const decl = { ...CALENDAR_DECL, how: { flow: 'provider' as const, provider: 'google' as const, scopes: ['https://www.googleapis.com/auth/calendar'] } };
+    codeAnswer.now = { status: 'waiting' };
+    const expired = calendarConnection('act_ada', { status: 'expired' });
+    const { api, app } = await visit({ decl, connections: [expired] });
+    testid('connect-code')?.click();
+    await flushPromises();
+    expect(testid('connect-code')?.textContent).toContain('Reconnect with a code');
+    expect(api.connectCode.calls).toEqual([[{ system: CALENDAR, renew: expired.id }]]);
+    testid('code-cancel')?.click();
+    await flushPromises();
+    expect(api.cancelConnectCode.calls).toEqual([[{ id: 'cnx_code1' }]]);
+    expect(testid('code-value')).toBeNull();
+    app.unmount();
   });
 
   it('says a provider sign-in needs setting up when neither fnloom.com nor an own app can sign in', async () => {
