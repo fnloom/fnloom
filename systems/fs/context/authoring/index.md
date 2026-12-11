@@ -7,7 +7,7 @@ summary: "How to write, test and install a harness system: start at a topic grou
 question: "How do I write, test and install a harness system?"
 when: "When the person asks to make, change, test or install a harness system (a system adds fns, types, context and screens to the hub), or runs /new-system."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-11"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash", "fs/install_system", "fs/system_status"]
 tags: ["authoring"]
 niche: "developer"
@@ -34,9 +34,12 @@ fn:fs/bash. fs/write makes parent folders itself, so never `mkdir` first; in bas
 
 The steps, in order:
 
-1. Copy the template system (`harness system new <name>`, or copy `systems/template` and rename `template`).
+1. Copy the template system into a folder of its own (`harness system new <name> --dir <parent folder>`, or copy
+   `systems/template` and rename `template`). Any folder works; prefer one outside the hub's own install or checkout,
+   and never write into the hub's folder unless the person asks. The folder depends on `@fnloom/sdk` from npm and
+   builds on its own: run `npm install` in it (fs/bash) before anything else.
 2. Write the contract in `shared/index.ts`, the implementation in `server/impl.ts` and tests beside it.
-3. Run its tests with fs/bash (`harness test systems/<name>`); fs/install_system typechecks the folder and runs them too.
+3. Run its tests with fs/bash (`npm test` in the folder); fs/install_system typechecks the folder and runs them too.
 4. Install it with fn:fs/install_system: once an admin approves the card, it builds, checks and starts the system on
    this machine and connects it to the hub. Call it again after every change.
 5. Installed is not live: nothing it offers can be called until an admin reviews it in the hub and presses Go live.

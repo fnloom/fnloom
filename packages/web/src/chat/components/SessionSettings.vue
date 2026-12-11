@@ -4,12 +4,13 @@
  * each the agent's or this chat's own, and a dry run of what a message would get), its system prompt (the agent's
  * instructions, or this chat's own, as an A/B compare's "Keep its settings" may set), (the agent's own choice, or one model for this chat), how urgent its turns are (its priority, as the hub resolved it), how you hear
  * about it (every message, replies to you, nothing), which systems it uses (each with its status, names, switches
- * and badges in fixed columns), whether the agent cites its tool results ("Use citations"), how the chat looks to you
+ * and badges in fixed columns; a system with several instances lists them under its switch, each with its own switch,
+ * what it is and its roots, so the chat uses only the ones turned on), whether the agent cites its tool results ("Use citations"), how the chat looks to you
  * (group fn calls, on this device; hide reasoning and how diffs show, saved for you everywhere), and who is in it.
  * Changes save as they are made.
  */
 import {
-  PRIORITIES, type ChatCapabilities, type DiffShow, type ChatModeConfig, type CompactionSettings, type CompactionsView, type ContextorConfig, type NotifyChoice, type Priority, type QualifiedName, type SelectionReport, type Session, type SystemName,
+  PRIORITIES, type ChatCapabilities, type DiffShow, type ChatModeConfig, type CompactionSettings, type CompactionsView, type ContextorConfig, type NotifyChoice, type Priority, type QualifiedName, type SelectionReport, type Session, type SessionInstancesPatch, type SystemName, type InstanceName, type ChatInstance, instanceDescription, rootLine,
 } from '@fnloom/core';
 import { computed, ref, watch } from 'vue';
 import { UiBadge, UiBanner, UiButton, UiSegmented, UiSelect, UiSwitch, UiTextarea, type SegmentOption, type SelectOption } from '../../ui/index.ts';
@@ -52,6 +53,8 @@ const props = withDefaults(defineProps<{
 }>(), { view: () => ({ groupRuns: true, hideReasoning: false, diffs: 'collapsed' }), priority: undefined, agents: () => [], models: () => [], preview: () => ({ report: undefined, loading: false, problem: '' }), saving: false, compaction: undefined, compacting: false, running: false });
 const emit = defineEmits<{
   notify: [choice: NotifyChoice]; systems: [systems: SystemName[] | 'all']; priority: [priority: Priority]; agent: [fn: QualifiedName];
+  /** Which instances of a system this chat uses (`null`: no choice, every one on). */
+  instances: [patch: SessionInstancesPatch];
   /** The person wants to change the model: the chat opens the model picker. */
   pickModel: [];
   /** This chat's chat mode or contextor; `null` goes back to the agent's. */
@@ -98,6 +101,43 @@ const enabled = computed(() => new Set(props.session.systems === 'all' ? props.s
 function toggle(name: SystemName, on: boolean): void {
   const next = props.systems.map((s) => s.name).filter((n) => (n === name ? on : enabled.value.has(n)));
   emit('systems', next.length === props.systems.length ? 'all' : next);
+}
+
+/** Whether this chat uses an instance, from the chat as saved (no choice for the system: every one). */
+function isOn(system: SystemName, name: InstanceName): boolean {
+  const chosen = props.session.instances?.[system];
+  return chosen === undefined || chosen.includes(name);
+}
+
+/**
+ * Turn one instance of a system on or off in this chat. The last one on stays on (turning the system off is its own
+ * switch); turning every one on clears the choice, so the agent asks again when several are connected.
+ */
+function toggleInstance(system: ChatCapabilities['systems'][number], name: InstanceName, on: boolean): void {
+  const all = (system.instances ?? []).map((i) => i.name);
+  const next = all.filter((n) => (n === name ? on : isOn(system.name, n)));
+  if (next.length === 0) return;
+  emit('instances', { [system.name]: next.length === all.length ? null : next });
+}
+
+/** Whether an instance's switch is the last one on (it can't be turned off). */
+function lastOn(system: ChatCapabilities['systems'][number], name: InstanceName): boolean {
+  const on = (system.instances ?? []).filter((i) => isOn(system.name, i.name));
+  return on.length === 1 && on[0]?.name === name;
+}
+
+/** What an instance is, above its roots: an admin's description, else the machine it runs on (its roots are listed below). */
+function aboutText(instance: ChatInstance): string {
+  const fallback = instanceDescription({ machine: instance.machine, roots: instance.roots });
+  return instance.description === fallback ? instanceDescription({ machine: instance.machine }) : instance.description;
+}
+
+/** What the chat's choice is for a fleet, in a line. */
+function choiceLine(system: ChatCapabilities['systems'][number]): string {
+  const instances = system.instances ?? [];
+  const on = instances.filter((i) => isOn(system.name, i.name));
+  if (on.length === instances.length) return 'All on: the agent asks you which to use when it needs this system.';
+  return on.length === 1 ? `Only ${on[0]?.name ?? ''} is used here.` : `The agent picks among ${on.map((i) => i.name).join(' and ')}.`;
 }
 </script>
 
@@ -203,6 +243,23 @@ function toggle(name: SystemName, on: boolean): void {
           <span class="system-name">{{ system.name }}</span>
           <UiBadge :tone="system.status === 'connected' ? 'ok' : system.status === 'needs-config' ? 'warn' : 'neutral'">{{ humanize(system.status) }}</UiBadge>
           <UiSwitch :model-value="enabled.has(system.name)" :label="`Use ${system.name}`" hide-label :disabled="!system.enabled" @update:model-value="toggle(system.name, $event)" />
+          <div v-if="system.instances && system.instances.length > 1 && enabled.has(system.name)" class="instances" :data-testid="`instances-${system.name}`">
+            <p class="dim choice">{{ choiceLine(system) }}</p>
+            <div v-for="instance in system.instances" :key="instance.name" class="instance" :data-instance="instance.name">
+              <div class="instance-text">
+                <span class="instance-name">{{ instance.name }}</span>
+                <UiBadge :tone="instance.connected ? 'ok' : 'neutral'">{{ instance.connected ? 'Connected' : 'Away' }}</UiBadge>
+                <p class="instance-about">{{ aboutText(instance) }}</p>
+                <ul v-if="instance.roots.length > 0" class="roots">
+                  <li v-for="root in instance.roots" :key="root.name" class="root">{{ rootLine(root) }}</li>
+                </ul>
+              </div>
+              <UiSwitch
+                :model-value="isOn(system.name, instance.name)" :label="`Use ${system.name} on ${instance.name}`" hide-label :disabled="lastOn(system, instance.name)"
+                :data-testid="`instance-${system.name}-${instance.name}`" @update:model-value="toggleInstance(system, instance.name, $event)"
+              />
+            </div>
+          </div>
         </li>
         <li v-if="systems.length === 0" class="dim">No systems are connected.</li>
       </ul>
@@ -225,6 +282,13 @@ function toggle(name: SystemName, on: boolean): void {
 .systems { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .system { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-3); min-height: 40px; }
 .system-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.instances { grid-column: 1 / -1; display: grid; gap: var(--space-2); margin: 0 0 var(--space-2) var(--space-4); padding-left: var(--space-3); border-left: 2px solid var(--border); }
+.choice { margin: 0; }
+.instance { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-3); }
+.instance-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.instance-name { font-weight: var(--weight-strong); }
+.instance-about { flex-basis: 100%; margin: 0; color: var(--text-dim); overflow-wrap: anywhere; }
+.roots { flex-basis: 100%; margin: 0; padding-left: var(--space-4); color: var(--text-dim); font-family: var(--mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .fill { width: 100%; }
 .label { font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .try { display: grid; gap: var(--space-3); }

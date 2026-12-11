@@ -348,6 +348,7 @@ export const manifest = {
         "compactionSettings",
         "addressedOnly",
         "folder",
+        "instances",
         "session"
       ],
       "f": [],
@@ -4577,6 +4578,28 @@ export const manifest = {
       "q": [],
       "b": [
         "system"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
+    "describeInstance": {
+      "method": "POST",
+      "path": "/describeInstance",
+      "ws": "describeInstance",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "system",
+        "instance",
+        "description"
       ],
       "f": [],
       "hasBody": true,

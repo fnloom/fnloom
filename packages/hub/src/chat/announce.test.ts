@@ -1,8 +1,8 @@
-import { isHiddenPart, SystemName, type AnnouncedSystems, type ChatMessage, type SystemRecord, type TurnId } from '@fnloom/core';
+import { InstanceName, isHiddenPart, SystemName, type AnnouncedSystems, type ChatMessage, type SystemRecord, type TurnId } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import { systemRow } from '../catalog/fixtures.ts';
+import { instanceRow, systemRow } from '../catalog/fixtures.ts';
 import { isPersonMessage, personWords } from '../contextor/history.ts';
-import { announce, OFF_REASONS, ON_REASONS, systemsChanged, systemsNow, systemsPrompt, SYSTEMS_BRIEF_INTRO, SYSTEMS_INTRO } from './announce.ts';
+import { announce, instancesElement, OFF_REASONS, ON_REASONS, systemsChanged, systemsNow, systemsPrompt, SYSTEMS_BRIEF_INTRO, SYSTEMS_INTRO } from './announce.ts';
 import { chatWorld, CLIENT } from './testing.ts';
 
 const name = (s: string): SystemName => SystemName.parse(s);
@@ -196,3 +196,54 @@ async function endTurn(w: Awaited<ReturnType<typeof chatWorld>>, turn: TurnId): 
   if (root !== undefined) await w.store.table('runs').update(root, { status: 'done' });
   await w.chat.turns.settle(turn, 'done');
 }
+
+describe('a fleet\'s instances', () => {
+  const FS = name('fs');
+  const SANDBOX = InstanceName.parse('sandbox');
+  const sandboxRoot = { name: 'test', path: '/srv/sandbox/test', writable: true };
+  const mainRoot = { name: 'harness', path: '/home/me/harness', writable: false };
+  async function fleet() {
+    const w = await chatWorld();
+    await w.store.table('systems').put(systemRow('fs', 'connected', { description: 'Files.' }));
+    await w.store.table('instances').put(instanceRow('fs', 'connected', { machine: 'desk-pc', roots: [mainRoot] }));
+    await w.store.table('instances').put(instanceRow('fs', 'connected', { instance: SANDBOX, description: 'A throwaway folder for tests.', roots: [sandboxRoot] }));
+    return w;
+  }
+
+  it('lists each instance with its description (else its machine), its roots and whether the chat uses it', async () => {
+    const w = await fleet();
+    const now = await systemsNow(w.store, ALL, { systems: 'all' });
+    expect(now.on[0]?.instances).toEqual([
+      { name: 'main', description: 'Runs on desk-pc.', roots: [mainRoot], on: true },
+      { name: 'sandbox', description: 'A throwaway folder for tests.', roots: [sandboxRoot], on: true },
+    ]);
+    const chosen = await systemsNow(w.store, ALL, { systems: 'all', instances: { [FS]: [SANDBOX] } });
+    expect(chosen.on[0]?.instances?.map((i) => [i.name, i.on])).toEqual([['main', false], ['sandbox', true]]);
+    // a system with one instance says nothing of it
+    await w.store.table('instances').remove({ system: FS, instance: SANDBOX });
+    expect((await systemsNow(w.store, ALL, { systems: 'all' })).on[0]?.instances).toBeUndefined();
+  });
+
+  it('tells the agent to ask the person when the chat has not chosen, and puts every root with its path in the prompt', async () => {
+    const w = await fleet();
+    const prompt = systemsPrompt((await systemsNow(w.store, ALL, { systems: 'all' })).on);
+    expect(prompt).toContain("This chat hasn't chosen which of these machines to use. Never pick one yourself (not the first, not main)");
+    expect(prompt).toContain('hub/chat_instances');
+    expect(prompt).toContain('<instance name="sandbox" chat="on">');
+    expect(prompt).toContain('<root name="test" path="/srv/sandbox/test" writable="yes" />');
+    expect(prompt).toContain('<root name="harness" path="/home/me/harness" writable="no" />');
+    const one = systemsPrompt((await systemsNow(w.store, ALL, { systems: 'all', instances: { [FS]: [SANDBOX] } })).on);
+    expect(one).toContain('This chat uses only sandbox: its calls go there.');
+    expect(one).toContain('<instance name="main" chat="off">');
+  });
+
+  it('says so in <systems_changed> when the chat turns an instance off, and not again', async () => {
+    const w = await fleet();
+    const first = announce(undefined, await systemsNow(w.store, ALL, { systems: 'all' }));
+    const after = announce(first.announced, await systemsNow(w.store, ALL, { systems: 'all', instances: { [FS]: [SANDBOX] } }));
+    expect(after.changed?.instances?.map((c) => [c.name, c.instances.map((i) => [i.name, i.on])])).toEqual([['fs', [['main', false], ['sandbox', true]]]]);
+    expect(systemsChanged(after.changed ?? { on: [], off: [] })).toContain('<instances_now name="fs">');
+    expect(announce(after.announced, await systemsNow(w.store, ALL, { systems: 'all', instances: { [FS]: [SANDBOX] } }))).toEqual({});
+    expect(instancesElement(undefined)).toBeUndefined();
+  });
+});

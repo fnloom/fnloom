@@ -50,6 +50,10 @@ export const ResourceRoot = z.object({
   /** Globs to leave out. */
   ignore: z.array(z.string()),
   watch: z.boolean(),
+  /** Where it is on the serving machine (an absolute path), when the system says: shown to people and the agent. */
+  path: z.string().optional(),
+  /** Whether fns may change what is under it, when the system says. */
+  writable: z.boolean().optional(),
 });
 export type ResourceRoot = z.infer<typeof ResourceRoot>;
 

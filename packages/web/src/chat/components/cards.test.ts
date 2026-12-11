@@ -1,4 +1,4 @@
-import { BudgetRule, QualifiedName, RunId, type ModelInfo, type Notification } from '@fnloom/core';
+import { BudgetRule, ChatCapabilities, InstanceName, QualifiedName, RunId, SystemName, type ModelInfo, type Notification } from '@fnloom/core';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
@@ -326,6 +326,30 @@ describe('SessionSettings', () => {
     expect(settings.emitted('hideReasoning')).toEqual([[true]]);
     expect(settings.emitted('groupRuns')).toEqual([[false]]);
     expect(settings.emitted('diffs')).toEqual([['summary']]);
+  });
+
+  it('lists a system\'s instances under its switch, each with its description and roots, and turns one on or off for this chat', async () => {
+    const fs = ChatCapabilities.shape.systems.element.parse({
+      name: 'fs', status: 'connected', enabled: true, held: false,
+      instances: [
+        { name: 'main', description: 'On desk-pc, roots: "project" /home/sam/project (writable).', machine: 'desk-pc', roots: [{ name: 'project', path: '/home/sam/project', writable: true }], connected: true, on: true },
+        { name: 'sandbox', description: 'A throwaway folder.', roots: [{ name: 'test', path: '/srv/sandbox/test', writable: false }], connected: false, on: true },
+      ],
+    });
+    const settings = mount(SessionSettings, { props: { session: session(), systems: [fs], notify: 'all', agent: 'Chat agent', nameOf: () => 'Ada' } });
+    const list = settings.get('[data-testid=instances-fs]');
+    expect(list.text()).toContain('All on: the agent asks you which to use');
+    expect(list.text()).toContain('A throwaway folder.');
+    expect(list.text()).toContain('"test" /srv/sandbox/test (read-only)');
+    expect(list.text()).toContain('Away');
+    await list.get('[data-testid=instance-fs-main] [role=switch]').trigger('click');
+    expect(settings.emitted('instances')).toEqual([[{ fs: ['sandbox'] }]]);
+    // with only sandbox on, it can't be turned off; turning main back on clears the choice
+    await settings.setProps({ session: session({ instances: { [SystemName.parse('fs')]: [InstanceName.parse('sandbox')] } }) });
+    expect(settings.get('[data-testid=instances-fs]').text()).toContain('Only sandbox is used here.');
+    expect(settings.get('[data-testid=instance-fs-sandbox] [role=switch]').attributes('disabled')).toBeDefined();
+    await settings.get('[data-testid=instance-fs-main] [role=switch]').trigger('click');
+    expect(settings.emitted('instances')?.[1]).toEqual([{ fs: null }]);
   });
 });
 

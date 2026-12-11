@@ -432,11 +432,11 @@ export function mockHub(options: MockHubOptions): MockHub {
       session: ({ data }) => chat.session(data.session),
       createSession: ({ data }) => chat.create(data.title),
       updateSession: ({ data }) => {
-        const { session, title, archived, notify, systems, agent, model, mode, contextor, fnMode, folder } = data;
+        const { session, title, archived, notify, systems, agent, model, mode, contextor, fnMode, folder, instances } = data;
         return chat.update(session, {
           ...(title === undefined ? {} : { title }), ...(archived === undefined ? {} : { archived }), ...(notify === undefined ? {} : { notify }), ...(systems === undefined ? {} : { systems }),
           ...(agent === undefined ? {} : { agent }), ...(model === undefined ? {} : { model }), ...(mode === undefined ? {} : { mode }), ...(contextor === undefined ? {} : { contextor }), ...(fnMode === undefined ? {} : { fnMode }),
-          ...(folder === undefined ? {} : { folder }),
+          ...(folder === undefined ? {} : { folder }), ...(instances === undefined ? {} : { instances }),
         });
       },
       deleteSession: ({ data }) => chat.remove(data.session),
@@ -632,6 +632,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       mcpSessions: ({ data }) => build2.sessions(data.mcp),
       pairing: ({ data }) => build2.pairing(data.pairing),
       instances: ({ data }) => (build9.has(data.system) ? build9.instancesOf(data.system) : build2.instancesOf(data.system)),
+      describeInstance: ({ data }) => build2.describe(data),
       // build 9: MCP servers and API services added from the browser, and a server's status
       addInstance: ({ data }) => build9.add(data),
       readFn: ({ data }) => options.pages?.read(data) ?? build9.read(data) ?? drillRead(data) ?? null,
@@ -784,7 +785,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'runs', 'llmCalls', 'resources', 'resource',
     'upload', 'uploaded', 'browseResources', 'resourceForms', 'readResource', 'convertResource', 'downloadResource', 'importResource', 'renameResource', 'deleteResource', 'contextFromResource',
     'previewSelection', 'modelLimits', 'setModelLimits', 'modelRoles', 'setModelRole', 'clearModelRole', 'modelCalls', 'modelCall', 'fnMetrics', 'fnMetricsDays',
-    'mcps', 'mcp', 'createMcp', 'updateMcp', 'rotateMcpSecret', 'deleteMcp', 'previewMcp', 'mcpSessions', 'pairing', 'instances', 'installPackage', 'removeInstance', 'exportSystemData', 'addInstance', 'readFn', 'systemPages', 'systemInstances',
+    'mcps', 'mcp', 'createMcp', 'updateMcp', 'rotateMcpSecret', 'deleteMcp', 'previewMcp', 'mcpSessions', 'pairing', 'instances', 'describeInstance', 'installPackage', 'removeInstance', 'exportSystemData', 'addInstance', 'readFn', 'systemPages', 'systemInstances',
     'autoPairs', 'revokeAutoPair', 'suggestDecision', 'setSuggestDecision', 'previewSuggestions',
     'pick', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect', 'signInWays', 'connectCode', 'connectCodeStatus', 'cancelConnectCode',
     'contexts', 'contextItem', 'remember', 'updateMemory', 'forget', 'linkContext', 'unlinkContext',

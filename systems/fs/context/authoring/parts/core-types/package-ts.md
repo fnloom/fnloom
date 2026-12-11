@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/package.ts."
 question: "Which core types does packages/core/src/package.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/package.ts."
 askedBy: "system"
-lastModified: "2026-12-08"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.primitives-ts"
 suggest: "none"
@@ -77,7 +77,7 @@ type SystemPackageManifest = {
     node?: string | undefined;
   };
   instances: "one" | "many";
-  runsOn: "anywhere" | "machine";
+  runsOn: "machine" | "anywhere";
   hub?: string | undefined;
   client?: {
     entry: string;

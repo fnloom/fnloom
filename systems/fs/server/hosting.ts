@@ -526,7 +526,7 @@ export class Hosting {
     try {
       text = await readFile(join(folder, PACKAGE_MANIFEST_FILE), 'utf8');
     } catch (error) {
-      if (isMissing(error)) { throw new InstallRefused(`${folder} has no ${PACKAGE_MANIFEST_FILE}: give the system's folder (copy systems/template to start one).`); }
+      if (isMissing(error)) { throw new InstallRefused(`${folder} has no ${PACKAGE_MANIFEST_FILE}: give the system's folder (start one from the template: see fs/system-authoring).`); }
       throw error;
     }
     let json: unknown;

@@ -1,11 +1,11 @@
-import { ActorId, InstanceName, MAIN_INSTANCE, QualifiedName, ResourceUri, SessionId, SystemName, type Manifest, type ResourceRoot } from '@fnloom/core';
+import { ActorId, InstanceName, MAIN_INSTANCE, QualifiedName, ResourceUri, Session, SessionId, SystemName, type Manifest, type ResourceRoot, type SessionInstances } from '@fnloom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN, instanceRow, manifestFor, systemRow, vectors } from '../catalog/fixtures.ts';
 import { settle } from '../testing.ts';
 import { LinkKindDescriber } from './describer.ts';
 import { migrateLegacyInstances } from './migrate.ts';
 import { FakeSystem, linkRig, pairDirectly, type LinkRig } from './rig.ts';
-import { ambiguous, authorityInstance, urisIn } from './router.ts';
+import { ambiguous, authorityInstance, turnedOff, urisIn } from './router.ts';
 import { defaultInstanceOf, liveStatus, systemStatus } from './status.ts';
 
 const FS = SystemName.parse('vectors');
@@ -198,6 +198,52 @@ describe('routing a call to an instance', () => {
     expect(await rig.router.route({ system: FS, args: {}, on: InstanceName.parse('attic') })).toEqual({
       invalid: { source: 'validation', problems: [{ path: 'on', message: 'vectors has no connected instance attic: say on=laptop or on=desk' }] },
     });
+  });
+
+  /** A chat the hub keeps, with an instance choice (none: every instance on, nothing chosen). */
+  async function chat(instances?: SessionInstances): Promise<SessionId> {
+    const id = SessionId.parse(`ses_${String(Math.random()).slice(2, 10)}`);
+    await rig.store.table('sessions').put(Session.parse({
+      id, title: 'A chat', owner: ADMIN, agent: 'hub/chat', systems: 'all', participants: [], tools: [], context: [], status: 'idle', transcript: [],
+      createdAt: 1, updatedAt: 1, archived: false, ...(instances === undefined ? {} : { instances }),
+    }));
+    return id;
+  }
+  const refusalOf = (routed: Awaited<ReturnType<typeof rig.router.route>>): string => ('invalid' in routed ? routed.invalid.problems[0]?.message ?? '' : '');
+
+  it('never picks an instance in a chat that has not chosen: not the agent\'s on, not the default, not main', async () => {
+    await instance(MAIN_INSTANCE);
+    await instance(DESK);
+    await rig.instances.syncSystem(FS, { defaultInstance: MAIN_INSTANCE });
+    const session = await chat();
+    // outside a chat the default still takes it
+    expect(await rig.router.route({ system: FS, args: {} })).toEqual({ instance: { system: FS, instance: 'main' } });
+    const asked = await rig.router.route({ system: FS, args: {}, session });
+    expect(refusalOf(asked)).toMatch(/this chat hasn't chosen which to use, so don't pick one yourself \(not the first, not main\): ask the person with hub\/chat_instances/);
+    // each machine is named with what it is: its roots, with their paths
+    expect(refusalOf(asked)).toContain('desk: On an unnamed machine, roots: "desk work" file://desk/work.');
+    expect(refusalOf(await rig.router.route({ system: FS, args: {}, session, on: MAIN_INSTANCE }))).toContain('ask the person');
+    // the person's own file places the call
+    expect(await rig.router.route({ system: FS, args: { path: 'file://desk/work/a.md' }, session })).toEqual({ instance: { system: FS, instance: 'desk' } });
+    // a fn any instance may run the same way isn't held up
+    expect(await rig.router.route({ system: FS, args: {}, session, routing: { to: 'any' } })).toMatchObject({ instance: { system: FS } });
+  });
+
+  it('uses the instance the chat chose, refuses the ones it turned off, and lets on pick among several it chose', async () => {
+    await instance(LAPTOP);
+    await instance(DESK);
+    const attic = InstanceName.parse('attic');
+    await instance(attic);
+    const one = await chat({ [FS]: [DESK] });
+    expect(await rig.router.route({ system: FS, args: {}, session: one })).toEqual({ instance: { system: FS, instance: 'desk' } });
+    expect(await rig.router.route({ system: FS, args: {}, session: one, on: LAPTOP })).toEqual({ invalid: turnedOff(FS, LAPTOP, [DESK]) });
+    expect(refusalOf(await rig.router.route({ system: FS, args: {}, session: one, on: LAPTOP }))).toBe('vectors laptop is turned off in this chat: don\'t use it unless the person turns it on in the chat\'s settings or picks it with hub/chat_instances. It uses on=desk.');
+    // a fn owned by an instance the chat turned off is refused too
+    expect(await rig.router.route({ system: FS, args: {}, session: one, routing: { to: 'instance', instance: LAPTOP } })).toMatchObject({ invalid: { source: 'validation' } });
+    const two = await chat({ [FS]: [DESK, LAPTOP] });
+    expect(await rig.router.route({ system: FS, args: {}, session: two })).toEqual({ invalid: ambiguous(FS, [LAPTOP, DESK]) });
+    expect(await rig.router.route({ system: FS, args: {}, session: two, on: LAPTOP })).toEqual({ instance: { system: FS, instance: 'laptop' } });
+    expect(await rig.router.route({ system: FS, args: {}, session: two, on: attic })).toEqual({ invalid: turnedOff(FS, attic, [DESK, LAPTOP]) });
   });
 
   it('finds URIs in nested args and reads instance names from their authority', () => {

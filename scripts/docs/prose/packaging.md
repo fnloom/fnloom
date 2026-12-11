@@ -55,7 +55,11 @@ Every command, read from the CLI itself:
 
 `harness system new` fills the name in everywhere the template has `template`: as is in strings and paths, in camel
 case in identifiers (`templateEnv` becomes `notesDbEnv`) and Pascal case in type names (`TemplateDeps` becomes
-`NotesDbDeps`). `build` typechecks, checks the contract's name against `system.json`, bundles `server/main.ts` (all but
+`NotesDbDeps`). Made outside the repository the template is in, the new folder's `package.json` asks npm for
+`@fnloom/sdk` and `@fnloom/core` at the hub's release (`^<version>`), and `npm install` there fetches them. `build`
+(and `fs/install_system`) refuses a folder whose packages aren't installed, saying to run `npm install` in it; it
+typechecks and bundles with the folder's own `node_modules`, so a system builds the same in any folder.
+`build` typechecks, checks the contract's name against `system.json`, bundles `server/main.ts` (all but
 `server.external`) and the client into `dist/`, and writes `dist/contract.json`: the manifest the built bundle declares
 and its hash, read in a child process with no file writes, network or child processes. Pairing and install bind to that
 hash, so the contract an admin approved is the one that runs. `pack` hashes every file into `files` and zips `dist/`;

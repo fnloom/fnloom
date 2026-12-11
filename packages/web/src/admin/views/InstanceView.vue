@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * One instance of a system (`/admin/systems/:name/instances/:instance`), its tab in the URL: the overview (what it
- * said about itself, status, version, address, key, pairing and last sighting, its process when the hub runs it, and
+ * One instance of a system (`/admin/systems/:name/instances/:instance`), its tab in the URL: the overview (its
+ * description, which the admin edits and people and the agent read, blank meaning its machine and roots; what it said about itself, status, version, address, key, pairing and last sighting, its process when the hub runs it, and
  * removing it), its own config (checked against the system's config type; secret fields as password inputs), the types
  * and fns it owns (a database's tables and saved queries) with the changes its system proposed waiting above the
  * types, each with its diff to approve or decline, and its data (the folders the hub gives it and an export of its data
@@ -9,14 +9,14 @@
  * it lives, its state, tables and migrations). A system that runs one instance shows it on its own page, so
  * this page sends there, to the same tab.
  */
-import { InstanceName, SystemName, type Approval, type Json } from '@fnloom/core';
+import { InstanceName, SystemName, instanceDescription, type Approval, type Json } from '@fnloom/core';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppPage from '../../app/AppPage.vue';
 import { links } from '../../app/routes.ts';
 import { useParamChoice } from '../../app/url.ts';
 import { useStores } from '../../state/stores.ts';
-import { UiBanner, UiButton, UiCard, UiIcon, UiTabs, type TabItem } from '../../ui/index.ts';
+import { UiBanner, UiButton, UiCard, UiIcon, UiTabs, UiTextarea, type TabItem } from '../../ui/index.ts';
 import { useNow } from '../../ui/now.ts';
 import InboxApprovals from '../../components/inbox/InboxApprovals.vue';
 import RemoveDialog from '../components/RemoveDialog.vue';
@@ -82,6 +82,18 @@ async function save(config: Json): Promise<void> {
   if (result.ok) { toasts.ok('Config saved', `Version ${result.version}`); }
 }
 
+/** The description being edited, saved with Save. */
+const description = ref('');
+watch(() => view.value?.description, (now) => { description.value = now ?? ''; }, { immediate: true });
+const describedChanged = computed(() => description.value.trim() !== (view.value?.description ?? '').trim());
+/** What people and the agent read when it is blank: its machine and roots. */
+const fallbackDescription = computed(() => (view.value === undefined ? '' : instanceDescription({ machine: view.value.machine, roots: view.value.roots })));
+
+async function saveDescription(): Promise<void> {
+  const result = await store.describe(description.value);
+  if (result.ok) { toasts.ok('Description saved'); } else { toasts.error(result.problem); }
+}
+
 async function exportData(withSecrets: boolean): Promise<void> {
   const result = await store.exportData(withSecrets);
   if (result.ok) { exported.value = result.value; toasts.ok('Data exported', 'The zip is ready to download.'); } else { toasts.error(result.problem); }
@@ -117,6 +129,14 @@ async function remove(keepStore?: boolean): Promise<void> {
           </div>
         </UiBanner>
         <div v-if="tab === 'overview'" class="overview" data-testid="instance-overview">
+          <UiCard title="Description" subtitle="What it is for. People see it in a chat’s settings and the agent reads it when it picks a machine." data-testid="instance-description">
+            <UiTextarea v-model="description" label="Description" hide-label :rows="2" :max-rows="6" :placeholder="fallbackDescription" data-testid="instance-description-input" />
+            <p v-if="description.trim() === ''" class="dim">Blank: they read “{{ fallbackDescription }}”</p>
+            <div class="row">
+              <span />
+              <UiButton size="sm" :disabled="!describedChanged" :loading="store.describing.busy.value" data-testid="instance-description-save" @click="saveDescription">Save</UiButton>
+            </div>
+          </UiCard>
           <UiCard title="Details">
             <InstanceFacts :source="view" :now="now" :name-of="admin.actors.nameOf" />
           </UiCard>

@@ -21,6 +21,30 @@ import { contentHash } from '../server/content.ts';
 import { kitEnv, viewportSize } from './env.ts';
 import { PREVIEW_INDEX, PREVIEW_THEMES, PreviewIndex, type PreviewTheme } from './shots.ts';
 
+/**
+ * The part of puppeteer the shots use. It is an optional peer (a system that shoots previews installs it), so it is
+ * described here and imported by name rather than typed by its package: a system that compiles the SDK from
+ * `node_modules` without puppeteer still typechecks.
+ */
+interface Puppeteer {
+  readonly default: { launch(options: { headless: boolean }): Promise<PreviewBrowser> };
+}
+interface PreviewBrowser {
+  newPage(): Promise<PreviewPage>;
+  close(): Promise<void>;
+}
+interface PreviewPage {
+  setViewport(size: { width: number; height: number }): Promise<void>;
+  emulateMediaFeatures(features: { name: string; value: string }[]): Promise<void>;
+  setContent(html: string, options: { waitUntil: 'load' }): Promise<void>;
+  waitForFunction(expression: string, options: { timeout: number }): Promise<unknown>;
+  screenshot(options: { type: 'png'; fullPage: boolean }): Promise<Uint8Array>;
+  close(): Promise<void>;
+}
+
+/** Imports a module by a name held in a variable, which neither the typechecker nor a bundler follows. */
+const importByName = (name: string): Promise<unknown> => import(/* @vite-ignore */ name);
+
 
 /** Draw a component with props to HTML, in-process. */
 export function renderHtml(component: Component, props: JsonObject = {}): Promise<string> {
@@ -67,7 +91,8 @@ export async function preview(options: PreviewOptions): Promise<SavedShot[]> {
     phone: viewportSize(settings.FNLOOM_PREVIEW_PHONE),
     desktop: viewportSize(settings.FNLOOM_PREVIEW_DESKTOP),
   };
-  const { default: puppeteer } = await import('puppeteer');
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the package named is the one `Puppeteer` describes
+  const { default: puppeteer } = await importByName('puppeteer') as Puppeteer;
   const browser = await puppeteer.launch({ headless: true });
   const shots: SavedShot[] = [];
   try {

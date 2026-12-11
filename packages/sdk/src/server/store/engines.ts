@@ -21,17 +21,14 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   CompiledQuery, Kysely, MssqlDialect, PostgresDialect, SqliteDialect, SqliteDriver, sql,
-  type DatabaseConnection, type Driver, type KyselyPlugin,
+  type DatabaseConnection, type Driver, type KyselyPlugin, type MssqlDialectConfig, type PostgresPool,
 } from 'kysely';
 import { STORE_SNAPSHOTS, StoreSnapshotName, type ExternalEngine, type StoreEngine, type StoreMeasure } from '@fnloom/core';
 import { measureExternal, measureSqlite } from './measure.ts';
 import type { HubAccess } from '../link.ts';
 import { LinkDialect } from './link-driver.ts';
 import type BetterSqlite3 from 'better-sqlite3';
-import type * as PgModule from 'pg';
 import type * as SqliteVecModule from 'sqlite-vec';
-import type * as TarnModule from 'tarn';
-import type * as TediousModule from 'tedious';
 import { z } from 'zod';
 import { PortablePlugin } from './portable.ts';
 import type { AnyKysely, StorePlace } from './vectors.ts';
@@ -65,13 +62,27 @@ export interface StoreConnection {
   close(): Promise<void>;
 }
 
-/** What each driver package is, as `import()` gives it. */
+/** What a SQL Server connection is opened with: the part of tedious' `ConnectionConfiguration` the store sets. */
+interface TediousConnectionConfig {
+  readonly server: string;
+  readonly authentication: { readonly type: 'default'; readonly options: { readonly userName: string; readonly password: string } };
+  readonly options: { readonly port: number; readonly database: string; readonly encrypt: boolean; readonly trustServerCertificate: boolean };
+}
+
+/** A tedious connection, as Kysely's SQL Server dialect uses it. */
+type TediousConnection = Awaited<ReturnType<MssqlDialectConfig['tedious']['connectionFactory']>>;
+
+/**
+ * What each driver package is, as `import()` gives it. pg, tedious and tarn are described by what Kysely's dialects take
+ * of them (Kysely's own types), not by their packages' types: the base package ships without them, and a system that
+ * compiles the SDK from `node_modules` (one built outside a fnloom checkout) has them only when it uses them.
+ */
 interface DriverModules {
   'better-sqlite3': { readonly default: typeof BetterSqlite3 };
   'sqlite-vec': typeof SqliteVecModule;
-  pg: { readonly default: typeof PgModule };
-  tedious: typeof TediousModule;
-  tarn: typeof TarnModule;
+  pg: { readonly default: { readonly Pool: new (config: { connectionString: string; max: number }) => PostgresPool } };
+  tedious: Omit<MssqlDialectConfig['tedious'], 'connectionFactory'> & { readonly Connection: new (config: TediousConnectionConfig) => TediousConnection };
+  tarn: Pick<MssqlDialectConfig['tarn'], 'Pool'>;
 }
 
 /** Imports a module by a name held in a variable, which a bundler leaves for Node to resolve when it runs. */

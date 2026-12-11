@@ -13,7 +13,7 @@ import {
   graphSlice, injectionsSlice, updateInfoSlice, versionsSlice, dataSlice, ContributionView, ReadTableArgs, ResultTable, RowActionsQuery, RowActionOption, mcpsSlice, metricsSlice, accessSlice, autoPairSlice, connectionsSlice, explorerSlice, suggestionsSlice, MintMcpTokenArgs, modelsSlice, OWN_TAG, packagingSlice, READ_TAG, resourcesSlice, ResourceOutlineArgs, ResourceSendArgs, ImageReadArgs, ImageReadResult, RUN_STATUSES, runsSlice,
   FnLive, GinTypeDef, LlmFnLimits, LlmFnSpec, LlmFnSaved, LlmFnTry, LlmFnTryArgs, MakeLlmArgs, LIST_NAMES, querySlice, Section, settingsSlice, systemsSlice, LlmContentPart, ModelLimits, LINK_TARGET_KINDS, type Display,
   FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, NameRefusal, ShareRule, type RegistryEffect,
-  ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, ChatsListArgs, ChatsListPage, ChatSendArgs, ChatSendResult, CHAT_SEND_COST, CHATS_LIST_LIMIT, RECEIVED_MESSAGE_TAG, SubagentArgs, SubagentResult, subagentLimitsSentence, effectiveLimits, LIMITS_DEFAULT, LimitHit,
+  ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, ChatsListArgs, ChatsListPage, ChatSendArgs, ChatSendResult, ChatInstancesArgs, ChatInstancesResult, CHAT_SEND_COST, CHATS_LIST_LIMIT, RECEIVED_MESSAGE_TAG, SubagentArgs, SubagentResult, subagentLimitsSentence, effectiveLimits, LIMITS_DEFAULT, LimitHit,
   type QualifiedName, MARK_KINDS, MARKUP_MAX_SHAPES, MARK_MAX_POINTS, MARK_TEXT_MAX, VaultClearArgs, VaultDeclare, VaultEntryView, VaultList, VaultListQuery, VaultName, VaultSetArgs, VaultSetAnswer, VaultShare, VaultUsesPage, VaultUsesQuery,
 } from '@fnloom/core';
 import { z } from 'zod';
@@ -583,6 +583,30 @@ const chatMessageFns = {
     // it changes other chats (a message, maybe a paid turn): a write, so Read-only chats can't; and it always asks first,
     // listing the chats to pick from, in every chat mode, unless the person said "Always" for it (`policies.ownAllow`)
     approval: { preview: true, remember: true },
+    effects: { mode: 'write', free: true },
+  }),
+};
+
+/**
+ * A fleet's instances in a chat (`core/records/chat-instances.ts`): the agent never picks among several itself; it asks
+ * the person, whose answer on a card becomes the chat's choice.
+ */
+const instanceFns = {
+  chat_instances: fn({
+    description: 'Ask the person which instances (machines) of a system this chat should use, when the system has several and the chat hasn\'t chosen, or the person asked for another one: a card lists every instance with its description and roots, the ones you propose ticked, and what they tick becomes this chat\'s choice. Calls to that system then go to the chosen instance.',
+    instructions: 'A system with several instances (machines) lists them under it in <systems>, each with its description and roots and whether this chat uses it. When the chat uses exactly one, its calls go there and you need do nothing. When it uses several, pass `on` with the one the person wants. When the chat hasn\'t chosen and several are connected, never pick one yourself (not the first, not `main`): ask with this fn, proposing the one that fits what the person asked (a folder they named is in one instance\'s roots), and say why in `why`. The person can also turn instances on and off in the chat\'s settings. It returns the instances the chat uses now; if the person declines, ask them in words which one to use.',
+    args: ginAs(ChatInstancesArgs), returns: ginAs(ChatInstancesResult),
+    examples: [
+      { args: { system: 'fs', instances: ['sandbox'], why: 'You asked to try the new system somewhere safe: sandbox serves only the test folder.' }, note: 'Propose the sandbox for a test.' },
+    ],
+    status: {
+      active: { one: 'Asking which machine to use…', many: 'Asking which machines to use…' },
+      retry: { one: 'Asking which machine to use again…', many: 'Asking which machines to use again…' },
+      done: { one: 'Machine chosen', many: 'Machines chosen' },
+      failed: { one: 'No machine was chosen', many: 'No machines were chosen' },
+    },
+    // the person's own choice, every time: no chat mode, classifier or remembered answer stands in for it
+    approval: { preview: true, remember: false },
     effects: { mode: 'write', free: true },
   }),
 };
@@ -1594,7 +1618,7 @@ const hubContract = system('hub', {
       tables: sectioner({ description: 'One section per table (large tables in row groups, the header repeated).', match: { form: 'table' } }),
     },
   })
-  .with({ fns: { ...readFns, ...writeFns, ...personFns, ...exploreFns, ...dataFns, ...vaultFns, ...contextFns, ...chatSearchFns, ...subagentFns, ...chatMessageFns } })
+  .with({ fns: { ...readFns, ...writeFns, ...personFns, ...exploreFns, ...dataFns, ...vaultFns, ...contextFns, ...chatSearchFns, ...subagentFns, ...chatMessageFns, ...instanceFns } })
   .with(({ fns, kinds }) => {
     // the tools mode's own six: search, load and drop for fns and for context. Every other fn the chat starts with
     // (examples, following runs, asking people…) comes with the injected item that explains it (packages/hub/context/)

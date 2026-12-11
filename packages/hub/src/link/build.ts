@@ -144,6 +144,11 @@ export function buildSystems(options: SystemsOptions) {
   });
   const config = new StoreConfigService({ log, clock, catalog, bus, links: connections, instances, secrets: configSecrets });
   const resources = new PeerResourceRouter({ links: connections, catalog, bus, log, maxChunk: settings.link.FNLOOM_MAX_CHUNK });
+  // each instance's roots are kept on its row, so a chat's settings and its agent see them while it is away too
+  bus.subscribe('resources.roots', ({ system, instance, roots }) => {
+    if (instance === undefined) return;
+    instances.rememberRoots({ system, instance }, roots).catch((error: unknown) => { log.warn('link.roots.keep.failed', { system, instance }, error); });
+  });
   const admin = new StoreSystemAdmin({ store, log, catalog, links: connections, instances, autoPairs, stopTimeout: settings.link.FNLOOM_STOP_TIMEOUT, storeBackups: () => storeBackups });
   const grants = new SystemGrantGuard({ store, catalog, bus, log, clock, admin: () => admin, settings: settings.review });
   const router = new FleetRouter({ links: connections, resources, store, instances });
