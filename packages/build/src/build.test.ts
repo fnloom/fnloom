@@ -13,6 +13,7 @@ import { summaryOfManifest, type ContractSummary, type SystemBuilder } from './b
 import { BuiltContract, CONTRACT_FILE, buildSystem, type CatalogLookup, type KnownToBuild } from './build-system.ts';
 import { checkContextFolder } from './context.ts';
 import { NodeFiles } from './files.ts';
+import { uninstalledPackages } from './folder.ts';
 import { scanBundle } from './scan.ts';
 
 const dirs: string[] = [];
@@ -26,6 +27,20 @@ async function folder(files: Record<string, string>): Promise<string> {
   return dir;
 }
 afterEach(async () => { await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
+
+describe('uninstalledPackages', () => {
+  it('names the package.json dependencies no node_modules from the folder up holds', async () => {
+    const files = new NodeFiles();
+    const root = await folder({ 'node_modules/zod/package.json': '{}', 'notes/package.json': JSON.stringify({ dependencies: { zod: '^4', '@fnloom/sdk': '^0.11.0' }, devDependencies: { vite: '^8' } }) });
+    expect(await uninstalledPackages(files, join(root, 'notes'))).toEqual(['@fnloom/sdk']);
+    await mkdir(join(root, 'notes', 'node_modules', '@fnloom', 'sdk'), { recursive: true });
+    expect(await uninstalledPackages(files, join(root, 'notes'))).toEqual([]);
+    // no package.json, or one that isn't JSON: nothing to say here
+    expect(await uninstalledPackages(files, root)).toEqual([]);
+    await writeFile(join(root, 'package.json'), '{ nope');
+    expect(await uninstalledPackages(files, root)).toEqual([]);
+  });
+});
 
 describe('scanBundle', () => {
   it('lists built-ins, the risky ones as concerns, computed imports, eval, new Function and URLs, by line', () => {

@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { ContractError, summaryOf, summaryOfManifest, type ContractSummary, type SystemBuilder } from './builder.ts';
 import { checkContextFolder } from './context.ts';
 import type { BuildFiles } from './files.ts';
-import { BUILT, DIST, builtManifest, readSystemJson } from './folder.ts';
+import { BUILT, DIST, builtManifest, checkInstalled, readSystemJson } from './folder.ts';
 import { scanBundle, type ScanReport } from './scan.ts';
 
 /** Where a system's contract is. */
@@ -87,10 +87,15 @@ export interface BuildRefused {
 
 export type BuildResult = Built | BuildRefused;
 
-/** Build a system folder. Throws `FolderError` when it has no valid `system.json`. */
+/**
+ * Build a system folder. Throws `FolderError` when it has no valid `system.json`, or its `package.json` names packages
+ * no `node_modules` holds (a folder outside a fnloom checkout needs `npm install` first: the typecheck and the bundle
+ * resolve `@fnloom/sdk` and the rest from the folder, never from the builder's own install).
+ */
 export async function buildSystem(dir: string, deps: BuildDeps, options: BuildOptions = {}): Promise<BuildResult> {
   const { builder, files } = deps;
   const manifest = await readSystemJson(files, dir);
+  await checkInstalled(files, dir);
   if (options.typecheck ?? true) {
     const problems = await builder.typecheck(dir);
     if (problems.length > 0) { return { ok: false, stage: 'typecheck', problems }; }

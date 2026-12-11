@@ -3,13 +3,16 @@
  * (placeholders and comments, no example code) into `<parent>/<name>` and give it the name: `'template'` and paths become the name,
  * identifiers become its camel and Pascal case (`templateEnv` → `notesDbEnv`, `TemplateConfig` → `NotesDbConfig`).
  * Relative paths in `tsconfig.json` and `package.json` that lead out of the template (the base config, the project
- * references, the build info, `file:` packages) are rewritten to reach the same places from the new folder, so a
- * system made anywhere with `--dir` builds as one made under `systems/`. Its `system.json` always says how many
+ * references, the build info, `file:` packages) are rewritten to reach the same places from the new folder. The
+ * template itself has none: it builds on its own, with `@fnloom/sdk` and `@fnloom/core` from npm. Made outside the
+ * repository the template is in (where npm workspaces can't link them), its `@fnloom/*` packages are asked for at this
+ * SDK's release (`^<SDK_VERSION>`), so `npm install` there fetches them. Its `system.json` always says how many
  * instances it runs (`--instances`, else the template's, else `one`), so the hub and the admin pages know.
  */
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { InstanceMode, PACKAGE_MANIFEST_FILE, SystemName } from '@fnloom/core';
+import { SDK_VERSION } from '@fnloom/sdk';
 import { z } from 'zod';
 import { command } from '../command.ts';
 import { CLI_NAME } from '../local.ts';
@@ -98,6 +101,25 @@ export function relocate(path: string, text: string, from: string, to: string): 
   return text;
 }
 
+/** The range a system made outside a fnloom repository asks for the `@fnloom/*` packages with: this SDK's release. */
+export const SDK_RANGE = `^${SDK_VERSION}`;
+
+/** A `package.json`'s text with its `@fnloom/*` packages asked for from npm at `SDK_RANGE` (`file:` ones kept). */
+export function fromNpm(text: string): string {
+  const pkg = PackagePaths.parse(JSON.parse(text));
+  const pin = (deps: Readonly<Record<string, string>> | undefined): Record<string, string> | undefined => (deps === undefined ? undefined
+    : Object.fromEntries(Object.entries(deps).map(([dep, version]) => [dep, dep.startsWith('@fnloom/') && !version.startsWith('file:') ? SDK_RANGE : version])));
+  const dependencies = pin(pkg.dependencies);
+  const devDependencies = pin(pkg.devDependencies);
+  return jsonText({ ...pkg, ...(dependencies === undefined ? {} : { dependencies }), ...(devDependencies === undefined ? {} : { devDependencies }) });
+}
+
+/** Whether `path` is `folder` or inside it. */
+export function within(folder: string, path: string): boolean {
+  const rel = relative(folder, path);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
 /** The part of a `system.json` this command writes: how many instances it runs; everything else is kept as it is. */
 const PackageInstances = z.looseObject({ instances: InstanceMode.optional() });
 
@@ -124,16 +146,26 @@ export const newCommand = command({
     const target = resolve(io.cwd, values.dir, name);
     if (await io.files.stat(target) !== undefined) { io.out.warn(`${target} already exists`); return 1; }
     if (await io.files.stat(join(from, 'system.json')) === undefined) { io.out.warn(`${from} is not a system folder (no system.json)`); return 1; }
+    // the repository (or install) the template is in: `systems/template` two folders down
+    const standalone = !within(resolve(from, '..', '..'), target);
     const sources = await io.files.walk(from, NOT_SOURCE);
     for (const source of sources) {
       const path = relative(from, source);
       const bytes = await io.files.read(source);
       const text = TEXT.test(path) ? relocate(path, rename(new TextDecoder().decode(bytes), name), from, target) : undefined;
-      await io.files.write(join(target, path), text === undefined ? bytes : path === PACKAGE_MANIFEST_FILE ? withInstances(text, values.instances) : text);
+      const written = text === undefined ? bytes
+        : path === PACKAGE_MANIFEST_FILE ? withInstances(text, values.instances)
+          : path === 'package.json' && standalone ? fromNpm(text) : text;
+      await io.files.write(join(target, path), written);
     }
-    io.out.line(`made ${relative(io.cwd, target) || target} (${sources.length} files) from ${relative(io.cwd, from) || from}`);
-    io.out.line('next: fill in each TODO, add the folder to the root package.json workspaces and tsconfig.json references, run npm install,');
-    io.out.line(`then: ${CLI_NAME} system build ${relative(io.cwd, target)}`);
+    const shown = relative(io.cwd, target) || '.';
+    io.out.line(`made ${shown} (${sources.length} files) from ${relative(io.cwd, from) || from}`);
+    if (standalone) {
+      io.out.line(`next: fill in each TODO, then run npm install in ${shown} (it fetches @fnloom/sdk ${SDK_RANGE} from npm),`);
+    } else {
+      io.out.line('next: fill in each TODO, add the folder to the root package.json workspaces and tsconfig.json references, run npm install,');
+    }
+    io.out.line(`then: ${CLI_NAME} system build ${shown}`);
     return 0;
   },
 });

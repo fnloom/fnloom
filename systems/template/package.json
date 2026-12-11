@@ -5,6 +5,10 @@
   "license": "Apache-2.0",
   "type": "module",
   "description": "Development only: system.json holds this system's name, version and entries.",
+  "scripts": {
+    "typecheck": "tsc -b",
+    "test": "vitest run"
+  },
   "exports": {
     ".": "./shared/index.ts",
     "./server": "./server/index.ts",
@@ -12,9 +16,16 @@
   },
   "dependencies": {
     "@ayepi/env": "^0.8.0",
-    "@fnloom/core": "*",
-    "@fnloom/sdk": "*",
+    "@fnloom/core": "^0.11.0 || 0.0.0",
+    "@fnloom/sdk": "^0.11.0 || 0.0.0",
     "vue": "^3.5.22",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@vitejs/plugin-vue": "^6.0.10",
+    "typescript": "~5.9",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.0"
   }
 }

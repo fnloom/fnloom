@@ -1,6 +1,7 @@
 /**
  * `npm run release:version <x.y.z>`: set the version the harness is published as (the root `package.json` `version`,
- * the root entries of `package-lock.json`, the desktop app's and the SDK's `SDK_VERSION`), then say the commands that
+ * the root entries of `package-lock.json`, the desktop app's, the SDK's `SDK_VERSION` and the range the template system
+ * asks npm for `@fnloom/sdk` and `@fnloom/core` with), then say the commands that
  * release it. Pushing the tag `v<x.y.z>` runs `.github/workflows/release.yml`, which publishes it.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -38,5 +39,11 @@ if (existsSync(join(desktop, 'package.json'))) {
 // the SDK says its version in every system's hello and derives a built system's hub range from it
 const sdkVersion = join(REPO, 'packages', 'sdk', 'src', 'sdk-version.ts');
 writeFileSync(sdkVersion, readFileSync(sdkVersion, 'utf8').replace(/(export const SDK_VERSION = ')[^']*(';)/, `$1${version}$2`));
+// the template asks npm for the SDK at this release when copied out of the repository (`^x.y.z`), and for the
+// workspaces' own (`0.0.0`) inside it
+// (and the lockfile's copy of those ranges, so `npm ci` still agrees with it)
+for (const file of [join(REPO, 'systems', 'template', 'package.json'), join(REPO, 'package-lock.json')]) {
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/("@fnloom\/[a-z-]+":\s*")\^[^ "]+( \|\| 0\.0\.0")/g, `$1^${version}$2`));
+}
 console.info(`${releaseConfig().release.name}: ${before} -> ${version}`);
 console.info(`Release it: git commit -am "Release ${version}" && git tag v${version} && git push && git push origin v${version}`);
