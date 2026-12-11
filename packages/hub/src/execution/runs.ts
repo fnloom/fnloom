@@ -622,7 +622,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
         : modeParts.length > 0 ? { title: `Allow ${fn.name}?`, parts: modeParts, irreversible: false } : undefined;
     // the system's answer, asked for once: a fn with a standing rule reads it before the card is made
     let previewAnswer: Promise<PreviewOutcome> | undefined;
-    const answerOnce = (): Promise<PreviewOutcome> => (previewAnswer ??= this.#preview(run, fn, turn.user, connection?.state === 'ready' ? connection.connection : undefined));
+    const answerOnce = (): Promise<PreviewOutcome> => (previewAnswer ??= this.#preview(run, fn, turn.user, connection?.state === 'ready' ? connection.connection : undefined, chatOwn(run, parent)));
     // never when the chat's mode asks the person about this call
     const standing = fn.decl.approval?.preview === true && fn.decl.approval.standing === true && mode.effect !== 'ask'
       ? async (): Promise<string | undefined> => {
@@ -827,7 +827,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
    * asked; or how the run settles instead: invalid input with the system's reason, or a retryable failure when the
    * system can't be reached. An install card is checked against the hub's instances and gets its summary (`installCard`).
    */
-  async #preview(run: Run, fn: FnRecord, user: UserInfo, acting?: UserConnection): Promise<PreviewOutcome> {
+  async #preview(run: Run, fn: FnRecord, user: UserInfo, acting?: UserConnection, inChat = false): Promise<PreviewOutcome> {
     // a hub fn's card is the hub's own (`HubFns.registerPreview`)
     if (executorKind(fn) === 'hub') {
       const own = await this.#executors.get('hub')?.approvalPreview?.(run, user);
@@ -842,7 +842,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       // a per-person fn's preview reads the service as the account the run will act as (the guests a change would tell)
       const asAccount = acting === undefined ? undefined : await this.#deps.connections.forRun(acting, user.id);
       const answer = await connection.peer.call('preview', {
-        run: run.id, fn: splitName(run.fn).local, args: run.args, user,
+        run: run.id, fn: splitName(run.fn).local, args: run.args, user, ...(inChat ? { inChat } : {}),
         ...(asAccount === undefined ? {} : { connection: asAccount }),
         ...(fn.decl.kind === 'native' ? {} : { kind: fn.decl.kind }),
         ...(fn.decl.payload === undefined ? {} : { payload: fn.decl.payload }),
