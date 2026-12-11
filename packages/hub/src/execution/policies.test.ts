@@ -159,7 +159,8 @@ describe('the policy engine', () => {
     expect(await policies.decide({ ...ask, fn: send.name, standing: notCovered })).toMatchObject({ effect: 'ask', approval: { fn: 'mail/send_draft' } });
     // a fn that doesn't declare standing asks whatever its system says
     expect(await policies.decide({ ...ask, fn: sendPlain.name, standing: covered })).toMatchObject({ effect: 'ask' });
-    // never past a connection's owner or a chat mode asking, or a call that can't wait
+    // the person's own connection kept on "ask first" is their own card too; another person's approval never gives way
+    expect(await policies.decide({ ...ask, fn: send.name, standing: covered, ask: { by: 'turn-user' } })).toEqual({ effect: 'allow' });
     expect(await policies.decide({ ...ask, fn: send.name, standing: covered, ask: { by: 'actor', actor: BOB } })).toMatchObject({ effect: 'ask' });
     expect(await policies.decide({ ...ask, fn: send.name, standing: covered, noAsk: 'checking args' })).toMatchObject({ effect: 'deny' });
     // nor sensitive files, an A/B variant, or an admin's policy that asks; a deny still wins

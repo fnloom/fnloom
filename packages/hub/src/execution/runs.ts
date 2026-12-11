@@ -623,7 +623,8 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     // the system's answer, asked for once: a fn with a standing rule reads it before the card is made
     let previewAnswer: Promise<PreviewOutcome> | undefined;
     const answerOnce = (): Promise<PreviewOutcome> => (previewAnswer ??= this.#preview(run, fn, turn.user, connection?.state === 'ready' ? connection.connection : undefined));
-    const standing = fn.decl.approval?.preview === true && fn.decl.approval.standing === true
+    // never when the chat's mode asks the person about this call
+    const standing = fn.decl.approval?.preview === true && fn.decl.approval.standing === true && mode.effect !== 'ask'
       ? async (): Promise<string | undefined> => {
         const answer = await answerOnce();
         if (!('preview' in answer) || answer.standing === undefined) return undefined;
