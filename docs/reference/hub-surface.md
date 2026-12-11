@@ -1304,7 +1304,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `updates` | POST | signed in, admin | `{}` | `UpdatesView` |  | Settings › Updates: the version, settings, what was found, the update in progress, history and what it waits for. |
 | `checkUpdates` | POST | signed in, admin | `{}` | `UpdatesView` |  | Check for new versions now. |
-| `setUpdateSettings` | POST | signed in, admin | `{ check?: boolean, autoInstall?: boolean, channel?: ReleaseChannel, when?: AutoInstallWhen, quietHours?: { start, end }, dataChanges?: 'ask' \| 'install' }` | `UpdatesView` |  | Change the update settings. |
+| `setUpdateSettings` | POST | signed in, admin | `{ check?: boolean, autoInstall?: boolean, channel?: ReleaseChannel, when?: AutoInstallWhen, quietHours?: { start, end, timeZone? }, dataChanges?: 'ask' \| 'install' }` | `UpdatesView` |  | Change the update settings. |
 | `checkCompatibility` | POST | signed in, admin | `{}` | `UpdatesView` |  | Check that the update found works with this hub's data, systems and computer (read-only). |
 | `installUpdate` | POST | signed in, admin | `{ version: string, allowData?: boolean, dryRun?: boolean }` | `UpdatesView` |  | Install the update found (`allowData`: yes to an installer that reads or changes data directly). |
 | `answerUpdateAsk` | POST | signed in, admin | `{ ask: string, answer: Json }` | `UpdatesView` |  | Answer an installer's question (checked against its type). |

@@ -37,6 +37,7 @@ import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
 import { isTableName } from '../store/schema.ts';
 import { autoDecision, personWait, type AutoDecision } from './auto.ts';
+import { defaultPlace, knownZone } from '../execution/time.ts';
 import { backupBeforeMigrate } from './backup.ts';
 import type { HubDrain } from './drain.ts';
 import { platformAnswer } from './platform.ts';
@@ -376,6 +377,8 @@ export class UpdateService {
     const changing = Object.entries(change).filter(([, value]) => value !== undefined).map(([name]) => name);
     const refused = changing.filter((name) => locked.some((l) => l === name));
     if (refused.length > 0) throw reject(403, 'LOCKED', `Set by your organization: ${refused.join(', ')}.`);
+    const zone = change.quietHours?.timeZone;
+    if (zone !== undefined && !knownZone(zone)) throw reject(400, 'UNKNOWN_TIME_ZONE', `${zone} is not a time zone this hub knows`);
     this.#settings = UpdateSettings.parse({ ...this.#settings, ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)) });
     await this.#o.store.meta?.set(SETTINGS_KEY, JSON.stringify(this.#settings));
   }
@@ -933,6 +936,8 @@ export class UpdateService {
     const usage = await this.#o.usage?.().catch(() => undefined) ?? { idle: false, active: true };
     const decision: AutoDecision = autoDecision({
       now, settings, found: found.view, report: this.#report, idle: usage.idle, active: usage.active, canInstall: this.canRestart(),
+      // quiet hours with no zone of their own are the hub's (Settings › Hub, else FNLOOM_TIME_ZONE, else the machine's)
+      timeZone: defaultPlace().timeZone,
       blockingBefore: (await this.#openBefore(found.combined)).filter((row) => row.action.blocking).length,
       backupNeedsPerson: this.#backupNeedsPerson(),
       // installing without a stop needs the launcher's handover (its instances say their role); else a short stop

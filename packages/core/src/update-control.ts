@@ -438,8 +438,11 @@ export const UpdateSettings = z.object({
   channel: ReleaseChannel.default('stable'),
   /** When an automatic install may start. */
   when: AutoInstallWhen.default('idle'),
-  /** The quiet hours (local time): short stops and window reloads happen only then. */
-  quietHours: z.object({ start: TimeOfDay, end: TimeOfDay }).default({ start: '02:00', end: '05:00' }),
+  /**
+   * The quiet hours: short stops and window reloads happen only then. Read in `timeZone` (IANA, an admin's); absent,
+   * in the hub's time zone (Settings › Hub, else `FNLOOM_TIME_ZONE`, else the machine's).
+   */
+  quietHours: z.object({ start: TimeOfDay, end: TimeOfDay, timeZone: z.string().min(1).max(64).optional() }).default({ start: '02:00', end: '05:00' }),
   /** Updates that change data: `ask` waits for a person; `install` installs them too (a backup is always made). */
   dataChanges: z.enum(['ask', 'install']).default('ask'),
 });

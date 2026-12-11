@@ -22,8 +22,10 @@ export const IDLE_GIVE_UP = 3 * 24 * 3_600_000;
 /** What the decision reads. */
 export interface AutoInput {
   readonly now: number;
-  /** The hub's local time zone offset now, in minutes east of UTC (default: this process's). */
+  /** A fixed offset of the quiet hours' zone, in minutes east of UTC (tests); else read from `timeZone`. */
   readonly offsetMinutes?: number;
+  /** The hub's time zone (IANA), for quiet hours that name none; this process's when absent. */
+  readonly timeZone?: string | undefined;
   readonly settings: UpdateSettings;
   readonly found: AvailableUpdate;
   /** The check for this version, if one ran. */
@@ -74,6 +76,32 @@ export type AutoDecision =
   /** Wait: `person` when only a person can move it on (they are told once), else a time or a quiet moment. */
   | { readonly go: false; readonly why: string; readonly person: boolean; readonly at?: number };
 
+/** A zone's offset at an instant, in minutes east of UTC; undefined for a zone the platform doesn't know. */
+export function offsetIn(at: number, timeZone: string): number | undefined {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(new Date(at));
+    const part = (type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((p) => p.type === type)?.value);
+    const wall = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'));
+    return Math.round((wall - (at - (at % 1_000))) / 60_000);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The offset (minutes east of UTC) the quiet hours are read in at an instant: their own zone, else the hub's, else this
+ * process's.
+ */
+export function quietOffset(at: number, quiet: UpdateSettings['quietHours'], hubZone?: string): number {
+  for (const zone of [quiet.timeZone, hubZone]) {
+    const offset = zone === undefined || zone === '' ? undefined : offsetIn(at, zone);
+    if (offset !== undefined) return offset;
+  }
+  return -new Date(at).getTimezoneOffset();
+}
+
 /** Minutes since local midnight of a time. */
 function minutesOfDay(at: number, offsetMinutes: number): number {
   const local = new Date(at + offsetMinutes * 60_000);
@@ -95,20 +123,28 @@ export function inQuietHours(at: number, quiet: UpdateSettings['quietHours'], of
   return start < end ? now >= start && now < end : now >= start || now < end;
 }
 
-/** When the quiet hours next start (now, when they already have). */
-export function nextQuietStart(at: number, quiet: UpdateSettings['quietHours'], offsetMinutes: number = -new Date(at).getTimezoneOffset()): number {
+/**
+ * When the quiet hours next start (now, when they already have). `offsetAt` gives the zone's offset at an instant, so a
+ * daylight saving change before the start moves it to the same wall-clock time (a fixed number: the same offset).
+ */
+export function nextQuietStart(at: number, quiet: UpdateSettings['quietHours'], offsetAt: number | ((at: number) => number) = -new Date(at).getTimezoneOffset()): number {
+  const offsetOf = typeof offsetAt === 'number' ? () => offsetAt : offsetAt;
+  const offsetMinutes = offsetOf(at);
   if (inQuietHours(at, quiet, offsetMinutes)) return at;
   const now = minutesOfDay(at, offsetMinutes);
   const start = parseTime(quiet.start);
   const wait = (start - now + 1440) % 1440;
   // to the minute: the seconds of now are dropped
-  return at - (at % 60_000) + wait * 60_000;
+  const guess = at - (at % 60_000) + wait * 60_000;
+  // a change of offset on the way (a daylight saving change tonight): the start is still that wall-clock time
+  return guess + (offsetMinutes - offsetOf(guess)) * 60_000;
 }
 
 /** Decide whether an automatic install starts now. */
 export function autoDecision(input: AutoInput): AutoDecision {
   const { found, settings, report } = input;
-  const offset = input.offsetMinutes ?? -new Date(input.now).getTimezoneOffset();
+  const offsetAt = (at: number): number => input.offsetMinutes ?? quietOffset(at, settings.quietHours, input.timeZone);
+  const offset = offsetAt(input.now);
   if (!settings.autoInstall) return { go: false, why: 'Installing automatically is off.', person: true };
   if (!input.canInstall) return { go: false, why: 'Installing needs fnloom start (or the desktop app).', person: true };
   if (report === undefined || report.to !== found.version) {
@@ -125,7 +161,7 @@ export function autoDecision(input: AutoInput): AutoDecision {
     return { go: false, why: window.why ?? 'Waiting for your organization\'s maintenance window.', person: false, ...(window.next === undefined ? {} : { at: window.next }) };
   }
   const quiet = inQuietHours(input.now, settings.quietHours, offset);
-  const quietAt = nextQuietStart(input.now, settings.quietHours, offset);
+  const quietAt = nextQuietStart(input.now, settings.quietHours, offsetAt);
   const stops = !input.rolling || found.frontendRefresh === 'required';
   if (stops) {
     if (quiet) return { go: true };
