@@ -17,6 +17,7 @@ import {
   AGENT_KIND, AgentArgs, AgentPayload, ClaudeAllowMode, ClaudeAnswer, ClaudeControl, asksPerson, type ClaudePermissionMode, type ModeAsked, ClaudeImport, ClaudeInstanceConfig, ClaudePermit, ClaudeSend, ClaudeSession, ClaudeStart, ClaudeTranscriptQuery, ClaudeTurn, DiskSessionsQuery,
   ImportablesQuery, claude, type ClaudeContract, type ClaudeImportable, type ClaudeMcpServerSummary, type ClaudeSessionId, type ImportOutcome,
 } from '../shared/index.ts';
+import { checkClaude, checkFolder, checkHubMcp, listFolders, MACHINE, type FetchLike, type FolderProbe } from './config-checks.ts';
 import type { ClaudeDriver, DriverOpen, FoundImportable } from './driver.ts';
 import type { ClaudeSettings } from './env.ts';
 import { NOT_WAITING, SessionFleet, oneLine, type FleetHub } from './fleet.ts';
@@ -34,6 +35,10 @@ export interface ClaudeDeps {
   /** The running system, once serving (absent in tests that don't import skills). */
   readonly runtime?: () => Promise<ClaudeRuntime>;
   readonly now?: () => number;
+  /** What the config page's folder picker reads of the machine (`config-checks.ts`); this machine when left out. */
+  readonly folders?: FolderProbe;
+  /** How the config page's hub MCP check sends; `fetch` when left out. */
+  readonly fetch?: FetchLike;
 }
 
 
@@ -313,6 +318,18 @@ export function createClaudeImpl(deps: ClaudeDeps): { readonly impl: SystemImpl<
       },
       configured: (ctx) => { system = ctx; return Promise.resolve(); },
       stopping: async () => { await fleet.stopAll(); },
+    },
+    // the config page's checks (`configComponent.actions`): sent before claude has a valid config, so they check what
+    // they are sent; only a kept hub MCP secret is read from the saved config, when there is one
+    actions: {
+      browse_folders: (input) => listFolders(input.path, deps.folders ?? MACHINE),
+      check_folder: (input) => checkFolder(input.path, deps.folders ?? MACHINE),
+      check_claude: () => checkClaude(deps.driver),
+      check_hub_mcp: (input, ctx) => {
+        let saved: string | undefined;
+        try { saved = configOf(ctx.config)?.hubMcp?.secret; } catch { saved = undefined; }
+        return checkHubMcp(input, saved, deps.fetch);
+      },
     },
     events: {
       run: (event, ctx) => {

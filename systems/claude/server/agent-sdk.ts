@@ -12,16 +12,44 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   getSessionInfo, getSessionMessages, getSubagentMessages, listSessions, query,
-  type CanUseTool, type McpServerStatus, type McpServerStatusConfig, type OnElicitation, type OnUserDialog, type Options, type PermissionResult, type Query, type SDKMessage, type SDKSessionInfo, type SDKUserMessage, type SessionMessage,
+  type AccountInfo, type CanUseTool, type McpServerStatus, type ModelInfo, type McpServerStatusConfig, type OnElicitation, type OnUserDialog, type Options, type PermissionResult, type Query, type SDKMessage, type SDKSessionInfo, type SDKUserMessage, type SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { isJsonObject, jsonOf, type JsonObject } from '@fnloom/core';
 import { McpServerConfig } from '@fnloom/system-mcp/servers';
 import { z } from 'zod';
+import type { ClaudeAccountValue } from '../shared/config.ts';
 import { ClaudeSessionId, type ClaudeTask, type ClaudeTaskKind, type ClaudeTranscriptItem } from '../shared/session.ts';
 import { g, wireType } from '@fnloom/sdk';
 import { sliceOf, type ClaudeDriver, type DriverEvent, type DriverOpen, type DriverPage, type FoundImportable, type LiveSession, type SessionListener, type StoredSession, type TaskChange, type TranscriptRequest, type TranscriptSlice } from './driver.ts';
 import { AskUserQuestionInput, askUserQuestionForm, elicitationForm } from './questions.ts';
 import { itemsOf, toolLine } from './transcript.ts';
+
+/** How Claude Code signs in, in words, from what its account says. */
+function signInWords(account: AccountInfo): string | undefined {
+  const provider = account.apiProvider;
+  if (provider !== undefined && provider !== 'firstParty') {
+    const names: Record<string, string> = { bedrock: 'Amazon Bedrock', vertex: 'Google Vertex AI', foundry: 'Microsoft Foundry', gateway: 'a company gateway', anthropicAws: 'Anthropic on AWS', anthropicGoogleCloud: 'Anthropic on Google Cloud', mantle: 'Mantle' };
+    return names[provider] ?? provider;
+  }
+  if (account.apiKeySource !== undefined && account.apiKeySource !== 'none') { return `an API key (${account.apiKeySource})`; }
+  if (account.subscriptionType !== undefined) { return `claude.ai (${account.subscriptionType})`; }
+  if (account.tokenSource !== undefined && account.tokenSource !== 'none') { return 'claude.ai'; }
+  return undefined;
+}
+
+/** Claude Code's account and models as the config page's check says them. */
+export function accountOf(account: AccountInfo, models: readonly ModelInfo[]): ClaudeAccountValue {
+  const how = signInWords(account);
+  const signedIn = how !== undefined || account.email !== undefined;
+  return {
+    runs: true, signedIn,
+    ...(account.email === undefined ? {} : { email: account.email }),
+    ...(account.organization === undefined ? {} : { organization: account.organization }),
+    ...(how === undefined ? {} : { how }),
+    models: models.map((model) => ({ value: model.value, name: model.displayName, ...(model.description === '' ? {} : { about: model.description }) })),
+    ...(signedIn ? {} : { problem: 'Claude Code runs, but isn’t signed in: run `claude` once on this machine and sign in, or give it an ANTHROPIC_API_KEY.' }),
+  };
+}
 
 /** The driver's tunables. */
 export interface AgentSdkOptions {
@@ -367,6 +395,19 @@ export class AgentSdkDriver implements ClaudeDriver {
         }),
       ];
       return [...project, ...fromProbe.filter((item) => !listed.has(`${item.kind}:${item.name}`))];
+    } finally {
+      input.end();
+      probe.close();
+    }
+  }
+
+  async account(): Promise<ClaudeAccountValue> {
+    // like the importables probe: a session never sent a message, in the home folder, with the person's own settings
+    const input = new InputQueue();
+    const probe = query({ prompt: input, options: { ...this.#base(homedir()), settingSources: ['user'], persistSession: false } });
+    try {
+      const [account, models] = await Promise.all([probe.accountInfo(), probe.supportedModels()]);
+      return accountOf(account, models);
     } finally {
       input.end();
       probe.close();

@@ -76,6 +76,55 @@ const FS: readonly ConfigShot[] = [
   },
 ];
 
+// ─── claude ───────────────────────────────────────────────────────────────────
+
+/** claude's folder picker and checks on a made-up machine: the code folder there, an old one gone. */
+const CLAUDE_CHECKS: MockActionAnswer = {
+  cases: [{ input: { path: '/home/ada/old-code' }, answer: { result: { exists: false, folder: false, writable: false } } }],
+  otherwise: { result: { exists: true, folder: true, writable: true } },
+};
+const CLAUDE_SIGNED_IN = {
+  result: {
+    runs: true, signedIn: true, email: 'ada@example.com', how: 'claude.ai (max)',
+    models: [{ value: 'default', name: 'Default (recommended)' }, { value: 'opus', name: 'Opus', about: 'Most capable, for complex work' }, { value: 'sonnet', name: 'Sonnet', about: 'Fast and capable, for everyday tasks' }, { value: 'haiku', name: 'Haiku', about: 'Fastest, for quick answers' }],
+  },
+};
+const CLAUDE_ACTIONS = { browse_folders: FS_FOLDERS, check_folder: CLAUDE_CHECKS, check_claude: CLAUDE_SIGNED_IN, check_hub_mcp: { result: { reached: true, accepted: true, status: 200 } } };
+const CLAUDE_FILLED = {
+  folders: [{ path: '/home/ada/projects', label: 'Projects' }, { path: '/home/ada/notes' }],
+  model: 'sonnet', permissionMode: 'default', maxLive: 8, idleClose: 3_600_000,
+  hubMcp: { url: 'https://hub.example.com/mcp/ada-claude', secret: '•••• kept', person: 'act_01JADA' },
+};
+const CLAUDE_CHECK = 'css:[data-testid="claude-check"] [data-testid="config-check-run"]';
+
+const CLAUDE: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: CLAUDE_ACTIONS, review: true },
+  { state: 'filled', config: CLAUDE_FILLED, actions: CLAUDE_ACTIONS, press: ['config-advanced-toggle'] },
+  {
+    state: 'invalid',
+    config: { folders: [{ path: 'code' }, { path: '/home/ada/old-code' }, { path: '/home/ada/old-code/' }], permissionMode: 'default', maxLive: 8, idleClose: 3_600_000, hubMcp: { url: 'hub.local', secret: '', person: 'ada' } },
+    actions: CLAUDE_ACTIONS, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true,
+  },
+  {
+    state: 'check-ok', config: CLAUDE_FILLED, actions: CLAUDE_ACTIONS,
+    press: [CLAUDE_CHECK, 'css:[data-testid="claude-hub-check"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'needs-sign-in', config: CLAUDE_FILLED,
+    actions: { ...CLAUDE_ACTIONS, check_claude: { result: { runs: true, signedIn: false, models: [], problem: 'Claude Code runs, but isn’t signed in: run `claude` once on this machine and sign in, or give it an ANTHROPIC_API_KEY.' } } },
+    press: [CLAUDE_CHECK], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'check-failed', config: CLAUDE_FILLED,
+    actions: {
+      ...CLAUDE_ACTIONS,
+      check_claude: { result: { runs: false, signedIn: false, models: [], problem: 'Claude Code couldn’t be started on this machine: install it, or set CLAUDE_EXECUTABLE to where it is.' } },
+      check_hub_mcp: { result: { reached: true, accepted: false, status: 401, problem: 'The hub MCP refused this secret.' } },
+    },
+    press: [CLAUDE_CHECK, 'css:[data-testid="claude-hub-check"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome',
+  },
+];
+
 // ─── code ─────────────────────────────────────────────────────────────────────
 
 const CODE_TRIAL = 'css:[data-testid="code-trial"] [data-testid="config-check-run"]';
@@ -133,6 +182,7 @@ const API: readonly ConfigShot[] = [
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
+  claude: CLAUDE,
   code: CODE,
   api: API,
 };

@@ -3,6 +3,7 @@
  * told, and a test drives it through its listener as Claude would: `emit` an event, `permit` a tool use or `question`
  * a question (each resolves with what the person decided). Claude's store is a list the test fills.
  */
+import type { ClaudeAccountValue } from '../shared/config.ts';
 import type { ClaudePermissionMode, ClaudeSessionId, ClaudeTranscriptItem } from '../shared/session.ts';
 import { sliceOf, type ClaudeDriver, type DriverEvent, type DriverOpen, type DriverPage, type FoundImportable, type LiveSession, type PermitDecision, type PermitRequest, type QuestionReply, type QuestionRequest, type SessionListener, type StoredSession, type TranscriptRequest, type TranscriptSlice } from './driver.ts';
 
@@ -108,5 +109,12 @@ export class FakeClaudeDriver implements ClaudeDriver {
 
   skillText(name: string): Promise<string | undefined> {
     return Promise.resolve(this.skills.get(name));
+  }
+
+  /** What `account` answers (the config page's check). */
+  accountAnswer: ClaudeAccountValue = { runs: true, signedIn: true, email: 'ada@example.com', how: 'claude.ai', models: [{ value: 'sonnet', name: 'Sonnet' }] };
+
+  account(): Promise<ClaudeAccountValue> {
+    return Promise.resolve(this.accountAnswer);
   }
 }
