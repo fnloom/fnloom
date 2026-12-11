@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": ".", "outDir": "../../.types/system-outlook-calendar", "tsBuildInfoFile": "../../.types/system-outlook-calendar.tsbuildinfo", "types": ["node"] },
-  "include": ["shared", "server"],
-  "references": [{ "path": "../calendar-kit" }, { "path": "../../packages/core" }, { "path": "../../packages/sdk" }]
+  "compilerOptions": { "rootDir": ".", "outDir": "../../.types/system-outlook-calendar", "tsBuildInfoFile": "../../.types/system-outlook-calendar.tsbuildinfo", "jsx": "preserve", "types": ["vite/client", "node"] },
+  "include": ["shared", "server", "client/**/*.ts", "client/**/*.vue"],
+  "references": [{ "path": "../calendar-kit" }, { "path": "../../packages/core" }, { "path": "../../packages/sdk" }, { "path": "../../packages/web" }]
 }

@@ -5,9 +5,10 @@
  * may use the connection. Every fn acts as the person whose connection the run carries. Its fns are the calendar
  * kit's (`@fnloom/calendar-kit/shapes`), the same as outlook-calendar's, in Google's words.
  */
+import { ClientCheck, MachineSettings } from '@fnloom/calendar-kit/config';
 import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, signInScopes, type ServiceWords } from '@fnloom/calendar-kit/shapes';
 import { ConnectDecl } from '@fnloom/core';
-import { type Infer, type ValueOf, g, system, type, wireType } from '@fnloom/sdk';
+import { type Infer, type ValueOf, action, g, system, type, wireType } from '@fnloom/sdk';
 
 /**
  * The scopes every sign-in asks Google for: the calendar list, and the events (read, add, change, delete, answer
@@ -68,6 +69,11 @@ const declared = system('google-calendar', {
   groups: CALENDAR_GROUPS,
   // the hosts it calls: the Calendar API, and Google's token and account endpoints (refresh, revoke, who signed in)
   grants: { hub: ['connections'], network: ['www.googleapis.com', 'oauth2.googleapis.com', 'openidconnect.googleapis.com'] },
+  // the client secret is sealed by the hub and never shown again
+  configSecrets: ['clientSecret'],
+  // its config page (client/GoogleCalendarConfig.vue): how people sign in, the older connections' Google app with a
+  // check that Google knows it, and the machine's tunables
+  configComponent: { component: 'GoogleCalendarConfig', mode: 'replace', actions: ['check_client', 'machine'] },
 })
   .with({
     config: g.obj({
@@ -75,6 +81,19 @@ const declared = system('google-calendar', {
       clientSecret: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'That OAuth client\'s secret.' }),
       hubUrl: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'No longer needed: the hub signs people in at its own address.' }),
     }),
+    // the config page's checks (`configComponent.actions`): sent by an admin before there is a config
+    actions: {
+      check_client: action({
+        description: 'Ask Google whether it knows an OAuth client and its secret (a refresh with a token that can\'t be real, so nothing is granted), for the config page. A secret sent as the hub\'s kept marker is the saved one.',
+        input: g.obj({ clientId: g.text({ minLength: 1 }), clientSecret: g.text({ minLength: 1 }) }),
+        returns: ClientCheck,
+      }),
+      machine: action({
+        description: 'The tunables set on the machine this system runs on (timeouts, retries, how far lists look), for the config page to show.',
+        input: g.obj({}),
+        returns: MachineSettings,
+      }),
+    },
     types: { Event },
     fns: calendarFns(Event.shape, GOOGLE_WORDS),
   });

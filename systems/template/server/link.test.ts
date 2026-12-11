@@ -15,7 +15,7 @@ import { testHub, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { template } from '../shared/index.ts';
 import { templateEnv } from './env.ts';
-import { createImpl } from './impl.ts';
+import { connectionCheck, createImpl } from './impl.ts';
 
 const packageManifest = SystemPackageManifest.parse(JSON.parse(readFileSync(new URL('../system.json', import.meta.url), 'utf8')));
 
@@ -35,5 +35,11 @@ describe('template', () => {
     kit = await testHub(template, createImpl({ settings: templateEnv.parse() }), { config: {} });
     expect(kit.hub.hellos.map((hello) => hello.name)).toEqual([packageManifest.name]);
     expect(kit.hub.manifests).toHaveLength(1);
+  });
+
+  it('checks the example config’s address for its config page', () => {
+    expect(connectionCheck('https://service.example.com', null)).toEqual({ ok: true, detail: 'The address looks right. Add a token to sign in.' });
+    expect(connectionCheck('http://service.example.com', 'token').ok).toBe(false);
+    expect(connectionCheck('service', 'token').ok).toBe(false);
   });
 });

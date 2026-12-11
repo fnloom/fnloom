@@ -29,13 +29,13 @@ export function cases(name: SystemName): { camel: string; pascal: string; consta
 /**
  * Put a system's name into a template file: the name where the template's name is a string, a path or part of a
  * dashed name; its camel case for identifiers and prose (`template`, `templateEnv`); its Pascal case for type names;
- * its constant case for env names and constants (`TEMPLATE_TIMEOUT`).
+ * its constant case for env names and constants (`TEMPLATE_TIMEOUT`). A Vue file's `<template>` tags stay as they are.
  */
 export function rename(text: string, name: SystemName): string {
   const { camel, pascal, constant } = cases(name);
   return text
-    .replace(/(?<=['"/-]|^# )template\b|\btemplate(?=-)/gm, name)
-    .replace(/\btemplate(?=[A-Z]|\b)/g, camel)
+    .replace(/(?<=['"/-]|^# )(?<!<\/)template\b|(?<!<\/?)\btemplate(?=-)/gm, name)
+    .replace(/(?<!<\/?)\btemplate(?=[A-Z]|\b)/g, camel)
     .replace(/\bTemplate(?=[A-Z]|\b)/g, pascal)
     .replace(/\bTEMPLATE(?=_|\b)/g, constant);
 }

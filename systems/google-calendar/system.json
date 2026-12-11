@@ -5,5 +5,6 @@
   "description": "Each person connects their Google Calendar; the chat can see their events and, as they allow, create, change and delete them.",
   "protocol": 1,
   "server": { "entry": "server/main.ts", "external": {} },
+  "client": { "entry": "client/index.ts" },
   "instances": "one"
 }

@@ -7,7 +7,7 @@
  */
 import type { RenderMode as LibraryRenderMode } from '@aeye/resources';
 import { RawPage as CoreRawPage, type FnEffects } from '@fnloom/core';
-import { type Infer, type ValueOf, agents, context, fn, g, ginAs, hub, linear, mention, system, type } from '@fnloom/sdk';
+import { type Infer, type ValueOf, action, agents, context, fn, g, ginAs, hub, linear, mention, system, type } from '@fnloom/sdk';
 
 const renderModes = ['auto', 'always', 'never'] as const satisfies readonly LibraryRenderMode[];
 /**
@@ -150,6 +150,28 @@ export const SHOT_DEFAULTS = { width: 1280, height: 800 } as const;
 const url = () => g.field(g.text({ minLength: 1 }), { docs: 'An http or https URL. A bare address like `example.com/docs` is read as https.' });
 
 /** The web system's contract. */
+/** The config page's search check (`test_search`): whether the key works, whose key it was, and what came back. */
+export const SearchCheck = g.obj({
+  ok: g.bool(),
+  source: g.field(g.enum(['config', 'machine', 'none']), { docs: 'The key tried: the one sent (or saved), the machine\'s TAVILY_API_KEY, or none at all.' }),
+  results: g.num({ min: 0, whole: true }),
+  first: g.optional(g.text()),
+  problem: g.optional(g.text()),
+});
+
+/** The config page's browser check (`check_browser`): whether headless Chrome started and drew a page, and how long it took. */
+export const BrowserCheck = g.obj({ ok: g.bool(), took: g.num({ min: 0 }), chrome: g.text(), problem: g.optional(g.text()) });
+
+/** What the machine sets (`machine`): what each config field falls back to when it is left out. */
+export const WebMachine = g.obj({
+  searchKey: g.field(g.bool(), { docs: 'Whether the machine has a TAVILY_API_KEY.' }),
+  render: RenderMode,
+  allowPrivate: g.bool(),
+  maxBytes: g.num(),
+  timeout: g.num(),
+  chrome: g.field(g.nullable(g.text()), { docs: 'WEB_CHROME, the Chrome it renders with; null for puppeteer\'s own.' }),
+});
+
 export const web = system('web', {
   description: 'Search the web and read web pages, which are kept as hub resources.',
   about: [
@@ -166,6 +188,10 @@ export const web = system('web', {
   // pages it reads are uploaded and kept as hub resources
   // any host: it searches (Tavily) and reads whatever page it is given; the supervisor enforces this once it is installed
   grants: { hub: ['resources', 'fns'], calls: ['hub/resource_import', 'hub/resource_read'], network: ['*'] },
+  // the Tavily key is sealed by the hub and never shown again
+  configSecrets: ['tavilyKey'],
+  // its config page (client/WebConfig.vue): the search key with a test search, the browser with a check, the limits
+  configComponent: { component: 'WebConfig', mode: 'replace', actions: ['test_search', 'check_browser', 'machine'] },
 })
   .with({
     // every field is optional: an absent one takes the system's own setting (its environment)
@@ -176,6 +202,24 @@ export const web = system('web', {
       maxBytes: g.field(g.optional(g.num({ min: 1_024, whole: true })), { docs: 'The most bytes downloaded per page.' }),
       timeout: g.field(g.optional(g.duration()), { docs: 'How long one page fetch may take.' }),
     }),
+    // the config page's checks (`configComponent.actions`): sent by an admin before there is a config
+    actions: {
+      test_search: action({
+        description: 'Search Tavily once with a key (one result, one credit), for the config page: null tries the machine\'s TAVILY_API_KEY; the hub\'s kept marker is the saved key.',
+        input: g.obj({ key: g.nullable(g.text({ minLength: 1 })) }),
+        returns: SearchCheck,
+      }),
+      check_browser: action({
+        description: 'Start the headless browser and draw a tiny page of our own (no network), for the config page.',
+        input: g.obj({}),
+        returns: BrowserCheck,
+      }),
+      machine: action({
+        description: 'What the machine this system runs on sets for each config field left out, for the config page.',
+        input: g.obj({}),
+        returns: WebMachine,
+      }),
+    },
     types: { Page },
     fns: {
       search: fn({

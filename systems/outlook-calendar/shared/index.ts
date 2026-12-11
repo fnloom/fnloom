@@ -6,9 +6,10 @@
  * the run carries. Its fns are the calendar kit's (`@fnloom/calendar-kit/shapes`), the same as google-calendar's, in
  * Outlook's words.
  */
+import { ClientCheck, MachineSettings } from '@fnloom/calendar-kit/config';
 import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, signInScopes, type ServiceWords } from '@fnloom/calendar-kit/shapes';
 import { ConnectDecl } from '@fnloom/core';
-import { type Infer, type ValueOf, g, system, type, wireType } from '@fnloom/sdk';
+import { type Infer, type ValueOf, action, g, system, type, wireType } from '@fnloom/sdk';
 
 /**
  * The delegated permission every sign-in asks Microsoft for: read and write the person's calendars (events, answers,
@@ -67,6 +68,11 @@ const declared = system('outlook-calendar', {
   groups: CALENDAR_GROUPS,
   // the hosts it calls: Microsoft Graph, and the identity platform's token endpoint (refresh)
   grants: { hub: ['connections'], network: ['graph.microsoft.com', 'login.microsoftonline.com'] },
+  // the client secret is sealed by the hub and never shown again
+  configSecrets: ['clientSecret'],
+  // its config page (client/OutlookCalendarConfig.vue): how people sign in, the older connections' Entra app with a
+  // check that Microsoft knows it, who may connect, and the machine's tunables
+  configComponent: { component: 'OutlookCalendarConfig', mode: 'replace', actions: ['check_client', 'machine'] },
 })
   .with({
     config: g.obj({
@@ -75,6 +81,19 @@ const declared = system('outlook-calendar', {
       tenant: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Who may connect: common (work, school and personal Microsoft accounts; the default), organizations (work and school accounts only), consumers (personal accounts only), or your directory\'s tenant id or domain (your organization only). It must match the account types the app allows.' }),
       hubUrl: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'No longer needed: the hub signs people in at its own address.' }),
     }),
+    // the config page's checks (`configComponent.actions`): sent by an admin before there is a config
+    actions: {
+      check_client: action({
+        description: 'Ask Microsoft whether it knows an Entra app and its secret in a tenant (a refresh with a token that can\'t be real, so nothing is granted), for the config page. A secret sent as the hub\'s kept marker is the saved one.',
+        input: g.obj({ clientId: g.text({ minLength: 1 }), clientSecret: g.text({ minLength: 1 }), tenant: g.optional(g.text({ minLength: 1 })) }),
+        returns: ClientCheck,
+      }),
+      machine: action({
+        description: 'The tunables set on the machine this system runs on (timeouts, retries, how far lists look), for the config page to show.',
+        input: g.obj({}),
+        returns: MachineSettings,
+      }),
+    },
     types: { Event },
     fns: calendarFns(Event.shape, OUTLOOK_WORDS),
   });
