@@ -17,6 +17,7 @@ import type { ChatDeps } from './deps.ts';
 import { ChatError, messageOf } from './errors.ts';
 import type { MentionAsk, MentionProvider, MentionRequest, MentionService } from './index.ts';
 import type { People } from './people.ts';
+import { runningChat } from './setting-policy.ts';
 import { allowsSystem, asQualified, callSystem, entryOf, participantOf, searchSystems } from './support.ts';
 import type { MentionRequests } from './mention-requests.ts';
 
@@ -224,7 +225,8 @@ export class ChatMentions implements MentionService {
   async #session(request: MentionRequest): Promise<Session> {
     const session = await this.#deps.store.table('sessions').get(request.session);
     if (session === undefined || participantOf(session, request.actor) === undefined) { throw new ChatError('not-found', 'No such session.'); }
-    return session;
+    // the chat as its turns run it: the systems its owner's admin locked are the admin's
+    return runningChat(this.#deps.store, session);
   }
 
   /** The source for a provider the session allows and that can be used now. */

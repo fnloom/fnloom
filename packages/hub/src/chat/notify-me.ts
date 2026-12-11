@@ -29,6 +29,7 @@ import type { EventBus } from '../bus.ts';
 import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
 import type { NotificationService, TurnService } from './index.ts';
+import { runningChat } from './setting-policy.ts';
 import { peopleOf } from './support.ts';
 
 /** An hour and a day, in ms. */
@@ -150,7 +151,7 @@ export class NotifyMeService {
     const root = await this.#rootOf(chat);
     const link = await this.#link(args, root);
     // the people of the chat who get its notifications: everyone who chose all, and the turn's person unless they chose none
-    const people = peopleOf(root).filter((p) => p.notify === 'all' || (p.notify === 'replies' && p.actor === caller.user.id));
+    const people = peopleOf(await runningChat(store, root)).filter((p) => p.notify === 'all' || (p.notify === 'replies' && p.actor === caller.user.id));
     if (people.length === 0) throw new NotifyMeRefused('nobody', 'Nobody in this chat takes its notifications (their notification setting for this chat is off). Tell them here in the chat instead.');
     // the admin may keep it to some groups
     const allowed = settings.groups.length === 0 ? people : await this.#inGroups(people.map((p) => p.actor), settings.groups).then((set) => people.filter((p) => set.has(p.actor)));

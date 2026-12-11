@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  changedSettings, changeLine, chatDefaults, chatInstructionsXml, CHAT_SETTINGS, describeChanges, detailFrom, detailShape, instructionsToTell, lockedSession,
+  changedSettings, changeLine, chatDefaults, chatInstructionsXml, CHAT_SETTINGS, describeChanges, detailFrom, detailShape, instructionsToTell, lockedChat, lockedNotify, lockedSession,
   policyProblems, resolveChatPolicy, settingsChangedXml, type ToldSettingsOf,
 } from './chat-settings.ts';
 import { CHAT_SETTING_KEYS, EMPTY_CHAT_POLICY } from './chat-policy.ts';
-import { ActorId, CompactionId, QualifiedName } from './primitives.ts';
+import { ActorId, CompactionId, InstanceName, QualifiedName, SessionId, SystemName } from './primitives.ts';
 import { reasonRequest } from './reasoning.ts';
+import type { Session } from './records/chat.ts';
 
 const ME = ActorId.parse('act_me');
 const TEAM = ActorId.parse('act_team');
@@ -69,6 +70,26 @@ describe('the chat settings policy', () => {
     const chat = { model: { model: 'big' }, instructions: 'Be a pirate.', citations: false, reasoning: { effort: 'high' as const, keep: 'keep' as const } };
     expect(lockedSession(chat, view)).toEqual({ model: { model: 'small' }, citations: false, reasoning: { effort: 'low', keep: 'keep' } });
     expect(chatDefaults(view)).toEqual({ model: { model: 'small' }, citations: true, reasoning: { effort: 'low' } });
+  });
+
+  it('runs a chat made before a lock by it: systems, compaction and notify too', () => {
+    const view = resolveChatPolicy({ everyone: { systems: { lock: true }, compaction: { lock: true }, notify: { default: 'replies', lock: true } }, actors: [] }, { id: ME });
+    const chat: Session = {
+      id: SessionId.parse('ses_old'), title: 'Old', owner: ME, agent: QualifiedName.parse('hub/chat'), participants: [{ actor: ME, role: 'owner', notify: 'none', joinedAt: 1 }],
+      systems: [SystemName.parse('fs')], instances: { fs: [InstanceName.parse('work')] }, compactionSettings: { threshold: 50 }, model: { model: 'big' },
+      tools: [], context: [], status: 'idle', transcript: [], createdAt: 1, updatedAt: 1, archived: false,
+    };
+    const running = lockedChat(chat, view);
+    expect(running.systems).toBe('all');
+    expect(running.instances).toEqual({ fs: ['work'] });
+    expect(running.compactionSettings).toBeUndefined();
+    expect(running.model).toEqual({ model: 'big' });
+    expect(lockedNotify('none', view)).toBe('replies');
+    // locked with no default: what a new chat's person starts with
+    expect(lockedNotify('none', resolveChatPolicy({ everyone: { notify: { lock: true } }, actors: [] }, { id: ME }))).toBe('all');
+    // nothing locked: the chat as it is
+    expect(lockedChat(chat, resolveChatPolicy(EMPTY_CHAT_POLICY, { id: ME }))).toEqual(chat);
+    expect(lockedNotify('none', resolveChatPolicy(EMPTY_CHAT_POLICY, { id: ME }))).toBe('none');
   });
 });
 

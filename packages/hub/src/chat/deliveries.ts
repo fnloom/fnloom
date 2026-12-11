@@ -13,6 +13,7 @@ import type { ChatDeps } from './deps.ts';
 import { ChatError, messageOf } from './errors.ts';
 import type { DeliveryService } from './index.ts';
 import type { People } from './people.ts';
+import { runningChat } from './setting-policy.ts';
 import { allowsSystem, callSystem, entryOf, refuseViewer } from './support.ts';
 import { someRows } from '../store/rows.ts';
 
@@ -38,7 +39,7 @@ export class LinkDeliveryService implements DeliveryService {
     const session = await this.#deps.store.table('sessions').get(input.session);
     if (session?.participants.some((p) => p.actor === input.actor && p.role !== 'agent') !== true) { throw new ChatError('not-found', 'No such session.'); }
     refuseViewer(session, input.actor);
-    if (!allowsSystem(session, input.system)) { throw new ChatError('unavailable', `The ${input.system} system is not enabled in this session.`); }
+    if (!allowsSystem(await runningChat(this.#deps.store, session), input.system)) { throw new ChatError('unavailable', `The ${input.system} system is not enabled in this session.`); }
     const name = qualify(input.system, input.action);
     const action = await entryOf(this.#deps.catalog, 'actions', name);
     if (action === undefined) { throw new ChatError('not-found', `No action ${name}.`); }

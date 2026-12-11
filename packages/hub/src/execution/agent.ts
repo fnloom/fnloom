@@ -11,7 +11,7 @@
  * agent keeps its conversation on its run. The run's `resume` holds the loop's state (`AgentState`), so a pause, a
  * cancel or a restart picks up exactly where it was.
  */
-import { chatInstructionsXml, instructionsToTell, lockedSession, reasonRequest, settingsChangedXml, type ChatMessage, type SettingChange, type ToldPart } from '@fnloom/core';
+import { chatInstructionsXml, instructionsToTell, reasonRequest, settingsChangedXml, type ChatMessage, type SettingChange, type ToldPart } from '@fnloom/core';
 import { fillRequest, planRequest, Prompt, ToolInputError, type Context, type Message, type PromptInput, type Request, type Streamer, type Usage } from '@aeye/core';
 import { a, fillDeferred, LENIENT, plainDeferred, type Bindable, type Bundle } from '@aeye/schema';
 import { LlmPayloadType, parseValue, type LlmPayload } from '@fnloom/sdk';
@@ -27,7 +27,7 @@ import { bindable, isObjectBound, jsonSchemaOf } from '../catalog/signature.ts';
 import type { MessageEnricher } from '../chat/index.ts';
 import { ensureAgentActor, escapeAttribute, escapeBody, INTERRUPTED } from '../chat/support.ts';
 import { citationsNotice, withCiteId } from '../chat/cite-rule.ts';
-import { chatPolicyFor } from '../chat/setting-policy.ts';
+import { runningChat } from '../chat/setting-policy.ts';
 import { pictureParts, SEND_FN, shownMessage, type ConversationMedia } from '../chat/shown.ts';
 import type { Asking } from '../resources/index.ts';
 import type { CallPlan, ExposedTo, ModelCallOut, PlannedPrompt, PromptPlanner, TokenEstimates } from '../contextor/index.ts';
@@ -998,9 +998,12 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     return session === undefined ? undefined : this.#withLocks(session);
   }
 
-  /** A chat as its turns use it: the settings its owner's admin locked are the admin's (`lockedSession`). */
+  /**
+   * A chat as its turns use it: the settings its owner's admin locked are the admin's, and each person hears about it as
+   * their own rules say (`runningChat`).
+   */
   async #withLocks(session: Session): Promise<Session> {
-    return lockedSession(session, await chatPolicyFor(this.#deps.store, session.owner));
+    return runningChat(this.#deps.store, session);
   }
 
   /** The conversation an agent run continues. */

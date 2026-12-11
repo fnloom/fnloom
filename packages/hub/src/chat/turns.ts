@@ -26,6 +26,7 @@ import { continuableTurn, UNTITLED, type StoreSessionService } from './sessions.
 import type { StoreCompareService } from './compare.ts';
 import { SubagentNotResumable, type StoreSubagentService } from './subagents.ts';
 import type { StreamBuffer, StreamedText } from './streams.ts';
+import { runningChat } from './setting-policy.ts';
 import { allowsFn, allowsSystem, clip, escapeAttribute, escapeBody, participantOf, peopleOf, refuseViewer, unansweredMessages, unmark } from './support.ts';
 import { allRows } from '../store/rows.ts';
 import { dropChatSuggestions, type ChatSuggester } from './chat-suggestions.ts';
@@ -483,7 +484,7 @@ export class StoreTurnService implements TurnService {
     const running = await this.#deps.store.table('turns').count({ session: turn.session, status: 'running' });
     const session = running === 0 ? await this.#parts.sessions.save(turn.session, { status: 'idle' }) : await this.#deps.store.table('sessions').get(turn.session);
     this.#deps.bus.publish('session.controls', { session: turn.session, controls: await this.#parts.sessions.controls(turn.session) });
-    if (session !== undefined) { await this.#notifyFinished(session, turn, status); }
+    if (session !== undefined) { await this.#notifyFinished(await runningChat(this.#deps.store, session), turn, status); }
     // the next messages to offer, after the turn has settled, so they never hold up the answer (`chat/chat-suggestions.ts`)
     if (running === 0 && this.#parts.suggester !== undefined) { void this.#parts.suggester.afterTurn(id, status); }
   }
@@ -509,7 +510,8 @@ export class StoreTurnService implements TurnService {
     const asker = await this.#parts.people.asker(session.id, author, client);
     // the browser's zone stays on the profile, for the person's schedules and background work
     await this.#parts.people.remember(author, client).catch((error: unknown) => { this.#deps.log.warn('chat.place.remember.failed', { actor: author, error: messageOf(error) }); });
-    return { session, user: asker.user, asker };
+    // the chat as the turn runs it: what its owner's admin locked is the admin's, in a chat made before the lock too
+    return { session: await runningChat(this.#deps.store, session), user: asker.user, asker };
   }
 
   async #repliedTo(session: Session, id: MessageId): Promise<ChatMessage> {

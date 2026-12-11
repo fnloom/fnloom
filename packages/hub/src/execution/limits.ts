@@ -14,10 +14,12 @@
  */
 import {
   PRIORITIES, type BudgetId, type BudgetRule, type Duration, type LimitScope, type Priority, type PriorityLevel, type PriorityRule,
-  type ResolvedLimits, type SessionId, type TurnId, type Usd, type UserInfo,
+  type ResolvedLimits, type Session, type SessionId, type TurnId, type Usd, type UserInfo,
 } from '@fnloom/core';
 import type { LimitResolver } from './index.ts';
 import type { ExecutionBase } from './ports.ts';
+import { chatPolicyFor } from '../chat/setting-policy.ts';
+import { sessionPriorityRule } from '../chat/sessions.ts';
 import { allRows } from '../store/rows.ts';
 import type { SpendReader } from './spend.ts';
 
@@ -174,8 +176,11 @@ export class HubLimitResolver implements LimitResolver {
   async resolve(input: { user: UserInfo; session?: SessionId; turn?: TurnId; requested?: Priority }): Promise<ResolvedLimits> {
     const { store, clock, settings } = this.#deps;
     const subject: LimitSubject = { user: input.user, session: input.session, turn: input.turn };
-    const [priorityRules, budgetRules] = await Promise.all([allRows(store.table('priorityRules')), allRows(store.table('budgets'))]);
-    const priority = resolvePriority(priorityRules, subject, settings.queue.FNLOOM_DEFAULT_PRIORITY, input.requested);
+    const [priorityRules, budgetRules, session] = await Promise.all([
+      allRows(store.table('priorityRules')), allRows(store.table('budgets')),
+      input.session === undefined ? undefined : store.table('sessions').get(input.session),
+    ]);
+    const priority = resolvePriority(await this.#chatPriority(priorityRules, session), subject, settings.queue.FNLOOM_DEFAULT_PRIORITY, input.requested);
     const { counted, perTurn } = applicableBudgets(budgetRules, subject);
     const now = clock();
     const standings = await Promise.all(counted.map(async (rule) => ({ rule, remaining: rule.maxCost - (await this.#spend.spent(rule, { actor: input.user.id, now })) })));
@@ -187,7 +192,7 @@ export class HubLimitResolver implements LimitResolver {
     };
     // the chat's own turn limits, set by its owner within any ceiling an admin set, win over the per-turn budgets; a
     // standing budget's remainder still caps the spend
-    const own = input.session === undefined ? undefined : (await store.table('sessions').get(input.session))?.turnLimits;
+    const own = session?.turnLimits;
     if (own === undefined) return { ...priority, ...budgets, turnFrom };
     const left = Math.min(...standings.map((standing) => Math.max(0, standing.remaining)));
     const turn = {
@@ -205,5 +210,23 @@ export class HubLimitResolver implements LimitResolver {
         ...(own.steps === undefined ? {} : { steps: 'chat' as const }),
       },
     };
+  }
+
+  /**
+   * The priority rules as a chat's turns use them: when its owner's admin locked the chat's Priority (the chat settings
+   * policy), the priority the chat's owner chose (its own rule's default) doesn't count, in a chat that chose one before
+   * the lock too; an admin's ceiling on the chat stays.
+   */
+  async #chatPriority(rules: readonly PriorityRule[], session: Session | undefined): Promise<readonly PriorityRule[]> {
+    if (session === undefined) return rules;
+    const own = sessionPriorityRule(session.id);
+    const chosen = rules.find((rule) => rule.id === own);
+    if (chosen?.default === undefined) return rules;
+    if ((await chatPolicyFor(this.#deps.store, session.owner)).settings.priority?.locked !== true) return rules;
+    return rules.flatMap((rule) => {
+      if (rule.id !== own) return [rule];
+      const { default: _chosen, ...rest } = rule;
+      return rest.max === undefined ? [] : [rest];
+    });
   }
 }

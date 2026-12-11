@@ -5,7 +5,8 @@
  *
  * - `default`: the value a new chat (or, for the person's own view settings, a person who never chose) starts with;
  * - `lock`: it shows in chat settings but can't be changed ("Set by your admin"); the hub refuses a change by API, and
- *   a chat's turns use the locked value whatever the chat holds (`lockedSession`);
+ *   a chat's turns use the locked value whatever the chat holds (`lockedSession`, `lockedChat`, `lockedNotify`, and
+ *   the hub's limits for priority), so a chat made before the lock runs by it too;
  * - `hide`: it isn't shown in chat settings (its default and lock still apply).
  *
  * A person's rule for a setting is the everyone rule, then each rule for a group they are in (in the policy's order),
@@ -302,6 +303,28 @@ export function lockedSession<S extends LockedFields>(session: S, view: ChatPoli
     ...(fnMode === undefined ? {} : { fnMode }), ...(instructions === undefined ? {} : { instructions }), ...(citations === undefined ? {} : { citations }),
     ...reasoningOf(pick('reasoningEffort', ReasoningEffortChoice, reasoning?.effort), pick('reasoningKeep', ReasoningKeep, reasoning?.keep)),
   };
+}
+
+/**
+ * A whole chat as its turns run it under its owner's rules: `lockedSession`, and the chat-kept settings that take no
+ * admin default. Locked systems are every system (what a new chat starts with; the chat's own list doesn't count;
+ * the instances chosen for a system stay, as they are the person's answers to the agent's asks). Locked compaction
+ * leaves out the chat's own compaction settings (its owner's, the admin's and the hub's still apply). Priority is
+ * applied where a turn's limits are resolved, and notify per person (`lockedNotify`), as each person has their own.
+ */
+export function lockedChat(session: Session, view: ChatPolicyView): Session {
+  const locked = (key: ChatSettingKey): boolean => view.settings[key]?.locked === true;
+  const { compactionSettings, ...rest } = lockedSession(session, view);
+  return {
+    ...rest,
+    systems: locked('systems') ? 'all' : rest.systems,
+    ...(compactionSettings === undefined || locked('compaction') ? {} : { compactionSettings }),
+  };
+}
+
+/** What a person hears about a chat under their own rules: locked, the admin's default, or everything (a new chat's). */
+export function lockedNotify(own: z.infer<typeof NotifyValue>, view: ChatPolicyView): z.infer<typeof NotifyValue> {
+  return view.settings.notify?.locked === true ? settingDefault(view, 'notify', NotifyValue) ?? 'all' : own;
 }
 
 /** What a new chat starts with from a person's rules: each chat-kept setting with an admin default. */
