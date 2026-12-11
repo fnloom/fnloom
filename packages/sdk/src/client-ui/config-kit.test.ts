@@ -89,7 +89,7 @@ describe('the config kit’s parts', () => {
 
   it('adds, moves and removes a list’s rows', async () => {
     const items = ref<readonly string[]>(['a', 'b']);
-    const wrapper = mount(ConfigList<string>, {
+    const wrapper = mount(ConfigList, {
       props: { items: items.value, make: () => 'new', 'onUpdate:items': (next: readonly string[]) => { items.value = next; void wrapper.setProps({ items: next }); } },
       slots: { item: ({ item }: { item: string }) => h('span', { class: 'value' }, item) },
       global,
