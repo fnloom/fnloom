@@ -57,8 +57,8 @@ to a warning. Pick another model before it stops working. The mark goes away if 
 Search, suggestions, memory recall and plans find things by what they mean (not only by their words) once an
 embedding model is chosen: **Admin › Models › Roles › Search meaning**. Pick one model for what is stored and one for
 searches (usually the same). The list shows every embedding model connected now: a provider's (OpenAI's
-`text-embedding-3-small`, Gemini's, OpenRouter's, any whose vector size is known), the embedder system's, and Ollama
-models you offer; the ones that can't be used say why. Changing the model for what is stored embeds everything again
+`text-embedding-3-small`, Gemini's, OpenRouter's, any whose vector size is known) and Ollama models you offer
+(EmbeddingGemma, which local search sets up, is the default); the ones that can't be used say why. Changing the model for what is stored embeds everything again
 in the background, with progress in the dialog; search keeps using the current model until that is done, and the old
 vectors are dropped afterwards.
 

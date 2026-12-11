@@ -178,7 +178,7 @@ describe('indexing', () => {
     await indexer.upsert([{ kind: 'fn', key: 'shop/get', text: 'Get a product' }, { kind: 'fn', key: 'shop/list', text: 'List products' }]);
     await indexer.idle();
     expect(await vectorKeys(3)).toEqual(['fn:shop/get', 'fn:shop/list']);
-    // the embedder system now declares 4 dimensions
+    // the embedding system now declares 4 dimensions
     embedders.document = new WordEmbedder(DOCUMENT, 4);
     embedders.query = new WordEmbedder(QUERY, 4);
     embedders.connect();
@@ -914,7 +914,7 @@ describe('embedders from systems', () => {
     await rig.stop();
   });
 
-  it('takes up an embedder system once an admin goes live with it, though going live changes no fn', async () => {
+  it('takes up an embedding system once an admin goes live with it, though going live changes no fn', async () => {
     const rig = await linkRig({ review: { FNLOOM_REVIEW_SYSTEMS: true } });
     const embedders = riggedEmbedders(rig);
     const system = new FakeSystem(rig.app, 'vectors', await manifestFor(vectorsContract));
@@ -942,7 +942,7 @@ function rigReloads(rig: LinkRig): { serves(provider: string): boolean; stop(): 
   return { serves: (provider) => keys.has(provider), stop: source.watch(() => { void reload(); }) };
 }
 
-// regression (test hub, p1208): search stayed word-only after the embedder system connected; these follow the whole
+// regression (test hub, p1208): search stayed word-only after the embedding system connected; these follow the whole
 // chain (link, offered providers, the hub AI's rebuild, the embedders, the indexer) by events alone, never a refresh by hand
 describe('embedders over a hub run', () => {
   async function hubRun() {
@@ -986,7 +986,7 @@ describe('embedders over a hub run', () => {
     };
   }
 
-  it('takes up an embedder system that connects (and goes live) after the hub started, and embeds what waited', async () => {
+  it('takes up an embedding system that connects (and goes live) after the hub started, and embeds what waited', async () => {
     const run = await hubRun();
     try {
       expect(run.embedders.active()).toBeUndefined();
@@ -1008,7 +1008,7 @@ describe('embedders over a hub run', () => {
     } finally { await run.stop(); }
   });
 
-  it('falls back to words when the embedder system goes away, and takes it up again without embedding again what it had', async () => {
+  it('falls back to words when the embedding system goes away, and takes it up again without embedding again what it had', async () => {
     const run = await hubRun();
     try {
       await pairDirectly(run.rig, run.system);

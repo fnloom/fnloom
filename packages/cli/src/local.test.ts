@@ -96,7 +96,7 @@ describe('premade systems', () => {
     // the calendars sign people in through fnloom Connect (or the hub's own app), so they start with no settings
     expect(startComponents({})).toEqual(['hub', 'fs', 'input', 'code', 'schedule', 'api', 'calendar', 'outlook']);
     // ollama is added from the UI when an admin sets up local search, never started by default
-    expect(startComponents({ FNLOOM_EMBEDDER_URL: 'http://e' })).toEqual(['hub', 'fs', 'input', 'code', 'schedule', 'api', 'calendar', 'outlook', 'embedder']);
+    expect(startComponents({ FNLOOM_DEV_OLLAMA: 'http://o' })).toEqual(['hub', 'fs', 'input', 'code', 'schedule', 'api', 'calendar', 'outlook']);
     expect(startedWhen('google-calendar')).toBe('always');
     expect(startedWhen('outlook-calendar')).toBe('always');
     // the heavy ones and widgets (which goes with database) are installed, never started

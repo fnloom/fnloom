@@ -12,8 +12,7 @@
  * - **Systems:** the lightweight premade systems `PREMADE` (packages/cli/src/premade.ts) marks to start: fs (serving
  *   `--root`, else `FNLOOM_DEV_ROOT`, else the folder it starts in), input, code, schedule, api, google-calendar and
  *   outlook-calendar always (people sign in through fnloom Connect; `GOOGLE_CLIENT_ID` / `MICROSOFT_CLIENT_ID` and their
- *   secrets make the hub use those OAuth clients instead); embedder when `FNLOOM_EMBEDDER_URL`
- *   names an EmbeddingGemma service. `--systems` (or `FNLOOM_DEV_ONLY`) gives the list instead. Every other premade
+ *   secrets make the hub use those OAuth clients instead). `--systems` (or `FNLOOM_DEV_ONLY`) gives the list instead. Every other premade
  *   system is installed on demand (`harness system install <name>`), and the heavy ones (database, web, claude) bring
  *   their own dependencies when they are: the published package carries only their package zips, so a heavy one
  *   listed in `--systems` is left out here with a word on how to install it.

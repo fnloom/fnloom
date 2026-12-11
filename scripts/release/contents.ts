@@ -13,7 +13,7 @@ import { REPO } from './config.ts';
 /** The workspaces whose source ships (the web app ships only its build). */
 export const PACKAGES = ['packages/core', 'packages/sdk', 'packages/hub', 'packages/cli', 'packages/build'] as const;
 /** The scripts `harness start` runs, and the link step. */
-export const SCRIPTS = ['scripts/start.ts', 'scripts/worker.ts', 'scripts/run-stack.ts', 'scripts/dev-links.ts', 'scripts/dev-embedder.ts', 'scripts/stack.ts', 'scripts/supervise.ts', 'scripts/hub-client.ts', 'scripts/dev-env.ts', 'scripts/launcher/control.ts', 'scripts/launcher/front-door.ts', 'scripts/launcher/instances.ts', 'scripts/launcher/updating-page.ts', 'scripts/release/link.cjs'] as const;
+export const SCRIPTS = ['scripts/start.ts', 'scripts/worker.ts', 'scripts/run-stack.ts', 'scripts/dev-links.ts', 'scripts/stack.ts', 'scripts/supervise.ts', 'scripts/hub-client.ts', 'scripts/dev-env.ts', 'scripts/launcher/control.ts', 'scripts/launcher/front-door.ts', 'scripts/launcher/instances.ts', 'scripts/launcher/updating-page.ts', 'scripts/release/link.cjs'] as const;
 /** Tracked files that stay out: tests, test fixtures, and what only tests and the repository's own tooling use. */
 export const LEAVE_OUT = [/\.test\.ts$/, /\/e2e\//, /\/typetests\//, /\/__snapshots__\//, /\/test-fixtures\//, /(^|\/)\.gitignore$/];
 

@@ -6989,7 +6989,7 @@ refused when built or served, with a message pointing here.
 
 An embedding model can also carry, as data the hub applies (never worked out from its name): `prefixes` (`{ document,
 query }`, the text the hub puts before each stored document and each search query; leave them out when the service adds
-its own, as the embedder system does), `space` (two models naming the same space with the same dimensions can be an
+its own), `space` (two models naming the same space with the same dimensions can be an
 admin's document and query pair), `version` (the exact build, such as Ollama's digest), and how it takes work
 (`maxBatch` inputs and `maxBatchTokens` estimated tokens per call, `concurrency` calls at once). Which embedders the
 index uses is an admin's choice (Admin › Models › Roles › Search meaning), not the system's. Instances of one system
@@ -7152,7 +7152,8 @@ reference provider (`systems/fs/server/resources.ts`).
 An **embedder** is a model provider's embedding model (**Model providers**): a model with `capabilities:
 ['embedding']` (text) or `['imageEmbedding']` (images) and its vectors' `dimensions`, whose vectors come from the aeye
 provider's `embed`. There is no `embedders` section: a contract or implementation that still has one is refused when
-it is built or served. The embedder system (`systems/embedder`) is the reference. An admin chooses which embedders the
+it is built or served. The ollama system (`systems/ollama`, whose offered embedding models such as EmbeddingGemma are
+embedders) is the reference. An admin chooses which embedders the
 index uses (Admin › Models › Roles › Search meaning), and instances serving the same model pool into one embedder
 (**Model providers**).
 
@@ -16432,7 +16433,7 @@ function streamOf<T>(items: readonly T[]): AsyncGenerator<T>;
 const · `import { liveEnv } from '@fnloom/sdk/server/testing'`
 
 ```ts
-const liveEnv: Env<EnvOutput<{}, { readonly OPENROUTER_API_KEY: z.ZodOptional<z.ZodString>; readonly FNLOOM_LIVE_MODEL: z.ZodDefault<z.ZodString>; readonly FNLOOM_LIVE_FALLBACKS: z.ZodDefault<z.ZodString>; readonly FNLOOM_LIVE_EMBEDDER_URL: z.ZodDefault<z.ZodString>; }>>;
+const liveEnv: Env<EnvOutput<{}, { readonly OPENROUTER_API_KEY: z.ZodOptional<z.ZodString>; readonly FNLOOM_LIVE_MODEL: z.ZodDefault<z.ZodString>; readonly FNLOOM_LIVE_FALLBACKS: z.ZodDefault<z.ZodString>; }>>;
 ```
 
 #### `liveModels`

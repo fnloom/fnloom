@@ -2,8 +2,7 @@
  * Tests. Three projects:
  * - `unit`: every package's `*.test.ts` in Node, with injected seams and no live network.
  * - `web`: the Vue app's `*.test.ts` in happy-dom.
- * - `live`: `*.live.test.ts`, which call real services (OpenRouter with `OPENROUTER_API_KEY`, GPT-6 Luna; the local
- *   embedder). They are skipped by `npm test`; run them with `npm run test:live`.
+ * - `live`: `*.live.test.ts`, which call real services (OpenRouter with `OPENROUTER_API_KEY`, GPT-6 Luna). They are skipped by `npm test`; run them with `npm run test:live`.
  * - `e2e`: `e2e/*.e2e.test.ts`, the whole stack booted by `e2e/global-setup.ts` with GPT-6 Luna; `npm run e2e`.
  * - `browser`: `e2e/*.browser.test.ts`, a hub of its own and headless Chrome (the installable app); `npm run test:browser`.
  * - `updates`: `e2e/updates/*.test.ts`, two hub processes side by side on one data folder; `npm run test:updates`.
@@ -125,7 +124,6 @@ export default defineConfig({
         'packages/sdk/src/**': { statements: 88, branches: 80, functions: 88, lines: 92 },
         'packages/sdk/src/server/**': { statements: 87, branches: 78, functions: 87, lines: 92 },
         'packages/web/src/**': { statements: 76, branches: 65, functions: 67, lines: 80 },
-        'systems/embedder/**': { statements: 85, branches: 79, functions: 79, lines: 86 },
         'systems/fs/**': { statements: 86, branches: 81, functions: 86, lines: 87 },
         'systems/web/**': { statements: 83, branches: 85, functions: 79, lines: 85 },
       },

@@ -24,7 +24,8 @@ reference provider (`systems/fs/server/resources.ts`).
 An **embedder** is a model provider's embedding model (**Model providers**): a model with `capabilities:
 ['embedding']` (text) or `['imageEmbedding']` (images) and its vectors' `dimensions`, whose vectors come from the aeye
 provider's `embed`. There is no `embedders` section: a contract or implementation that still has one is refused when
-it is built or served. The embedder system (`systems/embedder`) is the reference. An admin chooses which embedders the
+it is built or served. The ollama system (`systems/ollama`, whose offered embedding models such as EmbeddingGemma are
+embedders) is the reference. An admin chooses which embedders the
 index uses (Admin › Models › Roles › Search meaning), and instances serving the same model pool into one embedder
 (**Model providers**).
 

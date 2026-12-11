@@ -10,8 +10,8 @@ import type { EmbedBatcher } from './batch.ts';
 import type { Embedder, Embedders } from './index.ts';
 import { IndexSearch } from './search.ts';
 
-const QUERY = QualifiedName.parse('embedder/query');
-const DOCUMENT = QualifiedName.parse('embedder/document');
+const QUERY = QualifiedName.parse('vectors/query');
+const DOCUMENT = QualifiedName.parse('vectors/document');
 const embedder = (name: QualifiedName): Embedder => ({ name, dimensions: 3, maxInput: 100, embed: () => Promise.resolve([]) });
 
 /** A search whose embedder answers each text after `ms` (counting its calls), and whose index finds nothing. */

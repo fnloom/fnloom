@@ -8,7 +8,7 @@
  * them it serves now (`providerModels`, its aeye `listModels`) and offers only those, priced as declared.
  *
  * Embedders are such providers: a declared model with the `embedding` capability (text) or `imageEmbedding` (images),
- * and its `dimensions`, is an embedder the index can use, named by its system and model id (`embedder/document`). A
+ * and its `dimensions`, is an embedder the index can use, named by its system and model id (`ollama/embeddinggemma:latest`). A
  * model with `crossModalEmbedding` puts text and images in one vector space, so it can serve both.
  */
 import { z } from 'zod';

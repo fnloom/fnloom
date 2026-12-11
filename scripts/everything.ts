@@ -14,7 +14,6 @@ import { images } from '../systems/images/shared/index.ts';
 import { claude } from '../systems/claude/shared/index.ts';
 import { code } from '../systems/code/shared/index.ts';
 import { database } from '../systems/database/shared/index.ts';
-import { embedderSystem } from '../systems/embedder/shared/index.ts';
 import { fs } from '../systems/fs/shared/index.ts';
 import { googleCalendar } from '../systems/google-calendar/shared/index.ts';
 import { input } from '../systems/input/shared/index.ts';
@@ -25,7 +24,7 @@ import { web } from '../systems/web/shared/index.ts';
 import { widgets } from '../systems/widgets/shared/index.ts';
 
 /** Every system's shared contract. */
-export const SYSTEMS: readonly AnyContract[] = [api, artifacts, claude, code, database, embedderSystem, fs, googleCalendar, images, input, mcp, outlookCalendar, schedule, web, widgets];
+export const SYSTEMS: readonly AnyContract[] = [api, artifacts, claude, code, database, fs, googleCalendar, images, input, mcp, outlookCalendar, schedule, web, widgets];
 
 /** What a kind's fn needs to be described: here, nothing (those fns are checked where their kind's system runs). */
 export const NOT_IN_THIS_TEST = 'not in this test';

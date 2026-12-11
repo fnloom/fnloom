@@ -7,7 +7,7 @@ summary: "Model providers a system can add to the hub."
 question: "How does a system serve a model to the hub?"
 when: "When a system adds a model provider (chat, embeddings, speech) the hub can use."
 askedBy: "system"
-lastModified: "2026-11-30"
+lastModified: "2026-12-11"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.resources"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -50,7 +50,7 @@ refused when built or served, with a message pointing here.
 
 An embedding model can also carry, as data the hub applies (never worked out from its name): `prefixes` (`{ document,
 query }`, the text the hub puts before each stored document and each search query; leave them out when the service adds
-its own, as the embedder system does), `space` (two models naming the same space with the same dimensions can be an
+its own), `space` (two models naming the same space with the same dimensions can be an
 admin's document and query pair), `version` (the exact build, such as Ollama's digest), and how it takes work
 (`maxBatch` inputs and `maxBatchTokens` estimated tokens per call, `concurrency` calls at once). Which embedders the
 index uses is an admin's choice (Admin › Models › Roles › Search meaning), not the system's. Instances of one system

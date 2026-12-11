@@ -10,7 +10,7 @@ export default feature({
   id: 'fn-metrics', ref: 'build-2 3.18', title: 'Fn metrics', viewports: BUILD_2_VIEWPORTS,
   async run(ctx) {
     const { page, api } = ctx;
-    // the busiest fn of any connected system (some systems, like an embedder, have no fns)
+    // the busiest fn of any connected system (some systems have no fns)
     const connected = (await api.hub.call('systems', {})).filter((s) => s.status === 'connected');
     const fns = (await Promise.all(connected.map((s) => api.hub.call('systemFns', { system: s.name })))).flat();
     const fn = [...fns].sort((a, b) => runCount(b.stats.outcomes) - runCount(a.stats.outcomes))[0];

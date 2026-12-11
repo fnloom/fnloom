@@ -40,8 +40,7 @@ export const PREMADE: Readonly<Record<string, Premade>> = {
   // people sign in through fnloom Connect (or the hub's own app), so the calendars need no settings to run
   'google-calendar': { start: 'always', component: 'calendar' },
   'outlook-calendar': { start: 'always', component: 'outlook' },
-  embedder: { start: { when: ['FNLOOM_EMBEDDER_URL'] } },
-  // added from the UI when an admin sets up local search (Admin › Models › Search meaning), or installed by name
+  // added from the UI when an admin sets up local search (Admin › Models › Search meaning: EmbeddingGemma on Ollama), or installed by name
   ollama: {},
   mcp: {},
   widgets: { note: 'widgets draws charts and tables from database queries: install database too (harness system install database --config <file.json>)' },

@@ -10,9 +10,9 @@ import { HUB_INFO } from '../packages/hub/src/boot/info.ts';
 import { z } from 'zod';
 import { COMPONENTS, devEnv } from './dev-env.ts';
 import { devLinkLines, makeDevLinks } from './dev-links.ts';
-import { embedderLine, ensureEmbedder } from './dev-embedder.ts';
 import { workersEnv } from '../packages/hub/src/workers/env.ts';
 import { fsConfig, ROOT, rootNameOf, startStack, type ComponentName, type Stack, type StackOptions } from './stack.ts';
+import type { OllamaConfigInput } from '../systems/ollama/shared/index.ts';
 
 /** What the stack needs of the hub's settings; the admin account is required here, since the script signs in as it. */
 const stackEnv = env({
@@ -50,7 +50,7 @@ const DEV_DATABASE = {
   audience: { visibility: 'private', with: [] },
 } as const satisfies NonNullable<StackOptions['systems']['databases']>[string];
 
-const COLOURS = { web: 36, hub: 35, worker: 90, fs: 33, embedder: 32, 'web-system': 34, input: 94, widgets: 92, artifacts: 32, images: 95, code: 93, api: 90, calendar: 95, outlook: 94, database: 96, claude: 91, ollama: 97, schedule: 37 } as const satisfies Record<ComponentName, number>;
+const COLOURS = { web: 36, hub: 35, worker: 90, fs: 33, 'web-system': 34, input: 94, widgets: 92, artifacts: 32, images: 95, code: 93, api: 90, calendar: 95, outlook: 94, database: 96, claude: 91, ollama: 97, schedule: 37 } as const satisfies Record<ComponentName, number>;
 const isComponent = (name: string): name is ComponentName => COMPONENTS.some((c) => c === name);
 
 /**
@@ -81,15 +81,12 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
   const devLinks = devLoginLinks(mode.name);
   if (devLinks !== undefined) ownApps['FNLOOM_DEV_LOGIN_LINKS'] = devLinks;
   // the ollama system runs an Ollama or talks to one; until one is named it isn't started (never one on this machine by surprise)
-  const ollama = settings.FNLOOM_DEV_OLLAMA === undefined ? undefined
-    : settings.FNLOOM_DEV_OLLAMA === 'managed' ? { server: { mode: 'managed' as const, autoStart: false } } : { server: { mode: 'url' as const, url: settings.FNLOOM_DEV_OLLAMA } };
+  const ollama = devOllamaConfig(settings.FNLOOM_DEV_OLLAMA);
   if (ollama === undefined && only.delete('ollama')) { console.info(`${mode.name}.ollama.skipped`, { reason: 'FNLOOM_DEV_OLLAMA is not set' }); }
-
-  // the embedder system wraps an EmbeddingGemma service of its own; dev and live start it when a command is given (never `fnloom start`)
-  if (mode.name !== 'start' && only.has('embedder')) {
-    const result = await ensureEmbedder(settings.FNLOOM_EMBEDDER_URL, settings.FNLOOM_DEV_EMBEDDER_START);
-    const [event, details] = embedderLine(mode.name, settings.FNLOOM_EMBEDDER_URL, settings.FNLOOM_DEV_EMBEDDER_START, result);
-    (result.state === 'running' || result.state === 'started' ? console.info : console.warn)(event, details);
+  // search by meaning comes from the ollama system's EmbeddingGemma (the hub's default embedder): say whether it is there
+  if (mode.name !== 'start' && only.has('hub')) {
+    const [event, details] = await localSearchLine(mode.name, ollama === undefined || !only.has('ollama') ? undefined : settings.FNLOOM_DEV_OLLAMA);
+    (event.endsWith('.ready') ? console.info : console.warn)(event, details);
   }
 
   // listening from the start, so a stop asked for while the stack starts isn't lost
@@ -114,7 +111,7 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
     systems: {
       // a folder given (`fnloom start` always gives one) names its root; this repository's stays `harness`
       // indexing a person's folder is opt-in (FNLOOM_DEV_INDEX); this repository in development is indexed whole
-      fs: settings.FNLOOM_DEV_ROOT === undefined ? fsConfig(ROOT, undefined, settings.FNLOOM_DEV_INDEX ?? 'all') : fsConfig(settings.FNLOOM_DEV_ROOT, rootNameOf(settings.FNLOOM_DEV_ROOT), settings.FNLOOM_DEV_INDEX ?? 'none'), embedder: { url: settings.FNLOOM_EMBEDDER_URL },
+      fs: settings.FNLOOM_DEV_ROOT === undefined ? fsConfig(ROOT, undefined, settings.FNLOOM_DEV_INDEX ?? 'all') : fsConfig(settings.FNLOOM_DEV_ROOT, rootNameOf(settings.FNLOOM_DEV_ROOT), settings.FNLOOM_DEV_INDEX ?? 'none'),
       // their own config keeps the client only for calendars connected before the hub signed people in itself
       calendar: google ?? {},
       outlook: microsoft ?? {},
@@ -146,6 +143,53 @@ export async function runStack(mode: RunMode, settings: StackSettings = stackSet
   parent.whenAsked(stop);
   return stack;
 }
+
+/**
+ * The ollama system's config for a stack, from FNLOOM_DEV_OLLAMA: undefined (not run) without it; else its Ollama (an
+ * address, or `managed`: its own, installed once an admin approves, not started on its own) offering EmbeddingGemma,
+ * which the hub searches by meaning with by default (`FNLOOM_EMBEDDER_DOCUMENT`), once that model is on that Ollama.
+ * It is given when the stack first pairs the instance; an instance paired before keeps its own.
+ */
+export function devOllamaConfig(setting: string | undefined): OllamaConfigInput | undefined {
+  if (setting === undefined) { return undefined; }
+  const offered = [{ model: LOCAL_SEARCH_MODEL }];
+  return setting === 'managed' ? { server: { mode: 'managed', autoStart: false }, offered } : { server: { mode: 'url', url: setting }, offered };
+}
+
+/**
+ * The model the ollama system's setup of local search pulls (its `LOCAL_SEARCH_MODEL`; named here so the stack loads no
+ * system's code before it runs it).
+ */
+export const LOCAL_SEARCH_MODEL = 'embeddinggemma';
+
+/** The step that makes search find things by meaning on a dev stack, for its log. */
+const LOCAL_SEARCH_STEP = 'Admin > Models > Roles > Search meaning > Set up local search (it installs Ollama and pulls embeddinggemma, each step approved there)';
+
+/**
+ * The log line saying whether a dev stack searches by meaning: ready when the Ollama FNLOOM_DEV_OLLAMA names (an
+ * address) already has embeddinggemma; otherwise the one step that makes it so. `tags` reads an Ollama's models (tests
+ * pass a fake).
+ */
+export async function localSearchLine(mode: RunMode['name'], ollama: string | undefined, tags: (url: string) => Promise<readonly string[]> = ollamaTags): Promise<[string, Record<string, string>]> {
+  if (ollama === undefined) {
+    return [`${mode}.search.words`, { reason: 'no embedder: search is by words alone', fix: `set FNLOOM_DEV_OLLAMA (an Ollama address, or managed), then ${LOCAL_SEARCH_STEP}` }];
+  }
+  if (ollama === 'managed') { return [`${mode}.search.setup`, { reason: 'the ollama system runs its own Ollama once an admin approves', fix: LOCAL_SEARCH_STEP }]; }
+  const models = await tags(ollama).catch(() => undefined);
+  if (models === undefined) { return [`${mode}.search.words`, { reason: `no Ollama answers at ${ollama}: search is by words alone until one does`, fix: `start Ollama there, then ollama pull ${LOCAL_SEARCH_MODEL}` }]; }
+  const found = models.find((name) => name === LOCAL_SEARCH_MODEL || name.startsWith(`${LOCAL_SEARCH_MODEL}:`));
+  if (found !== undefined) { return [`${mode}.search.ready`, { embedder: `ollama/${found}`, at: ollama }]; }
+  return [`${mode}.search.words`, { reason: `the Ollama at ${ollama} doesn't have ${LOCAL_SEARCH_MODEL}: search is by words alone until it does`, fix: `ollama pull ${LOCAL_SEARCH_MODEL}, or ${LOCAL_SEARCH_STEP}` }];
+}
+
+/** The models an Ollama has (`GET /api/tags`). */
+async function ollamaTags(url: string): Promise<string[]> {
+  const response = await fetch(new URL('/api/tags', url), { signal: AbortSignal.timeout(3_000) });
+  if (!response.ok) { throw new Error(`${response.status}`); }
+  return OllamaTags.parse(await response.json()).models.map((m) => m.name);
+}
+
+const OllamaTags = z.object({ models: z.array(z.object({ name: z.string() })) });
 
 /** What the desktop app sends to stop the stack. */
 const StopMessage = z.object({ type: z.literal('fnloom.stop') });

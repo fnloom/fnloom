@@ -195,13 +195,15 @@ export function buildSystems(options: SystemsOptions) {
   // where images are embedded: the admin's setting, which the embedders read at each refresh
   const images: ImageEmbeddingSettings = new ImageEmbeddingSettings({ store, clock, document: () => embedders.serving().document, embedders: () => embedders });
   // the admin's pair (the env pair until one is chosen) and the space search is served from
-  const choices: EmbedderSettings = new EmbedderSettings({ store, clock, env: { document, query }, embedders: () => embedders, indexer: () => indexer });
+  const choices: EmbedderSettings = new EmbedderSettings({ store, clock, env: { document, query }, embedders: () => embedders, indexer: () => indexer, bus, imageSetting: () => images.value() });
   const embedders: SystemEmbedders = new SystemEmbedders({
     offered, connections, bus, log, document, query, batch: settings.model.FNLOOM_EMBED_BATCH, ai: () => options.ai?.(),
     imageSetting: () => images.value(), choices,
     pool: {
       concurrency: settings.index.FNLOOM_EMBED_POOL_CONCURRENCY, attempts: settings.index.FNLOOM_EMBED_POOL_ATTEMPTS,
       backoff: { first: settings.index.FNLOOM_EMBED_POOL_BACKOFF, most: settings.index.FNLOOM_EMBED_POOL_BACKOFF_MOST },
+      // background work in small chunks, few at once per instance, so a chat query waits behind little of it there
+      background: { chunk: settings.index.FNLOOM_EMBED_BACKGROUND_CHUNK, inFlight: settings.index.FNLOOM_EMBED_BACKGROUND_IN_FLIGHT },
     },
   });
   const batcher = new EmbedBatcher({
@@ -276,6 +278,10 @@ export function buildSystems(options: SystemsOptions) {
     },
     /** Start following the bus (indexing) and the embedders. */
     start(): void {
+      if (stopIndexer === undefined) {
+        // a hub whose search still names the removed embedder system's models: the admins hear of it
+        choices.announceGone().catch((error: unknown) => { log.warn('index.embedders.gone.failed', { error: error instanceof Error ? error.message : String(error) }); });
+      }
       stopIndexer ??= indexer.start();
       stopOutput ??= output.start();
       void embedders.refresh();

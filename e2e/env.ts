@@ -1,6 +1,6 @@
 /**
- * The e2e suite's tunables. By default it boots its own stack (hub, fs, embedder, input, widgets, code, the database fleet, claude, and the web
- * system when `TAVILY_API_KEY` is set) on `FNLOOM_E2E_PORT` with a fresh data folder and its own admin account; set
+ * The e2e suite's tunables. By default it boots its own stack (hub, fs, input, widgets, code, the database fleet, claude, the web
+ * system when `TAVILY_API_KEY` is set, and the ollama system offering EmbeddingGemma when an Ollama answers at `FNLOOM_E2E_OLLAMA`) on `FNLOOM_E2E_PORT` with a fresh data folder and its own admin account; set
  * `FNLOOM_E2E_URL` to test a stack that is already running instead (then `FNLOOM_E2E_EMAIL` /
  * `FNLOOM_E2E_PASSWORD` must be that hub's admin).
  */
@@ -23,11 +23,12 @@ export const e2eEnv = env({
   FNLOOM_E2E_START_TIMEOUT: z.number().int().min(10_000).default(180_000),
   /** How long one agent turn may take with a free model. */
   FNLOOM_E2E_TURN_TIMEOUT: z.number().int().min(10_000).default(240_000),
-  /** The EmbeddingGemma service the embedder system wraps. */
-  FNLOOM_E2E_EMBEDDER: z.string().default('http://127.0.0.1:8760'),
   /** The Tavily key: with it the stack runs the web system and the web suite runs; without, that suite is skipped. */
   TAVILY_API_KEY: z.string().min(1).optional(),
-  /** The local Ollama the graph contextor suite uses (skipped when it doesn't answer). */
+  /**
+   * The local Ollama: when it answers, the stack runs the ollama system on it offering `embeddinggemma` (search by
+   * meaning, once that model is pulled there), and the graph contextor suite uses it (skipped when it doesn't answer).
+   */
   FNLOOM_E2E_OLLAMA: z.string().default('http://127.0.0.1:11434'),
   /** The Ollama models the graph suite tries, first one present wins: a small tool-capable one first. */
   FNLOOM_E2E_OLLAMA_MODELS: z.string().default('qwen2.5:3b,llama3.2:3b,deepseek-r1:7b'),

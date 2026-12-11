@@ -1,6 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": ".", "outDir": "../../.types/system-embedder", "tsBuildInfoFile": "../../.types/system-embedder.tsbuildinfo", "jsx": "preserve", "types": ["vite/client", "node"] },
-  "include": ["shared", "server", "client/**/*.ts", "client/**/*.vue"],
-  "references": [{ "path": "../../packages/core" }, { "path": "../../packages/sdk" }]
-}

@@ -1,7 +1,8 @@
 /**
  * Boots the stack once for the whole e2e run (unless `FNLOOM_E2E_URL` points at one already running): hub, fs,
- * embedder, input, the database fleet (`main`, a new SQLite file; `shop`, an existing one with the fixture shop;
- * `work`, the projects/owners sample), and the web system when `TAVILY_API_KEY` is set. The admin goes live with the
+ * input, the database fleet (`main`, a new SQLite file; `shop`, an existing one with the fixture shop;
+ * `work`, the projects/owners sample), the web system when `TAVILY_API_KEY` is set, and the ollama system offering
+ * EmbeddingGemma (the hub's default embedder) when an Ollama answers at `FNLOOM_E2E_OLLAMA`. The admin goes live with the
  * systems it paired, then its URL and admin account go to the tests through vitest's `provide`. The data folder
  * starts empty each run, so the suite is repeatable. Process output goes to `<data>/stack.log`.
  */
@@ -13,6 +14,7 @@ import type { TestProject } from 'vitest/node';
 import { signIn } from '../scripts/hub-client.ts';
 import { fsConfig, ROOT, startStack, type Stack } from '../scripts/stack.ts';
 import { PROJECTS_SQL, SHOP_SQL } from '../systems/database/server/fixture.ts';
+import { LOCAL_SEARCH_MODEL } from '../systems/ollama/shared/index.ts';
 import type { DatabaseConfig } from '../systems/database/shared/shapes.ts';
 import { e2eEnv } from './env.ts';
 import { goLiveAll } from './review.ts';
@@ -28,6 +30,11 @@ declare module 'vitest' {
 }
 
 let stack: Stack | undefined;
+
+/** Whether an Ollama answers at an address (its version endpoint), within a few seconds. */
+async function answers(url: string): Promise<boolean> {
+  try { return (await fetch(new URL('/api/version', url), { signal: AbortSignal.timeout(3_000) })).ok; } catch { return false; }
+}
 
 export async function setup(project: TestProject): Promise<void> {
   const settings = e2eEnv.parse();
@@ -49,11 +56,13 @@ export async function setup(project: TestProject): Promise<void> {
   const shop = seeded('shop.db', SHOP_SQL);
   const work = seeded('work.db', PROJECTS_SQL);
   const log = join(data, 'stack.log');
+  const ollama = await answers(settings.FNLOOM_E2E_OLLAMA);
   stack = await startStack({
     port: settings.FNLOOM_E2E_PORT, data, admin: credentials, build: false, watch: false, timeout: settings.FNLOOM_E2E_START_TIMEOUT,
-    only: new Set(['hub', 'fs', 'embedder', 'database', 'input', 'widgets', 'code', 'api', 'claude', ...(settings.TAVILY_API_KEY === undefined ? [] : ['web-system'] as const)]),
+    only: new Set(['hub', 'fs', 'database', 'input', 'widgets', 'code', 'api', 'claude', ...(settings.TAVILY_API_KEY === undefined ? [] : ['web-system'] as const), ...(ollama ? ['ollama'] as const : [])]),
     systems: {
-      fs: fsConfig(ROOT), embedder: { url: settings.FNLOOM_E2E_EMBEDDER },
+      fs: fsConfig(ROOT),
+      ...(ollama ? { ollama: { server: { mode: 'url' as const, url: settings.FNLOOM_E2E_OLLAMA }, offered: [{ model: LOCAL_SEARCH_MODEL }] } } : {}),
       databases: {
         main: { ...E2E_DATABASE, label: 'Scratch', connection: { kind: 'sqlite-new', path: 'scratch.db' } },
         shop: { ...E2E_DATABASE, label: 'Shop', connection: { kind: 'sqlite-file', path: shop } },

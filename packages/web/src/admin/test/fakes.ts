@@ -15,20 +15,20 @@ import type { McpProbe, ProbeResult } from '../probe.ts';
 import type { SystemLogEvents } from '../api.ts';
 import { BudgetView, LlmSummary, OutputLine, ModelInfo, SettingView, SEARCH_DECISION_DEFAULT, StoreMove, StoreView, SUGGEST_DECISION_DEFAULT, SuggestDecision, type EmbedderView, type ImageEmbeddingView, type WorkersView } from '@fnloom/core';
 
-/** The index's embedders, as a hub with the EmbeddingGemma service connected reads them. */
+/** The index's embedders, as a hub with a system offering a document and a query embedding model reads them. */
 export const EMBEDDER_VIEW: EmbedderView = {
-  value: { document: 'embedder/document', query: 'embedder/query' }, from: 'env', meaning: true, leftOut: [],
+  value: { document: 'vectors/document', query: 'vectors/query' }, from: 'env', meaning: true, leftOut: [],
   options: [
-    { embedder: 'embedder/document', name: 'EmbeddingGemma (documents)', dimensions: 768, text: true, images: false, crossModal: false, providers: ['embedder/gemma'], space: 'embeddinggemma-300m' },
-    { embedder: 'embedder/query', name: 'EmbeddingGemma (querys)', dimensions: 768, text: true, images: false, crossModal: false, providers: ['embedder/gemma'], space: 'embeddinggemma-300m' },
+    { embedder: 'vectors/document', name: 'Vectors (documents)', dimensions: 768, text: true, images: false, crossModal: false, providers: ['vectors/local'], space: 'vectors-768' },
+    { embedder: 'vectors/query', name: 'Vectors (queries)', dimensions: 768, text: true, images: false, crossModal: false, providers: ['vectors/local'], space: 'vectors-768' },
   ],
-  serving: { document: 'embedder/document', query: 'embedder/query' },
-  pools: [{ embedder: 'embedder/document', members: [{ provider: 'embedder/gemma', state: 'up', done: 12, failed: 0, inFlight: 0, concurrency: 2, maxBatch: 32, throughput: 40 }], queued: { chat: 0, 'chat-work': 0, background: 0 } }],
+  serving: { document: 'vectors/document', query: 'vectors/query' },
+  pools: [{ embedder: 'vectors/document', members: [{ provider: 'vectors/local', state: 'up', done: 12, failed: 0, inFlight: 0, concurrency: 2, maxBatch: 32, throughput: 40 }], queued: { chat: 0, 'chat-work': 0, background: 0 } }],
 };
 
 /** Where pictures are embedded, as a hub with a text-only embedder and no image model reads it. */
 export const IMAGE_VIEW: ImageEmbeddingView = {
-  value: { use: 'text' }, text: 'embedder/document', options: [], state: { space: 'none', reason: 'embedder/document embeds text only: pick an image model.' },
+  value: { use: 'text' }, text: 'vectors/document', options: [], state: { space: 'none', reason: 'vectors/document embeds text only: pick an image model.' },
 };
 import { AdminStore } from '../state/admin.ts';
 import { fakeBuild2Api } from './build2.ts';

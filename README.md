@@ -112,19 +112,17 @@ desktop app, `packages/desktop`, has its own install (`npm run desktop:install`,
 - **`MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`** (optional, and `MICROSOFT_TENANT`, default `common`): the hub's
   own Microsoft Entra app (a Web redirect URI `<hub>/connect/callback`, delegated Calendars.ReadWrite, offline_access
   and User.Read). Without them, people sign in to Microsoft through fnloom Connect.
-- **A local Ollama** (optional) on `http://127.0.0.1:11434` for small local models. The graph contextor e2e suite uses
-  the first of `FNLOOM_E2E_OLLAMA_MODELS` it has (a small tool-capable one such as `qwen2.5:3b` first).
-- **An embedding service** (optional): the embedder system talks to an EmbeddingGemma service at
-  `FNLOOM_EMBEDDER_URL` (`http://127.0.0.1:8760`). Without one (and with no other embedder chosen under Admin ›
-  Models › Roles › Search meaning) the hub still works, with words-only search and no suggestions. The service is its
-  own program, not in this repository: any server with its HTTP contract (`GET /health` → `{status, model, dim}`,
-  `GET /info` → `{model, dim, max_batch}`, `POST /embed` with `{texts, task: "document" | "query", normalize,
-  truncate}` → `{embeddings, dim: 768, model, task, truncated_count}`), loading `google/embeddinggemma-300m`, which
-  is gated on Hugging Face (accept its license, then `huggingface-cli login` or `HF_TOKEN`). Set
-  `FNLOOM_DEV_EMBEDDER_START` to the command that starts it (for example `node ../embedder/start.mjs`): `npm run dev`
-  and `npm run live` run it, detached so it outlives the stack, when nothing answers at `FNLOOM_EMBEDDER_URL`. Without
-  it they start anyway and log `dev.embedder.service` with `state: "not running"`. Ollama's `/api/embed` is a
-  different API: for local search through Ollama use the ollama system instead (`FNLOOM_DEV_OLLAMA`).
+- **A local Ollama** (optional) on `http://127.0.0.1:11434` for small local models and for search by meaning. The graph
+  contextor e2e suite uses the first of `FNLOOM_E2E_OLLAMA_MODELS` it has (a small tool-capable one such as
+  `qwen2.5:3b` first).
+- **Search by meaning** (optional) comes from an embedding model. The hub's default (`FNLOOM_EMBEDDER_DOCUMENT` and
+  `FNLOOM_EMBEDDER_QUERY`) is EmbeddingGemma on the ollama system (`ollama/embeddinggemma:latest`). Set
+  `FNLOOM_DEV_OLLAMA` to an Ollama's address (or `managed`) and `npm run dev` runs the ollama system offering
+  `embeddinggemma`; once that model is on that Ollama (`ollama pull embeddinggemma`), search finds things by meaning
+  with no other step, and the stack logs `dev.search.ready`. Otherwise the one step is **Admin › Models › Roles ›
+  Search meaning › Set up local search**, which installs Ollama, pulls the model and chooses it, each step approved;
+  a provider's embedding model chosen there works too. Without one the hub still works, with words-only search and
+  no suggestions (`dev.search.words` says why and what to do).
 
 ### Running it
 
@@ -148,11 +146,10 @@ the hub).
 | `OPENROUTER_API_KEY` | (none) | the openrouter provider's key |
 | `FNLOOM_PORT` | 4300 | the hub and the web app it serves |
 | `FNLOOM_DATA` | `.harness` from source (`npm run dev`, `npm run live`); `~/.fnloom` for `fnloom start`, the CLI and the desktop app (`~/.harness` only for a hub made before 0.8.0) | database, files, keys, logs, systems' state |
-| `FNLOOM_DEV_ONLY` | `web,hub,fs,embedder,web-system,input,widgets,artifacts,images,code,calendar,outlook,claude,ollama` | what `npm run dev` runs (`web` is the build step; `web-system` is the web system, and runs only with `TAVILY_API_KEY`; `calendar` only with the Google client; `outlook` only with the Microsoft one; `ollama` only with `FNLOOM_DEV_OLLAMA`; add `database`, `schedule` or `api` to run them) |
+| `FNLOOM_DEV_ONLY` | `web,hub,fs,web-system,input,widgets,artifacts,images,code,calendar,outlook,claude,ollama` | what `npm run dev` runs (`web` is the build step; `web-system` is the web system, and runs only with `TAVILY_API_KEY`; `calendar` only with the Google client; `outlook` only with the Microsoft one; `ollama` only with `FNLOOM_DEV_OLLAMA`; add `database`, `schedule` or `api` to run them) |
 | `TAVILY_API_KEY` | (none) | the web system's search key |
 | `FNLOOM_DEV_ROOT` | this repository | the folder fs serves |
-| `FNLOOM_EMBEDDER_URL` | `http://127.0.0.1:8760` | the EmbeddingGemma service |
-| `FNLOOM_DEV_EMBEDDER_START` | (none) | the command `npm run dev` and `npm run live` run (detached) to start that service when it doesn't answer |
+| `FNLOOM_DEV_OLLAMA` | (none) | the Ollama the ollama system uses (an address, or `managed`); with it the ollama system runs, offering `embeddinggemma` for search by meaning |
 | `FNLOOM_DEFAULT_MODEL` | `openrouter/auto` | the chat agent's model |
 | `FNLOOM_WORKERS`, `FNLOOM_WORKERS_LOCAL` | `auto`, 2 (1 on 4 cores or fewer) | the worker processes beside the hub that convert big files and pack systems (`off`: the hub does it itself) |
 
@@ -161,8 +158,7 @@ Every other setting is in `.env.example`, generated from the settings schemas (`
 Ports: 4300 the hub (`npm run dev` or `npm run live`), 4310 Vite (`npm run dev:web`), 4330 and 4331 the e2e suite's
 own hubs and 4332–4333 its local services, 4340 `npm run test:stack`, 4421 the package suite's, 4480 and 4481
 `npm run ui-tests:mock`, 4490 and 4491 `npm run mock:serve` and `npm run charts:shots`, 4592 and 4593
-`npm run app:images`, 4597 `npm run test:browser`, 4611–4614 and 4651–4652 `npm run test:updates`, 8760 the embedder
-service, 11434 Ollama.
+`npm run app:images`, 4597 `npm run test:browser`, 4611–4614 and 4651–4652 `npm run test:updates`, 11434 Ollama.
 
 ### Running a stable stack
 
@@ -186,7 +182,6 @@ from `node_modules`. To take new code, stop `npm run live` and start it again. D
 | System | Folder | What it adds |
 |---|---|---|
 | fs | `systems/fs` | files and folders as resources, read/write/search fns, `fs/bash` with approval and the files each call changed (diffs per file), sensitive files (`.env*`, keys, credentials, gitignored, secret-looking content) asking before they are read or written, the system authoring guide as a context graph (`/new-system`), installing and hosting systems (`install_system`, `system_status`, `restart_system`, `stop_system`); many instances can attach (`fs@laptop`) |
-| embedder | `systems/embedder` | embeddings from the EmbeddingGemma service, for search and suggestions |
 | web | `systems/web` | Tavily search, page reading (pages that need it are rendered with puppeteer) and `web/crawl` (a site, up to 3 links deep, into one resource root); pages become hub resources with a markdown form |
 | input | `systems/input` | forms the agent asks for: `get_input` (an agent: reuses a saved form fn kept in the hub, or writes a gin type), `ask_text` / `ask_choice` / `ask_confirm` / `ask_number` / `ask_date`, and `save_form` ("Save this form for next time"); answers come back as a hidden `input-answer` part |
 | google-calendar | `systems/google-calendar` | each person connects their own calendar at `/connect/google-calendar` and picks which fns are on and which ask first; list, search, get, create, update and delete events |
@@ -200,7 +195,7 @@ from `node_modules`. To take new code, stop `npm run live` and start it again. D
 | api | `systems/api` | one instance that authors api fns (code that calls an external service), like code: services are `api/Service` records (Admin → API services, or added by the authoring agent); the `api/request` kind, `make_api` (from a service's OpenAPI document, `operations`), `services`, `test_request`; connections per service |
 | claude | `systems/claude` | a fleet, one instance per machine: Claude Code sessions on the Claude Agent SDK, mirrored as `claude/Session` records and managed at `/claude` (start, send, interrupt, stop, mode, transcript); permissions and questions become approval cards; imports skills, agents and MCP servers |
 | schedule | `systems/schedule` | fns that run on a schedule (once, or repeating), with per-person limits and a firing history |
-| ollama | `systems/ollama` | runs Ollama (or talks to one), lists, pulls and removes its models, and offers the ones an admin picks as a provider; not started by default: Admin › Models › Roles › Search meaning adds it to set up local search (install Ollama, pull EmbeddingGemma, choose it), each step approved |
+| ollama | `systems/ollama` | runs Ollama (or talks to one), lists, pulls and removes its models, and offers the ones an admin picks as a provider, embedding models included (EmbeddingGemma is the hub's default embedder for search and suggestions); not started by default: Admin › Models › Roles › Search meaning adds it to set up local search (install Ollama, pull EmbeddingGemma, choose it), each step approved |
 | template | `systems/template` | what `fnloom system new` copies: `system.json`, `shared/`, `server/`, `client/`, placeholder comments only |
 
 Every installed system gets its own data and cache folders (`ctx.dataDir`, `ctx.cacheDir`) that survive upgrades; its
@@ -307,7 +302,7 @@ workflow by hand with `dry_run` to pack without publishing. What changed is in [
 npm run typecheck   # every project: core, sdk (+ compile-time examples), hub, web, systems, scripts, types
 npm run lint
 npm test            # unit + web tests (no network); npm run coverage for coverage
-npm run test:live   # live tests: OpenRouter (OPENROUTER_API_KEY) and the local embedder
+npm run test:live   # live tests: OpenRouter (OPENROUTER_API_KEY)
 npm run test:browser  # the installable app in headless Chrome, on a hub of its own
 npm run test:updates  # updates end to end: two hubs side by side on one data folder, installs and rollbacks
 npm run build       # web manifest, typecheck, then the web build the hub serves
@@ -320,7 +315,7 @@ npm run docs:authoring # regenerate packages/sdk/AUTHORING.md, the system author
 npm run docs:hub-surface # regenerate docs/reference/hub-surface.md (checked in npm run check)
 npm run no-enterprise  # the public tree and the packages name no extension package and hold no internal notes
 npm run check       # manifest, .env.example, docs, fonts and no-enterprise checks, typecheck, lint, coverage: offline
-npm run check:full  # check, then the live tests and the e2e suite (needs OPENROUTER_API_KEY and the embedder)
+npm run check:full  # check, then the live tests and the e2e suite (needs OPENROUTER_API_KEY; a local Ollama with embeddinggemma for search by meaning)
 ```
 
 Only behavior that can only be checked by rendering (layout, focus, scrolling, real rendering of components) gets a

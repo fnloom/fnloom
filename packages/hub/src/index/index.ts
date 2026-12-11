@@ -1,6 +1,6 @@
 /**
- * The index module: embeddings from the embedding models of systems' providers (the `embedder` system's `gemma`
- * provider wraps product's EmbeddingGemma, 768 dimensions), batched through `@ayepi/work`; hybrid search (vectors + full text, merged by reciprocal rank); the
+ * The index module: embeddings from the embedding models of systems' providers (by default the ollama system's
+ * EmbeddingGemma, 768 dimensions) and configured providers, batched through `@ayepi/work`; hybrid search (vectors + full text, merged by reciprocal rank); the
  * suggestions shown in the composer and added to messages; and sectioning resources by structure. Images (image
  * resources, and pictures context items show) go in an image vector space while one is set up (`Embedders.images`):
  * a second space with its own model, or the text space when its model shares it (`core/image-embeddings.ts`).

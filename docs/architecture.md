@@ -40,7 +40,6 @@ packages/
     e2e/                        reusable puppeteer scenarios (every viewport, light and dark, layout checks)
 systems/
   fs/          @fnloom/system-fs        shared/ (contract), server/, client/ (Vue renderers), context/ (the authoring guide as a context graph); build 6: hosting (`hosting.ts`, `builds.ts`, `runner.ts`: `install_system`, `system_status`, `restart_system`, `stop_system`, hosted folders)
-  embedder/    @fnloom/system-embedder  shared/ (contract + service schemas), server/
   web/         @fnloom/system-web       Tavily search, page reading and rendering (build 2), `web/crawl` into a resource root (build 4)
   template/    the template system `fnloom system new` copies: system.json, shared/, server/, client/ (build 2)
   input/       @fnloom/system-input     the `input/form` kind, `get_input` (reuses a saved form or has an agent write a gin type), the `ask_*` fns, `save_form`, the form renderer (build 4)
@@ -566,14 +565,25 @@ The lane decides the order everywhere the embedding waits: the hub's batcher has
 each embedding pool serves its lanes highest first, with an express slot beyond an instance's concurrency for the chat
 lanes and one more for `chat` alone (`index/pool.ts`); the model-call queue takes a `chat` call as `urgent`,
 `chat-work` as `interactive`, `background` as `background` (`lanePriority`); and a system's provider is told the lane
-(`providerEmbed`'s `lane`, which the SDK puts in the call's metadata: `embedLaneOf(ctx)`), so the embedder system
-sends it to its service. The EmbeddingGemma service (product's `services/embedder`) serves its slots by lane instead
-of first come, first served, splits every request into small chunks so a chat query waits for one running chunk at
-most, keeps queue places only the chat lanes may take, and reports its lanes on `/health`. It is backward compatible
-both ways: an older service ignores the lane, and a request with none (an older hub or SDK) is background. A search waits for its query's embedding at most `FNLOOM_SEARCH_EMBED_WAIT`
-(1.5 s), then goes by words alone.
+(`providerEmbed`'s `lane`, which the SDK puts in the call's metadata: `embedLaneOf(ctx)`), so a system whose service
+can order its work takes it; a request with none (an older hub or SDK) is background. A search waits for its query's
+embedding at most `FNLOOM_SEARCH_EMBED_WAIT` (1.5 s), then goes by words alone.
 
-Phil's decision (2026-12-11), verbatim: "I would do both as well for embed and chat requests. Chat requests should
+**Background work goes in small chunks.** Ollama and the cloud providers serve requests first come, first served, so a
+chat query sent while a big indexing batch runs would wait for all of it there. Each pool therefore sends `background`
+inputs in chunks of at most `FNLOOM_EMBED_BACKGROUND_CHUNK` (8) and keeps at most `FNLOOM_EMBED_BACKGROUND_IN_FLIGHT`
+(1) background chunk in flight per instance; the chat lanes keep their full batches and express slots. A chat query
+then waits at the embedder behind one small chunk at most (`pool.test.ts` checks it with a slow fake embedder). One
+chunk of 8 is a fraction of a second on EmbeddingGemma on a CPU, and indexing keeps going one chunk after another;
+raise the in-flight cap for a provider that serves requests in parallel, at the cost of a chat query waiting behind
+that many chunks.
+
+Decided 2026-12-11: the `embedder` system (an adapter for an EmbeddingGemma service fnloom doesn't ship) is gone; local search
+is the ollama system's EmbeddingGemma, the hub's default embedder (`FNLOOM_EMBEDDER_DOCUMENT`), and the hub chunks
+background work itself for every embedder, as above. A hub whose Search meaning still names an `embedder/…` model gets
+an admin notice linking to Admin › Models › Roles (`index/embedder-gone.ts`).
+
+Decided 2026-12-11: "I would do both as well for embed and chat requests. Chat requests should
 have highest priority embedding work, then any other chat stuff like fns that use it, then background embedding work
 for like ctx background stuff is last". "Both": lower the meaning-search wait to about 1.5 s, and let chat lookups go
 before other embedding work.
@@ -603,11 +613,11 @@ why).
 |---|---|
 | `npm run typecheck` | `vue-tsc -b` with a 12 GB heap (the full build runs out of memory at the default): every project reference (core, sdk, sdk typetests, hub, web, systems, scripts, types) |
 | `npm test` | vitest `unit` (Node) and `web` (happy-dom) projects; no live network |
-| `npm run test:live` | `*.live.test.ts`: OpenRouter with `OPENROUTER_API_KEY` and a free model (`liveEnv`), the local embedder; the OpenAI, Anthropic and Google providers only for those named in `FNLOOM_LIVE_PROVIDERS` (they spend real money) |
+| `npm run test:live` | `*.live.test.ts`: OpenRouter with `OPENROUTER_API_KEY` and a free model (`liveEnv`); the OpenAI, Anthropic and Google providers only for those named in `FNLOOM_LIVE_PROVIDERS` (they spend real money) |
 | `npm run coverage` | tests with v8 coverage |
 | `npm run lint` | `scripts/lint.ts`: ESLint (strict type-checked, no `any`, no casts, Vue), one area (each workspace, `scripts`, `e2e`, `ui-tests`) per process so the type-aware rules fit in memory |
 | `npm run web:manifest` | regenerate the web app's manifest from `hubWebSpec` |
-| `npm run dev` | `scripts/dev.ts` over `scripts/stack.ts`: builds the web app, starts the hub (serving it) on `FNLOOM_PORT` (4300) bound to `0.0.0.0`, signs in as the admin from `.env`, pairs fs, the embedder and (with `TAVILY_API_KEY` set) the web system with one-time tokens the first time, configures fs with this repository as its root. Data in `FNLOOM_DATA` (`.harness` for a checkout; `fnloom start` uses `~/.fnloom`). Keeps `FNLOOM_WORKERS_LOCAL` workers beside the hub. `FNLOOM_DEV_ONLY=hub,fs` runs a subset of `web` (the build), `hub`, `fs`, `embedder`, `web-system`, `input`, `widgets`, `artifacts`, `images`, `code`, `calendar`, `claude`, `ollama`, `schedule`, `api` and `database` (the last three only when listed; `.env.example` says what each needs) |
+| `npm run dev` | `scripts/dev.ts` over `scripts/stack.ts`: builds the web app, starts the hub (serving it) on `FNLOOM_PORT` (4300) bound to `0.0.0.0`, signs in as the admin from `.env`, pairs fs and (with `TAVILY_API_KEY` set) the web system with one-time tokens the first time, configures fs with this repository as its root. Data in `FNLOOM_DATA` (`.harness` for a checkout; `fnloom start` uses `~/.fnloom`). Keeps `FNLOOM_WORKERS_LOCAL` workers beside the hub. `FNLOOM_DEV_ONLY=hub,fs` runs a subset of `web` (the build), `hub`, `fs`, `web-system`, `input`, `widgets`, `artifacts`, `images`, `code`, `calendar`, `claude`, `ollama`, `schedule`, `api` and `database` (the last three only when listed; `.env.example` says what each needs) |
 | `npm run live` | `scripts/live.ts` over the same `scripts/run-stack.ts`: bundles the hub (with the linked libraries) with esbuild and builds the web app into `.live/<commit>/` (`<commit>-<time>` for a tree with changes), then runs them with plain Node and nothing watched, on the same port, data and settings as `npm run dev`. Systems run from source, unwatched. README, "Running a stable stack" |
 | `npm run dev:web` | Vite with hot reload on `FNLOOM_WEB_PORT` (4310), proxying the hub |
 | `npm run dev:link [-- --email <person>] [--ttl 12h] [--to /chat/...] [--revoke]` | `scripts/dev-link.ts`: prints a dev sign-in link (`/sign-in#dev=<JWE>`, LAN, localhost and https) that signs the person (default the admin in `.env`) in without their password, made with the data folder's `dev-login.json` key; works on a hub with `FNLOOM_DEV_LOGIN_LINKS` on (dev and live stacks), never on a release build, a server or `NODE_ENV=production` (`packages/hub/src/api/dev-sign-in.ts`). CONTRIBUTING, "Dev sign-in links" |
@@ -620,7 +630,7 @@ why).
 | `npm run e2e:mock` | the web lane's puppeteer scenarios against its mock hub at phone, tablet and desktop in light and dark; shots in `packages/web/e2e/shots/` |
 | `npm run build` | manifest, typecheck, then the web build (`packages/web/dist`, served by the hub) |
 | `npm run check` | the web manifest, `.env.example`, authoring guide, hub surface and artifacts fonts staleness checks (`--check`), `no-enterprise --check`, typecheck, lint, tests with coverage |
-| `npm run check:full` | `check`, then `test:live` and `e2e`: the gate before a phase commit (needs `OPENROUTER_API_KEY` and the embedder) |
+| `npm run check:full` | `check`, then `test:live` and `e2e`: the gate before a phase commit (needs `OPENROUTER_API_KEY`; search by meaning needs a local Ollama with `embeddinggemma`) |
 
 Tests sit beside the code as `*.test.ts`. Type-level tests use `expectType<Equal<A, B>>(true)` from `@fnloom/sdk`
 and `@ts-expect-error` for mistakes that must not compile. Ports for anything started while testing: the given port,

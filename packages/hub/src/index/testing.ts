@@ -1,6 +1,6 @@
 /**
  * Test rigs for search over a real store with no embedder connected: words alone (FTS5), as the hub searches before an
- * embedder system is up. `wordsIndex` indexes items through the real indexer (`StoreIndexer.upsert`: a context item
+ * embedder is connected. `wordsIndex` indexes items through the real indexer (`StoreIndexer.upsert`: a context item
  * with its heading sections), and `wordsFnSearch` is the one fns and context search over them. `rigHubAi` is the hub's AI
  * the index embeds through, over a link rig's systems' providers.
  */

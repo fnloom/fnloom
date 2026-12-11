@@ -137,7 +137,7 @@ describe.skipIf(!RUN)('a real update of this computer\'s hub', () => {
     await new Promise<void>((resolve) => server?.listen(FEED_PORT, '127.0.0.1', resolve));
     stack = await startStack({
       port: HUB_PORT, data, admin: ADMIN, build: false, watch: false, only: new Set(['hub']),
-      systems: { fs: fsConfig(root, 'files', 'none'), embedder: { url: undefined } }, hubCwd: root, timeout: 600_000, updates: { version: A },
+      systems: { fs: fsConfig(root, 'files', 'none') }, hubCwd: root, timeout: 600_000, updates: { version: A },
       hubEnv: {
         FNLOOM_HOST: '127.0.0.1', FNLOOM_HTTPS: 'false', FNLOOM_LOG_FILES: 'false', FNLOOM_EXTENSIONS: '',
         FNLOOM_UPDATES_URL: `${base}/updates/v1`, FNLOOM_UPDATES_KEYS: join(root, 'keys.json'), FNLOOM_UPDATE_DRAIN: '20000',

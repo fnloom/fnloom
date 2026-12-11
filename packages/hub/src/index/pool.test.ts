@@ -31,6 +31,36 @@ function member(provider: string, options: { maxBatch?: number; concurrency?: nu
   };
 }
 
+/** A call to a first-come server, with how many texts were already there (running or queued) when it came. */
+interface FifoCall extends Call { readonly ahead: number }
+
+/**
+ * A fake instance that serves calls one after another in the order they came, as Ollama and most providers do: a
+ * call takes `perText` ms a text, after every call that came before it.
+ */
+function fifoServer(provider: string, options: { maxBatch: number; concurrency: number; perText: number }): PoolMember & { calls: FifoCall[]; mostBackground: number } {
+  let queue: Promise<unknown> = Promise.resolve();
+  let pending = 0;
+  let background = 0;
+  const calls: FifoCall[] = [];
+  const server = {
+    provider, maxBatch: options.maxBatch, concurrency: options.concurrency, calls, mostBackground: 0,
+    async embed(inputs: readonly EmbedInput[], lane: EmbedLane, task: EmbedTask) {
+      calls.push({ provider, inputs, lane, task, ahead: pending });
+      pending += inputs.length;
+      if (lane === 'background') { background += 1; server.mostBackground = Math.max(server.mostBackground, background); }
+      const mine = queue.then(() => new Promise((resolve) => setTimeout(resolve, inputs.length * options.perText)));
+      queue = mine;
+      try { await mine; } finally {
+        pending -= inputs.length;
+        if (lane === 'background') { background -= 1; }
+      }
+      return inputs.map((input) => vectorOf(input, task));
+    },
+  };
+  return server;
+}
+
 function pool(attempts = 3, backoff = { first: 5, most: 20 }): EmbedPool {
   return new EmbedPool({ name: NAME, log: memoryLog().log, backoff, attempts });
 }
@@ -228,6 +258,51 @@ describe('EmbedPool', () => {
     expect(calls.filter((c) => c.lane === 'background').length).toBeGreaterThanOrEqual(2);
     over = false;
     expect((await indexing).map((v) => v[0])).toEqual([0, 1, 2]);
+  });
+
+  it('sends background work in small chunks, one at a time, so a chat query waits behind one chunk at most', async () => {
+    const PER_TEXT = 4;
+    const measured = async (background?: { chunk: number; inFlight: number }) => {
+      const p = new EmbedPool({ name: NAME, log: memoryLog().log, backoff: { first: 5, most: 20 }, attempts: 3, ...(background === undefined ? {} : { background }) });
+      const a = fifoServer('ollama/a', { maxBatch: 32, concurrency: 2, perText: PER_TEXT });
+      p.setMembers([a]);
+      const bulk = p.embed(texts(400), { lane: 'background', task: 'document' });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const started = Date.now();
+      const query = await p.embed(['q9'], { lane: 'chat', task: 'query' });
+      const waited = Date.now() - started;
+      expect(query[0]).toEqual([9, 1]);
+      expect((await bulk).map((v) => v[0])).toEqual(texts(400).map((_, i) => i));
+      const chat = a.calls.find((c) => c.lane === 'chat');
+      return { ahead: chat?.ahead ?? -1, waited, biggest: Math.max(...a.calls.filter((c) => c.lane === 'background').map((c) => c.inputs.length)), mostAtOnce: a.mostBackground };
+    };
+    const chunked = await measured({ chunk: 8, inFlight: 1 });
+    // at the server the query found one chunk of 8 at most ahead of it, never more than one background call running
+    expect(chunked.ahead).toBeLessThanOrEqual(8);
+    expect(chunked.biggest).toBeLessThanOrEqual(8);
+    expect(chunked.mostAtOnce).toBe(1);
+    // so its wait is about one chunk (8 × 4 ms) and its own text, with room for timers
+    expect(chunked.waited).toBeLessThan(8 * PER_TEXT + PER_TEXT + 60);
+    // without the limits the query found up to two full batches of 32 ahead of it at a first-come server
+    const whole = await measured();
+    expect(whole.ahead).toBeGreaterThan(8);
+    expect(whole.biggest).toBe(32);
+  });
+
+  it('keeps background within its cap per instance while the chat lanes still use their slots', async () => {
+    const p = new EmbedPool({ name: NAME, log: memoryLog().log, backoff: { first: 5, most: 20 }, attempts: 3, background: { chunk: 4, inFlight: 2 } });
+    const a = fifoServer('ollama/a', { maxBatch: 32, concurrency: 4, perText: 1 });
+    const b = fifoServer('ollama/b', { maxBatch: 32, concurrency: 4, perText: 1 });
+    p.setMembers([a, b]);
+    const [bulk, chat] = await Promise.all([p.embed(texts(64), { lane: 'background', task: 'document' }), p.embed(texts(20, 100), { lane: 'chat', task: 'query' })]);
+    expect(bulk).toHaveLength(64);
+    expect(chat.map((v) => v[0])).toEqual(texts(20, 100).map((_, i) => 100 + i));
+    for (const server of [a, b]) {
+      expect(server.mostBackground).toBeLessThanOrEqual(2);
+      expect(Math.max(0, ...server.calls.filter((c) => c.lane === 'background').map((c) => c.inputs.length))).toBeLessThanOrEqual(4);
+    }
+    // a chat call isn't cut to the background chunk
+    expect(Math.max(...[...a.calls, ...b.calls].filter((c) => c.lane === 'chat').map((c) => c.inputs.length))).toBeGreaterThan(4);
   });
 
   it('counts the slots of the instances that are not down', () => {

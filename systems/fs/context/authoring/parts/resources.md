@@ -7,7 +7,7 @@ summary: "Resources, embedders and sectioners a system serves."
 question: "How does a system serve files or documents as resources?"
 when: "When a system serves files or documents as resources, or adds an embedder or a sectioner."
 askedBy: "system"
-lastModified: "2026-11-30"
+lastModified: "2026-12-11"
 parent: "fs/authoring.topics.declare"
 next: "fs/authoring.hub"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -48,7 +48,8 @@ reference provider (`systems/fs/server/resources.ts`).
 An **embedder** is a model provider's embedding model ([Model providers](context:fs/authoring.providers)): a model with `capabilities:
 ['embedding']` (text) or `['imageEmbedding']` (images) and its vectors' `dimensions`, whose vectors come from the aeye
 provider's `embed`. There is no `embedders` section: a contract or implementation that still has one is refused when
-it is built or served. The embedder system (`systems/embedder`) is the reference. An admin chooses which embedders the
+it is built or served. The ollama system (`systems/ollama`, whose offered embedding models such as EmbeddingGemma are
+embedders) is the reference. An admin chooses which embedders the
 index uses (Admin › Models › Roles › Search meaning), and instances serving the same model pool into one embedder
 ([Model providers](context:fs/authoring.providers)).
 
