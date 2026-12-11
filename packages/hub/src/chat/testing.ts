@@ -3,6 +3,7 @@
  * fed by fixtures, a link whose systems answer with a handler per endpoint, and recording run, agent, limit, search
  * and push fakes. `chatRig` wires them into a full `ChatDeps` over a real in-memory store. Tests only.
  */
+import type { PushExtras } from '../api/push.ts';
 import { StoreAccessService } from '../access/service.ts';
 import { ApiError, type CallReturn, type Peer, type PeerCallArgs, type PeerKeys, type WsConn } from '@ayepi/core';
 import {
@@ -416,13 +417,13 @@ export class FixtureDecisions implements Pick<ModelRoles, 'get' | 'resolveModel'
 
 /** Records pushes; users in `subscribed` have a browser that takes them. */
 export class FakePush {
-  readonly sent: Array<{ user: ActorId; notification: Notification }> = [];
+  readonly sent: Array<{ user: ActorId; notification: Notification; extras?: PushExtras }> = [];
   readonly subscribed = new Set<ActorId>();
   failWith: Error | undefined;
 
-  async send(user: ActorId, notification: Notification): Promise<{ sent: number; gone: number }> {
+  async send(user: ActorId, notification: Notification, extras?: PushExtras): Promise<{ sent: number; gone: number }> {
     if (this.failWith !== undefined) { return Promise.reject(this.failWith); }
-    this.sent.push({ user, notification });
+    this.sent.push({ user, notification, ...(extras === undefined ? {} : { extras }) });
     return Promise.resolve({ sent: this.subscribed.has(user) ? 1 : 0, gone: 0 });
   }
 }

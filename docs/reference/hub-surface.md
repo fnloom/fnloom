@@ -188,7 +188,7 @@ process and imports it into its catalog at boot like any system's (`packages/hub
 context files (`packages/hub/context/`) and its fns sorted into API groups (`boot/hub-groups.ts`). Everything below is
 read from that manifest.
 
-182 fns: 62 for admins only, 87 tagged `read`, 4 never shown to the model.
+183 fns: 62 for admins only, 87 tagged `read`, 4 never shown to the model.
 
 Many of the hub's fns stand for a web endpoint: their args are the endpoint's body and their result its response, so a
 read fn and its web endpoint are one operation with one shape (the SDK's `HUB_READ_ENDPOINTS`, `ADMIN_ENDPOINTS` and
@@ -251,9 +251,9 @@ load and drop fns whose jobs the fixed calls do are never shown in it:
 "Asks first" is whether a run waits for the person's approval when no policy matches; "Shown to" is the fn's
 visibility. Args are the fn's gin type, shortened to its field names when long.
 
-### Chat (`chat`, 14)
+### Chat (`chat`, 15)
 
-Chat agents and subagents, sessions and their messages, searching and reading a compacted chat's earlier messages, listing the person's other chats and sending one a message, and asking the person.
+Chat agents and subagents, sessions and their messages, searching and reading a compacted chat's earlier messages, listing the person's other chats and sending one a message, asking the person, and notifying them on their devices and in their Inbox.
 
 | Fn | What it does | Who may run it | Asks first | Shown to | Args |
 |---|---|---|---|---|---|
@@ -277,6 +277,7 @@ Chat agents and subagents, sessions and their messages, searching and reading a 
 | `hub/chats_list` | List the recent chats and other model loops the person can see, newest activity first: their chats, chats shared with them, subagents' chats, saved llm fns other runs called and agents started on their own, each with its key, name, kind, status (running, waiting on a person, paused, stopped and why, idle, done), whether it is archived, when it was last active relative to now ("3 h ago"), the chat it works under and whether it takes messages. The chat you are in is not listed (it is given apart as `here`), so every chat listed is another chat. Paged. | anyone who sees it | no (`read`) | the model and people | `obj{ status?, kind?, text?, includeSelf?, archived?, offset?, limit? … }` |
 | `hub/chat_send` | Send one message to one or more other chats by their keys, after the person picks which of them get it on a card: it reaches each chat's agent as soon as it can (the step it is on, when it is working; a new paid turn, when it is idle; a stopped subagent carries on with it) as a message from this chat, not from the person. | anyone who sees it | always, with a preview | the model and people | `obj{ to, text … }` |
 | `hub/chat_instances` | Ask the person which instances (machines) of a system this chat should use, when the system has several and the chat hasn't chosen, or the person asked for another one: a card lists every instance with its description and roots, the ones you propose ticked, and what they tick becomes this chat's choice. Calls to that system then go to the chosen instance. | anyone who sees it | always, with a preview | the model and people | `obj{system: text, instances: list<text>, why?: text{maxLength=300}}` |
+| `hub/notify_me` | Notify the person (or people) of this chat: an item in their Inbox, a notification on their phone and computers, or both, with up to two buttons (a reply is one); what they press or write comes back into this chat as their message. Only this chat's people get it. | anyone who sees it | no, unless a policy asks (`tells-person`); not in Read-only chats | the model and people | `obj{ title, body, channels?, link?, urgency?, actions?, reply?, requireInteraction?, silent?, tag?, renotify?, image?, icon? … }` |
 | `hub/chat` | The chat agent: answers people in a session with every tool the session allows. | anyone who sees it | yes, unless a policy allows | the model and people | `obj` |
 | `hub/chat_small` | The chat agent for small local models: the static toolset and the graph contextor, so each prompt fits a small window. | anyone who sees it | yes, unless a policy allows | the model and people | `obj` |
 
@@ -690,7 +691,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-379 endpoints and 3 event channels; 157 endpoints are for admins only, and 132 are also hub fns.
+386 endpoints and 3 event channels; 159 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -770,10 +771,17 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
+| `respondNotification` | POST | open | `RespondNotice` | `NoticeAnswered` |  | Answer a chat notice from the device it was shown on: the service worker posts a button press with the token the notice carried, so no sign-in is needed. The token is the notice's own, good once and for a while; a wrong, used or expired one answers 401 and changes nothing. |
 | `notifications` | POST | signed in | `NotificationListQuery` | `{ items: Notification[], cursor?: string }` |  | Body: What the inbox is filtered and paged by. |
 | `readNotifications` | POST | signed in | `{ ids: NotificationId[] }` |  |  | Mark some of the person's notifications read. |
 | `pushKey` | GET | signed in |  | `{ publicKey: string }` |  | The hub's public key for web push, which a browser needs to subscribe. |
 | `subscribePush` | POST | signed in | `{ endpoint: string, keys: { p256dh, auth }, device: string }` | `{ id: PushId }` |  | Subscribe this browser to push notifications for the person; subscribing the same endpoint again updates its keys. |
+| `noticeReply` | POST | signed in | `{ notification: NotificationId }` | `NoticeReplyView` |  | A chat notice of the person's as the reply page shows it: its words, its chat, and whether it still takes an answer. |
+| `answerNotification` | POST | signed in | `AnswerNotice` | `NoticeAnswered` |  | Answer one of the person's chat notices (a button, or a reply): it goes into its chat as their message. Once only. |
+| `myNotifyMe` | POST | signed in | `{}` | `NotifyMePersonView` |  | Whether chats may notify you (on, Inbox only, off) and your quiet hours, with what the admin allows. |
+| `setMyNotifyMe` | POST | signed in | `{ value: NotifyMePerson }` | `NotifyMePersonView` |  |  |
+| `notifyMeSettings` | POST | signed in, admin | `{}` | `NotifyMeSettingsView` |  | The admin's settings for chat notices: on or off and for whom, how often, devices, answers and body length. |
+| `setNotifyMeSettings` | POST | signed in, admin | `{ value: NotifyMeSettings }` | `NotifyMeSettingsView` |  |  |
 
 ### `content`
 

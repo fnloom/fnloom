@@ -8,6 +8,7 @@
  * `AesSecretVault` (`api/secrets.ts`) and the web API plugins (`api/web/*`). Notifications belong to the chat
  * module (`NotificationService`), which pushes through `PushService`.
  */
+import type { PushExtras } from './push.ts';
 import type { EmitFn, WsConn } from '@ayepi/core';
 import type { Listener, WebSockets } from './events.ts';
 import type { AccessClaims, ActorId, ContentRef, HubWebSpec, Notification, SecretId, SetupState, Tokens, UserActor, UserView } from '@fnloom/core';
@@ -109,7 +110,8 @@ export interface ContentStore {
 /** Web push (VAPID): sends a notification to a user's subscribed browsers. Subscriptions the browser dropped are removed. */
 export interface PushService {
   publicKey(): string;
-  send(user: ActorId, notification: Notification): Promise<{ sent: number; gone: number }>;
+  /** Push a notification to every device the person subscribed; `extras` adds to what it carries (`hub/notify_me`). */
+  send(user: ActorId, notification: Notification, extras?: PushExtras): Promise<{ sent: number; gone: number }>;
 }
 
 /** The web API's typed event emitter (its `session` and `user` events). */

@@ -8,7 +8,7 @@
  * When the suggestions chooser's action is `load`, what it picked is loaded for the turn instead (`#load`): the fns
  * join the tools, the context's text is brought into the message, and `<loaded_for_you>` tells the model so.
  */
-import { receivedMessageXml,
+import { notifiedMessageXml, receivedMessageXml,
   compact, contextOff, DEFAULT_CHAT_MODE, type AnnouncedSystems, fnLabel, INPUT_ANSWER_TAG, splitName, type ActorId, type ChatMessage, type ChatModeType, type ContextRecord, type HookBlock, type HookInput,
   type Link, type LoadedForYouPart, type LoadOutcome, type MessagePart, QualifiedName, type Session, type SuggestedFnCard, type Suggestion, type SuggestionOutcome, type SuggestionRecord, type TurnId,
   type FnExample, type Json, type SearchHit, type UserInfo,
@@ -450,7 +450,9 @@ export class HubMessageEnricher implements MessageEnricher {
       }
     }
     // a message another chat's agent sent (`hub/chat_send`): its words in <received_message>, never as the person's
-    const words = message.received === undefined ? inline.join('') : receivedMessageXml(message.received, inline.join(''));
+    // a message the person sent from a notice (`hub/notify_me`): its words in <via_notification>, with the button pressed
+    const words = message.received !== undefined ? receivedMessageXml(message.received, inline.join(''))
+      : message.notified !== undefined ? notifiedMessageXml(message.notified, inline.join('')) : inline.join('');
     return [...first, words, ...blocks].filter((s) => s !== '').join('\n\n');
   }
 

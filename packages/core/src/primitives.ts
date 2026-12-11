@@ -268,6 +268,14 @@ export const OWN_TAG = 'own';
 export const ADMIN_TAG = 'admin';
 
 /**
+ * The tag that marks a hub fn that only tells the chat's own person something (`hub/notify_me`): it changes nothing
+ * and reaches no one else, so auto mode lets it go ahead without asking its classifier, and with no policy that
+ * matches it runs without a card. A person's own "always ask" rule for it, or an admin's policy, still wins; a chat in
+ * Read-only mode can't call it (it isn't a read).
+ */
+export const TELLS_PERSON_TAG = 'tells-person';
+
+/**
  * System names the hub keeps for context it owns: memory (`memory/prefers-pnpm`) and context made from resources
  * (`resource/harness-md-decided-3f9a1c2e`). Pairing refuses them, so such a name can never collide with a real system.
  */

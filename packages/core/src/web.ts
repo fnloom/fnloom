@@ -16,6 +16,7 @@ import {
 } from './primitives.ts';
 import { HttpUrl, OutsideImages, OutsideImagesView, SecureBaseUrl } from './urls.ts';
 import { ChatSuggestionsSetting, ChatSuggestionsView } from './chat-suggestions.ts';
+import { AnswerNotice, NoticeAnswered, NoticeReplyView, NotifyMePerson, NotifyMePersonView, NotifyMeSettings, NotifyMeSettingsView, RespondNotice } from './notify-me.ts';
 import { AnswerModels, AnswerModelsQuery, ChatModelView, ModelVisibility, ModelVisibilityView } from './model-visibility.ts';
 import { HttpsView, PhoneSignInMade } from './https.ts';
 import { ChangeLimitBody, ChangeLimitResult, LimitSettings, LimitSettingsView, RequestLimitBody } from './limits.ts';
@@ -501,18 +502,47 @@ export const findSlice = spec({
   }),
 });
 
-/** The inbox and web push. */
-export const inboxSlice = spec({
-  endpoints: use(tel, hubAuth).group({
-    notifications: { body: NotificationListQuery, response: page(Notification), ws: 'notifications' },
-    /** Mark some of the person's notifications read. */
-    readNotifications: { body: z.object({ ids: z.array(Notification.shape.id) }), ws: 'readNotifications' },
-    /** The hub's public key for web push, which a browser needs to subscribe. */
-    pushKey: { method: 'GET', response: z.object({ publicKey: z.string() }), ws: 'pushKey' },
-    /** Subscribe this browser to push notifications for the person; subscribing the same endpoint again updates its keys. */
-    subscribePush: { body: PushSubscription.pick({ endpoint: true, keys: true, device: true }), response: PushSubscription.pick({ id: true }), ws: 'subscribePush' },
+/**
+ * The inbox and web push, and chat notices (`hub/notify_me`): their settings (the admin's, each person's own), and
+ * answering one (a button or a reply) from the app or, with its token, from the service worker.
+ */
+export const inboxSlice = mergeSpecs(
+  spec({
+    endpoints: use(tel).group({
+      /**
+       * Answer a chat notice from the device it was shown on: the service worker posts a button press with the token
+       * the notice carried, so no sign-in is needed. The token is the notice's own, good once and for a while; a wrong,
+       * used or expired one answers 401 and changes nothing.
+       */
+      respondNotification: { body: RespondNotice, response: NoticeAnswered, errors: { 401: z.object({ reason: z.string() }) }, ws: 'respondNotification' },
+    }),
   }),
-});
+  spec({
+    endpoints: use(tel, hubAuth).group({
+      notifications: { body: NotificationListQuery, response: page(Notification), ws: 'notifications' },
+      /** Mark some of the person's notifications read. */
+      readNotifications: { body: z.object({ ids: z.array(Notification.shape.id) }), ws: 'readNotifications' },
+      /** The hub's public key for web push, which a browser needs to subscribe. */
+      pushKey: { method: 'GET', response: z.object({ publicKey: z.string() }), ws: 'pushKey' },
+      /** Subscribe this browser to push notifications for the person; subscribing the same endpoint again updates its keys. */
+      subscribePush: { body: PushSubscription.pick({ endpoint: true, keys: true, device: true }), response: PushSubscription.pick({ id: true }), ws: 'subscribePush' },
+      /** A chat notice of the person's as the reply page shows it: its words, its chat, and whether it still takes an answer. */
+      noticeReply: { body: z.object({ notification: Notification.shape.id }), response: NoticeReplyView, ws: 'noticeReply' },
+      /** Answer one of the person's chat notices (a button, or a reply): it goes into its chat as their message. Once only. */
+      answerNotification: { body: AnswerNotice, response: NoticeAnswered, ws: 'answerNotification' },
+      /** Whether chats may notify you (on, Inbox only, off) and your quiet hours, with what the admin allows. */
+      myNotifyMe: { body: z.object({}), response: NotifyMePersonView, ws: 'myNotifyMe' },
+      setMyNotifyMe: { body: z.object({ value: NotifyMePerson }), response: NotifyMePersonView, ws: 'setMyNotifyMe' },
+    }),
+  }),
+  spec({
+    endpoints: use(tel, hubAuth, adminOnly).group({
+      /** The admin's settings for chat notices: on or off and for whom, how often, devices, answers and body length. */
+      notifyMeSettings: { body: z.object({}), response: NotifyMeSettingsView, ws: 'notifyMeSettings' },
+      setNotifyMeSettings: { body: z.object({ value: NotifyMeSettings }), response: NotifyMeSettingsView, ws: 'setNotifyMeSettings' },
+    }),
+  }),
+);
 
 /** Uploads and transcription. */
 export const contentSlice = spec({

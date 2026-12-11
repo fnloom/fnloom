@@ -15,7 +15,7 @@ import {
 } from '@fnloom/core';
 import type { ChatDeps } from './deps.ts';
 import { messageOf } from './errors.ts';
-import type { ApproverDirectory, NotificationInput, NotificationService, PresenceTracker } from './index.ts';
+import type { ApproverDirectory, Delivered, DeliverOptions, NotificationInput, NotificationService, PresenceTracker } from './index.ts';
 import { activeAdmins } from '../api/events.ts';
 import { allRows } from '../store/rows.ts';
 
@@ -100,6 +100,15 @@ export class StoreNotifications implements NotificationService {
   }
 
   async notify(input: NotificationInput): Promise<Notification> {
+    return (await this.deliver(input)).notification;
+  }
+
+  async deliver(input: NotificationInput, options: DeliverOptions = {}): Promise<Delivered> {
+    // device only: nothing goes in the Inbox; the notification lives on the device (and in its sender's own record)
+    if (options.inbox === false) {
+      const notification: Notification = { id: mintId('notification', this.#deps.random), ...input, read: true, pushed: false, createdAt: this.#deps.clock() };
+      return this.#push(notification, options, false);
+    }
     const table = this.#deps.store.table('notifications');
     // a key replaces the person's unread notification of that key in place: one item for a repeating notice, not forty
     const replaced = input.key === undefined ? undefined : (await table.find({ where: { user: input.user, key: input.key, read: false }, order: [['createdAt', 'desc']], limit: 1 })).items[0];
@@ -109,15 +118,23 @@ export class StoreNotifications implements NotificationService {
       // the fields the earlier one had and this one hasn't go with it
       : await table.put({ id: replaced.id, ...fresh });
     this.#deps.bus.publish('notification', { notification: stored });
-    const looking = this.#presence.looking(input.user, 'session' in input.link ? input.link.session : undefined);
-    if (looking) { return stored; }
+    return this.#push(stored, options, true);
+  }
+
+  /** Push a notification to the person's devices, unless told not to or they are looking at its chat. */
+  async #push(notification: Notification, options: DeliverOptions, stored: boolean): Promise<Delivered> {
+    if (options.device === false) { return { notification, device: 'skipped' }; }
+    const looking = options.evenIfLooking !== true && this.#presence.looking(notification.user, 'session' in notification.link ? notification.link.session : undefined);
+    if (looking) { return { notification, device: 'looking' }; }
     try {
-      const { sent, gone } = await this.#deps.push.send(input.user, stored);
-      this.#deps.log.debug('chat.notification.pushed', { notification: stored.id, user: input.user, sent, gone });
-      return sent > 0 ? await this.#deps.store.table('notifications').update(stored.id, { pushed: true }) : stored;
+      const extras = options.extras === undefined ? undefined : await options.extras(notification);
+      const { sent, gone } = await this.#deps.push.send(notification.user, notification, extras);
+      this.#deps.log.debug('chat.notification.pushed', { notification: notification.id, user: notification.user, sent, gone });
+      if (sent === 0) { return { notification, device: 'no-device' }; }
+      return { notification: stored ? await this.#deps.store.table('notifications').update(notification.id, { pushed: true }) : { ...notification, pushed: true }, device: 'sent' };
     } catch (error) {
-      this.#deps.log.warn('chat.notification.push.failed', { notification: stored.id, user: input.user, error: messageOf(error) });
-      return stored;
+      this.#deps.log.warn('chat.notification.push.failed', { notification: notification.id, user: notification.user, error: messageOf(error) });
+      return { notification, device: 'no-device' };
     }
   }
 
