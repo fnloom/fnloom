@@ -33,6 +33,7 @@ const SECTIONS = {
   people: { label: 'People', icon: 'users', to: links.people(), routes: [ROUTES.people] },
   policies: { label: 'Policies', icon: 'shield', to: links.policies(), routes: [ROUTES.policies] },
   'actor-settings': { label: 'Actor settings', icon: 'users', to: links.actorSettings(), routes: [ROUTES.actorSettings] },
+  'chat-settings': { label: 'Chat settings', icon: 'chat', to: links.chatSettings(), routes: [ROUTES.chatSettings] },
   runs: { label: 'Runs', icon: 'play', to: links.runs(), routes: [ROUTES.runs] },
   'model-calls': { label: 'Model calls', icon: 'cpu', to: links.modelCalls(), routes: [ROUTES.modelCalls, ROUTES.llmCalls] },
   workers: { label: 'Workers', icon: 'cpu', to: links.adminWorkers(), routes: [ROUTES.adminWorkers] },
@@ -94,7 +95,7 @@ const GROUPS = [
   { id: 'fns', label: 'Fns', icon: 'fn', sections: ['fns'] },
   { id: 'models', label: 'Models', icon: 'sparkles', sections: ['models', 'limits'] },
   { id: 'people', label: 'People', icon: 'users', sections: ['people'] },
-  { id: 'rules', label: 'Rules', icon: 'shield', sections: ['policies', 'actor-settings', 'vault'] },
+  { id: 'rules', label: 'Rules', icon: 'shield', sections: ['policies', 'actor-settings', 'chat-settings', 'vault'] },
   { id: 'activity', label: 'Activity', icon: 'play', sections: ['runs', 'model-calls', 'workers'] },
   { id: 'mcps', label: 'Hub MCP', icon: 'link', sections: ['mcps'] },
 ] as const satisfies readonly { id: string; label: string; icon: IconName; sections: readonly [AdminSection, ...AdminSection[]] }[];

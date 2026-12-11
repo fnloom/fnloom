@@ -76,6 +76,7 @@ const onlyRuns = computed(() => split.value.shown.length > 0
   && split.value.shown.every((part) => part.type === 'invocation' && props.runs.some((run) => run.id === part.run)));
 /** What else went to the model with the message; the suggestions are left out, as their chips beside the time list them. */
 const addedText = computed(() => split.value.added.flatMap((part: MessagePart): string[] => {
+  if (part.type === 'told') { return [part.text]; }
   if (part.type === 'input-answer') { return [inputAnswerText(part)]; }
   if (part.type === 'systems-changed') {
     return [...part.on.map((c) => `System on: ${c.name} (${c.reason})`), ...part.off.map((c) => `System off: ${c.name} (${c.reason})`)];
@@ -89,6 +90,25 @@ const addedText = computed(() => split.value.added.flatMap((part: MessagePart): 
       case 'suggest-context': case 'suggest-fns': return [];
     }
   });
+}));
+/**
+ * Everything that went to the model with the message that the person didn't write, each with a title: what the hub
+ * told it (the chat's instructions, settings changed, citations, a subagent's brief), the time, what was loaded, hooks'
+ * blocks, systems that changed, a form's answers. The "+N hidden" chip under the message lists them.
+ */
+const hiddenItems = computed(() => split.value.added.flatMap((part: MessagePart): Array<{ title: string; text: string }> => {
+  switch (part.type) {
+    case 'told': return [{ title: part.title, text: part.text }];
+    case 'input-answer': return [{ title: `Answers: ${part.title}`, text: inputAnswerText(part) }];
+    case 'systems-changed': return [{ title: 'Systems changed', text: [...part.on.map((c) => `On: ${c.name} (${c.reason})`), ...part.off.map((c) => `Off: ${c.name} (${c.reason})`)].join('\n') }];
+    case 'loaded-for-you': return [{ title: part.by === 'recall' ? 'Memories recalled' : 'Loaded for you', text: [...part.context.map((c) => c.title ?? c.context), ...part.fns.map((f) => f.label)].join(', ') }];
+    case 'extra': case 'hook': {
+      const lines = part.blocks.flatMap((block): string[] => (block.type === 'text' ? [`<${block.tag}> ${block.text}`] : block.type === 'load' ? [`Loaded: ${[...(block.context ?? []), ...(block.fns ?? [])].join(', ')}`] : []));
+      const title = part.type === 'extra' ? (part.extra === 'local-time' ? 'Your local time' : 'Suggestions') : `From ${part.hook}`;
+      return lines.length === 0 ? [] : [{ title, text: lines.join('\n') }];
+    }
+    case 'text': case 'mention': case 'command': case 'file': case 'invocation': case 'call': case 'reasoning': case 'attachment': case 'link': case 'kept-effects': case 'settings-change': return [];
+  }
 }));
 const showAdded = ref(false);
 const body = ref<HTMLElement | null>(null);
@@ -147,16 +167,21 @@ onMounted(() => {
         <time v-if="message.createdAt > 0" class="time" :datetime="new Date(message.createdAt).toISOString()" :title="fullTime(message.createdAt)">{{ relativeTime(message.createdAt, now) }}</time>
         <SuggestionChips :suggestions="suggestions" @use="(item, kind) => emit('suggestion', item, kind)" />
         <button
-          v-if="addedText.length > 0 && !hidden" type="button" class="added-toggle touch-target" data-testid="added-for-model" title="Added for the model"
-          aria-label="Added for the model" :aria-expanded="showAdded ? 'true' : 'false'" @click="showAdded = !showAdded"
+          v-if="hiddenItems.length > 0 && !hidden" type="button" class="added-toggle touch-target" data-testid="added-for-model" title="What else went to the model with this message"
+          :aria-label="`${hiddenItems.length} hidden ${hiddenItems.length === 1 ? 'part' : 'parts'} went to the model with this message`" :aria-expanded="showAdded ? 'true' : 'false'" @click="showAdded = !showAdded"
         >
-          <UiIcon name="layers" :size="14" />
+          <UiIcon name="eye" :size="12" /><span>+{{ hiddenItems.length }} hidden</span>
         </button>
         <button type="button" class="more-tap" aria-label="More actions" @click="touchMore = !touchMore"><UiIcon name="more" :size="16" /></button>
         <MessageActions class="actions" :actions="actions" @action="emit('action', $event)" />
       </div>
-      <ul v-if="showAdded && addedText.length > 0 && !hidden" class="added-list" data-testid="added-list">
-        <li v-for="(line, i) in addedText" :key="i">{{ line }}</li>
+      <ul v-if="showAdded && hiddenItems.length > 0 && !hidden" class="added-list" data-testid="added-list">
+        <li v-for="(item, i) in hiddenItems" :key="i" class="added-item">
+          <details>
+            <summary class="added-title">{{ item.title }}</summary>
+            <pre class="added-text">{{ item.text }}</pre>
+          </details>
+        </li>
       </ul>
     </div>
   </div>
@@ -193,10 +218,13 @@ onMounted(() => {
 .body { min-width: 0; }
 .clamped .body { max-height: calc(var(--lines) * 1lh); overflow: hidden; mask-image: linear-gradient(to bottom, #000 60%, transparent); }
 .more { justify-self: start; margin-top: var(--space-1); padding: 0; border: 0; background: transparent; color: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium); text-decoration: underline; }
-.added-toggle { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-faint); }
+.added-toggle { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; }
 .added-toggle:hover, .added-toggle[aria-expanded='true'] { color: var(--text-dim); background: var(--surface-2); }
 .added-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
-.added-list { max-width: 100%; margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-2); color: var(--text-faint); font-size: var(--text-xs); list-style: none; overflow-wrap: anywhere; }
+.added-item { display: grid; }
+.added-title { cursor: pointer; color: var(--text-dim); font-weight: var(--weight-medium); }
+.added-text { margin: var(--space-1) 0 0; max-height: 240px; overflow: auto; font: var(--text-xs) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.added-list { display: grid; gap: var(--space-1); max-width: 100%; margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-2); color: var(--text-faint); font-size: var(--text-xs); list-style: none; overflow-wrap: anywhere; }
 .meta { display: flex; align-items: center; gap: 2px; min-height: 28px; }
 .mine .meta { flex-direction: row-reverse; }
 .time { padding: 0 var(--space-1); color: var(--text-faint); font-size: var(--text-xs); }

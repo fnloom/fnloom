@@ -432,12 +432,13 @@ export function mockHub(options: MockHubOptions): MockHub {
       session: ({ data }) => chat.session(data.session),
       createSession: ({ data }) => chat.create(data.title),
       updateSession: ({ data }) => {
-        const { session, title, archived, notify, systems, agent, model, mode, contextor, fnMode, folder, instances } = data;
+        const { session, title, archived, notify, systems, agent, model, mode, contextor, fnMode, folder, instances, instructions, reasoning, citations } = data;
         return chat.update(session, {
           ...(title === undefined ? {} : { title }), ...(archived === undefined ? {} : { archived }), ...(notify === undefined ? {} : { notify }), ...(systems === undefined ? {} : { systems }),
           ...(agent === undefined ? {} : { agent }), ...(model === undefined ? {} : { model }), ...(mode === undefined ? {} : { mode }), ...(contextor === undefined ? {} : { contextor }), ...(fnMode === undefined ? {} : { fnMode }),
           ...(folder === undefined ? {} : { folder }), ...(instances === undefined ? {} : { instances }),
-        });
+          ...(instructions === undefined ? {} : { instructions }), ...(reasoning === undefined ? {} : { reasoning }), ...(citations === undefined ? {} : { citations }),
+        }, true);
       },
       deleteSession: ({ data }) => chat.remove(data.session),
       limits: ({ data }) => chat.limits(data.session),
@@ -742,6 +743,9 @@ export function mockHub(options: MockHubOptions): MockHub {
       myCompaction: ({ data }) => compaction.myCompaction.call(data),
       myChatView: ({ data }) => compaction.myChatView.call(data),
       setMyChatView: ({ data }) => compaction.setMyChatView.call(data),
+      myChatPolicy: ({ data }) => compaction.myChatPolicy.call(data),
+      chatSettingsPolicy: ({ data }) => compaction.chatSettingsPolicy.call(data),
+      setChatSettingsPolicy: ({ data }) => compaction.setChatSettingsPolicy.call(data),
       setMyCompaction: ({ data }) => compaction.setMyCompaction.call(data),
       hubCompaction: ({ data }) => compaction.hubCompaction.call(data),
       setHubCompaction: ({ data }) => compaction.setHubCompaction.call(data),
@@ -793,7 +797,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'traceContext', 'contextTraces', 'contextTrace', 'contextCosts', 'contextActivity', 'contextHealth', 'contextUsage', 'contextFeedback', 'contextTests', 'runContextTests', 'contextPrefs', 'setContextPrefs',
     'sourceKinds', 'contextSources', 'contextSource', 'addContextSource', 'updateContextSource', 'removeContextSource', 'syncContextSource', 'previewSourceList', 'sourceListPage', 'sourceWanted',
     'sourceFileReady', 'sourceFiles', 'decideSourceFiles', 'reevaluateSource', 'pauseContextSources', 'rollbackSource', 'releaseSourceFile', 'sourceSyncs', 'sourceAudit',
-    'compactions', 'compact', 'compactionCheck', 'undoCompaction', 'myCompaction', 'setMyCompaction', 'myChatView', 'setMyChatView', 'hubCompaction', 'setHubCompaction',
+    'compactions', 'compact', 'compactionCheck', 'undoCompaction', 'myCompaction', 'setMyCompaction', 'myChatView', 'setMyChatView', 'myChatPolicy', 'chatSettingsPolicy', 'setChatSettingsPolicy', 'hubCompaction', 'setHubCompaction',
     'searchDecisions', 'setSearchDecision', 'imageEmbedding', 'setImageEmbedding', 'embedder', 'setEmbedder',
     'vaultList', 'vaultGet', 'vaultDeclare', 'vaultSet', 'vaultClear', 'vaultShare', 'vaultHostDecide', 'vaultRemove', 'vaultUses', 'vaultReveal', 'vaultFnNeeds',
     'dataSets', 'records', 'recordTable', 'record', 'saveRecord', 'updateRecord', 'removeRecord', 'recordVersions', 'rowActions', 'itemVersions',

@@ -4,7 +4,7 @@
  * text of a message (for copying and reply quotes) and the parts to send again when retrying or editing. Pure, so it
  * is tested alone.
  */
-import { citeMarkersAsText, INPUT_ANSWER_TAG, isHiddenPart, type ActorId, type ChatMessage, type Compaction, type Link, type MessageId, type MessagePart, type ModelCallId, type OutgoingPart, type RunId, type TurnId } from '@fnloom/core';
+import { changeLine, citeMarkersAsText, INPUT_ANSWER_TAG, isHiddenPart, type ActorId, type ChatMessage, type Compaction, type Link, type MessageId, type MessagePart, type ModelCallId, type OutgoingPart, type RunId, type TurnId } from '@fnloom/core';
 import { placeCompactions } from './compaction.ts';
 
 /** A mention in a message. */
@@ -221,7 +221,9 @@ export function messageText(parts: readonly MessagePart[], citations: ChatMessag
       case 'file': return `[${part.name}]`;
       case 'link': return 'title' in part.link && part.link.title !== undefined ? part.link.title : '';
       case 'attachment': return part.title;
-      case 'reasoning': case 'invocation': case 'call': case 'extra': case 'hook': case 'input-answer': case 'systems-changed': case 'kept-effects': case 'loaded-for-you': return '';
+      // a settings change note says it in a line ("Changed the chat's instructions")
+      case 'settings-change': return changeLine(part.changes);
+      case 'reasoning': case 'invocation': case 'call': case 'extra': case 'hook': case 'input-answer': case 'systems-changed': case 'kept-effects': case 'loaded-for-you': case 'told': return '';
     }
   }).filter((text) => text !== '').join(' ').replace(/ {2,}/g, ' ').trim();
 }
@@ -237,7 +239,7 @@ export function resendParts(parts: readonly MessagePart[]): OutgoingPart[] {
       case 'file': out.push({ type: 'file', ref: part.ref, name: part.name }); break;
       // the rest are added by the hub or the agent, never sent by a person
       // a form's answers belong to the run that asked, which a resend doesn't repeat
-      case 'reasoning': case 'invocation': case 'call': case 'extra': case 'hook': case 'input-answer': case 'systems-changed': case 'kept-effects': case 'loaded-for-you': case 'attachment': case 'link': break;
+      case 'reasoning': case 'invocation': case 'call': case 'extra': case 'hook': case 'input-answer': case 'systems-changed': case 'kept-effects': case 'loaded-for-you': case 'attachment': case 'link': case 'told': case 'settings-change': break;
     }
   }
   return out;

@@ -123,7 +123,10 @@ export class LayoutStore {
     this.#saved.value = { ...this.#saved.value, panelWidths };
   }
 
-  /** Whether the chat collapses fn calls in a row into one section (on by default). */
+  /**
+   * "Group fn calls" as this device had it (on by default). Replaced by the person's Detail level (`chat-settings.ts`):
+   * nothing draws by it now; the chat's view preferences read it once to pick the nearest level (`detailFrom`).
+   */
   get groupRuns(): boolean {
     return this.#saved.value.groupRuns;
   }

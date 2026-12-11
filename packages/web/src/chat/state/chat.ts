@@ -18,7 +18,7 @@ import { ApprovalDesk } from './approvals.ts';
 import { CapabilitiesStore } from './capabilities.ts';
 import { TypeLibrary } from '../../gin/types.ts';
 import { CollapseStore } from './collapse.ts';
-import { ViewPrefsStore } from './view-prefs.ts';
+import { ChatPolicyAdminStore, ViewPrefsStore } from './view-prefs.ts';
 import { CompareStore, sendCompare } from './compare.ts';
 import { ComposerStore } from './composer.ts';
 import { Inspector } from './inspect.ts';
@@ -88,6 +88,8 @@ export class ChatStore {
   readonly collapse: CollapseStore;
   /** The person's chat view preferences (cards' kinds, diffs, reasoning), kept on the hub. */
   readonly viewPrefs: ViewPrefsStore;
+  /** Admin › Chat settings: the chat settings policy as admins set it. */
+  readonly chatPolicy: ChatPolicyAdminStore;
   readonly renderers: RendererHub;
   readonly mentions: MentionCards;
   /** The query visuals result views draw with, and the one picked per message. */
@@ -123,6 +125,7 @@ export class ChatStore {
     this.compactionSettings = new CompactionSettingsStore(deps.api);
     this.types = new TypeLibrary((names) => deps.api.types.call({ names: [...names] }));
     this.viewPrefs = new ViewPrefsStore(deps.api, deps.store);
+    this.chatPolicy = new ChatPolicyAdminStore(deps.api);
     this.collapse = new CollapseStore(this.viewPrefs);
     this.mentions = new MentionCards(deps.api);
     this.renderers = new RendererHub({
