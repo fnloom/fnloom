@@ -7,7 +7,7 @@ summary: "Signatures and options for fns."
 question: "What are the exact signatures and options in the API of fns?"
 when: "When writing code for fns and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-11"
 parent: "fs/authoring.fns"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -15,11 +15,11 @@ niche: "developer"
 choices:
   - to: "fs/authoring.fns.reference.fn"
     when: "Pick this for fn, FnInput, FnExampleOf, FnDef, AnyFnDef, FnTypes, NativeFnTypes, TypesOf, Deps, FnRef, AnyFnRef, FnValidators, ValidateCtx, PreviewCtx, DEFAULT_STATUS, StatusTemplates, StatusForms,…"
-  - to: "fs/authoring.fns.reference.fillclaims"
-    when: "Pick this for fillClaims, ClaimsRequest, ClaimsInput, CheckedClaim, ClaimTokens, ToolClaims, ClaimsCtx, ALL_CLAIMS, FnCheckInput, FnCheckTypes, CheckTypesOf, CheckCtx, CheckProblems, CheckImpl,…"
+  - to: "fs/authoring.fns.reference.tokensof"
+    when: "Pick this for TokensOf, fillClaims, ClaimsRequest, ClaimsInput, CheckedClaim, ClaimTokens, ToolClaims, ClaimsCtx, ALL_CLAIMS, FnCheckInput, FnCheckTypes, CheckTypesOf, CheckCtx, CheckProblems,…"
 ---
 
 This part is in 2 pieces; load the one you need:
 
-- [fn … TokensOf](context:fs/authoring.fns.reference.fn)
-- [fillClaims … MissingExamplesError](context:fs/authoring.fns.reference.fillclaims)
+- [fn … PathsOf](context:fs/authoring.fns.reference.fn)
+- [TokensOf … MissingExamplesError](context:fs/authoring.fns.reference.tokensof)
