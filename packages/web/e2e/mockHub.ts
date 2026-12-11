@@ -25,7 +25,7 @@ import { createRequestListener, handleUpgrade } from '@ayepi/node';
 import { telemetry } from '@ayepi/otel/server';
 import {
   AccessClaims, DEFAULT_PORTS, IDS, OUTSIDE_IMAGES_DEFAULT, PERSONAL_CAPABILITIES, PERSONAL_SEATS, Port, ZDR_DEFAULT, Notification, ResourceQuery, ResourceReadArgs, UserView, adminOnly, hubAuth, mintId, ownEvents, sessionWatch, tel,
-  type ActorId, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
+  type ActorId, type AnswerNotice, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
 import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type ModelVisibility, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
@@ -38,6 +38,7 @@ import { MockBuild3 } from './mockBuild3.ts';
 import { MockBuild4, readAccess, readActors } from './mockBuild4.ts';
 import { fakeChatApi, selectionReport } from '../src/chat/test/fakes.ts';
 import { MockChat, type MockStory } from './mockChat.ts';
+import { MockNotices } from './mockNotices.ts';
 import { MockFns } from './mockBuild5.ts';
 import { MockReviews } from './mockBuild7.ts';
 import { MockData } from './mockBuild8.ts';
@@ -272,6 +273,14 @@ export function mockHub(options: MockHubOptions): MockHub {
   });
   const build3 = new MockBuild3(() => NOW, owner);
   const chat = new MockChat(owner);
+  // chat notices (`hub/notify_me`): three in the Inbox, their reply page, answers and both settings
+  const notices = new MockNotices(owner, NOW);
+  state.notifications = [...notices.items(), ...state.notifications];
+  const answerNotice = (data: AnswerNotice) => {
+    const answered = notices.answer(data);
+    state.notifications = state.notifications.map((n) => (n.id === data.notification ? notices.resolved(n, data) : n));
+    return answered;
+  };
   const limits = new MockLimits(chat);
   for (const extra of options.chats ?? []) { chat.seedResults(extra.title, extra.results); }
   // the phone feature's files chat (FNLOOM_UI_MOCK_FILES), left out otherwise so other features' chat lists stay as they were
@@ -396,6 +405,13 @@ export function mockHub(options: MockHubOptions): MockHub {
         const end = start + (page.limit ?? 30);
         return { items: all.slice(start, end), ...(end < all.length ? { cursor: String(end) } : {}) };
       },
+      noticeReply: ({ data }) => notices.view(data.notification),
+      answerNotification: ({ data }) => answerNotice(data),
+      respondNotification: ({ data }) => answerNotice(data),
+      myNotifyMe: () => notices.personView(),
+      setMyNotifyMe: ({ data }) => { notices.person = data.value; return notices.personView(); },
+      notifyMeSettings: () => notices.settingsView(),
+      setNotifyMeSettings: ({ data }) => { notices.settings = data.value; return { value: data.value, setBy: owner(), updatedAt: Date.now() }; },
       readNotifications: ({ data }) => {
         const ids = new Set(data.ids);
         state.notifications = state.notifications.map((n) => (ids.has(n.id) ? { ...n, read: true } : n));
@@ -774,7 +790,7 @@ export function mockHub(options: MockHubOptions): MockHub {
 
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
-    'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'account', 'notifications', 'readNotifications',
+    'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'account', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
     'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'subagentChats', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',

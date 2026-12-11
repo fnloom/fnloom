@@ -73,7 +73,7 @@ export const NotifyMeLink = z.object({
 export type NotifyMeLink = z.infer<typeof NotifyMeLink>;
 
 /** What platforms do with a notice's device options, for the fn's words and the docs. */
-export const NOTIFY_PLATFORMS = 'Platforms differ: Android Chrome and desktop Chrome and Edge show buttons (two at most), `image`, `requireInteraction` and `renotify`; Firefox shows buttons on Windows only; an iPhone or iPad (the app installed to the home screen, iOS 16.4+) shows only the title, body and icon: no buttons, image, requireInteraction or silent, so a reply or press is made by opening the notice instead. `urgency` is a hint to the push service: `low` may wait until the device wakes, `high` is delivered at once.';
+export const NOTIFY_PLATFORMS = 'Platforms differ: Android Chrome and desktop Chrome and Edge show buttons (two at most), `image`, `requireInteraction` and `renotify`; Firefox shows no buttons on most systems; an iPhone or iPad (the app installed to the home screen, iOS 16.4+) shows only the title, body and icon: no buttons, image, requireInteraction or silent, so a reply or press is made by opening the notice instead. `urgency` is a hint to the push service: `low` may wait until the device wakes, `high` is delivered at once.';
 
 /** `hub/notify_me`'s args. */
 export const NotifyMeArgs = z.object({

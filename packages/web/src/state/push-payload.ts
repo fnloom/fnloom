@@ -3,11 +3,11 @@
  * read the one shape: the notification's own fields, as the hub sends them. A push with a second link (`also`) offers
  * it as an action; one with a `key` is tagged by it, so a later one of the same key replaces it on the phone.
  */
-import { Notification } from '@fnloom/core';
+import { NoticePush, Notification } from '@fnloom/core';
 import { z } from 'zod';
 
-/** What a push carries. */
-export const PushPayload = Notification.pick({ id: true, title: true, body: true, link: true, reason: true, also: true, key: true, tone: true });
+/** What a push carries; a chat notice (`hub/notify_me`) also its buttons, reply, answer token and device options (`notice`). */
+export const PushPayload = Notification.pick({ id: true, title: true, body: true, link: true, reason: true, also: true, key: true, tone: true }).extend({ notice: NoticePush.optional() });
 export type PushPayload = z.infer<typeof PushPayload>;
 
 /** The query key the inbox opens a notification by (a push's click lands there). */
