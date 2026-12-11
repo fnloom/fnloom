@@ -378,7 +378,8 @@ button press with it, with no sign-in (it may not have one); the hub takes it on
 notification's own buttons, and forgets it once used, so a replay, a guess, another notification's code or a late press
 is refused and changes nothing. A refused press opens the reply page, which says why. Replies are sent from the reply
 page with your own sign-in. The notification carries nothing else secret; pictures are links to the hub's own image
-resources (never a web address) that work for 10 minutes.
+resources (never a web address) that work as long as the notification can be answered (24 hours unless an admin
+changed it), and no longer.
 
 ### Share a chat
 

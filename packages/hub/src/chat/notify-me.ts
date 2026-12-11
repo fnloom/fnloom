@@ -58,8 +58,8 @@ export interface NotifyMeDeps {
   readonly turns: () => Pick<TurnService, 'send'>;
   /** Whether a person may open a resource. */
   readonly seesUri: (user: ActorId, uri: ResourceUri) => Promise<boolean>;
-  /** A short-lived link to a file of the hub's, for a notice's picture. */
-  readonly presign: (ref: ContentRef, name: string) => Promise<string>;
+  /** A link to a file of the hub's, for a notice's picture, good for `ttl` ms (the notice's answer window). */
+  readonly presign: (ref: ContentRef, name: string, ttl: number) => Promise<string>;
   readonly bus: () => Pick<EventBus, 'publish'>;
   readonly log: Pick<Logger, 'info' | 'warn'>;
   /** A token's bytes (tests give fixed ones). */
@@ -176,7 +176,8 @@ export class NotifyMeService {
     const channels = new Set(args.channels ?? ['inbox', 'device']);
     const answerable = settings.answers && ((args.actions?.length ?? 0) > 0 || args.reply === true);
     const expiresAt = now + settings.tokenHours * HOUR;
-    const pictures = await this.#pictures(args, under.map((p) => p.actor));
+    // its pictures' links last as long as its answer window, and no longer
+    const pictures = await this.#pictures(args, under.map((p) => p.actor), expiresAt - now);
     const delivered: NotifyMeDelivery[] = [];
     for (const person of under) {
       const choice = choices.get(person.actor) ?? NOTIFY_ME_PERSON_DEFAULT;
@@ -282,8 +283,11 @@ export class NotifyMeService {
     return { session: root.id };
   }
 
-  /** Short-lived links to the notice's pictures: image resources of the hub every person told may open; never a web address. */
-  async #pictures(args: NotifyMeArgs, people: readonly ActorId[]): Promise<{ image?: string; icon?: string }> {
+  /**
+   * Links to the notice's pictures, good for `ttl` ms (its answer window, `tokenHours`, and no longer): image resources
+   * of the hub every person told may open; never a web address.
+   */
+  async #pictures(args: NotifyMeArgs, people: readonly ActorId[], ttl: number): Promise<{ image?: string; icon?: string }> {
     const out: { image?: string; icon?: string } = {};
     for (const which of ['image', 'icon'] as const) {
       const uri = args[which];
@@ -294,7 +298,7 @@ export class NotifyMeService {
       for (const person of people) {
         if (!(await this.#deps.seesUri(person, uri))) throw new NotifyMeRefused('picture', `${which}: not everyone told may open ${uri}.`);
       }
-      out[which] = await this.#deps.presign(raw, `${which}.${raw.mime.slice('image/'.length).replace(/[^a-z0-9]/gi, '') || 'png'}`);
+      out[which] = await this.#deps.presign(raw, `${which}.${raw.mime.slice('image/'.length).replace(/[^a-z0-9]/gi, '') || 'png'}`, ttl);
     }
     return out;
   }
