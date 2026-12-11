@@ -8,14 +8,15 @@ import { inboxSlice, compact, mintId } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { type FullHandlers } from './access.ts';
 import type { authPlugin } from './auth.ts';
+import type { systemsPlugin } from './systems.ts';
 import type { HubReads } from '../reads.ts';
 import { readingFor } from '../../store/acting.ts';
 import { notifyMeOf } from '../../boot/notify-me-fn.ts';
 
 /** The inbox plugin. */
-export function inboxPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>, reads: HubReads) {
+export function inboxPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>, reads: HubReads, systems: ReturnType<typeof systemsPlugin>) {
   const { chat, api, store } = hub;
-  return plugin({ name: 'web.inbox', spec: inboxSlice, requires: [auth] })
+  return plugin({ name: 'web.inbox', spec: inboxSlice, requires: [auth, systems] })
     .handlers((): FullHandlers<typeof inboxSlice> => ({
       // read as the person (`store/acting.ts`): a plain read of their notifications
       notifications: (io) => (io.data.query === undefined ? readingFor(io.user, () => chat.notifications.list(io.user.id, compact(io.data))) : reads.lists.page('notifications', io.data.query, io.user)),
