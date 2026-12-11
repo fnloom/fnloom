@@ -169,6 +169,13 @@ export const FEATURES: readonly ProFeature[] = [
     real: { capabilities: ['connectors.sync'] },
   },
   {
+    // the `mail` module of fnloom Pro: the Outlook mail and Gmail systems declare `mail.connect`
+    id: 'mail', name: 'Email: Gmail and Outlook mail', icon: 'mail-open', edition: 'pro', status: 'available',
+    does: 'Search, organize, draft and send email in Gmail and Outlook, with your approval before anything is sent.',
+    place: { kind: 'list' },
+    real: { capabilities: ['mail.connect'] },
+  },
+  {
     id: 'git-sources', name: 'GitHub, GitLab and SharePoint sources', icon: 'folder', edition: 'enterprise', status: 'available',
     does: 'Keep files from GitHub and GitLab repositories and SharePoint sites as context, kept up to date for you as they change.',
     place: { kind: 'source-kinds', kinds: ['github', 'gitlab', 'sharepoint'] },
