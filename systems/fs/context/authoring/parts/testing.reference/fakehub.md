@@ -7,7 +7,7 @@ summary: "Testing: reference: FakeHub, FakeHubOptions, FakeProcess, TEST_USER."
 question: "What are the exact signatures and options of FakeHub, FakeHubOptions, FakeProcess and TEST_USER?"
 when: "When code uses FakeHub, FakeHubOptions, FakeProcess and TEST_USER and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-11"
 parent: "fs/authoring.testing.reference"
 next: "fs/authoring.testing.reference.test-place"
 suggest: "none"
@@ -237,7 +237,7 @@ class FakeHub {
   /** Run a fn on the connected system and wait for its outcome. */
   run(fn: QualifiedName, args: Json, extra?: Partial<Omit<RunRequest, "fn" | "args">>): Promise<OutcomeWire>;
   /** How the instance last said people connect to it (`instanceConnect`); `undefined` when it never said. */
-  get instanceConnect(): { share: boolean; title: string; flow?: { flow: "oauth"; } | { flow: "form"; form: TypeDef$1<any>; } | { provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab"; scopes: string[]; flow: "provider"; tokenPaste?: boolean | undefined; } | undefined; } | undefined;
+  get instanceConnect(): { share: boolean; title: string; flow?: { flow: "oauth"; } | { flow: "form"; form: TypeDef$1<any>; } | { provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab"; scopes: string[]; flow: "provider"; fnloomScopes?: string[] | undefined; tokenPaste?: boolean | undefined; } | undefined; } | undefined;
   /** An open proposal by its key, approval id or run id. */
   openProposal(which: string): HubBody<"propose"> & ProposedRun;
   /**

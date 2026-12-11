@@ -7,9 +7,9 @@ summary: "Worked examples: scripts/docs/example/tsconfig.json."
 question: "What is in the worked example file scripts/docs/example/tsconfig.json?"
 when: "When copying from scripts/docs/example/tsconfig.json of a working system."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-11"
 parent: "fs/authoring.examples"
-next: "fs/authoring.examples.systems-fs-shared-index-ts-lines-1-181"
+next: "fs/authoring.examples.systems-fs-shared-index-ts-lines-1-174"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
 niche: "developer"

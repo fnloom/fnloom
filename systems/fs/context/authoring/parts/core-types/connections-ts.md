@@ -60,6 +60,7 @@ type ConnectDecl = {
     provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
     scopes: string[];
     flow: "provider";
+    fnloomScopes?: string[] | undefined;
     tokenPaste?: boolean | undefined;
   };
   settings: TypeDef$1<any>;
@@ -240,6 +241,7 @@ type InstanceConnect = {
     provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
     scopes: string[];
     flow: "provider";
+    fnloomScopes?: string[] | undefined;
     tokenPaste?: boolean | undefined;
   } | undefined;
 };

@@ -21,7 +21,9 @@ niche: "developer"
 
 const, type · declared in `packages/core/src/source-systems.ts`
 
-One value to pick; `more`: it has values inside (a folder with folders), which the wizard opens with it as `parent`.
+`link`: not a value but a page to open (https), where the person makes more values available: Google Drive signed in
+through fnloom.com reads only the files picked for it, so its first choice opens fnloom.com's Drive picker. The
+wizard shows it as a link that opens in a new tab, and lists the choices again when the tab gets focus back.
 
 ```ts
 type SourceChoice = {
@@ -31,6 +33,7 @@ type SourceChoice = {
   icon?: string | undefined;
   missing?: boolean | undefined;
   more?: boolean | undefined;
+  link?: string | undefined;
 };
 ```
 
@@ -47,6 +50,7 @@ type SourceChoicesAnswer = {
     icon?: string | undefined;
     missing?: boolean | undefined;
     more?: boolean | undefined;
+    link?: string | undefined;
   }[];
 };
 ```

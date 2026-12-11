@@ -7,7 +7,7 @@ summary: "Complete compiled example systems to copy from."
 question: "What does a complete working system look like?"
 when: "When copying from a whole working system, file by file."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-11"
 parent: "fs/authoring.topics.examples"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
@@ -45,14 +45,14 @@ choices:
     when: "Pick this for scripts/docs/example/system.json."
   - to: "fs/authoring.examples.tsconfig-json"
     when: "Pick this for scripts/docs/example/tsconfig.json."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-1-181"
-    when: "Pick this for systems/fs/shared/index.ts, lines 1-181."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-182-345"
-    when: "Pick this for systems/fs/shared/index.ts, lines 182-345."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-346-547"
-    when: "Pick this for systems/fs/shared/index.ts, lines 346-547."
-  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-548-705"
-    when: "Pick this for systems/fs/shared/index.ts, lines 548-705."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-1-174"
+    when: "Pick this for systems/fs/shared/index.ts, lines 1-174."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-175-346"
+    when: "Pick this for systems/fs/shared/index.ts, lines 175-346."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-347-548"
+    when: "Pick this for systems/fs/shared/index.ts, lines 347-548."
+  - to: "fs/authoring.examples.systems-fs-shared-index-ts-lines-549-710"
+    when: "Pick this for systems/fs/shared/index.ts, lines 549-710."
 ---
 
 ## 32. Worked examples
@@ -75,9 +75,9 @@ This part is in 20 pieces; load the one you need:
 - [scripts/docs/example/shared/index.ts](context:fs/authoring.examples.shared-index-ts)
 - [scripts/docs/example/system.json](context:fs/authoring.examples.system-json)
 - [scripts/docs/example/tsconfig.json](context:fs/authoring.examples.tsconfig-json)
-- [systems/fs/shared/index.ts, lines 1-181](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-1-181)
-- [systems/fs/shared/index.ts, lines 182-345](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-182-345)
-- [systems/fs/shared/index.ts, lines 346-547](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-346-547)
-- [systems/fs/shared/index.ts, lines 548-705](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-548-705)
+- [systems/fs/shared/index.ts, lines 1-174](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-1-174)
+- [systems/fs/shared/index.ts, lines 175-346](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-175-346)
+- [systems/fs/shared/index.ts, lines 347-548](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-347-548)
+- [systems/fs/shared/index.ts, lines 549-710](context:fs/authoring.examples.systems-fs-shared-index-ts-lines-549-710)
 
 Fns for this: fn:fs/read, fn:fs/write, fn:fs/edit, fn:fs/bash.

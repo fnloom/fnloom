@@ -563,6 +563,7 @@ type PreviewAnswer = {
         provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
         scopes: string[];
         flow: "provider";
+        fnloomScopes?: string[] | undefined;
         tokenPaste?: boolean | undefined;
       };
       settings: TypeDef$1<any>;
@@ -588,6 +589,7 @@ type PreviewAnswer = {
       connect?: {
         provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
         scopes: string[];
+        fnloomScopes?: string[] | undefined;
         tokenPaste?: boolean | undefined;
       } | undefined;
       capability?: string | undefined;

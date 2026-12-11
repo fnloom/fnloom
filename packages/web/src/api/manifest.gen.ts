@@ -5502,7 +5502,8 @@ export const manifest = {
         "key",
         "form",
         "via",
-        "returnTo"
+        "returnTo",
+        "renew"
       ],
       "f": [],
       "hasBody": true,

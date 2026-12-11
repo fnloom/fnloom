@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/source-kinds.ts."
 question: "Which core types does packages/core/src/source-kinds.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/source-kinds.ts."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-11"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.source-systems-ts"
 suggest: "none"
@@ -40,6 +40,7 @@ type SourceKindDecl = {
   connect?: {
     provider: "google" | "microsoft" | "dropbox" | "github" | "gitlab";
     scopes: string[];
+    fnloomScopes?: string[] | undefined;
     tokenPaste?: boolean | undefined;
   } | undefined;
   capability?: string | undefined;
