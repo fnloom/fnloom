@@ -24,6 +24,20 @@
  * - **Concurrency**: unbounded by default; `limit` caps how many run at once, or `doer` hands the work to a doer that
  *   is shared further (an `@ayepi/core/doer` policy such as the hub's own). A step waiting on its inputs holds no slot,
  *   so a limit never deadlocks a flow. Waiting steps start in the order they were added.
+ * - **Timings**: given a `timeline` (a `Timeline`, below), a flow records each step as it runs: when it started (once
+ *   its inputs were ready and it had a slot), how long it took, the steps it waited on, and whether it failed (the
+ *   first step to fail is the one the flow rejects for). Code between flows records its own steps on the same timeline
+ *   with `span` (by default waiting on the step that ended last), and a part of the work can name its steps under a
+ *   prefix (`timeline.under('enrich')`), so one list shows where all of some work's time went:
+ *
+ *   ```ts
+ *   const timeline = new Timeline();
+ *   const session = await timeline.span('session', () => sessions.get(id));
+ *   await flow({ timeline }).step('limits', () => limits.of(session)).step('extras', () => enrich(session)).run();
+ *   log.info('prep', { ms: timeline.elapsed(), steps: timeline.steps });
+ *   ```
+ *
+ *   `mapConcurrent` records nothing.
  */
 import { doWith, priorityDoer, type Doer } from '@ayepi/core/doer';
 
@@ -40,6 +54,8 @@ export interface ConcurrencyOptions {
   readonly limit?: number | undefined;
   /** Runs each step or item through this doer instead (its own cap and order apply); wins over `limit`. */
   readonly doer?: Doer | undefined;
+  /** Where a flow records each step's timing (`Timeline`); `mapConcurrent` ignores it. */
+  readonly timeline?: TimelineRecorder | undefined;
 }
 
 /** An object type spelled out (so a flow's result reads as `{ a: A; b: B }`, not an intersection). */
@@ -97,7 +113,9 @@ export class Flow<T extends object = {}> {
           if (started.has(step.name) || !step.after.every((name) => done.has(name))) continue;
           started.add(step.name);
           const inputs = Object.fromEntries(step.after.map((name) => [name, values[name]]));
-          work.start(() => step.run(inputs, { signal: work.signal }), (value) => {
+          const run = (): unknown => step.run(inputs, { signal: work.signal });
+          const timeline = this.#options.timeline;
+          work.start(timeline === undefined ? run : () => timeline.span(step.name, run, step.after), (value) => {
             values[step.name] = value;
             done.add(step.name);
             if (done.size === steps.length) work.finish();
@@ -224,5 +242,115 @@ class Work {
     if (this.#running > 0 || this.#failed === undefined || this.#finished) return;
     this.#finished = true;
     this.#reject(this.#failed.error);
+  }
+}
+
+/** One step of a timeline. */
+export interface TimelineStep {
+  /** The step's name (with its prefix, when recorded under one). */
+  readonly name: string;
+  /** When it started, in ms after the timeline began. */
+  readonly start: number;
+  /** How long it took, in ms. */
+  readonly ms: number;
+  /** The steps it waited on (none: it could start at once). */
+  readonly after?: readonly string[];
+  /** It threw (its error went on to the caller). */
+  readonly failed?: true;
+}
+
+/** What records steps: a timeline, or a part of one under a prefix. */
+export interface TimelineRecorder {
+  /** Run `work` as the step `name`, timed; `after`: the steps it waited on (by default the one that ended last). */
+  span<R>(name: string, work: () => R | PromiseLike<R>, after?: readonly string[]): Promise<Awaited<R>>;
+  /** Record a step already timed: `start` and `end` as the timeline's clock reads them. */
+  record(name: string, start: number, end: number, after?: readonly string[], failed?: boolean): void;
+  /** Steps recorded from here are named `<prefix>.<name>` (prefixes nest), into the same timeline. */
+  under(prefix: string): TimelineRecorder;
+  /** The timeline's clock now. */
+  now(): number;
+}
+
+/** Rounds a duration or offset to a tenth of a millisecond, so a timeline logs short. */
+const tenth = (ms: number): number => Math.round(ms * 10) / 10;
+
+/** A timeline of steps, on a monotonic clock (`performance.now()` unless given one). */
+export class Timeline implements TimelineRecorder {
+  readonly #clock: () => number;
+  readonly #origin: number;
+  readonly #steps: TimelineStep[] = [];
+  /** The step that ended last (an unnamed span waits on it), and when. */
+  #last: { readonly name: string; readonly end: number } | undefined;
+
+  constructor(clock: () => number = () => performance.now(), origin?: number) {
+    this.#clock = clock;
+    this.#origin = origin ?? clock();
+  }
+
+  /** Every step recorded, in the order they started. */
+  get steps(): readonly TimelineStep[] {
+    return this.#steps.toSorted((a, b) => a.start - b.start);
+  }
+
+  /** The ms since the timeline began. */
+  elapsed(): number {
+    return tenth(this.#clock() - this.#origin);
+  }
+
+  now(): number {
+    return this.#clock();
+  }
+
+  async span<R>(name: string, work: () => R | PromiseLike<R>, after?: readonly string[]): Promise<Awaited<R>> {
+    const start = this.#clock();
+    const waited = after ?? (this.#last === undefined || this.#last.end > start ? [] : [this.#last.name]);
+    try {
+      const value = await work();
+      this.record(name, start, this.#clock(), waited);
+      return value;
+    } catch (error) {
+      this.record(name, start, this.#clock(), waited, true);
+      throw error;
+    }
+  }
+
+  record(name: string, start: number, end: number, after: readonly string[] = [], failed = false): void {
+    this.#steps.push({ name, start: tenth(start - this.#origin), ms: tenth(end - start), ...(after.length === 0 ? {} : { after: [...after] }), ...(failed ? { failed: true as const } : {}) });
+    if (this.#last === undefined || end >= this.#last.end) this.#last = { name, end };
+  }
+
+  under(prefix: string): TimelineRecorder {
+    return new PrefixedTimeline(this, prefix);
+  }
+}
+
+/** A part of a timeline whose steps are named under a prefix. */
+class PrefixedTimeline implements TimelineRecorder {
+  readonly #timeline: TimelineRecorder;
+  readonly #prefix: string;
+
+  constructor(timeline: TimelineRecorder, prefix: string) {
+    this.#timeline = timeline;
+    this.#prefix = prefix;
+  }
+
+  #named(name: string): string {
+    return `${this.#prefix}.${name}`;
+  }
+
+  span<R>(name: string, work: () => R | PromiseLike<R>, after?: readonly string[]): Promise<Awaited<R>> {
+    return this.#timeline.span(this.#named(name), work, after?.map((one) => this.#named(one)));
+  }
+
+  record(name: string, start: number, end: number, after?: readonly string[], failed?: boolean): void {
+    this.#timeline.record(this.#named(name), start, end, after?.map((one) => this.#named(one)), failed);
+  }
+
+  under(prefix: string): TimelineRecorder {
+    return new PrefixedTimeline(this, prefix);
+  }
+
+  now(): number {
+    return this.#timeline.now();
   }
 }

@@ -14,6 +14,7 @@ import type { NotifiedVia, ReceivedFrom,
   MessageId, MessagePart, Notification, NotificationId, NotificationReason, OutgoingPart, Page, Presence, QualifiedName, RunId,
   Session, SessionControls, SessionId, Suggestion, SuggestDecision, SuggestDecisionView, SuggestionRecord, SessionPatch, SessionSummary, StateFieldValue, StateOwner, SystemName, TurnId, TurnStatus, UndoReport, UserInfo,
   Compact, DecideAnswer, DecideRequest, SessionListQuery, MessageListQuery, NotificationListQuery, SessionControlAction, CompareVariantInput, CompareView, KeptVariant, Turn, VariantIndex, Detail,
+  Timeline, TimelineRecorder,
 } from '@fnloom/core';
 
 /** Sessions. */
@@ -121,6 +122,12 @@ export interface TurnService {
    * budget counted from now. Refused for any other turn, while an agent answers in the session, or by someone outside it.
    */
   continueTurn(turn: TurnId, by: ActorId): Promise<{ turn: TurnId; run: RunId }>;
+  /**
+   * The timeline of a turn's send (each step of storing the person's message and waking its agent), handed once to
+   * the agent's first step, which goes on recording into it until its request goes out (`chat.turn.prep`, the call's
+   * `prep`). Undefined when it was taken already or the turn had no send.
+   */
+  prep?(turn: TurnId): Timeline | undefined;
 }
 
 /**
@@ -181,7 +188,7 @@ export interface MessageEnricher {
    * The parts to add, the record of what was suggested and what was not (none when nothing was a candidate), and what
    * the model knows about the systems after this message (none when that stays as it was).
    */
-  enrich(input: { session: Session; turn: TurnId; text: string; user: UserInfo }): Promise<{ parts: MessagePart[]; suggestions?: SuggestionRecord; announcedSystems?: AnnouncedSystems }>;
+  enrich(input: { session: Session; turn: TurnId; text: string; user: UserInfo; trace?: TimelineRecorder | undefined }): Promise<{ parts: MessagePart[]; suggestions?: SuggestionRecord; announcedSystems?: AnnouncedSystems }>;
   /**
    * The text the LLM gets for a message: mentions as `<mention …>` blocks, extras and hooks as tagged blocks. `examples`:
    * each suggested fn's example args as the model would send them (`suggestedExamples`, written by the agent loop); the

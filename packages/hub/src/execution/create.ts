@@ -385,6 +385,7 @@ export function chatPorts(hub: Pick<HubServices, 'chat'>): ChatPorts {
       track: (message, calls) => hub.chat.turns.track(message, calls),
       suggested: (message, record) => hub.chat.turns.suggested(message, record),
       followUp: (input) => hub.chat.turns.followUp(input),
+      prep: (turn) => hub.chat.turns.prep?.(turn),
     },
     enrich: { render: (message, examples) => hub.chat.enrich.render(message, examples) },
     approvers: { approvers: (approver, turnUser) => hub.chat.approvers.approvers(approver, turnUser) },

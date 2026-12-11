@@ -32,6 +32,13 @@ import { priorityRank } from './limits.ts';
 import { classifyEnvelope, systemTags, tag } from './queue-tags.ts';
 import type { ExecutionBase } from './ports.ts';
 
+/**
+ * The work engine's own message that wakes its idle workers (`@ayepi/work` subscribes to its pub/sub for it, and sends
+ * it itself when held work is released): published when an item is queued, it ends the poll loop's idle wait
+ * (`FNLOOM_QUEUE_POLL`) on this hub at once, and on the hubs sharing its queue when its pub/sub reaches them.
+ */
+export const WAKE = JSON.stringify({ kind: 'wake' });
+
 /** What the queues hand their jobs to. */
 export interface QueueHandlers {
   run(job: RunJob, signal: AbortSignal): Promise<void>;
@@ -158,6 +165,12 @@ export class ExecutionQueues {
       backpressure: () => (this.#held ? execution.FNLOOM_QUEUE_POLL : 0),
       logWith: (add, inner) => deps.log.logWith(add, inner),
       onError: (error, phase) => { deps.log.warn('work.engine', { phase, error: error instanceof Error ? error.message : String(error) }); },
+      // an item on the queue wakes the idle workers at once, so a chat's run and its model call never wait out a poll
+      // (`WAKE`); the engine wakes them only when held work is released
+      onEvent: (event) => {
+        if (event.kind !== 'queued') return;
+        void Promise.resolve(ports.work.pubsub.publish(WAKE)).catch((error: unknown) => { deps.log.warn('work.wake.failed', { error: error instanceof Error ? error.message : String(error) }); });
+      },
     });
   }
 

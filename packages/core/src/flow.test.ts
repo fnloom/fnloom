@@ -1,6 +1,6 @@
 import { priorityDoer } from '@ayepi/core/doer';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { flow, mapConcurrent } from './flow.ts';
+import { flow, mapConcurrent, Timeline } from './flow.ts';
 
 /** A promise and its settlers, so a test decides when each step finishes. */
 function gate<T = void>() {
@@ -157,5 +157,105 @@ describe('mapConcurrent', () => {
   it('returns an empty list for no items, and rejects when already aborted', async () => {
     expect(await mapConcurrent([], () => 1)).toEqual([]);
     await expect(mapConcurrent([1], () => 1, { signal: AbortSignal.abort(new Error('gone')) })).rejects.toThrow('gone');
+  });
+});
+
+/** A clock a test moves by hand. */
+function handClock(start = 1_000) {
+  let now = start;
+  return { read: () => now, move: (ms: number) => { now += ms; } };
+}
+
+describe('Timeline', () => {
+  it('records each span with its start after the origin, its duration, and the step that ended last before it as what it waited on', async () => {
+    const clock = handClock();
+    const timeline = new Timeline(clock.read);
+    clock.move(5);
+    const value = await timeline.span('first', () => { clock.move(10); return 'one'; });
+    await timeline.span('second', async () => { clock.move(3); });
+    expect(value).toBe('one');
+    expect(timeline.steps).toEqual([
+      { name: 'first', start: 5, ms: 10 },
+      { name: 'second', start: 15, ms: 3, after: ['first'] },
+    ]);
+    expect(timeline.elapsed()).toBe(18);
+  });
+
+  it('takes the steps a span names as what it waited on, and names steps under a prefix', async () => {
+    const clock = handClock();
+    const timeline = new Timeline(clock.read);
+    await timeline.span('a', () => undefined);
+    const part = timeline.under('enrich');
+    await part.span('decide', () => { clock.move(2); }, []);
+    await part.span('load', () => { clock.move(1); }, ['decide']);
+    await part.under('deep').span('x', () => undefined, []);
+    expect(timeline.steps.map((step) => [step.name, step.after])).toEqual([
+      ['a', undefined], ['enrich.decide', undefined], ['enrich.load', ['enrich.decide']], ['enrich.deep.x', undefined],
+    ]);
+  });
+
+  it('records a span that throws as failed and passes its error on', async () => {
+    const timeline = new Timeline(handClock().read);
+    const boom = new Error('boom');
+    await expect(timeline.span('bad', () => { throw boom; })).rejects.toBe(boom);
+    expect(timeline.steps).toEqual([{ name: 'bad', start: 0, ms: 0, failed: true }]);
+  });
+
+  it('lists steps in the order they started, whatever order they ended in', async () => {
+    const clock = handClock();
+    const timeline = new Timeline(clock.read);
+    const slow = gate();
+    const late = timeline.span('slow', () => slow.promise, []);
+    clock.move(1);
+    await timeline.span('quick', () => undefined, []);
+    clock.move(4);
+    slow.resolve();
+    await late;
+    expect(timeline.steps).toEqual([{ name: 'slow', start: 0, ms: 5 }, { name: 'quick', start: 1, ms: 0 }]);
+  });
+});
+
+describe('flow timings', () => {
+  it('records each step when it starts, for as long as it runs, with the steps it waited on', async () => {
+    const clock = handClock();
+    const timeline = new Timeline(clock.read);
+    const a = gate<number>();
+    const b = gate<number>();
+    const running = flow({ timeline })
+      .step('a', () => a.promise)
+      .step('b', () => b.promise)
+      .step('sum', ['a', 'b'], ({ a: x, b: y }) => x + y)
+      .run();
+    await tick();
+    clock.move(3);
+    a.resolve(1);
+    await tick();
+    clock.move(7);
+    b.resolve(2);
+    expect((await running).sum).toBe(3);
+    expect(timeline.steps).toEqual([
+      { name: 'a', start: 0, ms: 3 },
+      { name: 'b', start: 0, ms: 10 },
+      { name: 'sum', start: 10, ms: 0, after: ['a', 'b'] },
+    ]);
+  });
+
+  it('records the step that failed the flow as failed, the flow rejecting with its error', async () => {
+    const timeline = new Timeline(handClock().read);
+    const boom = new Error('boom');
+    await expect(flow({ timeline }).step('ok', () => 1).step('bad', ['ok'], () => { throw boom; }).step('never', ['bad'], () => 2).run()).rejects.toBe(boom);
+    expect(timeline.steps).toEqual([{ name: 'ok', start: 0, ms: 0 }, { name: 'bad', start: 0, ms: 0, after: ['ok'], failed: true }]);
+  });
+
+  it('records a step queued behind a limit from when it got its slot', async () => {
+    const clock = handClock();
+    const timeline = new Timeline(clock.read);
+    const first = gate();
+    const running = flow({ timeline, limit: 1 }).step('first', () => first.promise).step('second', () => undefined).run();
+    await tick();
+    clock.move(6);
+    first.resolve();
+    await running;
+    expect(timeline.steps).toEqual([{ name: 'first', start: 0, ms: 6 }, { name: 'second', start: 6, ms: 0 }]);
   });
 });

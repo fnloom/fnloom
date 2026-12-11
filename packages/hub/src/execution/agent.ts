@@ -11,7 +11,7 @@
  * agent keeps its conversation on its run. The run's `resume` holds the loop's state (`AgentState`), so a pause, a
  * cancel or a restart picks up exactly where it was.
  */
-import { chatInstructionsXml, instructionsToTell, reasonRequest, settingsChangedXml, type ChatMessage, type SettingChange, type ToldPart } from '@fnloom/core';
+import { chatInstructionsXml, flow, instructionsToTell, Timeline, type TimelineRecorder, reasonRequest, settingsChangedXml, type ChatMessage, type SettingChange, type ToldPart } from '@fnloom/core';
 import { fillRequest, planRequest, Prompt, ToolInputError, type Context, type Message, type PromptInput, type Request, type Streamer, type Usage } from '@aeye/core';
 import { a, fillDeferred, LENIENT, plainDeferred, type Bindable, type Bundle } from '@aeye/schema';
 import { LlmPayloadType, parseValue, type LlmPayload } from '@fnloom/sdk';
@@ -21,6 +21,7 @@ import {
   type OutcomeWire, type Run, type RunSettled, workingTranscript, type Session, SUBAGENT_FN, type SubagentScope, durationWords, limitHit, limitInfo, limitValueText, type Turn, type LimitHit, type LimitKind, type RunControlAction, type TableReading, type UserInfo,
 } from '@fnloom/core';
 import { z } from 'zod';
+import type { AccessScope } from '../access/index.ts';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
 import type { FnSignature } from '../catalog/index.ts';
 import { bindable, isObjectBound, jsonSchemaOf } from '../catalog/signature.ts';
@@ -628,26 +629,36 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   async #iterate(run: Run, given: AgentState, signal: AbortSignal): Promise<IterationEnd> {
     let state = given;
     const { catalog, store, clock } = this.#deps;
-    const fn = await catalog.fn(run.fn);
+    // each step up to the request, timed: a turn's first step goes on with the timeline of the send that woke it
+    // (`TurnService.prep`), any other step starts its own (`chat.turn.prep`, `agent.step.prep`, the call's `prep`)
+    const sent = run.parent === undefined && given.seeded !== true ? this.#deps.turns.prep?.(run.turn) : undefined;
+    const timeline = sent ?? new Timeline();
+    const trace = timeline.under('agent');
+    const { fn, session, turn } = await flow({ timeline: trace })
+      .step('fn', () => catalog.fn(run.fn))
+      .step('session', () => this.#session(run))
+      .step('turn', () => store.table('turns').get(run.turn))
+      .run();
     if (fn === undefined) throw new Error(`${run.fn} no longer exists`);
-    const session = await this.#session(run);
     // a subagent's step limit is its own (none unless its caller or the admin set one), never its agent's per-message one
     const declared = parseValue(LlmPayloadType, fn.decl.payload);
     const conversation = this.#conversation(session, state);
-    const turn = await store.table('turns').get(run.turn);
     if (turn === undefined) throw new Error(`run ${run.id} names no turn ${run.turn}`);
+    // the person's access, read once for the step
+    let scoped: Promise<AccessScope> | undefined;
+    const access = (): Promise<AccessScope> => (scoped ??= this.#deps.access.scope(turn.user.id));
     // a chat's turn may have its own step limit (the chat's, or raised for this turn), read at each step
     const payload = session?.subagent !== undefined ? { ...declared, maxIterations: subagentSteps(session.subagent) }
       : session !== undefined && turn.limits.turn.steps !== undefined ? { ...declared, maxIterations: turn.limits.turn.steps } : declared;
     // a chat's own model choice wins over the one its agent fn makes
-    const metadata = await this.#deps.models.resolve(session?.model ?? ModelChoice.optional().parse(payload.model), turn.user.id);
+    const metadata = await trace.span('model', () => this.#deps.models.resolve(session?.model ?? ModelChoice.optional().parse(payload.model), turn.user.id));
     const model = metadata.model ?? AUTO_MODEL;
     // a chat over its compaction threshold is compacted when the next message is sent, before that message goes in
-    if (session !== undefined && state.seeded !== true) await this.compaction.auto({ session: session.id, run, turn, model, metadata, trigger: 'threshold', signal });
+    if (session !== undefined && state.seeded !== true) await trace.span('compaction', () => this.compaction.auto({ session: session.id, run, turn, model, metadata, trigger: 'threshold', signal }));
     if (session !== undefined && state.seeded !== true) {
-      await this.#seed(conversation, turn.message, session, { session, agent: fn, model, access: await this.#deps.access.scope(turn.user.id) });
+      await trace.span('seed', async () => this.#seed(conversation, turn.message, session, { session, agent: fn, model, access: await access() }, trace.under('seed')));
       state = { ...state, seeded: true };
-      await store.table('runs').update(run.id, { resume: Json.parse(state) });
+      await trace.span('saved', () => store.table('runs').update(run.id, { resume: Json.parse(state) }));
     }
     // a saved llm fn sees its args and its prompt, nothing else: its args open its conversation, so every model has a
     // message to answer and its fns can be given args its prompt doesn't show
@@ -661,7 +672,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const instructions = payload.instructions;
     if (state.pending.length > 0) {
       // Answered and saved at once, so a job that runs again (after a rate limit) never answers twice.
-      const replies = await this.#replies(state.pending, { session, agent: fn, model, access: await this.#deps.access.scope(turn.user.id) });
+      const replies = await trace.span('replies', async () => this.#replies(state.pending, { session, agent: fn, model, access: await access() }));
       await conversation.answer(state.anchor, replies.messages);
       state = { ...state, pending: [], failures: replies.allFailed ? state.failures + 1 : 0, ...this.#saved(conversation) };
       await store.table('runs').update(run.id, { resume: Json.parse(state) });
@@ -679,7 +690,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       }
     }
     // messages sent while it works joined its turn: they go in now, after its calls' replies, and its answer goes on below them
-    if (session !== undefined && session.subagent === undefined && state.seeded === true) state = await this.#takeJoined(run, state, conversation, session, { session, agent: fn, model, access: await this.#deps.access.scope(turn.user.id) });
+    if (session !== undefined && session.subagent === undefined && state.seeded === true) state = await trace.span('joined', async () => this.#takeJoined(run, state, conversation, session, { session, agent: fn, model, access: await access() }));
     // checked once the last iteration's calls are answered, so their real results are in the transcript (and no call is
     // left without a reply) when the run stops; Continue carries on from there
     if (stepsTaken(state) >= payload.maxIterations) {
@@ -715,21 +726,26 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     }
     if (session === undefined) this.#progress(run, state.iteration - (state.from ?? 0), payload.maxIterations, state.iteration === 0 ? 'Starting…' : 'Thinking…');
     // between a turn's steps (its calls answered, none running), a chat over its threshold is compacted before the next step
-    if (session !== undefined && given.seeded === true) await this.compaction.auto({ session: session.id, run, turn, model, metadata, trigger: 'mid-turn', signal });
-    // read again after a compaction (its summary, the search fns it loads); a compacted chat's model reads the summary in
-    // place of the messages it stands for
-    const current = session === undefined ? undefined : await this.#withLocks((await store.table('sessions').get(session.id)) ?? session);
-    const planned = await this.#deps.planner.plan({
-      session: current, turn, agent: fn, model, instructions, cached: state.selection,
+    if (session !== undefined && given.seeded === true) await trace.span('compaction', () => this.compaction.auto({ session: session.id, run, turn, model, metadata, trigger: 'mid-turn', signal }));
+    const cached = state.selection;
+    const { plan: planned, signature } = await flow({ timeline: trace })
+      // read again after a compaction (its summary, the search fns it loads); a compacted chat's model reads the summary in
+      // place of the messages it stands for
+      .step('current', async () => (session === undefined ? undefined : this.#withLocks((await store.table('sessions').get(session.id)) ?? session)))
+      .step('messages', () => conversation.messages())
       // shown resources and images as this model takes them: pictures for one that sees, blocks it can ask about otherwise
-      transcript: await this.#media(workingTranscript({ transcript: await conversation.messages(), compacted: current?.compacted }), model, {
+      .step('media', ['current', 'messages'], ({ current, messages }) => this.#media(workingTranscript({ transcript: messages, compacted: current?.compacted }), model, {
         actor: turn.user.id, run: run.id, admin: turn.user.role === 'admin', ...(run.session === undefined ? {} : { session: run.session }),
-      }),
-    });
+      }))
+      .step('plan', ['current', 'media'], ({ current, media }) => this.#deps.planner.plan({ session: current, turn, agent: fn, model, instructions, cached, transcript: media }))
+      .step('signature', () => catalog.signature(fn.name))
+      .run();
     if (state.selection === undefined) {
-      if (planned.considered !== undefined && session !== undefined && turn.message !== undefined) await this.#deps.turns.suggested(turn.message, planned.considered);
-      state = { ...state, selection: planned.report };
-      await store.table('runs').update(run.id, { resume: Json.parse(state) });
+      await trace.span('selection', async () => {
+        if (planned.considered !== undefined && session !== undefined && turn.message !== undefined) await this.#deps.turns.suggested(turn.message, planned.considered);
+        state = { ...state, selection: planned.report };
+        await store.table('runs').update(run.id, { resume: Json.parse(state) });
+      });
     }
     const calls = new PendingCalls();
     // an agent never calls itself (a session that loaded its fn would otherwise offer it back to it), unless its payload
@@ -738,12 +754,11 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const self = selfCallsOf(fn) > 0;
     const tools = agentTools(planned.tools.filter((tool) => self || tool.name !== own), calls);
     const blocks = planned.rendered.protocol === 'text' ? new RunBlockFilter() : undefined;
-    const signature = await catalog.signature(fn.name);
     const output = outputOf(signature, planned.rendered.names);
-    const message = session === undefined ? undefined : await this.#message(run, state, turn.message);
+    const message = session === undefined ? undefined : await trace.span('message', () => this.#message(run, state, turn.message));
     if (message !== undefined && state.message !== message) {
       state = { ...state, message };
-      await store.table('runs').update(run.id, { resume: Json.parse(state) });
+      await trace.span('saved', () => store.table('runs').update(run.id, { resume: Json.parse(state) }));
     }
     const scope = new LlmCallScope({
       run: run.id, turn: run.turn, session: run.session, fn: run.fn, actor: run.actor, iteration: state.iteration, priority: run.priority, limits: turn.limits, queuedAt: clock(), signal,
@@ -781,9 +796,29 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
       if (message !== undefined && split.reasoning !== '') this.#deps.turns.stream(message, { reasoning: split.reasoning });
       stream(blocks === undefined ? split.text : blocks.push(split.text));
     };
+    // the request goes out when the prompt calls the model: what came before it is the step's preparing (`#prepared`)
+    const building = timeline.now();
+    let requested: number | undefined;
+    const learned = learning(this.#deps.llm.streamer, planned.rendered.names);
+    const streamer: typeof learned = (request, context, meta, stop) => {
+      if (requested === undefined) {
+        requested = timeline.now();
+        trace.record('request', building, requested);
+      }
+      return learned(request, context, meta, stop);
+    };
+    const prepared = { logged: false };
+    const tokenNow = (): void => {
+      scope.markFirstToken(clock());
+      if (prepared.logged) return;
+      prepared.logged = true;
+      // the model's first token: its wait in the hub's queue and the provider's answer, then the step's breakdown is logged
+      if (requested !== undefined) timeline.record('model.first-token', requested, timeline.now(), ['agent.request']);
+      this.#prepared(run, state.iteration, timeline, sent !== undefined);
+    };
     const ctx = {
       // a cut model name in a call reads back only once learned: each finished call is learned before core decodes it
-      call: scope, messages: planned.messages.map(messageFromWire), signal, stream: learning(this.#deps.llm.streamer, planned.rendered.names), contextWindow: planned.contextWindow,
+      call: scope, messages: planned.messages.map(messageFromWire), signal, stream: streamer, contextWindow: planned.contextWindow,
       maxOutputTokens: planned.maxTokens,
     };
     // calls core answered itself (args that don't fit their tool), and what it repaired in the calls it decoded
@@ -792,11 +827,11 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     for await (const event of prompt.get('stream', { args: run.args, context: planned.context, injectedContext: planned.injectedContext, maxIterations: payload.maxIterations }, ctx)) {
       switch (event.type) {
         case 'textPartial':
-          scope.markFirstToken(clock());
+          tokenNow();
           answerText(thinking.push(event.content));
           break;
         case 'reasonPartial': {
-          scope.markFirstToken(clock());
+          tokenNow();
           const full = event.reasoning.content ?? '';
           if (full.length > reasoning.length) {
             if (message !== undefined) this.#deps.turns.stream(message, { reasoning: full.slice(reasoning.length) });
@@ -806,7 +841,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
           break;
         }
         case 'toolParseName':
-          scope.markFirstToken(clock());
+          tokenNow();
           break;
         case 'message':
           collected.push(messageToWire(event.message));
@@ -834,13 +869,17 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
           break;
       }
     }
+    // a step that never had a token (a failed or empty answer) is logged once it ends
+    if (!prepared.logged) this.#prepared(run, state.iteration, timeline, sent !== undefined);
     if (signal.aborted) return 'done';
     answerText(thinking.end());
     if (blocks !== undefined) stream(blocks.end());
     const at = await conversation.append(collected);
     const last = scope.last;
     // every call of the iteration (its retries and repairs too) was made from the same selection
-    for (const call of scope.calls) { await store.table('llmInteractions').update(call.interaction, { selection: planned.report }); }
+    // its first call holds how the step's request was made (its retries were made from the same)
+    const prep = timeline.steps.map(({ after, ...step }) => ({ ...step, ...(after === undefined ? {} : { after: [...after] }) }));
+    for (const [index, call] of scope.calls.entries()) { await store.table('llmInteractions').update(call.interaction, { selection: planned.report, ...(index === 0 && prep.length > 0 ? { prep } : {}) }); }
     await this.#recordRefused(run, state.iteration, refusedCalls, planned.rendered.names, planned.rendered.fns, last?.interaction, message);
 
     const made = suspended ? this.#toolCalls(collected, calls) : this.#blockCalls(collected, answer, state.iteration);
@@ -989,6 +1028,18 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
   }
 
   /**
+   * Log how a step's request was made, step by step (`Timeline`): `chat.turn.prep` for a turn's first step, which goes
+   * on from the send that woke it (the person's message stored, the agent woken), `agent.step.prep` (debug) for any other.
+   */
+  #prepared(run: Run, iteration: number, timeline: Timeline, fromSend: boolean): void {
+    const steps = timeline.steps;
+    const request = steps.find((step) => step.name === 'agent.request');
+    const fields = { run: run.id, turn: run.turn, iteration, ms: timeline.elapsed(), ...(request === undefined ? {} : { requestAt: request.start + request.ms }), steps };
+    if (fromSend) this.#deps.log.info('chat.turn.prep', fields);
+    else this.#deps.log.debug('agent.step.prep', fields);
+  }
+
+  /**
    * The session whose conversation an agent run continues: only a session's own agent has one, a turn's root run or a
    * subagent's agent (which runs under its `hub/subagent` run, answering in a chat of its own).
    */
@@ -1016,7 +1067,7 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
    * changed since the model was last told (a compare variant's own setting too), it starts with a hidden
    * `<citations_changed>` block, once per change; what was told is kept on the session (and put back by undo).
    */
-  async #seed(conversation: Conversation, message: MessageId | undefined, session: Session, prompt: ExposedTo): Promise<void> {
+  async #seed(conversation: Conversation, message: MessageId | undefined, session: Session, prompt: ExposedTo, trace?: TimelineRecorder): Promise<void> {
     if (message === undefined) return;
     const row = await this.#deps.store.table('messages').get(message);
     if (row === undefined) return;
@@ -1025,17 +1076,23 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     // its own, and isn't recorded on that message.
     const own = row.session === session.id;
     const recorded = own ? row.parts.filter((part): part is ToldPart => part.type === 'told') : [];
-    const told = recorded.length > 0 ? recorded : await this.#told(session, row, true);
-    if (own && recorded.length === 0 && told.length > 0) {
-      const updated = await this.#deps.store.table('messages').update(row.id, { parts: [...row.parts, ...told] });
-      this.#deps.bus.publish('message', { message: updated });
-    }
     // a suggested fn's example args as the model would send them for that fn here
     const asks = suggestedExamples(row);
-    const written = asks.length === 0 ? [] : await this.#deps.planner.writeArgs(prompt, asks);
+    // what the model reads with the message, each part on its own, at once
+    const { told, written, covered, from } = await flow({ timeline: trace })
+      .step('told', () => (recorded.length > 0 ? recorded : this.#told(session, row, true)))
+      .step('record', ['told'], async ({ told: said }) => {
+        if (!own || recorded.length > 0 || said.length === 0) return;
+        const updated = await this.#deps.store.table('messages').update(row.id, { parts: [...row.parts, ...said] });
+        this.#deps.bus.publish('message', { message: updated });
+      })
+      .step('written', () => (asks.length === 0 ? [] : this.#deps.planner.writeArgs(prompt, asks)))
+      .step('covered', () => this.#covered(row.covers ?? []))
+      // a chat shared with other people: the model reads who wrote each message, so it answers the right person
+      .step('from', () => this.#from(session, row.author))
+      .run();
     const rendered = this.#deps.enrich.render(row, new Map(asks.map((ask, index) => [ask.fn, written[index] ?? JSON.stringify(ask.args)])));
-    // a chat shared with other people: the model reads who wrote each message, so it answers the right person
-    const text = `${await this.#covered(row.covers ?? [])}${await this.#from(session, row.author)}${rendered}`;
+    const text = `${covered}${from}${rendered}`;
     const head = toldText(told);
     await conversation.append([{ role: 'user', content: head === '' ? text : `${head}\n\n${text}` }]);
   }

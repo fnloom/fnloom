@@ -1,7 +1,11 @@
 import { doWith } from '@ayepi/core/doer';
 import { describe, expect, it } from 'vitest';
 import { priorityRank } from './limits.ts';
-import { llmDoer } from './queues.ts';
+import { memoryPubSub, memoryQueue, memoryStore } from '@ayepi/work';
+import { memoryLog } from '../testing.ts';
+import { RunId } from '@fnloom/core';
+import { ExecutionQueues, llmDoer } from './queues.ts';
+import { testSettings } from './testing.ts';
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -49,5 +53,26 @@ describe('the LLM doer', () => {
     await expect(doWith(doer, () => Promise.resolve('fine'))).resolves.toBe('fine');
     expect(doer.available()).toBeGreaterThan(0);
     await doer.done();
+  });
+});
+
+describe('the queues', () => {
+  it('start queued work at once, never waiting out the poll of idle workers', async () => {
+    const ran: string[] = [];
+    const queues = new ExecutionQueues(
+      { settings: testSettings({}, { FNLOOM_QUEUE_POLL: 60_000 }), log: memoryLog().log },
+      { work: { queue: memoryQueue(), store: memoryStore(), pubsub: memoryPubSub() } },
+      { run: (job) => { ran.push(job.run); return Promise.resolve(); }, llm: () => Promise.resolve() },
+    );
+    queues.start();
+    try {
+      // the workers poll once at start, find nothing and go idle for a minute
+      await wait(20);
+      queues.enqueueRun({ run: RunId.parse('run_1'), priority: 'interactive' });
+      for (let i = 0; i < 50 && ran.length === 0; i += 1) await wait(10);
+      expect(ran).toEqual(['run_1']);
+    } finally {
+      await queues.stop();
+    }
   });
 });

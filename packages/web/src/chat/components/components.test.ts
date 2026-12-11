@@ -882,6 +882,17 @@ describe('inspectors', () => {
     expect(call.text()).toContain('You are the chat agent.');
   });
 
+  it('lists how the request was made, step by step, the slowest marked, when the hub kept it', () => {
+    const plain = mount(LlmCallDetails, { props: { call: llmCall() } });
+    expect(plain.find('[data-testid=llm-call-prep]').exists()).toBe(false);
+    const call = mount(LlmCallDetails, { props: { call: { ...llmCall(), prep: [{ name: 'begin', start: 0, ms: 2 }, { name: 'enrich.decide', start: 2, ms: 4_000, after: ['begin'] }, { name: 'agent.request', start: 4_002, ms: 3 }] } } });
+    const prep = call.get('[data-testid=llm-call-prep]');
+    expect(prep.get('summary').text()).toBe('4.0s · 3 steps');
+    expect(prep.findAll('li').map((li) => li.get('.prep-name').text())).toEqual(['begin', 'enrich.decide', 'agent.request']);
+    expect(prep.get('li.slow .prep-name').text()).toBe('enrich.decide');
+    expect(prep.findAll('li')[1]?.attributes('title')).toBe('after begin');
+  });
+
   it('shows the cost so far and every budget in its tooltip', async () => {
     const meter = mount(BudgetMeter, {
       props: { spent: 0.5, meter: { label: 'This session', fraction: 0.9, tone: 'warn', text: '$0.05 left · This session', rows: [{ key: BudgetId.parse('bgt_1'), label: 'This session', left: 0.05, tightest: true }] } },
