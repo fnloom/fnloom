@@ -1,7 +1,9 @@
+// @vitest-environment happy-dom
 /**
  * The config page: its own problems (pure, so tested without drawing), and the page mounted with the SDK's fake host
  * (`@fnloom/sdk/client-ui/testing`): a first run says where to start, a typed field is handed back with `change`, and
- * Test connection sends the config action. Keep these passing as the page grows.
+ * Test connection sends the config action. Keep these passing as the page grows. The page draws in happy-dom (the line
+ * above), so `harness test` runs it as the app's own tests do.
  */
 import type { Delivery, SystemClient } from '@fnloom/sdk';
 import { fakeHost, fakeHub } from '@fnloom/sdk/client-ui/testing';
