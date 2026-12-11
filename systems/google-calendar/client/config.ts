@@ -14,6 +14,12 @@ export type GoogleCalendarConfig = ConfigOf<CalendarContract['defs']>;
 /** Nothing set: people sign in through the hub, and no older connections need an app of their own. */
 export const EMPTY_CONFIG: GoogleCalendarConfig = {};
 
+/** The room each person's synced calendars may take (MB), left out when blank (no limit). */
+export function withSyncLimit(config: GoogleCalendarConfig, megabytes: number | undefined): GoogleCalendarConfig {
+  const { syncMaxMegabytes: _old, ...rest } = config;
+  return megabytes === undefined ? rest : { ...rest, syncMaxMegabytes: megabytes };
+}
+
 /** A text field of the config: trimmed, and left out when blank (every field is optional, never ''). */
 export function withText(config: GoogleCalendarConfig, key: 'clientId' | 'clientSecret' | 'hubUrl', text: string | undefined): GoogleCalendarConfig {
   const { [key]: _old, ...rest } = config;

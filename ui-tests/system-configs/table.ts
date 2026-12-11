@@ -395,8 +395,8 @@ const GOOGLE_ID = '204815-7fq2l9c0.apps.googleusercontent.com';
 const GOOGLE_OK = { check_client: { result: { verdict: 'ok', detail: 'Bad Request' } }, machine: calendarMachine('CALENDAR', 'Google') };
 const GOOGLE_CALENDAR: readonly ConfigShot[] = [
   { state: 'first-run', config: null, actions: GOOGLE_OK, review: true },
-  { state: 'filled', config: { clientId: GOOGLE_ID, clientSecret: KEPT }, actions: GOOGLE_OK },
-  { state: 'invalid', config: { clientId: 'my-calendar-app', hubUrl: 'https://hub.example.com' }, actions: GOOGLE_OK, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  { state: 'filled', config: { clientId: GOOGLE_ID, clientSecret: KEPT, syncMaxMegabytes: 500 }, actions: GOOGLE_OK },
+  { state: 'invalid', config: { clientId: 'my-calendar-app', hubUrl: 'https://hub.example.com', syncMaxMegabytes: 0 }, actions: GOOGLE_OK, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
   { state: 'check-ok', config: { clientId: GOOGLE_ID, clientSecret: KEPT }, actions: GOOGLE_OK, press: [CHECK_APP('gcal')], waitFor: 'config-check-outcome' },
   {
     state: 'check-failed', config: { clientId: GOOGLE_ID, clientSecret: KEPT },
@@ -414,7 +414,7 @@ const OUTLOOK_OK = { check_client: { result: { verdict: 'ok', detail: 'AADSTS900
 const OUTLOOK_APP = { clientId: OUTLOOK_ID, clientSecret: KEPT, tenant: 'contoso.onmicrosoft.com' };
 const OUTLOOK_CALENDAR: readonly ConfigShot[] = [
   { state: 'first-run', config: null, actions: OUTLOOK_OK, review: true },
-  { state: 'filled', config: OUTLOOK_APP, actions: OUTLOOK_OK },
+  { state: 'filled', config: { ...OUTLOOK_APP, syncMaxMegabytes: 2048 }, actions: OUTLOOK_OK },
   { state: 'invalid', config: { clientId: 'calendar-app', tenant: 'my org' }, actions: OUTLOOK_OK, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
   { state: 'check-ok', config: OUTLOOK_APP, actions: OUTLOOK_OK, press: [CHECK_APP('ocal')], waitFor: 'config-check-outcome' },
   {

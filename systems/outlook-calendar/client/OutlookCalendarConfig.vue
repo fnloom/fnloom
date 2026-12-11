@@ -9,13 +9,13 @@
  */
 import { machineFacts, type MachineSettingsValue } from '@fnloom/calendar-kit/config';
 import type { ConfigViewOf } from '@fnloom/sdk';
-import { ConfigAdvanced, ConfigCheck, ConfigChoice, ConfigField, ConfigPage, ConfigSecret, ConfigSection, ConfigStart, ConfigText } from '@fnloom/sdk/client-ui';
+import { ConfigAdvanced, ConfigCheck, ConfigChoice, ConfigField, ConfigPage, ConfigSecret, ConfigSection, ConfigStart, ConfigSync, ConfigText } from '@fnloom/sdk/client-ui';
 import { problemAt, problemsByPath, useConfigParts, type CheckOutcome, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import { APP_PARTS } from '@fnloom/sdk';
 import { computed, inject, onMounted, ref, watch } from 'vue';
-import type { outlookCalendar } from '../shared/index.ts';
+import { CALENDAR_SYNC_WORDS, type outlookCalendar } from '../shared/index.ts';
 import {
-  canCheck, EMPTY_CONFIG, outlookOutcome, outlookProblems, SIGN_IN_APPS_HREF, SIGN_IN_GUIDE, SIGN_IN_WAYS, TENANT_OPTIONS, tenantChoice, withText, type OutlookCalendarConfig, type TextKey,
+  canCheck, EMPTY_CONFIG, outlookOutcome, outlookProblems, SIGN_IN_APPS_HREF, SIGN_IN_GUIDE, SIGN_IN_WAYS, TENANT_OPTIONS, tenantChoice, withSyncLimit, withText, type OutlookCalendarConfig, type TextKey,
 } from './config.ts';
 
 const props = defineProps<ConfigViewOf<typeof outlookCalendar>>();
@@ -66,7 +66,7 @@ const advancedOpen = ref(config.value.hubUrl !== undefined);
 </script>
 
 <template>
-  <ConfigPage :problems="own" testid="outlook-calendar-config">
+  <ConfigPage :problems="own" recommend="check how people sign in to Microsoft" testid="outlook-calendar-config">
     <ConfigStart
       v-if="first" icon="calendar" title="Start here: there’s usually nothing to set"
       body="Outlook Calendar is set up by each person, not here: they connect their own Microsoft account (work, school or personal) and pick their calendars on the Outlook Calendar page."
@@ -81,6 +81,13 @@ const advancedOpen = ref(config.value.hubUrl !== undefined);
         <p>Every change to an event asks them first, on a card that says who Outlook will email.</p>
         <a v-if="connectPage !== undefined" class="link" :href="connectPage" data-testid="ocal-open-connect"><component :is="Icon" name="calendar" :size="14" />Open the Outlook Calendar page</a>
       </div>
+    </ConfigSection>
+
+    <ConfigSection title="Calendar sync" about="Each person may keep a copy of their calendars here, searched fast and by meaning, kept up to date in the background." icon="refresh" testid="ocal-sync">
+      <ConfigSync
+        :model-value="config.syncMaxMegabytes" :words="CALENDAR_SYNC_WORDS" :problem="at('syncMaxMegabytes')" testid="ocal-sync-part"
+        @update:model-value="props.change(withSyncLimit(config, $event))"
+      />
     </ConfigSection>
 
     <ConfigSection title="How people sign in to Microsoft" about="Chosen for the whole hub in Settings › Hub › Sign-in apps. What each way lets the calendar do:" icon="key" testid="ocal-sign-in">

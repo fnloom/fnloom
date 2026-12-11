@@ -20,6 +20,7 @@ import ConfigPage from './ConfigPage.vue';
 import ConfigPathPicker from './ConfigPathPicker.vue';
 import ConfigPeople from './ConfigPeople.vue';
 import ConfigSecret from './ConfigSecret.vue';
+import ConfigSync from './ConfigSync.vue';
 import ConfigText from './ConfigText.vue';
 import { fakeHost, fakeHub } from './testing.ts';
 
@@ -157,6 +158,16 @@ describe('the config kit’s parts', () => {
     await flushPromises();
     expect(wrapper.attributes('data-outcome')).toBe('failed');
     expect(wrapper.find('[data-testid="config-check-outcome"]').text()).toContain('The check failed');
+  });
+
+  it('says a sync’s defaults in words, and takes the room each person’s copy may take', () => {
+    const words = { system: 'gmail', service: 'Gmail', items: 'messages', scope: 'label', scopes: 'labels', scopeExamples: ['Inbox'], scopeSource: 'list_labels', backDays: 365, keep: { options: ['headers', 'text'] as [string, ...string[]], default: 'text', docs: 'What to keep: headers or text.' }, record: 'Email message' };
+    const wrapper = mount(ConfigSync, { props: { words, modelValue: 500 }, global });
+    const facts = wrapper.find('[data-testid="config-sync-facts"]').text();
+    expect(facts).toContain('Off until each person turns it on for their own labels');
+    expect(facts).toContain('Copies the past 1 year of messages');
+    expect(facts).toContain('Email message records');
+    expect(wrapper.find('[data-testid="config-sync-limit"]').exists()).toBe(true);
   });
 
   it('says its own word when a check isn’t of a connection', async () => {

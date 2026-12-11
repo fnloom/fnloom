@@ -9,12 +9,12 @@
 import { machineFacts, type MachineSettingsValue } from '@fnloom/calendar-kit/config';
 import { OWN_GOOGLE_APP_GUIDE } from '@fnloom/core';
 import type { ConfigViewOf } from '@fnloom/sdk';
-import { ConfigAdvanced, ConfigCheck, ConfigField, ConfigPage, ConfigSecret, ConfigSection, ConfigStart, ConfigText } from '@fnloom/sdk/client-ui';
+import { ConfigAdvanced, ConfigCheck, ConfigField, ConfigPage, ConfigSecret, ConfigSection, ConfigStart, ConfigSync, ConfigText } from '@fnloom/sdk/client-ui';
 import { problemAt, problemsByPath, useConfigParts, type CheckOutcome, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import { APP_PARTS } from '@fnloom/sdk';
 import { computed, inject, onMounted, ref, watch } from 'vue';
-import type { googleCalendar } from '../shared/index.ts';
-import { canCheck, EMPTY_CONFIG, googleOutcome, googleProblems, SIGN_IN_APPS_HREF, SIGN_IN_WAYS, withText, type GoogleCalendarConfig } from './config.ts';
+import { CALENDAR_SYNC_WORDS, type googleCalendar } from '../shared/index.ts';
+import { canCheck, EMPTY_CONFIG, googleOutcome, googleProblems, SIGN_IN_APPS_HREF, SIGN_IN_WAYS, withSyncLimit, withText, type GoogleCalendarConfig } from './config.ts';
 
 const props = defineProps<ConfigViewOf<typeof googleCalendar>>();
 const { Button, Badge, Banner, Icon, Facts } = useConfigParts();
@@ -51,7 +51,7 @@ const advancedOpen = ref(config.value.hubUrl !== undefined);
 </script>
 
 <template>
-  <ConfigPage :problems="own" testid="google-calendar-config">
+  <ConfigPage :problems="own" recommend="check how people sign in to Google" testid="google-calendar-config">
     <ConfigStart
       v-if="first" icon="calendar" title="Start here: there’s usually nothing to set"
       body="Google Calendar is set up by each person, not here: they connect their own Google account and pick their calendars on the Calendar page."
@@ -66,6 +66,13 @@ const advancedOpen = ref(config.value.hubUrl !== undefined);
         <p>Every change to an event asks them first, on a card that says who Google will email.</p>
         <a v-if="connectPage !== undefined" class="link" :href="connectPage" data-testid="gcal-open-connect"><component :is="Icon" name="calendar" :size="14" />Open the Calendar page</a>
       </div>
+    </ConfigSection>
+
+    <ConfigSection title="Calendar sync" about="Each person may keep a copy of their calendars here, searched fast and by meaning, kept up to date in the background." icon="refresh" testid="gcal-sync">
+      <ConfigSync
+        :model-value="config.syncMaxMegabytes" :words="CALENDAR_SYNC_WORDS" :problem="at('syncMaxMegabytes')" testid="gcal-sync-part"
+        @update:model-value="props.change(withSyncLimit(config, $event))"
+      />
     </ConfigSection>
 
     <ConfigSection title="How people sign in to Google" about="Chosen for the whole hub in Settings › Hub › Sign-in apps. What each way lets the calendar do:" icon="key" testid="gcal-sign-in">

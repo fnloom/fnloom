@@ -17,6 +17,12 @@ export const EMPTY_CONFIG: OutlookCalendarConfig = {};
 /** The config's text fields. */
 export type TextKey = 'clientId' | 'clientSecret' | 'tenant' | 'hubUrl';
 
+/** The room each person's synced calendars may take (MB), left out when blank (no limit). */
+export function withSyncLimit(config: OutlookCalendarConfig, megabytes: number | undefined): OutlookCalendarConfig {
+  const { syncMaxMegabytes: _old, ...rest } = config;
+  return megabytes === undefined ? rest : { ...rest, syncMaxMegabytes: megabytes };
+}
+
 /** A text field of the config: trimmed (but a secret), and left out when blank (every field is optional, never ''). */
 export function withText(config: OutlookCalendarConfig, key: TextKey, text: string | undefined): OutlookCalendarConfig {
   const { [key]: _old, ...rest } = config;
