@@ -31,6 +31,12 @@ export function newConnection(kind: ConnectionKind): ConnectionValue {
   }
 }
 
+/** The connection kind a choice's value names, or undefined. */
+export function kindOf(value: string): ConnectionKind | undefined {
+  const kinds: readonly ConnectionKind[] = ['sqlite-new', 'sqlite-file', 'postgres', 'sqlserver'];
+  return kinds.find((kind) => kind === value);
+}
+
 /** The kinds of connection, in words. */
 export const KIND_OPTIONS: readonly ConfigOption[] = [
   { value: 'sqlite-new', label: 'A new database', about: 'fnloom makes a SQLite file and keeps it with this instance. The easiest start: nothing to install.' },
@@ -76,11 +82,6 @@ export function untestable(connection: ConnectionValue): string {
   }
 }
 
-/** Whether a text is a person's or group's id (`act_…`). */
-export function readActor(text: string): string | undefined {
-  const trimmed = text.trim();
-  return /^act_[A-Za-z0-9]+$/u.test(trimmed) ? trimmed : undefined;
-}
 
 /**
  * The problems to fix before saving, by field path: a name; the connection's fields for its kind (a plain file name

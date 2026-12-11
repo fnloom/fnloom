@@ -8,12 +8,12 @@
  */
 import type { ConfigViewOf } from '@fnloom/sdk';
 import {
-  ConfigAdvanced, ConfigCheck, ConfigChoice, ConfigList, ConfigNumber, ConfigPage, ConfigPathPicker, ConfigSecret, ConfigSection, ConfigStart, ConfigText, ConfigToggle,
+  ConfigAdvanced, ConfigCheck, ConfigChoice, ConfigList, ConfigNumber, ConfigPage, ConfigPathPicker, ConfigPeople, ConfigSecret, ConfigSection, ConfigStart, ConfigText, ConfigToggle,
 } from '@fnloom/sdk/client-ui';
 import { problemAt, problemsByPath, useConfigParts, type CheckOutcome, type ConfigProblems, type FolderList, type PathCheck } from '@fnloom/sdk/client-ui/state';
 import { computed, ref, watch } from 'vue';
 import type { claude, ClaudeAccountValue } from '../shared/index.ts';
-import { claudeOutcome, claudeProblems, DEFAULTS, EMPTY_CONFIG, hubMcpOutcome, MODE_OPTIONS, modelOptions, newFolder, type ClaudeConfig, type ClaudeFolderValue } from './config.ts';
+import { claudeOutcome, claudeProblems, DEFAULTS, EMPTY_CONFIG, hubMcpOutcome, MODE_OPTIONS, modelOptions, modeOf, newFolder, type ClaudeConfig, type ClaudeFolderValue } from './config.ts';
 
 const props = defineProps<ConfigViewOf<typeof claude>>();
 const { Button, Badge, Banner } = useConfigParts();
@@ -52,7 +52,7 @@ const model = computed({
   get: () => config.value.model ?? '',
   set: (value: string) => { const { model: _, ...rest } = config.value; props.change(value.trim() === '' ? rest : { ...rest, model: value.trim() }); },
 });
-const mode = computed({ get: (): string => config.value.permissionMode ?? DEFAULTS.permissionMode, set: (value: string) => { set({ permissionMode: MODE_OPTIONS.some((o) => o.value === value) ? value as ClaudeConfig['permissionMode'] : 'default' }); } });
+const mode = computed({ get: (): string => config.value.permissionMode ?? DEFAULTS.permissionMode, set: (value: string) => { set({ permissionMode: modeOf(value) }); } });
 
 // ── the hub's tools, through a hub MCP ──
 const hubOn = computed({
@@ -86,7 +86,7 @@ const advancedOpen = ref((config.value.maxLive ?? DEFAULTS.maxLive) !== DEFAULTS
 
     <ConfigSection title="Claude Code on this machine" about="Claude Code runs on the machine this claude is on, signed in with its own account or API key." icon="code" testid="claude-account">
       <ConfigCheck
-        :run="checkClaude" label="Check Claude Code" about="Starts Claude Code without sending it anything: no model is used."
+        :run="checkClaude" label="Check Claude Code" success="Ready" failure="Not ready" about="Starts Claude Code without sending it anything: no model is used."
         testid="claude-check"
       />
     </ConfigSection>
@@ -133,9 +133,10 @@ const advancedOpen = ref((config.value.maxLive ?? DEFAULTS.maxLive) !== DEFAULTS
           :model-value="mcp.secret" label="Hub MCP secret" help="Shown once, when the hub MCP is made." :problem="at('hubMcp.secret')" required
           testid="claude-hub-secret" @update:model-value="hubMcp({ secret: $event ?? '' })"
         />
-        <ConfigText
-          :model-value="mcp.person ?? ''" label="Made for" help="The person the hub MCP was made for (their id, act_…): only their sessions get these tools, since every call runs as them."
-          placeholder="act_…" :problem="at('hubMcp.person')" mono testid="claude-hub-person" @update:model-value="hubMcp({ person: $event.trim() })"
+        <ConfigPeople
+          :model-value="mcp.person === undefined || mcp.person === '' ? [] : [mcp.person]" label="Made for" :kinds="['person']" :max="1"
+          help="The person the hub MCP was made for: only their sessions get these tools, since every call runs as them."
+          :problem="at('hubMcp.person')" testid="claude-hub-person" @update:model-value="hubMcp({ person: $event[0] ?? '' })"
         />
         <component :is="Banner" v-if="(mcp.person ?? '') === ''" tone="warn" data-testid="claude-hub-nobody">Without a person, no session gets these tools.</component>
         <ConfigCheck :run="testHub" label="Test the hub MCP" :disabled="hubWait !== ''" :wait-for="hubWait" testid="claude-hub-check" />

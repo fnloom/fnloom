@@ -183,6 +183,35 @@ export interface CheckOutcome {
   readonly detail?: string | undefined;
   /** The status chip to show beside it (`connected` when it worked, `error` when not, unless said). */
   readonly status?: ConfigStatusKind | undefined;
+  /**
+   * The chip's own words for this outcome (`Ready`, `Found`, `3 models`), in place of the button's `success` or
+   * `failure` words and the status's.
+   */
+  readonly label?: string | undefined;
+}
+
+/**
+ * The words a Check button's chip says when it worked and when it didn't: a check that isn't of a connection (a test
+ * program, the renderers, a price) says `Works` or `Ready` rather than `Connected`.
+ */
+export interface CheckWords {
+  /** When it worked; `Connected` when left out. */
+  readonly success?: string | undefined;
+  /** When it didn't; `Error` when left out. */
+  readonly failure?: string | undefined;
+}
+
+/**
+ * The status chip for an outcome: its status (`connected` when it worked, `error` when not, unless it said), and its
+ * words: the outcome's own `label`, else the button's `success` or `failure` words for a plain worked or failed,
+ * else `''` (the status's own words).
+ */
+export function checkChip(outcome: CheckOutcome, words: CheckWords = {}): { readonly status: ConfigStatusKind; readonly label: string } {
+  const status = outcome.status ?? (outcome.ok ? 'connected' : 'error');
+  if (outcome.label !== undefined && outcome.label !== '') { return { status, label: outcome.label }; }
+  if (outcome.ok && status === 'connected') { return { status, label: words.success ?? '' }; }
+  if (!outcome.ok && status === 'error') { return { status, label: words.failure ?? '' }; }
+  return { status, label: '' };
 }
 
 // ─── units ────────────────────────────────────────────────────────────────────

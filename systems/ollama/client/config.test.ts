@@ -1,7 +1,7 @@
 /**
  * The Ollama config page: the server setting flattened and back (switching modes keeps what carries over), offering a
- * model once, the problems in words, what the checks found in words, and the page itself: a first run hands back a
- * config that saves as it stands, Check Ollama lists the server's models to offer, and Test this model asks the model.
+ * model once, the problems in words, what the checks found in words, and the page itself: a first run hands nothing back
+ * (the page saves its empty config as it stands), Check Ollama lists the server's models to offer, and Test this model asks the model.
  */
 import type { Delivery, SystemClient } from '@fnloom/sdk';
 import { fakeHost, fakeHub } from '@fnloom/sdk/client-ui/testing';
@@ -80,7 +80,7 @@ describe('the Ollama config page', () => {
     const { wrapper, changes } = page(undefined);
     await flushPromises();
     expect(wrapper.find('[data-testid="config-start"]').text()).toContain('Start here');
-    expect(changes).toEqual([EMPTY_CONFIG]);
+    expect(changes).toEqual([]);
   });
 
   it('checks the server, then offers a model it has', async () => {

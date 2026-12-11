@@ -89,7 +89,7 @@ export type {
 } from './page-parts.ts';
 export {
   APP_PARTS, type AppParts, type AppPartComponents, type AppPlace,
-  type TabChoice, type TabsProps, type SegmentChoice, type SegmentedProps, type SwitchProps, type ChipInputProps, type IconButtonProps, type CardProps, type FnListProps, type FactItem, type FactsProps, type ConfirmProps,
+  type TabChoice, type TabsProps, type SegmentChoice, type SegmentedProps, type SwitchProps, type ChipInputProps, type PeoplePickerProps, type IconButtonProps, type CardProps, type FnListProps, type FactItem, type FactsProps, type ConfirmProps,
 } from './app-parts.ts';
 export {
   HUB_VISUALS, WINDOW_ARGS, BUILT_IN_CONTRIBUTIONS, channel, visual, ginTypeFacts, resultFacts, rankedVisuals, argsOf, pagingOf, rangeOf,

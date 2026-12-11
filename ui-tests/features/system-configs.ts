@@ -3,13 +3,14 @@
  * and desktop, light and dark: Admin › Systems › <system> › Config, and the review page's Config tab where a row asks.
  * Each state is set on the mock hub first (the saved config, what the config actions answer), then the page is
  * opened, the row's buttons pressed, and the whole page shot to `shots/system-configs/<system>/<viewport>-<state>.png`
- * (`-dark` for dark). `FNLOOM_UI_CONFIGS=fs,mcp` shoots only those systems. Runs alone, on a mock set up for it:
+ * (`-dark` for dark). A system with no config (widgets) has no config page, so it isn't shot.
+ * `FNLOOM_UI_CONFIGS=fs,mcp` shoots only those systems. Runs alone, on a mock set up for it:
  * `npm run ui-tests:configs` (`ui-tests/mock.ts --configs`).
  */
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'puppeteer';
-import { CONFIG_SYSTEMS } from '../system-configs/systems.ts';
+import { CONFIG_SYSTEMS, hasConfig } from '../system-configs/systems.ts';
 import { shotsOf, type ConfigShot } from '../system-configs/table.ts';
 import { check, feature, settle, tid, VIEWPORTS, type FeatureContext } from '../kit.ts';
 
@@ -19,10 +20,10 @@ const SHOTS = fileURLToPath(new URL('../shots/system-configs/', import.meta.url)
 /** The tallest a whole-page shot is made, in CSS pixels. */
 const TALLEST = 7_000;
 
-/** The systems to shoot: `FNLOOM_UI_CONFIGS`, else all. */
+/** The systems to shoot: `FNLOOM_UI_CONFIGS`, else all; never one with no config (it has no config page to shoot). */
 function chosen(): string[] {
   const only = (process.env['FNLOOM_UI_CONFIGS'] ?? '').split(',').map((name) => name.trim()).filter((name) => name !== '');
-  return Object.keys(CONFIG_SYSTEMS).filter((name) => only.length === 0 || only.includes(name));
+  return Object.entries(CONFIG_SYSTEMS).filter(([name, contract]) => hasConfig(contract) && (only.length === 0 || only.includes(name))).map(([name]) => name);
 }
 
 /** Set a system's state on the mock hub. */
@@ -73,6 +74,8 @@ async function openConfig(ctx: FeatureContext, system: string, where: 'system' |
 
 /** Shoot one state, light then dark, whole or as the screen shows it. */
 async function shootState(ctx: FeatureContext, system: string, shot: ConfigShot, where: 'system' | 'review'): Promise<void> {
+  // light first, whatever the page before it was left in (a new viewport's first shot once came out dark)
+  await ctx.page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   await openConfig(ctx, system, where);
   for (const target of shot.press ?? []) { await press(ctx.page, target); }
   if (shot.waitFor !== undefined) { await ctx.page.waitForSelector(tid(shot.waitFor), { timeout: 15_000 }); await settle(ctx.page, 300); }

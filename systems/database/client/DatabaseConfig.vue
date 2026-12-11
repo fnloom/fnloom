@@ -5,20 +5,20 @@
  * Test connection that the instance answers), what the chat may do with it, who may use it, and under Advanced the
  * model that describes its tables. A first run says where to start. The page saves; this only hands the draft back.
  */
+import { ActorId } from '@fnloom/core';
 import type { ConfigViewOf } from '@fnloom/sdk';
 import {
-  ConfigAdvanced, ConfigCheck, ConfigChoice, ConfigField, ConfigNumber, ConfigPage, ConfigSecret, ConfigSection, ConfigStart, ConfigText, ConfigToggle,
+  ConfigAdvanced, ConfigCheck, ConfigChoice, ConfigNumber, ConfigPage, ConfigPeople, ConfigSecret, ConfigSection, ConfigStart, ConfigText, ConfigToggle,
 } from '@fnloom/sdk/client-ui';
-import { problemAt, problemsByPath, useConfigParts, type CheckOutcome, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
+import { problemAt, problemsByPath, type CheckOutcome, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import { computed, ref, watch } from 'vue';
 import type { database } from '../shared/index.ts';
 import {
-  AUDIENCE_OPTIONS, connectionOutcome, DATA_OPTIONS, databaseProblems, EMPTY_CONFIG, KIND_OPTIONS, newConnection, readActor, SCHEMA_OPTIONS, untestable,
+  AUDIENCE_OPTIONS, connectionOutcome, DATA_OPTIONS, databaseProblems, EMPTY_CONFIG, kindOf, KIND_OPTIONS, newConnection, SCHEMA_OPTIONS, untestable,
   type ConnectionKind, type ConnectionValue, type DatabaseConfigValue,
 } from './config.ts';
 
 const props = defineProps<ConfigViewOf<typeof database>>();
-const { ChipInput } = useConfigParts();
 
 const config = computed((): DatabaseConfigValue => props.config ?? EMPTY_CONFIG);
 function set(patch: Partial<DatabaseConfigValue>): void {
@@ -37,14 +37,14 @@ const typedFor = new Map<ConnectionKind, ConnectionValue>();
 const kind = computed({
   get: (): string => connection.value.kind,
   set: (next: string) => {
-    const chosen = KIND_OPTIONS.find((option) => option.value === next)?.value as ConnectionKind | undefined;
+    const chosen = kindOf(next);
     if (chosen === undefined || chosen === connection.value.kind) { return; }
     typedFor.set(connection.value.kind, connection.value);
     set({ connection: typedFor.get(chosen) ?? newConnection(chosen) });
   },
 });
 function patch(fields: Record<string, unknown>): void {
-  set({ connection: { ...connection.value, ...fields } as ConnectionValue });
+  set({ connection: { ...connection.value, ...fields } });
 }
 const postgres = computed(() => (connection.value.kind === 'postgres' ? connection.value : undefined));
 const sqlServer = computed(() => (connection.value.kind === 'sqlserver' ? connection.value : undefined));
@@ -66,7 +66,7 @@ const visibility = computed({
 });
 const people = computed({
   get: () => config.value.audience.with,
-  set: (ids: readonly string[]) => { set({ audience: { ...config.value.audience, with: [...ids] as DatabaseConfigValue['audience']['with'] } }); },
+  set: (ids: readonly string[]) => { set({ audience: { ...config.value.audience, with: ids.map((id) => ActorId.parse(id)) } }); },
 });
 
 // ── advanced: better table descriptions ──
@@ -122,9 +122,10 @@ const advancedOpen = ref(config.value.enrich.on);
 
     <ConfigSection title="Who may use it" about="Who can ask about it, and run the queries saved for it." icon="users" testid="database-audience">
       <ConfigChoice v-model="visibility" label="Who" :options="AUDIENCE_OPTIONS" look="segmented" testid="database-visibility" />
-      <ConfigField v-if="config.audience.visibility === 'shared'" label="People and groups" help="Their ids (act_…), from Admin › People." :problem="at('audience.with')" testid="database-people">
-        <component :is="ChipInput" v-model="people" label="People and groups" hint="Enter adds one." placeholder="act_…" :read="readActor" refusal="An id starts with act_." />
-      </ConfigField>
+      <ConfigPeople
+        v-if="config.audience.visibility === 'shared'" v-model="people" label="People and groups" help="Search by name: everyone in a group chosen may use it too."
+        :problem="at('audience.with')" testid="database-people"
+      />
     </ConfigSection>
 
     <ConfigAdvanced v-model:open="advancedOpen" summary="Have a model describe each table better." testid="database-advanced">

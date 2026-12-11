@@ -15,9 +15,8 @@ import { EMPTY_CONFIG, inputProblems, USUAL_FIELDS, type InputConfigValue } from
 const props = defineProps<ConfigViewOf<typeof input>>();
 
 const config = computed((): InputConfigValue => props.config ?? EMPTY_CONFIG);
-// nothing saved yet: the usual limits are a whole config already, so it can be saved as it stands
+// nothing saved yet: the usual limits are a whole config already, which the page saves as it stands
 const firstRun = props.config === undefined;
-if (firstRun) { props.change(EMPTY_CONFIG); }
 
 const typed = ref<ConfigProblems>({});
 watch(config, async (value) => { typed.value = problemsByPath(await props.validate(value)); }, { immediate: true });

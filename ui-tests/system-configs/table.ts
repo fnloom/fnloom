@@ -93,7 +93,7 @@ const CLAUDE_ACTIONS = { browse_folders: FS_FOLDERS, check_folder: CLAUDE_CHECKS
 const CLAUDE_FILLED = {
   folders: [{ path: '/home/ada/projects', label: 'Projects' }, { path: '/home/ada/notes' }],
   model: 'sonnet', permissionMode: 'default', maxLive: 8, idleClose: 3_600_000,
-  hubMcp: { url: 'https://hub.example.com/mcp/ada-claude', secret: '•••• kept', person: 'act_01JADA' },
+  hubMcp: { url: 'https://hub.example.com/mcp/ada-claude', secret: '•••• kept', person: 'act_admin' },
 };
 const CLAUDE_CHECK = 'css:[data-testid="claude-check"] [data-testid="config-check-run"]';
 
@@ -131,7 +131,7 @@ const DB_TEST = 'css:[data-testid="database-test"] [data-testid="config-check-ru
 const DB_ACTIONS = { test_connection: { result: { ok: true, dialect: 'postgres', tables: 14 } } };
 const DB_FILLED = {
   label: 'Shop orders', connection: { kind: 'postgres', url: '•••• kept' }, data: 'read-write', schema: 'none',
-  enrich: { on: true, model: 'openrouter/anthropic/claude-haiku' }, audience: { visibility: 'shared', with: ['act_01JADA', 'act_01JBEN'] },
+  enrich: { on: true, model: 'openrouter/anthropic/claude-haiku' }, audience: { visibility: 'shared', with: ['act_grace', 'act_eng'] },
 };
 
 const DATABASE: readonly ConfigShot[] = [

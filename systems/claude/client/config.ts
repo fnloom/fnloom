@@ -33,6 +33,12 @@ export const MODE_OPTIONS: readonly ConfigOption[] = [
   { value: 'dontAsk', label: 'Never ask', about: 'Uses only the tools its settings allow; the rest are refused. Its person allows this each time.' },
 ] satisfies readonly (ConfigOption & { value: ClaudePermissionMode })[];
 
+/** The permission mode a choice's value names, or `default` for one that names none. */
+export function modeOf(value: string): ClaudePermissionMode {
+  const modes: readonly ClaudePermissionMode[] = ['default', 'plan', 'acceptEdits', 'auto', 'dontAsk'];
+  return modes.find((mode) => mode === value) ?? 'default';
+}
+
 /** The model choices: Claude Code's default, the models its check listed, and the saved one if it isn't among them. */
 export function modelOptions(models: ClaudeAccountValue['models'], current: string | undefined): readonly ConfigOption[] {
   const listed = models.map((model) => ({ value: model.value, label: model.name, ...(model.about === undefined ? {} : { about: model.about }) }));
@@ -84,7 +90,7 @@ export function claudeProblems(config: ClaudeConfig): ConfigProblems {
     if (mcp.url.trim() === '') { add('hubMcp.url', 'Paste the hub MCP’s address.'); }
     else if (!webAddress(mcp.url)) { add('hubMcp.url', 'That isn’t a web address: it starts with https:// (or http://).'); }
     if (mcp.secret === '') { add('hubMcp.secret', 'Paste the hub MCP’s secret.'); }
-    if (mcp.person !== undefined && !/^act_[A-Za-z0-9]+$/u.test(mcp.person)) { add('hubMcp.person', 'A person’s id starts with act_ (Admin › People shows it).'); }
+    if (mcp.person !== undefined && !/^act_[A-Za-z0-9]+$/u.test(mcp.person)) { add('hubMcp.person', 'That isn’t a person here: remove it and pick them by name.'); }
   }
   return out;
 }

@@ -53,7 +53,7 @@ export function searchOutcome(answer: Infer<typeof SearchCheck>): CheckOutcome {
     const first = answer.first === undefined ? '' : ` First: “${answer.first}”.`;
     return { ok: true, title: `Search works, with ${whose}`, detail: `Tavily answered with ${String(answer.results)} ${answer.results === 1 ? 'result' : 'results'}.${first} The test used one credit.` };
   }
-  if (answer.source === 'none') { return { ok: false, status: 'needs-sign-in', title: 'No Tavily key yet', detail: answer.problem }; }
+  if (answer.source === 'none') { return { ok: false, status: 'needs-sign-in', label: 'Needs a key', title: 'No Tavily key yet', detail: answer.problem }; }
   return { ok: false, title: `Tavily refused ${whose}`, detail: answer.problem };
 }
 

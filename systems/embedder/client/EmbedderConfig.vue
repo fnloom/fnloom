@@ -15,9 +15,8 @@ import type { embedderSystem } from '../shared/index.ts';
 const props = defineProps<ConfigViewOf<typeof embedderSystem>>();
 
 const config = computed((): EmbedderConfigValue => props.config ?? EMPTY_CONFIG);
-// nothing saved yet: its usual place is a whole config already, so it can be saved as it stands
+// nothing saved yet: its usual place is a whole config already, which the page saves as it stands
 const firstRun = props.config === undefined;
-if (firstRun) { props.change(EMPTY_CONFIG); }
 
 // ── problems: ours in words; a field shows the config type's where we say nothing ──
 const typed = ref<ConfigProblems>({});
@@ -53,7 +52,7 @@ const advancedOpen = ref(false);
         help="Its address and port, as the service prints when it starts." :problem="at('url')" testid="embedder-url"
       />
       <ConfigCheck
-        :run="check" label="Check the service" about="Asks it which model it runs, and where." :disabled="!canCheck"
+        :run="check" label="Check the service" success="Ready" about="Asks it which model it runs, and where." :disabled="!canCheck"
         wait-for="Type its address first." testid="embedder-check"
       />
     </ConfigSection>

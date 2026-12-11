@@ -93,4 +93,4 @@ export const SIGN_IN_WAYS: readonly SignInWay[] = [
 /** Settings › Hub, where an admin picks the way and enters the hub's own Microsoft app. */
 export const SIGN_IN_APPS_HREF = '/settings/hub';
 /** The guide to the two ways of signing in. */
-export const SIGN_IN_GUIDE = 'https://github.com/ClickerMonkey/fnloom/blob/main/docs/connect.md#two-ways-per-provider';
+export const SIGN_IN_GUIDE = 'https://github.com/fnloom/fnloom/blob/main/docs/connect.md#two-ways-per-provider';

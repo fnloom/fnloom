@@ -97,6 +97,9 @@ export function restrictedScopes(provider: ConnectProvider, scopes: readonly str
   });
 }
 
+/** The guide to setting up a hub's own Google app (docs/connect.md, "Use your own Google app"). */
+export const OWN_GOOGLE_APP_GUIDE = 'https://github.com/fnloom/fnloom/blob/main/docs/connect.md#use-your-own-google-app';
+
 /** What the hub keeps (as the connection's secret) for a provider connection. Never sent to a system as is. */
 export const ProviderCredentials = z.object({
   kind: z.literal('provider'),

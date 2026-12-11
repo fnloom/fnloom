@@ -89,7 +89,7 @@ only (whatever `access` says), and a `main` one joins the admin nav's Systems gr
 system's MCP servers page (`/admin/s/mcp/servers`) and the api system's API services page (`/admin/s/api/services`) are
 drawn this way: one page each, the list at its root and one item under it (`servers/<instance>/<tab>`). Beside the
 host, the app provides `AppParts` (`inject(APP_PARTS)`): the admin pages' own parts (`Tabs`, `Segmented`, `Switch`,
-`ChipInput`, `IconButton`, `Card`, `FnList`, `Facts`, `Confirm`), `href(place)` / `go(place)` to the app's own places
+`ChipInput`, `IconButton`, `Card`, `FnList`, `Facts`, `Confirm`, and `People`, the people and groups picker), `href(place)` / `go(place)` to the app's own places
 (`AppPlace`: a fn's page, an instance, a connections page, the resource browser under a root, a context item) and
 `bytes(count)`. `@fnloom/sdk/client-ui` holds what such pages share, bundled into each client build: `useParts()` (the
 host's components and the admin parts together), `useAppParts()`, `usePageHost()`, `plainClick`, the state helpers

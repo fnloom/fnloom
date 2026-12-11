@@ -295,6 +295,25 @@ describe('a system’s own config component', () => {
     await wrapper.find('[data-testid="config-save"]').trigger('click');
     expect(wrapper.emitted('save')?.[0]).toEqual([{ folder: '/notes' }]);
   });
+
+  it('saves a first run’s empty config when it already fits its type, with nothing handed back', async () => {
+    const made = new ConfigComponents({
+      import: () => Promise.resolve({ NotesConfig: KitConfig }),
+      share: () => Promise.resolve(),
+      runtime: { register: vi.fn(), configClient: () => ({ online: true, send: {}, run: {} }) },
+      act: () => Promise.resolve(null),
+    });
+    const optional = wireType(g.obj({ folder: g.optional(g.text({ minLength: 1 })) }));
+    const wrapper = mount(ConfigCustom, { props: { target, loader: made, type: optional, value: undefined }, global: { provide: { [APP_COMPONENTS]: SHARED_COMPONENTS } } });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('Ready to save as it is');
+    await wrapper.find('[data-testid="config-save"]').trigger('click');
+    expect(wrapper.emitted('save')?.[0]).toEqual([{}]);
+    // a type an empty config doesn't fit waits for the component
+    const strict = mount(ConfigCustom, { props: { target, loader: made, type: TYPE, value: undefined }, global: { provide: { [APP_COMPONENTS]: SHARED_COMPONENTS } } });
+    await flushPromises();
+    expect(strict.find('[data-testid="config-footer-status"]').text()).toBe('Not set up yet');
+  });
 });
 
 /** A config component drawn with the kit: a Pick that checks the folder through a config action, then changes it. */

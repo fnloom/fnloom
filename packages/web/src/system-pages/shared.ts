@@ -28,6 +28,7 @@ import PageComposer from './PageComposer.vue';
 import PageConversation from './PageConversation.vue';
 import PageFnList from './PageFnList.vue';
 import PageIconButton from './PageIconButton.vue';
+import PagePeoplePicker from './PagePeoplePicker.vue';
 
 /** Each shared component under its SDK name, never wrapped in a reactive proxy. Its props are checked against the SDK's. */
 export const SHARED_COMPONENTS: SharedComponents = Object.freeze({
@@ -69,6 +70,7 @@ export const APP_PART_COMPONENTS: AppPartComponents = Object.freeze({
   FnList: markRaw(PageFnList),
   Facts: markRaw(FactList),
   Confirm: markRaw(ConfirmDialog),
+  People: markRaw(PagePeoplePicker),
 });
 
 /** Money and times as the app writes them (`PageHost.format`): the chat's cost, and the app's relative and full times. */

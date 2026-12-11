@@ -7,13 +7,14 @@
  * Under Advanced: the old sign-in address, and the tunables set on the machine the system runs on (read only).
  */
 import { machineFacts, type MachineSettingsValue } from '@fnloom/calendar-kit/config';
+import { OWN_GOOGLE_APP_GUIDE } from '@fnloom/core';
 import type { ConfigViewOf } from '@fnloom/sdk';
 import { ConfigAdvanced, ConfigCheck, ConfigField, ConfigPage, ConfigSecret, ConfigSection, ConfigStart, ConfigText } from '@fnloom/sdk/client-ui';
 import { problemAt, problemsByPath, useConfigParts, type CheckOutcome, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
 import { APP_PARTS } from '@fnloom/sdk';
 import { computed, inject, onMounted, ref, watch } from 'vue';
 import type { googleCalendar } from '../shared/index.ts';
-import { canCheck, EMPTY_CONFIG, googleOutcome, googleProblems, OWN_APP_GUIDE, SIGN_IN_APPS_HREF, SIGN_IN_WAYS, withText, type GoogleCalendarConfig } from './config.ts';
+import { canCheck, EMPTY_CONFIG, googleOutcome, googleProblems, SIGN_IN_APPS_HREF, SIGN_IN_WAYS, withText, type GoogleCalendarConfig } from './config.ts';
 
 const props = defineProps<ConfigViewOf<typeof googleCalendar>>();
 const { Button, Badge, Banner, Icon, Facts } = useConfigParts();
@@ -79,7 +80,7 @@ const advancedOpen = ref(config.value.hubUrl !== undefined);
       </div>
       <div class="links">
         <a class="link" :href="SIGN_IN_APPS_HREF" data-testid="gcal-sign-in-apps"><component :is="Icon" name="settings" :size="14" />Open Settings › Hub › Sign-in apps</a>
-        <a class="link" :href="OWN_APP_GUIDE" target="_blank" rel="noopener" data-testid="gcal-guide"><component :is="Icon" name="book-open" :size="14" />Guide: use your own Google app<component :is="Icon" name="external" :size="12" /></a>
+        <a class="link" :href="OWN_GOOGLE_APP_GUIDE" target="_blank" rel="noopener" data-testid="gcal-guide"><component :is="Icon" name="book-open" :size="14" />Guide: use your own Google app<component :is="Icon" name="external" :size="12" /></a>
       </div>
     </ConfigSection>
 
@@ -98,7 +99,7 @@ const advancedOpen = ref(config.value.hubUrl !== undefined);
         testid="gcal-client-secret" @update:model-value="text('clientSecret', $event)"
       />
       <ConfigCheck
-        :run="check" label="Check with Google" :disabled="!canCheck(config)" wait-for="Fill in both to check them."
+        :run="check" label="Check with Google" success="Accepted" :disabled="!canCheck(config)" wait-for="Fill in both to check them."
         about="Asks Google whether it knows this app and its secret. Nothing is signed in." testid="gcal-check"
       />
     </ConfigSection>

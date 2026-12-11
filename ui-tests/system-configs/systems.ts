@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SystemReview, type ClientAssets } from '@fnloom/core';
-import { manifestOf, type AnyContract } from '@fnloom/sdk';
+import { manifestOf, wireType, type AnyContract } from '@fnloom/sdk';
 import { api } from '@fnloom/system-api';
 import { artifacts } from '@fnloom/system-artifacts';
 import { claude } from '@fnloom/system-claude';
@@ -37,6 +37,13 @@ export const CONFIG_SYSTEMS: Readonly<Record<string, AnyContract>> = {
   template,
 };
 
+/** Whether a system has a config to set: widgets' is an empty object, so it has no config page to shoot. */
+export function hasConfig(contract: AnyContract): boolean {
+  const def: unknown = wireType(contract.defs.config);
+  const props: unknown = typeof def === 'object' && def !== null ? Reflect.get(def, 'props') : undefined;
+  return typeof props !== 'object' || props === null || Object.keys(props).length > 0;
+}
+
 /** Where a system's client source starts. */
 const clientEntry = (folder: string): string => fileURLToPath(new URL(`../../systems/${folder}/client/index.ts`, import.meta.url));
 
@@ -60,7 +67,8 @@ export async function mockConfigSystems(options: { readonly build: boolean }): P
     });
     const view = systemView({
       name: manifest.name, description: manifest.description, version: manifest.version, manifestHash: manifest.hash, configType: manifest.config, config: undefined,
-      needsConfig: true, status: 'needs-config', counts: systemCounts({ fns: manifest.fns.length }), instanceMode: 'one',
+      // a system with no config (widgets) never needs one: it is connected, and not shot
+      ...(!hasConfig(contract) ? { needsConfig: false, status: 'connected' as const } : { needsConfig: true, status: 'needs-config' as const }), counts: systemCounts({ fns: manifest.fns.length }), instanceMode: 'one',
       ...(manifest.configSecrets === undefined ? {} : { configSecrets: manifest.configSecrets }),
     });
     out.push({ view, review, ...(own ? { client: join(outDir, 'index.js') } : {}) });

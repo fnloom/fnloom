@@ -62,7 +62,7 @@ export function asksFirst(cost: number, limit: number): boolean {
 export function pricesOutcome(prices: ModelPricesValue): CheckOutcome {
   const priced = prices.items.filter((item) => item.cost !== undefined);
   if (prices.items.length === 0) {
-    return { ok: false, title: 'No image models yet', detail: 'Add a provider that makes pictures (OpenAI, Google, Replicate…) under Admin › Models, then choose one for the image role.', status: 'off' };
+    return { ok: false, title: 'No image models yet', detail: 'Add a provider that makes pictures (OpenAI, Google, Replicate…) under Admin › Models, then choose one for the image role.', status: 'off', label: 'No models' };
   }
   const pick = prices.items.find((item) => item.role);
   if (priced.length === 0) { return { ok: false, title: 'The image models couldn’t be priced', detail: prices.items[0]?.problem, status: 'error' }; }

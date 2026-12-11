@@ -25,11 +25,11 @@ describe('claude’s config problems', () => {
     expect(claudeProblems({ ...EMPTY_CONFIG, folders: [{ path: 'C:\\code', label: 'Code' }] })).toEqual({});
   });
 
-  it('asks a hub MCP for a web address, a secret and a person’s id', () => {
+  it('asks a hub MCP for a web address, a secret and a person picked by name', () => {
     const problems = claudeProblems({ ...EMPTY_CONFIG, folders: [{ path: '/srv' }], hubMcp: { url: 'hub.local', secret: '', person: 'ada' } });
     expect(problems['hubMcp.url']?.[0]).toContain('isn’t a web address');
     expect(problems['hubMcp.secret']).toEqual(['Paste the hub MCP’s secret.']);
-    expect(problems['hubMcp.person']?.[0]).toContain('act_');
+    expect(problems['hubMcp.person']?.[0]).toContain('pick them by name');
     expect(claudeProblems({ ...EMPTY_CONFIG, folders: [{ path: '/srv' }], hubMcp: { url: 'https://hub.example/mcp/x', secret: 's', person: 'act_ada' } })).toEqual({});
   });
 
@@ -65,6 +65,7 @@ function page(config: ClaudeConfig | undefined) {
   const run = new Proxy({}, { get: () => () => Promise.reject(new Error('no runs here')) });
   const wrapper = mount(ClaudeConfigPage, {
     props: {
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- only `send` is read by the page
       config, type: claude.defs.config, validate: () => Promise.resolve([]), system: { online: true, send, run } as never,
       change: (value: ClaudeConfig) => { changes.push(value); void wrapper.setProps({ config: value }); },
     },

@@ -36,8 +36,6 @@ onMounted(async () => {
   if (defaults.status === 'fulfilled') { machine.value = defaults.value; }
   if (listed.status === 'fulfilled') { services.value = listed.value.items; more.value = listed.value.more; }
   else { unreachable.value = listed.reason instanceof Error ? listed.reason.message : 'api didn’t answer.'; }
-  // a first run's empty config is already valid: hand it to the page, so Save keeps it
-  if (props.config === undefined) { props.change(EMPTY_CONFIG); }
 });
 const none = computed(() => services.value !== undefined && services.value.length === 0);
 const check = (name: string) => async (): Promise<CheckOutcome> => serviceOutcome(await props.system.send.check_service({ name }).result);
@@ -74,7 +72,7 @@ const advancedOpen = ref(config.value.limits !== undefined);
             <component :is="Badge" v-if="service.allowPrivate" tone="accent">Reaches your network</component>
           </div>
           <span class="url">{{ service.baseUrl }}</span>
-          <ConfigCheck :run="check(service.name)" label="Check it answers" :testid="`api-check-${service.name}`" />
+          <ConfigCheck :run="check(service.name)" label="Check it answers" success="Answers" :testid="`api-check-${service.name}`" />
         </li>
       </ul>
       <div class="links"><a class="go" :href="SERVICES_PAGE" data-testid="api-manage-services"><component :is="Icon" name="external" :size="16" />{{ none ? 'Open API services' : 'Add or edit services' }}</a></div>

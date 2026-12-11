@@ -4,6 +4,9 @@
  * ("2 unsaved changes") and how many problems stop it saving, with Discard and Save. The page that draws the component
  * saves (`ConfigHost`); the component only calls `change`. `problems` are the component's own (by field path); the
  * config type's are added from the host. Outside a config page (a test) the footer only says what it knows.
+ *
+ * A first run whose empty config already passes the config type (the host's `blank`) can be saved as it is, with no
+ * change handed back first: the footer says it is ready, and Save keeps it.
  */
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { countChanges, problemsByPath, type ConfigProblems } from './config-kit.ts';
@@ -25,14 +28,19 @@ const lines = computed((): readonly string[] => {
 const listed = ref(false);
 /** Nothing saved and nothing typed yet: a first run, whose missing fields aren't problems yet. */
 const fresh = computed(() => host !== undefined && host.saved === undefined && changes.value === 0);
+/** What Save would keep: the draft, or on a first run with nothing handed back, the empty config when it passes. */
+const saving = computed(() => (host === undefined ? undefined : host.draft ?? (host.saved === undefined ? host.blank : undefined)));
+/** A first run that can be saved as it stands. */
+const ready = computed(() => fresh.value && saving.value !== undefined && lines.value.length === 0);
 const status = computed(() => {
+  if (ready.value) { return 'Ready to save as it is'; }
   if (fresh.value) { return 'Not set up yet'; }
   if (lines.value.length > 0) { return `${String(lines.value.length)} ${lines.value.length === 1 ? 'problem' : 'problems'} to fix`; }
   if (changes.value > 0) { return `${String(changes.value)} unsaved ${changes.value === 1 ? 'change' : 'changes'}`; }
   return host?.saved === undefined ? 'Not saved yet' : 'All changes saved';
 });
 const tone = computed(() => (fresh.value ? 'quiet' : lines.value.length > 0 ? 'danger' : changes.value > 0 ? 'accent' : 'quiet'));
-const canSave = computed(() => host !== undefined && !host.busy && lines.value.length === 0 && host.draft !== undefined && (changes.value > 0 || host.saved === undefined));
+const canSave = computed(() => host !== undefined && !host.busy && lines.value.length === 0 && saving.value !== undefined && (changes.value > 0 || host.saved === undefined));
 </script>
 
 <template>
@@ -43,7 +51,7 @@ const canSave = computed(() => host !== undefined && !host.busy && lines.value.l
         <button v-if="lines.length > 0 && !fresh" type="button" class="status" :aria-expanded="listed ? 'true' : 'false'" data-testid="config-footer-status" @click="listed = !listed">
           <component :is="Icon" name="warning" :size="16" />{{ status }}<component :is="Icon" :name="listed ? 'chevron-down' : 'chevron-right'" :size="14" />
         </button>
-        <span v-else class="status" data-testid="config-footer-status"><component :is="Icon" :name="fresh ? 'info' : changes > 0 ? 'dot' : 'check'" :size="16" />{{ status }}</span>
+        <span v-else class="status" data-testid="config-footer-status"><component :is="Icon" :name="ready ? 'check' : fresh ? 'info' : changes > 0 ? 'dot' : 'check'" :size="16" />{{ status }}</span>
         <span v-if="host !== undefined" class="buttons">
           <component :is="Button" v-if="changes > 0" variant="ghost" size="sm" data-testid="config-discard" @click="host.revert()">Discard</component>
           <component :is="Button" variant="primary" size="sm" icon="check" :loading="host.busy" :disabled="!canSave" data-testid="config-save" @click="host.save()">Save</component>

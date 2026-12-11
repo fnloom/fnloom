@@ -7,7 +7,7 @@ summary: "Signatures and options for the client: renderers, inputs, resource vie
 question: "What are the exact signatures and options in the API of the client: renderers, inputs, resource views and pages?"
 when: "When writing code for the client: renderers, inputs, resource views and pages and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-11"
 parent: "fs/authoring.client"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -19,13 +19,13 @@ choices:
     when: "Pick this for VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps, ResultLook, ResultControls, ResultItemView, ResultItemEntry, CHAT_HOST, ChatHost,…"
   - to: "fs/authoring.client.reference.querybinding"
     when: "Pick this for QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind, FrameProps, InputProps, MarkdownProps, IconProps, EmptyProps, LoadStateProps,…"
-  - to: "fs/authoring.client.reference.segmentedprops"
-    when: "Pick this for SegmentedProps, SwitchProps, ChipInputProps, IconButtonProps, CardProps, FnListProps, FactItem, FactsProps, ConfirmProps, safeHref, RESOURCE_LINK, APP_PATH."
+  - to: "fs/authoring.client.reference.segmentchoice"
+    when: "Pick this for SegmentChoice, SegmentedProps, SwitchProps, ChipInputProps, PeoplePickerProps, IconButtonProps, CardProps, FnListProps, FactItem, FactsProps, ConfirmProps, safeHref, RESOURCE_LINK,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
 - [client … VisualOption](context:fs/authoring.client.reference.client)
 - [VisualSource … PageQuery](context:fs/authoring.client.reference.visualsource)
-- [QueryBinding … SegmentChoice](context:fs/authoring.client.reference.querybinding)
-- [SegmentedProps … APP_PATH](context:fs/authoring.client.reference.segmentedprops)
+- [QueryBinding … TabsProps](context:fs/authoring.client.reference.querybinding)
+- [SegmentChoice … APP_PATH](context:fs/authoring.client.reference.segmentchoice)

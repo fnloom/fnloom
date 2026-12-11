@@ -43,7 +43,7 @@ function page(config: EmbedderConfigValue | undefined, found: ServiceCheckValue 
   const { provide } = fakeHost({ hub: fakeHub({}).hub, system: 'embedder', page: 'config' });
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- only `send` is read by the page
   const system = { send: { check_service: checkService } } as unknown as SystemClient<EmbedderContract['defs']>;
-  // the page hands its first run's draft back while it mounts, before `wrapper` is set
+  // a change handed back while it mounts comes before `wrapper` is set
   const held: { setProps?: (props: { config: EmbedderConfigValue }) => Promise<void> } = {};
   const wrapper = mount(EmbedderConfig, {
     props: {
@@ -60,8 +60,8 @@ describe('the embedder’s config page', () => {
   it('starts a first run with where to begin, and checks the usual place', async () => {
     const { wrapper, checkService, changes } = page(undefined);
     await flushPromises();
-    // its usual place is a whole config: Save can take it as it stands
-    expect(changes).toEqual([{}]);
+    // its usual place is a whole config: the page (ConfigPage's blank) saves it as it stands, with nothing handed back
+    expect(changes).toEqual([]);
     expect(wrapper.find('[data-testid="config-start"]').text()).toContain('Start here');
     await wrapper.find('[data-testid="embedder-check"] [data-testid="config-check-run"]').trigger('click');
     await flushPromises();

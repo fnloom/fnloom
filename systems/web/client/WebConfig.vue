@@ -72,7 +72,7 @@ const advancedOpen = ref(config.value.maxBytes !== undefined || config.value.tim
         :help="machine.searchKey ? 'Optional: the machine web runs on has one (TAVILY_API_KEY). A key here is used instead.' : 'Starts with tvly-. Sealed once saved, and never shown again.'"
         :required="!machine.searchKey" placeholder="tvly-…" :problem="at('tavilyKey')" testid="web-tavily-key" @update:model-value="field('tavilyKey', $event)"
       />
-      <ConfigCheck :run="testSearch" label="Test a search" about="Searches once for “fnloom”: uses one Tavily credit." testid="web-test-search" />
+      <ConfigCheck :run="testSearch" label="Test a search" success="Works" about="Searches once for “fnloom”: uses one Tavily credit." testid="web-test-search" />
       <a class="link" :href="TAVILY_KEYS" target="_blank" rel="noopener" data-testid="web-tavily-link"><component :is="Icon" name="key" :size="14" />Get a key at tavily.com<component :is="Icon" name="external" :size="12" /></a>
     </ConfigSection>
 
@@ -89,7 +89,7 @@ const advancedOpen = ref(config.value.maxBytes !== undefined || config.value.tim
         <code v-if="machine.chrome !== null" class="chrome">{{ machine.chrome }}</code>
         <span v-else>The one puppeteer installed</span>
       </ConfigField>
-      <ConfigCheck :run="checkBrowser" label="Check the browser" about="Starts it and draws a tiny page; nothing is fetched." testid="web-check-browser" />
+      <ConfigCheck :run="checkBrowser" label="Check the browser" success="Works" failure="Not working" about="Starts it and draws a tiny page; nothing is fetched." testid="web-check-browser" />
     </ConfigSection>
 
     <ConfigAdvanced v-model:open="advancedOpen" summary="How big a page may be, and how long one may take. Blank: the machine’s settings." testid="web-advanced">

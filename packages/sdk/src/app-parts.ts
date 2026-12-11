@@ -32,6 +32,15 @@ export interface SwitchProps { modelValue: boolean; label: string; description?:
  * or a comma adds what `read` accepts, else `refusal` shows.
  */
 export type ChipInputProps = { modelValue: readonly string[]; label: string; placeholder?: string; hint?: string; read: (text: string) => string | undefined; refusal?: string; testid?: string };
+/**
+ * Props of the app's people picker: the hub's people and groups searched by name as you type, each picked one a chip
+ * with their name (struck through when they are gone); the values (`v-model`) stay their actor ids (`act_…`). `kinds`
+ * says which it offers (both by default), `max` 1 makes it pick one. Its list is the hub's people as admins see them,
+ * so it is drawn on admin pages (a config page) only.
+ */
+export type PeoplePickerProps = {
+  modelValue: readonly string[]; label: string; kinds?: readonly ('person' | 'group')[]; max?: number; placeholder?: string; hint?: string; error?: string; hideLabel?: boolean; testid?: string;
+};
 /** Props of the app's icon-only button (`@click`); `label` is its name and tooltip, `icon` from the app's icon set. */
 export interface IconButtonProps { icon: string; label: string; size?: 'sm' | 'md'; disabled?: boolean }
 /** Props of the app's card: a surface with an optional title and subtitle (slots: the body, `actions`, `footer`). */
@@ -67,6 +76,8 @@ export interface AppPartComponents {
   readonly Facts: Component<FactsProps>;
   /** The ask before something that can't be taken back. */
   readonly Confirm: Component<ConfirmProps>;
+  /** The hub's people and groups, picked by name (admin pages only: it lists the hub's people). */
+  readonly People: Component<PeoplePickerProps>;
 }
 
 /**

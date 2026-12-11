@@ -2,7 +2,8 @@
  * The config kit: problems by field path, changes counted as people see them, absolute paths and words for a relative
  * one, units; and its parts drawn with the app's stand-ins: a kept secret replaced and kept again, a list's rows added,
  * moved and removed, the folder picker refusing a relative path, checking a typed one and browsing through the
- * system, a check's outcome, and the page's footer saying what is unsaved and saving through the page's host.
+ * system, a check's outcome and its chip's words, the people picker keeping ids, and the page's footer saying what is
+ * unsaved, saving through the page's host, and saving a first run's empty config when it already fits.
  */
 import { SECRET_KEPT, type Json } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -10,13 +11,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, reactive, ref } from 'vue';
 import { CONFIG_HOST, type ConfigHost } from '../client.ts';
 import {
-  bestUnit, countChanges, DURATION_UNITS, isAbsolutePath, mergeProblems, pathProblem, problemAt, problemsByPath, storedOf, unitWords, type FolderList,
+  bestUnit, checkChip, countChanges, DURATION_UNITS, isAbsolutePath, mergeProblems, pathProblem, problemAt, problemsByPath, storedOf, unitWords, type FolderList,
 } from './config-kit.ts';
 import ConfigCheck from './ConfigCheck.vue';
 import ConfigList from './ConfigList.vue';
 import ConfigNumber from './ConfigNumber.vue';
 import ConfigPage from './ConfigPage.vue';
 import ConfigPathPicker from './ConfigPathPicker.vue';
+import ConfigPeople from './ConfigPeople.vue';
 import ConfigSecret from './ConfigSecret.vue';
 import { fakeHost, fakeHub } from './testing.ts';
 
@@ -44,6 +46,15 @@ describe('the config kit’s logic', () => {
     expect(pathProblem('~/notes')).toContain('~ isn’t expanded');
     expect(pathProblem('')).toBe('Pick a folder, or type its full path.');
     expect(pathProblem('', { required: false })).toBe('');
+  });
+
+  it('words a check’s chip: the outcome’s own, else the button’s, else the status’s', () => {
+    expect(checkChip({ ok: true, title: 'ran' })).toEqual({ status: 'connected', label: '' });
+    expect(checkChip({ ok: true, title: 'ran' }, { success: 'Works' })).toEqual({ status: 'connected', label: 'Works' });
+    expect(checkChip({ ok: false, title: 'no' }, { success: 'Works', failure: 'Failed' })).toEqual({ status: 'error', label: 'Failed' });
+    // a status the outcome names keeps its own words
+    expect(checkChip({ ok: false, title: 'sign in', status: 'needs-sign-in' }, { failure: 'Failed' })).toEqual({ status: 'needs-sign-in', label: '' });
+    expect(checkChip({ ok: true, title: 'x', label: '3 models' }, { success: 'Works' })).toEqual({ status: 'connected', label: '3 models' });
   });
 
   it('shows a duration in the unit it is whole in, and reads typed amounts back', () => {
@@ -147,6 +158,23 @@ describe('the config kit’s parts', () => {
     expect(wrapper.find('[data-testid="config-check-outcome"]').text()).toContain('The check failed');
   });
 
+  it('says its own word when a check isn’t of a connection', async () => {
+    const wrapper = mount(ConfigCheck, { props: { run: () => Promise.resolve({ ok: true, title: 'It ran' }), label: 'Run a test program', success: 'Works' }, global });
+    await wrapper.find('[data-testid="config-check-run"]').trigger('click');
+    await flushPromises();
+    const chip = wrapper.find('[data-testid="config-status"]');
+    expect(chip.attributes('data-status')).toBe('connected');
+    expect(chip.text()).toBe('Works');
+  });
+
+  it('picks people with the app’s picker, keeping their ids', async () => {
+    const wrapper = mount(ConfigPeople, { props: { modelValue: ['act_ada'], label: 'Made for', kinds: ['person'], max: 1, testid: 'made-for' }, global });
+    const picker = wrapper.find('[data-part="People"]');
+    expect(picker.attributes('testid')).toBe('made-for-picker');
+    expect(picker.attributes('data-value')).toBe('["act_ada"]');
+    expect(picker.attributes('placeholder')).toBe('Search for a person');
+  });
+
   it('says what is unsaved and what stops saving, and saves through the page', async () => {
     const saves: Json[] = [];
     const claimed = vi.fn(() => () => undefined);
@@ -171,5 +199,23 @@ describe('the config kit’s parts', () => {
     await wrapper.setProps({ problems: {} });
     await wrapper.find('[data-testid="config-discard"]').trigger('click');
     expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('All changes saved');
+  });
+
+  it('saves a first run’s empty config as it stands when it already fits, with nothing handed back', async () => {
+    const saves: Json[] = [];
+    const host: { -readonly [K in keyof ConfigHost]: ConfigHost[K] } = reactive({
+      saved: undefined, draft: undefined, problems: [], busy: false, blank: undefined,
+      save: () => { saves.push(host.draft ?? host.blank ?? null); }, revert: () => undefined, claimSave: () => () => undefined,
+    });
+    const wrapper = mount(ConfigPage, { global: { provide: { ...provide, [CONFIG_HOST]: host } } });
+    // nothing fits yet: not set up, and Save waits
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('Not set up yet');
+    expect(wrapper.find('[data-testid="config-save"]').attributes('disabled')).toBe('true');
+    host.blank = {};
+    await flushPromises();
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('Ready to save as it is');
+    expect(wrapper.find('[data-testid="config-save"]').attributes('disabled')).toBe('false');
+    await wrapper.find('[data-testid="config-save"]').trigger('click');
+    expect(saves.at(-1)).toEqual({});
   });
 });

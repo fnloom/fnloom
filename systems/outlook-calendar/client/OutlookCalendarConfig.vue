@@ -119,7 +119,7 @@ const advancedOpen = ref(config.value.hubUrl !== undefined);
         :problem="at('tenant')" testid="ocal-directory" @update:model-value="text('tenant', $event)"
       />
       <ConfigCheck
-        :run="check" label="Check with Microsoft" :disabled="!canCheck(config)" wait-for="Fill in the ID and secret to check them."
+        :run="check" label="Check with Microsoft" success="Accepted" :disabled="!canCheck(config)" wait-for="Fill in the ID and secret to check them."
         about="Asks Microsoft whether it knows this app and its secret. Nothing is signed in." testid="ocal-check"
       />
     </ConfigSection>

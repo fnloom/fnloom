@@ -67,7 +67,13 @@ interface ConfigHost {
   /** The gin type's problems with the draft, one line each (`roots.0.path: …`). */
   readonly problems: readonly string[];
   readonly busy: boolean;
-  /** Save the draft. */
+  /**
+   * What a first run saves when the component handed nothing back: an empty config (`{}`) when it already passes the
+   * config type (every field has a default), so Save works before anything is typed; undefined otherwise, and once a
+   * config is saved.
+   */
+  readonly blank?: Json | undefined;
+  /** Save the draft (the `blank` config when there is no draft yet). */
   save(): void;
   /** Throw the draft away: the component is drawn with the saved config again. */
   revert(): void;

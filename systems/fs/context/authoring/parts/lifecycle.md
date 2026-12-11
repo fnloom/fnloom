@@ -56,7 +56,9 @@ problem in words under the field:
 
 - `ConfigPage`: the page, its sections in a column and a footer that stays in view saying what is unsaved and how many
   problems stop saving, with Discard and Save (the page saves; the component only calls `change`). `problems` are the
-  component's own by field path (`ConfigProblems`); the type's are added for paths it says nothing about.
+  component's own by field path (`ConfigProblems`); the type's are added for paths it says nothing about. A first run
+  whose empty config already fits the type (every field has a default) can be saved as it stands: the footer says
+  "Ready to save as it is" and Save keeps `{}`, so a component never hands an empty config back just to enable Save.
 - `ConfigSection`: a title, one line saying what it is for, an `icon`, a `status` slot (a chip) and its fields as rows.
 - `ConfigField` (a row: label, `help`, the control, `problem`), `ConfigText`, `ConfigSecret` (masked with show and
   hide; a kept secret reads "Set" with Replace and Clear and is never shown), `ConfigToggle`, `ConfigNumber` (a count
@@ -66,14 +68,19 @@ problem in words under the field:
 - `ConfigPathPicker`: a folder on the machine the system runs on, typed or picked with Browse, which lists folders
   through a config action answering a `FolderList`; `check` (answering a `PathCheck`) says whether it is there and
   writable. A relative path is refused in words, never taken.
+- `ConfigPeople`: people and groups searched by name (`kinds`, `max` 1 for one person), each a chip with their name;
+  the config keeps their actor ids. It lists the hub's people as admins see them, through the app.
 - `ConfigCheck`: a Test connection button that runs a config action and shows it working, then a `ConfigStatus` chip
-  (connected, needs sign-in, error) with the outcome's title and line (`CheckOutcome`).
+  (connected, needs sign-in, error) with the outcome's title and line (`CheckOutcome`). A check that isn't of a
+  connection names its chip's word with `success` (`Works`, `Ready`, `Found`) and `failure`, and an outcome may
+  name its own (`label`), so a test program or a price check never says "Connected".
 - `ConfigAdvanced`: settings most people leave alone, folded away; `ConfigStart`: first-run guidance ("Start here: …").
 
 Its logic is in `@fnloom/sdk/client-ui/state`: `problemsByPath(lines)` (validate's lines by field path),
 `mergeProblems`, `problemAt(problems, 'roots.0.path')`, `countChanges(saved, draft)`, `isAbsolutePath`, `pathProblem`,
 `folderName`, the units (`DURATION_UNITS`, `SIZE_UNITS`, `unitWords`) and `SECRET_KEPT`. fs's config page
-(`systems/fs/client/FsConfig.vue`) uses all of it.
+(`systems/fs/client/FsConfig.vue`) uses all of it; the template's (`systems/template/client/ConfigForm.vue`, which
+`harness system new` copies) is a small one to start from.
 
 ```vue
 <script setup lang="ts">

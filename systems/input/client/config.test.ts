@@ -1,6 +1,6 @@
 /**
- * The input config page: a limit out of range in words, and the page: a first run hands back a config that saves as
- * it stands, and a limit typed is handed back (blank goes back to the machine's).
+ * The input config page: a limit out of range in words, and the page: a first run hands nothing back (the page saves
+ * its empty config as it stands), and a limit typed is handed back (blank goes back to the machine's).
  */
 import type { SystemClient } from '@fnloom/sdk';
 import { fakeHost, fakeHub } from '@fnloom/sdk/client-ui/testing';
@@ -40,7 +40,7 @@ describe('the input config page', () => {
     const first = page(undefined);
     await flushPromises();
     expect(first.wrapper.find('[data-testid="config-start"]').text()).toContain('nothing to set up');
-    expect(first.changes).toEqual([{}]);
+    expect(first.changes).toEqual([]);
     const { wrapper, changes } = page({});
     await wrapper.find('[data-testid="input-max-fields"] input').setValue('12');
     expect(changes.at(-1)).toEqual({ maxFields: 12 });

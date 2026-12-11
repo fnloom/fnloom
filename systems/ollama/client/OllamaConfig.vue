@@ -23,9 +23,8 @@ const props = defineProps<ConfigViewOf<typeof ollama>>();
 const { Button, Badge } = useConfigParts();
 
 const config = computed((): OllamaConfigInput => props.config ?? EMPTY_CONFIG);
-// nothing saved yet: Ollama installed for this instance is a whole config already, so it can be saved as it stands
+// nothing saved yet: Ollama installed for this instance is a whole config already, which the page saves as it stands
 const firstRun = props.config === undefined;
-if (firstRun) { props.change(EMPTY_CONFIG); }
 function set(patch: Partial<OllamaConfigInput>): void {
   props.change({ ...config.value, ...patch });
 }
@@ -165,7 +164,7 @@ const advancedOpen = ref(server.value.mode !== 'url' && (server.value.port !== u
         :help="autoStart ? 'It starts whenever this system does (once installed), and again if it crashes.' : 'It only runs once someone starts it on the Ollama page.'"
       />
       <ConfigCheck
-        :run="checkServer" label="Check Ollama" about="Says whether it is installed and running, and lists its models." :disabled="!serverOk"
+        :run="checkServer" label="Check Ollama" success="Running" about="Says whether it is installed and running, and lists its models." :disabled="!serverOk"
         wait-for="Fix the setting above first." testid="ollama-check"
       />
     </ConfigSection>
@@ -194,7 +193,7 @@ const advancedOpen = ref(server.value.mode !== 'url' && (server.value.port !== u
             :testid="`ollama-offer-label-${index}`" @update:model-value="update({ ...item, label: $event })"
           />
           <ConfigCheck
-            :run="test(item.model)" label="Test this model" about="Asks it one small thing. The first time can take a while: the model loads."
+            :run="test(item.model)" label="Test this model" success="Works" failure="Failed" about="Asks it one small thing. The first time can take a while: the model loads."
             :disabled="!testable(index, item)" :wait-for="serverOk ? 'Name the model first.' : 'Fix Ollama’s setting above first.'" :testid="`ollama-offer-test-${index}`"
           />
           <ConfigAdvanced title="Limits" summary="How much it reads and writes, and what else it does." :testid="`ollama-offer-more-${index}`">
@@ -275,7 +274,7 @@ const advancedOpen = ref(server.value.mode !== 'url' && (server.value.port !== u
 .pick-words { display: grid; gap: 2px; min-width: 0; }
 .pick-words code { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .head { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.head code { overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; }
+.head code { min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; }
 .on-server { display: grid; gap: var(--space-2); }
 .lead { font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .dim { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }

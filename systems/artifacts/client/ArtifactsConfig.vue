@@ -15,7 +15,7 @@ import { artifactsProblems, EMPTY_CONFIG, renderersOutcome, USUAL_SETTINGS, with
 
 const props = defineProps<ConfigViewOf<typeof artifacts>>();
 
-/** Whether nothing was saved yet (the draft handed back on mount doesn't change that). */
+/** Whether nothing was saved yet: a first run (whose empty config the page saves as it is). */
 const firstRun = props.config === undefined;
 const config = computed((): ArtifactsConfigDraft => props.config ?? EMPTY_CONFIG);
 function set<K extends keyof ArtifactsConfigDraft>(key: K, value: ArtifactsConfigDraft[K]): void {
@@ -32,8 +32,6 @@ const at = (path: string): string => problemAt(own.value, path) || problemAt(typ
 const machine = ref<MachineSettings>(USUAL_SETTINGS);
 onMounted(async () => {
   try { machine.value = await props.system.send.artifact_defaults({}).result; } catch { /* the usual settings stay shown */ }
-  // a first run's empty config is already valid: hand it to the page, so Save keeps it
-  if (props.config === undefined) { props.change(EMPTY_CONFIG); }
 });
 
 async function checkRenderers(): Promise<CheckOutcome> {
@@ -56,7 +54,7 @@ const advancedOpen = ref(config.value.readLines !== undefined || config.value.ma
     />
 
     <ConfigSection title="Drawing" about="How artifacts become pictures, PDFs and files." icon="image" testid="artifacts-drawing">
-      <ConfigCheck :run="checkRenderers" label="Check the renderers" about="Draws a tiny diagram, PDF page and picture here." testid="artifacts-check" />
+      <ConfigCheck :run="checkRenderers" label="Check the renderers" success="Works" failure="Not working" about="Draws a tiny diagram, PDF page and picture here." testid="artifacts-check" />
       <ConfigToggle
         v-model="useBrowser" label="Draw diagrams with a browser"
         help="Uses the web system’s browser when it is connected: every kind of diagram, at its best. Off: only the built-in renderer, which draws fewer kinds."

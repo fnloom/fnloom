@@ -68,9 +68,13 @@ const viewProps = computed<ConfigViewProps>(() => ({
 }));
 const problems = computed(() => (draft.value === undefined ? [] : check(draft.value)));
 const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(props.value));
-const canSave = computed(() => (changed.value || props.value === undefined) && draft.value !== undefined && problems.value.length === 0);
+/** A first run's empty config, when it already passes the type: saved as it is when the component hands nothing back. */
+const blank = computed((): Json | undefined => (props.value === undefined && check({}).length === 0 ? {} : undefined));
+/** What Save keeps: the draft, else the blank config. */
+const saving = computed(() => draft.value ?? blank.value);
+const canSave = computed(() => (changed.value || props.value === undefined) && saving.value !== undefined && problems.value.length === 0);
 function save(): void {
-  if (draft.value !== undefined && canSave.value) { emit('save', draft.value); }
+  if (saving.value !== undefined && canSave.value) { emit('save', saving.value); }
 }
 
 // the kit's parts draw with the app's admin parts, as under a system page, and save through this card
@@ -86,6 +90,7 @@ const host: ConfigHost = reactive({
   draft: computed(() => draft.value),
   problems: computed(() => problems.value),
   busy: computed(() => props.busy),
+  blank: computed(() => blank.value),
   save,
   revert: () => { draft.value = props.value; },
   claimSave: () => {

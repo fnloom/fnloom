@@ -13,7 +13,7 @@ import { codeProblems, EMPTY_CONFIG, trialOutcome, USUAL_LIMITS, withLimits, typ
 
 const props = defineProps<ConfigViewOf<typeof code>>();
 
-/** Whether nothing was saved yet (the draft handed back on mount doesn't change that). */
+/** Whether nothing was saved yet: a first run (whose empty config the page saves as it is). */
 const firstRun = props.config === undefined;
 const config = computed((): CodeConfigValue => props.config ?? EMPTY_CONFIG);
 
@@ -27,8 +27,6 @@ const at = (path: string): string => problemAt(own.value, path) || problemAt(typ
 const machine = ref<MachineLimits>(USUAL_LIMITS);
 onMounted(async () => {
   try { machine.value = await props.system.send.program_defaults({}).result; } catch { /* the usual limits stay shown */ }
-  // a first run's empty config is already valid: hand it to the page, so Save keeps it
-  if (props.config === undefined) { props.change(EMPTY_CONFIG); }
 });
 
 function limits(patch: Partial<NonNullable<CodeConfigValue['limits']>>): void {
@@ -56,7 +54,7 @@ async function trial(): Promise<CheckOutcome> {
         :model-value="config.limits?.maxCalls" label="Fn calls in one run" help="0 lets it call no fn." suffix="calls"
         :fallback="machine.maxCalls" :min="0" :problem="at('limits.maxCalls')" testid="code-max-calls" @update:model-value="limits({ maxCalls: $event })"
       />
-      <ConfigCheck :run="trial" label="Run a test program" about="Runs a small sample (a price with tax) within these limits." testid="code-trial" />
+      <ConfigCheck :run="trial" label="Run a test program" success="Works" failure="Failed" about="Runs a small sample (a price with tax) within these limits." testid="code-trial" />
       <p class="note">Very long or tangled programs are refused when they are written (a complexity over {{ machine.maxComplexity }}, set on the machine by FNLOOM_PROGRAM_MAX_COMPLEXITY).</p>
     </ConfigSection>
   </ConfigPage>

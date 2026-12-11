@@ -1,6 +1,6 @@
 /**
  * The images config page: which spending choice a config is, a limit out of range in words, pricing in words, and
- * the page: a first run hands back a config that saves as it stands, choosing a limit asks for one, and pricing the
+ * the page: a first run hands nothing back (the page saves its empty config as it stands), choosing a limit asks for one, and pricing the
  * models shows which would ask first under it.
  */
 import type { Delivery, SystemClient } from '@fnloom/sdk';
@@ -60,7 +60,7 @@ describe('the images config page', () => {
     const { wrapper, changes } = page(undefined);
     await flushPromises();
     expect(wrapper.find('[data-testid="config-start"]').exists()).toBe(true);
-    expect(changes).toEqual([{}]);
+    expect(changes).toEqual([]);
   });
 
   it('asks for a limit once one is chosen, and prices the models against it', async () => {

@@ -16,9 +16,8 @@ const props = defineProps<ConfigViewOf<typeof images>>();
 const { Badge } = useConfigParts();
 
 const config = computed((): ImagesConfigValue => props.config ?? EMPTY_CONFIG);
-// nothing saved yet: the usual limit is a whole config already, so it can be saved as it stands
+// nothing saved yet: the usual limit is a whole config already, which the page saves as it stands
 const firstRun = props.config === undefined;
-if (firstRun) { props.change(EMPTY_CONFIG); }
 
 // ── problems: ours in words; a field shows the config type's where we say nothing ──
 const typed = ref<ConfigProblems>({});
@@ -64,7 +63,7 @@ const advancedOpen = ref(false);
     </ConfigSection>
 
     <ConfigSection title="Image models" about="The models that make pictures, and what one picture costs on each." icon="image" testid="images-models">
-      <ConfigCheck :run="price" label="Price the image models" about="Asks the hub what each would charge. No picture is made." testid="images-price" />
+      <ConfigCheck :run="price" label="Price the image models" success="Priced" about="Asks the hub what each would charge. No picture is made." testid="images-price" />
       <ul v-if="prices !== undefined && prices.items.length > 0" class="models" data-testid="images-model-list">
         <li v-for="item in prices.items" :key="item.id" class="model">
           <span class="words">
