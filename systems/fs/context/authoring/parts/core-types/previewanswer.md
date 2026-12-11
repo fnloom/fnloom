@@ -286,6 +286,7 @@ type PreviewAnswer = {
         preview: boolean;
         remember: boolean;
         approver?: "person" | "admins" | undefined;
+        standing?: boolean | undefined;
       } | undefined;
     }[];
     fns: {
@@ -365,6 +366,7 @@ type PreviewAnswer = {
         preview: boolean;
         remember: boolean;
         approver?: "person" | "admins" | undefined;
+        standing?: boolean | undefined;
       } | undefined;
       routing?: {
         to: "instance";
@@ -748,6 +750,7 @@ type PreviewAnswer = {
     label?: string | undefined;
     remember?: boolean | undefined;
   } | undefined;
+  standing?: string | undefined;
 } | {
   refused: string;
 };

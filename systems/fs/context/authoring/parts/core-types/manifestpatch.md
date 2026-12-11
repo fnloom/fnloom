@@ -99,6 +99,7 @@ type ManifestPatch = {
         preview: boolean;
         remember: boolean;
         approver?: "person" | "admins" | undefined;
+        standing?: boolean | undefined;
       } | undefined;
     }[] | undefined;
     fns?: {
@@ -178,6 +179,7 @@ type ManifestPatch = {
         preview: boolean;
         remember: boolean;
         approver?: "person" | "admins" | undefined;
+        standing?: boolean | undefined;
       } | undefined;
       routing?: {
         to: "instance";

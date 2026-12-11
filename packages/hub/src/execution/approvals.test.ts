@@ -148,6 +148,42 @@ describe('a choice a preview offers on the card', () => {
   });
 });
 
+describe('a standing rule a preview names', () => {
+  const sending = fn({ description: 'Send a draft.', args: g.obj({ id: g.text() }), returns: g.num() });
+
+  it('lets the run go ahead without a card, only for a fn that declares it, from one preview', async () => {
+    const r = await started({ preview: true, remember: false });
+    const standing = r.catalog.add('fs', 'send', sending);
+    r.catalog.set(standing.name, { decl: { ...standing.decl, approval: { preview: true, remember: false, standing: true } } });
+    const plain = r.catalog.add('fs', 'send_plain', sending);
+    r.catalog.set(plain.name, { decl: { ...plain.decl, approval: { preview: true, remember: false } } });
+    const fs = r.connect('fs');
+    let covered = true;
+    let previews = 0;
+    fs.behaviour.preview = () => { previews += 1; return covered ? { preview: PREVIEW, standing: 'every recipient matches *@example.com' } : { preview: PREVIEW }; };
+    const turn = await r.turn();
+    const went = await r.module.runs.start(input(turn, 'fs/send', { id: 'd1' }));
+    expect(await went.settled).toMatchObject({ status: 'done' });
+    expect(await r.store.table('approvals').count({})).toBe(0);
+    expect(previews).toBe(1);
+    // not covered: the card, from the same one preview
+    covered = false;
+    const asked = await r.module.runs.start({ ...input(turn, 'fs/send', { id: 'd2' }), key: 'k2' });
+    await settle();
+    expect(lastApproval(r)).toMatchObject({ fn: 'fs/send', preview: { title: PREVIEW.title } });
+    expect(previews).toBe(2);
+    await r.module.policies.answer(lastApproval(r).id, { by: ALICE, approve: true, remember: 'once' });
+    expect(await asked.settled).toMatchObject({ status: 'done' });
+    // a fn that doesn't declare it shows its card whatever the system says
+    covered = true;
+    const other = await r.module.runs.start({ ...input(turn, 'fs/send_plain', { id: 'd3' }), key: 'k3' });
+    await settle();
+    expect(lastApproval(r)).toMatchObject({ fn: 'fs/send_plain' });
+    await r.module.policies.answer(lastApproval(r).id, { by: ALICE, approve: false, remember: 'once' });
+    await other.settled;
+  });
+});
+
 describe('runs a system proposes', () => {
   it('adds a waiting child of its run for that run’s person, once per key, that runs when approved', async () => {
     const r = await started();

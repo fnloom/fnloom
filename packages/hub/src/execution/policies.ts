@@ -206,6 +206,17 @@ export class HubPolicyEngine implements PolicyEngine {
     if (decision.effect === 'allow') return decision;
     const remembered = input.session === undefined || always?.remember === false ? undefined : await this.#rememberedForSession(fn.name, input.actor, input.session);
     if (remembered !== undefined) return remembered;
+    // a rule the run's person set at the fn's system that covers exactly this call (mail to recipients they always
+    // allow) stands in for their own card only: never for an admin's policy that asks, a connection's owner or a chat
+    // mode asking (`ask`), an admin approver, or a call that can't wait for anyone
+    if (always?.standing === true && always.approver !== 'admins' && input.standing !== undefined && input.ask === undefined
+      && chosen?.decision.effect !== 'ask' && decision.approver.by === 'turn-user' && input.noAsk === undefined) {
+      const rule = await input.standing();
+      if (rule !== undefined) {
+        this.#deps.log.info('approval.standing', { run: input.run, fn: fn.name });
+        return { effect: 'allow' };
+      }
+    }
     if (always === undefined && decision.approver.by === 'turn-user' && input.caller === input.turnUser) return { effect: 'allow' };
     return this.#approval(input, decision.approver, chosen?.decision.effect !== 'ask' || input.ask !== undefined ? undefined : chosen.id);
   }

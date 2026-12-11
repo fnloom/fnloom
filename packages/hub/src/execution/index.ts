@@ -179,6 +179,13 @@ export interface PolicyEngine {
      * was the approval, so it goes ahead unless a policy denies it.
      */
     rerunApproved?: boolean;
+    /**
+     * For a fn whose approval is `standing`: asks its system (through its preview, worked out once with `preview`)
+     * whether a rule the run's person set there covers this call, giving the rule in words, else undefined. Asked only where the card would be the
+     * person's own (the fn always asking, or the fallback ask): never past a policy that asks, an `ask` approver
+     * (a connection's owner, a chat mode), an admin approver or `noAsk`; sensitive and variant calls asked before.
+     */
+    standing?: () => Promise<string | undefined>;
   }): Promise<RunDecision>;
   /** Make the approval of a run a system proposed (`propose` on the hub link), with its preview, and tell its approvers. */
   propose(input: { run: RunId; fn: QualifiedName; approver: Approver; preview: ApprovalPreview; turnUser: ActorId; session?: SessionId; ask?: ProposalAsk; timeLeft?: number }): Promise<Approval>;
