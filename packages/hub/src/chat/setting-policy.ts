@@ -53,7 +53,7 @@ export async function refuseLockedPatch(store: HubStore, actor: ActorId, session
 
 /** Refuse a change to the person's own view settings (Detail, diffs) that their rules lock. */
 export async function refuseLockedView(store: HubStore, actor: ActorId, before: ChatViewPrefs, after: ChatViewPrefs): Promise<void> {
-  const keys: ChatSettingKey[] = [];
+  const keys: Array<'detail' | 'diffs'> = [];
   if (after.detail !== undefined && after.detail !== before.detail) keys.push('detail');
   if (after.diffs !== undefined && after.diffs !== before.diffs) keys.push('diffs');
   if (keys.length === 0) return;

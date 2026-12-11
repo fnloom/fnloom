@@ -9,7 +9,7 @@ import {
   CHAT_DETAILS, CHAT_DETAIL_WORDS, CHAT_FN_MODES, CHAT_SECTION_WORDS, CHAT_SETTING_SECTIONS, CHAT_SETTINGS, lockable, REASONING_EFFORTS, REASONING_EFFORT_WORDS,
   REASONING_KEEPS, REASONING_KEEP_WORDS, type ActorId, type ChatSettingInfo, type ChatSettingKey, ChatSettingRules, type ChatSettingRule, type ChatSettingsPolicy, type Json,
 } from '@fnloom/core';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import AppPage from '../../app/AppPage.vue';
 import { useStores } from '../../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiInput, UiSelect, UiSwitch, UiTextarea, type SelectOption } from '../../ui/index.ts';
@@ -21,7 +21,8 @@ const actors = admin.actors;
 onMounted(() => { void store.load(); void actors.load(); });
 
 /** The policy being edited, saved whole. */
-const draft = ref<ChatSettingsPolicy>({ everyone: {}, actors: [] });
+/** Replaced whole on each change (a shallow ref: the policy's JSON defaults are too deep for a deep one's types). */
+const draft = shallowRef<ChatSettingsPolicy>({ everyone: {}, actors: [] });
 watch(() => store.view.value, (view) => { if (view !== undefined) { draft.value = structuredClone(view.value); } }, { immediate: true });
 const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(store.view.value?.value ?? { everyone: {}, actors: [] }));
 
