@@ -403,8 +403,12 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const checked = input.invalid ?? (argsCheck === undefined ? undefined : invalidArgs(argsCheck));
     const system = SystemName.parse(executingSystem(fn));
     // the one place a system's run is given its instance: a fleet with no clear pick is refused input the caller can fix
+    // a system's own run forwarding to another instance of its fleet (`on`, set by its code, not by an agent): the
+    // instance it found holds what the call is about, as a resource URI would (`link/router.ts`)
+    const parentFn = parent === undefined || input.on === undefined ? undefined : await catalog.fn(parent.fn);
+    const fromFleet = parentFn !== undefined && executorKind(parentFn) === 'system' && executingSystem(parentFn) === system;
     const routed = checked === undefined && executorKind(fn) === 'system'
-      ? await this.#deps.instances.route({ system, args: input.args, on: input.on, session: input.session, routing: fn.decl.routing })
+      ? await this.#deps.instances.route({ system, args: input.args, on: input.on, session: input.session, routing: fn.decl.routing, ...(fromFleet ? { fromFleet } : {}) })
       : undefined;
     const refused = checked ?? (routed !== undefined && 'invalid' in routed ? routed.invalid : undefined);
     const instance = routed !== undefined && 'instance' in routed ? routed.instance.instance : undefined;

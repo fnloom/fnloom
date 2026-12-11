@@ -8,8 +8,9 @@
  * instance the chat turned off is never picked and a call naming it (in `on`, or a resource URI of it in the args) is
  * refused; the only instance the chat uses takes the call (waited for when away); with several on, `on` picks among
  * them. A chat that hasn't chosen, with several instances connected, never has one picked for it: not by `on` from the
- * agent, not the default, not `main`. Only a resource URI in the args (the person's own file) places such a call;
- * anything else is refused, telling the agent to ask the person (`hub/chat_instances`) with each instance's
+ * agent, not the default, not `main`. Only a resource URI in the args (the person's own file) places such a call, or a
+ * system's own run forwarding with `on` to the instance that holds what it is about (`RouteAsk.fromFleet`: the
+ * database the person named); anything else is refused, telling the agent to ask the person (`hub/chat_instances`) with each instance's
  * description and roots.
  * A fn's own routing comes first (build 5): `instance` always goes to that instance; `any` takes the first of `on`, the
  * pin, the default instance and any connected one, and is never refused as ambiguous; `replicas` goes to the least
@@ -170,6 +171,9 @@ export class FleetRouter implements InstanceRouter {
     if (input.routing?.to === 'instance') return allowed(input.routing.instance) ? pick(input.routing.instance) : { invalid: turnedOff(system, input.routing.instance, chosen ?? []) };
     const live = connected.filter(allowed);
     if (input.on !== undefined && !allowed(input.on)) return { invalid: turnedOff(system, input.on, chosen ?? []) };
+    // a system forwarding its own run to the instance that holds what it is about (the database the person named) goes
+    // there, as a resource URI places a call: the agent picked no machine
+    if (input.fromFleet === true && input.on !== undefined) return pick(input.on);
     // a resource in the args served by an instance the chat turned off is not read here either
     const offUri = chosen === undefined ? undefined : this.#offUri(system, input.args, connected, allowed);
     if (offUri !== undefined) return { invalid: turnedOff(system, offUri, chosen ?? []) };
