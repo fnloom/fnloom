@@ -114,7 +114,7 @@ export const ListedChat = z.object({
   status: ListedChatStatus,
   waiting: ChatWaiting.optional(),
   stopped: ChatStopped.optional(),
-  archived: z.literal(true).optional().describe('The person archived it: they are done with it. Never message it unless they ask for it by name.'),
+  archived: z.literal(true).optional().describe('The person archived it (a subagent: the chat it works under): they are done with it. Never message it unless they ask for it by name.'),
   updated: z.string().describe('When something last happened in it (its last message or run), from now, in words ("2 min ago", "3 h ago", "4 days ago").'),
   updatedAt: Timestamp.describe('The same, as a time (ms since 1970).'),
   parent: z.object({ key: SessionId, name: z.string() }).optional().describe('The chat it works under: a subagent\'s, or the chat whose run called an llm fn.'),
