@@ -2,7 +2,8 @@
  * The claude system's process, one per machine: Claude Code through the Agent SDK, served to the hub. Live sessions
  * are this process's; on a stop they are closed and stay resumable from Claude's store.
  */
-import { loggedHost, placeFolders, serve, type RunningSystem } from '@fnloom/sdk/server';
+import { join } from 'node:path';
+import { loggedHost, placeFolders, rendererFolder, serve, type RunningSystem } from '@fnloom/sdk/server';
 import { claude } from '../shared/index.ts';
 import { AgentSdkDriver } from './agent-sdk.ts';
 import { claudeEnv, dialogKinds, sessionEnv } from './env.ts';
@@ -21,10 +22,14 @@ const server = createClaudeImpl({
   runtime: () => serving,
 });
 
+// its client (the fleet pages and the config page), built into its state and served to the app
+const clientFolder = await rendererFolder({ main: import.meta.url, outDir: join(settings.FNLOOM_SYSTEM_STATE, 'client') });
+
 log.info('claude.serving', { hub: settings.FNLOOM_HUB, instance: settings.FNLOOM_INSTANCE });
 const running = await serve(claude, server.impl, {
   hub: settings.FNLOOM_HUB,
   state: settings.FNLOOM_SYSTEM_STATE,
+  client: clientFolder,
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
 resolveRunning(running);

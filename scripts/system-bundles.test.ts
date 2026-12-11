@@ -88,7 +88,6 @@ describe('system bundles', () => {
  * system's pages showed "isn't installed" on a dev stack (2026-11-23), left for their own change.
  */
 const CLIENT_NOT_SERVED: Readonly<Record<string, string>> = {
-  claude: 'its process passes no client to serve, so its pages and renderers load only from a built package',
   random: 'its process passes no client to serve, so its renderers load only from a built package',
   template: 'the starting point new systems are copied from: its client folder has no renderers until a system adds them',
 };
