@@ -269,8 +269,8 @@ export class ProviderSignIns {
 
   /**
    * Where to send the person, and what to keep until they come back. `redirect` is the hub's `/connect/callback`.
-   * `renew`: signing in to an account the person already has again (the hub's own app names it to the provider;
-   * fnloom Connect asks as for any account).
+   * `renew`: signing in to an account the person already has again (its email names it to the provider: the hub's
+   * own app adds it as the provider's hint, fnloom Connect gets it as `login_hint` and passes it on, as for a code).
    */
   async begin(provider: ConnectProvider, via: Exclude<ConnectVia, 'token'>, scopes: readonly string[], redirect: string, state: string, renew?: RenewSignIn): Promise<{ url: string; pending: PendingSignIn }> {
     if (via === 'fnloom') {
@@ -286,6 +286,7 @@ export class ProviderSignIns {
       url.searchParams.set('state', state);
       url.searchParams.set('key', keys.publicKey);
       url.searchParams.set('scopes', [...new Set([...providerEndpoints(provider).always, ...scopes])].join(' '));
+      if (renew?.hint !== undefined) url.searchParams.set('login_hint', renew.hint);
       return { url: url.href, pending: { provider, via, scopes, keys } };
     }
     const client = await this.#client(provider);

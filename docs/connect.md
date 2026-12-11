@@ -161,7 +161,10 @@ its email, the name the person gave it ("work"), its state and whether it is the
 when nobody names one. The first account connected is the default; **Make default** moves it, and disconnecting the
 default makes the newest connected account left the default. **Add another account** signs in again: signing in to an
 account that is already connected (after it expired, say) renews that one, keeping its settings, switches, sharing and
-name, rather than adding it twice. Each account has its own settings, fn switches and sharing, and its own tokens,
+name, rather than adding it twice. **Reconnect** on an account (or Reconnect with a code) names that account to Google
+or Microsoft, so the provider signs in to it with no account chooser: the hub's own app adds its email as the
+provider's `login_hint`, and a sign-in through fnloom.com sends it to fnloom.com as `login_hint`, which passes it on
+(redirect and code alike). Adding an account names none, and Google shows its account chooser. Each account has its own settings, fn switches and sharing, and its own tokens,
 refreshed on their own.
 
 A fn whose system lets a call name the account (`connectAccount`, below) takes it as its `account` arg: "add it to my
