@@ -158,12 +158,21 @@ const IMAGES: readonly ConfigShot[] = [
   { state: 'check-failed', config: { askOver: 0 }, actions: { price_models: { result: { items: [] } } }, press: ['config-check-run'], waitFor: 'config-check-outcome' },
 ];
 
+// ─── input ────────────────────────────────────────────────────────────────────
+
+const INPUT: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, review: true },
+  { state: 'filled', config: { maxFields: 12 }, press: ['config-advanced-toggle'] },
+  { state: 'invalid', config: { maxFields: 400 }, press: ['config-footer-status'], waitFor: 'config-footer-problems' },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
   embedder: EMBEDDER,
   ollama: OLLAMA,
   images: IMAGES,
+  input: INPUT,
 };
 
 /** A system's rows: its own, else a first run. */

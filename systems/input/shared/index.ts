@@ -65,6 +65,9 @@ export function nextAfterAsking(run: { readonly inChat?: boolean | undefined }):
   return run.inChat === true ? WAIT_FOR_ANSWERS : HEADLESS_ASKED;
 }
 
+/** The most questions a config may allow in one form. */
+export const MOST_FIELDS = 100;
+
 /** The kind of every saved form, qualified. */
 export const FORM_KIND = 'input/form';
 
@@ -161,7 +164,17 @@ export const input = system('input', {
   ],
   // get_input's authoring agent is on a model; saved forms are hub fns it searches (the link's search), reads and saves
   grants: { hub: ['ai', 'fns', 'search'], calls: ['hub/fns_get', 'hub/fns_save'] },
+  // its config page (client/InputConfig.vue): how long a form may be, with what the system does in words
+  configComponent: { component: 'InputConfig', mode: 'replace' },
 })
+  .with({
+    // everything has a default, so the hub sets `{}` by itself and the system works before anyone opens its config
+    config: g.obj({
+      maxFields: g.field(g.optional(g.num({ min: 1, max: MOST_FIELDS, whole: true })), {
+        docs: 'The most questions one form may have; a longer one is refused and the model is told to ask for less or split it. Left out: the machine\'s INPUT_MAX_FIELDS (default 20).',
+      }),
+    }),
+  })
   .with({
     kinds: {
       form: kind({
