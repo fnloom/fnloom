@@ -123,6 +123,8 @@ export interface EventQuery {
   readonly timeMax?: string;
   readonly q?: string;
   readonly maxResults: number;
+  /** The zone Google gives event times in (else each calendar's own): the person's. */
+  readonly timeZone?: string;
 }
 
 /** Google, as this system uses it. */
@@ -301,7 +303,10 @@ export class FetchGoogleApi implements GoogleApi {
   }
 
   #query(query: EventQuery): Record<string, string> {
-    return { maxResults: String(query.maxResults), ...(query.timeMin === undefined ? {} : { timeMin: query.timeMin }), ...(query.timeMax === undefined ? {} : { timeMax: query.timeMax }) };
+    return {
+      maxResults: String(query.maxResults), ...(query.timeMin === undefined ? {} : { timeMin: query.timeMin }), ...(query.timeMax === undefined ? {} : { timeMax: query.timeMax }),
+      ...(query.timeZone === undefined ? {} : { timeZone: query.timeZone }),
+    };
   }
 
   async #page(accessToken: string, address: string, params: Record<string, string>): Promise<{ items: GoogleEvent[]; more: boolean }> {

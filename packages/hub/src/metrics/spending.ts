@@ -110,10 +110,10 @@ export function hiddenCost(): SessionCost {
 }
 
 /** Where a period's trend buckets start: hours of today, days of the week or month, months of all time (from the first call). */
-export function bucketsOf(period: SpendPeriod, now: number, first: number | undefined): number[] {
+export function bucketsOf(period: SpendPeriod, now: number, first: number | undefined, timeZone?: string): number[] {
   const hour = 60 * 60 * 1_000;
   const day = 24 * hour;
-  const start = periodStart(period, now);
+  const start = periodStart(period, now, timeZone);
   switch (period) {
     case 'today': return Array.from({ length: Math.max(1, Math.ceil((now - (start ?? now)) / (3 * hour))) }, (_, i) => (start ?? now) + i * 3 * hour);
     case 'week': return Array.from({ length: 7 }, (_, i) => now - (7 - i) * day);
@@ -132,12 +132,12 @@ const BY_COLUMN = { provider: 'provider', model: 'model', person: 'actor', chat:
 /**
  * Spend over a period grouped by provider, model, person or chat, with each group's calls, failed calls, tokens and
  * trend. Person groups come from the ledger (who each call was charged to); the rest from the model calls. `actor`
- * narrows it to one person's own spending.
+ * narrows it to one person's own spending. "Today" starts at midnight in `timeZone`: the viewer's (UTC when absent).
  */
-export async function spendReport(store: HubStore, input: { by: SpendBy; period: SpendPeriod; now: number; actor?: ActorId | undefined }): Promise<SpendReport> {
-  const since = periodStart(input.period, input.now);
+export async function spendReport(store: HubStore, input: { by: SpendBy; period: SpendPeriod; now: number; actor?: ActorId | undefined; timeZone?: string | undefined }): Promise<SpendReport> {
+  const since = periodStart(input.period, input.now, input.timeZone);
   const [firstCall] = input.period === 'all' ? (await store.table('modelCalls').find({ order: [['startedAt', 'asc']], limit: 1 })).items : [];
-  const buckets = bucketsOf(input.period, input.now, firstCall?.startedAt);
+  const buckets = bucketsOf(input.period, input.now, firstCall?.startedAt, input.timeZone);
   const lines = input.by === 'person' ? await personLines(store, since, buckets, input.now) : await callLines(store, input.by, since, buckets, input.now, input.actor);
   lines.sort((a, b) => b.cost - a.cost);
   return {
@@ -234,8 +234,8 @@ export async function setSpendingVisibility(store: HubStore, value: SpendingVisi
  * where usage was reported), its share of every model call's cost, flags with what to fix, and the largest single
  * results with their runs.
  */
-export async function toolUsage(store: HubStore, query: ToolUsageQuery, now: number): Promise<ToolUsageReport> {
-  const since = periodStart(query.period, now);
+export async function toolUsage(store: HubStore, query: ToolUsageQuery, now: number, timeZone?: string): Promise<ToolUsageReport> {
+  const since = periodStart(query.period, now, timeZone);
   const where: Where<ToolCostShare> = {
     ...(since === undefined ? {} : { at: { gte: since } }),
     ...(query.model === undefined ? {} : { model: query.model }),

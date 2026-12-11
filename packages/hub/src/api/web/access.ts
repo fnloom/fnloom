@@ -4,9 +4,11 @@
  * doesn't exist, so ids can't be probed.
  */
 import { reject, type AnySpec, type AnyEndpoint, type HandlerFor } from '@ayepi/core';
-import { mintId, type ClientInfo, type RunId, type Session, type SessionId, type TurnId, type UserInfo, type UserView, type Run, type Turn } from '@fnloom/core';
+import {
+  mintId, type ActorId, type ClientInfo, type PlaceChange, type RunId, type Session, type SessionId, type TurnId, type UserActor, type UserInfo, type UserView, type Run, type Turn,
+} from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
-import { timeInfo } from '../../execution/time.ts';
+import { devicePatch, knownZone, placeOf, timeInfo } from '../../execution/time.ts';
 import { allRows } from '../../store/rows.ts';
 import type { PersonTurn } from '../../tables/service.ts';
 import { refuseViewer } from '../../chat/support.ts';
@@ -17,15 +19,12 @@ export type FullHandlers<S extends AnySpec> = { readonly [K in keyof S['endpoint
 /** Who is looking: a person's id and role, all the visibility checks need (a browser's user, or a run's person). */
 export type Viewer = Pick<UserView, 'id' | 'role'>;
 
-/** Used when neither the browser nor the profile gives a time zone or locale. */
-const FALLBACK = { timeZone: 'UTC', locale: 'en' } as const;
-
 /** A short description of the browser, kept with its sign-in session. */
 export function deviceOf(req: Request): string {
   return (req.headers.get('user-agent') ?? 'unknown').slice(0, 200);
 }
 
-/** The person as runs and systems see them: their groups, and their time zone and locale (the browser's when given). */
+/** The person as runs and systems see them: their groups, and their time zone and formats (`placeOf`). */
 export async function userInfo(hub: Pick<HubServices, 'store'>, user: UserView, client?: ClientInfo): Promise<UserInfo> {
   const memberships = await allRows(hub.store.table('memberships'), { where: { user: user.id } });
   const groups: UserInfo['groups'] = [];
@@ -34,9 +33,38 @@ export async function userInfo(hub: Pick<HubServices, 'store'>, user: UserView, 
     if (group?.kind === 'group' && !group.disabled) { groups.push({ id: group.id, name: group.name }); }
   }
   return {
-    id: user.id, name: user.name, email: user.email, role: user.role, groups,
-    timeZone: client?.timeZone ?? user.timeZone ?? FALLBACK.timeZone, locale: client?.locale ?? FALLBACK.locale,
+    id: user.id, name: user.name, email: user.email, role: user.role, groups, ...placeOf(user, client),
   };
+}
+
+/**
+ * Change a person's place (`setPlace`): a browser reporting in is kept unless they set theirs by hand (or an admin is
+ * acting as them); set by hand, it stays until they go back to `auto`. An unknown zone set by hand is refused (400).
+ */
+export async function changePlace(hub: Pick<HubServices, 'store'>, actor: ActorId, change: PlaceChange, actingAs = false): Promise<UserActor> {
+  const row = await hub.store.table('actors').get(actor);
+  if (row?.kind !== 'user') throw reject(404, 'NOT_FOUND', 'no such person');
+  const { source, ...place } = change;
+  switch (source) {
+    case 'device': {
+      const patch = actingAs ? undefined : devicePatch(row, change);
+      return patch === undefined ? row : updateUser(hub, actor, patch);
+    }
+    case 'auto': {
+      const patch = devicePatch({ ...row, placeSource: 'device' }, change) ?? {};
+      return updateUser(hub, actor, { ...patch, placeSource: 'device' });
+    }
+    case 'manual': {
+      if (!knownZone(place.timeZone)) throw reject(400, 'UNKNOWN_TIME_ZONE', `${place.timeZone} is not a time zone this hub knows`);
+      return updateUser(hub, actor, { ...place, placeSource: 'manual' });
+    }
+  }
+}
+
+async function updateUser(hub: Pick<HubServices, 'store'>, actor: ActorId, patch: Partial<UserActor>): Promise<UserActor> {
+  const row = await hub.store.table('actors').update(actor, patch);
+  if (row.kind !== 'user') throw reject(404, 'NOT_FOUND', 'no such person');
+  return row;
 }
 
 /**

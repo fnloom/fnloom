@@ -46,6 +46,8 @@ function declared(row: z.infer<typeof ColumnRow>): string {
 
 /** Big integers and numerics as numbers when they fit (pg reads them as text). */
 const NUMERIC_OIDS = [pg.types.builtins.INT8, pg.types.builtins.NUMERIC] as const;
+/** `date` and `timestamp` (without a zone): wall clocks, read as their text. */
+const WALL_CLOCK_OIDS = [pg.types.builtins.DATE, pg.types.builtins.TIMESTAMP] as const;
 
 /** A number read as text, as a number when it is exact. */
 function numberOf(text: string): number | string {
@@ -63,6 +65,9 @@ export class PostgresDatabase implements Database {
     this.#readonly = options.readonly;
     this.#pool = new pg.Pool({ connectionString: url, max: 4, ...(options.readonly ? { options: '-c default_transaction_read_only=on' } : {}) });
     for (const oid of NUMERIC_OIDS) { pg.types.setTypeParser(oid, numberOf); }
+    // a date and a timestamp without a zone stay as written: pg reads them in this machine's zone, so a hub in Berlin
+    // turned 2026-01-02 into 2026-01-01T23:00:00Z (a timestamptz is an instant and stays one)
+    for (const oid of WALL_CLOCK_OIDS) { pg.types.setTypeParser(oid, (text: string) => text); }
   }
 
   async read(statement: Statement): Promise<Rows> {

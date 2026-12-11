@@ -28,6 +28,7 @@ import { SessionListStore } from './sessions.ts';
 import type { RetryPolicy } from '../../state/retry.ts';
 import { SelectionPreview } from './preview.ts';
 import { DraftSuggestions } from './suggest.ts';
+import { DraftCostWarning } from './request-cost.ts';
 import { THREAD_SETTINGS, ThreadStore, type PageLooking, type ThreadSettings } from './thread.ts';
 import { sendFile, UploadQueue, type MarkedCopier, type Previews } from './uploads.ts';
 import { VisualHost } from './visuals.ts';
@@ -64,10 +65,38 @@ export interface ChatDeps {
 /** How many sessions keep their thread in memory. */
 export const THREADS_KEPT = 5;
 
-/** The browser's time zone, locale and clock. */
+/** The browser's time zone, locale, clock style, first day of the week and clock. */
 export function browserClient(now: () => number = Date.now): ClientInfo {
-  const options = Intl.DateTimeFormat().resolvedOptions();
-  return { timeZone: options.timeZone, locale: navigator.language, now: now() };
+  return { ...browserPlace(), now: now() };
+}
+
+/** The browser's time zone and how it reads dates: what the hub keeps for the person (`setPlace`). */
+export function browserPlace(locale: string = navigator.language): Omit<ClientInfo, 'now'> {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const hourCycle = hourCycleOf(locale);
+  const weekStart = weekStartOf(locale);
+  return { timeZone, locale, ...(hourCycle === undefined ? {} : { hourCycle }), ...(weekStart === undefined ? {} : { weekStart }) };
+}
+
+/** Whether a locale reads 12-hour or 24-hour clocks (`h11` counts as 12-hour, `h24` as 24-hour). */
+export function hourCycleOf(locale: string): 'h12' | 'h23' | undefined {
+  try {
+    const cycle = new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions().hourCycle;
+    return cycle === undefined ? undefined : cycle === 'h12' || cycle === 'h11' ? 'h12' : 'h23';
+  } catch {
+    return undefined;
+  }
+}
+
+/** A locale's first day of the week, 1 Monday … 7 Sunday; undefined where the browser can't tell. */
+export function weekStartOf(locale: string): number | undefined {
+  try {
+    const info = new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
+    const firstDay = info.getWeekInfo?.().firstDay ?? info.weekInfo?.firstDay;
+    return firstDay !== undefined && firstDay >= 1 && firstDay <= 7 ? firstDay : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Everything the chat keeps. */
@@ -106,6 +135,7 @@ export class ChatStore {
   readonly #threads = new Map<SessionId, ThreadStore>();
   readonly #composers = new Map<SessionId, ComposerStore>();
   readonly #suggestions = new Map<SessionId, DraftSuggestions>();
+  readonly #costWarnings = new Map<SessionId, DraftCostWarning>();
   readonly #previews = new Map<SessionId, SelectionPreview>();
   #voice: VoiceStore | null | undefined;
   /** Stops listening for approvals answered anywhere. */
@@ -225,6 +255,15 @@ export class ChatStore {
     if (known !== undefined) { return known; }
     const made = new DraftSuggestions(this.#deps.api, id);
     this.#suggestions.set(id, made);
+    return made;
+  }
+
+  /** A session's request cost warning while writing (the admin's threshold). */
+  costWarning(id: SessionId): DraftCostWarning {
+    const known = this.#costWarnings.get(id);
+    if (known !== undefined) { return known; }
+    const made = new DraftCostWarning(this.#deps.api, id, this.#deps.clock);
+    this.#costWarnings.set(id, made);
     return made;
   }
 

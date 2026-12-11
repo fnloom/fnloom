@@ -501,6 +501,8 @@ export class StoreTurnService implements TurnService {
     if (participantOf(session, author)?.role === 'agent') { throw new ChatError('forbidden', 'Agents answer through their runs.'); }
     refuseViewer(session, author);
     const asker = await this.#parts.people.asker(session.id, author, client);
+    // the browser's zone stays on the profile, for the person's schedules and background work
+    await this.#parts.people.remember(author, client).catch((error: unknown) => { this.#deps.log.warn('chat.place.remember.failed', { actor: author, error: messageOf(error) }); });
     return { session, user: asker.user, asker };
   }
 

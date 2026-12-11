@@ -139,23 +139,26 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
   }
 
   /** Events from the calendars in a range, earliest first, cut to the limit; `keep` filters them here. */
-  async function eventsIn(calendar: CalendarSession, calendars: string[], range: { from: string; to: string; q?: string | undefined }, limit: number, keep?: (event: EventValue) => boolean): Promise<{ events: EventValue[]; more: boolean }> {
+  async function eventsIn(calendar: CalendarSession, calendars: string[], range: { from: string; to: string; q?: string | undefined }, limit: number, zone: string, keep?: (event: EventValue) => boolean): Promise<{ events: EventValue[]; more: boolean }> {
     // a filter applied here reads more from Google, so the limit still fills
     const asked = keep === undefined ? limit : 250;
     const pages = await Promise.all(calendars.map(async (id) => {
-      const page = await calendar.call((token) => api.events(token, id, { timeMin: range.from, timeMax: range.to, maxResults: asked, ...(range.q === undefined ? {} : { q: range.q }) }));
+      // times in the person's zone, not each calendar's
+      const page = await calendar.call((token) => api.events(token, id, { timeMin: range.from, timeMax: range.to, maxResults: asked, timeZone: zone, ...(range.q === undefined ? {} : { q: range.q }) }));
       return { more: page.more, events: page.items.map((event) => eventOf(event, id)).filter((event) => keep === undefined || keep(event)) };
     }));
-    const events = pages.flatMap((page) => page.events).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    // an all-day event starts at the person's midnight, not UTC's
+    const at = (event: EventValue): number => (event.allDay ? instantOfWall(`${event.start}T00:00:00`, zone) ?? 0 : Date.parse(event.start));
+    const events = pages.flatMap((page) => page.events).sort((a, b) => at(a) - at(b));
     return { events: events.slice(0, limit), more: events.length > limit || pages.some((page) => page.more) };
   }
 
   /** A range from the args, with defaults around now; `bad` names the arg that isn't a time. */
-  function rangeOf(args: { from?: string | undefined; to?: string | undefined }, back: number, ahead: number): { from: string; to: string } | { bad: 'from' | 'to' } {
+  function rangeOf(args: { from?: string | undefined; to?: string | undefined }, back: number, ahead: number, zone: string): { from: string; to: string } | { bad: 'from' | 'to' } {
     const now = deps.now();
-    const from = args.from === undefined ? new Date(now - back).toISOString() : instantOf(args.from);
+    const from = args.from === undefined ? new Date(now - back).toISOString() : instantOf(args.from, zone);
     if (from === undefined) { return { bad: 'from' }; }
-    const to = args.to === undefined ? new Date(Date.parse(from) + ahead + back).toISOString() : instantOf(args.to);
+    const to = args.to === undefined ? new Date(Date.parse(from) + ahead + back).toISOString() : instantOf(args.to, zone);
     return to === undefined ? { bad: 'to' } : { from, to };
   }
 
@@ -305,25 +308,25 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
     fns: {
       ...syncFns,
       list_events: {
-        run: (args, ctx) => withCalendar(ctx, async (calendar) => {
-          const r = rangeOf(args, 0, s.CALENDAR_LIST_AHEAD);
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
+          const r = rangeOf(args, 0, s.CALENDAR_LIST_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
-          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), r, args.limit ?? s.CALENDAR_LIMIT));
+          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), r, args.limit ?? s.CALENDAR_LIMIT, zone));
         }),
       },
       search_events: {
-        run: (args, ctx) => withCalendar(ctx, async (calendar) => {
+        run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           if (args.query === undefined && args.attendee === undefined && args.organizer === undefined && args.calendar === undefined) {
             return ctx.invalid([{ path: 'query', message: 'Give words (query), a guest (attendee), an organizer, or a calendar to search.' }]);
           }
-          const r = rangeOf(args, s.CALENDAR_SEARCH_BACK, s.CALENDAR_SEARCH_AHEAD);
+          const r = rangeOf(args, s.CALENDAR_SEARCH_BACK, s.CALENDAR_SEARCH_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           const has = (text: string | undefined, part: string) => text?.toLowerCase().includes(part.toLowerCase()) === true;
           const keep = args.attendee === undefined && args.organizer === undefined ? undefined : (event: EventValue) =>
             (args.attendee === undefined || event.attendees.some((a) => has(a.email, args.attendee ?? '') || has(a.name, args.attendee ?? '')))
             && (args.organizer === undefined || has(event.organizer, args.organizer) || event.attendees.some((a) => a.response === 'organizer' && has(a.name, args.organizer ?? '')));
           // Google's words also match guests and organizers, which narrows what it sends
-          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), { ...r, q: args.query ?? args.attendee ?? args.organizer }, args.limit ?? s.CALENDAR_LIMIT, keep));
+          return ctx.done(await eventsIn(calendar, calendar.calendarsFor(args.calendar), { ...r, q: args.query ?? args.attendee ?? args.organizer }, args.limit ?? s.CALENDAR_LIMIT, zone, keep));
         }),
       },
       get_event: {
@@ -353,7 +356,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
       },
       find_free_time: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
-          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD);
+          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           const raw = new Map<string, GoogleEvent>();
           const found = await Promise.all(calendar.calendarsFor(args.calendar).map(async (id) => {
@@ -368,7 +371,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
       },
       availability: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
-          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD);
+          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           othersAllowed(ctx.connection);
           const answer = await calendar.call((token) => api.freebusy(token, { timeMin: r.from, timeMax: r.to, items: args.people }));
@@ -385,7 +388,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
       },
       suggest_meeting_times: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
-          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD);
+          const r = rangeOf(args, 0, s.CALENDAR_FREE_AHEAD, zone);
           if ('bad' in r) { return ctx.invalid(badTime(r.bad)); }
           othersAllowed(ctx.connection);
           const answer = await calendar.call((token) => api.freebusy(token, { timeMin: r.from, timeMax: r.to, items: ['primary', ...args.attendees] }));

@@ -28,7 +28,7 @@ import { AGENT_KIND, type Ledger, type LimitResolver, type PolicyEngine, type Ru
 import type { ControlAnswer, ExecutionDeps, RunCosts, RunEvents, RunExecutor, RunSettler } from './ports.ts';
 import type { ExecutionQueues } from './queues.ts';
 import { runTags, tag } from './queue-tags.ts';
-import { timeInfo } from './time.ts';
+import { defaultPlace, timeInfo } from './time.ts';
 import { RunWording } from './wording.ts';
 import type { ActionMessages } from './action-messages.ts';
 import type { FnModeGate, ModeVerdict } from '../fns/index.ts';
@@ -991,7 +991,8 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
     const { store, clock } = this.#deps;
     const actor = (await store.table('systems').get(system))?.actor;
     if (actor === undefined) throw new RunRefused(fnError('fatal', `${system} has no actor to propose as.`, 'not-found'));
-    const user: UserInfo = { id: actor, name: system, email: '', role: 'member', groups: [], timeZone: 'UTC', locale: 'en' };
+    // no person behind it: the hub's default zone (FNLOOM_TIME_ZONE, else the machine's)
+    const user: UserInfo = { id: actor, name: system, email: '', role: 'member', groups: [], ...defaultPlace() };
     const limits = await this.#deps.limits.resolve({ user, requested: 'background' });
     const now = clock();
     return store.table('turns').insert({

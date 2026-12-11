@@ -6,6 +6,9 @@ export function spendingApi(hub: Hub) {
   return {
     spendingVisibility: hub.caller('spendingVisibility', { dedupe: true }),
     setSpendingVisibility: hub.caller('setSpendingVisibility'),
+    /** The request cost warning's threshold (Settings › Hub), read and set by admins. */
+    requestWarning: hub.caller('requestWarning', { dedupe: true }),
+    setRequestWarning: hub.caller('setRequestWarning'),
     mySpending: hub.caller('mySpending'),
     spending: hub.caller('spending'),
     toolUsage: hub.caller('toolUsage'),

@@ -16,7 +16,7 @@ function present<T>(value: T | undefined): T {
   return value;
 }
 
-const DEFAULTS: CompactionDefaults = { FNLOOM_COMPACT_AT: 80, FNLOOM_COMPACT_SHARE: 0.1, FNLOOM_COMPACT_MIN_TOKENS: 2_000, FNLOOM_COMPACT_MAX_TOKENS: 16_000, FNLOOM_COMPACT_OLD_MINUTES: 60 };
+const DEFAULTS: CompactionDefaults = { FNLOOM_COMPACT_AT: 80, FNLOOM_COMPACT_SHARE: 0.1, FNLOOM_COMPACT_MIN_TOKENS: 2_000, FNLOOM_COMPACT_MAX_TOKENS: 16_000, FNLOOM_PROMPT_CACHE_MINUTES: 60 };
 
 describe('compaction settings', () => {
   it('take each field from the chat, then the person, then the admin, then the hub', () => {

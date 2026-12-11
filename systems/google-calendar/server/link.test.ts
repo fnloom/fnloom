@@ -197,7 +197,16 @@ describe('calendar helpers', () => {
     // a time without an offset is the person's wall clock: the hour is added to it, whatever this machine's zone
     expect(endAfter({ dateTime: '2026-11-08T23:30:00', timeZone: 'America/New_York' })).toEqual({ dateTime: '2026-11-09T00:30:00.000', timeZone: 'America/New_York' });
     expect(endAfter({ dateTime: '2026-11-08T09:00:00-05:00', timeZone: 'America/New_York' })).toEqual({ dateTime: '2026-11-08T15:00:00.000Z', timeZone: 'America/New_York' });
-    expect(instantOf('2026-11-08')).toBe('2026-11-08T00:00:00.000Z');
+    // a range's date is the person's day, a time without an offset their wall clock (not UTC, not this machine's)
+    expect(instantOf('2026-11-08', 'UTC')).toBe('2026-11-08T00:00:00.000Z');
+    expect(instantOf('2026-11-08', 'America/Los_Angeles')).toBe('2026-11-08T08:00:00.000Z');
+    expect(instantOf('2026-11-08', 'Asia/Kolkata')).toBe('2026-11-07T18:30:00.000Z');
+    expect(instantOf('2026-11-08', 'Pacific/Chatham')).toBe('2026-11-07T10:15:00.000Z');
+    expect(instantOf('2026-11-08T13:00', 'America/New_York')).toBe('2026-11-08T18:00:00.000Z');
+    // the day New York falls back: midnight is still daylight time
+    expect(instantOf('2026-11-01', 'America/New_York')).toBe('2026-11-01T04:00:00.000Z');
+    expect(instantOf('2026-11-08T13:00:00+01:00', 'America/New_York')).toBe('2026-11-08T12:00:00.000Z');
+    expect(instantOf('nope', 'UTC')).toBeUndefined();
     expect(eventOf({ id: 'e', start: { date: '2026-11-08' }, end: { date: '2026-11-09' } }, 'primary')).toMatchObject({ title: '(no title)', allDay: true, attendees: [] });
   });
 });

@@ -191,6 +191,7 @@ export function fakeApi() {
         ...tokens().user, disabled: false, createdAt: 0, breakGlass: false, password: false,
         identities: [{ provider: 'acme', label: 'Acme', email: tokens().user.email, lastSignInAt: 0 }], groups: [{ id: ActorId.parse('act_team'), name: 'Team', synced: true }],
       })),
+      setPlace: fakeCaller<'setPlace'>(({ source, ...place }) => Promise.resolve({ ...tokens().user, ...place, placeSource: source === 'manual' ? 'manual' as const : 'device' as const })),
     },
     identity: {
       identity: fakeCaller<'identity'>(() => Promise.resolve({ name: 'Test hub', source: 'setting' as const, version: '1.0.0' })),
@@ -199,6 +200,8 @@ export function fakeApi() {
     spending: {
       spendingVisibility: fakeCaller<'spendingVisibility'>(() => Promise.resolve({ value: 'own-and-limits' as const })),
       setSpendingVisibility: fakeCaller<'setSpendingVisibility'>(({ value }) => Promise.resolve({ value, setBy: tokens().user.id, updatedAt: 1 })),
+      requestWarning: fakeCaller<'requestWarning'>(() => Promise.resolve({ on: false, value: {} })),
+      setRequestWarning: fakeCaller<'setRequestWarning'>(({ value }) => Promise.resolve({ on: value.threshold !== undefined, value, setBy: tokens().user.id, updatedAt: 1 })),
       mySpending: fakeCaller<'mySpending'>(({ by, period }) => Promise.resolve(spendReport({ by, ...(period === undefined ? {} : { period }) }))),
       spending: fakeCaller<'spending'>(({ by, period }) => Promise.resolve(spendReport({ by, ...(period === undefined ? {} : { period }) }))),
       toolUsage: fakeCaller<'toolUsage'>(() => Promise.resolve(toolUsageReport())),

@@ -23,7 +23,7 @@ import { fileTag } from './files.ts';
 import type { CatalogEntry } from '../catalog/index.ts';
 import type { DecidedSuggestions, MessageEnricher, SuggestedExamples, SuggestionDecider } from './index.ts';
 import { allowsSystem, callSystem, escapeAttribute, escapeBody } from './support.ts';
-import { timeInfo, weekday } from '../execution/time.ts';
+import { formatsText, placeOf, timeInfo, weekday } from '../execution/time.ts';
 import type { AccessScope } from '../access/index.ts';
 import { seesContextAs } from '../access/scope.ts';
 import type { ModeChoice } from '../contextor/index.ts';
@@ -226,7 +226,7 @@ export class HubMessageEnricher implements MessageEnricher {
     const suggested = decided === undefined ? NO_SUGGESTIONS : suggestionParts(loading?.rest ?? decided.suggestions, loading?.record ?? decided.record);
     const offered = await this.#offer([...suggested.parts, ...hooks], at, [...(loading?.names ?? []), ...(recalled?.context.map((item) => item.context) ?? [])]);
     const parts = [
-      ...(systems.changed === undefined ? [] : [systems.changed]), this.#localTime(input.user), ...(loading?.part === undefined ? [] : [loading.part]), ...(recalled === undefined ? [] : [recalled]), ...offered,
+      ...(systems.changed === undefined ? [] : [systems.changed]), await this.#localTime(input.session, input.user),...(loading?.part === undefined ? [] : [loading.part]), ...(recalled === undefined ? [] : [recalled]), ...offered,
     ];
     return {
       parts, ...(suggested.record === undefined ? {} : { suggestions: suggested.record }), ...(systems.announced === undefined ? {} : { announcedSystems: systems.announced }),
@@ -468,10 +468,38 @@ export class HubMessageEnricher implements MessageEnricher {
     return `<${tag}>\n${lines.join('\n')}\n</${tag}>`;
   }
 
-  #localTime(user: UserInfo): MessagePart {
-    const time = timeInfo(this.#deps.clock(), user.timeZone);
-    const text = `${weekday(time.now, time.timeZone)} ${time.local} (${time.timeZone})`;
-    return { type: 'extra', extra: 'local-time', blocks: [{ type: 'text', tag: 'now', text }] };
+  /**
+   * The sender's time now, in their zone, and how they read dates (`<formats>`, when the hub knows more than the
+   * locale). In a chat shared with people in other zones, their local times too (`<others>`), so "tomorrow at 3"
+   * is read as the sender's and a time for everyone can be given in each zone.
+   */
+  async #localTime(session: Session, user: UserInfo): Promise<MessagePart> {
+    const now = this.#deps.clock();
+    const at = (timeZone: string): string => { const time = timeInfo(now, timeZone); return `${weekday(time.now, time.timeZone)} ${time.local} (${time.timeZone})`; };
+    const blocks: HookBlock[] = [{ type: 'text', tag: 'now', text: at(user.timeZone) }];
+    const formats = formatsText(user);
+    if (formats !== undefined) blocks.push({ type: 'text', tag: 'formats', text: formats });
+    const others = await this.#othersTimes(session, user, at);
+    if (others !== undefined) blocks.push({ type: 'text', tag: 'others', text: others });
+    return { type: 'extra', extra: 'local-time', blocks };
+  }
+
+  /** The other people of a shared chat whose zone differs from the sender's, each with their time now; undefined when none. */
+  async #othersTimes(session: Session, user: UserInfo, at: (timeZone: string) => string): Promise<string | undefined> {
+    const people = session.participants.filter((p) => p.role !== 'agent' && p.actor !== user.id);
+    if (people.length === 0) return undefined;
+    const lines: string[] = [];
+    for (const person of people) {
+      try {
+        const row = await this.#deps.store.table('actors').get(person.actor);
+        if (row?.kind !== 'user' || row.disabled) continue;
+        const zone = placeOf(row).timeZone;
+        if (zone !== user.timeZone) lines.push(`${row.name}: ${at(zone)}`);
+      } catch (error) {
+        this.#deps.log.warn('chat.local-time.person.failed', { session: session.id, error: messageOf(error) });
+      }
+    }
+    return lines.length === 0 ? undefined : lines.join('\n');
   }
 
   /** What the suggestions chooser picked for the message, and the record of every candidate (none when it fails, logged). */
