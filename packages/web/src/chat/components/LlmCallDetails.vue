@@ -7,7 +7,9 @@
  * (text, reasoning, tool calls); and the raw JSON. Read-only and copyable. A tool that is a fn (`hub__fns_search` read
  * back to `hub/fns_search`), offered or called, and the fn a static `run` call names, is a `FnPill` that opens the fn modal.
  * A call the model got wrong (one the hub stopped mid-stream, a tool it wasn't offered) carries a calm note that it went
- * back to the model, with no bearing on the result: never an error.
+ * back to the model, with no bearing on the result: never an error. "Preparing" lists how the hub made the call's
+ * request, step by step (`LlmInteraction.prep`; a turn's first call from the person's send): each step's start, its
+ * time, and the steps it waited on, the slowest marked.
  */
 import { fnOfStoredToolName, promptTokenCount, type LlmInteraction, type LlmToolCall, type QualifiedName } from '@fnloom/core';
 import { computed, watchEffect } from 'vue';
@@ -41,6 +43,13 @@ const tabs = computed<TabItem<Tab>[]>(() => [
   { value: 'json', label: 'JSON' },
 ]);
 const firstToken = computed(() => (props.call.firstTokenAt === undefined ? undefined : props.call.firstTokenAt - props.call.queuedAt));
+/** How the request was made (`prep`): each step with its share of the whole, for its bar. */
+const prep = computed(() => {
+  const steps = props.call.prep ?? [];
+  const total = Math.max(1, ...steps.map((step) => step.start + step.ms));
+  const slowest = Math.max(0, ...steps.map((step) => step.ms));
+  return { total, steps: steps.map((step) => ({ ...step, left: (step.start / total) * 100, width: Math.max(0.5, (step.ms / total) * 100), slow: step.ms === slowest && slowest > 0 })) };
+});
 const duration = computed(() => (props.call.startedAt === undefined || props.call.endedAt === undefined ? undefined : props.call.endedAt - props.call.startedAt));
 const json = computed(() => JSON.stringify(props.call, null, 2));
 /** The tools this call offered, by name: a call to any other went back to the model. */
@@ -57,6 +66,21 @@ const offered = computed(() => (props.call.request.tools ?? []).map((tool) => to
       <template v-if="firstToken !== undefined"><dt>First token</dt><dd>{{ formatDuration(firstToken) }}</dd></template>
       <template v-if="duration !== undefined"><dt>Took</dt><dd>{{ formatDuration(duration) }}</dd></template>
       <dt>Queued</dt><dd>{{ fullTime(call.queuedAt) }} · {{ call.priority }}</dd>
+      <template v-if="prep.steps.length > 0">
+        <dt>Preparing</dt>
+        <dd>
+          <details class="prep" data-testid="llm-call-prep">
+            <summary>{{ formatDuration(prep.total) }} · {{ prep.steps.length }} steps</summary>
+            <ol class="prep-steps">
+              <li v-for="(step, index) in prep.steps" :key="index" :class="{ slow: step.slow, failed: step.failed }" :title="step.after ? `after ${step.after.join(', ')}` : 'started at once'">
+                <code class="prep-name">{{ step.name }}</code>
+                <span class="prep-bar"><span :style="{ left: `${step.left}%`, width: `${step.width}%` }" /></span>
+                <span class="prep-time">{{ formatDuration(step.ms) }}</span>
+              </li>
+            </ol>
+          </details>
+        </dd>
+      </template>
       <template v-if="call.error"><dt>Error</dt><dd class="error">{{ call.error }}</dd></template>
     </dl>
     <UiTabs v-model="tab" :tabs="tabs" label="LLM call">
@@ -91,6 +115,15 @@ const offered = computed(() => (props.call.request.tools ?? []).map((tool) => to
 dt { color: var(--text-faint); }
 dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .error { color: var(--danger); }
+.prep summary { cursor: pointer; }
+.prep-steps { display: grid; gap: 2px; margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: var(--text-xs); }
+.prep-steps li { display: grid; grid-template-columns: minmax(0, 14em) minmax(60px, 1fr) 5em; gap: var(--space-2); align-items: center; }
+.prep-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prep-bar { position: relative; height: 6px; background: var(--surface-2, transparent); border-radius: 3px; }
+.prep-bar > span { position: absolute; top: 0; bottom: 0; background: var(--text-faint); border-radius: 3px; }
+.prep-time { text-align: right; color: var(--text-dim); }
+.prep-steps .slow .prep-bar > span { background: var(--warn); }
+.prep-steps .failed .prep-bar > span { background: var(--danger); }
 /* the model's slip, sent back to it: a quiet note, never red */
 .slip { margin: 0; color: var(--text-faint); font-size: var(--text-xs); font-style: italic; }
 .tools { display: grid; gap: var(--space-3); margin: 0; padding: var(--space-3) 0 0; list-style: none; }

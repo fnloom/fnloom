@@ -260,6 +260,19 @@ export const LlmResponse = z.object({
 });
 export type LlmResponse = z.infer<typeof LlmResponse>;
 
+/**
+ * One step of what the hub did to make a model call's request (a `TimelineStep`): its name, when it started (ms after
+ * the preparing began), how long it took, and the steps it waited on.
+ */
+export const PrepStep = z.object({
+  name: z.string(),
+  start: z.number().min(0),
+  ms: z.number().min(0),
+  after: z.array(z.string()).optional(),
+  failed: z.literal(true).optional(),
+});
+export type PrepStep = z.infer<typeof PrepStep>;
+
 /** Every LLM call, saved whole. */
 export const LlmInteraction = z.object({
   id: LlmInteractionId,
@@ -284,6 +297,11 @@ export const LlmInteraction = z.object({
   priority: Priority,
   /** What the contextor put in this prompt, and how its tokens were spent. */
   selection: SelectionReport.optional(),
+  /**
+   * How its request was made, step by step (an agent step's first call): for a turn's first step, from the person's
+   * send (their message stored, the agent woken) to the request going out; for a later step, from the step's start.
+   */
+  prep: z.array(PrepStep).optional(),
   /** Its `ModelCall` (the record every model call has, of every modality). */
   modelCall: ModelCallId.optional(),
   queuedAt: Timestamp,

@@ -7,7 +7,7 @@
  */
 import {
   ACTIVE_RUN_STATUSES, CITE_MARKER, notifiedMessageXml, type NotifiedVia, receivedMessageXml, type ReceivedFrom, isHiddenPart, isSettled, limitWords, SUBAGENT_KEY, NOTIFICATION_BODY, type Citation, mintId, splitName, type ActorId, type CompareVariantInput, type AgentActor, type Asker, type ChatMessage, type ClientInfo, type InstanceName, type Json, type MessageId, type MessagePart, type OutgoingPart, type SuggestionRecord,
-  type QualifiedName, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SystemName, type Turn, type TurnId, type TurnStart, type UserInfo,
+  flow, Timeline, type QualifiedName, type ResolvedLimits, type Run, type RunId, type RunSettled, type Session, type SessionId, type SystemName, type Turn, type TurnId, type TurnStart, type UserInfo,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
 import { seesContextNamed } from '../access/scope.ts';
@@ -91,10 +91,15 @@ export interface TurnParts {
   readonly suggester?: ChatSuggester;
 }
 
+/** How long a send's timeline waits for its agent's first step to take it on (`prep`) before it is dropped. */
+const PREP_KEPT = 5 * 60_000;
+
 /** Turns on the store. */
 export class StoreTurnService implements TurnService {
   readonly #deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'log' | 'settings' | 'runs' | 'agents' | 'limits' | 'catalog' | 'access' | 'files'>;
   readonly #parts: TurnParts;
+  /** Each send's timeline until its agent's first step takes it (`prep`), with when it was kept. */
+  readonly #prep = new Map<TurnId, { readonly timeline: Timeline; readonly at: number }>();
 
   constructor(deps: Pick<ChatDeps, 'store' | 'clock' | 'random' | 'bus' | 'log' | 'settings' | 'runs' | 'agents' | 'limits' | 'catalog' | 'access' | 'files'>, parts: TurnParts) {
     this.#deps = deps;
@@ -107,22 +112,27 @@ export class StoreTurnService implements TurnService {
     notified?: NotifiedVia | undefined;
   }): Promise<{ turn: TurnId; message: ChatMessage }> {
     if (!input.parts.some((part) => part.type !== 'text' || part.text.trim() !== '')) { throw new ChatError('invalid', 'A message needs something in it.'); }
-    const { session, user, asker } = await this.#begin(input.session, input.author, input.client);
+    // each step of the send, timed: the agent's first step goes on with it until its request goes out (`prep`)
+    const timeline = new Timeline();
+    const { session, user, asker } = await timeline.span('begin', () => this.#begin(input.session, input.author, input.client));
     // a subagent's own chat: the person talks to it while it works, in its turn (`#toSubagent`)
     if (session.subagent !== undefined) { return this.#toSubagent(session, input, asker.actor); }
     // an A/B compare: the variants answer, each in a fork of the chat, instead of its agents (`chat/compare.ts`)
     const variants = input.variants;
-    if (variants !== undefined) { await this.#parts.compare.check(variants); }
-    const repliedTo = input.replyTo === undefined ? undefined : await this.#repliedTo(session, input.replyTo);
-    const access = await this.#deps.access.scope(input.author);
-    const commanded = await this.#commands(session, input.parts, access);
     const turn = mintId('turn', this.#deps.random);
-    const parts = await this.#keepFiles(session, asker.actor, await this.#parts.mentions.resolve({ session, asker, parts: input.parts }));
+    // what doesn't wait on each other runs at once: the checks of what was sent, its mentions, the turn's limits; files
+    // are kept once the checks pass (a refused message keeps none), and the extras need the message's text
+    const { repliedTo, access, commands: commanded, files: parts, limits, enrich: extras } = await flow({ timeline })
+      .step('compare', () => (variants === undefined ? undefined : this.#parts.compare.check(variants)))
+      .step('repliedTo', () => (input.replyTo === undefined ? undefined : this.#repliedTo(session, input.replyTo)))
+      .step('access', () => this.#deps.access.scope(input.author))
+      .step('commands', ['access'], ({ access: scope }) => this.#commands(session, input.parts, scope))
+      .step('mentions', () => this.#parts.mentions.resolve({ session, asker, parts: input.parts }))
+      .step('files', ['compare', 'repliedTo', 'commands', 'mentions'], ({ mentions }) => this.#keepFiles(session, asker.actor, mentions))
+      .step('limits', () => this.#deps.limits.resolve({ user, session: session.id, turn }))
+      .step('enrich', ['files'], ({ files }) => this.#parts.enricher.enrich({ session, turn, text: plainText(files), user, trace: timeline.under('enrich') }))
+      .run();
     const text = plainText(parts);
-    const [limits, extras] = await Promise.all([
-      this.#deps.limits.resolve({ user, session: session.id, turn }),
-      this.#parts.enricher.enrich({ session, turn, text, user }),
-    ]);
     const { parts: extraParts, suggestions, announcedSystems } = extras;
     const now = this.#deps.clock();
     const draft: ChatMessage = {
@@ -134,39 +144,63 @@ export class StoreTurnService implements TurnService {
       ...(input.notified === undefined ? {} : { notified: input.notified }),
     };
     const answerers = variants === undefined ? this.#parts.reply.answerers({ session, message: draft, ...(repliedTo === undefined ? {} : { repliedTo }) }) : [];
-    // the messages still unanswered: this one takes over from them, and its answer covers each, by name
-    const covers = answerers.length > 0 ? (await unansweredMessages(this.#deps.store, session.id)).map((earlier) => earlier.id) : [];
-    // the chat's agent is answering already: this message joins its turn (it reads it at its next step), so nothing
-    // is interrupted and no new turn starts
-    const answering = variants === undefined && answerers.length > 0 ? (await this.#answering(session))[0] : undefined;
-    const busy = answering !== undefined && (await this.#deps.store.table('turns').get(answering.turn))?.status === 'running' ? answering : undefined;
+    const { unanswered: covers, busy } = await flow({ timeline })
+      // the messages still unanswered: this one takes over from them, and its answer covers each, by name
+      .step('unanswered', async () => (answerers.length > 0 ? (await unansweredMessages(this.#deps.store, session.id)).map((earlier) => earlier.id) : []))
+      // the chat's agent is answering already: this message joins its turn (it reads it at its next step), so nothing
+      // is interrupted and no new turn starts
+      .step('busy', async () => {
+        const answering = variants === undefined && answerers.length > 0 ? (await this.#answering(session))[0] : undefined;
+        return answering !== undefined && (await this.#deps.store.table('turns').get(answering.turn))?.status === 'running' ? answering : undefined;
+      })
+      .run();
     const message: ChatMessage = busy !== undefined ? { ...draft, turn: busy.turn, answerers: [...answerers], joined: true } : { ...draft, answerers: [...answerers], ...(covers.length === 0 ? {} : { covers }) };
     const record = this.#turn({ id: turn, session, message: message.id, user, actor: asker.actor, client: input.client, limits, running: answerers.length > 0 || variants !== undefined });
-    // the next message clears the suggestions offered before it, in the transaction that adds it and from the row read
-    // there: suggestions kept while this message was being made are cleared too (`chat/chat-suggestions.ts`)
-    const cleared = await this.#deps.store.tx(async (store) => {
-      if (busy === undefined) { await store.table('turns').insert(record); }
-      await store.table('messages').insert(message);
-      return dropChatSuggestions(store, session.id);
-    });
-    this.#deps.log.info('chat.turn.sent', { session: session.id, turn, message: message.id, answerers: answerers.length, parts: message.parts.length });
-    this.#deps.bus.publish('message', { message });
-    if (cleared) { this.#deps.bus.publish('chat.suggestions', { session: session.id, texts: [] }); }
-    const saved = await this.#parts.sessions.save(session.id, {
-      ...this.#sessionAfterSend(session, message, text, await this.#loads(session, extraParts, access, parts), commanded),
+    const { loads } = await flow({ timeline })
+      // the next message clears the suggestions offered before it, in the transaction that adds it and from the row read
+      // there: suggestions kept while this message was being made are cleared too (`chat/chat-suggestions.ts`)
+      .step('store', async () => {
+        const cleared = await this.#deps.store.tx(async (store) => {
+          if (busy === undefined) { await store.table('turns').insert(record); }
+          await store.table('messages').insert(message);
+          return dropChatSuggestions(store, session.id);
+        });
+        this.#deps.log.info('chat.turn.sent', { session: session.id, turn, message: message.id, answerers: answerers.length, parts: message.parts.length });
+        this.#deps.bus.publish('message', { message });
+        if (cleared) { this.#deps.bus.publish('chat.suggestions', { session: session.id, texts: [] }); }
+      })
+      .step('loads', () => this.#loads(session, extraParts, access, parts))
+      .run();
+    const saved = await timeline.span('save', () => this.#parts.sessions.save(session.id, {
+      ...this.#sessionAfterSend(session, message, text, loads, commanded),
       // what the model now knows about the systems (`chat/announce.ts`)
       ...(announcedSystems === undefined ? {} : { announcedSystems }),
       ...(variants === undefined ? {} : { status: 'running' as const }),
-    });
-    await this.#notifyMessage(session, message, repliedTo);
+    }), ['store', 'loads']);
+    await timeline.span('notify', () => this.#notifyMessage(session, message, repliedTo));
     if (busy !== undefined) { return this.#joined(session, message, busy); }
     if (variants === undefined) {
-      await this.#wake(session, record, answerers);
+      // the agent's first step takes the timeline on (`prep`)
+      if (answerers.length > 0) { this.#keepPrep(turn, timeline); }
+      await timeline.span('wake', () => this.#wake(session, record, answerers));
     } else {
       const end = await this.#parts.compare.fork({ session: saved, turn: record, variants });
       if (end !== undefined) { await this.settle(turn, end); }
     }
     return { turn, message };
+  }
+
+  prep(turn: TurnId): Timeline | undefined {
+    const kept = this.#prep.get(turn);
+    this.#prep.delete(turn);
+    return kept?.timeline;
+  }
+
+  /** Keep a send's timeline for its agent's first step (`prep`); ones no step took for a while are dropped. */
+  #keepPrep(turn: TurnId, timeline: Timeline): void {
+    const now = performance.now();
+    for (const [id, kept] of this.#prep) { if (now - kept.at > PREP_KEPT) { this.#prep.delete(id); } }
+    this.#prep.set(turn, { timeline, at: now });
   }
 
   /**

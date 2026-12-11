@@ -11,7 +11,7 @@
 import { notifiedMessageXml, receivedMessageXml,
   compact, contextOff, DEFAULT_CHAT_MODE, type AnnouncedSystems, fnLabel, INPUT_ANSWER_TAG, splitName, type ActorId, type ChatMessage, type ChatModeType, type ContextRecord, type HookBlock, type HookInput,
   type Link, type LoadedForYouPart, type LoadOutcome, type MessagePart, QualifiedName, type Session, type SuggestedFnCard, type Suggestion, type SuggestionOutcome, type SuggestionRecord, type TurnId,
-  type FnExample, type Json, type SearchHit, type UserInfo,
+  type FnExample, type Json, type SearchHit, type UserInfo, flow, type TimelineRecorder,
 } from '@fnloom/core';
 import type { ShownExample } from '../contextor/examples.ts';
 import { withImports } from '../contextor/brought.ts';
@@ -211,22 +211,35 @@ export class HubMessageEnricher implements MessageEnricher {
     this.#decider = decider;
   }
 
-  async enrich(input: { session: Session; turn: TurnId; text: string; user: UserInfo }): Promise<{ parts: MessagePart[]; suggestions?: SuggestionRecord; announcedSystems?: AnnouncedSystems }> {
-    const choice = await this.#choice(input.session);
+  async enrich(input: { session: Session; turn: TurnId; text: string; user: UserInfo; trace?: TimelineRecorder | undefined }): Promise<{ parts: MessagePart[]; suggestions?: SuggestionRecord; announcedSystems?: AnnouncedSystems }> {
+    const { session, text, trace } = input;
+    const choice = await (trace === undefined ? this.#choice(session) : trace.span('choice', () => this.#choice(session), []));
     // the graph contextor chooses context and fns for each prompt itself, so its sessions get no suggestion blocks
     const suggest = choice.contextor.type !== 'graph';
-    const [systems, decided, hooks] = await Promise.all([
-      this.#systems(input.session, input.user.id), suggest ? this.#decide(input.session, input.text, input.user.id) : undefined, this.#hooks(input),
-    ]);
-    const at = { session: input.session, actor: input.user.id, toolset: choice.mode.type };
-    // a chooser whose action is `load` loads what it can for the turn; the rest of its picks are suggested
-    const loading = decided?.load === undefined ? undefined : await this.#load(decided, decided.load, { ...at, text: input.text });
-    // the person's memories closest to the message come with it as their text, whoever picks suggestions
-    const recalled = suggest ? await this.#recall({ ...at, text: input.text }, loading?.names ?? []) : undefined;
+    const at = { session, actor: input.user.id, toolset: choice.mode.type };
+    // what doesn't wait on each other runs at once (the chooser, the hooks, the memory search, the local time)
+    const { systems, decide: decided, load: loading, recalled, hooks, localTime } = await flow({ timeline: trace })
+      .step('systems', () => this.#systems(session, input.user.id))
+      .step('decide', () => (suggest ? this.#decide(session, text, input.user.id) : undefined))
+      .step('hooks', () => this.#hooks(input))
+      // a chooser whose action is `load` loads what it can for the turn; the rest of its picks are suggested
+      .step('load', ['decide'], ({ decide }) => (decide?.load === undefined ? undefined : this.#load(decide, decide.load, { ...at, text })))
+      // the person's memories closest to the message come with it as their text, whoever picks suggestions; what the
+      // message loads is never recalled with it, and only a memory it loads can change what is recalled (the search
+      // is of memories alone), so the search goes at once and again only after a memory was loaded
+      .step('recall', () => (suggest ? this.#recall({ ...at, text }, []) : undefined))
+      .step('recalled', ['load', 'recall'], ({ load, recall }) => {
+        const taken = load?.names ?? [];
+        return suggest && taken.some((name) => name.startsWith(MEMORY_PREFIX)) ? this.#recall({ ...at, text }, taken) : recall;
+      })
+      .step('localTime', () => this.#localTime(session, input.user))
+      .run();
     const suggested = decided === undefined ? NO_SUGGESTIONS : suggestionParts(loading?.rest ?? decided.suggestions, loading?.record ?? decided.record);
-    const offered = await this.#offer([...suggested.parts, ...hooks], at, [...(loading?.names ?? []), ...(recalled?.context.map((item) => item.context) ?? [])]);
+    const loaded = [...(loading?.names ?? []), ...(recalled?.context.map((item) => item.context) ?? [])];
+    const offer = (): Promise<MessagePart[]> => this.#offer([...suggested.parts, ...hooks], at, loaded);
+    const offered = await (trace === undefined ? offer() : trace.span('offer', offer, ['hooks', 'load', 'recalled']));
     const parts = [
-      ...(systems.changed === undefined ? [] : [systems.changed]), await this.#localTime(input.session, input.user),...(loading?.part === undefined ? [] : [loading.part]), ...(recalled === undefined ? [] : [recalled]), ...offered,
+      ...(systems.changed === undefined ? [] : [systems.changed]), localTime, ...(loading?.part === undefined ? [] : [loading.part]), ...(recalled === undefined ? [] : [recalled]), ...offered,
     ];
     return {
       parts, ...(suggested.record === undefined ? {} : { suggestions: suggested.record }), ...(systems.announced === undefined ? {} : { announcedSystems: systems.announced }),
