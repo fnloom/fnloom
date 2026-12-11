@@ -7,11 +7,21 @@
 import type { CustomSeriesRenderItem } from 'echarts';
 import { bound, chartValue, labelOf, needed, numberOf, tooltip, type ChartBuilder, type ChartPeriod } from '../chart-data.ts';
 
-/** A value's calendar day, `YYYY-MM-DD`, or `undefined` when it is not a date. */
-export function dayOf(value: unknown): string | undefined {
+/**
+ * A value's calendar day, `YYYY-MM-DD`, or `undefined` when it is not a date: a date as written; an instant (a
+ * timestamp, or a number of ms) on the viewer's calendar, in `zone` (the browser's when absent), so an event at 9 pm in
+ * Los Angeles shades that day, not the next one (UTC's).
+ */
+export function dayOf(value: unknown, zone: string = Intl.DateTimeFormat().resolvedOptions().timeZone): string | undefined {
   if (typeof value !== 'string' && typeof value !== 'number') { return undefined; }
-  const ms = typeof value === 'number' ? value : Date.parse(value.length === 10 ? `${value}T00:00:00Z` : value);
-  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString().slice(0, 10);
+  if (typeof value === 'string' && value.length === 10) { return Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ? undefined : value; }
+  const ms = typeof value === 'number' ? value : Date.parse(value);
+  if (Number.isNaN(ms)) { return undefined; }
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
 }
 
 /** The period `shift` steps back from the latest day: a month (`YYYY-MM`) or a year. */
@@ -31,9 +41,9 @@ export const calendar: ChartBuilder = (input) => {
   const time = needed(input, 'time');
   const value = bound(input, 'value');
   const label = bound(input, 'label');
-  const days = input.table.rows.map((row) => dayOf(row[time.index]));
+  const days = input.table.rows.map((row) => dayOf(row[time.index], input.timeZone));
   const known = days.filter((day): day is string => day !== undefined).sort();
-  const latest = known.at(-1) ?? new Date().toISOString().slice(0, 10);
+  const latest = known.at(-1) ?? dayOf(Date.now(), input.timeZone) ?? new Date().toISOString().slice(0, 10);
   const year = input.style === 'year';
   const shown = periodOf(latest, year, input.shift);
   const rows = days.flatMap((day, at) => (day !== undefined && day >= shown.from && day <= shown.to ? [at] : []));

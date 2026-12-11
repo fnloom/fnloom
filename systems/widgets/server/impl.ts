@@ -76,9 +76,12 @@ function specProblems(spec: WidgetSpec, ctx: KindCheckCtx): Promise<string[]> {
   return declaredProblems(spec, (fn) => ctx.fn(fn));
 }
 
-/** When and where a run is: its person's now and time zone, and the pager's window. */
-function runOptions(run: RunInfo, settings: WidgetsSettings): { now: Date; zone: string; window: number } {
-  return { now: new Date(run.time.now), zone: run.user.timeZone, window: settings.WIDGETS_WINDOW };
+/**
+ * When and where a run is: its person's now, time zone (the run's: their browser's, else the zone they set or last
+ * reported, never the server's) and first day of the week, and the pager's window.
+ */
+function runOptions(run: RunInfo, settings: WidgetsSettings): { now: Date; zone: string; weekStart?: number | undefined; window: number } {
+  return { now: new Date(run.time.now), zone: run.time.timeZone, weekStart: run.user.weekStart, window: settings.WIDGETS_WINDOW };
 }
 
 /** The hub fns a run of `save_widget` calls. */
