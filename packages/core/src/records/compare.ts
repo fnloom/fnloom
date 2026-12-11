@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { ModelChoice } from '../llm.ts';
 import { ChatFnMode, ChatModeConfig, ContextorConfig } from '../modes.ts';
 import { SessionInstances } from './chat-instances.ts';
+import { ChatReasoning } from '../reasoning.ts';
 import { ActorId, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId, Usd } from '../primitives.ts';
 
 /** The fewest and most variants a compare runs. */
@@ -35,8 +36,14 @@ export const SessionSettings = z.object({
    * with several instances connected the agent asks the person which to use.
    */
   instances: SessionInstances.optional(),
-  /** The agent's system prompt here, instead of its fn's instructions. */
+  /**
+   * This chat's own instructions. The agent's system prompt stays as it is: these go to the model on the person's
+   * message, in a hidden `<chat_instructions>` block, the first time and again each time they change (or after a
+   * compaction), and the message records it (`told` part).
+   */
   instructions: z.string().optional(),
+  /** How hard the model reasons here and whether earlier turns' reasoning goes back to it (`reasoning.ts`). */
+  reasoning: ChatReasoning.optional(),
   /**
    * "Use citations": the model cites the tool results its claims come from (`<cite tool path>`), and the chat draws each
    * cite as a `[n]` chip (`records/citations.ts`). Absent reads as off.

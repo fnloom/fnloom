@@ -5,7 +5,7 @@
  * handler and a hub fn can never do different things, and both keep to what the person may see.
  */
 import { reject } from '@ayepi/core';
-import { compact, InstanceView, MAIN_INSTANCE, type BudgetView, type SettingView, type TableName, type UserView } from '@fnloom/core';
+import { chatDefaults, compact, InstanceView, MAIN_INSTANCE, type BudgetView, type Session, type SessionId, type SessionPatch, type SettingView, type TableName, type UserView } from '@fnloom/core';
 import type { ADMIN_READ_ENDPOINTS, AdminReadFnName, HUB_EXPLORE_ENDPOINTS, HUB_PERSON_ENDPOINTS, HubExploreFnName, HubPersonFnName } from '@fnloom/sdk';
 import type { z } from 'zod';
 import type { HubServices } from '../boot/index.ts';
@@ -16,6 +16,7 @@ import { refuseChatViewer, visibleRun, visibleSession, visibleTurn } from './web
 import { maskedInstance, MAX_PAIRINGS } from './web/systems.ts';
 import { injectionDeps, injectionsPage } from './injections.ts';
 import { storeOps } from './store-ops.ts';
+import { chatPolicyFor, refuseLockedPatch } from '../chat/setting-policy.ts';
 
 /** What an endpoint answers: its response schema's output, or nothing. */
 type ResultOf<E> = E extends { readonly cfg: { readonly response: infer R extends z.ZodType } } ? z.output<R> : void;
@@ -36,19 +37,32 @@ function all<T extends TableName>(hub: Pick<HubServices, 'store'>, table: T) {
 }
 
 
+/**
+ * Change a chat as a person: it must be one they see, and a change to a setting their admin locked is refused (403).
+ * `explicit`: the person changed it themselves in the chat settings (the web's update), so a change to what the model
+ * gets leaves its line in the chat; a change the agent makes with `hub/session_update` doesn't.
+ */
+export async function updateSessionAs(hub: HubServices, id: SessionId, patch: SessionPatch, user: UserView, explicit = false): Promise<Session> {
+  const session = await visibleSession(hub, id, user);
+  await refuseLockedPatch(hub.store, user.id, session, patch);
+  return hub.chat.sessions.update(id, patch, user.id, { explicit });
+}
+
 /** A person's operations on the hub's services. */
 export function personOperations(hub: HubServices): PersonOperations {
   const { chat, execution } = hub;
   return {
     session_create: async (data, user) => {
-      const session = await chat.sessions.create({ ...compact(data), owner: user.id, agent: data.agent ?? DEFAULT_AGENT });
+      // a new chat starts with the admin's defaults for the person (`chat-settings.ts`); a locked agent is the admin's
+      const policy = await chatPolicyFor(hub.store, user.id);
+      const { agent: agentDefault, ...defaults } = chatDefaults(policy);
+      const agent = policy.settings.agent?.locked === true && agentDefault !== undefined ? agentDefault : data.agent ?? agentDefault ?? DEFAULT_AGENT;
+      let session = await chat.sessions.create({ ...compact(data), owner: user.id, agent });
+      if (Object.keys(defaults).length > 0) session = await chat.sessions.update(session.id, defaults, user.id);
       hub.log.info('session.created', { session: session.id, user: user.id });
       return session;
     },
-    session_update: async ({ session, ...patch }, user) => {
-      await visibleSession(hub, session, user);
-      return chat.sessions.update(session, compact(patch), user.id);
-    },
+    session_update: async ({ session, ...patch }, user) => updateSessionAs(hub, session, compact(patch), user),
     session_delete: async (data, user) => {
       await visibleSession(hub, data.session, user);
       return { deleted: await chat.sessions.delete(data.session, user.id) };

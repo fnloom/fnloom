@@ -24,6 +24,7 @@ import { ACTION_MESSAGES_OPTION, ActionMessagesSettings } from './action-message
 import { ActorId, ModelCallId, QualifiedName, Timestamp } from './primitives.ts';
 import { SPENDING_VISIBILITY_OPTION, SpendingVisibility } from './spending.ts';
 import { MODEL_VISIBILITY_OPTION, ModelVisibility } from './model-visibility.ts';
+import { CHAT_SETTINGS_POLICY_OPTION, ChatSettingsPolicy } from './chat-policy.ts';
 
 /** Who chose: the score threshold (no model picks), the decision model (or an LLM), or the graph contextor's selection. */
 export const SUGGESTION_DECIDERS = ['score', 'decision', 'graph'] as const;
@@ -270,5 +271,7 @@ export const HubOption = z.discriminatedUnion('key', [
   z.object({ key: z.literal(MODELS_FEED_DATA_OPTION), value: ModelsFeedData, setBy: ActorId, updatedAt: Timestamp }),
   /** The admin's turn and subagent limit ceilings and subagent defaults (`limits.ts`). */
   z.object({ key: z.literal(LIMITS_OPTION), value: LimitSettings, setBy: ActorId, updatedAt: Timestamp }),
+  /** Admins' defaults, locks and hides for chat settings, for everyone and per person or group (`chat-settings.ts`). */
+  z.object({ key: z.literal(CHAT_SETTINGS_POLICY_OPTION), value: ChatSettingsPolicy, setBy: ActorId, updatedAt: Timestamp }),
 ]);
 export type HubOption = z.infer<typeof HubOption>;

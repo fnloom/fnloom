@@ -35,6 +35,7 @@ import { Actor, ActorSetting, Approval, Remember, UserView, type AccessClaims } 
 import { ChatAccess, ChatCapabilities, ChatMessage, NotifyChoice, OutgoingPart, Presence, Session, SessionControlAction, SessionControls, INSTANCE_DESCRIPTION_MAX, SessionFolder, SessionInstancesPatch, SessionPerson, SessionSummary } from './records/chat.ts';
 import { Compaction, CompactionCheck, CompactionSettings, CompactionsView, ResolvedCompaction } from './records/compaction.ts';
 import { ChatViewPrefs } from './records/chat-view.ts';
+import { ChatPolicyView, ChatSettingsPolicy, ChatSettingsPolicyView } from './chat-policy.ts';
 import { ActionMessagesSettings, ActionMessagesView, ActionTemplateProblem, ActionTemplates, ActionTemplatesView } from './action-messages.ts';
 import { ModelChoice } from './llm.ts';
 import { StreamedCite } from './records/citations.ts';
@@ -380,8 +381,10 @@ export const SessionPatch = Session.pick({ title: true, systems: true, agent: tr
   mode: Session.shape.mode.unwrap().nullable().optional(),
   contextor: Session.shape.contextor.unwrap().nullable().optional(),
   fnMode: Session.shape.fnMode.unwrap().nullable().optional(),
-  /** The system prompt here, instead of the agent fn's instructions. */
+  /** This chat's own instructions (sent with the person's message); `null` takes them away. */
   instructions: Session.shape.instructions.unwrap().nullable().optional(),
+  /** This chat's reasoning controls (`reasoning.ts`); `null` goes back to the model's own. */
+  reasoning: Session.shape.reasoning.unwrap().nullable().optional(),
   /** "Use citations" here. */
   citations: Session.shape.citations,
   /** This chat's own compaction settings; `null` goes back to the person's, the admin's or the hub's. */
@@ -1160,13 +1163,25 @@ export const limitsSlice = mergeSpecs(
 );
 
 /** Your own chat view preferences (which cards start collapsed, how diffs show, hiding reasoning), kept across devices. */
-export const chatViewSlice = spec({
-  endpoints: use(tel, hubAuth).group({
-    myChatView: { body: z.object({}), response: ChatViewPrefs, ws: 'myChatView' },
-    /** Replace your chat view preferences; answers them as saved. */
-    setMyChatView: { body: ChatViewPrefs, response: ChatViewPrefs, ws: 'setMyChatView' },
+export const chatViewSlice = mergeSpecs(
+  spec({
+    endpoints: use(tel, hubAuth).group({
+      myChatView: { body: z.object({}), response: ChatViewPrefs, ws: 'myChatView' },
+      /** Replace your chat view preferences; answers them as saved. A setting your admin locked can't change (403). */
+      setMyChatView: { body: ChatViewPrefs, response: ChatViewPrefs, ws: 'setMyChatView' },
+      /** Your chat settings policy: each setting an admin gave a default, locked or hid for you (`chat-settings.ts`). */
+      myChatPolicy: { body: z.object({}), response: ChatPolicyView, ws: 'myChatPolicy' },
+    }),
   }),
-});
+  spec({
+    endpoints: use(tel, hubAuth, adminOnly).group({
+      /** The chat settings policy as an admin set it: everyone's rules and each person's or group's. */
+      chatSettingsPolicy: { body: z.object({}), response: ChatSettingsPolicyView, ws: 'chatSettingsPolicy' },
+      /** Replace the chat settings policy (a default that doesn't fit its setting is refused). */
+      setChatSettingsPolicy: { body: z.object({ value: ChatSettingsPolicy }), response: ChatSettingsPolicyView, ws: 'setChatSettingsPolicy' },
+    }),
+  }),
+);
 
 /** Images from outside the hub in markdown: everyone signed in reads the setting (their chat follows it); admins set it. */
 export const outsideImagesSlice = mergeSpecs(

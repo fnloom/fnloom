@@ -128,7 +128,7 @@ export class RunUndoService implements UndoService {
       if (session === undefined) { return undefined; }
       const loaded = [...session.tools, ...session.context];
       const before = [...start.tools, ...start.context];
-      const { selection: _selection, suggested: _suggested, announcedSystems: _announced, citationsTold: _told, compacted: _compacted, chatSuggestions: _suggestions, ...rest } = session;
+      const { selection: _selection, suggested: _suggested, announcedSystems: _announced, citationsTold: _told, instructionsTold: _instructions, compacted: _compacted, chatSuggestions: _suggestions, ...rest } = session;
       // compactions made since the turn started covered it: they are undone with it, and the one in force then is back
       const since = (await tx.table('compactions').find({ where: { session: id, createdAt: { gte: turn.createdAt } }, order: [['createdAt', 'asc']], limit: 500 })).items
         .filter((one) => !one.undone && one.status === 'done');
@@ -140,6 +140,7 @@ export class RunUndoService implements UndoService {
         ...(start.selection === undefined ? {} : { selection: start.selection }), ...(start.suggested === undefined ? {} : { suggested: [...start.suggested] }),
         ...(start.announcedSystems === undefined ? {} : { announcedSystems: start.announcedSystems }),
         ...(start.citationsTold === undefined ? {} : { citationsTold: start.citationsTold }),
+        ...(start.instructionsTold === undefined ? {} : { instructionsTold: start.instructionsTold }),
         ...(start.compacted === undefined ? {} : { compacted: start.compacted }), updatedAt: this.#deps.clock(),
       });
       return {

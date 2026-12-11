@@ -42,7 +42,7 @@ export function plainText(parts: readonly MessagePart[]): string {
       case 'file': return part.name;
       case 'link': return part.link.title ?? '';
       case 'attachment': return part.title;
-      case 'reasoning': case 'extra': case 'hook': case 'input-answer': case 'call': case 'systems-changed': case 'kept-effects': case 'loaded-for-you': return '';
+      case 'reasoning': case 'extra': case 'hook': case 'input-answer': case 'call': case 'systems-changed': case 'kept-effects': case 'loaded-for-you': case 'told': case 'settings-change': return '';
     }
   }).join('').trim();
 }
@@ -53,12 +53,13 @@ export function hiddenMessage(message: Pick<ChatMessage, 'parts'>): boolean {
 }
 
 /** The session as a turn finds it, so undoing the turn can put it back. */
-export function startOf(session: Pick<Session, 'transcript' | 'tools' | 'context' | 'selection' | 'suggested' | 'announcedSystems' | 'citationsTold' | 'compacted'>): TurnStart {
+export function startOf(session: Pick<Session, 'transcript' | 'tools' | 'context' | 'selection' | 'suggested' | 'announcedSystems' | 'citationsTold' | 'instructionsTold' | 'compacted'>): TurnStart {
   return {
     transcript: session.transcript.length, tools: [...session.tools], context: [...session.context], ...(session.selection === undefined ? {} : { selection: session.selection }),
     ...(session.suggested === undefined ? {} : { suggested: [...session.suggested] }),
     ...(session.announcedSystems === undefined ? {} : { announcedSystems: session.announcedSystems }),
     ...(session.citationsTold === undefined ? {} : { citationsTold: session.citationsTold }),
+    ...(session.instructionsTold === undefined ? {} : { instructionsTold: session.instructionsTold }),
     ...(session.compacted === undefined ? {} : { compacted: session.compacted }),
   };
 }

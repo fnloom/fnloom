@@ -6,7 +6,8 @@
 import { plugin } from '@ayepi/plugin';
 import { chatSlice, compact, instanceDescription, qualify, type ChatCapabilities, type ChatInstance, type InstanceRecord, type QualifiedName, type Session, type SessionId, type SystemName, type UserView } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
-import { personOperations } from '../person-ops.ts';
+import { personOperations, updateSessionAs } from '../person-ops.ts';
+import { refuseLockedPatch } from '../../chat/setting-policy.ts';
 import { HUB_SYSTEM, systemAvailability } from '../../catalog/availability.ts';
 import { AGENT_KIND } from '../../execution/index.ts';
 import { allRows } from '../../store/rows.ts';
@@ -158,7 +159,8 @@ export function chatPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
       // read as the person (`store/acting.ts`): a plain read of the chat row
       session: ({ data, user }) => readingFor(user, () => visibleSession(hub, data.session, user)),
       createSession: ({ data, user }) => person.session_create(data, user),
-      updateSession: ({ data, user }) => person.session_update(data, user),
+      // the person's own change in the chat settings: a change to what the model gets leaves its line in the chat
+      updateSession: ({ data: { session, ...patch }, user }) => updateSessionAs(hub, session, compact(patch), user, true),
       deleteSession: ({ data, user }) => person.session_delete(data, user),
       shareSession: async ({ data, user }) => {
         await visibleSession(hub, data.session, user);
@@ -196,7 +198,9 @@ export function chatPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>
         return chat.turns.invoke({ ...data, author: user.id });
       },
       compare: async ({ data, user }) => {
-        await visibleSession(hub, data.session, user);
+        const session = await visibleSession(hub, data.session, user);
+        // a variant can't try a setting the person's admin locked
+        for (const variant of data.variants) { await refuseLockedPatch(hub.store, user.id, session, variant.settings); }
         return chat.turns.send({ ...compact(data), author: user.id });
       },
       compareView: ({ data, user }) => chat.compare.view(data.turn, user.id),

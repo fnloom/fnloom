@@ -20,11 +20,16 @@ export interface SessionService {
   create(input: { owner: ActorId; agent?: QualifiedName; systems?: SystemName[] | 'all'; title?: string }): Promise<Session>;
   get(session: SessionId, viewer: ActorId): Promise<Session | undefined>;
   list(viewer: ActorId, query: Compact<SessionListQuery>): Promise<Page<SessionSummary>>;
-  /** Change a session. `notify` is the choice of `by` alone; everything else needs `by` to own the session. */
+  /**
+   * Change a session. `notify` is the choice of `by` alone; everything else needs `by` to own the session. An
+   * `explicit` change (the person's own, in the chat settings) that changes what the model gets leaves a
+   * `settings-change` note in the chat ("Changed the chat's instructions"), which the next message tells the model.
+   */
   update(
     session: SessionId,
     patch: SessionPatch,
     by: ActorId,
+    options?: { readonly explicit?: boolean },
   ): Promise<Session>;
   /**
    * Delete a session for good: its owner only. Work still running in it is cancelled first; its messages, session
