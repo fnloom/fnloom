@@ -100,6 +100,12 @@ describe('google-calendar sync', () => {
     expect(value(need(byProvider(value(dentist).providerId))).description).toBeUndefined();
   });
 
+  it('copies everything with "how far back" 0, the oldest events too', async () => {
+    await call('sync_on', { scopes: ['primary'], backDays: 0 });
+    await call('sync_now', {});
+    expect(titles()).toEqual(['Dentist', 'Long ago', 'Standup', 'Standup', 'Standup']);
+  });
+
   it('follows changes from the sync token: added, changed, deleted; ext kept', async () => {
     await call('sync_on', { scopes: ['primary'] });
     await call('sync_now', {});
