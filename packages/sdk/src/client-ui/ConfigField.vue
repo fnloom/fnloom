@@ -1,27 +1,29 @@
 <script setup lang="ts">
 /**
  * One field of a config page as a row: its label and help on the left, its control on the right (above one another on
- * a phone, or with `stack` for a wide control such as a list), and its problem under the control.
+ * a phone, or with `stack` for a wide control such as a list), and its problem under the control. On a first run the
+ * problem waits until the field is edited (an input or change inside it) or Save is pressed (`useShownProblem`).
  */
 import { useId } from 'vue';
-import { useConfigParts } from './config-parts.ts';
+import { useConfigParts, useShownProblem } from './config-parts.ts';
 
-withDefaults(defineProps<{ label: string; help?: string; problem?: string; required?: boolean; stack?: boolean; testid?: string }>(), {
+const props = withDefaults(defineProps<{ label: string; help?: string; problem?: string; required?: boolean; stack?: boolean; testid?: string }>(), {
   help: '', problem: '', required: false, stack: false, testid: 'config-field',
 });
 const { Icon } = useConfigParts();
 const id = useId();
+const { shown, touch } = useShownProblem(() => props.problem);
 </script>
 
 <template>
-  <div class="config-field" :class="{ stack, invalid: problem !== '' }" :data-testid="testid" role="group" :aria-labelledby="`${id}-label`">
+  <div class="config-field" :class="{ stack, invalid: shown !== '' }" :data-testid="testid" role="group" :aria-labelledby="`${id}-label`" @input.capture="touch" @change.capture="touch">
     <div class="words">
       <span :id="`${id}-label`" class="label">{{ label }}<span v-if="required" class="required" aria-hidden="true"> *</span></span>
       <p v-if="help !== ''" class="help">{{ help }}</p>
     </div>
     <div class="control">
       <slot />
-      <p v-if="problem !== ''" class="problem" role="alert" data-testid="config-problem"><component :is="Icon" name="warning" :size="14" />{{ problem }}</p>
+      <p v-if="shown !== ''" class="problem" role="alert" data-testid="config-problem"><component :is="Icon" name="warning" :size="14" />{{ shown }}</p>
     </div>
   </div>
 </template>

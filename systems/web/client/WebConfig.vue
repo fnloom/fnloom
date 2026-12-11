@@ -58,7 +58,7 @@ const advancedOpen = ref(config.value.maxBytes !== undefined || config.value.tim
 </script>
 
 <template>
-  <ConfigPage :problems="own" testid="web-config">
+  <ConfigPage :problems="own" :recommend="keyState.tone === 'warn' ? 'search needs a key' : ''" testid="web-config">
     <ConfigStart
       v-if="first" icon="globe" :title="machine.searchKey ? 'Start here: web works as it is' : 'Start here: add a search key'"
       :body="machine.searchKey ? 'The machine web runs on already has a Tavily key, so the chat can search and read pages. Save to switch it on, or change how pages are read below.' : 'Reading pages works with no setup. Searching the web needs a Tavily API key (Tavily has a free plan).'"

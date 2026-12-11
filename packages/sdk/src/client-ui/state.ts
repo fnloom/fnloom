@@ -17,4 +17,4 @@ export {
   problemsByPath, SECRET_KEPT, secretState, SIZE_UNITS, STATUS_WORDS, storedOf, unitWords,
   type CheckOutcome, type CheckWords, type ConfigOption, type ConfigProblems, type ConfigStatusKind, type ConfigUnit, type FolderEntry, type FolderList, type PathCheck, type SecretState,
 } from './config-kit.ts';
-export { useConfigHost, useConfigParts } from './config-parts.ts';
+export { CONFIG_REVEAL, useConfigHost, useConfigParts, useShownProblem, type ConfigReveal } from './config-parts.ts';

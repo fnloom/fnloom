@@ -20,6 +20,7 @@ import ConfigPage from './ConfigPage.vue';
 import ConfigPathPicker from './ConfigPathPicker.vue';
 import ConfigPeople from './ConfigPeople.vue';
 import ConfigSecret from './ConfigSecret.vue';
+import ConfigText from './ConfigText.vue';
 import { fakeHost, fakeHub } from './testing.ts';
 
 afterEach(() => { document.body.innerHTML = ''; });
@@ -199,6 +200,40 @@ describe('the config kit’s parts', () => {
     await wrapper.setProps({ problems: {} });
     await wrapper.find('[data-testid="config-discard"]').trigger('click');
     expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('All changes saved');
+  });
+
+  it('holds a first run’s field problems back until the field is typed in or Save is pressed', async () => {
+    const saves: Json[] = [];
+    const host: { -readonly [K in keyof ConfigHost]: ConfigHost[K] } = reactive({
+      saved: undefined, draft: undefined, problems: [], busy: false, blank: undefined,
+      save: () => { saves.push(host.draft ?? null); }, revert: () => undefined, claimSave: () => () => undefined,
+    });
+    const name = ref('');
+    const Page = defineComponent({
+      setup: () => () => h(ConfigPage, { problems: name.value === '' ? { label: ['Give it a name.'] } : {} }, {
+        default: () => [
+          h(ConfigText, { label: 'Name', modelValue: name.value, problem: name.value === '' ? 'Give it a name.' : '', 'onUpdate:modelValue': (next: string) => { name.value = next; } }),
+          h(ConfigText, { label: 'Other', modelValue: '', problem: 'Not this one yet.' }),
+        ],
+      }),
+    });
+    const wrapper = mount(Page, { global: { provide: { ...provide, [CONFIG_HOST]: host } } });
+    // a fresh page isn't red: the fields hold their problems back, and Save is there to show them
+    expect(wrapper.findAll('[data-part="Input"]').map((input) => input.attributes('error') ?? '')).toEqual(['', '']);
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('Not set up yet');
+    expect(wrapper.find('[data-testid="config-save"]').attributes('disabled')).toBe('false');
+    await wrapper.find('[data-testid="config-save"]').trigger('click');
+    expect(saves).toEqual([]);
+    expect(wrapper.find('[data-testid="config-footer-problems"]').text()).toContain('Give it a name.');
+    expect(wrapper.findAll('[data-part="Input"]').map((input) => input.attributes('error'))).toEqual(['Give it a name.', 'Not this one yet.']);
+  });
+
+  it('says what the page still recommends when a first run is ready to save', async () => {
+    const host: { -readonly [K in keyof ConfigHost]: ConfigHost[K] } = reactive({
+      saved: undefined, draft: undefined, problems: [], busy: false, blank: {}, save: () => undefined, revert: () => undefined, claimSave: () => () => undefined,
+    });
+    const wrapper = mount(ConfigPage, { props: { recommend: 'search needs a key' }, global: { provide: { ...provide, [CONFIG_HOST]: host } } });
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('Ready to save · search needs a key');
   });
 
   it('saves a first run’s empty config as it stands when it already fits, with nothing handed back', async () => {

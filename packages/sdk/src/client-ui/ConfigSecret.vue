@@ -6,7 +6,7 @@
  */
 import { computed, ref, watch } from 'vue';
 import { SECRET_KEPT, secretState } from './config-kit.ts';
-import { useConfigParts } from './config-parts.ts';
+import { useConfigParts, useShownProblem } from './config-parts.ts';
 import ConfigField from './ConfigField.vue';
 
 const props = withDefaults(defineProps<{ label: string; help?: string; problem?: string; placeholder?: string; required?: boolean; testid?: string }>(), {
@@ -19,7 +19,9 @@ const { Input, Button, Badge } = useConfigParts();
 const hadKept = ref(secret.value === SECRET_KEPT);
 watch(secret, (value) => { if (value === SECRET_KEPT) { hadKept.value = true; } });
 const state = computed(() => secretState(secret.value));
-const typed = computed({ get: () => (state.value === 'kept' ? '' : secret.value ?? ''), set: (text: string) => { secret.value = text; } });
+// on a first run its problem waits until it is typed in, or Save is pressed
+const { shown, touch } = useShownProblem(() => props.problem);
+const typed = computed({ get: () => (state.value === 'kept' ? '' : secret.value ?? ''), set: (text: string) => { touch(); secret.value = text; } });
 const chip = computed(() => (state.value === 'kept' ? { tone: 'ok' as const, word: 'Set' } : state.value === 'typed' ? { tone: 'accent' as const, word: 'New, unsaved' } : { tone: props.required ? 'warn' as const : 'neutral' as const, word: 'Not set' }));
 </script>
 
@@ -36,7 +38,7 @@ const chip = computed(() => (state.value === 'kept' ? { tone: 'ok' as const, wor
     <template v-else>
       <component
         :is="Input" v-model="typed" :label="label" hide-label type="password" revealable autocomplete="off" :placeholder="placeholder === '' ? 'Paste it here' : placeholder"
-        :error="problem" :required="required" data-testid="secret-input"
+        :error="shown" :required="required" data-testid="secret-input"
       />
       <component :is="Button" v-if="hadKept" class="keep" size="sm" variant="ghost" icon="undo" data-testid="secret-keep" @click="secret = SECRET_KEPT">Keep the saved one</component>
     </template>

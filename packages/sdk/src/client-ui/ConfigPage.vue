@@ -6,13 +6,17 @@
  * config type's are added from the host. Outside a config page (a test) the footer only says what it knows.
  *
  * A first run whose empty config already passes the config type (the host's `blank`) can be saved as it is, with no
- * change handed back first: the footer says it is ready, and Save keeps it.
+ * change handed back first: the footer says it is ready ("Ready to save as it is", or with `recommend` the step the page
+ * still suggests: "Ready to save · search needs a key"), and Save keeps it.
+ *
+ * On a first run (nothing saved yet) the fields hold their problems back (`CONFIG_REVEAL`) until each is edited, so a
+ * fresh page isn't red before anything is typed; Save then shows every problem instead of saving.
  */
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, provide, reactive, ref } from 'vue';
 import { countChanges, problemsByPath, type ConfigProblems } from './config-kit.ts';
-import { useConfigHost, useConfigParts } from './config-parts.ts';
+import { CONFIG_REVEAL, useConfigHost, useConfigParts } from './config-parts.ts';
 
-const props = withDefaults(defineProps<{ problems?: ConfigProblems; testid?: string }>(), { problems: () => ({}), testid: 'config-page' });
+const props = withDefaults(defineProps<{ problems?: ConfigProblems; recommend?: string; testid?: string }>(), { problems: () => ({}), recommend: '', testid: 'config-page' });
 const host = useConfigHost();
 const { Button, Icon } = useConfigParts();
 const release = host?.claimSave();
@@ -26,21 +30,33 @@ const lines = computed((): readonly string[] => {
   return [...new Set([...own, ...typed.flatMap(([path, found]) => found.map((line) => (path === '' ? line : `${path}: ${line}`)))])];
 });
 const listed = ref(false);
+/** Whether Save was pressed: on a first run it shows every problem the fields held back. */
+const attempted = ref(false);
+const held = computed(() => host !== undefined && host.saved === undefined && !attempted.value);
+provide(CONFIG_REVEAL, reactive({ held }));
 /** Nothing saved and nothing typed yet: a first run, whose missing fields aren't problems yet. */
-const fresh = computed(() => host !== undefined && host.saved === undefined && changes.value === 0);
+const fresh = computed(() => host !== undefined && host.saved === undefined && changes.value === 0 && !attempted.value);
 /** What Save would keep: the draft, or on a first run with nothing handed back, the empty config when it passes. */
 const saving = computed(() => (host === undefined ? undefined : host.draft ?? (host.saved === undefined ? host.blank : undefined)));
 /** A first run that can be saved as it stands. */
 const ready = computed(() => fresh.value && saving.value !== undefined && lines.value.length === 0);
 const status = computed(() => {
-  if (ready.value) { return 'Ready to save as it is'; }
+  if (ready.value) { return props.recommend === '' ? 'Ready to save as it is' : `Ready to save · ${props.recommend}`; }
   if (fresh.value) { return 'Not set up yet'; }
+  // a first run being filled in: what is left, quietly, until Save is pressed
+  if (held.value && lines.value.length > 0) { return `${String(lines.value.length)} still to fill in`; }
   if (lines.value.length > 0) { return `${String(lines.value.length)} ${lines.value.length === 1 ? 'problem' : 'problems'} to fix`; }
   if (changes.value > 0) { return `${String(changes.value)} unsaved ${changes.value === 1 ? 'change' : 'changes'}`; }
   return host?.saved === undefined ? 'Not saved yet' : 'All changes saved';
 });
-const tone = computed(() => (fresh.value ? 'quiet' : lines.value.length > 0 ? 'danger' : changes.value > 0 ? 'accent' : 'quiet'));
+const tone = computed(() => (fresh.value || held.value ? 'quiet' : lines.value.length > 0 ? 'danger' : changes.value > 0 ? 'accent' : 'quiet'));
 const canSave = computed(() => host !== undefined && !host.busy && lines.value.length === 0 && saving.value !== undefined && (changes.value > 0 || host.saved === undefined));
+/** On a first run with problems held back, Save shows them rather than staying off with nothing to say why. */
+const reveals = computed(() => held.value && lines.value.length > 0);
+function save(): void {
+  if (reveals.value) { attempted.value = true; listed.value = true; return; }
+  if (canSave.value) { host?.save(); }
+}
 </script>
 
 <template>
@@ -54,7 +70,7 @@ const canSave = computed(() => host !== undefined && !host.busy && lines.value.l
         <span v-else class="status" data-testid="config-footer-status"><component :is="Icon" :name="ready ? 'check' : fresh ? 'info' : changes > 0 ? 'dot' : 'check'" :size="16" />{{ status }}</span>
         <span v-if="host !== undefined" class="buttons">
           <component :is="Button" v-if="changes > 0" variant="ghost" size="sm" data-testid="config-discard" @click="host.revert()">Discard</component>
-          <component :is="Button" variant="primary" size="sm" icon="check" :loading="host.busy" :disabled="!canSave" data-testid="config-save" @click="host.save()">Save</component>
+          <component :is="Button" variant="primary" size="sm" icon="check" :loading="host.busy" :disabled="!canSave && !reveals" data-testid="config-save" @click="save">Save</component>
         </span>
       </div>
       <ul v-if="listed && lines.length > 0" class="problems" data-testid="config-footer-problems"><li v-for="line in lines" :key="line">{{ line }}</li></ul>
