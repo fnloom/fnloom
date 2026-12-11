@@ -1,7 +1,7 @@
 /** The person's time and place across zones, offsets that aren't whole hours, and daylight saving changes. */
 import { dayStartIn, periodStart } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { defaultPlace, devicePatch, formatsText, placeOf, setHubPlace, timeInfo, weekday } from './time.ts';
+import { clockSkew, defaultPlace, devicePatch, formatsText, placeOf, setHubPlace, timeInfo, weekday } from './time.ts';
 
 const at = (iso: string): number => Date.parse(iso);
 
@@ -62,6 +62,27 @@ describe('dayStartIn', () => {
     const now = at('2026-12-11T03:00:00Z');
     expect(periodStart('today', now, 'America/Los_Angeles')).toBe(at('2026-12-10T08:00:00Z'));
     expect(periodStart('today', now)).toBe(at('2026-12-11T00:00:00Z'));
+  });
+
+  it('keeps spending\'s week and month rolling, whatever the zone and across a daylight saving change', () => {
+    // New York falls back on 1 November 2026: the last 7 days are still 7 × 24 hours, not a calendar week
+    const now = at('2026-11-04T15:00:00Z');
+    for (const zone of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+      expect(periodStart('week', now, zone)).toBe(at('2026-10-28T15:00:00Z'));
+      expect(periodStart('month', now, zone)).toBe(at('2026-10-05T15:00:00Z'));
+      expect(periodStart('all', now, zone)).toBeUndefined();
+    }
+  });
+});
+
+describe('clockSkew', () => {
+  it('lets a minute go, and doesn\'t count the trip against the browser', () => {
+    const hub = Date.parse('2026-12-11T12:00:00Z');
+    expect(clockSkew(hub + 30_000, hub)).toBeUndefined();
+    expect(clockSkew(hub + 5 * 60_000, hub)).toBe(5 * 60_000);
+    expect(clockSkew(hub - 2 * 3_600_000, hub)).toBe(-2 * 3_600_000);
+    // read 90 s before the hub got it, on a slow trip of up to 2 minutes: not wrong
+    expect(clockSkew(hub - 90_000, hub, 120_000)).toBeUndefined();
   });
 });
 

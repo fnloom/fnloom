@@ -65,6 +65,11 @@ export const StartAsOwner = z.object({
   priority: Priority.extract(['background', 'interactive']).optional(),
   /** The most the run may spend: lowers the turn's own budget. */
   maxSpend: Usd.positive().optional(),
+  /**
+   * The IANA time zone the run happens in (a schedule's own zone): its `ctx.run.time` and `ctx.run.user.timeZone`. The
+   * owner's zone when left out, or when the hub doesn't know the one given.
+   */
+  timeZone: z.string().min(1).max(64).optional(),
 });
 export type StartAsOwner = z.infer<typeof StartAsOwner>;
 

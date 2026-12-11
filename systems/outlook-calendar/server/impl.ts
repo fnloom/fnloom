@@ -16,19 +16,27 @@ import { freeSpans, workWindows, type Span, type Workday } from '@fnloom/calenda
 import { RuleProblem, graphRecurrence, parseRule, restFrom, ruleOfGraph, type GraphRecurrence } from '@fnloom/calendar-kit/rrule';
 import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
-import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
-import { CALENDAR_EXTRA_SCOPES, type EventValue, type OutlookConfigValue, type OutlookContract } from '../shared/index.ts';
+import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type OwnOf, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
+import { SyncEngine, syncFnImpls, syncKindImpl, syncLifecycle, type SyncClock, type SyncDb } from '@fnloom/sdk/server/sync';
+import { CALENDAR_EXTRA_SCOPES, CALENDAR_SYNC_WORDS, outlookCalendar, type EventValue, type OutlookConfigValue, type OutlookContract } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, matches, timeOf, timesOf, graphTime, writeOf, type When } from './calendar.ts';
 import { CalendarConnector } from './connector.ts';
 import type { OutlookSettings } from './env.ts';
 import { GraphProblem, type EventWrite, type GraphApi, type GraphEvent, type GraphProblemCode, type OAuthClient } from './graph.ts';
-import { addDays, instantIn, instantOfWall, isoIn, wallAt, zoneOr } from './zones.ts';
+import { OutlookCalendarSync, type OutlookSyncClient } from './sync.ts';
+import { addDays, ianaZone, instantIn, instantOfWall, isoIn, wallAt, zoneOr } from './zones.ts';
 
 /** Everything the implementation is built from. */
 export interface OutlookDeps {
   readonly settings: OutlookSettings;
   readonly api: GraphApi;
   readonly now: () => number;
+  /** Calendar sync's timer: how often it looks for due syncs (ms; 0: never by itself, a test ticks it). */
+  readonly syncTick?: number;
+  /** The clock calendar sync reads (a test's fake one); `now` by default. */
+  readonly syncClock?: SyncClock;
+  /** Handed the sync engine once it is made (a test ticks its timer). */
+  readonly onSyncEngine?: (engine: SyncEngine<OutlookSyncClient>) => void;
 }
 
 /** The error class each Microsoft problem fails a run with. */
@@ -49,7 +57,9 @@ class Refused extends Error {
   }
 }
 
-type OutlookCtx<T extends FnTypes> = FnCtx<T, OutlookConfigValue>;
+/** What the system's ctx holds of its own (its sync store and kind). */
+type CalendarOwn = OwnOf<OutlookContract['defs'], SyncDb>;
+type OutlookCtx<T extends FnTypes> = FnCtx<T, OutlookConfigValue, CalendarOwn>;
 
 /** Where a start or end is, for comparing them: a date's midnight in the zone, or the wall clock's instant. */
 function instantOfWhen(when: When, zone: string): number {
@@ -82,13 +92,27 @@ function copied(master: GraphEvent): EventWrite {
 const accountOf = (connection: RunConnection | undefined): { account?: string } => (connection?.account === undefined ? {} : { account: accountWords(connection.account) });
 
 /** Build the implementation. */
-export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract['defs']> {
+export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract['defs'], SyncDb> {
   const s = deps.settings;
   const api = deps.api;
 
   /** The person's calendar for a run's (or a preview's) connection, as `caller`. */
   const sessionFor = (config: OutlookConfigValue, connection: RunConnection, caller: ActorId, update: (update: ConnectionUpdate) => Promise<void>): CalendarSession =>
     new CalendarSession({ api, client: clientOf(config), connection, caller, now: deps.now, skew: s.OUTLOOK_REFRESH_SKEW, update });
+
+  /** Calendar sync: the person's calendars copied as their own Calendar event records (`sync.ts`, the SDK's engine). */
+  const sync = new SyncEngine<OutlookSyncClient>({
+    words: CALENDAR_SYNC_WORDS, type: outlookCalendar.types.CalendarEvent, kind: outlookCalendar.kinds.sync, source: new OutlookCalendarSync(),
+    clock: deps.syncClock ?? { now: deps.now }, ...(deps.syncTick === undefined ? {} : { tick: deps.syncTick }),
+  });
+  deps.onSyncEngine?.(sync);
+  const syncFns = syncFnImpls<OutlookSyncClient, OutlookConfigValue>(sync, {
+    notConnected: 'Your Outlook calendar isn\'t connected: connect it on the Outlook Calendar page first.',
+    open: ({ connection, config, caller, timeZone }) => ({ api, session: sessionFor(config, connection, caller, () => Promise.resolve()), timeZone: zoneOr(timeZone) }),
+    problem: (error) => (error instanceof GraphProblem
+      ? { class: PROBLEM_CLASS[error.code], message: error.message, code: error.code === 'expired' || error.code === 'unauthorized' ? 'reconnect' : error.code }
+      : undefined),
+  });
 
   /** Run fn code with the person's calendar, turning Microsoft's problems into failures and a missing connection into one. */
   async function withCalendar<T extends FnTypes>(ctx: OutlookCtx<T>, work: (calendar: CalendarSession, zone: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
@@ -133,10 +157,18 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
   /** The series an occurrence belongs to (itself, for a series master; none for a single event). */
   const seriesOf = (event: GraphEvent): string | undefined => (event.type === 'seriesMaster' ? event.id : event.seriesMasterId ?? undefined);
 
+  /**
+   * A series' own zone: its recurrence's (`recurrenceTimeZone`, IANA or a common Windows name), else `zone` (the
+   * person's). Its dates (where "this and following" splits it, its first
+   * date) are days in this zone, not the person's.
+   */
+  const seriesZone = (master: GraphEvent, zone: string): string => ianaZone(master.recurrence?.range.recurrenceTimeZone) ?? zone;
+
   /** How many occurrences of a series come before one that starts at `start` (an instant). */
   async function doneBefore(calendar: CalendarSession, id: string, master: GraphEvent, start: number, zone: string): Promise<number> {
     const first = master.recurrence?.range.startDate;
-    const from = first === undefined ? start - 3_650 * 86_400_000 : instantOfWall(`${first}T00:00:00`, zone) ?? start;
+    // the series' first date is a day in its own zone
+    const from = first === undefined ? start - 3_650 * 86_400_000 : instantOfWall(`${first}T00:00:00`, seriesZone(master, zone)) ?? start;
     const before = await calendar.call((token) => api.instances(token, id, master.id, { start: new Date(from).toISOString(), end: new Date(start).toISOString(), timeZone: zone }));
     return before.filter((occurrence) => instantOfGraph(occurrence.start, zone) < start).length;
   }
@@ -147,7 +179,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
     const rule = ruleOfGraph(recurrence);
     if (recurrence === null || recurrence === undefined || rule === undefined) { throw new Refused('not-repeating', 'This event\'s series has a repeat pattern that can\'t be split; change the whole series instead.'); }
     const { count: _count, until: _until, ...rest } = rule;
-    return graphRecurrence({ ...rest, until: addDays(date, -1).replace(/-/g, '') }, recurrence.range.startDate, recurrence.range.recurrenceTimeZone ?? zone);
+    return graphRecurrence({ ...rest, until: addDays(date, -1).replace(/-/g, '') }, recurrence.range.startDate, seriesZone(master, zone));
   }
 
   /**
@@ -188,17 +220,22 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
       }
       return calendar.call((token) => api.update(token, id, master.id, { ...write(master), ...movedSeries }, zone));
     }
-    // this and following: the old series ends the day before this occurrence; a new one starts at it, with the changes
-    const date = wallAt(occurrence, zone).slice(0, 10);
+    // this and following: the old series ends the day before this occurrence (its day in the series' own zone, so a
+    // person elsewhere neither repeats nor drops one); a new one starts at it, in the series' zone, with the changes
+    const own = seriesZone(master, zone);
+    const date = wallAt(occurrence, own).slice(0, 10);
     const rule = ruleOfGraph(master.recurrence);
     const ended = endedBefore(master, date, zone);
     await calendar.call((token) => api.update(token, id, master.id, { recurrence: ended }, zone));
     const changes = write(master);
-    const start = times.start ?? { dateTime: event.start?.dateTime ?? '', timeZone: event.start?.timeZone ?? zone };
-    const end = times.end ?? { dateTime: event.end?.dateTime ?? '', timeZone: event.end?.timeZone ?? zone };
+    const allDay = moved.start === undefined ? event.isAllDay === true : 'date' in moved.start;
+    const startAt = moved.start === undefined ? occurrence : instantOfWhen(moved.start, zone);
+    const endAt = moved.end === undefined ? instantOfGraph(event.end, zone) + (startAt - occurrence) : instantOfWhen(moved.end, zone);
+    const start = allDay ? times.start ?? { dateTime: event.start?.dateTime ?? '', timeZone: event.start?.timeZone ?? zone } : { dateTime: wallAt(startAt, own), timeZone: own };
+    const end = allDay ? times.end ?? { dateTime: event.end?.dateTime ?? '', timeZone: event.end?.timeZone ?? zone } : { dateTime: wallAt(endAt, own), timeZone: own };
     const next: EventWrite = {
       ...copied(master), ...changes, start, end,
-      recurrence: changes.recurrence ?? graphRecurrence(restFrom(rule ?? { freq: 'DAILY', interval: 1 }, done), start.dateTime.slice(0, 10), zone),
+      recurrence: changes.recurrence ?? graphRecurrence(restFrom(rule ?? { freq: 'DAILY', interval: 1 }, done), start.dateTime.slice(0, 10), allDay ? zone : own, allDay ? undefined : start.dateTime.slice(11, 19)),
     };
     return calendar.call((token) => api.create(token, id, next, zone));
   }
@@ -217,7 +254,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
       await calendar.call((token) => api.remove(token, id, series));
       return;
     }
-    await calendar.call((token) => api.update(token, id, master.id, { recurrence: endedBefore(master, wallAt(occurrence, zone).slice(0, 10), zone) }, zone));
+    await calendar.call((token) => api.update(token, id, master.id, { recurrence: endedBefore(master, wallAt(occurrence, seriesZone(master, zone)).slice(0, 10), zone) }, zone));
   }
 
   /** What would stop a change, as the fn's failure. */
@@ -230,7 +267,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
    * A change fn's card: the event read as the person (the hub hands the preview their connection), and what the change
    * does and who Outlook will tell. Refused when the event can't be read, or the change can't be made.
    */
-  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<OutlookConfigValue>): Promise<PreviewAnswer> {
+  async function preview(fn: ChangeFn, args: ChangeArgs & { id?: string; calendar?: string | undefined }, ctx: PreviewCtx<OutlookConfigValue, CalendarOwn>): Promise<PreviewAnswer> {
     const zone = zoneOr(ctx.user.timeZone);
     if (args.id === undefined || ctx.connection === undefined) {
       const problem = changeProblem(fn, args, undefined, TELLING);
@@ -281,7 +318,9 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
 
   const connector = new CalendarConnector(api, deps.now);
   return {
+    kinds: { sync: syncKindImpl(sync) },
     fns: {
+      ...syncFns,
       list_events: {
         run: (args, ctx) => withCalendar(ctx, async (calendar, zone) => {
           const r = rangeOf(args, 0, s.OUTLOOK_LIST_AHEAD, zone);
@@ -395,7 +434,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           if (!(instantOfWhen(end, zone) > instantOfWhen(start, zone))) { return ctx.invalid(backwards); }
           check('create_event', args, undefined);
           const firstDate = 'date' in start ? start.date : start.dateTime.slice(0, 10);
-          const recurrence = args.recurrence === undefined ? undefined : graphRecurrence(parseRule(args.recurrence), firstDate, zone);
+          const recurrence = args.recurrence === undefined ? undefined : graphRecurrence(parseRule(args.recurrence), firstDate, zone, 'date' in start ? undefined : start.dateTime.slice(11, 19));
           const id = calendar.calendarFor(args.calendar);
           const made = await calendar.call((token) => api.create(token, id, { ...writeOf(args), ...timesOf(start, end, zone), ...(recurrence === undefined ? {} : { recurrence }) }, zone));
           ctx.log.info('outlook.created', { calendar: id, repeating: recurrence !== undefined });
@@ -416,7 +455,8 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
           check('update_event', args, eventOf(event, id, zone));
           const changed = await change(calendar, id, event, args.scope, (base) => {
             const firstDate = moved.start === undefined ? (base.recurrence?.range.startDate ?? base.start?.dateTime.slice(0, 10) ?? '') : 'date' in moved.start ? moved.start.date : moved.start.dateTime.slice(0, 10);
-            return { ...writeOf(args, base.attendees ?? []), ...(rule === undefined ? {} : { recurrence: graphRecurrence(rule, firstDate, zone) }) };
+            const startTime = moved.start === undefined ? (base.isAllDay === true ? undefined : base.start?.dateTime.slice(11, 19)) : 'date' in moved.start ? undefined : moved.start.dateTime.slice(11, 19);
+            return { ...writeOf(args, base.attendees ?? []), ...(rule === undefined ? {} : { recurrence: graphRecurrence(rule, firstDate, zone, startTime) }) };
           }, moved, zone);
           ctx.log.info('outlook.updated', { calendar: id, scope: args.scope ?? 'this' });
           return ctx.done(eventOf(changed, id, zone));
@@ -499,6 +539,7 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
     // the calendars name the account and fill the settings pickers
     connect: { account: (request) => connector.account(request.token.token) },
     lifecycle: {
+      ...syncLifecycle(sync),
       configured: (ctx) => {
         ctx.log.info('outlook.configured', { ownApp: clientOf(ctx.config) !== undefined, tenant: ctx.config.tenant ?? 'common' });
         return Promise.resolve();

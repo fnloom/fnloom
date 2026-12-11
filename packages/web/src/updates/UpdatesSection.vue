@@ -12,7 +12,7 @@ import { useStores } from '../state/stores.ts';
 import { UiBadge, UiBanner, UiButton, UiCard, UiSelect, UiSwitch, relativeTime } from '../ui/index.ts';
 import { useNow } from '../ui/now.ts';
 
-const { updates, toasts } = useStores();
+const { updates, toasts, identity } = useStores();
 const view = updates.view;
 const now = useNow(30_000);
 const answers = ref<Record<string, Json | undefined>>({});
@@ -38,8 +38,23 @@ const autoOn = computed({ get: () => view.value?.settings.autoInstall ?? false, 
 const beta = computed({ get: () => view.value?.settings.channel === 'beta', set: (on: boolean) => { void updates.setSettings({ channel: on ? 'beta' : 'stable' }); } });
 const when = computed({ get: () => view.value?.settings.when ?? 'idle', set: (value: AutoInstallWhen) => { void updates.setSettings({ when: value }); } });
 const dataChanges = computed({ get: () => view.value?.settings.dataChanges ?? 'ask', set: (value: 'ask' | 'install') => { void updates.setSettings({ dataChanges: value }); } });
-const quietStart = computed({ get: () => view.value?.settings.quietHours.start ?? '02:00', set: (start: string) => { void updates.setSettings({ quietHours: { start, end: view.value?.settings.quietHours.end ?? '05:00' } }); } });
-const quietEnd = computed({ get: () => view.value?.settings.quietHours.end ?? '05:00', set: (end: string) => { void updates.setSettings({ quietHours: { start: view.value?.settings.quietHours.start ?? '02:00', end } }); } });
+const quiet = computed(() => view.value?.settings.quietHours ?? { start: '02:00', end: '05:00' });
+const quietStart = computed({ get: () => quiet.value.start, set: (start: string) => { void updates.setSettings({ quietHours: { ...quiet.value, start } }); } });
+const quietEnd = computed({ get: () => quiet.value.end, set: (end: string) => { void updates.setSettings({ quietHours: { ...quiet.value, end } }); } });
+/** The quiet hours' zone: '' for the hub's (Settings › Hub), else one of their own. */
+const quietZone = computed({
+  get: () => quiet.value.timeZone ?? '',
+  set: (zone: string) => { const { timeZone: _was, ...rest } = quiet.value; void updates.setSettings({ quietHours: zone === '' ? rest : { ...rest, timeZone: zone } }); },
+});
+const ZONES = computed(() => {
+  const hub = identity.zone.value?.timeZone;
+  const known = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
+  const own = quiet.value.timeZone;
+  return [
+    { value: '', label: hub === undefined ? 'The hub’s time zone' : `The hub’s time zone (${hub.replaceAll('_', ' ')})` },
+    ...[...new Set([...(own === undefined ? [] : [own]), ...known])].map((zone) => ({ value: zone, label: zone.replaceAll('_', ' ') })),
+  ];
+});
 const WHEN_OPTIONS = [
   { value: 'idle' as const, label: "When I'm not using it" },
   { value: 'asap' as const, label: 'As soon as it is ready' },
@@ -61,6 +76,7 @@ async function putBack(): Promise<void> {
 let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   void updates.load();
+  void identity.loadZone();
   timer = setInterval(() => { if (current.value !== undefined) void updates.load(); }, 3_000);
 });
 onBeforeUnmount(() => { clearInterval(timer); });
@@ -199,6 +215,7 @@ async function finishDrain(): Promise<void> {
         <div class="hours">
           <UiSelect v-model="quietStart" :options="HOURS" :disabled="locked('quietHours')" label="Quiet hours from" size="sm" />
           <UiSelect v-model="quietEnd" :options="HOURS" :disabled="locked('quietHours')" label="to" size="sm" />
+          <UiSelect v-model="quietZone" :options="ZONES" :disabled="locked('quietHours')" label="in" size="sm" data-testid="updates-quiet-zone" />
         </div>
         <UiSelect v-model="dataChanges" :options="DATA_OPTIONS" :disabled="locked('dataChanges')" label="Updates that change data" data-testid="updates-data-changes" />
         <p v-if="view?.auto?.waiting" class="dim" data-testid="updates-auto-waiting">

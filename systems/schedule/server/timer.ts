@@ -486,6 +486,8 @@ export class Timer {
       const started = await this.#withTimeout(ctx.runs.start(fn, {
         // the schedule fn's `at` is a gin timestamp, whose wire form is ISO text
         args: { at: new Date(occurrence.at).toISOString() }, key: `schedule:${id}`, priority: 'background',
+        // the run happens in the schedule's own zone: "9:00, today's events" is that zone's day and working hours
+        timeZone: payload.zone,
         ...(payload.maxSpend === undefined ? {} : { maxSpend: payload.maxSpend }),
       }));
       await store.updateFiring(id, (row) => ({ ...row, run: row.run ?? started.run }));

@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { cardFor, changeProblem, toldBy, whenText } from './cards.ts';
 import { freeSpans, mergeSpans, suggestTimes, workWindows, WORKDAY } from './free.ts';
 import { sendRetrying } from './retry.ts';
-import { RuleProblem, endBefore, formatRule, graphRecurrence, parseRule, restFrom, ruleDates, ruleOfGraph, untilBefore, untilInstant } from './rrule.ts';
+import { RuleProblem, endBefore, formatRule, graphRecurrence, parseRule, restFrom, ruleDates, ruleOfGraph, untilBefore, untilDate, untilInstant } from './rrule.ts';
+import { ianaZone } from './zones.ts';
 import type { CalendarEvent } from './shapes.ts';
 
 const H = 3_600_000;
@@ -47,6 +48,31 @@ describe('rrule', () => {
       expect(ruleOfGraph(graphRecurrence(rule, '2026-11-09', zone)), text).toEqual(rule);
     }
     expect(ruleOfGraph({ pattern: { type: 'hourly' }, range: { type: 'noEnd' } })).toBeUndefined();
+  });
+
+  it('puts a UTC UNTIL on the series\' own last local day (Graph\'s endDate), east and west of UTC and across a DST change', () => {
+    const daily = (until: string) => parseRule(`FREQ=DAILY;UNTIL=${until}`);
+    // Tokyo, 07:00 daily (22:00 UTC the day before): an UNTIL of 16 Dec 07:00 JST keeps the 16th, which the UTC date (15th) lost
+    expect(graphRecurrence(daily('20261215T220000Z'), '2026-12-01', 'Asia/Tokyo', '07:00:00').range).toMatchObject({ type: 'endDate', endDate: '2026-12-16' });
+    // one second earlier, the 16th's 07:00 is past it: the 15th
+    expect(graphRecurrence(daily('20261215T215959Z'), '2026-12-01', 'Asia/Tokyo', '07:00:00').range).toMatchObject({ endDate: '2026-12-15' });
+    // New York, 21:00 daily (02:00 UTC the day after): an UNTIL of 15 Dec 21:00 EST ends on the 15th, not the UTC date (16th)
+    expect(graphRecurrence(daily('20261216T020000Z'), '2026-12-01', 'America/New_York', '21:00:00').range).toMatchObject({ endDate: '2026-12-15' });
+    // across New York's fall-back night: 1 Nov 2026 09:00 EST is 14:00 UTC, so an UNTIL at 13:00 UTC (08:00 EST) is a day early
+    expect(graphRecurrence(daily('20261101T140000Z'), '2026-10-20', 'America/New_York', '09:00').range).toMatchObject({ endDate: '2026-11-01' });
+    expect(graphRecurrence(daily('20261101T130000Z'), '2026-10-20', 'America/New_York', '09:00').range).toMatchObject({ endDate: '2026-10-31' });
+    // a date alone, an all-day series (no time) and no zone keep the date as written
+    expect(graphRecurrence(daily('20261215'), '2026-12-01', 'Asia/Tokyo', '07:00:00').range).toMatchObject({ endDate: '2026-12-15' });
+    expect(untilDate('20261215T220000Z')).toBe('2026-12-15');
+    expect(untilDate('20261215T220000Z', 'Asia/Tokyo')).toBe('2026-12-16');
+  });
+
+  it('reads Graph\'s zone names: IANA, and the common Windows ones', () => {
+    expect(ianaZone('America/New_York')).toBe('America/New_York');
+    expect(ianaZone('Eastern Standard Time')).toBe('America/New_York');
+    expect(ianaZone('Tokyo Standard Time')).toBe('Asia/Tokyo');
+    expect(ianaZone('Mars Standard Time')).toBeUndefined();
+    expect(ianaZone(null)).toBeUndefined();
   });
 
   it('expands daily, weekly and monthly rules into dates', () => {

@@ -691,7 +691,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-394 endpoints and 3 event channels; 163 endpoints are for admins only, and 132 are also hub fns.
+397 endpoints and 3 event channels; 165 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -715,6 +715,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `signOut` | POST | signed in |  |  |  | Sign this browser out: its sign-in ends, so its tokens stop working. |
 | `me` | GET | signed in |  | `UserView` |  | The signed-in person. |
 | `setPlace` | POST | signed in | `PlaceChange` | `UserView` |  | Your time zone and date formats. `device`: what this browser reports (the app sends it as it starts); kept unless you set yours by hand. `manual`: set yours by hand (an unknown zone is refused); a browser no longer changes it. `auto`: go back to following your browser, starting with this one's. |
+| `hubClock` | POST | signed in | `{}` | `{ now: Timestamp }` |  | The hub's clock, so a browser can tell when its own is wrong (the app warns past a minute). |
 | `account` | GET | signed in |  | `PersonView` |  | Your own account as the People list shows it: how you sign in and the groups you are in. |
 
 ### `chat`
@@ -1230,6 +1231,8 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `identity` | GET | open |  | `HubIdentity` |  | The hub's display name, where it came from, and its version. |
 | `setHubName` | POST | signed in, admin | `SetHubName` | `HubIdentity` |  | Body: The admin sets the name, or clears the setting (`null`) to go back to the env's or the default. |
+| `hubTimeZone` | POST | signed in, admin | `{}` | `HubTimeZoneView` |  | The hub's default time zone in use, where it came from, and the env's and the machine's. |
+| `setHubTimeZone` | POST | signed in, admin | `SetHubTimeZone` | `HubTimeZoneView` |  | Set the hub's default time zone (a zone the hub doesn't know: 400), or clear it (`null`) to go back to `FNLOOM_TIME_ZONE` or the machine's. |
 
 ### `versions`
 
@@ -1303,7 +1306,7 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 |---|---|---|---|---|---|---|
 | `updates` | POST | signed in, admin | `{}` | `UpdatesView` |  | Settings › Updates: the version, settings, what was found, the update in progress, history and what it waits for. |
 | `checkUpdates` | POST | signed in, admin | `{}` | `UpdatesView` |  | Check for new versions now. |
-| `setUpdateSettings` | POST | signed in, admin | `{ check?: boolean, autoInstall?: boolean, channel?: ReleaseChannel, when?: AutoInstallWhen, quietHours?: { start, end }, dataChanges?: 'ask' \| 'install' }` | `UpdatesView` |  | Change the update settings. |
+| `setUpdateSettings` | POST | signed in, admin | `{ check?: boolean, autoInstall?: boolean, channel?: ReleaseChannel, when?: AutoInstallWhen, quietHours?: { start, end, timeZone? }, dataChanges?: 'ask' \| 'install' }` | `UpdatesView` |  | Change the update settings. |
 | `checkCompatibility` | POST | signed in, admin | `{}` | `UpdatesView` |  | Check that the update found works with this hub's data, systems and computer (read-only). |
 | `installUpdate` | POST | signed in, admin | `{ version: string, allowData?: boolean, dryRun?: boolean }` | `UpdatesView` |  | Install the update found (`allowData`: yes to an installer that reads or changes data directly). |
 | `answerUpdateAsk` | POST | signed in, admin | `{ ask: string, answer: Json }` | `UpdatesView` |  | Answer an installer's question (checked against its type). |

@@ -72,6 +72,7 @@ import type { HubStore } from '../store/index.ts';
 import { parseHubSettings, type HubSettings } from './env.ts';
 import { HUB_INFO, HUB_PACKAGE_DIR } from './info.ts';
 import { readHubIdentity } from './identity.ts';
+import { applyHubTimeZone } from './time-zone.ts';
 import { loadKeys, randomSecret, type KeyMaker } from './keys.ts';
 import { makeLogger } from './log.ts';
 import { VaultGuard } from '../vault/guard.ts';
@@ -181,6 +182,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     await meta?.recordStart();
     const keys = await loadKeys(settings, options.keyMaker ?? { secret: randomSecret, vapid: generateVapidKeys });
     const identity = await readHubIdentity(store, settings.hubEnv.FNLOOM_NAME, HUB_INFO.version);
+    // an admin's zone (Settings › Hub) wins over FNLOOM_TIME_ZONE and the machine's
+    await applyHubTimeZone(store, settings.hubEnv.FNLOOM_TIME_ZONE);
     const hubActor = await ensureHubActor(store, clock, identity.name);
 
     // the API docs take the name the hub started with

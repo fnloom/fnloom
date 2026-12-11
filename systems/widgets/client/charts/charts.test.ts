@@ -12,7 +12,7 @@ import { CHART_ENTRIES } from './index.ts';
 import { hasCycle } from './families/network.ts';
 import { rings, sized, treeOf } from './families/hierarchy.ts';
 import { packLanes } from './families/timeline.ts';
-import { periodOf } from './families/calendar.ts';
+import { dayOf as calendarDay, periodOf } from './families/calendar.ts';
 import { paretoOf, waterfallSteps } from './families/category.ts';
 import { runningTotals, SHORT_TIME_LABELS, timeAxis, timeExtent, utcDay } from './families/time.ts';
 import { SMOOTH } from './chart-data.ts';
@@ -267,6 +267,19 @@ describe('drawing', () => {
     await chart.get('[data-testid=chart-period-earlier]').trigger('click');
     expect(chart.emitted('range')).toEqual([[{ from: '2026-01-01', to: '2026-01-31' }]]);
     expect(periodOf('2026-03-15', true, 1)).toMatchObject({ range: '2025', from: '2025-01-01', to: '2025-12-31' });
+  });
+
+  it('puts instants on the viewer\'s calendar days, dates as written', () => {
+    // 04:30 UTC on 8 November is the evening of the 7th in Los Angeles, the 8th in Tokyo
+    expect(calendarDay('2026-11-08T04:30:00Z', 'America/Los_Angeles')).toBe('2026-11-07');
+    expect(calendarDay(Date.parse('2026-11-08T04:30:00Z'), 'Asia/Tokyo')).toBe('2026-11-08');
+    expect(calendarDay('2026-11-08T04:30:00Z', 'UTC')).toBe('2026-11-08');
+    // the night London falls back (25 October 2026): 23:30 UTC is 23:30 GMT, the 25th; an hour earlier was BST, still the 25th
+    expect(calendarDay('2026-10-25T23:30:00Z', 'Europe/London')).toBe('2026-10-25');
+    expect(calendarDay('2026-10-24T23:30:00Z', 'Europe/London')).toBe('2026-10-25');
+    // a date is its own day in any zone
+    expect(calendarDay('2026-11-08', 'America/Los_Angeles')).toBe('2026-11-08');
+    expect(calendarDay('not a date', 'UTC')).toBeUndefined();
   });
 
   it('says why a flow can’t draw links that loop, and picks canvas for many marks', () => {

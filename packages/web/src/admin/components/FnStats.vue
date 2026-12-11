@@ -52,8 +52,8 @@ const timeBars = computed(() => dayBars(props.daily, 'time', dayWindow.value));
       </ul>
       <UiEmpty v-else icon="fn" title="No runs in this period" body="Its numbers show here once it runs." />
       <div v-if="runBars.length > 0" class="charts" :class="{ compact }">
-        <UiCard><DayBars title="Runs per day" :bars="runBars" :format="(v) => v.toLocaleString()" testid="fn-runs-chart" /></UiCard>
-        <UiCard><DayBars title="Typical time per day" :bars="timeBars" :format="formatDuration" testid="fn-time-chart" /></UiCard>
+        <UiCard><DayBars title="Runs per day (UTC days)" :bars="runBars" :format="(v) => v.toLocaleString()" testid="fn-runs-chart" /></UiCard>
+        <UiCard><DayBars title="Typical time per day (UTC days)" :bars="timeBars" :format="formatDuration" testid="fn-time-chart" /></UiCard>
       </div>
     </LoadState>
   </section>

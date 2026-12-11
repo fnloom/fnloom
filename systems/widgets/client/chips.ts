@@ -54,12 +54,25 @@ export function localZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+/** The browser's first day of the week (1 Monday … 7 Sunday), for "start of this week"; undefined where it can't tell. */
+export function localWeekStart(locale = typeof navigator === 'undefined' ? 'en-US' : navigator.language): number | undefined {
+  try {
+    // `getWeekInfo()` in newer browsers, the `weekInfo` getter in older ones; neither in some
+    const info: object = new Intl.Locale(locale);
+    const week: unknown = 'getWeekInfo' in info && typeof info.getWeekInfo === 'function' ? info.getWeekInfo.call(info) : 'weekInfo' in info ? info.weekInfo : undefined;
+    const firstDay = typeof week === 'object' && week !== null && 'firstDay' in week ? week.firstDay : undefined;
+    return typeof firstDay === 'number' && firstDay >= 1 && firstDay <= 7 ? firstDay : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The widget args a chip row runs with: each chip's staged value (else the one it ran with), relative dates resolved
  * now. A value the widget filled in from its own default (a relative one) is left out, so the widget keeps it current;
  * "Any" leaves the arg out, or sends `null` where the widget would otherwise fill in its default (`defaulted`).
  */
-export function chipArgs(controls: readonly WidgetShownControl[], staged: Readonly<Record<string, ChipValue>>, now: Date, zone: string): Record<string, Json> {
+export function chipArgs(controls: readonly WidgetShownControl[], staged: Readonly<Record<string, ChipValue>>, now: Date, zone: string, weekStart?: number): Record<string, Json> {
   const args: Record<string, Json> = {};
   for (const control of controls) {
     const set = Object.hasOwn(staged, control.arg) ? staged[control.arg] : undefined;
@@ -70,7 +83,7 @@ export function chipArgs(controls: readonly WidgetShownControl[], staged: Readon
       continue;
     }
     if (set === undefined && 'relative' in value) { continue; }
-    args[control.arg] = resolveArgValue(value, now, zone);
+    args[control.arg] = resolveArgValue(value, now, zone, weekStart);
   }
   return args;
 }
@@ -89,9 +102,11 @@ export function saveWidgetRequest(fn: QualifiedName, args: Json | undefined): st
 export interface ChipClock {
   now(): Date;
   zone(): string;
+  /** The first day of the week (1 Monday … 7 Sunday); Monday when absent or undefined. */
+  weekStart?(): number | undefined;
 }
 
-const SYSTEM_CLOCK: ChipClock = { now: () => new Date(), zone: localZone };
+const SYSTEM_CLOCK: ChipClock = { now: () => new Date(), zone: localZone, weekStart: () => localWeekStart() };
 
 /** A widget result's chip row, read from what the result view last drew (its latest run's output). */
 export function controlsOf(value: Json | undefined): readonly WidgetShownControl[] {
@@ -137,7 +152,7 @@ export class ChipState {
 
   /** Run with the staged chip values (each chip's, else the one it ran with); whether it worked. */
   async apply(): Promise<boolean> {
-    const ok = await this.#view().run(chipArgs(this.controls.value, this.staged.value, this.#clock.now(), this.#clock.zone()));
+    const ok = await this.#view().run(chipArgs(this.controls.value, this.staged.value, this.#clock.now(), this.#clock.zone(), this.#clock.weekStart?.()));
     if (ok) { this.discard(); }
     return ok;
   }

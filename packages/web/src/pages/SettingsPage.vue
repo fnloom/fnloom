@@ -40,6 +40,7 @@ import SpendingVisibilityCard from '../components/spending/SpendingVisibilityCar
 import ModelVisibilityCard from '../components/ModelVisibilityCard.vue';
 import MySpendingCard from '../components/spending/MySpendingCard.vue';
 import TimeZoneCard from '../components/TimeZoneCard.vue';
+import HubTimeZoneCard from '../components/HubTimeZoneCard.vue';
 
 const { theme, layout, session, push, toasts, identity, account, outsideImages, install, https, chat, connection } = useStores();
 const compaction = chat.compactionSettings;
@@ -221,6 +222,7 @@ async function rename(name: string | null): Promise<void> {
           <HubNameCard
             :name="identity.name.value" :source="identity.source.value" :busy="identity.saving.busy.value" :problem="identity.saving.problem.value" @save="rename"
           />
+          <HubTimeZoneCard />
           <UiCard title="Secure address (https)" data-testid="https-card">
             <UiSwitch
               v-model="httpsOn" label="Answer on a secure address" :disabled="https.saving.busy.value || https.view.value === undefined" data-testid="https-switch"

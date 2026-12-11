@@ -624,7 +624,8 @@ nothing about your hub or its license, and offline everything keeps working with
   way the version before can't read: then the page says so and offers **Restore backup**: it shows what was made since
   the copy, puts the copy back (the data as it is now is kept beside it, not deleted) and starts the version before.
   **Install updates automatically** (off until you turn it on) installs new versions by itself: when you're not using
-  fnloom, as soon as they're ready, or only during the quiet hours you choose (2:00–5:00 by default); an update that
+  fnloom, as soon as they're ready, or only during the quiet hours you choose (2:00–5:00 by default, in the hub's time
+  zone unless you pick one for them); an update that
   needs a short stop or reloads open windows waits for the quiet hours. It waits for you, and tells you why in your
   inbox, when the check warns or blocks, something needs doing first, the installer asks for more than usual or asks you
   something, or the update changes your data (unless **Updates that change data** is set to install them too; a copy is

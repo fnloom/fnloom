@@ -1,4 +1,5 @@
 /** Numbers and times people read in the chat: money, durations, sizes, token counts and the cache-miss rule's time. Pure, so they are tested alone. */
+import { calendarDay, dateOptions } from '../../ui/place.ts';
 
 /** Dollars, the one way every place writes them (core's `formatCost`): "$0", "<$0.0001", "$0.0024", "$0.70", "$12.3456". */
 export { formatCost } from '@fnloom/core';
@@ -41,9 +42,9 @@ export const CACHE_MISS_WORDS = 'Re-read the chat, no cache';
 /** The cache-miss rule's label: the call's time ("14:05"), with its date when it isn't today ("Mon 3 Nov, 14:05"). */
 export function cacheMissLabel(at: number, now: number, locale?: string): string {
   const date = new Date(at);
-  const time = date.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
-  if (date.toDateString() === new Date(now).toDateString()) { return time; }
-  const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  const day = date.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+  const time = date.toLocaleTimeString(locale, dateOptions({ hour: 'numeric', minute: '2-digit' }));
+  if (calendarDay(at) === calendarDay(now)) { return time; }
+  const sameYear = calendarDay(at).slice(0, 4) === calendarDay(now).slice(0, 4);
+  const day = date.toLocaleDateString(locale, dateOptions({ weekday: 'short', day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) }));
   return `${day}, ${time}`;
 }

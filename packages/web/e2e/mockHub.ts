@@ -28,7 +28,7 @@ import {
   type ActorId, type AnswerNotice, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type ModelVisibility, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
+import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type ModelVisibility, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -336,6 +336,8 @@ export function mockHub(options: MockHubOptions): MockHub {
   /** The hub name an admin set; undefined goes back to the default. */
   let hubName: string | undefined;
   const identity = (): HubIdentity => ({ ...hubNameOf(hubName, undefined), version: '0.0.0-mock' });
+  let hubZone: string | undefined;
+  const zoneView = (): HubTimeZoneView => (hubZone === undefined ? { timeZone: 'UTC', source: 'machine', machine: 'UTC' } : { timeZone: hubZone, source: 'setting', machine: 'UTC' });
 
   // context sources: answered from the Sources tab's test double (a handbook folder and a paused zip)
   const sources = fakeSourcesApi(new SourcesDouble());
@@ -362,6 +364,11 @@ export function mockHub(options: MockHubOptions): MockHub {
         hubName = data.name ?? undefined;
         announce({ type: 'identity', identity: identity() });
         return identity();
+      },
+      hubTimeZone: () => zoneView(),
+      setHubTimeZone: ({ data }) => {
+        hubZone = data.timeZone ?? undefined;
+        return zoneView();
       },
       createAdmin: ({ data }) => state.tokensFor(state.makeAdmin(data.name, data.email, data.password).user),
       signIn: ({ data, fail }) => {
@@ -398,6 +405,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       me: ({ user }) => user,
       // a browser reporting its place, or one set by hand: the admin with it (kept for nothing; the mock has one admin)
       setPlace: ({ data, user }) => { const { source, ...place } = data; return { ...user, ...place, placeSource: source === 'manual' ? 'manual' : 'device' }; },
+      hubClock: () => ({ now: Date.now() }),
       // the account page: the one admin, the hub's first account (so it keeps its password), in no group
       account: ({ user }) => ({ ...user, disabled: false, createdAt: NOW, breakGlass: true, password: true, identities: [], groups: [] }),
       notifications: ({ data }) => {
@@ -800,7 +808,7 @@ export function mockHub(options: MockHubOptions): MockHub {
 
   // the endpoints `real` answers; server() fails to compile unless these and the generated rest cover every endpoint once
   const realNames = [
-    'setup', 'identity', 'setHubName', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'setPlace', 'account', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
+    'setup', 'identity', 'setHubName', 'hubTimeZone', 'setHubTimeZone', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'setPlace', 'hubClock', 'account', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
     'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'subagentChats', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',

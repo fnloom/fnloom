@@ -32,7 +32,7 @@ import { itemVersionCount } from '../catalog/versions.ts';
 import type { NotificationInput, NotificationService } from '../chat/index.ts';
 import type { LimitResolver, RunService } from '../execution/index.ts';
 import { runIsOf, type LinkHandler } from '../execution/link-handlers.ts';
-import { timeInfo } from '../execution/time.ts';
+import { knownZone, timeInfo } from '../execution/time.ts';
 import type { HubStore } from '../store/index.ts';
 
 const endpoints = hubLinkSpec.endpoints;
@@ -165,7 +165,9 @@ export class OwnerRuns {
     const store = this.#deps.store();
     const actor = await store.table('actors').get(owner);
     if (actor?.kind !== 'user' || actor.disabled) throw refuse(409, 'OWNER_GONE', 'the fn\'s owner can no longer use the hub');
-    const user = await userInfo({ store }, UserView.parse(actor));
+    const owned = await userInfo({ store }, UserView.parse(actor));
+    // a start in a zone of its own (a schedule's) happens in that zone; the owner's when it names none the hub knows
+    const user = input.timeZone !== undefined && knownZone(input.timeZone) ? { ...owned, timeZone: input.timeZone } : owned;
     const limits = await this.#deps.limits().resolve({ user, requested: input.priority ?? 'background' });
     const turnLimits = input.maxSpend === undefined ? limits : { ...limits, turn: { ...limits.turn, cost: Math.min(limits.turn.cost, input.maxSpend) } };
     const now = this.#deps.clock();

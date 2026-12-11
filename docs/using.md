@@ -381,6 +381,17 @@ page with your own sign-in. The notification carries nothing else secret; pictur
 resources (never a web address) that work as long as the notification can be answered (24 hours unless an admin
 changed it), and no longer.
 
+### Time zones
+
+fnloom keeps your time zone so your schedules, background work, "today" in your spending and the chat agent's sense of
+"now" happen in your day. **Settings › Account › Time zone** follows the browser you last used, or you set the zone,
+the clock (12- or 24-hour) and the first day of the week by hand; the app then shows times in them too. A schedule runs
+in its own zone. **Settings › Hub › Hub time zone** (admins) is used for people whose browser hasn't reported a zone
+yet and for work with no person behind it (`FNLOOM_TIME_ZONE` when not set there, else the computer's). Admins see
+each person's zone on the People page, where the hub has one. Daily counts kept for the whole hub (runs per day, MCP
+calls today, context spend, source budgets) are UTC days and say so. If your device's clock is more than a minute off
+the hub's, the app says so.
+
 ### Share a chat
 
 On a hub with more than one person and sharing with named people (fnloom Pro), a chat's

@@ -105,7 +105,7 @@ function receiptsCsv(): void {
             <span />
             <UiButton size="sm" variant="ghost" icon="download" data-testid="costs-series-csv" @click="seriesCsv">CSV</UiButton>
           </div>
-          <StackedBars :title="`Spend over time, by ${stack === 'op' ? 'kind of work' : stack === 'source' ? 'source' : 'sub-group'}`" :points="view.series" :keys="view.keys" :format="money" testid="costs-series" />
+          <StackedBars :title="`Spend over time (UTC days${bucket === 'week' ? ', weeks from Monday' : ''}), by ${stack === 'op' ? 'kind of work' : stack === 'source' ? 'source' : 'sub-group'}`" :points="view.series" :keys="view.keys" :format="money" testid="costs-series" />
         </div>
         <div class="grid">
           <BreakdownBars title="By source" :slices="view.by.source" testid="costs-by-source" />

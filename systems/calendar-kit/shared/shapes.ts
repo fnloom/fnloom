@@ -24,7 +24,12 @@ export const Attendee = g.obj({
 
 /** The fields of an event, as both systems give it. */
 export function eventShape() {
-  return g.obj({
+  return g.obj(eventFields());
+}
+
+/** An event's fields (the synced record's shape builds on them). */
+export function eventFields() {
+  return {
     id: g.text({ minLength: 1 }),
     /** The calendar it is on (`primary`, or a calendar id). */
     calendar: g.text({ minLength: 1 }),
@@ -47,7 +52,7 @@ export function eventShape() {
     recurrence: g.field(g.optional(g.text()), { docs: 'The series\' repeat rule (RRULE), on the series itself.' }),
     reminders: g.field(g.optional(g.list(g.obj({ minutes: g.num({ min: 0, whole: true }), method: g.optional(g.text()) }))), { docs: 'Reminders before the start, in minutes; absent: the calendar\'s defaults.' }),
     conference: g.field(g.optional(g.obj({ link: g.text(), provider: g.optional(g.text()) })), { docs: 'The video call to join (Google Meet, Microsoft Teams…).' }),
-  });
+  };
 }
 
 /** An event's value. */

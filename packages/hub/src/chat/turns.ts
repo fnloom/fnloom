@@ -30,7 +30,7 @@ import { runningChat } from './setting-policy.ts';
 import { allowsFn, allowsSystem, clip, escapeAttribute, escapeBody, participantOf, peopleOf, refuseViewer, unansweredMessages, unmark } from './support.ts';
 import { allRows } from '../store/rows.ts';
 import { dropChatSuggestions, type ChatSuggester } from './chat-suggestions.ts';
-import { timeInfo } from '../execution/time.ts';
+import { clockSkew, timeInfo } from '../execution/time.ts';
 
 /** The words of a message a person would read: its text, mention labels and commands. Used for titles, hooks and suggestions. */
 export function plainText(parts: readonly MessagePart[]): string {
@@ -510,6 +510,9 @@ export class StoreTurnService implements TurnService {
     const asker = await this.#parts.people.asker(session.id, author, client);
     // the browser's zone stays on the profile, for the person's schedules and background work
     await this.#parts.people.remember(author, client).catch((error: unknown) => { this.#deps.log.warn('chat.place.remember.failed', { actor: author, error: messageOf(error) }); });
+    // a browser whose clock is wrong reads every time it shows wrongly too: noted for whoever looks into it
+    const skew = clockSkew(client.now, this.#deps.clock());
+    if (skew !== undefined) { this.#deps.log.warn('chat.client.clock-skew', { actor: author, aheadMs: skew }); }
     // the chat as the turn runs it: what its owner's admin locked is the admin's, in a chat made before the lock too
     return { session: await runningChat(this.#deps.store, session), user: asker.user, asker };
   }

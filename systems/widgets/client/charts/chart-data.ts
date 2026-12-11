@@ -22,6 +22,8 @@ export interface ChartInput {
   readonly phone: boolean;
   /** How many periods back from the latest a paged family (the calendar) shows; 0 is the latest. */
   readonly shift: number;
+  /** The viewer's IANA zone, whose days a calendar puts instants on; the browser's when absent. */
+  readonly timeZone?: string | undefined;
 }
 
 /** The part of an ECharts click a family maps back to a row. */

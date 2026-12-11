@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { ActorId, ContextSourceId, NO_COUNTS, SourceSyncId, type SourceSyncRecord } from '@fnloom/core';
 import { ReadCountingStore, testStore } from '../testing.ts';
 import { fillSyncSpend } from '../store/column-fills.ts';
-import { sourceSpent } from './service.ts';
+import { periodStart, sourceSpent } from './service.ts';
 
 const SOURCE = ContextSourceId.parse('csr_drive');
 const DAY = 86_400_000;
@@ -28,5 +28,15 @@ describe('a source budget’s spend', () => {
     expect(await sourceSpent(counting, { id: SOURCE, budget: { maxCost: 5, period: 'day' } }, NOW)).toBeCloseTo(0.75);
     expect(await sourceSpent(counting, { id: SOURCE, budget: { maxCost: 5, period: 'total' } }, NOW)).toBeCloseTo(365.75);
     expect(counting.read('sourceSyncs')).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps its periods on UTC days (the UI labels them UTC), whatever the hub machine\'s zone', () => {
+    // a Sunday evening in Los Angeles is already Monday in UTC: the week (from Monday) and the day are UTC's
+    const now = Date.parse('2026-11-02T03:00:00Z');
+    expect(periodStart('day', now)).toBe(Date.parse('2026-11-02T00:00:00Z'));
+    expect(periodStart('week', now)).toBe(Date.parse('2026-11-02T00:00:00Z'));
+    expect(periodStart('month', now)).toBe(Date.parse('2026-11-01T00:00:00Z'));
+    expect(periodStart('week', Date.parse('2026-11-01T23:00:00Z'))).toBe(Date.parse('2026-10-26T00:00:00Z'));
+    expect(periodStart('total', now)).toBe(0);
   });
 });

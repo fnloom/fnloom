@@ -100,7 +100,7 @@ import { InjectionsPage, InjectionView, SetInjection } from './records/injection
 import { GoLiveRequest, ItemSection, RefusalPage, RefusalQuery, ReviewDecided, ReviewDecision, SystemReview, TestCallRequest } from './lifecycle.ts';
 import { SystemStage } from './grants.ts';
 import { GraphPage, GraphQuery } from './graph.ts';
-import { HubIdentity, SetHubName } from './identity.ts';
+import { HubIdentity, HubTimeZoneView, SetHubName, SetHubTimeZone } from './identity.ts';
 import { VaultClear, VaultDeclare, VaultEntryView, VaultHostDecide, VaultList, VaultListQuery, VaultName, VaultNeedState, VaultSet, VaultShare, VaultTarget, VaultUsesPage, VaultUsesQuery } from './vault.ts';
 import { PersonView, ProxyTrust, SIGN_IN_HANDOFF_COOKIE, SignInLimits, SignInOption } from './sign-in.ts';
 import { ItemVersionsPage, ItemVersionsQuery } from './versions.ts';
@@ -356,6 +356,8 @@ export const authSlice = mergeSpecs(
        * changes it. `auto`: go back to following your browser, starting with this one's.
        */
       setPlace: { body: PlaceChange, response: UserView, ws: 'setPlace' },
+      /** The hub's clock, so a browser can tell when its own is wrong (the app warns past a minute). */
+      hubClock: { body: z.object({}), response: z.object({ now: Timestamp }), ws: 'hubClock' },
       /** Your own account as the People list shows it: how you sign in and the groups you are in. */
       account: { method: 'GET', response: PersonView, ws: 'account' },
     }),
@@ -1615,7 +1617,7 @@ export const injectionsSlice = spec({
 
 // ─── Build 8 ──────────────────────────────────────────────────────────────────
 
-/** The hub's display name: anyone may read it (the sign-in page shows it); admins set it. */
+/** The hub's display name: anyone may read it (the sign-in page shows it); admins set it. The hub's default time zone: admins read and set it. */
 export const identitySlice = mergeSpecs(
   spec({
     endpoints: use(tel).group({
@@ -1626,6 +1628,10 @@ export const identitySlice = mergeSpecs(
   spec({
     endpoints: use(tel, hubAuth, adminOnly).group({
       setHubName: { body: SetHubName, response: HubIdentity, ws: 'setHubName' },
+      /** The hub's default time zone in use, where it came from, and the env's and the machine's. */
+      hubTimeZone: { body: z.object({}), response: HubTimeZoneView, ws: 'hubTimeZone' },
+      /** Set the hub's default time zone (a zone the hub doesn't know: 400), or clear it (`null`) to go back to `FNLOOM_TIME_ZONE` or the machine's. */
+      setHubTimeZone: { body: SetHubTimeZone, response: HubTimeZoneView, ws: 'setHubTimeZone' },
     }),
   }),
 );

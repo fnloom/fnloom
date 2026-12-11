@@ -193,10 +193,13 @@ export function fakeApi() {
         identities: [{ provider: 'acme', label: 'Acme', email: tokens().user.email, lastSignInAt: 0 }], groups: [{ id: ActorId.parse('act_team'), name: 'Team', synced: true }],
       })),
       setPlace: fakeCaller<'setPlace'>(({ source, ...place }) => Promise.resolve({ ...tokens().user, ...place, placeSource: source === 'manual' ? 'manual' as const : 'device' as const })),
+      hubClock: fakeCaller<'hubClock'>(() => Promise.resolve({ now: Date.now() })),
     },
     identity: {
       identity: fakeCaller<'identity'>(() => Promise.resolve({ name: 'Test hub', source: 'setting' as const, version: '1.0.0' })),
       setHubName: fakeCaller<'setHubName'>(({ name }) => Promise.resolve({ name: name ?? 'fnloom', source: name === null ? 'default' as const : 'setting' as const, version: '1.0.0' })),
+      hubTimeZone: fakeCaller<'hubTimeZone'>(() => Promise.resolve({ timeZone: 'UTC', source: 'machine' as const, machine: 'UTC' })),
+      setHubTimeZone: fakeCaller<'setHubTimeZone'>(({ timeZone }) => Promise.resolve(timeZone === null ? { timeZone: 'UTC', source: 'machine' as const, machine: 'UTC' } : { timeZone, source: 'setting' as const, machine: 'UTC' })),
     },
     spending: {
       spendingVisibility: fakeCaller<'spendingVisibility'>(() => Promise.resolve({ value: 'own-and-limits' as const })),

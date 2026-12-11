@@ -15,7 +15,9 @@
  * ```
  *
  * A day is a calendar day in the person's time zone, written `YYYY-MM-DD` (a `date` argument); `now` and its shifts are
- * instants, written as ISO text in UTC (a `timestamp` argument). Weeks start on Monday (ISO 8601).
+ * instants, written as ISO text in UTC (a `timestamp` argument). `now-1d` is the same time of day on the calendar day
+ * before in the person's zone (23 or 25 hours across a daylight saving change); `now-24h` is 24 hours. Weeks start on
+ * the person's first day of the week (Monday when unknown, ISO 8601).
  */
 import type { Json } from '@fnloom/core';
 import { RELATIVE_DATE_EXPRS, RELATIVE_DATES, type ArgValue, type RelativeDate } from './spec.ts';
@@ -125,12 +127,13 @@ function shiftDay(day: CivilDay, shift: Shift): CivilDay {
   }
 }
 
-/** The first or last day of the unit a day falls in. */
-function edgeOf(day: CivilDay, edge: 'start' | 'end', unit: Unit): CivilDay {
+/** The first or last day of the unit a day falls in; weeks start on `weekStart` (ISO: 1 Monday … 7 Sunday). */
+function edgeOf(day: CivilDay, edge: 'start' | 'end', unit: Unit, weekStart: number): CivilDay {
   switch (unit) {
     case 'day': return day;
     case 'week': {
-      const weekday = (new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay() + 6) % 7; // Monday 0
+      // days since the week's first day (0 on it)
+      const weekday = (new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay() + 7 - (weekStart % 7)) % 7;
       return civil(day.year, day.month, edge === 'start' ? day.day - weekday : day.day + 6 - weekday);
     }
     case 'month': return { ...day, day: edge === 'start' ? 1 : daysIn(day.year, day.month) };
@@ -144,27 +147,46 @@ function edgeOf(day: CivilDay, edge: 'start' | 'end', unit: Unit): CivilDay {
 }
 
 /** The day a day expression names. */
-function resolveDay(expr: DayExpr, today: CivilDay): CivilDay {
+function resolveDay(expr: DayExpr, today: CivilDay, weekStart: number): CivilDay {
   if (expr.kind === 'today') { return expr.shift === undefined ? today : shiftDay(today, expr.shift); }
-  return edgeOf(resolveDay(expr.base, today), expr.edge, expr.unit);
+  return edgeOf(resolveDay(expr.base, today, weekStart), expr.edge, expr.unit, weekStart);
 }
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** An instant moved by a shift (months and years by the calendar, in UTC). */
-function shiftInstant(now: Date, shift: Shift): Date {
-  const n = shift.sign * shift.count;
-  switch (shift.unit) {
-    case 'h': return new Date(now.getTime() + n * HOUR_MS);
-    case 'd': return new Date(now.getTime() + n * DAY_MS);
-    case 'w': return new Date(now.getTime() + 7 * n * DAY_MS);
-    case 'mo': case 'y': {
-      const moved = new Date(now.getTime());
-      moved.setUTCMonth(moved.getUTCMonth() + (shift.unit === 'y' ? 12 * n : n));
-      return moved;
-    }
-  }
+/** An instant's wall clock in a zone, as the ms of that wall clock read as UTC. */
+function wallMs(at: number, zone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(at));
+  const part = (type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((p) => p.type === type)?.value);
+  return Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second')) + (at % 1_000 + 1_000) % 1_000;
+}
+
+/**
+ * The instant a wall clock (ms read as UTC) is at in a zone: the earlier of a doubled hour, and a time a spring-forward
+ * skips moved past the gap.
+ */
+function instantOfWall(wall: number, zone: string): number {
+  const offset = (at: number): number => wallMs(at, zone) - at;
+  // the offsets a day before, at and a day after: a change between them gives two candidates
+  const exact = [wall - offset(wall - DAY_MS), wall - offset(wall), wall - offset(wall + DAY_MS)].filter((at) => wallMs(at, zone) === wall).sort((a, b) => a - b);
+  // in a gap there is none: the offset before the change, which lands past it
+  return exact[0] ?? wall - offset(wall - DAY_MS);
+}
+
+/**
+ * An instant moved by a shift: hours by the clock; days, weeks, months and years by the calendar in `zone`, keeping the
+ * time of day (so `now-1d` is yesterday at this time, 23 or 25 hours back across a daylight saving change).
+ */
+function shiftInstant(now: Date, shift: Shift, zone: string): Date {
+  if (shift.unit === 'h') { return new Date(now.getTime() + shift.sign * shift.count * HOUR_MS); }
+  const wall = wallMs(now.getTime(), zone);
+  const date = new Date(wall);
+  const day = shiftDay({ year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() }, shift);
+  const time = ((wall % DAY_MS) + DAY_MS) % DAY_MS;
+  return new Date(instantOfWall(Date.UTC(day.year, day.month - 1, day.day) + time, zone));
 }
 
 /** `YYYY-MM-DD`. */
@@ -174,16 +196,26 @@ function dayText(day: CivilDay): string {
 
 /**
  * A relative date as a plain value at `now` in the time zone `zone` (an IANA name): `YYYY-MM-DD` for a day
- * (`RELATIVE_DATES[expr].yields === 'day'`), ISO text in UTC for an instant. Throws on an unknown time zone.
+ * (`RELATIVE_DATES[expr].yields === 'day'`), ISO text in UTC for an instant. Weeks start on `weekStart` (ISO: 1 Monday,
+ * the default, … 7 Sunday). Throws on an unknown time zone.
  *
  * ```ts
  * resolveRelative('startOf(month,today-1mo)', new Date('2026-03-15T10:00:00Z'), 'Europe/London'); // '2026-02-01'
  * ```
  */
-export function resolveRelative(expr: RelativeDate, now: Date, zone: string): string {
-  const parsed = parse(expr);
-  if (parsed.kind === 'now') { return (parsed.shift === undefined ? now : shiftInstant(now, parsed.shift)).toISOString(); }
-  return dayText(resolveDay(parsed, dayIn(now, zone)));
+export function resolveRelative(expr: RelativeDate, now: Date, zone: string, weekStart = 1): string {
+  return resolveDateText(expr, now, zone, weekStart);
+}
+
+/** Any text of the date grammar (not only the listed expressions), as `resolveRelative` resolves it; throws on bad text. */
+export function resolveDateText(text: string, now: Date, zone: string, weekStart = 1): string {
+  const parsed = parse(text);
+  if (parsed.kind === 'now') {
+    if (parsed.shift === undefined) { return now.toISOString(); }
+    dayIn(now, zone); // refuses an unknown zone in words
+    return shiftInstant(now, parsed.shift, zone).toISOString();
+  }
+  return dayText(resolveDay(parsed, dayIn(now, zone), weekStart));
 }
 
 /** The relative dates that fill an argument of a gin type: days for `date`, instants for `timestamp`, else none. */
@@ -193,6 +225,6 @@ export function relativeDatesFor(typeName: string): RelativeDate[] {
 }
 
 /** An argument value as the source takes it: a literal as is, a relative date resolved at `now` in `zone`. */
-export function resolveArgValue(value: ArgValue, now: Date, zone: string): Json {
-  return 'literal' in value ? value.literal : resolveRelative(value.relative, now, zone);
+export function resolveArgValue(value: ArgValue, now: Date, zone: string, weekStart?: number): Json {
+  return 'literal' in value ? value.literal : resolveRelative(value.relative, now, zone, weekStart);
 }

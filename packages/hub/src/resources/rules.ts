@@ -6,6 +6,7 @@
 import {
   familyOf, FormKind, HUB_RESOURCE_ROOT, isConvertedKind, linkTargetKey, ResourceUri, type FormatFamily, type MadeFormKind, type ResourceRecord, type ResourceStat,
 } from '@fnloom/core';
+import { defaultPlace, knownZone, localTime } from '../execution/time.ts';
 
 /** Characters per token for sizing forms before any model is chosen (a model-free estimate; models refine it). */
 export const CHARS_PER_TOKEN = 4;
@@ -78,9 +79,12 @@ export function hubUri(path: string, name: string): ResourceUri {
   return ResourceUri.parse(`${HUB_RESOURCE_ROOT}${folder === '' ? '' : `${folder}/`}${encodeURIComponent(safeSegment(name))}`);
 }
 
-/** The day a time falls on, as `2026-11-07` (UTC), for upload folders. */
-export function dayOf(time: number): string {
-  return new Date(time).toISOString().slice(0, 10);
+/**
+ * The day a time falls on in a zone, as `2026-11-07`, for upload folders and the date grouping: the person's day (the
+ * hub's default zone when absent; UTC for a zone the platform doesn't know).
+ */
+export function dayOf(time: number, timeZone: string = defaultPlace().timeZone): string {
+  return localTime(time, knownZone(timeZone) ? timeZone : 'UTC').slice(0, 10);
 }
 
 /** Query parameters that carry credentials, left out of the names and descriptions made from a URL. */

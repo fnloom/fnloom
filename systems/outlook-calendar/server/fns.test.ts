@@ -8,7 +8,8 @@
 import { readFileSync } from 'node:fs';
 import { QualifiedName, SystemPackageManifest, mintId, type Json, type OutcomeWire, type PreviewAnswer, type RunConnection } from '@fnloom/core';
 import { serve, type RunningSystem } from '@fnloom/sdk/server';
-import { FakeHub, TEST_USER } from '@fnloom/sdk/server/testing';
+import { FakeHub, TEST_USER, openMemoryStore } from '@fnloom/sdk/server/testing';
+import { syncMigrations } from '@fnloom/sdk/server/sync';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { CALENDAR_BASE_SCOPES, CALENDAR_SCOPES, OUTLOOK_CONNECT, outlookCalendar } from '../shared/index.ts';
@@ -54,7 +55,7 @@ describe('outlook-calendar fns', () => {
     const api = new FetchGraphApi({ fetch: graph.fetch, endpoints: FAKE_ENDPOINTS, timeout: 5_000, sleep: () => Promise.resolve() });
     const impl = createOutlookImpl({ settings: outlookEnv.parse(), api, now: () => NOW });
     hub = new FakeHub({ config: FAKE_CLIENT });
-    running = await serve(outlookCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version }, hub.host());
+    running = await serve(outlookCalendar, impl, { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version, store: { migrations: syncMigrations } }, hub.host({ storeConnect: () => openMemoryStore() }));
     await running.ready();
     const tokens = await api.exchange(FAKE_CLIENT, 'good-code', 'https://hub.example/cb');
     connection = { id: mintId('connection'), owner: TEST_USER.id, credentials: { token: tokens.access_token, provider: 'microsoft', expiresAt: NOW + 3_600_000 }, settings: {} };
@@ -134,6 +135,29 @@ describe('outlook-calendar fns', () => {
     expect(graph.events.find((event) => event.id === series)?.recurrence?.range).toMatchObject({ type: 'endDate', endDate: '2026-11-11' });
     expect((await list({ from: '2026-11-09', to: '2026-11-20' })).events.map((event) => event.title)).toEqual(['Standup', 'Standup', 'Standup', 'Standup (new)', 'Standup (new)']);
     expect(await run('create_event', { title: 'x', start: '2026-11-09', recurrence: 'FREQ=MONTHLY;BYDAY=MO,TU' })).toMatchObject({ status: 'invalid-input', invalid: { problems: [{ path: 'recurrence' }] } });
+  });
+
+  it('splits "this and following" on the series\' own days, for a person in another zone', async () => {
+    const inZone = (zone: string) => async (fn: string, args: Json) => done(await hub.run(QualifiedName.parse(`outlook-calendar/${fn}`), args, {
+      connection, run: hub.runInfo(QualifiedName.parse(`outlook-calendar/${fn}`), { user: { ...TEST_USER, timeZone: zone }, time: { now: NOW, timeZone: zone, local: isoIn(NOW, zone) } }),
+    }));
+    const ny = inZone('America/New_York');
+    const tokyo = inZone('Asia/Tokyo');
+    // 18:00 daily in New York for five days from Monday 9 November: 08:00 the next morning in Tokyo
+    const series = Id.parse(await ny('create_event', { title: 'Evening', start: '2026-11-09T18:00:00-05:00', end: '2026-11-09T18:30:00-05:00', recurrence: 'RRULE:FREQ=DAILY;COUNT=5' })).id;
+    const seen = Listed.parse(await tokyo('list_events', { from: '2026-11-09', to: '2026-11-20' })).events;
+    expect(seen.map((event) => event.start)).toEqual(['2026-11-10T08:00:00+09:00', '2026-11-11T08:00:00+09:00', '2026-11-12T08:00:00+09:00', '2026-11-13T08:00:00+09:00', '2026-11-14T08:00:00+09:00']);
+    const fourth = seen[3];
+    if (fourth === undefined) { throw new Error('occurrences'); }
+    // the 12th in New York (the 13th in Tokyo): the old series ends on New York's 11th, not Tokyo's 12th (which repeated one)
+    expect(await tokyo('update_event', { id: fourth.id, title: 'Evening (new)', scope: 'following' })).toMatchObject({ recurrence: 'RRULE:FREQ=DAILY;COUNT=2' });
+    expect(graph.events.find((event) => event.id === series)?.recurrence?.range).toMatchObject({ type: 'endDate', endDate: '2026-11-11', recurrenceTimeZone: 'America/New_York' });
+    const next = graph.events.find((event) => event.subject === 'Evening (new)');
+    expect(next?.recurrence?.range).toMatchObject({ startDate: '2026-11-12', recurrenceTimeZone: 'America/New_York' });
+    expect(next?.start).toMatchObject({ dateTime: '2026-11-12T18:00:00', timeZone: 'America/New_York' });
+    expect(Listed.parse(await tokyo('list_events', { from: '2026-11-09', to: '2026-11-20' })).events.map((event) => `${event.title} ${event.start}`)).toEqual([
+      'Evening 2026-11-10T08:00:00+09:00', 'Evening 2026-11-11T08:00:00+09:00', 'Evening 2026-11-12T08:00:00+09:00', 'Evening (new) 2026-11-13T08:00:00+09:00', 'Evening (new) 2026-11-14T08:00:00+09:00',
+    ]);
   });
 
   it('deletes this occurrence, this and following, or the whole series; refuses a quiet delete of a meeting with guests', async () => {

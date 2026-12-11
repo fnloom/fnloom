@@ -106,7 +106,7 @@ export async function sourceSpent(store: HubStore, source: Pick<ContextSourceRec
   return within + carried;
 }
 
-/** The start of a budget's period. */
+/** The start of a budget's period: UTC days, weeks from Monday UTC, UTC months (the rollup is kept by UTC day; the UI says so). */
 export function periodStart(period: 'day' | 'week' | 'month' | 'total', now: number): number {
   const date = new Date(now);
   switch (period) {
@@ -563,7 +563,7 @@ export class ContextSources {
         await this.#pauseOne(source, { why: 'person', by: who.actor, at: this.#deps.clock(), ...(args.note === undefined ? {} : { note: args.note }) });
       } else {
         if (source.paused?.why === 'budget' && source.budget !== undefined && (await this.#spent(source)) >= source.budget.maxCost) {
-          if (args.source !== undefined) throw reject(409, 'OVER_BUDGET', `"${source.name}" has spent its budget for this ${source.budget.period === 'total' ? 'source' : source.budget.period}; raise it first`);
+          if (args.source !== undefined) throw reject(409, 'OVER_BUDGET', `"${source.name}" has spent its budget for this ${source.budget.period === 'total' ? 'source' : `${source.budget.period} (UTC)`}; raise it first`);
           continue;
         }
         await this.#resume(source, who.actor);
@@ -1072,7 +1072,7 @@ export class ContextSources {
     if (fresh.budget === undefined) return true;
     const spent = await this.#spent(fresh);
     if (spent < fresh.budget.maxCost) return true;
-    await this.#pauseOne(fresh, { why: 'budget', by: this.#deps.hubActor, at: this.#deps.clock(), note: `Spent ${formatCost(spent)} of ${formatCost(fresh.budget.maxCost)} this ${fresh.budget.period === 'total' ? 'source' : fresh.budget.period}.` });
+    await this.#pauseOne(fresh, { why: 'budget', by: this.#deps.hubActor, at: this.#deps.clock(), note: `Spent ${formatCost(spent)} of ${formatCost(fresh.budget.maxCost)} this ${fresh.budget.period === 'total' ? 'source' : `${fresh.budget.period} (UTC)`}.` });
     await this.#deps.notify?.({
       user: fresh.owner, reason: 'spend-limit', tone: 'info', title: `"${fresh.name}" reached its budget`,
       body: `It is paused with files still undecided. Raise its budget or resume it on the Sources tab.`, link: { source: fresh.id }, key: `source-budget:${fresh.id}`,

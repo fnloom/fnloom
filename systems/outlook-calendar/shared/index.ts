@@ -7,8 +7,10 @@
  * Outlook's words.
  */
 import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, signInScopes, type ServiceWords } from '@fnloom/calendar-kit/shapes';
+import { calendarSyncWords, eventRecordType } from '@fnloom/calendar-kit/sync';
 import { ConnectDecl } from '@fnloom/core';
-import { type Infer, type ValueOf, g, system, type, wireType } from '@fnloom/sdk';
+import { type Infer, type ValueOf, g, hub, store, system, type, wireType } from '@fnloom/sdk';
+import { SYNC_DEFAULTS, SYNC_GROUP, syncFns, syncKind } from '@fnloom/sdk/sync';
 
 /**
  * The delegated permission every sign-in asks Microsoft for: read and write the person's calendars (events, answers,
@@ -42,6 +44,12 @@ export const ConnectionSettings = g.obj({
 /** Events, earliest first. */
 export const Events = eventsOf(Event.shape);
 
+/** Calendar sync's words: a scope is one of the person's calendars. */
+export const CALENDAR_SYNC_WORDS = calendarSyncWords({ system: 'outlook-calendar', service: 'Outlook calendar' });
+
+/** An event calendar sync keeps: the person's own record, searched by words and meaning. */
+export const CalendarEvent = type(eventRecordType('Outlook calendar'));
+
 /** How Outlook differs, in the shared fns' words. */
 const OUTLOOK_WORDS: ServiceWords = {
   system: 'outlook-calendar',
@@ -61,12 +69,14 @@ const declared = system('outlook-calendar', {
     'Its fns read events (outlook-calendar/list_events for a time range, search_events by words, guest, organizer or calendar, get_event by id, list_calendars), find time (find_free_time for the person, availability for other people\'s free/busy, suggest_meeting_times for everyone), and change them (create_event, once or repeating; update_event; delete_event; cancel_event with a message to the guests; add_attendees and remove_attendees; respond_event to accept, decline or answer maybe).',
     'Every change asks the person first, on a card that says who Outlook will tell; a change to a repeating event says which occurrences (this one, the whole series, or this and following).',
     'A person may connect several accounts (work and personal): every fn takes `account` (its email, or the person\'s name for it from list_accounts), only when the person names one; without it the fn uses their default account.',
+    'Sync (each person turns it on): outlook-calendar/sync_on keeps a copy of some calendars as the person\'s own Calendar event records on this hub (a year back and two ahead by default), kept up to date every few minutes in the background, searchable by words and meaning (hub records_find); sync_status, sync_pause, sync_resume, sync_off (keeps a frozen copy), sync_now, sync_start_over and sync_delete_records manage it.',
     'A repeating event is listed once per occurrence, each with its own id and the `seriesId` of the whole series. It defines no fn kinds, and it does not remind anyone: Outlook\'s own reminders do that.',
   ].join(' '),
   // its API groups: the hub indexes its fns by them (`outlook-calendar/api`, `outlook-calendar/api.<group>`)
-  groups: CALENDAR_GROUPS,
+  groups: [...CALENDAR_GROUPS, SYNC_GROUP],
   // the hosts it calls: Microsoft Graph, and the identity platform's token endpoint (refresh)
-  grants: { hub: ['connections'], network: ['graph.microsoft.com', 'login.microsoftonline.com'] },
+  // sync: records (the copy), runs (the background sync as each person) and fns_save (their background fn)
+  grants: { hub: ['connections', 'data', 'runs', 'fns'], calls: [hub.fns.fns_save.name], network: ['graph.microsoft.com', 'login.microsoftonline.com'] },
 })
   .with({
     config: g.obj({
@@ -74,9 +84,12 @@ const declared = system('outlook-calendar', {
       clientSecret: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'That app\'s client secret.' }),
       tenant: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Who may connect: common (work, school and personal Microsoft accounts; the default), organizations (work and school accounts only), consumers (personal accounts only), or your directory\'s tenant id or domain (your organization only). It must match the account types the app allows.' }),
       hubUrl: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'No longer needed: the hub signs people in at its own address.' }),
+      syncMaxMegabytes: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The most room one person\'s synced calendars may take on this hub, in MB (default: no limit). A sync at the limit keeps following changes but copies no more.' }),
     }),
-    types: { Event },
-    fns: calendarFns(Event.shape, OUTLOOK_WORDS),
+    types: { Event, CalendarEvent },
+    kinds: { sync: syncKind(CALENDAR_SYNC_WORDS) },
+    fns: { ...calendarFns(Event.shape, OUTLOOK_WORDS), ...syncFns(CALENDAR_SYNC_WORDS) },
+    store: store({ description: 'Calendar sync\'s state: each synced calendar\'s settings, delta link and progress, and which record each synced event is.' }),
   });
 
 /** The fns that act as the person, by local name. */
@@ -101,7 +114,7 @@ const parsedConnect = ConnectDecl.parse({
   // the extras only where they can't cost the fnloom.com sign-in (`signInScopes`)
   how: { flow: 'provider', provider: 'microsoft', ...signInScopes(CALENDAR_BASE_SCOPES, CALENDAR_EXTRA_SCOPES) },
   settings: wireType(ConnectionSettings),
-  fns: CALENDAR_DEFAULTS satisfies Record<OutlookFn, { on: boolean; ask: boolean }>,
+  fns: { ...CALENDAR_DEFAULTS, ...SYNC_DEFAULTS } satisfies Record<OutlookFn, { on: boolean; ask: boolean }>,
 });
 if (parsedConnect.how.flow !== 'provider') throw new Error('outlook-calendar signs in through the hub');
 /** Typed as a sign-in the hub makes, so the implementation needs only the account hook. */

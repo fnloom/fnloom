@@ -136,4 +136,15 @@ describe('Settings › Updates', () => {
     expect(api.updates.setUpdateSettings.calls.map((c) => c[0])).toEqual([{ check: false }, { channel: 'beta' }]);
     wrapper.unmount();
   });
+
+  it('reads the quiet hours in the hub\'s zone unless they name their own, and keeps it when the hours change', async () => {
+    const { wrapper, api } = await open({ ...UPDATES_VIEW, settings: { ...UPDATES_VIEW.settings, autoInstall: true } });
+    const zone = wrapper.get<HTMLSelectElement>('[data-testid="updates-quiet-zone"] select');
+    expect(zone.element.value).toBe('');
+    expect(zone.text()).toContain('The hub’s time zone (UTC)');
+    await zone.setValue('Asia/Tokyo');
+    await flushPromises();
+    expect(api.updates.setUpdateSettings.calls.at(-1)?.[0]).toEqual({ quietHours: { start: '02:00', end: '05:00', timeZone: 'Asia/Tokyo' } });
+    wrapper.unmount();
+  });
 });

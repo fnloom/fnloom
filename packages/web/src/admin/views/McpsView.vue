@@ -65,7 +65,7 @@ async function make(input: HubMcpInput): Promise<void> {
             </span>
             <span class="figures">
               <span><strong>{{ mcp.sessions }}</strong> {{ mcp.sessions === 1 ? 'session' : 'sessions' }} now</span>
-              <span><strong>{{ mcp.callsToday }}</strong> {{ mcp.callsToday === 1 ? 'call' : 'calls' }} today</span>
+              <span><strong>{{ mcp.callsToday }}</strong> {{ mcp.callsToday === 1 ? 'call' : 'calls' }} today (UTC)</span>
             </span>
           </RouterLink>
         </li>

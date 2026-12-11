@@ -39,6 +39,8 @@ export interface Asking {
   readonly session?: SessionId;
   /** Whether the asker is an admin, who alone may set the options that reach everyone (`inject` on hub-made context, `command` on shared context). */
   readonly admin?: boolean;
+  /** The asker's IANA time zone: their days for the date grouping and upload folders (the hub's default when absent). */
+  readonly timeZone?: string;
 }
 
 /** The hub's own resources under `hub://resources/`. */

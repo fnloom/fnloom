@@ -5,9 +5,9 @@
 import { TOOL_COST_FIXES, type SpendLine, type SpendPeriod, type ToolCostFlag, type ToolUsageRow } from '@fnloom/core';
 import type { SegmentOption } from '../../ui/types.ts';
 
-/** The periods a spending panel offers. */
+/** The periods a spending panel offers: today in the viewer's zone; the week and month are rolling (the last 7 and 30 days to now). */
 export const SPEND_PERIODS: readonly SegmentOption<SpendPeriod>[] = [
-  { value: 'today', label: 'Today' }, { value: 'week', label: 'This week' }, { value: 'month', label: 'This month' }, { value: 'all', label: 'All time' },
+  { value: 'today', label: 'Today' }, { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }, { value: 'all', label: 'All time' },
 ];
 
 /** What a spend table is sorted by, largest first. */

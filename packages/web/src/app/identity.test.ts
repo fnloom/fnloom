@@ -74,6 +74,22 @@ describe('the hub name', () => {
     app.unmount();
   });
 
+  it('lets an admin set the hub time zone from Settings, and go back to the default', async () => {
+    const { app, api } = await start('/settings/hub', true);
+    await flushPromises();
+    const card = app.get('[data-testid="hub-time-zone-card"]');
+    expect(card.text()).toContain('The zone of the computer the hub runs on.');
+    await card.get<HTMLSelectElement>('select').setValue('Europe/Berlin');
+    await card.get('[data-testid="hub-time-zone-save"]').trigger('click');
+    await flushPromises();
+    expect(api.identity.setHubTimeZone.calls).toEqual([[{ timeZone: 'Europe/Berlin' }]]);
+    expect(app.get('[data-testid="hub-time-zone-card"]').text()).toContain('Set here.');
+    await app.get('[data-testid="hub-time-zone-reset"]').trigger('click');
+    await flushPromises();
+    expect(api.identity.setHubTimeZone.calls.at(-1)).toEqual([{ timeZone: null }]);
+    app.unmount();
+  });
+
   it('checks a name as the hub does, and titles the tab', () => {
     expect(checkHubName(' Home ')).toEqual({ ok: true, name: 'Home' });
     expect(checkHubName('x'.repeat(41)).ok).toBe(false);

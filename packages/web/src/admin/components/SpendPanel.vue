@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * Spend grouped by provider, model, person or chat (`by`), over a period the person picks (today, this week, this
- * month, all time), from the model calls' recorded costs: each group's spend, its calls (and how many failed), its
+ * Spend grouped by provider, model, person or chat (`by`), over a period the person picks (today, the last 7 days, the last 30
+ * days, all time), from the model calls' recorded costs: each group's spend, its calls (and how many failed), its
  * tokens, its trend as a small line, and its share of the whole; sortable, so the costliest stand out. `mine` reads
  * the person's own spending instead (Settings › Account).
  */

@@ -125,7 +125,10 @@ export function dayStartIn(now: number, timeZone: string): number {
   return second + offset(second) === midnight ? second : first;
 }
 
-/** Where a period starts, at `now` (midnight in `timeZone` for today: the viewer's, else UTC); undefined for all time. */
+/**
+ * Where a period starts, at `now`: midnight in `timeZone` for today (the viewer's, else UTC); `week` and `month` are
+ * rolling, the last 7 and 30 days to `now` (the UI says "Last 7 days" and "Last 30 days"); undefined for all time.
+ */
 export function periodStart(period: SpendPeriod, now: number, timeZone = 'UTC'): number | undefined {
   const day = 24 * 60 * 60 * 1_000;
   switch (period) {

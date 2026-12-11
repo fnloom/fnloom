@@ -102,6 +102,8 @@ export interface WidgetRunOptions {
   readonly now: Date;
   /** The person's time zone (an IANA name). */
   readonly zone: string;
+  /** The person's first day of the week (1 Monday … 7 Sunday), for "start of this week"; Monday when absent. */
+  readonly weekStart?: number | undefined;
   /** The rows a run asks for when the widget pages (its first visual's page size, or the pager's). */
   readonly window: number;
 }
@@ -117,10 +119,10 @@ export function widgetRunArgs(source: GinTypeDef, spec: Pick<WidgetSpec, 'args' 
   for (const arg of argsOf(source)) {
     const plan = spec.args[arg.name];
     const value = given[arg.name];
-    if (plan?.show === 'pinned') { out[arg.name] = resolveArgValue(plan.value, options.now, options.zone); continue; }
+    if (plan?.show === 'pinned') { out[arg.name] = resolveArgValue(plan.value, options.now, options.zone, options.weekStart); continue; }
     if (value === null) { continue; }
     if (value !== undefined) { out[arg.name] = value; continue; }
-    if (plan?.show === 'control' && plan.default !== undefined) { out[arg.name] = resolveArgValue(plan.default, options.now, options.zone); }
+    if (plan?.show === 'control' && plan.default !== undefined) { out[arg.name] = resolveArgValue(plan.default, options.now, options.zone, options.weekStart); }
   }
   if (spec.paging !== undefined) {
     const offset = given[spec.paging.offset];

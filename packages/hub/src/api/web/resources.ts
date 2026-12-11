@@ -11,6 +11,7 @@ import type { HubServices } from '../../boot/index.ts';
 import type { FullHandlers } from './access.ts';
 import type { authPlugin } from './auth.ts';
 import type { HubReads } from '../reads.ts';
+import { placeOf } from '../../execution/time.ts';
 
 /** The resources plugin. */
 export function resourcesPlugin(hub: HubServices, auth: ReturnType<typeof authPlugin>, reads: HubReads) {
@@ -27,13 +28,13 @@ export function resourcesPlugin(hub: HubServices, auth: ReturnType<typeof authPl
         browseResources: async ({ data, user }) => {
           if (data.query !== undefined) { return { ...(await reads.lists.page('resources', data.query, user)), facets: [] }; }
           const access = await hub.access.scope(user.id);
-          return library.browse(data, { actor: user.id }, (uri) => access.seesUri(uri));
+          return library.browse(data, { actor: user.id, timeZone: placeOf(user).timeZone }, (uri) => access.seesUri(uri));
         },
         resourceForms: async ({ data, user }) => forms.forms(await seen(user, data.uri), { actor: user.id }),
         readResource: async ({ data, user }) => reader.read({ ...data, uri: await seen(user, data.uri) }, { actor: user.id }),
         convertResource: async ({ data, user }) => forms.ensure(await seen(user, data.uri), data.kind, { actor: user.id }),
         downloadResource: async ({ data, user }) => reader.download(await seen(user, data.uri), data.form, { actor: user.id }),
-        importResource: ({ data, user }) => library.import(data, { actor: user.id }),
+        importResource: ({ data, user }) => library.import(data, { actor: user.id, timeZone: placeOf(user).timeZone }),
         renameResource: async ({ data, user }) => library.rename(await seen(user, data.uri), data.name, { actor: user.id }),
         deleteResource: async ({ data, user }) => library.remove(await seen(user, data.uri), { actor: user.id }),
         contextFromResource: async ({ data, user }) => context.fromResource({ ...data, uri: await seen(user, data.uri) }, { actor: user.id, admin: user.role === 'admin' }),

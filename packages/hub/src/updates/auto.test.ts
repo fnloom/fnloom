@@ -1,6 +1,6 @@
 import { UpdateSettings, type AvailableUpdate, type CheckReport } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
-import { autoDecision, IDLE_GIVE_UP, inQuietHours, nextQuietStart, type AutoDecision, type AutoInput } from './auto.ts';
+import { autoDecision, IDLE_GIVE_UP, inQuietHours, nextQuietStart, offsetIn, quietOffset, type AutoDecision, type AutoInput } from './auto.ts';
 
 /** 2026-12-05 at a local time (UTC offset 0 in these tests). */
 const at = (time: string): number => Date.parse(`2026-12-05T${time}:00Z`);
@@ -40,6 +40,28 @@ describe('quiet hours', () => {
     expect(nextQuietStart(at('03:00'), quiet, 0)).toBe(at('03:00'));
     // a local time zone (UTC-6): 02:00 there is 08:00 UTC
     expect(inQuietHours(at('08:30'), quiet, -360)).toBe(true);
+  });
+
+  it('reads them in their own zone, else the hub\'s, across a daylight saving change', () => {
+    const quiet = { start: '02:00', end: '05:00' };
+    // the hub's zone (New York, EST in December): 02:00 there is 07:00 UTC
+    const ny = (now: string, settings: Partial<UpdateSettings> = {}) => {
+      const { offsetMinutes: _fixed, ...rest } = input({ now: Date.parse(now), timeZone: 'America/New_York' }, settings);
+      return autoDecision(rest);
+    };
+    expect(ny('2026-12-06T07:30:00Z', { quietHours: quiet }).go).toBe(true);
+    expect(ny('2026-12-06T02:30:00Z', { quietHours: quiet })).toMatchObject({ go: false, at: Date.parse('2026-12-06T07:00:00Z') });
+    // their own zone wins over the hub's: 02:00 in Tokyo is 17:00 UTC
+    expect(ny('2026-12-06T17:30:00Z', { quietHours: { ...quiet, timeZone: 'Asia/Tokyo' } }).go).toBe(true);
+    expect(ny('2026-12-06T07:30:00Z', { quietHours: { ...quiet, timeZone: 'Asia/Tokyo' } }).go).toBe(false);
+    // New York springs forward on 8 March 2026: from noon on the 7th (EST), quiet hours at 03:00 start at 03:00 EDT,
+    // 07:00 UTC, not 08:00 (the offset at noon)
+    const late = { start: '03:00', end: '05:00' };
+    expect(nextQuietStart(Date.parse('2026-03-07T17:00:00Z'), late, (moment) => quietOffset(moment, late, 'America/New_York'))).toBe(Date.parse('2026-03-08T07:00:00Z'));
+    // and on the fall-back night (1 November 2026, 06:00 UTC), 03:00 EST is 08:00 UTC, not 07:00
+    expect(nextQuietStart(Date.parse('2026-10-31T17:00:00Z'), late, (moment) => quietOffset(moment, late, 'America/New_York'))).toBe(Date.parse('2026-11-01T08:00:00Z'));
+    expect(offsetIn(Date.parse('2026-07-01T00:00:00Z'), 'America/New_York')).toBe(-240);
+    expect(offsetIn(0, 'Mars/Olympus')).toBeUndefined();
   });
 });
 

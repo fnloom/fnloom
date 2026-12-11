@@ -6,8 +6,9 @@
  * deleted alone. Other people's free/busy (`freebusy.query`) comes from `people`. Used by the `*.test.ts` files only.
  */
 import { parseRule, ruleDates, ruleLine, untilInstant } from '@fnloom/calendar-kit/rrule';
-import { addDays } from '@fnloom/calendar-kit/zones';
-import { GoogleProblem, type Account, type EventQuery, type EventWrite, type FreeBusyAnswer, type GoogleApi, type GoogleCalendarEntry, type GoogleEvent, type OAuthClient, type SendUpdates, type TokenAnswer } from './google.ts';
+import { addDays, isoIn } from '@fnloom/calendar-kit/zones';
+import { SyncExpired } from '@fnloom/sdk/server/sync';
+import { GoogleProblem, type Account, type ChangesPage, type ChangesQuery, type EventQuery, type EventWrite, type FreeBusyAnswer, type GoogleApi, type GoogleCalendarEntry, type GoogleEvent, type OAuthClient, type SendUpdates, type TokenAnswer } from './google.ts';
 
 /** The fake account's email. */
 export const FAKE_ACCOUNT: Account = { email: 'tess@example.com', name: 'Tess Tester' };
@@ -31,6 +32,9 @@ export class FakeGoogleApi implements GoogleApi {
   readonly #series = new Map<string, SeriesState>();
   #issued = 0;
   #ids = 0;
+  /** Each sync token's window and what it held then. */
+  readonly #syncTokens = new Map<string, { window: { timeMin?: string; timeMax?: string }; events: Map<string, string> }>();
+  #tokens = 0;
 
   /** Put an event straight in a calendar (someone else's meeting, a series); gives it back with its id. */
   add(calendar: string, event: Omit<GoogleEvent, 'id'>): GoogleEvent {
@@ -125,6 +129,39 @@ export class FakeGoogleApi implements GoogleApi {
       const found = this.#find(calendar, id);
       if (found.date === undefined) { this.stored.set(calendar, this.#calendar(calendar).filter((event) => event !== found.stored)); } else { this.#state(found.stored.id).cancelled.add(found.date); }
     });
+  }
+
+  /**
+   * Sync pages: a window's occurrences, 2 a page; the last page's sync token keeps a snapshot of the window, and a
+   * later call with it gives what changed since (changed or new, and `cancelled` for what is gone). `expireSyncTokens`
+   * forgets them all (Google's 410).
+   */
+  changes(accessToken: string, calendar: string, query: ChangesQuery): Promise<ChangesPage> {
+    return this.#authorized(accessToken, () => {
+      this.calls.push(`changes ${calendar}${query.syncToken === undefined ? '' : ' sync'}`);
+      const kept = query.syncToken === undefined ? undefined : this.#syncTokens.get(query.syncToken);
+      if (query.syncToken !== undefined && kept === undefined) { throw new SyncExpired('Google no longer has the changes since the last sync.'); }
+      const window = kept?.window ?? { ...(query.timeMin === undefined ? {} : { timeMin: query.timeMin }), ...(query.timeMax === undefined ? {} : { timeMax: query.timeMax }) };
+      const now = this.#expanded(calendar, { ...window, maxResults: 2_500 });
+      const all = kept === undefined ? now : [
+        ...now.filter((event) => kept.events.get(event.id) !== JSON.stringify(event)),
+        ...[...kept.events.keys()].filter((id) => !now.some((event) => event.id === id)).map((id): GoogleEvent => ({ id, status: 'cancelled' })),
+      ];
+      const from = Number(query.pageToken ?? '0');
+      // Google gives times in the zone asked for (else each calendar's own); the instants are the same
+      const zoned = (time: GoogleEvent['start']): GoogleEvent['start'] => (time?.dateTime === undefined || query.timeZone === undefined ? time : { ...time, dateTime: isoIn(Date.parse(time.dateTime), query.timeZone) });
+      const items = all.slice(from, from + 2).map((event) => (event.status === 'cancelled' ? event : { ...event, start: zoned(event.start), end: zoned(event.end) }));
+      if (from + 2 < all.length) { return { items, nextPageToken: String(from + 2) }; }
+      this.#tokens += 1;
+      const token = `sync-${String(this.#tokens)}`;
+      this.#syncTokens.set(token, { window, events: new Map(now.map((event) => [event.id, JSON.stringify(event)])) });
+      return { items, nextSyncToken: token };
+    });
+  }
+
+  /** Forget every sync token, as Google does after a while (the next sync with one is told to start over). */
+  expireSyncTokens(): void {
+    this.#syncTokens.clear();
   }
 
   freebusy(accessToken: string, query: { timeMin: string; timeMax: string; items: readonly string[] }): Promise<FreeBusyAnswer> {

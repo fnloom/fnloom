@@ -92,7 +92,8 @@ export class HubResourceLibrary implements ResourceLibrary {
     if ('url' in args) { return this.#importUrl(args, who); }
     if (!(await this.#o.content.has(args.content))) { throw reject(404, 'CONTENT_NOT_FOUND', `no content ${args.content.hash}; upload it first`); }
     this.#checkSize(args.content.size);
-    const path = args.path ?? `uploads/${dayOf(this.#o.clock())}`;
+    // the uploader's day: a file uploaded at 9 pm in Los Angeles goes in that day's folder, not tomorrow's (UTC)
+    const path = args.path ?? `uploads/${dayOf(this.#o.clock(), who.timeZone)}`;
     return this.#keepAt({ path, segment: args.name, name: args.name, content: args.content, source: { from: 'upload', by: who.actor }, type: 'file' }, who);
   }
 
@@ -132,9 +133,9 @@ export class HubResourceLibrary implements ResourceLibrary {
     return { deleted: true, referencedBy: 0 };
   }
 
-  async browse(query: ResourceQuery, _who: Asking, visible: (uri: string) => boolean): Promise<ResourcePage> {
+  async browse(query: ResourceQuery, who: Asking, visible: (uri: string) => boolean): Promise<ResourcePage> {
     const now = this.#o.clock();
-    const counter = new FacetCounter(query.group ?? 'type', { under: query.under, now });
+    const counter = new FacetCounter(query.group ?? 'type', { under: query.under, now, timeZone: who.timeZone });
     const start = query.cursor === undefined ? 0 : Math.max(0, Number.parseInt(query.cursor, 10) || 0);
     const limit = query.limit ?? PAGE_SIZE;
     const items: ResourceRecord[] = [];
@@ -144,7 +145,7 @@ export class HubResourceLibrary implements ResourceLibrary {
     for await (const record of read) {
       if (!matches(record, query) || !visible(record.uri)) { continue; }
       counter.add(record);
-      if (!inGroup(record, query, now)) { continue; }
+      if (!inGroup(record, query, now, who.timeZone)) { continue; }
       if (shown >= start && shown < start + limit) { items.push(record); }
       shown += 1;
     }

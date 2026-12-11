@@ -1,4 +1,5 @@
 /** Small formatting rules the components share: counts, initials, relative times. Pure, so they are tested alone. */
+import { calendarDay, dateOptions, daysBetween } from './place.ts';
 
 /** The most a count badge shows before it says "99+". */
 export const COUNT_CAP = 99;
@@ -25,27 +26,27 @@ export function hueOf(name: string): number {
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 
 /**
- * A short relative time: "just now", "5m", "3h", "yesterday", "4d", then a date ("12 Mar", or "12 Mar 2025" in
- * another year). `locale` is for the date, which follows the reader's language.
+ * A short relative time: "just now", "5m", "3h" (earlier today), "yesterday" (the calendar day before, in the reader's
+ * zone), "4d" (calendar days), then a date ("12 Mar", or "12 Mar 2025" in another year). `locale` is for the date,
+ * which follows the reader's language; the zone is theirs (`ui/place.ts`).
  */
 export function relativeTime(at: number, now: number, locale?: string): string {
   const ago = now - at;
   if (ago < MINUTE) { return 'just now'; }
   if (ago < HOUR) { return `${Math.floor(ago / MINUTE)}m`; }
-  if (ago < DAY) { return `${Math.floor(ago / HOUR)}h`; }
-  if (ago < 2 * DAY) { return 'yesterday'; }
-  if (ago < 7 * DAY) { return `${Math.floor(ago / DAY)}d`; }
-  const date = new Date(at);
-  const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  return date.toLocaleDateString(locale, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  const days = daysBetween(at, now);
+  if (days <= 0) { return `${Math.floor(ago / HOUR)}h`; }
+  if (days === 1) { return 'yesterday'; }
+  if (days < 7) { return `${days}d`; }
+  const sameYear = calendarDay(at).slice(0, 4) === calendarDay(now).slice(0, 4);
+  return new Date(at).toLocaleDateString(locale, dateOptions(sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' }));
 }
 
-/** A full date and time for a tooltip or `datetime` attribute's label. */
+/** A full date and time for a tooltip or `datetime` attribute's label, in the reader's zone and clock. */
 export function fullTime(at: number, locale?: string): string {
-  return new Date(at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(at).toLocaleString(locale, dateOptions({ dateStyle: 'medium', timeStyle: 'short' }));
 }
 
 /** A long hash cut to its first characters, enough to compare by eye; the whole value belongs in a tooltip. */
