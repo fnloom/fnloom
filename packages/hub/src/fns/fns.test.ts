@@ -125,7 +125,7 @@ async function setup(options: { status?: SystemStatus } = {}) {
     ...(await catalog.entries('context')).map((c) => ({ kind: 'context' as const, key: c.name, text: contextText(c.name, c.decl), system: c.system })),
   ]);
   const embedders = new WordEmbedders();
-  const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 1, background: 1 } });
+  const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { chat: 1, 'chat-work': 1, background: 1 } });
   stops.push(() => batcher.stop());
   const hybrid = new HybridSearch({ vectors: store.vectors, text: store.text }, { FNLOOM_SEARCH_RRF_K: 60, FNLOOM_SEARCH_DEPTH: 4 });
   const index = new IndexSearch({ store, hybrid, embedders, batcher, log, document: DOCUMENT, overfetch: 3, embedWait: 1_000 });

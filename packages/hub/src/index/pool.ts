@@ -1,10 +1,12 @@
 /**
  * The embedding pool: several instances serving provably the same embedding model (one system, same model id,
  * dimensions, prefixes and version) as one embedder, one vector space. Requests are split into single inputs and queued
- * in two lanes; whenever an instance has a free slot it takes a batch from the front of the queue:
+ * in three lanes (`EmbedLane`); whenever an instance has a free slot it takes a batch from the front of the queue:
  *
- * - **Priority**: `interactive` inputs (a search, suggestions) before `background` ones (indexing), and an instance runs
- *   one interactive batch beyond its concurrency (the express slot), so a query never waits here behind a re-index.
+ * - **Priority**: `chat` inputs (a chat message's query: its suggestions and memory search) first, then `chat-work`
+ *   (other embedding while a turn runs, other searches), then `background` (indexing). Beyond its concurrency an
+ *   instance runs one more batch for the chat lanes (the express slot) and one more again for `chat` alone, so a chat
+ *   query never waits here behind a re-index, nor behind other chat-time work.
  * - **Batching**: up to the instance's `maxBatch` inputs and `maxBatchTokens` (estimated at four characters a token), all of
  *   one task (documents and queries get different prefixes). Small requests coalesce while slots are busy; big ones are
  *   split. A background batch is no bigger than the instance's share of what is queued (its measured throughput over the
@@ -30,7 +32,13 @@ import type { Logger } from '@ayepi/log';
 import { isEmbedImage, type AttributionShare, type EmbedInput, type EmbedTask, type PoolMemberStatus, type PoolStatus, type QualifiedName } from '@fnloom/core';
 import { messageOf } from '../catalog/scope.ts';
 import { PoolMembers, type Backoff, type Member as PoolEntry } from '../models/pool-members.ts';
-import type { EmbedLane } from './batch.ts';
+import { waitedOn, type EmbedLane } from './batch.ts';
+
+/** The lanes, highest first: an instance with a free slot takes from the first that has work for it. */
+const LANES: readonly EmbedLane[] = ['chat', 'chat-work', 'background'];
+
+/** How many batches beyond its concurrency an instance may run for a lane (the express slots). */
+const EXPRESS: Readonly<Record<EmbedLane, number>> = { chat: 2, 'chat-work': 1, background: 0 };
 
 /**
  * An answer that is wrong whatever instance gives it (vectors of the wrong size: the model isn't what it declares):
@@ -40,7 +48,7 @@ export class PoolRefusal extends Error {}
 
 /**
  * A budget refused the batch (the hub's own work is over its budget): no instance is at fault. Background inputs wait
- * `wait` ms and go again; interactive ones (a search) fail at once.
+ * `wait` ms and go again; ones a person or agent waits on (a search) fail at once.
  */
 export class PoolPause extends Error {
   readonly wait: number;
@@ -112,7 +120,7 @@ export class EmbedPool {
   readonly #o: EmbedPoolOptions;
   readonly #clock: () => number;
   readonly #members: PoolMembers<PoolMember>;
-  readonly #queues: Record<EmbedLane, Item[]> = { interactive: [], background: [] };
+  readonly #queues: Record<EmbedLane, Item[]> = { chat: [], 'chat-work': [], background: [] };
   #timer: NodeJS.Timeout | undefined;
 
   constructor(options: EmbedPoolOptions) {
@@ -171,7 +179,7 @@ export class EmbedPool {
       ...(m.state === 'down' && m.until !== undefined ? { until: m.until } : {}),
       ...(m.lastError === undefined ? {} : { lastError: m.lastError }),
     }));
-    return { embedder: this.#o.name, members, queued: { interactive: this.#queues.interactive.length, background: this.#queues.background.length } };
+    return { embedder: this.#o.name, members, queued: { chat: this.#queues.chat.length, 'chat-work': this.#queues['chat-work'].length, background: this.#queues.background.length } };
   }
 
   /** Stop: everything queued is rejected. */
@@ -203,8 +211,8 @@ export class EmbedPool {
   #give(member: Member, ready: readonly Member[]): boolean {
     const { concurrency } = member.spec;
     if (member.state === 'probing' && member.inFlight > 0) { return false; }
-    const lane: EmbedLane | undefined = this.#queues.interactive.length > 0 && member.inFlight < concurrency + 1 ? 'interactive'
-      : this.#queues.background.length > 0 && member.inFlight < concurrency ? 'background' : undefined;
+    // the highest lane with work and room on this instance (its concurrency, and the lane's express slots)
+    const lane = LANES.find((at) => this.#queues[at].length > 0 && member.inFlight < concurrency + EXPRESS[at]);
     if (lane === undefined) { return false; }
     const batch = this.#take(member, lane, ready);
     if (batch.length === 0) { return false; }
@@ -278,7 +286,7 @@ export class EmbedPool {
     const back: Item[] = [];
     for (const item of batch) {
       if (item.request.done) { continue; }
-      if (item.lane === 'interactive') { this.#end(item.request, pause); continue; }
+      if (waitedOn(item.lane)) { this.#end(item.request, pause); continue; }
       back.push(item);
     }
     this.#queues.background.unshift(...back);
@@ -297,7 +305,7 @@ export class EmbedPool {
       if (item.attempts >= this.#o.attempts) { this.#end(item.request, new Error(`${this.#o.name}: ${message}`)); continue; }
       back.push(item);
     }
-    for (const lane of ['interactive', 'background'] as const) {
+    for (const lane of LANES) {
       this.#queues[lane].unshift(...back.filter((item) => item.lane === lane && !item.request.done));
     }
   }
@@ -317,7 +325,7 @@ export class EmbedPool {
   #end(request: Request, error: Error): void {
     if (request.done) { return; }
     request.done = true;
-    for (const lane of ['interactive', 'background'] as const) {
+    for (const lane of LANES) {
       const queue = this.#queues[lane];
       for (let i = queue.length - 1; i >= 0; i -= 1) { if (queue[i]?.request === request) { queue.splice(i, 1); } }
     }
@@ -325,7 +333,7 @@ export class EmbedPool {
   }
 
   #rejectAll(error: Error): void {
-    for (const lane of ['interactive', 'background'] as const) {
+    for (const lane of LANES) {
       for (const item of [...this.#queues[lane]]) { this.#end(item.request, error); }
     }
   }
@@ -334,7 +342,7 @@ export class EmbedPool {
   #wake(): void {
     clearTimeout(this.#timer);
     this.#timer = undefined;
-    if (this.#queues.interactive.length + this.#queues.background.length === 0) { return; }
+    if (LANES.every((lane) => this.#queues[lane].length === 0)) { return; }
     const until = this.#members.nextUntil();
     if (until === undefined) { return; }
     const delay = Math.max(0, until - this.#clock());

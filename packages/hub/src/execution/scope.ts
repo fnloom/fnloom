@@ -5,7 +5,7 @@
  */
 import type { MediaRequest } from './media.ts';
 import type {
-  ActorId, AttributionShare, ContextAttribution, LlmInteractionId, LlmUsage, ModelCallId, Priority, QualifiedName, ResolvedLimits, RunId, SessionId, SystemName, TurnId, Usd,
+  ActorId, AttributionShare, ContextAttribution, EmbedLane, LlmInteractionId, LlmUsage, ModelCallId, Priority, QualifiedName, ResolvedLimits, RunId, SessionId, SystemName, TurnId, Usd,
 } from '@fnloom/core';
 
 /** What a scope is made from. */
@@ -167,4 +167,6 @@ export interface HubCallMetadata {
   /** The provider the model is pinned to: a model id two providers serve answers from this one (`onModelSelected`). */
   provider?: string;
   weights?: { cost?: number; speed?: number; accuracy?: number };
+  /** An embed call's lane (`EmbedLane`): who waits for it, sent on to a system's provider (`providerEmbed`). */
+  lane?: EmbedLane;
 }

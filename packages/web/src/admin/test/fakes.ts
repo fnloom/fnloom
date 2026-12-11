@@ -23,7 +23,7 @@ export const EMBEDDER_VIEW: EmbedderView = {
     { embedder: 'embedder/query', name: 'EmbeddingGemma (querys)', dimensions: 768, text: true, images: false, crossModal: false, providers: ['embedder/gemma'], space: 'embeddinggemma-300m' },
   ],
   serving: { document: 'embedder/document', query: 'embedder/query' },
-  pools: [{ embedder: 'embedder/document', members: [{ provider: 'embedder/gemma', state: 'up', done: 12, failed: 0, inFlight: 0, concurrency: 2, maxBatch: 32, throughput: 40 }], queued: { interactive: 0, background: 0 } }],
+  pools: [{ embedder: 'embedder/document', members: [{ provider: 'embedder/gemma', state: 'up', done: 12, failed: 0, inFlight: 0, concurrency: 2, maxBatch: 32, throughput: 40 }], queued: { chat: 0, 'chat-work': 0, background: 0 } }],
 };
 
 /** Where pictures are embedded, as a hub with a text-only embedder and no image model reads it. */

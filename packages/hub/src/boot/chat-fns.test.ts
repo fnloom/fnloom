@@ -48,7 +48,7 @@ async function world(options: { compacted?: boolean; now?: () => number } = {}) 
   await store.table('actors').insert({ id: ADA, kind: 'user', name: 'Ada', about: '', email: 'ada@example.com', role: 'admin', createdAt: 0, disabled: false });
   await store.table('actors').insert({ id: AGENT, kind: 'agent', name: 'Helper', about: '', fn: QualifiedName.parse('hub/chat'), createdAt: 0, disabled: false });
   const session = await chat(store, mintId('session'), options.compacted ?? true);
-  const batcher = new EmbedBatcher({ embedders: NO_EMBEDDERS, log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 1, background: 1 } });
+  const batcher = new EmbedBatcher({ embedders: NO_EMBEDDERS, log, size: 8, wait: 1, poll: 2, concurrency: { chat: 1, 'chat-work': 1, background: 1 } });
   stops.push(() => batcher.stop());
   const catalog = new FixtureCatalog();
   const indexer = new StoreIndexer({

@@ -3,6 +3,7 @@
  * sends the manifest with its `gemma` provider, and the hub's `providerEmbed` and `providerModels` calls cross the link.
  * The service is a fake client.
  */
+import type { EmbedLane } from '@fnloom/sdk';
 import { serve, type RunningSystem } from '@fnloom/sdk/server';
 import { FakeHub } from '@fnloom/sdk/server/testing';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,8 +14,10 @@ import type { GemmaClient } from './index.ts';
 /** A service that answers each text with a vector whose first number is its task's index and second its length. */
 class FakeClient implements GemmaClient {
   readonly asked: Array<[readonly string[], GemmaTask]> = [];
-  embed(texts: readonly string[], task: GemmaTask): Promise<number[][]> {
+  readonly lanes: Array<EmbedLane | undefined> = [];
+  embed(texts: readonly string[], task: GemmaTask, options?: { readonly lane?: EmbedLane }): Promise<number[][]> {
     this.asked.push([texts, task]);
+    this.lanes.push(options?.lane);
     return Promise.resolve(texts.map((text) => Array.from({ length: GEMMA_DIMENSIONS }, (_, i) => (i === 0 ? Number(task === 'query') : i === 1 ? text.length : 0))));
   }
 
@@ -48,6 +51,10 @@ describe('embedder over the link', () => {
     await peer.call('providerEmbed', { provider: 'gemma', model: 'query', inputs: ['q'] });
     await peer.call('providerEmbed', { provider: 'gemma', model: 'query', inputs: ['q'] });
     expect(client.asked).toEqual([[['ab', 'abc'], 'document'], [['q'], 'query']]);
+    // the hub's lane goes to the service (who waits: a chat message's query first); none from an older hub is background
+    await peer.call('providerEmbed', { provider: 'gemma', model: 'query', inputs: ['what did we decide'], lane: 'chat' });
+    await peer.call('providerEmbed', { provider: 'gemma', model: 'document', inputs: ['a page'], lane: 'chat-work' });
+    expect(client.lanes).toEqual(['background', 'background', 'chat', 'chat-work']);
     // a model the contract doesn't declare is refused
     await expect(peer.call('providerEmbed', { provider: 'gemma', model: 'passage', inputs: ['x'] })).rejects.toThrow(/declares no model passage/);
   });

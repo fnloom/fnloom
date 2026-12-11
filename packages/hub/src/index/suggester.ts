@@ -38,7 +38,8 @@ export class IndexSuggester implements Suggester {
     };
     // what this chat was suggested before is never suggested again: the database leaves it out, so it takes no place in the pool
     const suggested = session.suggested ?? [];
-    const hits = await this.#search.search({ text: input.text, kinds: ['fn', 'context'], limit: input.pool, meaning: true, ...(suggested.length === 0 ? {} : { excludeKeys: suggested }) });
+    // the chat lane: a person's message (or what they are typing) waits on this, ahead of all other embedding
+    const hits = await this.#search.search({ text: input.text, kinds: ['fn', 'context'], limit: input.pool, meaning: true, lane: 'chat', ...(suggested.length === 0 ? {} : { excludeKeys: suggested }) });
     for (const hit of hits) {
       const name = QualifiedName.safeParse(hit.key);
       // a suggestion's score is its similarity of meaning, never its rank (`meaning` asks for hits with one only)

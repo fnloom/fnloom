@@ -74,7 +74,7 @@ describe('EmbedderDialog', () => {
   it('picks one model for both, says a change embeds everything again, and shows the pools and the local setup', async () => {
     const view: EmbedderView = {
       ...EMBEDDER_VIEW, options,
-      pools: [{ embedder: GEMMA, members: [{ provider: 'ollama/desk', state: 'up', done: 20, failed: 0, inFlight: 1, concurrency: 2, maxBatch: 32, throughput: 50 }, { provider: 'ollama/laptop', state: 'probing', done: 4, failed: 2, inFlight: 0, concurrency: 2, maxBatch: 32 }], queued: { interactive: 0, background: 7 } }],
+      pools: [{ embedder: GEMMA, members: [{ provider: 'ollama/desk', state: 'up', done: 20, failed: 0, inFlight: 1, concurrency: 2, maxBatch: 32, throughput: 50 }, { provider: 'ollama/laptop', state: 'probing', done: 4, failed: 2, inFlight: 0, concurrency: 2, maxBatch: 32 }], queued: { chat: 0, 'chat-work': 0, background: 7 } }],
       leftOut: [{ embedder: GEMMA, provider: 'ollama/old', reason: `Not pooled with ${GEMMA}: its build (sha:2) isn't the pool's (sha:1).` }],
     };
     const dialog = mount(EmbedderDialog, { attachTo: document.body, props: { open: false, view, ollama: { stage: 'ready', review: undefined } }, global: { stubs } });

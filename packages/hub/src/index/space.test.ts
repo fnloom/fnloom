@@ -81,11 +81,11 @@ describe('pools of embedding instances', () => {
     expect(new Set(seen.map((s) => s.provider))).toEqual(new Set(['ollama/desk', 'ollama/laptop']));
     expect(seen.every((s) => s.inputs.every((t) => t.startsWith(PREFIXES.document)) && s.purpose === 'index')).toBe(true);
     expect(Math.max(...seen.map((s) => s.inputs.length))).toBeLessThanOrEqual(4);
-    // a search is a query: its prefix, purpose `search`, interactive
+    // a chat message's search is a query: its prefix, purpose `search`, ahead of everything
     seen.length = 0;
-    await pooled?.embed(['find me'], 'interactive', 'query');
+    await pooled?.embed(['find me'], 'chat', 'query');
     expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ inputs: [`${PREFIXES.query}find me`], purpose: 'search', priority: 'interactive' });
+    expect(seen[0]).toMatchObject({ inputs: [`${PREFIXES.query}find me`], purpose: 'search', priority: 'urgent' });
     expect(embedders.pools()[0]?.members.map((m) => m.provider)).toEqual(['ollama/desk', 'ollama/laptop']);
     embedders.stop();
   });
@@ -139,7 +139,7 @@ async function hubIndex(providers: () => OfferedProvider[], seen: Seen[], env: {
   const catalog = new FixtureCatalog();
   const choices: EmbedderSettings = new EmbedderSettings({ store, clock: () => 5, env, embedders: () => embedders, indexer: () => indexer });
   const embedders = embeddersOver(providers, fakeAi(seen), choices, env.document, env.query);
-  const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 2, background: 4 } });
+  const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { chat: 2, 'chat-work': 2, background: 4 } });
   const indexer: StoreIndexer = new StoreIndexer({
     store, bus, log, clock: () => 5, catalog, embedders, batcher, router: NO_RESOURCES, sectioning: new Sectioning({ store, catalog, router: NO_RESOURCES }),
     document: env.document, maxText: 2000, maxCrawl: 10, chunk: 2, retry: { first: 20, most: 80 },
@@ -233,7 +233,7 @@ describe('choosing the embedder', () => {
     const catalog = new FixtureCatalog();
     const choices: EmbedderSettings = new EmbedderSettings({ store, clock: () => 5, env, embedders: () => embedders, indexer: () => indexer });
     const embedders = embeddersOver(() => [gemma, desk], ai, choices, env.document, env.query);
-    const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 2, background: 4 } });
+    const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { chat: 2, 'chat-work': 2, background: 4 } });
     const indexer: StoreIndexer = new StoreIndexer({
       store, bus: new RecordingBus(), log, clock: () => 5, catalog, embedders, batcher, router: NO_RESOURCES, sectioning: new Sectioning({ store, catalog, router: NO_RESOURCES }),
       document: env.document, maxText: 2000, maxCrawl: 10, chunk: 2, retry: { first: 5_000, most: 10_000 },

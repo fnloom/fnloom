@@ -165,7 +165,7 @@ author writes the fns, hooks, resources and providers they reach rather than the
 | `preview` (`pv`) | the hub | `PreviewRequest` | `PreviewAnswer` | What a run of a fn with `approval.preview` would do, asked before the person decides. |
 | `estimate` (`es`) | the hub | `KindEstimateRequest` | `KindEstimateAnswer` | What a fn of one of the system's kinds would cost (`KindDecl.estimates`). |
 | `providerChat` (`pc`) | the hub | `ProviderChat` | stream of `ProviderChunk` | A chat call for one of the system's providers (manifest `providers`). |
-| `providerEmbed` (`pe`) | the hub | `ProviderEmbed` | `ProviderEmbedResult` | Body: Hub → system: embed inputs (texts and images, aeye's one `inputs` list) with one of its providers' embedding models. |
+| `providerEmbed` (`pe`) | the hub | `ProviderEmbed` | `ProviderEmbedResult` | Body: Hub → system: embed inputs (texts and images, aeye's one `inputs` list) with one of its providers' embedding models. `lane`: who waits for them (`EmbedLane`); older hubs don't send it, and it is dropped for systems built with an older SDK (protocol 1), so a provider takes a missing lane as `background`. |
 | `providerDecide` (`pdc`) | the hub | `ProviderDecide` | `ProviderDecideResult` | A decision call for one of the system's providers' decision models (aeye's `decide`). |
 | `providerModels` (`pml`) | the hub | `ProviderModels` | `ProviderModelsResult` | Which of a provider's models it serves now (its aeye `listModels`); the hub offers only the declared ones. |
 | `connectStart` (`cs`) | the hub | `ConnectStart` | `{ url: HttpUrl }` | Per-person systems (`connect`): where to send the person to connect (OAuth), then finish with what came back. |

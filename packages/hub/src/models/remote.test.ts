@@ -97,6 +97,19 @@ describe('remote providers', () => {
     expect(sent[0]?.inputs).toEqual(['a cat', { image: 'data:image/png;base64,AQID', mimeType: 'image/png' }, { image: 'https://pics.test/cat.png' }]);
   });
 
+  it('embed tells the system its lane (who waits) through the hub engine, and sends none when the call names none', async () => {
+    const { shop, connection } = connectedShop();
+    const sent: ProviderEmbed[] = [];
+    shop.behaviour.providerEmbed = (input) => { sent.push(input); return { vectors: input.inputs.map(() => [1, 0]) }; };
+    const { remote, hooks, log } = await hubAi(connection);
+    const engine = new SwitchingLlm((providers: Providers) => new AeyeLlm(createHubAi({ providers, hooks, log, models: LOCAL.models.map((m) => remoteModelInfo(remote.name, m)) })), {});
+    await engine.use({ [remote.name]: remote });
+    await engine.embed({ inputs: ['what did we decide'], metadata: { model: 'vec', lane: 'chat' } }, { purpose: 'test' });
+    await engine.embed({ inputs: ['a stored page'], metadata: { model: 'vec' } }, { purpose: 'test' });
+    expect(sent.map((one) => one.lane)).toEqual(['chat', undefined]);
+    expect(sent[1]).not.toHaveProperty('lane');
+  });
+
   it('records an embed call with images by its texts and its images', async () => {
     const { shop, connection } = connectedShop();
     shop.behaviour.providerEmbed = (input) => ({ vectors: input.inputs.map(() => [1, 0]) });

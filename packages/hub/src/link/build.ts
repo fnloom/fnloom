@@ -206,7 +206,7 @@ export function buildSystems(options: SystemsOptions) {
   });
   const batcher = new EmbedBatcher({
     embedders, log, size: settings.model.FNLOOM_EMBED_BATCH, wait: settings.index.FNLOOM_EMBED_WAIT, poll: settings.index.FNLOOM_EMBED_POLL,
-    concurrency: { interactive: settings.index.FNLOOM_EMBED_INTERACTIVE, background: settings.index.FNLOOM_EMBED_BACKGROUND },
+    concurrency: { chat: settings.index.FNLOOM_EMBED_INTERACTIVE, 'chat-work': settings.index.FNLOOM_EMBED_INTERACTIVE, background: settings.index.FNLOOM_EMBED_BACKGROUND },
   });
   const sectioning = new Sectioning({
     store, catalog, router: resources, shape: { minChars: settings.index.FNLOOM_SECTION_MIN_CHARS, maxChars: settings.index.FNLOOM_SECTION_MAX_CHARS },

@@ -372,7 +372,7 @@ export class HubMessageEnricher implements MessageEnricher {
         return true;
       };
       const hits = await this.#deps.search.search({
-        text: at.text, kinds: ['context'], limit: most, prefix: MEMORY_PREFIX, meaning: true, keep, ...(seen.length === 0 ? {} : { excludeKeys: seen }),
+        text: at.text, kinds: ['context'], limit: most, prefix: MEMORY_PREFIX, meaning: true, keep, lane: 'chat', ...(seen.length === 0 ? {} : { excludeKeys: seen }),
       });
       const context = hits.slice(0, most).flatMap((hit): LoadedForYouPart['context'] => {
         const record = records.get(hit.key);

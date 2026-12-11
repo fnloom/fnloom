@@ -167,6 +167,12 @@ export interface SearchQuery {
    * came, so the first always reads 1). For what must judge fit, like suggestions.
    */
   readonly meaning?: boolean;
+  /**
+   * Who waits for the query's embedding (`EmbedLane`): `chat` for a person's chat message (its suggestions and memory
+   * search), `background` for context background jobs, `chat-work` (the default) for everything else a person or agent
+   * waits on while a turn runs.
+   */
+  readonly lane?: EmbedLane;
 }
 
 /** Hybrid search. Falls back to words alone while no embedder is connected. */

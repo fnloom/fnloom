@@ -10,7 +10,7 @@
  * at most one.
  */
 import type { Provider } from '@aeye/ai';
-import { ProviderModelDecl, type InstanceName, type SystemProviderDecl } from '@fnloom/core';
+import { EmbedLane, ProviderModelDecl, type InstanceName, type SystemProviderDecl } from '@fnloom/core';
 import type { AnyOwn, Own, SystemCtx } from './ctx.ts';
 
 /** A provider as the contract declares it. */
@@ -74,4 +74,15 @@ export function runtimeProviderOf(system: string, defs: Readonly<Record<string, 
   const names = Object.entries(defs).filter(([, def]) => def.runtime).map(([name]) => name);
   if (names.length > 1) { throw new Error(`${system} declares more than one runtime provider (${names.join(', ')}): a contract has at most one, named after each instance as it runs.`); }
   return names[0];
+}
+
+/**
+ * Who waits for an embed call a provider serves (`EmbedLane`: `chat`, `chat-work` or `background`), from the call's
+ * metadata, where the SDK puts the lane the hub sent; `background` when it names none (an older hub). A provider whose
+ * service queues work serves it in this order: `embedLaneOf(ctx)` in its `embed(request, ctx)`.
+ */
+export function embedLaneOf(ctx: { readonly metadata?: unknown } | undefined): EmbedLane {
+  const metadata = ctx?.metadata;
+  const lane = typeof metadata === 'object' && metadata !== null && 'lane' in metadata ? EmbedLane.safeParse(metadata.lane) : undefined;
+  return lane?.success === true ? lane.data : 'background';
 }

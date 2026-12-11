@@ -123,7 +123,7 @@ export class DuplicateChecker {
     const text = record.decl.question ?? `${record.decl.description}\n${record.decl.content ?? ''}`.slice(0, 2_000);
     const found: Array<{ record: ContextRecord; similarity?: number }> = [];
     await this.#deps.search().search({
-      text, kinds: ['context'], limit: most, match: 'semantic',
+      text, kinds: ['context'], limit: most, match: 'semantic', lane: 'background',
       keep: async (hit) => {
         const name = QualifiedName.safeParse(hit.key);
         if (!name.success || name.data === record.name) return false;

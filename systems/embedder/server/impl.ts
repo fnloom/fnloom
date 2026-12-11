@@ -3,7 +3,7 @@
  * `GemmaClient`, query vectors kept in a small LRU (searches repeat as people type), and the service URL following the
  * system's config.
  */
-import type { Log, SystemImpl } from '@fnloom/sdk';
+import type { EmbedLane, Log, SystemImpl } from '@fnloom/sdk';
 import type { EmbedderContract, GemmaTask } from '../shared/index.ts';
 import type { EmbedderConfig, GemmaClient } from './index.ts';
 import { checkService } from './config-checks.ts';
@@ -93,9 +93,9 @@ export function createEmbedderImpl(deps: EmbedderDeps): EmbedderServer {
     }
   };
   // queries repeat as people type, so they come from the cache when they can; documents always go to the service
-  const embed = (texts: string[], task: GemmaTask): Promise<number[][]> => (task === 'query'
-    ? embedCached(cache, texts, (missing) => deps.client.embed(missing, 'query'))
-    : deps.client.embed(texts, task));
+  const embed = (texts: string[], task: GemmaTask, lane: EmbedLane): Promise<number[][]> => (task === 'query'
+    ? embedCached(cache, texts, (missing) => deps.client.embed(missing, 'query', { lane }))
+    : deps.client.embed(texts, task, { lane }));
   const impl: SystemImpl<EmbedderContract['defs']> = {
     providers: { gemma: () => new GemmaProvider(deps.client, embed) },
     // the config page's check: the address it is sent (the default for null), never the saved config

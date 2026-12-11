@@ -58,7 +58,7 @@ function save(): void {
       <UiBanner v-if="problem !== ''" tone="danger">{{ problem }}</UiBanner>
 
       <section v-for="pool in pools" :key="pool.embedder" class="pool" :data-testid="`embedder-pool-${pool.embedder}`">
-        <h4>{{ pool.embedder }} <span class="dim">· {{ pool.queued.interactive + pool.queued.background }} waiting</span></h4>
+        <h4>{{ pool.embedder }} <span class="dim">· {{ pool.queued.chat + pool.queued['chat-work'] + pool.queued.background }} waiting</span></h4>
         <ul>
           <li v-for="member in pool.members" :key="member.provider"><code>{{ member.provider }}</code> <span class="dim">{{ memberText(member) }}</span></li>
         </ul>

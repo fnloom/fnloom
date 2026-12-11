@@ -36,7 +36,7 @@ function pool(attempts = 3, backoff = { first: 5, most: 20 }): EmbedPool {
 }
 
 /** Every fifth request is a person's. */
-const laneOf = (r: number): EmbedLane => (r % 5 === 0 ? 'interactive' : 'background');
+const laneOf = (r: number): EmbedLane => (r % 5 === 0 ? 'chat' : 'background');
 
 const texts = (n: number, from = 0): string[] => Array.from({ length: n }, (_, i) => `t${from + i}`);
 
@@ -99,14 +99,30 @@ describe('EmbedPool', () => {
     const bulk = p.embed(texts(40), { lane: 'background', task: 'document' });
     await new Promise((resolve) => setTimeout(resolve, 2));
     const started = Date.now();
-    const query = await p.embed(['q5'], { lane: 'interactive', task: 'query' });
+    const query = await p.embed(['q5'], { lane: 'chat', task: 'query' });
     const waited = Date.now() - started;
     expect(query[0]).toEqual([5, 1]);
     // it didn't wait for ten bulk batches (150 ms): it ran beside the first
     expect(waited).toBeLessThan(80);
-    const index = a.calls.findIndex((c) => c.lane === 'interactive');
+    const index = a.calls.findIndex((c) => c.lane === 'chat');
     expect(index).toBe(1);
     expect((await bulk)).toHaveLength(40);
+  });
+
+  it('serves the lanes in order: a chat message\'s query, then other chat-time work, then background', async () => {
+    const p = pool();
+    const a = member('ollama/a', { maxBatch: 1, delay: 5, concurrency: 1 });
+    p.setMembers([a]);
+    // the background batch takes the slot, chat-work its express slot, chat one more; the rest queue behind them
+    const done = Promise.all([
+      p.embed(['b1', 'b2'], { lane: 'background', task: 'document' }),
+      p.embed(['w3', 'w4'], { lane: 'chat-work', task: 'query' }),
+      p.embed(['c5', 'c6'], { lane: 'chat', task: 'query' }),
+    ]);
+    expect(p.status().queued).toEqual({ chat: 1, 'chat-work': 1, background: 1 });
+    await done;
+    // as slots free, the lanes go highest first
+    expect(a.calls.map((c) => c.inputs[0])).toEqual(['b1', 'w3', 'c5', 'c6', 'w4', 'b2']);
   });
 
   it('moves a failed batch to another instance, backs the failing one off, and takes it back after a good probe', async () => {
@@ -149,7 +165,7 @@ describe('EmbedPool', () => {
 
   it('rejects at once with no instance, and rejects what waits when the last one leaves', async () => {
     const p = pool();
-    await expect(p.embed(['t1'], { lane: 'interactive', task: 'query' })).rejects.toThrow('no instance');
+    await expect(p.embed(['t1'], { lane: 'chat', task: 'query' })).rejects.toThrow('no instance');
     const a = member('ollama/a', { fail: () => true });
     p.setMembers([a]);
     const waiting = p.embed(['t1', 't2'], { lane: 'background', task: 'document' });
@@ -179,15 +195,15 @@ describe('EmbedPool', () => {
     const members = ['a', 'b', 'c'].map((name, i) => member(`ollama/${name}`, { maxBatch: 3 + i, concurrency: 1 + (i % 2), delay: 1 + i, fail: () => random() < 0.3 }));
     p.setMembers(members);
     const requests = Array.from({ length: 60 }, (_, r) => ({ r, inputs: texts(1 + (r % 7), r * 10), lane: laneOf(r) }));
-    const results = await Promise.all(requests.map(({ inputs, lane }) => p.embed(inputs, { lane, task: lane === 'interactive' ? 'query' : 'document' })));
+    const results = await Promise.all(requests.map(({ inputs, lane }) => p.embed(inputs, { lane, task: lane === 'chat' ? 'query' : 'document' })));
     results.forEach((vectors, i) => {
       const { inputs, lane } = requests[i] ?? { inputs: [], lane: 'background' };
-      expect(vectors).toEqual(inputs.map((input) => vectorOf(input, lane === 'interactive' ? 'query' : 'document')));
+      expect(vectors).toEqual(inputs.map((input) => vectorOf(input, lane === 'chat' ? 'query' : 'document')));
     });
     // every input was answered by exactly one successful batch
     const done = p.status().members.reduce((n, m) => n + m.done, 0);
     expect(done).toBe(requests.reduce((n, r) => n + r.inputs.length, 0));
-    expect(p.status().queued).toEqual({ interactive: 0, background: 0 });
+    expect(p.status().queued).toEqual({ chat: 0, 'chat-work': 0, background: 0 });
   });
 
   it('pauses background work a budget refuses and goes on after its wait; a search fails at once', async () => {
@@ -205,7 +221,7 @@ describe('EmbedPool', () => {
     };
     p.setMembers([a]);
     // a search over budget fails now, so it goes on by words alone
-    await expect(p.embed(['q1'], { lane: 'interactive', task: 'query' })).rejects.toThrow('hub budget');
+    await expect(p.embed(['q1'], { lane: 'chat', task: 'query' })).rejects.toThrow('hub budget');
     // indexing over budget waits (more tries than `attempts` would allow), then goes on once there is room
     const indexing = p.embed(texts(3), { lane: 'background', task: 'document' });
     await new Promise((resolve) => setTimeout(resolve, 120));

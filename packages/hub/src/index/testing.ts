@@ -53,7 +53,7 @@ const NO_RESOURCES: ResourceRouter = {
 export async function wordsIndex(store: HubStore, items: readonly IndexItem[]): Promise<void> {
   const { log } = memoryLog();
   const catalog = new FixtureCatalog();
-  const batcher = new EmbedBatcher({ embedders: NO_EMBEDDERS, log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 1, background: 1 } });
+  const batcher = new EmbedBatcher({ embedders: NO_EMBEDDERS, log, size: 8, wait: 1, poll: 2, concurrency: { chat: 1, 'chat-work': 1, background: 1 } });
   const indexer = new StoreIndexer({
     store, bus: new RecordingBus(), log, clock: () => 1, catalog, embedders: NO_EMBEDDERS, batcher, router: NO_RESOURCES,
     sectioning: new Sectioning({ store, catalog, router: NO_RESOURCES }), document: TEST_DOCUMENT, maxText: 4000, maxCrawl: 10, chunk: 8, retry: { first: 20, most: 80 },
@@ -69,7 +69,7 @@ export function contextItem(record: ContextRecord): IndexItem {
 /** The fns and context search over a store by words alone, everything public. */
 export function wordsFnSearch(store: HubStore, catalog: Pick<Catalog, 'fn' | 'context'>): { search: StoreFnSearch; stop: () => Promise<void> } {
   const { log } = memoryLog();
-  const batcher = new EmbedBatcher({ embedders: NO_EMBEDDERS, log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 1, background: 1 } });
+  const batcher = new EmbedBatcher({ embedders: NO_EMBEDDERS, log, size: 8, wait: 1, poll: 2, concurrency: { chat: 1, 'chat-work': 1, background: 1 } });
   const hybrid = new HybridSearch({ vectors: store.vectors, text: store.text }, { FNLOOM_SEARCH_RRF_K: 60, FNLOOM_SEARCH_DEPTH: 4 });
   const index = new IndexSearch({ store, hybrid, embedders: NO_EMBEDDERS, batcher, log, document: TEST_DOCUMENT, overfetch: 3, embedWait: 50 });
   const views: Pick<FnViewSource, 'view'> = { view: () => Promise.resolve(undefined) };

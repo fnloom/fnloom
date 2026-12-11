@@ -41,7 +41,7 @@ import { messageOf } from '../catalog/scope.ts';
 import type { LlmGateway } from '../execution/index.ts';
 import type { EngineModel } from '../execution/ports.ts';
 import type { OfferedProvider, OfferedProviders } from '../models/remote.ts';
-import type { EmbedLane } from './batch.ts';
+import { lanePriority, type EmbedLane } from './batch.ts';
 import type { Embedder, Embedders, ImageSpace } from './index.ts';
 import { EmbedPool, PoolPause, PoolRefusal, type PoolMember } from './pool.ts';
 import { BudgetRefused, causeOf } from '../execution/errors.ts';
@@ -143,7 +143,7 @@ interface MemberSource {
 /** One instance as a pool member: its model on its provider, through the hub's AI. */
 function providerMember(name: QualifiedName, source: MemberSource, model: EmbeddingModel, settings: PoolSettings, ai: () => HubEmbeds | undefined): PoolMember {
   const maxInput = model.maxInput ?? Number.MAX_SAFE_INTEGER;
-  const metadata = { model: model.id, provider: source.key };
+  const base = { model: model.id, provider: source.key };
   return {
     provider: source.key,
     maxBatch: model.maxBatch ?? settings.batch,
@@ -156,11 +156,12 @@ function providerMember(name: QualifiedName, source: MemberSource, model: Embedd
         if (!isEmbedImage(input)) { return source.byTask ? input.slice(0, maxInput) : withPrefix(input, model.prefixes, task, maxInput); }
         return input.mimeType === undefined ? { image: input.image } : { image: input.image, mimeType: input.mimeType };
       });
-      const call = { inputs: chunk, metadata, ...(source.byTask ? { task } : {}) };
+      // the lane goes with the call, so a system's provider can serve it in the lane's order (`providerEmbed`)
+      const call = { inputs: chunk, metadata: { ...base, lane }, ...(source.byTask ? { task } : {}) };
       // inputs that are context items make the call context spend, each item its share (`core/context-costs.ts`)
       const items = (shares ?? []).filter((share): share is AttributionShare => share !== undefined);
       const site = { purpose: task === 'query' ? 'search' : 'index', ...(items.length === 0 ? {} : { attribution: { op: 'embed' as const }, shares: items }) };
-      const { value: vectors } = await hub.embed(call, site, new AbortController().signal, lane).catch((error: unknown) => {
+      const { value: vectors } = await hub.embed(call, site, new AbortController().signal, lanePriority(lane)).catch((error: unknown) => {
         // over budget: indexing pauses for the budget's wait (or the pool's longest backoff) and goes on; a search uses words
         const refused = causeOf(error, BudgetRefused);
         throw refused === undefined ? error : new PoolPause(refused.message, refused.wait ?? settings.backoff.most);

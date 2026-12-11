@@ -50,11 +50,11 @@ export const PoolMemberStatus = z.object({
 });
 export type PoolMemberStatus = z.infer<typeof PoolMemberStatus>;
 
-/** A pool's instances and its queues. */
+/** A pool's instances and its queues: the inputs waiting in each lane (`EmbedLane`). */
 export const PoolStatus = z.object({
   embedder: QualifiedName,
   members: z.array(PoolMemberStatus),
-  queued: z.object({ interactive: z.number().int().min(0), background: z.number().int().min(0) }),
+  queued: z.object({ chat: z.number().int().min(0), 'chat-work': z.number().int().min(0), background: z.number().int().min(0) }),
 });
 export type PoolStatus = z.infer<typeof PoolStatus>;
 

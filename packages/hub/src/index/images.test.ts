@@ -119,7 +119,7 @@ async function setup() {
   const { log, records } = memoryLog();
   const catalog = new FixtureCatalog();
   const embedders = new FakeEmbedders();
-  const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { interactive: 2, background: 1 } });
+  const batcher = new EmbedBatcher({ embedders, log, size: 8, wait: 1, poll: 2, concurrency: { chat: 2, 'chat-work': 2, background: 1 } });
   const indexer = new StoreIndexer({
     store, bus: new RecordingBus(), log, clock: () => 5, catalog, embedders, batcher, router: NO_RESOURCES, sectioning: new Sectioning({ store, catalog, router: NO_RESOURCES }),
     document: DOCUMENT, maxText: 500, maxCrawl: 10, chunk: 4, retry: { first: 20, most: 80 }, maxPicture: 1_000,

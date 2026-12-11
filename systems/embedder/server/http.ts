@@ -5,7 +5,7 @@
  */
 import { setTimeout as wait } from 'node:timers/promises';
 import { retry } from '@ayepi/core/retry';
-import type { Log } from '@fnloom/sdk';
+import type { EmbedLane, Log } from '@fnloom/sdk';
 import { GEMMA_DIMENSIONS, GemmaEmbedRequest, GemmaEmbedResponse, GemmaHealth, GemmaInfo, type GemmaTask } from '../shared/index.ts';
 import type { EmbedderSettings } from './env.ts';
 import type { GemmaClient, Sleep } from './index.ts';
@@ -84,12 +84,13 @@ export class HttpGemmaClient implements GemmaClient {
     this.log = deps.log;
   }
 
-  async embed(texts: readonly string[], task: GemmaTask, signal?: AbortSignal): Promise<number[][]> {
+  async embed(texts: readonly string[], task: GemmaTask, options: { readonly signal?: AbortSignal; readonly lane?: EmbedLane } = {}): Promise<number[][]> {
+    const { signal, lane } = options;
     if (texts.length === 0) { return []; }
     const size = await this.batchSize(signal);
     const out: number[][] = [];
     for (let at = 0; at < texts.length; at += size) {
-      out.push(...await this.embedBatch(texts.slice(at, at + size), task, signal));
+      out.push(...await this.embedBatch(texts.slice(at, at + size), task, lane, signal));
     }
     return out;
   }
@@ -110,8 +111,9 @@ export class HttpGemmaClient implements GemmaClient {
     return this.info.batch;
   }
 
-  private async embedBatch(texts: readonly string[], task: GemmaTask, signal: AbortSignal | undefined): Promise<number[][]> {
-    const body = GemmaEmbedRequest.parse({ texts, task, normalize: true, truncate: true });
+  private async embedBatch(texts: readonly string[], task: GemmaTask, lane: EmbedLane | undefined, signal: AbortSignal | undefined): Promise<number[][]> {
+    // a service without lanes ignores `lane`; one with them takes a missing lane as background
+    const body = GemmaEmbedRequest.parse({ texts, task, normalize: true, truncate: true, ...(lane === undefined ? {} : { lane }) });
     const response = await this.request('/embed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, signal);
     const parsed = GemmaEmbedResponse.parse(await response.json());
     if (parsed.dim !== GEMMA_DIMENSIONS || parsed.embeddings.length !== texts.length || parsed.embeddings.some((v) => v.length !== GEMMA_DIMENSIONS)) {

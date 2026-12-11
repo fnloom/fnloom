@@ -71,6 +71,16 @@ describe('HttpGemmaClient', () => {
     expect(await made.embed([], 'query')).toEqual([]);
   });
 
+  it('sends the lane with every batch, so the service serves a chat query before background work', async () => {
+    const service = fakeService((path, body) => (path === '/info' ? info(256) : embedded(body)));
+    const { made } = client(service);
+    await made.embed(['a', 'b', 'c'], 'query', { lane: 'chat' });
+    expect(service.calls.slice(1).map((c) => c.body)).toEqual([
+      { texts: ['a', 'b'], task: 'query', normalize: true, truncate: true, lane: 'chat' },
+      { texts: ['c'], task: 'query', normalize: true, truncate: true, lane: 'chat' },
+    ]);
+  });
+
   it('waits out a busy service by its Retry-After, and a loading one by backing off', async () => {
     const service = fakeService((path, body, call) => {
       if (path === '/info') { return info(1); }
