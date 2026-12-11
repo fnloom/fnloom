@@ -606,6 +606,11 @@ export const systemsSlice = spec({
     createPairingToken: { body: z.object({ name: SystemName.optional(), expiresIn: Duration, autoPair: AutoPairChoice.optional() }), response: z.object({ token: z.string(), expiresAt: Timestamp }), ws: 'createPairingToken' },
     /** Set a system's config: one instance's (each fs machine has its own folders), else its default instance's. Refused unless valid. */
     configureSystem: { body: z.object({ system: SystemName, config: Json, instance: InstanceName.optional() }), response: z.union([z.object({ version: z.number().int() }), z.object({ problems: z.array(z.string()) })]), ws: 'configureSystem' },
+    /**
+     * Send one of the actions a system's config component may send (its contract's `configComponent.actions`: list
+     * folders, test a connection) as the admin on a config page; answered at once, before the system has a valid config.
+     */
+    configAction: { body: z.object({ system: SystemName, action: z.string().min(1), input: Json, instance: InstanceName.optional() }), response: z.object({ result: Json }), ws: 'configAction' },
     /** Turn a system's functions, renderers and context (every item of it, build 6) on or off separately. */
     enableSystem: { body: z.object({ system: SystemName, functions: z.boolean().optional(), renderers: z.boolean().optional(), context: z.boolean().optional() }), response: z.object({ enabled: SystemEnabled }), ws: 'enableSystem' },
     /** Turn one of a system's fns or context items on or off by itself (`FnRecord.disabled`, `ContextRecord.disabled`). */

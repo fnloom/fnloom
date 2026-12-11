@@ -2,7 +2,7 @@
  * The people, groups, agents and systems the hub knows, fetched once for the admin pages that name or pick actors
  * (budgets, priorities, policies, actor settings). `nameOf` turns an id into a name, falling back to the id.
  */
-import type { Actor, ActorId, ActorKind } from '@fnloom/core';
+import type { Actor, ActorId, ActorKind, PickOption } from '@fnloom/core';
 import { computed } from 'vue';
 import { Loaded } from '../../state/loaded.ts';
 import type { AdminApi } from '../api.ts';
@@ -41,5 +41,32 @@ export class ActorsDirectory {
       .filter((actor) => kinds.includes(actor.kind) && !actor.disabled)
       .map((actor) => ({ id: actor.id, name: actor.name, kind: actor.kind, detail: actor.kind === 'user' ? actor.email : actor.about }))
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * A picker's source over the people and groups (`AppPartComponents.People`): those whose name, email or about has the
+   * words typed, by name; and the chips of ids already picked labelled with names (`missing` when gone or turned off).
+   * The list is fetched once, the first time it is asked.
+   */
+  pickSource(kinds: readonly ('person' | 'group')[]): { search(text: string): Promise<readonly PickOption[]>; label(values: readonly string[]): Promise<readonly PickOption[]> } {
+    const wanted = kinds.map((kind): ActorKind => (kind === 'person' ? 'user' : 'group'));
+    const option = (actor: ActorOption): PickOption => ({
+      value: actor.id, label: actor.name, icon: actor.kind === 'user' ? 'person' : 'group', ...(actor.detail === '' ? {} : { hint: actor.detail }),
+    });
+    return {
+      search: async (text) => {
+        await this.load();
+        const words = text.trim().toLowerCase();
+        return this.options(wanted).filter((actor) => words === '' || [actor.name, actor.detail].some((field) => field.toLowerCase().includes(words))).map(option);
+      },
+      label: async (values) => {
+        await this.load();
+        const offered = new Map<string, ActorOption>(this.options(wanted).map((actor) => [actor.id, actor]));
+        return values.map((value) => {
+          const actor = offered.get(value);
+          return actor === undefined ? { value, label: this.nameOf(value), missing: true } : option(actor);
+        });
+      },
+    };
   }
 }

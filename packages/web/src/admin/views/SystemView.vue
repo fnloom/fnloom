@@ -45,7 +45,7 @@ import { partGroups, SYSTEM_STATUS_LOOK, type SystemAction } from '../logic/syst
 import { contextLabel } from '../../context/logic/context.ts';
 import { secretFields } from '../logic/instances.ts';
 import { PartTab, SystemTab } from '../sections.ts';
-import { configComponentsOf, configTarget } from '../state/config-component.ts';
+import { configActionSender, configComponentsOf, configTarget } from '../state/config-component.ts';
 
 const { admin, toasts, chat } = useStores();
 const store = admin.system;
@@ -100,7 +100,7 @@ async function installZip(zip: File, options: PackageOptions): Promise<void> {
 /** Its review: its stage, the items switched off, its own config component and its refusals (build 7). */
 const review = computed(() => reviews.review.value.value);
 const stage = computed(() => review.value?.stage ?? view.value?.stage ?? 'live');
-const loader = configComponentsOf(chat);
+const loader = configComponentsOf(chat, configActionSender(admin.configActions));
 const target = computed(() => (review.value === undefined ? undefined : configTarget(review.value)));
 const rule = ref<RefusalRule | 'all'>('all');
 watch(rule, (picked) => { if (name.value !== undefined) { void reviews.loadRefusals(name.value, picked === 'all' ? undefined : picked); } });

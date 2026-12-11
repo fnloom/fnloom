@@ -97,7 +97,7 @@ export function createInputImpl(deps: InputDeps): SystemImpl<InputContract['defs
     fns: {
       check_form: {
         run(args, ctx) {
-          const problems = checkForm(args.form, s.INPUT_MAX_FIELDS);
+          const problems = checkForm(args.form, ctx.config.maxFields ?? s.INPUT_MAX_FIELDS);
           return Promise.resolve(ctx.done({ ok: problems.length === 0, problems, fields: fieldsOf(args.form.type).length }));
         },
       },
@@ -134,7 +134,7 @@ export function createInputImpl(deps: InputDeps): SystemImpl<InputContract['defs
             search: (query) => ctx.searchFns(query),
             getFn: async (fn) => await ctx.fns.getFn({ fn: QualifiedName.parse(fn) }),
             readForm,
-            maxFields: s.INPUT_MAX_FIELDS,
+            maxFields: ctx.config.maxFields ?? s.INPUT_MAX_FIELDS,
             keep: async (form, askedFor) => {
               // a new form is the person's own until they share it from under the form
               const kept = await keepForm(ctx.fns.saveFn, { name: form.title, description: form.description === '' ? form.title : form.description, form, askedFor, share: { visibility: 'private', with: [] } }, s.INPUT_NAME_TRIES);

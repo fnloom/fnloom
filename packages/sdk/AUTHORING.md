@@ -174,6 +174,7 @@ The guide to every part of a system is `packages/sdk/AUTHORING.md` (in the chat:
 | `server/main.ts` | the process: builds the implementation and serves it to the hub |
 | `server/link.test.ts` | tests over an in-memory hub (`FakeHub`) |
 | `client/index.ts` | the renderers (Vue), optional |
+| `client/ConfigForm.vue`, `client/config.ts` | an example config page on the SDK's config kit, for the example config (an address and a token); make it yours or delete it |
 
 ## Run it
 
@@ -208,6 +209,165 @@ Config lives in the hub (an admin sets it, checked against the contract's config
 installed system's data goes in the folders the hub gives it, outside this one, so upgrades keep it.
 ````
 
+#### `systems/template/client/ConfigForm.vue`
+
+```vue
+<script setup lang="ts">
+/**
+ * The system's config page: an example to copy, drawn with the SDK's config kit (`@fnloom/sdk/client-ui`) so it looks
+ * like the app's own settings, light and dark, on a phone first. The contract names it (`configComponent`) and the
+ * client lists it (`configs` in `index.ts`). The page around it saves: this only hands the edited draft back with
+ * `change`. TODO: make it the system's own, or delete it with the example config.
+ */
+import type { ConfigViewOf } from '@fnloom/sdk';
+import { ConfigAdvanced, ConfigCheck, ConfigPage, ConfigSecret, ConfigSection, ConfigStart, ConfigText } from '@fnloom/sdk/client-ui';
+import { problemAt, problemsByPath, type CheckOutcome, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
+import { computed, ref, watch } from 'vue';
+import type { template } from '../shared/index.ts';
+import { EMPTY_CONFIG, templateProblems, withField, type TemplateConfig } from './config.ts';
+
+// config (as saved, then the draft; undefined before the first save), type, validate, change, and system
+const props = defineProps<ConfigViewOf<typeof template>>();
+
+const config = computed((): TemplateConfig => props.config ?? EMPTY_CONFIG);
+function set(key: keyof TemplateConfig, text: string | undefined): void {
+  props.change(withField(config.value, key, text));
+}
+
+// the page's own problems in words, and the gin type's for a field the page says nothing about
+const typed = ref<ConfigProblems>({});
+watch(config, async (value) => { typed.value = problemsByPath(await props.validate(value)); }, { immediate: true });
+const own = computed(() => templateProblems(config.value));
+const at = (path: string): string => problemAt(own.value, path) || problemAt(typed.value, path);
+
+// a config action (the contract's `configComponent.actions`), answered at once by the running system; a saved token
+// comes as SECRET_KEPT, which the server takes as the saved one
+const test = async (): Promise<CheckOutcome> => {
+  const found = await props.system.send.test_connection({ url: config.value.url ?? '', token: config.value.token ?? null }).result;
+  return found.ok ? { ok: true, title: 'It answered', detail: found.detail } : { ok: false, title: 'It didn’t answer', detail: found.detail };
+};
+
+const advancedOpen = ref(false);
+</script>
+
+<template>
+  <!-- ConfigPage: the sections in a column, and a footer saying what is unsaved and what stops saving -->
+  <ConfigPage :problems="own" testid="template-config">
+    <!-- first run only: where to start, in a sentence and a few steps -->
+    <ConfigStart
+      v-if="props.config === undefined" title="Start here: connect the service"
+      body="Give its address and a token, then test them." :steps="['Paste the address and the token.', 'Press Test connection.', 'Save.']"
+    />
+
+    <!-- a section per thing a person decides, each with a line saying what it is for -->
+    <ConfigSection title="Connection" about="Where the service is, and how this system signs in to it." icon="link" testid="template-connection">
+      <ConfigText
+        :model-value="config.url ?? ''" label="Address" help="The service’s address, from its settings." type="url" placeholder="https://service.example.com"
+        :problem="at('url')" testid="template-url" @update:model-value="set('url', $event)"
+      />
+      <!-- a secret is masked, and once saved reads "Set" with Replace and Clear: it is never shown again -->
+      <ConfigSecret :model-value="config.token" label="Token" help="Sealed once saved." :problem="at('token')" testid="template-token" @update:model-value="set('token', $event)" />
+      <ConfigCheck :run="test" :disabled="config.url === undefined" wait-for="Type the address first." testid="template-test" />
+    </ConfigSection>
+
+    <!-- what most people leave alone, folded away -->
+    <ConfigAdvanced v-model:open="advancedOpen" summary="Settings most people never change." testid="template-advanced">
+      <p class="note">TODO: rare settings go here (timeouts, retries), each with its default.</p>
+    </ConfigAdvanced>
+  </ConfigPage>
+</template>
+
+<style scoped>
+/* the app's tokens (var(--space-*), var(--text-*)), so it follows the theme */
+.note { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
+</style>
+```
+
+#### `systems/template/client/config.test.ts`
+
+```ts
+/**
+ * The config page: its own problems (pure, so tested without drawing), and the page mounted with the SDK's fake host
+ * (`@fnloom/sdk/client-ui/testing`): a first run says where to start, a typed field is handed back with `change`, and
+ * Test connection sends the config action. Keep these passing as the page grows.
+ */
+import type { Delivery, SystemClient } from '@fnloom/sdk';
+import { fakeHost, fakeHub } from '@fnloom/sdk/client-ui/testing';
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { template } from '../shared/index.ts';
+import ConfigForm from './ConfigForm.vue';
+import { templateProblems, withField, type TemplateConfig } from './config.ts';
+
+afterEach(() => { document.body.innerHTML = ''; });
+
+describe('the config page’s logic', () => {
+  it('asks for a full address, and leaves a blank field out', () => {
+    expect(templateProblems({})).toEqual({});
+    expect(templateProblems({ url: 'service.example.com' })).toEqual({ url: ['Give the full address, starting with https://.'] });
+    expect(withField({ url: 'https://a.example' }, 'url', ' ')).toEqual({});
+  });
+});
+
+describe('the config page', () => {
+  it('starts a first run, hands a typed address back and tests it', async () => {
+    const changes: TemplateConfig[] = [];
+    const answer: Delivery<{ ok: boolean; detail: string }> = { id: undefined, status: 'done', result: Promise.resolve({ ok: true, detail: 'The address looks right.' }) };
+    const testConnection = vi.fn((_input: { url: string; token: string | null }) => answer);
+    const { provide } = fakeHost({ hub: fakeHub({}).hub, system: 'template', page: 'config' });
+    // the template declares no fns yet, so `run` is empty; once it has some, give each a stand-in here
+    const system: SystemClient<(typeof template)['defs']> = { online: true, send: { test_connection: testConnection }, run: {} };
+    const wrapper = mount(ConfigForm, {
+      props: { config: undefined, type: template.defs.config, validate: () => Promise.resolve([]), system, change: (value: TemplateConfig) => { changes.push(value); void wrapper.setProps({ config: value }); } },
+      global: { provide },
+    });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="config-start"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="template-url"] input').setValue('https://service.example.com');
+    expect(changes.at(-1)).toEqual({ url: 'https://service.example.com' });
+    await wrapper.find('[data-testid="template-test"] [data-testid="config-check-run"]').trigger('click');
+    await flushPromises();
+    expect(testConnection).toHaveBeenCalledWith({ url: 'https://service.example.com', token: null });
+  });
+});
+```
+
+#### `systems/template/client/config.ts`
+
+```ts
+/**
+ * The config page's logic (`ConfigForm.vue`), kept out of the component so it is tested without drawing anything:
+ * the config a first run starts from, a field set or left out, and the problems to fix before saving, by field path
+ * (`url`, `roots.0.path`), in words a person can act on. TODO: make it the system's own, with its config.
+ */
+import type { ConfigOf } from '@fnloom/sdk';
+import type { ConfigProblems } from '@fnloom/sdk/client-ui/state';
+import type { template } from '../shared/index.ts';
+
+/** The system's config, typed from the contract. */
+export type TemplateConfig = ConfigOf<(typeof template)['defs']>;
+
+/** What a first run starts from (the page gets `config: undefined` before anything is saved). */
+export const EMPTY_CONFIG: TemplateConfig = {};
+
+/** A field set, or left out when blank: optional fields are never saved as ''. */
+export function withField(config: TemplateConfig, key: keyof TemplateConfig, text: string | undefined): TemplateConfig {
+  const { [key]: _old, ...rest } = config;
+  return text === undefined || text.trim() === '' ? rest : { ...rest, [key]: key === 'token' ? text : text.trim() };
+}
+
+/**
+ * The problems the page says itself; the gin type's own (a missing required field, a number out of range) are added
+ * by `ConfigPage` for the paths not named here.
+ */
+export function templateProblems(config: TemplateConfig): ConfigProblems {
+  const out: Record<string, string[]> = {};
+  if (config.url !== undefined && !URL.canParse(config.url)) { out['url'] = ['Give the full address, starting with https://.']; }
+  if (config.token !== undefined && config.url === undefined) { out['url'] = ['Give the address the token is for.']; }
+  return out;
+}
+```
+
 #### `systems/template/client/index.ts`
 
 ```ts
@@ -217,6 +377,7 @@ installed system's data goes in the folders the hub gives it, outside this one, 
  */
 import { client } from '@fnloom/sdk';
 import { template } from '../shared/index.ts';
+import ConfigForm from './ConfigForm.vue';
 
 export default client(template, {
   // fns: how runs of a fn are drawn: `{ <fn>: Component }`, props `FnViewOf<typeof template, '<fn>'>`.
@@ -226,6 +387,8 @@ export default client(template, {
   // mentions: hover cards of mention providers: `{ <mention>: Component }`, props `MentionView<Target> & WithSystem<...>`.
   // resources: viewers of resource formats: `{ <format>: Component }`, props `ResourceView & WithSystem<...>`.
   // TODO: add renderers in .vue files beside this one and list them here, or delete these comments.
+  // configs: the system's own config page (`configComponent` in the contract), props `ConfigViewOf<typeof template>`.
+  configs: { ConfigForm },
 });
 ```
 
@@ -325,6 +488,13 @@ export interface TemplateDeps {
   // TODO: add a field per outside dependency, or delete this comment.
 }
 
+/** The example config page's check: a full https address (and, TODO, a call to the service with the token). */
+export function connectionCheck(url: string, token: string | null): { ok: boolean; detail: string } {
+  if (!URL.canParse(url)) { return { ok: false, detail: `“${url}” isn’t a full address: start it with https://.` }; }
+  if (new URL(url).protocol !== 'https:') { return { ok: false, detail: 'Use an https address, so the token isn’t sent in the clear.' }; }
+  return { ok: true, detail: token === null ? 'The address looks right. Add a token to sign in.' : `The address looks right: ${new URL(url).host}.` };
+}
+
 /** Build the template system's implementation. */
 export function createImpl(_deps: TemplateDeps): SystemImpl<(typeof template)['defs']> {
   return {
@@ -357,6 +527,11 @@ export function createImpl(_deps: TemplateDeps): SystemImpl<(typeof template)['d
 
     // actions: per action, `async (input, ctx) => result`.
     // TODO: implement every declared action, or delete this comment.
+    actions: {
+      // the config page's check (the example config's): it checks the address and token it is sent, never `ctx.config`
+      // (which throws before a config is saved). TODO: call the service here (with its host in `grants.network`).
+      test_connection: (input) => Promise.resolve(connectionCheck(input.url, input.token)),
+    },
 
     // resources: a `ResourceProvider` ({ roots, list, stat, read, watch? }) if this system serves resources.
     // TODO: serve resources, or delete this comment.
@@ -408,7 +583,7 @@ import { testHub, type TestSystem } from '@fnloom/sdk/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { template } from '../shared/index.ts';
 import { templateEnv } from './env.ts';
-import { createImpl } from './impl.ts';
+import { connectionCheck, createImpl } from './impl.ts';
 
 const packageManifest = SystemPackageManifest.parse(JSON.parse(readFileSync(new URL('../system.json', import.meta.url), 'utf8')));
 
@@ -428,6 +603,12 @@ describe('template', () => {
     kit = await testHub(template, createImpl({ settings: templateEnv.parse() }), { config: {} });
     expect(kit.hub.hellos.map((hello) => hello.name)).toEqual([packageManifest.name]);
     expect(kit.hub.manifests).toHaveLength(1);
+  });
+
+  it('checks the example config’s address for its config page', () => {
+    expect(connectionCheck('https://service.example.com', null)).toEqual({ ok: true, detail: 'The address looks right. Add a token to sign in.' });
+    expect(connectionCheck('http://service.example.com', 'token').ok).toBe(false);
+    expect(connectionCheck('service', 'token').ok).toBe(false);
   });
 });
 ```
@@ -479,7 +660,7 @@ process.on('SIGTERM', stop);
  *
  * The full guide is `packages/sdk/AUTHORING.md` (the `fs/system-authoring` context, `/new-system`, in the chat).
  */
-import { system } from '@fnloom/sdk';
+import { action, g, system } from '@fnloom/sdk';
 
 // Shapes used by more than one declaration go here, each written once with `g` and named for what it is:
 //   export const Thing = g.obj({ ... });
@@ -493,6 +674,11 @@ export const template = system('template', {
   // for a model that has never seen this app. TODO: write it, or delete this comment.
   // TODO: what it may do through the hub (HUB_CAPABILITIES); the example agent uses a model and reads a setting
   grants: { hub: ['ai', 'settings'] },
+  // configSecrets: the config's secret fields, sealed by the hub and never shown again (the page gets SECRET_KEPT).
+  // configComponent: the system's own config page (client/ConfigForm.vue), drawn instead of the hub's form, and the
+  // actions it may send before there is a config. TODO: keep them with the example config below, or delete all three.
+  configSecrets: ['token'],
+  configComponent: { component: 'ConfigForm', mode: 'replace', actions: ['test_connection'] },
   // groups: its API groups, each `{ name, title, description }`; the hub indexes its fns by them (`<system>/api`,
   // `<system>/api.<group>`) so a model finds a fn by walking the groups. Each fn names its own with `group`.
   // TODO: declare groups once there are fns, or delete this comment.
@@ -500,7 +686,12 @@ export const template = system('template', {
   .with({
     // config: what the system needs before it can be used, as one gin object type (`g.obj({ ... })`). An admin sets
     // the value in the hub (it is checked against this type); every implementation reads it, typed, as `ctx.config`.
-    // TODO: declare config, or delete this comment.
+    // The example (an address and a token, both optional so the system starts without them) goes with the config page
+    // in client/ConfigForm.vue and the `test_connection` action below. TODO: make it the system's own, or delete it.
+    config: g.obj({
+      url: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'The address of the service this system talks to (https://…).' }),
+      token: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Its access token. A secret: the hub seals it (`configSecrets`).' }),
+    }),
 
     // types: named types other systems can use as fields, each made with `type({ description, shape, display, methods })`.
     // A type's methods are native fns called on a value of it (`methods: { open: fn({ ... }) }`).
@@ -542,6 +733,15 @@ export const template = system('template', {
     // actions: typed messages this system's renderers send it, each made with
     // `action({ description, input, returns, state, expires })`.
     // TODO: declare actions, or delete this comment.
+    // The config page's check, sent by an admin before there is a config (so it checks what it is sent, never
+    // `ctx.config`; a token sent as SECRET_KEPT means the saved one). TODO: keep it with the example config, or delete it.
+    actions: {
+      test_connection: action({
+        description: 'Check an address and token for the config page: whether the service answers and takes the token.',
+        input: g.obj({ url: g.text({ minLength: 1 }), token: g.nullable(g.text({ minLength: 1 })) }),
+        returns: g.obj({ ok: g.bool(), detail: g.text() }),
+      }),
+    },
   });
 
 // Declarations that refer to what is declared above go in another `.with`, given a function of the refs so far:
@@ -11259,11 +11459,102 @@ database, never in a file of the system. Mark secrets plainly in the field docs;
 
 The hub draws the config as a form from its gin type, on the review, system and pairing pages. A system whose config
 needs more (a connection test, a picker that lists what the service has) draws its own: `system(name, {
-configComponent: { component: 'connection', mode: 'replace' } })` names a component in its client's `configs`
-(`client(contract, { configs: { connection: Component } })`), drawn instead of the form (`replace`) or under it
-(`beside`). It gets `ConfigView` props: the saved `config`, its gin `type`, `validate(value)` (the problems, one per
-line) and `change(value)` to hand the edited config to the page, plus `system` to send its actions. The page saves the
-value, and the hub still checks it with the gin type before storing it.
+configComponent: { component: 'connection', mode: 'replace', actions: ['test'] } })` names a component in its client's
+`configs` (`client(contract, { configs: { connection: Component } })`), drawn instead of the form (`replace`) or under
+it (`beside`). It gets `ConfigView` props (`defineProps<ConfigViewOf<typeof notes>>()`): `config` (as saved, then the
+draft it handed back; undefined before the first save), its gin `type`, `validate(value)` (the type's problems, one per
+line, `roots.0.path: …`) and `change(value)` to hand the edited config to the page, plus `system`. The page saves the
+value, and the hub still checks it with the gin type before storing it. A secret field (`configSecrets`) comes as the
+hub's kept marker (`SECRET_KEPT`); sending it back keeps the saved secret.
+
+`actions` names the contract's actions the component may send with `system.send.<action>(input).result`: an admin's
+checks on the config page (list folders, test a connection, look up what the service has). Unlike a chat's actions
+they are answered at once, by the connected instance, even before the system has a valid config, and never from a
+chat: the action's `ctx.session`, `ctx.state` and `ctx.delivery` throw, and so does `ctx.config` until one is saved,
+so check the candidate the component sends rather than the saved config. A contract that names an action it doesn't
+declare is refused. When the system isn't connected (a pairing still waiting) the call fails; say so and let the
+person type the value.
+
+#### The config kit
+
+`@fnloom/sdk/client-ui` draws a config page the way the app draws its own settings (its tokens and controls, light and
+dark, a phone first), so every system's settings read alike. Its parts take their value with `v-model` and say their
+problem in words under the field:
+
+- `ConfigPage`: the page, its sections in a column and a footer that stays in view saying what is unsaved and how many
+  problems stop saving, with Discard and Save (the page saves; the component only calls `change`). `problems` are the
+  component's own by field path (`ConfigProblems`); the type's are added for paths it says nothing about. A first run
+  whose empty config already fits the type (every field has a default) can be saved as it stands: the footer says
+  "Ready to save as it is" and Save keeps `{}`, so a component never hands an empty config back just to enable Save.
+  `recommend` names a step the page still suggests ("Ready to save · search needs a key"). On a first run the fields
+  hold their problems back until each is edited, or Save is pressed, which then shows them all instead of saving.
+- `ConfigSection`: a title, one line saying what it is for, an `icon`, a `status` slot (a chip) and its fields as rows.
+- `ConfigField` (a row: label, `help`, the control, `problem`), `ConfigText`, `ConfigSecret` (masked with show and
+  hide; a kept secret reads "Set" with Replace and Clear and is never shown), `ConfigToggle`, `ConfigNumber` (a count
+  with its `suffix`, or `kind: 'duration'` stored in ms, `kind: 'size'` stored in bytes, typed in a unit people read,
+  with `fallback`, `min` and `max`) and `ConfigChoice` (`segmented`, `select`, or `cards` with a line per option).
+- `ConfigList`: rows to add, remove and reorder (roots, hosts, servers), each drawn by its `item` slot.
+- `ConfigPathPicker`: a folder on the machine the system runs on, typed or picked with Browse, which lists folders
+  through a config action answering a `FolderList`; `check` (answering a `PathCheck`) says whether it is there and
+  writable. A relative path is refused in words, never taken.
+- `ConfigPeople`: people and groups searched by name (`kinds`, `max` 1 for one person), each a chip with their name;
+  the config keeps their actor ids. It lists the hub's people as admins see them, through the app.
+- `ConfigSync`: a syncing system's sync (`syncFns`) in words from its `SyncWords` (off until each person turns it on,
+  how often, how far back, what it keeps) and the one admin setting, `syncMaxMegabytes`, typed in MB or GB.
+- `ConfigCheck`: a Test connection button that runs a config action and shows it working, then a `ConfigStatus` chip
+  (connected, needs sign-in, error) with the outcome's title and line (`CheckOutcome`). A check that isn't of a
+  connection names its chip's word with `success` (`Works`, `Ready`, `Found`) and `failure`, and an outcome may
+  name its own (`label`), so a test program or a price check never says "Connected".
+- `ConfigAdvanced`: settings most people leave alone, folded away; `ConfigStart`: first-run guidance ("Start here: …").
+- The app's `SignInApp` part (`useConfigParts().SignInApp`, `provider: 'google'`): how the hub signs in to a provider
+  (fnloom.com, or the hub's own OAuth app: its client id and secret, a self-hosted server's address), as Settings ›
+  Sign-in apps draws it, for a system whose people sign in to that provider. It is a hub setting shared by every such
+  system, so it saves on its own, never with the page's Save.
+
+Its logic is in `@fnloom/sdk/client-ui/state`: `problemsByPath(lines)` (validate's lines by field path),
+`mergeProblems`, `problemAt(problems, 'roots.0.path')`, `countChanges(saved, draft)`, `isAbsolutePath`, `pathProblem`,
+`folderName`, the units (`DURATION_UNITS`, `SIZE_UNITS`, `unitWords`) and `SECRET_KEPT`. fs's config page
+(`systems/fs/client/FsConfig.vue`) uses all of it; the template's (`systems/template/client/ConfigForm.vue`, which
+`harness system new` copies) is a small one to start from.
+
+```vue
+<script setup lang="ts">
+import type { ConfigViewOf } from '@fnloom/sdk';
+import { ConfigCheck, ConfigPage, ConfigSecret, ConfigSection, ConfigStart, ConfigText } from '@fnloom/sdk/client-ui';
+import { mergeProblems, pathProblem, problemAt, problemsByPath, type CheckOutcome, type ConfigProblems } from '@fnloom/sdk/client-ui/state';
+import { computed, ref, watch } from 'vue';
+import type { notes } from '../shared/index.ts';
+
+const props = defineProps<ConfigViewOf<typeof notes>>();
+const config = computed(() => props.config ?? { folder: '', url: '', token: '' });
+const set = (patch: Partial<typeof config.value>) => { props.change({ ...config.value, ...patch }); };
+// its own checks in words, and the type's for the rest
+const typed = ref<ConfigProblems>({});
+watch(config, async (value) => { typed.value = problemsByPath(await props.validate(value)); }, { immediate: true });
+const own = computed((): ConfigProblems => (pathProblem(config.value.folder) === '' ? {} : { folder: [pathProblem(config.value.folder)] }));
+const problems = computed(() => mergeProblems(own.value, typed.value));
+// the contract's `configComponent.actions` names `test`: sent at once, before there is a config
+const test = async (): Promise<CheckOutcome> => {
+  const found = await props.system.send.test({ url: config.value.url, token: config.value.token }).result;
+  return found.ok ? { ok: true, title: `Connected as ${found.account}` } : { ok: false, title: 'It refused the token', status: 'needs-sign-in' };
+};
+</script>
+
+<template>
+  <ConfigPage :problems="problems">
+    <ConfigStart v-if="props.config === undefined" title="Start here: connect your notes service" body="Paste its address and a token, then test it." />
+    <ConfigSection title="Connection" about="Where your notes live, and how fnloom signs in.">
+      <ConfigText :model-value="config.url" label="Address" type="url" :problem="problemAt(problems, 'url')" @update:model-value="set({ url: $event })" />
+      <ConfigSecret :model-value="config.token" label="Token" required @update:model-value="set({ token: $event ?? '' })" />
+      <ConfigCheck :run="test" :disabled="config.url === ''" wait-for="Type the address first." />
+    </ConfigSection>
+  </ConfigPage>
+</template>
+```
+
+Every first-party system's config page is shot in its states by the `system-configs` UI feature (`npm run
+ui-tests:configs`): a table per system in `ui-tests/system-configs/table.ts` sets the saved config and what its
+config actions answer for each state.
 
 ### Events
 
@@ -11319,6 +11610,84 @@ Outside the hub (a system started by hand) the folders default to `.harness/syst
 into the system's own source folder at runtime.
 
 ### Reference: config, events, lifecycle and data
+
+#### `ConfigView`
+
+interface · `import { ConfigView } from '@fnloom/sdk'`
+
+The props of a system's own config component (`system({ configComponent })`), drawn instead of or beside the gin
+form on the review, system and pairing pages. It edits a draft and hands it back with `change`; the page saves it,
+and the hub checks it with the config's gin type before it is stored. `system` (from `WithSystem`) reaches the
+system for live checks: `system.send.<action>(input)` sends one of the actions `configComponent.actions` names,
+answered at once (before the system has a valid config, without a chat). The parts of `@fnloom/sdk/client-ui`'s
+config kit (`ConfigPage`, `ConfigSection`, …) draw it the way the app draws its own settings.
+
+```ts
+interface ConfigView<Cfg> {
+  /** The config being edited: as saved until the component calls `change`, then the draft it handed back; undefined before the first save. */
+  config: Cfg | undefined;
+  /** The config's gin type, for its fields' docs and checks. */
+  type: GinType<Cfg>;
+  /** Check a candidate with the gin type and the hub's own checks: the problems, one per line; empty when it fits. */
+  validate(value: Cfg): Promise<string[]>;
+  /** Hand the edited config to the page, which saves it after checking. */
+  change(value: Cfg): void;
+}
+```
+
+#### `ConfigViewOf`
+
+type · `import { ConfigViewOf } from '@fnloom/sdk'`
+
+The props of a contract's config component: `defineProps<ConfigViewOf<typeof fs>>()`.
+
+```ts
+type ConfigViewOf<S extends AnyContract> = ConfigView<Infer<S['defs']['config']>> & WithSystem<S['defs']>;
+```
+
+#### `ConfigHost`
+
+interface · `import { ConfigHost } from '@fnloom/sdk'`
+
+What the page that draws a config component offers its parts (`inject(CONFIG_HOST)`): the saved config and the draft,
+the problems the config's gin type finds in the draft, whether a save is under way, and Save. The config kit's
+footer (`ConfigPage`) reads it to say what is unsaved and to save; a component never needs it itself.
+
+```ts
+interface ConfigHost {
+  /** The config as saved (secret fields as the hub's kept marker); undefined before the first save. */
+  readonly saved: Json | undefined;
+  /** The draft the component handed back last (the saved config until then). */
+  readonly draft: Json | undefined;
+  /** The gin type's problems with the draft, one line each (`roots.0.path: …`). */
+  readonly problems: readonly string[];
+  readonly busy: boolean;
+  /**
+   * What a first run saves when the component handed nothing back: an empty config (`{}`) when it already passes the
+   * config type (every field has a default), so Save works before anything is typed; undefined otherwise, and once a
+   * config is saved.
+   */
+  readonly blank?: Json | undefined;
+  /** Save the draft (the `blank` config when there is no draft yet). */
+  save(): void;
+  /** Throw the draft away: the component is drawn with the saved config again. */
+  revert(): void;
+  /** A part that draws its own Save (the kit's footer) says so while it is drawn, so the page hides its own; returns the undo. */
+  claimSave(): () => void;
+}
+```
+
+Refers to: [`Json`](#core-json).
+
+#### `CONFIG_HOST`
+
+const · `import { CONFIG_HOST } from '@fnloom/sdk'`
+
+Where the page that draws a config component provides `ConfigHost`.
+
+```ts
+const CONFIG_HOST: InjectionKey<ConfigHost>;
+```
 
 #### `Lifecycle`
 
@@ -12211,13 +12580,14 @@ only (whatever `access` says), and a `main` one joins the admin nav's Systems gr
 system's MCP servers page (`/admin/s/mcp/servers`) and the api system's API services page (`/admin/s/api/services`) are
 drawn this way: one page each, the list at its root and one item under it (`servers/<instance>/<tab>`). Beside the
 host, the app provides `AppParts` (`inject(APP_PARTS)`): the admin pages' own parts (`Tabs`, `Segmented`, `Switch`,
-`ChipInput`, `IconButton`, `Card`, `FnList`, `Facts`, `Confirm`), `href(place)` / `go(place)` to the app's own places
+`ChipInput`, `IconButton`, `Card`, `FnList`, `Facts`, `Confirm`, and `People`, the people and groups picker), `href(place)` / `go(place)` to the app's own places
 (`AppPlace`: a fn's page, an instance, a connections page, the resource browser under a root, a context item) and
 `bytes(count)`. `@fnloom/sdk/client-ui` holds what such pages share, bundled into each client build: `useParts()` (the
 host's components and the admin parts together), `useAppParts()`, `usePageHost()`, `plainClick`, the state helpers
 (`Loaded`, `Task`, `problemText`, `checkPaths`, `draftFields`), and for a remote service's forms the sign-in draft and
 kept secrets (`authDraft`, `authCandidate`, `checkConfig`, `withoutKept`) with `RemoteAuthFields`, `PairRowsEditor`,
-`InstanceNameField`, `AddServiceDialog` and `ServiceRows`. Its tests use `@fnloom/sdk/client-ui/testing` (`fakeHub`,
+`InstanceNameField`, `AddServiceDialog` and `ServiceRows`; and the config kit for a system's own config page
+(`ConfigPage`, `ConfigSection`, `ConfigPathPicker`, `ConfigCheck`, …: **Config, events, lifecycle and data**). Its tests use `@fnloom/sdk/client-ui/testing` (`fakeHub`,
 `fakeHost`: mount with `global: { provide: made.provide }`).
 
 _From `scripts/docs/example/shared/index.ts`:_
@@ -12826,7 +13196,7 @@ const · `import { SHARED_IMPORTS } from '@fnloom/sdk/build'`
 The modules a bundle takes from the chat, and the key each lives under in the shared-modules global.
 
 ```ts
-const SHARED_IMPORTS: readonly ["vue", "@fnloom/sdk"];
+const SHARED_IMPORTS: readonly ["vue", "@fnloom/sdk", "@fnloom/sdk/sync"];
 ```
 
 #### `AnyViews`
@@ -14046,6 +14416,10 @@ interface AppPartComponents {
   readonly Facts: Component<FactsProps>;
   /** The ask before something that can't be taken back. */
   readonly Confirm: Component<ConfirmProps>;
+  /** The hub's people and groups, picked by name (admin pages only: it lists the hub's people). */
+  readonly People: Component<PeoplePickerProps>;
+  /** One provider's sign-in setting (fnloom.com or the hub's own OAuth app), saved on its own; for config pages. */
+  readonly SignInApp: Component<SignInAppProps>;
 }
 ```
 
@@ -14135,6 +14509,21 @@ or a comma adds what `read` accepts, else `refusal` shows.
 type ChipInputProps = { modelValue: readonly string[]; label: string; placeholder?: string; hint?: string; read: (text: string) => string | undefined; refusal?: string; testid?: string };
 ```
 
+#### `PeoplePickerProps`
+
+type · `import { PeoplePickerProps } from '@fnloom/sdk'`
+
+Props of the app's people picker: the hub's people and groups searched by name as you type, each picked one a chip
+with their name (struck through when they are gone); the values (`v-model`) stay their actor ids (`act_…`). `kinds`
+says which it offers (both by default), `max` 1 makes it pick one. Its list is the hub's people as admins see them,
+so it is drawn on admin pages (a config page) only.
+
+```ts
+type PeoplePickerProps = {
+  modelValue: readonly string[]; label: string; kinds?: readonly ('person' | 'group')[]; max?: number; placeholder?: string; hint?: string; error?: string; hideLabel?: boolean; testid?: string;
+};
+```
+
 #### `IconButtonProps`
 
 interface · `import { IconButtonProps } from '@fnloom/sdk'`
@@ -14201,6 +14590,20 @@ Props of the app's ask before something that can't be taken back (`v-model:open`
 
 ```ts
 interface ConfirmProps { open: boolean; title: string; body: string; confirm: string; busy?: boolean; danger?: boolean }
+```
+
+#### `SignInAppProps`
+
+interface · `import { SignInAppProps } from '@fnloom/sdk'`
+
+Props of the app's sign-in setting for one provider (`google`, `microsoft`, `dropbox`, `github`, `gitlab`), as
+Settings › Hub › Sign-in apps draws it: through fnloom.com or the hub's own OAuth app (its client id and secret, a
+self-hosted server's address, a Microsoft directory), the redirect URL to register, and what signs in to it. A
+system's config page shows it beside its own settings; it is a hub setting shared by every system that signs in to
+the provider, so it saves on its own (admins only), never with the page's Save.
+
+```ts
+interface SignInAppProps { provider: string; testid?: string }
 ```
 
 #### `safeHref`
@@ -18766,7 +19169,7 @@ The fs system (`systems/fs`) gives agents files and a shell over chosen folders.
 real system's declarations: a named type with a method, a setting, an attachment, fns with status words, undo, state,
 progress and handlers, a hook, a mention provider, static and dynamic context, and an agent.
 
-#### `systems/fs/shared/index.ts`, lines 1-174
+#### `systems/fs/shared/index.ts`, lines 1-163
 
 ```ts
 /**
@@ -18776,7 +19179,7 @@ progress and handlers, a hook, a mention provider, static and dynamic context, a
  * implements it and its client draws it.
  */
 import { ChangeSet, LimitHit, SensitivityRule } from '@fnloom/core';
-import { type Infer, type ValueOf, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
+import { type Infer, type ValueOf, action, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
 import { MACHINES_PAGE, MachineNow, MachineNowArgs, MetricsConfig, MetricsList, MetricsRead, MetricsReadArgs, TopProcesses } from './metrics.ts';
@@ -18814,13 +19217,36 @@ export const Shell = g.obj({ cwd: g.text() });
 /** What undo needs to put a file back: its earlier content, or nothing if it didn't exist. */
 export const Previous = g.obj({ path: g.text(), previous: g.nullable(hub.types.ContentRef) });
 
+/**
+ * A full path on the machine: `/`, a drive (`C:\` or `C:/`) or a network share (`\\server\share`) first. A relative
+ * path is refused, so a root is never resolved against whatever folder fs happened to start in.
+ */
+export const ABSOLUTE_PATH = '^(?:/|[A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\]+\\\\[^\\\\]+)';
+
 /** One folder the system serves and works in. */
 export const Root = g.obj({
-  path: g.text({ minLength: 1 }),
-  name: g.text({ minLength: 1 }),
-  writable: g.bool(),
-  index: g.enum(['all', 'on-read', 'none']),
+  path: g.field(g.text({ minLength: 1, pattern: ABSOLUTE_PATH }), { docs: 'The folder\'s full path on this machine (`/home/ada/notes`, `C:\\Users\\ada\\notes`); a relative path is refused.' }),
+  name: g.field(g.text({ minLength: 1 }), { docs: 'A short name for it, which paths start with when there are several (`notes/todo.md`).' }),
+  writable: g.field(g.bool(), { docs: 'Whether fns may change files in it (write, edit, remove, and commands that change files); off: read only.' }),
+  index: g.field(g.enum(['all', 'on-read', 'none']), { docs: 'What the hub indexes for search: every file (`all`), files once they are read (`on-read`), or nothing (`none`).' }),
 });
+
+/** How long commands may run here, overriding the machine's FS_COMMAND_TIMEOUT and FS_COMMAND_TIMEOUT_MAX. */
+export const CommandLimits = g.obj({
+  timeout: g.field(g.optional(g.duration()), { docs: 'How long a command may run when it asks for no time of its own, in milliseconds (default 120000, two minutes).' }),
+  maxTimeout: g.field(g.optional(g.duration()), { docs: 'The longest a command may ask to run, in milliseconds (default 600000, ten minutes).' }),
+});
+
+/** What fs's `folders` config action answers: a folder's subfolders, for the config page's folder picker (the kit's `FolderList`). */
+export const FolderList = g.obj({
+  path: g.field(g.nullable(g.text()), { docs: 'The folder listed; null for the top (the drives on Windows, / and the home folder elsewhere).' }),
+  parent: g.field(g.nullable(g.text()), { docs: 'The folder above it; null at the top.' }),
+  folders: g.list(g.obj({ name: g.text(), path: g.text() })),
+  problem: g.optional(g.text()),
+});
+
+/** What fs's `check_folder` config action answers about a path (the kit's `PathCheck`). */
+export const PathCheck = g.obj({ exists: g.bool(), folder: g.bool(), writable: g.bool(), note: g.optional(g.text()) });
 
 /** How many undo copies fs keeps: per file (the newest), and in all (the oldest go first). */
 export const SnapshotLimits = g.obj({
@@ -18883,6 +19309,8 @@ export const fs = system('fs', {
     { name: 'machine', title: 'Machine', description: 'What this machine is doing: CPU, memory, drives, network, disk, GPU and its busiest processes, now and over time.' },
   ],
   // the Machines page: pick one of the connected fs machines, then its metrics or its files (client/MachinesPage.vue)
+  // its config page (client/FsConfig.vue): roots picked with a folder browser on this machine, checked as they are typed
+  configComponent: { component: 'FsConfig', mode: 'replace', actions: ['folders', 'check_folder'] },
   pages: [{ segment: MACHINES_PAGE, title: 'Machines', description: 'Each connected machine: its CPU, memory, drives, network, disk and GPU over time, and its files.', icon: 'monitor', nav: 'main', component: 'MachinesPage' }],
 })
   .with({
@@ -18907,8 +19335,28 @@ export const fs = system('fs', {
       // how many undo copies fs keeps (server/snapshots.ts); left out: SNAPSHOT_DEFAULTS
       snapshots: g.field(g.optional(SnapshotLimits), { docs: 'How many undo copies to keep per file, and how much space they may use in all.' }),
       // whether this machine records its metrics into the store (server/metrics/); left out: it doesn't
+```
+
+#### `systems/fs/shared/index.ts`, lines 164-340
+
+```ts
       metrics: g.field(g.optional(MetricsConfig), { docs: 'Record this machine\'s metrics (CPU, memory, drives, network, disk, GPU, busiest processes) for the Machines page and the metrics fns.' }),
+      // how long commands may run (server/commands.ts); left out: the machine's FS_COMMAND_TIMEOUT and FS_COMMAND_TIMEOUT_MAX
+      commands: g.field(g.optional(CommandLimits), { docs: 'How long commands may run: when they ask for nothing, and at most.' }),
     }),
+    // the config page's checks (`configComponent.actions`): sent by an admin before fs has a valid config
+    actions: {
+      folders: action({
+        description: 'List the folders in a folder on this machine (the drives, / and the home folder at the top), for the config page\'s folder picker.',
+        input: g.obj({ path: g.nullable(g.text()) }),
+        returns: FolderList,
+      }),
+      check_folder: action({
+        description: 'Say whether a path on this machine is a folder fs can read, and write in, for the config page.',
+        input: g.obj({ path: g.text({ minLength: 1 }) }),
+        returns: PathCheck,
+      }),
+    },
     types: { Entry },
     settings: {
       shell: setting({
@@ -18943,11 +19391,6 @@ export const fs = system('fs', {
         },
         tags: ['read'],
       }),
-```
-
-#### `systems/fs/shared/index.ts`, lines 175-348
-
-```ts
       write: fn({
         group: 'files',
         description: 'Write a whole file under the roots, creating it (and its folders) if needed. Gives whether it was created or replaced.',
@@ -19074,6 +19517,11 @@ export const fs = system('fs', {
         },
         tags: ['read'],
       }),
+```
+
+#### `systems/fs/shared/index.ts`, lines 341-520
+
+```ts
       grep: fn({
         group: 'files',
         description: 'Search the text inside files for a regular expression, line by line. Gives each matching line with its path and line number.',
@@ -19122,11 +19570,6 @@ export const fs = system('fs', {
         effects: { mode: 'delete', free: true },
         // the hub asks which sensitive files a call touches first (server/sensitive.ts)
         flags: true,
-```
-
-#### `systems/fs/shared/index.ts`, lines 349-550
-
-```ts
         args: g.obj({ command: g.text(), cwd: g.optional(g.text()), timeout: g.field(g.optional(g.duration()), { docs: `How long the command may run, in milliseconds (30000 is 30 seconds, 600000 ten minutes); at least ${String(COMMAND_TIMEOUT_MIN)}, at most the system's limit (10 minutes unless its admin changed it). Leave empty for the default (2 minutes unless changed).` }) }),
         returns: BashResult,
         state: Shell,
@@ -19259,6 +19702,11 @@ export const fs = system('fs', {
         },
         tags: ['systems'],
       }),
+```
+
+#### `systems/fs/shared/index.ts`, lines 521-690
+
+```ts
       metrics_list: fn({
         group: 'machine',
         description: 'The metrics this machine records (CPU, memory, drives, network, disk, GPU), each with its unit and the time span it holds, and the machine itself.',
@@ -19329,11 +19777,6 @@ export const fs = system('fs', {
         },
         tags: ['read', 'machine'],
       }),
-```
-
-#### `systems/fs/shared/index.ts`, lines 551-712
-
-```ts
       processes: fn({
         group: 'machine',
         description: 'The busiest processes on this machine now: the 15 using the most CPU and the 15 using the most memory, with their ids. For admins.',
@@ -19434,6 +19877,11 @@ export const fs = system('fs', {
         description: 'How to create a new system and connect it to the hub: make, write, build and install a system with fns of its own, starting from the template, with the index of the guide to writing one.',
         question: 'How do I create a new system with its own fns and connect it to the hub?',
         when: 'When the person runs /new-system or asks to create, make, build, add, write, install or connect a new system or plugin (a program that adds fns, types, context or pages to the hub), before reading the guide\'s parts.',
+```
+
+#### `systems/fs/shared/index.ts`, lines 691-760
+
+```ts
         lastModified: Date.parse('2026-11-28'),
         askedBy: 'system',
         command: { name: 'new-system' },
@@ -19488,6 +19936,14 @@ export type DiffValue = Infer<typeof DiffData>;
 export type ShellPolicyValue = Infer<typeof ShellPolicy>;
 /** How many undo copies fs keeps. */
 export type SnapshotLimitsValue = Infer<typeof SnapshotLimits>;
+/** A folder listing for the config page's picker. */
+export type FolderListValue = Infer<typeof FolderList>;
+/** What the config page learns about a path. */
+export type PathCheckValue = Infer<typeof PathCheck>;
+/** How long commands may run, as the config says. */
+export type CommandLimitsValue = Infer<typeof CommandLimits>;
+/** One root, as the config holds it. */
+export type RootValue = Infer<typeof Root>;
 /** The undo copies kept when the config names no limits: 20 per file, 500 MB in all. */
 export const SNAPSHOT_DEFAULTS: SnapshotLimitsValue = { perFile: 20, totalMb: 500 };
 /** The files mention's target. */
@@ -22834,12 +23290,15 @@ const, type · declared in `packages/core/src/grants.ts`
 
 A system's own config component (a Vue component exported by its client bundle under `component`). `replace` draws
 it instead of the gin form; `beside` draws it under the form. It gets the config, its gin type, a validate callback
-and the system's client; the hub still checks the value with the gin type before saving.
+and the system's client; the hub still checks the value with the gin type before saving. `actions` names the
+system's actions the component may send while it is drawn (an admin's config checks: list folders, test a
+connection): they run before the system has a valid config, without a chat, and only for an admin.
 
 ```ts
 type ConfigComponentDecl = {
   component: string;
   mode: "replace" | "beside";
+  actions?: string[] | undefined;
 };
 ```
 
@@ -23598,6 +24057,7 @@ type PreviewAnswer = {
     configComponent?: {
       component: string;
       mode: "replace" | "beside";
+      actions?: string[] | undefined;
     } | undefined;
     pages?: {
       segment: string;
@@ -25444,6 +25904,7 @@ type Manifest = {
   configComponent?: {
     component: string;
     mode: "replace" | "beside";
+    actions?: string[] | undefined;
   } | undefined;
   pages?: {
     segment: string;

@@ -4,7 +4,7 @@
  * of "Run again" can be shown and checked. fs declares no actions, so `send` is empty.
  */
 import { mintId, type RunId } from '@fnloom/core';
-import type { SystemClient } from '@fnloom/sdk';
+import type { Delivery, SystemClient } from '@fnloom/sdk';
 import type { FsContract } from '../shared/index.ts';
 
 /** A run the fake was asked to start. */
@@ -33,9 +33,15 @@ export function fakeFsSystem(online = true, starts = false): FakeFsSystem {
     if (starts) { return Promise.resolve(mintId('run')); }
     return new Promise<RunId>((resolve, reject) => { pending = { resolve, reject }; });
   };
+  // the config page's checks answer nothing here: a test of that page gives its own (`config.test.ts`)
+  const unanswered = <R>(): Delivery<R> => {
+    const result = Promise.reject(new Error('The fake fs answers no config actions.'));
+    result.catch(() => undefined);
+    return { id: undefined, status: 'failed', result };
+  };
   const system: SystemClient<FsContract['defs']> = {
     online,
-    send: {},
+    send: { folders: () => unanswered(), check_folder: () => unanswered() },
     run: {
       read: ask('read'), write: ask('write'), save_resource: ask('save_resource'), send_file: ask('send_file'), edit: ask('edit'), list: ask('list'), glob: ask('glob'), grep: ask('grep'),
       cd: ask('cd'), bash: ask('bash'), remove: ask('remove'), restart: ask('restart'), explore: ask('explore'),

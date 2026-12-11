@@ -27,8 +27,10 @@ import {
 } from './sheet/index.ts';
 
 import { checkOf, checkSource } from './check.ts';
+import { checkRenderers, effectiveSettings, machineDefaults } from './config-checks.ts';
 import { applyEdits } from './edits.ts';
 import type { ArtifactsSettings } from './env.ts';
+import type { ArtifactsConfigValue } from '../shared/config.ts';
 import { insertAfter, moveSection, outline, readSection, replaceSection } from './markdown/ops.ts';
 import { parseDoc, plainText, wordCount } from './markdown/parse.ts';
 import type { MermaidCheck } from './mermaid/check.ts';
@@ -277,7 +279,9 @@ function outsideOf(ctx: PipelineCtx, settings: ArtifactsSettings): Outside {
 
 /** Build the artifacts implementation. */
 export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsContract['defs']> {
-  const s = deps.settings;
+  // the settings a run uses: the config's over the machine's, current from the last start or config change
+  let s = deps.settings;
+  const configure = (config: ArtifactsConfigValue | undefined): void => { s = effectiveSettings(deps.settings, config); };
   const check = (kind: ArtifactKind, source: string): Promise<CheckResult> => checkSource(kind, source, { mermaid: (text) => deps.mermaid.check(text) }, s.ARTIFACTS_CHECK_PROBLEMS);
 
   /** One artifact of the person's by id, or why not, for the caller. */
@@ -412,6 +416,15 @@ export function createArtifactsImpl(deps: ArtifactsDeps): SystemImpl<ArtifactsCo
   }
 
   return {
+    lifecycle: {
+      started: (ctx) => { configure(ctx.config); return Promise.resolve(); },
+      configured: (ctx) => { configure(ctx.config); return Promise.resolve(); },
+    },
+    // the config page's checks (`configComponent.actions`): the machine's settings, and each renderer tried
+    actions: {
+      artifact_defaults: () => Promise.resolve(machineDefaults(deps.settings)),
+      check_renderers: () => checkRenderers({ mermaid: deps.mermaid }),
+    },
     fns: {
       create: {
         async run(args, ctx) {

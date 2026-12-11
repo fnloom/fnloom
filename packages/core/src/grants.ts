@@ -81,9 +81,11 @@ export const CONNECTION_SERVERS = '@connection-servers';
 /**
  * A system's own config component (a Vue component exported by its client bundle under `component`). `replace` draws
  * it instead of the gin form; `beside` draws it under the form. It gets the config, its gin type, a validate callback
- * and the system's client; the hub still checks the value with the gin type before saving.
+ * and the system's client; the hub still checks the value with the gin type before saving. `actions` names the
+ * system's actions the component may send while it is drawn (an admin's config checks: list folders, test a
+ * connection): they run before the system has a valid config, without a chat, and only for an admin.
  */
-export const ConfigComponentDecl = z.object({ component: z.string().min(1), mode: z.enum(['replace', 'beside']) });
+export const ConfigComponentDecl = z.object({ component: z.string().min(1), mode: z.enum(['replace', 'beside']), actions: z.array(z.string().min(1)).optional() });
 export type ConfigComponentDecl = z.infer<typeof ConfigComponentDecl>;
 
 /**

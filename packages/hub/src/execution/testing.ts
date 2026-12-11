@@ -310,7 +310,7 @@ export class TestSystem {
       child: ({ data }) => { this.children.push(data); },
       deadline: ({ data }) => { this.deadlines.push(data); },
       paired: notHere, check: notHere, context: notHere, roots: notHere, list: notHere, stat: notHere, read: notHere, sections: notHere, watch: notHere,
-      content: notHere, hook: notHere, mentions: notHere, mentionHover: notHere, mentionText: notHere, event: notHere, action: notHere,
+      content: notHere, hook: notHere, mentions: notHere, mentionHover: notHere, mentionText: notHere, event: notHere, action: notHere, configAction: notHere,
       form: notHere, restart: notHere, stop: notHere, configure: notHere, export: notHere, estimate: notHere,
       storeProbe: notHere, storeMove: notHere, storeMoveEnd: notHere, storeDiscard: notHere,
       preview: ({ data }) => { this.previews.push(data); return this.behaviour.preview(data); },

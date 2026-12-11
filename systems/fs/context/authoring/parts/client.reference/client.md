@@ -7,7 +7,7 @@ summary: "The client: renderers, inputs, resource views and pages: reference: cl
 question: "What are the exact signatures and options of client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf and 33 more?"
 when: "When code uses client, ClientRenderers, ClientModule, Renderer, FnView, FnViewOf and 33 more and needs an exact signature, field or option."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-11"
 parent: "fs/authoring.client.reference"
 next: "fs/authoring.client.reference.visualsource"
 suggest: "none"
@@ -524,7 +524,7 @@ const · `import { SHARED_IMPORTS } from '@fnloom/sdk/build'`
 The modules a bundle takes from the chat, and the key each lives under in the shared-modules global.
 
 ```ts
-const SHARED_IMPORTS: readonly ["vue", "@fnloom/sdk"];
+const SHARED_IMPORTS: readonly ["vue", "@fnloom/sdk", "@fnloom/sdk/sync"];
 ```
 
 #### `AnyViews`

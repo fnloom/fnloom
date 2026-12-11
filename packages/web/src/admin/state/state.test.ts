@@ -287,6 +287,17 @@ describe('ModelsStore, LimitsStore, PoliciesStore and ActorSettingsStore', () =>
     expect(admin.actors.nameOf(ActorId.parse('act_who'))).toBe('act_who');
     expect(admin.actors.options(['group']).map((a) => a.name)).toEqual(['Engineering']);
   });
+
+  it('is a people picker source: search by name, chips labelled, ids kept', async () => {
+    const { admin, api } = fakeAdmin();
+    const groups = admin.actors.pickSource(['group']);
+    expect((await groups.search('')).map((o) => o.value)).toEqual(['act_eng']);
+    expect(await groups.search('nobody')).toEqual([]);
+    const both = admin.actors.pickSource(['person', 'group']);
+    expect((await both.search('ENG')).map((o) => o.label)).toEqual(['Engineering']);
+    expect((await both.label(['act_eng', 'act_who'])).map((o) => [o.value, o.label, o.missing === true])).toEqual([['act_eng', 'Engineering', false], ['act_who', 'act_who', true]]);
+    expect(api.actors.calls).toHaveLength(1);
+  });
 });
 
 describe('browsers', () => {

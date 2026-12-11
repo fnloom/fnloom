@@ -57,13 +57,15 @@ export const SHARED_MODULES = Symbol.for('harness.shared');
 export interface SharedModules {
   readonly vue: object;
   readonly sdk: object;
+  /** `@fnloom/sdk/sync`: a syncing system's contract (and its config page) declares its sync with it. */
+  readonly sync?: object | undefined;
 }
 
 /** Give system bundles the chat's Vue and SDK. Call once, before the first `load`. */
 export function shareModules(modules: SharedModules): void {
   // bundles built before the packages were renamed read the SDK under its old name
   const before = '@harness/sdk'; // rename-scope: keep
-  Reflect.set(globalThis, SHARED_MODULES, { vue: modules.vue, '@fnloom/sdk': modules.sdk, [before]: modules.sdk });
+  Reflect.set(globalThis, SHARED_MODULES, { vue: modules.vue, '@fnloom/sdk': modules.sdk, [before]: modules.sdk, ...(modules.sync === undefined ? {} : { '@fnloom/sdk/sync': modules.sync }) });
 }
 
 /** Whether a value is a client module (what `client()` returns). */
@@ -399,6 +401,29 @@ export class ClientRuntime {
     const client: SystemClient<ContractShape> = { get online() { return bridge.online(system); }, send, run: runs };
     this.#clients.set(key, client);
     return client;
+  }
+
+  /**
+   * What a system's config component gets as `system` (`ConfigView`): its actions sent with `send` (the hub's config
+   * actions, answered at once rather than stored and delivered), each input encoded and each result decoded with the
+   * action's gin types; `online` is `online()`; `run` refuses, since a config page has no chat to run in.
+   */
+  configClient(system: string, send: (action: string, input: Json) => Promise<Json>, online: () => boolean = () => true): SystemClient<ContractShape> {
+    const module = this.#modules.get(system);
+    const actions = Object.fromEntries(Object.entries(module?.actions ?? {}).map(([action, def]) => [
+      action,
+      (input: unknown): Delivery<unknown> => {
+        const live = reactive<{ status: DeliveryStatus }>({ status: DeliveryStatus.enum.queued });
+        const result = Promise.resolve().then(() => send(action, encodeValue(def.input, input))).then(
+          (json) => { live.status = DeliveryStatus.enum.done; return parseValue(def.returns, json); },
+          (error: unknown) => { live.status = DeliveryStatus.enum.failed; throw error instanceof Error ? error : new Error(String(error)); },
+        );
+        result.catch(() => undefined);
+        return { id: undefined, get status() { return live.status; }, result };
+      },
+    ]));
+    const runs = Object.fromEntries(Object.keys(module?.fns ?? {}).map((fn) => [fn, () => Promise.reject(new Error('A config page can\'t run fns: there is no chat to run them in.'))]));
+    return { get online() { return online(); }, send: actions, run: runs };
   }
 
   /** Submit a run's form: the value is checked with the fn's form type. */

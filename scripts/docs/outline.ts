@@ -123,7 +123,7 @@ export const OUTLINE: readonly Topic[] = [
     ],
   },
   { id: 'calling', title: 'Calling other fns', exports: ['Callers', 'Caller', 'CallOptions', 'FnCall', 'Settled', 'CallFailed', 'HandlerFailed'] },
-  { id: 'lifecycle', title: 'Config, events, lifecycle and data', exports: ['Lifecycle', 'EventHandlers'] },
+  { id: 'lifecycle', title: 'Config, events, lifecycle and data', exports: ['ConfigView', 'ConfigViewOf', 'ConfigHost', 'CONFIG_HOST', 'Lifecycle', 'EventHandlers'] },
   {
     id: 'owner-runs',
     title: 'Runs a system starts by itself, and notices',
@@ -150,7 +150,7 @@ export const OUTLINE: readonly Topic[] = [
       'FrameProps', 'InputProps', 'MarkdownProps', 'IconProps', 'EmptyProps', 'LoadStateProps', 'ReasoningProps', 'TypingProps',
       'PageRuns', 'PageRunsOptions', 'PageInbox', 'PageNotify', 'PageFormat', 'PartTone', 'ButtonProps', 'SelectChoice', 'SelectProps', 'TextareaProps', 'DialogProps', 'PopoverProps', 'FormProps', 'BannerProps', 'BadgeProps', 'SkeletonProps',
       'FnPillProps', 'ApprovalProps', 'ConversationCall', 'ConversationPiece', 'ConversationEntry', 'ConversationProps', 'ComposerProps',
-      'APP_PARTS', 'AppParts', 'AppPartComponents', 'AppPlace', 'TabChoice', 'TabsProps', 'SegmentChoice', 'SegmentedProps', 'SwitchProps', 'ChipInputProps', 'IconButtonProps', 'CardProps', 'FnListProps', 'FactItem', 'FactsProps', 'ConfirmProps',
+      'APP_PARTS', 'AppParts', 'AppPartComponents', 'AppPlace', 'TabChoice', 'TabsProps', 'SegmentChoice', 'SegmentedProps', 'SwitchProps', 'ChipInputProps', 'PeoplePickerProps', 'IconButtonProps', 'CardProps', 'FnListProps', 'FactItem', 'FactsProps', 'ConfirmProps', 'SignInAppProps',
       'safeHref', 'RESOURCE_LINK', 'APP_PATH',
     ],
   },

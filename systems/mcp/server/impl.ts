@@ -12,6 +12,7 @@ import type { SystemPatch } from '@fnloom/sdk/server';
 import { ToolOutputType, type McpContract } from '../shared/index.ts';
 import type { DialerFactory } from './dial.ts';
 import type { McpSettings } from './env.ts';
+import { testServer } from './config-test.ts';
 import { answerText, downFailure, McpInstance, readConfig } from './instance.ts';
 import { toolExamples, toolFacts, toolResult } from './mirror.ts';
 
@@ -66,6 +67,12 @@ export function createMcpImpl(deps: McpDeps): McpServer {
       started: configure,
       configured: configure,
       stopping: async () => { await current?.close(); },
+    },
+    // the config page's Test connection: the config it is sent, its kept secrets filled from the saved one
+    actions: {
+      test_server: (input) => testServer(input.config, current === undefined ? undefined : Json.parse(current.config), {
+        dialers: deps.dialers, version: deps.version, connectTimeout: deps.settings.MCP_CONNECT_TIMEOUT,
+      }),
     },
     kinds: {
       tool: {

@@ -21,6 +21,7 @@ import { CALENDAR_EXTRA_SCOPES, CALENDAR_SYNC_WORDS, googleCalendar, type Calend
 import { CalendarSession, endAfter, eventOf, guestList, instantOf, responseOf, timeOf, writeOf } from './calendar.ts';
 import type { CalendarSettings } from './env.ts';
 import { CalendarConnector } from './connector.ts';
+import { checkGoogleClient, machineSettings } from './config-checks.ts';
 import { GoogleCalendarSync, type GoogleSyncClient } from './sync.ts';
 import { GoogleProblem, type EventTime, type EventWrite, type GoogleApi, type GoogleEvent, type GoogleProblemCode, type OAuthClient, type SendUpdates } from './google.ts';
 
@@ -29,6 +30,8 @@ export interface CalendarDeps {
   readonly settings: CalendarSettings;
   readonly api: GoogleApi;
   readonly now: () => number;
+  /** What the config page's client check calls Google's token endpoint with; the real `fetch` by default. */
+  readonly checkFetch?: typeof fetch;
   /** Calendar sync's timer: how often it looks for due syncs (ms; 0: never by itself, a test ticks it). */
   readonly syncTick?: number;
   /** The clock calendar sync reads (a test's fake one); `now` by default. */
@@ -40,6 +43,11 @@ export interface CalendarDeps {
 /** The admin's own OAuth client from the config, when both halves are set (older connections refresh with it). */
 export function clientOf(config: CalendarConfigValue): OAuthClient | undefined {
   return config.clientId === undefined || config.clientSecret === undefined ? undefined : { clientId: config.clientId, clientSecret: config.clientSecret };
+}
+
+/** The saved client secret, when a config is saved (reading `ctx.config` throws before one is). */
+function savedSecret(config: () => CalendarConfigValue): string | undefined {
+  try { return config().clientSecret; } catch { return undefined; }
 }
 
 /** The error class each Google problem fails a run with. */
@@ -516,6 +524,12 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
     // the hub signs the person in (fnloom Connect or its own Google app) and keeps the tokens; with the fresh token the
     // account's calendars fill the settings pickers
     connect: { account: (request) => connector.account(request.token.token) },
+    // the config page's checks (`configComponent.actions`): sent before there is a config, so they read the value sent
+    // (a kept secret is the saved one, when there is one)
+    actions: {
+      check_client: (input, ctx) => checkGoogleClient(input, () => savedSecret(() => ctx.config), { fetch: deps.checkFetch ?? fetch, timeout: s.CALENDAR_TIMEOUT }),
+      machine: () => Promise.resolve(machineSettings(s)),
+    },
     lifecycle: {
       ...syncLifecycle(sync),
       configured: (ctx) => {

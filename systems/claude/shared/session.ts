@@ -66,20 +66,23 @@ export const ModeAsked = z.object({ run: RunId, mode: ClaudePermissionMode, says
 export type ModeAsked = z.infer<typeof ModeAsked>;
 
 /** A folder sessions may start in. */
-export const ClaudeFolder = z.object({ path: z.string().min(1), label: z.string().min(1).optional() });
+export const ClaudeFolder = z.object({
+  path: z.string().min(1).describe('The folder\'s full path on this machine (`/home/ada/code`, `C:\\code`). Sessions start in it or in a folder under it.'),
+  label: z.string().min(1).optional().describe('A short name people and the model read for it ("Code"); its folder\'s name when empty.'),
+});
 export type ClaudeFolder = z.infer<typeof ClaudeFolder>;
 
 /** A `claude` instance's config. */
 export const ClaudeInstanceConfig = z.object({
   /** Where sessions may start (each under one of these). */
-  folders: z.array(ClaudeFolder).min(1),
+  folders: z.array(ClaudeFolder).min(1).describe('The folders Claude Code sessions may start in (or in a folder under one), and that imports are read from. At least one.'),
   /** The model a new session uses when none is named; absent, Claude's own default. */
-  model: z.string().min(1).optional(),
-  permissionMode: ClaudePermissionMode.default('default'),
+  model: z.string().min(1).optional().describe('The model a new session uses when the request names none (`sonnet`, `opus`); Claude Code\'s own default when empty.'),
+  permissionMode: ClaudePermissionMode.default('default').describe('How much a new session may do without asking: `default` asks before each tool its settings don\'t allow; `plan` only plans. A mode that lets it do more is asked of the person each time.'),
   /** Live sessions at once on this machine. */
-  maxLive: z.number().int().min(1).max(64).default(8),
+  maxLive: z.number().int().min(1).max(64).default(8).describe('The most sessions running at once on this machine (closed ones don\'t count).'),
   /** A live session with nothing to do is closed (it stays resumable) after this long, in milliseconds. */
-  idleClose: z.number().int().min(60_000).default(3_600_000),
+  idleClose: z.number().int().min(60_000).default(3_600_000).describe('A running session with nothing to do is closed after this long, in milliseconds (at least a minute). It can be picked up again later.'),
   /**
    * A hub MCP (its URL and secret, a config secret) given as the `harness` MCP server to the sessions of `person`, so
    * Claude can call the fns that MCP's rules expose; each call is a hub run with its approvals. The hub runs every call
@@ -87,11 +90,11 @@ export const ClaudeInstanceConfig = z.object({
    * act with their access); absent `person`, no session does.
    */
   hubMcp: z.object({
-    url: z.url(),
-    secret: z.string().min(1),
+    url: z.url().describe('The hub MCP\'s address (Admin › MCP shows it when it is made).'),
+    secret: z.string().min(1).describe('The hub MCP\'s secret. Kept as a secret.'),
     /** The person the hub MCP was made for: the one whose sessions it is given to. */
-    person: ActorId.optional(),
-  }).optional(),
+    person: ActorId.optional().describe('The person the hub MCP was made for (their id, `act_…`): only their sessions get it. No session does when empty.'),
+  }).optional().describe('Give the sessions of one person this hub\'s tools, through a hub MCP made for them: each tool Claude calls is a hub run with its approvals.'),
 });
 export type ClaudeInstanceConfig = z.infer<typeof ClaudeInstanceConfig>;
 

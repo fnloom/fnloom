@@ -7,7 +7,8 @@
   "description": "Development only: system.json holds this system's name, version and entries.",
   "exports": {
     ".": "./shared/index.ts",
-    "./server": "./server/index.ts"
+    "./server": "./server/index.ts",
+    "./client": "./client/index.ts"
   },
   "dependencies": {
     "@aeye/gin": "^0.14.2",

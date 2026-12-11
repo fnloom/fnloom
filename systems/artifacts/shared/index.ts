@@ -30,6 +30,9 @@ import {
   ArtifactShape, ArtifactView, Before, BuiltKind, Check, Exported, ExpectArg, Format, IdArg, Kind, RenderedImage, SharedShape, Written,
 } from './types.ts';
 
+import { ArtifactsConfig, CONFIG_ACTIONS } from './config.ts';
+
+export * from './config.ts';
 export * from './types.ts';
 export * from './embeds.ts';
 export * from './sheet.ts';
@@ -128,8 +131,11 @@ export const artifacts = system('artifacts', {
   pages: [
     { segment: LIBRARY_PAGE, title: 'Artifacts', description: 'Your documents, diagrams, sheets, decks and pages, and the shared library: open one to edit it beside a live preview, see its versions, download or share it.', icon: 'file', nav: 'main', component: 'LibraryPage' },
   ],
+  // its config page (client/ArtifactsConfig.vue): the renderers checked, and the machine's settings shown and changed
+  configComponent: { component: 'ArtifactsConfig', mode: 'replace', actions: ['artifact_defaults', 'check_renderers'] },
 })
-  .with({ types: { Artifact, SharedArtifact } })
+  // nothing is needed to start: an empty config keeps the machine's settings
+  .with({ types: { Artifact, SharedArtifact }, config: ArtifactsConfig, actions: CONFIG_ACTIONS })
   .with({
     fns: {
       create: fn({

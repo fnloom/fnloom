@@ -6,6 +6,7 @@
 import type { Log, SystemImpl } from '@fnloom/sdk';
 import type { EmbedderContract, GemmaTask } from '../shared/index.ts';
 import type { EmbedderConfig, GemmaClient } from './index.ts';
+import { checkService } from './config-checks.ts';
 import { GemmaProvider } from './provider.ts';
 
 /** The most recently used vectors by text, up to a count. */
@@ -65,6 +66,8 @@ export interface EmbedderDeps {
   /** The URL used when the config names none. */
   readonly defaultUrl: string;
   readonly queryCache: number;
+  /** The `fetch` the config page's check asks a service with; the global one when left out. */
+  readonly fetch?: typeof fetch;
 }
 
 /** The implementation and the URL the client should use now. */
@@ -95,6 +98,10 @@ export function createEmbedderImpl(deps: EmbedderDeps): EmbedderServer {
     : deps.client.embed(texts, task));
   const impl: SystemImpl<EmbedderContract['defs']> = {
     providers: { gemma: () => new GemmaProvider(deps.client, embed) },
+    // the config page's check: the address it is sent (the default for null), never the saved config
+    actions: {
+      check_service: (input) => checkService(input.url ?? deps.defaultUrl, deps.fetch ?? ((at, init) => fetch(at, init))),
+    },
     lifecycle: {
       started: (ctx) => follow(ctx.config, ctx.log),
       configured: (ctx) => follow(ctx.config, ctx.log),

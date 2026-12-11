@@ -8,6 +8,7 @@ import { CallFailed, type FnCtx, type FnTypes, type Outcome, type SystemImpl } f
 import { CRAWL_PAGES_DEFAULT, SHOT_DEFAULTS, type PageTargetValue, type RenderModeValue, type WebContract } from '../shared/index.ts';
 import { labelOf, parseWebUrl, redactUrl } from '../shared/urls.ts';
 import { searchPage } from './searches.ts';
+import { checkBrowser, testSearch, webMachine } from './config-checks.ts';
 import { Crawler, FetchedPages, crawlFolder, crawlRoot } from './crawl.ts';
 import { withScripts } from './scripts.ts';
 import type { WebSettings } from './env.ts';
@@ -93,6 +94,11 @@ async function attempt<T extends FnTypes>(ctx: Pick<FnCtx<T, WebConfig>, 'fail' 
     if (ctx.signal.aborted) { return ctx.cancelled(); }
     throw error;
   }
+}
+
+/** The saved Tavily key, when a config is saved (reading `ctx.config` throws before one is). */
+function savedKey(config: () => WebConfig): string | undefined {
+  try { return config().tavilyKey; } catch { return undefined; }
 }
 
 /** Build the web implementation. */
@@ -227,6 +233,13 @@ export function createWebImpl(deps: WebDeps): WebServer {
         hover: (target: PageTargetValue, ctx) => mentions.hover(target, ctx),
         llm: (target: PageTargetValue) => mentions.llm(target),
       },
+    },
+    // the config page's checks (`configComponent.actions`): sent before there is a config, so they read the value sent
+    // (a kept key is the saved one, when there is one)
+    actions: {
+      test_search: (input, ctx) => testSearch(input.key, () => savedKey(() => ctx.config), deps.search, s),
+      check_browser: () => checkBrowser(deps.renderers, s, deps.now),
+      machine: () => Promise.resolve(webMachine(s)),
     },
     lifecycle: {
       started: (ctx) => {

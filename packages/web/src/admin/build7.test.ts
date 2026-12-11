@@ -4,8 +4,9 @@
  * the parts of a system one kind at a time with switches, and a system's own config component.
  */
 import { ApiError } from '@ayepi/core/client';
-import { SystemParts, type Json } from '@fnloom/core';
-import { g, wireType } from '@fnloom/sdk';
+import { Json, SECRET_KEPT, SystemParts } from '@fnloom/core';
+import { APP_COMPONENTS, g, wireType } from '@fnloom/sdk';
+import { ConfigPage } from '@fnloom/sdk/client-ui';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
@@ -15,10 +16,11 @@ import PartsByKind from './components/PartsByKind.vue';
 import ReviewFnList from './components/ReviewFnList.vue';
 import { checksConcerns, checksLine, checksWarn, clientFileUrl, declaredItems, fnReviews, grantRows, lineDiff, refusalLine, timeText, withSwitch } from './logic/review.ts';
 import { partChoices, partGroups, shownPart } from './logic/systems.ts';
-import { ConfigComponents, configTarget, UNAPPROVED_CONFIG } from './state/config-component.ts';
+import { ConfigComponents, configTarget, UNAPPROVED_CONFIG, type ConfigViewProps } from './state/config-component.ts';
 import { fakeAdmin, fakeAdminApi } from './test/fakes.ts';
 import { notesManifest, review } from './test/review.ts';
 import { fakeCaller } from '../test/fakes.ts';
+import { SHARED_COMPONENTS } from '../system-pages/shared.ts';
 
 afterEach(() => { document.body.innerHTML = ''; });
 const stubs = { RouterLink: RouterLinkStub };
@@ -207,7 +209,7 @@ describe('a system’s own config component', () => {
   const TYPE = wireType(g.obj({ folder: g.text({ minLength: 1 }) }));
   /** A stand-in for a system's config component: shows the folder and offers a change. */
   const NotesConfig = defineComponent({
-    props: { config: { type: null, required: false, default: undefined }, type: { type: null, required: true }, validate: { type: Function, required: true }, client: { type: null, required: true } },
+    props: { config: { type: null, required: false, default: undefined }, type: { type: null, required: true }, validate: { type: Function, required: true }, system: { type: null, required: true } },
     emits: ['change'],
     setup(props, { emit }) {
       return () => h('div', { 'data-testid': 'notes-config' }, [
@@ -225,7 +227,8 @@ describe('a system’s own config component', () => {
     const made = new ConfigComponents({
       import: (url) => { imported.push(url); return Promise.resolve(exports); },
       share,
-      runtime: { register, systemClient: () => ({ online: true, send: {}, run: {} }) },
+      runtime: { register, configClient: () => ({ online: true, send: {}, run: {} }) },
+      act: () => Promise.resolve(null),
     });
     return { made, register, share, imported };
   }
@@ -262,4 +265,77 @@ describe('a system’s own config component', () => {
     await wrapper.find('[data-testid="config-custom-save"]').trigger('click');
     expect(wrapper.emitted('save')?.[0]).toEqual([{ folder: '/notes' }]);
   });
+
+  it('never takes a native change event bubbling from a radio inside the component for its config', async () => {
+    // a component that hands its draft back through `change` (the prop), with a radio of its own: its native `change`
+    // bubbles to the root, where the page listens for the component's old `change` emit
+    const Radios = defineComponent({
+      props: { config: { type: null, required: false, default: undefined }, type: { type: null, required: true }, validate: { type: Function, required: true }, system: { type: null, required: true } },
+      setup() { return () => h('div', { 'data-testid': 'radios' }, [h('input', { type: 'radio', name: 'way', 'data-testid': 'way' })]); },
+    });
+    const { made } = loader({ NotesConfig: Radios });
+    const wrapper = mount(ConfigCustom, { props: { target, loader: made, type: TYPE, value: { folder: '/old' } satisfies Json } });
+    await flushPromises();
+    await wrapper.find('[data-testid="way"]').trigger('change');
+    expect(wrapper.find('[data-testid="config-custom-save"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('[data-testid="config-custom-problems"]').exists()).toBe(false);
+  });
+
+  it('finds no problem with a kept secret that is a record (an environment), though its type wants a record', async () => {
+    const { made } = loader({ NotesConfig });
+    const type = wireType(g.obj({ folder: g.text({ minLength: 1 }), env: g.optional(g.record(g.text())) }));
+    const wrapper = mount(ConfigCustom, { props: { target, loader: made, type, value: { folder: '/old', env: SECRET_KEPT } satisfies Json } });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="config-custom-problems"]').exists()).toBe(false);
+  });
+
+  it('gives a kit-drawn component the page’s Save, its `change` and the system’s config actions', async () => {
+    const sent: Json[] = [];
+    const register = vi.fn();
+    const made = new ConfigComponents({
+      import: () => Promise.resolve({ NotesConfig: KitConfig }),
+      share: () => Promise.resolve(),
+      runtime: { register, configClient: (_system, send) => ({ online: true, send: { probe: (input: unknown) => ({ id: undefined, status: 'queued', result: send('probe', Json.parse(input)) }) }, run: {} }) },
+      act: (call) => { sent.push({ system: call.system, action: call.action, input: call.input }); return Promise.resolve('checked'); },
+    });
+    const wrapper = mount(ConfigCustom, { props: { target, loader: made, type: TYPE, value: { folder: '/old' } satisfies Json }, global: { provide: { [APP_COMPONENTS]: SHARED_COMPONENTS } } });
+    await flushPromises();
+    // the kit's footer has the Save, so the card's own steps aside
+    expect(wrapper.find('[data-testid="config-custom-save"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('All changes saved');
+    await wrapper.find('[data-testid="kit-pick"]').trigger('click');
+    await flushPromises();
+    expect(sent).toEqual([{ system: 'notes', action: 'probe', input: { folder: '/notes' } }]);
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('1 unsaved change');
+    await wrapper.find('[data-testid="config-save"]').trigger('click');
+    expect(wrapper.emitted('save')?.[0]).toEqual([{ folder: '/notes' }]);
+  });
+
+  it('saves a first run’s empty config when it already fits its type, with nothing handed back', async () => {
+    const made = new ConfigComponents({
+      import: () => Promise.resolve({ NotesConfig: KitConfig }),
+      share: () => Promise.resolve(),
+      runtime: { register: vi.fn(), configClient: () => ({ online: true, send: {}, run: {} }) },
+      act: () => Promise.resolve(null),
+    });
+    const optional = wireType(g.obj({ folder: g.optional(g.text({ minLength: 1 })) }));
+    const wrapper = mount(ConfigCustom, { props: { target, loader: made, type: optional, value: undefined }, global: { provide: { [APP_COMPONENTS]: SHARED_COMPONENTS } } });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="config-footer-status"]').text()).toBe('Ready to save as it is');
+    await wrapper.find('[data-testid="config-save"]').trigger('click');
+    expect(wrapper.emitted('save')?.[0]).toEqual([{}]);
+    // a type an empty config doesn't fit waits for the component
+    const strict = mount(ConfigCustom, { props: { target, loader: made, type: TYPE, value: undefined }, global: { provide: { [APP_COMPONENTS]: SHARED_COMPONENTS } } });
+    await flushPromises();
+    expect(strict.find('[data-testid="config-footer-status"]').text()).toBe('Not set up yet');
+  });
 });
+
+/** A config component drawn with the kit: a Pick that checks the folder through a config action, then changes it. */
+function KitConfig(props: ConfigViewProps) {
+  async function pick(): Promise<void> {
+    await props.system.send['probe']?.({ folder: '/notes' }).result;
+    props.change({ folder: '/notes' });
+  }
+  return h(ConfigPage, {}, { default: () => [h('button', { 'data-testid': 'kit-pick', onClick: () => { void pick(); } }, 'Pick')] });
+}

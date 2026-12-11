@@ -6,10 +6,11 @@
  * the run carries. Its fns are the calendar kit's (`@fnloom/calendar-kit/shapes`), the same as google-calendar's, in
  * Outlook's words.
  */
+import { ClientCheck, MachineSettings } from '@fnloom/calendar-kit/config';
 import { CALENDAR_DEFAULTS, CALENDAR_GROUPS, calendarFns, eventShape, eventsOf, signInScopes, type ServiceWords } from '@fnloom/calendar-kit/shapes';
 import { calendarSyncWords, eventRecordType } from '@fnloom/calendar-kit/sync';
 import { ConnectDecl } from '@fnloom/core';
-import { type Infer, type ValueOf, g, hub, store, system, type, wireType } from '@fnloom/sdk';
+import { type Infer, type ValueOf, action, g, hub, store, system, type, wireType } from '@fnloom/sdk';
 import { SYNC_DEFAULTS, SYNC_GROUP, syncFns, syncKind } from '@fnloom/sdk/sync';
 
 /**
@@ -77,6 +78,11 @@ const declared = system('outlook-calendar', {
   // the hosts it calls: Microsoft Graph, and the identity platform's token endpoint (refresh)
   // sync: records (the copy), runs (the background sync as each person) and fns_save (their background fn)
   grants: { hub: ['connections', 'data', 'runs', 'fns'], calls: [hub.fns.fns_save.name], network: ['graph.microsoft.com', 'login.microsoftonline.com'] },
+  // the client secret is sealed by the hub and never shown again
+  configSecrets: ['clientSecret'],
+  // its config page (client/OutlookCalendarConfig.vue): how people sign in, the older connections' Entra app with a
+  // check that Microsoft knows it, who may connect, and the machine's tunables
+  configComponent: { component: 'OutlookCalendarConfig', mode: 'replace', actions: ['check_client', 'machine'] },
 })
   .with({
     config: g.obj({
@@ -86,6 +92,19 @@ const declared = system('outlook-calendar', {
       hubUrl: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'No longer needed: the hub signs people in at its own address.' }),
       syncMaxMegabytes: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'The most room one person\'s synced calendars may take on this hub, in MB (default: no limit). A sync at the limit keeps following changes but copies no more.' }),
     }),
+    // the config page's checks (`configComponent.actions`): sent by an admin before there is a config
+    actions: {
+      check_client: action({
+        description: 'Ask Microsoft whether it knows an Entra app and its secret in a tenant (a refresh with a token that can\'t be real, so nothing is granted), for the config page. A secret sent as the hub\'s kept marker is the saved one.',
+        input: g.obj({ clientId: g.text({ minLength: 1 }), clientSecret: g.text({ minLength: 1 }), tenant: g.optional(g.text({ minLength: 1 })) }),
+        returns: ClientCheck,
+      }),
+      machine: action({
+        description: 'The tunables set on the machine this system runs on (timeouts, retries, how far lists look), for the config page to show.',
+        input: g.obj({}),
+        returns: MachineSettings,
+      }),
+    },
     types: { Event, CalendarEvent },
     kinds: { sync: syncKind(CALENDAR_SYNC_WORDS) },
     fns: { ...calendarFns(Event.shape, OUTLOOK_WORDS), ...syncFns(CALENDAR_SYNC_WORDS) },

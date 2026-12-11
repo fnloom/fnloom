@@ -5,7 +5,7 @@
  * implements it and its client draws it.
  */
 import { ChangeSet, LimitHit, SensitivityRule } from '@fnloom/core';
-import { type Infer, type ValueOf, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
+import { type Infer, type ValueOf, action, agent, agents, arg, attachment, context, fn, ginAs, g, handler, hook, hub, linear, mention, setting, store, system, type } from '@fnloom/sdk';
 import { FILES_PAGE_FNS } from './files-page.ts';
 import { HostedState, HostedStatus, InstallArgs, InstallResult, RestartArgs, StatusArgs, StopArgs, StopResult } from './hosting.ts';
 import { MACHINES_PAGE, MachineNow, MachineNowArgs, MetricsConfig, MetricsList, MetricsRead, MetricsReadArgs, TopProcesses } from './metrics.ts';
@@ -43,13 +43,36 @@ export const Shell = g.obj({ cwd: g.text() });
 /** What undo needs to put a file back: its earlier content, or nothing if it didn't exist. */
 export const Previous = g.obj({ path: g.text(), previous: g.nullable(hub.types.ContentRef) });
 
+/**
+ * A full path on the machine: `/`, a drive (`C:\` or `C:/`) or a network share (`\\server\share`) first. A relative
+ * path is refused, so a root is never resolved against whatever folder fs happened to start in.
+ */
+export const ABSOLUTE_PATH = '^(?:/|[A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\]+\\\\[^\\\\]+)';
+
 /** One folder the system serves and works in. */
 export const Root = g.obj({
-  path: g.text({ minLength: 1 }),
-  name: g.text({ minLength: 1 }),
-  writable: g.bool(),
-  index: g.enum(['all', 'on-read', 'none']),
+  path: g.field(g.text({ minLength: 1, pattern: ABSOLUTE_PATH }), { docs: 'The folder\'s full path on this machine (`/home/ada/notes`, `C:\\Users\\ada\\notes`); a relative path is refused.' }),
+  name: g.field(g.text({ minLength: 1 }), { docs: 'A short name for it, which paths start with when there are several (`notes/todo.md`).' }),
+  writable: g.field(g.bool(), { docs: 'Whether fns may change files in it (write, edit, remove, and commands that change files); off: read only.' }),
+  index: g.field(g.enum(['all', 'on-read', 'none']), { docs: 'What the hub indexes for search: every file (`all`), files once they are read (`on-read`), or nothing (`none`).' }),
 });
+
+/** How long commands may run here, overriding the machine's FS_COMMAND_TIMEOUT and FS_COMMAND_TIMEOUT_MAX. */
+export const CommandLimits = g.obj({
+  timeout: g.field(g.optional(g.duration()), { docs: 'How long a command may run when it asks for no time of its own, in milliseconds (default 120000, two minutes).' }),
+  maxTimeout: g.field(g.optional(g.duration()), { docs: 'The longest a command may ask to run, in milliseconds (default 600000, ten minutes).' }),
+});
+
+/** What fs's `folders` config action answers: a folder's subfolders, for the config page's folder picker (the kit's `FolderList`). */
+export const FolderList = g.obj({
+  path: g.field(g.nullable(g.text()), { docs: 'The folder listed; null for the top (the drives on Windows, / and the home folder elsewhere).' }),
+  parent: g.field(g.nullable(g.text()), { docs: 'The folder above it; null at the top.' }),
+  folders: g.list(g.obj({ name: g.text(), path: g.text() })),
+  problem: g.optional(g.text()),
+});
+
+/** What fs's `check_folder` config action answers about a path (the kit's `PathCheck`). */
+export const PathCheck = g.obj({ exists: g.bool(), folder: g.bool(), writable: g.bool(), note: g.optional(g.text()) });
 
 /** How many undo copies fs keeps: per file (the newest), and in all (the oldest go first). */
 export const SnapshotLimits = g.obj({
@@ -112,6 +135,8 @@ export const fs = system('fs', {
     { name: 'machine', title: 'Machine', description: 'What this machine is doing: CPU, memory, drives, network, disk, GPU and its busiest processes, now and over time.' },
   ],
   // the Machines page: pick one of the connected fs machines, then its metrics or its files (client/MachinesPage.vue)
+  // its config page (client/FsConfig.vue): roots picked with a folder browser on this machine, checked as they are typed
+  configComponent: { component: 'FsConfig', mode: 'replace', actions: ['folders', 'check_folder'] },
   pages: [{ segment: MACHINES_PAGE, title: 'Machines', description: 'Each connected machine: its CPU, memory, drives, network, disk and GPU over time, and its files.', icon: 'monitor', nav: 'main', component: 'MachinesPage' }],
 })
   .with({
@@ -137,7 +162,22 @@ export const fs = system('fs', {
       snapshots: g.field(g.optional(SnapshotLimits), { docs: 'How many undo copies to keep per file, and how much space they may use in all.' }),
       // whether this machine records its metrics into the store (server/metrics/); left out: it doesn't
       metrics: g.field(g.optional(MetricsConfig), { docs: 'Record this machine\'s metrics (CPU, memory, drives, network, disk, GPU, busiest processes) for the Machines page and the metrics fns.' }),
+      // how long commands may run (server/commands.ts); left out: the machine's FS_COMMAND_TIMEOUT and FS_COMMAND_TIMEOUT_MAX
+      commands: g.field(g.optional(CommandLimits), { docs: 'How long commands may run: when they ask for nothing, and at most.' }),
     }),
+    // the config page's checks (`configComponent.actions`): sent by an admin before fs has a valid config
+    actions: {
+      folders: action({
+        description: 'List the folders in a folder on this machine (the drives, / and the home folder at the top), for the config page\'s folder picker.',
+        input: g.obj({ path: g.nullable(g.text()) }),
+        returns: FolderList,
+      }),
+      check_folder: action({
+        description: 'Say whether a path on this machine is a folder fs can read, and write in, for the config page.',
+        input: g.obj({ path: g.text({ minLength: 1 }) }),
+        returns: PathCheck,
+      }),
+    },
     types: { Entry },
     settings: {
       shell: setting({
@@ -702,6 +742,14 @@ export type DiffValue = Infer<typeof DiffData>;
 export type ShellPolicyValue = Infer<typeof ShellPolicy>;
 /** How many undo copies fs keeps. */
 export type SnapshotLimitsValue = Infer<typeof SnapshotLimits>;
+/** A folder listing for the config page's picker. */
+export type FolderListValue = Infer<typeof FolderList>;
+/** What the config page learns about a path. */
+export type PathCheckValue = Infer<typeof PathCheck>;
+/** How long commands may run, as the config says. */
+export type CommandLimitsValue = Infer<typeof CommandLimits>;
+/** One root, as the config holds it. */
+export type RootValue = Infer<typeof Root>;
 /** The undo copies kept when the config names no limits: 20 per file, 500 MB in all. */
 export const SNAPSHOT_DEFAULTS: SnapshotLimitsValue = { perFile: 20, totalMb: 500 };
 /** The files mention's target. */

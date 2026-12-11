@@ -55,15 +55,15 @@ export function dialectOf(kind: ConnectionKind): DialectName {
 
 /** One instance's config: one database. */
 export const DatabaseConfig = z.object({
-  label: z.string().min(1).describe('What this database is, as people and the model read it ("Shop orders").'),
+  label: z.string().min(1).describe('What this database is, in a few words people and the model read ("Shop orders").'),
   connection: Connection,
-  data: z.enum(['read-only', 'read-write']).describe('`read-write` lets queries insert, update and delete rows, each only after the person approves it.'),
-  schema: z.enum(['none', 'allowed']).describe('`allowed` lets the chat create and change tables from types, each only after approval.'),
+  data: z.enum(['read-only', 'read-write']).describe('Whether queries may change rows: `read-only` only reads; `read-write` may also add, change and remove rows, each change only after the person approves it.'),
+  schema: z.enum(['none', 'allowed']).describe('Whether the chat may make and change tables: `none` never; `allowed` may, each change only after approval.'),
   enrich: z.object({
-    on: z.boolean().describe('Have a model refine each table\'s type (choices, formats, ranges, descriptions) when its schema changes.'),
-    model: z.string().min(1).optional().describe('The model for it (`openrouter/...`); the hub\'s default when empty.'),
-  }),
-  audience: ShareRule.describe('Who may use this database\'s query fns.'),
+    on: z.boolean().describe('Have a model read a few rows of each table and describe it better (its choices, formats, ranges and what it is for) whenever its columns change. Uses a model call per changed table.'),
+    model: z.string().min(1).optional().describe('The model it uses (`openrouter/...`); the hub\'s default when empty.'),
+  }).describe('Better table descriptions, written by a model.'),
+  audience: ShareRule.describe('Who may use this database: everyone, chosen people and groups (`shared`, with them in `with`), or only admins (`private`).'),
 });
 export type DatabaseConfig = z.infer<typeof DatabaseConfig>;
 

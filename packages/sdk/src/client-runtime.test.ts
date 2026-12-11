@@ -345,4 +345,26 @@ describe('config components', () => {
     expect(body.configComponent).toEqual({ component: 'Setup', mode: 'replace' });
     expect(sdk.manifestBody(shop, { version: '1.0.0' }).grants).toBeUndefined();
   });
+
+  it('sends a config page\'s actions through the hub at once, typed both ways, and runs nothing', async () => {
+    const checked = system('checked', { description: 'Checked.', configComponent: { component: 'Setup', mode: 'replace', actions: ['probe'] } }).with({
+      config: g.obj({ url: g.text() }),
+      actions: { probe: action({ description: 'Probe a URL.', input: g.obj({ url: g.text() }), returns: g.obj({ ok: g.bool(), at: g.timestamp() }) }) },
+    });
+    const Probe = (view: ConfigView<{ url: string }> & WithSystem<typeof checked.defs>) => h('div', view.config?.url ?? '');
+    const runtime = new ClientRuntime(fakeBridge().bridge);
+    runtime.register(client(checked, { configs: { Setup: Probe } }));
+    const sent: Array<{ action: string; input: Json }> = [];
+    const answers: Array<Promise<Json>> = [Promise.resolve({ ok: true, at: '2026-01-02T00:00:00.000Z' }), Promise.reject(new Error('offline'))];
+    const sender = runtime.configClient('checked', (action, input) => { sent.push({ action, input }); return answers.shift() ?? Promise.reject(new Error('none')); });
+    const probe = sender.send['probe'];
+    if (probe === undefined) { throw new Error('no probe action'); }
+    const delivery = probe({ url: 'https://a' });
+    await expect(delivery.result).resolves.toEqual({ ok: true, at: new Date('2026-01-02T00:00:00.000Z') });
+    expect(delivery.status).toBe('done');
+    expect(sent).toEqual([{ action: 'probe', input: { url: 'https://a' } }]);
+    const failing = probe({ url: 'https://b' });
+    await expect(failing.result).rejects.toThrow('offline');
+    expect(failing.status).toBe('failed');
+  });
 });

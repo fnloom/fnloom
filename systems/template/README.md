@@ -22,6 +22,7 @@ The guide to every part of a system is `packages/sdk/AUTHORING.md` (in the chat:
 | `server/main.ts` | the process: builds the implementation and serves it to the hub |
 | `server/link.test.ts` | tests over an in-memory hub (`FakeHub`) |
 | `client/index.ts` | the renderers (Vue), optional |
+| `client/ConfigForm.vue`, `client/config.ts` | an example config page on the SDK's config kit, for the example config (an address and a token); make it yours or delete it |
 
 ## Run it
 

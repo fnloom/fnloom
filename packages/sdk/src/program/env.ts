@@ -27,3 +27,26 @@ export const programEnv = env({
 
 /** The program runtime's settings, resolved. */
 export type ProgramSettings = ReturnType<typeof programEnv.parse>;
+
+/**
+ * How far one program run may go, as a system's config sets it over the machine's `FNLOOM_PROGRAM_TIMEOUT` and
+ * `FNLOOM_PROGRAM_MAX_CALLS` (code's and api's configs): each left out keeps the machine's.
+ */
+export interface ProgramLimitsValue {
+  /** The longest one run may take, fn calls included, in milliseconds. */
+  readonly timeout?: number | undefined;
+  /** The most fn calls one run may make. */
+  readonly maxCalls?: number | undefined;
+}
+
+/** The machine's program limits (`programEnv`), for a config page to show as what an empty field means. */
+export interface ProgramDefaultsValue {
+  readonly timeout: number;
+  readonly maxCalls: number;
+  readonly maxComplexity: number;
+}
+
+/** The machine's program limits now. */
+export function programDefaults(): ProgramDefaultsValue {
+  return { timeout: programEnv.get('FNLOOM_PROGRAM_TIMEOUT'), maxCalls: programEnv.get('FNLOOM_PROGRAM_MAX_CALLS'), maxComplexity: programEnv.get('FNLOOM_PROGRAM_MAX_COMPLEXITY') };
+}

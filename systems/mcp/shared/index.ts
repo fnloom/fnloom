@@ -12,8 +12,8 @@
  */
 import { ConnectDecl } from '@fnloom/core';
 import { MCP_CONFIG_SECRETS, MCP_SYSTEM, McpServerConfig, McpServerStatus, McpToolSpec } from './servers.ts';
-import { fn, g, ginAs, kind, system, wireType } from '@fnloom/sdk';
-import { ElicitationReply, ElicitationSent, ServerOp, ServerTarget, ToolOutput } from './shapes.ts';
+import { action, fn, g, ginAs, kind, system, wireType } from '@fnloom/sdk';
+import { ElicitationReply, ElicitationSent, ServerOp, ServerTarget, ServerTest, ServerTestArgs, ToolOutput } from './shapes.ts';
 
 export * from './shapes.ts';
 export * from './servers.ts';
@@ -69,9 +69,19 @@ const declared = system(MCP_SYSTEM, {
     segment: MCP_SERVERS_PAGE, title: 'MCP servers', description: 'The MCP servers the hub connects to: adding one, where each is and how it signs in, and what it mirrors.',
     icon: 'layers', nav: 'main', access: 'admin', area: 'admin', component: 'ServersPage',
   }],
+  // one server's config page (client/McpConfig.vue): how to reach it and sign in, with a Test connection that lists its tools
+  configComponent: { component: 'McpConfig', mode: 'replace', actions: ['test_server'] },
 })
   .with({
     config: ginAs(McpServerConfig),
+    // the config page's check (`configComponent.actions`): sent by an admin, before the instance has a config
+    actions: {
+      test_server: action({
+        description: 'Connect to an MCP server with a config that isn\'t saved yet, list its tools (and count its prompts and resources), and close.',
+        input: ginAs(ServerTestArgs),
+        returns: ginAs(ServerTest),
+      }),
+    },
     kinds: {
       tool: kind({
         description: 'One tool of an MCP server (an outside service an admin connected), mirrored into the hub as a fn: its args and result are the server\'s own, and running it calls the tool on the server.',

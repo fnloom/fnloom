@@ -7,6 +7,7 @@
  */
 import type { GinTypeDef, Json, JsonObject } from '@fnloom/core';
 import type { McpServerConfig } from '@fnloom/system-mcp/servers';
+import type { ClaudeAccountValue } from '../shared/config.ts';
 import type { ClaudeImportable, ClaudePermissionMode, ClaudeSessionId, ClaudeTask, ClaudeTranscriptItem } from '../shared/session.ts';
 
 /** How to open a live session: a new one (with its id minted by the fleet) or one resumed from Claude's store. */
@@ -151,4 +152,6 @@ export interface ClaudeDriver {
   importables(folder: string): Promise<FoundImportable[]>;
   /** A skill's instructions (its `SKILL.md` body), or `undefined` when it has no file to read (a plugin's). */
   skillText(name: string, folder: string): Promise<string | undefined>;
+  /** Claude Code on this machine, started without a message: who it is signed in as and the models it offers (the config page's check). */
+  account(): Promise<ClaudeAccountValue>;
 }

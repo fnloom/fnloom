@@ -41,6 +41,7 @@ import { MockChat, type MockStory } from './mockChat.ts';
 import { MockNotices } from './mockNotices.ts';
 import { MockFns } from './mockBuild5.ts';
 import { MockReviews } from './mockBuild7.ts';
+import { MockConfigs, type MockConfigState, type MockConfigSystem } from './mockConfigs.ts';
 import { MockData } from './mockBuild8.ts';
 import { CLAUDE_WAITING, MockBuild9, PERMIT_PREVIEW, QUESTION_ASK } from './mockBuild9.ts';
 import { graphOf, SAMPLE_EDGES, SAMPLE_NODES } from '../src/graph/test/graph.ts';
@@ -235,10 +236,16 @@ export interface MockHubOptions {
   readonly seeded?: (made: ReturnType<MockChat['seedStory']>[]) => void;
   /** The admin's name and email in place of the mock's own (the password stays `MOCK_ADMIN.password`). */
   readonly admin?: { readonly name: string; readonly email: string };
+  /** Systems whose config pages it serves, each with its review, built client and config actions (`mockConfigs.ts`). */
+  readonly configs?: readonly MockConfigSystem[];
 }
 
 export interface MockHub {
   readonly app: Server<typeof hubWebSpec>;
+  /** The systems' config pages and their states. */
+  readonly configs: MockConfigs;
+  /** Set a config page's system's saved config (`null`: none yet). */
+  readonly setConfigState: (state: MockConfigState) => void;
   readonly notify: () => void;
   readonly tick: () => void;
   readonly library: MockResources;
@@ -330,6 +337,15 @@ export function mockHub(options: MockHubOptions): MockHub {
   admin.systems.set(RANDOM, systemView({ name: 'random', description: 'Rolls dice; written and installed from the chat.', status: 'connected', version: '0.2.0', counts: systemCounts({ fns: 1 }), configType: undefined, config: undefined, host: HOSTED_RANDOM }));
   /** A system as the admin pages get it, with its instances. */
   const reviews = new MockReviews(() => NOW);
+  // systems' config pages: each listed with its real config type, its review naming its config component
+  const configs = new MockConfigs(options.configs ?? []);
+  for (const one of configs.systems) { admin.systems.set(one.view.name, one.view); reviews.put(one.review); }
+  /** A script's state for a system's config page: its saved config (none: it needs one, a first run). */
+  const setConfigState = (state: MockConfigState): void => {
+    const view = admin.system(state.system);
+    const config = state.config === null ? undefined : { value: state.config, version: (view.config?.version ?? 0) + 1, setBy: owner(), setAt: Date.now() };
+    admin.systems.set(view.name, { ...view, config, needsConfig: config === undefined, status: config === undefined ? 'needs-config' : 'connected' });
+  };
   const withInstances = (view: ReturnType<MockAdmin['system']>): ReturnType<MockAdmin['system']> => ({ ...view, instances: build2.instancesOf(view.name), stage: reviews.stage(view.name) });
   /** Tell every signed-in browser about a change (set once the app exists). */
   let announce: (event: UserEvent) => void = () => undefined;
@@ -558,6 +574,11 @@ export function mockHub(options: MockHubOptions): MockHub {
         return answered;
       },
       createPairingToken: ({ data }) => ({ token: mintId('pairingToken'), expiresAt: Date.now() + data.expiresIn }),
+      configAction: ({ data }) => ({ result: configs.answer(data.system, data.action, data.input) }),
+      // how the hub signs in to each provider, as a config page's `SignInApp` part and Settings show it
+      signInApps: () => configs.signInApps(),
+      setSignInApp: ({ data }) => configs.setSignInApp(data),
+      clearSignInApp: ({ data }) => configs.clearSignInApp(data.provider),
       configureSystem: ({ data }) => (build9.has(data.system) && data.instance !== undefined ? build9.configure(data.system, data.instance, data.config) : admin.configure(data.system, data.config)),
       enableSystem: ({ data }) => {
         if (data.context !== undefined) { graph.switchSystem(data.system, data.context); }
@@ -824,7 +845,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',
-    'systems', 'system', 'pairings', 'approvePairing', 'createPairingToken', 'configureSystem', 'enableSystem', 'switchItem', 'switchPart', 'systemReview', 'goLive', 'approveReview', 'rejectReview', 'decideReview', 'testCall', 'refusals', 'graph', 'systemParts', 'removeSystem', 'installSystem', 'systemStore', 'systemStoreMove', 'systemStoreMoveState', 'systemStoreMoveAnswer', 'systemStoreBackups', 'systemStoreBackupDelete', 'startSystem',
+    'systems', 'system', 'pairings', 'approvePairing', 'createPairingToken', 'configAction', 'signInApps', 'setSignInApp', 'clearSignInApp', 'configureSystem', 'enableSystem', 'switchItem', 'switchPart', 'systemReview', 'goLive', 'approveReview', 'rejectReview', 'decideReview', 'testCall', 'refusals', 'graph', 'systemParts', 'removeSystem', 'installSystem', 'systemStore', 'systemStoreMove', 'systemStoreMoveState', 'systemStoreMoveAnswer', 'systemStoreBackups', 'systemStoreBackupDelete', 'startSystem',
     'stopSystem', 'upgradeSystem', 'reimport', 'systemFns', 'systemLogs', 'providers', 'configureProvider', 'testProvider', 'models', 'modelCategories', 'setModelCategory',
     'budgets', 'setBudget', 'priorityRules', 'setPriority', 'resolveLimits', 'policies', 'setPolicy', 'removeRule', 'actors', 'actorSettings', 'setActorSetting',
     'runs', 'llmCalls', 'resources', 'resource',
@@ -867,7 +888,7 @@ export function mockHub(options: MockHubOptions): MockHub {
   };
 
   announce = (event) => { app.emit('user', { user: owner() }, event); };
-  return { app, notify, tick: () => { admin.tick(); }, library };
+  return { app, configs, setConfigState, notify, tick: () => { admin.tick(); }, library };
 }
 
 /** How long before its access token expires a socket is closed (the hub's `FNLOOM_WS_TOKEN_MARGIN` default). */
@@ -887,7 +908,7 @@ function socketCloseAt(req: Request): number | undefined {
 
 /** Serve the mock hub on `port`: the API under `/api` (as the real hub serves it) and the socket at `/ws`. */
 export function serveMockHub(port: number, options: MockHubOptions & { notifyEvery: number; logEvery?: number }): { stop: () => Promise<void>; notify: () => void } {
-  const { app, notify, tick, library } = mockHub(options);
+  const { app, configs, setConfigState, notify, tick, library } = mockHub(options);
   const listener = createRequestListener(app);
   const httpServer = http.createServer((req, res) => {
     req.url = (req.url ?? '/').replace(/^\/api(?=\/|$)/, '') || '/';
@@ -906,6 +927,8 @@ export function serveMockHub(port: number, options: MockHubOptions & { notifyEve
       res.end(Buffer.from(EMPTY_ZIP));
       return;
     }
+    // a system's config page: its built client (`/clients/…`, as the hub serves it) or a script setting its state
+    if (configs.serve(req, res, setConfigState)) { return; }
     const pageClient = req.url.startsWith(MOCK_CLIENTS) ? options.pages?.clients[req.url.slice(MOCK_CLIENTS.length).split('?')[0] ?? ''] : undefined;
     if (pageClient !== undefined && existsSync(pageClient)) {
       res.writeHead(200, { 'content-type': pageClient.endsWith('.css') ? 'text/css' : 'text/javascript' });

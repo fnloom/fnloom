@@ -131,8 +131,8 @@ function transportOf(draft: McpServerDraft): JsonObject {
   return { type: 'stdio', command: draft.command.trim(), args: [...draft.args], ...(env === undefined ? {} : { env }), ...(cwd === undefined ? {} : { cwd }) };
 }
 
-/** The config a draft sends, checked with `McpServerConfig`; kept secrets go back as `SECRET_KEPT`. */
-export function mcpServerConfig(draft: McpServerDraft): CheckedConfig {
+/** The config a draft describes, unchecked (kept secrets left out), and the paths of the secrets it keeps. */
+export function mcpServerCandidate(draft: McpServerDraft): { readonly candidate: JsonObject; readonly kept: string[] } {
   // a command takes its credentials in its environment, so it signs in with nothing
   const auth = draft.transport === 'stdio' ? { auth: { kind: 'none' }, kept: [] } : authCandidate(draft.auth);
   const description = textOr(draft.description);
@@ -151,6 +151,12 @@ export function mcpServerConfig(draft: McpServerDraft): CheckedConfig {
     ...(timeout === undefined ? {} : { timeout }),
   };
   const kept = [...auth.kept, ...(draft.transport === 'stdio' && draft.envKept ? ['transport.env'] : [])];
+  return { candidate, kept };
+}
+
+/** The config a draft sends, checked with `McpServerConfig`; kept secrets go back as `SECRET_KEPT`. */
+export function mcpServerConfig(draft: McpServerDraft): CheckedConfig {
+  const { candidate, kept } = mcpServerCandidate(draft);
   return checkConfig(McpServerConfig, candidate, kept);
 }
 

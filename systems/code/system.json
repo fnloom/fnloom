@@ -5,5 +5,6 @@
   "description": "Small programs kept as fns: each one reads its args, may call other fns, and gives a typed result; written on request by an authoring agent.",
   "protocol": 1,
   "server": { "entry": "server/main.ts", "external": {} },
+  "client": { "entry": "client/index.ts" },
   "instances": "one"
 }

@@ -15,7 +15,7 @@ import { CallFailed, hub, parseValue, type Data, type ImageCallOptions, type Log
 import { z } from 'zod';
 import {
   ASPECT_SIZES, DEFAULT_ASK_OVER, draftMessage, draftName, draftPath, images, type BeforeValue, type FileValue, type HowValue, type ImageOrigin, type ImageValue, type ImageViewValue, type ImagesContract,
-  type LayerValue, type MarkupInputValue, type SharedValue, type StepValue, type WaitingValue,
+  type LayerValue, type MarkupInputValue, type ModelPricesValue, type SharedValue, type StepValue, type WaitingValue,
 } from '../shared/index.ts';
 import type { ImagesSettings } from './env.ts';
 import { EXTENSIONS, drawsMarks, flattened, forModel, markedCopy, maskPng, maskPngWhite, moveMarkup, probe, transformed, type Picture, type TransformOp } from './pictures.ts';
@@ -197,6 +197,35 @@ export function noModel(error: unknown): string | undefined {
 export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['defs']> {
   const s = deps.settings;
   const models = (ctx: { readonly llm: ImageModels }): ImageModels => deps.models?.(ctx) ?? ctx.llm;
+  /**
+   * The image models the person may use, each priced for one picture (the role's pick first); an edit is priced with a
+   * tiny painted stand-in, as an edit sends a picture and a mask (estimates read sizes, not pixels).
+   */
+  async function priceModels(
+    ctx: { readonly llm: ImageModels; readonly ai: () => Promise<{ readonly models: { list(): ReadonlyArray<{ readonly id: string; readonly name: string; readonly capabilities: ReadonlySet<string> }> } }> },
+    args: { readonly quality?: ModelInput<'image'>['quality']; readonly size?: string | undefined },
+    stand?: ContentRef,
+  ): Promise<ModelPricesValue> {
+    const ai = await ctx.ai();
+    const listed = ai.models.list().filter((model) => model.capabilities.has('image') && model.id !== 'hub/auto');
+    // the role's stand-in (`role/image`) is the admin's pick: listed first, as the default
+    const ordered = [...listed.filter((model) => model.id.startsWith('role/')), ...listed.filter((model) => !model.id.startsWith('role/'))].slice(0, 40);
+    const quality = args.quality ?? 'medium';
+    const size = args.size ?? ASPECT_SIZES.square;
+    const model = models(ctx);
+    const items: ModelPricesValue['items'] = [];
+    for (const info of ordered) {
+      const role = info.id.startsWith('role/');
+      try {
+        const estimate = await model.estimateImage({ prompt: 'A picture', quality, size, count: 1, ...(role ? {} : { model: { model: info.id } }), ...(stand === undefined ? {} : { image: stand, mask: stand }) });
+        items.push({ id: info.id, name: info.name, provider: estimate.provider, cost: estimate.cost, mask: estimate.mask, role });
+      } catch (error) {
+        items.push({ id: info.id, name: info.name, role, problem: error instanceof Error ? error.message : 'It could not be priced.' });
+      }
+    }
+    return { items };
+  }
+
   const newFolder = (): string => deps.folder?.() ?? `img_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
 
   /** One image of the person's by id, or why not (a shared copy is refused: writes change only the person's own). */
@@ -564,6 +593,10 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
   }
 
   return {
+    // the config page's check: prices the hub's image models; nothing is called or spent
+    actions: {
+      price_models: (_input, ctx) => priceModels(ctx, {}),
+    },
     fns: {
       generate: {
         async run(args, ctx) {
@@ -776,27 +809,9 @@ export function createImagesImpl(deps: ImagesDeps): SystemImpl<ImagesContract['d
       },
       models: {
         async run(args, ctx) {
-          const ai = await ctx.ai();
-          const listed = ai.models.list().filter((model) => model.capabilities.has('image') && model.id !== 'hub/auto');
-          // the role's stand-in (`role/image`) is the admin's pick: listed first, as the default
-          const ordered = [...listed.filter((model) => model.id.startsWith('role/')), ...listed.filter((model) => !model.id.startsWith('role/'))].slice(0, 40);
-          const quality = args.quality ?? 'medium';
-          const size = args.size ?? ASPECT_SIZES.square;
           // an edit is priced with a picture and a mask as an edit sends them (a tiny stand-in: estimates read sizes, not pixels)
           const stand = args.edit === true ? await deps.transfers.upload(ctx.signal, await maskPng({ shapes: [{ id: 'p', kind: 'area', points: [[0.5, 0.5]] }] }, 8, 8) ?? new Uint8Array(), 'image/png') : undefined;
-          const model = models(ctx);
-          const items = [];
-          for (const info of ordered) {
-            const role = info.id.startsWith('role/');
-
-            try {
-              const estimate = await model.estimateImage({ prompt: 'A picture', quality, size, count: 1, ...(role ? {} : { model: { model: info.id } }), ...(stand === undefined ? {} : { image: stand, mask: stand }) });
-              items.push({ id: info.id, name: info.name, provider: estimate.provider, cost: estimate.cost, mask: estimate.mask, role });
-            } catch (error) {
-              items.push({ id: info.id, name: info.name, role, problem: error instanceof Error ? error.message : 'It could not be priced.' });
-            }
-          }
-          return ctx.done({ items });
+          return ctx.done(await priceModels(ctx, args, stand));
         },
       },
       versions: {

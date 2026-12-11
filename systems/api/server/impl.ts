@@ -9,10 +9,11 @@
 import { KindDescription, placeholdersIn, strongerMode, VaultNeed, Json, type QualifiedName, type ResourceUri, type UserInfo } from '@fnloom/core';
 import { API_KIND, ApiFnSpec, type ApiService } from '../shared/services.ts';
 import { CallFailed, credentialsFromForm, hub, sampleArgs, type Data, type Files, type KindCheckCtx, type SystemImpl } from '@fnloom/sdk';
-import { calleesMode, hubProgramHost, kindCheckLookups, kindRunLookups, ProgramError, storedProgramScope, type ProgramLookups } from '@fnloom/sdk/program';
+import { calleesMode, hubProgramHost, programDefaults, kindCheckLookups, kindRunLookups, ProgramError, storedProgramScope, type ProgramLookups } from '@fnloom/sdk/program';
 import { AuthoringError, systemLookup, type HostLookup } from '@fnloom/sdk/server';
 import { HttpRequest, type ApiContract } from '../shared/index.ts';
 import { ApiAuthoring, apiAuthoring } from './authoring.ts';
+import { checkService, serviceList } from './config-checks.ts';
 import type { ApiSettings } from './env.ts';
 import { boundCredentials, NoCredential, prepare, RequestRefused, ResponseFailed, responseFile, send, serviceAccount, type SendCtx } from './http.ts';
 import { operationsPage, readOperations } from './openapi.ts';
@@ -48,6 +49,8 @@ interface RunSending {
   readonly connection: { credentials: Json } | undefined;
   /** The hub's vault, as the run's person: placeholders in a request are swapped for their values just before it is sent. */
   readonly vault?: SendCtx['vault'];
+  /** The api config: the redirects a request follows, over the machine's. */
+  readonly config?: { readonly maxRedirects?: number | undefined } | undefined;
 }
 
 /**
@@ -57,7 +60,7 @@ interface RunSending {
  */
 function sendCtx(deps: ApiDeps, ctx: RunSending, service: ApiService, connectedTo: string | undefined): SendCtx {
   return {
-    maxRedirects: deps.settings.FNLOOM_API_MAX_REDIRECTS,
+    maxRedirects: ctx.config?.maxRedirects ?? deps.settings.FNLOOM_API_MAX_REDIRECTS,
     guard: new ServiceGuard(deps.lookup ?? systemLookup, service),
     fetch: ctx.fetch,
     signal: ctx.signal,
@@ -96,6 +99,15 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
   /** The services as a run's person sees them. */
   const servicesFor = (ctx: { readonly data: Data; readonly run: { readonly user: UserInfo } }) => new Services(ctx.data, viewerOf(ctx.run.user), lookup);
   return {
+    // the config page's checks (`configComponent.actions`): the machine's limits, the services, and whether one answers
+    actions: {
+      request_defaults: () => Promise.resolve({ ...programDefaults(), maxRedirects: deps.settings.FNLOOM_API_MAX_REDIRECTS }),
+      services: async (_input, ctx) => serviceList(new Services(ctx.data, { id: ctx.actor, admin: true }, lookup)),
+      check_service: async (input, ctx) => {
+        const service = await new Services(ctx.data, { id: ctx.actor, admin: true }, lookup).get(input.name);
+        return service === undefined ? { reached: false, problem: `There is no service ${input.name}.` } : await checkService(service, { lookup, fetch: ctx.fetch });
+      },
+    },
     fns: {
       save_api: {
         async run(args, ctx) {
@@ -224,7 +236,7 @@ export function createApiImpl(deps: ApiDeps): SystemImpl<ApiContract['defs']> {
           const { check, program } = await checked(spec, kindRunLookups(ctx));
           if (check.problems.length > 0) return ctx.fail('fatal', `${ctx.run.fn} no longer checks: ${check.problems.join(' ')}`);
           try {
-            const outcome = await runApi({ program, spec, check, service, send: sendCtx(deps, ctx, service, spec.service), call: async (fn, input) => ctx.call(fn, input) }, args);
+            const outcome = await runApi({ program, spec, check, service, send: sendCtx(deps, ctx, service, spec.service), call: async (fn, input) => ctx.call(fn, input), limits: ctx.config.limits }, args);
             const status = outcome.exchange.response?.status;
             ctx.progress({ step: 'request', status: 'done', detail: `${outcome.exchange.method} ${outcome.exchange.url}${status === undefined ? '' : ` → ${String(status)}`}` });
             ctx.log.info('api.exchange', { method: outcome.exchange.method, url: outcome.exchange.url, status: status ?? null, headers: outcome.exchange.headers.map((header) => `${header.key}: ${header.value}`) });

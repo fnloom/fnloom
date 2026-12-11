@@ -10,11 +10,39 @@
  *   calls no fn), and saves it with `hub/fns_save`. The chat gets the saved fn, never the working context.
  */
 import { CODE_KIND, CODE_SYSTEM, CodeFnSpec } from './program.ts';
-import { agents, authoredFn, context, fn, g, ginAs, hub, json, kind, system } from '@fnloom/sdk';
+import { action, agents, authoredFn, context, fn, g, ginAs, hub, json, kind, system, type Infer } from '@fnloom/sdk';
 import { ShareRule } from '@fnloom/core';
 
 /** A code fn's payload, as gin (`CodeFnSpec`'s type). */
 export const CodePayload = ginAs(CodeFnSpec);
+
+/**
+ * How far one program run may go, over the machine's FNLOOM_PROGRAM_TIMEOUT and FNLOOM_PROGRAM_MAX_CALLS (the SDK's
+ * `ProgramLimitsValue`, which `runProgram` takes): each left out keeps the machine's.
+ */
+export const ProgramLimits = g.obj({
+  timeout: g.field(g.optional(g.duration()), { docs: 'The longest one run may take, fn calls included, in milliseconds (the machine\'s FNLOOM_PROGRAM_TIMEOUT when empty: 30 s unless changed).' }),
+  maxCalls: g.field(g.optional(g.num({ whole: true, min: 0 })), { docs: 'The most fn calls one run may make (the machine\'s FNLOOM_PROGRAM_MAX_CALLS when empty: 50 unless changed).' }),
+});
+export type ProgramLimitsConfig = Infer<typeof ProgramLimits>;
+
+/** The machine's program limits (the SDK's `programDefaults()`): what an empty field means. */
+export const ProgramDefaults = g.obj({ timeout: g.num({ whole: true }), maxCalls: g.num({ whole: true }), maxComplexity: g.num({ whole: true }) });
+
+/** The code system's config: how far one code fn's run may go (each left out keeps the machine's). */
+export const CodeConfig = g.obj({
+  limits: g.field(g.optional(ProgramLimits), { docs: 'How far one code fn\'s run may go: how long, and how many fn calls. Empty keeps the machine\'s limits.' }),
+});
+export type CodeConfigValue = Infer<typeof CodeConfig>;
+
+/** What the config page's test run found. */
+export const ProgramTrial = g.obj({
+  ok: g.bool(),
+  ms: g.field(g.optional(g.num({ min: 0 })), { docs: 'How long the sample took, in milliseconds.' }),
+  result: g.field(g.optional(g.text()), { docs: 'What the sample gave, as JSON.' }),
+  problem: g.optional(g.text()),
+});
+export type ProgramTrialValue = Infer<typeof ProgramTrial>;
 
 /** What `make_code` is asked. */
 export const MakeCodeArgs = g.obj({
@@ -54,8 +82,25 @@ export const code = system(CODE_SYSTEM, {
   // name (its kind's deps), which the hub checks per call
   // vault: the entries a code fn declares in its needs, read as plain values for its run's person
   grants: { hub: ['ai', 'fns', 'search', 'vault'], calls: [hub.fns.fns_get.name, hub.fns.fns_save.name], vault: ['*'] },
+  // its config page (client/CodeConfig.vue): how far a program may go, with the machine's limits shown and a test run
+  configComponent: { component: 'CodeConfig', mode: 'replace', actions: ['program_defaults', 'try_program'] },
 })
   .with({
+    // nothing is needed to start: an empty config keeps the machine's limits
+    config: CodeConfig,
+    // the config page's checks (`configComponent.actions`): sent by an admin, before or after a config is saved
+    actions: {
+      program_defaults: action({
+        description: 'The machine\'s program limits (FNLOOM_PROGRAM_TIMEOUT, FNLOOM_PROGRAM_MAX_CALLS, FNLOOM_PROGRAM_MAX_COMPLEXITY): what an empty field means.',
+        input: g.obj({}),
+        returns: ProgramDefaults,
+      }),
+      try_program: action({
+        description: 'Check and run a small sample program within these limits: whether the program runtime works here, and how long it took.',
+        input: g.obj({ limits: ProgramLimits }),
+        returns: ProgramTrial,
+      }),
+    },
     kinds: {
       program: kind({
         description: 'A code fn: a small saved program over its args that may call other fns and gives one typed result. Calling it by name with args runs the program; it stores nothing and shows no screen.',

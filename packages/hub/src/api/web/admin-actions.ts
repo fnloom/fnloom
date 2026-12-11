@@ -15,9 +15,11 @@ export const CHANGE_VERBS = [
  * Changing endpoints whose names don't start with a change verb. `check` isn't one: most `check…` endpoints are dry
  * runs or reads that change nothing (an extension's `checkModelPolicy`, `checkCompatibility`); `checkUpdates` records
  * what it found; `checkHubLicense` records the issuer's list of licenses taken back and can turn capabilities off;
- * `enterHubLicense` keeps a license; `marketplaceInstall` installs a system from the marketplace; `describeInstance` sets an instance's description.
+ * `enterHubLicense` keeps a license; `marketplaceInstall` installs a system from the marketplace; `describeInstance` sets an
+ * instance's description; `configAction` runs a system's own code for a config page (a connection test can reach out),
+ * so it is counted as a change, as `test…` is.
  */
-export const CHANGES: ReadonlySet<string> = new Set(['systemStoreMove', 'systemStoreMoveAnswer', 'systemStoreBackupDelete', 'checkUpdates', 'checkHubLicense', 'enterHubLicense', 'marketplaceInstall', 'describeInstance']);
+export const CHANGES: ReadonlySet<string> = new Set(['systemStoreMove', 'systemStoreMoveAnswer', 'systemStoreBackupDelete', 'checkUpdates', 'checkHubLicense', 'enterHubLicense', 'marketplaceInstall', 'describeInstance', 'configAction']);
 
 /** Whether an admin-only endpoint only reads. */
 export function adminRead(endpoint: string): boolean {

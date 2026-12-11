@@ -56,8 +56,8 @@ img, svg, video { max-width: 100%; }
   --fade-start: 0px; --fade-end: 0px;
   mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
 }
-.edge-fade[data-more='start'], .edge-fade[data-more='both'] { --fade-start: 28px; }
-.edge-fade[data-more='end'], .edge-fade[data-more='both'] { --fade-end: 28px; }
+.edge-fade[data-more='start'], .edge-fade[data-more='both'] { --fade-start: 44px; }
+.edge-fade[data-more='end'], .edge-fade[data-more='both'] { --fade-end: 44px; }
 
 /* Hidden but read by screen readers. */
 .sr-only {

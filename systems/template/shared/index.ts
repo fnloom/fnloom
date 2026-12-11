@@ -7,7 +7,7 @@
  *
  * The full guide is `packages/sdk/AUTHORING.md` (the `fs/system-authoring` context, `/new-system`, in the chat).
  */
-import { system } from '@fnloom/sdk';
+import { action, g, system } from '@fnloom/sdk';
 
 // Shapes used by more than one declaration go here, each written once with `g` and named for what it is:
 //   export const Thing = g.obj({ ... });
@@ -21,6 +21,11 @@ export const template = system('template', {
   // for a model that has never seen this app. TODO: write it, or delete this comment.
   // TODO: what it may do through the hub (HUB_CAPABILITIES); the example agent uses a model and reads a setting
   grants: { hub: ['ai', 'settings'] },
+  // configSecrets: the config's secret fields, sealed by the hub and never shown again (the page gets SECRET_KEPT).
+  // configComponent: the system's own config page (client/ConfigForm.vue), drawn instead of the hub's form, and the
+  // actions it may send before there is a config. TODO: keep them with the example config below, or delete all three.
+  configSecrets: ['token'],
+  configComponent: { component: 'ConfigForm', mode: 'replace', actions: ['test_connection'] },
   // groups: its API groups, each `{ name, title, description }`; the hub indexes its fns by them (`<system>/api`,
   // `<system>/api.<group>`) so a model finds a fn by walking the groups. Each fn names its own with `group`.
   // TODO: declare groups once there are fns, or delete this comment.
@@ -28,7 +33,12 @@ export const template = system('template', {
   .with({
     // config: what the system needs before it can be used, as one gin object type (`g.obj({ ... })`). An admin sets
     // the value in the hub (it is checked against this type); every implementation reads it, typed, as `ctx.config`.
-    // TODO: declare config, or delete this comment.
+    // The example (an address and a token, both optional so the system starts without them) goes with the config page
+    // in client/ConfigForm.vue and the `test_connection` action below. TODO: make it the system's own, or delete it.
+    config: g.obj({
+      url: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'The address of the service this system talks to (https://…).' }),
+      token: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Its access token. A secret: the hub seals it (`configSecrets`).' }),
+    }),
 
     // types: named types other systems can use as fields, each made with `type({ description, shape, display, methods })`.
     // A type's methods are native fns called on a value of it (`methods: { open: fn({ ... }) }`).
@@ -70,6 +80,15 @@ export const template = system('template', {
     // actions: typed messages this system's renderers send it, each made with
     // `action({ description, input, returns, state, expires })`.
     // TODO: declare actions, or delete this comment.
+    // The config page's check, sent by an admin before there is a config (so it checks what it is sent, never
+    // `ctx.config`; a token sent as SECRET_KEPT means the saved one). TODO: keep it with the example config, or delete it.
+    actions: {
+      test_connection: action({
+        description: 'Check an address and token for the config page: whether the service answers and takes the token.',
+        input: g.obj({ url: g.text({ minLength: 1 }), token: g.nullable(g.text({ minLength: 1 })) }),
+        returns: g.obj({ ok: g.bool(), detail: g.text() }),
+      }),
+    },
   });
 
 // Declarations that refer to what is declared above go in another `.with`, given a function of the refs so far:

@@ -20,7 +20,7 @@
  */
 import { ConnectDecl, ShareRule } from '@fnloom/core';
 import { API_KIND, API_SERVICE_RECORDS, API_SERVICE_TYPE, API_SYSTEM, ApiFnSpec, ApiService, HttpExchange } from './services.ts';
-import { agents, authoredFn, context, fn, g, ginAs, hub, json, kind, system, type, wireType } from '@fnloom/sdk';
+import { action, agents, authoredFn, context, fn, g, ginAs, hub, json, kind, system, type, wireType, type Infer } from '@fnloom/sdk';
 import { z } from 'zod';
 import { HttpBody, HttpHeader, HttpParam, HttpPart, HttpRequest, HttpResponse } from './http.ts';
 
@@ -72,6 +72,40 @@ const MAKE_USAGE = [
 ].join(' ');
 
 /** The contract's declarations, before its `connect` (which names these fns). */
+/**
+ * How far one api fn's programs may run, over the machine's FNLOOM_PROGRAM_TIMEOUT and FNLOOM_PROGRAM_MAX_CALLS (the
+ * SDK's `ProgramLimitsValue`): each left out keeps the machine's.
+ */
+export const ProgramLimits = g.obj({
+  timeout: g.field(g.optional(g.duration()), { docs: 'The longest one program run may take, fn calls included, in milliseconds (the machine\'s FNLOOM_PROGRAM_TIMEOUT when empty: 30 s unless changed). The request itself has its service\'s own time limit.' }),
+  maxCalls: g.field(g.optional(g.num({ whole: true, min: 0 })), { docs: 'The most fn calls one program run may make (the machine\'s FNLOOM_PROGRAM_MAX_CALLS when empty: 50 unless changed).' }),
+});
+
+/** The api system's config: nothing is needed to start; each field left out keeps the machine's setting. */
+export const ApiConfig = g.obj({
+  maxRedirects: g.field(g.optional(g.num({ whole: true, min: 0, max: 20 })), { docs: 'How many redirects a GET follows, each kept under its service\'s base URL (the machine\'s FNLOOM_API_MAX_REDIRECTS when empty: 5 unless changed). 0 follows none.' }),
+  limits: g.field(g.optional(ProgramLimits), { docs: 'How far an api fn\'s request and output programs may go. Empty keeps the machine\'s limits.' }),
+});
+export type ApiConfigValue = Infer<typeof ApiConfig>;
+
+/** A service as the config page lists it. */
+export const ServiceSummary = g.obj({
+  name: g.text(), label: g.text(), baseUrl: g.text(),
+  auth: g.field(g.enum(['none', 'bearer', 'headers']), { docs: 'How it signs in: nothing, a token, or header values.' }),
+  per: g.field(g.optional(g.enum(['shared', 'person'])), { docs: 'Whose sign-in it uses: one an admin shares with everyone, or each person\'s own.' }),
+  shared: g.field(g.bool(), { docs: 'Everyone sees it (else only the person whose agent added it, until an admin shares it).' }),
+  allowPrivate: g.bool(),
+  openapi: g.optional(g.bool()),
+});
+export type ServiceSummaryValue = Infer<typeof ServiceSummary>;
+
+/** Whether a service's base URL answered from this machine. */
+export const ServiceCheck = g.obj({ reached: g.bool(), status: g.optional(g.num({ whole: true })), ms: g.optional(g.num({ min: 0 })), problem: g.optional(g.text()) });
+export type ServiceCheckValue = Infer<typeof ServiceCheck>;
+
+/** The machine's limits, which an empty field keeps. */
+export const RequestDefaults = g.obj({ maxRedirects: g.num({ whole: true }), timeout: g.num({ whole: true }), maxCalls: g.num({ whole: true }), maxComplexity: g.num({ whole: true }) });
+
 const declared = system(API_SYSTEM, {
   description: 'Web API requests kept as fns, like code: one instance authors api fns (code that calls an external service), each sent to one of its services, whose base URL and sign-in it keeps as records.',
   about: [
@@ -91,8 +125,17 @@ const declared = system(API_SYSTEM, {
     segment: API_SERVICES_PAGE, title: 'API services', description: 'The web APIs api fns call: each a base URL and how it signs in, and the fns sent to it.',
     icon: 'globe', nav: 'main', access: 'admin', area: 'admin', component: 'ServicesPage',
   }],
+  // its config page (client/ApiConfig.vue): the services at a glance, each checked, and the limits a request keeps to
+  configComponent: { component: 'ApiConfig', mode: 'replace', actions: ['request_defaults', 'services', 'check_service'] },
 })
   .with({
+    config: ApiConfig,
+    // the config page's checks (`configComponent.actions`): sent by an admin, before or after a config is saved
+    actions: {
+      request_defaults: action({ description: 'The machine\'s limits (redirects and program limits): what an empty field means.', input: g.obj({}), returns: RequestDefaults }),
+      services: action({ description: 'The API services, for the config page (an admin sees every one).', input: g.obj({}), returns: g.obj({ items: g.list(ServiceSummary), more: g.bool() }) }),
+      check_service: action({ description: 'Whether a service\'s base URL answers from this machine: one GET, no credentials, no redirects, only its status read.', input: g.obj({ name: g.text() }), returns: ServiceCheck }),
+    },
     types: {
       Service: type({
         description: 'A web API service api fns are sent to: its base URL, how it signs in (the credentials are connections, never part of it), its default headers and its OpenAPI document.',

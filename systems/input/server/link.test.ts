@@ -35,8 +35,8 @@ describe('input over the link', () => {
   let running: RunningSystem<'input'> | undefined;
   let hub: FakeHub;
 
-  async function start(): Promise<void> {
-    hub = new FakeHub({ config: {} });
+  async function start(config: { maxFields?: number } = {}): Promise<void> {
+    hub = new FakeHub({ config });
     running = await serve(input, createInputImpl({ settings }), { hub: 'ws://hub.test/link', state: 'unused', version: packageManifest.version }, hub.host());
     await running.ready();
   }
@@ -72,6 +72,11 @@ describe('input over the link', () => {
     const wide = { ...PROJECT, type: { name: 'obj', props: { a: { type: { name: 'text' } }, b: { type: { name: 'text' } }, c: { type: { name: 'text' } }, d: { type: { name: 'bool' } } } } };
     expect(done(await hub.run('input/check_form', { form: wide }))).toMatchObject({ ok: false, fields: 4, problems: [expect.stringContaining('at most 3')] });
     expect(done(await hub.run('input/check_form', { form: { ...PROJECT, type: { name: 'obj', props: { a: { type: { name: 'color' } } } } } }))).toMatchObject({ ok: false, problems: [expect.stringContaining('"color"')] });
+  });
+
+  it('takes the most questions in a form from its config over the machine\'s', async () => {
+    await start({ maxFields: 1 });
+    expect(done(await hub.run('input/check_form', { form: PROJECT }))).toMatchObject({ ok: false, fields: 2, problems: [expect.stringContaining('at most 1')] });
   });
 
   // what chat models send for "ask me where and how long": a column map, a field list, the type as a JSON string, a

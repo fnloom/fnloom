@@ -90,6 +90,7 @@ describe('system new', () => {
       '"name": "@fnloom/system-template"',
       'The template system’s renderers; a templates folder stays.',
       '  TEMPLATE_TIMEOUT: z.number().default(TEMPLATE_DEFAULT), TEMPLATES: 1,',
+      '<template><p>{{ template }}</p></template>',
     ].join('\n');
     expect(rename(source, SystemName.parse('notes-db')).split('\n')).toEqual([
       "export const notesDb = system('notes-db', {});",
@@ -100,6 +101,7 @@ describe('system new', () => {
       '"name": "@fnloom/system-notes-db"',
       'The notesDb system’s renderers; a templates folder stays.',
       '  NOTES_DB_TIMEOUT: z.number().default(NOTES_DB_DEFAULT), TEMPLATES: 1,',
+      '<template><p>{{ notesDb }}</p></template>',
     ]);
   });
 

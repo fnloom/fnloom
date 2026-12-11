@@ -24,7 +24,9 @@ describe('the fs contract', () => {
     const manifest = await manifestOf(fs, { version: '0.0.0' });
     const state = (name: string) => JSON.stringify(manifest.fns.find((f) => f.name === name)?.state);
     expect(state('cd')).toBe(state('bash'));
-    expect(manifest.actions).toEqual([]);
+    // its only actions are the config page's checks, which keep no session state
+    expect(manifest.actions.map((action) => [action.name, action.state])).toEqual([['folders', undefined], ['check_folder', undefined]]);
+    expect(manifest.configComponent).toEqual({ component: 'FsConfig', mode: 'replace', actions: ['folders', 'check_folder'] });
   });
 
   it('keeps an earlier file as a content ref (or null) for undo', () => {
