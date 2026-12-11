@@ -161,7 +161,8 @@ describe('the config kit’s parts', () => {
   });
 
   it('says a sync’s defaults in words, and takes the room each person’s copy may take', () => {
-    const words = { system: 'gmail', service: 'Gmail', items: 'messages', scope: 'label', scopes: 'labels', scopeExamples: ['Inbox'], scopeSource: 'list_labels', backDays: 365, keep: { options: ['headers', 'text'] as [string, ...string[]], default: 'text', docs: 'What to keep: headers or text.' }, record: 'Email message' };
+    const options: [string, ...string[]] = ['headers', 'text'];
+    const words = { system: 'gmail', service: 'Gmail', items: 'messages', scope: 'label', scopes: 'labels', scopeExamples: ['Inbox'], scopeSource: 'list_labels', backDays: 365, keep: { options, default: 'text', docs: 'What to keep: headers or text.' }, record: 'Email message' };
     const wrapper = mount(ConfigSync, { props: { words, modelValue: 500 }, global });
     const facts = wrapper.find('[data-testid="config-sync-facts"]').text();
     expect(facts).toContain('Off until each person turns it on for their own labels');

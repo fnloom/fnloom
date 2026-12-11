@@ -33,7 +33,7 @@ export const CONFIG_REVEAL: InjectionKey<ConfigReveal> = Symbol.for('harness.con
  * A field's problem as it shows: held back (`''`) on a first run until the field is edited (`touch`) or Save is
  * pressed; outside a config page, or once something is saved, always as given.
  */
-export function useShownProblem(problem: () => string): { readonly shown: ComputedRef<string>; touch(): void } {
+export function useShownProblem(problem: () => string): { readonly shown: ComputedRef<string>; readonly touch: () => void } {
   const reveal = inject(CONFIG_REVEAL, undefined);
   const touched = ref(false);
   return {
