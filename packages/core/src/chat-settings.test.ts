@@ -76,7 +76,7 @@ describe('the chat settings policy', () => {
     const view = resolveChatPolicy({ everyone: { systems: { lock: true }, compaction: { lock: true }, notify: { default: 'replies', lock: true } }, actors: [] }, { id: ME });
     const chat: Session = {
       id: SessionId.parse('ses_old'), title: 'Old', owner: ME, agent: QualifiedName.parse('hub/chat'), participants: [{ actor: ME, role: 'owner', notify: 'none', joinedAt: 1 }],
-      systems: [SystemName.parse('fs')], instances: { fs: [InstanceName.parse('work')] }, compactionSettings: { threshold: 50 }, model: { model: 'big' },
+      systems: [SystemName.parse('fs')], instances: { [SystemName.parse('fs')]: [InstanceName.parse('work')] }, compactionSettings: { threshold: 50 }, model: { model: 'big' },
       tools: [], context: [], status: 'idle', transcript: [], createdAt: 1, updatedAt: 1, archived: false,
     };
     const running = lockedChat(chat, view);
