@@ -2,7 +2,7 @@
  * `@fnloom/sdk/build`: building a system's client renderers into the bundle the hub serves to the chat.
  *
  * `buildClient({ entry, outDir })` runs a Vite library build of `client/index.ts` (Vue single-file components
- * included) into `outDir/index.js`. `vue` and `@fnloom/sdk` stay external: every import of them reads the chat's own
+ * included) into `outDir/index.js`. `vue`, `@fnloom/sdk` and `@fnloom/sdk/sync` stay external: every import of them reads the chat's own
  * copies from the shared-modules global (`shareModules` in `@fnloom/sdk/client`), so renderers share the chat's Vue
  * and the SDK's injection keys. Their CSS is folded into `index.js` (`inlineCss`), so loading the entry styles them. Pass `outDir` as `serve`'s `client` option and the system uploads it on connect.
  */
@@ -13,13 +13,14 @@ import { readClientBundle, type ClientBundle } from './server/assets.ts';
 export { PREVIEW_INDEX, PreviewIndex } from './testing/shots.ts';
 
 /** The modules a bundle takes from the chat, and the key each lives under in the shared-modules global. */
-export const SHARED_IMPORTS = ['vue', '@fnloom/sdk'] as const;
+export const SHARED_IMPORTS = ['vue', '@fnloom/sdk', '@fnloom/sdk/sync'] as const;
 
 const VIRTUAL = '\0harness-shared:';
 
 /** The export names of a shared module, read from the copy this build would otherwise bundle. */
 async function exportNames(id: (typeof SHARED_IMPORTS)[number]): Promise<string[]> {
-  const module: Record<string, unknown> = id === 'vue' ? await import('vue') : await import('./index.ts');
+  // the sync declarations build gin types: a bundle's own copy of them wouldn't match the chat's gin
+  const module: Record<string, unknown> = id === 'vue' ? await import('vue') : id === '@fnloom/sdk/sync' ? await import('./sync/shapes.ts') : await import('./index.ts');
   return Object.keys(module).filter((name) => name !== 'default' && /^[A-Za-z_$][\w$]*$/.test(name));
 }
 

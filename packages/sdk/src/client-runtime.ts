@@ -57,13 +57,15 @@ export const SHARED_MODULES = Symbol.for('harness.shared');
 export interface SharedModules {
   readonly vue: object;
   readonly sdk: object;
+  /** `@fnloom/sdk/sync`: a syncing system's contract (and its config page) declares its sync with it. */
+  readonly sync?: object | undefined;
 }
 
 /** Give system bundles the chat's Vue and SDK. Call once, before the first `load`. */
 export function shareModules(modules: SharedModules): void {
   // bundles built before the packages were renamed read the SDK under its old name
   const before = '@harness/sdk'; // rename-scope: keep
-  Reflect.set(globalThis, SHARED_MODULES, { vue: modules.vue, '@fnloom/sdk': modules.sdk, [before]: modules.sdk });
+  Reflect.set(globalThis, SHARED_MODULES, { vue: modules.vue, '@fnloom/sdk': modules.sdk, [before]: modules.sdk, ...(modules.sync === undefined ? {} : { '@fnloom/sdk/sync': modules.sync }) });
 }
 
 /** Whether a value is a client module (what `client()` returns). */

@@ -6,7 +6,8 @@
  * `syncMaxMegabytes`, in MB; undefined for no limit).
  */
 import { computed } from 'vue';
-import { SYNC_DEFAULT_EVERY, type SyncWords } from '../sync/shapes.ts';
+// the package's own name, so a system's client build reads the chat's shared copy (its gin types are the chat's)
+import { SYNC_DEFAULT_EVERY, type SyncWords } from '@fnloom/sdk/sync';
 import type { ConfigUnit } from './config-kit.ts';
 import { useConfigParts } from './config-parts.ts';
 import ConfigNumber from './ConfigNumber.vue';
