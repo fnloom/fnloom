@@ -7,7 +7,7 @@
  * while the system is installed.
  */
 import {
-  QualifiedName, type ChangeRef, type GoLiveRequest, type ItemRef, type Json, type RefusalRecord, type RefusalRule, type ReviewDecided, type RunId, type SystemName, type SystemReview, type SystemStage,
+  keptOff, QualifiedName, type ChangeRef, type GoLiveRequest, type ItemRef, type Json, type RefusalRecord, type RefusalRule, type ReviewDecided, type RunId, type SystemName, type SystemReview, type SystemStage,
 } from '@fnloom/core';
 import { computed, ref } from 'vue';
 import { Loaded, Paged, Task, type Outcome } from '../../state/loaded.ts';
@@ -75,14 +75,32 @@ export class ReviewStore {
   async switch(item: ItemRef, on: boolean): Promise<boolean> {
     const review = this.review.value.value;
     if (review === undefined) { return false; }
-    const before = review.off;
-    this.review.set({ ...review, off: withSwitch(before, item, on) });
+    const key = itemKey(item);
+    const wasOff = review.off.some((other) => itemKey(other) === key);
+    const wasHeld = review.held?.find((other) => itemKey(other) === key);
+    // switched by hand, it is no longer off only while it waits for review
+    const unheld = (held: readonly ItemRef[] | undefined): Pick<SystemReview, 'held'> => held === undefined ? {} : { held: held.filter((other) => itemKey(other) !== key) };
+    this.review.set({ ...review, off: withSwitch(review.off, item, on), ...unheld(review.held) });
     const result = await this.switching.run(() => this.#send(review.system, item, on), "Couldn't switch that.");
     if (!result.ok) {
       const now = this.review.value.value;
-      if (now !== undefined) { this.review.set({ ...now, off: withSwitch(now.off, item, !on) }); }
+      if (now !== undefined) { this.review.set({ ...now, off: withSwitch(now.off, item, !wasOff), ...(wasHeld === undefined ? {} : { held: [...unheld(now.held).held ?? [], wasHeld] }) }); }
     }
     return result.ok;
+  }
+
+  /**
+   * Switch these parts back on (a system's client build and config component, so its own settings page loads), then read
+   * the review again, whose `clientApproved` says whether the build may load now.
+   */
+  async turnOn(parts: readonly ItemRef[]): Promise<boolean> {
+    const review = this.review.value.value;
+    if (review === undefined) { return false; }
+    for (const part of parts) {
+      if (!await this.switch(part, true)) { return false; }
+    }
+    await this.open(review.system);
+    return true;
   }
 
   async #send(system: SystemName, item: ItemRef, on: boolean): Promise<void> {
@@ -94,10 +112,13 @@ export class ReviewStore {
     await this.#api.switchPart.call({ system, section, name, on });
   }
 
-  /** The request that goes live with, or approves, what was reviewed: its hash and the items kept off. */
+  /**
+   * The request that goes live with, or approves, what was reviewed: its hash and the items an admin switched off, never
+   * the ones off only while they wait for review (`keptOff`), which approving turns on.
+   */
   #request(hash: string): GoLiveRequest | undefined {
     const review = this.review.value.value;
-    return review === undefined ? undefined : { system: review.system, hash, off: review.off };
+    return review === undefined ? undefined : { system: review.system, hash, off: keptOff(review) };
   }
 
   /** Go live with the contract reviewed. Refused (and read again) when it moved since. */
@@ -122,8 +143,9 @@ export class ReviewStore {
   }
 
   /**
-   * Approve or decline one pending change (by the hash reviewed): approved, it goes live; declined, it stays off and
-   * is recorded; the rest keep waiting. `deciding` names the change while the hub answers. Read again after.
+   * Approve or decline one pending change (by the hash reviewed): approved, it goes live, unless an admin switched it
+   * off while it waited (`keptOff`); declined, it stays off and is recorded; the rest keep waiting. `deciding` names
+   * the change while the hub answers. Read again after.
    */
   async decide(change: ChangeRef, verdict: 'approve' | 'decline'): Promise<Outcome<ReviewDecided>> {
     const review = this.review.value.value;
@@ -131,7 +153,7 @@ export class ReviewStore {
     if (review === undefined || pending === undefined) { return { ok: false, problem: 'Nothing waits for review.' }; }
     this.decidingChange.value = changeKey(change);
     const ref = changeRef(change);
-    const decision = { system: review.system, hash: pending.hash, approve: verdict === 'approve' ? [ref] : [], decline: verdict === 'decline' ? [ref] : [], off: [] };
+    const decision = { system: review.system, hash: pending.hash, approve: verdict === 'approve' ? [ref] : [], decline: verdict === 'decline' ? [ref] : [], off: keptOff(review) };
     try {
       const result = await this.deciding.run(() => this.#api.decideReview.call(decision), verdict === 'approve' ? "Couldn't approve that change." : "Couldn't decline that change.");
       await this.open(review.system);

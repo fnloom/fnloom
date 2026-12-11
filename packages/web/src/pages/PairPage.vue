@@ -9,7 +9,7 @@
  * config shows again (with the system's own config component once an admin approved its build), so a config the hub
  * refused can be fixed here. Signing in comes first and returns here.
  */
-import { InstanceName, PairingId, type AutoPairChoice, type Json } from '@fnloom/core';
+import { InstanceName, PairingId, type AutoPairChoice, type ItemRef, type Json } from '@fnloom/core';
 import { computed, onBeforeUnmount, provide, reactive, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppPage from '../app/AppPage.vue';
@@ -89,6 +89,11 @@ async function saveConfig(config: Json): Promise<void> {
   const result = await systems.configure(config);
   configProblems.value = result.ok ? [] : result.problems;
   if (result.ok) { toasts.ok('Config saved', `Version ${result.version}`); }
+}
+
+/** Switch the system's own settings page back on (its client build and config component). */
+async function turnOnConfig(parts: readonly ItemRef[]): Promise<void> {
+  if (!await reviews.turnOn(parts)) { toasts.error(reviews.switching.problem.value || 'Couldn’t switch it on.'); }
 }
 
 const matches = computed(() => code.value === '' || store.codeMatches(code.value));
@@ -192,7 +197,7 @@ async function refuse(): Promise<void> {
         <ConfigWithCustom
           v-if="showConfig && view" :type="view.configType" :value="view.config?.value" :version="view.config?.version" :set-at="view.config?.setAt" :needs-config="view.needsConfig"
           :now="now" :busy="systems.config.busy.value" :problems="configProblems" :secrets="secretFields(view.configSecrets, view.config?.value)" :target="target" :loader="loader"
-          data-testid="pair-config-after" @save="saveConfig"
+          :turning="reviews.switching.busy.value" data-testid="pair-config-after" @save="saveConfig" @turn-on="turnOnConfig"
         />
       </template>
     </LoadState>

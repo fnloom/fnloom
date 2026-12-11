@@ -10,13 +10,15 @@ import { ConfigPage } from '@fnloom/sdk/client-ui';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
+import { routerKey } from 'vue-router';
 import ChangeList from './components/ChangeList.vue';
 import ConfigCustom from './components/ConfigCustom.vue';
+import ConfigWithCustom from './components/ConfigWithCustom.vue';
 import PartsByKind from './components/PartsByKind.vue';
 import ReviewFnList from './components/ReviewFnList.vue';
 import { checksConcerns, checksLine, checksWarn, clientFileUrl, declaredItems, fnReviews, grantRows, lineDiff, refusalLine, timeText, withSwitch } from './logic/review.ts';
 import { partChoices, partGroups, shownPart } from './logic/systems.ts';
-import { ConfigComponents, configTarget, UNAPPROVED_CONFIG, type ConfigViewProps } from './state/config-component.ts';
+import { ConfigComponents, configParts, configTarget, UNAPPROVED_CONFIG, type ConfigViewProps } from './state/config-component.ts';
 import { fakeAdmin, fakeAdminApi } from './test/fakes.ts';
 import { notesManifest, review } from './test/review.ts';
 import { fakeCaller } from '../test/fakes.ts';
@@ -92,9 +94,59 @@ describe('review logic', () => {
     expect(configTarget({ manifest })).toMatchObject({ approved: false });
     expect(clientFileUrl(manifest.name, { entry: 'client/index.js', hash: 'c1' })).toBe('/clients/notes/c1/client/index.js');
   });
+
+  it('says whether a config component waits for review or is switched off, and which parts turn it on', () => {
+    const manifest = notesManifest('h', { client: { entry: 'client/index.js', hash: 'c1', files: [] }, configComponent: { component: 'NotesConfig', mode: 'replace' } });
+    const build = { section: 'components' as const, name: 'notes: client build' };
+    const component = { section: 'components' as const, name: 'notes: config component' };
+    expect(configParts(manifest.name, true)).toEqual([build, component]);
+    // waiting in the pending review: held, not switched off
+    expect(configTarget({ manifest, off: [build, component], held: [build, component], clientApproved: false })).toMatchObject({ approved: false, blocked: { why: 'review', pending: true } });
+    // the build is approved, but its config component waits
+    expect(configTarget({ manifest, off: [component], held: [component], clientApproved: true })).toMatchObject({ approved: false, blocked: { why: 'review', pending: true } });
+    // switched off by an admin (as approving used to do): says so, and names the parts to switch back on
+    expect(configTarget({ manifest, off: [build, component], clientApproved: false })).toMatchObject({ approved: false, blocked: { why: 'off', parts: [build, component] } });
+    expect(configTarget({ manifest, off: [component], clientApproved: true })).toMatchObject({ approved: false, blocked: { why: 'off', parts: [component] } });
+    expect(configTarget({ manifest, off: [], clientApproved: true })).toEqual({ system: 'notes', client: manifest.client, decl: { component: 'NotesConfig', mode: 'replace' }, approved: true });
+  });
 });
 
 describe('ReviewStore', () => {
+  it('approves and goes live keeping off only what was switched off, never what only waits for review', async () => {
+    const { admin, api } = fakeAdmin();
+    const build = { section: 'components' as const, name: 'notes: client build' };
+    const kind = { section: 'kinds' as const, name: 'notes/memo' };
+    const pending = { version: '1.1.0', hash: 'hash-2', by: 'contract' as const, changes: [], since: 1, summary: { line: 'No changes', counts: [], flags: [] }, fns: [] };
+    api.systemReview = fakeCaller<'systemReview'>(() => Promise.resolve(review({ stage: 'live', off: [kind, build], held: [build], pending })));
+    const store = fakeAdmin({ api }).admin.review;
+    await store.open(review().system);
+    // shown off while it waits
+    expect(store.isOn(build)).toBe(false);
+    expect(await store.approve()).toEqual({ ok: true, value: 'hash-2' });
+    expect(api.approveReview.calls[0]?.[0]).toEqual({ system: 'notes', hash: 'hash-2', off: [kind] });
+    await store.decide({ section: 'components', name: 'notes: client build' }, 'approve');
+    expect(api.decideReview.calls[0]?.[0]).toMatchObject({ approve: [build], off: [kind] });
+    // switched off by hand while it waits: kept off when approved
+    await store.open(review().system);
+    expect(await store.switch(build, false)).toBe(true);
+    await store.approve();
+    expect(api.approveReview.calls[1]?.[0]).toEqual({ system: 'notes', hash: 'hash-2', off: [kind, build] });
+    expect(admin).toBeDefined();
+  });
+
+  it('turns the parts of a system’s own config page back on, then reads the review again', async () => {
+    const { api } = fakeAdmin();
+    const store = fakeAdmin({ api }).admin.review;
+    await store.open(review().system);
+    const opened = api.systemReview.calls.length;
+    expect(await store.turnOn(configParts(review().system, true))).toBe(true);
+    expect(api.switchPart.calls.map(([call]) => call)).toEqual([
+      { system: 'notes', section: 'components', name: 'notes: client build', on: true },
+      { system: 'notes', section: 'components', name: 'notes: config component', on: true },
+    ]);
+    expect(api.systemReview.calls.length).toBe(opened + 1);
+  });
+
   it('switches fns by their flag and other parts by name, putting a refused switch back', async () => {
     const { admin, api } = fakeAdmin();
     await admin.review.open(review().system);
@@ -250,6 +302,49 @@ describe('a system’s own config component', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="config-custom-unapproved"]').text()).toBe('Its settings page loads once you approve it.');
     expect(wrapper.find('[data-testid="notes-config"]').exists()).toBe(false);
+    expect(imported).toEqual([]);
+  });
+
+  it('draws the generic form only while the system’s own page can’t load: held, or failed, never once it loaded', async () => {
+    const config = (made: ConfigComponents, approved: boolean) => mount(ConfigWithCustom, {
+      props: { type: Json.parse(TYPE), value: { folder: '/old' } satisfies Json, needsConfig: false, now: 0, target: { ...target, approved }, loader: made },
+      global: { provide: { [APP_COMPONENTS]: SHARED_COMPONENTS } },
+    });
+    const loaded = config(loader({ NotesConfig }).made, true);
+    await flushPromises();
+    expect(loaded.find('[data-testid="notes-config"]').exists()).toBe(true);
+    expect(loaded.findComponent({ name: 'SystemConfig' }).exists()).toBe(false);
+    const held = config(loader({ NotesConfig }).made, false);
+    await flushPromises();
+    expect(held.findComponent({ name: 'SystemConfig' }).exists()).toBe(true);
+    const failed = config(loader({}).made, true);
+    await flushPromises();
+    expect(failed.find('[data-testid="config-custom"]').text()).toContain('no config component named NotesConfig');
+    expect(failed.findComponent({ name: 'SystemConfig' }).exists()).toBe(true);
+  });
+
+  it('offers the review from the waiting card, and turning it on from the switched-off one', async () => {
+    const { made, imported } = loader({ NotesConfig });
+    const push = vi.fn(() => Promise.resolve());
+    const global = { provide: { [routerKey]: { push, replace: push, resolve: () => ({ href: '/' }) } } };
+    const waiting = mount(ConfigCustom, { props: { target: { ...target, approved: false, blocked: { why: 'review', pending: true } }, loader: made, type: TYPE, value: undefined }, global });
+    await flushPromises();
+    expect(waiting.find('[data-testid="config-custom-unapproved"]').text()).toBe(UNAPPROVED_CONFIG);
+    expect(waiting.find('[data-testid="config-custom-turn-on"]').exists()).toBe(false);
+    const button = waiting.find('[data-testid="config-custom-review"]');
+    expect(button.text()).toBe('Review and approve');
+    await button.trigger('click');
+    expect(push).toHaveBeenCalledWith({ name: 'review', params: { name: 'notes', tab: 'pending' } });
+    expect(waiting.emitted('state')?.at(-1)).toEqual(['held']);
+
+    const parts = configParts(target.system, true);
+    const off = mount(ConfigCustom, { props: { target: { ...target, approved: false, blocked: { why: 'off', parts } }, loader: made, type: TYPE, value: undefined }, global });
+    await flushPromises();
+    expect(off.find('[data-testid="config-custom-off"]').text()).toBe('Its settings page is switched off.');
+    expect(off.find('[data-testid="config-custom-unapproved"]').exists()).toBe(false);
+    expect(off.find('[data-testid="config-custom-review"]').exists()).toBe(false);
+    await off.find('[data-testid="config-custom-turn-on"]').trigger('click');
+    expect(off.emitted('turnOn')?.[0]).toEqual([parts]);
     expect(imported).toEqual([]);
   });
 

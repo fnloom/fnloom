@@ -5,7 +5,7 @@
  * changed build waits as its review does. Over the real lifecycle, store and file route.
  */
 import { createServer, type Server } from 'node:http';
-import { InstanceName, SystemName, type Manifest } from '@fnloom/core';
+import { InstanceName, keptOff, SystemName, type Manifest } from '@fnloom/core';
 import { fn, g, system } from '@fnloom/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClientBuildRoute } from '../api/serve.ts';
@@ -81,6 +81,47 @@ describe('client builds load only after approval', () => {
     const pending = (await rig.lifecycle.review(NOTES))?.pending?.hash ?? '';
     await rig.lifecycle.approve({ system: NOTES, hash: pending, off: [] }, ADMIN);
     expect(await status('build2')).toBe(200);
+  });
+
+  it('approving what the review page sends leaves a new client build and config component on, so the config page loads', async () => {
+    const { rig, manifest, notesSystem, status, hash, reviewed } = await start(true);
+    await rig.lifecycle.goLive({ system: NOTES, hash: await hash(), off: [] }, ADMIN);
+    const next = await withBuild(manifest, rig.content, 'build2', 'export default "two"');
+    await notesSystem.sdk.call('manifest', { ...next, configComponent: { component: 'NotesSettings', mode: 'replace' }, version: '1.1.0' });
+    const parts = [{ section: 'components', name: 'notes: client build' }, { section: 'components', name: 'notes: config component' }];
+    // both wait for review: off for now, but only held, never switched off
+    const before = await reviewed();
+    expect(before.clientApproved).toBe(false);
+    expect(before.off).toEqual(expect.arrayContaining(parts));
+    expect(before.held).toEqual(expect.arrayContaining(parts));
+    // the bug: the page sent every item off, the held ones too, and approving switched them off for good
+    expect(keptOff(before)).toEqual([]);
+    await rig.lifecycle.approve({ system: NOTES, hash: before.pending?.hash ?? '', off: keptOff(before) }, ADMIN);
+    expect(await rig.store.table('itemSwitches').get({ system: NOTES, section: 'components', name: 'notes: client build' })).toBeUndefined();
+    expect(await rig.store.table('itemSwitches').get({ system: NOTES, section: 'components', name: 'notes: config component' })).toBeUndefined();
+    const after = await reviewed();
+    expect(after.clientApproved).toBe(true);
+    expect(after.off).toEqual([]);
+    expect(await status('build2')).toBe(200);
+  });
+
+  it('approving change by change leaves the client build on too, and keeps off only a part switched off by hand', async () => {
+    const { rig, manifest, notesSystem, hash, reviewed } = await start(true);
+    await rig.lifecycle.goLive({ system: NOTES, hash: await hash(), off: [] }, ADMIN);
+    await notesSystem.sdk.call('manifest', { ...await withBuild(manifest, rig.content, 'build2', 'export default "two"'), configComponent: { component: 'NotesSettings', mode: 'replace' }, version: '1.1.0' });
+    // switched off by hand while it waits: no longer only held, so it stays off
+    await rig.lifecycle.switchPart({ system: NOTES, section: 'components', name: 'notes: config component', on: false }, ADMIN);
+    const before = await reviewed();
+    expect(before.held).toEqual([{ section: 'components', name: 'notes: client build' }]);
+    expect(keptOff(before)).toEqual([{ section: 'components', name: 'notes: config component' }]);
+    const pending = before.pending;
+    for (const change of pending?.changes ?? []) {
+      await rig.lifecycle.decide({ system: NOTES, hash: pending?.hash ?? '', approve: [{ section: change.section, name: change.name }], decline: [], off: keptOff(before) }, ADMIN);
+    }
+    const after = await reviewed();
+    expect(after.clientApproved).toBe(true);
+    expect(after.off).toEqual([{ section: 'components', name: 'notes: config component' }]);
+    expect(after.held).toBeUndefined();
   });
 
   it('serves a build an admin switched off no more, and one declined never', async () => {

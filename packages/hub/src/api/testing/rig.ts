@@ -245,7 +245,7 @@ export function fakeServices(fakes: Fakes = {}): Pick<HubServices, ModuleKey> {
       ...fakes.link,
       // nothing is switched off or waiting for review unless a test says so
       lifecycle: {
-        off: () => Promise.resolve(new Set<string>()), offItems: () => Promise.resolve([]), stage: () => Promise.resolve('live'),
+        off: () => Promise.resolve(new Set<string>()), offItems: () => Promise.resolve([]), offParts: () => Promise.resolve({ switched: [], held: [] }), stage: () => Promise.resolve('live'),
         // every build the catalog fake has counts as approved
         approvedClient: async (system) => (await fakes.catalog?.manifest?.(system))?.client,
         instanceClients: () => Promise.resolve([]),

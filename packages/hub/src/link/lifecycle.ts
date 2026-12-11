@@ -337,20 +337,31 @@ export class SystemLifecycle {
 
   /** Every item of a system that is off: its own switches, its fns and context switched off, and what waits for review. */
   async offItems(system: SystemName): Promise<ItemRef[]> {
+    const { switched, held } = await this.offParts(system);
+    return [...switched, ...held];
+  }
+
+  /**
+   * A system's items switched off by an admin (its own switches, its fns and context switched off), and the ones off only
+   * because they wait in its pending review (`held`), which approving it turns on. A request to approve or go live keeps
+   * off what it lists, so it lists `switched` and never `held`.
+   */
+  async offParts(system: SystemName): Promise<{ switched: ItemRef[]; held: ItemRef[] }> {
     const { store } = this.#options;
     const [switches, fns, context, review] = await Promise.all([
       allRows(store.table('itemSwitches'), { where: { system } }), allRows(store.table('fns'), { where: { system } }), allRows(store.table('context'), { where: { system } }), this.review(system),
     ]);
-    const out = new Map<string, ItemRef>();
-    const add = (item: ItemRef): void => { out.set(itemKey(item), item); };
+    const switched = new Map<string, ItemRef>();
+    const add = (item: ItemRef): void => { switched.set(itemKey(item), item); };
     for (const row of switches) { add({ section: row.section, name: row.name }); }
     for (const fn of fns) { if (fn.disabled) { add({ section: 'fns', name: fn.name }); } }
     for (const item of context) { if (item.status === 'hidden') { add({ section: 'context', name: item.name }); } }
+    const held = new Map<string, ItemRef>();
     for (const change of review?.pending?.changes ?? []) {
       const item = change.change === 'removed' ? undefined : itemOf(change);
-      if (item !== undefined) { add(item); }
+      if (item !== undefined && !switched.has(itemKey(item))) { held.set(itemKey(item), item); }
     }
-    return [...out.values()];
+    return { switched: [...switched.values()], held: [...held.values()] };
   }
 
   /** Switch one item (not a fn or context item, which have their own flag) on or off. */

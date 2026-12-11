@@ -112,6 +112,11 @@ async function switchPart(item: ItemRef, on: boolean): Promise<void> {
   if (name.value !== undefined) { void parts.loadOthers(name.value); }
 }
 
+/** Switch the system's own settings page back on (its client build and config component). */
+async function turnOnConfig(parts: readonly ItemRef[]): Promise<void> {
+  if (!await reviews.turnOn(parts)) { toasts.error(reviews.switching.problem.value || 'Couldn’t switch it on.'); }
+}
+
 /** Its counts: the hub's, with the system; a tab's own once its list has read it afresh. */
 const counts = computed(() => view.value?.counts);
 
@@ -266,7 +271,8 @@ async function act(action: SystemAction, version?: string, keepStore?: boolean):
           />
           <ConfigWithCustom
             :type="view.configType" :value="view.config?.value" :version="view.config?.version" :set-at="view.config?.setAt" :needs-config="view.needsConfig" :now="now"
-            :busy="store.config.busy.value" :problems="problems" :secrets="secretFields(view.configSecrets, view.config?.value)" :target="target" :loader="loader" @save="save"
+            :busy="store.config.busy.value" :problems="problems" :secrets="secretFields(view.configSecrets, view.config?.value)" :target="target" :loader="loader"
+            :turning="reviews.switching.busy.value" @save="save" @turn-on="turnOnConfig"
           />
         </div>
         <LoadState
