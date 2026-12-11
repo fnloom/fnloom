@@ -70,6 +70,8 @@ interface SpaceAsk {
 /** Search over the store's vector and text indexes. */
 export class IndexSearch implements Search {
   readonly #options: IndexSearchOptions;
+  /** Query embeddings asked for lately, shared by searches of the same text (`#vector`). */
+  readonly #queries = new QueryVectors();
 
   constructor(options: IndexSearchOptions) {
     this.#options = options;
@@ -171,19 +173,88 @@ export class IndexSearch implements Search {
     return space.crossModal && query.text.trim() !== '' ? this.#vector(space.embedder, query.text) : Promise.resolve(undefined);
   }
 
-  /** An input's embedding by an embedder, or undefined (words alone) when it fails or takes longer than `embedWait`. */
+  /**
+   * An input's embedding by an embedder, or undefined (words alone) when it fails or takes longer than `embedWait`.
+   * A text asked again while its embedding is on its way, or soon after, shares it (`QueryVectors`): one message's
+   * searches (its suggestions, its memories) embed it once, and wait for it at most `embedWait` together, never one
+   * wait after another.
+   */
   async #vector(embedder: Embedder, input: EmbedInput): Promise<number[] | undefined> {
+    const asked = typeof input === 'string' ? this.#queries.get(embedder.name, input) : undefined;
+    const pending = asked ?? this.#embedding(embedder, input);
+    const wait = pending.deadline - performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => { resolve(undefined); }, this.#options.embedWait); });
+    const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => { resolve(undefined); }, Math.max(0, wait)); });
     try {
-      const vector = await Promise.race([this.#options.batcher.embed(embedder.name, [input], 'interactive', 'query').then((vectors) => vectors[0]), late]);
-      if (vector === undefined) { this.#options.log.warn('index.search.embed.slow', { embedder: embedder.name, wait: this.#options.embedWait }); }
+      const vector = await Promise.race([pending.vector, late]);
+      // said once per embedding: a search sharing one that was slow already goes by words at once
+      if (vector === undefined && !pending.slow) {
+        pending.slow = true;
+        this.#options.log.warn('index.search.embed.slow', { embedder: embedder.name, wait: this.#options.embedWait });
+      }
       return vector;
     } catch (error) {
-      this.#options.log.warn('index.search.embed.failed', { embedder: embedder.name, error: messageOf(error) });
+      if (asked === undefined) { this.#options.log.warn('index.search.embed.failed', { embedder: embedder.name, error: messageOf(error) }); }
       return undefined;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Start embedding an input for a search, kept for the searches that ask for the same text soon after. */
+  #embedding(embedder: Embedder, input: EmbedInput): QueryVector {
+    const vector = this.#options.batcher.embed(embedder.name, [input], 'interactive', 'query').then((vectors) => vectors[0]);
+    const pending: QueryVector = { vector, deadline: performance.now() + this.#options.embedWait, slow: false };
+    if (typeof input === 'string') { this.#queries.keep(embedder.name, input, pending); }
+    // a failed embedding is not kept: the next search asks again
+    vector.catch(() => { if (typeof input === 'string') { this.#queries.drop(embedder.name, input, pending); } });
+    return pending;
+  }
+
+}
+
+/** A query's embedding on its way (or done), and the time past which a search stops waiting for it. */
+interface QueryVector {
+  readonly vector: Promise<number[] | undefined>;
+  /** `performance.now()` past which a search goes by words alone: `embedWait` after it was first asked. */
+  readonly deadline: number;
+  /** A search already gave up waiting for it (and said so). */
+  slow: boolean;
+}
+
+/** How long a query's embedding is kept for the searches that ask for the same text again, in ms. */
+const QUERY_VECTOR_KEPT = 60_000;
+
+/** The most query embeddings kept at once (the oldest go first). */
+const QUERY_VECTORS_KEPT = 64;
+
+/** Query embeddings by embedder and text, kept a short while (`QUERY_VECTOR_KEPT`) so one message is embedded once. */
+class QueryVectors {
+  readonly #kept = new Map<string, { readonly pending: QueryVector; readonly at: number }>();
+
+  get(embedder: QualifiedName, text: string): QueryVector | undefined {
+    const key = `${embedder}\n${text}`;
+    const kept = this.#kept.get(key);
+    if (kept === undefined) return undefined;
+    if (performance.now() - kept.at > QUERY_VECTOR_KEPT) {
+      this.#kept.delete(key);
+      return undefined;
+    }
+    return kept.pending;
+  }
+
+  keep(embedder: QualifiedName, text: string, pending: QueryVector): void {
+    const key = `${embedder}\n${text}`;
+    this.#kept.delete(key);
+    this.#kept.set(key, { pending, at: performance.now() });
+    for (const old of this.#kept.keys()) {
+      if (this.#kept.size <= QUERY_VECTORS_KEPT) break;
+      this.#kept.delete(old);
+    }
+  }
+
+  drop(embedder: QualifiedName, text: string, pending: QueryVector): void {
+    const key = `${embedder}\n${text}`;
+    if (this.#kept.get(key)?.pending === pending) this.#kept.delete(key);
   }
 }
