@@ -8,7 +8,7 @@ import { reject } from '@ayepi/core';
 import { z } from 'zod';
 import type { Logger } from '@ayepi/log';
 import { ConnectKeyRecord, keyConnectOf } from '@fnloom/sdk';
-import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, connectScopes, restrictedScopes, ProviderCredentials, SecureBaseUrl, signInVia, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
+import { CONNECT_PROVIDERS, ConnectionNeeded, PROVIDER_LABELS, connectScopes, missingGrantedScopes, restrictedScopes, ProviderCredentials, ProviderScope, SecureBaseUrl, signInVia, type SourceSignIn, type SignInAppInput, type SignInAppView, type ConnectProvider, type ConnectVia, type ProviderConnect, type ProviderToken, type SourceKind } from '@fnloom/core';
 import { SignInProblem, type PendingSignIn, type ProviderSignIns, type RenewSignIn, type SignInWays } from './providers.ts';
 import type { OwnApps } from './own-apps.ts';
 import { ConnectionId, ConnectKey, flow, type ConnectionAccount, InstanceConnect, Json, mapConcurrent, mintId, qualify, splitName, type ActorId, type ConnectDecl, type Filter, type FnConnectKey, type ConnectFlow, type ConnectionChange, type ConnectionFnOption, type ConnectionUpdate, type ConnectionView, type ConnectPage, type ConnectResult, type CodeSignIn, type CodeSignInStatus, type IdRandom, type InstanceName, type QualifiedName, type RunConnection, type SecretId, SystemName, type InstanceRecord, type UserConnection } from '@fnloom/core';
@@ -183,6 +183,12 @@ export class StoreConnectionService implements ConnectionService {
   readonly #codes = new Map<ConnectionId, CodeRun>();
   /** A provider connection's token refresh going on now, so two callers share one. */
   readonly #tokens = new Map<ConnectionId, Promise<ProviderToken>>();
+  /**
+   * Source sign-ins started to sign in to one of the person's source sign-ins again (`connectSource`'s `renew`), by
+   * the pending row: the one it renews, in place, when the same account signs in (a connect page's accounts are
+   * renewed in place anyway). Memory only, like the sign-ins themselves.
+   */
+  readonly #renews = new Map<ConnectionId, ConnectionId>();
 
   constructor(deps: ConnectionDeps) {
     this.#deps = deps;
@@ -278,13 +284,43 @@ export class StoreConnectionService implements ConnectionService {
   }
 
   async connectSource(asker: ActorId, system: SystemName, kind: SourceKind, options: SignInOptions = {}): Promise<ConnectStart> {
+    const { row, connect } = await this.#sourceSignIn(asker, system, kind, options.renew);
+    return this.#startProvider(row, connect, options);
+  }
+
+  /**
+   * The pending row of a sign-in for a source kind, and the scopes it asks for. Adding an account: a sign-in of the
+   * kind's own system for the kind's scopes. Signing in again to one of the person's accounts with the kind's provider
+   * (`renew`: a connect page's account, or another source's sign-in; one sign-in for both): a sign-in of that account's
+   * own system, asking for what it was granted and what the kind needs too, so the account keeps working wherever it
+   * is used and now covers the source as well. When the same account signs in, a connect page's account is renewed in
+   * place (several accounts), and a source's sign-in too (`#renews`); another account is added beside them.
+   */
+  async #sourceSignIn(asker: ActorId, system: SystemName, kind: SourceKind, renew: ConnectionId | undefined): Promise<{ row: UserConnection; connect: ProviderConnect }> {
     const connect = await this.#sourceConnect(system, kind);
     const now = this.#deps.clock();
-    const row: UserConnection = {
-      id: mintId('connection', this.#deps.random), system, provider: connect.provider, owner: asker, status: 'pending', settings: {}, fns: {},
-      share: { visibility: 'private', with: [] }, createdAt: now, updatedAt: now,
+    const base = {
+      id: mintId('connection', this.#deps.random), provider: connect.provider, owner: asker, status: 'pending' as const, settings: {}, fns: {},
+      share: { visibility: 'private' as const, with: [] }, createdAt: now, updatedAt: now,
     };
-    return this.#startProvider(row, connect, options);
+    if (renew === undefined) return { row: { ...base, system }, connect };
+    const known = await this.#table().get(renew);
+    if (known === undefined || known.owner !== asker || known.provider !== connect.provider || known.status === 'pending') {
+      throw reject(404, 'NOT_FOUND', 'No such account of yours to sign in to again.');
+    }
+    const row: UserConnection = { ...base, system: known.system, ...(known.instance === undefined ? {} : { instance: known.instance }), ...(known.key === undefined ? {} : { key: known.key }) };
+    if (!(await this.#isAccount(row))) {
+      this.#renews.set(row.id, known.id);
+      setTimeout(() => { this.#renews.delete(row.id); }, this.#deps.settings.FNLOOM_CONNECT_WINDOW).unref();
+    }
+    // what it has (as the provider named it) and what the kind needs; through fnloom.com never a restricted scope
+    const had = (known.scopes ?? []).filter((scope) => ProviderScope.safeParse(scope).success);
+    const restricted = new Set(restrictedScopes(connect.provider, had));
+    const both = (more: readonly string[]): string[] => [...new Set([...had, ...more])];
+    return {
+      row,
+      connect: { ...connect, scopes: both(connect.scopes), fnloomScopes: [...new Set([...had.filter((scope) => !restricted.has(scope)), ...(connect.fnloomScopes ?? connect.scopes)])] },
+    };
   }
 
   async connectToken(asker: ActorId, system: SystemName, kind: SourceKind, token: string, baseUrl?: string): Promise<ConnectionView> {
@@ -408,6 +444,75 @@ export class StoreConnectionService implements ConnectionService {
   async providerConnections(asker: ActorId, system: SystemName): Promise<ConnectionView[]> {
     const rows = await allRows(this.#table(), { where: { owner: asker, system, status: 'connected' } });
     return rows.filter((row) => row.provider !== undefined).sort((a, b) => b.createdAt - a.createdAt).map(connectionView);
+  }
+
+  async sourceAccounts(asker: ActorId, system: SystemName, kind: SourceKind): Promise<SourceSignIn[]> {
+    const connect = await this.#sourceConnect(system, kind);
+    const rows = await allRows(this.#table(), { where: { owner: asker, provider: connect.provider, status: { in: ['connected', 'expired'] } } });
+    const accounts = new Set<SystemName>();
+    for (const one of new Set(rows.map((row) => row.system))) {
+      if (await this.#isAccount({ system: one, provider: connect.provider })) accounts.add(one);
+    }
+    const listed = rows.map((row) => ({ row, missing: missingGrantedScopes(connect, row), account: accounts.has(row.system) }));
+    // one entry per account (the same email on a calendar's page and a source's sign-in): the one that works for the
+    // kind as it is, else a connect page's account (so signing in again widens the one the person sees), the default, the newest
+    const rank = (one: (typeof listed)[number]): number[] => [one.row.status === 'connected' ? 0 : 1, one.missing.length === 0 ? 0 : 1, one.account ? 0 : 1, one.row.isDefault === true ? 0 : 1, -one.row.createdAt];
+    const better = (a: (typeof listed)[number], b: (typeof listed)[number]): number => {
+      const ra = rank(a);
+      const rb = rank(b);
+      return ra.reduce((found, value, at) => (found !== 0 ? found : value - (rb[at] ?? 0)), 0);
+    };
+    const chosen = new Map<string, (typeof listed)[number]>();
+    for (const one of listed) {
+      const key = accountKey(one.row) ?? one.row.id;
+      const kept = chosen.get(key);
+      if (kept === undefined || better(one, kept) < 0) chosen.set(key, one);
+    }
+    return [...chosen.values()].sort((a, b) => accountOrder(a.row, b.row)).map(({ row, missing }) => ({
+      ...connectionView(row), ...(missing.length === 0 ? {} : { missingScopes: missing }),
+    }));
+  }
+
+  /**
+   * One sign-in for the connect page and the sources: a source that signed in on its own (its sign-in is a row of the
+   * kind's system) to an account the person also has on a connect page (the same email, the same provider) is pointed
+   * at that account, so it uses that account's tokens and its refresh from then on, but only when that account is
+   * connected and was granted everything the kind needs: a source is never moved to a sign-in that would stop it. The
+   * source's own sign-in is left as it was (never deleted: nothing proves it unused). Run at every start; a source
+   * already on an account is left alone, so it can run again. The number of sources moved.
+   */
+  async linkSourceSignIns(): Promise<number> {
+    const sources = this.#deps.store.table('contextSources');
+    const accountSystems = new Map<string, boolean>();
+    const isAccount = async (row: Pick<UserConnection, 'system' | 'provider'>): Promise<boolean> => {
+      const key = `${row.system}\u0000${row.provider ?? ''}`;
+      const known = accountSystems.get(key);
+      if (known !== undefined) return known;
+      const found = await this.#isAccount(row);
+      accountSystems.set(key, found);
+      return found;
+    };
+    let moved = 0;
+    for (const source of await allRows(sources)) {
+      if (source.connection === undefined) continue;
+      const id = ConnectionId.safeParse(source.connection);
+      const own = id.success ? await this.#table().get(id.data) : undefined;
+      if (own?.provider === undefined || own.owner !== source.owner || (own.status !== 'connected' && own.status !== 'expired') || (await isAccount(own))) continue;
+      const key = accountKey(own);
+      if (key === undefined) continue;
+      const connect = await this.#sourceConnect(own.system, source.kind).catch(() => undefined);
+      if (connect?.provider !== own.provider) continue;
+      const same: UserConnection[] = [];
+      for (const row of await allRows(this.#table(), { where: { owner: source.owner, provider: own.provider, status: 'connected' } })) {
+        if (row.id !== own.id && accountKey(row) === key && (await isAccount(row)) && missingGrantedScopes(connect, row).length === 0) same.push(row);
+      }
+      const [target] = same.sort((a, b) => (b.isDefault === true ? 1 : 0) - (a.isDefault === true ? 1 : 0) || b.createdAt - a.createdAt);
+      if (target === undefined) continue;
+      await sources.update(source.id, { connection: target.id });
+      moved += 1;
+      this.#deps.log.info('connection.source-linked', { source: source.id, from: own.id, to: target.id });
+    }
+    return moved;
   }
 
   async providerToken(connection: ConnectionId, owner: ActorId): Promise<ProviderToken> {
@@ -577,9 +682,8 @@ export class StoreConnectionService implements ConnectionService {
     let row: UserConnection;
     let connect: Pick<ProviderConnect, 'scopes' | 'fnloomScopes'>;
     if (target.kind !== undefined) {
-      const source = await this.#sourceConnect(target.system, target.kind);
-      row = { ...base, provider: source.provider, share: { visibility: 'private', with: [] } };
-      connect = source;
+      // a source's sign-in: a new account, or one of the person's accounts again with the kind's access too
+      ({ row, connect } = await this.#sourceSignIn(asker, target.system, target.kind, options.renew));
     } else {
       const how = await this.#how(asker, target.system, await this.#decl(target.system), target.instance, target.key);
       if (how.flow.flow !== 'provider') { throw reject(422, 'NO_CODE', `${target.system} doesn't sign in through Google, Microsoft or another provider, so there's no code to sign in with.`); }
@@ -946,7 +1050,7 @@ export class StoreConnectionService implements ConnectionService {
   }
 
   /** Whether a connection is one of a person's accounts to a system's page (not a source's sign-in, which a source names itself). */
-  async #isAccount(row: UserConnection): Promise<boolean> {
+  async #isAccount(row: Pick<UserConnection, 'system' | 'provider'>): Promise<boolean> {
     const decl = (await this.#deps.catalog.manifest(row.system))?.connect;
     if (decl === undefined) return false;
     return row.provider === undefined || decl.scope === 'instance' || decl.scope === 'key' || (decl.how.flow === 'provider' && decl.how.provider === row.provider);
@@ -1115,7 +1219,13 @@ export class StoreConnectionService implements ConnectionService {
     // expired) renews that one, keeping its settings, switches, sharing, name and the sources that name it; another
     // account is added beside the others, the default when the person has none yet
     const account = await this.#isAccount(row);
-    const group = account ? (await this.#group(row)).filter((other) => other.id !== row.id && other.status !== 'pending') : [];
+    // a source's sign-in made again to the same account (`connectSource`'s `renew`) renews that one, in place too
+    const renewing = this.#renews.get(row.id);
+    this.#renews.delete(row.id);
+    const renewed = account || renewing === undefined ? undefined : await this.#table().get(renewing);
+    const group = account
+      ? (await this.#group(row)).filter((other) => other.id !== row.id && other.status !== 'pending')
+      : renewed !== undefined && renewed.owner === row.owner && renewed.provider === row.provider && renewed.status !== 'pending' ? [renewed] : [];
     const key = accountKey({ account: result.account, provider: row.provider });
     const same = key === undefined ? undefined : group.find((other) => accountKey(other) === key);
     const target = same ?? row;

@@ -5766,7 +5766,8 @@ export const manifest = {
       "b": [
         "kind",
         "via",
-        "returnTo"
+        "returnTo",
+        "renew"
       ],
       "f": [],
       "hasBody": true,

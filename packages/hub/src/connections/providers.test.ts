@@ -46,10 +46,16 @@ describe('the sealed box', () => {
 function fakeRelay(options: { up?: Record<string, boolean> } = {}) {
   const handles = new Map<string, { sealed: string; key: string }>();
   const refreshes = new Map<string, { accessToken: string; refreshToken?: string; expiresIn?: number } | 'expired'>();
+  /** The Google account (email) each access token is for, as Google's userinfo says; unknown tokens: no name. */
+  const accounts = new Map<string, string>();
   const calls: string[] = [];
   const fetcher: typeof fetch = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     calls.push(`${init?.method ?? 'GET'} ${url}`);
+    if (url === 'https://openidconnect.googleapis.com/v1/userinfo') {
+      const email = accounts.get((new Headers(init?.headers).get('authorization') ?? '').replace(/^Bearer /, ''));
+      return email === undefined ? new Response('unknown', { status: 404 }) : Response.json({ email });
+    }
     if (url === `${SERVICE}/providers`) {
       const up = options.up ?? { google: true, microsoft: true, dropbox: false, github: true, gitlab: true };
       return Response.json({ service: 'fnloom-connect', version: 1, providers: Object.fromEntries(Object.entries(up).filter(([, on]) => on).map(([provider]) => [provider, { scopes: SCOPES }])) });
@@ -76,7 +82,7 @@ function fakeRelay(options: { up?: Record<string, boolean> } = {}) {
     handles.set(handle, { sealed: seal(JSON.stringify({ provider, ...tokens }), key, provider), key });
     return { state: url.searchParams.get('state') ?? '', handle, provider };
   };
-  return { fetcher, approve, refreshes, calls, handles };
+  return { fetcher, approve, refreshes, calls, handles, accounts };
 }
 
 /** Every scope the tests ask fnloom.com for. */
@@ -373,6 +379,76 @@ describe('provider connections', () => {
     expect(run.credentials).toMatchObject({ token: 'cal-at', provider: 'google', account: 'Google', expiresAt: aNumber, via: 'connect' });
     expect(Object.keys(run.credentials ?? {}).sort()).toEqual(['account', 'expiresAt', 'provider', 'scopes', 'token', 'via']);
     expect(JSON.stringify(run)).not.toContain('cal-rt');
+  });
+});
+
+const CAL_EVENTS = 'https://www.googleapis.com/auth/calendar.events';
+const urlOf = (started: ConnectStart): string => { if (!('url' in started)) throw new Error('expected a URL'); return started.url; };
+
+describe('one sign-in for the connect page and the sources', () => {
+  /** Sign Ada in to a Google account through fnloom.com, as `start` began it: Google names it `email`, grants `scope`. */
+  async function signIn(w: Awaited<ReturnType<typeof world>>, started: ConnectStart, token: string, email: string, scope: string): Promise<void> {
+    w.relay.accounts.set(token, email);
+    const back = w.relay.approve(urlOf(started), { accessToken: token, refreshToken: `${token}-rt`, expiresIn: 3600, scope });
+    expect((await w.service.callback(back, browserOf(started))).problem).toBeUndefined();
+  }
+
+  it('lists the calendar\'s accounts for a Drive source (default first, what each lacks), and widens the one picked in place', async () => {
+    const w = await world();
+    const { service } = w;
+    // two Google accounts on the calendar's page: work (the default, connected first) and home
+    await signIn(w, await service.connect(ADA, CAL), 'work-at', 'ada@work.example', `openid email ${CAL_EVENTS}`);
+    await signIn(w, await service.connect(ADA, CAL), 'home-at', 'ada@home.example', `openid email ${CAL_EVENTS}`);
+    const listed = await service.sourceAccounts(ADA, DRIVE, 'google-drive');
+    // through fnloom.com the Drive kind needs drive.file, which neither has yet
+    expect(listed.map((one) => [one.account?.label, one.isDefault === true, one.missingScopes])).toEqual([
+      ['ada@work.example', true, [DRIVE_PICKED]], ['ada@home.example', false, [DRIVE_PICKED]],
+    ]);
+    expect(await service.sourceAccounts(BEN, DRIVE, 'google-drive')).toEqual([]);
+    const home = listed[1];
+    if (home === undefined) throw new Error('no second account');
+
+    // the second account, signed in to again: Google is pointed at it, asked for the calendar's access and Drive's
+    const again = await service.connectSource(ADA, DRIVE, 'google-drive', { renew: home.id, returnTo: '/context?signedIn=1' });
+    const asked = new URL(urlOf(again));
+    expect(asked.searchParams.get('login_hint')).toBe('ada@home.example');
+    expect(asked.searchParams.get('scopes')).toContain(CAL_EVENTS);
+    expect(asked.searchParams.get('scopes')).toContain(DRIVE_PICKED);
+    await signIn(w, again, 'home-at-2', 'ada@home.example', `openid email ${CAL_EVENTS} ${DRIVE_PICKED}`);
+
+    // the same account, renewed in place: same id, covers Drive now, and still the calendar's (no second row)
+    const after = await service.sourceAccounts(ADA, DRIVE, 'google-drive');
+    expect(after.map((one) => one.id)).toEqual(listed.map((one) => one.id));
+    expect(after[1]?.missingScopes).toBeUndefined();
+    expect((await service.providerToken(home.id, ADA)).token).toBe('home-at-2');
+    const [page] = (await service.pages(ADA)).filter((one) => one.system === CAL);
+    expect(page?.connections.map((one) => one.id).sort()).toEqual(listed.map((one) => one.id).sort());
+
+    // only the person's own account, of the kind's provider, is signed in to again
+    await expect(service.connectSource(BEN, DRIVE, 'google-drive', { renew: home.id })).rejects.toMatchObject({ status: 404 });
+    await expect(service.connectSource(ADA, DRIVE, 'google-drive', { renew: ConnectionId.parse('cnx_nope') })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('lists a source\'s own sign-in once beside the calendar\'s for the same email, adds another account, and renews a source\'s sign-in in place', async () => {
+    const w = await world();
+    const { service } = w;
+    await signIn(w, await service.connect(ADA, CAL), 'work-at', 'ada@work.example', `openid email ${CAL_EVENTS}`);
+    // a Drive source signed in on its own to the same account: the one that covers Drive is listed, once
+    await signIn(w, await service.connectSource(ADA, DRIVE, 'google-drive'), 'src-at', 'ada@work.example', `openid email ${DRIVE_PICKED}`);
+    const [only, ...rest] = await service.sourceAccounts(ADA, DRIVE, 'google-drive');
+    expect(rest).toEqual([]);
+    expect(only).toMatchObject({ system: DRIVE, account: { label: 'ada@work.example' } });
+    expect(only?.missingScopes).toBeUndefined();
+    if (only === undefined) throw new Error('no account');
+
+    // "Add another account": a sign-in of its own, listed beside
+    await signIn(w, await service.connectSource(ADA, DRIVE, 'google-drive'), 'other-at', 'ada@other.example', `openid email ${DRIVE_PICKED}`);
+    expect((await service.sourceAccounts(ADA, DRIVE, 'google-drive')).map((one) => one.account?.label).sort()).toEqual(['ada@other.example', 'ada@work.example']);
+
+    // the source's sign-in made again to the same account: renewed in place, its sources keep their sign-in
+    await signIn(w, await service.connectSource(ADA, DRIVE, 'google-drive', { renew: only.id }), 'src-at-2', 'ada@work.example', `openid email ${DRIVE_PICKED}`);
+    expect((await service.providerToken(only.id, ADA)).token).toBe('src-at-2');
+    expect(await w.store.table('connections').count({ owner: ADA, system: DRIVE })).toBe(2);
   });
 });
 

@@ -7,11 +7,17 @@
  * can't send a browser back to), or a pasted token (with a self-hosted server's address). Location: each field in order, typed, or
  * chosen from the service's own values a level at a time (open a folder, go back up, choose the folder you are in).
  * When the service says the sign-in must be made again, it says so above the sign-in buttons.
+ *
+ * One sign-in for the connect page and the sources: the accounts listed are every one the person has with the kind's
+ * provider, wherever they signed in (a calendar's connect page, another source), each once, the default marked and
+ * chosen for them. With any, the sign-in buttons wait behind "Add another account"; with none, they show at once.
+ * An account chosen that wasn't granted what the kind needs (it was connected for a calendar), or that needs signing in
+ * again, offers to sign in to that same account again with the kind's access too, rather than a second sign-in.
  */
 import { safeHref } from '@fnloom/sdk';
-import { PROVIDER_LABELS, type ConnectionView, type SourceChoice, type SourceKindInfo } from '@fnloom/core';
+import { PROVIDER_LABELS, type ConnectionId, type SourceChoice, type SourceKindInfo, type SourceSignIn } from '@fnloom/core';
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
-import { UiBanner, UiButton, UiInput } from '../../../ui/index.ts';
+import { UiBadge, UiBanner, UiButton, UiInput } from '../../../ui/index.ts';
 import { readLocation, withLocationField } from '../logic/sources.ts';
 import type { SignInWays, SourcesStore } from '../state/sources.ts';
 import SecureAddressHelp from '../../../components/SecureAddressHelp.vue';
@@ -31,13 +37,17 @@ const props = withDefaults(defineProps<{
 }>(), { reconnect: false, returnTo: '/context?tab=sources&signedIn=1' });
 const emit = defineEmits<{ 'update:location': [location: Record<string, string>]; 'update:connection': [connection: string] }>();
 
-const connections = shallowRef<readonly ConnectionView[]>([]);
+const connections = shallowRef<readonly SourceSignIn[]>([]);
 const listing = ref(false);
 const listProblem = ref('');
 const ways = ref<SignInWays>({ fnloom: true, hub: false });
 const signInAgain = ref(props.reconnect);
 /** A sign-in tab is open: its sign-in shows up when this tab gets focus again. */
 const waiting = ref(false);
+/** "Add another account" was pressed: the sign-in buttons show beside the person's accounts. */
+const adding = ref(false);
+/** The account being signed in to again (more access, or it ran out), until it comes back working. */
+const renewing = ref<ConnectionId | undefined>(undefined);
 const problem = ref('');
 const token = ref('');
 const server = ref('');
@@ -59,6 +69,19 @@ const connect = computed(() => props.info.connect);
 const provider = computed(() => (connect.value === undefined ? '' : PROVIDER_LABELS[connect.value.provider]));
 const fields = computed(() => props.info.location ?? []);
 const needsSignIn = computed(() => connect.value !== undefined && props.connection === '');
+/** The account chosen, as listed. */
+const chosen = computed(() => connections.value.find((one) => one.id === props.connection));
+/** The sign-in buttons show: no account yet, "Add another account" pressed, or a sign-in that stopped working. */
+const showSignIn = computed(() => connections.value.length === 0 || adding.value || signInAgain.value);
+/** What the chosen account lacks for this kind (`missing`: access it wasn't granted; `expired`: it needs signing in again), or nothing. */
+const lacking = computed((): 'missing' | 'expired' | undefined => {
+  const one = chosen.value;
+  if (one === undefined) { return undefined; }
+  if (one.status !== 'connected') { return 'expired'; }
+  return (one.missingScopes ?? []).length > 0 ? 'missing' : undefined;
+});
+/** The words for the access a kind needs that the chosen account lacks: the kind's name. */
+const kindWords = computed(() => props.info.label);
 
 /** This page is on plain http at a network address: fnloom.com can't send the browser back, so the code comes first. */
 const preferCode = codeFirst(window.location);
@@ -76,7 +99,7 @@ const signInButtons = computed(() => {
 });
 /** The code sign-in dialog is open. */
 const codeOpen = ref(false);
-function beginCode() { return props.store.startCodeSignIn(props.info.kind); }
+function beginCode() { return props.store.startCodeSignIn(props.info.kind, renewing.value); }
 /** A code sign-in finished: the person's sign-ins are read again, and the new one is chosen. */
 async function codeConnected(): Promise<void> {
   signInAgain.value = false;
@@ -88,7 +111,10 @@ function choose(id: string): void {
   browsing.value = undefined;
 }
 
-/** Load the person's sign-ins: the only one is chosen at first, and one that appeared since (a sign-in just made) is chosen. */
+/**
+ * Load the person's accounts: the only one (else their default) is chosen at first, one that appeared since (a sign-in
+ * just made) is chosen, and an account signed in to again stops the wait once it works for the kind.
+ */
 let loaded = false;
 async function refresh(): Promise<void> {
   if (connect.value === undefined) { return; }
@@ -103,11 +129,14 @@ async function refresh(): Promise<void> {
   if (!loaded) {
     loaded = true;
     const [only] = ready;
-    if (props.connection === '' && ready.length === 1 && only !== undefined) { choose(only.id); }
+    const first = ready.length === 1 ? only : ready.find((one) => one.isDefault === true);
+    if (props.connection === '' && first !== undefined) { choose(first.id); }
     return;
   }
   const fresh = ready.find((one) => !before.has(one.id));
-  if (fresh !== undefined) { waiting.value = false; signInAgain.value = false; choose(fresh.id); }
+  if (fresh !== undefined) { waiting.value = false; signInAgain.value = false; adding.value = false; renewing.value = undefined; choose(fresh.id); return; }
+  const again = renewing.value === undefined ? undefined : ready.find((one) => one.id === renewing.value && (one.missingScopes ?? []).length === 0);
+  if (again !== undefined) { waiting.value = false; signInAgain.value = false; renewing.value = undefined; choose(again.id); }
 }
 
 /** A choice's page was opened (the Drive picker): its choices are asked for again when this tab gets focus back. */
@@ -126,11 +155,15 @@ onMounted(async () => {
 });
 onUnmounted(() => { window.removeEventListener('focus', focused); });
 
-/** Start a sign-in and open the provider in a new tab (this tab when the browser blocks it). */
-async function signIn(via: 'fnloom' | 'hub' | 'code' | undefined): Promise<void> {
+/**
+ * Start a sign-in and open the provider in a new tab (this tab when the browser blocks it): another account, or with
+ * `renew` one of the person's accounts again, asking for what it has and what this kind needs too.
+ */
+async function signIn(via: 'fnloom' | 'hub' | 'code' | undefined, renew?: ConnectionId): Promise<void> {
   problem.value = '';
+  renewing.value = renew;
   if (via === 'code') { codeOpen.value = true; return; }
-  const started = await props.store.startSignIn(props.info.kind, props.returnTo, via);
+  const started = await props.store.startSignIn(props.info.kind, props.returnTo, via, renew);
   if (!started.ok) { problem.value = started.problem; return; }
   // never a `javascript:` or `data:` address
   const href = safeHref(started.value);
@@ -140,6 +173,12 @@ async function signIn(via: 'fnloom' | 'hub' | 'code' | undefined): Promise<void>
   // the sign-in tab can't reach back into this one
   try { opened.opener = null; } catch { /* a browser where it can't be cut */ }
   waiting.value = true;
+}
+
+/** Sign in to the chosen account again, the first way offered, with what this kind needs too. */
+function signInChosenAgain(): void {
+  const one = chosen.value;
+  if (one !== undefined) { void signIn(signInButtons.value[0]?.via, one.id); }
 }
 
 async function paste(): Promise<void> {
@@ -201,13 +240,15 @@ function pickHere(): void {
   browsing.value = undefined;
 }
 
-const accountLine = (one: ConnectionView): string => [one.account?.detail, one.status === 'connected' ? undefined : one.status === 'pending' ? 'Waiting for sign-in' : 'Needs signing in again'].filter((part) => part !== undefined && part !== '').join(' · ');
+const accountLine = (one: SourceSignIn): string => [
+  one.account?.detail, one.status === 'connected' ? ((one.missingScopes ?? []).length > 0 ? `Needs ${kindWords.value} access` : undefined) : one.status === 'pending' ? 'Waiting for sign-in' : 'Needs signing in again',
+].filter((part) => part !== undefined && part !== '').join(' · ');
 </script>
 
 <template>
   <div class="where" data-testid="source-where">
     <section v-if="connect !== undefined" class="part" aria-label="Sign-in">
-      <h4>Sign in to {{ provider }}</h4>
+      <h4>{{ connections.length > 0 ? `Your ${provider} accounts` : `Sign in to ${provider}` }}</h4>
       <UiBanner v-if="signInAgain" tone="warn" data-testid="source-signin-again">
         Sign in again: the {{ provider }} sign-in stopped working (it ran out, or access was taken back). Choose a working one or connect again below.
       </UiBanner>
@@ -217,13 +258,31 @@ const accountLine = (one: ConnectionView): string => [one.account?.detail, one.s
         <label v-for="one in connections" :key="one.id" class="account" :class="{ on: connection === one.id }" :data-connection="one.id">
           <input type="radio" name="source-connection" :value="one.id" :checked="connection === one.id" @change="choose(one.id)" />
           <span class="account-text">
-            <strong>{{ one.account?.label ?? 'An account' }}</strong>
+            <span class="account-name">
+              <strong>{{ one.account?.label ?? 'An account' }}</strong>
+              <UiBadge v-if="one.isDefault === true" tone="accent" data-testid="source-connection-default">Default</UiBadge>
+            </span>
             <span v-if="accountLine(one) !== ''" class="dim">{{ accountLine(one) }}</span>
           </span>
         </label>
       </div>
       <p v-else class="dim">You haven’t signed in to {{ provider }} here yet.</p>
-      <div class="row">
+      <UiBanner v-if="lacking !== undefined && !signInAgain" tone="warn" data-testid="source-connection-lacks">
+        <template v-if="lacking === 'missing'">
+          {{ chosen?.account?.label ?? 'This account' }} hasn’t allowed {{ kindWords }} access yet (it was connected for something else). Sign in to it again to allow it too; it keeps working where it’s used now.
+        </template>
+        <template v-else>{{ chosen?.account?.label ?? 'This account' }} needs signing in again (it ran out, or access was taken back).</template>
+        <div class="banner-action">
+          <UiButton size="sm" variant="primary" icon="link" :loading="store.signingIn.busy.value" data-testid="source-connection-renew" @click="signInChosenAgain">
+            {{ lacking === 'missing' ? `Allow ${kindWords} access` : 'Sign in again' }}
+          </UiButton>
+        </div>
+      </UiBanner>
+      <div v-if="!showSignIn" class="row">
+        <UiButton variant="secondary" icon="plus" data-testid="source-add-account" @click="adding = true">Add another account</UiButton>
+        <UiButton variant="ghost" size="sm" icon="refresh" :loading="listing" data-testid="source-signin-refresh" @click="refresh">Refresh</UiButton>
+      </div>
+      <div v-else class="row">
         <UiButton
           v-for="(button, i) in signInButtons" :key="button.testid" :variant="i === 0 && connections.length === 0 ? 'primary' : 'secondary'" icon="link"
           :loading="store.signingIn.busy.value" :data-testid="button.testid" @click="signIn(button.via)"
@@ -240,8 +299,8 @@ const accountLine = (one: ConnectionView): string => [one.account?.detail, one.s
         v-if="codeOpen" v-model:open="codeOpen" :provider="provider" :begin="beginCode" :status="(id) => store.codeStatus(id)" :cancel="(id) => store.cancelCode(id)"
         @connected="codeConnected"
       />
-      <p class="dim">Through fnloom.com, the sign-in is passed to this hub sealed, so only this hub can read it; fnloom.com keeps nothing.</p>
-      <details v-if="connect.tokenPaste" class="paste" data-testid="source-token">
+      <p v-if="showSignIn" class="dim">Through fnloom.com, the sign-in is passed to this hub sealed, so only this hub can read it; fnloom.com keeps nothing.</p>
+      <details v-if="connect.tokenPaste && showSignIn" class="paste" data-testid="source-token">
         <summary>Paste a token instead</summary>
         <div class="paste-form">
           <UiInput v-model="token" type="password" label="Token" autocomplete="off" data-testid="source-token-value" />
@@ -314,6 +373,8 @@ p { margin: 0; }
 .account { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
 .account.on { border-color: var(--accent); }
 .account-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.account-name { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.banner-action { margin-top: var(--space-2); }
 .paste summary { cursor: pointer; font-size: var(--text-sm); }
 .paste-form { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
 .pick { display: grid; gap: var(--space-1); }

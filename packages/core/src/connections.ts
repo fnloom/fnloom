@@ -167,6 +167,15 @@ export const ConnectionView = UserConnection.omit({ credentials: true });
 export type ConnectionView = z.infer<typeof ConnectionView>;
 
 /**
+ * One of a person's accounts with a provider as a context source's sign-in step lists it (one sign-in for the connect
+ * page and the sources): an account on a connect page (a calendar's, its default marked `isDefault`), or one another
+ * source signed in to, each account once. `missingScopes`: what the source kind needs that this account wasn't granted
+ * (`missingGrantedScopes`); the step then offers to sign in to the account again with that access too.
+ */
+export const SourceSignIn = ConnectionView.extend({ missingScopes: z.array(z.string()).optional() });
+export type SourceSignIn = z.infer<typeof SourceSignIn>;
+
+/**
  * Sign in with a code (fnloom Connect only): for a browser fnloom.com can't send back to the hub (a phone on plain
  * http or a Tailscale address). The person opens `verificationUri` on any device, enters `userCode` (or opens
  * `verificationUriComplete`, the QR code), and signs in there; the hub polls fnloom.com itself until it is done.

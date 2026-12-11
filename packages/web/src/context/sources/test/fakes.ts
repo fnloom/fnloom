@@ -6,7 +6,7 @@
  */
 import {
   ContextSourceAddArgs, ContextSourceUpdateArgs, DEFAULT_SOURCE_RULES, SourceDecide, IDS, NO_COUNTS, QualifiedName, SourceRules, ruledOutBy, type ContextSourceRecord, type ContextSourceView, type SourceAuditRecord, type SourceFileRecord,
-  type SourceKindInfo, type SourcePreview, type SourceSyncRecord, ConnectionId, SystemName, type ConnectionView, type SourceChoice,
+  type SourceKindInfo, type SourcePreview, type SourceSyncRecord, ConnectionId, SystemName, type ConnectionView, type SourceChoice, type SourceSignIn,
 } from '@fnloom/core';
 import type { FileSender } from '../../../chat/api.ts';
 import { fakeCaller } from '../../../test/fakes.ts';
@@ -49,6 +49,24 @@ export function githubConnection(id = 'cnx_gh_ada', label = 'ada-codes', change:
   };
 }
 
+/** Google Drive as a system brings it: signs in to Google (drive.file through fnloom.com) and asks for a folder, if any. */
+export const DRIVE_KIND: SourceKindInfo = {
+  kind: 'google-drive', label: 'Google Drive', about: 'A Drive folder.', listing: 'hub', schedules: ['manual', 'periodic', 'live'], available: true, system: SystemName.parse('google-drive'),
+  connect: { provider: 'google', scopes: ['https://www.googleapis.com/auth/drive.readonly'], fnloomScopes: ['https://www.googleapis.com/auth/drive.file'] },
+  location: [{ name: 'folder', label: 'Folder', hint: 'Leave it empty for the whole drive.', pick: true }],
+};
+
+/**
+ * One of a person's Google accounts as the Drive wizard lists it (one sign-in): by default an account on the
+ * calendar's connect page; `change` sets the rest (`missingScopes`: the Drive access it wasn't granted).
+ */
+export function googleAccount(id: string, email: string, change: Partial<SourceSignIn> = {}): SourceSignIn {
+  return {
+    id: ConnectionId.parse(id), system: SystemName.parse('google-calendar'), provider: 'google', owner: ADA, status: 'connected', account: { label: email, detail: 'Signed in through fnloom.com' },
+    via: 'connect', settings: {}, fns: {}, share: { visibility: 'private', with: [] }, createdAt: T_SOURCES, updatedAt: T_SOURCES, ...change,
+  };
+}
+
 /** The values the fake service offers for each location field: repositories, and a folder tree (by parent). */
 export const GITHUB_CHOICES: Readonly<Record<string, readonly SourceChoice[]>> = {
   repo: [{ value: 'acme/handbook', label: 'acme/handbook' }, { value: 'acme/site', label: 'acme/site' }],
@@ -73,7 +91,9 @@ export class SourcesDouble {
   /** Who may manage (and sync) each source; every one by default. */
   manage = true;
   /** The person's sign-ins (the fake sign-in callers answer from these). */
-  connections: ConnectionView[] = [];
+  connections: SourceSignIn[] = [];
+  /** The kinds the hub offers (the mock hub makes Google Drive one that signs in). */
+  kinds: SourceKindInfo[] = SAMPLE_KINDS;
   /** Files ready, in the order they were handed over. */
   readonly ready: string[] = [];
   #id = 0;
@@ -208,7 +228,7 @@ const answer = <R>(work: () => R): Promise<R> => Promise.resolve().then(work);
 export function fakeSourcesApi(state = new SourcesDouble()) {
   let uploads = 0;
   return {
-    kinds: fakeCaller<'sourceKinds'>(() => answer(() => SAMPLE_KINDS)),
+    kinds: fakeCaller<'sourceKinds'>(() => answer(() => state.kinds)),
     choices: fakeCaller<'sourceChoices'>((body) => answer(() => [...(GITHUB_CHOICES[body.field === 'folder' ? `folder:${body.parent ?? ''}` : body.field] ?? [])])),
     list: fakeCaller<'contextSources'>((query) => answer(() => state.sources.filter((one) => query?.group === undefined || one.group === query.group).map((one) => state.view(one)))),
     get: fakeCaller<'contextSource'>((body) => answer(() => state.view(state.get(body.id)))),

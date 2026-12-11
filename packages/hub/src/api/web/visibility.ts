@@ -42,7 +42,7 @@ export function connectionsPlugin(hub: HubServices, systems: ReturnType<typeof s
         return { url: started.url };
       },
       connectSource: async ({ data, user, cookie, req }) => {
-        const started = await hub.connections.connectSource(user.id, systemOfKind(hub, data.kind), data.kind, { via: data.via, returnTo: data.returnTo, origin: new URL(req.url).origin });
+        const started = await hub.connections.connectSource(user.id, systemOfKind(hub, data.kind), data.kind, { via: data.via, returnTo: data.returnTo, renew: data.renew, origin: new URL(req.url).origin });
         if (!('binding' in started)) throw reject(500, 'NO_SIGN_IN', 'the sign-in gave no address to open');
         const { binding } = started;
         cookie(binding.cookie, binding.value, { path: CONNECT_CALLBACK_PATH, maxAge: binding.maxAge, httpOnly: true, sameSite: 'Lax', secure: binding.secure });
@@ -66,7 +66,8 @@ export function connectionsPlugin(hub: HubServices, systems: ReturnType<typeof s
       clearSignInApp: ({ data, user }) => hub.connections.clearSignInApp(data.provider, user.id),
       sourceConnections: ({ data, user }) => {
         const system = hub.resources.sources.kinds.get(data.kind)?.system;
-        return system === undefined ? Promise.resolve([]) : hub.connections.providerConnections(user.id, system);
+        // one sign-in: the person's accounts with the kind's provider wherever they signed in (a connect page, a source)
+        return system === undefined ? Promise.resolve([]) : hub.connections.sourceAccounts(user.id, system, data.kind);
       },
       updateConnection: ({ data, user }) => person.connection_update(data, user),
       disconnect: ({ data, user }) => person.connection_disconnect(data, user),

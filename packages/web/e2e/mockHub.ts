@@ -58,7 +58,7 @@ import { reviewSamples } from '../src/context/test/review.ts';
 import { CROWDED_PLAN_RUN, crowdedPlan, PlanDouble, samplePlan } from '../src/context/test/plans.ts';
 import { OwnersDouble } from '../src/context/test/owners.ts';
 import { InsightDouble } from '../src/context/test/insight.ts';
-import { fakeSourcesApi, SourcesDouble } from '../src/context/sources/test/fakes.ts';
+import { DRIVE_KIND, fakeSignInApi, fakeSourcesApi, googleAccount, SAMPLE_KINDS, SourcesDouble } from '../src/context/sources/test/fakes.ts';
 import { fakeVaultApi } from '../src/vault/test/fakes.ts';
 import { mockRequestEstimate, mockSessionCost, mockSpendReport, mockToolUsage, spendingState } from './mockSpending.ts';
 import { MockLimits } from './mockLimits.ts';
@@ -338,7 +338,15 @@ export function mockHub(options: MockHubOptions): MockHub {
   const identity = (): HubIdentity => ({ ...hubNameOf(hubName, undefined), version: '0.0.0-mock' });
 
   // context sources: answered from the Sources tab's test double (a handbook folder and a paused zip)
-  const sources = fakeSourcesApi(new SourcesDouble());
+  const sourceState = new SourcesDouble();
+  // Google Drive signs in (one sign-in): Ada's two Google accounts from the calendar's page, the default with Drive, home without it
+  sourceState.kinds = SAMPLE_KINDS.map((one) => (one.kind === 'google-drive' ? DRIVE_KIND : one));
+  sourceState.connections = [
+    googleAccount('cnx_mock_work', 'ada@work.example', { isDefault: true, scopes: ['https://www.googleapis.com/auth/drive.file'] }),
+    googleAccount('cnx_mock_home', 'ada@home.example', { missingScopes: ['https://www.googleapis.com/auth/drive.file'] }),
+  ];
+  const sources = fakeSourcesApi(sourceState);
+  const sourceSignIns = fakeSignInApi(sourceState);
   // the vault: answered from the vault pages' test double (a secret waiting for its value, a plain one set, one per person)
   const vault = fakeVaultApi();
   // compaction: the chat's test double (no compactions yet, a chat well inside its model's window, the hub's defaults)
@@ -740,6 +748,8 @@ export function mockHub(options: MockHubOptions): MockHub {
       // the context list's counts come from the graph; every other list's values are generated
       listValues: (io) => (io.data.list === 'contexts' ? graph.values(io.data.field).slice(0, io.data.limit ?? 8) : generated.listValues(io)),
       sourceKinds: () => sources.kinds.call(),
+      sourceConnections: ({ data }) => sourceSignIns.sourceConnections.call(data),
+      connectSource: ({ data }) => sourceSignIns.connectSource.call(data),
       contextSources: ({ data }) => sources.list.call(data),
       contextSource: ({ data }) => sources.get.call(data),
       addContextSource: ({ data }) => sources.add.call(data),
@@ -813,7 +823,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'previewSelection', 'modelLimits', 'setModelLimits', 'modelRoles', 'setModelRole', 'clearModelRole', 'modelCalls', 'modelCall', 'fnMetrics', 'fnMetricsDays',
     'mcps', 'mcp', 'createMcp', 'updateMcp', 'rotateMcpSecret', 'deleteMcp', 'previewMcp', 'mcpSessions', 'pairing', 'instances', 'describeInstance', 'installPackage', 'removeInstance', 'exportSystemData', 'addInstance', 'readFn', 'systemPages', 'systemInstances',
     'autoPairs', 'revokeAutoPair', 'suggestDecision', 'setSuggestDecision', 'previewSuggestions',
-    'pick', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect', 'signInWays', 'connectCode', 'connectCodeStatus', 'cancelConnectCode',
+    'pick', 'accessInfo', 'access', 'setAccess', 'connectPages', 'connect', 'updateConnection', 'disconnect', 'signInWays', 'connectCode', 'connectCodeStatus', 'cancelConnectCode', 'sourceConnections', 'connectSource',
     'contexts', 'contextItem', 'remember', 'updateMemory', 'forget', 'linkContext', 'unlinkContext',
     'contextMetadata', 'setContextStatus', 'contextReview', 'mergeContext', 'notDuplicate', 'reextractContext', 'newContextStatus', 'setNewContextStatus', 'listValues', 'contextPlans', 'contextPlan', 'answerPlan', 'contextGroups', 'addContextGroup', 'contextProposals',
     'traceContext', 'contextTraces', 'contextTrace', 'contextCosts', 'contextActivity', 'contextHealth', 'contextUsage', 'contextFeedback', 'contextTests', 'runContextTests', 'contextPrefs', 'setContextPrefs',
