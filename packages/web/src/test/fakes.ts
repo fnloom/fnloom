@@ -224,7 +224,6 @@ export function fakeApi() {
       changeLimit: fakeCaller<'changeLimit'>((body) => Promise.resolve({ kind: body.kind, value: body.value, ...(body.carryOn === true ? { carriedOn: body.kind.startsWith('subagent') ? 'resumed' as const : 'continued' as const } : {}), message: 'Changed.' })),
       requestLimit: fakeCaller<'requestLimit'>(() => Promise.resolve({ asked: 1 })),
       subagentView: fakeCaller<'subagentView'>(() => Promise.reject(new Error('No such subagent.'))),
-      subagentChats: fakeCaller<'subagentChats'>(() => Promise.resolve([])),
     },
     updates: {
       updates: fakeCaller<'updates'>(() => Promise.resolve(UPDATES_VIEW)),

@@ -333,7 +333,7 @@ describe('subagents of two chats', () => {
     await execution.policies.answer(approval.id, { by: ADA, approve: true, remember: 'always', answer: [subB] });
     const sent = ChatSendResult.parse(resultOf(await settledRun(subA, CHAT_SEND_FN, 1)));
     expect(sent.chats).toMatchObject([{ key: subB, outcome: 'sent', delivered: 'resumed' }]);
-    expect(sent.chats[0]?.note).toContain('goes back to the chat that started it');
+    expect(sent.chats[0]?.note).toContain('goes back to the chat that started it, not to you');
     await until('SB to work again', () => provider.waiting('ROUTE_SUBB'));
     expect(lastAsked('ROUTE_SUBB')).toMatch(receivedFrom(subA, 'subagent'));
     expect(lastAsked('ROUTE_SUBB')).toContain('can the 12th move to the 13th?');

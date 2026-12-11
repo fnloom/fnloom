@@ -9,7 +9,6 @@ export function limitsApi(hub: Hub) {
     changeLimit: hub.caller('changeLimit'),
     requestLimit: hub.caller('requestLimit'),
     subagentView: hub.caller('subagentView'),
-    subagentChats: hub.caller('subagentChats'),
   };
 }
 

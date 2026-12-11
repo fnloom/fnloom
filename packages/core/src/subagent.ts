@@ -221,7 +221,3 @@ export const SubagentView = z.object({
   models: z.array(ModelUse).optional(),
 });
 export type SubagentView = z.infer<typeof SubagentView>;
-
-/** One of a chat's subagents, for the chat list (listed under the chat that started them). */
-export const SubagentChat = z.object({ session: SessionId, title: z.string(), parent: SessionId, working: z.boolean(), updatedAt: Timestamp });
-export type SubagentChat = z.infer<typeof SubagentChat>;

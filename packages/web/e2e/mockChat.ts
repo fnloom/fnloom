@@ -250,7 +250,7 @@ export class MockChat {
 
   list(search: string | undefined, archived: boolean): SessionSummary[] {
     const q = search?.toLowerCase() ?? '';
-    // a subagent's chat is never listed (the chat list shows it under its chat, `subagentChats`)
+    // a subagent's chat is never listed (its card in the chat that started it opens it)
     return [...this.sessions.values()].filter((s) => s.subagentOf === undefined && s.archived === archived && (q === '' || s.title.toLowerCase().includes(q))).sort((a, b) => b.updatedAt - a.updatedAt).map(summary);
   }
 

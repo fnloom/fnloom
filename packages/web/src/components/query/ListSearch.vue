@@ -193,6 +193,8 @@ defineExpose({ focus: () => { if (props.compact) { void openBox(); } else { box.
 .lead { position: relative; display: flex; align-items: center; gap: var(--space-1); flex: 1 1 auto; min-width: 0; }
 .before { display: flex; flex: none; }
 .compact .before :deep(.ui-button) { height: var(--control); padding: 0 var(--space-3); }
+/* a narrow column (the desktop chat list): a cut-off "1…" says nothing, so the caption steps aside */
+@container (max-width: 340px) { .compact .caption { display: none; } }
 .caption { flex: 1 1 auto; min-width: 0; padding: 0 var(--space-1); overflow: hidden; color: var(--text-faint); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .tool {
   display: grid; place-items: center; flex: none; width: var(--control); height: var(--control); padding: 0; border: 1px solid var(--border); border-radius: var(--radius);

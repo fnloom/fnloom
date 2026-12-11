@@ -12,13 +12,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Chunk } from '@aeye/core';
 import {
-  ActorId, agoWords, type Approval, CHAT_SEND_FN, CHATS_LIST_FN, type ChatSendTarget, ChatMessage, limitHit, Run as RunRecord, MessageId, RunId, type FnRecord, type Session, ChatsListPage, ChatSendResult, mintId, PolicyId, QualifiedName, RECEIVED_MESSAGE_NOTE, receivedMessageXml, SubagentResult, SUBAGENT_KEY, type Run, SessionId, TurnId,
+  ActorId, agoWords, type Approval, CHAT_SEND_FN, CHATS_LIST_FN, type ChatSendTarget, type ChatSent, ChatMessage, limitHit, Run as RunRecord, MessageId, RunId, type FnRecord, type Session, ChatsListPage, ChatSendResult, mintId, PolicyId, QualifiedName, RECEIVED_MESSAGE_NOTE, receivedMessageXml, SubagentResult, SUBAGENT_KEY, type Run, SessionId, TurnId,
 } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordingPush, TEST_KEYS, testSettings } from '../api/testing/rig.ts';
 import { memoryLog } from '../testing.ts';
 import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL, calls, says } from '../execution/testing.ts';
-import { chainLength, checkTarget, listChats, NOT_A_CHAT, sendTargets, sendToChat, sendToChats } from '../chat/chat-messages.ts';
+import { chainLength, checkTarget, listChats, NOT_A_CHAT, sendNote, sendTargets, sendToChat, sendToChats, sentNote } from '../chat/chat-messages.ts';
 import type { Chunk as HeldChunk } from '@aeye/core';
 import { SessionModeGate } from '../fns/gate.ts';
 import { fallback } from '../execution/policies.ts';
@@ -249,6 +249,9 @@ describe('hub/chat_send', () => {
     expect(run?.status).toBe('done');
     const result = ChatSendResult.parse(resultOf(run));
     expect(result.chats).toMatchObject([{ key: target, name: 'Launch checklist', outcome: 'sent', delivered: 'started' }]);
+    // it answers in its own chat: a reply comes only if its agent sends one
+    expect(result.chats[0]?.note).toBe('Its agent starts a new (paid) turn with your message now. It answers in its own chat: you hear back only if it replies to you (a message received here).');
+    expect(result.note).toBe('Sent to 1 chat. It answers in its own chat: you hear back only if it replies to you (a message received here). Don\'t send it again.');
     const sent = result.chats[0];
     // a new turn in the target chat, its message marked as received from the sending chat
     await until('the new turn', async () => (await store.table('turns').find({ where: { session: target }, limit: 5 })).items.length === 2);
@@ -319,6 +322,8 @@ describe('hub/chat_send', () => {
       await sessionOf(sub.session), 'Say what you found so far.',
     );
     expect(result).toMatchObject({ key: sub.session, delivered: 'resumed' });
+    // its answer goes to the chat that started it, not to the sender
+    expect(result.note).toBe('It had stopped: it carries on now with your message as what to do next. Its answer goes back to the chat that started it, not to you: you hear back only if it replies to you (a message received here).');
     // its new turn starts with the message, marked as received, and its model reads it so
     await until('the subagent\'s new turn', async () => (await store.table('turns').find({ where: { session: sub.session }, limit: 5 })).items.length === 2);
     const turns = (await store.table('turns').find({ where: { session: sub.session }, order: [['createdAt', 'desc']], limit: 1 })).items;
@@ -596,11 +601,48 @@ describe('what the agent is told', () => {
       expect(words).toMatch(/never send the same thing to many chats/i);
     }
     expect(send?.decl.instructions).toContain('always asked first');
+    // a chat answers in its own chat: never told an answer is sure to come back
+    expect(send?.decl.instructions).not.toMatch(/any answer comes later/i);
+    expect(send?.decl.instructions).toContain('you hear back only if its agent chooses to reply with hub/chat_send');
+    expect(send?.decl.instructions).toContain('A subagent\'s answer goes to the chat that started it');
     const context = readFileSync(join(import.meta.dirname, '..', '..', 'context', 'earlier_chats.md'), 'utf8');
     expect(context).toContain('paid model turn');
     expect(context).toContain('cold');
     expect(context).toMatch(/archived/);
     expect(context).toMatch(/recently/);
+    expect(context).toContain('you hear back only if its agent replies with hub/chat_send');
+  });
+});
+
+describe('what a sent message says comes next', () => {
+  const chatA = { id: SessionId.parse('ses_a') } as Session;
+  const chatB = { id: SessionId.parse('ses_b') } as Session;
+  const plain = { subagent: undefined };
+  const subOfA = { subagent: { chat: chatA.id } } as Pick<Session, 'subagent'>;
+  const sent = (n: number): ChatSent[] => Array.from({ length: n }, (_, i) => ({ key: `ses_${String(i)}`, name: `Chat ${String(i)}`, outcome: 'sent', note: '' }));
+
+  it('says a chat answers in its own chat, a subagent in the chat that started it, and here only when the sender started it', () => {
+    for (const delivered of ['joined', 'started'] as const) {
+      expect(sentNote(delivered, { chat: chatB }, plain)).toContain('It answers in its own chat: you hear back only if it replies to you');
+    }
+    // a stopped subagent carried on (or a working one joined) by another chat: its answer goes to its own parent
+    const other = sentNote('resumed', { chat: chatB }, subOfA);
+    expect(other).toMatch(/^It had stopped: it carries on now with your message as what to do next\. /);
+    expect(other).toContain('Its answer goes back to the chat that started it, not to you: you hear back only if it replies to you');
+    expect(sentNote('resumed', { chat: undefined }, subOfA)).toContain('not to you');
+    // ... by the chat that started it: the answer comes back here
+    expect(sentNote('resumed', { chat: chatA }, subOfA)).toContain('Its answer comes back here, to the chat that started it.');
+    expect(sentNote('joined', { chat: chatA }, subOfA)).not.toContain('replies to you');
+  });
+
+  it('sums it up per outcome: replies only if sent, answers here for this chat\'s own subagents, nothing when none was sent', () => {
+    expect(sendNote(sent(1))).toBe('Sent to 1 chat. It answers in its own chat: you hear back only if it replies to you (a message received here). Don\'t send it again.');
+    expect(sendNote(sent(2))).toBe('Sent to 2 chats. Each answers in its own chat: you hear back only from those that reply to you (as messages received here). Don\'t send it again.');
+    expect(sendNote(sent(1), 1)).toBe('Sent to 1 chat. Its answer comes back here when it is done. Don\'t send it again.');
+    expect(sendNote(sent(2), 2)).toContain('Their answers come back here when they are done.');
+    expect(sendNote(sent(3), 1)).toContain('you hear back only from those that reply to you (as messages received here). The subagents this chat started answer here.');
+    expect(sendNote([{ key: 'ses_x', name: 'X', outcome: 'skipped', note: '' }])).toBe('Sent to no chat; the person skipped 1.');
+    expect(sendNote(sent(1))).not.toMatch(/any answer comes later/i);
   });
 });
 
@@ -674,6 +716,7 @@ describe('a message to a working subagent', () => {
       await sessionOf(agent.session), 'Keep it short.',
     );
     expect(result).toMatchObject({ key: agent.session, delivered: 'joined' });
+    expect(result.note).toContain('Its answer goes back to the chat that started it, not to you');
     const message = await store.table('messages').get(result.message ?? 'none');
     expect(message).toMatchObject({ turn: agent.turn, received: { key: sender, name: 'Steering chat', kind: 'chat' } });
     slow.release();

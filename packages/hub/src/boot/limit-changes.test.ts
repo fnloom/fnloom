@@ -16,7 +16,7 @@ import { memoryLog } from '../testing.ts';
 import { SCRIPTED_AS, ScriptedProvider, TEST_MODEL, calls, says } from '../execution/testing.ts';
 import { LimitChanges } from '../chat/limit-changes.ts';
 import { unansweredMessages } from '../chat/support.ts';
-import { subagentChats, subagentView } from '../chat/subagent-views.ts';
+import { subagentView } from '../chat/subagent-views.ts';
 import { subagentProgress } from './subagent-fns.ts';
 import { setLimitSettings } from '../execution/limit-settings.ts';
 import type { RunningHub } from './index.ts';
@@ -238,8 +238,6 @@ describe('a subagent\'s limits', () => {
     const view = await subagentView(store, { run: call.id }, ADMIN, Date.now());
     expect(view).toMatchObject({ working: false, resumable: true, stopped: { kind: 'subagent-steps', value: 1 }, used: { steps: 1 }, parent: session });
     await expect(subagentView(store, { run: call.id }, { id: BO, role: 'member' }, Date.now())).rejects.toThrow(/No such subagent/);
-    // the chat list lists it under the chat that started it
-    expect((await subagentChats(store, { id: ADA }, session)).map((one) => one.session)).toEqual([view.session]);
     provider.script(says('run_p does not exist.'), says('Update: the helper found run_p does not exist.'));
     // a double click: both carry it on, once
     const [changed, again] = await Promise.all([

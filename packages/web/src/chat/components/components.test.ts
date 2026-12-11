@@ -661,6 +661,9 @@ describe('session list and header', () => {
     const bar = list.get('[data-testid=list-search]');
     expect(bar.classes()).toContain('compact');
     for (const id of ['new-chat', 'search-open', 'filter-open', 'sort']) { expect(bar.find(`[data-testid=${id}]`).exists()).toBe(true); }
+    // New chat is its words, no icon
+    expect(bar.get('[data-testid=new-chat]').text()).toBe('New chat');
+    expect(bar.find('[data-testid=new-chat] svg').exists()).toBe(false);
     // the box stays closed until asked for; the count is the row's caption
     expect(list.find('input').exists()).toBe(false);
     expect(list.find('[data-testid=list-count]').exists()).toBe(false);

@@ -2,10 +2,10 @@
  * Limits and subagents (fix plan 2026-12-08, Phase 1 items 9, 10, 12, 15; Phase 2 items 4, 5): a turn that ran out of
  * time says which limit stopped it with Continue with more time and Change limit; a subagent's card shows its limits
  * and what it used, live, with quick raises, Open and Continue; the status bar shows the chat's turn limits; a
- * subagent's chat opens like a chat, with a way back, listed under its chat; Admin sets the ceilings. The mock hub
+ * subagent's chat opens like a chat (from its card), with a way back; Admin sets the ceilings. The mock hub
  * seeds the chat ("Plan the fixes"); a real hub has no such chat, so it runs on the mock only.
  */
-import { check, feature, find, hasListColumn, isPhone, open, openSession, settle, show, tid } from '../kit.ts';
+import { check, feature, find, open, openSession, settle, show, tid } from '../kit.ts';
 
 export default feature({
   id: 'limits', ref: 'fix plan 2026-12-08: Phase 1 items 9, 10, 12, 15; Phase 2 items 4, 5', title: 'Limits that are hit, subagents\' cards and chats',
@@ -67,18 +67,6 @@ export default feature({
     check((await page.$eval(tid('subagent-back'), (el) => el.textContent)).includes('Plan the fixes'), 'the breadcrumb names the chat that started it');
     await settle(page);
     await ctx.shot('subagent-chat');
-    if (hasListColumn(ctx) && !isPhone(ctx)) {
-      await find(page, 'subagent-chat-row');
-      await ctx.shot('chat-list');
-    }
-
-    // on a phone the chat list is its own page: a chat's subagents under it
-    if (isPhone(ctx)) {
-      await open(ctx, '/chat', 'main');
-      await find(page, 'subagent-chat-row');
-      await settle(page);
-      await ctx.shot('chat-list');
-    }
 
     // the views of who may and may not change a limit, the range in its dialog, the 80% warning (design page)
     await open(ctx, '/design/feedback', tid('design-limits'));

@@ -11,8 +11,8 @@
  * chats" to take it out. Loading shows skeleton rows, a problem shows Retry, and an empty list says how to start,
  * unless the page beside it already does (`homeShown`). "Load more" pages back.
  */
-import type { SessionId, SessionSummary, SubagentChat } from '@fnloom/core';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import type { SessionId, SessionSummary } from '@fnloom/core';
+import { computed, ref, shallowRef } from 'vue';
 import ListSearch from '../../components/query/ListSearch.vue';
 import { queryParam, readListQuery } from '../../state/query.ts';
 import { useStoresIfAny } from '../../state/stores.ts';
@@ -44,27 +44,6 @@ const props = withDefaults(defineProps<{
 }>(), { current: undefined, problem: '', partial: false, homeShown: false, hideable: false });
 
 const stores = useStoresIfAny();
-/** The person's subagent chats by the chat that started them (a few each, newest first). */
-const subagents = computed(() => {
-  const byParent = new Map<SessionId, SubagentChat[]>();
-  for (const sub of stores?.limits.subagentList.value ?? []) { byParent.set(sub.parent, [...(byParent.get(sub.parent) ?? []), sub]); }
-  return byParent;
-});
-/** How many subagents show under a chat. */
-const SUBAGENTS_SHOWN = 5;
-function subagentsOf(id: SessionId): readonly SubagentChat[] {
-  return (subagents.value.get(id) ?? []).slice(0, SUBAGENTS_SHOWN);
-}
-/** How long the list waits after it changes before it reads the subagents again (a running chat changes it often). */
-const SUBAGENTS_SETTLE = 1_500;
-let reading: ReturnType<typeof setTimeout> | undefined;
-onMounted(() => { void stores?.limits.loadSubagentChats(); });
-onBeforeUnmount(() => { if (reading !== undefined) { clearTimeout(reading); } });
-// the list changed (a chat ran, a new one): its subagents may have too
-watch(() => props.items, () => {
-  if (reading !== undefined) { clearTimeout(reading); }
-  reading = setTimeout(() => { reading = undefined; void stores?.limits.loadSubagentChats(); }, SUBAGENTS_SETTLE);
-});
 
 const emit = defineEmits<{
   open: [id: SessionId];
@@ -201,7 +180,7 @@ defineExpose({ focusSearch: () => { searchBox.value?.focus(); } });
         :count="loaded ? items.length : undefined" :more="hasMore" :partial="partial" @extra="onExtra"
       >
         <template #before>
-          <UiButton variant="primary" icon-right="message-plus" class="new" :loading="creating" title="New chat" data-testid="new-chat" @click="emit('create')">Add</UiButton>
+          <UiButton variant="primary" class="new" :loading="creating" data-testid="new-chat" @click="emit('create')">New chat</UiButton>
         </template>
         <UiIconButton v-if="hideable" icon="sidebar" label="Hide the chat list" data-testid="hide-list" @click="emit('hide')" />
       </ListSearch>
@@ -233,19 +212,12 @@ defineExpose({ focusSearch: () => { searchBox.value?.focus(); } });
           <span class="folder-count" :aria-label="`${folder.items.length} ${folder.items.length === 1 ? 'chat' : 'chats'}`">{{ folder.items.length }}</span>
         </button>
         <TransitionGroup v-if="!isClosed(folder.name)" tag="ul" name="row" class="list">
-          <template v-for="session in folder.items" :key="session.id">
-            <SessionRow
-              :session="session" :active="session.id === current" :now="now"
-              @open="emit('open', session.id)" @rename="emit('rename', session.id, $event)" @archive="emit('archive', session.id, $event)" @remove="emit('remove', session.id)"
-              @folder="askFolder(session)"
-            />
-            <!-- the chat's subagents, each a chat of its own, listed under it -->
-            <li v-for="sub in subagentsOf(session.id)" :key="sub.session" class="subagent-row" data-testid="subagent-chat-row">
-              <button type="button" class="subagent-link" :class="{ active: sub.session === current }" :aria-current="sub.session === current ? 'page' : undefined" @click="emit('open', sub.session)">
-                <span class="sub-dot" :class="{ working: sub.working }" aria-hidden="true" /><span class="sub-title">{{ sub.title }}</span>
-              </button>
-            </li>
-          </template>
+          <SessionRow
+            v-for="session in folder.items" :key="session.id"
+            :session="session" :active="session.id === current" :now="now"
+            @open="emit('open', session.id)" @rename="emit('rename', session.id, $event)" @archive="emit('archive', session.id, $event)" @remove="emit('remove', session.id)"
+            @folder="askFolder(session)"
+          />
         </TransitionGroup>
       </section>
       <h3
@@ -255,19 +227,12 @@ defineExpose({ focusSearch: () => { searchBox.value?.focus(); } });
         Other chats
       </h3>
       <TransitionGroup tag="ul" name="row" class="list" :aria-label="sections.folders.length > 0 ? 'Other chats' : undefined">
-        <template v-for="session in sections.loose" :key="session.id">
-          <SessionRow
-            :session="session" :active="session.id === current" :now="now"
-            @open="emit('open', session.id)" @rename="emit('rename', session.id, $event)" @archive="emit('archive', session.id, $event)" @remove="emit('remove', session.id)"
-            @folder="askFolder(session)"
-          />
-          <!-- the chat's subagents, each a chat of its own, listed under it -->
-          <li v-for="sub in subagentsOf(session.id)" :key="sub.session" class="subagent-row" data-testid="subagent-chat-row">
-            <button type="button" class="subagent-link" :class="{ active: sub.session === current }" :aria-current="sub.session === current ? 'page' : undefined" @click="emit('open', sub.session)">
-              <span class="sub-dot" :class="{ working: sub.working }" aria-hidden="true" /><span class="sub-title">{{ sub.title }}</span>
-            </button>
-          </li>
-        </template>
+        <SessionRow
+          v-for="session in sections.loose" :key="session.id"
+          :session="session" :active="session.id === current" :now="now"
+          @open="emit('open', session.id)" @rename="emit('rename', session.id, $event)" @archive="emit('archive', session.id, $event)" @remove="emit('remove', session.id)"
+          @folder="askFolder(session)"
+        />
       </TransitionGroup>
       <div v-if="hasMore && items.length > 0" class="more">
         <UiButton size="sm" variant="ghost" :loading="loadingMore" @click="emit('more')">Load more</UiButton>
@@ -300,12 +265,6 @@ defineExpose({ focusSearch: () => { searchBox.value?.focus(); } });
 .folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-count { color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .skeleton { padding: var(--space-3); list-style: none; }
-.subagent-row { list-style: none; padding-left: var(--space-5); }
-.subagent-link { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; min-height: 32px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius); background: transparent; color: var(--text-dim); font-size: var(--text-sm); text-align: left; }
-.subagent-link:hover, .subagent-link.active { background: var(--surface-2); color: var(--text); }
-.sub-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); }
-.sub-dot.working { background: var(--accent); }
-.sub-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more { display: flex; justify-content: center; padding-bottom: var(--space-3); }
 .row-enter-active { transition: opacity var(--medium) var(--ease), transform var(--medium) var(--ease); }
 .row-enter-from { opacity: 0; transform: translateY(-4px); }
