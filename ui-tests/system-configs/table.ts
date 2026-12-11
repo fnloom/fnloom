@@ -114,10 +114,30 @@ const GOOGLE_CALENDAR: readonly ConfigShot[] = [
   { state: 'advanced', config: { clientId: GOOGLE_ID, clientSecret: KEPT }, actions: GOOGLE_OK, press: ['config-advanced-toggle'], waitFor: 'gcal-machine' },
 ];
 
+const OUTLOOK_ID = '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
+const OUTLOOK_OK = { check_client: { result: { verdict: 'ok', detail: 'AADSTS9002313: Invalid request.' } }, machine: calendarMachine('OUTLOOK', 'Microsoft') };
+const OUTLOOK_APP = { clientId: OUTLOOK_ID, clientSecret: KEPT, tenant: 'contoso.onmicrosoft.com' };
+const OUTLOOK_CALENDAR: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, actions: OUTLOOK_OK, review: true },
+  { state: 'filled', config: OUTLOOK_APP, actions: OUTLOOK_OK },
+  { state: 'invalid', config: { clientId: 'calendar-app', tenant: 'my org' }, actions: OUTLOOK_OK, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  { state: 'check-ok', config: OUTLOOK_APP, actions: OUTLOOK_OK, press: [CHECK_APP('ocal')], waitFor: 'config-check-outcome' },
+  {
+    state: 'check-failed', config: OUTLOOK_APP,
+    actions: { ...OUTLOOK_OK, check_client: { result: { verdict: 'bad-tenant', detail: 'AADSTS90002: Tenant \'contoso.onmicrosoft.com\' not found.' } } }, press: [CHECK_APP('ocal')], waitFor: 'config-check-outcome',
+  },
+  {
+    state: 'needs-sign-in', config: OUTLOOK_APP,
+    actions: { ...OUTLOOK_OK, check_client: { result: { verdict: 'gone', detail: 'AADSTS7000112: Application is disabled.' } } }, press: [CHECK_APP('ocal')], waitFor: 'config-check-outcome',
+  },
+  { state: 'advanced', config: { clientId: OUTLOOK_ID, clientSecret: KEPT, hubUrl: 'https://hub.example.com' }, actions: OUTLOOK_OK, waitFor: 'ocal-machine' },
+];
+
 /** Every system's rows; a system left out is shot at `first-run` with the hub's form. */
 export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   fs: FS,
   'google-calendar': GOOGLE_CALENDAR,
+  'outlook-calendar': OUTLOOK_CALENDAR,
 };
 
 /** A system's rows: its own, else a first run. */

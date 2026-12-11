@@ -111,7 +111,7 @@ export function clientOutcome(answer: ClientCheckValue, fixes: ServiceFixes): Cl
     case 'bad-id': return { ok: false, title: `${fixes.service} doesn’t know this app`, detail: said(`Copy the ID again from ${fixes.id}.`) };
     case 'bad-secret': return { ok: false, title: `${fixes.service} refused the secret`, detail: said(`Make a new secret in ${fixes.secret} and paste it here.`) };
     case 'gone': return { ok: false, status: 'needs-sign-in', title: 'This app was deleted', detail: `People who connected with it must connect their calendar again (${fixes.service} said: ${answer.detail})` };
-    case 'bad-tenant': return { ok: false, title: `${fixes.service} doesn’t know this directory`, detail: said('Check “Who may connect” under Advanced.') };
+    case 'bad-tenant': return { ok: false, title: `${fixes.service} doesn’t know this directory`, detail: said('Check “Who may connect”.') };
     case 'unreachable': return { ok: false, title: `Couldn’t reach ${fixes.service}`, detail: answer.detail };
     case 'refused': return { ok: false, title: `${fixes.service} refused the app`, detail: answer.detail };
   }

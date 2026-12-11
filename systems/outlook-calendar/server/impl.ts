@@ -20,6 +20,7 @@ import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type 
 import { CALENDAR_EXTRA_SCOPES, type EventValue, type OutlookConfigValue, type OutlookContract } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, matches, timeOf, timesOf, graphTime, writeOf, type When } from './calendar.ts';
 import { CalendarConnector } from './connector.ts';
+import { checkOutlookClient, machineSettings } from './config-checks.ts';
 import type { OutlookSettings } from './env.ts';
 import { GraphProblem, type EventWrite, type GraphApi, type GraphEvent, type GraphProblemCode, type OAuthClient } from './graph.ts';
 import { addDays, instantIn, instantOfWall, isoIn, wallAt, zoneOr } from './zones.ts';
@@ -29,6 +30,13 @@ export interface OutlookDeps {
   readonly settings: OutlookSettings;
   readonly api: GraphApi;
   readonly now: () => number;
+  /** What the config page's app check calls Microsoft's token endpoint with; the real `fetch` by default. */
+  readonly checkFetch?: typeof fetch;
+}
+
+/** The saved client secret, when a config is saved (reading `ctx.config` throws before one is). */
+function savedSecret(config: () => OutlookConfigValue): string | undefined {
+  try { return config().clientSecret; } catch { return undefined; }
 }
 
 /** The error class each Microsoft problem fails a run with. */
@@ -498,6 +506,12 @@ export function createOutlookImpl(deps: OutlookDeps): SystemImpl<OutlookContract
     // the hub signs the person in (fnloom Connect or its own Microsoft app) and keeps the tokens; with the fresh token
     // the calendars name the account and fill the settings pickers
     connect: { account: (request) => connector.account(request.token.token) },
+    // the config page's checks (`configComponent.actions`): sent before there is a config, so they read the value sent
+    // (a kept secret is the saved one, when there is one)
+    actions: {
+      check_client: (input, ctx) => checkOutlookClient(input, () => savedSecret(() => ctx.config), { fetch: deps.checkFetch ?? fetch, timeout: s.OUTLOOK_TIMEOUT }),
+      machine: () => Promise.resolve(machineSettings(s)),
+    },
     lifecycle: {
       configured: (ctx) => {
         ctx.log.info('outlook.configured', { ownApp: clientOf(ctx.config) !== undefined, tenant: ctx.config.tenant ?? 'common' });

@@ -7,13 +7,15 @@
   "description": "Development only: system.json holds this system's name, version and entries.",
   "exports": {
     ".": "./shared/index.ts",
-    "./server": "./server/index.ts"
+    "./server": "./server/index.ts",
+    "./client": "./client/index.ts"
   },
   "dependencies": {
     "@ayepi/env": "^0.8.0",
     "@fnloom/calendar-kit": "*",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
+    "vue": "^3.5.22",
     "zod": "^4.6.7"
   }
 }
