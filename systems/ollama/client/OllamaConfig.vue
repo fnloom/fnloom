@@ -273,7 +273,9 @@ const advancedOpen = ref(server.value.mode !== 'url' && (server.value.port !== u
 .pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .pick-words { display: grid; gap: 2px; min-width: 0; }
 .pick-words code { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.head { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+/* a long model name is cut, its kind's chip kept whole */
+.head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; }
+.head > :not(code) { flex: none; }
 .head code { min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; }
 .on-server { display: grid; gap: var(--space-2); }
 .lead { font-size: var(--text-sm); font-weight: var(--weight-medium); }

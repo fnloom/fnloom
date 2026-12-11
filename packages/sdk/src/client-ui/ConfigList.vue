@@ -59,8 +59,8 @@ function add(): void {
 /* a row never grows past the page: a long name in its head is cut with an ellipsis instead (minmax(0, 1fr) columns) */
 .config-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
 .rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; margin: 0; padding: 0; list-style: none; }
-.row { display: grid; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
-.bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+.row { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.bar { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
 .head { flex: 1 1 auto; min-width: 0; overflow: hidden; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
 .tools { display: flex; flex: none; gap: 2px; }
 .body { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-3); }
