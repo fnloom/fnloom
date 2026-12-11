@@ -6,7 +6,7 @@
  * (wide screens).
  */
 import type { Page } from 'puppeteer';
-import { check, feature, find, hasListColumn, open, settle, tid } from '../kit.ts';
+import { check, feature, find, hasListColumn, isPhone, open, settle, tid } from '../kit.ts';
 
 /** The vertical centres of the toolbar row's controls that show. */
 function rowCentres(page: Page): Promise<number[]> {
@@ -55,6 +55,13 @@ export default feature({
     check(tops.length >= 5 && tops.every((top) => Math.abs(top - (tops[0] ?? 0)) <= 2), `the toolbar is one row (centres at ${tops.join(', ')})`);
     const caption = await page.$eval(`${tid('session-list')} ${tid('list-caption')}`, (el) => el.textContent.trim());
     check(/^\d+\+? chats?$/.test(caption), `the toolbar names the count (saw "${caption}")`);
+    // New chat reads as words, no icon, and fits its button
+    const newChat = await page.$eval(`${tid('session-list')} ${tid('new-chat')}`, (el) => ({ text: el.textContent.trim(), icon: el.querySelector('svg') !== null, clipped: el.scrollWidth > el.clientWidth + 1 }));
+    check(newChat.text === 'New chat' && !newChat.icon, `New chat is its words, no icon (saw "${newChat.text}", icon ${String(newChat.icon)})`);
+    check(!newChat.clipped, 'New chat fits its button');
+    const captionFits = await page.$eval(`${tid('session-list')} ${tid('list-caption')}`, (el) => el.scrollWidth <= el.clientWidth + 1);
+    // on a phone the count shows whole beside it (a desktop's narrow list column clips the count)
+    if (isPhone(ctx)) { check(captionFits, `the count shows whole beside New chat (saw "${caption}")`); }
     check(await page.$(`${tid('session-list')} ${tid('search-input')}`) === null, 'the search box is closed to start');
     await ctx.shot('toolbar');
 
