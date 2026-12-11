@@ -1,5 +1,6 @@
 /** The Outlook Calendar system's process: Microsoft Graph over the real `fetch`, served to the hub. */
 import { loggedHost, serve } from '@fnloom/sdk/server';
+import { syncMigrations } from '@fnloom/sdk/server/sync';
 import { outlookCalendar } from '../shared/index.ts';
 import { outlookEnv } from './env.ts';
 import { FetchGraphApi } from './graph.ts';
@@ -18,6 +19,7 @@ log.info('outlook.serving', { hub: settings.FNLOOM_HUB });
 const running = await serve(outlookCalendar, impl, {
   hub: settings.FNLOOM_HUB,
   state: settings.FNLOOM_SYSTEM_STATE,
+  store: { migrations: syncMigrations },
   ...(settings.FNLOOM_PAIRING_TOKEN === undefined ? {} : { pairingToken: settings.FNLOOM_PAIRING_TOKEN }),
 }, host);
 running.onStatus((status) => { log.info('outlook.status', { status }); });

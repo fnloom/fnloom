@@ -16,10 +16,12 @@ import { missingScopes, type Scope } from '@fnloom/calendar-kit/shapes';
 import { instantOfWall, isoIn, zoneOr } from '@fnloom/calendar-kit/zones';
 import type { ActorId, ConnectionUpdate, FnError, PreviewAnswer, RunConnection } from '@fnloom/core';
 import { accountWords, accountsOf, type FnCtx, type FnTypes, type Outcome, type PreviewCtx, type SystemImpl } from '@fnloom/sdk';
-import { CALENDAR_EXTRA_SCOPES, type CalendarConfigValue, type CalendarContract, type EventValue } from '../shared/index.ts';
+import { SyncEngine, syncFnImpls, syncKindImpl, syncLifecycle, type SyncClock, type SyncDb } from '@fnloom/sdk/server/sync';
+import { CALENDAR_EXTRA_SCOPES, CALENDAR_SYNC_WORDS, googleCalendar, type CalendarConfigValue, type CalendarContract, type EventValue } from '../shared/index.ts';
 import { CalendarSession, endAfter, eventOf, guestList, instantOf, responseOf, timeOf, writeOf } from './calendar.ts';
 import type { CalendarSettings } from './env.ts';
 import { CalendarConnector } from './connector.ts';
+import { GoogleCalendarSync, type GoogleSyncClient } from './sync.ts';
 import { GoogleProblem, type EventTime, type EventWrite, type GoogleApi, type GoogleEvent, type GoogleProblemCode, type OAuthClient, type SendUpdates } from './google.ts';
 
 /** Everything the implementation is built from. */
@@ -27,6 +29,12 @@ export interface CalendarDeps {
   readonly settings: CalendarSettings;
   readonly api: GoogleApi;
   readonly now: () => number;
+  /** Calendar sync's timer: how often it looks for due syncs (ms; 0: never by itself, a test ticks it). */
+  readonly syncTick?: number;
+  /** The clock calendar sync reads (a test's fake one); `now` by default. */
+  readonly syncClock?: SyncClock;
+  /** Handed the sync engine once it is made (a test ticks its timer). */
+  readonly onSyncEngine?: (engine: SyncEngine<GoogleSyncClient>) => void;
 }
 
 /** The admin's own OAuth client from the config, when both halves are set (older connections refresh with it). */
@@ -86,13 +94,32 @@ function copied(master: GoogleEvent): EventWrite {
 const accountOf = (connection: RunConnection | undefined): { account?: string } => (connection?.account === undefined ? {} : { account: accountWords(connection.account) });
 
 /** Build the implementation. */
-export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContract['defs']> {
+export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContract['defs'], SyncDb> {
   const s = deps.settings;
   const api = deps.api;
 
   /** The person's calendar for a run's (or a preview's) connection, as `caller`. */
   const sessionFor = (config: CalendarConfigValue, connection: RunConnection, caller: ActorId, update: (update: ConnectionUpdate) => Promise<void>): CalendarSession =>
     new CalendarSession({ api, client: clientOf(config), connection, caller, now: deps.now, skew: s.CALENDAR_REFRESH_SKEW, update });
+
+  /** Calendar sync: the person's calendars copied as their own Calendar event records (`sync.ts`, the SDK's engine). */
+  const sync = new SyncEngine<GoogleSyncClient>({
+    words: CALENDAR_SYNC_WORDS, type: googleCalendar.types.CalendarEvent, kind: googleCalendar.kinds.sync, source: new GoogleCalendarSync(),
+    clock: deps.syncClock ?? { now: deps.now }, ...(deps.syncTick === undefined ? {} : { tick: deps.syncTick }),
+    maxBytes: (config) => {
+      const mb = (config as CalendarConfigValue | undefined)?.syncMaxMegabytes;
+      return mb === undefined ? undefined : mb * 1_048_576;
+    },
+  });
+  deps.onSyncEngine?.(sync);
+  const syncFns = syncFnImpls(sync, {
+    notConnected: 'Your Google Calendar isn\'t connected: connect it on the Calendar page first.',
+    // a preview only reads: a token it refreshes isn't handed back
+    open: ({ connection, config, caller }) => ({ api, session: sessionFor(config as CalendarConfigValue, connection, caller as ActorId, () => Promise.resolve()) }),
+    problem: (error) => (error instanceof GoogleProblem
+      ? { class: PROBLEM_CLASS[error.code], message: error.message, code: error.code === 'expired' || error.code === 'unauthorized' ? 'reconnect' : error.code }
+      : undefined),
+  });
 
   /** Run fn code with the person's calendar, turning Google's problems into failures and a missing connection into one. */
   async function withCalendar<T extends FnTypes>(ctx: CalendarCtx<T>, work: (calendar: CalendarSession, zone: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
@@ -274,7 +301,9 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
   const range = (r: { from: string; to: string }): Span => ({ start: Date.parse(r.from), end: Date.parse(r.to) });
 
   return {
+    kinds: { sync: syncKindImpl(sync) },
     fns: {
+      ...syncFns,
       list_events: {
         run: (args, ctx) => withCalendar(ctx, async (calendar) => {
           const r = rangeOf(args, 0, s.CALENDAR_LIST_AHEAD);
@@ -487,6 +516,7 @@ export function createCalendarImpl(deps: CalendarDeps): SystemImpl<CalendarContr
     // account's calendars fill the settings pickers
     connect: { account: (request) => connector.account(request.token.token) },
     lifecycle: {
+      ...syncLifecycle(sync),
       configured: (ctx) => {
         ctx.log.info('calendar.configured', { ownClient: clientOf(ctx.config) !== undefined });
         return Promise.resolve();

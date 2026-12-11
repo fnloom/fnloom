@@ -179,6 +179,33 @@ Accounts are private: only their person sees them, names them or picks the defau
 acts through that one account and sees no others; admins see only how many sign-ins each provider has
 (**Settings › Sign-in apps**). Connections stored before several accounts each became their person's default.
 
+## Calendar sync
+
+google-calendar and outlook-calendar can keep a copy of some of a person's calendars on the hub, as that person's own
+**Calendar event** records (`google-calendar/CalendarEvent`, `outlook-calendar/CalendarEvent`): searchable by words
+and meaning, shown on the Data page, readable with `records_find`, and kept up to date in the background.
+
+- **Turning it on** is per account and per calendar: `sync_on` (or **Sync › Turn on** on the system's page) with the
+  calendars, how far back (default 365 days; 0 for everything) and ahead (default 730 days), what to keep (`basic`:
+  when, title, place, guests, how it repeats, the video call; `notes`: and the description) and how often (default
+  every 5 minutes, at least 5). It asks once, on a card saying what is copied; "always" covers later ones.
+- **Controls:** `sync_status` (state, last and next sync, how many are kept, the backlog, storage, the last problem),
+  `sync_pause` / `sync_resume` (at once; the cursor and the copy stay), `sync_now`, `sync_start_over` (copies
+  everything again, updating each record in place), `sync_off` (the copy stays, each record marked `syncing: false`)
+  and `sync_delete_records` (only for a sync that is off; asks every time). The Connect page's **Sync** section has
+  the same buttons.
+- **How it follows changes:** Google's `events.list` with a `syncToken` (`singleEvents`, `showDeleted`), Graph's
+  `calendarView/delta` with its delta link. Each occurrence of a repeating event is its own record. A cursor the
+  service no longer knows (Google's 410, Graph's `SyncStateNotFound`) copies everything again and removes what is gone.
+  The cursor and progress live in the system's own store (`sync_scopes`, `sync_items`).
+- **In the background:** turning a sync on saves the person a fn of the system's `sync` kind; every few minutes the
+  system starts it as them (`ctx.runs.start`, background priority), and it calls `sync_now` for each account due,
+  which is how it gets the person's fresh token. A busy service waits longer each time (up to an hour).
+- **`ext`:** every record has an `ext` area (`ext.<system>`, `ext.person`) for fields other processes add. A sync
+  never writes it, and starting over keeps it.
+- Times are in UTC for now; the person's own zone comes with the time zone work.
+- An admin may cap the room one person's copy takes (`syncMaxMegabytes` in the system's config).
+
 ## For system authors
 
 A system that acts as a person at one of these providers declares `connect: { …, how: { flow: 'provider', provider,

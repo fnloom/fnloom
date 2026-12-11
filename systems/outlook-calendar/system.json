@@ -4,6 +4,15 @@
   "version": "0.1.0",
   "description": "Each person connects their Outlook calendar (Microsoft 365 or Outlook.com); the chat can see their events and, as they allow, create, change and delete them.",
   "protocol": 1,
-  "server": { "entry": "server/main.ts", "external": {} },
+  "server": {
+    "entry": "server/main.ts",
+    "external": {
+      "better-sqlite3": "^12.4.1",
+      "sqlite-vec": "^0.1.7-alpha.2",
+      "pg": "^8.23.1",
+      "tedious": "^20.0.0",
+      "tarn": "^3.0.2"
+    }
+  },
   "instances": "one"
 }
