@@ -108,6 +108,7 @@ import { ItemVersionsPage, ItemVersionsQuery } from './versions.ts';
 import { DataRecord, DataSetPage, DataSetQuery, RecordGet, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordTableQuery, RecordUpdate, RecordVersionsPage, RecordVersionsQuery } from './data.ts';
 import { ExportQuery, ReadFnArgs, RowActionsQuery, RowActionOption } from './tables.ts';
 import { ResultTable } from './registries.ts';
+import { GuideFacts, GuideProgress } from './guide.ts';
 import { StoreBackup, StoreBackupId, StoreDecl, StoreMove, StoreMoveAnswer, StoreMoveRuns, StorePlacementInput, StoreView } from './stores.ts';
 
 // ─── Middleware defs (bound once, in the hub's api module) ────────────────────
@@ -1887,6 +1888,21 @@ export const marketplaceSlice = spec({
 });
 
 /**
+ * The Setup guide and the topic tours (`guide.ts`): what the hub is set up with now, for the guide's steps (admin-only
+ * facts left out for everyone else), and each person's own progress (steps marked, tours' furthest steps).
+ */
+export const guideSlice = spec({
+  endpoints: use(tel, hubAuth).group({
+    /** What the hub is set up with now: models, search by meaning, systems, context, fns, connections and chats. */
+    guideFacts: { body: z.object({}), response: GuideFacts, ws: 'guideFacts' },
+    /** Your guide progress: the steps you marked, how far each tour got, whether you put the first-sign-in card away. */
+    myGuide: { body: z.object({}), response: GuideProgress, ws: 'myGuide' },
+    /** Replace your guide progress; answers it as kept. */
+    setMyGuide: { body: GuideProgress, response: GuideProgress, ws: 'setMyGuide' },
+  }),
+});
+
+/**
  * The slices the web API joins, by type: written out so `hubWebSpec`'s declared type names each slice instead of
  * spelling every endpoint out (the inferred type grew past what the compiler will write, TS7056).
  */
@@ -1901,7 +1917,7 @@ export type HubWebSlices = readonly [
   typeof registriesSlice, typeof fnsSlice, typeof explorerSlice, typeof reviewSlice, typeof graphSlice,
   typeof injectionsSlice, typeof identitySlice, typeof versionsSlice, typeof dataSlice, typeof rowActionsSlice,
   typeof exportSlice, typeof llmFnsSlice, typeof vaultSlice, typeof extensionsSlice, typeof updatesSlice,
-  typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice, typeof spendingSlice, typeof limitsSlice, typeof modelVisibilitySlice,
+  typeof workersSlice, typeof hubLicenseSlice, typeof updateInfoSlice, typeof marketplaceSlice, typeof spendingSlice, typeof limitsSlice, typeof modelVisibilitySlice, typeof guideSlice,
 ];
 
 /** The web API: every endpoint and event the browser uses, joined from the slices (a name used twice doesn't compile). */
@@ -1914,6 +1930,6 @@ export const hubWebSpec: MergedSpec<HubWebSlices> = mergeSpecs(
   explorerSlice,
   reviewSlice, graphSlice, injectionsSlice,
   identitySlice, versionsSlice, dataSlice, rowActionsSlice, exportSlice, llmFnsSlice, vaultSlice,
-  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice,
+  extensionsSlice, updatesSlice, workersSlice, hubLicenseSlice, updateInfoSlice, marketplaceSlice, spendingSlice, limitsSlice, modelVisibilitySlice, guideSlice,
 );
 export type HubWebSpec = typeof hubWebSpec;

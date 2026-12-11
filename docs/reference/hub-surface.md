@@ -695,7 +695,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-402 endpoints and 3 event channels; 170 endpoints are for admins only, and 132 are also hub fns.
+405 endpoints and 3 event channels; 170 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1400,6 +1400,14 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 | `chatModel` | POST | signed in | `{ session: SessionId }` | `ChatModelView` |  | The model a chat's next turn will use and what its newest model call used (only `shown: false` when the hub hides models from this person). |
 | `answerModels` | POST | signed in | `AnswerModelsQuery` | `AnswerModels` |  | The models that wrote some answers of a chat, each with its calls, failures and whether a subagent made them. |
 | `setModelVisibility` | POST | signed in, admin | `{ value: ModelVisibility }` | `ModelVisibilityView` |  | Set who sees which model a chat uses (admins always do). |
+
+### `guide`
+
+| Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
+|---|---|---|---|---|---|---|
+| `guideFacts` | POST | signed in | `{}` | `GuideFacts` |  | What the hub is set up with now: models, search by meaning, systems, context, fns, connections and chats. |
+| `myGuide` | POST | signed in | `{}` | `GuideProgress` |  | Your guide progress: the steps you marked, how far each tour got, whether you put the first-sign-in card away. |
+| `setMyGuide` | POST | signed in | `GuideProgress` | `GuideProgress` |  | Replace your guide progress; answers it as kept. |
 
 ### `events`
 
