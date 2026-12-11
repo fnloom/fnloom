@@ -28,7 +28,7 @@ import {
   type ActorId, type AnswerNotice, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type ModelVisibility, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
+import { HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -114,10 +114,29 @@ const MARKET_LISTINGS: MarketplaceListingView[] = [
     downloads: 12, installed: '1.4.0-beta.2', instance: InstanceName.parse('main'), instances: 2, instanceMode: 'many', update: true, install: packageAt('calendar', '1.4.0'),
   },
   {
+    ...MARKET_LISTING, name: SystemName.parse('google-calendar'), title: 'Google Calendar', description: 'Each person’s Google Calendar: events, free time, and changes that ask first.', version: '0.1.0',
+    publisher: 'fnloom', reviewed: true, downloads: 31, install: packageAt('google-calendar', '0.1.0'),
+  },
+  {
     ...MARKET_LISTING, name: SystemName.parse('weather'), title: 'Weather', description: 'Forecasts and alerts for places you name.', version: '2.0.0', publisher: 'acme', downloads: 7,
     installed: '2.1.0', instance: InstanceName.parse('main'), instances: 1, instanceMode: 'one', install: packageAt('weather', '2.0.0'),
   },
 ];
+
+/**
+ * A listing's details as the mock answers them: the ones the run gave (`MockHubOptions.marketDetails`, worked out from
+ * the systems' real contracts, READMEs and screenshots), else a note for a listing whose package isn't read here.
+ */
+export function mockMarketDetails(source: string, name: string, given: Readonly<Record<string, MarketplaceDetails>> = {}): MarketplaceDetailsView {
+  const listing = MARKET_LISTINGS.find((one) => one.source === source && one.name === name);
+  if (listing === undefined) throw new Error(`public doesn't list ${name}`);
+  const details = given[name];
+  // the details are read from the package the listing installs, so they say its version
+  if (details !== undefined) return { listing, details: { ...details, version: listing.version ?? details.version } };
+  if (listing.install.type === 'npm' || listing.install.type === 'git') return { listing, note: 'Nobody packaged it for the marketplace yet, so its fns and pictures aren\u2019t known until it is installed.' };
+  if (listing.install.type === 'license') return { listing, note: `Its details come with the ${listing.edition === 'enterprise' ? 'fnloom Enterprise' : 'fnloom Pro'} package: install that package to read them.` };
+  return { listing, details: { version: listing.version ?? '', description: listing.description, contract: false, groups: [], records: [], sources: [], signIns: [], config: { fields: [], page: false }, requires: [], hosts: [], permissions: [], screenshots: [] } };
+}
 
 /** What installing it would do, as the hub's review says. */
 const MARKET_REVIEW: MarketplaceReview = {
@@ -238,6 +257,8 @@ export interface MockHubOptions {
   readonly admin?: { readonly name: string; readonly email: string };
   /** Systems whose config pages it serves, each with its review, built client and config actions (`mockConfigs.ts`). */
   readonly configs?: readonly MockConfigSystem[];
+  /** Marketplace listings' details by system name (`mockMarketDetails`), from the systems' real contracts and files. */
+  readonly marketDetails?: Readonly<Record<string, MarketplaceDetails>>;
 }
 
 export interface MockHub {
@@ -830,6 +851,7 @@ export function mockHub(options: MockHubOptions): MockHub {
       vaultFnNeeds: ({ data }) => vault.vaultFnNeeds.call(data),
       // Browse systems: one signed package from the public marketplace, its review, and its install
       marketplaceSearch: () => ({ listings: MARKET_LISTINGS, sources: [{ name: 'public', capability: 'marketplace.public' }], problems: [], hub: { runsOn: 'server' as const, url: 'https://hub.example.com' } }),
+      marketplaceDetails: ({ data }) => mockMarketDetails(data.source, data.name, options.marketDetails),
       // Calendar is installed (1.4.0-beta.2): its review is the upgrade to the 1.4.0 listed
       marketplaceReview: ({ data }) => (data.name === 'calendar' ? {
         ...MARKET_REVIEW, name: data.name, version: '1.4.0',
@@ -843,7 +865,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'setup', 'identity', 'setHubName', 'hubTimeZone', 'setHubTimeZone', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'setPlace', 'hubClock', 'account', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
     'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
-    'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
+    'marketplaceSearch', 'marketplaceDetails', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',
     'systems', 'system', 'pairings', 'approvePairing', 'createPairingToken', 'configAction', 'signInApps', 'setSignInApp', 'clearSignInApp', 'configureSystem', 'enableSystem', 'switchItem', 'switchPart', 'systemReview', 'goLive', 'approveReview', 'rejectReview', 'decideReview', 'testCall', 'refusals', 'graph', 'systemParts', 'removeSystem', 'installSystem', 'systemStore', 'systemStoreMove', 'systemStoreMoveState', 'systemStoreMoveAnswer', 'systemStoreBackups', 'systemStoreBackupDelete', 'startSystem',
     'stopSystem', 'upgradeSystem', 'reimport', 'systemFns', 'systemLogs', 'providers', 'configureProvider', 'testProvider', 'models', 'modelCategories', 'setModelCategory',

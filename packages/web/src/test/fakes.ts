@@ -250,6 +250,7 @@ export function fakeApi() {
     },
     marketplace: {
       marketplaceSearch: fakeCaller<'marketplaceSearch'>(() => Promise.resolve({ listings: [], sources: [], problems: [] })),
+      marketplaceDetails: fakeCaller<'marketplaceDetails'>(() => Promise.reject(new Error('no details in this test'))),
       marketplaceReview: fakeCaller<'marketplaceReview'>(() => Promise.reject(new Error('nothing to review in this test'))),
       marketplaceInstall: fakeCaller<'marketplaceInstall'>(() => Promise.reject(new Error('nothing to install in this test'))),
       installSystem: fakeCaller<'installSystem'>(() => Promise.reject(new Error('nothing to install in this test'))),

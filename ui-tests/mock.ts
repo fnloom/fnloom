@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { buildFsClient, buildWidgetsClient } from '../packages/web/e2e/mockBuild6.ts';
 import { MOCK_ADMIN, serveMockHub } from '../packages/web/e2e/mockHub.ts';
 import { mockSystemPages } from '../packages/web/e2e/mockPages.ts';
+import { marketDetails } from './system-configs/marketplace.ts';
 import { mockConfigSystems } from './system-configs/systems.ts';
 
 /** The ports the mock run uses (the web lane's range, clear of the owner's stack). */
@@ -38,7 +39,8 @@ if (!settings.FNLOOM_UI_MOCK_NO_BUILD) { await build({ root: web, logLevel: 'war
 const configsRun = process.argv.includes('--configs');
 if (configsRun) { process.env['FNLOOM_UI_ONLY'] = 'system-configs'; }
 const configs = configsRun ? await mockConfigSystems({ build: !settings.FNLOOM_UI_MOCK_NO_BUILD }) : [];
-const hub = serveMockHub(settings.FNLOOM_UI_MOCK_HUB_PORT, { needsAdmin: false, notifyEvery: 0, logEvery: 0, pages: await mockSystemPages(), configs });
+// Browse systems' details: each system's real contract, README and screenshots, as a hub reads them from its package
+const hub = serveMockHub(settings.FNLOOM_UI_MOCK_HUB_PORT, { needsAdmin: false, notifyEvery: 0, logEvery: 0, pages: await mockSystemPages(), configs, marketDetails: await marketDetails() });
 const server = await preview({
   root: web,
   logLevel: 'warn',
