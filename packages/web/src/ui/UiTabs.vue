@@ -2,7 +2,7 @@
 /**
  * Tabs (`v-model` is the chosen tab's value). The tab list scrolls sideways when it doesn't fit: by touch, by a mouse
  * wheel (a plain vertical one too, since the scrollbar is hidden) and by the arrow buttons that show at an end with
- * more beyond it. The chosen tab stays in view, clear of those arrows, when it is chosen and as the strip resizes; the
+ * more beyond it (on a phone too, where a strip cut at the edge otherwise reads as cut off). The chosen tab stays in view, clear of those arrows, when it is chosen and as the strip resizes; the
  * strip opens at its left when the chosen tab shows there, and otherwise with the chosen tab centred.
  * Arrow keys, Home and End move between tabs. The default slot renders the chosen panel and gets its value. Binding
  * `v-model` to the URL is the page's job, so a refresh returns to the same tab.
@@ -88,7 +88,7 @@ const slots = defineSlots<{ default?: (props: { value: V }) => unknown }>();
           <span v-if="tab.count !== undefined && tab.count > 0" class="count">{{ countLabel(tab.count) }}</span>
         </button>
       </div>
-      <!-- mouse aids: touch swipes the strip and the keyboard moves between tabs, so the arrows stay out of the tab order -->
+      <!-- touch swipes the strip and the keyboard moves between tabs, so the arrows stay out of the tab order -->
       <button v-if="edges === 'start' || edges === 'both'" type="button" class="arrow start" tabindex="-1" aria-label="Scroll tabs back" data-testid="tabs-back" @click="page(-1)">
         <UiIcon name="chevron-left" :size="16" />
       </button>
@@ -121,8 +121,6 @@ const slots = defineSlots<{ default?: (props: { value: V }) => unknown }>();
 .arrow.end { right: calc(var(--space-1) * -1); }
 .arrow:hover { color: var(--text); background: var(--surface-2); }
 .arrow:active { transform: scale(0.94); }
-/* a touch screen swipes the strip: the arrows are for a mouse */
-@media (hover: none) { .arrow { display: none; } }
 .tab {
   position: relative; display: inline-flex; align-items: center; gap: var(--space-2); flex: none; height: var(--control); padding: 0 var(--space-3);
   border: 0; background: transparent; color: var(--text-dim); font-weight: var(--weight-medium); white-space: nowrap;

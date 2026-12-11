@@ -2,10 +2,11 @@
 /**
  * The admin area's sections as a strip of links, a link a group: the open group shows each of its sections, so the
  * strip stays short at any width. It scrolls sideways when it still doesn't fit (phones), fading at an end with more
- * beyond it, and keeps the current section in view.
+ * beyond it, where an arrow pages it on (as the app's tabs do), and keeps the current section in view.
  */
 import { nextTick, onMounted, ref, watch } from 'vue';
 import { UiIcon, countLabel, useMoreEdges } from '../../ui/index.ts';
+import { arrowScroll } from '../../ui/strip.ts';
 import type { AdminNavGroup } from '../logic/nav.ts';
 
 const props = defineProps<{ groups: readonly AdminNavGroup[] }>();
@@ -20,6 +21,14 @@ function reveal(): void {
 }
 onMounted(reveal);
 watch(() => props.groups.flatMap((g) => g.entries).find((e) => e.active)?.id, reveal);
+
+/** An edge arrow: page the strip towards its start (-1) or end (1). */
+function page(direction: -1 | 1): void {
+  const el = list.value;
+  if (el === null) { return; }
+  const left = arrowScroll(direction, el);
+  if (typeof el.scrollTo === 'function') { el.scrollTo({ left, behavior: 'smooth' }); } else { el.scrollLeft = left; }
+}
 </script>
 
 <template>
@@ -48,6 +57,13 @@ watch(() => props.groups.flatMap((g) => g.entries).find((e) => e.active)?.id, re
         </RouterLink>
       </li>
     </ul>
+    <!-- swiping and the keyboard reach every link, so the arrows stay out of the tab order -->
+    <button v-if="edges === 'start' || edges === 'both'" type="button" class="arrow start" tabindex="-1" aria-label="Scroll the admin sections back" data-testid="admin-nav-back" @click="page(-1)">
+      <UiIcon name="chevron-left" :size="16" />
+    </button>
+    <button v-if="edges === 'end' || edges === 'both'" type="button" class="arrow end" tabindex="-1" aria-label="Scroll the admin sections on" data-testid="admin-nav-on" @click="page(1)">
+      <UiIcon name="chevron-right" :size="16" />
+    </button>
   </nav>
 </template>
 
@@ -58,6 +74,14 @@ watch(() => props.groups.flatMap((g) => g.entries).find((e) => e.active)?.id, re
   overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--space-5);
 }
 .strip::-webkit-scrollbar { display: none; }
+.arrow {
+  position: absolute; top: 50%; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border);
+  border-radius: var(--radius-full); background: var(--surface); color: var(--text-dim); box-shadow: var(--shadow-sm); transform: translateY(-50%);
+  animation: ui-fade-in var(--fast) var(--ease);
+}
+.arrow.start { left: var(--space-1); }
+.arrow.end { right: var(--space-1); }
+.arrow:hover { color: var(--text); background: var(--surface-2); }
 .cluster { display: flex; flex: none; gap: 2px; padding: 0 2px; border-radius: var(--radius-full); background: var(--surface-2); }
 .link {
   display: inline-flex; align-items: center; gap: var(--space-2); height: var(--control-sm); padding: 0 var(--space-3); border-radius: var(--radius-full);
