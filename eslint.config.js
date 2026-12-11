@@ -7,7 +7,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['eslint.config.js', '**/node_modules/**', '**/dist/**', '.types/**', 'coverage/**', 'packages/web/src/api/manifest.gen.ts', '.harness/**', '**/.harness-test/**', 'ui-tests/shots/**', 'packages/web/e2e/shots/**',
+  { ignores: ['eslint.config.js', '**/node_modules/**', '**/dist/**', '**/.types/**', 'coverage/**', 'packages/web/src/api/manifest.gen.ts', '.harness/**', '**/.harness-test/**', 'ui-tests/shots/**', 'packages/web/e2e/shots/**',
     // the CLI's launcher: plain JS that registers tsx and imports the typed entry
     'packages/cli/bin/**',
     // plain JS no tsconfig includes: the browser's zod config and the release link helper
