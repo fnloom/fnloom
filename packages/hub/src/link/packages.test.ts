@@ -203,5 +203,11 @@ describe('versions', () => {
     expect(newer('2.0.0-beta.10', '2.0.0-beta.2')).toBe(true);
     expect(newer('2.0.0-beta.1', '2.0.0')).toBe(false);
     expect(newer('1.0.0+build.5', '1.0.0')).toBe(false);
+    // as the pages compare them: prerelease identifiers one by one, numbers below words, a longer tag after its prefix
+    expect(newer('2.0.0-beta', '2.0.0-alpha.9')).toBe(true);
+    expect(newer('2.0.0-alpha.1', '2.0.0-alpha')).toBe(true);
+    expect(newer('2.0.0-alpha', '2.0.0-1')).toBe(true);
+    // a version that isn't one still compares by its numbers
+    expect(newer('1.2.x-local', '1.1.0')).toBe(true);
   });
 });

@@ -68,7 +68,7 @@ const { reviewing, reviewOpen, start, confirm } = useMarketplaceInstall({
       </li>
     </ul>
 
-    <MarketplaceReviewDialog v-model:open="reviewOpen" :review="reviewing?.review" @confirm="confirm" />
+    <MarketplaceReviewDialog v-model:open="reviewOpen" :review="reviewing?.review" :listing="reviewing?.listing" @confirm="confirm" />
   </AppPage>
 </template>
 

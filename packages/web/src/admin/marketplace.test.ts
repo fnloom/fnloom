@@ -3,19 +3,20 @@ import { InstanceName, SystemName, type MarketplaceListingView, type Marketplace
 import { describe, expect, it } from 'vitest';
 import type { MarketplaceApi } from '../api/marketplace.ts';
 import { fakeCaller } from '../test/fakes.ts';
-import { commandLineOf, editionUrl, hasLicense, listingAction, listingVersion, lockedNote, lockedText, MarketplaceStore, runCommandOf } from './state/marketplace.ts';
+import { commandLineOf, editionUrl, hasLicense, installedLabel, instanceOf, listingAction, listingButton, listingVersion, lockedNote, lockedText, MarketplaceStore, runCommandOf } from './state/marketplace.ts';
 import { LICENSE_VIEW } from '../test/fakes.ts';
 
 const base: MarketplaceListingView = {
-  name: SystemName.parse('notes'), description: 'Notes.', verifiedPublisher: false, reviewed: false, categories: [], downloads: 0, source: 'public', update: false, runsOn: 'anywhere',
+  name: SystemName.parse('notes'), description: 'Notes.', verifiedPublisher: false, reviewed: false, categories: [], downloads: 0, source: 'public', update: false, runsOn: 'anywhere', instances: 0,
   install: { type: 'package', version: '1.1.0', url: 'https://market.example/p.zip', sha256: 'a'.repeat(64), size: 10, signature: 'sig' },
 };
 
 describe('a listing on this hub', () => {
-  it('offers install, update, installed, locked or the command line', () => {
+  it('offers install, upgrade, installed, downgrade, locked or the command line', () => {
     expect(listingAction(base)).toBe('install');
-    expect(listingAction({ ...base, installed: '1.0.0', update: true })).toBe('update');
+    expect(listingAction({ ...base, installed: '1.0.0', update: true })).toBe('upgrade');
     expect(listingAction({ ...base, installed: '1.1.0' })).toBe('installed');
+    expect(listingAction({ ...base, installed: '1.2.0' })).toBe('downgrade');
     expect(listingAction({ ...base, blocked: 'locked', edition: 'enterprise', install: { type: 'license', edition: 'enterprise' } })).toBe('locked');
     const npm: MarketplaceListingView = { ...base, blocked: 'source-only', install: { type: 'npm', spec: '@acme/crm' } };
     expect(listingAction(npm)).toBe('command-line');
@@ -36,6 +37,62 @@ describe('a listing on this hub', () => {
     expect(runCommandOf(fs, undefined)).toBe('fnloom system run fs --hub <this hub\'s URL>');
     // a hub that runs on a computer doesn't block it: it installs like any other
     expect(listingAction({ ...fs, blocked: undefined })).toBe('install');
+  });
+});
+
+describe("what a listing's button says", () => {
+  const at = (installed: string | undefined, listed: string, more: Partial<MarketplaceListingView> = {}): MarketplaceListingView => ({
+    ...base, ...(installed === undefined ? {} : { installed, instance: InstanceName.parse('main'), instances: 1 }),
+    install: { type: 'package', version: listed, url: 'https://market.example/p.zip', sha256: 'a'.repeat(64), size: 10, signature: 'sig' }, ...more,
+  });
+
+  it('not installed: Install', () => {
+    expect(listingButton(at(undefined, '1.1.0'))).toEqual({ label: 'Install', disabled: false, icon: 'download' });
+    expect(installedLabel(at(undefined, '1.1.0'))).toBeUndefined();
+  });
+
+  it('the version listed installed: a disabled Installed · vX', () => {
+    const same = at('1.1.0', '1.1.0');
+    expect(listingAction(same)).toBe('installed');
+    expect(listingButton(same)).toMatchObject({ label: 'Installed · v1.1.0', disabled: true });
+    expect(installedLabel(same)).toBe('Installed · v1.1.0');
+    // build metadata isn't a newer version
+    expect(listingAction(at('1.1.0', '1.1.0+build.7'))).toBe('installed');
+  });
+
+  it('a newer version listed: Install upgrade (vX → vY)', () => {
+    expect(listingButton(at('1.0.0', '1.1.0'))).toEqual({ label: 'Install upgrade (v1.0.0 → v1.1.0)', disabled: false, icon: 'refresh' });
+    expect(listingButton(at('1.9.0', '1.10.0')).label).toBe('Install upgrade (v1.9.0 → v1.10.0)');
+  });
+
+  it("an older version listed: a disabled Install downgrade, since downgrades aren't supported", () => {
+    expect(listingButton(at('1.2.0', '1.1.0'))).toEqual({ label: 'Install downgrade (v1.2.0 → v1.1.0)', disabled: true, reason: "Downgrades aren't supported", icon: 'download' });
+  });
+
+  it('orders prereleases as semver does', () => {
+    // a prerelease is older than its release
+    expect(listingAction(at('2.0.0-beta.2', '2.0.0'))).toBe('upgrade');
+    expect(listingAction(at('2.0.0', '2.0.0-rc.1'))).toBe('downgrade');
+    // numbers numerically, below words, and a longer tag after its prefix
+    expect(listingAction(at('2.0.0-beta.2', '2.0.0-beta.10'))).toBe('upgrade');
+    expect(listingAction(at('2.0.0-beta', '2.0.0-alpha.9'))).toBe('downgrade');
+    expect(listingAction(at('2.0.0-alpha', '2.0.0-alpha.1'))).toBe('upgrade');
+    expect(listingAction(at('2.0.0-1', '2.0.0-alpha'))).toBe('upgrade');
+    expect(listingAction(at('2.0.0-rc.1', '2.0.0-rc.1'))).toBe('installed');
+  });
+
+  it("a version it can't compare goes by the hub's word", () => {
+    expect(listingAction(at('nightly', '1.0.0', { update: true }))).toBe('upgrade');
+    expect(listingAction(at('nightly', '1.0.0'))).toBe('installed');
+  });
+
+  it('counts the instances when there are several', () => {
+    expect(installedLabel(at('1.0.0', '1.1.0', { instances: 3 }))).toBe('Installed · v1.0.0 · 3 instances');
+  });
+
+  it('names the installed instance, so an upgrade moves it and never adds one', () => {
+    expect(instanceOf(at(undefined, '1.1.0'))).toEqual({});
+    expect(instanceOf(at('1.0.0', '1.1.0', { instance: InstanceName.parse('work') }))).toEqual({ instance: 'work' });
   });
 });
 
@@ -105,6 +162,29 @@ describe('the Browse systems store', () => {
     expect(fake.installing.calls.map((args) => args[0])).toEqual([{ source: 'public', name: 'notes', sha256: 'b'.repeat(64), replace: true }]);
     expect(store.view.value?.listings[0]?.installed).toBe('1.1.0');
     expect(store.busy.value).toBe('');
+  });
+
+  it('upgrades the installed instance through the review, never installing a new one, and refuses a downgrade or the same version', async () => {
+    const old: MarketplaceListingView = { ...base, installed: '1.0.0', instance: InstanceName.parse('work'), instances: 2, instanceMode: 'many', update: true };
+    const fake = fakeApi([], () => Promise.resolve({ system: SystemName.parse('notes'), instance: InstanceName.parse('work'), version: '1.1.0' }));
+    const store = new MarketplaceStore(fake.api);
+    const review = await store.review(old);
+    expect(fake.reviewing.calls.map((args) => args[0])).toEqual([{ source: 'public', name: 'notes', instance: 'work' }]);
+    if (!review.ok) throw new Error('no review');
+    // the fake's review names a paired instance; an upgrade of one the hub runs has none
+    const { replaces, ...reviewed } = review.value;
+    expect(replaces).toBeDefined();
+    const outcome = await store.install(old, '', reviewed);
+    expect(outcome).toMatchObject({ ok: true, value: { instance: 'work', version: '1.1.0' } });
+    // over the instance the hub runs (which upgrades it in place), not a new main beside it
+    expect(fake.installing.calls.map((args) => args[0])).toEqual([{ source: 'public', name: 'notes', instance: 'work', sha256: 'b'.repeat(64) }]);
+    expect(fake.carried.calls).toEqual([]);
+    for (const listing of [{ ...old, installed: '1.2.0', update: false }, { ...old, installed: '1.1.0', update: false }]) {
+      expect((await store.review(listing)).ok).toBe(false);
+      expect((await store.install(listing, '')).ok).toBe(false);
+    }
+    expect(fake.reviewing.calls).toHaveLength(1);
+    expect(fake.installing.calls).toHaveLength(1);
   });
 
   it('says why an install was refused', async () => {

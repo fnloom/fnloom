@@ -17,6 +17,7 @@ import { ApprovalPreview } from './approvals.ts';
 import { CapabilityName } from './capabilities.ts';
 import { RunsOn, SemVer } from './package.ts';
 import { InstanceName, SystemName } from './primitives.ts';
+import { InstanceMode } from './records/systems.ts';
 
 const ED25519 = { name: 'Ed25519' } as const;
 
@@ -126,8 +127,17 @@ export type ListingBlock = z.infer<typeof ListingBlock>;
 export const MarketplaceListingView = MarketplaceListing.extend({
   /** The source's name (`public`, `company`, `licensed`). */
   source: z.string(),
-  /** The version installed here, when it is. */
+  /** The version installed here, when it is: its `main` instance's, else that of the first instance the hub runs. */
   installed: z.string().optional(),
+  /**
+   * The instance `installed` is of. An upgrade from the page names it, so it moves the installed system (an upgrade
+   * moves every instance) rather than adding another instance.
+   */
+  instance: InstanceName.optional(),
+  /** How many instances of it the hub runs (0 when it isn't installed). */
+  instances: z.number().int().min(0).default(0),
+  /** One instance or many, when it is installed: another instance of a `many` system is added on its page. */
+  instanceMode: InstanceMode.optional(),
   /** A newer version than the installed one is listed. */
   update: z.boolean().default(false),
   blocked: ListingBlock.optional(),

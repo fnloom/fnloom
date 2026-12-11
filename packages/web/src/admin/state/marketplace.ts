@@ -5,26 +5,81 @@
  * would do (its contract, what it asks for, the scan of its code, a paired instance it would replace) before the admin
  * confirms; the install then takes only the package reviewed. A
  * paid system (`license`) comes with an extension package: Install adds it by name through the hub's one install of
- * carried systems (`installSystem` with `{ carried }`, which checks its capability), and Update upgrades it in place.
+ * carried systems (`installSystem` with `{ carried }`, which checks its capability), and Install upgrade upgrades it in place.
  * On a hub that runs on a server, a system that works with the computer it runs on (`runsOn: machine`: fs, claude)
  * shows the command that runs it on a person's own computer, connected to this hub, instead of Install.
  */
-import type { HubLicenseView, MarketplaceListingView, MarketplaceReview, MarketplaceSearchView } from '@fnloom/core';
-import { MAIN_INSTANCE, SystemName } from '@fnloom/core';
+import type { HubLicenseView, InstanceName, MarketplaceListingView, MarketplaceReview, MarketplaceSearchView } from '@fnloom/core';
+import { compareVersions, MAIN_INSTANCE, SystemName } from '@fnloom/core';
 import { ref, shallowRef } from 'vue';
 import { Task, type Outcome } from '../../state/loaded.ts';
 import type { MarketplaceApi } from '../../api/marketplace.ts';
 
-/** What a listing's button does here. */
-export type ListingAction = 'install' | 'update' | 'installed' | 'locked' | 'command-line' | 'machine';
+/**
+ * What a listing offers here: `install` (not installed), `installed` (the version listed is the one installed),
+ * `upgrade` (a newer version is listed: it moves the installed system, every instance, never adds one), `downgrade`
+ * (an older version is listed: refused, since the hub doesn't take a system back to an older version), or why it
+ * can't be installed from the page (`locked`, `command-line`, `machine`).
+ */
+export type ListingAction = 'install' | 'upgrade' | 'downgrade' | 'installed' | 'locked' | 'command-line' | 'machine';
+
+/**
+ * How the listed version compares with the installed one: positive when it is newer, negative when older, 0 the same
+ * (semver order, `compareVersions`: a prerelease before its release). Undefined when either isn't known or isn't a
+ * version.
+ */
+export function versionChange(listing: MarketplaceListingView): number | undefined {
+  const listed = listingVersion(listing);
+  if (listing.installed === undefined || listed === undefined) return undefined;
+  try {
+    return compareVersions(listed, listing.installed);
+  } catch {
+    return undefined;
+  }
+}
 
 /** The action a listing offers on this hub. */
 export function listingAction(listing: MarketplaceListingView): ListingAction {
   if (listing.blocked === 'locked') return 'locked';
   if (listing.blocked === 'source-only') return 'command-line';
   if (listing.blocked === 'machine') return 'machine';
-  if (listing.installed !== undefined) return listing.update ? 'update' : 'installed';
-  return 'install';
+  if (listing.installed === undefined) return 'install';
+  const change = versionChange(listing);
+  // a version the page can't compare goes by the hub's word (`update`)
+  if (change === undefined) return listing.update ? 'upgrade' : 'installed';
+  return change > 0 ? 'upgrade' : change < 0 ? 'downgrade' : 'installed';
+}
+
+/** `v1.2.0` for a version (as typed when it already starts with v). */
+export function vOf(version: string): string {
+  return /^v/i.test(version) ? version : `v${version}`;
+}
+
+/** The installed badge's words: `Installed · v1.2.0`, with how many instances when more than one. */
+export function installedLabel(listing: MarketplaceListingView): string | undefined {
+  if (listing.installed === undefined) return undefined;
+  const count = listing.instances > 1 ? ` · ${String(listing.instances)} instances` : '';
+  return `Installed · ${vOf(listing.installed)}${count}`;
+}
+
+/** What the listing's button says and whether it is pressable, with the reason when it isn't. */
+export interface ListingButton {
+  readonly label: string;
+  readonly disabled: boolean;
+  /** Why it is disabled, for its tooltip and the note beside it. */
+  readonly reason?: string;
+  readonly icon: 'download' | 'refresh' | 'check';
+}
+
+/** The button for a listing that can be installed from the page (`install`, `installed`, `upgrade`, `downgrade`). */
+export function listingButton(listing: MarketplaceListingView, action: ListingAction = listingAction(listing)): ListingButton {
+  const from = listing.installed === undefined ? '' : vOf(listing.installed);
+  const listed = listingVersion(listing);
+  const to = listed === undefined ? 'the newest' : vOf(listed);
+  if (action === 'installed') return { label: `Installed · ${from}`, disabled: true, reason: 'This version is installed.', icon: 'check' };
+  if (action === 'upgrade') return { label: `Install upgrade (${from} → ${to})`, disabled: false, icon: 'refresh' };
+  if (action === 'downgrade') return { label: `Install downgrade (${from} → ${to})`, disabled: true, reason: "Downgrades aren't supported", icon: 'download' };
+  return { label: 'Install', disabled: false, icon: 'download' };
 }
 
 /** The command that installs a listing nobody packaged. */
@@ -84,6 +139,21 @@ export function listingVersion(listing: MarketplaceListingView): string | undefi
   return listing.install.type === 'package' || listing.install.type === 'bundled' ? listing.install.version : listing.version;
 }
 
+/**
+ * The instance a review or install names: the installed one for an installed listing, so an upgrade moves the system
+ * the hub runs (every instance) instead of adding a `main` beside it; none (`main`) for a new system.
+ */
+export function instanceOf(listing: MarketplaceListingView): { instance?: InstanceName } {
+  return listing.installed !== undefined && listing.instance !== undefined ? { instance: listing.instance } : {};
+}
+
+/** Nothing to install: the version installed is the one listed, or the listed one is older (downgrades aren't supported). */
+function refuseUnchanged(listing: MarketplaceListingView): void {
+  const action = listingAction(listing);
+  if (action === 'installed') throw new Error(`${listing.title ?? listing.name} ${listing.installed ?? ''} is already installed.`);
+  if (action === 'downgrade') throw new Error(`Downgrades aren't supported: ${listing.title ?? listing.name} ${listing.installed ?? ''} is newer than the ${listingVersion(listing) ?? ''} listed.`);
+}
+
 /** The Browse systems page's state. */
 export class MarketplaceStore {
   readonly #api: MarketplaceApi;
@@ -110,7 +180,7 @@ export class MarketplaceStore {
   async review(listing: MarketplaceListingView): Promise<Outcome<MarketplaceReview>> {
     this.busy.value = `${listing.source}/${listing.name}`;
     try {
-      return await this.reviewing.run(() => this.#api.marketplaceReview.call({ source: listing.source, name: SystemName.parse(listing.name) }), `Couldn't check ${listing.title ?? listing.name}.`);
+      return await this.reviewing.run(() => { refuseUnchanged(listing); return this.#api.marketplaceReview.call({ source: listing.source, name: SystemName.parse(listing.name), ...instanceOf(listing) }); }, `Couldn't check ${listing.title ?? listing.name}.`);
     } finally {
       this.busy.value = '';
     }
@@ -131,9 +201,10 @@ export class MarketplaceStore {
   /** The install a listing takes: a carried paid system's by name (or its upgrade), else the marketplace's. */
   async #installOf(listing: MarketplaceListingView, review: MarketplaceReview | undefined): Promise<{ system: string; instance: string; version: string }> {
     const system = SystemName.parse(listing.name);
+    refuseUnchanged(listing);
     if (listing.install.type !== 'license') {
       return this.#api.marketplaceInstall.call({
-        source: listing.source, name: system, ...(review?.sha256 === undefined ? {} : { sha256: review.sha256 }), ...(review?.replaces === undefined ? {} : { replace: true }),
+        source: listing.source, name: system, ...instanceOf(listing), ...(review?.sha256 === undefined ? {} : { sha256: review.sha256 }), ...(review?.replaces === undefined ? {} : { replace: true }),
       });
     }
     if (listing.installed !== undefined) {

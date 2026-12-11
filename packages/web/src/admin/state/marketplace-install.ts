@@ -28,7 +28,12 @@ export function useMarketplaceInstall(options: {
   async function install(listing: MarketplaceListingView, review?: MarketplaceReview): Promise<void> {
     const result = await market.install(listing, options.words(), review);
     if (!result.ok) { toasts.error(result.problem); return; }
-    toasts.ok(`Installed ${listing.title ?? listing.name} ${result.value.version}`.trim(), 'It pairs and starts by itself; review what it adds on its page before anyone can use it.');
+    const name = listing.title ?? listing.name;
+    if (listing.installed !== undefined) {
+      toasts.ok(`Upgraded ${name} to ${result.value.version}`.trim(), 'Changes it makes to what it offers wait for review on its page.');
+    } else {
+      toasts.ok(`Installed ${name} ${result.value.version}`.trim(), 'It pairs and starts by itself; review what it adds on its page before anyone can use it.');
+    }
     await options.installed?.(listing, result.value.version);
   }
 
