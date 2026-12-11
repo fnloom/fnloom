@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "google-calendar",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Each person connects their Google Calendar; the chat can see their events and, as they allow, create, change and delete them.",
   "protocol": 1,
   "server": {
