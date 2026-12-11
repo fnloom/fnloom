@@ -11381,6 +11381,10 @@ problem in words under the field:
   connection names its chip's word with `success` (`Works`, `Ready`, `Found`) and `failure`, and an outcome may
   name its own (`label`), so a test program or a price check never says "Connected".
 - `ConfigAdvanced`: settings most people leave alone, folded away; `ConfigStart`: first-run guidance ("Start here: …").
+- The app's `SignInApp` part (`useConfigParts().SignInApp`, `provider: 'google'`): how the hub signs in to a provider
+  (fnloom.com, or the hub's own OAuth app: its client id and secret, a self-hosted server's address), as Settings ›
+  Sign-in apps draws it, for a system whose people sign in to that provider. It is a hub setting shared by every such
+  system, so it saves on its own, never with the page's Save.
 
 Its logic is in `@fnloom/sdk/client-ui/state`: `problemsByPath(lines)` (validate's lines by field path),
 `mergeProblems`, `problemAt(problems, 'roots.0.path')`, `countChanges(saved, draft)`, `isAbsolutePath`, `pathProblem`,
@@ -14284,6 +14288,8 @@ interface AppPartComponents {
   readonly Confirm: Component<ConfirmProps>;
   /** The hub's people and groups, picked by name (admin pages only: it lists the hub's people). */
   readonly People: Component<PeoplePickerProps>;
+  /** One provider's sign-in setting (fnloom.com or the hub's own OAuth app), saved on its own; for config pages. */
+  readonly SignInApp: Component<SignInAppProps>;
 }
 ```
 
@@ -14454,6 +14460,20 @@ Props of the app's ask before something that can't be taken back (`v-model:open`
 
 ```ts
 interface ConfirmProps { open: boolean; title: string; body: string; confirm: string; busy?: boolean; danger?: boolean }
+```
+
+#### `SignInAppProps`
+
+interface · `import { SignInAppProps } from '@fnloom/sdk'`
+
+Props of the app's sign-in setting for one provider (`google`, `microsoft`, `dropbox`, `github`, `gitlab`), as
+Settings › Hub › Sign-in apps draws it: through fnloom.com or the hub's own OAuth app (its client id and secret, a
+self-hosted server's address, a Microsoft directory), the redirect URL to register, and what signs in to it. A
+system's config page shows it beside its own settings; it is a hub setting shared by every system that signs in to
+the provider, so it saves on its own (admins only), never with the page's Save.
+
+```ts
+interface SignInAppProps { provider: string; testid?: string }
 ```
 
 #### `safeHref`

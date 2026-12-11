@@ -525,6 +525,10 @@ export function mockHub(options: MockHubOptions): MockHub {
       },
       createPairingToken: ({ data }) => ({ token: mintId('pairingToken'), expiresAt: Date.now() + data.expiresIn }),
       configAction: ({ data }) => ({ result: configs.answer(data.system, data.action, data.input) }),
+      // how the hub signs in to each provider, as a config page's `SignInApp` part and Settings show it
+      signInApps: () => configs.signInApps(),
+      setSignInApp: ({ data }) => configs.setSignInApp(data),
+      clearSignInApp: ({ data }) => configs.clearSignInApp(data.provider),
       configureSystem: ({ data }) => (build9.has(data.system) && data.instance !== undefined ? build9.configure(data.system, data.instance, data.config) : admin.configure(data.system, data.config)),
       enableSystem: ({ data }) => {
         if (data.context !== undefined) { graph.switchSystem(data.system, data.context); }
@@ -775,7 +779,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
     'marketplaceSearch', 'marketplaceReview', 'marketplaceInstall',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',
-    'systems', 'system', 'pairings', 'approvePairing', 'createPairingToken', 'configAction', 'configureSystem', 'enableSystem', 'switchItem', 'switchPart', 'systemReview', 'goLive', 'approveReview', 'rejectReview', 'decideReview', 'testCall', 'refusals', 'graph', 'systemParts', 'removeSystem', 'installSystem', 'systemStore', 'systemStoreMove', 'systemStoreMoveState', 'systemStoreMoveAnswer', 'systemStoreBackups', 'systemStoreBackupDelete', 'startSystem',
+    'systems', 'system', 'pairings', 'approvePairing', 'createPairingToken', 'configAction', 'signInApps', 'setSignInApp', 'clearSignInApp', 'configureSystem', 'enableSystem', 'switchItem', 'switchPart', 'systemReview', 'goLive', 'approveReview', 'rejectReview', 'decideReview', 'testCall', 'refusals', 'graph', 'systemParts', 'removeSystem', 'installSystem', 'systemStore', 'systemStoreMove', 'systemStoreMoveState', 'systemStoreMoveAnswer', 'systemStoreBackups', 'systemStoreBackupDelete', 'startSystem',
     'stopSystem', 'upgradeSystem', 'reimport', 'systemFns', 'systemLogs', 'providers', 'configureProvider', 'testProvider', 'models', 'modelCategories', 'setModelCategory',
     'budgets', 'setBudget', 'priorityRules', 'setPriority', 'resolveLimits', 'policies', 'setPolicy', 'removeRule', 'actors', 'actorSettings', 'setActorSetting',
     'runs', 'llmCalls', 'resources', 'resource',

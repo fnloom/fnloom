@@ -19,13 +19,13 @@ choices:
     when: "Pick this for VisualSource, VISUALS, ResultView, ResultViewOf, RESULT_VIEW, APP_COMPONENTS, ResultViewProps, ResultLook, ResultControls, ResultItemView, ResultItemEntry, CHAT_HOST, ChatHost,…"
   - to: "fs/authoring.client.reference.querybinding"
     when: "Pick this for QueryBinding, HubClient, SharedComponents, CODE_HIGHLIGHTER, CodeHighlighter, CodeToken, CodeTokenKind, FrameProps, InputProps, MarkdownProps, IconProps, EmptyProps, LoadStateProps,…"
-  - to: "fs/authoring.client.reference.segmentchoice"
-    when: "Pick this for SegmentChoice, SegmentedProps, SwitchProps, ChipInputProps, PeoplePickerProps, IconButtonProps, CardProps, FnListProps, FactItem, FactsProps, ConfirmProps, safeHref, RESOURCE_LINK,…"
+  - to: "fs/authoring.client.reference.tabsprops"
+    when: "Pick this for TabsProps, SegmentChoice, SegmentedProps, SwitchProps, ChipInputProps, PeoplePickerProps, IconButtonProps, CardProps, FnListProps, FactItem, FactsProps, ConfirmProps, SignInAppProps,…"
 ---
 
 This part is in 4 pieces; load the one you need:
 
 - [client … VisualOption](context:fs/authoring.client.reference.client)
 - [VisualSource … PageQuery](context:fs/authoring.client.reference.visualsource)
-- [QueryBinding … TabsProps](context:fs/authoring.client.reference.querybinding)
-- [SegmentChoice … APP_PATH](context:fs/authoring.client.reference.segmentchoice)
+- [QueryBinding … TabChoice](context:fs/authoring.client.reference.querybinding)
+- [TabsProps … APP_PATH](context:fs/authoring.client.reference.tabsprops)

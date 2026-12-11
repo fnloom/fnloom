@@ -66,6 +66,15 @@ const system = computed(() => props.loader.client(props.target.system, props.ins
 const viewProps = computed<ConfigViewProps>(() => ({
   config: draft.value, type: props.type, validate: (value) => Promise.resolve(check(value)), system: system.value, change: (value) => { draft.value = value; },
 }));
+/**
+ * A value the component emits as `change` (its old way of handing the draft back). A native `change` event from a radio,
+ * select or checkbox inside it bubbles to its root under the same name and is never a config: it is ignored, or it
+ * would replace the draft (the kit's choices and the sign-in part's radios fire one).
+ */
+function handBack(value: Json | Event): void {
+  if (value instanceof Event) { return; }
+  draft.value = value;
+}
 const problems = computed(() => (draft.value === undefined ? [] : check(draft.value)));
 const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(props.value));
 /** A first run's empty config, when it already passes the type: saved as it is when the component hands nothing back. */
@@ -109,7 +118,7 @@ const ownSave = computed(() => claims.value === 0);
       <p v-if="!target.approved" class="held" data-testid="config-custom-unapproved">{{ UNAPPROVED_CONFIG }}</p>
       <UiBanner v-else-if="problem !== ''" tone="danger">{{ problem }}</UiBanner>
       <UiSkeleton v-else-if="component === undefined" :lines="3" />
-      <component :is="component" v-else v-bind="viewProps" @change="(value: Json) => (draft = value)" />
+      <component :is="component" v-else v-bind="viewProps" @change="handBack" />
       <template v-if="component !== undefined && ownSave">
         <ul v-if="changed && problems.length > 0" class="problems" data-testid="config-custom-problems">
           <li v-for="line in problems" :key="line">{{ line }}</li>
@@ -121,7 +130,7 @@ const ownSave = computed(() => claims.value === 0);
     </div>
   </UiCard>
   <div v-else class="replace" data-testid="config-custom">
-    <component :is="component" v-bind="viewProps" @change="(value: Json) => (draft = value)" />
+    <component :is="component" v-bind="viewProps" @change="handBack" />
     <template v-if="ownSave">
       <ul v-if="changed && problems.length > 0" class="problems" data-testid="config-custom-problems">
         <li v-for="line in problems" :key="line">{{ line }}</li>

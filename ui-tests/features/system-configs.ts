@@ -4,7 +4,8 @@
  * Each state is set on the mock hub first (the saved config, what the config actions answer), then the page is
  * opened, the row's buttons pressed, and the whole page shot to `shots/system-configs/<system>/<viewport>-<state>.png`
  * (`-dark` for dark). A system with no config (widgets) has no config page, so it isn't shot.
- * `FNLOOM_UI_CONFIGS=fs,mcp` shoots only those systems. Runs alone, on a mock set up for it:
+ * `FNLOOM_UI_CONFIGS=fs,mcp` shoots only those systems; `FNLOOM_UI_CONFIG_EXTRA` adds systems kept outside this
+ * repository (`system-configs/extra.ts`). Runs alone, on a mock set up for it:
  * `npm run ui-tests:configs` (`ui-tests/mock.ts --configs`).
  */
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
@@ -29,7 +30,7 @@ function chosen(): string[] {
 /** Set a system's state on the mock hub. */
 async function setState(ctx: FeatureContext, system: string, shot: ConfigShot): Promise<void> {
   const response = await fetch(ctx.url('/api/mock-config'), {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system, config: shot.config, actions: shot.actions ?? {} }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system, config: shot.config, actions: shot.actions ?? {}, ...(shot.signInApps === undefined ? {} : { signInApps: shot.signInApps }) }),
   });
   check(response.ok, `the mock hub refused ${system}'s ${shot.state} state: ${await response.text()}`);
 }

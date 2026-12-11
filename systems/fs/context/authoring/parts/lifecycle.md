@@ -75,6 +75,10 @@ problem in words under the field:
   connection names its chip's word with `success` (`Works`, `Ready`, `Found`) and `failure`, and an outcome may
   name its own (`label`), so a test program or a price check never says "Connected".
 - `ConfigAdvanced`: settings most people leave alone, folded away; `ConfigStart`: first-run guidance ("Start here: …").
+- The app's `SignInApp` part (`useConfigParts().SignInApp`, `provider: 'google'`): how the hub signs in to a provider
+  (fnloom.com, or the hub's own OAuth app: its client id and secret, a self-hosted server's address), as Settings ›
+  Sign-in apps draws it, for a system whose people sign in to that provider. It is a hub setting shared by every such
+  system, so it saves on its own, never with the page's Save.
 
 Its logic is in `@fnloom/sdk/client-ui/state`: `problemsByPath(lines)` (validate's lines by field path),
 `mergeProblems`, `problemAt(problems, 'roots.0.path')`, `countChanges(saved, draft)`, `isAbsolutePath`, `pathProblem`,
