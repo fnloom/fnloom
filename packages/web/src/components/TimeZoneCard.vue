@@ -28,10 +28,14 @@ const automatic = computed(() => user.value?.placeSource !== 'manual');
 const zone = ref('');
 const cycle = ref<'auto' | 'h12' | 'h23'>('auto');
 const week = ref<'auto' | '1' | '6' | '7'>('auto');
+/** A set first day of the week as the picker's choice: Monday, Saturday or Sunday; anything else follows the language. */
+function weekChoice(start: number | undefined): 'auto' | '1' | '6' | '7' {
+  return start === 1 ? '1' : start === 6 ? '6' : start === 7 ? '7' : 'auto';
+}
 watch(user, (now) => {
   zone.value = now?.timeZone ?? device.timeZone;
   cycle.value = now?.placeSource === 'manual' && now.hourCycle !== undefined ? now.hourCycle : 'auto';
-  week.value = now?.placeSource === 'manual' && (now.weekStart === 1 || now.weekStart === 6 || now.weekStart === 7) ? String(now.weekStart) as '1' | '6' | '7' : 'auto';
+  week.value = now?.placeSource === 'manual' ? weekChoice(now.weekStart) : 'auto';
 }, { immediate: true });
 
 const busy = ref(false);

@@ -5,7 +5,7 @@
  * an answerable notice (an iPhone shows no buttons), open the reply page (`/reply?n=<id>`), which shows the buttons and
  * a text box. A press the hub refuses (expired, answered already) opens the reply page too, which says why.
  */
-import { NOTIFY_REPLY_ACTION, type NotificationId, type NotificationLink } from '@fnloom/core';
+import { NOTIFY_REPLY_ACTION, type NotificationLink } from '@fnloom/core';
 import { pushOpenPath, pushTag, type PushPayload } from './push-payload.ts';
 
 /** The reply page's path, and the query key naming the notice. */
@@ -19,7 +19,7 @@ export const APP_ICON = '/icons/icon-192.png';
 export const RESPOND_PATH = '/api/respondNotification';
 
 /** The reply page for a notice. */
-export function replyPath(id: NotificationId | string): string {
+export function replyPath(id: string): string {
   return `${REPLY_PATH}?${REPLY_KEY}=${encodeURIComponent(id)}`;
 }
 

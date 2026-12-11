@@ -28,7 +28,7 @@ describe('what the hub adds to a message', () => {
     const w = await world();
     const person = async (name: string, place: Partial<UserActor>) => w.store.table('actors').insert({
       id: ActorId.parse(`act_${name.toLowerCase()}`), kind: 'user', name, email: `${name.toLowerCase()}@example.com`, role: 'member', about: '', createdAt: 0, disabled: false, ...place,
-    } as UserActor);
+    } satisfies UserActor);
     const bea = await person('Bea', { timeZone: 'Asia/Kolkata' });
     const cy = await person('Cy', { timeZone: 'America/New_York' });
     const dee = await person('Dee', { timeZone: 'Asia/Kolkata', placeSource: 'manual' });

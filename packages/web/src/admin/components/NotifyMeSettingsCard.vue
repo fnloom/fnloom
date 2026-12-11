@@ -17,7 +17,8 @@ const groupsOn = useCapabilities().can('groups.manage');
 const groups = computed(() => admin.actors.options(['group']));
 
 /** The form, as typed. */
-const form = ref({ enabled: true, groups: [] as ActorId[], perChatHour: '5', perPersonDay: '20', device: true, answers: true, tokenHours: '24', bodyMax: '160' });
+const noGroups: ActorId[] = [];
+const form = ref({ enabled: true, groups: noGroups, perChatHour: '5', perPersonDay: '20', device: true, answers: true, tokenHours: '24', bodyMax: '160' });
 /** A typed whole number from `min` to `max`; an empty field is none (never 0). */
 function wholeIn(typed: string | number, min: number, max: number): number | undefined {
   const text = String(typed).trim();

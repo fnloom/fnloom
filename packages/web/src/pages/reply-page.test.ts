@@ -3,12 +3,16 @@
  * the chat with the person's own sign-in, and says so once it went; a notice that takes no answer says why.
  */
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
+import { SessionId } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { reactive } from 'vue';
 import { routeLocationKey } from 'vue-router';
 import { STORES } from '../state/stores.ts';
 import { fakeApi, fakeCaller, fakeStores } from '../test/fakes.ts';
 import ReplyPage from './ReplyPage.vue';
+
+/** vue-router's route injection key, typed as the symbol it is (`provide` takes symbol keys). */
+const ROUTE_KEY = typeof routeLocationKey === 'symbol' ? routeLocationKey : Symbol('route');
 
 const mounted: { unmount: () => void }[] = [];
 afterEach(() => { for (const page of mounted.splice(0)) { page.unmount(); } document.body.innerHTML = ''; });
@@ -17,7 +21,7 @@ async function page(api = fakeApi(), query: Record<string, string> = { n: 'ntf_1
   const fakes = fakeStores({ signedIn: true, api });
   const view = mount(ReplyPage, {
     attachTo: document.body,
-    global: { stubs: { RouterLink: RouterLinkStub }, provide: { [STORES]: fakes.stores, [routeLocationKey as symbol]: reactive({ query, params: {}, path: '/reply' }) } },
+    global: { stubs: { RouterLink: RouterLinkStub }, provide: { [STORES]: fakes.stores, [ROUTE_KEY]: reactive({ query, params: {}, path: '/reply' }) } },
   });
   mounted.push(view);
   await flushPromises();
@@ -51,7 +55,7 @@ describe('the reply page', () => {
   it('says why a notice takes no answer, and when the link names none', async () => {
     const api = fakeApi();
     api.notifications.noticeReply = fakeCaller<'noticeReply'>(({ notification }) => Promise.resolve({
-      notification, title: 'Old', body: 'Old news', chat: { session: 'ses_1' as never, title: 'Deploys' }, actions: [], reply: true, closed: 'It expired. Answer in the chat instead.',
+      notification, title: 'Old', body: 'Old news', chat: { session: SessionId.parse('ses_1'), title: 'Deploys' }, actions: [], reply: true, closed: 'It expired. Answer in the chat instead.',
     }));
     const { view } = await page(api);
     expect(view.get('[data-testid=reply-closed]').text()).toContain('It expired');

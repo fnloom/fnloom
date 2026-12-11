@@ -19,7 +19,7 @@ const ALLOWS: ReadonlyArray<{ value: NotifyMeAllow; label: string }> = [
   { value: 'off', label: 'Off' },
 ];
 
-const form = ref({ allow: 'on' as NotifyMeAllow, quiet: false, from: '22:00', to: '07:00' });
+const form = ref<{ allow: NotifyMeAllow; quiet: boolean; from: string; to: string }>({ allow: 'on', quiet: false, from: '22:00', to: '07:00' });
 const draft = computed(() => NotifyMePerson.safeParse({ allow: form.value.allow, ...(form.value.quiet ? { quiet: { from: form.value.from, to: form.value.to } } : {}) }));
 const dirty = computed(() => view.value !== undefined && draft.value.success && JSON.stringify(draft.value.data) !== JSON.stringify(view.value.value));
 const timeProblem = computed(() => (form.value.quiet && !draft.value.success ? 'Times are HH:MM, such as 22:00.' : ''));

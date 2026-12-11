@@ -73,7 +73,9 @@ function reply(): void {
       <UiButton
         v-for="action in notification.actions ?? []" :key="action.id" size="sm" variant="secondary" :disabled="busy"
         :data-testid="`notification-action-${action.id}`" @click="press(action.id)"
-      >{{ action.title }}</UiButton>
+      >
+        {{ action.title }}
+      </UiButton>
       <UiButton v-if="notification.reply" size="sm" variant="ghost" icon="reply" :disabled="busy" data-testid="notification-reply" @click="reply">Reply</UiButton>
     </div>
   </li>

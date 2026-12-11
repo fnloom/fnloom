@@ -91,9 +91,11 @@ export function hourCycleOf(locale: string): 'h12' | 'h23' | undefined {
 /** A locale's first day of the week, 1 Monday … 7 Sunday; undefined where the browser can't tell. */
 export function weekStartOf(locale: string): number | undefined {
   try {
-    const info = new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
-    const firstDay = info.getWeekInfo?.().firstDay ?? info.weekInfo?.firstDay;
-    return firstDay !== undefined && firstDay >= 1 && firstDay <= 7 ? firstDay : undefined;
+    // `getWeekInfo()` in newer browsers, the `weekInfo` getter in older ones; neither in some
+    const info: object = new Intl.Locale(locale);
+    const week: unknown = 'getWeekInfo' in info && typeof info.getWeekInfo === 'function' ? info.getWeekInfo.call(info) : 'weekInfo' in info ? info.weekInfo : undefined;
+    const firstDay = typeof week === 'object' && week !== null && 'firstDay' in week ? week.firstDay : undefined;
+    return typeof firstDay === 'number' && firstDay >= 1 && firstDay <= 7 ? firstDay : undefined;
   } catch {
     return undefined;
   }

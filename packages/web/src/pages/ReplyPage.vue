@@ -54,7 +54,9 @@ function send(): void {
           <UiButton
             v-for="action in view.actions" :key="action.id" variant="primary" :disabled="notices.answering.busy.value"
             :data-testid="`reply-action-${action.id}`" @click="answer({ action: action.id }, `“${action.title}”`)"
-          >{{ action.title }}</UiButton>
+          >
+            {{ action.title }}
+          </UiButton>
         </div>
         <form v-if="view.reply" class="reply" @submit.prevent="send">
           <UiTextarea

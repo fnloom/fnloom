@@ -1,6 +1,7 @@
 /** `hub/notify_me`: who is told, where, how often, the off switches, links, pictures, and answers with their token. */
 import { describe, expect, it } from 'vitest';
-import { IDS, NOTIFY_ME_DEFAULT, notifiedMessageXml, QualifiedName, type ActorId, type NotifyMeSettings, type ResourceUri, type SessionId, type UserInfo } from '@fnloom/core';
+import { z } from 'zod';
+import { IDS, NOTIFY_ME_DEFAULT, notifiedMessageXml, QualifiedName, SystemName, type ActorId, type NotifyMeSettings, type ResourceUri, type SessionId, type UserInfo } from '@fnloom/core';
 import { pushPayload } from '../api/push.ts';
 import { NotifyMeRefused, NotifyMeService } from './notify-me.ts';
 import { chatWorld, makeRun } from './testing.ts';
@@ -22,9 +23,14 @@ async function world(options: { sees?: (user: ActorId, uri: ResourceUri) => bool
   return { ...w, service, info, caller, settings };
 }
 
+/** A push payload: an object of fields. */
+const Payload = z.record(z.string(), z.unknown());
+/** A notice in a push payload, read for its answer token. */
+const NoticeToken = z.object({ token: z.string().optional() }).optional();
+
 /** The fake push's notices, as the service worker would get them. */
 function pushes(w: Awaited<ReturnType<typeof world>>) {
-  return w.push.sent.map((sent) => ({ user: sent.user, payload: JSON.parse(pushPayload(sent.notification, 'Hub', sent.extras)) as Record<string, unknown>, extras: sent.extras }));
+  return w.push.sent.map((sent) => ({ user: sent.user, payload: Payload.parse(JSON.parse(pushPayload(sent.notification, 'Hub', sent.extras))), extras: sent.extras }));
 }
 
 describe('who hub/notify_me reaches', () => {
@@ -204,14 +210,14 @@ describe('hub/notify_me\'s links and pictures', () => {
     w.push.subscribed.add(w.admin.id);
     const raw = { hash: 'a'.repeat(64), size: 10, mime: 'image/png' };
     for (const uri of ['files://pics/cat.png', hidden] as const) {
-      await w.store.table('resources').insert({ uri, system: 'files' as never, stat: { uri, name: 'pic.png', type: 'file', size: 10, version: 'v1' }, links: [], raw, seenAt: 0 });
+      await w.store.table('resources').insert({ uri, system: SystemName.parse('files'), stat: { uri, name: 'pic.png', type: 'file', size: 10, version: 'v1' }, links: [], raw, seenAt: 0 });
     }
     await w.service.send(w.caller(), { title: 'x', body: 'y', image: 'files://pics/cat.png', link: { resource: 'files://pics/cat.png' } });
     const [sent] = pushes(w);
     expect(sent?.payload['notice']).toMatchObject({ image: `/files/content/${'a'.repeat(64)}/image.png?sig=x` });
     await expect(w.service.send(w.caller(), { title: 'x', body: 'y', image: hidden })).rejects.toThrow(/may open/);
     await expect(w.service.send(w.caller(), { title: 'x', body: 'y', link: { resource: hidden } })).rejects.toThrow(/can't lead there/);
-    await expect(w.service.send(w.caller(), { title: 'x', body: 'y', icon: 'https://evil.example/x.png' as ResourceUri })).rejects.toThrow(/not an image resource/);
+    await expect(w.service.send(w.caller(), { title: 'x', body: 'y', icon: 'https://evil.example/x.png' })).rejects.toThrow(/not an image resource/);
   });
 });
 
@@ -225,7 +231,7 @@ describe('answering a notice', () => {
     });
     const [push] = pushes(w);
     const id = String(push?.payload['id']);
-    const token = String((push?.payload['notice'] as { token?: string } | undefined)?.token);
+    const token = String(NoticeToken.parse(push?.payload['notice'])?.token);
     return { w, id: IDS.notification.parse(id), token };
   }
 
@@ -248,7 +254,7 @@ describe('answering a notice', () => {
     await expect(w.service.respond({ notification: id, token: 'x'.repeat(43), action: 'deploy' })).rejects.toMatchObject({ status: 401 });
     // another notice's token doesn't open this one
     await w.service.send(w.caller(w.session.id, undefined, 'run_other'), { title: 'Other', body: 'Other?', actions: [{ id: 'ok', title: 'OK' }] });
-    const otherToken = String((pushes(w)[1]?.payload['notice'] as { token?: string } | undefined)?.token);
+    const otherToken = String(NoticeToken.parse(pushes(w)[1]?.payload['notice'])?.token);
     await expect(w.service.respond({ notification: id, token: otherToken, action: 'deploy' })).rejects.toMatchObject({ status: 401 });
     await expect(w.service.respond({ notification: id, token, action: 'nope' })).rejects.toMatchObject({ status: 422 });
     await w.service.respond({ notification: id, token, action: 'hold' });

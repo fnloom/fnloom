@@ -40,7 +40,7 @@ describe('showing a chat notice', () => {
   it('opens a run or resource over the chat', () => {
     expect(chatLinkPath({ session: SESSION })).toBe('/chat/ses_1');
     expect(chatLinkPath({ session: SESSION, open: { resource: 'files://a b.png' } })).toBe('/chat/ses_1?resource=files%3A%2F%2Fa%20b.png');
-    expect(chatLinkPath({ run: 'run_1' as never })).toBeUndefined();
+    expect(chatLinkPath({ run: 'run_1' })).toBeUndefined();
   });
 });
 
@@ -58,7 +58,7 @@ describe('clicking a chat notice', () => {
     const [url, init] = fetcher.mock.calls[0] ?? [];
     expect(url).toBe(RESPOND_PATH);
     expect(init).toMatchObject({ method: 'POST', credentials: 'omit' });
-    expect(JSON.parse(String(init?.body))).toEqual({ notification: 'ntf_1', token: 'tok-1', action: 'deploy' });
+    expect(JSON.parse(typeof init?.body === 'string' ? init.body : '')).toEqual({ notification: 'ntf_1', token: 'tok-1', action: 'deploy' });
     expect(open).not.toHaveBeenCalled();
   });
 

@@ -86,7 +86,8 @@ function matches(token: string, hash: string): boolean {
 
 /** A person's words in plain text: one line breaks kept, nothing else. */
 function plain(text: string): string {
-  return text.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim();
+  // control characters (U+0000 to U+001F but the line break, and U+007F) become spaces
+  return Array.from(text, (char) => { const code = char.charCodeAt(0); return (code <= 0x1f && code !== 0x0a) || code === 0x7f ? ' ' : char; }).join('').trim();
 }
 
 /** The admin's settings and each person's own, notices sent, and their answers. */

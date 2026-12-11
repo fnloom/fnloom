@@ -1,6 +1,6 @@
 /** A hub fn that only tells the chat's person something (`hub/notify_me`): no card, no classifier, off in Read-only. */
 import { describe, expect, it } from 'vitest';
-import { ActorId, QualifiedName, RunId, SessionId, TELLS_PERSON_TAG, type FnRecord, type Session } from '@fnloom/core';
+import { ActorId, noFnStats, QualifiedName, RunId, SessionId, SystemName, TELLS_PERSON_TAG, type FnRecord, type Session } from '@fnloom/core';
 import { fallback } from '../execution/policies.ts';
 import { SessionModeGate, tellsPerson } from './gate.ts';
 
@@ -8,7 +8,13 @@ const NOTIFY = QualifiedName.parse('hub/notify_me');
 
 /** A fn record with only what the gate and the fallback read. */
 function fnRecord(system: string, tags: string[]): FnRecord {
-  return { name: NOTIFY, system, decl: { name: 'notify_me', kind: 'native', tags, effects: { mode: 'write', free: true } } } as unknown as FnRecord;
+  return {
+    name: NOTIFY, system: SystemName.parse(system), version: 'v1', origin: 'contract', available: true, paused: false, disabled: false, stats: noFnStats(), updatedAt: 0,
+    decl: {
+      name: 'notify_me', description: 'Notify the person.', kind: 'native', args: { name: 'obj', props: {} }, returns: { name: 'any' }, deps: [], handlers: {}, progress: { type: 'none' },
+      operations: { cancel: true, pause: false, undo: false, background: false }, display: 'card', limits: {}, visibility: 'both', tags, effects: { mode: 'write', free: true },
+    },
+  };
 }
 
 const session = (fnMode: Session['fnMode']): Session => ({
