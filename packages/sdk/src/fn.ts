@@ -208,6 +208,8 @@ export interface FnDef<T extends FnTypes> {
   readonly form: GinType<T['form']> | undefined;
   /** How a run looks in the chat once it is done. */
   readonly display: Display;
+  /** Its runs always show as their own card, never grouped or in the Dense line (`FnInput.ungrouped`). */
+  readonly ungrouped?: true;
   readonly operations: Operations;
   readonly limits: FnLimits;
   readonly visibility: Audience;
@@ -282,6 +284,12 @@ export interface FnInput<
   form?: GinType<F>;
   /** Default `card`. */
   display?: Display;
+  /**
+   * Its runs always show as their own card, outside any group of fn calls and outside the Dense detail level's one
+   * line, at every detail level: for something made for the person to see or use (a notice sent, a file to download,
+   * a widget). Runs waiting on the person (an approval, a form) already stand out without it.
+   */
+  ungrouped?: true;
   /** Defaults: cancel yes, background yes. Pause and undo follow `resume` and `undo`. */
   operations?: Partial<Pick<Operations, 'cancel' | 'background'>>;
   limits?: FnLimits;
@@ -396,6 +404,7 @@ export function fn<
     state: def.state,
     form: def.form,
     display: def.display ?? 'card',
+    ...(def.ungrouped === true ? { ungrouped: true } : {}),
     operations: {
       cancel: def.operations?.cancel ?? true,
       background: def.operations?.background ?? true,
@@ -460,6 +469,8 @@ export interface KindFnInput<P, A, R, T extends StatusTemplates = StatusTemplate
   promptExamples?: number;
   /** The API group it is listed in (`SystemInfo.groups`); the general group when absent. */
   group?: string;
+  /** Its runs always show as their own card, never grouped or in the Dense line (`FnInput.ungrouped`). */
+  ungrouped?: true;
 }
 
 /** The types of a fn of some kind. Its deps, handlers and progress come from the kind at runtime. */
@@ -492,6 +503,7 @@ export function kindFn<N extends `${string}/${string}`, P, A, R, const T extends
     state: undefined,
     form: undefined,
     display: 'card',
+    ...(def.ungrouped === true ? { ungrouped: true } : {}),
     operations: { cancel: true, pause: false, undo: false, background: true },
     limits: {},
     visibility: def.visibility ?? 'both',

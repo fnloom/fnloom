@@ -354,6 +354,24 @@ describe('chat', () => {
     const caps = await web.client.call('capabilities', { session: sessionId }, as);
     expect(caps.invocations.map((i) => i.fn)).toEqual(['fs/read']);
   });
+
+  it('names the fns whose runs are never grouped: declared on the fn, or on its kind', async () => {
+    const fs = SystemName.parse('fs');
+    const fns = new TestCatalog();
+    const read = fns.add('fs', 'read', fn({ description: 'Read a file.', args: g.obj({ path: g.text() }), returns: g.text() }));
+    const send = fns.add('fs', 'send_file', fn({ description: 'Send a file to the person.', args: g.obj({ path: g.text() }), returns: g.text(), ungrouped: true }));
+    const view = { ...read, name: QualifiedName.parse('fs/my_view'), decl: { ...read.decl, name: 'my_view', kind: QualifiedName.parse('fs/view') } };
+    const kind = { name: QualifiedName.parse('fs/view'), system: fs, decl: { name: 'view', description: 'A view.', applicability: 'Views.', payload: wireType(g.obj({})), approveChanges: false, ungrouped: true as const } };
+    const { r, web, as } = await signedIn({
+      chat: { sessions: { get: (_id, viewer) => Promise.resolve(session(viewer)) } },
+      catalog: { entries: entriesFrom({ kinds: [kind] }), fns: () => Promise.resolve([read, send, view]), manifest: () => Promise.resolve(undefined) },
+      models: { roles: { get: () => Promise.resolve(DICTATION_OFF) } },
+      execution: { llm: { models: () => Promise.resolve([]) } },
+    });
+    await r.store.table('systems').insert(systemRow('fs'));
+    const caps = await web.client.call('capabilities', { session: sessionId }, as);
+    expect(caps.ungrouped).toEqual(['fs/send_file', 'fs/my_view']);
+  });
 });
 
 describe('runs', () => {

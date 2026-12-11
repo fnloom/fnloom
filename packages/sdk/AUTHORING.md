@@ -2795,6 +2795,7 @@ A **fn** is something people, agents and code can run: a name, a description, ty
 | `state` | the session state fields it reads and writes (**Session state, forms and display**) | `ctx.state` sees exactly these fields |
 | `form` | a gin type its renderer submits back to the waiting run | `await ctx.form()` |
 | `display` | how a finished run looks: `card` (default), `message`, `hidden` | |
+| `ungrouped` | `true`: its runs always show as their own card, never folded into a group of calls or the Dense line (**Session state, forms and display**) | |
 | `operations` | `{ cancel?, background? }`, both default `true`; pause and undo follow `resume` and `undo` | |
 | `limits` | `{ timeout?, retries?, cost? }`: hard limit per run, retries for `retry` failures, a rough cost | |
 | `visibility` | who sees it: `both` (default), `user` (people only, not the LLM), `llm`, `none` | |
@@ -3063,6 +3064,12 @@ interface FnInput<
   form?: GinType<F>;
   /** Default `card`. */
   display?: Display;
+  /**
+   * Its runs always show as their own card, outside any group of fn calls and outside the Dense detail level's one
+   * line, at every detail level: for something made for the person to see or use (a notice sent, a file to download,
+   * a widget). Runs waiting on the person (an approval, a form) already stand out without it.
+   */
+  ungrouped?: true;
   /** Defaults: cancel yes, background yes. Pause and undo follow `resume` and `undo`. */
   operations?: Partial<Pick<Operations, 'cancel' | 'background'>>;
   limits?: FnLimits;
@@ -3194,6 +3201,8 @@ interface FnDef<T extends FnTypes> {
   readonly form: GinType<T['form']> | undefined;
   /** How a run looks in the chat once it is done. */
   readonly display: Display;
+  /** Its runs always show as their own card, never grouped or in the Dense line (`FnInput.ungrouped`). */
+  readonly ungrouped?: true;
   readonly operations: Operations;
   readonly limits: FnLimits;
   readonly visibility: Audience;
@@ -4237,6 +4246,15 @@ The renderer is in **The client**.
 `message` (the card turns into a plain message; good for forms and questions), or `hidden` (bookkeeping the person
 needn't see). While it runs, every run shows its live status.
 
+`ungrouped: true` says a fn's runs always stand as their own card (or line, with `display: 'message'`), at every
+Detail level: never folded into a group of fn calls, and never summed up into the Dense level's one line. Use it for
+what a fn makes for the person to see or use, not for the work around it: a notice it sent (`hub/notify_me`), a
+message to other chats (`hub/chat_send`'s "Sent to"), a file to download (`fs/send_file`), a widget or its proposal
+(the widgets system's `make_widget`, `save_widget` and every `widgets/widget` fn). A kind can say it for all its fns
+(`kind({ ungrouped: true })`), and a kind's `describe` for one payload's fn. A run waiting on the person (an
+approval, a question) stands out without it: Dense shows its card under the line, and its group stays open until it is
+answered. Attachments and links a run adds (`ctx.attach`, `ctx.link`) are never grouped either.
+
 ### Reference: session state, forms and display
 
 #### `SessionState`
@@ -4904,7 +4922,7 @@ Declare a kind. `estimates: true` says its implementation has an `estimate` hook
 payload (a query is free; a form costs nothing until it asks a model), which the hub shows before a run.
 
 ```ts
-function kind<P>(def: { description: string; applicability: string; payload: GinType<P>; approveChanges?: boolean; status?: StatusTemplates; estimates?: boolean; outside?: boolean; }): KindDef<P>;
+function kind<P>(def: { description: string; applicability: string; payload: GinType<P>; approveChanges?: boolean; status?: StatusTemplates; estimates?: boolean; outside?: boolean; ungrouped?: true; }): KindDef<P>;
 ```
 
 #### `KindDef`
@@ -4930,6 +4948,8 @@ interface KindDef<P> {
    * have a model write them (action messages). Core's `KindDecl.outside` says what payload fields the model reads.
    */
   readonly outside?: boolean;
+  /** Every fn of the kind shows as its own card, never grouped or in the Dense line (`FnInput.ungrouped`). */
+  readonly ungrouped?: true;
 }
 ```
 
@@ -5081,6 +5101,8 @@ interface KindFnInput<P, A, R, T extends StatusTemplates = StatusTemplates> {
   promptExamples?: number;
   /** The API group it is listed in (`SystemInfo.groups`); the general group when absent. */
   group?: string;
+  /** Its runs always show as their own card, never grouped or in the Dense line (`FnInput.ungrouped`). */
+  ungrouped?: true;
 }
 ```
 
@@ -18918,7 +18940,7 @@ export const fs = system('fs', {
       }),
 ```
 
-#### `systems/fs/shared/index.ts`, lines 175-346
+#### `systems/fs/shared/index.ts`, lines 175-348
 
 ```ts
       write: fn({
@@ -18978,6 +19000,8 @@ export const fs = system('fs', {
           done: { one: 'Sent {args.path}', many: 'Sent {n} files' },
           failed: { one: 'Sending {args.path} failed', many: '{n} file sends failed' },
         },
+        // a file for the person: its card stands on its own, never folded into a group or the Dense line
+        ungrouped: true,
         tags: ['read'],
       }),
       edit: fn({
@@ -19095,7 +19119,7 @@ export const fs = system('fs', {
         flags: true,
 ```
 
-#### `systems/fs/shared/index.ts`, lines 347-548
+#### `systems/fs/shared/index.ts`, lines 349-550
 
 ```ts
         args: g.obj({ command: g.text(), cwd: g.optional(g.text()), timeout: g.field(g.optional(g.duration()), { docs: `How long the command may run, in milliseconds (30000 is 30 seconds, 600000 ten minutes); at least ${String(COMMAND_TIMEOUT_MIN)}, at most the system's limit (10 minutes unless its admin changed it). Leave empty for the default (2 minutes unless changed).` }) }),
@@ -19302,7 +19326,7 @@ export const fs = system('fs', {
       }),
 ```
 
-#### `systems/fs/shared/index.ts`, lines 549-710
+#### `systems/fs/shared/index.ts`, lines 551-712
 
 ```ts
       processes: fn({
@@ -23134,6 +23158,7 @@ type PreviewAnswer = {
         approver?: "person" | "admins" | undefined;
         standing?: boolean | undefined;
       } | undefined;
+      ungrouped?: true | undefined;
     }[];
     fns: {
       name: string;
@@ -23198,6 +23223,7 @@ type PreviewAnswer = {
       resume?: TypeDef$1<any> | undefined;
       state?: TypeDef$1<any> | undefined;
       form?: TypeDef$1<any> | undefined;
+      ungrouped?: true | undefined;
       niche?: "admin" | "developer" | "reference" | undefined;
       examples?: {
         args: z.core.util.JSONType;
@@ -24530,6 +24556,7 @@ type FnDecl = {
   resume?: TypeDef$1<any> | undefined;
   state?: TypeDef$1<any> | undefined;
   form?: TypeDef$1<any> | undefined;
+  ungrouped?: true | undefined;
   niche?: "admin" | "developer" | "reference" | undefined;
   examples?: {
     args: z.core.util.JSONType;
@@ -24836,6 +24863,7 @@ type KindDescription = {
     cost?: number | undefined;
   } | undefined;
   display?: "message" | "card" | "hidden" | undefined;
+  ungrouped?: true | undefined;
   approval?: {
     preview: boolean;
     remember: boolean;
@@ -24976,6 +25004,7 @@ type Manifest = {
       approver?: "person" | "admins" | undefined;
       standing?: boolean | undefined;
     } | undefined;
+    ungrouped?: true | undefined;
   }[];
   fns: {
     name: string;
@@ -25040,6 +25069,7 @@ type Manifest = {
     resume?: TypeDef$1<any> | undefined;
     state?: TypeDef$1<any> | undefined;
     form?: TypeDef$1<any> | undefined;
+    ungrouped?: true | undefined;
     niche?: "admin" | "developer" | "reference" | undefined;
     examples?: {
       args: z.core.util.JSONType;
@@ -25519,6 +25549,7 @@ type ManifestPatch = {
         approver?: "person" | "admins" | undefined;
         standing?: boolean | undefined;
       } | undefined;
+      ungrouped?: true | undefined;
     }[] | undefined;
     fns?: {
       name: string;
@@ -25583,6 +25614,7 @@ type ManifestPatch = {
       resume?: TypeDef$1<any> | undefined;
       state?: TypeDef$1<any> | undefined;
       form?: TypeDef$1<any> | undefined;
+      ungrouped?: true | undefined;
       niche?: "admin" | "developer" | "reference" | undefined;
       examples?: {
         args: z.core.util.JSONType;
@@ -27445,6 +27477,7 @@ type FnRecord = {
     resume?: TypeDef$1<any> | undefined;
     state?: TypeDef$1<any> | undefined;
     form?: TypeDef$1<any> | undefined;
+    ungrouped?: true | undefined;
     niche?: "admin" | "developer" | "reference" | undefined;
     examples?: {
       args: z.core.util.JSONType;

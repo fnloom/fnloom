@@ -982,6 +982,7 @@ export class StoreCatalog implements Catalog {
       progress: description.progress ?? decl.progress,
       limits: description.limits ?? decl.limits,
       display: description.display ?? decl.display,
+      ...(description.ungrouped === true || decl.ungrouped === true ? { ungrouped: true as const } : {}),
       // a write query asks every time: its kind says so for the payload, over whatever the fn declared
       ...(description.approval === undefined ? {} : { approval: description.approval }),
       // so are its effects: what the payload reads, writes or deletes

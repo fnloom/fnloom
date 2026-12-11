@@ -97,6 +97,7 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
   };
   const withHeld = (key: string | undefined): { held: boolean; heldKey?: string } => (key === undefined ? { held: false } : { held: true, heldKey: key });
   const fns = fnsAll.filter((f) => access.mayUse(f));
+  const ungroupedKinds = new Set<string>((await hub.catalog.entries('kinds')).filter((k) => k.decl.ungrouped === true).map((k) => k.name));
   const contexts = declared.filter((c) => access.seesContext({ name: c.name, system: c.system }));
   const made = madeAll.filter((c) => access.seesContext(c));
   const dictation = dictationOf(dictate, models);
@@ -121,6 +122,8 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
     }),
     agents: fns.filter((f) => (f.system === HUB_SYSTEM || usable.has(f.system)) && f.decl.kind === AGENT_KIND).map((f) => ({ fn: f.name, description: f.decl.description })),
     display: Object.fromEntries(fns.filter((f) => f.decl.display !== 'card').map((f) => [f.name, f.decl.display])),
+    // the fns whose runs are always their own card: declared on the fn, or on its kind
+    ungrouped: fns.filter((f) => f.decl.ungrouped === true || ungroupedKinds.has(f.decl.kind)).map((f) => f.name),
     invocations: fns.filter((f) => byHand(f) && !methods.has(f.name)).map((f) => ({ fn: f.name, description: f.decl.description, args: f.decl.args })),
     methods: types.flatMap((t) => t.decl.methods.flatMap((method) => {
       const f = byName.get(qualify(t.system, `${t.decl.name}.${method}`));

@@ -13,14 +13,16 @@
  * its foot.
  *
  * At the Dense Detail level (`dense`) the answer is one line (`DenseLine`: a summary of what it did and the latest fn
- * with its status) and then its words, attachments and links; a call that waits on the person still shows its card.
+ * with its status) and then its words, attachments and links; a call that waits on the person still shows its card, and
+ * so, in its place, does a call of a fn that declared it is never grouped (`ungrouped`), which no grouped
+ * level folds into a group either.
  * Tapping the line opens the grouped view with reasoning under it (`denseOpen`, the caller's, per answer). The line is
  * there from the answer's first draw while it arrives and stays once drawn, so nothing moves when it starts or ends.
  */
 import type { ChatMessage, Display, Link, MessagePart, RunId } from '@fnloom/core';
 import { computed, h, ref, watch, type VNode } from 'vue';
 import { UiAvatar, UiIcon, UiMarkdown, fullTime, relativeTime } from '../../ui/index.ts';
-import { groupPieces, mergeReasoning, needsPerson, type GroupedPiece } from '../logic/groups.ts';
+import { groupPieces, mergeReasoning, needsPerson, splitAlone, type GroupedPiece } from '../logic/groups.ts';
 import { denseLatest, denseSummary } from '../logic/dense.ts';
 import DenseLine from './DenseLine.vue';
 import type { HeldSystem } from '../logic/held.ts';
@@ -55,6 +57,8 @@ const props = withDefaults(defineProps<{
   viewOf: (run: RunView) => RenderView<'fn'> | undefined;
   /** How a fn's finished runs look: their card, a line of text, or nothing. */
   displayOf?: (run: RunView) => Display;
+  /** Whether a run's fn declared its runs always show as their own card (`FnDecl.ungrouped`): never grouped, never in the Dense line. */
+  ungroupedOf?: (run: RunView) => boolean;
   attachmentView: (part: Attachment) => RenderView<'attachment'> | undefined;
   actions: readonly MessageAction[];
   /** The line under an answer in flight. */
@@ -92,7 +96,7 @@ const props = withDefaults(defineProps<{
   modelTag: undefined,
   groupStarts: (fallback: boolean): boolean => fallback, hideReasoning: false, dense: false, denseOpen: false,
   citesOf: (message: ChatMessage): readonly ChatCite[] => message.citations ?? [], runOf: (): undefined => undefined, reveal: undefined,
-  grouped: true, canReview: false, held: () => [], displayOf: () => (): Display => 'card', liveOf: (): undefined => undefined, statusLine: undefined, waiting: false, flash: false, navigate: undefined });
+  grouped: true, canReview: false, held: () => [], displayOf: () => (): Display => 'card', ungroupedOf: (): boolean => false, liveOf: (): undefined => undefined, statusLine: undefined, waiting: false, flash: false, navigate: undefined });
 
 const emit = defineEmits<{
   action: [action: MessageAction];
@@ -126,7 +130,8 @@ const denseClosed = computed(() => props.dense && !props.denseOpen);
 const placedIn = (ids: readonly RunId[]): number => runsIn(ids).filter((run) => props.displayOf(run) !== 'hidden' || run.status === 'failed').length;
 /** Each message's pieces, reasoning next to reasoning (nothing shown between) merged into one block; none when hidden. */
 const pieced = computed(() => new Map(props.messages.map((m) => {
-  const merged = mergeReasoning(answerPieces(m, props.liveOf(m)), (piece) => placedIn(piece.runs));
+  // a call of a fn that is never grouped is a piece of its own, so the calls around it still group
+  const merged = mergeReasoning(splitAlone(answerPieces(m, props.liveOf(m)), (id) => runsIn([id]).some((run) => props.ungroupedOf(run))), (piece) => placedIn(piece.runs));
   return [m.id, hide.value ? merged.filter((piece) => piece.kind !== 'reasoning') : merged];
 })));
 const piecesOf = (message: ChatMessage): AnswerPiece[] => pieced.value.get(message.id) ?? [];
@@ -155,7 +160,9 @@ const groupedPieces = computed(() => {
   return new Map(props.messages.map((m) => {
     const live = m.status === 'streaming';
     const kept = keptGroups.get(m.id) ?? new Set<string>();
-    const pieces = groupPieces(piecesOf(m), grouping.value, (piece) => placedIn(piece.runs), (piece) => shownIn(piece.runs).some((run) => showsRows(runResult(run))), { live, kept });
+    // calls that stand alone: results that are rows the person asked to see, and fns that declared they are never grouped
+    const alone = (piece: { readonly runs: readonly RunId[] }): boolean => shownIn(piece.runs).some((run) => props.ungroupedOf(run) || showsRows(runResult(run)));
+    const pieces = groupPieces(piecesOf(m), grouping.value, (piece) => placedIn(piece.runs), alone, { live, kept });
     if (live) {
       for (const piece of pieces) { if (piece.kind === 'group') { kept.add(piece.key); } }
       if (kept.size > 0) { keptGroups.set(m.id, kept); }
@@ -220,8 +227,8 @@ const reasoningSlot = computed(() => {
   return tail !== undefined && tail.kind !== 'reasoning' && !(tail.kind === 'group' && tail.steps.at(-1)?.kind === 'reasoning');
 });
 
-/** The answer's runs that show, in the order they were called: what the dense line sums up. */
-const answerRuns = computed(() => props.messages.flatMap((m) => piecesOf(m).flatMap((piece) => (piece.kind === 'runs' ? shownIn(piece.runs) : []))));
+/** The answer's runs that show, in the order they were called: what the dense line sums up (not those always on a card of their own). */
+const answerRuns = computed(() => props.messages.flatMap((m) => piecesOf(m).flatMap((piece) => (piece.kind === 'runs' ? shownIn(piece.runs).filter((run) => !props.ungroupedOf(run)) : []))));
 /** The answer reasoned (its reasoning is never left out of what Dense counts). */
 const reasoned = computed(() => props.messages.some((m) => m.parts.some((part) => part.type === 'reasoning')) || props.messages.some((m) => (props.liveOf(m) ?? []).some((seg) => seg.kind === 'reasoning')));
 /** Drawn while the answer arrived: the dense line stays once the answer is done, even with nothing to sum up. */
@@ -238,8 +245,14 @@ const dense = computed(() => ({
 }));
 /** In a closed dense answer, the calls that wait on the person: their cards still show, so they can be answered. */
 const waitingRuns = computed(() => (denseClosed.value ? answerRuns.value.filter(needsPerson) : []));
-/** What a closed dense answer shows of a message: its words, attachments and links, in order. */
-const contentOf = (message: ChatMessage): GroupedPiece[] => groupedOf(message).filter((piece) => piece.kind === 'text' || piece.kind === 'attachment' || piece.kind === 'link');
+/**
+ * What a closed dense answer shows of a message: its words, attachments, links and the calls of fns that are never
+ * grouped (`ungrouped`), in order.
+ */
+const contentOf = (message: ChatMessage): GroupedPiece[] => groupedOf(message).filter((piece) => piece.kind === 'text' || piece.kind === 'attachment' || piece.kind === 'link'
+  || (piece.kind === 'runs' && shownIn(piece.runs).some((run) => props.ungroupedOf(run))));
+/** The runs a piece draws: in a closed dense answer only its own-card ones (the line sums up the rest). */
+const drawnRuns = (ids: readonly RunId[]): RunView[] => (denseClosed.value ? shownIn(ids).filter((run) => props.ungroupedOf(run)) : shownIn(ids));
 /** The pieces drawn for a message: all of them, or only its content while the dense line is closed. */
 const drawnOf = (message: ChatMessage): GroupedPiece[] => (denseClosed.value ? contentOf(message) : groupedOf(message));
 
@@ -314,7 +327,7 @@ function setReasoning(id: string, open: boolean): void {
               @open="emit('runOpen', $event)" @toggle="(id, c) => emit('runToggle', id, c)" @background="emit('background', $event)"
             />
             <RunList
-              v-else-if="piece.kind === 'runs' && shownIn(piece.runs).length > 0" :runs="shownIn(piece.runs)" :now="now" :collapsed="collapsed" :view-of="viewOf" :show-of="showOf"
+              v-else-if="piece.kind === 'runs' && drawnRuns(piece.runs).length > 0" :runs="drawnRuns(piece.runs)" :now="now" :collapsed="collapsed" :view-of="viewOf" :show-of="showOf"
               @open="emit('runOpen', $event)" @toggle="(id, c) => emit('runToggle', id, c)" @background="emit('background', $event)"
             />
             <AttachmentCard v-else-if="piece.kind === 'attachment'" :run="piece.part.run" :view-key="`${message.id}-${piece.key}`" :title="piece.part.title" :attachment="piece.part.attachment" :data="piece.part.data" :view="attachmentView(piece.part)" />

@@ -119,6 +119,46 @@ describe('a Dense answer', () => {
   });
 });
 
+describe('fns that are never grouped (`ungrouped`)', () => {
+  // two reads, a file sent to the person between them, and a third read: what the person was given stands on its own
+  const r1 = run({ id: 'run_u1', fn: 'fs/read', status: 'done' });
+  const sent = run({ id: 'run_u2', fn: 'fs/send_file', status: 'done' });
+  const r3 = run({ id: 'run_u3', fn: 'fs/grep', status: 'done' });
+  const r4 = run({ id: 'run_u4', fn: 'fs/list', status: 'done' });
+  const calls = [r1, sent, r3, r4];
+  const m = message({ role: 'assistant', author: 'act_agent', parts: [...calls.map((one) => ({ type: 'call' as const, run: one.id, fn: one.fn })), { type: 'text', text: 'Here it is.' }], runs: calls.map((one) => one.id) });
+  const ungroupedOf = (one: { readonly fn: string }): boolean => one.fn === 'fs/send_file';
+  const props = { ...base, messages: [m], streaming: false, runsOf: () => calls, ungroupedOf };
+
+  it('stand as their own card at the grouped levels, splitting the calls around them', () => {
+    const answer = mount(AssistantAnswer, { props: { ...props, grouped: true } });
+    const groups = answer.findAll('[data-testid=run-group]');
+    // r1 alone is too few to group; r3 and r4 fold
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.attributes('data-runs')).toBe('2');
+    const own = answer.find('[data-testid=run-card][data-run=run_u2]');
+    expect(own.exists()).toBe(true);
+    expect(groups.some((group) => group.element.contains(own.element))).toBe(false);
+  });
+
+  it('stay out of the Dense line, shown in their place, while the rest is summed up', async () => {
+    const answer = mount(AssistantAnswer, { props: { ...props, dense: true, denseOpen: false } });
+    expect(answer.find('[data-testid=dense-summary]').text()).not.toMatch(/sent/i);
+    expect(answer.findAll('[data-testid=run-card]').map((card) => card.attributes('data-run'))).toEqual(['run_u2']);
+    expect(answer.find('[data-testid=answer-text]').text()).toBe('Here it is.');
+    // opened, it is still its own card, outside the group
+    await answer.setProps({ denseOpen: true });
+    const own = answer.find('[data-testid=run-card][data-run=run_u2]');
+    expect(answer.findAll('[data-testid=run-group]').some((group) => group.element.contains(own.element))).toBe(false);
+  });
+
+  it('are none by default: the same calls fold together', () => {
+    const answer = mount(AssistantAnswer, { props: { ...props, ungroupedOf: () => false, grouped: true } });
+    expect(answer.findAll('[data-testid=run-group]')).toHaveLength(1);
+    expect(answer.find('[data-testid=run-group]').attributes('data-runs')).toBe('4');
+  });
+});
+
 describe('the Detail preference', () => {
   it('reads an older "Hide reasoning" and this device’s "Group fn calls" as the nearest level, and saves it once', async () => {
     const store = memoryStore();

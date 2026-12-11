@@ -133,16 +133,18 @@ export interface KindDef<P> {
    * have a model write them (action messages). Core's `KindDecl.outside` says what payload fields the model reads.
    */
   readonly outside?: boolean;
+  /** Every fn of the kind shows as its own card, never grouped or in the Dense line (`FnInput.ungrouped`). */
+  readonly ungrouped?: true;
 }
 
 /**
  * Declare a kind. `estimates: true` says its implementation has an `estimate` hook that works out a fn's cost from its
  * payload (a query is free; a form costs nothing until it asks a model), which the hub shows before a run.
  */
-export function kind<P>(def: { description: string; applicability: string; payload: GinType<P>; approveChanges?: boolean; status?: StatusTemplates; estimates?: boolean; outside?: boolean }): KindDef<P> {
+export function kind<P>(def: { description: string; applicability: string; payload: GinType<P>; approveChanges?: boolean; status?: StatusTemplates; estimates?: boolean; outside?: boolean; ungrouped?: true }): KindDef<P> {
   return {
     description: def.description, applicability: def.applicability, payload: def.payload, approveChanges: def.approveChanges ?? true, status: def.status,
-    estimates: def.estimates ?? false, ...(def.outside === true ? { outside: true } : {}),
+    estimates: def.estimates ?? false, ...(def.outside === true ? { outside: true } : {}), ...(def.ungrouped === true ? { ungrouped: true as const } : {}),
   };
 }
 

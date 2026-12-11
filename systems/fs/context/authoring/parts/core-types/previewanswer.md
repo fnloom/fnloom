@@ -290,6 +290,7 @@ type PreviewAnswer = {
         approver?: "person" | "admins" | undefined;
         standing?: boolean | undefined;
       } | undefined;
+      ungrouped?: true | undefined;
     }[];
     fns: {
       name: string;
@@ -354,6 +355,7 @@ type PreviewAnswer = {
       resume?: TypeDef$1<any> | undefined;
       state?: TypeDef$1<any> | undefined;
       form?: TypeDef$1<any> | undefined;
+      ungrouped?: true | undefined;
       niche?: "admin" | "developer" | "reference" | undefined;
       examples?: {
         args: z.core.util.JSONType;

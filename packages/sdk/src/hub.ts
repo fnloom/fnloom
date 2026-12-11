@@ -585,6 +585,8 @@ const chatMessageFns = {
     // listing the chats to pick from, in every chat mode, unless the person said "Always" for it (`policies.ownAllow`)
     approval: { preview: true, remember: true },
     effects: { mode: 'write', free: true },
+    // "Sent to …": what went to other chats stands as its own card, never folded into a group or the Dense line
+    ungrouped: true,
   }),
 };
 
@@ -636,7 +638,8 @@ const notifyMeFns = {
     // it changes nothing and reaches only this chat's people: no card in any mode unless a policy (the person's
     // "always ask" for it, an admin's rule) says so, and auto mode lets it go without its classifier; not a read, so a
     // Read-only chat can't call it
-    tags: [TELLS_PERSON_TAG], display: 'message',
+    // what the person was told stands as its own line, never folded into a group or the Dense line
+    tags: [TELLS_PERSON_TAG], display: 'message', ungrouped: true,
     effects: { mode: 'write', free: true },
   }),
 };

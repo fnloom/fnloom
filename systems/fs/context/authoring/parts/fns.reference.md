@@ -15,11 +15,11 @@ niche: "developer"
 choices:
   - to: "fs/authoring.fns.reference.fn"
     when: "Pick this for fn, FnInput, FnExampleOf, FnDef, AnyFnDef, FnTypes, NativeFnTypes, TypesOf, Deps, FnRef, AnyFnRef, FnValidators, ValidateCtx, PreviewCtx, DEFAULT_STATUS, StatusTemplates, StatusForms,…"
-  - to: "fs/authoring.fns.reference.checkedtemplate"
-    when: "Pick this for CheckedTemplate, OneTokens, ManyTokens, PathsOf, TokensOf, accountArg, ACCOUNT_ARG_DOCS, accountsOf, accountWords, AccountListing, hasScopes, fillClaims, ClaimsRequest, ClaimsInput,…"
+  - to: "fs/authoring.fns.reference.checkedstatus"
+    when: "Pick this for CheckedStatus, CheckedTemplate, OneTokens, ManyTokens, PathsOf, TokensOf, accountArg, ACCOUNT_ARG_DOCS, accountsOf, accountWords, AccountListing, hasScopes, fillClaims, ClaimsRequest,…"
 ---
 
 This part is in 2 pieces; load the one you need:
 
-- [fn … CheckedStatus](context:fs/authoring.fns.reference.fn)
-- [CheckedTemplate … MissingExamplesError](context:fs/authoring.fns.reference.checkedtemplate)
+- [fn … StatusInput](context:fs/authoring.fns.reference.fn)
+- [CheckedStatus … MissingExamplesError](context:fs/authoring.fns.reference.checkedstatus)

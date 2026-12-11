@@ -7,7 +7,7 @@ summary: "Signatures and options for kinds and agents."
 question: "What are the exact signatures and options in the API of kinds and agents?"
 when: "When writing code for kinds and agents and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-11"
 parent: "fs/authoring.kinds-agents"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -15,11 +15,11 @@ niche: "developer"
 choices:
   - to: "fs/authoring.kinds-agents.reference.kind"
     when: "Pick this for kind, KindDef, KindImpl, KindEstimateInput, KindCheckCtx, KindRunCtx, KindRef, AnyKindRef, kindFn, KindFnInput, KindFnTypes, UntypedFn, agent, AgentInput, AgentFnTypes, AgentInjected,…"
-  - to: "fs/authoring.kinds-agents.reference.authoringsession"
-    when: "Pick this for AuthoringSession, AuthoringStage, AUTHORING_STAGES, ShowArgs, AuthoringText, ToolStage, SkippableStage, DraftCheck, Disclosure, authoredFn, AuthoredFn, AuthoringError, authoringEnv."
+  - to: "fs/authoring.kinds-agents.reference.authoringtoolinput"
+    when: "Pick this for AuthoringToolInput, AuthoringSession, AuthoringStage, AUTHORING_STAGES, ShowArgs, AuthoringText, ToolStage, SkippableStage, DraftCheck, Disclosure, authoredFn, AuthoredFn,…"
 ---
 
 This part is in 2 pieces; load the one you need:
 
-- [kind … AuthoringToolInput](context:fs/authoring.kinds-agents.reference.kind)
-- [AuthoringSession … authoringEnv](context:fs/authoring.kinds-agents.reference.authoringsession)
+- [kind … AuthoringTool](context:fs/authoring.kinds-agents.reference.kind)
+- [AuthoringToolInput … authoringEnv](context:fs/authoring.kinds-agents.reference.authoringtoolinput)
