@@ -278,9 +278,10 @@ export class LinkHandshake {
     // where its store lives, kept for the connection before it can ask to open one
     // a worker replica reads the store of the instance it is a replica of
     const store = hello.role === 'worker' ? await this.#replicaStore(record) : await this.#options.stores?.welcome(record);
-    links.establish(conn, session, hello.role);
-    this.#options.gate?.linked(conn);
+    // a system built with an older SDK is sent only what its link protocol has
     const protocol = agreedProtocol(hello);
+    links.establish(conn, session, hello.role, protocol);
+    this.#options.gate?.linked(conn);
     await instances.sync(ref, {
       version: hello.version, lastSeenAt: clock(), address: await this.#options.address(conn.req),
       ...(hello.sdk === undefined ? {} : { sdk: hello.sdk }), ...(protocol === undefined ? {} : { protocol }),

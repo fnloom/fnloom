@@ -6,12 +6,13 @@
 import type { Chunk, Request, Response } from '@aeye/core';
 import { getResponseFromChunks } from '@aeye/core';
 import type { ModelInfo, Provider } from '@aeye/ai';
-import { implement, peers as linkPeers, server, spec, client, type ClientWs, type WsConn } from '@ayepi/core';
+import { endpoint, implement, peers as linkPeers, server, spec, client, type AnyEndpoint, type ClientWs, type EndpointConfig, type WsConn } from '@ayepi/core';
 import { memoryStore as rateMemory } from '@ayepi/rate';
+import { z } from 'zod';
 import { memoryBackend } from '@ayepi/work';
 import { fnDecl, type AnyFnDef } from '@fnloom/sdk';
 import {
-  ActorId, FnNameIndex, MAIN_INSTANCE, MessageId, SystemName, mintId, noFnStats, systemLinkSpec,
+  ActorId, FnNameIndex, LINK_PROTOCOL, LINK_TOLERANT_PROTOCOL, LINK_V1_BODY_KEYS, MAIN_INSTANCE, MessageId, SystemName, mintId, noFnStats, systemLinkSpec, type SystemLinkSpec,
   type ApprovalId, type RunId, type Approver, type ChatMessage, type ConfigValue, type FnRecord, type GinTypeDef, type HubLinkSpec, type Json, type MessagePart,
   type OutcomeWire, type ProviderKind, type QualifiedName, type ResolvedLimits, type RunRequest, type Session, type SessionId, type Turn,
   type TurnId, type TurnStatus, type UndoOutcome, type UserInfo, type RunControlAction, type SuggestionRecord,
@@ -23,6 +24,7 @@ import { fnSignature } from '../catalog/signature.ts';
 import { RecordingBus, testStore, memoryLog, settle } from '../testing.ts';
 import type { Catalog, FnFilter, FnSignature } from '../catalog/index.ts';
 import type { SystemConnection } from '../link/index.ts';
+import { protocolPeer } from '../link/connections.ts';
 import { StoreModelCallLog } from '../metrics/calls.ts';
 import { StoreFnMetrics } from '../metrics/fn-metrics.ts';
 import { createContextor } from '../contextor/create.ts';
@@ -297,12 +299,15 @@ export class TestSystem {
     checkArgs: () => ({ problems: [] }),
   };
   conn: WsConn | undefined;
+  /** The link protocol it speaks: 1 serves the link as a system built with `@fnloom/sdk` 0.11 or older does. */
+  readonly protocol: number;
   readonly #controller = new AbortController();
 
-  constructor(name: string, hub: ReturnType<typeof linkServer>) {
+  constructor(name: string, hub: ReturnType<typeof linkServer>, protocol: number = LINK_PROTOCOL) {
     this.name = SystemName.parse(name);
+    this.protocol = protocol;
     const notHere = (): never => { throw new Error('not served in execution tests'); };
-    const local = server(systemLinkSpec, [implement(systemLinkSpec).handlers({
+    const local = server(protocol >= LINK_TOLERANT_PROTOCOL ? systemLinkSpec : protocolOneLinkSpec(), [implement(systemLinkSpec).handlers({
       run: ({ data, signal }) => { this.requests.push(data); return this.behaviour.run(data, signal); },
       control: ({ data }) => this.behaviour.control(data),
       undo: ({ data }) => this.behaviour.undo(data),
@@ -343,8 +348,29 @@ export class TestSystem {
   /** The hub's view of this system's connection. */
   connection(hub: ReturnType<typeof linkServer>): SystemConnection {
     if (this.conn === undefined) throw new Error(`${this.name} is not connected`);
-    return { system: this.name, instance: MAIN_INSTANCE, boot: 'test-1', connectedAt: 0, peer: hub.peers.of(this.conn), signal: this.#controller.signal };
+    return {
+      system: this.name, instance: MAIN_INSTANCE, boot: 'test-1', connectedAt: 0, peer: protocolPeer(hub.peers.of(this.conn), this.protocol), signal: this.#controller.signal,
+      protocol: this.protocol,
+    };
   }
+}
+
+/**
+ * `systemLinkSpec` as a system built with `@fnloom/sdk` 0.11 or older serves it (link protocol 1): each object body
+ * takes only the top-level keys protocol 1 has (`LINK_V1_BODY_KEYS`), so ayepi refuses a call with another key, as
+ * such a system does. Endpoints added since stay (a handler is bound to each), unreached through `protocolPeer`.
+ */
+export function protocolOneLinkSpec(): SystemLinkSpec {
+  const endpoints: Record<string, AnyEndpoint> = Object.fromEntries(Object.entries(systemLinkSpec.endpoints).map(([name, def]): [string, AnyEndpoint] => {
+    const keys = LINK_V1_BODY_KEYS[name];
+    const body: unknown = 'body' in def.cfg ? def.cfg.body : undefined;
+    if (keys === undefined || keys === null || !(body instanceof z.ZodObject)) return [name, def];
+    const mask: Record<string, true> = Object.fromEntries(keys.map((key) => [key, true]));
+    const cfg: EndpointConfig = { ...def.cfg, body: body.pick(mask) };
+    return [name, endpoint(cfg)];
+  }));
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the same endpoints with narrower bodies: what the hub may send is a subset
+  return spec({ endpoints }) as unknown as SystemLinkSpec;
 }
 
 /** The hub side of the in-process link: a server with a peer registry, as boot makes it. */
@@ -466,8 +492,8 @@ export async function executionRig(options: {
   };
 
   /** Connect a fake system. */
-  const connect = (name: string): TestSystem => {
-    const system = new TestSystem(name, hub);
+  const connect = (name: string, protocol?: number): TestSystem => {
+    const system = new TestSystem(name, hub, protocol);
     systems.set(name, system);
     return system;
   };

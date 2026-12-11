@@ -32,6 +32,8 @@ export interface SystemConnection {
   readonly signal: AbortSignal;
   /** `worker`: a worker replica, which serves only the fns routed to replicas. */
   readonly role?: 'worker' | undefined;
+  /** The link protocol agreed at the handshake (`agreedProtocol`); `peer` sends only what that protocol has. */
+  readonly protocol?: number | undefined;
 }
 
 /** An instance connected or went away. */

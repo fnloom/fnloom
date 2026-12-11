@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { InstanceName, LINK_PROTOCOL, MAIN_INSTANCE, PACKAGE_FORMAT, SystemPackageManifest } from '@fnloom/core';
+import { InstanceName, LINK_PROTOCOL, LINK_PROTOCOLS, MAIN_INSTANCE, PACKAGE_FORMAT, protocolText, SystemPackageManifest } from '@fnloom/core';
 import { fn } from '../fn.ts';
 import { g } from '../gin.ts';
 import { system } from '../system.ts';
@@ -67,7 +67,7 @@ describe('checking it against the contract', () => {
     expect(packageProblems(notes, source)).toEqual([]);
     expect(packageProblems(notes, { ...source, name: SystemPackageManifest.shape.name.parse('memo'), protocol: LINK_PROTOCOL + 1 })).toEqual([
       'the contract is named notes but system.json names memo',
-      `system.json speaks link protocol ${LINK_PROTOCOL + 1}; this SDK speaks ${LINK_PROTOCOL}`,
+      `system.json speaks link protocol ${LINK_PROTOCOL + 1}; this SDK speaks ${protocolText(LINK_PROTOCOLS)}`,
     ]);
     expect(() => { checkPackage(notes, { ...source, name: SystemPackageManifest.shape.name.parse('memo') }); }).toThrow(/named notes but system.json names memo/);
   });
