@@ -34,7 +34,7 @@ describe('spending panels', () => {
     expect(view.get('[data-testid=spend-cost]').text()).toBe('$1.00');
     await view.get('[data-testid=spend-sort-tokens]').trigger('click');
     expect(rows()).toEqual(['small-y', 'claude-x']);
-    await view.findAll('[role=radio]').find((option) => option.text() === 'This week')?.trigger('click');
+    await view.findAll('[role=radio]').find((option) => option.text() === 'Last 7 days')?.trigger('click');
     await flushPromises();
     expect(fakes.api.spending.spending.calls.at(-1)?.[0]).toEqual({ by: 'model', period: 'week' });
   });

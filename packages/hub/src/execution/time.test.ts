@@ -63,6 +63,16 @@ describe('dayStartIn', () => {
     expect(periodStart('today', now, 'America/Los_Angeles')).toBe(at('2026-12-10T08:00:00Z'));
     expect(periodStart('today', now)).toBe(at('2026-12-11T00:00:00Z'));
   });
+
+  it('keeps spending\'s week and month rolling, whatever the zone and across a daylight saving change', () => {
+    // New York falls back on 1 November 2026: the last 7 days are still 7 × 24 hours, not a calendar week
+    const now = at('2026-11-04T15:00:00Z');
+    for (const zone of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+      expect(periodStart('week', now, zone)).toBe(at('2026-10-28T15:00:00Z'));
+      expect(periodStart('month', now, zone)).toBe(at('2026-10-05T15:00:00Z'));
+      expect(periodStart('all', now, zone)).toBeUndefined();
+    }
+  });
 });
 
 describe('placeOf', () => {
