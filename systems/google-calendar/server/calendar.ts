@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { ConnectionSettings, type ConnectionSettingsValue, type EventValue } from '../shared/index.ts';
 import type { Response } from '@fnloom/calendar-kit/shapes';
 import { ruleLine } from '@fnloom/calendar-kit/rrule';
+import { instantIn } from '@fnloom/calendar-kit/zones';
 import { GoogleProblem, type EventTime, type EventWrite, type GoogleApi, type GoogleAttendee, type GoogleEvent, type OAuthClient, type TokenAnswer } from './google.ts';
 
 /** What the hub keeps as a connection's credentials. */
@@ -48,10 +49,13 @@ export function endAfter(start: EventTime): EventTime {
   return { ...start, dateTime: later.slice(0, later.length - 1) };
 }
 
-/** An instant as an RFC 3339 time for a range (a date is its start, UTC). */
-export function instantOf(text: string): string | undefined {
-  const ms = Date.parse(text);
-  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
+/**
+ * An instant as an RFC 3339 time for a range: a date is the start of that day in the person's zone, a date-time
+ * without an offset is their wall clock (never this machine's), one with an offset is itself.
+ */
+export function instantOf(text: string, zone: string): string | undefined {
+  const ms = instantIn(text, zone);
+  return ms === undefined || Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
 }
 
 /** Google's answer as the shared one (`needsAction` is `none`, `tentative` is `maybe`). */
