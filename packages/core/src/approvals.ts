@@ -122,6 +122,15 @@ export const FnApproval = z.object({
   remember: z.boolean(),
   /** Who decides; `person` when absent. With `admins` a member's call waits for an admin, who is notified. */
   approver: ProposalApprover.optional(),
+  /**
+   * Whether the fn's system may answer its preview with a standing rule of the run's person (`PreviewAnswer`
+   * `standing`): a rule the person set at the system that covers exactly this call (mail to recipients they always
+   * allow, `*@their-domain.com`), so the run goes ahead without a card. Needs `preview`. The hub honours it only where
+   * the card would have been the person's own (the fn always asking, the fallback ask, or their own connection kept on
+   * "ask first"): never past a policy that asks or denies, a shared connection whose owner approves, a chat mode that
+   * asks, sensitive files, an A/B variant or an admin approver.
+   */
+  standing: z.boolean().optional(),
 });
 export type FnApproval = z.infer<typeof FnApproval>;
 

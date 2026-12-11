@@ -101,6 +101,7 @@ type Manifest = {
       preview: boolean;
       remember: boolean;
       approver?: "person" | "admins" | undefined;
+      standing?: boolean | undefined;
     } | undefined;
   }[];
   fns: {
@@ -180,6 +181,7 @@ type Manifest = {
       preview: boolean;
       remember: boolean;
       approver?: "person" | "admins" | undefined;
+      standing?: boolean | undefined;
     } | undefined;
     routing?: {
       to: "instance";

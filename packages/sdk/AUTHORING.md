@@ -3074,9 +3074,12 @@ interface FnInput<
    * Every run waits for the person's approval, whatever the policies say (writes, schema changes). `preview`
    * (default true) has the hub ask the implementation's `preview(args, ctx)` what the run would do first;
    * `remember` (default false) lets the person say "don't ask again". `approver` (default `person`): with `admins` a
-   * member's call waits for an admin, who is notified (installing code).
+   * member's call waits for an admin, who is notified (installing code). `standing` (default false): the preview may
+   * answer `{ standing: '<the rule, in words>' }` when a rule the run's person set at this system covers the call
+   * (mail to recipients they always allow), and the run then goes ahead without a card where the card would have been
+   * the person's own (`FnApproval.standing`).
    */
-  approval?: { preview?: boolean; remember?: boolean; approver?: ProposalApprover };
+  approval?: { preview?: boolean; remember?: boolean; approver?: ProposalApprover; standing?: boolean };
   /** For a fleet: always one instance, or whichever is first available (never refused as ambiguous). */
   routing?: FnRouting;
   /**
@@ -21603,6 +21606,7 @@ type FnApproval = {
   preview: boolean;
   remember: boolean;
   approver?: "person" | "admins" | undefined;
+  standing?: boolean | undefined;
 };
 ```
 
@@ -23098,6 +23102,7 @@ type PreviewAnswer = {
         preview: boolean;
         remember: boolean;
         approver?: "person" | "admins" | undefined;
+        standing?: boolean | undefined;
       } | undefined;
     }[];
     fns: {
@@ -23177,6 +23182,7 @@ type PreviewAnswer = {
         preview: boolean;
         remember: boolean;
         approver?: "person" | "admins" | undefined;
+        standing?: boolean | undefined;
       } | undefined;
       routing?: {
         to: "instance";
@@ -23560,6 +23566,7 @@ type PreviewAnswer = {
     label?: string | undefined;
     remember?: boolean | undefined;
   } | undefined;
+  standing?: string | undefined;
 } | {
   refused: string;
 };
@@ -24504,6 +24511,7 @@ type FnDecl = {
     preview: boolean;
     remember: boolean;
     approver?: "person" | "admins" | undefined;
+    standing?: boolean | undefined;
   } | undefined;
   routing?: {
     to: "instance";
@@ -24797,6 +24805,7 @@ type KindDescription = {
     preview: boolean;
     remember: boolean;
     approver?: "person" | "admins" | undefined;
+    standing?: boolean | undefined;
   } | undefined;
   effects?: {
     mode?: "read" | "write" | "delete" | undefined;
@@ -24929,6 +24938,7 @@ type Manifest = {
       preview: boolean;
       remember: boolean;
       approver?: "person" | "admins" | undefined;
+      standing?: boolean | undefined;
     } | undefined;
   }[];
   fns: {
@@ -25008,6 +25018,7 @@ type Manifest = {
       preview: boolean;
       remember: boolean;
       approver?: "person" | "admins" | undefined;
+      standing?: boolean | undefined;
     } | undefined;
     routing?: {
       to: "instance";
@@ -25469,6 +25480,7 @@ type ManifestPatch = {
         preview: boolean;
         remember: boolean;
         approver?: "person" | "admins" | undefined;
+        standing?: boolean | undefined;
       } | undefined;
     }[] | undefined;
     fns?: {
@@ -25548,6 +25560,7 @@ type ManifestPatch = {
         preview: boolean;
         remember: boolean;
         approver?: "person" | "admins" | undefined;
+        standing?: boolean | undefined;
       } | undefined;
       routing?: {
         to: "instance";
@@ -27389,6 +27402,7 @@ type FnRecord = {
       preview: boolean;
       remember: boolean;
       approver?: "person" | "admins" | undefined;
+      standing?: boolean | undefined;
     } | undefined;
     routing?: {
       to: "instance";

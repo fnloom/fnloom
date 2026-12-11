@@ -302,9 +302,12 @@ export interface FnInput<
    * Every run waits for the person's approval, whatever the policies say (writes, schema changes). `preview`
    * (default true) has the hub ask the implementation's `preview(args, ctx)` what the run would do first;
    * `remember` (default false) lets the person say "don't ask again". `approver` (default `person`): with `admins` a
-   * member's call waits for an admin, who is notified (installing code).
+   * member's call waits for an admin, who is notified (installing code). `standing` (default false): the preview may
+   * answer `{ standing: '<the rule, in words>' }` when a rule the run's person set at this system covers the call
+   * (mail to recipients they always allow), and the run then goes ahead without a card where the card would have been
+   * the person's own (`FnApproval.standing`).
    */
-  approval?: { preview?: boolean; remember?: boolean; approver?: ProposalApprover };
+  approval?: { preview?: boolean; remember?: boolean; approver?: ProposalApprover; standing?: boolean };
   /** For a fleet: always one instance, or whichever is first available (never refused as ambiguous). */
   routing?: FnRouting;
   /**
@@ -404,7 +407,7 @@ export function fn<
     tags: def.tags ?? [],
     examples: checkedExamples(def.description, def.args, def.returns, def.examples),
     validate: def.validate,
-    approval: def.approval === undefined ? undefined : { preview: def.approval.preview ?? true, remember: def.approval.remember ?? false, ...(def.approval.approver === undefined ? {} : { approver: def.approval.approver }) },
+    approval: def.approval === undefined ? undefined : { preview: def.approval.preview ?? true, remember: def.approval.remember ?? false, ...(def.approval.approver === undefined ? {} : { approver: def.approval.approver }), ...(def.approval.standing === true ? { standing: true } : {}) },
     routing: def.routing,
     connectKey: def.connectKey,
     connectAccount: def.connectAccount,

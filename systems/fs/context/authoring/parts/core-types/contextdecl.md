@@ -170,6 +170,7 @@ type FnDecl = {
     preview: boolean;
     remember: boolean;
     approver?: "person" | "admins" | undefined;
+    standing?: boolean | undefined;
   } | undefined;
   routing?: {
     to: "instance";
@@ -463,6 +464,7 @@ type KindDescription = {
     preview: boolean;
     remember: boolean;
     approver?: "person" | "admins" | undefined;
+    standing?: boolean | undefined;
   } | undefined;
   effects?: {
     mode?: "read" | "write" | "delete" | undefined;

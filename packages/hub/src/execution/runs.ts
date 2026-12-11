@@ -178,6 +178,12 @@ const MAX_VIA_DEPTH = 32;
 /** How soon before a run settles a wait of its may have ended and still be what stopped it. */
 const RECENT_WAIT = 5_000;
 
+/**
+ * A system's preview of a run that asks, as the hub keeps it: the card (with a choice it offers, and a standing rule of
+ * the person's that covers the call), or how the run settles instead.
+ */
+type PreviewOutcome = { preview: ApprovalPreview; ask?: ProposalAsk; standing?: string } | { refused: OutcomeWire };
+
 /** The error code of a call a fn's args check may not make (not a declared check dep, or not a `read` fn). */
 export const CHECK_CALL_CODE = 'check-call';
 /** The error code of a run a policy denied or its approver declined. */
@@ -614,9 +620,21 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       ? { title: `${fn.name} touches sensitive files`, parts: [...flagParts, ...modeParts], irreversible: false }
       : mode.effect === 'ask' ? { title: `Auto mode asks you about ${fn.name}`, parts: modeParts, irreversible: false }
         : modeParts.length > 0 ? { title: `Allow ${fn.name}?`, parts: modeParts, irreversible: false } : undefined;
+    // the system's answer, asked for once: a fn with a standing rule reads it before the card is made
+    let previewAnswer: Promise<PreviewOutcome> | undefined;
+    const answerOnce = (): Promise<PreviewOutcome> => (previewAnswer ??= this.#preview(run, fn, turn.user, connection?.state === 'ready' ? connection.connection : undefined));
+    // never when the chat's mode asks the person about this call
+    const standing = fn.decl.approval?.preview === true && fn.decl.approval.standing === true && mode.effect !== 'ask'
+      ? async (): Promise<string | undefined> => {
+        const answer = await answerOnce();
+        if (!('preview' in answer) || answer.standing === undefined) return undefined;
+        this.#modeAllowed.set(id, answer.standing);
+        return answer.standing;
+      }
+      : undefined;
     const preview = fn.decl.approval?.preview === true
       ? async (): Promise<ApprovalPreview | undefined> => {
-        const answer = await this.#preview(run, fn, turn.user, connection?.state === 'ready' ? connection.connection : undefined);
+        const answer = await answerOnce();
         if ('preview' in answer) {
           if (answer.ask !== undefined) previewed.ask = answer.ask;
           return { ...answer.preview, parts: [...flagParts, ...modeParts, ...answer.preview.parts] };
@@ -631,6 +649,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       fn: fn.name, actor: input.actor, turnUser: turn.user.id, args, run: id, caller: input.caller, ...(await this.#approvalSession(input.session)),
       ...(asks === 'allow' ? { autoAllowed: true } : asks === undefined ? {} : { ask: asks }),
       ...(preview === undefined ? {} : { preview, form: () => previewed.ask }),
+      ...(standing === undefined ? {} : { standing }),
       ...(asksSensitive ? { sensitive: true } : {}),
       ...(mode.effect === 'ask' ? { ask: { by: 'turn-user' } } : {}),
       ...(mode.effect === 'allow' ? { autoAllowed: true } : {}),
@@ -808,7 +827,7 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
    * asked; or how the run settles instead: invalid input with the system's reason, or a retryable failure when the
    * system can't be reached. An install card is checked against the hub's instances and gets its summary (`installCard`).
    */
-  async #preview(run: Run, fn: FnRecord, user: UserInfo, acting?: UserConnection): Promise<{ preview: ApprovalPreview; ask?: ProposalAsk } | { refused: OutcomeWire }> {
+  async #preview(run: Run, fn: FnRecord, user: UserInfo, acting?: UserConnection): Promise<PreviewOutcome> {
     // a hub fn's card is the hub's own (`HubFns.registerPreview`)
     if (executorKind(fn) === 'hub') {
       const own = await this.#executors.get('hub')?.approvalPreview?.(run, user);
@@ -831,7 +850,9 @@ export class HubRunService implements RunService, RunSettler, RunEvents, RunCost
       // an install card is checked against the hub's own instances, which the system can't see
       const checked = await installCard(answer, run.args, { instance: (ref) => this.#deps.store.table('instances').get(ref), manifest: (name) => this.#deps.catalog.manifest(name), agents: () => agentNames(this.#deps.store) });
       // a choice the system offers on the card goes with its preview
-      if ('preview' in checked) return 'preview' in answer && answer.ask !== undefined ? { ...checked, ask: answer.ask } : checked;
+      // so does a standing rule of the person's that covers the call, for a fn that declares it (`FnApproval.standing`)
+      const standing = 'preview' in answer && answer.standing !== undefined && fn.decl.approval?.standing === true ? { standing: answer.standing } : {};
+      if ('preview' in checked) return { ...checked, ...('preview' in answer && answer.ask !== undefined ? { ask: answer.ask } : {}), ...standing };
       return { refused: { status: 'invalid-input', invalid: { source: 'validation', problems: [{ path: '', message: checked.refused }] } } };
     } catch (error) {
       return away(messageOf(error));
