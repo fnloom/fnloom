@@ -38,6 +38,7 @@ import {
 import { HttpUrl } from './urls.ts';
 import { KindFnsPage, KindFnsQuery, StartAsOwner, StartedRun, SystemNotice } from './owner-runs.ts';
 import { InstanceMode, TypeDefinitions } from './records/systems.ts';
+import { GrantedHubMcp, McpConnectAnswer, MintMcpTokenArgs } from './records/mcps.ts';
 import { SystemEvent } from './system-events.ts';
 import { ContentRef, Link, ReadWant, ResourceChange, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, Section, SectionKey } from './resources.ts';
 import {
@@ -411,6 +412,17 @@ const linked = use(linkTel, linkSession).group({
    * system disabled after too many crashes. Each admin gets an inbox item that links to the system's page.
    */
   notifyAdmins: { body: AdminNotice, ws: 'na' },
+  /**
+   * The hub MCPs that name this system among their grantees and are on (`ctx.hubMcps`), for its config page: each
+   * with its address, the person its calls run as and what it exposes. Never a secret.
+   */
+  hubMcps: { body: z.object({}), response: z.array(GrantedHubMcp), ws: 'hmc' },
+  /**
+   * A short-lived session token for one of those MCPs, with its full address (`ctx.connectHubMcp`), for a session the
+   * system starts or keeps running (`hub/mint_mcp_token` from outside a run). Answered with why not when the MCP is
+   * gone or off, the system isn't a grantee, or `person` isn't the MCP's own person.
+   */
+  mcpConnect: { body: MintMcpTokenArgs, response: McpConnectAnswer, ws: 'hmt' },
   /**
    * Tell the person a run of this system is for something (`ctx.notify`): an inbox item and a push, to them only.
    * Refused unless the run is this instance's and still acting.

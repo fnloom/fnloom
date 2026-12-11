@@ -111,7 +111,7 @@ export interface HubEvents {
     run?: RunId | undefined; purpose?: string | undefined;
   };
   /** An MCP client called a fn on one of the hub's MCPs: the run it started, or why it was refused. */
-  'mcp.call': { mcp: HubMcpId; fn: QualifiedName; actor: ActorId; run?: RunId | undefined; refused?: string | undefined };
+  'mcp.call': { mcp: HubMcpId; fn: QualifiedName; actor: ActorId; run?: RunId | undefined; refused?: string | undefined; label?: string | undefined };
   /** Someone decided context proposals: accepted (wholly or partly) or rejected. */
   'context.decision': ContextDecision;
   /** A worker joined the hub (`placement` local or remote): the name and identity it proved, its pools and address. */
@@ -176,7 +176,7 @@ export const AUDIT_EVENTS = {
   'permission.changed': 'Who sees and may do what changed: sharing, a role, a membership, a context group, a chat shared with a person.',
   'vault.used': 'A Vault entry was used, refused, revealed or changed.',
   'model.call': 'A model call ended, or a hook refused it.',
-  'mcp.call': 'An MCP client called a fn.',
+  'mcp.call': 'An MCP client called a fn (with the label of its session token or session secret, when it used one).',
   'context.decision': 'Context proposals were accepted or rejected, or context items were approved, hidden, restored or removed.',
   'source.audit': 'A context source was created, changed, synced, re-evaluated, paused, resumed, rolled back or removed; a person included or excluded its files; or files were removed from it.',
   'worker.joined': 'A worker joined the hub: one of the launcher’s on this machine, or another machine with a join token or key.',

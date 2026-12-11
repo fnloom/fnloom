@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  ActorId, HubMcpId, McpSlug, mintId, ModelCallId, QualifiedName, type HubMcpView, type ModelCall, type ModelRoleView, type Tokens,
+  ActorId, HubMcpId, McpSecretId, McpSlug, mintId, ModelCallId, QualifiedName, type HubMcpView, type ModelCall, type ModelRoleView, type Tokens,
 } from '@fnloom/core';
 import { ScryptHasher } from '../hash.ts';
 import { rig, severalPeople, testSettings, webRig, type Fakes } from '../testing/rig.ts';
@@ -108,5 +108,26 @@ describe('hub MCPs over the web', () => {
     await expect(web.client.call('mcpSessions', { mcp: MCP.id }, as)).resolves.toMatchObject([{ session: 's1', calls: 2 }]);
     await expect(web.client.call('deleteMcp', { mcp: MCP.id }, as)).resolves.toEqual({ ok: true });
     expect(asked).toEqual([`create claude by ${me}`, `update ${MCP.id} enabled`, `rotate ${MCP.id}`, `remove ${MCP.id}`]);
+  });
+
+  it('issue a session secret once with its label, list them without the secret, and revoke one', async () => {
+    const asked: string[] = [];
+    const item = { id: McpSecretId.parse('mcs_1'), mcp: MCP.id, label: 'laptop', createdBy: ActorId.parse('act_admin'), createdAt: 5 };
+    const { web, as, me } = await signedIn({
+      mcp: {
+        registry: {
+          record: (id) => Promise.resolve(id === MCP.id ? { ...MCP, secretDigest: 'd' } : undefined),
+          sessionSecrets: () => Promise.resolve([{ ...item, lastUsedAt: 9 }]),
+          addSessionSecret: (id, label, by) => { asked.push(`add ${id} ${label} by ${by}`); return Promise.resolve({ item, secret: 'hmcp_laptop' }); },
+          revokeSessionSecret: (id, secret) => { asked.push(`revoke ${id} ${secret}`); return Promise.resolve(true); },
+        },
+      },
+    });
+    await expect(web.client.call('createMcpSecret', { mcp: MCP.id, label: '  laptop ' }, as)).resolves.toEqual({ item, secret: 'hmcp_laptop' });
+    await expect(web.client.call('createMcpSecret', { mcp: MCP.id, label: '   ' }, as)).rejects.toMatchObject({ status: 400 });
+    await expect(web.client.call('mcpSecrets', { mcp: MCP.id }, as)).resolves.toEqual([{ ...item, lastUsedAt: 9 }]);
+    await expect(web.client.call('mcpSecrets', { mcp: HubMcpId.parse('mcp_none') }, as)).rejects.toMatchObject({ status: 404 });
+    await expect(web.client.call('revokeMcpSecret', { mcp: MCP.id, secret: item.id }, as)).resolves.toEqual({ ok: true });
+    expect(asked).toEqual([`add ${MCP.id} laptop by ${me}`, `revoke ${MCP.id} ${item.id}`]);
   });
 });

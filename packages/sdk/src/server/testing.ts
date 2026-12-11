@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { implement, peers, reject, server, type Peer, type Peers, type Server, type WsConn, type WsState } from '@ayepi/core';
 import {
   CONNECTION_NEEDED, ContentRef, Json, type ConnectionAccount, type ProviderToken, type SourceChoicesAnswer, type SourceListAnswer, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
-  type ConnectResult, type DecideAnswer, type KindEstimateAnswer, type FleetInstance, type HubModelInfo, type PreviewAnswer, type ProposedRun, type InstanceName, type ModelForward, type ModelForwardResult, type PairingInfo, type AdminNotice,
+  type ConnectResult, type DecideAnswer, type KindEstimateAnswer, type FleetInstance, type HubModelInfo, type PreviewAnswer, type ProposedRun, type InstanceName, type ModelForward, type ModelForwardResult, type PairingInfo, type AdminNotice, type GrantedHubMcp, type McpConnectAnswer,
   type ImageEstimate, type ImageForwardEvent, type ImageForwardRequest, type ImageMaskUse,
   type AutoPairGrant, type ConfigValue, type Hello, type HandlerAnswer, type HubLinkSpec, type ImportReport, type JsonObject, type KindFnShape, type LinkSession, type LlmForward,
   type LlmForwardChunk, type LogLine, type Manifest, type ManifestPatch, type OutcomeWire, type PairingId, type QualifiedName,
@@ -23,7 +23,7 @@ import {
 } from '@fnloom/core';
 import type { z } from 'zod';
 import { g, parseValue } from '../gin.ts';
-import type { AdminNotices, AiSource, Decisions, Fleets, FnSearch, InstanceConnects, OwnerRuns, Proposals, ResultUpdates, RunNotices, SystemPlace } from '../ctx.ts';
+import type { AdminNotices, AiSource, Decisions, Fleets, FnSearch, HubMcpGrants, InstanceConnects, OwnerRuns, Proposals, ResultUpdates, RunNotices, SystemPlace } from '../ctx.ts';
 import { fakeHubAi, streamOf } from './fake-models.ts';
 import { filledWire } from './llm-wire.ts';
 import { FakeHubFns } from './fake-hub-fns.ts';
@@ -59,7 +59,7 @@ export const TEST_PLACE: SystemPlace = { instance: MAIN_INSTANCE, dataDir: '.har
  * none, and `ctx.ai()` is an aeye `AI` over `FakeModelLink` answering `ok`.
  * Spread it in beside `TEST_PLACE`; `FakeHub` serves the real ones.
  */
-export const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & { readonly store: undefined } = {
+export const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & { readonly store: undefined } = {
   // a hand-made context has no store; serve against FakeHub for one
   store: undefined,
   ai: () => fakeHubAi(),
@@ -69,6 +69,8 @@ export const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & Adm
   searchFns: () => Promise.resolve({ items: [] }),
   fnExamples: (query) => Promise.resolve({ fn: query.fn, items: [], total: 0 }),
   notifyAdmins: () => Promise.resolve(),
+  hubMcps: () => Promise.resolve([]),
+  connectHubMcp: () => Promise.resolve({ ok: false, reason: 'missing', problem: 'This test context has no hub MCPs; serve against FakeHub to offer some.' }),
   updateResult: () => Promise.reject(new Error('This test context keeps no runs; serve against FakeHub to record result updates.')),
   instanceConnect: () => Promise.resolve(),
   runs: {
@@ -302,6 +304,12 @@ export class FakeHub {
   readonly pairingInfos: PairingInfo[] = [];
   /** What the system told the admins (`ctx.notifyAdmins`), in order. */
   readonly notices: AdminNotice[] = [];
+  /** The hub MCPs that name this system among their grantees (`ctx.hubMcps`); set a test's own. */
+  hubMcps: GrantedHubMcp[] = [];
+  /** Every session token the system asked for (`ctx.connectHubMcp`), in order. */
+  readonly mcpConnects: HubBody<'mcpConnect'>[] = [];
+  /** How long the tokens it mints last, in ms. */
+  mcpTokenTtl = 3_600_000;
   /** What a host's supervisor refused for the systems it hosts (`reportRefusal`), in order. */
   readonly hostRefusals: HubBody<'reportRefusal'>[] = [];
   /** The fns of the system's kinds `kindFns` lists (`ctx.runs.kindFns`): set them as a test needs. */
@@ -948,6 +956,14 @@ export class FakeHub {
         },
         pairingInfo: ({ data }) => { this.pairingInfos.push(data); },
         notifyAdmins: ({ data }) => { this.notices.push(data); },
+        hubMcps: () => this.hubMcps,
+        mcpConnect: ({ data }): McpConnectAnswer => {
+          this.mcpConnects.push(data);
+          const mcp = this.hubMcps.find((item) => item.id === data.mcp);
+          if (mcp === undefined) { return { ok: false, reason: 'missing', problem: 'That hub MCP is gone or turned off.' }; }
+          if (data.person !== undefined && data.person !== mcp.runsAs.id) { return { ok: false, reason: 'other-person', problem: 'That hub MCP runs as another person.' }; }
+          return { ok: true, url: mcp.url, token: `token-${String(this.mcpConnects.length)}`, expiresAt: Date.now() + Math.min(data.ttl ?? this.mcpTokenTtl, this.mcpTokenTtl) };
+        },
         kindFns: ({ data }) => {
           const items = this.kindFns.filter((item) => item.kind === data.kind && (data.changedSince === undefined || item.updatedAt >= data.changedSince));
           const from = data.cursor === undefined ? 0 : Number(data.cursor);

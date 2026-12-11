@@ -40,6 +40,11 @@ export const Run = z.object({
   key: z.string(),
   actor: ActorId,
   caller: ActorId,
+  /**
+   * The outside client it was called through, by the label of its credential: a hub MCP's session token (a Claude
+   * session's) or one of its session secrets (`laptop`). Absent for the MCP's main secret and for every other run.
+   */
+  via: z.string().optional(),
   /** A per-person fn's connection, chosen when the run started (its 'ask first' decided the approval): the run acts as it. */
   connection: ConnectionId.optional(),
   /** The LLM call whose tool call made this run. */

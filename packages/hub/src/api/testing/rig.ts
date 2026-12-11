@@ -265,7 +265,7 @@ export function fakeServices(fakes: Fakes = {}): Pick<HubServices, ModuleKey> {
     index: group('index', keysOf<HubServices['index']>({ embedders: true, indexer: true, search: true, suggest: true, images: true, choices: true }), fakes.index),
     contextor: group('contextor', keysOf<HubServices['contextor']>({ planner: true, limits: true, tokens: true, graph: true, views: true, dynamic: true }), fakes.contextor),
     resources: group('resources', keysOf<HubServices['resources']>({ library: true, forms: true, reader: true, content: true, context: true, questions: true, images: true, owners: true, sweep: true, folders: true, insight: true, sources: true }), fakes.resources),
-    mcp: group('mcp', keysOf<HubServices['mcp']>({ registry: true, scopes: true, endpoints: true, tokens: true }), fakes.mcp),
+    mcp: group('mcp', keysOf<HubServices['mcp']>({ registry: true, scopes: true, endpoints: true, tokens: true, grants: true }), fakes.mcp),
     metrics: group('metrics', keysOf<HubServices['metrics']>({ calls: true, fns: true }), fakes.metrics),
     models: group('models', keysOf<HubServices['models']>({ roles: true, gateway: true, decider: true, zdr: true, sync: true }), fakes.models),
     access: fake<HubServices['access']>('access', { scope: (actor) => Promise.resolve(openScope(actor)), ...fakes.access }),

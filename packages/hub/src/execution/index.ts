@@ -42,6 +42,8 @@ export interface RunInput {
   actor: ActorId;
   /** Who called: the agent, the user, or the parent run's fn. */
   caller: ActorId;
+  /** The outside client's credential label it came through (a hub MCP's session token or session secret): kept as `Run.via`. */
+  via?: string;
   priority: Priority;
   background: boolean;
   /** The optional handlers the caller can answer. */

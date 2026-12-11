@@ -160,7 +160,7 @@ export function grantCapabilities(asked: readonly string[], options: { readonly 
  */
 export const DENIED_TABLES: readonly string[] = [
   'secrets', 'credentials', 'authSessions', 'pushSubscriptions', 'vaultValues', 'vaultEntries', 'vaultUses', 'autoPairSecrets', 'pairingTokens', 'pairings',
-  'connections', 'externalIdentities', 'providers', 'mcps', 'extensionRows',
+  'connections', 'externalIdentities', 'providers', 'mcps', 'mcpSecrets', 'extensionRows',
 ];
 
 /**

@@ -1,6 +1,6 @@
 /**
  * The mcp module's factory: the registry over the hub store, scopes over the catalog and the resource router, session
- * tokens, and the endpoints that serve each enabled MCP at `/mcp/<slug>` (mounted as the hub starts its work, and
+ * tokens, what grantee systems ask over the link, and the endpoints that serve each enabled MCP at `/mcp/<slug>` (mounted as the hub starts its work, and
  * kept current as MCPs and the catalog change). Other modules are read when a method runs, never while building.
  */
 import { limiter } from '@ayepi/rate';
@@ -9,6 +9,7 @@ import type { ModuleFactory } from '../boot/index.ts';
 import { HUB_INFO } from '../boot/info.ts';
 import { hubNameOf } from '@fnloom/core';
 import { McpRunner } from './calls.ts';
+import { mcpGrantsPlugin, StoreMcpGrants } from './grants.ts';
 import { HubMcpEndpoints } from './endpoints.ts';
 import { StoreMcpRegistry } from './registry.ts';
 import { CatalogMcpScopes } from './scopes.ts';
@@ -46,9 +47,12 @@ export const mcpModule: ModuleFactory<'mcp'> = ({ hub }) => {
       prompts: new HubMcpPrompts(mcp.id, sources),
     }),
   });
+  const grants = new StoreMcpGrants({ store: () => hub.store, registry: () => registry, scopes: () => scopes, tokens: () => tokens, settings });
   let stop: (() => void) | undefined;
   return {
-    services: { registry, scopes, endpoints, tokens },
+    services: { registry, scopes, endpoints, tokens, grants },
+    // a grantee system's MCPs and session tokens, asked from outside a run (`grants.ts`)
+    linkPlugins: [mcpGrantsPlugin(() => grants)],
     hooks: { work: { up: async () => { stop = await endpoints.start(); }, pre: () => { stop?.(); stop = undefined; return Promise.resolve(); } } },
   };
 };

@@ -72,7 +72,7 @@ describe('read fns', () => {
     const asked: Array<{ system: string; ttl: number }> = [];
     const { r, turn } = await started({});
     registerMcpFns(r.module.hubFns, {
-      tokens: () => ({ mint: (input) => { asked.push({ system: input.system, ttl: input.ttl }); return Promise.resolve({ token: 't', expiresAt: 5 }); } }),
+      tokens: () => ({ mint: (input) => { asked.push({ system: input.system, ttl: input.ttl }); return Promise.resolve({ url: 'https://hub.test/mcp/a', token: 't', expiresAt: 5 }); } }),
       settings: { FNLOOM_HUB_MCP_TOKEN_TTL: 60_000 },
     });
     // a person's own call names no system

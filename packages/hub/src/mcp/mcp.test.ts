@@ -1,7 +1,8 @@
 /**
  * Hub MCPs end to end in one process: a real registry, scopes, tokens, runner and endpoints over a real store, a
  * catalog of test fns and a fake run service, reached by `@ayepi/mcp`'s own client over Streamable HTTP into the
- * router (no sockets).
+ * router (no sockets). Session tokens for grantee systems (with the MCP's address, labelled, renewed by minting again)
+ * and session secrets (issued, labelled on runs and events, revoked) are covered too.
  */
 import { signJwt } from '@ayepi/auth/server';
 import { McpClient, McpHttpClientTransport } from '@ayepi/mcp';
@@ -21,6 +22,7 @@ import { limiter } from '@ayepi/rate';
 import { McpRunner } from './calls.ts';
 import { PeopleRules } from '../access/people.ts';
 import { HubMcpEndpoints } from './endpoints.ts';
+import { StoreMcpGrants, exposesInWords, namesInWords } from './grants.ts';
 import { StoreMcpRegistry } from './registry.ts';
 import { CatalogMcpScopes } from './scopes.ts';
 import { HubMcpPrompts, HubMcpResources } from './sources.ts';
@@ -139,7 +141,8 @@ async function hub(settings: { ask?: number; total?: number; rate?: number; idle
     return client;
   };
 
-  return { store, bus, catalog, runs, registry, scopes, tokens, endpoints, create, connect, records };
+  const grants = new StoreMcpGrants({ store: () => store, registry: () => registry, scopes: () => scopes, tokens: () => tokens, settings: { FNLOOM_HUB_MCP_TOKEN_TTL: 3_600_000 } });
+  return { store, bus, catalog, runs, registry, scopes, tokens, grants, endpoints, create, connect, records };
 }
 
 describe('hub MCPs', () => {
@@ -249,8 +252,10 @@ describe('hub MCPs', () => {
     const h = await hub();
     const { mcp } = await h.create();
     await expect(h.tokens.mint({ mcp: mcp.id, label: 'session 1', ttl: 60_000, system: SystemName.parse('web') })).rejects.toMatchObject({ status: 403 });
-    const { token, expiresAt } = await h.tokens.mint({ mcp: mcp.id, label: 'session 1', ttl: 60_000, system: CLAUDE });
+    const { url, token, expiresAt } = await h.tokens.mint({ mcp: mcp.id, label: 'session 1', ttl: 60_000, system: CLAUDE });
+    expect(url).toBe('https://hub.example/mcp/claude');
     expect(expiresAt).toBeGreaterThan(Date.now());
+    await expect(h.tokens.mint({ mcp: mcp.id, label: 'session 2', ttl: 60_000, system: CLAUDE, person: ActorId.parse('act_bob') })).rejects.toMatchObject({ status: 403, code: 'NOT_THE_MCP_PERSON' });
     const client = await h.connect('claude', token);
     await client.callTool('fs__read', { path: 'a' });
     expect(await h.endpoints.sessions(mcp.id)).toMatchObject([{ label: 'token:session 1' }]);
@@ -260,6 +265,90 @@ describe('hub MCPs', () => {
     await expect(h.tokens.verify(expired)).resolves.toBeUndefined();
     const other = signJwt({ mcp: HubMcpId.parse('mcp_other'), label: 'x', exp: 0 }, { secret: secret ?? '', expiresIn: 60, audience: MCP_TOKEN_AUDIENCE }).token;
     await expect(h.connect('claude', other)).rejects.toThrow();
+  });
+
+  it('give the Claude system its MCPs and a token with the address for each session, renewed by minting again, its runs labelled', async () => {
+    const h = await hub();
+    const { mcp } = await h.create();
+    await h.create({ slug: McpSlug.parse('other'), name: 'Not for Claude', grantees: [] });
+    await h.create({ slug: McpSlug.parse('off'), name: 'Off', enabled: false });
+    // only the enabled MCPs that name the system, with who they run as and what they expose
+    expect(await h.grants.granted(CLAUDE)).toEqual([{
+      id: mcp.id, name: 'Claude', slug: 'claude', url: 'https://hub.example/mcp/claude', runsAs: { id: ALICE, name: 'Alice' }, exposes: '2 fns from fs',
+    }]);
+    expect(await h.grants.granted(SystemName.parse('web'))).toEqual([]);
+    // a session's token, minted from outside any run: the hub supplies the address
+    const first = await h.grants.connect(CLAUDE, { mcp: mcp.id, label: 'Claude session: Fix the test (0b7c3c56)', person: ALICE });
+    if (!first.ok) throw new Error(first.problem);
+    expect(first.url).toBe('https://hub.example/mcp/claude');
+    const client = await h.connect('claude', first.token);
+    await client.callTool('fs__read', { path: 'a' });
+    // renewing is minting again with the same label: the session's calls keep showing it
+    const renewed = await h.grants.connect(CLAUDE, { mcp: mcp.id, label: 'Claude session: Fix the test (0b7c3c56)', person: ALICE });
+    if (!renewed.ok) throw new Error(renewed.problem);
+    const again = await h.connect('claude', renewed.token);
+    await again.callTool('fs__read', { path: 'b' });
+    expect(h.runs.started.map((run) => run.via)).toEqual(['Claude session: Fix the test (0b7c3c56)', 'Claude session: Fix the test (0b7c3c56)']);
+    expect(h.runs.started[0]).toMatchObject({ caller: mcp.actor, actor: ALICE });
+    // refused, with why: another person's session, a system that isn't a grantee, an MCP that is gone
+    expect(await h.grants.connect(CLAUDE, { mcp: mcp.id, label: 'x', person: ActorId.parse('act_bob') })).toMatchObject({ ok: false, reason: 'other-person' });
+    expect(await h.grants.connect(SystemName.parse('web'), { mcp: mcp.id, label: 'x' })).toMatchObject({ ok: false, reason: 'not-granted' });
+    expect(await h.grants.connect(CLAUDE, { mcp: HubMcpId.parse('mcp_gone'), label: 'x' })).toMatchObject({ ok: false, reason: 'missing' });
+  });
+
+  it('say what an MCP exposes in a few words', () => {
+    expect(namesInWords(['fs'])).toBe('fs');
+    expect(namesInWords(['fs', 'notes', 'mail'])).toBe('fs, notes and mail');
+    expect(namesInWords(['a', 'b', 'c', 'd', 'e'])).toBe('a, b and 3 more');
+    const none = { include: {}, exclude: {} };
+    expect(exposesInWords({ fns: new Set(), context: new Set() }, { rules: none })).toBe('Nothing yet: its rules expose no fns.');
+    expect(exposesInWords({ fns: new Set(['fs/read']), context: new Set(['fs/docs', 'notes/how']) }, { rules: { include: { resources: [{ uri: 'file://' }] }, exclude: {} } }))
+      .toBe('1 fn from fs, 2 context items, 1 resource prefix');
+  });
+
+  it('let a session secret in until it is revoked, its label on the runs and events of its calls, the main secret untouched', async () => {
+    const h = await hub();
+    const told: Array<HubEvents['mcp.call']> = [];
+    h.bus.subscribe('mcp.call', (event) => { told.push(event); });
+    const { mcp, secret } = await h.create();
+    const laptop = await h.registry.addSessionSecret(mcp.id, '  laptop ', ALICE);
+    expect(laptop.secret).toMatch(/^hmcp_/);
+    expect(laptop.item).toMatchObject({ mcp: mcp.id, label: 'laptop', createdBy: ALICE });
+    expect(laptop.item).not.toHaveProperty('digest');
+    // only its digest is kept
+    const row = await h.store.table('mcpSecrets').get(laptop.item.id);
+    expect(row?.digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(row)).not.toContain(laptop.secret);
+    const cloud = await h.registry.addSessionSecret(mcp.id, 'cloud session 12', ALICE);
+
+    const client = await h.connect('claude', laptop.secret);
+    await client.callTool('fs__read', { path: 'a' });
+    expect(h.runs.started[0]).toMatchObject({ via: 'laptop', caller: mcp.actor, actor: ALICE });
+    expect(await h.endpoints.sessions(mcp.id)).toMatchObject([{ label: 'secret:laptop' }]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(told.at(-1)?.label).toBe('laptop');
+    expect(typeof told.at(-1)?.run).toBe('string');
+    // its last use is kept for the admin page
+    expect((await h.registry.sessionSecrets(mcp.id)).find((item) => item.id === laptop.item.id)?.lastUsedAt).toBeGreaterThan(0);
+    expect((await h.registry.sessionSecrets(mcp.id)).map((item) => item.label).sort()).toEqual(['cloud session 12', 'laptop']);
+
+    // revoked: its next request is refused; the other session secret and the main secret go on
+    expect(await h.registry.revokeSessionSecret(mcp.id, laptop.item.id, ALICE)).toBe(true);
+    await expect(client.callTool('fs__read', { path: 'b' })).rejects.toThrow();
+    await expect(h.connect('claude', laptop.secret)).rejects.toThrow();
+    await (await h.connect('claude', cloud.secret)).callTool('fs__read', { path: 'c' });
+    await (await h.connect('claude', secret)).callTool('fs__read', { path: 'd' });
+    expect(h.runs.started.map((run) => run.via)).toEqual(['laptop', 'cloud session 12', undefined]);
+    expect(await h.registry.revokeSessionSecret(mcp.id, laptop.item.id, ALICE)).toBe(false);
+
+    // a session secret of one MCP is no key to another; rotating the main secret leaves session secrets be; deleting the MCP removes them
+    await h.create({ slug: McpSlug.parse('other'), name: 'Other' });
+    await expect(h.connect('other', cloud.secret)).rejects.toThrow();
+    await h.registry.rotate(mcp.id, ALICE);
+    await h.endpoints.settled();
+    await expect((await h.connect('claude', cloud.secret)).listTools()).resolves.toHaveLength(2);
+    await h.registry.remove(mcp.id, ALICE);
+    expect(await h.store.table('mcpSecrets').get(cloud.item.id)).toBeUndefined();
   });
 
   it('drop a session when its client closes it, or goes quiet past the idle timeout', async () => {

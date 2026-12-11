@@ -6,7 +6,7 @@ import type {
   ActorId, AllowedOperations, ImageEstimate, ConnectionUpdate, ContentRef, DeliveryId, Detail, InstanceName, ModelForward, ModelForwardResult, ErrorClass, FnError, InputProblem, Json, Link, ModelChoice, Operations, QualifiedName,
   ResourceHit, ResourceLink, ResourceStat, ResourceUri, RunId, RunInfo, RunStatus, RunUpdate, Section, SectionKey, SessionId, TimeInfo, Usd,
   Duration, RunConnection, ShareRule, TypeDefinitions, UserInfo, ApprovalPreview, DecideAnswer, DecideCandidate, FleetInstance, ProposalApprover, ProposedRun, FnSearchQuery, FnSearchPage, FnExamplesQuery, FnExamplesPage,
-  ApprovedRun, AdminNotice, DataRecord, ListQuery, RecordId, ResultTable, InstanceConnect, ProposalAsk, StartedRun, Timestamp, NotificationTone, LimitHit,
+  ApprovedRun, AdminNotice, DataRecord, GrantedHubMcp, McpConnectAnswer, MintMcpTokenArgs, ListQuery, RecordId, ResultTable, InstanceConnect, ProposalAsk, StartedRun, Timestamp, NotificationTone, LimitHit,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import type { FnTypes, HandlerArgs, Handlers, HandlersInRun, HasRequiredHandlers, Outcome, ProgressReporter, Deps } from './fn.ts';
@@ -168,6 +168,18 @@ export interface AiSource {
 export interface AdminNotices {
   /** Each admin gets an inbox item (title and plain-words body) that links to this system's page. */
   notifyAdmins(notice: AdminNotice): Promise<void>;
+}
+
+/**
+ * The hub MCPs an admin lets this system give its sessions (the MCP's grantees name the system): `hubMcps` lists the
+ * enabled ones for a config page (each with its address, the person its calls run as and what it exposes), and
+ * `connectHubMcp` gives a short-lived session token with the MCP's address, for a session the system starts, and again
+ * before it expires while the session runs. Pass the session's person in `person`: the hub refuses a session of anyone
+ * but the MCP's own person, since every call runs as them. The token's `label` shows on the runs its calls make.
+ */
+export interface HubMcpGrants {
+  hubMcps(): Promise<GrantedHubMcp[]>;
+  connectHubMcp(input: MintMcpTokenArgs): Promise<McpConnectAnswer>;
 }
 
 /**
@@ -496,7 +508,7 @@ export interface FnSearch {
   fnExamples(query: FnExamplesQuery): Promise<FnExamplesPage>;
 }
 
-export interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, ResultUpdates, InstanceConnects, OwnerRuns<O> {
+export interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O> {
   readonly system: string;
   /** The system's current config. */
   readonly config: Cfg;

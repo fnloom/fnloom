@@ -5,8 +5,11 @@
  * budgets, the ledger and metrics apply, attributed to the MCP's actor and run for its person.
  */
 import { z } from 'zod';
-import { ActorId, HubMcpId, InstanceName, NameGlob, QualifiedName, SYSTEM_NAME_PATTERN, SystemName, Timestamp } from '../primitives.ts';
+import { ActorId, HubMcpId, InstanceName, McpSecretId, NameGlob, QualifiedName, SYSTEM_NAME_PATTERN, SystemName, Timestamp } from '../primitives.ts';
 import { FnMatch } from './actors.ts';
+
+/** The longest label a session token or a session secret may have. */
+export const MCP_LABEL_MAX = 120;
 
 /** An MCP's route: `/mcp/<slug>`. Lowercase letters, digits and dashes, starting with a letter. */
 export const McpSlug = z.string().regex(SYSTEM_NAME_PATTERN).max(64).brand<'McpSlug'>();
@@ -68,13 +71,91 @@ export type HubMcp = z.infer<typeof HubMcp>;
 export const HubMcpInput = HubMcp.pick({ slug: true, name: true, instructions: true, rules: true, toolMode: true, user: true, grantees: true, origins: true, enabled: true });
 export type HubMcpInput = z.infer<typeof HubMcpInput>;
 
-/** The claims of a session token minted from an MCP: which MCP, a label for its runs (`claude session 3`), and expiry. */
+/** The claims of a session token minted from an MCP: which MCP, a label for its runs (`Claude session: Fix the checkout test (0b7c3c56)`), and expiry. */
 export const McpTokenClaims = z.object({ mcp: HubMcpId, label: z.string().min(1), exp: z.number().int() });
 
-/** `hub/mint_mcp_token`: which MCP, a label for the session, and how long the token lasts (the hub's default when absent). */
-export const MintMcpTokenArgs = z.object({ mcp: HubMcpId, label: z.string().min(1), ttl: z.number().int().min(1_000).optional() });
+/**
+ * `hub/mint_mcp_token` (and a grantee system's `mcpConnect` on the link): which MCP, a label for the session (its runs
+ * show it), how long the token lasts (the hub's default when absent), and the person the session is for, when the
+ * system knows: refused unless that is the MCP's own person, since every call runs as them.
+ */
+export const MintMcpTokenArgs = z.object({
+  mcp: HubMcpId,
+  label: z.string().min(1).max(MCP_LABEL_MAX),
+  ttl: z.number().int().min(1_000).optional(),
+  person: ActorId.optional(),
+});
 export type MintMcpTokenArgs = z.infer<typeof MintMcpTokenArgs>;
 export type McpTokenClaims = z.infer<typeof McpTokenClaims>;
+
+/** What a minted token connects to: the MCP's full address (the hub's public URL), the token, and when it expires. */
+export const McpConnection = z.object({ url: z.string(), token: z.string(), expiresAt: Timestamp });
+export type McpConnection = z.infer<typeof McpConnection>;
+
+/** Why a grantee system was refused a token: the MCP is gone or off, the system isn't a grantee, or the session is another person's. */
+export const MCP_CONNECT_REFUSALS = ['missing', 'not-granted', 'other-person'] as const;
+export const McpConnectRefusal = z.enum(MCP_CONNECT_REFUSALS);
+export type McpConnectRefusal = z.infer<typeof McpConnectRefusal>;
+
+/** A grantee system's `mcpConnect` answer: a connection, or why not (in words too). */
+export const McpConnectAnswer = z.discriminatedUnion('ok', [
+  McpConnection.extend({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), reason: McpConnectRefusal, problem: z.string() }),
+]);
+export type McpConnectAnswer = z.infer<typeof McpConnectAnswer>;
+
+/**
+ * A hub MCP as a grantee system sees it (`hubMcps` on the link): enough to offer it on a config page. Only enabled
+ * MCPs that name the system among their grantees; never a secret.
+ */
+export const GrantedHubMcp = z.object({
+  id: HubMcpId,
+  name: z.string(),
+  slug: McpSlug,
+  url: z.string(),
+  /** The person its calls run as. */
+  runsAs: z.object({ id: ActorId, name: z.string() }),
+  /** What it exposes now, in a few words (`14 fns from fs and notes, 2 context items`). */
+  exposes: z.string(),
+});
+export type GrantedHubMcp = z.infer<typeof GrantedHubMcp>;
+
+/**
+ * An extra secret of an MCP for one remote session (a laptop, a cloud session): made by an admin, shown once, kept as
+ * its digest. Calls made with it run like the main secret's, attributed to the MCP's actor, and its label shows on
+ * their runs and in the MCP's activity. Revoking it cuts that session off without rotating the main secret.
+ */
+export const McpSessionSecret = z.object({
+  id: McpSecretId,
+  mcp: HubMcpId,
+  label: z.string().min(1).max(MCP_LABEL_MAX),
+  /** sha-256 of the secret (`hmcp_…`), hex. */
+  digest: z.string(),
+  createdBy: ActorId,
+  createdAt: Timestamp,
+  /** When a call last came with it (kept to the minute). */
+  lastUsedAt: Timestamp.optional(),
+});
+export type McpSessionSecret = z.infer<typeof McpSessionSecret>;
+
+/** A session secret as the admin page lists it (no digest). */
+export const McpSessionSecretView = McpSessionSecret.omit({ digest: true });
+export type McpSessionSecretView = z.infer<typeof McpSessionSecretView>;
+
+/** What an admin sends to make a session secret: its label (`laptop`, `cloud session 12`). */
+export const McpSecretLabel = z.string().trim().min(1, 'Give it a label.').max(MCP_LABEL_MAX);
+
+/**
+ * Who an MCP session's bearer is, as its open sessions and logs name it: the main secret (`secret`), a session token
+ * (`token:<label>`) or a session secret (`secret:<label>`).
+ */
+export function mcpSubjectLabel(subject: string | undefined): string | undefined {
+  if (subject === undefined || subject === 'secret') return undefined;
+  for (const prefix of ['token:', 'secret:']) {
+    if (subject.startsWith(prefix)) return subject.slice(prefix.length);
+  }
+  return undefined;
+}
 
 /**
  * What an MCP's rules resolve to now: every exposed fn, type, context item and resource root, the types pulled in

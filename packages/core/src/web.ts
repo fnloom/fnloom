@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { BudgetView, HubWorkSpend, IndexStatus, LlmSummary, ModelInfo, OutputLine, RuleRef, SettingView } from './admin.ts';
 import { MentionHover, MentionOption, ImportReport, SuggestionScore } from './manifest.ts';
 import {
-  ActorId, ActorKind, ApprovalId, AutoPairId, ConnectionId, DeliveryId, Duration, HubMcpId, ProviderId, HandlerCallId, InstanceName, InstanceRef, Json, LlmInteractionId, MessageId,
+  ActorId, ActorKind, ApprovalId, AutoPairId, ConnectionId, DeliveryId, Duration, HubMcpId, McpSecretId, ProviderId, HandlerCallId, InstanceName, InstanceRef, Json, LlmInteractionId, MessageId,
   ModelCallId, PageRequest, PairingId, Priority, QualifiedName, RunId, SessionId, SystemName, Timestamp, TurnId, page,
 } from './primitives.ts';
 import { HttpUrl, OutsideImages, OutsideImagesView, SecureBaseUrl } from './urls.ts';
@@ -79,7 +79,7 @@ import { ConfigSecrets } from './config-secrets.ts';
 import { ChatFnMode, ChatModeType, ModelLimits, ModelLimitsView, PromptPreview, PromptPreviewQuery, SelectionReport } from './modes.ts';
 import { AddInstance, InstanceRecord } from './package.ts';
 import { FormOffer, FormRecord, ResourceFacet, ResourceImportArgs, ResourceQuery, ResourceReadArgs, ResourceReadResult } from './resource-forms.ts';
-import { HubMcpInput, HubMcpView, McpRules, McpScopePreview, McpSessionView } from './records/mcps.ts';
+import { HubMcpInput, HubMcpView, McpRules, McpScopePreview, McpSecretLabel, McpSessionSecretView, McpSessionView } from './records/mcps.ts';
 import { FormKind } from './resources.ts';
 import { FieldValueOption, ListQuery, ListValuesQuery, QueryFnArgs, QueryFnResult } from './query.ts';
 import { SearchDecisionsView, SetSearchDecision, SuggestDecision, SuggestDecisionView, SuggestionRecord } from './suggestions.ts';
@@ -1028,7 +1028,9 @@ export const metricsSlice = spec({
   }),
 });
 
-/** Hub MCPs (admins). `createMcp` and `rotateMcpSecret` return the secret: the only time it is shown. */
+/**
+ * Hub MCPs (admins). `createMcp`, `rotateMcpSecret` and `createMcpSecret` return the secret: the only time it is shown.
+ */
 export const mcpsSlice = spec({
   endpoints: use(tel, hubAuth, adminOnly).group({
     mcps: { body: z.object({}), response: z.array(HubMcpView), ws: 'mcps' },
@@ -1042,6 +1044,12 @@ export const mcpsSlice = spec({
     /** What draft rules would expose now, before saving. */
     previewMcp: { body: z.object({ rules: McpRules }), response: McpScopePreview, ws: 'previewMcp' },
     mcpSessions: { body: z.object({ mcp: HubMcpId }), response: z.array(McpSessionView), ws: 'mcpSessions' },
+    /** An MCP's session secrets (each an extra secret for one remote session), newest first; never the secrets themselves. */
+    mcpSecrets: { body: z.object({ mcp: HubMcpId }), response: z.array(McpSessionSecretView), ws: 'mcpSecrets' },
+    /** A new secret for one remote session, with its label: the answer holds the secret, the only time it is shown. */
+    createMcpSecret: { body: z.object({ mcp: HubMcpId, label: McpSecretLabel }), response: z.object({ item: McpSessionSecretView, secret: z.string() }), ws: 'createMcpSecret' },
+    /** Revoke a session secret: calls with it are refused from now on; the main secret and other sessions are untouched. */
+    revokeMcpSecret: { body: z.object({ mcp: HubMcpId, secret: McpSecretId }), response: z.object({ ok: z.boolean() }), ws: 'revokeMcpSecret' },
   }),
 });
 

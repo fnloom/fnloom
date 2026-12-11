@@ -55,6 +55,8 @@ export const ID_PREFIXES = {
   authSession: 'aus',
   modelCall: 'mdl',
   mcp: 'mcp',
+  /** A hub MCP's extra secret for one remote session (`records/mcps.ts`). */
+  mcpSecret: 'mcs',
   autoPair: 'apk',
   connection: 'cnx',
   fnExample: 'fex',
@@ -169,6 +171,8 @@ export const ModelCallId = IDS.modelCall;
 export type ModelCallId = IdOf<'modelCall'>;
 export const HubMcpId = IDS.mcp;
 export type HubMcpId = IdOf<'mcp'>;
+export const McpSecretId = IDS.mcpSecret;
+export type McpSecretId = IdOf<'mcpSecret'>;
 export const AutoPairId = IDS.autoPair;
 export type AutoPairId = IdOf<'autoPair'>;
 export const ConnectionId = IDS.connection;

@@ -188,6 +188,8 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
             up: async () => {
               await runDataSteps(hub.store, hub.log, [
                 dataStep(HUB_DATA_STEPS.legacyInstances, () => systems.migrateData()),
+                // a claude config's pasted hub MCP becomes the MCP it names, its secret removed
+                dataStep(HUB_DATA_STEPS.claudeHubMcp, () => systems.migrateClaudeMcp()),
               ], { version: HUB_INFO.version, clock: hub.clock });
               await systems.reconcile();
             },

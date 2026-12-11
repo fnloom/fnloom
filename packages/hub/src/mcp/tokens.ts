@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { signJwt, verifyJwt } from '@ayepi/auth/server';
 import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
-import { McpTokenClaims, type HubMcpId, type SystemName } from '@fnloom/core';
+import { McpTokenClaims, type ActorId, type HubMcpId, type SystemName } from '@fnloom/core';
 import type { HubKeyValue } from '../store/index.ts';
 import type { McpRegistry, McpTokens } from './index.ts';
 
@@ -20,7 +20,7 @@ const SECRET_KEY = 'mcp:token-secret';
 /** What the tokens use. */
 export interface JwtMcpTokensDeps {
   readonly keys: () => HubKeyValue;
-  readonly registry: () => Pick<McpRegistry, 'record'>;
+  readonly registry: () => Pick<McpRegistry, 'record' | 'urlOf'>;
   readonly clock: () => number;
   readonly log: Logger;
   /** The longest a token may last (`FNLOOM_HUB_MCP_TOKEN_TTL`). */
@@ -36,16 +36,19 @@ export class JwtMcpTokens implements McpTokens {
     this.#deps = deps;
   }
 
-  async mint(input: { mcp: HubMcpId; label: string; ttl: number; system: SystemName }): Promise<{ token: string; expiresAt: number }> {
-    const record = await this.#deps.registry().record(input.mcp);
+  async mint(input: { mcp: HubMcpId; label: string; ttl: number; system: SystemName; person?: ActorId | undefined }): Promise<{ url: string; token: string; expiresAt: number }> {
+    const registry = this.#deps.registry();
+    const record = await registry.record(input.mcp);
     if (record?.enabled !== true) throw reject(404, 'MCP_NOT_FOUND', `no hub MCP ${input.mcp}`);
     if (!record.grantees.includes(input.system)) throw reject(403, 'NOT_A_GRANTEE', `${input.system} may not mint tokens for /mcp/${record.slug}`);
+    // every call runs as the MCP's person: a session of anyone else's would act with their access
+    if (input.person !== undefined && input.person !== record.user) throw reject(403, 'NOT_THE_MCP_PERSON', `/mcp/${record.slug} runs as another person than the session's`);
     const seconds = Math.max(1, Math.round(Math.min(input.ttl, this.#deps.maxTtl) / 1000));
     const now = this.#deps.clock();
     const claims: McpTokenClaims = { mcp: input.mcp, label: input.label, exp: Math.floor(now / 1000) + seconds };
     const { token } = signJwt(claims, { secret: await this.#key(), expiresIn: seconds, audience: MCP_TOKEN_AUDIENCE });
     this.#deps.log.info('mcp.token.minted', { mcp: input.mcp, label: input.label, system: input.system, ttl: seconds * 1000 });
-    return { token, expiresAt: now + seconds * 1000 };
+    return { url: registry.urlOf(record), token, expiresAt: now + seconds * 1000 };
   }
 
   async verify(token: string): Promise<McpTokenClaims | undefined> {
