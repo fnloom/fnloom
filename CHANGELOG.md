@@ -5,6 +5,20 @@ same version.
 
 ## Unreleased
 
+### Chat notifications
+
+- **A chat can notify you** (`hub/notify_me`): when you ask ("tell me when the export is done") or something needs
+  you, its agent puts an item in your Inbox, a notification on your devices, or both, as urgent or low, with up to two
+  buttons or a reply. Your press or reply goes back into the chat as your message, marked "via notification". It
+  reaches only the chat's own people, needs no card in any mode except Read only (where it is off), and your own
+  "always ask" rule still asks.
+- A reply page (`/reply?n=…`) answers a notification in the app; on an iPhone, which shows no buttons, tapping one
+  opens it. A button press from the notification carries a one-time code made for that notification and person, kept
+  hashed on the hub, good once and for 24 hours.
+- Settings › Notifications › Chats: let chats notify you, in the Inbox only, or not at all, and quiet hours. Settings ›
+  Hub › Chat notifications (admins): on or off and for which groups, how many per chat an hour and per person a day,
+  devices, answers and for how long, and the longest text.
+
 ### Sign-ins
 
 - **No restricted Google scopes through fnloom.com.** fnloom.com's Google app never asks for Gmail or full Drive

@@ -8,7 +8,8 @@
  * (`chat/chat.ts`) builds them all from `ChatDeps`. Hooks, mention providers and actions come from the catalog's
  * manifest entries (`Catalog.entries`).
  */
-import type { ReceivedFrom,
+import type { PushExtras } from '../api/push.ts';
+import type { NotifiedVia, ReceivedFrom,
   ActorId, AnnouncedSystems, ChatAccess, Approver, Asker, ChatMessage, ClientInfo, DeliveryId, DeliveryRecord, HookBlock, InstanceName, Json, MentionHover, MentionOption,
   MessageId, MessagePart, Notification, NotificationId, NotificationReason, OutgoingPart, Page, Presence, QualifiedName, RunId,
   Session, SessionControls, SessionId, Suggestion, SuggestDecision, SuggestDecisionView, SuggestionRecord, SessionPatch, SessionSummary, StateFieldValue, StateOwner, SystemName, TurnId, TurnStatus, UndoReport, UserInfo,
@@ -77,6 +78,8 @@ export interface TurnService {
     session: SessionId; author: ActorId; parts: OutgoingPart[]; replyTo?: MessageId; replyAll?: boolean; client: ClientInfo; variants?: readonly CompareVariantInput[] | undefined;
     /** Another chat's agent sent it (`hub/chat_send`): it is marked as received from that chat, and the chat's agent answers it. */
     received?: ReceivedFrom | undefined;
+    /** The person sent it from a notice (`hub/notify_me`): a button or a reply, marked so the agent reads which. */
+    notified?: NotifiedVia | undefined;
   }): Promise<{ turn: TurnId; message: ChatMessage }>;
   invoke(input: { session: SessionId; author: ActorId; fn: QualifiedName; args: Json; on?: InstanceName | undefined; client: ClientInfo }): Promise<{ turn: TurnId; run: RunId }>;
   /** Open an assistant message for an agent's answer (from the agent loop); it streams until `finish`. */
@@ -252,7 +255,25 @@ export interface PresenceTracker {
 }
 
 /** What a notification is made from: the person, why, its words and links, and how it went. */
-export type NotificationInput = Pick<Notification, 'user' | 'reason' | 'title' | 'body' | 'link'> & Partial<Pick<Notification, 'tone' | 'also' | 'key'>>;
+export type NotificationInput = Pick<Notification, 'user' | 'reason' | 'title' | 'body' | 'link'> & Partial<Pick<Notification, 'tone' | 'also' | 'key' | 'urgency' | 'actions' | 'reply'>>;
+
+/** Choices for one notification (`NotificationService.deliver`). */
+export interface DeliverOptions {
+  /** Store it in the Inbox (the default); false pushes it only. */
+  readonly inbox?: boolean;
+  /** Push it to the person's devices (the default); false keeps it to the Inbox. */
+  readonly device?: boolean;
+  /** Push it even while they look at its chat. */
+  readonly evenIfLooking?: boolean;
+  /** What the push carries besides the notification, and how urgent it is, worked out once it has its id. */
+  readonly extras?: (notification: Notification) => Promise<PushExtras | undefined> | PushExtras | undefined;
+}
+
+/** A notification delivered, and how its push went: sent, none sent (no device took it), not pushed, or skipped while they look. */
+export interface Delivered {
+  readonly notification: Notification;
+  readonly device: 'sent' | 'no-device' | 'skipped' | 'looking';
+}
 
 /** The inbox: every notification is stored, published live, and pushed (web push) when the user isn't looking. */
 export interface NotificationService {
@@ -261,6 +282,12 @@ export interface NotificationService {
    * key in place (same id, now unread and newest) rather than adding another; the push is tagged by the key.
    */
   notify(input: NotificationInput): Promise<Notification>;
+  /**
+   * `notify` with choices (`hub/notify_me`): leave it out of the Inbox (`inbox: false`: it is pushed only, never
+   * stored or listed), don't push it (`device: false`), push it even while they look at its chat, and add to what the
+   * push carries once the notification has its id. Says how the device push went.
+   */
+  deliver(input: NotificationInput, options?: DeliverOptions): Promise<Delivered>;
   list(user: ActorId, query: Compact<NotificationListQuery>): Promise<Page<Notification>>;
   /** Mark some of a user's notifications read; returns how many changed. Others' ids are ignored. */
   read(user: ActorId, ids: readonly NotificationId[]): Promise<number>;

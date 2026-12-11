@@ -39,6 +39,7 @@ import { registerChatFns } from './chat-fns.ts';
 import { registerSubagentFns } from './subagent-fns.ts';
 import { registerChatMessageFns } from './chat-message-fns.ts';
 import { registerInstanceFns } from './instance-fns.ts';
+import { notifyMeOf, registerNotifyMeFn } from './notify-me-fn.ts';
 import { ChatMessageIndex } from '../chat/message-index.ts';
 import { registerLlmFns } from './llm-fns.ts';
 import { llmFnDepsOf } from '../api/web/llm-fns.ts';
@@ -309,6 +310,8 @@ export function registerHubContract(
     store: () => hub.store, turns: () => hub.chat.turns, clock: () => hub.clock(), chainMax: () => hub.settings.chatEnv.FNLOOM_CHAT_SEND_CHAIN_MAX,
     idleUntick: () => hub.settings.chatEnv.FNLOOM_CHAT_SEND_IDLE_UNTICK,
   });
+  // a chat's agent notifies the chat's people: Inbox, devices, buttons and replies back into the chat (`hub/notify_me`)
+  registerNotifyMeFn(module.hubFns, () => notifyMeOf(hub));
   let ops: AdminOperations | undefined;
   registerAdminFns(module.hubFns, () => (ops ??= adminOperations(hub)));
   // the secrets the admin fns' args carry (a system's config, a provider's keys) are stored sealed on their runs

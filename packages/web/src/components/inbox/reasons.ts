@@ -29,6 +29,7 @@ export const REASONS = {
   vault: { icon: 'key', tone: 'warn', label: 'Vault' },
   context: { icon: 'book', tone: 'accent', label: 'Context' },
   update: { icon: 'info', tone: 'accent', label: 'Updates' },
+  'chat-notice': { icon: 'bell', tone: 'accent', label: 'From a chat' },
 } as const satisfies Record<NotificationReason, ReasonLook>;
 
 /**

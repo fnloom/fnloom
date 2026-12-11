@@ -134,9 +134,10 @@ export function webPlugins(hub: HubServices, options: WebPluginOptions): readonl
     chatPlugin(hub, auth, reads),
     runsPlugin(hub, auth, reads),
     findPlugin(hub, auth),
-    inboxPlugin(hub, auth, reads),
     contentPlugin(hub, auth),
     systems,
+    // after systems, which binds `adminOnly` (the chat notification settings are an admin's)
+    inboxPlugin(hub, auth, reads, systems),
     settingsPlugin(hub, systems, ops),
     adminPlugin(hub, systems, ops, reads),
     resourcesPlugin(hub, auth, reads),

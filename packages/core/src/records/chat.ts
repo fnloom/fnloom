@@ -20,6 +20,7 @@ import { CompareFork, KeptVariant, SessionSettings } from './compare.ts';
 import { Citation, CitationsTold } from './citations.ts';
 import { CompactionSettings, SessionCompacted } from './compaction.ts';
 import { ReceivedFrom } from '../chat-messages.ts';
+import { NotifiedVia } from '../notify-me.ts';
 import { SubagentScope } from '../subagent.ts';
 import { ChatSuggestions } from '../chat-suggestions.ts';
 
@@ -324,6 +325,11 @@ export const ChatMessage = z.object({
    * one collapsed row ("Received message from …"); the model reads it in `<received_message>` (`receivedMessageXml`).
    */
   received: ReceivedFrom.optional(),
+  /**
+   * A user message the person sent from a notice (`hub/notify_me`): a button they pressed, or their reply. The chat
+   * marks it "via notification: …"; the model reads it in `<via_notification>` (`notifiedMessageXml`).
+   */
+  notified: NotifiedVia.optional(),
   createdAt: Timestamp,
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;

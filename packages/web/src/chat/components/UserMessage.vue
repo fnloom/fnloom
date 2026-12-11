@@ -7,7 +7,7 @@
  * as live run cards under it. The action bar sits in the margin. A message the chat hides (only a form's answers or
  * what the hub added) shows only in debug mode, as a dashed bubble listing what the model read.
  */
-import type { ChatMessage, Link, MessagePart, QualifiedName, RunId } from '@fnloom/core';
+import { notifiedLabel, type ChatMessage, type Link, type MessagePart, type QualifiedName, type RunId } from '@fnloom/core';
 import { computed, onMounted, ref } from 'vue';
 import { UiAvatar, UiIcon, fullTime, relativeTime } from '../../ui/index.ts';
 import type { MessageSuggestions, SuggestionItem } from '../logic/session.ts';
@@ -145,6 +145,8 @@ onMounted(() => {
       </div>
       <div class="meta">
         <time v-if="message.createdAt > 0" class="time" :datetime="new Date(message.createdAt).toISOString()" :title="fullTime(message.createdAt)">{{ relativeTime(message.createdAt, now) }}</time>
+        <!-- sent from a chat notice (`hub/notify_me`): the button pressed, or a reply -->
+        <span v-if="message.notified" class="via" data-testid="via-notification" :title="`From the notification “${message.notified.title}”`"><UiIcon name="bell" :size="12" />{{ notifiedLabel(message.notified) }}</span>
         <SuggestionChips :suggestions="suggestions" @use="(item, kind) => emit('suggestion', item, kind)" />
         <button
           v-if="addedText.length > 0 && !hidden" type="button" class="added-toggle touch-target" data-testid="added-for-model" title="Added for the model"
@@ -198,6 +200,7 @@ onMounted(() => {
 .added-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
 .added-list { max-width: 100%; margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-2); color: var(--text-faint); font-size: var(--text-xs); list-style: none; overflow-wrap: anywhere; }
 .meta { display: flex; align-items: center; gap: 2px; min-height: 28px; }
+.via { display: inline-flex; align-items: center; gap: 4px; padding: 0 var(--space-2); color: var(--text-faint); font-size: var(--text-xs); white-space: nowrap; }
 .mine .meta { flex-direction: row-reverse; }
 .time { padding: 0 var(--space-1); color: var(--text-faint); font-size: var(--text-xs); }
 .actions { opacity: 0; transition: opacity var(--fast) var(--ease); }
