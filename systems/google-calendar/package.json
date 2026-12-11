@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@ayepi/env": "^0.8.0",
+    "@fnloom/calendar-kit": "*",
     "@fnloom/core": "*",
     "@fnloom/sdk": "*",
     "zod": "^4.6.7"

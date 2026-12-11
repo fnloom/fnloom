@@ -8,7 +8,9 @@ import { Json, ProviderToken, type ActorId, type ConnectionUpdate, type RunConne
 import { parseValue } from '@fnloom/sdk';
 import { z } from 'zod';
 import { ConnectionSettings, type ConnectionSettingsValue, type EventValue } from '../shared/index.ts';
-import { GraphProblem, PRIMARY, type EventWrite, type GraphApi, type GraphEvent, type GraphTime, type OAuthClient, type TokenAnswer } from './graph.ts';
+import { formatRule, ruleOfGraph } from '@fnloom/calendar-kit/rrule';
+import type { Response } from '@fnloom/calendar-kit/shapes';
+import { GraphProblem, PRIMARY, type EventWrite, type GraphApi, type GraphAttendee, type GraphEvent, type GraphTime, type OAuthClient, type TokenAnswer } from './graph.ts';
 import { DATE, HAS_OFFSET, addDays, instantOfWall, isoIn, knownZone, plainWall, wallAt } from './zones.ts';
 
 /** What the hub keeps as a connection's credentials. */
@@ -82,6 +84,17 @@ function descriptionOf(event: GraphEvent): string | undefined {
   return event.body?.contentType?.toLowerCase() === 'text' ? filled(event.body.content) ?? filled(event.bodyPreview) : filled(event.bodyPreview);
 }
 
+/** Graph's answer as the shared one (`tentativelyAccepted` is `maybe`; `notResponded` is `none`). */
+export function responseOf(response: string | null | undefined): Response {
+  switch (response ?? '') {
+    case 'organizer': return 'organizer';
+    case 'accepted': return 'accepted';
+    case 'tentativelyAccepted': return 'maybe';
+    case 'declined': return 'declined';
+    default: return 'none';
+  }
+}
+
 /** Graph's event as this system's `Event`, its times in `timeZone` (the zone asked for). */
 export function eventOf(event: GraphEvent, calendar: string, timeZone: string): EventValue {
   const allDay = event.isAllDay === true;
@@ -91,6 +104,10 @@ export function eventOf(event: GraphEvent, calendar: string, timeZone: string): 
   const location = filled(event.location?.displayName);
   const organizer = filled(event.organizer?.emailAddress?.address);
   const seriesId = event.type === 'seriesMaster' ? event.id : filled(event.seriesMasterId);
+  const rule = ruleOfGraph(event.recurrence);
+  const myResponse = event.isOrganizer === true ? 'organizer' : event.responseStatus?.response === undefined || event.responseStatus.response === null ? undefined : responseOf(event.responseStatus.response);
+  const join = filled(event.onlineMeeting?.joinUrl) ?? filled(event.onlineMeetingUrl);
+  const provider = event.onlineMeetingProvider === 'teamsForBusiness' || event.onlineMeetingProvider === 'teamsForConsumer' ? 'Microsoft Teams' : event.onlineMeetingProvider === 'skypeForBusiness' ? 'Skype for Business' : 'Video call';
   return {
     id: event.id,
     calendar,
@@ -98,13 +115,23 @@ export function eventOf(event: GraphEvent, calendar: string, timeZone: string): 
     start: allDay ? dateOf(event.start) : isoOf(event.start, timeZone),
     end: allDay ? dateOf(event.end) : isoOf(event.end, timeZone),
     allDay,
-    attendees: (event.attendees ?? []).flatMap((attendee) => { const address = filled(attendee.emailAddress?.address); return address === undefined ? [] : [address]; }),
+    attendees: (event.attendees ?? []).flatMap((attendee) => {
+      const address = filled(attendee.emailAddress?.address);
+      if (address === undefined || attendee.type === 'resource') { return []; }
+      const name = filled(attendee.emailAddress?.name);
+      const response = organizer !== undefined && address.toLowerCase() === organizer.toLowerCase() ? 'organizer' : responseOf(attendee.status?.response);
+      return [{ email: address, response, ...(name === undefined || name === address ? {} : { name }), ...(attendee.type === 'optional' ? { optional: true } : {}) }];
+    }),
     ...(location === undefined ? {} : { location }),
     ...(description === undefined ? {} : { description }),
     ...(organizer === undefined ? {} : { organizer }),
     ...(event.webLink === null || event.webLink === undefined ? {} : { link: event.webLink }),
     status: event.isCancelled === true ? 'cancelled' : 'confirmed',
     ...(seriesId === undefined ? {} : { seriesId }),
+    ...(myResponse === undefined ? {} : { myResponse }),
+    ...(rule === undefined ? {} : { recurrence: formatRule(rule) }),
+    ...(event.isReminderOn === true && typeof event.reminderMinutesBeforeStart === 'number' ? { reminders: [{ minutes: event.reminderMinutesBeforeStart }] } : {}),
+    ...(join === undefined ? {} : { conference: { link: join, provider } }),
   };
 }
 
@@ -119,13 +146,24 @@ export function matches(query: string): (event: GraphEvent) => boolean {
   };
 }
 
-/** The fields of an event write that the args give. */
-export function writeOf(args: { title?: string | undefined; description?: string | undefined; location?: string | undefined; attendees?: string[] | undefined }): EventWrite {
+/** A guest list by email, keeping each staying guest's own type (required or optional), new ones `optional` when asked. */
+export function guestList(emails: readonly string[], had: readonly GraphAttendee[], optional = false): NonNullable<EventWrite['attendees']> {
+  const byEmail = new Map(had.flatMap((a) => { const address = a.emailAddress?.address; return address === undefined || address === null ? [] : [[address.toLowerCase(), a] as const]; }));
+  return emails.map((address) => {
+    const kept = byEmail.get(address.toLowerCase());
+    const type = kept?.type === 'optional' || kept?.type === 'resource' ? kept.type : kept === undefined && optional ? 'optional' : 'required';
+    const name = kept?.emailAddress?.name ?? undefined;
+    return { emailAddress: { address: kept?.emailAddress?.address ?? address, ...(name === undefined ? {} : { name }) }, type };
+  });
+}
+
+/** The fields of an event write that the args give (guests keep their type when they stay). */
+export function writeOf(args: { title?: string | undefined; description?: string | undefined; location?: string | undefined; attendees?: readonly string[] | undefined }, had: readonly GraphAttendee[] = []): EventWrite {
   return {
     ...(args.title === undefined ? {} : { subject: args.title }),
     ...(args.description === undefined ? {} : { body: { contentType: 'text', content: args.description } }),
     ...(args.location === undefined ? {} : { location: { displayName: args.location } }),
-    ...(args.attendees === undefined ? {} : { attendees: args.attendees.map((address) => ({ emailAddress: { address }, type: 'required' as const })) }),
+    ...(args.attendees === undefined ? {} : { attendees: guestList(args.attendees, had) }),
   };
 }
 
@@ -179,6 +217,16 @@ export class CalendarSession {
     return this.#reachable(asked ?? this.#default());
   }
 
+  /** Whether the caller may reach a calendar (the owner: any; someone it is shared with: the chosen ones and the default). */
+  reaches(calendar: string): boolean {
+    return this.#deps.caller === this.#deps.connection.owner || calendar === this.#default() || this.#chosen().includes(calendar);
+  }
+
+  /** Whether a calendar is one the chat reads when none is named. */
+  used(calendar: string): boolean {
+    return this.#chosen().includes(calendar);
+  }
+
   #chosen(): string[] {
     const chosen = this.settings.calendars ?? [];
     return chosen.length > 0 ? chosen : [PRIMARY];
@@ -193,7 +241,7 @@ export class CalendarSession {
    * reaches only the calendars the owner chose on the Outlook Calendar page and their default one.
    */
   #reachable(calendar: string): string {
-    if (this.#deps.caller === this.#deps.connection.owner || calendar === this.#default() || this.#chosen().includes(calendar)) { return calendar; }
+    if (this.reaches(calendar)) { return calendar; }
     throw new GraphProblem('forbidden', `The calendar ${calendar} isn't one its owner shares; use one of: ${[...new Set([...this.#chosen(), this.#default()])].join(', ')}.`);
   }
 

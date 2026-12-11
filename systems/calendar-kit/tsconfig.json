@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": ".", "outDir": "../../.types/calendar-kit", "tsBuildInfoFile": "../../.types/calendar-kit.tsbuildinfo", "types": ["node"] },
+  "include": ["shared"],
+  "references": [{ "path": "../../packages/core" }, { "path": "../../packages/sdk" }]
+}

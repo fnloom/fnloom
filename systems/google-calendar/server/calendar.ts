@@ -7,7 +7,9 @@ import { Json, ProviderToken, type ActorId, type ConnectionUpdate, type RunConne
 import { parseValue } from '@fnloom/sdk';
 import { z } from 'zod';
 import { ConnectionSettings, type ConnectionSettingsValue, type EventValue } from '../shared/index.ts';
-import { GoogleProblem, type EventTime, type EventWrite, type GoogleApi, type GoogleEvent, type OAuthClient, type TokenAnswer } from './google.ts';
+import type { Response } from '@fnloom/calendar-kit/shapes';
+import { ruleLine } from '@fnloom/calendar-kit/rrule';
+import { GoogleProblem, type EventTime, type EventWrite, type GoogleApi, type GoogleAttendee, type GoogleEvent, type OAuthClient, type TokenAnswer } from './google.ts';
 
 /** What the hub keeps as a connection's credentials. */
 export const Credentials = z.object({ accessToken: z.string().min(1), refreshToken: z.string().min(1), expiresAt: z.number() });
@@ -52,9 +54,34 @@ export function instantOf(text: string): string | undefined {
   return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
 }
 
+/** Google's answer as the shared one (`needsAction` is `none`, `tentative` is `maybe`). */
+export function responseOf(attendee: GoogleAttendee): Response {
+  if (attendee.organizer === true) { return 'organizer'; }
+  switch (attendee.responseStatus ?? '') {
+    case 'accepted': return 'accepted';
+    case 'tentative': return 'maybe';
+    case 'declined': return 'declined';
+    default: return 'none';
+  }
+}
+
+/** The video call of an event: its Meet link, or a video entry point of its conference. */
+function conferenceOf(event: GoogleEvent): EventValue['conference'] {
+  const video = event.conferenceData?.entryPoints?.find((entry) => entry.entryPointType === 'video' && entry.uri !== undefined)?.uri;
+  const link = video ?? event.hangoutLink;
+  if (link === undefined) { return undefined; }
+  return { link, provider: event.conferenceData?.conferenceSolution?.name ?? (event.hangoutLink === undefined ? 'Video call' : 'Google Meet') };
+}
+
 /** Google's event as this system's `Event`. */
 export function eventOf(event: GoogleEvent, calendar: string): EventValue {
   const allDay = event.start?.date !== undefined;
+  const self = event.attendees?.find((attendee) => attendee.self === true);
+  const myResponse: Response | undefined = event.organizer?.self === true ? 'organizer' : self === undefined ? undefined : responseOf(self);
+  const seriesId = event.recurringEventId ?? (event.recurrence === undefined ? undefined : event.id);
+  const rule = ruleLine(event.recurrence);
+  const reminders = event.reminders?.useDefault === false ? (event.reminders.overrides ?? []).map((r) => ({ minutes: r.minutes, ...(r.method === undefined ? {} : { method: r.method }) })) : undefined;
+  const conference = conferenceOf(event);
   return {
     id: event.id,
     calendar,
@@ -62,23 +89,38 @@ export function eventOf(event: GoogleEvent, calendar: string): EventValue {
     start: event.start?.dateTime ?? event.start?.date ?? '',
     end: event.end?.dateTime ?? event.end?.date ?? '',
     allDay,
-    attendees: (event.attendees ?? []).flatMap((attendee) => (attendee.email === undefined ? [] : [attendee.email])),
+    attendees: (event.attendees ?? []).flatMap((attendee) => (attendee.email === undefined ? [] : [{
+      email: attendee.email, response: responseOf(attendee),
+      ...(attendee.displayName === undefined ? {} : { name: attendee.displayName }),
+      ...(attendee.optional === true ? { optional: true } : {}),
+    }])),
     ...(event.location === undefined ? {} : { location: event.location }),
     ...(event.description === undefined ? {} : { description: event.description }),
     ...(event.organizer?.email === undefined ? {} : { organizer: event.organizer.email }),
+    ...(myResponse === undefined ? {} : { myResponse }),
     ...(event.htmlLink === undefined ? {} : { link: event.htmlLink }),
     ...(event.status === undefined ? {} : { status: event.status }),
+    ...(seriesId === undefined ? {} : { seriesId }),
+    ...(rule === undefined ? {} : { recurrence: rule }),
+    ...(reminders === undefined ? {} : { reminders }),
+    ...(conference === undefined ? {} : { conference }),
   };
 }
 
-/** The fields of an event write that the args give. */
-export function writeOf(args: { title?: string | undefined; description?: string | undefined; location?: string | undefined; attendees?: string[] | undefined }): EventWrite {
+/** The fields of an event write that the args give (guests keep how they answered when they stay). */
+export function writeOf(args: { title?: string | undefined; description?: string | undefined; location?: string | undefined; attendees?: readonly string[] | undefined }, had: readonly GoogleAttendee[] = []): EventWrite {
   return {
     ...(args.title === undefined ? {} : { summary: args.title }),
     ...(args.description === undefined ? {} : { description: args.description }),
     ...(args.location === undefined ? {} : { location: args.location }),
-    ...(args.attendees === undefined ? {} : { attendees: args.attendees.map((email) => ({ email })) }),
+    ...(args.attendees === undefined ? {} : { attendees: guestList(args.attendees, had) }),
   };
+}
+
+/** A guest list by email, keeping each staying guest's own entry (their answer) and adding the new ones. */
+export function guestList(emails: readonly string[], had: readonly GoogleAttendee[], optional = false): GoogleAttendee[] {
+  const byEmail = new Map(had.flatMap((attendee) => (attendee.email === undefined ? [] : [[attendee.email.toLowerCase(), attendee] as const])));
+  return emails.map((email) => byEmail.get(email.toLowerCase()) ?? { email, ...(optional ? { optional: true } : {}) });
 }
 
 /** What a calendar session is built from. */
@@ -131,6 +173,16 @@ export class CalendarSession {
     return this.#reachable(asked ?? this.#default());
   }
 
+  /** Whether the caller may reach a calendar (the owner: any; someone it is shared with: the chosen ones and the default). */
+  reaches(calendar: string): boolean {
+    return this.#deps.caller === this.#deps.connection.owner || calendar === this.#default() || this.#chosen().includes(calendar);
+  }
+
+  /** Whether a calendar is one the chat reads when none is named. */
+  used(calendar: string): boolean {
+    return this.#chosen().includes(calendar);
+  }
+
   #chosen(): string[] {
     const chosen = this.settings.calendars ?? [];
     return chosen.length > 0 ? chosen : ['primary'];
@@ -145,7 +197,7 @@ export class CalendarSession {
    * reaches only the calendars the owner chose on the Calendar page and their default one.
    */
   #reachable(calendar: string): string {
-    if (this.#deps.caller === this.#deps.connection.owner || calendar === this.#default() || this.#chosen().includes(calendar)) { return calendar; }
+    if (this.reaches(calendar)) { return calendar; }
     throw new GoogleProblem('forbidden', `The calendar ${calendar} isn't one its owner shares; use one of: ${[...new Set([...this.#chosen(), this.#default()])].join(', ')}.`);
   }
 

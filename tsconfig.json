@@ -35,6 +35,9 @@
       "path": "systems/template"
     },
     {
+      "path": "systems/calendar-kit"
+    },
+    {
       "path": "systems/google-calendar"
     },
     {

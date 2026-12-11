@@ -61,7 +61,7 @@ describe('outlook-calendar over the link', () => {
     const url = new URL(started.url);
     expect(url.origin + url.pathname).toBe(`${FAKE_ENDPOINTS.login}/common/oauth2/v2.0/authorize`);
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ client_id: CONFIG.clientId, redirect_uri: REDIRECT, response_type: 'code', response_mode: 'query', state: 'signed-state' });
-    expect(url.searchParams.get('scope')?.split(' ')).toEqual(['offline_access', 'https://graph.microsoft.com/Calendars.ReadWrite']);
+    expect(url.searchParams.get('scope')?.split(' ')).toEqual(['offline_access', 'https://graph.microsoft.com/Calendars.ReadWrite', 'https://graph.microsoft.com/Calendars.Read.Shared']);
     const result = await connector.finish(CONFIG, { connection: id, owner: TEST_USER.id, redirect: REDIRECT, answer: { params: { code: 'good-code', state: 'signed-state', session_state: 'x' } } });
     if (!('credentials' in result)) { throw new Error(result.problem); }
     const main = { value: 'primary', label: 'Calendar', hint: 'Main', icon: 'calendar' };
@@ -90,12 +90,14 @@ describe('outlook-calendar over the link', () => {
     running = undefined;
   });
 
-  it('is named as system.json says; its connect declaration covers every fn, deleting off by default', () => {
+  it('is named as system.json says; its connect declaration covers every fn, deleting on (and asking) by default', () => {
     expect(outlookCalendar.name).toBe(packageManifest.name);
-    expect(ConnectDecl.parse(OUTLOOK_CONNECT).fns).toMatchObject({ list_events: { on: true, ask: false }, create_event: { on: true, ask: true }, delete_event: { on: false } });
+    expect(ConnectDecl.parse(OUTLOOK_CONNECT).fns).toMatchObject({ list_events: { on: true, ask: false }, create_event: { on: true, ask: true }, delete_event: { on: true, ask: true }, cancel_event: { on: true, ask: true } });
     expect(Object.keys(OUTLOOK_CONNECT.fns).sort()).toEqual(hub.manifests[0]?.fns.map((f) => f.name).sort());
-    expect(hub.manifests[0]?.groups?.map((group) => group.name)).toEqual(['events', 'changes']);
-    for (const decl of hub.manifests[0]?.fns ?? []) { expect(['events', 'changes'], decl.name).toContain(decl.group); }
+    expect(hub.manifests[0]?.groups?.map((group) => group.name)).toEqual(['events', 'schedule', 'changes']);
+    for (const decl of hub.manifests[0]?.fns ?? []) { expect(['events', 'schedule', 'changes'], decl.name).toContain(decl.group); }
+    // every change asks first, with a card (its preview), and the person may say "always allow" for it
+    for (const decl of hub.manifests[0]?.fns ?? []) { expect(decl.approval, decl.name).toEqual(decl.group === 'changes' ? { preview: true, remember: true } : undefined); }
   });
 
   it('may reach every Microsoft host it calls (its process’s proxy lets through only its grants.network)', () => {
@@ -120,7 +122,7 @@ describe('outlook-calendar over the link', () => {
   it('creates, lists, searches, reads, changes and deletes events as the person, in their time zone', async () => {
     await connect({ calendars: ['primary', WORK] });
     const made = done(await run('outlook-calendar/create_event', { title: 'Dentist', start: '2026-11-09T09:00:00-05:00', location: 'Main St', description: 'Bring the form', attendees: ['sam@example.com'] }));
-    expect(made).toMatchObject({ title: 'Dentist', calendar: 'primary', allDay: false, start: '2026-11-09T09:00:00-05:00', end: '2026-11-09T10:00:00-05:00', attendees: ['sam@example.com'], location: 'Main St', description: 'Bring the form', organizer: FAKE_OWNER.address, status: 'confirmed' });
+    expect(made).toMatchObject({ title: 'Dentist', calendar: 'primary', allDay: false, start: '2026-11-09T09:00:00-05:00', end: '2026-11-09T10:00:00-05:00', attendees: [{ email: 'sam@example.com', response: 'none' }], location: 'Main St', description: 'Bring the form', organizer: FAKE_OWNER.address, myResponse: 'organizer', status: 'confirmed' });
     // Graph was given the wall clock in the person's zone, not an offset
     expect(graph.events[0]).toMatchObject({ calendar: MAIN, start: { dateTime: '2026-11-09T09:00:00', timeZone: NEW_YORK }, end: { dateTime: '2026-11-09T10:00:00', timeZone: NEW_YORK }, isAllDay: false });
     expect(graph.requests.at(-1)?.prefer).toBe(`outlook.timezone="${NEW_YORK}", outlook.body-content-type="text"`);
@@ -139,7 +141,7 @@ describe('outlook-calendar over the link', () => {
     const { id } = z.object({ id: z.string() }).parse(made);
     expect(done(await run('outlook-calendar/update_event', { id, title: 'Dentist (moved)', start: '2026-11-09T10:00:00-05:00', end: '2026-11-09T11:00:00-05:00' }))).toMatchObject({ title: 'Dentist (moved)', start: '2026-11-09T10:00:00-05:00', location: 'Main St' });
     expect(done(await run('outlook-calendar/get_event', { id }))).toMatchObject({ title: 'Dentist (moved)', end: '2026-11-09T11:00:00-05:00' });
-    expect(done(await run('outlook-calendar/delete_event', { id }))).toEqual({ deleted: true, title: 'Dentist (moved)' });
+    expect(done(await run('outlook-calendar/delete_event', { id }))).toEqual({ deleted: true, title: 'Dentist (moved)', told: ['sam@example.com'] });
     expect(await run('outlook-calendar/get_event', { id })).toMatchObject({ status: 'failed', error: { class: 'caller', code: 'not-found' } });
   });
 
@@ -203,7 +205,7 @@ describe('outlook-calendar over the link', () => {
     done(await run('outlook-calendar/update_event', { id: series, location: 'Room 4' }));
     expect((await list({ from: '2026-11-15', to: '2026-11-17' })).events[0]).toMatchObject({ title: 'Standup' });
     expect(done(await run('outlook-calendar/get_event', { id: third.id }))).toMatchObject({ location: 'Room 4' });
-    expect(done(await run('outlook-calendar/delete_event', { id: series }))).toEqual({ deleted: true, title: 'Standup' });
+    expect(done(await run('outlook-calendar/delete_event', { id: series }))).toEqual({ deleted: true, title: 'Standup', told: [] });
     expect((await list({ from: '2026-10-01', to: '2026-12-31' })).events).toEqual([]);
   });
 
@@ -274,7 +276,7 @@ describe('outlook-calendar over the link', () => {
   });
 
   it('signs in through the hub: the account and its calendars from the fresh token, runs use it and never refresh it', async () => {
-    expect(hub.manifests[0]?.connect?.how).toEqual({ flow: 'provider', provider: 'microsoft', scopes: ['Calendars.ReadWrite'] });
+    expect(hub.manifests[0]?.connect?.how).toEqual({ flow: 'provider', provider: 'microsoft', scopes: ['Calendars.ReadWrite', 'Calendars.Read.Shared'] });
     const tokens = await api.exchange(CONFIG, 'good-code', REDIRECT);
     const token = { token: tokens.access_token, provider: 'microsoft' as const, expiresAt: NOW + 3_600_000 };
     const id = mintId('connection');
@@ -312,6 +314,8 @@ describe('outlook time helpers', () => {
     expect(isoOf({ dateTime: '2026-11-09T09:00:00.0000000', timeZone: 'Asia/Kolkata' }, 'UTC')).toBe('2026-11-09T09:00:00+05:30');
     expect(eventOf({ id: 'e', isAllDay: true, start: { dateTime: '2026-11-08T00:00:00.0000000', timeZone: 'UTC' }, end: { dateTime: '2026-11-09T00:00:00.0000000', timeZone: 'UTC' }, subject: null, location: { displayName: '' }, body: { contentType: 'html', content: '<p>x</p>' }, bodyPreview: 'x' }, 'primary', 'UTC'))
       .toEqual({ id: 'e', calendar: 'primary', title: '(no title)', start: '2026-11-08', end: '2026-11-09', allDay: true, attendees: [], description: 'x', status: 'confirmed' });
+    expect(eventOf({ id: 'm', isOrganizer: false, responseStatus: { response: 'tentativelyAccepted' }, organizer: { emailAddress: { address: 'sam@example.com' } }, attendees: [{ emailAddress: { address: 'sam@example.com' }, status: { response: 'none' } }, { emailAddress: { address: 'room@example.com' }, type: 'resource' }], onlineMeeting: { joinUrl: 'https://teams.example/j' }, onlineMeetingProvider: 'teamsForBusiness', isReminderOn: true, reminderMinutesBeforeStart: 15 }, 'primary', 'UTC'))
+      .toMatchObject({ myResponse: 'maybe', attendees: [{ email: 'sam@example.com', response: 'organizer' }], conference: { link: 'https://teams.example/j', provider: 'Microsoft Teams' }, reminders: [{ minutes: 15 }] });
     expect(eventOf({ id: 'o', type: 'occurrence', seriesMasterId: 'm', isCancelled: true }, 'primary', 'UTC')).toMatchObject({ seriesId: 'm', status: 'cancelled' });
     expect(matches('ADA review')({ id: 'e', subject: 'Design review', attendees: [{ emailAddress: { name: 'Ada', address: 'ada@example.com' } }] })).toBe(true);
     expect(matches('ada standup')({ id: 'e', subject: 'Design review', attendees: [{ emailAddress: { address: 'ada@example.com' } }] })).toBe(false);
@@ -338,7 +342,7 @@ describe('FetchGraphApi', () => {
     expect(await graph.exchange(client, 'c', REDIRECT)).toMatchObject({ access_token: 'a', refresh_token: 'r' });
     expect(seen[0]?.url).toBe(`${FAKE_ENDPOINTS.login}/organizations/oauth2/v2.0/token`);
     const form = new URLSearchParams(typeof seen[0]?.init.body === 'string' ? seen[0].init.body : '');
-    expect(Object.fromEntries(form)).toMatchObject({ grant_type: 'authorization_code', code: 'c', client_secret: 'secret', scope: 'offline_access https://graph.microsoft.com/Calendars.ReadWrite' });
+    expect(Object.fromEntries(form)).toMatchObject({ grant_type: 'authorization_code', code: 'c', client_secret: 'secret', scope: 'offline_access https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Calendars.Read.Shared' });
   });
 
   it('sends the bearer token and the zone, encodes ids, and reads the main calendar as /me/calendar', async () => {
