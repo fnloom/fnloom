@@ -53,6 +53,49 @@ const FILES: ResultTable['rows'] = [
   ['Icons', 'Assets', 2], ['Fonts', 'Assets', 4],
 ];
 
+/** A day `offset` days from today (UTC), as `YYYY-MM-DD`: the project plan sits around today, so its today line shows. */
+function dayFrom(offset: number): string {
+  const today = new Date(); today.setUTCHours(0, 0, 0, 0);
+  return new Date(today.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * A project plan for the gantt: three phases (each a row the others name as their parent), dependencies between
+ * tasks, a critical path, progress, a late task (it ends after its due date) and a milestone, around today.
+ */
+function plan(): ResultTable['rows'] {
+  const p = -10;
+  const row = (task: string, id: string, from: number, to: number, parent: string | null, deps: string[], critical: boolean, progress: number, due: number | null): ResultTable['rows'][number] =>
+    [task, dayFrom(p + from), dayFrom(p + to), id, parent, deps, critical, progress, due === null ? null : dayFrom(p + due)];
+  return [
+    row('Plan', 'plan', 0, 8, null, [], false, 100, null),
+    row('Write the brief', 'brief', 0, 3, 'plan', [], true, 100, null),
+    row('Research users', 'research', 0, 5, 'plan', [], false, 100, null),
+    row('Design the screens', 'design', 3, 8, 'plan', ['brief'], true, 100, null),
+    row('Build', 'build', 8, 20, null, [], false, 45, null),
+    row('Build the API', 'api', 8, 15, 'build', ['design'], true, 70, null),
+    row('Build the screens', 'screens', 8, 14, 'build', ['design'], false, 55, 12),
+    row('Move the data', 'data', 9, 13, 'build', ['research'], false, 40, null),
+    row('Test everything', 'tests', 15, 20, 'build', ['api', 'screens'], true, 0, null),
+    row('Write the help', 'help', 14, 19, 'build', ['screens'], false, 0, null),
+    row('Launch', 'launch', 20, 24, null, [], false, 0, null),
+    row('Beta', 'beta', 20, 24, 'launch', ['tests', 'help'], true, 0, null),
+    row('Release', 'release', 24, 24, 'launch', ['beta'], true, 0, 25),
+  ];
+}
+
+/** The same project's tasks as a graph: each row a link (parent, blocks, related, duplicate) from a task, with its state, estimate and whether it is overdue. */
+const TASK_LINKS: ResultTable['rows'] = [
+  ['Plan', 'Write the brief', 'parent', 'done', 4, false], ['Plan', 'Research users', 'parent', 'done', 4, false], ['Plan', 'Design the screens', 'parent', 'done', 4, false],
+  ['Write the brief', 'Design the screens', 'blocks', 'done', 3, false], ['Design the screens', 'Build the API', 'blocks', 'done', 10, false],
+  ['Design the screens', 'Build the screens', 'blocks', 'done', 10, false], ['Research users', 'Move the data', 'blocks', 'done', 6, false],
+  ['Build the API', 'Test everything', 'blocks', 'active', 24, false], ['Build the screens', 'Test everything', 'blocks', 'active', 16, true],
+  ['Build the screens', 'Write the help', 'blocks', 'active', 16, true], ['Test everything', 'Beta', 'blocks', 'todo', 12, false],
+  ['Write the help', 'Beta', 'blocks', 'todo', 6, false], ['Beta', 'Release', 'blocks', 'todo', 5, false],
+  ['Move the data', 'Build the API', 'related', 'waiting', 8, false], ['Old idea', 'Build the screens', 'duplicate', 'cancelled', 2, false],
+  ['Release', null, null, 'todo', 1, false],
+];
+
 /** Every gallery result, in the gallery's order. */
 export const GALLERY: readonly GallerySample[] = [
   { id: 'part', family: 'part', table: tableOf([col('city', 'text'), col('orders', 'integer')], [['Oslo', 12], ['Lima', 3], ['Rome', 7]]) },
@@ -81,6 +124,11 @@ export const GALLERY: readonly GallerySample[] = [
     table: tableOf([col('player', 'text'), col('speed', 'integer'), col('power', 'integer'), col('skill', 'integer'), col('stamina', 'integer')], [['Ada', 8, 6, 9, 7], ['Bo', 5, 9, 6, 8], ['Cy', 7, 7, 7, 5]]),
   },
   { id: 'progress', family: 'progress', table: tableOf([col('goal', 'text'), col('done', 'integer'), col('target', 'integer')], [['Reading', 12, 20], ['Running', 30, 40], ['Saving', 900, 1000], ['Learning', 5, 5]]) },
+  {
+    id: 'project-gantt', family: 'timeline',
+    table: tableOf([col('task', 'text'), col('start', 'date'), col('end', 'date'), col('id', 'text'), col('parent', 'text'), col('depends_on', 'json'), col('critical', 'boolean'), col('progress', 'integer'), col('due', 'date')], plan()),
+  },
+  { id: 'task-network', family: 'network', table: tableOf([col('task', 'text'), col('to', 'text'), col('kind', 'text'), col('state', 'text'), col('estimate', 'integer'), col('overdue', 'boolean')], TASK_LINKS) },
 ];
 
 /** A gallery result by its id. */

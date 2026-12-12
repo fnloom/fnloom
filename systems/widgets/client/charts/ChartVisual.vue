@@ -6,6 +6,10 @@
  * one row emits `drill` (where nothing opens from a mark, no drill and no row menu, the marks don't point); a zoom of a
  * range axis, or a calendar's period, emits `range` (debounced). While mounted it offers PNG and SVG export to the
  * result view around it (the sdk's `VISUAL_IMAGE`). A family that can't lay this data out says why instead.
+ *
+ * A family that draws row labels beside the chart (a gantt's `side`) gets them as a column of the page, lined up with
+ * its lanes, and the chart scrolls sideways inside its own scroller when it is wider than the room left (`minWidth`),
+ * with a fade at the edge that has more; the labels stay put. A picture of it draws the labels in (`picture`).
  */
 import { APP_COMPONENTS, VISUAL_DRILLABLE, VISUAL_EMITS, VISUAL_IMAGE, type VisualRowOpener, type VisualView } from '@fnloom/sdk';
 import { z } from 'zod';
@@ -75,6 +79,18 @@ const option = computed(() => {
   return { ...base, series: (Array.isArray(series) ? series : series === undefined ? [] : [series]).map((one: object) => ({ ...one, cursor: 'default' })) };
 });
 
+/** The label column beside the chart, and the scroller's fades at the edges that have more to see. */
+const side = computed(() => draw.value?.side);
+const scroller = ref<HTMLElement | null>(null);
+const fade = ref({ start: false, end: false });
+function onScroll(): void {
+  const el = scroller.value;
+  if (el === null) { fade.value = { start: false, end: false }; return; }
+  fade.value = { start: el.scrollLeft > 1, end: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 };
+}
+watch([width, draw], () => { requestAnimationFrame(onScroll); }, { flush: 'post' });
+const chartWidth = computed(() => (draw.value?.minWidth === undefined ? undefined : `${String(draw.value.minWidth)}px`));
+
 const renderer = computed((): 'canvas' | 'svg' => ((draw.value?.points ?? 0) > SVG_MAX_POINTS ? 'canvas' : 'svg'));
 const initOptions = computed(() => ({ renderer: renderer.value, useCoarsePointer: true, pointerSize: 24 }));
 const height = computed(() => `${String(draw.value?.height ?? CHART_HEIGHT)}px`);
@@ -117,7 +133,7 @@ function moveBy(step: number): void {
 const slot = inject(VISUAL_IMAGE, undefined);
 watch(draw, (shown) => {
   slot?.set(shown === undefined ? undefined : (kind) => chartImage({
-    option: shown.option, theme: theme.value, width: frame.value?.clientWidth ?? PHONE_WIDTH, height: draw.value?.height ?? CHART_HEIGHT, background: props.palette.surface,
+    option: shown.picture ?? shown.option, theme: theme.value, width: frame.value?.clientWidth ?? PHONE_WIDTH, height: draw.value?.height ?? CHART_HEIGHT, background: props.palette.surface,
   }, kind));
 }, { immediate: true });
 onBeforeUnmount(() => { clearTimeout(resting); slot?.set(undefined); });
@@ -141,10 +157,41 @@ onBeforeUnmount(() => { clearTimeout(resting); slot?.set(undefined); });
       </component>
     </div>
     <p v-if="problem" class="problem" data-testid="chart-problem">{{ problem }}</p>
+    <div
+      v-else-if="draw && side" class="sided" data-testid="chart-sided"
+      :style="{ '--side-w': `${side.width}px`, '--side-top': `${side.top}px`, '--side-row': `${side.rowHeight}px`, '--chart-ground': palette.surface }"
+    >
+      <ol class="side" data-testid="chart-side" :aria-label="title ? `${title}: rows` : 'Rows'">
+        <li
+          v-for="(row, at) in side.rows" :key="at" :class="{ header: row.header, nested: row.nested, late: row.late, critical: row.critical }" :title="row.text"
+          :style="{ top: `calc(var(--side-top) + ${at} * var(--side-row))` }"
+        >
+          <span class="text">{{ row.text }}</span>
+          <span v-if="row.late" class="mark" data-testid="chart-side-late">late</span>
+        </li>
+      </ol>
+      <div class="scroll-wrap" :class="{ 'fade-start': fade.start, 'fade-end': fade.end }">
+        <div ref="scroller" class="scroller" data-testid="chart-scroller" tabindex="0" role="region" :aria-label="title ? `${title}, scrolls sideways` : 'Chart, scrolls sideways'" @scroll.passive="onScroll">
+          <VChart
+            :key="renderer" ref="chart" class="canvas" :style="{ minWidth: chartWidth }" :option="option ?? draw.option" :theme="theme" :init-options="initOptions" autoresize
+            :aria-label="title" @click="onClick" @datazoom="onZoom"
+          />
+        </div>
+      </div>
+    </div>
     <VChart
       v-else-if="draw" :key="renderer" ref="chart" class="canvas" :option="option ?? draw.option" :theme="theme" :init-options="initOptions" autoresize
       :aria-label="title" @click="onClick" @datazoom="onZoom"
     />
+    <ul v-if="draw?.key" class="key" data-testid="chart-key">
+      <li v-for="item in draw.key" :key="item.label">
+        <svg width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
+          <line x1="1" y1="5" :x2="item.arrow ? 21 : 27" y2="5" :stroke="item.colour" stroke-width="2" :stroke-dasharray="item.line === 'dashed' ? '5 3' : item.line === 'dotted' ? '1.5 2.5' : undefined" stroke-linecap="round" />
+          <polygon v-if="item.arrow" points="27,5 20,1.5 20,8.5" :fill="item.colour" />
+        </svg>
+        <span>{{ item.label }}</span>
+      </li>
+    </ul>
   </div>
 </template>
 
@@ -153,5 +200,25 @@ onBeforeUnmount(() => { clearTimeout(resting); slot?.set(undefined); });
 .canvas { width: 100%; min-width: 0; height: var(--chart-full, var(--chart-h)); }
 .period { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
 .period .label { min-width: 10ch; color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: center; }
+.sided { position: relative; display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); min-width: 0; }
+.side { position: relative; margin: 0; padding: 0; list-style: none; height: var(--chart-full, var(--chart-h)); border-right: 1px solid var(--border); }
+.side li {
+  position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: var(--space-1); height: var(--side-row); padding: 0 var(--space-2) 0 var(--space-1);
+  color: var(--text); font-size: var(--text-xs); line-height: 1.2;
+}
+.side li .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side li.header { font-weight: var(--weight-strong); }
+.side li.nested { padding-left: var(--space-3); }
+.side li.critical .text { color: var(--danger); }
+.side li .mark { flex: none; padding: 0 4px; border-radius: var(--radius-sm); background: var(--danger-soft, transparent); color: var(--danger); font-size: 10px; font-weight: var(--weight-medium); }
+.scroll-wrap { position: relative; min-width: 0; }
+.scroll-wrap::before, .scroll-wrap::after { content: ''; position: absolute; top: 0; bottom: 0; z-index: 1; width: 28px; pointer-events: none; opacity: 0; transition: opacity var(--fast, 120ms); }
+.scroll-wrap::before { left: 0; background: linear-gradient(to right, var(--chart-ground), transparent); }
+.scroll-wrap::after { right: 0; background: linear-gradient(to left, var(--chart-ground), transparent); }
+.scroll-wrap.fade-start::before, .scroll-wrap.fade-end::after { opacity: 1; }
+.scroller { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.scroller:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.key { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1) var(--space-3); margin: 0; padding: 0; list-style: none; color: var(--text-dim); font-size: var(--text-xs); }
+.key li { display: inline-flex; align-items: center; gap: var(--space-1); }
 .problem { margin: 0; padding: var(--space-4); border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--text-dim); font-size: var(--text-sm); }
 </style>

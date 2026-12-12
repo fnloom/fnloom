@@ -65,7 +65,7 @@ const SERIES: Readonly<Record<ChartFamily, Readonly<Record<string, readonly stri
   },
   crosstab: { heatmap: ['heatmap'], cells: ['heatmap'], multiples: ['bar', 'bar'], punch: ['scatter'], grouped: ['bar', 'bar'], stacked: ['bar', 'bar'] },
   calendar: { month: ['heatmap', 'custom'], year: ['heatmap'], dots: ['scatter', 'custom'] },
-  timeline: { gantt: ['custom'], timeline: ['custom'], durations: ['bar'] },
+  timeline: { gantt: ['custom', 'custom', 'custom', 'custom'], timeline: ['custom'], durations: ['bar'] },
   network: { force: ['graph'], circular: ['graph'], sankey: ['sankey'], chord: ['chord'], vertical: ['sankey'], adjacency: ['heatmap'], arc: ['graph'] },
   hierarchy: { tree: ['tree'], radial: ['tree'], treemap: ['treemap'], sunburst: ['sunburst'], vertical: ['tree'], flow: ['sankey'] },
   gauge: { gauge: ['gauge'], progress: ['gauge'], half: ['gauge'], bands: ['gauge'], bullet: ['bar', 'bar'] },

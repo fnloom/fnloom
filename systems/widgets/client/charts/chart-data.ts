@@ -24,6 +24,8 @@ export interface ChartInput {
   readonly shift: number;
   /** The viewer's IANA zone, whose days a calendar puts instants on; the browser's when absent. */
   readonly timeZone?: string | undefined;
+  /** The moment "today" is drawn at (a gantt's today line, what is late), in milliseconds; now when absent. */
+  readonly now?: number | undefined;
 }
 
 /** The part of an ECharts click a family maps back to a row. */
@@ -64,6 +66,41 @@ export interface ChartDraw {
   readonly points: number;
   /** Its height in pixels, when not the chart's usual. */
   readonly height?: number | undefined;
+  /** Row labels the page draws beside the chart, which stay put while a wide chart scrolls sideways (a gantt's). */
+  readonly side?: ChartSide | undefined;
+  /** The narrowest the chart reads at, in pixels: in a narrower frame it scrolls sideways inside it, with a fade at the edge. */
+  readonly minWidth?: number | undefined;
+  /** A key under the chart for what its colours and legend don't say (a network's edge kinds). */
+  readonly key?: readonly ChartKeyItem[] | undefined;
+  /** The option a picture of the chart (an image export, a widget's SVG) draws, when not `option`: the side labels drawn in. */
+  readonly picture?: ChartOption | undefined;
+}
+
+/** One entry of a chart's key: a line drawn as its marks are, and its words. */
+export interface ChartKeyItem {
+  readonly label: string;
+  readonly line: 'solid' | 'dashed' | 'dotted';
+  readonly colour: string;
+  readonly arrow: boolean;
+}
+
+/** One label of a side column: a row's words, or a group's heading. */
+export interface ChartSideRow {
+  readonly text: string;
+  /** A group's heading (bold), or a row under one (indented). */
+  readonly header: boolean;
+  readonly nested: boolean;
+  /** Marked as late (its due date passed, or it ends after it) and as on the critical path. */
+  readonly late: boolean;
+  readonly critical: boolean;
+}
+
+/** A column of row labels beside the chart: how wide it is, where the first row's band starts and how tall each band is. */
+export interface ChartSide {
+  readonly width: number;
+  readonly top: number;
+  readonly rowHeight: number;
+  readonly rows: readonly ChartSideRow[];
 }
 
 /** Why a family can't draw this data after all (a cycle a flow chart can't lay out); shown instead of the chart. */

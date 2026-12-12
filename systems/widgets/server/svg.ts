@@ -71,11 +71,12 @@ export function widgetSvg(result: WidgetResult, size: { width: number; height: n
   });
   if ('problem' in built) { return { problem: built.problem }; }
   const height = built.height ?? size.height;
-  const instance = init(null, chartTheme(EXPORT_PALETTE), { renderer: 'svg', ssr: true, width: size.width, height });
+  const width = size.width;
+  const instance = init(null, chartTheme(EXPORT_PALETTE), { renderer: 'svg', ssr: true, width, height });
   try {
-    // no zoom slider or tooltip in a picture
-    instance.setOption({ ...built.option, animation: false, backgroundColor: '#ffffff', dataZoom: [], tooltip: { show: false } });
-    return { svg: instance.renderToSVGString(), width: size.width, height };
+    // no zoom slider or tooltip in a picture; a chart whose labels the app draws beside it (a gantt) draws them in
+    instance.setOption({ ...(built.picture ?? built.option), animation: false, backgroundColor: '#ffffff', dataZoom: [], tooltip: { show: false } });
+    return { svg: instance.renderToSVGString(), width, height };
   } finally {
     instance.dispose();
   }

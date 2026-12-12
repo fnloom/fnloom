@@ -15,6 +15,35 @@ const NUM: ColumnKind[] = ['integer', 'number'];
 const TIME: ColumnKind[] = ['date', 'datetime'];
 const CAT: ColumnKind[] = ['text', 'boolean'];
 const KEY: ColumnKind[] = ['text', 'boolean', 'date', 'datetime'];
+/** Keys matched up and never shown: a row's id. */
+const ID: ColumnKind[] = ['text', 'integer', 'uuid'];
+/** A list of ids: a JSON array, or text separated by commas. */
+const LIST: ColumnKind[] = ['json', 'text', 'integer', 'uuid'];
+/** A yes or no: a boolean, or text (yes/true/1), or a number (non-zero). */
+const FLAG: ColumnKind[] = ['boolean', 'text', 'integer'];
+
+/**
+ * The column names the timeline's optional channels bind by default (case and separators ignored), so a table of
+ * tasks or a project plan draws its arrows, critical path and progress without a binding, and other tables are
+ * unchanged.
+ */
+export const TIMELINE_NAMES = {
+  id: ['id', 'key', 'task_id', 'taskId'],
+  dependsOn: ['depends_on', 'dependencies', 'deps', 'blocked_by', 'predecessors', 'depends'],
+  critical: ['critical', 'is_critical', 'on_critical_path', 'critical_path'],
+  progress: ['progress', 'percent_done', 'percent_complete', 'done_percent', 'complete', 'completion'],
+  due: ['due', 'due_date', 'due_at', 'deadline'],
+  group: ['group', 'parent', 'parent_name', 'phase', 'epic', 'stage_group'],
+} as const satisfies Record<string, readonly string[]>;
+
+/** The column names the network's node and edge channels bind by default. */
+export const NETWORK_NAMES = {
+  kind: ['kind', 'relation', 'edge_kind', 'link_kind', 'edge_type', 'link_type'],
+  name: ['name', 'title', 'source_name', 'node_name'],
+  color: ['state', 'status', 'color', 'colour', 'category'],
+  size: ['size', 'estimate', 'estimate_hours', 'effort', 'points'],
+  flag: ['flag', 'overdue', 'late', 'flagged', 'alert'],
+} as const satisfies Record<string, readonly string[]>;
 
 /** The most slices a part-to-whole chart draws before folding the rest into "Other". */
 export const PART_TO_WHOLE_MAX_SLICES = 20;
@@ -140,18 +169,38 @@ export const CHART_VISUALS: Readonly<Record<ChartFamily, ChartVisual>> = {
     },
   },
   timeline: {
-    label: 'Timeline', icon: 'timeline', description: 'Bars from a start to an end date, one row each: a gantt chart.',
+    label: 'Timeline', icon: 'timeline',
+    description: 'Bars from a start to an end date, one row each: a gantt chart. Optional channels draw a project plan: id and dependsOn (ids of the rows it waits for) draw arrows from a bar\'s end to its dependent\'s start, critical (yes/no) puts bars and arrows on the critical path in a strong colour, progress (0 to 1, or 0 to 100) fills the bar so far, due marks a due date (red when late), group heads the rows of each group (a parent, a phase); a row whose start and end are the same is a milestone. A today line is drawn when today is in view.',
     shape: {
-      channels: [channel('start', 'Start', TIME), channel('end', 'End', TIME), channel('label', 'Label', CAT), channel('series', 'Lane', CAT, { required: false })],
+      channels: [
+        channel('start', 'Start', TIME), channel('end', 'End', TIME), channel('label', 'Label', CAT),
+        channel('id', 'Id', ID, { required: false, ref: true, names: TIMELINE_NAMES.id }),
+        channel('dependsOn', 'Depends on (ids)', LIST, { required: false, ref: true, names: TIMELINE_NAMES.dependsOn }),
+        channel('critical', 'Critical', FLAG, { required: false, names: TIMELINE_NAMES.critical }),
+        channel('progress', 'Progress', NUM, { required: false, names: TIMELINE_NAMES.progress }),
+        channel('due', 'Due', TIME, { required: false, names: TIMELINE_NAMES.due }),
+        channel('group', 'Group', KEY, { required: false, names: TIMELINE_NAMES.group }),
+        channel('series', 'Lane', CAT, { required: false }),
+      ],
       rows: { min: 1, max: 500 }, whole: false, size: 'window', rules: [{ rule: 'distinct-columns', channels: ['start', 'end'] }], claims: [{ claim: 'range', channel: 'start' }],
       styles: [{ name: 'gantt', label: 'Gantt' }, { name: 'timeline', label: 'Timeline' }, { name: 'durations', label: 'Durations' }],
       priority: { band: 'time-encoded', terms: [] },
     },
   },
   network: {
-    label: 'Network', icon: 'graph', description: 'Links between things: each row is an edge from a source to a target.',
+    label: 'Network', icon: 'graph',
+    description: 'Links between things: each row is an edge from a source to a target. Optional channels: kind styles each edge by its kind (parent, blocks, related, duplicate, or any other), and the source node of each row takes name (the words shown for it), color (a category such as a state), size (a number such as an estimate) and flag (yes/no: a red ring, such as overdue). A row with an empty target adds its source as a node with no links.',
     shape: {
-      channels: [channel('source', 'From', CAT), channel('target', 'To', CAT), channel('value', 'Weight', NUM, { required: false, role: 'measure' })],
+      channels: [
+        channel('source', 'From', CAT), channel('target', 'To', CAT),
+        // the named channels bind before the weight, so an estimate column sizes nodes rather than weighing edges
+        channel('kind', 'Edge kind', CAT, { required: false, names: NETWORK_NAMES.kind }),
+        channel('name', 'Node name', CAT, { required: false, names: NETWORK_NAMES.name }),
+        channel('color', 'Node colour', KEY, { required: false, names: NETWORK_NAMES.color }),
+        channel('size', 'Node size', NUM, { required: false, names: NETWORK_NAMES.size }),
+        channel('flag', 'Node ring', FLAG, { required: false, names: NETWORK_NAMES.flag }),
+        channel('value', 'Weight', NUM, { required: false, role: 'measure' }),
+      ],
       rows: { min: 1, max: 2000 }, whole: true, rules: [{ rule: 'distinct-columns', channels: ['source', 'target'] }],
       styles: [
         { name: 'force', label: 'Graph' }, { name: 'circular', label: 'Circle' }, { name: 'sankey', label: 'Flow' }, { name: 'chord', label: 'Chord' },
