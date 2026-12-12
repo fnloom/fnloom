@@ -4,7 +4,7 @@
  * gone or a system that isn't live, notices reach the owner (or the run's person) only and link only to their runs or
  * the system's own declared pages, a key is kept per system, and a run that notified is marked up its tree. Notices to
  * people a system names (`notifyPeople`) expand groups, keep to those who may see the audience type (and are `within`),
- * follow each person's own choice and the daily limit, and refuse another system's type.
+ * never reach a person a hub for one person keeps, follow each person's own choice and the daily limit, and refuse another system's type.
  */
 import {
   ActorId, ItemSection, LinkSession, NotificationId, SessionId, KindDecl, noFnStats, QualifiedName, RunId, SystemName, TurnId, type FnDecl, type FnRecord, type KindRecord, type ResolvedLimits,
@@ -58,6 +58,8 @@ async function world() {
   const deliveries = new Map<number, DeliverOptions>();
   /** People who may not see records of the audience type. */
   const blind = new Set<ActorId>();
+  // people a hub for one person keeps: they can't sign in
+  const kept = new Set<ActorId>();
   const types = new Map<string, { system: SystemName }>([['timer/plan_item', { system: SCHEDULE }], ['other/note_item', { system: OTHER }]]);
   const stored = (input: NotificationInput) => ({ id: NotificationId.parse(`ntf_${String(notices.length)}`), ...input, read: false, pushed: false, createdAt: 1 });
   const asked: Array<{ requested: string | undefined }> = [];
@@ -86,6 +88,7 @@ async function world() {
       scope: (actor) => Promise.resolve({ ...openScope(actor), seesType: () => !blind.has(actor) }),
     }),
     notifyMe: () => notifyMe,
+    people: () => ({ maySignIn: (user) => Promise.resolve(!kept.has(user)) }),
     bus: () => bus,
     clock: () => 1_000,
     log: memoryLog().log,
@@ -96,7 +99,7 @@ async function world() {
     await store.table('fnLinks').put({ fn: fn.name, to: QualifiedName.parse(fn.decl.kind), link: 'kind', system: fn.system });
     await store.table('itemVersions').put({ id: `${fn.system}:fns:${fn.name}:1`, system: fn.system, section: ItemSection.parse('fns'), name: fn.name, number: 1, change: 'added', decl: { kind: fn.decl.kind }, hash: 'h', savedAt: 1 });
   };
-  return { store, bus, runs, fns, notices, deliveries, blind, notifyMe, owner, save, asked, owners };
+  return { store, bus, runs, fns, notices, deliveries, blind, kept, notifyMe, owner, save, asked, owners };
 }
 
 describe('kindFns', () => {
@@ -273,6 +276,15 @@ describe('notifyPeople', () => {
     await w.notifyMe.setPerson(BEN, { allow: 'on', quiet: { from: '23:00', to: '07:00' } });
     expect((await w.owner.notifyPeople(link, { to: [ADA, BEN, CAL], notice, audience })).sent).toEqual([ADA, BEN, CAL]);
     expect([...w.deliveries.values()]).toEqual([{ device: false }, { device: false }, { device: true }]);
+  });
+
+  it('never tells a person a hub for one person keeps, named or in a group', async () => {
+    const w = await people();
+    w.kept.add(BEN);
+    w.kept.add(CAL);
+    const told = await w.owner.notifyPeople(link, { to: [ADA, TEAM, BEN], notice, audience });
+    expect(told).toEqual({ sent: [ADA], skipped: [{ actor: BEN, why: 'cannot-see' }, { actor: CAL, why: 'cannot-see' }] });
+    expect(w.notices.map((n) => n.user)).toEqual([ADA]);
   });
 
   it('keeps to the people within, groups on both sides', async () => {

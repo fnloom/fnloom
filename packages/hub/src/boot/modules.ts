@@ -60,6 +60,7 @@ import { modelsModule } from '../models/create.ts';
 import { resourcesModule } from '../resources/create.ts';
 import { registerResourceFns } from '../resources/fns.ts';
 import { accessModule } from '../access/create.ts';
+import { PeopleRules } from '../access/people.ts';
 import { dataModule } from '../data/create.ts';
 import { vaultModule } from '../vault/create.ts';
 import { registerVaultFns } from '../vault/fns.ts';
@@ -208,6 +209,8 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           notifications: () => hub.chat.notifications, sharing: () => hub.access, bus: () => hub.bus, clock: hub.clock, log: hub.log,
           // its notices to people it names follow each person's own notification choice (`notify` grant)
           notifyMe: () => notifyMeOf(hub),
+          // on a hub for one person, only its owner is told: the people it keeps can't sign in
+          people: () => new PeopleRules({ store: hub.store, capabilities: hub.capabilities }),
         }), systemAuditPlugin({
           // the hub's capabilities, and a system's entries for the audit log when the hub keeps one (`audit` grant)
           store: () => hub.store, capabilities: () => hub.capabilities, bus: () => hub.bus, clock: hub.clock, log: hub.log,
