@@ -29,7 +29,8 @@ const target = fileURLToPath(new URL('../.env.example', import.meta.url));
 const text = HEADER + envExample(mergeEnvs(HUB_SETTINGS, devEnv).describe());
 
 const check = process.argv.includes('--check');
-const read = (): string => { try { return readFileSync(target, 'utf8'); } catch { return ''; } };
+// a checkout with CRLF line endings (git's autocrlf on Windows) holds the same text
+const read = (): string => { try { return readFileSync(target, 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
 const current = read();
 if (check) {
   if (current !== text) {
