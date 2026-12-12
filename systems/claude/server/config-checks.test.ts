@@ -46,11 +46,13 @@ describe('the Claude Code check', () => {
     const found = accountOf({ email: 'ada@example.com', subscriptionType: 'max' }, [{ value: 'sonnet', displayName: 'Sonnet', description: 'Fast' }]);
     expect(found).toEqual({ runs: true, signedIn: true, email: 'ada@example.com', how: 'claude.ai (max)', models: [{ value: 'sonnet', name: 'Sonnet', about: 'Fast' }] });
     expect(accountOf({ apiProvider: 'bedrock' }, []).how).toBe('Amazon Bedrock');
-    expect(accountOf({}, [])).toMatchObject({ signedIn: false, problem: expect.stringContaining('isn’t signed in') });
+    const notSignedIn: unknown = expect.stringContaining('isn’t signed in');
+    expect(accountOf({}, [])).toMatchObject({ signedIn: false, problem: notSignedIn });
   });
 
   it('says so when Claude Code can’t start, never throwing', async () => {
-    expect(await checkClaude({ account: () => Promise.reject(new Error('spawn claude ENOENT')) })).toMatchObject({ runs: false, problem: expect.stringContaining('install it') });
+    const installIt: unknown = expect.stringContaining('install it');
+    expect(await checkClaude({ account: () => Promise.reject(new Error('spawn claude ENOENT')) })).toMatchObject({ runs: false, problem: installIt });
   });
 });
 

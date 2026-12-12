@@ -31,7 +31,10 @@ export const TIMEOUT_MIN = 100;
 /** A limits patch applied: the config's limits with it, or none when every one is left to the machine. */
 export function withLimits(config: CodeConfigValue, patch: Partial<LimitsValue>): CodeConfigValue {
   const next = { ...config.limits, ...patch };
-  const kept = Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined)) as LimitsValue;
+  const kept: LimitsValue = {
+    ...(next.timeout === undefined ? {} : { timeout: next.timeout }),
+    ...(next.maxCalls === undefined ? {} : { maxCalls: next.maxCalls }),
+  };
   const { limits: _, ...rest } = config;
   return Object.keys(kept).length === 0 ? rest : { ...rest, limits: kept };
 }

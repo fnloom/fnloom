@@ -47,6 +47,7 @@ function page(config: ApiConfigValue | undefined, services: ServiceSummaryValue[
   const run = new Proxy({}, { get: () => () => Promise.reject(new Error('no runs here')) });
   const wrapper = mount(ApiConfigPage, {
     props: {
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a stand-in for the system client: the page only sends its checks
       config, type: api.defs.config, validate: () => Promise.resolve([]), system: { online: true, send, run } as never,
       change: (value: ApiConfigValue) => { changes.push(value); void wrapper.setProps({ config: value }); },
     },

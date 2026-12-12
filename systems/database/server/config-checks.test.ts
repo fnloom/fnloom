@@ -32,8 +32,10 @@ describe('the connection test', () => {
   it('says a missing file, a folder or a relative path in words', async () => {
     const dir = folder();
     expect(await checkConnection({ kind: 'sqlite-file', path: join(dir, 'gone.db') }, { dataDir: dir, open: openDatabase })).toMatchObject({ ok: false, problem: 'There is no file there on this machine.' });
-    expect(await checkConnection({ kind: 'sqlite-file', path: dir }, { dataDir: dir, open: openDatabase })).toMatchObject({ ok: false, problem: expect.stringContaining('folder') });
-    expect(await checkConnection({ kind: 'sqlite-file', path: 'shop.db' }, { dataDir: dir, open: openDatabase })).toMatchObject({ ok: false, problem: expect.stringContaining('full path') });
+    const aFolder: unknown = expect.stringContaining('folder');
+    const notFull: unknown = expect.stringContaining('full path');
+    expect(await checkConnection({ kind: 'sqlite-file', path: dir }, { dataDir: dir, open: openDatabase })).toMatchObject({ ok: false, problem: aFolder });
+    expect(await checkConnection({ kind: 'sqlite-file', path: 'shop.db' }, { dataDir: dir, open: openDatabase })).toMatchObject({ ok: false, problem: notFull });
   });
 
   it('uses the saved secret for a kept one, and says a refused sign-in', async () => {
@@ -42,6 +44,7 @@ describe('the connection test', () => {
     const opened: string[] = [];
     const refusing: OpenDatabase = (connection) => {
       opened.push(connection.kind === 'postgres' ? connection.url : '');
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a stand-in database: the check only reads its schema and closes it
       return { dialect: 'postgres', schema: () => Promise.reject(new Error('password authentication failed for user "ada"')), close: () => Promise.resolve() } as unknown as Database;
     };
     expect(await checkConnection({ kind: 'postgres', url: SECRET_KEPT }, { dataDir: '/x', saved: { kind: 'postgres', url: 'postgres://saved' }, open: refusing }))
