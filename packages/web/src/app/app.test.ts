@@ -183,14 +183,14 @@ describe('nav', () => {
   it('lists the entries for the user, marks the current one and counts the inbox', () => {
     const admin = fakeStores({ signedIn: true }).stores.session.user.value;
     const entries = navEntries({ name: ROUTES.session }, admin, { inbox: 4, admin: 2 });
-    expect(entries.map((e) => e.id)).toEqual(['chat', 'inbox', 'resources', 'context', 'data', 'my-fns', 'vault', 'admin', 'guides', 'settings']);
+    expect(entries.map((e) => e.id)).toEqual(['chat', 'inbox', 'resources', 'context', 'data', 'my-fns', 'vault', 'admin', 'settings']);
     expect(entries.find((e) => e.id === 'admin')?.count).toBe(2);
     expect(navEntries({ name: ROUTES.llmCalls }, admin, { inbox: 0, admin: 0 }).find((e) => e.active)?.id).toBe('admin');
     expect(navEntries({ name: ROUTES.resources }, admin, { inbox: 0, admin: 0 }).find((e) => e.active)?.id).toBe('resources');
     expect(entries.find((e) => e.active)?.id).toBe('chat');
     expect(entries.find((e) => e.id === 'inbox')?.count).toBe(4);
     const member = admin === undefined ? undefined : { ...admin, role: 'member' as const };
-    expect(navEntries({ name: 'nowhere' }, member, { inbox: 0, admin: 3 }).map((e) => e.id)).toEqual(['chat', 'inbox', 'resources', 'context', 'data', 'my-fns', 'vault', 'guides', 'settings']);
+    expect(navEntries({ name: 'nowhere' }, member, { inbox: 0, admin: 3 }).map((e) => e.id)).toEqual(['chat', 'inbox', 'resources', 'context', 'data', 'my-fns', 'vault', 'settings']);
   });
 });
 
@@ -327,6 +327,32 @@ describe('the shell', () => {
     expect(stores.layout.drawerOpen.value).toBe(true);
     expect(document.querySelector('[role="dialog"][aria-label="Navigation"] nav')).not.toBeNull();
     app.unmount();
+  });
+
+  it('has Guides in the person’s menu (not the sidebar), by Settings, on a desktop and in the phone’s drawer', async () => {
+    for (const compact of [false, true]) {
+      const { app, router, stores } = await start('/chat', { compact });
+      if (compact) {
+        await app.get('[data-testid="open-nav"]').trigger('click');
+        await flushPromises();
+      }
+      const nav = (): Element | null => document.querySelector(compact ? '[role="dialog"][aria-label="Navigation"] nav' : 'nav[aria-label="Main"]');
+      expect(nav()?.querySelector('[data-testid="nav-guides"]')).toBeNull();
+      nav()?.querySelector<HTMLElement>('[data-testid="user-menu"]')?.click();
+      await flushPromises();
+      const items = [...document.body.querySelectorAll('[role=menuitem]')];
+      expect(items.map((item) => item.getAttribute('data-value'))).toEqual(['settings', 'guides', 'sign-out']);
+      const guides = items[1];
+      expect(guides?.textContent.trim()).toBe('Guides');
+      expect(guides?.querySelector('svg, .ui-icon')).not.toBeNull();
+      expect(guides).toBeInstanceOf(HTMLElement);
+      if (guides instanceof HTMLElement) { guides.click(); }
+      await vi.waitFor(() => { expect(router.currentRoute.value.name).toBe(ROUTES.guides); });
+      await flushPromises();
+      expect(stores.layout.drawerOpen.value).toBe(false);
+      app.unmount();
+      document.body.innerHTML = '';
+    }
   });
 
   it('counts unread on the bell and in the tab, opens the inbox, and goes where a notification leads', async () => {

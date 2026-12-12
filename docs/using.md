@@ -7,9 +7,12 @@ existing hub keeps using).
 
 ## The Setup guide and the tours
 
-**Guides** in the sidebar holds the **Setup guide** and a tour of each part of the app. After your first sign-in a card
-on the chat's start page offers the guide (**Start the guide** or **Not now**); **Settings › Account** links to it too,
-and it can be run again at any time.
+**Guides**, in the menu under your name at the foot of the sidebar (on a phone, open the menu first), holds the
+**Setup guide** and a tour of each part of the app. On a brand-new hub the Setup guide opens by itself for an admin,
+once: the first time the app shows after they sign in, while no model provider is set up and no system is installed
+beyond the ones every hub starts with, and they haven't touched the guide yet. Anyone else, and an admin of a hub that's
+already set up, gets a card on the chat's start page instead (**Start the guide** or **Not now**); **Settings ›
+Account** links to it too, and it can be run again at any time.
 
 The Setup guide goes one step at a time: **Welcome** (what the hub, systems, fns, chats and context are), **Systems**
 (the recommended ones from the marketplace, ticked to start: **Check selected** downloads and checks each one and shows

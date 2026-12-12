@@ -1,6 +1,6 @@
 /**
  * The map of the app for the Setup guide's "Where everything lives" step: every place, grouped as the app groups them
- * (the sidebar, Admin's groups, Settings' sections), each with one line on what it is for and a link. Admin places
+ * (the sidebar, the menu under your name, Admin's groups, Settings' sections), each with one line on what it is for and a link. Admin places
  * are for admins; a place fnloom Pro or Enterprise adds names its feature in `pro/catalog.ts`, so a hub without it shows it
  * locked.
  */
@@ -41,6 +41,11 @@ export const PLACES: readonly PlaceGroup[] = [
       { id: 'data', label: 'Data', icon: 'database', about: 'Records systems keep (notes, tables, saved charts), to browse and change.', to: links.data() },
       { id: 'my-fns', label: 'My fns', icon: 'fn', about: 'The fns you saved, and new llm fns.', to: links.myFns() },
       { id: 'vault', label: 'Vault', icon: 'key', about: 'Keys and account ids fns need, sealed: fns use them without ever seeing them.', to: links.vault() },
+    ],
+  },
+  {
+    id: 'menu', title: 'Under your name', about: 'The menu at the foot of the sidebar (on a phone, open the menu first): Settings and Sign out are here too.',
+    places: [
       { id: 'guides', label: 'Guides', icon: 'book-open', about: 'This guide and the tours of each part.', to: links.guides() },
     ],
   },

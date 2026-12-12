@@ -159,6 +159,9 @@ const MARKET_REVIEW: MarketplaceReview = {
   },
 };
 
+/** Where a UI test makes the mock hub look brand new for the Setup guide (`POST`, `{ "fresh": boolean }`). */
+export const MOCK_GUIDE = '/mock-guide';
+
 /** The recommended systems the mock's marketplace lists for the Setup guide to install. */
 const GUIDE_PICKS: readonly string[] = ['artifacts', 'database', 'images'];
 
@@ -200,6 +203,8 @@ class MockState {
   guide: GuideProgress = { promptDismissedAt: NOW };
   /** The recommended systems the Setup guide installed. */
   readonly guideInstalled = new Set<string>();
+  /** The guide's facts read as a brand-new hub's (`POST /mock-guide`), so the Setup guide opens itself for the admin. */
+  guideFresh = false;
   /** The zero-data-retention setting, with who set it and when. */
   zdr: Omit<ZdrView, 'problems'> = { value: ZDR_DEFAULT };
 
@@ -300,6 +305,8 @@ export interface MockHub {
   readonly notify: () => void;
   readonly tick: () => void;
   readonly library: MockResources;
+  /** Make the guide's facts a brand-new hub's, or the mock's own again. */
+  readonly setGuideFresh: (fresh: boolean) => void;
 }
 
 /** Build the mock hub app. */
@@ -914,7 +921,7 @@ export function mockHub(options: MockHubOptions): MockHub {
         return { system: SystemName.parse('notes'), instance: InstanceName.parse('main'), version: '1.2.0' };
       },
       // the Setup guide: the mock's facts (a model, no search by meaning yet, one system waiting) and the admin's progress
-      guideFacts: () => mockGuideFacts(state.guideInstalled),
+      guideFacts: () => (state.guideFresh ? freshFacts() : mockGuideFacts(state.guideInstalled)),
       myGuide: () => state.guide,
       setMyGuide: ({ data }) => { state.guide = data; return data; },
     }));
@@ -969,7 +976,7 @@ export function mockHub(options: MockHubOptions): MockHub {
   };
 
   announce = (event) => { app.emit('user', { user: owner() }, event); };
-  return { app, configs, setConfigState, notify, tick: () => { admin.tick(); }, library };
+  return { app, configs, setConfigState, notify, tick: () => { admin.tick(); }, library, setGuideFresh: (fresh) => { state.guideFresh = fresh; } };
 }
 
 /** How long before its access token expires a socket is closed (the hub's `FNLOOM_WS_TOKEN_MARGIN` default). */
@@ -989,7 +996,7 @@ function socketCloseAt(req: Request): number | undefined {
 
 /** Serve the mock hub on `port`: the API under `/api` (as the real hub serves it) and the socket at `/ws`. */
 export function serveMockHub(port: number, options: MockHubOptions & { notifyEvery: number; logEvery?: number }): { stop: () => Promise<void>; notify: () => void } {
-  const { app, configs, setConfigState, notify, tick, library } = mockHub(options);
+  const { app, configs, setConfigState, notify, tick, library, setGuideFresh } = mockHub(options);
   const listener = createRequestListener(app);
   const httpServer = http.createServer((req, res) => {
     req.url = (req.url ?? '/').replace(/^\/api(?=\/|$)/, '') || '/';
@@ -999,6 +1006,18 @@ export function serveMockHub(port: number, options: MockHubOptions & { notifyEve
       req.on('end', () => {
         const ok = library.receive(req.url?.slice(MOCK_UPLOADS.length) ?? '', new Uint8Array(Buffer.concat(chunks)));
         res.writeHead(ok ? 200 : 404);
+        res.end();
+      });
+      return;
+    }
+    // a UI test making the hub look brand new for the Setup guide (`{ "fresh": true }`), and back
+    if (req.url === MOCK_GUIDE && req.method === 'POST') {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => { chunks.push(chunk); });
+      req.on('end', () => {
+        const parsed = z.object({ fresh: z.boolean() }).safeParse(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+        if (parsed.success) { setGuideFresh(parsed.data.fresh); }
+        res.writeHead(parsed.success ? 204 : 400);
         res.end();
       });
       return;

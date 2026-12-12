@@ -20,7 +20,7 @@ async function start(): Promise<void> {
 <template>
   <UiCard v-if="guide.promptShown.value" class="prompt" title="New here? Start with the Setup guide" data-testid="guide-prompt">
     <p class="text">
-      It goes through fnloom one step at a time: what each part is, what your hub has set up, and what to do next. Leave it whenever you like and come back from <strong>Guides</strong> in the sidebar.
+      It goes through fnloom one step at a time: what each part is, what your hub has set up, and what to do next. Leave it whenever you like and come back from <strong>Guides</strong> in the menu under your name, at the foot of the sidebar.
     </p>
     <template #footer>
       <div class="actions">

@@ -7,7 +7,7 @@ import type { GuideFacts, GuideMark, GuideProgress, GuideStepId, GuideTourId } f
 import { computed, shallowRef } from 'vue';
 import type { GuideApi } from '../../api/guide.ts';
 import { Loaded, Task } from '../../state/loaded.ts';
-import { firstOpenStep, guideProgress, stepStates, withMark } from '../logic/steps.ts';
+import { firstOpenStep, guideProgress, guideUntouched, opensItself, stepStates, withMark } from '../logic/steps.ts';
 import { stepsFor, tourOf, withTourStep, type Tour, type TourStep } from '../logic/tours.ts';
 
 /** The tour running now, and the step on screen. */
@@ -70,6 +70,22 @@ export class GuideStore {
     } catch {
       // the card stays away and the guide shows every step as not marked
     }
+  }
+
+  /**
+   * Whether the Setup guide should open by itself now (`opensItself`): only an admin's hub is asked for its facts.
+   * When it should, it is kept as shown at once (the card is put away), so it never opens itself again.
+   */
+  async autoOpen(): Promise<boolean> {
+    if (!this.#admin()) { return false; }
+    if (this.progress.value === undefined) { await this.loadProgress(); }
+    const progress = this.progress.value;
+    if (progress === undefined || !guideUntouched(progress)) { return false; }
+    await this.facts.load(() => this.#api.guideFacts.call({}), 'Couldn’t read how the hub is set up.', true);
+    const facts = this.facts.value.value;
+    if (facts === undefined || !opensItself(facts, progress)) { return false; }
+    void this.dismissPrompt();
+    return true;
   }
 
   /** Keep a new progress: shown at once, then saved (what the hub kept wins). */

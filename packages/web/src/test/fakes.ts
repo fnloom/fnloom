@@ -252,7 +252,8 @@ export function fakeApi() {
     },
     guide: {
       guideFacts: fakeCaller<'guideFacts'>(() => Promise.resolve(freshFacts())),
-      myGuide: fakeCaller<'myGuide'>(() => Promise.resolve({})),
+      // the card already put away, as on the mock hub: a fresh hub's Setup guide would otherwise open itself over every app test
+      myGuide: fakeCaller<'myGuide'>(() => Promise.resolve({ promptDismissedAt: 1 })),
       setMyGuide: fakeCaller<'setMyGuide'>((progress) => Promise.resolve(progress ?? {})),
     },
     marketplace: {

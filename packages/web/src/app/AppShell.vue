@@ -84,6 +84,16 @@ watch(signedIn, (isIn, was) => {
   if (was === true && route.meta.public !== true) { void router.replace(links.signIn(route.fullPath)); }
 }, { immediate: true });
 
+// a brand-new hub opens the Setup guide by itself for its admin, once (`GuideStore.autoOpen`): asked the first time a
+// page of the app shows after signing in (not the sign-in page, which is still about to send them on)
+let guideAsked = false;
+watch([signedIn, bare], async ([isIn, isBare]) => {
+  if (!isIn) { guideAsked = false; return; }
+  if (isBare || guideAsked) { return; }
+  guideAsked = true;
+  if (await guide.autoOpen() && signedIn.value && route.name !== ROUTES.setupGuide) { await router.push(links.setupGuide()); }
+}, { immediate: true });
+
 // the tab says how many things need you, in its title and with a dot on its icon; the hub's name ends it
 watch([title, inbox.unread, identity.name], ([page, unread, name]) => {
   document.title = tabTitle(page, unread, name);
@@ -133,13 +143,13 @@ onBeforeUnmount(() => { stopViewport?.(); });
     <template v-if="!bare">
       <AppSidebar
         v-if="!compact" class="side" :brand="identity.name.value" :entries="entries" :user="session.user.value" :unread="inbox.unread.value" :collapsed="layout.collapsed" :installable="install.offered"
-        @toggle="layout.toggleSidebar()" @inbox="openInbox" @settings="router.push(links.settings())" @sign-out="signOut" @install="installApp"
+        @toggle="layout.toggleSidebar()" @inbox="openInbox" @settings="router.push(links.settings())" @guides="router.push(links.guides())" @sign-out="signOut" @install="installApp"
       />
       <AppTopBar v-else-if="topBar" :title="title" :unread="inbox.unread.value" @menu="layout.drawerOpen.value = true" @inbox="openInbox" />
       <UiModal v-if="compact" v-model:open="layout.drawerOpen.value" placement="left" label="Navigation" width="300px">
         <AppSidebar
           :brand="identity.name.value" :entries="entries" :user="session.user.value" :unread="inbox.unread.value" :collapsible="false" :installable="install.offered"
-          @inbox="openInbox" @settings="router.push(links.settings())" @sign-out="signOut" @navigate="layout.drawerOpen.value = false" @install="installApp"
+          @inbox="openInbox" @settings="router.push(links.settings())" @guides="router.push(links.guides())" @sign-out="signOut" @navigate="layout.drawerOpen.value = false" @install="installApp"
         />
       </UiModal>
     </template>
