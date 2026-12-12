@@ -4,7 +4,7 @@
  * ticking up as model calls settle, beside a small bar for the tightest budget (amber near it, red at it), labelled
  * as such. Tapping it shows what the total is made of (this turn, the last turn, subagents, summaries, background work,
  * retries, the costliest tools) and every budget that applies, marking the tightest. Hidden when the hub shows this
- * person no spending.
+ * person no spending. `compact` (a phone, or a row out of room) leaves the retries to the breakdown and draws a shorter bar, so the cost and its bar fit a phone's row.
  */
 import type { SessionCost } from '@fnloom/core';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
@@ -45,13 +45,13 @@ const barText = computed(() => (budgets.value === undefined ? '' : `Budget used:
 <template>
   <button
     v-if="cost?.hidden !== true"
-    ref="anchor" type="button" class="meter" :class="budgets ? `tone-${budgets.tone}` : 'tone-neutral'" data-testid="budget-meter"
+    ref="anchor" type="button" class="meter" :class="[budgets ? `tone-${budgets.tone}` : 'tone-neutral', { compact }]" data-testid="budget-meter"
     :aria-label="`This chat has spent ${formatCost(spent)}${budgets ? `. ${barText}. ${budgets.text}` : ''}`" :aria-expanded="open ? 'true' : 'false'"
     :title="`This chat has spent ${formatCost(spent)} in all${budgets ? `. The bar: ${barText}` : ''}. Tap for the breakdown.`" @click="open = !open"
   >
     <UiIcon name="coins" :size="14" />
     <span class="cost" data-testid="session-cost">{{ formatCost(shown) }}</span>
-    <span v-if="retries > 0" class="retry-count" data-testid="session-retries" :title="`${retries} model call${retries === 1 ? ' was' : 's were'} retried or stopped in this chat`">{{ retries }} {{ retries === 1 ? 'retry' : 'retries' }}</span>
+    <span v-if="retries > 0 && !compact" class="retry-count" data-testid="session-retries" :title="`${retries} model call${retries === 1 ? ' was' : 's were'} retried or stopped in this chat`">{{ retries }} {{ retries === 1 ? 'retry' : 'retries' }}</span>
     <span v-if="budgets" class="bar" data-testid="budget-bar" :title="barText" :aria-label="barText"><span class="fill" :style="{ width }" /></span>
   </button>
   <UiPopover v-model:open="open" :anchor="anchor" side="top" align="end" label="Budget">
@@ -97,12 +97,14 @@ const barText = computed(() => (budgets.value === undefined ? '' : `Budget used:
 
 <style scoped>
 .meter {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-full);
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-full);
   background: transparent; color: var(--text-dim); font-size: var(--text-xs); font-variant-numeric: tabular-nums;
 }
 .meter:hover { background: var(--surface-2); }
 .meter:focus-visible { outline: none; box-shadow: var(--ring); }
+.meter.compact { gap: 4px; }
 .bar { position: relative; width: 40px; height: 4px; border-radius: var(--radius-full); background: var(--surface-3); overflow: hidden; }
+.compact .bar { width: 20px; }
 .fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--tone); transition: width var(--slow) var(--ease); }
 .details { display: grid; gap: var(--space-2); width: min(300px, calc(100vw - 32px)); padding: var(--space-3) var(--space-4); font-size: var(--text-sm); }
 .total { margin: 0; }

@@ -4,7 +4,8 @@
  * and the time. The whole
  * row opens the item; the opened one stays marked. Figures and time sit in fixed columns, right-aligned, so they line up
  * from row to row in every browser; in a narrow list (a phone, or beside a docked sidebar) the figures move under the
- * title and wrap, so long figures never run over the title.
+ * title and wrap, so long figures never run over the title, and the title wraps (a model id, a path) rather than be cut
+ * short, with its line under it kept to two lines. Each says itself whole in its tooltip.
  */
 import { fullTime, relativeTime } from '../../ui/index.ts';
 
@@ -19,10 +20,10 @@ const slots = defineSlots<{ mark?: () => unknown; badges?: () => unknown; figure
       <span v-if="slots.mark" class="mark"><slot name="mark" /></span>
       <span class="main">
         <span class="top">
-          <span class="title">{{ title }}</span>
+          <span class="title" :title="title">{{ title }}</span>
           <span v-if="slots.badges" class="badges"><slot name="badges" /></span>
         </span>
-        <span v-if="detail !== ''" class="detail">{{ detail }}</span>
+        <span v-if="detail !== ''" class="detail" :title="detail">{{ detail }}</span>
       </span>
       <span v-if="slots.figures" class="figures"><slot name="figures" /></span>
       <time v-if="at !== undefined" class="at" :datetime="new Date(at).toISOString()" :title="fullTime(at)">{{ relativeTime(at, now) }}</time>
@@ -56,5 +57,8 @@ const slots = defineSlots<{ mark?: () => unknown; badges?: () => unknown; figure
   .figures :slotted(*) { min-width: 0; text-align: left; }
   .figures { grid-column: 2 / 4; grid-row: 2; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-1) var(--space-3); white-space: normal; }
   .at { grid-column: 3; grid-row: 1; }
+  .top { flex-wrap: wrap; }
+  .title { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+  .detail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 }
 </style>

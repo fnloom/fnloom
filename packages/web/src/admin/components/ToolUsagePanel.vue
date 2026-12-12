@@ -13,7 +13,7 @@ import { useRouter } from 'vue-router';
 import { links } from '../../app/routes.ts';
 import { formatCost, formatTokens } from '../../chat/logic/format.ts';
 import { useStores } from '../../state/stores.ts';
-import { UiInput, UiSegmented, UiSelect, UiSkeleton } from '../../ui/index.ts';
+import { UiInput, UiScrollX, UiSegmented, UiSelect, UiSkeleton } from '../../ui/index.ts';
 import { FLAG_WORDS, flagFix, sortTools, SPEND_PERIODS, type ToolSort } from '../logic/spending.ts';
 
 const { spending } = useStores();
@@ -60,40 +60,42 @@ const avg = (total: number, calls: number): string => (calls > 0 ? formatTokens(
     <p v-else-if="source.loaded.problem.value !== ''" class="problem">{{ source.loaded.problem.value }}</p>
     <template v-else-if="report">
       <p v-if="rows.length === 0" class="dim">No fn calls in this period.</p>
-      <table v-else class="table">
-        <thead>
-          <tr>
-            <th scope="col">Fn</th>
-            <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'calls' }" data-testid="tool-sort-calls" @click="sort = 'calls'">Calls</button></th>
-            <th scope="col" class="num">Input avg</th>
-            <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'inputTokens' }" data-testid="tool-sort-inputTokens" @click="sort = 'inputTokens'">Input total</button></th>
-            <th scope="col" class="num">Output avg</th>
-            <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'outputTokens' }" data-testid="tool-sort-outputTokens" @click="sort = 'outputTokens'">Output total</button></th>
-            <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'cost' }" data-testid="tool-sort-cost" @click="sort = 'cost'">Cost</button></th>
-            <th scope="col" class="num" title="What its results cost so far, on every later model call that carried them">Results so far</th>
-            <th scope="col" class="num" title="What one of its results cost on each later model call that read it">Per later call</th>
-            <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'share' }" data-testid="tool-sort-share" @click="sort = 'share'">Share</button></th>
-            <th scope="col">To fix</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in rows" :key="row.fn" data-testid="tool-row" :data-fn="row.fn">
-            <th scope="row" class="name">{{ row.fn }}</th>
-            <td class="num">{{ row.calls }}</td>
-            <td class="num">{{ avg(row.inputTokens + row.cachedTokens, row.calls) }}</td>
-            <td class="num" data-testid="tool-input" :title="`${formatTokens(Math.round(row.cachedTokens))} of it cached`">{{ formatTokens(Math.round(row.inputTokens + row.cachedTokens)) }}</td>
-            <td class="num">{{ avg(row.outputTokens, row.calls) }}</td>
-            <td class="num" data-testid="tool-output">{{ formatTokens(Math.round(row.outputTokens)) }}</td>
-            <td class="num" data-testid="tool-cost" :title="`Definition ${formatCost(row.definitionCost)} · args ${formatCost(row.argsCost)} · results ${formatCost(row.resultCost)}`">{{ row.estimated ? '~' : '' }}{{ formatCost(row.cost) }}</td>
-            <td class="num" data-testid="tool-results">{{ formatCost(row.resultCost) }}</td>
-            <td class="num" data-testid="tool-per-read">{{ perRead(row) }}</td>
-            <td class="num">{{ Math.round(row.share * 1000) / 10 }}%</td>
-            <td>
-              <div class="flags"><span v-for="flag in row.flags" :key="flag" class="flag" :title="flagFix(flag)" data-testid="tool-flag">{{ FLAG_WORDS[flag] }}</span></div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <UiScrollX v-else label="Fns by use">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Fn</th>
+              <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'calls' }" data-testid="tool-sort-calls" @click="sort = 'calls'">Calls</button></th>
+              <th scope="col" class="num">Input avg</th>
+              <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'inputTokens' }" data-testid="tool-sort-inputTokens" @click="sort = 'inputTokens'">Input total</button></th>
+              <th scope="col" class="num">Output avg</th>
+              <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'outputTokens' }" data-testid="tool-sort-outputTokens" @click="sort = 'outputTokens'">Output total</button></th>
+              <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'cost' }" data-testid="tool-sort-cost" @click="sort = 'cost'">Cost</button></th>
+              <th scope="col" class="num" title="What its results cost so far, on every later model call that carried them">Results so far</th>
+              <th scope="col" class="num" title="What one of its results cost on each later model call that read it">Per later call</th>
+              <th scope="col" class="num"><button type="button" class="sort" :class="{ on: sort === 'share' }" data-testid="tool-sort-share" @click="sort = 'share'">Share</button></th>
+              <th scope="col">To fix</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in rows" :key="row.fn" data-testid="tool-row" :data-fn="row.fn">
+              <th scope="row" class="name">{{ row.fn }}</th>
+              <td class="num">{{ row.calls }}</td>
+              <td class="num">{{ avg(row.inputTokens + row.cachedTokens, row.calls) }}</td>
+              <td class="num" data-testid="tool-input" :title="`${formatTokens(Math.round(row.cachedTokens))} of it cached`">{{ formatTokens(Math.round(row.inputTokens + row.cachedTokens)) }}</td>
+              <td class="num">{{ avg(row.outputTokens, row.calls) }}</td>
+              <td class="num" data-testid="tool-output">{{ formatTokens(Math.round(row.outputTokens)) }}</td>
+              <td class="num" data-testid="tool-cost" :title="`Definition ${formatCost(row.definitionCost)} · args ${formatCost(row.argsCost)} · results ${formatCost(row.resultCost)}`">{{ row.estimated ? '~' : '' }}{{ formatCost(row.cost) }}</td>
+              <td class="num" data-testid="tool-results">{{ formatCost(row.resultCost) }}</td>
+              <td class="num" data-testid="tool-per-read">{{ perRead(row) }}</td>
+              <td class="num">{{ Math.round(row.share * 1000) / 10 }}%</td>
+              <td>
+                <div class="flags"><span v-for="flag in row.flags" :key="flag" class="flag" :title="flagFix(flag)" data-testid="tool-flag">{{ FLAG_WORDS[flag] }}</span></div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </UiScrollX>
       <p class="rest" data-testid="tool-rest">
         The rest of {{ formatCost(report.total) }}: system prompt {{ formatCost(report.other.system) }} · conversation {{ formatCost(report.other.history) }} ·
         reasoning {{ formatCost(report.other.reasoning) }} · text {{ formatCost(report.other.text) }}
@@ -119,7 +121,7 @@ const avg = (total: number, calls: number): string => (calls > 0 ? formatTokens(
 .dim { margin: 0; color: var(--text-dim); font-size: var(--text-sm); }
 .filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .problem { margin: 0; color: var(--danger); }
-.table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); display: block; overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .table th, .table td { padding: 6px var(--space-2); border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
 .table thead th { color: var(--text-faint); font-weight: var(--weight-medium); font-size: var(--text-xs); }
 .num { text-align: right !important; font-variant-numeric: tabular-nums; }
