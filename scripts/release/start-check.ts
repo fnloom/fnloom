@@ -68,9 +68,11 @@ try {
   const url = `http://127.0.0.1:${port}/`;
   console.info('start-check.start', { port, data });
   const lines: string[] = [];
-  const env: NodeJS.ProcessEnv = { ...process.env, FNLOOM_HOST: '127.0.0.1', FORCE_COLOR: '0' };
   // the checkout's own settings must not reach the installed command
-  for (const key of Object.keys(env)) { if (key.startsWith('FNLOOM_') && key !== 'FNLOOM_HOST') { delete env[key]; } }
+  const env: NodeJS.ProcessEnv = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('FNLOOM_'))),
+    FNLOOM_HOST: '127.0.0.1', FORCE_COLOR: '0',
+  };
   const child = spawn(process.execPath, [join(app, 'packages', 'cli', 'bin', 'harness.mjs'), 'start', '--port', String(port), '--data', data, '--root', root], {
     cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
   });

@@ -24,6 +24,7 @@ import { packFolder } from '../../packages/cli/src/commands/pack.ts';
 import { checkListing, MARKETPLACE_MAX_UNPACKED } from '../../packages/cli/src/commands/publish.ts';
 import { nodeIo } from '../../packages/cli/src/io.ts';
 import { PREMADE } from '../../packages/cli/src/premade.ts';
+import { z } from 'zod';
 
 const { values } = parseArgs({
   options: {
@@ -55,12 +56,17 @@ async function patient(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
+/** What the marketplace says about a system: its versions and their SHA-256. */
+const Listed = z.object({ versions: z.array(z.object({ version: z.string(), sha256: z.string() })).optional() });
+/** What the first-party route answers when it refuses an upload. */
+const Refusal = z.object({ error: z.string().optional(), problems: z.array(z.string()).optional() }).catch({});
+
 /** The versions the marketplace has of a system, by version: their SHA-256. */
 async function published(name: string): Promise<Map<string, string>> {
   const response = await patient(`${site}/api/marketplace/hub/v1/systems/${encodeURIComponent(name)}`);
   if (response.status === 404) return new Map();
   if (!response.ok) throw new Error(`the marketplace answered ${String(response.status)} about ${name}`);
-  const body = await response.json() as { versions?: { version: string; sha256: string }[] };
+  const body = Listed.parse(await response.json());
   return new Map((body.versions ?? []).map((one) => [one.version, one.sha256]));
 }
 
@@ -75,7 +81,7 @@ for (const name of names) {
   if (check.problems.length > 0) { console.error(`${name}: ${check.problems.join('; ')}`); failed++; continue; }
   const sha256 = await sha256Of(bytes);
   const have = (await published(name)).get(manifest.version);
-  const label = `${name} ${manifest.version} (${(bytes.byteLength / 1024).toFixed(0)} KB, runs ${manifest.runsOn ?? 'anywhere'})`;
+  const label = `${name} ${manifest.version} (${(bytes.byteLength / 1024).toFixed(0)} KB, runs ${manifest.runsOn})`;
   if (have === sha256) { console.log(`${label}: published already`); continue; }
   if (have !== undefined) {
     console.error(`${label}: the marketplace has ${manifest.version} with other bytes; bump the version in systems/${name}/system.json`);
@@ -87,7 +93,7 @@ for (const name of names) {
   const response = await patient(`${site}/api/admin/marketplace/packages`, {
     method: 'POST', headers: { 'content-type': 'application/zip', authorization: `Bearer ${token ?? ''}` }, body: new Uint8Array(bytes),
   });
-  const answer = await response.json().catch(() => ({})) as { error?: string; problems?: string[] };
+  const answer = Refusal.parse(await response.json().catch(() => ({})));
   // a 409 after a retry: an earlier try got through; it counts when the marketplace now has exactly these bytes
   if (response.status === 409 && (await published(name)).get(manifest.version) === sha256) { console.log(`${label}: published`); continue; }
   if (!response.ok) {
