@@ -69,7 +69,7 @@
   "scripts": {
     "prepare": "node scripts/check-nul.mjs --install",
     "check:nul": "node scripts/check-nul.mjs",
-    "typecheck": "node --max-old-space-size=12288 node_modules/vue-tsc/bin/vue-tsc.js -b",
+    "typecheck": "node --max-old-space-size=22528 node_modules/vue-tsc/bin/vue-tsc.js -b",
     "test": "vitest run --project unit --project web",
     "test:watch": "vitest --project unit --project web",
     "test:live": "vitest run --project live",
