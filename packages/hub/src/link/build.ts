@@ -75,6 +75,8 @@ export interface SystemsSettings {
 export interface SystemsOptions {
   readonly store: HubStore;
   readonly bus: EventBus;
+  /** Events other hubs on the same data published (`bus/relay.ts`): connected systems hear them too. Absent: one hub. */
+  readonly remoteBus?: Pick<EventBus, 'subscribe'> | undefined;
   readonly log: Logger;
   readonly clock: () => number;
   readonly settings: SystemsSettings;
@@ -179,7 +181,7 @@ export function buildSystems(options: SystemsOptions) {
     },
   });
   const storeBackups = new StoreBackups({ host: storeHost, catalog, instances, links: connections, vault: options.secrets, log, clock });
-  const relay = new SystemEventRelay({ bus, links: connections, catalog, log });
+  const relay = new SystemEventRelay({ bus, remote: options.remoteBus, links: connections, catalog, log });
   const output = new MemorySystemOutput({ bus, clock });
   const supervisor = new ProcessSupervisor({
     store, log, clock, links: connections, pairing, config, instances, launcher: options.launcher, installer, network: grantedNetwork(grants, bus, async (system) => (await allRows(store.table('connections'), { where: { system } }))

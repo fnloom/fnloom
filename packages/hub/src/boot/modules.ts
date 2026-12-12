@@ -111,7 +111,7 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
     if (known !== undefined) { return known; }
     const { hub } = context;
     const built = buildSystems({
-      store: hub.store, bus: hub.bus, log: hub.log, clock: hub.clock, peers: context.peers, tokens: context.systemTokens,
+      store: hub.store, bus: hub.bus, remoteBus: context.remoteBus, log: hub.log, clock: hub.clock, peers: context.peers, tokens: context.systemTokens,
       settings: {
         hub: hub.settings.hubEnv, link: hub.settings.linkEnv, packaging: hub.settings.packagingEnv, model: hub.settings.modelEnv, index: hub.settings.indexEnv,
         search: hub.settings.storeEnv, review: hub.settings.reviewEnv,

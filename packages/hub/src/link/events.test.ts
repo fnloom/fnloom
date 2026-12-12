@@ -2,11 +2,15 @@
  * Hub events as systems hear them (`events.ts`): the `fns` event tells new fns from fns saved again (`changed`), and
  * the update that settles a run says whether it, or a run under it, told its person something (`notified`); a record
  * change reaches only its type's own system, when it takes them, speaks link protocol 2 and didn't make the change.
+ * With several hubs on the same data, each event reaches every connected system once, whichever hub it is connected to.
  */
 import { FnDecl, IDS, noFnStats, QualifiedName, RunId, SystemName, type FnRecord, RecordChange, SystemEvent } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { RecordingBus, memoryLog, settle } from '../testing.ts';
-import { fnsEvent, SystemEventRelay } from './events.ts';
+import { memoryPubSub } from '@ayepi/work';
+import { BusRelay } from '../bus/relay.ts';
+import { crossHubEvents } from '../api/events.ts';
+import { fnsEvent, SYSTEM_BUS_EVENTS, SystemEventRelay } from './events.ts';
 
 const q = (name: string) => QualifiedName.parse(name);
 
@@ -101,5 +105,46 @@ describe('record changes', () => {
     old.bus.publish('record.changed', { change: change() });
     await settle();
     expect([own.heard, none.heard, old.heard]).toEqual([[], [], []]);
+  });
+});
+
+describe('several hubs on the same data', () => {
+  const NOTE = q('notes/Note');
+  const change: RecordChange = { type: NOTE, id: IDS.record.parse('rec_000001'), change: 'updated', version: 2, before: {}, after: { title: 'b' }, by: IDS.actor.parse('act_ann'), at: 5 };
+
+  /** One hub: its bus, its cross-hub relay on the shared channel, and the systems connected to it, recording what each hears. */
+  function hub(pubsub: ReturnType<typeof memoryPubSub>, boot: string, systems: readonly string[], heard: string[]) {
+    const bus = new RecordingBus();
+    const cross = new BusRelay({ bus, pubsub, boot, events: crossHubEvents(), log: memoryLog().log, flushEvery: 5 });
+    cross.start();
+    const links = {
+      connected: () => systems.map((system) => ({
+        system: SystemName.parse(system), protocol: 2,
+        peer: { call: (endpoint: string, body: unknown) => { heard.push(`${boot}:${system}:${endpoint === 'event' ? SystemEvent.parse(body).type : endpoint}`); return Promise.resolve(); } },
+      })),
+    };
+    const catalog = { manifest: (system: SystemName) => Promise.resolve(system === 'notes' ? { events: ['run'], recordChanges: true as const } : { events: ['run'] }) };
+    const systemEvents = new SystemEventRelay({ bus, remote: cross.remote, links, catalog, log: memoryLog().log });
+    return { bus, stop: () => { systemEvents.stop(); cross.stop(); } };
+  }
+
+  it('each event reaches the systems connected to every hub, each exactly once, from whichever hub it happened on', async () => {
+    const pubsub = memoryPubSub();
+    const heard: string[] = [];
+    const a = hub(pubsub, 'hub_a', ['timer'], heard);
+    const b = hub(pubsub, 'hub_b', ['notes', 'timer'], heard);
+    // a record saved on hub a reaches its system, connected to hub b only
+    a.bus.publish('record.changed', { change });
+    // a run on hub b reaches the systems on both hubs, once each
+    b.bus.publish('run.update', { run: RunId.parse('run_1'), fn: q('timer/weekly'), update: { type: 'status', status: 'running' } });
+    await settle(60);
+    expect(heard.sort()).toEqual(['hub_a:timer:run', 'hub_b:notes:recordChanged', 'hub_b:notes:run', 'hub_b:timer:run']);
+    a.stop();
+    b.stop();
+  });
+
+  it('crosses every event systems hear, and never a system\'s audit entry (the hub it was recorded on keeps it)', () => {
+    expect(crossHubEvents()).toEqual(expect.arrayContaining([...SYSTEM_BUS_EVENTS]));
+    expect(crossHubEvents()).not.toContain('system.audit');
   });
 });
