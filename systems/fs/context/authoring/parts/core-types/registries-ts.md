@@ -313,6 +313,8 @@ type ResultColumn = {
   label?: string | undefined;
   type?: TypeDef$1<any> | undefined;
   ref?: `${string}/${string}` | undefined;
+  refHub?: "actor" | "person" | "group" | "resource" | undefined;
+  refMany?: true | undefined;
   role?: "group" | "measure" | "attribute" | undefined;
   key?: boolean | undefined;
   editable?: boolean | undefined;
@@ -349,6 +351,8 @@ type ResultTable = {
     label?: string | undefined;
     type?: TypeDef$1<any> | undefined;
     ref?: `${string}/${string}` | undefined;
+    refHub?: "actor" | "person" | "group" | "resource" | undefined;
+    refMany?: true | undefined;
     role?: "group" | "measure" | "attribute" | undefined;
     key?: boolean | undefined;
     editable?: boolean | undefined;
@@ -370,6 +374,7 @@ type ResultTable = {
     type: `${string}/${string}`;
     id: string;
   } | undefined;
+  titles?: Record<string, string> | undefined;
   drill?: {
     fn: `${string}/${string}`;
     args: Record<string, z.core.util.JSONType>;

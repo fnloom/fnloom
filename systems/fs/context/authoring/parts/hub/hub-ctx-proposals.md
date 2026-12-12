@@ -184,7 +184,7 @@ niche: "developer"
 - `hub/read_table`: Run a read fn that returns a table, as a child run of the caller, as its person, and give the table. Tags: `read`.
 
   ```text
-  (obj{fn: text, args: record<any>}) => obj{ columns, rows, offset, limit?, total?, truncated, sort, write?, records?, drill? … }
+  (obj{fn: text, args: record<any>}) => obj{ columns, rows, offset, limit?, total?, truncated, sort, write?, records?, titles?, drill? … }
   ```
 - `hub/visuals`: Every visual of the hub's visual registry (hub/visuals), with its declared shape and the system that draws it, in registry order. Tags: `read`.
 

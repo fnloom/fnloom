@@ -7,7 +7,7 @@ summary: "The hub contract: hub/update_status, hub/update_notes, hub/resource_co
 question: "What do the hub fns hub/update_status, hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete and 41 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/update_status, hub/update_notes, hub/resource_convert, hub/resource_import, hub/resource_rename, hub/resource_delete and 41 more."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-ctx-proposals"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -271,7 +271,7 @@ niche: "developer"
 - `hub/records_table`: Records of one stored type as a table (one column per field, then the record id), offset-paged: what widgets and the result view draw. Tags: `read`.
 
   ```text
-  (obj{ type, query?, search?, run?, offset?, limit? … }) => obj{ columns, rows, offset, limit?, total?, truncated, sort, write?, records?, drill? … }
+  (obj{ type, query?, search?, run?, offset?, limit? … }) => obj{ columns, rows, offset, limit?, total?, truncated, sort, write?, records?, titles?, drill? … }
   ```
 - `hub/record_versions`: A record's history, newest first: each version's value, how it changed, and who changed it. Tags: `read`.
 

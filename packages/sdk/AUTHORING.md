@@ -2181,6 +2181,49 @@ export const NoteEntry = type({
   table keep them as written. Your own fns that give such text to a model fence it themselves (`fenceUntrusted` from
   `@fnloom/core`), as the mail systems do.
 
+**Refs between records.** A field that holds another record's id is declared as a ref (a foreign key), and a field
+lists filter or sort on often can ask for an index:
+
+```ts
+Task: type({
+  description: 'A task on a board.',
+  shape: g.obj({ title: g.text(), board: g.text(), tags: g.optional(g.list(g.text())), contact: g.optional(g.text()), assignee: g.optional(g.text()) }),
+  display: { label: 'Task', title: 'title' },
+  records: {
+    shape: 'table', owner: 'shared', indexes: ['state'],
+    refs: {
+      board: { to: 'tasks/Board', inverse: 'tasks', onRemove: 'refuse' },
+      tags: { to: 'tasks/Tag', many: true, onRemove: 'clear' },
+      contact: { to: 'contacts/Person', inverse: 'tasks' },
+      assignee: { to: 'person' },
+    },
+  },
+}),
+```
+
+- `to`: a stored type, any system's (`contacts/Person`), or a thing of the hub's: `person`, `group`, `actor` (either)
+  or `resource` (a uri the hub knows). `many`: the field is a list of ids (`g.list(g.text())`); without it, one id
+  (`g.text()`). The field must be a top-level field of the type that can hold that; the SDK and the hub refuse one that
+  can't.
+- **Checked on save:** the hub refuses a save (`RECORD_REF_MISSING`) that names an id with no record of the target
+  type (any owner's), or no such person, group or resource. A ref to a type the hub doesn't have (its system isn't
+  installed) isn't checked.
+- `onRemove` (a stored type target only): what removing a record it names does. `keep` (the default) leaves the ref,
+  which then names nothing and shows as missing; `clear` takes the id out of every record that names it (a single ref's
+  field is left out, so it must be optional; a list loses that id), each a new version, in the removal's own
+  transaction; `refuse` refuses the removal (`RECORD_REFERENCED`) while any record names it. A removal that would clear
+  more than `FNLOOM_RECORD_CLEAR_MAX` records (1,000) is refused too. Each clear and refusal is an auditable event
+  (`record.refs`).
+- `inverse`: the has-many side's name on the target, for queries across the ref (`board.tasks`). It must not be a
+  field of the target or another system's inverse on it.
+- **Who sees what:** a ref to a type the reader can't see shows the id only, with no link or join.
+- **Indexes:** every declared ref and every field in `indexes` gets an expression index on the hub's records, made
+  when the type is declared and dropped when no type asks for it.
+- **On the Data page** a ref's cells show the names of what they name, a record's as a link to it, and are edited
+  with a picker of the target's records (or people, or resources).
+- The relations refs make, both ways, are `relationsOf(type, types, sees)` from `@fnloom/core`, which the records
+  query reads.
+
 The record carries the id (`rec_…`), version, times and who changed it; the value is only the type's fields. A type
 that cards and methods need with its id (the notes' `NoteEntry`) is a separate named type the fns return.
 
@@ -2293,6 +2336,15 @@ interface RecordsInput<T> {
   writers?: RecordStorage['writers'];
   untrusted?: TextKeys<T>[];
   search?: { text?: TextKeys<T>[]; embed?: boolean };
+  /**
+   * Declared refs (foreign keys), by the field that holds the ids: `to` a stored type (any system's: `tasks/Board`, or
+   * `Board.name`) or a hub thing (`person`, `group`, `actor`, `resource`), `many` for a list of ids, `inverse` naming
+   * the has-many side on the target for queries (`tasks`), `onRemove` what a removal of a named record does (`keep`,
+   * the default; `clear` the ref; `refuse` the removal). The hub refuses a save that names an id that isn't there.
+   */
+  refs?: { [K in RefKeys<T>]?: RecordRefInput };
+  /** Top-level fields the hub indexes besides the refs, for the lists that filter or sort on them most. */
+  indexes?: Array<keyof T & string>;
 }
 ```
 
@@ -7955,7 +8007,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/records_table`: Records of one stored type as a table (one column per field, then the record id), offset-paged: what widgets and the result view draw. Tags: `read`.
 
   ```text
-  (obj{ type, query?, search?, run?, offset?, limit? … }) => obj{ columns, rows, offset, limit?, total?, truncated, sort, write?, records?, drill? … }
+  (obj{ type, query?, search?, run?, offset?, limit? … }) => obj{ columns, rows, offset, limit?, total?, truncated, sort, write?, records?, titles?, drill? … }
   ```
 - `hub/record_versions`: A record's history, newest first: each version's value, how it changed, and who changed it. Tags: `read`.
 
@@ -8347,7 +8399,7 @@ This is the hub contract as the SDK declares it now:
 - `hub/read_table`: Run a read fn that returns a table, as a child run of the caller, as its person, and give the table. Tags: `read`.
 
   ```text
-  (obj{fn: text, args: record<any>}) => obj{ columns, rows, offset, limit?, total?, truncated, sort, write?, records?, drill? … }
+  (obj{fn: text, args: record<any>}) => obj{ columns, rows, offset, limit?, total?, truncated, sort, write?, records?, titles?, drill? … }
   ```
 - `hub/visuals`: Every visual of the hub's visual registry (hub/visuals), with its declared shape and the system that draws it, in registry order. Tags: `read`.
 
@@ -17884,8 +17936,11 @@ class FakeRecords {
   readonly records: Map<string, { id: string; type: `${string}/${string}`; value: JSONType; title: string; version: number; createdAt: number; updatedAt: number; owner?: string | undefined; updatedBy?: string | undefined; updatedBySystem?: (string & $brand<"SystemName">) | undefined; run?: string | undefined; }>;
   /** Every version written, oldest first. */
   readonly versions: RecordVersion[];
-  /** `types` finds a stored type's declaration (the system's manifest); `owner` is the person a run acts for. */
-  constructor(types: (name: QualifiedName) => StoredTypeDecl | undefined, owner: () => ActorId);
+  /**
+  * `types` finds a stored type's declaration (the system's manifest); `owner` is the person a run acts for; `all` lists
+  * every stored type it knows, by qualified name (for the refs a removal applies; none by default).
+  */
+  constructor(types: (name: QualifiedName) => StoredTypeDecl | undefined, owner: () => ActorId, all: () => Iterable<{ readonly name: QualifiedName; readonly decl: StoredTypeDecl }> = () => []);
   /** The records of one type, newest change first (what a test reads back). */
   of(type: QualifiedName): DataRecord[];
   find(query: RecordQuery): RecordPage;
@@ -22238,6 +22293,8 @@ type ApprovalPreview = {
         label?: string | undefined;
         type?: TypeDef$1<any> | undefined;
         ref?: `${string}/${string}` | undefined;
+        refHub?: "actor" | "person" | "group" | "resource" | undefined;
+        refMany?: true | undefined;
         role?: "group" | "measure" | "attribute" | undefined;
         key?: boolean | undefined;
         editable?: boolean | undefined;
@@ -22259,6 +22316,7 @@ type ApprovalPreview = {
         type: `${string}/${string}`;
         id: string;
       } | undefined;
+      titles?: Record<string, string> | undefined;
       drill?: {
         fn: `${string}/${string}`;
         args: Record<string, z.core.util.JSONType>;
@@ -22282,7 +22340,7 @@ type ApprovalPreview = {
       kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
       rule: string;
       access: "read" | "write";
-      action: "allow" | "ask" | "refuse";
+      action: "refuse" | "allow" | "ask";
       why: string;
       certain: boolean;
     }[];
@@ -22430,6 +22488,8 @@ type ApprovedRun = {
           label?: string | undefined;
           type?: TypeDef$1<any> | undefined;
           ref?: `${string}/${string}` | undefined;
+          refHub?: "actor" | "person" | "group" | "resource" | undefined;
+          refMany?: true | undefined;
           role?: "group" | "measure" | "attribute" | undefined;
           key?: boolean | undefined;
           editable?: boolean | undefined;
@@ -22451,6 +22511,7 @@ type ApprovedRun = {
           type: `${string}/${string}`;
           id: string;
         } | undefined;
+        titles?: Record<string, string> | undefined;
         drill?: {
           fn: `${string}/${string}`;
           args: Record<string, z.core.util.JSONType>;
@@ -22474,7 +22535,7 @@ type ApprovedRun = {
         kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
         rule: string;
         access: "read" | "write";
-        action: "allow" | "ask" | "refuse";
+        action: "refuse" | "allow" | "ask";
         why: string;
         certain: boolean;
       }[];
@@ -23479,6 +23540,13 @@ type RecordStorage = {
   };
   writers?: "admins" | undefined;
   untrusted?: string[] | undefined;
+  refs?: Record<string, {
+    to: "actor" | `${string}/${string}` | "person" | "group" | "resource";
+    many?: boolean | undefined;
+    inverse?: string | undefined;
+    onRemove?: "keep" | "clear" | "refuse" | undefined;
+  }> | undefined;
+  indexes?: string[] | undefined;
 };
 ```
 
@@ -23958,6 +24026,8 @@ type PreviewAnswer = {
           label?: string | undefined;
           type?: TypeDef$1<any> | undefined;
           ref?: `${string}/${string}` | undefined;
+          refHub?: "actor" | "person" | "group" | "resource" | undefined;
+          refMany?: true | undefined;
           role?: "group" | "measure" | "attribute" | undefined;
           key?: boolean | undefined;
           editable?: boolean | undefined;
@@ -23979,6 +24049,7 @@ type PreviewAnswer = {
           type: `${string}/${string}`;
           id: string;
         } | undefined;
+        titles?: Record<string, string> | undefined;
         drill?: {
           fn: `${string}/${string}`;
           args: Record<string, z.core.util.JSONType>;
@@ -24002,7 +24073,7 @@ type PreviewAnswer = {
         kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
         rule: string;
         access: "read" | "write";
-        action: "allow" | "ask" | "refuse";
+        action: "refuse" | "allow" | "ask";
         why: string;
         certain: boolean;
       }[];
@@ -24151,13 +24222,20 @@ type PreviewAnswer = {
         };
         writers?: "admins" | undefined;
         untrusted?: string[] | undefined;
+        refs?: Record<string, {
+          to: "actor" | `${string}/${string}` | "person" | "group" | "resource";
+          many?: boolean | undefined;
+          inverse?: string | undefined;
+          onRemove?: "keep" | "clear" | "refuse" | undefined;
+        }> | undefined;
+        indexes?: string[] | undefined;
       } | undefined;
     }[];
     settings: {
       name: string;
       description: string;
       type: TypeDef$1<any>;
-      appliesTo: ("user" | "mcp" | "system" | "group" | "agent")[];
+      appliesTo: ("user" | "mcp" | "group" | "system" | "agent")[];
       merge: "union" | "user-wins" | "intersect" | "most-restrictive";
       editableBy: ("self" | "fns")[];
     }[];
@@ -25034,6 +25112,8 @@ type RunRequest = {
             label?: string | undefined;
             type?: TypeDef$1<any> | undefined;
             ref?: `${string}/${string}` | undefined;
+            refHub?: "actor" | "person" | "group" | "resource" | undefined;
+            refMany?: true | undefined;
             role?: "group" | "measure" | "attribute" | undefined;
             key?: boolean | undefined;
             editable?: boolean | undefined;
@@ -25055,6 +25135,7 @@ type RunRequest = {
             type: `${string}/${string}`;
             id: string;
           } | undefined;
+          titles?: Record<string, string> | undefined;
           drill?: {
             fn: `${string}/${string}`;
             args: Record<string, z.core.util.JSONType>;
@@ -25078,7 +25159,7 @@ type RunRequest = {
           kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
           rule: string;
           access: "read" | "write";
-          action: "allow" | "ask" | "refuse";
+          action: "refuse" | "allow" | "ask";
           why: string;
           certain: boolean;
         }[];
@@ -26045,13 +26126,20 @@ type Manifest = {
       };
       writers?: "admins" | undefined;
       untrusted?: string[] | undefined;
+      refs?: Record<string, {
+        to: "actor" | `${string}/${string}` | "person" | "group" | "resource";
+        many?: boolean | undefined;
+        inverse?: string | undefined;
+        onRemove?: "keep" | "clear" | "refuse" | undefined;
+      }> | undefined;
+      indexes?: string[] | undefined;
     } | undefined;
   }[];
   settings: {
     name: string;
     description: string;
     type: TypeDef$1<any>;
-    appliesTo: ("user" | "mcp" | "system" | "group" | "agent")[];
+    appliesTo: ("user" | "mcp" | "group" | "system" | "agent")[];
     merge: "union" | "user-wins" | "intersect" | "most-restrictive";
     editableBy: ("self" | "fns")[];
   }[];
@@ -26638,13 +26726,20 @@ type ManifestPatch = {
         };
         writers?: "admins" | undefined;
         untrusted?: string[] | undefined;
+        refs?: Record<string, {
+          to: "actor" | `${string}/${string}` | "person" | "group" | "resource";
+          many?: boolean | undefined;
+          inverse?: string | undefined;
+          onRemove?: "keep" | "clear" | "refuse" | undefined;
+        }> | undefined;
+        indexes?: string[] | undefined;
       } | undefined;
     }[] | undefined;
     settings?: {
       name: string;
       description: string;
       type: TypeDef$1<any>;
-      appliesTo: ("user" | "mcp" | "system" | "group" | "agent")[];
+      appliesTo: ("user" | "mcp" | "group" | "system" | "agent")[];
       merge: "union" | "user-wins" | "intersect" | "most-restrictive";
       editableBy: ("self" | "fns")[];
     }[] | undefined;
@@ -27190,6 +27285,13 @@ type TypeDecl = {
     };
     writers?: "admins" | undefined;
     untrusted?: string[] | undefined;
+    refs?: Record<string, {
+      to: "actor" | `${string}/${string}` | "person" | "group" | "resource";
+      many?: boolean | undefined;
+      inverse?: string | undefined;
+      onRemove?: "keep" | "clear" | "refuse" | undefined;
+    }> | undefined;
+    indexes?: string[] | undefined;
   } | undefined;
 };
 ```
@@ -27853,7 +27955,7 @@ const, type · declared in `packages/core/src/primitives.ts`
 What kind of thing an actor is.
 
 ```ts
-type ActorKind = "user" | "mcp" | "system" | "group" | "agent";
+type ActorKind = "user" | "mcp" | "group" | "system" | "agent";
 ```
 
 #### <a id="core-audience"></a>`Audience`
@@ -28093,6 +28195,8 @@ type Approval = {
           label?: string | undefined;
           type?: TypeDef$1<any> | undefined;
           ref?: `${string}/${string}` | undefined;
+          refHub?: "actor" | "person" | "group" | "resource" | undefined;
+          refMany?: true | undefined;
           role?: "group" | "measure" | "attribute" | undefined;
           key?: boolean | undefined;
           editable?: boolean | undefined;
@@ -28114,6 +28218,7 @@ type Approval = {
           type: `${string}/${string}`;
           id: string;
         } | undefined;
+        titles?: Record<string, string> | undefined;
         drill?: {
           fn: `${string}/${string}`;
           args: Record<string, z.core.util.JSONType>;
@@ -28137,7 +28242,7 @@ type Approval = {
         kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
         rule: string;
         access: "read" | "write";
-        action: "allow" | "ask" | "refuse";
+        action: "refuse" | "allow" | "ask";
         why: string;
         certain: boolean;
       }[];
@@ -28923,6 +29028,13 @@ type TypeDefinitions = {
       };
       writers?: "admins" | undefined;
       untrusted?: string[] | undefined;
+      refs?: Record<string, {
+        to: "actor" | `${string}/${string}` | "person" | "group" | "resource";
+        many?: boolean | undefined;
+        inverse?: string | undefined;
+        onRemove?: "keep" | "clear" | "refuse" | undefined;
+      }> | undefined;
+      indexes?: string[] | undefined;
     } | undefined;
     declaredBy?: "contract" | "runtime" | undefined;
     version?: string | undefined;
@@ -29229,6 +29341,8 @@ type ResultColumn = {
   label?: string | undefined;
   type?: TypeDef$1<any> | undefined;
   ref?: `${string}/${string}` | undefined;
+  refHub?: "actor" | "person" | "group" | "resource" | undefined;
+  refMany?: true | undefined;
   role?: "group" | "measure" | "attribute" | undefined;
   key?: boolean | undefined;
   editable?: boolean | undefined;
@@ -29265,6 +29379,8 @@ type ResultTable = {
     label?: string | undefined;
     type?: TypeDef$1<any> | undefined;
     ref?: `${string}/${string}` | undefined;
+    refHub?: "actor" | "person" | "group" | "resource" | undefined;
+    refMany?: true | undefined;
     role?: "group" | "measure" | "attribute" | undefined;
     key?: boolean | undefined;
     editable?: boolean | undefined;
@@ -29286,6 +29402,7 @@ type ResultTable = {
     type: `${string}/${string}`;
     id: string;
   } | undefined;
+  titles?: Record<string, string> | undefined;
   drill?: {
     fn: `${string}/${string}`;
     args: Record<string, z.core.util.JSONType>;
@@ -30332,7 +30449,7 @@ type FlagsAnswer = {
     kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
     rule: string;
     access: "read" | "write";
-    action: "allow" | "ask" | "refuse";
+    action: "refuse" | "allow" | "ask";
     why: string;
     certain: boolean;
   }[];
@@ -30351,7 +30468,7 @@ type SensitivityFlag = {
   kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
   rule: string;
   access: "read" | "write";
-  action: "allow" | "ask" | "refuse";
+  action: "refuse" | "allow" | "ask";
   why: string;
   certain: boolean;
 };

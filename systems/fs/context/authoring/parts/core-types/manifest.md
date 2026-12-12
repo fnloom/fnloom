@@ -57,13 +57,20 @@ type Manifest = {
       };
       writers?: "admins" | undefined;
       untrusted?: string[] | undefined;
+      refs?: Record<string, {
+        to: "actor" | `${string}/${string}` | "person" | "group" | "resource";
+        many?: boolean | undefined;
+        inverse?: string | undefined;
+        onRemove?: "keep" | "clear" | "refuse" | undefined;
+      }> | undefined;
+      indexes?: string[] | undefined;
     } | undefined;
   }[];
   settings: {
     name: string;
     description: string;
     type: TypeDef$1<any>;
-    appliesTo: ("user" | "mcp" | "system" | "group" | "agent")[];
+    appliesTo: ("user" | "mcp" | "group" | "system" | "agent")[];
     merge: "union" | "user-wins" | "intersect" | "most-restrictive";
     editableBy: ("self" | "fns")[];
   }[];
