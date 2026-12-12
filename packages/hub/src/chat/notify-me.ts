@@ -5,8 +5,10 @@
  * Who is told: the people of the chat (a subagent's: the chat it came from) whose notify choice for it takes this:
  * `all`, or `replies` for the person whose turn it is; never anyone outside the chat. The admin's setting (the hub
  * option `notifyMe`) can switch it off, keep it to some groups, keep it to the Inbox, and limit how often: per chat per
- * hour and per person per day, counted from `agentNotices`. Each person's own setting (`hub/notify_me`) can say Inbox
- * only or off, and set quiet hours in which their devices stay quiet (the Inbox still gets it).
+ * hour and per person per day, counted from `agentNotices` (a person's day also counts systems' notices to them,
+ * `noticesToday`). Each person's own setting (`hub/notify_me`) can say Inbox only or off, and set quiet hours in which
+ * their devices stay quiet (the Inbox still gets it). Systems' notices to people they name (`notifyPeople`) follow the
+ * same choices and the same daily limit (`deviceHeld`, `noticesToday`).
  *
  * Answers: a notice with buttons or a reply, to a person who may send in the chat, takes one answer until it expires
  * (`tokenHours`). Its push carries a token made for it alone: 32 random bytes, kept only as its SHA-256 on the notice's
@@ -71,6 +73,28 @@ export interface NotifyMeCaller {
   readonly id: RunId;
   readonly session: SessionId | undefined;
   readonly user: UserInfo;
+}
+
+/**
+ * Why a person's devices stay quiet for a notice, by the admin's settings and their own choice: `inbox-only` (the admin
+ * keeps notices to the Inbox, or they chose Inbox only), `quiet` (their quiet hours, in their time zone), or undefined
+ * when their devices may be reached. `hub/notify_me` and systems' notices to people (`notifyPeople`) both ask this.
+ */
+export function deviceHeld(settings: Pick<NotifyMeSettings, 'device'>, choice: NotifyMePerson, now: number, timeZone: string | undefined): 'inbox-only' | 'quiet' | undefined {
+  if (!settings.device || choice.allow === 'inbox') return 'inbox-only';
+  return inQuietHours(choice.quiet, now, timeZone) ? 'quiet' : undefined;
+}
+
+/**
+ * How many notices a person has had in the last day, toward the admin's `perPersonDay`: chats' notices
+ * (`hub/notify_me`) and systems' notices to them (`system-message`: `ctx.notify`, `ctx.runs.notify`,
+ * `ctx.notifyPeople`), so neither gets round the limit through the other.
+ */
+export async function noticesToday(store: HubStore, user: ActorId, now: number): Promise<number> {
+  const since = now - DAY;
+  const chats = (await allRows(store.table('agentNotices'), { where: { user, createdAt: { gte: since } } })).length;
+  const systems = (await allRows(store.table('notifications'), { where: { user, reason: 'system-message', createdAt: { gte: since } } })).length;
+  return chats + systems;
 }
 
 /** A token's SHA-256, hex. */
@@ -170,7 +194,7 @@ export class NotifyMeService {
     }
     const under: typeof willing = [];
     for (const person of willing) {
-      if (settings.perPersonDay === 0 || (await allRows(store.table('agentNotices'), { where: { user: person.actor, createdAt: { gte: now - DAY } } })).length < settings.perPersonDay) under.push(person);
+      if (settings.perPersonDay === 0 || await noticesToday(store, person.actor, now) < settings.perPersonDay) under.push(person);
     }
     if (under.length === 0) throw new NotifyMeRefused('rate-person', 'The person has had as many notifications from chats today as this hub allows. Tell them here in the chat instead.');
     const channels = new Set(args.channels ?? ['inbox', 'device']);
@@ -186,8 +210,7 @@ export class NotifyMeService {
       const timeZone = actor?.kind === 'user' ? actor.timeZone : undefined;
       // why their devices aren't reached, if they aren't
       const held: NotifyMeDelivery['device'] | undefined = !channels.has('device') ? 'not-asked'
-        : !settings.device || choice.allow === 'inbox' ? 'inbox-only'
-          : inQuietHours(choice.quiet, now, timeZone ?? (person.actor === caller.user.id ? caller.user.timeZone : undefined)) ? 'quiet' : undefined;
+        : deviceHeld(settings, choice, now, timeZone ?? (person.actor === caller.user.id ? caller.user.timeZone : undefined));
       // a notice their devices can't take goes to the Inbox, whatever the agent asked: it is never lost
       const inbox = channels.has('inbox') || held !== undefined;
       const answers = answerable && (person.role === 'owner' || person.role === 'member');

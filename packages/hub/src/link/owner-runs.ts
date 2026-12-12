@@ -12,6 +12,11 @@
  * - `notifyOwner`: an inbox item and push to the owner of one of those fns, never anyone else.
  * - `notify`: the same to the person a run of the system is for (`ctx.notify`); the run and the runs above it are
  *   then marked as having notified, which the settled run event says (`notified`).
+ * - `notifyPeople` (the `notify` grant, `ctx.notifyPeople`): the same to people the system names, groups standing
+ *   for their members, each person once. Only people who may see records of the audience type (one of the system's
+ *   own), and, when the call gives `within`, who are among those people or groups' members, are told; each person's own `hub/notify_me` choice applies as it does to chat notices (off: skipped; Inbox
+ *   only or quiet hours: the Inbox, no push) and so does the admin's `perPersonDay`, counted with chat notices
+ *   (`noticesToday`). Its links are checked for everyone told before anyone is.
  *
  * A notice's links lead to a run of the person's or to one of the system's own declared pages; its body is clamped to
  * `NOTIFICATION_BODY`, and its key is kept per system, so two systems' keys never replace each other's notices.
@@ -21,15 +26,17 @@ import type { Logger } from '@ayepi/log';
 import { plugin } from '@ayepi/plugin';
 import {
   clamp, fnLabel, hubLinkSpec, instanceLabel, isSettled, mintId, NOTIFICATION_BODY, QualifiedName, UserView,
-  type ActorId, type FnRecord, type KindFnsPage, type KindFnsQuery, type KindFnWire, type LinkSession, type Notification, type NotificationLink, type Run,
-  type RunId, type StartAsOwner, type StartedRun, type SystemName, type SystemNotice, type Turn,
+  type ActorId, type FnRecord, type KindFnsPage, type KindFnsQuery, type KindFnWire, type LinkSession, type Notification, type NotificationLink, type PeopleNoticed,
+  type PeopleNoticeRequest, type Run, type RunId, type StartAsOwner, type StartedRun, type SystemName, type SystemNotice, type Turn, type UserActor,
 } from '@fnloom/core';
-import type { AccessService } from '../access/index.ts';
+import type { AccessService, TypeRef } from '../access/index.ts';
 import { userInfo } from '../api/web/access.ts';
 import type { EventBus } from '../bus.ts';
 import type { Catalog } from '../catalog/index.ts';
 import { itemVersionCount } from '../catalog/versions.ts';
-import type { NotificationInput, NotificationService } from '../chat/index.ts';
+import type { DeliverOptions, NotificationInput, NotificationService } from '../chat/index.ts';
+import { deviceHeld, noticesToday, type NotifyMeService } from '../chat/notify-me.ts';
+import { allRows } from '../store/rows.ts';
 import type { LimitResolver, RunService } from '../execution/index.ts';
 import { runIsOf, type LinkHandler } from '../execution/link-handlers.ts';
 import { knownZone, timeInfo } from '../execution/time.ts';
@@ -39,7 +46,7 @@ const endpoints = hubLinkSpec.endpoints;
 
 /** The slice of the hub link this module answers. */
 export const OWNER_RUNS_SPEC = spec({
-  endpoints: { kindFns: endpoints.kindFns, startRun: endpoints.startRun, notifyOwner: endpoints.notifyOwner, notify: endpoints.notify },
+  endpoints: { kindFns: endpoints.kindFns, startRun: endpoints.startRun, notifyOwner: endpoints.notifyOwner, notify: endpoints.notify, notifyPeople: endpoints.notifyPeople },
 });
 
 /** An endpoint this module answers. */
@@ -60,12 +67,15 @@ const MAX_DEPTH = 32;
 /** What the module reads and does, each looked up when a call arrives. */
 export interface OwnerRunDeps {
   readonly store: () => HubStore;
-  readonly catalog: () => Pick<Catalog, 'fn' | 'kind'>;
+  /** Fns, kinds, and a type's system and audience (`notifyPeople`'s audience). */
+  readonly catalog: () => Pick<Catalog, 'fn' | 'kind'> & { type(name: QualifiedName): Promise<TypeRef | undefined> };
   readonly runs: () => Pick<RunService, 'start' | 'get'>;
   readonly limits: () => Pick<LimitResolver, 'resolve'>;
-  readonly notifications: () => Pick<NotificationService, 'notify'>;
-  /** Who owns each saved fn. */
-  readonly sharing: () => Pick<AccessService, 'sharing'>;
+  readonly notifications: () => Pick<NotificationService, 'notify' | 'deliver'>;
+  /** Who owns each saved fn, and what each person may see (`notifyPeople`'s audience). */
+  readonly sharing: () => Pick<AccessService, 'sharing' | 'scope'>;
+  /** Each person's own notification choice and the admin's limits (`hub/notify_me`), for `notifyPeople`. */
+  readonly notifyMe: () => Pick<NotifyMeService, 'person' | 'settings'>;
   readonly bus: () => Pick<EventBus, 'publish'>;
   readonly clock: () => number;
   readonly log: Logger;
@@ -128,6 +138,90 @@ export class OwnerRuns {
     // from a run, a notice with no link leads to that run
     await this.#send(link, person, notice, { run: run.id });
     this.#deps.bus().publish('run.notified', { runs: await this.#above(run) });
+  }
+
+  /**
+   * Tell people the asking system names (groups: their members) something: those who may see records of its audience
+   * type, as their own choice and the admin's daily limit allow. Says whom it told and whom it skipped, and why.
+   */
+  async notifyPeople(link: LinkSession, input: PeopleNoticeRequest): Promise<PeopleNoticed> {
+    const { store, clock, log } = this.#deps;
+    if (input.run !== undefined) {
+      const run = await store().table('runs').get(input.run);
+      if (run === undefined || !runIsOf(run, link)) throw refuse(403, 'NOT_YOUR_RUN', `run ${input.run} is not ${instanceLabel(link)}'s`);
+      if (isSettled(run.status)) throw refuse(403, 'RUN_SETTLED', `run ${input.run} has settled`);
+    }
+    const audience = await this.#deps.catalog().type(input.audience);
+    if (audience === undefined) throw refuse(404, 'NO_TYPE', `there is no type ${input.audience}`);
+    if (audience.system !== link.system) throw refuse(403, 'NOT_YOUR_TYPE', `${input.audience} is ${audience.system}'s type, not ${link.system}'s: a notice's audience is one of its own types`);
+    const { people, skipped } = await this.#people(input.to);
+    const within = input.within === undefined ? undefined : await this.#expand(input.within);
+    const now = clock();
+    const { value: settings } = await this.#deps.notifyMe().settings();
+    const ready: Array<{ readonly person: UserActor; readonly push: boolean }> = [];
+    for (const person of people) {
+      if (within !== undefined && !within.has(person.id)) { skipped.push({ actor: person.id, why: 'not-within' }); continue; }
+      if (!(await this.#deps.sharing().scope(person.id)).seesType(audience)) { skipped.push({ actor: person.id, why: 'cannot-see' }); continue; }
+      const choice = await this.#deps.notifyMe().person(person.id);
+      if (choice.allow === 'off') { skipped.push({ actor: person.id, why: 'off' }); continue; }
+      if (settings.perPersonDay > 0 && await noticesToday(store(), person.id, now) >= settings.perPersonDay) { skipped.push({ actor: person.id, why: 'rate' }); continue; }
+      // Inbox only (theirs or the admin's) or their quiet hours: the Inbox has it, their devices stay quiet
+      ready.push({ person, push: deviceHeld(settings, choice, now, person.timeZone) === undefined });
+    }
+    // a notice with no link leads to the system's page; every link is checked for everyone before anyone is told
+    const fallback: NotificationLink = { system: link.system };
+    for (const { person } of ready) {
+      await this.#checkLink(link, person.id, input.notice.link ?? fallback);
+      if (input.notice.also !== undefined) await this.#checkLink(link, person.id, input.notice.also.link);
+    }
+    const sent: ActorId[] = [];
+    for (const { person, push } of ready) {
+      await this.#send(link, person.id, input.notice, fallback, { device: push });
+      sent.push(person.id);
+    }
+    log.info('system.notified-people', { system: link.system, audience: input.audience, sent: sent.length, skipped: skipped.length });
+    return { sent, skipped };
+  }
+
+  /**
+   * The people some actors name, each once, in order: a person as themselves, a group as its members. Anything else is
+   * skipped: an actor the hub doesn't know (`unknown`), a system, agent or MCP (`not-a-person`), a person who can no
+   * longer use the hub (`cannot-see`).
+   */
+  async #people(to: readonly ActorId[]): Promise<{ people: UserActor[]; skipped: PeopleNoticed['skipped'] }> {
+    const store = this.#deps.store();
+    const seen = new Set<ActorId>();
+    const people: UserActor[] = [];
+    const skipped: PeopleNoticed['skipped'] = [];
+    const person = async (id: ActorId): Promise<void> => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      const actor = await store.table('actors').get(id);
+      if (actor === undefined) skipped.push({ actor: id, why: 'unknown' });
+      else if (actor.kind !== 'user') skipped.push({ actor: id, why: 'not-a-person' });
+      else if (actor.disabled) skipped.push({ actor: id, why: 'cannot-see' });
+      else people.push(actor);
+    };
+    for (const id of to) {
+      const actor = await store.table('actors').get(id);
+      if (actor?.kind !== 'group') { await person(id); continue; }
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const membership of await allRows(store.table('memberships'), { where: { group: id } })) await person(membership.user);
+    }
+    return { people, skipped };
+  }
+
+  /** The actors some ids name, groups standing for their members as well. */
+  async #expand(ids: readonly ActorId[]): Promise<Set<ActorId>> {
+    const store = this.#deps.store();
+    const out = new Set<ActorId>();
+    for (const id of ids) {
+      out.add(id);
+      if ((await store.table('actors').get(id))?.kind !== 'group') continue;
+      for (const membership of await allRows(store.table('memberships'), { where: { group: id } })) out.add(membership.user);
+    }
+    return out;
   }
 
   async #start(link: LinkSession, fn: FnRecord, key: string, input: StartAsOwner): Promise<StartedRun> {
@@ -241,8 +335,8 @@ export class OwnerRuns {
     return out;
   }
 
-  /** Send one notice to one person, its links checked and its key kept per system. */
-  async #send(link: LinkSession, user: ActorId, notice: SystemNotice, fallback: NotificationLink): Promise<Notification> {
+  /** Send one notice to one person, its links checked and its key kept per system; `options` hold back its push. */
+  async #send(link: LinkSession, user: ActorId, notice: SystemNotice, fallback: NotificationLink, options?: DeliverOptions): Promise<Notification> {
     const main = notice.link ?? fallback;
     await this.#checkLink(link, user, main);
     if (notice.also !== undefined) await this.#checkLink(link, user, notice.also.link);
@@ -252,7 +346,7 @@ export class OwnerRuns {
       ...(notice.also === undefined ? {} : { also: notice.also }),
       ...(notice.key === undefined ? {} : { key: `${link.system}:${notice.key}` }),
     };
-    return this.#deps.notifications().notify(input);
+    return options === undefined ? this.#deps.notifications().notify(input) : (await this.#deps.notifications().deliver(input, options)).notification;
   }
 
   /** A notice leads only to a run of its person's, to the system's own page, or to one of its declared pages. */
@@ -305,6 +399,7 @@ export function ownerRunHandlers(runs: OwnerRuns): { [K in OwnerRunsEndpoint]: L
     startRun: ({ data, link }) => runs.start(link, data),
     notifyOwner: ({ data, link }) => runs.notifyOwner(link, data.fn, data.notice),
     notify: ({ data, link }) => runs.notify(link, data.run, data.notice),
+    notifyPeople: ({ data, link }) => runs.notifyPeople(link, data),
   };
 }
 

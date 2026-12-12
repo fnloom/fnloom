@@ -10,6 +10,7 @@ import type {
   FormKind, OutputLine, ResourceRoot, ResourceUri, RunId, RunUpdate, SessionControls, SessionId, SessionSummary, StateFieldValue, SystemName, SystemStatus, Notification,
   HubIdentity, ModelRole, StreamedCite, TurnId, Compaction,
   ZdrUse, AccessTarget, ShareRule, VaultUse, ModelCallId, Modality, Usd, ContextStatusAction, ChatAccess, ContextTraceId, TraceStep, ContextGroupId, ContextSourceId, SourceAuditRecord, SourceChange,
+  Json,
 } from '@fnloom/core';
 
 /** Every internal event, by name. */
@@ -112,6 +113,15 @@ export interface HubEvents {
     refused?: string | undefined;
     run?: RunId | undefined; purpose?: string | undefined;
   };
+  /**
+   * A system recorded something it did for the audit log (`ctx.audit`, the `audit` grant), published only when the hub
+   * has `audit.export`: the system and instance, `caller` (the person its run is for, or the system's own actor outside
+   * a run), `actor` (whom it says it acted for, when it says), the run, and the entry's action, target and detail.
+   */
+  'system.audit': {
+    system: SystemName; instance: InstanceName; caller: ActorId; actor?: ActorId | undefined; run?: RunId | undefined;
+    action: string; target: { type: string; id: string }; detail?: Json | undefined; at: number;
+  };
   /** An MCP client called a fn on one of the hub's MCPs: the run it started, or why it was refused. */
   'mcp.call': { mcp: HubMcpId; fn: QualifiedName; actor: ActorId; run?: RunId | undefined; refused?: string | undefined; label?: string | undefined };
   /** Someone decided context proposals: accepted (wholly or partly) or rejected. */
@@ -186,6 +196,7 @@ export const AUDIT_EVENTS = {
   'worker.refused': 'A worker was refused: a wrong token or key, an old protocol, or too many tries.',
   'worker.task.poisoned': 'A task ended its worker twice and is not tried again.',
   'worker.task': 'A worker task finished, or one attempt at it failed: the compute it took (time, CPU, bytes), where it ran and for which run.',
+  'system.audit': 'A system recorded something it did (a task’s state changed, a board member added): its action, target, who it acted for and a little detail.',
 } as const satisfies { readonly [E in HubEventName]?: string };
 
 /** An auditable event's name. */

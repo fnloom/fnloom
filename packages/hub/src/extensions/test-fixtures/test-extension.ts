@@ -164,6 +164,7 @@ export function testExtension(publicKey: string, record: Recorded, options: { re
       'worker.refused': (data) => { record.audit.push({ event: 'worker.refused', data }); },
       'worker.task': (data) => { record.audit.push({ event: 'worker.task', data }); },
       'worker.task.poisoned': (data) => { record.audit.push({ event: 'worker.task.poisoned', data }); },
+      'system.audit': (data) => { record.audit.push({ event: 'system.audit', data }); },
     }),
     telemetry: {
       exporters: [() => ({ name: 'test-exporter', start: (telemetry) => { record.telemetry = telemetry; record.stages.push('exporter.start'); }, stop: () => { record.stages.push('exporter.stop'); } })],
