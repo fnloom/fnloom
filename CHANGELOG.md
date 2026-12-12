@@ -7,6 +7,8 @@ same version.
 
 ### To do in 0.13.0
 
+- Raise the coverage floors back (`vitest.config.ts`): 0.12.0 set them to what the suite covered then (hub 87/77/84/91, core 97/88/98/99, hub resources functions 81, cli, sdk and the web system a point lower), since much new code landed ahead of its tests.
+- Sort lists without regard to case in the store's SQL (build3 e2e: `fs/Entry.reveal` sorts after lowercase names).
 - Remove the hub MCP secrets left over from the Claude system's config: 0.12.0's `link.claude-hub-mcp` step moves a
   pasted hub MCP to a picked one but keeps the pasted secret in the hub's secrets, so going back to 0.11.0 still has
   it. 0.13.0 can drop it with a data step of its own.
