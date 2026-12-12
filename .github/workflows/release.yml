@@ -57,11 +57,11 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -97,7 +97,7 @@ jobs:
       - name: The packed fnloom starts
         run: npx tsx scripts/release/start-check.ts --tarball ".release/fnloom-${{ steps.version.outputs.version }}.tgz"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tarballs
           path: |
@@ -118,14 +118,14 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: tarballs
           path: release
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
 
       # trusted publishing needs npm 11.5.1 or later
@@ -159,10 +159,10 @@ jobs:
     outputs:
       review: ${{ steps.needs.outputs.review }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci
@@ -196,14 +196,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: tarballs
           path: .release
@@ -230,7 +230,7 @@ jobs:
             gh release download "$found" --repo "$GITHUB_REPOSITORY" --pattern "$channel.json" --dir .release/previous
           fi
       - name: The runtime bundles the desktop jobs made
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: runtime-*
@@ -282,10 +282,10 @@ jobs:
     env:
       PUPPETEER_SKIP_DOWNLOAD: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci
@@ -308,7 +308,7 @@ jobs:
           FNLOOM_WIN_PUBLISHER: ${{ vars.FNLOOM_WIN_PUBLISHER }}
       - name: The runtime bundle (the hub installed hubs update to)
         run: node packages/desktop/scripts/runtime-bundle.mjs --platform win32 --arch x64 --out packages/desktop/release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: runtime-win32-x64
           path: packages/desktop/release/fnloom-runtime-*-win32-x64.tar.gz
@@ -338,10 +338,10 @@ jobs:
     env:
       PUPPETEER_SKIP_DOWNLOAD: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci
@@ -365,7 +365,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/playwright" --no-save --no-audit --no-fund playwright@1.64.1
           NODE_PATH="$RUNNER_TEMP/playwright/node_modules" npm run desktop:smoke -- --shots "$RUNNER_TEMP/smoke-shots"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: desktop-macos-smoke
@@ -376,13 +376,13 @@ jobs:
         run: |
           node packages/desktop/scripts/runtime-bundle.mjs --platform darwin --arch arm64 --out packages/desktop/runtime-bundles
           node packages/desktop/scripts/runtime-bundle.mjs --platform darwin --arch x64 --out packages/desktop/runtime-bundles
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: runtime-darwin-arm64
           path: packages/desktop/runtime-bundles/fnloom-runtime-*-darwin-arm64.tar.gz
           if-no-files-found: error
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: runtime-darwin-x64
           path: packages/desktop/runtime-bundles/fnloom-runtime-*-darwin-x64.tar.gz
@@ -431,10 +431,10 @@ jobs:
     env:
       PUPPETEER_SKIP_DOWNLOAD: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci
@@ -444,14 +444,14 @@ jobs:
           npx tsx scripts/release/pack.ts --skip-build
       - name: Build the AppImage and deb in Docker, and smoke-test the AppImage
         run: npm run desktop:linux
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: desktop-linux-smoke
           path: packages/desktop/release/linux-smoke
           if-no-files-found: ignore
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: runtime-linux-x64
           path: packages/desktop/release/fnloom-runtime-*-linux-x64.tar.gz
