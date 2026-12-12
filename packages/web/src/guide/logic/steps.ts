@@ -52,7 +52,7 @@ export const STEPS: readonly GuideStep[] = [
       '**Systems** connect to the hub and give the agent things to do: read and write files, search the web, query a database, make documents. Each thing a system can do is a **fn**.',
       '**Chats** are where you ask for something in plain words. The agent picks the fns it needs, asks you before anything that changes or sends, and shows what each call did and cost.',
       '**Context** is what the agent knows about your work: guides, rules, memories and the files you give it. The right pieces are picked for each message.',
-      'This guide goes through each part once, in the order that gets you started quickest. Leave at any point and come back from **Guides** in the sidebar; every step shows where your hub stands now.',
+      'This guide goes through each part once, in the order that gets you started quickest. Leave at any point and come back from **Guides** in the menu under your name, at the foot of the sidebar; every step shows where your hub stands now.',
     ],
   },
   {
@@ -120,7 +120,7 @@ export const STEPS: readonly GuideStep[] = [
     id: 'map', title: 'Where everything lives', icon: 'grid', admin: false, explains: true,
     headline: 'A map of the app.',
     about: [
-      'The sidebar holds what you use every day. **Admin** holds the hub’s own settings, in groups; **Settings** holds yours and, for admins, the hub’s.',
+      'The sidebar holds what you use every day. The menu under your name, at its foot, has **Guides** (this guide and the tours) and **Settings**. **Admin** holds the hub’s own settings, in groups; **Settings** holds yours and, for admins, the hub’s.',
       'Each place below says what it is for. The **?** in a page’s header starts a short tour of that page.',
     ],
   },
@@ -236,6 +236,29 @@ export function stepState(id: GuideStepId, facts: GuideFacts, progress: GuidePro
 /** Every step's state, in order. */
 export function stepStates(facts: GuideFacts, progress: GuideProgress | undefined): ReadonlyMap<GuideStepId, StepState> {
   return new Map(GUIDE_STEPS.map((id) => [id, stepState(id, facts, progress)]));
+}
+
+/**
+ * Whether the hub is brand new, as its admin sees it: no model provider is set up (so no model can answer yet), and no
+ * system is installed beyond the ones every hub starts with (`STARTED_SYSTEMS`). Someone who isn't an admin never sees
+ * the providers or the systems, so for them a hub is never judged fresh.
+ */
+export function freshHub(facts: GuideFacts): boolean {
+  if (!facts.admin || facts.models.ready || (facts.models.providers ?? 0) > 0) { return false; }
+  return (facts.systems.installed ?? []).every((system) => STARTED_SYSTEMS.includes(system.name));
+}
+
+/** Whether the person never touched the guide: they never put the card away, marked a step, or started a tour. */
+export function guideUntouched(progress: GuideProgress): boolean {
+  return progress.promptDismissedAt === undefined && Object.keys(progress.steps ?? {}).length === 0 && Object.keys(progress.tours ?? {}).length === 0;
+}
+
+/**
+ * Whether the Setup guide opens by itself: for an admin of a brand-new hub (`freshHub`) who never touched the guide
+ * (`guideUntouched`) and hasn't finished it. Opening it puts the card away (`promptDismissedAt`), so it opens once.
+ */
+export function opensItself(facts: GuideFacts, progress: GuideProgress): boolean {
+  return freshHub(facts) && guideUntouched(progress) && !guideProgress(stepStates(facts, progress)).finished;
 }
 
 /** How far the guide is: steps done of all, and whether everything is done. */

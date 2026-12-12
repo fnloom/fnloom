@@ -3,9 +3,9 @@
  * person's marks; every tour step opens a real page and points at an element that is in the app; the store keeps
  * progress and runs a tour; the pages render over the fake stores.
  */
-import { GUIDE_STEPS, SystemName, type GuideFacts } from '@fnloom/core';
+import { GUIDE_STEPS, SystemName, type GuideFacts, type GuideProgress } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import App from '../app/App.vue';
 import { createAppRouter } from '../app/router.ts';
@@ -14,9 +14,9 @@ import { ContextTab } from '../context/logic/context.ts';
 import { LimitsTab, ModelsTab } from '../admin/sections.ts';
 import { FEATURES } from '../pro/catalog.ts';
 import { STORES } from '../state/stores.ts';
-import { fakeStores } from '../test/fakes.ts';
+import { fakeCaller, fakeStores } from '../test/fakes.ts';
 import { PLACES, placesFor } from './logic/places.ts';
-import { firstOpenStep, guideProgress, STEPS, stepState, stepStates, withMark } from './logic/steps.ts';
+import { firstOpenStep, freshHub, guideProgress, guideUntouched, opensItself, STEPS, stepState, stepStates, withMark } from './logic/steps.ts';
 import { installStage, RECOMMENDED, recommendedListings } from './logic/systems.ts';
 import { PAGE_HEAD, stepsFor, TOURS, toursFor, tourStatus, withTourStep } from './logic/tours.ts';
 import { GuideStore } from './state/guide.ts';
@@ -158,9 +158,69 @@ describe('the tours', () => {
   });
 });
 
+describe('the Setup guide opening by itself', () => {
+  it('reads a hub as fresh only for an admin, with no provider and nothing beyond the systems every hub starts with', () => {
+    expect(freshHub(freshFacts())).toBe(true);
+    expect(freshHub(freshFacts({ systems: { live: 7, installed: ['fs', 'input', 'code', 'schedule', 'api', 'google-calendar', 'outlook-calendar'].map((name) => guideSystem(name)), pairing: 0 } }))).toBe(true);
+    expect(freshHub(member(freshFacts()))).toBe(false);
+    expect(freshHub(readyFacts())).toBe(false);
+    expect(freshHub(freshFacts({ models: { ready: false, providers: 1, models: 0, chatRole: false } }))).toBe(false);
+    expect(freshHub(freshFacts({ systems: { live: 5, installed: [guideSystem('fs'), guideSystem('web', { stage: 'installed' })], pairing: 0 } }))).toBe(false);
+  });
+
+  it('opens for a fresh hub’s admin who never touched the guide, and not once they did', () => {
+    expect(opensItself(freshFacts(), {})).toBe(true);
+    const touched: GuideProgress[] = [{ promptDismissedAt: 1 }, { steps: { welcome: { mark: 'done', at: 1 } } }, { tours: { budgets: { step: 0, done: false, at: 1 } } }];
+    for (const progress of touched) {
+      expect(guideUntouched(progress)).toBe(false);
+      expect(opensItself(freshFacts(), progress)).toBe(false);
+    }
+    expect(opensItself(member(freshFacts()), {})).toBe(false);
+    expect(opensItself(readyFacts(), {})).toBe(false);
+  });
+
+  /** A store over the fakes, with the hub's facts and the person's progress as given. */
+  function storeWith(facts: GuideFacts, progress: GuideProgress, admin = true) {
+    const fakes = fakeStores({ signedIn: true });
+    fakes.api.guide.guideFacts = fakeCaller<'guideFacts'>(() => Promise.resolve(facts));
+    fakes.api.guide.myGuide = fakeCaller<'myGuide'>(() => Promise.resolve(progress));
+    return { api: fakes.api.guide, guide: new GuideStore(fakes.api.guide, () => admin, () => 7) };
+  }
+
+  it('opens once for a fresh hub’s admin, kept as shown so it never opens again', async () => {
+    const { api, guide } = storeWith(freshFacts(), {});
+    expect(await guide.autoOpen()).toBe(true);
+    await flushPromises();
+    expect(api.setMyGuide.calls.at(-1)?.[0]).toEqual({ promptDismissedAt: 7 });
+    expect(guide.promptShown.value).toBe(false);
+    expect(await guide.autoOpen()).toBe(false);
+  });
+
+  it('doesn’t open once the card was put away or the guide started', async () => {
+    for (const progress of [{ promptDismissedAt: 1 }, { steps: { welcome: { mark: 'done' as const, at: 1 } } }]) {
+      const { api, guide } = storeWith(freshFacts(), progress);
+      expect(await guide.autoOpen()).toBe(false);
+      expect(api.guideFacts.calls).toHaveLength(0);
+      expect(api.setMyGuide.calls).toHaveLength(0);
+    }
+  });
+
+  it('doesn’t open for someone who isn’t an admin (they keep the card), nor on a hub already set up', async () => {
+    const member = storeWith(freshFacts({ admin: false }), {}, false);
+    expect(await member.guide.autoOpen()).toBe(false);
+    expect(member.api.guideFacts.calls).toHaveLength(0);
+    await member.guide.loadProgress();
+    expect(member.guide.promptShown.value).toBe(true);
+    const ready = storeWith(readyFacts(), {});
+    expect(await ready.guide.autoOpen()).toBe(false);
+    expect(ready.api.setMyGuide.calls).toHaveLength(0);
+  });
+});
+
 describe('the guide store', () => {
   it('loads the facts and progress, marks steps, and runs a tour while keeping its progress', async () => {
     const fakes = fakeStores({ signedIn: true });
+    fakes.api.guide.myGuide = fakeCaller<'myGuide'>(() => Promise.resolve({}));
     const guide = new GuideStore(fakes.api.guide, () => true, () => 9);
     await guide.load();
     expect(guide.overall.value).toEqual({ done: 0, total: 9, finished: false });
@@ -206,6 +266,23 @@ describe('the guide pages', () => {
     await flushPromises();
     return { ...fakes, router };
   }
+
+  it('a fresh hub opens the Setup guide by itself for its admin on the first page after signing in, once', async () => {
+    const fakes = fakeStores({ signedIn: true });
+    let kept: GuideProgress = {};
+    fakes.api.guide.myGuide = fakeCaller<'myGuide'>(() => Promise.resolve(kept));
+    fakes.api.guide.setMyGuide = fakeCaller<'setMyGuide'>((progress) => { kept = progress ?? {}; return Promise.resolve(kept); });
+    const router = createAppRouter(fakes.stores.session, createMemoryHistory());
+    await router.push('/chat');
+    await router.isReady();
+    mount(App, { attachTo: document.body, global: { plugins: [router], provide: { [STORES]: fakes.stores } } });
+    // the Setup guide's page loads on its own
+    await vi.waitFor(() => { expect(router.currentRoute.value.name).toBe(ROUTES.setupGuide); });
+    expect(kept.promptDismissedAt).toBeDefined();
+    await router.push('/chat');
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe(ROUTES.chat);
+  });
 
   it('Guides lists the Setup guide with its progress and every tour', async () => {
     await visit('/guides');

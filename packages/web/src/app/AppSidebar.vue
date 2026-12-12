@@ -23,13 +23,14 @@ const props = withDefaults(defineProps<{
   installable?: boolean;
 }>(), { collapsed: false, collapsible: true, installable: false });
 
-const emit = defineEmits<{ toggle: []; inbox: [anchor: HTMLElement]; settings: []; install: []; signOut: []; navigate: [] }>();
+const emit = defineEmits<{ toggle: []; inbox: [anchor: HTMLElement]; settings: []; guides: []; install: []; signOut: []; navigate: [] }>();
 const slots = defineSlots<{ default?: () => unknown }>();
 
-type UserAction = 'settings' | 'install' | 'sign-out';
-/** The person's menu; **Install app** only while the browser can install the app. */
+type UserAction = 'settings' | 'guides' | 'install' | 'sign-out';
+/** The person's menu: Settings, Guides (the Setup guide and the tours), **Install app** only while the browser can install the app. */
 const userMenu = computed<readonly MenuItem<UserAction>[]>(() => [
   { value: 'settings', label: 'Settings', icon: 'settings' },
+  { value: 'guides', label: 'Guides', icon: 'book-open' },
   ...(props.installable ? [{ value: 'install' as const, label: 'Install app', icon: 'download' as const }] : []),
   { kind: 'separator' },
   { value: 'sign-out', label: 'Sign out', icon: 'log-out', danger: true },
@@ -42,6 +43,7 @@ function openInbox(event: MouseEvent): void {
 function onUserAction(action: UserAction): void {
   switch (action) {
     case 'settings': emit('settings'); break;
+    case 'guides': emit('guides'); break;
     case 'install': emit('install'); break;
     case 'sign-out': emit('signOut'); break;
   }

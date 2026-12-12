@@ -42,7 +42,6 @@ const NAV: readonly NavSpec[] = [
       ROUTES.modelCalls, ROUTES.mcps, ROUTES.mcp, ROUTES.adminSystemPage, ROUTES.adminVault, ROUTES.adminVaultEntry,
     ],
   },
-  { id: 'guides', to: links.guides(), label: 'Guides', icon: 'book-open', routes: [ROUTES.guides, ROUTES.setupGuide], adminOnly: false },
   { id: 'settings', to: links.settings(), label: 'Settings', icon: 'settings', routes: [ROUTES.settings], adminOnly: false },
 ];
 

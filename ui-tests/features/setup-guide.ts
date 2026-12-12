@@ -1,11 +1,33 @@
 /**
- * The Setup guide and the topic tours (`docs/plans/setup-guide.md`): the first-sign-in card on the chat's start page,
+ * The Setup guide and the topic tours (`docs/plans/setup-guide.md`): on the mock, the guide opening by itself for the
+ * admin of a brand-new hub (once), Guides in the person's menu at the foot of the sidebar (the drawer's on a phone),
+ * the first-sign-in card on the chat's start page,
  * every step of the Setup guide (on the mock, the Systems step checks and installs the recommended systems and follows
  * them in), Take me there and the chip back, the Guides page, a page's **?**, and every tour step by step, each step's
  * element found and ringed. In light and dark, on a desktop and a phone.
  */
 import { GUIDE_STEPS } from '@fnloom/core';
-import { check, feature, find, inEachScheme, isPhone, open, settle, tid, type FeatureContext } from '../kit.ts';
+import { check, count, feature, find, inEachScheme, isPhone, open, settle, tid, type FeatureContext } from '../kit.ts';
+
+/** Make the mock hub's guide facts a brand-new hub's, or its own again. */
+async function freshHub(ctx: FeatureContext, fresh: boolean): Promise<void> {
+  const response = await fetch(ctx.url('/api/mock-guide'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fresh }) });
+  check(response.ok, `the mock hub refused a ${fresh ? 'fresh' : 'set-up'} hub: ${String(response.status)}`);
+}
+
+/** Open the person's menu at the foot of the sidebar (from the drawer on a phone). */
+async function openUserMenu(ctx: FeatureContext): Promise<void> {
+  const { page } = ctx;
+  if (isPhone(ctx)) {
+    await page.click(tid('open-nav'));
+    await page.waitForSelector('[role="dialog"][aria-label="Navigation"] [data-testid="user-menu"]', { timeout: 10_000, visible: true });
+    await settle(page, 400);
+  }
+  check(await count(page, 'nav-guides') === 0, 'Guides is no longer a sidebar entry');
+  await page.click(isPhone(ctx) ? '[role="dialog"][aria-label="Navigation"] [data-testid="user-menu"]' : tid('user-menu'));
+  await page.waitForSelector('[role="menuitem"][data-value="guides"]', { timeout: 10_000, visible: true });
+  await settle(page, 300);
+}
 
 /** Wait for the tour card to show step `index` and to have finished looking for its element. */
 async function tourStep(ctx: FeatureContext, tour: string, index: number): Promise<string> {
@@ -24,10 +46,39 @@ export default feature({
     const me = await api.hub.call('me');
     const admin = me.role === 'admin';
     const kept = await api.hub.call('myGuide', {});
-    // a person who never opened the guide: the first-sign-in card shows
-    await api.hub.call('setMyGuide', {});
     try {
       await inEachScheme(ctx, async (shot, scheme) => {
+        // a brand-new hub: the Setup guide opens by itself for its admin on the first page after signing in, once
+        if (scheme === 'light' && ctx.mock && admin) {
+          await api.hub.call('setMyGuide', {});
+          await freshHub(ctx, true);
+          try {
+            await open(ctx, '/chat');
+            await page.waitForFunction(() => location.pathname.startsWith('/guides/setup'), { timeout: 15_000 });
+            await page.waitForSelector(tid('guide-panel'), { timeout: 15_000 });
+            await settle(page, 500);
+            await shot('auto-open');
+            check((await api.hub.call('myGuide', {})).promptDismissedAt !== undefined, 'opening by itself counts as shown');
+            await open(ctx, '/chat');
+            await settle(page, 1_000);
+            check(new URL(page.url()).pathname === '/chat', 'the Setup guide opens by itself only once');
+          } finally {
+            await freshHub(ctx, false);
+          }
+        }
+
+        // Guides, in the person's menu at the foot of the sidebar
+        if (scheme === 'light') {
+          await open(ctx, '/chat');
+          await openUserMenu(ctx);
+          await shot('profile-menu');
+          await page.click('[role="menuitem"][data-value="guides"]');
+          await page.waitForFunction(() => location.pathname === '/guides', { timeout: 15_000 });
+          await find(page, 'guides-tours');
+        }
+
+        // a person who never opened the guide: the first-sign-in card shows
+        await api.hub.call('setMyGuide', {});
         if (scheme === 'light' && !isPhone(ctx)) {
           await open(ctx, '/chat');
           await find(page, 'guide-prompt');
