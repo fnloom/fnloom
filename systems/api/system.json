@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "api",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Web API requests kept as fns, like code: one instance authors api fns that call external services, each service a record with its base URL and sign-in; people connect per service.",
   "protocol": 1,
   "server": {

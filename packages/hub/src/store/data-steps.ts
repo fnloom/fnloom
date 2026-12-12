@@ -62,9 +62,9 @@ export const HUB_DATA_STEPS = {
    */
   contextScope: { id: 'store.context-scope', rev: 1, kind: 'data', since: '0.10.0', onVersionChange: true },
   /** Cost and tokens by tool (`execution/tool-costs.ts`) for chat calls recorded before shares were kept, and each fn run's own share. */
-  toolCosts: { id: 'store.tool-cost-shares', rev: 1, kind: 'expand', since: '0.11.0' },
+  toolCosts: { id: 'store.tool-cost-shares', rev: 1, kind: 'expand', since: '0.12.0' },
   /** Tool cost shares that add up to more than their call cost (token weights once read as dollars), split again. */
-  toolCostsRepriced: { id: 'store.tool-cost-shares-repriced', rev: 1, kind: 'data', since: '0.11.0' },
+  toolCostsRepriced: { id: 'store.tool-cost-shares-repriced', rev: 1, kind: 'data', since: '0.12.0' },
   /**
    * Several accounts per person: every person's connections to a system stored before it (one used, the newest) get
    * their default account, the newest connected one (`connections/accounts.ts`).

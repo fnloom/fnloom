@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Search the web and read web pages, which are kept as hub resources.",
   "protocol": 1,
   "server": {

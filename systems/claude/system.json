@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "claude",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A fleet of Claude Code sessions: start them in folders, message them, answer what they ask, follow their tasks and workflows, and import Claude's agents, skills and MCP servers.",
   "protocol": 1,
   "server": {
