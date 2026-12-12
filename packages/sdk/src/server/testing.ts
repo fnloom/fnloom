@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { implement, peers, reject, server, type Peer, type Peers, type Server, type WsConn, type WsState } from '@ayepi/core';
 import {
-  CONNECTION_NEEDED, ContentRef, Json, type ConnectionAccount, type ProviderToken, type SourceChoicesAnswer, type SourceListAnswer, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
+  CONNECTION_NEEDED, ContentRef, Json, LINK_PROTOCOL, type ConnectionAccount, type ProviderToken, type SourceChoicesAnswer, type SourceListAnswer, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
   type ConnectResult, type DecideAnswer, type KindEstimateAnswer, type FleetInstance, type HubModelInfo, type PreviewAnswer, type ProposedRun, type InstanceName, type ModelForward, type ModelForwardResult, type PairingInfo, type AdminNotice, type GrantedHubMcp, type McpConnectAnswer,
   type ImageEstimate, type ImageForwardEvent, type ImageForwardRequest, type ImageMaskUse,
   type AutoPairGrant, type ConfigValue, type Hello, type HandlerAnswer, type HubLinkSpec, type ImportReport, type JsonObject, type KindFnShape, type LinkSession, type LlmForward,
@@ -823,6 +823,9 @@ export class FakeHub {
             ...(this.#config === undefined ? {} : { config: this.#config }),
             start: this.#options.start ?? { first: this.manifests.length === 0 },
             token: 'test-token',
+            // the current protocol, as the hub says it: without it the system takes this for a 0.11 hub and sends only
+            // the keys protocol 1 has (a schedule's `startRun` would lose its `timeZone`)
+            protocol: LINK_PROTOCOL,
             sendManifest,
             limits: { maxFrame: 1_000_000, maxChunk: this.#options.maxChunk ?? 64_000, heartbeat: 1_000 },
             ...(this.#options.autoPair === undefined ? {} : { autoPair: this.#options.autoPair }),

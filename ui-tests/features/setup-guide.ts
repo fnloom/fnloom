@@ -1,5 +1,5 @@
 /**
- * The Setup guide and the topic tours (`docs/plans/setup-guide.md`): on the mock, the guide opening by itself for the
+ * The Setup guide and the topic tours: on the mock, the guide opening by itself for the
  * admin of a brand-new hub (once), Guides in the person's menu at the foot of the sidebar (the drawer's on a phone),
  * the first-sign-in card on the chat's start page,
  * every step of the Setup guide (on the mock, the Systems step checks and installs the recommended systems and follows

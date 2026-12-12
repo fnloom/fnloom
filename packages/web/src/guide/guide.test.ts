@@ -1,5 +1,5 @@
 /**
- * The Setup guide and the tours (`docs/plans/setup-guide.md`): each step's state follows the hub's facts and the
+ * The Setup guide and the tours: each step's state follows the hub's facts and the
  * person's marks; every tour step opens a real page and points at an element that is in the app; the store keeps
  * progress and runs a tour; the pages render over the fake stores.
  */

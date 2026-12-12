@@ -96,7 +96,9 @@ describe('installing from the chat', () => {
     expect((await me.hub.call('system', { system: GREET })).stage).toBe('installed');
     const search = await invoke(me, session, QualifiedName.parse('hub/fns_search'), { systems: ['greet'] });
     // the model sees its fns, each marked held until then (`hub/fns_search` keeps what can't be used, saying why)
-    expect(search.outcome).toMatchObject({ status: 'done', result: { items: expect.arrayContaining([expect.objectContaining({ name: 'greet/hello', available: false, blocked: expect.objectContaining({ code: 'held' }) })]) } });
+    const held: unknown = expect.objectContaining({ code: 'held' });
+    const heldHello: unknown = expect.arrayContaining([expect.objectContaining({ name: 'greet/hello', available: false, blocked: held })]);
+    expect(search.outcome).toMatchObject({ status: 'done', result: { items: heldHello } });
     expect(JSON.stringify(search.outcome)).not.toContain('"available":true');
     const early = await invoke(me, session, QualifiedName.parse('greet/hello'), { name: 'Ana' }).then((got) => got.status, () => 'refused');
     expect(early).not.toBe('done');

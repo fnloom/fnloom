@@ -16,7 +16,7 @@
  */
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { keepWorker, poolSwitch, ROOT, runComponent, stripsTypes, workerSandbox, type Child } from './stack.ts';
+import { grantedFolders, keepWorker, poolSwitch, ROOT, runComponent, stripsTypes, workerSandbox, type Child } from './stack.ts';
 
 /** How `fnloom worker` was asked to run. */
 export interface WorkerCommandOptions {
@@ -76,7 +76,7 @@ export function workerFlags(options: WorkerCommandOptions, environment: NodeJS.P
     return workerSandbox(ROOT, ca === undefined ? [] : [resolve(options.cwd, ca)], [home]);
   }
   const data = localData(options, environment);
-  return workerSandbox(ROOT, [join(data, 'workers'), poolSwitch(data).contentDir ?? join(data, 'files', 'content')]);
+  return workerSandbox(ROOT, grantedFolders([join(data, 'workers'), poolSwitch(data).contentDir ?? join(data, 'files', 'content')]));
 }
 
 /** Run a worker here until Ctrl+C or SIGTERM; resolves with the exit code. */

@@ -1,5 +1,5 @@
 /**
- * The topic tours (`docs/plans/setup-guide.md` § 2): each one a list of steps over the real pages, saying what each
+ * The topic tours: each one a list of steps over the real pages, saying what each
  * piece is and how it connects to the others. A step names its page (`to`, made with `links`, so it can't name a page
  * that doesn't exist), the element it points at (`target`, a `data-testid` on that page; the page's header when none
  * fits), and for a piece fnloom Pro or Enterprise adds, its feature in `pro/catalog.ts`, so a hub without it shows the

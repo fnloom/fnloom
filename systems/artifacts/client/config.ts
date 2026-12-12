@@ -24,11 +24,13 @@ export const RANGES = {
   browserTimeout: [1_000, 60_000], renderWidth: [400, 1_600], readLines: [10, 2_000], maxSource: [1_000, 5_000_000], checkProblems: [1, 50],
 } as const satisfies Partial<Record<keyof MachineSettings, readonly [number, number]>>;
 
+/** The fields with a range, each once (`artifactsProblems` checks them in this order). */
+const RANGED = ['browserTimeout', 'renderWidth', 'readLines', 'maxSource', 'checkProblems'] as const satisfies readonly (keyof typeof RANGES)[];
+
 /** One field set, or dropped when left to the machine. */
 export function withField<K extends keyof ArtifactsConfigDraft>(config: ArtifactsConfigDraft, key: K, value: ArtifactsConfigDraft[K]): ArtifactsConfigDraft {
-  const next: ArtifactsConfigDraft = { ...config };
-  if (value === undefined) { delete next[key]; } else { next[key] = value; }
-  return next;
+  const { [key]: _old, ...rest } = config;
+  return value === undefined ? rest : { ...rest, [key]: value };
 }
 
 /** The renderers check, as the check row says it. */
@@ -51,7 +53,8 @@ export function artifactsProblems(config: ArtifactsConfigDraft): ConfigProblems 
     maxSource: () => 'From a thousand to five million characters.',
     checkProblems: (low, high) => `From ${String(low)} to ${String(high)}.`,
   };
-  for (const [key, [low, high]] of Object.entries(RANGES) as [keyof typeof RANGES, readonly [number, number]][]) {
+  for (const key of RANGED) {
+    const [low, high] = RANGES[key];
     const value = config[key];
     if (value !== undefined && (value < low || value > high)) { out[key] = [words[key](low, high)]; }
   }

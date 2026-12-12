@@ -2,6 +2,7 @@
  * The api config page's service check: a private address refused unless allowed, the status read without a
  * credential or a redirect, and a service that can't be reached said in words.
  */
+import { ActorId } from '@fnloom/core';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiService } from '../shared/services.ts';
 import { checkService, summaryOf } from './config-checks.ts';
@@ -21,7 +22,8 @@ describe('the service check', () => {
   it('refuses a private address unless the service allows it', async () => {
     const local = () => Promise.resolve(['192.168.1.5']);
     const fetcher = vi.fn<typeof fetch>(() => Promise.resolve(new Response('', { status: 200 })));
-    expect(await checkService(service(), { lookup: local, fetch: fetcher })).toMatchObject({ reached: false, problem: expect.stringContaining('private') });
+    const isPrivate: unknown = expect.stringContaining('private');
+    expect(await checkService(service(), { lookup: local, fetch: fetcher })).toMatchObject({ reached: false, problem: isPrivate });
     expect(fetcher).not.toHaveBeenCalled();
     expect(await checkService(service({ allowPrivate: true }), { lookup: local, fetch: fetcher })).toMatchObject({ reached: true, status: 200 });
   });
@@ -31,6 +33,6 @@ describe('the service check', () => {
   });
 
   it('lists a service with how it signs in', () => {
-    expect(summaryOf(service({ auth: { kind: 'bearer', per: 'person' }, privateTo: 'act_ada' as never }))).toMatchObject({ auth: 'bearer', per: 'person', shared: false });
+    expect(summaryOf(service({ auth: { kind: 'bearer', per: 'person' }, privateTo: ActorId.parse('act_ada') }))).toMatchObject({ auth: 'bearer', per: 'person', shared: false });
   });
 });

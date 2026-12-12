@@ -58,7 +58,12 @@ function abortError(signal: AbortSignal): Error {
 
 /** `work`, or the stop reason as soon as `signal` aborts, whichever comes first. */
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(abortError(signal));
+  if (signal.aborted) {
+    // stopped before it began (a shutdown while the run's request was made): the work still ends, and its failure is
+    // nobody's to hear, so it isn't left as an unhandled rejection
+    work.catch(() => undefined);
+    return Promise.reject(abortError(signal));
+  }
   return new Promise<T>((resolve, reject) => {
     const stop = (): void => { reject(abortError(signal)); };
     signal.addEventListener('abort', stop, { once: true });

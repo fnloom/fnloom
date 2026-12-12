@@ -1,8 +1,9 @@
 /**
  * Build 5 on the real stack, over the database fleet the setup boots (`main`, a new SQLite file, and `shop`, an existing
  * one with customers and orders): the shop's tables are hub types; `get_query` writes, saves and runs a query fn with
- * the free model, and a second request like it reuses that fn; a saved query pages and sorts; a write and a
- * `create_table` each wait for approval, run once approved and report who declined and why otherwise.
+ * the free model, and a second request like it reuses that fn; a saved query (the orders table's generated fns,
+ * `table_fns_generate`) pages and sorts; a write and a `create_table` each wait for approval, run once approved and report
+ * who declined and why otherwise.
  */
 import { isSettled, QualifiedName, ResultTable, type Json, type Run, type RunId, type SessionId } from '@fnloom/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -11,12 +12,7 @@ import { admin, clientInfo, invoke, settings, settle } from './kit.ts';
 
 const TURN = settings.FNLOOM_E2E_TURN_TIMEOUT;
 const GET_QUERY = QualifiedName.parse('database/get_query');
-
-/** A write the person must approve: open orders become paid. */
-const MARK_PAID = {
-  name: 'mark_open_paid', title: 'Mark open orders paid', description: 'Marks every open order as paid.',
-  query: { kind: 'update', type: 'orders', set: { status: 'paid' }, where: [{ kind: 'comparison', op: '=', left: { kind: 'field-ref', source: 'orders', field: 'status' }, right: { kind: 'literal', value: 'open' } }] },
-};
+const GENERATE = QualifiedName.parse('database/table_fns_generate');
 
 let me: SignedIn;
 let session: SessionId;
@@ -84,28 +80,26 @@ describe('get_query with the free model', () => {
 
 describe('a saved query', () => {
   it('pages and sorts by its args, and says where the next page is', async () => {
-    await invoke(me, session, QualifiedName.parse('database/save_query'), {
-      database: 'shop', args: {},
-      draft: {
-        name: 'orders_by_total', title: 'Orders by total', description: 'Every order with its total, biggest first.', sorters: ['total', 'status'],
-        query: { kind: 'select', fields: [{ expr: { kind: 'field-ref', source: 'orders', field: 'id' }, as: 'id' }, { expr: { kind: 'field-ref', source: 'orders', field: 'total' }, as: 'total' }, { expr: { kind: 'field-ref', source: 'orders', field: 'status' }, as: 'status' }], from: { kind: 'type', type: 'orders' }, order: [{ expr: { kind: 'field-ref', source: 'orders', field: 'total' }, dir: 'desc' }] },
-      },
-    });
-    const page = await invoke(me, session, QualifiedName.parse('database/shop.orders_by_total'), { limit: 2, offset: 1, sort: [{ column: 'total', dir: 'asc' }] });
+    // there is no fn that saves a written draft as is (get_query's authoring agent saves what it writes), so the saved
+    // query is the orders table's generated selectPage: columns id, customer_id, total, status, placed
+    expect((await invoke(me, session, GENERATE, { table: 'orders', database: 'shop', names: ['selectPage'] })).status).toBe('done');
+    const page = await invoke(me, session, QualifiedName.parse('database/shop.orders_selectPage'), { limit: 2, offset: 1, sort: [{ column: 'total', dir: 'asc' }] });
     // run directly, a saved read gives its rows as a result table (the hub words it for the model as a summary and the first rows)
     expect(page.outcome).toMatchObject({ status: 'done', result: { offset: 1, limit: 2, total: 5, truncated: true, sort: [{ column: 'total', dir: 'asc' }] } });
     const rows = page.outcome?.status === 'done' ? ResultTable.parse(page.outcome.result).rows : [];
-    expect(rows.map((row) => row[1])).toEqual([15, 42]);
+    expect(rows.map((row) => row[2])).toEqual([15, 42]);
   });
 });
 
 describe('approval', () => {
   it('runs a write once approved, and reports who declined it and why', async () => {
-    await invoke(me, session, QualifiedName.parse('database/save_query'), { database: 'shop', draft: MARK_PAID, args: {} });
-    const asked = await started('database/shop.mark_open_paid', {});
+    // a write the person must approve: open orders become paid (the orders table's generated updateWhere)
+    expect((await invoke(me, session, GENERATE, { table: 'orders', database: 'shop', names: ['updateWhere'] })).status).toBe('done');
+    const markPaid = { setStatus: 'paid', status: 'open' };
+    const asked = await started('database/shop.orders_updateWhere', markPaid);
     expect(asked.status).toBe('awaiting-approval');
     expect((await decide(asked.id, true)).outcome).toMatchObject({ status: 'done', result: { affected: 2 } });
-    const again = await started('database/shop.mark_open_paid', {});
+    const again = await started('database/shop.orders_updateWhere', markPaid);
     expect((await decide(again.id, false)).outcome).toMatchObject({ status: 'cancelled', error: { message: 'Declined by e2e: Not now', code: 'denied' } });
   });
 

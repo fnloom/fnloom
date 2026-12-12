@@ -615,10 +615,10 @@ describe('what the agent is told', () => {
 });
 
 describe('what a sent message says comes next', () => {
-  const chatA = { id: SessionId.parse('ses_a') } as Session;
-  const chatB = { id: SessionId.parse('ses_b') } as Session;
+  const chatA = { id: SessionId.parse('ses_a') };
+  const chatB = { id: SessionId.parse('ses_b') };
   const plain = { subagent: undefined };
-  const subOfA = { subagent: { chat: chatA.id } } as Pick<Session, 'subagent'>;
+  const subOfA = { subagent: { chat: chatA.id } };
   const sent = (n: number): ChatSent[] => Array.from({ length: n }, (_, i) => ({ key: `ses_${String(i)}`, name: `Chat ${String(i)}`, outcome: 'sent', note: '' }));
 
   it('says a chat answers in its own chat, a subagent in the chat that started it, and here only when the sender started it', () => {

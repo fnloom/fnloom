@@ -1,5 +1,5 @@
 /**
- * The Setup guide and the tours (`docs/plans/setup-guide.md`): what the hub is set up with (`guideFacts`, asked again
+ * The Setup guide and the tours: what the hub is set up with (`guideFacts`, asked again
  * whenever the guide opens, so its steps follow the hub), the person's own progress (`myGuide`, kept on the hub so it
  * follows them to every device), the tour running now, and the step a "Take me there" left from (for the way back).
  */

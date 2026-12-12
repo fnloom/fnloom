@@ -158,7 +158,7 @@ describe('the installable app', () => {
     console.info('installability', JSON.stringify({ url: HTTPS, errors: report.errors, manifestErrors: report.manifestErrors }));
     expect(report.errors).toEqual([]);
     expect(report.manifestErrors).toEqual([]);
-    expect(JSON.parse(report.manifest)).toMatchObject({ name: 'Harness', display: 'standalone', start_url: '/' });
+    expect(JSON.parse(report.manifest)).toMatchObject({ name: 'fnloom', display: 'standalone', start_url: '/' });
     // the live connection goes over wss on the same port
     const socket = await page.evaluate((url) => new Promise<string>((resolve) => {
       const ws = new WebSocket(url);
