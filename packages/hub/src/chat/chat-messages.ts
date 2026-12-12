@@ -350,6 +350,12 @@ export interface ChatSendDeps {
   readonly chainMax: number;
 }
 
+/** The chat a message is sent from, as far as where its answer goes depends on it. */
+export interface SenderChat { readonly chat: Pick<Session, 'id'> | undefined }
+
+/** The chat a message is sent to, as far as where its answer goes depends on it: the chat that started it, if a subagent's. */
+export interface TargetSubagent { readonly subagent?: { readonly chat?: Session['id'] | undefined } | undefined }
+
 /** Who is sending: the `hub/chat_send` run, its person and the chat it is in (none for an agent outside a chat). */
 export interface ChatSender {
   readonly run: Pick<Run, 'id' | 'turn' | 'parent'>;
@@ -465,7 +471,7 @@ const REPLY_IF = 'It answers in its own chat: you hear back only if it replies t
  * Whether a chat's answer comes back to the sending chat by itself: the chat is a subagent the sending chat started (its
  * answer goes to the chat that started it, whoever sent the message).
  */
-export function answersHere(sender: Pick<ChatSender, 'chat'>, target: Pick<Session, 'subagent'>): boolean {
+export function answersHere(sender: SenderChat, target: TargetSubagent): boolean {
   return target.subagent?.chat !== undefined && target.subagent.chat === sender.chat?.id;
 }
 
@@ -474,7 +480,7 @@ export function answersHere(sender: Pick<ChatSender, 'chat'>, target: Pick<Sessi
  * own chat, so the sender hears back only if its agent replies with hub/chat_send; a subagent's answer goes to the chat
  * that started it, which is the sender's own only when the sender started it.
  */
-export function sentNote(delivered: ChatDelivery, sender: Pick<ChatSender, 'chat'>, target: Pick<Session, 'subagent'>): string {
+export function sentNote(delivered: ChatDelivery, sender: SenderChat, target: TargetSubagent): string {
   if (target.subagent === undefined) return `${REACHES[delivered]} ${REPLY_IF}`;
   if (answersHere(sender, target)) return `${REACHES[delivered]} Its answer comes back here, to the chat that started it.`;
   return `${REACHES[delivered]} Its answer goes back to the chat that started it, not to you: you hear back only if it replies to you (a message received here).`;
