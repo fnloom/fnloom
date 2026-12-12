@@ -143,9 +143,14 @@ export async function reconcile(deps: { readonly store: TaskStore; readonly data
       dropped += 1;
     }
   }
-  const boards = await data.find(Board, { query: { limit: 500 } });
-  for (const board of boards.items) {
-    await onRecordChanged({ type: Board.name, id: board.id, change: 'saved', version: board.version, value: board.value }, deps);
-  }
+  // a page is at most 200 records (the hub's limit)
+  let boardCursor: string | undefined;
+  do {
+    const boards = await data.find(Board, { query: { limit: 200, ...(boardCursor === undefined ? {} : { cursor: boardCursor }) } });
+    for (const board of boards.items) {
+      await onRecordChanged({ type: Board.name, id: board.id, change: 'saved', version: board.version, value: board.value }, deps);
+    }
+    boardCursor = boards.cursor;
+  } while (boardCursor !== undefined);
   return { changed, dropped };
 }
