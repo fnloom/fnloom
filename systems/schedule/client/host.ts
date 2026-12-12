@@ -20,7 +20,7 @@ export function plainClick(event: MouseEvent): boolean {
   return true;
 }
 
-/** The URL of where an entry leads (its run's page, or the schedule's page at that firing). */
+/** The URL of where an entry leads (its run's page, the schedule's page at that firing, or another system's page). */
 export function targetHref(host: PageHost, target: EntryTarget): string {
   return 'run' in target ? host.runHref(target.run) : host.href(target);
 }

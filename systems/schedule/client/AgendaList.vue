@@ -2,7 +2,8 @@
 /**
  * The calendar's agenda (the default on a phone): the days that have firings, each under its heading ("Today",
  * "Tomorrow", "Mon, Nov 30"), each firing a row with its time, its status, the schedule and the fn it runs (a pill that
- * opens the fn) and, once it ran, its one-line summary. A row opens its entry (`open`).
+ * opens the fn) and, once it ran, its one-line summary; another system's entry (a task due) with its category and the
+ * calendar it comes from. A row opens its entry (`open`).
  */
 import { computed } from 'vue';
 import { usePageHost } from './host.ts';
@@ -26,18 +27,23 @@ const shown = computed(() => props.days.filter((day) => (props.byDay.get(day)?.l
     <section v-for="day in shown" :key="day" class="day" :class="{ today: day === today, past: day < today }" :data-day="day">
       <h3 class="heading"><span class="word">{{ dayHeading(day, today) }}</span><span v-if="day === today" class="now" aria-hidden="true" /></h3>
       <ul class="rows">
-        <li v-for="entry in byDay.get(day)" :key="entry.id" class="row" :class="{ paused: entry.paused, coming: entry.status === 'coming' }" :style="{ '--tint': entryLook(entry).colour }" data-testid="agenda-entry" :data-status="entry.status">
+        <li
+          v-for="entry in byDay.get(day)" :key="entry.id" class="row" :class="{ paused: entry.paused, coming: entry.status === 'coming' && !entry.other, other: entry.other, due: entry.other?.due }"
+          :style="{ '--tint': entryLook(entry).colour }" data-testid="agenda-entry" :data-status="entry.other ? 'other' : entry.status" :data-source="entry.other?.source"
+        >
           <button type="button" class="open" :aria-label="`${entry.title}, ${entry.allDay ? 'all day' : timeWords(entry.at, zone)}: ${entryLook(entry).word}`" @click="emit('open', entry)">
             <span class="time">{{ entry.allDay ? 'All day' : timeWords(entry.at, zone) }}</span>
             <span class="bar" aria-hidden="true" />
             <span class="main">
               <span class="title">{{ entry.title }}</span>
               <span v-if="entry.summary" class="summary">{{ entry.summary }}</span>
+              <span v-else-if="entry.other?.detail" class="summary">{{ entry.other.detail }}</span>
             </span>
           </button>
           <span class="side">
             <Badge :tone="entryLook(entry).tone" dot :live="entryLook(entry).live">{{ entryLook(entry).word }}</Badge>
-            <FnPill :name="entry.fn" />
+            <span v-if="entry.other" class="source">{{ entry.other.sourceLabel }}</span>
+            <FnPill v-else :name="entry.fn" />
           </span>
         </li>
       </ul>
@@ -64,6 +70,8 @@ const shown = computed(() => props.days.filter((day) => (props.byDay.get(day)?.l
 .main { display: grid; gap: 2px; min-width: 0; }
 .title { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 .summary { overflow: hidden; color: var(--text-dim); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.source { color: var(--text-dim); font-size: var(--text-sm); }
+.due .bar { background: repeating-linear-gradient(135deg, var(--tint) 0 4px, color-mix(in srgb, var(--tint) 45%, transparent) 4px 8px); }
 .side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
 @media (max-width: 639.98px) {
   .row { grid-template-columns: minmax(0, 1fr); padding: 0 var(--space-3) var(--space-3); }

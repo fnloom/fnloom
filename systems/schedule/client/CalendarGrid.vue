@@ -2,7 +2,7 @@
 /**
  * The calendar grid, the system's own component: a month of whole
  * weeks or one week, Sunday first, each day with its firings as chips in their status colour (time and schedule,
- * faded when the schedule is paused). On a phone the month shows a dot per firing and a tap opens that day's agenda;
+ * faded when the schedule is paused; another system's entry in its own colour, a deadline marked). On a phone the month shows a dot per firing and a tap opens that day's agenda;
  * the week scrolls one day at a time, opening on today (or the week's first day when today isn't in it). A chip opens
  * its entry (`open`), a day's number its agenda (`day`).
  */
@@ -45,7 +45,9 @@ onMounted(() => { void toDay(); });
 watch(() => [props.view, props.days[0]], () => { void toDay(); });
 const dayLabel = (day: string): string => {
   const count = entriesOn(day).length;
-  return `${day}: ${count === 0 ? 'nothing planned' : `${String(count)} ${count === 1 ? 'run' : 'runs'}`}`;
+  const others = entriesOn(day).some((entry) => entry.other !== undefined);
+  const noun = others ? (count === 1 ? 'entry' : 'entries') : (count === 1 ? 'run' : 'runs');
+  return `${day}: ${count === 0 ? 'nothing planned' : `${String(count)} ${noun}`}`;
 };
 </script>
 
@@ -66,8 +68,8 @@ const dayLabel = (day: string): string => {
         <ul class="chips">
           <li v-for="entry in (view === 'month' ? entriesOn(day).slice(0, SHOWN) : entriesOn(day))" :key="entry.id">
             <button
-              type="button" class="chip" :class="{ paused: entry.paused, coming: entry.status === 'coming', live: entryLook(entry).live }"
-              :style="{ '--tint': entryLook(entry).colour }" :title="label(entry)" :aria-label="label(entry)" data-testid="grid-entry" :data-status="entry.status"
+              type="button" class="chip" :class="{ paused: entry.paused, coming: entry.status === 'coming' && !entry.other, live: entryLook(entry).live, other: entry.other, due: entry.other?.due }"
+              :style="{ '--tint': entryLook(entry).colour }" :title="label(entry)" :aria-label="label(entry)" data-testid="grid-entry" :data-status="entry.other ? 'other' : entry.status"
               @click="emit('open', entry)"
             >
               <span class="time">{{ chipTime(entry) }}</span>
@@ -79,7 +81,7 @@ const dayLabel = (day: string): string => {
           +{{ entriesOn(day).length - SHOWN }} more
         </button>
         <button v-if="view === 'month' && entriesOn(day).length > 0" type="button" class="dots" :aria-label="dayLabel(day)" @click="emit('day', day)">
-          <span v-for="entry in entriesOn(day).slice(0, DOTS)" :key="entry.id" class="dot" :class="{ paused: entry.paused, coming: entry.status === 'coming' }" :style="{ '--tint': entryLook(entry).colour }" />
+          <span v-for="entry in entriesOn(day).slice(0, DOTS)" :key="entry.id" class="dot" :class="{ paused: entry.paused, coming: entry.status === 'coming' && !entry.other }" :style="{ '--tint': entryLook(entry).colour }" />
           <span v-if="entriesOn(day).length > DOTS" class="plus">+</span>
         </button>
       </div>
@@ -121,6 +123,9 @@ const dayLabel = (day: string): string => {
 /* a coming firing is a promise, not a fact: outlined, not filled */
 .chip.coming { background: transparent; border: 1px dashed color-mix(in srgb, var(--tint) 55%, var(--border)); border-left: 3px solid var(--tint); }
 .chip.paused { opacity: 0.5; }
+/* another calendar's deadline: a flag on its edge */
+.chip.due { border-left: 3px solid var(--tint); }
+.chip.due .time::after { content: ' · due'; color: var(--text-dim); }
 .chip.live .time::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: var(--tint); animation: pulse 1.4s ease-in-out infinite; vertical-align: middle; }
 .time { flex: none; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }

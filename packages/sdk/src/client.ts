@@ -178,8 +178,13 @@ export const CONFIG_HOST: InjectionKey<ConfigHost> = Symbol.for('harness.configH
 /** The hub's web API client, typed by its spec: `host.hub.caller('records').call(query)`, the same client the app uses. */
 export type HubClient = ApiClient<HubWebSpec>;
 
-/** Where a page link goes: one of the system's own pages (this one when left out), the parts under it, and its query. */
+/**
+ * Where a page link goes: one of the system's own pages (this one when left out), the parts under it, and its query;
+ * with `system`, another system's page (`/s/<system>/<page>`), such as the item a calendar entry or a record links to.
+ */
 export interface PageLocation {
+  /** Another system's page; this system's when left out. */
+  readonly system?: string;
   readonly page?: string;
   readonly path?: readonly string[];
   readonly query?: Readonly<Record<string, string | undefined>>;

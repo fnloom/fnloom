@@ -13,6 +13,7 @@ export { fillClaims, type ClaimsRequest } from '@fnloom/core';
 export type { ClaimsInput, CheckedClaim, ClaimTokens, ToolClaims } from './claims.ts';
 export { g, json, partialOf, type OptionalField, wireType, parseValue, encodeValue, referencesOf, loadTypes, sampleOf, sampleArgs, type GinType, type Infer, type LoadedTypes } from './gin.ts';
 export { ginOf, ginAs, modelArgsOf, toolArgsOf, type FlatArgs, type ToolArgs } from './zod-gin.ts';
+export { calendarSource } from './calendar.ts';
 export { ginOfA, type ANamedTypes } from './a-gin.ts';
 export {
   RemoteAuthPer, HeaderName, HeaderValues, RemoteAuth, TypedAuth, RecordAuth, TYPED_AUTH_SECRETS, REMOTE_AUTH_SECRETS, connectFlowOf, RemoteCredentials, ConnectKeyRecord,

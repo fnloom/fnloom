@@ -47,6 +47,7 @@ const RosterPage = defineComponent({
       h('p', { 'data-testid': 'q' }, q.value),
       h('p', { 'data-testid': 'same-host' }, String(injected === props.host)),
       h('a', { 'data-testid': 'member-link', href: props.host.href({ page: 'member', path: ['main', 'ada'] }) }, 'Ada'),
+      h('a', { 'data-testid': 'other-link', href: props.host.href({ system: 'tasks', page: 'board', path: ['b1'], query: { task: 'rec_000001' } }) }, 'Board'),
       h('button', { 'data-testid': 'search', onClick: () => { q.value = 'cook'; } }, 'Search'),
       h('button', { 'data-testid': 'open', onClick: () => { props.host.go({ page: 'member', path: ['main', 'ada'] }); } }, 'Open'),
     ]);
@@ -186,6 +187,8 @@ describe('the system page host', () => {
     expect(byTest('q')?.textContent).toBe('ada');
     expect(byTest('same-host')?.textContent).toBe('true');
     expect(byTest('member-link')?.getAttribute('href')).toBe('/s/crew/member/main/ada');
+    // another system's page (a calendar entry's item), at its own path and query
+    expect(byTest('other-link')?.getAttribute('href')).toBe('/s/tasks/board/b1?task=rec_000001');
     const nav = [...document.body.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/s/crew/roster');
     expect(nav?.textContent).toContain('Crew');
     app.unmount();

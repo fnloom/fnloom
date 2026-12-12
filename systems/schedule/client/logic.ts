@@ -7,15 +7,18 @@
  * - **Entries**: coming firings worked out from each schedule's payload by the shared dayspan code (`shared/when.ts`),
  *   and past ones from the `schedule/Firing` records, laid out on the viewer's own days; how each status looks, and
  *   where each entry leads (its run page, or the schedule's page at that firing).
+ * - **Other calendars**: the entries other systems' calendar sources give (`calendarEntries`, `core/calendar.ts`: a
+ *   task's due date, a synced event), laid out beside the firings with their own colour and words, each source shown
+ *   or hidden by the URL's `hide`.
  * - **The edit form**: a draft of a schedule's payload (a preset of dayspan's patterns or custom rules, times, zone,
  *   args, notify, overlap, missed, cost cap), the `when` it makes, and `schedule/change`'s args for what changed.
  */
-import { fnLabel, Json, QualifiedName, type DataRecord, type Filter, type RecordQuery, type RunId } from '@fnloom/core';
+import { fnLabel, Json, QualifiedName, type CalendarLink, type CalendarSourceView, type DataRecord, type Filter, type RecordQuery, type RunId, type SourcedCalendarEntry } from '@fnloom/core';
 import type { PartTone, SelectChoice } from '@fnloom/sdk';
 import { z } from 'zod';
 import {
-  ClockTime, FiringShape, FiringStatus, LocalDay, schedule, SchedulePayload, When, Zone,
-  type Missed, type Notify, type OccurrenceKey, type Overlap,
+  ClockTime, FiringShape, FiringStatus, LocalDay, OccurrenceKey, schedule, SchedulePayload, When, Zone,
+  type Missed, type Notify, type Overlap,
 } from '../shared/index.ts';
 import { addDays, daysBetween, describeWhen, firingsBetween, nextFirings, presetDay, presetOf, presetsFor, weekdayOf, type Occurrence, type PresetId } from '../shared/when.ts';
 import { localNow, zonedTime } from '../shared/zoned.ts';
@@ -112,7 +115,7 @@ export type CalendarView = z.infer<typeof CalendarView>;
 export const EntryStatus = z.union([FiringStatus, z.literal('coming')]);
 export type EntryStatus = z.infer<typeof EntryStatus>;
 
-/** The calendar's URL: `?view=week&day=2026-11-23&schedule=schedule/weekly_summary&status=failed&entry=…`. */
+/** The calendar's URL: `?view=week&day=2026-11-23&schedule=schedule/weekly_summary&status=failed&entry=…&hide=tasks/calendar`. */
 export const CalendarUrl = z.object({
   view: CalendarView,
   day: LocalDay,
@@ -120,6 +123,11 @@ export const CalendarUrl = z.object({
   status: EntryStatus,
   /** The entry whose panel is open. */
   entry: z.string().min(1),
+  /**
+   * The calendars hidden, comma-separated: other systems' sources by fn (`tasks/calendar`), and `schedules` for the
+   * schedules' own runs. Every one shows when absent.
+   */
+  hide: z.string().min(1),
 }).partial();
 export type CalendarUrl = z.infer<typeof CalendarUrl>;
 
@@ -251,6 +259,70 @@ export interface CalendarEntry {
   readonly args?: Json | undefined;
   /** Whole-day firing (a schedule with no times). */
   readonly allDay: boolean;
+  /** An entry from another system's calendar source (`calendarEntries`), not a firing: its source and its own facts. */
+  readonly other?: OtherEntry | undefined;
+}
+
+/** What an entry from another system's calendar source carries beside the firing's fields. */
+export interface OtherEntry {
+  /** The source fn, and its name for people. */
+  readonly source: QualifiedName;
+  readonly sourceLabel: string;
+  /** Its end, when it is a span. */
+  readonly end?: number | undefined;
+  /** A deadline, drawn as such. */
+  readonly due: boolean;
+  readonly colour: string;
+  readonly category?: string | undefined;
+  readonly detail?: string | undefined;
+  readonly link?: CalendarLink | undefined;
+}
+
+/** The calendars' filter key for the schedules' own runs (`CalendarUrl.hide`). */
+export const SCHEDULES_CALENDAR = 'schedules';
+
+/** The colours sources without their own are drawn in, in turn. */
+const SOURCE_COLOURS = ['#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#2563eb'] as const;
+
+/** A source's colour: its place among the sources, in turn. */
+export function sourceColour(sources: readonly Pick<CalendarSourceView, 'fn'>[], source: string): string {
+  const at = Math.max(0, sources.findIndex((s) => s.fn === source));
+  return SOURCE_COLOURS[at % SOURCE_COLOURS.length] ?? '#7c3aed';
+}
+
+/** The calendars the URL hides. */
+export function hiddenOf(url: Pick<CalendarUrl, 'hide'>): ReadonlySet<string> {
+  return new Set((url.hide ?? '').split(',').map((one) => one.trim()).filter((one) => one !== ''));
+}
+
+/** The URL's `hide` after showing or hiding one calendar (undefined when every one shows). */
+export function toggledHide(url: Pick<CalendarUrl, 'hide'>, calendar: string): string | undefined {
+  const hidden = new Set(hiddenOf(url));
+  if (hidden.has(calendar)) { hidden.delete(calendar); } else { hidden.add(calendar); }
+  return hidden.size === 0 ? undefined : [...hidden].sort().join(',');
+}
+
+/** Other systems' entries as the calendar draws them, on the viewer's days, with their sources' words and colours. */
+export function otherEntriesFor(entries: readonly SourcedCalendarEntry[], sources: readonly CalendarSourceView[], zone: string): CalendarEntry[] {
+  const labels = new Map(sources.map((source) => [source.fn, source.label]));
+  return entries.map((entry): CalendarEntry => {
+    const local = localNow(entry.start, zone);
+    const allDay = entry.allDay === true;
+    return {
+      id: `${entry.source}#${entry.id}`, schedule: entry.source, title: entry.title, fn: entry.source, key: keyAt(local, allDay), at: entry.start,
+      day: LocalDay.parse(local.day), status: 'coming', paused: false, manual: false, allDay,
+      other: {
+        source: entry.source, sourceLabel: labels.get(entry.source) ?? fnLabel(entry.source), end: entry.end, due: entry.due === true,
+        colour: entry.colour ?? sourceColour(sources, entry.source), category: entry.category, detail: entry.detail, link: entry.link,
+      },
+    };
+  });
+}
+
+/** A local day and minute as an occurrence key (`2026-12-24T18:00`, or the day alone all day), as a firing is keyed. */
+function keyAt(local: { readonly day: string; readonly minute: number }, allDay: boolean): OccurrenceKey {
+  const time = `${String(Math.floor(local.minute / 60)).padStart(2, '0')}:${String(local.minute % 60).padStart(2, '0')}`;
+  return OccurrenceKey.parse(allDay ? local.day : `${local.day}T${time}`);
 }
 
 /** An entry's id. */
@@ -306,9 +378,21 @@ function comingEntry(item: ScheduleItem, firing: Occurrence, zone: string): Cale
   };
 }
 
-/** The entries the URL's filters let through. */
-export function filterEntries(entries: readonly CalendarEntry[], url: Pick<CalendarUrl, 'schedule' | 'status'>): CalendarEntry[] {
-  return entries.filter((entry) => (url.schedule === undefined || entry.schedule === url.schedule) && (url.status === undefined || entry.status === url.status));
+/**
+ * The entries the URL's filters let through: a schedule or a status keeps to the schedules' runs; a hidden calendar's
+ * entries (`hide`) are left out.
+ */
+export function filterEntries(entries: readonly CalendarEntry[], url: Pick<CalendarUrl, 'schedule' | 'status' | 'hide'>): CalendarEntry[] {
+  const hidden = hiddenOf(url);
+  return entries.filter((entry) => {
+    if (entry.other !== undefined) { return url.schedule === undefined && url.status === undefined && !hidden.has(entry.other.source); }
+    return !hidden.has(SCHEDULES_CALENDAR) && (url.schedule === undefined || entry.schedule === url.schedule) && (url.status === undefined || entry.status === url.status);
+  });
+}
+
+/** Firings and other systems' entries together, in time order. */
+export function mergedEntries(firings: readonly CalendarEntry[], others: readonly CalendarEntry[]): CalendarEntry[] {
+  return [...firings, ...others].sort((a, b) => a.at - b.at || a.title.localeCompare(b.title));
 }
 
 /** Entries by the viewer's day, each day's in time order. */
@@ -361,8 +445,14 @@ export const STATUS_LOOK = {
   expired: { tone: 'warn', colour: 'var(--warn)', word: 'Gave up waiting', live: false },
 } as const satisfies Record<EntryStatus, StatusLook>;
 
-/** How an entry looks: a paused schedule's coming firing says so. */
-export function entryLook(entry: Pick<CalendarEntry, 'status' | 'paused'>): StatusLook {
+/**
+ * How an entry looks: a paused schedule's coming firing says so; another system's entry is drawn in its own colour,
+ * with its category (or "Due" for a deadline, else its source's name) as its word.
+ */
+export function entryLook(entry: Pick<CalendarEntry, 'status' | 'paused' | 'other'>): StatusLook {
+  if (entry.other !== undefined) {
+    return { tone: entry.other.due ? 'warn' : 'neutral', colour: entry.other.colour, word: entry.other.category ?? (entry.other.due ? 'Due' : entry.other.sourceLabel), live: false };
+  }
   return entry.status === 'coming' && entry.paused ? { tone: 'neutral', colour: 'var(--text-faint)', word: 'Paused', live: false } : STATUS_LOOK[entry.status];
 }
 
@@ -372,11 +462,21 @@ export const STATUS_CHOICES: readonly SelectChoice[] = [
   ...(['coming', ...FiringStatus.options] as const).map((status) => ({ value: status, label: STATUS_LOOK[status].word })),
 ];
 
-/** Where an entry leads: its run's page when it became a run, else the schedule's page at that firing. */
-export type EntryTarget = { readonly run: RunId } | { readonly page: string; readonly path: readonly string[]; readonly query: Readonly<Record<string, string>> };
+/**
+ * Where an entry leads: its run's page when it became a run, else the schedule's page at that firing; another
+ * system's entry, its own link (a page of that system, or a run).
+ */
+export type EntryTarget =
+  | { readonly run: RunId }
+  | { readonly system?: string; readonly page: string; readonly path: readonly string[]; readonly query: Readonly<Record<string, string>> };
 
-/** Where an entry leads. */
-export function entryTarget(entry: Pick<CalendarEntry, 'run' | 'schedule' | 'key'>): EntryTarget {
+/** Where an entry leads; undefined for another system's entry with no link. */
+export function entryTarget(entry: Pick<CalendarEntry, 'run' | 'schedule' | 'key' | 'other'>): EntryTarget | undefined {
+  if (entry.other !== undefined) {
+    const link = entry.other.link;
+    if (link === undefined) { return undefined; }
+    return 'run' in link ? { run: link.run } : { system: link.page.system, page: link.page.page, path: link.page.path ?? [], query: link.page.query ?? {} };
+  }
   return entry.run !== undefined ? { run: entry.run } : { page: SCHEDULE_PAGES.item, path: [localOf(entry.schedule)], query: { firing: entry.key } };
 }
 
