@@ -1,12 +1,14 @@
 /**
  * The fake hub's data system, for tests only: records of stored types kept in memory and answered the way the hub
  * answers `records`, `record`, `recordTable`, `saveRecord` and `removeRecord` (filters and sorts on top-level fields,
- * text search over the type's text fields, offset cursors, versions, `expect`, person-owned records). The real hub
- * keeps them in its database and searches them there; nothing here is a pattern for a system's own code.
+ * text search over the type's text fields, offset cursors, versions, `expect`, person-owned records, and declared refs
+ * between the types it knows: a save naming a record that isn't there is refused, a removal refuses or clears as each
+ * ref says). The real hub keeps them in its database and searches them there, and checks refs to people, groups and
+ * resources too; nothing here is a pattern for a system's own code.
  */
 import { reject } from '@ayepi/core';
 import {
-  mintId, recordVersionId,
+  isRecordTarget, mintId, recordVersionId, refsTo,
   type ActorId, type ColumnKind, type DataRecord, type Filter, type GinTypeDef, type Json, type ListQuery, type QualifiedName, type RecordGet, type RecordPage,
   type RecordQuery, type RecordRemove, type RecordSave, type RecordStorage, type RecordTableQuery, type RecordVersion, type ResultColumn, type ResultTable, type RunId, type TypeDecl,
 } from '@fnloom/core';
@@ -25,11 +27,16 @@ export class FakeRecords {
   readonly versions: RecordVersion[] = [];
   readonly #types: (name: QualifiedName) => StoredTypeDecl | undefined;
   readonly #owner: () => ActorId;
+  readonly #all: () => Iterable<{ readonly name: QualifiedName; readonly decl: StoredTypeDecl }>;
 
-  /** `types` finds a stored type's declaration (the system's manifest); `owner` is the person a run acts for. */
-  constructor(types: (name: QualifiedName) => StoredTypeDecl | undefined, owner: () => ActorId) {
+  /**
+   * `types` finds a stored type's declaration (the system's manifest); `owner` is the person a run acts for; `all` lists
+   * every stored type it knows, by qualified name (for the refs a removal applies; none by default).
+   */
+  constructor(types: (name: QualifiedName) => StoredTypeDecl | undefined, owner: () => ActorId, all: () => Iterable<{ readonly name: QualifiedName; readonly decl: StoredTypeDecl }> = () => []) {
     this.#types = types;
     this.#owner = owner;
+    this.#all = all;
   }
 
   /** The records of one type, newest change first (what a test reads back). */
@@ -86,6 +93,12 @@ export class FakeRecords {
     if (body.owner !== undefined && (decl.records.owner !== 'person' || body.run !== undefined)) {
       throw reject(403, 'RECORD_OWNER_REFUSED', `Only the system itself, outside a run, names whose ${body.type} record it saves.`);
     }
+    // as the hub: each declared ref to a stored type it knows names a record of that type
+    for (const [field, ref] of Object.entries(decl.records.refs ?? {})) {
+      if (!isRecordTarget(ref.to) || this.#types(ref.to) === undefined) { continue; }
+      const missing = idsOf(body.value, field).filter((id) => this.records.get(id)?.type !== ref.to);
+      if (missing.length > 0) { throw reject(400, 'RECORD_REF_MISSING', `the value doesn't fit ${body.type}: ${field}: no ${ref.to} ${missing.join(', ')}`); }
+    }
     const record: DataRecord = {
       id: existing?.id ?? mintId('record'),
       type: body.type,
@@ -107,6 +120,24 @@ export class FakeRecords {
     this.#stored(body.type);
     const record = this.records.get(body.id);
     if (record === undefined || record.type !== body.type || !this.#sees(record, body.run)) { return { removed: false }; }
+    // as the hub: the refs other types declare onto this one refuse the removal, or are cleared
+    const rules = refsTo(body.type, [...this.#all()].map(({ name, decl }) => ({ name, records: decl.records })));
+    const holders = (from: QualifiedName, field: string) => this.of(from).filter((held) => held.id !== record.id && idsOf(held.value, field).includes(record.id));
+    for (const { from, field } of rules.filter(({ ref }) => ref.onRemove === 'refuse')) {
+      const count = holders(from, field).length;
+      if (count > 0) { throw reject(409, 'RECORD_REFERENCED', `${record.id} is named by ${String(count)} ${from} record${count === 1 ? '' : 's'} (${field}), which refuse its removal`); }
+    }
+    for (const { from, field, ref } of rules.filter(({ ref }) => ref.onRemove === 'clear')) {
+      for (const held of holders(from, field)) {
+        const value = typeof held.value === 'object' && held.value !== null && !Array.isArray(held.value) ? held.value : {};
+        const cleared: Json = ref.many === true
+          ? { ...value, [field]: idsOf(held.value, field).filter((id) => id !== record.id) }
+          : Object.fromEntries(Object.entries(value).filter(([name]) => name !== field));
+        const next: DataRecord = { ...held, value: cleared, version: held.version + 1, updatedAt: time, updatedBy: this.#owner() };
+        this.records.set(next.id, next);
+        this.#version(next, 'updated', time);
+      }
+    }
     this.records.delete(body.id);
     this.#version({ ...record, version: record.version + 1 }, 'removed', time);
     return { removed: true };
@@ -157,6 +188,12 @@ export class FakeRecords {
 /** A field value as text for matching: text as itself, anything else as JSON (a list of tags matches by its items). */
 function textOf(value: Json | undefined): string {
   return value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+/** The ids a ref field holds: one, a list, or none. */
+function idsOf(value: Json, field: string): string[] {
+  const held = fieldOf(value, field);
+  return typeof held === 'string' ? [held] : Array.isArray(held) ? held.filter((id): id is string => typeof id === 'string') : [];
 }
 
 /** A top-level field of a JSON value. */
