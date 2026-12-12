@@ -5,6 +5,34 @@ are the first things most people do. Every page named here is in the app's side 
 Everything the hub keeps is in its data folder, `~/.fnloom` (or the `~/.harness` a version before 0.8.0 made, which an
 existing hub keeps using).
 
+## The Setup guide and the tours
+
+**Guides** in the sidebar holds the **Setup guide** and a tour of each part of the app. After your first sign-in a card
+on the chat's start page offers the guide (**Start the guide** or **Not now**); **Settings › Account** links to it too,
+and it can be run again at any time.
+
+The Setup guide goes one step at a time: **Welcome** (what the hub, systems, fns, chats and context are), **Systems**
+(the recommended ones from the marketplace, ticked to start: **Check selected** downloads and checks each one and shows
+what it can do, **Install checked** installs them, and each shows where it is: checking, installing, connecting,
+waiting for your review, live), **Models**, **Search by meaning** (EmbeddingGemma with Ollama on this machine, or a
+provider's embedding model), **Context**, **Fns**, **Connections**, **Where everything lives** (a map of the sidebar,
+Admin and Settings) and **Try it** (first chats, opened with the message written for you). Each step says what the part
+is and how it fits, shows where your hub stands now, and offers the action there or **Take me there**, which opens the
+page that does it with a chip on it leading back. A step is **Done** when the hub shows it set up (a model answers,
+search finds by meaning, a source or memory of yours exists), not because it was clicked; only Welcome, Fns and the
+map are marked done by hand. Steps can be skipped, and say **Needs attention** when something is set up but not
+working (a system waiting for its config or review). For people who aren't admins, the steps only an admin can take
+say where they stand and that their admin sets them up.
+
+Each **tour** walks over the real pages and rings each piece it talks about: **People and permissions**, **Budgets and
+spending**, **Approvals and rules**, **Context and owners**, **Systems and the marketplace**, **Notifications**, **Hub
+MCP and Claude Code**, **Models and roles** and **Data and privacy**. **Back**, **Next** and the × (or Escape) move
+through it; the page stays usable while it runs. A part fnloom Pro or Enterprise adds shows as locked, with what
+unlocks it. The **ⓘ** in the header of Budgets, Policies, People, Chat settings, Systems, Browse systems, Models, Hub
+MCP, the Vault, Context and the Inbox starts that page's tour. Admin-only tours are listed for admins only. Your steps
+marked done or skipped, how far each tour got and whether you put the card away are kept with your account, on every
+device.
+
 ## Connect a model
 
 **Admin › Models › Add provider.** Pick OpenAI, Anthropic (Claude) or Google (Gemini) and paste its API key, or pick
@@ -36,6 +64,15 @@ only models that can are picked or offered (the others show greyed out, with why
 and the admins get an inbox item listing every model in use that can't, with a link to change each. OpenRouter routes
 to its zero-data-retention endpoints by itself; OpenAI, Anthropic and Amazon Bedrock keep nothing only for an account
 with their arrangement, which you switch on when adding the provider; Google's Gemini API offers none.
+
+**Models › Models** lists every model your providers offer, 50 at a time (**Show more** for the next): search by
+name, id or what a model can do, and filter by provider, ability (tools, vision, reasoning, embedding, hearing…), price
+band, price, context size, whether it can be picked now, whether a role uses it, or deprecated; sort by any of them. The
+search is kept in the address (`can:vision context>=128000 sort:-context`). **Model limits** has its own search, a
+**Changed here** choice and **Show more**.
+
+**Roles** says, for each role, what it powers; its editor adds what you get with a model there, what happens without
+one (most borrow another role's model), and a good pick.
 
 **The model list stays up to date by itself.** Once a day, at a time between 4 and 7am Eastern picked for your hub,
 the hub fetches the newest model list from fnloom.com: new models, prices, context sizes and limits, read from the
