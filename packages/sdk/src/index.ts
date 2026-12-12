@@ -81,7 +81,7 @@ export {
   type Renderer, type Delivery, type FnView, type SystemClient, type WithSystem, type AttachmentView, type InputView, type MentionView, type ResourceView,
   type ConfigView, type ConfigViewOf, type FnViewOf, type AttachmentViewOf, type InputViewOf, type AnyViews, type WireViews, type Mount, type InputMount, type ClientRenderers, type ClientModule, type ResourceViewerProps,
   PAGE_HOST, CONFIG_HOST, type ConfigHost, CODE_HIGHLIGHTER, type CodeHighlighter, type CodeToken, type CodeTokenKind, type PageView, type PageViewOf, type PageHost, type PageLocation, type PageQuery, type QueryBinding, type HubClient, type SharedComponents,
-  type MarkdownProps, type InputProps, type IconProps, type EmptyProps, type LoadStateProps, type ReasoningProps, type TypingProps, type FrameProps,
+  type MarkdownProps, type InputProps, type IconProps, type EmptyProps, type LoadStateProps, type ReasoningProps, type TypingProps, type FrameProps, type RecordPickerProps,
   type ResourceViewerEntry, type ResourceViewerMode, type BareViewer, type VisualView, type VisualEntry, VISUAL_EMITS, type VisualEmits, type VisualPalette, type VisualRange, type VisualRowOpener, type VisualImageKind, type VisualImageExport, type VisualImageSlot, VISUAL_IMAGE, VISUAL_DRILLABLE, type VisualTheme, visualTheme, type VisualOption, type VisualSource,
 } from './client.ts';
 export type {

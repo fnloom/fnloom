@@ -22,7 +22,7 @@ const slot = (tag: string): Component => defineComponent({ setup(_, { slots }) {
 const components: SharedComponents = {
   Frame: slot('main'), LoadState: slot('section'), Icon: slot('i'), Badge: slot('em'), Input: slot('input'), Markdown: slot('div'), Empty: slot('div'), Reasoning: slot('div'),
   Typing: slot('div'), ResourceViewer: slot('div'), ValueEditor: slot('div'), Select: slot('div'), Textarea: slot('div'), Dialog: slot('div'), Popover: slot('div'), Form: slot('div'),
-  Banner: slot('div'), Skeleton: slot('div'), Approval: slot('div'), Conversation: slot('div'), Composer: slot('div'), Image: slot('span'), ImageMarkup: slot('div'), Button, FnPill: slot('span'),
+  Banner: slot('div'), Skeleton: slot('div'), Approval: slot('div'), Conversation: slot('div'), Composer: slot('div'), Image: slot('span'), ImageMarkup: slot('div'), RecordPicker: slot('div'), Button, FnPill: slot('span'),
 };
 
 describe('PageFrame', () => {

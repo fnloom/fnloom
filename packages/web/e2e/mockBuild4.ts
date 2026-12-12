@@ -214,7 +214,7 @@ export class MockBuild4 {
       ];
       case 'person': return this.#admin.actorsOf({ kind: 'user' }).map((a) => ({ value: a.id, label: a.name }));
       case 'group': return this.#admin.actorsOf({ kind: 'group' }).map((a) => ({ value: a.id, label: a.name, hint: 'group' }));
-      case 'context': case 'kind': case 'model': case 'resource': case 'type': return FIXED[source] ?? [];
+      case 'context': case 'kind': case 'model': case 'resource': case 'type': case 'record': return FIXED[source] ?? [];
     }
   }
 }
