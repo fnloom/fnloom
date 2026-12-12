@@ -11,6 +11,7 @@ import { z } from 'zod';
 import type { AnyContextDef, AnyTypeDef, ContextLinkTarget, InjectInput } from './declare.ts';
 import { progressDecl, validationOf, type AnyFnDef, type Handlers } from './fn.ts';
 import { encodeValue, referencesOf, wireType } from './gin.ts';
+import { checkedEvents } from './event.ts';
 import { providerDecl, runtimeProviderDecl, runtimeProviderOf, type ProviderDef } from './providers.ts';
 import type { AnyContract, ContractShape } from './system.ts';
 import { entriesOf } from './util.ts';
@@ -242,6 +243,9 @@ export function manifestBody(contract: AnyContract, options: ManifestOptions): O
     sectioners: entriesOf(defs.sectioners).map(([name, def]) => ({ name, description: def.description, match: { ...def.match } })),
     actions,
     events: SYSTEM_EVENT_TYPES.filter((e) => options.events?.includes(e) ?? false),
+    // only when it has some, so a contract without events keeps the manifest (and its hashes) it always had
+    ...(Object.keys(defs.events).length === 0 ? {} : { emits: checkedEvents(contract.name, defs.events) }),
+    ...(defs.listens.length === 0 ? {} : { listens: [...new Set(defs.listens)] }),
     ...(options.recordChanges === true ? { recordChanges: true as const } : {}),
     resources: options.resources ?? false,
     ...(options.client === undefined ? {} : { client: options.client }),

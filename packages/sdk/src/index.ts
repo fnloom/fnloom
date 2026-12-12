@@ -47,6 +47,7 @@ export {
   type Data, type StoredRecord, type StoredType, type RecordFind,
   type ForwardModality, type ModelInput, type ModelOutput, type ImageCallOptions, type PreviewCtx, type ClaimsCtx, type CheckCtx, type CheckProblems, type Proposals, type ProposeOptions, type Decisions, type DecideOptions, type Fleets, type FnSearch, type AiSource, type AdminNotices, type HubMcpGrants, type ResultUpdates, type InstanceConnects,
   type Own, type AnyOwn, type PayloadOf, type KindFn, type KindRuns, type StartAsOwner, type Notice, type NoticeLink, type OwnerRuns, type RunNotices, type PeopleNotice, type PeopleNoticed, type PeopleNoticeSkip, type PeopleNotices, type HubCapabilityNames, type AuditEntry, type AuditTrail, type VaultReader,
+  type EventEmits, type EmitOptions, type EmitOutcome, type EventSwitches,
 } from './ctx.ts';
 export { ResultBlock, ResultBlockType, ResultColumnInfo, ResultFn, NextPage } from './results.ts';
 export type { CheckImpl, FnImpl } from './impl.ts';
@@ -62,7 +63,7 @@ export {
 export {
   system, isSystemContract, CONTRACT_SECTIONS,
   type ContractShape, type ContractSection, type EmptyContract, type Merge, type SystemRefs, type SystemContract, type AnyContract, type ConfigOf, type OwnOf,
-  type ConnectImpl, type EventHandlers, type RecordChangedHandler, type Lifecycle, type SystemImpl, type SystemInfo, type RegistryDef,
+  type ConnectImpl, type EventHandlers, type ListenHandler, type RecordChangedHandler, type Lifecycle, type SystemImpl, type SystemInfo, type RegistryDef,
 } from './system.ts';
 export {
   hub, ADMIN_ENDPOINTS, ADMIN_READ_ENDPOINTS, HUB_READ_ENDPOINTS, HUB_WRITE_ENDPOINTS, HUB_PERSON_ENDPOINTS, HUB_EXPLORE_ENDPOINTS, HUB_DATA_ENDPOINTS, HUB_CONTEXT_ENDPOINTS, ContextUndo, FIND_KINDS, LlmPayloadType, ModelChoiceType, ChatModeType, ContextorType, FnErrorType,
@@ -71,6 +72,10 @@ export {
   type HubContextKey, type HubContextRefs, type AdminFnName, type AdminReadFnName, type HubReadFnName, type HubWriteFnName, type HubPersonFnName, type HubExploreFnName, type HubContextFnName, type HubContract,
 } from './hub.ts';
 export { APP_PATH, safeHref, RESOURCE_LINK } from './links.ts';
+export { event, kitEvents, eventDecl, payloadOf, type EventInput, type EventDef, type AnyEventDef, type EventRef } from './event.ts';
+export {
+  EVENTS_FEATURE, EventDecl, EventView, EventPattern, matchesEventPattern, type EventAudienceDecl, type EventAudienceRule, type EventSubject, type EventSensitivity, type EmitResult,
+} from '@fnloom/core';
 export { agent, type AgentInput, type AgentFnTypes, type AgentInjected, type LlmPayload, type LlmKind } from './agent.ts';
 export {
   manifestOf, manifestBody, fnDecl, canonicalJson, contractHash, sha256, fnsMissingExamples, checkExamples, MissingExamplesError, type ManifestOptions,
