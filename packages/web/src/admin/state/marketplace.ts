@@ -7,7 +7,8 @@
  * paid system (`license`) comes with an extension package: Install adds it by name through the hub's one install of
  * carried systems (`installSystem` with `{ carried }`, which checks its capability), and Install upgrade upgrades it in place.
  * On a hub that runs on a server, a system that works with the computer it runs on (`runsOn: machine`: fs, claude)
- * shows the command that runs it on a person's own computer, connected to this hub, instead of Install.
+ * shows the command that runs it on a person's own computer, connected to this hub, instead of Install. One of
+ * fnloom's own systems (`firstPartyListing`) installed from the Setup guide goes live as soon as it connects (`goLive`).
  */
 import type { HubLicenseView, InstanceName, MarketplaceDetailsView, MarketplaceFn, MarketplaceListingView, MarketplaceReview, MarketplaceSearchView } from '@fnloom/core';
 import { compareVersions, formatCost, MAIN_INSTANCE, SystemName } from '@fnloom/core';
@@ -191,6 +192,8 @@ export class MarketplaceStore {
   readonly searching = new Task();
   readonly installing = new Task();
   readonly reviewing = new Task();
+  /** Putting one of fnloom's own systems live (`goLive`). */
+  readonly goingLive = new Task();
   /** The listing being installed (`source/name`). */
   readonly busy = ref('');
   #asked = 0;
@@ -227,6 +230,22 @@ export class MarketplaceStore {
     } finally {
       this.busy.value = '';
     }
+  }
+
+  /**
+   * Put a system live as the admin would on its review page with nothing switched off, by the contract it connected
+   * with: its fns, context and the rest come on, and its client build and config component are approved, so its config
+   * page loads. `already` when it is live; `waiting` while it hasn't sent its contract (ask again once it has). For
+   * fnloom's own systems installed from the Setup guide (`firstPartyListing`); anyone else's waits for review.
+   */
+  async goLive(system: SystemName): Promise<Outcome<'live' | 'already' | 'waiting'>> {
+    return this.goingLive.run(async () => {
+      const review = await this.#api.systemReview.call({ system }).catch(() => undefined);
+      if (review === undefined) return 'waiting';
+      if (review.stage === 'live') return 'already';
+      await this.#api.goLive.call({ system, hash: review.manifest.hash, off: [] });
+      return 'live';
+    }, `Couldn't put ${system} live.`);
   }
 
   /** Install a listing (a package as reviewed), then search again so it shows installed. */

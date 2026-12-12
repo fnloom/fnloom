@@ -2,12 +2,14 @@
 /**
  * The Search by meaning step's two ways (admins): EmbeddingGemma with Ollama on this machine (the same first steps as
  * Admin › Models › Search meaning: add the Ollama system, approve it, then its page's **Set up local search**), or a
- * provider's embedding model, chosen under Models › Roles › Search meaning.
+ * provider's embedding model, chosen under Models › Roles › Search meaning. A hub with no machine that can run Ollama
+ * (`GuideFacts.meaning.machine` false: on a server, used from phones, no computer paired) offers only the provider's.
  */
 import { computed, onMounted } from 'vue';
 import { links } from '../../app/routes.ts';
 import { LOCAL_SEARCH_SETUP, localSearchSteps, OLLAMA_SYSTEM_NAME } from '../../admin/logic/embedders.ts';
 import { useStores } from '../../state/stores.ts';
+import { offersLocalMeaning } from '../logic/steps.ts';
 import { UiBanner, UiButton, UiCard } from '../../ui/index.ts';
 import { SystemName } from '@fnloom/core';
 
@@ -16,8 +18,10 @@ const local = admin.localSearch;
 const ollama = computed(() => local.state.value.value);
 const steps = computed(() => (ollama.value === undefined ? [] : localSearchSteps(ollama.value.stage)));
 const reviewLink = links.review(SystemName.parse(OLLAMA_SYSTEM_NAME));
+/** Whether Ollama on a machine is a way here: not on a hub with no machine that can run it. */
+const localWay = computed(() => offersLocalMeaning(guide.facts.value.value));
 
-onMounted(() => { void local.load(); });
+onMounted(() => { if (localWay.value) { void local.load(); } });
 
 async function add(): Promise<void> {
   const outcome = await local.add();
@@ -31,8 +35,11 @@ async function approve(): Promise<void> {
 </script>
 
 <template>
-  <div class="ways" data-testid="guide-meaning">
-    <UiCard title="On this machine, free and private" subtitle="EmbeddingGemma with Ollama. Nothing leaves this machine, and it costs nothing per item." data-testid="guide-meaning-local" :data-stage="ollama?.stage">
+  <div class="ways" :class="{ one: !localWay }" data-testid="guide-meaning" :data-ways="localWay ? 'both' : 'provider'">
+    <UiCard
+      v-if="localWay" title="On this machine, free and private" subtitle="EmbeddingGemma with Ollama. Nothing leaves this machine, and it costs nothing per item." data-testid="guide-meaning-local"
+      :data-stage="ollama?.stage"
+    >
       <ol class="steps">
         <li v-for="step in steps" :key="step.id" :class="{ done: step.done }">{{ step.done ? '✓' : '○' }} {{ step.label }}</li>
       </ol>
@@ -61,6 +68,7 @@ async function approve(): Promise<void> {
 
 <style scoped>
 .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--space-4); align-items: start; }
+.ways.one { grid-template-columns: minmax(0, 36rem); }
 .steps { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--text-dim); }
 .steps .done { color: var(--text); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }

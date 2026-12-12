@@ -3,16 +3,17 @@
  * admin of a brand-new hub (once), Guides in the person's menu at the foot of the sidebar (the drawer's on a phone),
  * the first-sign-in card on the chat's start page,
  * every step of the Setup guide (on the mock, the Systems step checks and installs the recommended systems and follows
- * them in), Take me there and the chip back, the Guides page, a page's **?**, and every tour step by step, each step's
+ * them in: fnloom's own go live from the step, their config pages approved; the Search by meaning step offers both ways
+ * on a hub with a machine and only a provider's embedding model on one without), Take me there and the chip back, the Guides page, a page's **?**, and every tour step by step, each step's
  * element found and ringed. In light and dark, on a desktop and a phone.
  */
 import { GUIDE_STEPS } from '@fnloom/core';
 import { check, count, feature, find, inEachScheme, isPhone, open, settle, tid, type FeatureContext } from '../kit.ts';
 
-/** Make the mock hub's guide facts a brand-new hub's, or its own again. */
-async function freshHub(ctx: FeatureContext, fresh: boolean): Promise<void> {
-  const response = await fetch(ctx.url('/api/mock-guide'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fresh }) });
-  check(response.ok, `the mock hub refused a ${fresh ? 'fresh' : 'set-up'} hub: ${String(response.status)}`);
+/** Set the mock hub up for the guide: a brand-new hub's facts or its own, with or without a machine, the picks taken away. */
+async function mockGuide(ctx: FeatureContext, setting: { fresh?: boolean; machine?: boolean; reset?: boolean }): Promise<void> {
+  const response = await fetch(ctx.url('/api/mock-guide'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(setting) });
+  check(response.ok, `the mock hub refused ${JSON.stringify(setting)}: ${String(response.status)}`);
 }
 
 /** Open the person's menu at the foot of the sidebar (from the drawer on a phone). */
@@ -51,7 +52,7 @@ export default feature({
         // a brand-new hub: the Setup guide opens by itself for its admin on the first page after signing in, once
         if (scheme === 'light' && ctx.mock && admin) {
           await api.hub.call('setMyGuide', {});
-          await freshHub(ctx, true);
+          await mockGuide(ctx, { fresh: true });
           try {
             await open(ctx, '/chat');
             await page.waitForFunction(() => location.pathname.startsWith('/guides/setup'), { timeout: 15_000 });
@@ -63,7 +64,7 @@ export default feature({
             await settle(page, 1_000);
             check(new URL(page.url()).pathname === '/chat', 'the Setup guide opens by itself only once');
           } finally {
-            await freshHub(ctx, false);
+            await mockGuide(ctx, { fresh: false });
           }
         }
 
@@ -89,7 +90,8 @@ export default feature({
           check((await api.hub.call('myGuide', {})).promptDismissedAt !== undefined, 'starting from the card puts it away');
         }
 
-        // every step, in order, by its Next button
+        // every step, in order, by its Next button (on the mock, the recommended systems not installed yet)
+        if (ctx.mock) { await mockGuide(ctx, { reset: true, machine: true }); }
         await open(ctx, '/guides/setup/welcome', tid('guide-panel'));
         for (const [index, step] of GUIDE_STEPS.entries()) {
           await page.waitForSelector(`[data-testid="guide-panel"][data-step="${step}"]`, { timeout: 15_000 });
@@ -105,9 +107,29 @@ export default feature({
               await shot(`step-${String(index + 1)}-${step}-checked`);
               await page.click(tid('guide-systems-install'));
             }
-            await page.waitForSelector('[data-testid="guide-system"][data-system="artifacts"][data-stage="review"]', { timeout: 20_000 });
+            // fnloom's own go live from the step, no trip to their review pages; their config pages are ready
+            await page.waitForSelector('[data-testid="guide-system"][data-system="artifacts"][data-stage="live"]', { timeout: 20_000 });
+            await page.waitForSelector('[data-testid="guide-system"][data-system="database"][data-stage="live"]', { timeout: 20_000 });
+            check(await count(page, 'guide-system-review-link') === 0, 'fnloom’s own systems don’t wait for review');
+            const artifacts = await api.hub.call('systemReview', { system: 'artifacts' });
+            check(artifacts.stage === 'live' && artifacts.clientApproved === true, 'artifacts is live with its client build approved');
+            check((await page.$eval(tid('guide-systems-note'), (el) => el.textContent)).includes('go live here'), 'the step says fnloom’s own go live here');
             await settle(page, 300);
             await shot(`step-${String(index + 1)}-${step}-installed`);
+          } else if (step === 'meaning' && ctx.mock && admin) {
+            // a hub with a machine: both ways; one with none (a cloud hub used from phones): a provider's model only
+            check(await page.$eval(tid('guide-meaning'), (el) => el.getAttribute('data-ways')) === 'both', 'a hub with a machine offers both ways');
+            await shot(`step-${String(index + 1)}-${step}`);
+            await mockGuide(ctx, { machine: false });
+            try {
+              await open(ctx, '/guides/setup/meaning', '[data-testid="guide-meaning"][data-ways="provider"]');
+              check(await count(page, 'guide-meaning-local') === 0, 'no Ollama way on a hub with no machine');
+              check((await page.$eval(tid('guide-panel'), (el) => el.textContent)).includes('Ollama has nowhere to run'), 'the step says why');
+              await shot(`step-${String(index + 1)}-${step}-no-machine`);
+            } finally {
+              await mockGuide(ctx, { machine: true });
+            }
+            await open(ctx, '/guides/setup/meaning', '[data-testid="guide-meaning"][data-ways="both"]');
           } else {
             await shot(`step-${String(index + 1)}-${step}`);
           }

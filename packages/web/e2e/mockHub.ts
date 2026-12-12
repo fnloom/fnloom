@@ -28,7 +28,7 @@ import {
   type ActorId, type AnswerNotice, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, type ModelInfo, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type InstanceView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
+import { type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, type ModelInfo, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type InstanceView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView, type SystemStage } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -159,20 +159,32 @@ const MARKET_REVIEW: MarketplaceReview = {
   },
 };
 
-/** Where a UI test makes the mock hub look brand new for the Setup guide (`POST`, `{ "fresh": boolean }`). */
+/**
+ * Where a UI test sets up the mock hub for the Setup guide (`POST`): `fresh` makes it look brand new (and back),
+ * `machine: false` a hub on a server with no machine that can run Ollama, `reset` takes the recommended systems the
+ * guide installed away again.
+ */
 export const MOCK_GUIDE = '/mock-guide';
 
 /** The recommended systems the mock's marketplace lists for the Setup guide to install. */
 const GUIDE_PICKS: readonly string[] = ['artifacts', 'database', 'images'];
 
-/** The Setup guide's facts on the mock: a model answers, search matches words only, one system waits for its review. */
-function mockGuideFacts(installed: ReadonlySet<string>): GuideFacts {
+/** What a UI test can set on the mock for the Setup guide (`MOCK_GUIDE`). */
+const MockGuideSetting = z.object({ fresh: z.boolean().optional(), machine: z.boolean().optional(), reset: z.boolean().optional() });
+type MockGuideSetting = z.infer<typeof MockGuideSetting>;
+
+/**
+ * The Setup guide's facts on the mock: a model answers, search matches words only, one system waits for its review,
+ * and the recommended systems the guide installed at their stage (fnloom's own go live from the step).
+ */
+function mockGuideFacts(installed: ReadonlySet<string>, stage: (system: SystemName) => SystemStage, machine: boolean): GuideFacts {
   const systems = [
     guideSystem('fs'), guideSystem('input'), guideSystem('code'), guideSystem('schedule'), guideSystem('web'),
     guideSystem('calendar', { stage: 'installed' }),
-    ...[...installed].map((name) => guideSystem(name, { stage: 'installed' })),
+    ...[...installed].map((name) => guideSystem(name, { stage: stage(SystemName.parse(name)) })),
   ];
   return freshFacts({
+    meaning: { ready: false, building: false, options: 0, machine },
     models: { ready: true, providers: 1, models: 42, chatRole: false },
     systems: { live: 5, installed: systems, pairing: 0 },
     context: { sources: 0, mine: 2 },
@@ -205,6 +217,8 @@ class MockState {
   readonly guideInstalled = new Set<string>();
   /** The guide's facts read as a brand-new hub's (`POST /mock-guide`), so the Setup guide opens itself for the admin. */
   guideFresh = false;
+  /** Whether a machine can run Ollama for the hub (`POST /mock-guide` with `machine: false`: a cloud hub used from phones). */
+  guideMachine = true;
   /** The zero-data-retention setting, with who set it and when. */
   zdr: Omit<ZdrView, 'problems'> = { value: ZDR_DEFAULT };
 
@@ -305,8 +319,8 @@ export interface MockHub {
   readonly notify: () => void;
   readonly tick: () => void;
   readonly library: MockResources;
-  /** Make the guide's facts a brand-new hub's, or the mock's own again. */
-  readonly setGuideFresh: (fresh: boolean) => void;
+  /** Set up the guide's facts: a brand-new hub's or the mock's own, with or without a machine, the picks taken away. */
+  readonly setGuide: (setting: MockGuideSetting) => void;
 }
 
 /** Build the mock hub app. */
@@ -917,11 +931,15 @@ export function mockHub(options: MockHubOptions): MockHub {
       } : MARKET_REVIEW),
       // a recommended system the Setup guide installs shows on the hub, waiting for its review
       marketplaceInstall: ({ data }) => {
-        if (GUIDE_PICKS.includes(data.name)) { state.guideInstalled.add(data.name); return { system: data.name, instance: InstanceName.parse('main'), version: '0.4.0' }; }
+        if (GUIDE_PICKS.includes(data.name)) {
+          state.guideInstalled.add(data.name);
+          reviews.installed(data.name);
+          return { system: data.name, instance: InstanceName.parse('main'), version: '0.4.0' };
+        }
         return { system: SystemName.parse('notes'), instance: InstanceName.parse('main'), version: '1.2.0' };
       },
       // the Setup guide: the mock's facts (a model, no search by meaning yet, one system waiting) and the admin's progress
-      guideFacts: () => (state.guideFresh ? freshFacts() : mockGuideFacts(state.guideInstalled)),
+      guideFacts: () => (state.guideFresh ? freshFacts() : mockGuideFacts(state.guideInstalled, (system) => reviews.stage(system), state.guideMachine)),
       myGuide: () => state.guide,
       setMyGuide: ({ data }) => { state.guide = data; return data; },
     }));
@@ -976,7 +994,14 @@ export function mockHub(options: MockHubOptions): MockHub {
   };
 
   announce = (event) => { app.emit('user', { user: owner() }, event); };
-  return { app, configs, setConfigState, notify, tick: () => { admin.tick(); }, library, setGuideFresh: (fresh) => { state.guideFresh = fresh; } };
+  return { app, configs, setConfigState, notify, tick: () => { admin.tick(); }, library, setGuide: (setting) => {
+    if (setting.fresh !== undefined) { state.guideFresh = setting.fresh; }
+    if (setting.machine !== undefined) { state.guideMachine = setting.machine; }
+    if (setting.reset === true) {
+      for (const name of state.guideInstalled) { reviews.forget(SystemName.parse(name)); }
+      state.guideInstalled.clear();
+    }
+  } };
 }
 
 /** How long before its access token expires a socket is closed (the hub's `FNLOOM_WS_TOKEN_MARGIN` default). */
@@ -996,7 +1021,7 @@ function socketCloseAt(req: Request): number | undefined {
 
 /** Serve the mock hub on `port`: the API under `/api` (as the real hub serves it) and the socket at `/ws`. */
 export function serveMockHub(port: number, options: MockHubOptions & { notifyEvery: number; logEvery?: number }): { stop: () => Promise<void>; notify: () => void } {
-  const { app, configs, setConfigState, notify, tick, library, setGuideFresh } = mockHub(options);
+  const { app, configs, setConfigState, notify, tick, library, setGuide } = mockHub(options);
   const listener = createRequestListener(app);
   const httpServer = http.createServer((req, res) => {
     req.url = (req.url ?? '/').replace(/^\/api(?=\/|$)/, '') || '/';
@@ -1010,13 +1035,13 @@ export function serveMockHub(port: number, options: MockHubOptions & { notifyEve
       });
       return;
     }
-    // a UI test making the hub look brand new for the Setup guide (`{ "fresh": true }`), and back
+    // a UI test setting the hub up for the Setup guide (`MockGuideSetting`): brand new and back, no machine, picks taken away
     if (req.url === MOCK_GUIDE && req.method === 'POST') {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => { chunks.push(chunk); });
       req.on('end', () => {
-        const parsed = z.object({ fresh: z.boolean() }).safeParse(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
-        if (parsed.success) { setGuideFresh(parsed.data.fresh); }
+        const parsed = MockGuideSetting.safeParse(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+        if (parsed.success) { setGuide(parsed.data); }
         res.writeHead(parsed.success ? 204 : 400);
         res.end();
       });

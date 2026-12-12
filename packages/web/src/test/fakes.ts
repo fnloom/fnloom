@@ -261,6 +261,8 @@ export function fakeApi() {
       marketplaceDetails: fakeCaller<'marketplaceDetails'>(() => Promise.reject(new Error('no details in this test'))),
       marketplaceReview: fakeCaller<'marketplaceReview'>(() => Promise.reject(new Error('nothing to review in this test'))),
       marketplaceInstall: fakeCaller<'marketplaceInstall'>(() => Promise.reject(new Error('nothing to install in this test'))),
+      systemReview: fakeCaller<'systemReview'>(() => Promise.reject(new Error('nothing to review in this test'))),
+      goLive: fakeCaller<'goLive'>(({ hash }) => Promise.resolve({ stage: 'live' as const, hash })),
       installSystem: fakeCaller<'installSystem'>(() => Promise.reject(new Error('nothing to install in this test'))),
       upgradeSystem: fakeCaller<'upgradeSystem'>(() => Promise.reject(new Error('nothing to upgrade in this test'))),
     },

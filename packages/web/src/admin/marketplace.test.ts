@@ -1,10 +1,11 @@
 /** Browse systems: what each listing offers here, and the store's search and install. */
-import { InstanceName, SystemName, type MarketplaceListingView, type MarketplaceSearchView } from '@fnloom/core';
+import { firstPartyListing, InstanceName, SystemName, type MarketplaceListingView, type MarketplaceSearchView } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import type { MarketplaceApi } from '../api/marketplace.ts';
 import { fakeCaller } from '../test/fakes.ts';
 import { commandLineOf, editionLabel, editionUrl, fnAbilities, hasLicense, installedLabel, instanceOf, listingAction, listingButton, listingVersion, lockedNote, lockedText, MarketplaceStore, runCommandOf } from './state/marketplace.ts';
 import { LICENSE_VIEW } from '../test/fakes.ts';
+import { review } from './test/review.ts';
 
 const base: MarketplaceListingView = {
   name: SystemName.parse('notes'), description: 'Notes.', verifiedPublisher: false, reviewed: false, categories: [], downloads: 0, source: 'public', update: false, runsOn: 'anywhere', instances: 0,
@@ -37,6 +38,20 @@ describe('a listing on this hub', () => {
     expect(runCommandOf(fs, undefined)).toBe('fnloom system run fs --hub <this hub\'s URL>');
     // a hub that runs on a computer doesn't block it: it installs like any other
     expect(listingAction({ ...fs, blocked: undefined })).toBe('install');
+  });
+});
+
+describe('fnloom’s own systems', () => {
+  it('are a signed package published by fnloom as a verified publisher, or a paid system fnloom’s license package carries', () => {
+    const ours: MarketplaceListingView = { ...base, publisher: 'fnloom', verifiedPublisher: true };
+    expect(firstPartyListing(ours)).toBe(true);
+    expect(firstPartyListing({ ...ours, verifiedPublisher: false })).toBe(false);
+    expect(firstPartyListing({ ...ours, publisher: 'acme' })).toBe(false);
+    expect(firstPartyListing({ ...base, publisher: 'acme', verifiedPublisher: true })).toBe(false);
+    // handed over unsigned, or nobody packaged it: not ours to put live
+    expect(firstPartyListing({ ...ours, install: { type: 'bundled', version: '1.1.0', sha256: 'a'.repeat(64) } })).toBe(false);
+    expect(firstPartyListing({ ...ours, install: { type: 'npm', spec: '@fnloom/notes' } })).toBe(false);
+    expect(firstPartyListing({ ...base, install: { type: 'license', edition: 'pro' } })).toBe(true);
   });
 });
 
@@ -129,8 +144,11 @@ describe('the Browse systems store', () => {
       replaces: { version: '0.9.0', status: 'online' }, preview: { title: 'Replace notes@main 0.9.0 with notes 1.1.0', parts: [], irreversible: false },
     }));
     const details = fakeCaller<'marketplaceDetails'>(() => Promise.reject(new Error('no details here')));
-    const api: MarketplaceApi = { marketplaceSearch: search, marketplaceDetails: details, marketplaceReview: reviewing, marketplaceInstall: installing, installSystem: carried, upgradeSystem: upgrading };
-    return { api, search, reviewing, installing, carried, upgrading };
+    let stage: 'installed' | 'live' = 'installed';
+    const systemReview = fakeCaller<'systemReview'>(({ system }) => (system === 'unpaired' ? Promise.reject(new Error('unpaired hasn’t sent its contract yet')) : Promise.resolve(review({ system, stage }))));
+    const goLive = fakeCaller<'goLive'>(({ hash }) => { stage = 'live'; return Promise.resolve({ stage: 'live' as const, hash }); });
+    const api: MarketplaceApi = { marketplaceSearch: search, marketplaceDetails: details, marketplaceReview: reviewing, marketplaceInstall: installing, installSystem: carried, upgradeSystem: upgrading, systemReview, goLive };
+    return { api, search, reviewing, installing, carried, upgrading, systemReview, goLive };
   }
 
   it('installs a paid system by name through the install of carried systems, and updates it in place', async () => {
@@ -144,6 +162,17 @@ describe('the Browse systems store', () => {
     expect(updated).toMatchObject({ ok: true, value: { version: '1.0.0' } });
     expect(fake.upgrading.calls.map((args) => args[0])).toEqual([{ system: 'github' }]);
     expect(fake.installing.calls).toEqual([]);
+  });
+
+  it('puts a system live by the contract it connected with, nothing switched off; waits while it has none', async () => {
+    const fake = fakeApi([], () => Promise.reject(new Error('no install here')));
+    const store = new MarketplaceStore(fake.api);
+    expect(await store.goLive(SystemName.parse('unpaired'))).toEqual({ ok: true, value: 'waiting' });
+    expect(fake.goLive.calls).toEqual([]);
+    expect(await store.goLive(SystemName.parse('artifacts'))).toEqual({ ok: true, value: 'live' });
+    expect(fake.goLive.calls.map((args) => args[0])).toEqual([{ system: 'artifacts', hash: review().manifest.hash, off: [] }]);
+    expect(await store.goLive(SystemName.parse('artifacts'))).toEqual({ ok: true, value: 'already' });
+    expect(fake.goLive.calls).toHaveLength(1);
   });
 
   it('searches, keeps only the answer to the latest words, installs and searches again', async () => {
@@ -219,6 +248,7 @@ describe('a listing\'s details', () => {
     const api: MarketplaceApi = {
       marketplaceSearch: fakeCaller<'marketplaceSearch'>(none), marketplaceDetails: fakeCaller<'marketplaceDetails'>(() => Promise.resolve(view)), marketplaceReview: fakeCaller<'marketplaceReview'>(none),
       marketplaceInstall: fakeCaller<'marketplaceInstall'>(none), installSystem: fakeCaller<'installSystem'>(none), upgradeSystem: fakeCaller<'upgradeSystem'>(none),
+      systemReview: fakeCaller<'systemReview'>(none), goLive: fakeCaller<'goLive'>(none),
     };
     const store = new MarketplaceStore(api);
     await store.loadDetails('public', 'notes');

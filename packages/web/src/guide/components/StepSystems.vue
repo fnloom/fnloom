@@ -2,10 +2,12 @@
 /**
  * The Systems step's actions (admins): the recommended systems from the marketplace, some ticked; **Check selected**
  * downloads and checks each one (its review: "See what it can do"), **Install checked** installs exactly what was
- * checked, and each shows where it is on its way in, live: downloading and checking, installing, connecting, waiting for
- * its config or review, live. Below, every system this hub has, with what it waits for and a link to it.
+ * checked, and each shows where it is on its way in, live: downloading and checking, installing, connecting, going live,
+ * waiting for its config, live. fnloom's own systems (`firstPartyListing`) go live right here as soon as they connect,
+ * their config pages ready; anyone else's waits for the admin's review on its page. Below, every system this hub has,
+ * with what it waits for and a link to it.
  */
-import type { GuideSystem, MarketplaceListingView, MarketplaceReview } from '@fnloom/core';
+import { firstPartyListing, type GuideSystem, type MarketplaceListingView, type MarketplaceReview } from '@fnloom/core';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { links } from '../../app/routes.ts';
 import MarketplaceReviewDialog from '../../admin/components/MarketplaceReviewDialog.vue';
@@ -13,7 +15,7 @@ import { lockedText } from '../../admin/state/marketplace.ts';
 import { useStores } from '../../state/stores.ts';
 import { UiBadge, UiBanner, UiButton } from '../../ui/index.ts';
 import { systemWaits } from '../logic/steps.ts';
-import { installable, installStage, recommendedListings, STAGE_WORDS, stageShare, type InstallPhase, type InstallStage } from '../logic/systems.ts';
+import { installable, installStage, readyToGoLive, recommendedListings, STAGE_WORDS, stageShare, type InstallPhase, type InstallStage } from '../logic/systems.ts';
 
 const { marketplace: market, guide } = useStores();
 
@@ -42,7 +44,7 @@ function stageOf(listing: MarketplaceListingView): InstallStage | undefined {
   const system = systemOf(listing.name);
   const phase = doing.value.get(listing.name)?.phase;
   if (phase === undefined && system === undefined) { return undefined; }
-  return installStage(phase, system);
+  return installStage(phase, system, firstPartyListing(listing));
 }
 
 const toCheck = computed(() => listings.value.filter(({ listing }) => ticked.value.has(listing.name) && installable(listing) && doing.value.get(listing.name) === undefined));
@@ -58,15 +60,55 @@ async function checkSelected(): Promise<void> {
   }
 }
 
+/** The systems this page is putting live now, by name. */
+const goingLive = new Set<string>();
+
+/** Put each of fnloom's own systems installed here live once it has connected (one at a time each). */
+async function goLiveReady(): Promise<void> {
+  for (const { listing } of listings.value) {
+    const name = listing.name;
+    if (goingLive.has(name) || !readyToGoLive(doing.value.get(name)?.phase, systemOf(name), firstPartyListing(listing))) { continue; }
+    goingLive.add(name);
+    try {
+      const outcome = await market.goLive(listing.name);
+      if (outcome.ok && outcome.value !== 'waiting') { await guide.load(true); }
+    } finally {
+      goingLive.delete(name);
+    }
+  }
+}
+
+/** Whether a system installed here is still on its way: connecting, or one of fnloom's own not live yet. */
+function moving(): boolean {
+  return listings.value.some(({ listing }) => {
+    const one = doing.value.get(listing.name);
+    const stage = one?.phase === 'installed' ? installStage(one.phase, systemOf(listing.name), firstPartyListing(listing)) : undefined;
+    return stage === 'connecting' || stage === 'going-live';
+  });
+}
+
+/** fnloom's own systems still not live when the page stops following: left for the admin's review, with why. */
+function holdLeft(): void {
+  const why = market.goingLive.problem.value;
+  for (const { listing } of listings.value) {
+    if (readyToGoLive(doing.value.get(listing.name)?.phase, systemOf(listing.name), firstPartyListing(listing))) {
+      set(listing.name, { phase: 'held', problem: why === '' ? 'It didn’t go live by itself: review it on its page and press Go live.' : why });
+    }
+  }
+}
+
 let follow: ReturnType<typeof setInterval> | undefined;
-/** Follow the hub until every system installed here is live or waits for the admin (about three minutes at most). */
+/**
+ * Follow the hub until every system installed here is live or waits for the admin (about three minutes at most),
+ * putting fnloom's own live as each connects.
+ */
 function followHub(): void {
   clearInterval(follow);
   const until = Date.now() + 180_000;
   follow = setInterval(() => {
-    void guide.load(true);
-    const moving = [...doing.value.entries()].some(([name, one]) => one.phase === 'installed' && installStage('installed', systemOf(name)) === 'connecting');
-    if (!moving || Date.now() > until) { clearInterval(follow); }
+    void guide.load(true).then(goLiveReady).then(() => {
+      if (!moving()) { clearInterval(follow); } else if (Date.now() > until) { clearInterval(follow); holdLeft(); }
+    });
   }, 3_000);
 }
 onBeforeUnmount(() => { clearInterval(follow); });
@@ -82,6 +124,7 @@ async function installOne(listing: MarketplaceListingView, review: MarketplaceRe
 async function installChecked(): Promise<void> {
   for (const { listing } of checked.value) { await installOne(listing, doing.value.get(listing.name)?.review); }
   await guide.load(true);
+  await goLiveReady();
   followHub();
 }
 
@@ -98,6 +141,7 @@ async function confirmOne(): Promise<void> {
   if (open === undefined) { return; }
   await installOne(open.listing, open.review);
   await guide.load(true);
+  await goLiveReady();
   followHub();
 }
 
@@ -148,7 +192,7 @@ const WAITS = { config: 'Needs its config', review: 'Waiting for your review', c
         <p v-if="doing.get(listing.name)?.problem" class="problem">{{ doing.get(listing.name)?.problem }}</p>
         <div class="links">
           <UiButton v-if="doing.get(listing.name)?.phase === 'checked'" size="sm" variant="ghost" icon="eye" data-testid="guide-system-review" @click="openReview(listing)">See what it can do</UiButton>
-          <RouterLink v-if="stageOf(listing) === 'review'" :to="links.review(listing.name)" class="link" @click="guide.returnTo.value = 'systems'">Review and Go live</RouterLink>
+          <RouterLink v-if="stageOf(listing) === 'review'" :to="links.review(listing.name)" class="link" data-testid="guide-system-review-link" @click="guide.returnTo.value = 'systems'">Review and Go live</RouterLink>
           <RouterLink v-if="stageOf(listing) === 'config' || stageOf(listing) === 'live'" :to="links.system(listing.name, 'config')" class="link" @click="guide.returnTo.value = 'systems'">Config page</RouterLink>
           <RouterLink :to="links.marketplaceListing(listing.source, listing.name)" class="link">Details</RouterLink>
         </div>
@@ -162,7 +206,7 @@ const WAITS = { config: 'Needs its config', review: 'Waiting for your review', c
         Install checked{{ checked.length > 0 ? ` (${checked.length})` : '' }}
       </UiButton>
     </div>
-    <p class="dim note">Checking downloads each package and checks the marketplace’s signature; nothing installs until you press Install. A system you install waits for your review before anyone can use it.</p>
+    <p class="dim note" data-testid="guide-systems-note">Checking downloads each package and checks the marketplace’s signature; nothing installs until you press Install. fnloom’s own systems (published by fnloom, verified) go live here as soon as they connect, with their config pages ready. A system from anyone else waits for your review on its page before anyone can use it.</p>
 
     <h3 class="sub">On this hub</h3>
     <ul class="list compact" data-testid="guide-installed">
