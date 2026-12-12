@@ -125,6 +125,20 @@ describe('the catalog', () => {
     expect(statuses).toMatchObject({ 'context-sources': 'available', 'git-sources': 'available', 'private-marketplace': 'available', 'update-policy': 'available', kubernetes: 'coming' });
   });
 
+  it('lists the tasks system\'s Enterprise parts, locked until their capabilities are on', () => {
+    const remote = FEATURES.find((feature) => feature.id === 'remote-executors');
+    const audit = FEATURES.find((feature) => feature.id === 'task-audit');
+    expect(remote).toMatchObject({ name: 'Executors on other hubs', edition: 'enterprise', status: 'available', place: { kind: 'list' }, real: { capabilities: ['executors.remote'] } });
+    expect(audit).toMatchObject({ name: 'Task changes in the audit log', edition: 'enterprise', status: 'available', place: { kind: 'list' }, real: { capabilities: ['audit.systems'] } });
+    const missing = missingFeatures(new Extensions()).map((feature) => feature.id);
+    expect(missing).toEqual(expect.arrayContaining(['remote-executors', 'task-audit']));
+    // the audit log alone (Pro) doesn't bring task changes into it
+    expect(missingFeatures(registry(undefined, ['audit.export'])).map((feature) => feature.id)).toContain('task-audit');
+    const on = missingFeatures(registry(undefined, ['executors.remote', 'audit.systems'])).map((feature) => feature.id);
+    expect(on).not.toContain('remote-executors');
+    expect(on).not.toContain('task-audit');
+  });
+
   it('lists email (Gmail and Outlook mail) in Pro, missing until the mail module turns on mail.connect', () => {
     const mail = FEATURES.find((feature) => feature.id === 'mail');
     if (mail === undefined) throw new Error('no mail feature');
