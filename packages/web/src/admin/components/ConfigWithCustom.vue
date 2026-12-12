@@ -5,7 +5,7 @@
  * (`beside`). Both save the same way; the hub checks the value with the gin type either way. Drawn instead, the form
  * still stands in while the system's own page can't load: its build isn't approved, is switched off, or failed to load.
  */
-import { isGinTypeDef, type ItemRef, type Json } from '@fnloom/core';
+import { isGinTypeDef, type InstanceName, type ItemRef, type Json } from '@fnloom/core';
 import { computed, ref } from 'vue';
 import type { ConfigComponentRef, ConfigComponents } from '../state/config-component.ts';
 import ConfigCustom from './ConfigCustom.vue';
@@ -27,7 +27,9 @@ const props = withDefaults(defineProps<{
   loader?: ConfigComponents | undefined;
   /** Turning the system's own page's parts back on. */
   turning?: boolean;
-}>(), { version: undefined, setAt: undefined, busy: false, problems: () => [], secrets: () => [], target: undefined, loader: undefined, turning: false });
+  /** The instance whose config this is (its config actions go to it); the system's default instance when left out. */
+  instance?: InstanceName | undefined;
+}>(), { version: undefined, setAt: undefined, busy: false, problems: () => [], secrets: () => [], target: undefined, loader: undefined, turning: false, instance: undefined });
 const emit = defineEmits<{ save: [value: Json]; turnOn: [parts: readonly ItemRef[]] }>();
 
 const ginType = computed(() => (isGinTypeDef(props.type) ? props.type : undefined));
@@ -49,7 +51,7 @@ const showForm = computed(() => custom.value === undefined || custom.value.targe
       <ul class="problems"><li v-for="problem in problems" :key="problem">{{ problem }}</li></ul>
     </UiBanner>
     <ConfigCustom
-      v-if="custom" :target="custom.target" :loader="custom.loader" :type="custom.type" :value="value" :busy="busy" :turning="turning"
+      v-if="custom" :target="custom.target" :loader="custom.loader" :type="custom.type" :value="value" :busy="busy" :turning="turning" :instance="instance"
       @save="emit('save', $event)" @turn-on="emit('turnOn', $event)" @state="state = $event"
     />
   </div>

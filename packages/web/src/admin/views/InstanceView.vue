@@ -9,7 +9,7 @@
  * it lives, its state, tables and migrations). A system that runs one instance shows it on its own page, so
  * this page sends there, to the same tab.
  */
-import { InstanceName, SystemName, instanceDescription, type Approval, type Json } from '@fnloom/core';
+import { InstanceName, SystemName, instanceDescription, type Approval, type ItemRef, type Json } from '@fnloom/core';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppPage from '../../app/AppPage.vue';
@@ -27,13 +27,21 @@ import InstanceFacts from '../components/InstanceFacts.vue';
 import InstanceTypes from '../components/InstanceTypes.vue';
 import LoadState from '../components/LoadState.vue';
 import StatusBadge from '../components/StatusBadge.vue';
-import SystemConfig from '../components/SystemConfig.vue';
+import ConfigWithCustom from '../components/ConfigWithCustom.vue';
+import { configActionSender, configComponentsOf, configTarget } from '../state/config-component.ts';
 import { secretFields } from '../logic/instances.ts';
 import { INSTALLED_STATUS_LOOK, SYSTEM_STATUS_LOOK } from '../logic/systems.ts';
 import { InstanceTab } from '../sections.ts';
 
-const { admin, toasts } = useStores();
+const { admin, toasts, chat } = useStores();
 const store = admin.instance;
+// the system's own settings page draws this instance's config too, its checks sent to this instance
+const reviews = admin.review;
+const loader = configComponentsOf(chat, configActionSender(admin.configActions));
+const target = computed(() => (reviews.review.value.value === undefined ? undefined : configTarget(reviews.review.value.value)));
+async function turnOnConfig(items: readonly ItemRef[]): Promise<void> {
+  if (!await reviews.turnOn(items)) { toasts.error(reviews.switching.problem.value || 'Couldn’t switch it on.'); }
+}
 const parts = admin.instanceParts;
 const route = useRoute();
 const router = useRouter();
@@ -63,13 +71,13 @@ const tabs = computed<readonly TabItem<InstanceTab>[]>(() => [
 const secrets = computed(() => secretFields(store.configForm.value.value?.secrets, view.value?.config?.value));
 const proposals = computed(() => parts.proposals.value);
 
-watch(key, (k) => { if (k !== undefined) { void store.open(k); void parts.open(k); void admin.actors.load(); } }, { immediate: true });
+watch(key, (k) => { if (k !== undefined) { void store.open(k); void parts.open(k); void reviews.open(k.system); void admin.actors.load(); } }, { immediate: true });
 watch(tab, () => { problems.value = []; });
 // a single-instance system's one instance lives on the system's page: the same tab there (each of these tabs is one of the system's)
 watch([key, () => store.configForm.value.value?.instanceMode, tab], ([k, mode, current]) => {
   if (k !== undefined && mode === 'one') { void router.replace(links.system(k.system, current)); }
 }, { immediate: true });
-onBeforeUnmount(() => { store.close(); parts.close(); });
+onBeforeUnmount(() => { store.close(); parts.close(); reviews.close(); });
 
 async function decide(approval: Approval, approve: boolean, reason: string): Promise<void> {
   if (!(await parts.decide(approval, approve, reason))) { toasts.error("Couldn't send your answer", parts.desk.problem.value); return; }
@@ -155,9 +163,10 @@ async function remove(keepStore?: boolean): Promise<void> {
             </div>
           </UiCard>
         </div>
-        <SystemConfig
+        <ConfigWithCustom
           v-else-if="tab === 'config'" :type="store.configForm.value.value?.type" :value="view.config?.value" :version="view.config?.version" :set-at="view.config?.setAt"
-          :needs-config="view.config === undefined" :now="now" :busy="store.config.busy.value" :problems="problems" :secrets="secrets" @save="save"
+          :needs-config="view.config === undefined" :now="now" :busy="store.config.busy.value" :problems="problems" :secrets="secrets"
+          :target="target" :loader="loader" :instance="key?.instance" :turning="reviews.switching.busy.value" @save="save" @turn-on="turnOnConfig"
         />
         <div v-else-if="tab === 'types'" class="stack" data-testid="instance-types-tab">
           <InboxApprovals :items="proposals" @decide="decide" />
