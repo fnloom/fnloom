@@ -14,6 +14,7 @@ import adminSystems from './admin-systems.ts';
 import systemStorage from './system-storage.ts';
 import contextReview from './context-review.ts';
 import contextTabs from './context-tabs.ts';
+import scrollStrip from './scroll-strip.ts';
 import contextPlans from './context-plans.ts';
 import approvals from './approvals.ts';
 import attachments from './attachments.ts';
@@ -118,5 +119,5 @@ export const FEATURES: readonly Feature[] = [
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, disconnectWarning, qrPairing,
   streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, approvalCards, widgetsCharts, widgetChrome, widgetDrill,
-  schedulePages, security, systemStorage, contextReview, contextTabs, contextPlans, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails,
+  schedulePages, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails,
 ];

@@ -91,7 +91,7 @@ function openPopover(event: MouseEvent): void {
     <template #actions>
       <ThemePicker v-model="theme.choice.value" />
     </template>
-    <UiTabs v-model="section" :tabs="SECTIONS" label="Design sections">
+    <UiTabs v-model="section" :tabs="SECTIONS" label="Design sections" look="pills">
       <template #default="{ value }">
         <div v-if="value === 'actions'" class="grid" data-testid="design-actions">
           <UiCard title="Buttons" subtitle="One primary action per surface.">
