@@ -9,7 +9,7 @@ when: "When code uses a core type from packages/core/src/primitives.ts."
 askedBy: "system"
 lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
-next: "fs/authoring.core-types.query-ts"
+next: "fs/authoring.core-types.query-source-ts"
 suggest: "none"
 tags: ["authoring", "reference"]
 niche: "developer"

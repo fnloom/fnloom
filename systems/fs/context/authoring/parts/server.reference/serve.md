@@ -195,6 +195,8 @@ Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, O
   readonly events?: EventHandlers<ConfigOf<C>, OwnOf<C, Db>>;
   /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
   readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
+  /** Checks and runs the hub's queries over its queryable types (`QueryImpl`); its hello then says `query`. */
+  readonly query?: QueryImpl<ConfigOf<C>, OwnOf<C, Db>>;
   readonly lifecycle?: Lifecycle<ConfigOf<C>, OwnOf<C, Db>>;
 };
 ```

@@ -89,6 +89,8 @@ choices:
     when: "Pick this for From packages/core/src/package.ts."
   - to: "fs/authoring.core-types.primitives-ts"
     when: "Pick this for From packages/core/src/primitives.ts."
+  - to: "fs/authoring.core-types.query-source-ts"
+    when: "Pick this for From packages/core/src/query-source.ts."
   - to: "fs/authoring.core-types.query-ts"
     when: "Pick this for From packages/core/src/query.ts."
   - to: "fs/authoring.core-types.records-actors-ts"
@@ -140,7 +142,7 @@ choices:
 The wire shapes from `@fnloom/core` that the SDK's declarations refer to, each resolved to plain TypeScript. Each is a
 zod schema in core with its type inferred from it; import the type (and the schema, to parse) from `@fnloom/core`.
 
-This part is in 60 pieces; load the one you need:
+This part is in 61 pieces; load the one you need:
 
 - [From packages/core/src/access.ts](context:fs/authoring.core-types.access-ts)
 - [From packages/core/src/admin.ts](context:fs/authoring.core-types.admin-ts)
@@ -180,6 +182,7 @@ This part is in 60 pieces; load the one you need:
 - [From packages/core/src/owner-runs.ts](context:fs/authoring.core-types.owner-runs-ts)
 - [From packages/core/src/package.ts](context:fs/authoring.core-types.package-ts)
 - [From packages/core/src/primitives.ts](context:fs/authoring.core-types.primitives-ts)
+- [From packages/core/src/query-source.ts](context:fs/authoring.core-types.query-source-ts)
 - [From packages/core/src/query.ts](context:fs/authoring.core-types.query-ts)
 - [From packages/core/src/records/actors.ts](context:fs/authoring.core-types.records-actors-ts)
 - [From packages/core/src/records/chat.ts](context:fs/authoring.core-types.records-chat-ts)

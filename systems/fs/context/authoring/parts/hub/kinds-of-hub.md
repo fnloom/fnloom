@@ -7,7 +7,7 @@ summary: "The hub contract: Kinds of hub, Types of hub, Mentions of hub, Section
 question: "What does the hub contract declare as Kinds of hub, Types of hub, Mentions of hub and Sectioners of hub?"
 when: "When a system uses what the hub contract declares as Kinds of hub, Types of hub, Mentions of hub and Sectioners of hub."
 askedBy: "system"
-lastModified: "2026-12-04"
+lastModified: "2026-12-12"
 parent: "fs/authoring.hub"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
@@ -16,6 +16,47 @@ niche: "developer"
 
 #### Kinds of `hub`
 
+- `hub/records_query`: A saved query over the hub's data (records of the stored types systems keep), kept as a fn `hub/data.<name>`: running it reads records, never changes them. Its args are the query's params by name, plus `limit` / `offset` for a list and `sort` ([{ "column": "due", "dir": "asc" }]). A question about the hub's data that will come up again (open tasks per board, notes by month). Made by hub/records_get_query or hub/records_edit_query, never written by hand.
+
+  ```text
+  obj{
+    source?: text{minLength=1},
+    description: text{minLength=1},
+    query: any,
+    sorters: list<text{minLength=1}>,
+    list: bool,
+    optional?: list<text{minLength=1}>,
+    generated?: obj{
+      op: obj{
+        kind: enum<text>{
+          create,
+          update,
+          updateWhere,
+          remove,
+          removeWhere,
+          selectOne,
+          selectPage,
+          countBy,
+          stats,
+          buckets,
+          exists,
+          findOrCreate,
+          childrenOf,
+          countPerParent,
+          derived
+        },
+        table: text{minLength=1},
+        column?: text{minLength=1},
+        child?: text{minLength=1},
+        bucket?: enum<text>{day, week, month},
+        derived?: list<text{minLength=1}>
+      },
+      /* The table schema hash (`tableSchemaHash`) it was generated for. */ hash: text{minLength=1}
+    },
+    types?: record<text>,
+    instance?: text{minLength=1}
+  }
+  ```
 - `hub/llm`: An agent: an LLM with instructions, tools and context, callable like any fn. Use for work that needs judgement, reading or writing in natural language, or several tool calls.
 
   ```text

@@ -7,7 +7,7 @@ summary: "Signatures and options for the hub contract."
 question: "What are the exact signatures and options in the API of the hub contract?"
 when: "When writing code for the hub contract and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-12"
 parent: "fs/authoring.hub"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -45,7 +45,7 @@ The keys of the hub's own context items: the markdown files in the hub's `contex
 at boot, so they are not declared in the contract. A test keeps this list and the folder the same.
 
 ```ts
-const HUB_CONTEXT_KEYS: readonly ["asking", "attached_files", "background_runs", "earlier_chats", "examples", "finding_fns", "images", "later", "limits", "memory", "resources", "saved_fns", "undo"];
+const HUB_CONTEXT_KEYS: readonly ["asking", "attached_files", "background_runs", "data_query", "earlier_chats", "examples", "finding_fns", "images", "later", "limits", "memory", "resources", "saved_fns", "undo"];
 ```
 
 #### `HubContextKey`

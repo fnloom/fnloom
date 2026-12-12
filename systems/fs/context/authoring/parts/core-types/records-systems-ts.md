@@ -146,7 +146,7 @@ type FnRecord = {
     promptExamples?: number | undefined;
     group?: string | undefined;
     flags?: boolean | undefined;
-    roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
+    roles?: ("metadata" | "describe" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     live?: {
       every: number;
     } | undefined;
@@ -233,6 +233,15 @@ type TypeDefinitions = {
         onRemove?: "keep" | "clear" | "refuse" | undefined;
       }> | undefined;
       indexes?: string[] | undefined;
+    } | undefined;
+    query?: {
+      def: Record<string, z.core.util.JSONType>;
+      visibility?: Record<string, "user" | "llm" | "query"> | undefined;
+      option?: {
+        label: string;
+        description?: string | undefined;
+      } | undefined;
+      describe?: z.core.util.JSONType | undefined;
     } | undefined;
     declaredBy?: "contract" | "runtime" | undefined;
     version?: string | undefined;
