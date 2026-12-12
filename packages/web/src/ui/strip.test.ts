@@ -4,10 +4,11 @@
  */
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { nextTick, ref } from 'vue';
+import { h, nextTick, ref } from 'vue';
 import { dragWidth } from './split.ts';
 import { ARROW_ROOM, arrowScroll, openingScroll, revealScroll, WHEEL_LINE, wheelScroll } from './strip.ts';
 import UiSplitter from './UiSplitter.vue';
+import UiScrollStrip from './UiScrollStrip.vue';
 import UiTabs from './UiTabs.vue';
 
 afterEach(() => { document.body.innerHTML = ''; });
@@ -150,5 +151,49 @@ describe('UiTabs strip', () => {
     await view.setProps({ modelValue: 'json' });
     await nextTick();
     expect(list.scrollLeft).toBe(900 + 60 + ARROW_ROOM - 300);
+  });
+});
+
+describe('UiScrollStrip', () => {
+  function sized(list: HTMLElement): void {
+    Object.defineProperty(list, 'clientWidth', { configurable: true, value: 300 });
+    Object.defineProperty(list, 'scrollWidth', { configurable: true, value: 1000 });
+    Object.defineProperty(list, 'scrollTo', { configurable: true, value: (options: ScrollToOptions) => { list.scrollLeft = options.left ?? list.scrollLeft; } });
+  }
+
+  it('holds a list of links: attributes go to the list, the arrows are named and test-id\'d for it, and the current link stays in view', async () => {
+    const current = ref('a');
+    const view = mount(UiScrollStrip, {
+      attachTo: document.body,
+      props: { tag: 'ul', noun: 'the sections', testid: 'nav', active: current.value, class: 'mine', 'aria-label': 'Sections' },
+      slots: { default: () => ['a', 'b', 'z'].map((name) => h('li', { key: name }, [h('a', { href: `#${name}`, class: 'ui-pill', 'data-name': name })])) },
+    });
+    expect(view.classes()).toContain('mine');
+    const list = view.get<HTMLElement>('ul').element;
+    expect(list.getAttribute('aria-label')).toBe('Sections');
+    expect(list.classList.contains('mine')).toBe(false);
+    sized(list);
+    list.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    expect(view.get('[data-testid=nav-on]').attributes('aria-label')).toBe('Scroll the sections on');
+    const far = view.get<HTMLElement>('[data-name=z]').element;
+    Object.defineProperty(far, 'offsetLeft', { configurable: true, value: 900 });
+    Object.defineProperty(far, 'offsetWidth', { configurable: true, value: 60 });
+    far.setAttribute('aria-current', 'page');
+    await view.setProps({ active: 'z' });
+    await nextTick();
+    expect(list.scrollLeft).toBe(900 + 60 + ARROW_ROOM - 300);
+  });
+});
+
+describe('UiTabs pills', () => {
+  it('draws its tabs as pills with round arrows, keeping the tabs contract', () => {
+    const view = mount(UiTabs, { props: { tabs: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], label: 'Sections', look: 'pills', modelValue: 'b' } });
+    expect(view.classes()).toContain('look-pills');
+    const tabs = view.findAll('[role=tab]');
+    expect(tabs.every((tab) => tab.classes().includes('ui-pill'))).toBe(true);
+    expect(tabs[1]?.attributes('aria-selected')).toBe('true');
+    expect(view.get('[role=tablist]').attributes('aria-label')).toBe('Sections');
+    expect(view.get('.ui-scroll-strip').classes()).toContain('arrows-round');
   });
 });

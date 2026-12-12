@@ -30,6 +30,7 @@ export { default as UiSpinner } from './UiSpinner.vue';
 export { default as UiSplitter } from './UiSplitter.vue';
 export { clampWidth, dragWidth, type SplitSide } from './split.ts';
 export { default as UiSwitch } from './UiSwitch.vue';
+export { default as UiScrollStrip } from './UiScrollStrip.vue';
 export { default as UiTabs } from './UiTabs.vue';
 export { default as UiTextarea } from './UiTextarea.vue';
 export { default as UiToaster } from './UiToaster.vue';
