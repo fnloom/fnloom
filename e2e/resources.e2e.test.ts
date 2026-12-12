@@ -12,7 +12,15 @@ import { minimalPdf, workbook } from './files.ts';
 import { admin, invoke, settle, upload } from './kit.ts';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const PAGE = '<html><head><title>Field guide</title></head><body><h1>Start</h1><p>Unpack the kit.</p><h2>Use</h2><p>Water it daily.</p><h2>Stop</h2><p>Let it rest.</p></body></html>';
+/**
+ * A field guide of three sections, each long enough to stand alone: the hub merges a section with less than
+ * `FNLOOM_SECTION_MIN_CHARS` (200) of real content into a neighbour.
+ */
+const PAGE = ['<html><head><title>Field guide</title></head><body>',
+  '<h1>Start</h1><p>Unpack the kit on a clean table. Check that the pot, the soil bag, the seed packet and the little watering can are all there, and keep the box: the care card is printed on the inside of its lid, and you will want it later. Fill the pot two thirds of the way with soil before the seeds go in.</p>',
+  '<h2>Use</h2><p>Water it daily, a little in the morning rather than a lot at night. Keep the pot where it gets light most of the day but not the hottest sun of the afternoon, and turn it a quarter turn each week so it grows straight. Pick off any yellow leaves as soon as you see them.</p>',
+  '<h2>Stop</h2><p>Let it rest over the winter. Water it once a week at most, move it away from the heater and the cold window, and do not feed it again until the first new leaves show in spring; then start the daily care again. A rested plant grows back stronger each year.</p>',
+  '</body></html>'].join('');
 
 let me: SignedIn;
 let session: SessionId;
