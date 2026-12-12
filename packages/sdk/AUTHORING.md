@@ -14963,6 +14963,10 @@ interface ChannelOptions {
   readonly min?: number;
   /** The role its columns must have: a category wants a `group` key, a value a `measure`. */
   readonly role?: 'group' | 'measure';
+  /** The column names an optional channel binds by default (case and separators ignored); none: any column it takes. */
+  readonly names?: readonly string[];
+  /** It holds keys matched up and never shown (ids), so an unreadable column (a uuid, a reference) may be bound. */
+  readonly ref?: boolean;
 }
 ```
 
@@ -24088,6 +24092,8 @@ type PreviewAnswer = {
           many: boolean;
           min?: number | undefined;
           role?: "group" | "measure" | undefined;
+          names?: string[] | undefined;
+          ref?: boolean | undefined;
         }[];
         rows: {
           min: number;
@@ -25935,6 +25941,8 @@ type Manifest = {
         many: boolean;
         min?: number | undefined;
         role?: "group" | "measure" | undefined;
+        names?: string[] | undefined;
+        ref?: boolean | undefined;
       }[];
       rows: {
         min: number;
@@ -26420,6 +26428,8 @@ type ManifestPatch = {
           many: boolean;
           min?: number | undefined;
           role?: "group" | "measure" | undefined;
+          names?: string[] | undefined;
+          ref?: boolean | undefined;
         }[];
         rows: {
           min: number;
@@ -28311,6 +28321,8 @@ type ContributionDecl = {
       many: boolean;
       min?: number | undefined;
       role?: "group" | "measure" | undefined;
+      names?: string[] | undefined;
+      ref?: boolean | undefined;
     }[];
     rows: {
       min: number;
@@ -28402,6 +28414,8 @@ type ContributionView = {
       many: boolean;
       min?: number | undefined;
       role?: "group" | "measure" | undefined;
+      names?: string[] | undefined;
+      ref?: boolean | undefined;
     }[];
     rows: {
       min: number;
@@ -28567,6 +28581,8 @@ type VisualChannel = {
   many: boolean;
   min?: number | undefined;
   role?: "group" | "measure" | undefined;
+  names?: string[] | undefined;
+  ref?: boolean | undefined;
 };
 ```
 
@@ -28590,6 +28606,8 @@ type VisualShape = {
     many: boolean;
     min?: number | undefined;
     role?: "group" | "measure" | undefined;
+    names?: string[] | undefined;
+    ref?: boolean | undefined;
   }[];
   rows: {
     min: number;
@@ -28673,6 +28691,8 @@ type VisualShapeInput = {
     many: boolean;
     min?: number | undefined;
     role?: "group" | "measure" | undefined;
+    names?: string[] | undefined;
+    ref?: boolean | undefined;
   }[];
   rows: {
     min: number;

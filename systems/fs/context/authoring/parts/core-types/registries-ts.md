@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/registries.ts."
 question: "Which core types does packages/core/src/registries.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/registries.ts."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.resources-ts"
 suggest: "none"
@@ -48,6 +48,8 @@ type ContributionDecl = {
       many: boolean;
       min?: number | undefined;
       role?: "group" | "measure" | undefined;
+      names?: string[] | undefined;
+      ref?: boolean | undefined;
     }[];
     rows: {
       min: number;
@@ -139,6 +141,8 @@ type ContributionView = {
       many: boolean;
       min?: number | undefined;
       role?: "group" | "measure" | undefined;
+      names?: string[] | undefined;
+      ref?: boolean | undefined;
     }[];
     rows: {
       min: number;
@@ -304,6 +308,8 @@ type VisualChannel = {
   many: boolean;
   min?: number | undefined;
   role?: "group" | "measure" | undefined;
+  names?: string[] | undefined;
+  ref?: boolean | undefined;
 };
 ```
 
@@ -327,6 +333,8 @@ type VisualShape = {
     many: boolean;
     min?: number | undefined;
     role?: "group" | "measure" | undefined;
+    names?: string[] | undefined;
+    ref?: boolean | undefined;
   }[];
   rows: {
     min: number;
@@ -410,6 +418,8 @@ type VisualShapeInput = {
     many: boolean;
     min?: number | undefined;
     role?: "group" | "measure" | undefined;
+    names?: string[] | undefined;
+    ref?: boolean | undefined;
   }[];
   rows: {
     min: number;

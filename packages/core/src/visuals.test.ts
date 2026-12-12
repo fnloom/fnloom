@@ -60,6 +60,32 @@ describe('visual ranking (the machinery; every chart is the widgets system\'s)',
     expect(bindingProblems(pairs, { y: ['n'] }, facts)).toEqual(['Values needs at least 2 columns.']);
   });
 
+  it('binds a channel with names only to a column so named (case and separators ignored), and a ref channel to an unreadable column', () => {
+    const PLAN = VisualShape.parse({
+      channels: [
+        { name: 'label', label: 'Label', accepts: ['text'], required: true, many: false },
+        { name: 'id', label: 'Id', accepts: ['text', 'uuid'], required: false, many: false, ref: true, names: ['id', 'task_id'] },
+        { name: 'dependsOn', label: 'Depends on', accepts: ['text', 'json'], required: false, many: false, ref: true, names: ['depends_on'] },
+        { name: 'progress', label: 'Progress', accepts: ['integer'], required: false, many: false, names: ['progress'] },
+      ],
+      rows: { min: 1 }, whole: false, styles: [{ name: 'plan', label: 'Plan' }], priority: { band: 'encoded', terms: [] },
+    });
+    const uuid = '0b6f9a4e-7f3c-4a55-9c1e-3d2b8f6a1c00';
+    const named = table([
+      { name: 'name', kind: 'text', nullable: false }, { name: 'cost', kind: 'integer', nullable: false }, { name: 'TaskId', kind: 'uuid', nullable: false },
+      { name: 'dependsOn', kind: 'json', nullable: true }, { name: 'note', kind: 'text', nullable: true },
+    ], [['a', 3, uuid, [], 'x']]);
+    const rank = rankVisuals([{ name: 'plan', shape: PLAN }], columnFacts(named), named)[0];
+    // the cost column is a number but not called progress, and the note is text but not called id
+    expect(rank?.bind).toEqual({ label: ['name'], id: ['TaskId'], dependsOn: ['dependsOn'] });
+    // the unreadable id is bound and checked without a problem, and does not count as drawn
+    expect(rank?.coverage).toBe(2);
+    expect(bindingProblems(PLAN, { label: ['name'], id: ['TaskId'] }, columnFacts(named))).toEqual([]);
+    expect(bindingProblems(PLAN, { label: ['name'], progress: ['cost'] }, columnFacts(named))).toEqual([]);
+    const plain = table([{ name: 'name', kind: 'text', nullable: false }, { name: 'other', kind: 'text', nullable: false }], [['a', 'b']]);
+    expect(rankVisuals([{ name: 'plan', shape: PLAN }], columnFacts(plain), plain)[0]?.bind).toEqual({ label: ['name'] });
+  });
+
   it('judges a links rule on the values only when it has them: each parent one of the ids, both channels bound', () => {
     const TREE = VisualShape.parse({
       channels: [

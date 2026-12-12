@@ -7,7 +7,7 @@ summary: "Core types: Manifest."
 question: "What fields does the core type Manifest have?"
 when: "When code uses the core type Manifest."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifestpatch"
 suggest: "none"
@@ -442,6 +442,8 @@ type Manifest = {
         many: boolean;
         min?: number | undefined;
         role?: "group" | "measure" | undefined;
+        names?: string[] | undefined;
+        ref?: boolean | undefined;
       }[];
       rows: {
         min: number;

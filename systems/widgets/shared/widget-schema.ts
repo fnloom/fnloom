@@ -86,9 +86,9 @@ function enumOf(names: readonly string[]): AnySchema | undefined {
   return unique.length === 0 ? undefined : a.enum(unique);
 }
 
-/** The columns a channel may bind: readable, of a kind it takes, with the role it wants. */
+/** The columns a channel may bind: readable (any column for a `ref` channel), of a kind it takes, with the role it wants. */
 function bindable(channel: VisualChannel, columns: readonly ColumnFacts[]): string[] {
-  return columns.filter((column) => !column.opaque && channel.accepts.includes(column.kind) && (channel.role === undefined || channel.role === column.role)).map((column) => column.name);
+  return columns.filter((column) => (!column.opaque || channel.ref === true) && channel.accepts.includes(column.kind) && (channel.role === undefined || channel.role === column.role)).map((column) => column.name);
 }
 
 /** An argument value for one arg: a literal of its type, or (for a date or timestamp arg) a relative date. */

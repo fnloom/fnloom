@@ -43,6 +43,18 @@ export const VisualChannel = z.object({
   /** The fewest columns a `many` channel needs (parallel axes need 3). */
   min: z.number().int().min(1).optional(),
   role: z.enum(['group', 'measure']).optional(),
+  /**
+   * The column names an optional channel binds by default (case, `_`, `-` and spaces ignored: `depends_on` matches
+   * `dependsOn`). With names, the default binding leaves the channel unbound unless a column is named so, so an extra
+   * channel (a gantt's dependencies, a graph's node colour) never takes a column it was not meant for; any column of a
+   * kind it takes may still be bound by hand.
+   */
+  names: z.array(z.string().min(1)).optional(),
+  /**
+   * The channel holds keys a visual matches up and never shows (ids a dependency names), so a column a person can't
+   * read (a uuid, a record reference) may be bound to it.
+   */
+  ref: z.boolean().optional(),
 });
 export type VisualChannel = z.infer<typeof VisualChannel>;
 

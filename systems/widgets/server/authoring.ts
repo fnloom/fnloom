@@ -166,7 +166,7 @@ type Session = AuthoringSession<WidgetAuthoring, WidgetDraftInput>;
 function columnLine(column: ReturnType<typeof resultFacts>['columns'][number]): string {
   const range = column.min === undefined ? '' : `, ${JSON.stringify(column.min)} to ${JSON.stringify(column.max)}`;
   const members = column.members === undefined ? '' : `, one of ${column.members.join(' | ')}`;
-  return `- ${column.name} (${column.kind}, ${column.role}${column.opaque ? ', not readable: never bound' : ''}, ${String(column.distinct)} distinct${range}${members}${column.nulls > 0 ? `, ${String(Math.round(column.nulls * 100))}% empty` : ''})`;
+  return `- ${column.name} (${column.kind}, ${column.role}${column.opaque ? ', not readable: bound only to an id channel' : ''}, ${String(column.distinct)} distinct${range}${members}${column.nulls > 0 ? `, ${String(Math.round(column.nulls * 100))}% empty` : ''})`;
 }
 
 /**

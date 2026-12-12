@@ -188,12 +188,26 @@ function splitsNothing(channel: VisualChannel, column: ColumnFacts, rows: number
   return !channel.required && channel.role === 'group' && rows > 1 && column.distinct >= rows;
 }
 
-/** The default binding of a shape's channels over the readable columns, or why it has none. */
-function defaultBinding(shape: VisualShape, columns: readonly ColumnFacts[], rows: number): VisualBinding | string {
+/** A column or channel name as `names` compare it: lower case, without `_`, `-` or spaces. */
+function nameKey(name: string): string {
+  return name.toLowerCase().replace(/[\s_-]/g, '');
+}
+
+/** Whether a channel with default `names` may take a column by default (any column when it has none). */
+function named(channel: VisualChannel, column: ColumnFacts): boolean {
+  return channel.names === undefined || channel.names.some((name) => nameKey(name) === nameKey(column.name));
+}
+
+/**
+ * The default binding of a shape's channels over the readable columns (and, for a `ref` channel, every column), or
+ * why it has none. A channel with `names` takes only a column so named.
+ */
+function defaultBinding(shape: VisualShape, readable: readonly ColumnFacts[], rows: number, all: readonly ColumnFacts[] = readable): VisualBinding | string {
   const bind: VisualBinding = {};
   const used = new Set<string>();
   for (const channel of shape.channels) {
-    const free = columns.filter((column) => !used.has(column.name) && takes(channel, column) && !splitsNothing(channel, column, rows)).map((column) => column.name);
+    const columns = channel.ref === true ? all : readable;
+    const free = columns.filter((column) => !used.has(column.name) && takes(channel, column) && named(channel, column) && !splitsNothing(channel, column, rows)).map((column) => column.name);
     const picked = channel.many ? free : free.slice(0, 1);
     if (picked.length < (channel.many ? channel.min ?? 1 : 1)) {
       if (channel.required) { return `No column fits ${channel.label} (${channel.accepts.join(', ')}).`; }
@@ -300,7 +314,7 @@ export function bindingProblems(shape: VisualShape, bind: VisualBinding, facts: 
     for (const name of names) {
       const column = facts.columns.find((c) => c.name === name);
       if (column === undefined) { problems.push(`${channel.label}: there is no column ${name}.`); continue; }
-      if (column.opaque) { problems.push(`${channel.label}: ${name} holds nothing a person reads.`); }
+      if (column.opaque && channel.ref !== true) { problems.push(`${channel.label}: ${name} holds nothing a person reads.`); }
       if (!channel.accepts.includes(column.kind)) { problems.push(`${channel.label}: ${name} is ${column.kind}, not ${channel.accepts.join(' or ')}.`); }
     }
   }
@@ -323,7 +337,7 @@ export function bindingProblems(shape: VisualShape, bind: VisualBinding, facts: 
 export function rankVisuals(entries: readonly RankedEntry[], facts: ResultFacts, table?: Pick<ResultTable, 'rows' | 'columns'>): VisualRank[] {
   const readable = informative(facts);
   const ranked = entries.flatMap((entry, index) => {
-    const bind = defaultBinding(entry.shape, readable.length > 0 ? readable : facts.columns, facts.rows);
+    const bind = defaultBinding(entry.shape, readable.length > 0 ? readable : facts.columns, facts.rows, facts.columns);
     if (typeof bind === 'string' || bindingProblems(entry.shape, bind, facts, table).length > 0) { return []; }
     const styles = fittingStyles(entry.shape, bind, facts, table);
     const [first, ...rest] = styles;

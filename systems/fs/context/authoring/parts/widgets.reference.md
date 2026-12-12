@@ -7,7 +7,7 @@ summary: "Signatures and options for visuals and widgets."
 question: "What are the exact signatures and options in the API of visuals and widgets?"
 when: "When writing code for visuals and widgets and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-11-29"
+lastModified: "2026-12-12"
 parent: "fs/authoring.widgets"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -101,6 +101,10 @@ interface ChannelOptions {
   readonly min?: number;
   /** The role its columns must have: a category wants a `group` key, a value a `measure`. */
   readonly role?: 'group' | 'measure';
+  /** The column names an optional channel binds by default (case and separators ignored); none: any column it takes. */
+  readonly names?: readonly string[];
+  /** It holds keys matched up and never shown (ids), so an unreadable column (a uuid, a reference) may be bound. */
+  readonly ref?: boolean;
 }
 ```
 

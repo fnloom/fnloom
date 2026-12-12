@@ -32,6 +32,10 @@ export interface ChannelOptions {
   readonly min?: number;
   /** The role its columns must have: a category wants a `group` key, a value a `measure`. */
   readonly role?: 'group' | 'measure';
+  /** The column names an optional channel binds by default (case and separators ignored); none: any column it takes. */
+  readonly names?: readonly string[];
+  /** It holds keys matched up and never shown (ids), so an unreadable column (a uuid, a reference) may be bound. */
+  readonly ref?: boolean;
 }
 
 /** One input of a visual: `channel('y', 'Value', ['integer', 'number'], { role: 'measure' })`; required and single unless said. */
@@ -39,6 +43,7 @@ export function channel(name: string, label: string, accepts: readonly ColumnKin
   return {
     name: LocalName.parse(name), label, accepts: [...accepts], required: options.required ?? true, many: options.many ?? false,
     ...(options.min === undefined ? {} : { min: options.min }), ...(options.role === undefined ? {} : { role: options.role }),
+    ...(options.names === undefined ? {} : { names: [...options.names] }), ...(options.ref === undefined ? {} : { ref: options.ref }),
   };
 }
 
