@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ActorId, effectiveLimits, effectiveLimitText, LIMITS_DEFAULT, LIMITS_OLD_BUILT_IN, LIMITS_OPTION, LIMITS_VERSION, mintId, SUBAGENT_FN, subagentLimitsSentence } from '@fnloom/core';
 import { testStore } from '../testing.ts';
-import { instructionsFor, readLimitSettings, setLimitSettings, useLimitEnv } from './limit-settings.ts';
+import { instructionsFor, limitSettingsNow, readLimitSettings, setLimitSettings, useLimitEnv } from './limit-settings.ts';
 
 const ADA = ActorId.parse(mintId('actor'));
 const ENV = { turn: { time: 600_000, cost: 0.5 }, subagent: { time: 1_800_000, cost: 2 } };
@@ -67,5 +67,16 @@ describe('limit settings', () => {
     // rewritten once, keeping who set it
     const row = await store.table('hubOptions').get(LIMITS_OPTION);
     expect(row).toMatchObject({ value: view.value, setBy: ADA, updatedAt: 5 });
+  });
+});
+
+describe('the limits in force now', () => {
+  it('are the defaults with the env vars as the hub starts them, until settings are read', () => {
+    useLimitEnv(ENV);
+    expect(limitSettingsNow()).toEqual(effectiveLimits(LIMITS_DEFAULT, ENV));
+    const other = { turn: { time: 60_000, cost: 0.1 }, subagent: { time: 120_000, cost: 0.2 } };
+    useLimitEnv(other);
+    expect(limitSettingsNow()).toEqual(effectiveLimits(LIMITS_DEFAULT, other));
+    useLimitEnv(ENV);
   });
 });

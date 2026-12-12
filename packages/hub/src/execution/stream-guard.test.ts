@@ -54,6 +54,16 @@ describe('BlankRun', () => {
     expect(run.read('{"a": "x  \\n\\n\\t y\\"   ')).toBe(3);
     expect(new BlankRun().read('  \n', true)).toBe(3);
   });
+
+  it('keeps the run it last read, and starts over when the text it is given is shorter', () => {
+    const run = new BlankRun();
+    expect(run.run).toBe(0);
+    run.read('{"a": "x   ');
+    expect(run.run).toBe(3);
+    // a shorter text is a new one: read from its start
+    expect(run.read('{"b": " ')).toBe(1);
+    expect(run.run).toBe(1);
+  });
 });
 
 describe('guardStream', () => {
