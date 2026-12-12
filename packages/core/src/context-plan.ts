@@ -435,7 +435,7 @@ export function planMarkdown(plan: ContextPlan): string {
     lines.push(`${indent}- **${question.question}**${answer}`);
     if ((question.text ?? '').trim() !== '') lines.push(`${indent}  > ${(question.text ?? '').trim().split('\n').join(`\n${indent}  > `)}`);
     for (const option of question.options) {
-      const mark = question.picked.length === 0 ? '- [ ]' : question.picked.includes(option.id) ? '- [x]' : '- [ ] ~~';
+      const mark = question.picked.length === 0 ? '- [ ] ' : question.picked.includes(option.id) ? '- [x] ' : '- [ ] ~~';
       const end = question.picked.length > 0 && !question.picked.includes(option.id) ? '~~' : '';
       lines.push(`${indent}  ${mark}${option.label}${end}${option.detail === undefined ? '' : ` — ${option.detail}`}`);
       for (const child of option.raises) walk(child, `${indent}    `);

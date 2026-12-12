@@ -79,5 +79,8 @@ describe('planMarkdown', () => {
     // each question is written once: the second option raising it points back
     expect(markdown.match(/How to water\?\*\* —/g)).toHaveLength(1);
     expect(markdown).toContain('  - [ ] ~~What is it for? no~~ — not now\n    - How to water? _(see above)_');
+    // a checkbox, then a space, then the option, so each renders as a task item
+    expect(markdown).toContain('  - [x] What is it for? yes');
+    expect(markdown).not.toMatch(/- \[[ x]\](?! )/);
   });
 });
