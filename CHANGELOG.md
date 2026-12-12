@@ -79,6 +79,9 @@ chat, and a hub that works well on a phone.
 
 ### Updates
 
+- **0.12.0 changes your data**: a hub MCP pasted into the Claude system's settings becomes one picked in Admin › Hub
+  MCP, which 0.11.0 can't read. Automatic updates wait for an admin (unless Updates that change data is on), and going
+  back to 0.11.0 means Restore backup. The pasted secret is kept in the hub's secrets for now.
 - A release the update feed can't serve whole is skipped and named, not a failed check.
 
 ### Search by meaning

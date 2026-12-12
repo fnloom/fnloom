@@ -9,9 +9,9 @@
  * - the route in the address (`/mcp/<slug>`) names a hub MCP: the config keeps that MCP's id; when the MCP doesn't let
  *   the Claude system give its sessions its tools yet, the admins are told how to turn that on;
  * - it names none: the hub MCP is taken off the config and the admins are told to pick one;
- * - either way the pasted secret stays in the hub's secrets, no longer used. It is kept for one release, so the step
- *   is not destructive and a hub that goes back to 0.11.0 still has it. TODO(0.13.0): remove the leftover pasted
- *   secrets (a data step of their own).
+ * - either way the pasted secret stays in the hub's secrets, no longer used, for one release: a hub that goes back
+ *   to 0.11.0 (Restore backup: the step is destructive, since 0.11.0 can't read the moved config) still has it.
+ *   TODO(0.13.0): remove the leftover pasted secrets (a data step of their own).
  *
  * A config with no pasted address is already moved, so running it again changes nothing.
  */

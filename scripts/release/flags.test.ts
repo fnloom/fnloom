@@ -115,7 +115,10 @@ describe('computed flags', () => {
 
   it('fail without a release before them, unless this is the first (reviewed) one, which needs no refresh', () => {
     expect(computeFlags(current, undefined).problems).toEqual([expect.stringContaining('no snapshot of the release before')]);
-    const first = computeFlags(current, undefined, Overrides.parse({ first: true, because: 'The first release with manifests.' }));
+    // with no release before, every step counts as new: leave out the code's destructive ones (a step that removes or
+    // rewrites data is never rolling, tested above)
+    const kept = { ...current, steps: current.steps.map(({ destructive: _destructive, ...step }) => step) };
+    const first = computeFlags(kept, undefined, Overrides.parse({ first: true, because: 'The first release with manifests.' }));
     expect(first.problems).toEqual([]);
     expect(first.update).toMatchObject({ frontendRefresh: 'none', fromAtLeast: '0.9.0', rolling: true });
     expect(computeFlags(current, undefined, Overrides.parse({ first: true })).problems).toEqual([expect.stringContaining('first without because')]);
