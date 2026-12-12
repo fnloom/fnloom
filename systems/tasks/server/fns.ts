@@ -25,6 +25,8 @@ import { canMove, CLOSED_STATES, isClosed, moveProblem, TASK_STATES, type TaskSt
 import { RELATION_WORDS } from '../shared/graph.ts';
 import type { CLEARABLE, Amounts, Assignee, Direction, NewTask, TaskBrief, TaskTypeValue, TaskValue } from '../shared/types.ts';
 import { refreshGraph, graphTaskOf, loadGraph } from './graph.ts';
+import { afterDone, repeatGate, repeatMade } from './exec/series.ts';
+import type { SeriesRow } from './exec/store.ts';
 import { assigneeKey, indexOf } from './records.ts';
 import { briefOf, fieldProblems, invalid, Refused, refused, Session, type ServiceDeps, type TaskCtx, type TaskRecord } from './service.ts';
 import type { IndexRow, TasksDb } from './store.ts';
@@ -58,7 +60,7 @@ export async function guard<R>(ctx: Outcomes<R>, work: () => Promise<R>): Promis
 const RunCost = z.object({ totalCost: z.number() });
 
 /** What one run of `hub/run_get` says a run has spent so far (0 when it can't be read). */
-async function spentBy(runGet: (args: { run: string }) => PromiseLike<unknown>, run: string): Promise<number> {
+export async function spentBy(runGet: (args: { run: string }) => PromiseLike<unknown>, run: string): Promise<number> {
   try {
     const parsed = RunCost.safeParse(await runGet({ run }));
     return parsed.success ? parsed.data.totalCost : 0;
@@ -88,6 +90,103 @@ function mergeAmounts(a: Amounts | undefined, b: Amounts | undefined): Amounts |
   return { ...(time === undefined ? {} : { time }), ...(cost === undefined ? {} : { cost }), ...(custom.size === 0 ? {} : { custom: [...custom].map(([measure, amount]) => ({ measure, amount })) }) };
 }
 
+/** The tasks that became ready among some candidates (after the graph is worked out again). */
+export async function nowReady(s: Session, candidates: readonly string[]): Promise<TaskBrief[]> {
+  if (candidates.length === 0) { return []; }
+  await refreshGraph(s.store, s.now);
+  return (await s.store.rows(candidates)).filter((row) => row.ready).map((row) => briefOf(row, { now: s.now }));
+}
+
+/** What may become ready when a task finishes: what it blocks, their descendants, and its parent. */
+export async function followers(s: Session, id: string): Promise<string[]> {
+  const relations = await s.store.relationsTouching([id], ['blocks', 'parent']);
+  const dependents = relations.filter((r) => r.kind === 'blocks' && r.from === id).map((r) => r.to);
+  const parent = relations.find((r) => r.kind === 'parent' && r.to === id)?.from;
+  const below = (await Promise.all(dependents.map((dep) => s.descendants(dep)))).flat();
+  return [...new Set([...dependents, ...below, ...(parent === undefined ? [] : [parent])])];
+}
+
+/** Move a task to a closed state (done or cancelled) without the checks: a parent's children closed with it. */
+export async function closeQuietly(s: Session, id: string, to: 'done' | 'cancelled', note: string): Promise<void> {
+  const record = await s.task(id, 'editor');
+  if (isClosed(record.value.state)) { return; }
+  await s.saveTask({ ...record.value, state: to, ...(to === 'done' ? { doneAt: new Date(s.now) } : { reason: note }) }, { id, created: record.createdAt });
+  await s.store.dropLease(id);
+  await s.moved(id, record.value.state, to, note);
+}
+
+/** The open descendants of a task, deepest first, so children close before their parents. */
+export async function openDescendants(s: Session, id: string): Promise<string[]> {
+  const all = await s.descendants(id);
+  const rows = new Map((await s.store.rows(all)).map((row) => [row.id, row]));
+  return all.filter((d) => { const row = rows.get(d); return row !== undefined && !isClosed(row.state); }).reverse();
+}
+
+/** The spend of a task's runs since they started on it. */
+export async function runSpend(s: Session, id: string, runGet: (args: { run: string }) => PromiseLike<unknown>): Promise<number> {
+  let total = 0;
+  for (const run of await s.store.runsOf(id)) { total += Math.max(0, (await spentBy(runGet, run.run)) - run.costAtStart); }
+  return Math.round(total * 1e6) / 1e6;
+}
+
+/** A finished task's row in the estimate history, with its words embedded when the hub can. */
+export async function remember(s: Session, record: TaskRecord, value: TaskValue): Promise<void> {
+  const text = [value.name, value.details ?? ''].join('\n').trim();
+  let embedding: number[] | undefined;
+  try { embedding = (await s.ctx.llm.embed([text]))[0]; } catch { embedding = undefined; }
+  await s.store.addHistory({
+    task: record.id, type: value.type, assignee: assigneeKey(value.assignee) ?? undefined, board: value.board, text, embedding,
+    estimate: measuresOf(value.estimate), actual: measuresOf(value.actual, value.spent ?? 0), doneAt: s.now,
+  });
+}
+
+/** Done, or review when the type asks: the record saved, its lease dropped, its history kept, what became ready. */
+export async function finish(s: Session, record: TaskRecord, change: Partial<TaskValue>, runGet: (args: { run: string }) => PromiseLike<unknown>, note?: string, options: { readonly review?: string } = {}): Promise<{ task: TaskBrief; nowReady: TaskBrief[] }> {
+  const type = record.value.type === undefined ? undefined : (await s.typeOf(record.value.type, record.value.board))?.value;
+  // `options.review`: an executor's work whose done checks went unanswered goes to a person, whatever the type says
+  const review = options.review !== undefined || type?.review === 'always' || (type?.review === 'agents' && s.who.agent);
+  const to: TaskState = review && record.value.state !== 'review' ? 'review' : 'done';
+  const spent = await runSpend(s, record.id, runGet);
+  const elapsed = record.value.startedAt === undefined ? undefined : Math.max(0, s.now - record.value.startedAt.getTime());
+  const actual = mergeAmounts(elapsed === undefined ? undefined : { time: elapsed }, mergeAmounts(record.value.actual, change.actual));
+  const value: TaskValue = {
+    ...record.value, ...change, state: to,
+    ...(actual === undefined ? {} : { actual }),
+    ...(spent > 0 ? { spent } : {}),
+    ...(to === 'done' ? { doneAt: new Date(s.now) } : {}),
+  };
+  const saved = await s.saveTask(value, { id: record.id, created: record.createdAt });
+  await s.store.dropLease(record.id);
+  if (spent > 0) { await s.store.setSpent(record.id, spent); }
+  await s.moved(record.id, record.value.state, to, options.review ?? note);
+  if (to === 'done') { await remember(s, saved, value); }
+  const ready = to === 'done' ? await nowReady(s, await followers(s, record.id)) : [];
+  if (to === 'review') {
+    await s.tell(value.assignee, record.id, `Needs review: ${value.name}`, options.review ?? 'It is finished and waits for someone to accept it (or send it back).');
+  }
+  await tellReady(s, ready);
+  if (to === 'done') { await afterDone(s.store, record.id, s.now); }
+  const row = await s.store.row(record.id);
+  return { task: row === undefined ? fallbackBrief(saved) : briefOf(row, { now: s.now }), nowReady: ready };
+}
+
+/** Tell the assignees of tasks that just became ready (people and groups; agents find them with tasks/ready). */
+export async function tellReady(s: Session, ready: readonly TaskBrief[]): Promise<void> {
+  for (const brief of ready) {
+    if (brief.assignee === undefined || (brief.assignee.kind !== 'person' && brief.assignee.kind !== 'group')) { continue; }
+    await s.tell(brief.assignee, brief.id, `Ready: ${brief.name}`, 'Nothing it waits for is open any more: it can be started.');
+  }
+}
+
+/** Refuse a task that can't move now because of what blocks it or its open children. */
+export async function mustBeUnblocked(s: Session, id: string, verb: string): Promise<void> {
+  const { blockedBy } = await s.blockers([id]);
+  const blockers = blockedBy.get(id) ?? [];
+  if (blockers.length === 0) { return; }
+  const names = (await s.store.rows(blockers)).map((row) => `"${row.name}" (${row.id}, ${row.state})`);
+  throw refused(`It can't be ${verb} yet: it waits for ${names.join(', ')}. Finish or cancel those first, or remove the link with tasks/unrelate.`, 'blocked');
+}
+
 /** The fns, built from the clock and the edition. */
 export function taskFns(deps: ServiceDeps): Pick<TaskFns,
   'create' | 'update' | 'get' | 'relate' | 'unrelate' | 'related' | 'search' | 'ready' | 'levels' | 'critical_path' | 'estimate' | 'claim' | 'renew' | 'release' | 'start' | 'complete' | 'fail' | 'cancel' | 'set_state' | 'comment' | 'comments' | 'attach'> {
@@ -98,89 +197,6 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
     const rows = new Map((await s.store.rows(ids)).map((row) => [row.id, row]));
     const { blockedBy } = await s.blockers([...rows.keys()]);
     return ids.flatMap((id) => { const row = rows.get(id); return row === undefined ? [] : [briefOf(row, { blockedBy: blockedBy.get(id), now: s.now })]; });
-  };
-
-  /** The tasks that became ready among some candidates (after the graph is worked out again). */
-  const nowReady = async (s: Session, candidates: readonly string[]): Promise<TaskBrief[]> => {
-    if (candidates.length === 0) { return []; }
-    await refreshGraph(s.store, s.now);
-    return (await s.store.rows(candidates)).filter((row) => row.ready).map((row) => briefOf(row, { now: s.now }));
-  };
-
-  /** What may become ready when a task finishes: what it blocks, their descendants, and its parent. */
-  const followers = async (s: Session, id: string): Promise<string[]> => {
-    const relations = await s.store.relationsTouching([id], ['blocks', 'parent']);
-    const dependents = relations.filter((r) => r.kind === 'blocks' && r.from === id).map((r) => r.to);
-    const parent = relations.find((r) => r.kind === 'parent' && r.to === id)?.from;
-    const below = (await Promise.all(dependents.map((dep) => s.descendants(dep)))).flat();
-    return [...new Set([...dependents, ...below, ...(parent === undefined ? [] : [parent])])];
-  };
-
-  /** Move a task to a closed state (done or cancelled) without the checks: a parent's children closed with it. */
-  const closeQuietly = async (s: Session, id: string, to: 'done' | 'cancelled', note: string): Promise<void> => {
-    const record = await s.task(id, 'editor');
-    if (isClosed(record.value.state)) { return; }
-    await s.saveTask({ ...record.value, state: to, ...(to === 'done' ? { doneAt: new Date(s.now) } : { reason: note }) }, { id, created: record.createdAt });
-    await s.store.dropLease(id);
-    await s.moved(id, record.value.state, to, note);
-  };
-
-  /** The open descendants of a task, deepest first, so children close before their parents. */
-  const openDescendants = async (s: Session, id: string): Promise<string[]> => {
-    const all = await s.descendants(id);
-    const rows = new Map((await s.store.rows(all)).map((row) => [row.id, row]));
-    return all.filter((d) => { const row = rows.get(d); return row !== undefined && !isClosed(row.state); }).reverse();
-  };
-
-  /** The spend of a task's runs since they started on it. */
-  const runSpend = async (s: Session, id: string, runGet: (args: { run: string }) => PromiseLike<unknown>): Promise<number> => {
-    let total = 0;
-    for (const run of await s.store.runsOf(id)) { total += Math.max(0, (await spentBy(runGet, run.run)) - run.costAtStart); }
-    return Math.round(total * 1e6) / 1e6;
-  };
-
-  /** A finished task's row in the estimate history, with its words embedded when the hub can. */
-  const remember = async (s: Session, record: TaskRecord, value: TaskValue): Promise<void> => {
-    const text = [value.name, value.details ?? ''].join('\n').trim();
-    let embedding: number[] | undefined;
-    try { embedding = (await s.ctx.llm.embed([text]))[0]; } catch { embedding = undefined; }
-    await s.store.addHistory({
-      task: record.id, type: value.type, assignee: assigneeKey(value.assignee) ?? undefined, board: value.board, text, embedding,
-      estimate: measuresOf(value.estimate), actual: measuresOf(value.actual, value.spent ?? 0), doneAt: s.now,
-    });
-  };
-
-  /** Done, or review when the type asks: the record saved, its lease dropped, its history kept, what became ready. */
-  const finish = async (s: Session, record: TaskRecord, change: Partial<TaskValue>, runGet: (args: { run: string }) => PromiseLike<unknown>, note?: string): Promise<{ task: TaskBrief; nowReady: TaskBrief[] }> => {
-    const type = record.value.type === undefined ? undefined : (await s.typeOf(record.value.type, record.value.board))?.value;
-    const review = type?.review === 'always' || (type?.review === 'agents' && s.who.agent);
-    const to: TaskState = review && record.value.state !== 'review' ? 'review' : 'done';
-    const spent = await runSpend(s, record.id, runGet);
-    const elapsed = record.value.startedAt === undefined ? undefined : Math.max(0, s.now - record.value.startedAt.getTime());
-    const actual = mergeAmounts(elapsed === undefined ? undefined : { time: elapsed }, mergeAmounts(record.value.actual, change.actual));
-    const value: TaskValue = {
-      ...record.value, ...change, state: to,
-      ...(actual === undefined ? {} : { actual }),
-      ...(spent > 0 ? { spent } : {}),
-      ...(to === 'done' ? { doneAt: new Date(s.now) } : {}),
-    };
-    const saved = await s.saveTask(value, { id: record.id, created: record.createdAt });
-    await s.store.dropLease(record.id);
-    if (spent > 0) { await s.store.setSpent(record.id, spent); }
-    await s.moved(record.id, record.value.state, to, note);
-    if (to === 'done') { await remember(s, saved, value); }
-    const ready = to === 'done' ? await nowReady(s, await followers(s, record.id)) : [];
-    const row = await s.store.row(record.id);
-    return { task: row === undefined ? fallbackBrief(saved) : briefOf(row, { now: s.now }), nowReady: ready };
-  };
-
-  /** Refuse a task that can't move now because of what blocks it or its open children. */
-  const mustBeUnblocked = async (s: Session, id: string, verb: string): Promise<void> => {
-    const { blockedBy } = await s.blockers([id]);
-    const blockers = blockedBy.get(id) ?? [];
-    if (blockers.length === 0) { return; }
-    const names = (await s.store.rows(blockers)).map((row) => `"${row.name}" (${row.id}, ${row.state})`);
-    throw refused(`It can't be ${verb} yet: it waits for ${names.join(', ')}. Finish or cancel those first, or remove the link with tasks/unrelate.`, 'blocked');
   };
 
   return {
@@ -241,6 +257,9 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
               if (fields !== undefined) { next.fields = fields; }
             }
             const saved = await s.saveTask(next, { id: record.id, created: record.createdAt, ...(change.expect === undefined ? {} : { expect: change.expect }) });
+            if (change.assignee !== undefined && assigneeKey(change.assignee) !== assigneeKey(record.value.assignee)) {
+              await s.tell(change.assignee, saved.id, `Assigned to you: ${saved.value.name}`, `${s.who.agent ? s.who.caller : s.who.name} gave you this task.`);
+            }
             const row = await s.store.row(saved.id);
             updated.push(row === undefined ? fallbackBrief(saved) : briefOf(row, { now: s.now }));
           }
@@ -300,6 +319,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
             if (problem !== undefined) { throw invalid(problem, [{ path: 'to', message: 'refused: see above' }]); }
             await s.spend(1);
             await s.store.addRelations([relation], s.who.caller, s.now);
+            await s.audit('task.related', relation.from, { kind: relation.kind, to: relation.to });
             const ready = await nowReady(s, [relation.from, relation.to]);
             return ctx.done({ relation, ready: ready.map((brief) => brief.id) });
           });
@@ -316,6 +336,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           return s.store.serial(async () => {
             await s.spend(1);
             const removed = await s.store.removeRelation({ from: args.from, to: args.to, kind: args.kind });
+            if (removed) { await s.audit('task.unrelated', args.from, { kind: args.kind, to: args.to }); }
             const ready = removed ? await nowReady(s, [args.from, args.to, ...await s.descendants(args.to)]) : [];
             return ctx.done({ removed, ready: ready.map((brief) => brief.id) });
           });
@@ -856,8 +877,17 @@ type Ref = { readonly key: number } | { readonly id: string; readonly row: Index
  * new ordering link is checked for a loop against the graph as it would be, before anything is saved; then the
  * records are saved (removed again if one fails) and the index and relations written in one transaction.
  */
-async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ created: Array<{ key?: string; id: string; name: string; ready: boolean }>; relations: number }> {
-  const items = args.tasks;
+export async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ created: Array<{ key?: string; id: string; name: string; ready: boolean }>; relations: number; skipped?: string }> {
+  // a repeat series' next task: skipped while the last is open (decided), else linked to it as a repeat
+  let repeat: { series: SeriesRow; last: string | undefined } | undefined;
+  if (args.repeat !== undefined) {
+    if (args.tasks.length !== 1 || (args.links ?? []).length > 0) { throw invalid('A repeat makes one task, with no links.', [{ path: 'repeat', message: 'one task' }]); }
+    const gate = await repeatGate(s, args.repeat.series);
+    if ('skip' in gate) { return { created: [], relations: 0, skipped: gate.skip }; }
+    repeat = gate;
+  }
+  const last = repeat?.last;
+  const items = last === undefined ? args.tasks : args.tasks.map((item) => ({ ...item, repeatOf: last }));
   if (items.length > s.limits.tasksPerCall) { throw invalid(`One call makes at most ${s.limits.tasksPerCall} tasks (the tasks config's tasksPerCall); split the plan.`, [{ path: 'tasks', message: 'too many' }]); }
   const keys = new Map<string, number>();
   for (const [i, item] of items.entries()) {
@@ -939,7 +969,8 @@ async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ created
     if (unknown.length > 0) { throw invalid(`No such categories: ${unknown.join(', ')}. tasks/setup lists them; tasks/category_propose asks for a new one.`, [{ path: `tasks.${i}.categories`, message: 'unknown category' }]); }
     // a key's id isn't known until it is saved: `source.from` and `repeatOf` name existing tasks only (the relation links keys)
     const existingOnly = (ref: string | undefined): string | undefined => (ref === undefined || keys.has(ref) ? undefined : ref);
-    values.push(newTaskValue(s, item, board, type?.value, { discoveredFrom: existingOnly(item.discoveredFrom), repeatOf: existingOnly(item.repeatOf) }));
+    const value = newTaskValue(s, item, board, type?.value, { discoveredFrom: existingOnly(item.discoveredFrom), repeatOf: existingOnly(item.repeatOf) });
+    values.push(repeat === undefined ? value : { ...value, source: { how: 'repeat', from: repeat.series.id } });
   }
 
   // loops: every new ordering link against the graph as it would be, one at a time
@@ -986,6 +1017,12 @@ async function createPlan(s: Session, args: ArgsOf<'create'>): Promise<{ created
     await s.store.addRelations(finalRelations, s.who.caller, s.now, tx);
   });
   await refreshGraph(s.store, s.now, true);
+  for (const record of made) {
+    await s.audit('task.made', record.id, { name: record.value.name.slice(0, 300), state: record.value.state, board: record.value.board, version: record.version });
+    if (record.value.assignee !== undefined) { await s.tell(record.value.assignee, record.id, `Assigned to you: ${record.value.name}`, `${s.who.agent ? s.who.caller : s.who.name} made this task for you.`); }
+  }
+  const first = made[0];
+  if (repeat !== undefined && first !== undefined) { await repeatMade(s, repeat.series, first.id); }
   const rows = new Map((await s.store.rows(made.map((r) => r.id))).map((row) => [row.id, row]));
   return {
     created: made.map((record, i) => ({ ...keyOf(items[i]), id: record.id, name: record.value.name, ready: rows.get(record.id)?.ready ?? false })),
