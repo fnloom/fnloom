@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { GinTypeDef } from './gin.ts';
 import { Json, LocalName, QualifiedName, SystemName } from './primitives.ts';
+import { McpRules, McpSlug, McpToolMode } from './records/mcps.ts';
 
 // ─── Registries and contributions (manifest) ─────────────────────────────────
 
@@ -156,6 +157,25 @@ export const RegistryDecl = z.object({
 });
 export type RegistryDecl = z.infer<typeof RegistryDecl>;
 
+/** The hub's registry of ready-made hub MCP tool selections: a system offers one (`mcpPreset()`), and Admin › Hub MCP makes an MCP from it in one click. */
+export const HUB_MCP_PRESETS = 'hub/mcp-presets';
+
+/**
+ * A ready-made hub MCP tool selection a system offers (`ContributionDecl.mcp`, in `hub/mcp-presets`): the slug, name,
+ * instructions, rules and tool mode an MCP made from it starts with. The admin making it adds the person, grantees and
+ * origins; a slug already taken gets a free one (`tasks-2`).
+ */
+export const McpPresetDecl = z.object({
+  slug: McpSlug,
+  name: z.string().min(1),
+  instructions: z.string(),
+  rules: McpRules,
+  toolMode: McpToolMode,
+});
+export type McpPresetDecl = z.infer<typeof McpPresetDecl>;
+/** A preset as an author writes it (the rules' selectors as `McpRules` takes them). */
+export type McpPresetInput = z.input<typeof McpPresetDecl>;
+
 /**
  * One entry a system adds to a registry (`Manifest.contributes`). Its component and match logic are in the system's
  * client bundle, under the same registry and name; this declaration tells the hub and the web app which bundles to load.
@@ -174,6 +194,8 @@ export const ContributionDecl = z.object({
    * Widget pass: every visual of `hub/visuals` declares one; absent only for other registries.
    */
   shape: VisualShape.optional(),
+  /** The MCP a `hub/mcp-presets` entry makes; absent for other registries. */
+  mcp: McpPresetDecl.optional(),
 });
 export type ContributionDecl = z.infer<typeof ContributionDecl>;
 

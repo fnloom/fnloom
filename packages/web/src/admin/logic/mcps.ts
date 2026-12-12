@@ -2,10 +2,11 @@
  * Hub MCPs as the admin pages show them: the five parts of a rule selector (systems, fns, types, context, resources)
  * with their words, reading and writing one part's entries as text, an empty rule set, a slug made from a name, the
  * connect snippets (Claude Code's `claude mcp add` and a `.mcp.json`), the words of each tool mode, the Claude system's
- * switch over the grantees and the grantees in words, and how a session's credential reads. Pure, so it is tested alone.
+ * switch over the grantees and the grantees in words, how a session's credential reads, and the ready-made selections
+ * systems offer (`hub/mcp-presets`) with the input that makes one under a free route. Pure, so it is tested alone.
  */
 import {
-  FnMatch, McpSelector, McpSlug, NameGlob, ResourceSelector, SystemName, type GinExprDef, type HubMcpView, type McpRules, type McpToolMode,
+  FnMatch, HubMcpInput, McpSelector, McpSlug, NameGlob, ResourceSelector, SystemName, type ActorId, type ContributionView, type GinExprDef, type HubMcpView, type McpPresetDecl, type McpRules, type McpToolMode,
 } from '@fnloom/core';
 import type { Outcome } from '../../ui/index.ts';
 
@@ -202,4 +203,43 @@ export function credentialWords(label: string): { readonly name: string; readonl
 /** A label for a new session secret, suggested from how many there are (`session 3`). */
 export function suggestedSecretLabel(count: number): string {
   return `session ${String(count + 1)}`;
+}
+
+/** A ready-made MCP a system offers (a `hub/mcp-presets` entry), as Admin › Hub MCP lists it. */
+export interface McpPresetView {
+  readonly system: SystemName;
+  readonly name: string;
+  readonly label: string;
+  readonly description?: string | undefined;
+  readonly icon?: string | undefined;
+  readonly mcp: McpPresetDecl;
+}
+
+/** The ready-made MCPs among a registry's entries: those that carry one, by label. */
+export function presetsOf(entries: readonly ContributionView[]): McpPresetView[] {
+  return entries.flatMap((entry): McpPresetView[] => (entry.mcp === undefined ? [] : [{
+    system: entry.system, name: entry.name, label: entry.label, description: entry.description, icon: entry.icon, mcp: entry.mcp,
+  }])).sort((a, b) => a.label.localeCompare(b.label) || a.system.localeCompare(b.system));
+}
+
+/** The first route not taken: the slug itself, else `slug-2`, `slug-3`, … (cut to fit the 64 a route may have). */
+export function freeSlug(slug: McpSlug, taken: Iterable<string>): McpSlug {
+  const used = new Set(taken);
+  if (!used.has(slug)) { return slug; }
+  for (let n = 2; ; n += 1) {
+    const end = `-${String(n)}`;
+    const next = McpSlug.parse(`${slug.slice(0, 64 - end.length).replace(/-+$/, '')}${end}`);
+    if (!used.has(next)) { return next; }
+  }
+}
+
+/**
+ * What makes an MCP from a ready-made one in one click: its slug (a free one when taken), name, instructions, rules and
+ * tool mode, run as `user` (the admin making it, as the dialog defaults), on, with no grantees or origins yet.
+ */
+export function presetInput(preset: McpPresetDecl, user: ActorId, taken: Iterable<string>): HubMcpInput {
+  return HubMcpInput.parse({
+    slug: freeSlug(preset.slug, taken), name: preset.name, instructions: preset.instructions, rules: preset.rules, toolMode: preset.toolMode,
+    user, grantees: [], origins: [], enabled: true,
+  });
 }

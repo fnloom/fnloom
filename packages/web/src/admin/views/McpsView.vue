@@ -2,6 +2,8 @@
 /**
  * The hub MCPs: each with its route, whether it is on, how its tools are offered, which systems give their sessions its
  * tools (in words), the sessions open on it now and its calls today; each opens its page. "New MCP" (`?create=1`) makes one, then opens it with its secret shown once.
+ * The ready-made MCPs connected systems offer are listed below it: "Make" makes one in one click, run as the signed-in
+ * admin (as the dialog defaults), under its route or the first free one after it, and opens it the same way.
  */
 import type { HubMcpInput } from '@fnloom/core';
 import { computed, onMounted } from 'vue';
@@ -11,11 +13,12 @@ import { useLive } from '../../app/live.ts';
 import { links, ROUTES } from '../../app/routes.ts';
 import { useRouteQuery } from '../../app/url.ts';
 import { useStores } from '../../state/stores.ts';
-import { UiBadge, UiButton, UiEmpty, UiIcon } from '../../ui/index.ts';
+import { UiBadge, UiBanner, UiButton, UiEmpty, UiIcon } from '../../ui/index.ts';
 import LoadState from '../components/LoadState.vue';
 import McpDialog from '../components/McpDialog.vue';
+import McpPresets from '../components/McpPresets.vue';
 import ProNote from '../../pro/ProNote.vue';
-import { granteeWords, selectorSize, TOOL_MODE_WORDS } from '../logic/mcps.ts';
+import { granteeWords, selectorSize, TOOL_MODE_WORDS, type McpPresetView } from '../logic/mcps.ts';
 
 const { admin, session } = useStores();
 const mcps = admin.mcps;
@@ -25,16 +28,28 @@ const create = query.text('create', { push: true });
 const creating = computed({ get: () => create.value === '1', set: (isOpen) => { create.value = isOpen ? '1' : ''; } });
 const list = computed(() => mcps.list.value.value ?? []);
 const people = computed(() => admin.actors.options(['user']));
+const presets = computed(() => mcps.presets.value.value ?? []);
+const taken = computed(() => list.value.map((mcp) => mcp.slug));
+const me = computed(() => session.user.value?.id);
 
-onMounted(() => { void mcps.load(mcps.list.value.value !== undefined); void admin.actors.load(); });
+onMounted(() => { void mcps.load(mcps.list.value.value !== undefined); void mcps.loadPresets(mcps.presets.value.value !== undefined); void admin.actors.load(); });
 useLive(() => { void mcps.load(true); }, 10_000);
 
-async function make(input: HubMcpInput): Promise<void> {
-  const result = await mcps.make(input);
+/** Open a just-made MCP: its page opens with the secret dialog, which says all a toast would. */
+async function opened(result: Awaited<ReturnType<typeof mcps.make>>): Promise<void> {
   if (!result.ok) { return; }
-  // its page opens with the secret dialog, which says all a toast would
   await admin.mcp.open(result.value.mcp.id, result.value.secret);
   await router.replace(links.mcp(result.value.mcp.id));
+}
+
+async function make(input: HubMcpInput): Promise<void> {
+  await opened(await mcps.make(input));
+}
+
+/** Make an MCP from a ready-made one, run as the signed-in admin; the route is a free one when taken. */
+async function makePreset(preset: McpPresetView): Promise<void> {
+  if (me.value === undefined) { return; }
+  await opened(await mcps.makeFrom(preset, me.value));
 }
 </script>
 
@@ -72,7 +87,9 @@ async function make(input: HubMcpInput): Promise<void> {
         </li>
       </ul>
     </LoadState>
-    <McpDialog v-model:open="creating" :people="people" :me="session.user.value?.id" :busy="mcps.create.busy.value" :problem="mcps.create.problem.value" @save="make" />
+    <UiBanner v-if="mcps.presetProblem.value !== ''" tone="danger" data-testid="mcp-preset-problem">{{ mcps.presetProblem.value }}</UiBanner>
+    <McpPresets :presets="presets" :taken="taken" :making="mcps.making.value" :disabled="me === undefined" @make="makePreset" />
+    <McpDialog v-model:open="creating" :people="people" :me="me" :busy="mcps.create.busy.value" :problem="mcps.create.problem.value" @save="make" />
   </AppPage>
 </template>
 

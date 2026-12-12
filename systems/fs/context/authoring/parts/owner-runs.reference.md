@@ -7,7 +7,7 @@ summary: "Signatures and options for runs a system starts by itself, and notices
 question: "What are the exact signatures and options in the API of runs a system starts by itself, and notices?"
 when: "When writing code for runs a system starts by itself, and notices and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.owner-runs"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -252,3 +252,117 @@ type AnyPageRef = PageRef<QualifiedName>;
 ```
 
 Refers to: [`QualifiedName`](context:fs/authoring.core-types.primitives-ts#core-qualifiedname).
+
+#### `PeopleNotices`
+
+interface · `import { PeopleNotices } from '@fnloom/sdk'`
+
+Notices to people this system names, beyond the run's person and its fns' owners (a task's assignee, a group, a
+board's members). Needs the `notify` grant (the review says "Notifies other people who can see its records"). Each
+person's own notification choice and the hub's daily limit apply: someone who turned them off, or had enough today,
+is skipped; Inbox only or quiet hours keep it off their devices.
+
+```ts
+const { sent, skipped } = await ctx.notifyPeople({ to: [task.assignee], audience: 'tasks/task', notice: { title: 'Assigned to you', body: task.title } });
+```
+
+```ts
+interface PeopleNotices<O extends AnyOwn = Own> {
+  notifyPeople(input: PeopleNotice<O>): Promise<PeopleNoticed>;
+}
+```
+
+#### `PeopleNotice`
+
+interface · `import { PeopleNotice } from '@fnloom/sdk'`
+
+A notice to people this system names (`ctx.notifyPeople`).
+
+```ts
+interface PeopleNotice<O extends AnyOwn = Own> {
+  /** People or groups (each group stands for its members), at most `NOTIFY_PEOPLE_MAX` (50). */
+  readonly to: readonly ActorId[];
+  /** As `ctx.notify`'s; a run link must be a run of every person told. Absent link: the system's main page. */
+  readonly notice: Notice<O>;
+  /** One of this system's own types (`board/task`): only people who may see its records are told. */
+  readonly audience: QualifiedName;
+  /**
+   * People and groups (groups standing for their members, at most 200) the people told must be among, such as a
+   * board's members: anyone else is skipped (`not-within`). Absent: no such limit.
+   */
+  readonly within?: readonly ActorId[];
+}
+```
+
+Refers to: [`ActorId`](context:fs/authoring.core-types.primitives-ts#core-actorid), [`QualifiedName`](context:fs/authoring.core-types.primitives-ts#core-qualifiedname).
+
+#### `PeopleNoticed`
+
+interface · `import { PeopleNoticed } from '@fnloom/sdk'`
+
+Whom `notifyPeople` told, each person once, and whom it skipped, with why.
+
+```ts
+interface PeopleNoticed {
+  readonly sent: ActorId[];
+  readonly skipped: Array<{ readonly actor: ActorId; readonly why: PeopleNoticeSkip }>;
+}
+```
+
+Refers to: [`ActorId`](context:fs/authoring.core-types.primitives-ts#core-actorid).
+
+#### `PeopleNoticeSkip`
+
+type · `import { PeopleNoticeSkip } from '@fnloom/sdk'`
+
+Why `notifyPeople` didn't tell someone (`PeopleNoticeSkip`).
+
+```ts
+type PeopleNoticeSkip = 'not-a-person' | 'cannot-see' | 'not-within' | 'off' | 'rate' | 'unknown';
+```
+
+#### `HubCapabilityNames`
+
+interface · `import { HubCapabilityNames } from '@fnloom/sdk'`
+
+The hub's capabilities (base, no grant): `people.manage`, `audit.export` and the rest it has turned on.
+
+```ts
+interface HubCapabilityNames {
+  hubCapabilities(): Promise<string[]>;
+}
+```
+
+#### `AuditTrail`
+
+interface · `import { AuditTrail } from '@fnloom/sdk'`
+
+The hub's audit log. Needs the `audit` grant. Kept (`recorded: true`) on a hub with the `audit.export` capability;
+elsewhere answered `recorded: false`, so a system can call it whatever hub it runs on.
+
+```ts
+interface AuditTrail {
+  audit(entry: AuditEntry): Promise<{ readonly recorded: boolean }>;
+}
+```
+
+#### `AuditEntry`
+
+interface · `import { AuditEntry } from '@fnloom/sdk'`
+
+An entry for the hub's audit log (`ctx.audit`).
+
+```ts
+interface AuditEntry {
+  /** What happened: lower case words joined by dots (`task.state`, `board.member-added`). */
+  readonly action: string;
+  /** What it happened to: its type and id. */
+  readonly target: { readonly type: string; readonly id: string };
+  /** Whom the system acted for, when not the run's person (or, outside a run, anyone). */
+  readonly actor?: ActorId;
+  /** A little more (at most `AUDIT_DETAIL_MAX`, 4000, characters of JSON). */
+  readonly detail?: Json;
+}
+```
+
+Refers to: [`ActorId`](context:fs/authoring.core-types.primitives-ts#core-actorid), [`Json`](context:fs/authoring.core-types.primitives-ts#core-json).

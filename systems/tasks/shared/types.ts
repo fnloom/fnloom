@@ -217,14 +217,22 @@ export const PlayerShape = g.obj({
 });
 export type PlayerValue = Infer<typeof PlayerShape>;
 
-/** What an executor runs: any fn (agent fns too), a running chat, or a Claude Code folder. */
-export const EXECUTOR_TARGETS = ['fn', 'chat', 'claude'] as const;
+/**
+ * What an executor runs: any fn (agent fns too), a running chat, a Claude Code folder, or (fnloom Enterprise) a tool
+ * of another hub's MCP endpoint.
+ */
+export const EXECUTOR_TARGETS = ['fn', 'chat', 'claude', 'hub'] as const;
 export type ExecutorTargetKind = (typeof EXECUTOR_TARGETS)[number];
 export const ExecutorTarget = g.obj({
   kind: g.enum([...EXECUTOR_TARGETS]),
   fn: g.field(g.optional(g.fnName()), { docs: 'For kind fn: the fn to run with the task.' }),
   chat: g.field(g.optional(g.text()), { docs: 'For kind chat: the chat\'s session id.' }),
   folder: g.field(g.optional(g.text()), { docs: 'For kind claude: the folder Claude Code works in.' }),
+  taskArg: g.field(g.optional(g.text({ minLength: 1, maxLength: 64 })), { docs: 'For kind fn or hub: the arg that gets the task, written out for the doer (default `task`); an agent\'s prompt arg, say.' }),
+  args: g.field(g.optional(g.list(g.obj({ name: g.text({ minLength: 1, maxLength: 64 }), value: g.or([g.text(), g.num(), g.bool()]) }), { maxLength: 20 })), { docs: 'For kind fn or hub: other args it is always called with.' }),
+  url: g.field(g.optional(g.text({ minLength: 1, maxLength: 2000 })), { docs: 'For kind hub: the other hub\'s MCP endpoint (`https://…/mcp/<slug>`).' }),
+  tool: g.field(g.optional(g.text({ minLength: 1, maxLength: 200 })), { docs: 'For kind hub: the tool to call there.' }),
+  credential: g.field(g.optional(g.text({ minLength: 1, maxLength: 200 })), { docs: 'For kind hub: the vault entry holding the bearer secret for that endpoint.' }),
 });
 export type ExecutorTarget = Infer<typeof ExecutorTarget>;
 export const EXECUTOR_TRIGGERS = ['when-ready', 'on-request', 'at-scheduled-time'] as const;
@@ -236,7 +244,7 @@ export const ExecutorLimits = g.obj({
   concurrency: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'How many of its runs may go at once.' }),
 });
 
-/** An executor (`tasks/Executor`): what does a task's work and reports to its assignee. Phase one keeps the record; running comes next. */
+/** An executor (`tasks/Executor`): what does a task's work and reports to its assignee (`server/exec`). */
 export const ExecutorFields = {
   name: g.text({ minLength: 1, maxLength: 120 }),
   target: ExecutorTarget,
@@ -249,6 +257,8 @@ export const ExecutorFields = {
   board: g.optional(Id),
   instructions: g.optional(hub.types.LongText),
   owner: g.text({ minLength: 1 }),
+  /** The saved fn (of the kind `tasks/executor`) its runs are runs of, as the hub keeps it. */
+  fn: g.optional(g.fnName()),
 };
 export const ExecutorShape = g.obj(ExecutorFields);
 export type ExecutorValue = Infer<typeof ExecutorShape>;

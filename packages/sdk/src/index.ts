@@ -46,13 +46,14 @@ export {
   type Callers, type FnCall, type BudgetInfo, type Resume, type FnCtx, type UndoCtx, type ValidateCtx, type AskerCtx, type ActionCtx, type RunStatusView, type SystemPlace,
   type Data, type StoredRecord, type StoredType, type RecordFind,
   type ForwardModality, type ModelInput, type ModelOutput, type ImageCallOptions, type PreviewCtx, type ClaimsCtx, type CheckCtx, type CheckProblems, type Proposals, type ProposeOptions, type Decisions, type DecideOptions, type Fleets, type FnSearch, type AiSource, type AdminNotices, type HubMcpGrants, type ResultUpdates, type InstanceConnects,
-  type Own, type AnyOwn, type PayloadOf, type KindFn, type KindRuns, type StartAsOwner, type Notice, type NoticeLink, type OwnerRuns, type RunNotices, type VaultReader,
+  type Own, type AnyOwn, type PayloadOf, type KindFn, type KindRuns, type StartAsOwner, type Notice, type NoticeLink, type OwnerRuns, type RunNotices, type PeopleNotice, type PeopleNoticed, type PeopleNoticeSkip, type PeopleNotices, type HubCapabilityNames, type AuditEntry, type AuditTrail, type VaultReader,
 } from './ctx.ts';
 export { ResultBlock, ResultBlockType, ResultColumnInfo, ResultFn, NextPage } from './results.ts';
 export type { CheckImpl, FnImpl } from './impl.ts';
 export type { ProvidedBytes, ProvidedRead, ResourceProvider } from './resources.ts';
 export { embedLaneOf, provider, providerDecl, type ProviderDef, type ProviderInput, type ProviderImpl } from './providers.ts';
 export { EMBED_LANES, EmbedLane } from '@fnloom/core';
+export { HUB_MCP_PRESETS, type McpPresetDecl, type McpPresetInput } from '@fnloom/core';
 export { ConnectionNeeded, type SourceCtx, type SourceFile, type SourceImpl, type SourceWatchCtx } from './sources.ts';
 export { ACCOUNT_ARG_DOCS, accountArg, accountsOf, accountWords, hasScopes, type AccountListing } from './accounts.ts';
 export {
@@ -66,7 +67,7 @@ export {
 export {
   hub, ADMIN_ENDPOINTS, ADMIN_READ_ENDPOINTS, HUB_READ_ENDPOINTS, HUB_WRITE_ENDPOINTS, HUB_PERSON_ENDPOINTS, HUB_EXPLORE_ENDPOINTS, HUB_DATA_ENDPOINTS, HUB_CONTEXT_ENDPOINTS, ContextUndo, FIND_KINDS, LlmPayloadType, ModelChoiceType, ChatModeType, ContextorType, FnErrorType,
   StoredFn, SaveFnArgs, SAVE_FN_TAKEN, RemovedFn, SavedFn, AllowedRuns, HUB_CONTEXT_KEYS,
-  adminEndpointFn, type EndpointLike, type EndpointExample, type EndpointResult,
+  adminEndpointFn, mcpPreset, type McpPresetOptions, type EndpointLike, type EndpointExample, type EndpointResult,
   type HubContextKey, type HubContextRefs, type AdminFnName, type AdminReadFnName, type HubReadFnName, type HubWriteFnName, type HubPersonFnName, type HubExploreFnName, type HubContextFnName, type HubContract,
 } from './hub.ts';
 export { APP_PATH, safeHref, RESOURCE_LINK } from './links.ts';

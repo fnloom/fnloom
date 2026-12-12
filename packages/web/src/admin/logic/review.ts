@@ -103,6 +103,8 @@ export const CAPABILITY_WORDS = {
   data: 'Read and write records in the hub',
   runs: 'Start runs on its own, as the owners of its fns, and notify them',
   vault: 'Read the vault entries it names',
+  notify: 'Notifies other people who can see its records',
+  audit: 'Add entries to the hub’s audit log',
 } as const satisfies Record<HubCapability, string>;
 
 /** One row of a system's grants. */

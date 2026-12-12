@@ -33,6 +33,38 @@ Inside a run, `ctx.notify(notice)` tells the person the run is for, linking to t
 settled `run` event then says `notified: true` for that run and every run above it, so a system that tells people how
 its runs went doesn't tell them twice.
 
+### Telling other people: `ctx.notifyPeople`
+
+A system that must tell people other than the run's person or a fn's owner (a task's assignee, a group, a board's
+members) declares the `notify` hub grant; the review says "Notifies other people who can see its records". Both the
+system's context and a run's have `ctx.notifyPeople({ to, notice, audience, within? })`:
+
+- `to`: people or groups (at most 50); a group stands for its members, and each person is told once.
+- `audience`: one of the system's own types (`tasks/task`); only people who may see its records are told. Another
+  system's type is refused.
+- `within` (optional, at most 200): people or groups the people told must be among, such as a board's members.
+- `notice`: a `Notice` as above. With no link it leads to the system's page; a run link must be a run of everyone told
+  (links are checked for everyone before anyone is told).
+
+Each person's own notification choice (`hub/notify_me` in their settings) applies as it does to chat notices: off,
+they are skipped; Inbox only, or in their quiet hours, it goes to their Inbox without a push. So does the hub's daily
+limit per person, counted together with chat notices. The answer says whom it told and whom it skipped, and why:
+`{ sent: ActorId[], skipped: [{ actor, why }] }` with `why` one of `not-a-person`, `cannot-see`, `not-within`, `off`,
+`rate`, `unknown`.
+
+### The hub's capabilities and its audit log
+
+`ctx.hubCapabilities()` (no grant) gives the hub's capabilities by name (`people.manage`, `audit.export`), so a system
+offers only what the hub has. `ctx.audit({ action, target: { type, id }, actor?, detail? })` (the `audit` grant) adds
+an entry to the hub's audit log: `action` is lower case words joined by dots (`task.state`), `actor` whom the system
+acted for, `detail` a little JSON (at most 4000 characters). On a hub with `audit.export` it answers
+`{ recorded: true }`; on any other it answers `{ recorded: false }` and never fails for that, so a system can call it
+wherever it runs.
+
+In tests, `FakeHub` keeps each notice in `peopleNotices` (answered by `onNotifyPeople`, default: everyone named told),
+its capabilities in `capabilities` (default the public build's), and each audit entry in `audits` (recorded when
+`capabilities` has `audit.export`).
+
 ### Removing a saved fn
 
 `hub/fns_remove({ fn })` removes a saved fn of one of the calling system's kinds, for its owner or an admin (declare it

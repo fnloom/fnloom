@@ -21,12 +21,13 @@
  * children; the eight states, with "blocked" worked out; agents change tasks without asking, capped per run and per
  * day, but their type and category changes ask.
  */
-import { context, fn, g, hub, store, system, type, type Infer } from '@fnloom/sdk';
+import { calendarSource, context, fn, g, ginAs, hub, kind, mcpPreset, store, system, type, type Infer } from '@fnloom/sdk';
+import { schedule, When as ScheduleWhen, Zone as ScheduleZone } from '@fnloom/system-schedule';
 import type { McpRules } from '@fnloom/core';
 import type { z } from 'zod';
 import { STATE_WORDS, TASK_STATES } from './states.ts';
 import {
-  Amounts, Assignee, AssigneeQuery, AttachmentShape, BoardMember, BoardShape, CategoryFields, CategoryShape, CheckAnswer, CommentShape, DIRECTIONS, EXECUTOR_TARGETS, ExecutorFields, ExecutorShape, Id, Key, Link,
+  Amounts, Assignee, AssigneeQuery, AttachmentShape, BoardMember, BoardShape, CategoryFields, CategoryShape, CheckAnswer, CommentShape, DIRECTIONS, EXECUTOR_APPROVALS, EXECUTOR_TARGETS, ExecutorFields, ExecutorShape, ExecutorTarget, Id, Key, Link,
   NewTask, PlayerShape, PriorityType, RelationKindType, RelationView, SORTS, State, TaskBrief, TaskChange, TaskShape, TaskTypeFields, TaskTypeShape, TaskView, When,
 } from './types.ts';
 import { taskPages, viewFns } from './views.ts';
@@ -52,6 +53,7 @@ export const LIMIT_DEFAULTS = {
   relationsPerTask: 200,
   executorTargets: [...EXECUTOR_TARGETS],
   levelParallel: 4,
+  levelWait: 2 * 60 * MINUTE,
 } as const;
 
 /** The system's config: its limits, each optional (`limitsOf` fills the defaults). */
@@ -62,8 +64,9 @@ export const Limits = g.obj({
   tasksPerCall: g.field(g.optional(g.num({ min: 1, max: 1000, whole: true })), { docs: 'Tasks one create call may make (default 200).' }),
   tasksPerBoard: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'Open tasks a board may hold (default 10000).' }),
   relationsPerTask: g.field(g.optional(g.num({ min: 1, whole: true })), { docs: 'Relations one task may have (default 200).' }),
-  executorTargets: g.field(g.optional(g.list(g.enum([...EXECUTOR_TARGETS]))), { docs: 'What people may set as executors: fn, chat, claude (default all).' }),
+  executorTargets: g.field(g.optional(g.list(g.enum([...EXECUTOR_TARGETS]))), { docs: 'What people may set as executors: fn, chat, claude, and hub (another hub\'s MCP endpoint, fnloom Enterprise) (default all the edition has).' }),
   levelParallel: g.field(g.optional(g.num({ min: 1, max: 64, whole: true })), { docs: 'How many tasks of a level run at once (default 4).' }),
+  levelWait: g.field(g.optional(g.duration()), { docs: 'How long tasks/run_level waits for one task\'s run before counting it as not finished (default 2 hours).' }),
 });
 export type LimitsInput = Infer<typeof Limits>;
 export type TaskLimits = {
@@ -75,6 +78,7 @@ export type TaskLimits = {
   readonly relationsPerTask: number;
   readonly executorTargets: readonly (typeof EXECUTOR_TARGETS)[number][];
   readonly levelParallel: number;
+  readonly levelWait: number;
 };
 
 /** The config with its defaults filled in. */
@@ -88,6 +92,7 @@ export function limitsOf(config: LimitsInput | undefined): TaskLimits {
     relationsPerTask: config?.relationsPerTask ?? LIMIT_DEFAULTS.relationsPerTask,
     executorTargets: config?.executorTargets ?? LIMIT_DEFAULTS.executorTargets,
     levelParallel: config?.levelParallel ?? LIMIT_DEFAULTS.levelParallel,
+    levelWait: config?.levelWait ?? LIMIT_DEFAULTS.levelWait,
   };
 }
 
@@ -221,6 +226,45 @@ const CategoryInput = g.obj({
   board: CategoryFields.board,
 });
 
+/** A saved executor fn's payload (`tasks/executor`): the executor record, and its target and approval mode as saved. */
+export const ExecutorPayload = g.obj({
+  executor: g.field(Id, { docs: 'The tasks/Executor record.' }),
+  name: g.text({ minLength: 1, maxLength: 120 }),
+  target: ExecutorTarget,
+  approval: g.enum([...EXECUTOR_APPROVALS]),
+});
+export type ExecutorPayload = Infer<typeof ExecutorPayload>;
+
+/** How one executor run ended for its task. */
+export const EXEC_OUTCOMES = ['done', 'review', 'failed', 'sent', 'skipped', 'released', 'cancelled', 'refused', 'timeout'] as const;
+export const ExecOutcome = g.enum([...EXEC_OUTCOMES]);
+
+/** What an executor run gives. */
+export const ExecRunResult = g.obj({
+  task: Id,
+  state: State,
+  outcome: ExecOutcome,
+  result: g.optional(g.text()),
+  spent: g.optional(g.num({ min: 0 })),
+  note: g.optional(g.text()),
+});
+
+/** A repeat series' saved fn payload (`tasks/series`): the series, and the fn that decides whether to make the next. */
+export const SeriesPayload = g.obj({
+  series: g.field(g.text({ minLength: 1, maxLength: 64 }), { docs: 'The series id.' }),
+  check: g.field(g.optional(g.fnName()), { docs: 'A fn asked before each task is made; a result of false, or `{ make: false }`, skips it.' }),
+});
+export type SeriesPayload = Infer<typeof SeriesPayload>;
+
+/** Repeat anchors (decided): on the calendar (a schedule), or after the last one is done. */
+export const REPEAT_ANCHORS = ['calendar', 'after-done'] as const;
+
+/** A series as `repeats` lists it. */
+export const SeriesView = g.obj({
+  id: g.text(), name: g.text(), board: Id, anchor: g.enum([...REPEAT_ANCHORS]), made: g.num({ whole: true }), skipped: g.num({ whole: true }),
+  lastTask: g.optional(Id), lastNote: g.optional(g.text()), schedule: g.optional(g.text()), condition: g.optional(g.text()), check: g.optional(g.text()), stopped: g.bool(),
+});
+
 /** A ready-made hub MCP tool selection for outside clients (Claude Code): every task fn, the setup changes people make left out. */
 export const TASKS_MCP = {
   slug: 'tasks',
@@ -247,16 +291,42 @@ export const tasks = system('tasks', {
     { name: 'tasks', title: 'Tasks', description: 'Make, relate, find, claim, start, complete and cancel tasks; ready work, levels, the critical path and estimates.' },
     { name: 'setup', title: 'Task setup', description: 'Boards, task types, categories, players and executors.' },
   ],
-  // keeps tasks as records, reads its runs' spend (hub/run_get), embeds wording for estimates, and asks before an
-  // agent's type or category change
-  grants: { hub: ['data', 'embed', 'approvals'], calls: [hub.fns.run_get.name] },
-  // the views (List in the sidebar; Tree, Board, Graph and Gantt from its switch), one task, and the setup (client/)
+  // keeps tasks as records, reads its runs' spend (hub/run_get), embeds wording for estimates, asks before an agent's
+  // type or category change, saves and starts its executors' and repeat series' fns as their owners (runs, fns), and
+  // asks a model whether a repeat's condition holds (ai), tells assignees and board members about their tasks
+  // (notify), and puts task changes in the hub's audit log where it keeps one (audit)
+  grants: { hub: ['data', 'embed', 'approvals', 'runs', 'fns', 'ai', 'notify', 'audit'], calls: [hub.fns.run_get.name, hub.fns.fns_save.name, hub.fns.fns_allow_runs.name, hub.fns.fns_remove.name] },
+  // Admin › Hub MCP lists it and makes a tasks MCP for outside clients (Claude Code) in one click
+  contributes: [mcpPreset({
+    ...TASKS_MCP,
+    label: 'Tasks',
+    description: 'Every task fn for outside agents (Claude Code): ready work, claims, completing and planning; the setup changes people make are left out.',
+    icon: 'check',
+  })],
+  // the home (Tasks in the sidebar), the views (List, Tree, Board, Graph and Gantt), one task, and the setup (client/)
   pages: taskPages.map((page) => ({ ...page })),
 })
   .with({
     config: Limits,
     store: store({ description: 'The task index, the relations between tasks, state changes, claims, the levels and critical path worked out from them, and the history estimates learn from.' }),
     types: { Task, TaskType, Category, Board, Player, Executor, Comment, Attachment },
+    kinds: {
+      executor: kind({
+        description: 'A task executor\'s runs: each run takes one task, claims it with a lease it renews, hands the task to the executor\'s target (a fn, a chat, a Claude Code session or another hub) with everything the doer needs, and finishes it through the type\'s done checks and review, reporting to its assignee.',
+        applicability: 'Made by tasks/executor_save for each executor; never written by hand.',
+        payload: ExecutorPayload,
+        // saving one is executor_save's write, which only people make; its approval mode decides each run's
+        approveChanges: false,
+        status: phases('Working on a task…', 'Worked on a task', 'Working on a task failed'),
+      }),
+      series: kind({
+        description: 'A repeat series: each run asks its check fn or condition, then makes the series\' next task with tasks/create from its template, unless the last one is still open (the skip is noted).',
+        applicability: 'Made by tasks/repeat_set for each series; never written by hand.',
+        payload: SeriesPayload,
+        approveChanges: false,
+        status: phases('Making the next repeat…', 'Made the next repeat', 'Making the next repeat failed'),
+      }),
+    },
   })
   .with({
     fns: {
@@ -267,8 +337,9 @@ export const tasks = system('tasks', {
         args: g.obj({
           tasks: g.field(g.list(NewTask, { minLength: 1 }), { docs: 'The tasks to make.' }),
           links: g.field(g.optional(g.list(Link)), { docs: 'More relations, between keys of this call or existing ids: kind parent, blocks, related, duplicate, repeat or discovered.' }),
+          repeat: g.field(g.optional(g.obj({ series: g.text({ minLength: 1, maxLength: 64 }) })), { docs: 'Set by a repeat series (tasks/repeat_set), never by hand: the one task is the series\' next; it is skipped while the last one is still open.' }),
         }),
-        returns: g.obj({ created: g.list(g.obj({ key: g.optional(g.text()), id: Id, name: g.text(), ready: g.bool() })), relations: g.num({ whole: true }) }),
+        returns: g.obj({ created: g.list(g.obj({ key: g.optional(g.text()), id: Id, name: g.text(), ready: g.bool() })), relations: g.num({ whole: true }), skipped: g.optional(g.text()) }),
         parallelClaims: ON_GRAPH,
         effects: WRITE,
         status: phases('Making tasks…', 'Made tasks', 'Making tasks failed'),
@@ -562,6 +633,89 @@ export const tasks = system('tasks', {
         status: phases('Attaching…', 'Attached', 'Attaching failed'),
         examples: [{ args: { task: 'rec_01HZX3', name: 'Signed contract', uri: 'hub://resources/uploads/2026-12-12/contract.pdf' } }],
       }),
+      run: fn({
+        group: 'tasks',
+        description: 'Ask a task\'s executor to work on it now, whatever its executor\'s trigger: it starts when the executor\'s limits allow (how many at once, runs per day, the board\'s spend cap), and reports to the task\'s assignee.',
+        args: g.obj({
+          task: g.field(Id, { docs: 'The task\'s id.' }),
+          executor: g.field(g.optional(Id), { docs: 'Another executor to use this time (tasks/setup lists them); default the task\'s own.' }),
+        }),
+        returns: g.obj({ queued: g.bool(), executor: Id, note: g.optional(g.text()) }),
+        parallelClaims: ON_TASK,
+        effects: WRITE,
+        status: phases('Asking for a run…', 'Asked for a run', 'Asking for a run failed'),
+        examples: [{ args: { task: 'rec_01HZX3' } }],
+      }),
+      run_level: fn({
+        group: 'tasks',
+        description: 'Work through a plan with executors: take the ready tasks of a board or under a parent (a level), run them in parallel through their executors, wait for them all, then go on with the next level. When one fails, the rest of that level finishes but the next isn\'t started. Gives what happened to each task.',
+        instructions: 'Tasks with no executor are skipped unless you give `executor` for them. To do the work yourself instead, use tasks/ready, tasks/claim and tasks/complete (tasks/guide shows how).',
+        args: g.obj({
+          ...Scope,
+          executor: g.field(g.optional(Id), { docs: 'The executor for ready tasks that have none.' }),
+          levels: g.field(g.optional(g.num({ min: 1, max: 50, whole: true })), { docs: 'How many levels to run (default all, up to 20).' }),
+          parallel: g.field(g.optional(g.num({ min: 1, max: 64, whole: true })), { docs: 'How many at once (default and most: the config\'s levelParallel).' }),
+        }),
+        returns: g.obj({
+          levels: g.list(g.obj({ level: g.num({ whole: true }), tasks: g.list(g.obj({ task: Id, name: g.text(), outcome: ExecOutcome, state: State, note: g.optional(g.text()), spent: g.optional(g.num()) })) })),
+          skipped: g.list(g.obj({ task: Id, name: g.text(), why: g.text() })),
+          stopped: g.field(g.text(), { docs: 'Why it stopped.' }),
+          spent: g.num(),
+        }),
+        effects: WRITE,
+        status: phases('Running a level of tasks…', 'Ran tasks', 'Running tasks failed'),
+        examples: [{ args: { parent: 'rec_01HZX3' }, note: 'Every step of one plan, level by level.' }, { args: { board: 'rec_01HZB1', levels: 1, executor: 'rec_01HZE1' } }],
+      }),
+      repeat_set: fn({
+        group: 'tasks',
+        description: 'Make a task repeat: a series that makes a new task from a template on the calendar (a schedule) or a while after the last one is done; it skips (and notes it) while the last one is still open, and can ask a check fn or a condition in words first.',
+        instructions: 'For `calendar`, give `when` as schedule/add takes it (the person approves the schedule). For `after-done`, give `gap`: the next is made that long after the last is done, and the first is made now.',
+        args: g.obj({
+          template: g.field(NewTask, { docs: 'The task each repeat makes (no key or links).' }),
+          anchor: g.field(g.enum([...REPEAT_ANCHORS]), { docs: 'calendar (on a schedule) or after-done (a while after the last one is done).' }),
+          when: g.field(g.optional(ginAs(ScheduleWhen)), { docs: 'For calendar: when, as schedule/add takes it.' }),
+          zone: g.field(g.optional(ginAs(ScheduleZone)), { docs: 'For calendar: the time zone (default the person\'s).' }),
+          gap: g.field(g.optional(g.duration()), { docs: 'For after-done: how long after the last is done the next is made, in ms.' }),
+          condition: g.field(g.optional(g.text({ minLength: 1, maxLength: 1000 })), { docs: 'Make it only when this holds, in plain words ("only on school days"); a model decides each time.' }),
+          check: g.field(g.optional(g.fnName()), { docs: 'A fn asked before each one; a result of false, or `{ make: false }`, skips it.' }),
+          name: g.field(g.optional(g.text({ minLength: 1, maxLength: 120 })), { docs: 'What the series is called (default the template\'s name).' }),
+        }),
+        returns: g.obj({ series: g.text(), schedule: g.optional(g.text()), first: g.optional(Id) }),
+        deps: { saveFn: hub.fns.fns_save, allowRuns: hub.fns.fns_allow_runs, addSchedule: schedule.fns.add },
+        effects: WRITE,
+        status: phases('Setting a repeat…', 'Set a repeat', 'Setting a repeat failed'),
+        examples: [
+          { args: { template: { name: 'Water the plants' }, anchor: 'calendar', when: { dayOfWeek: [1, 4], times: ['08:00'] } }, note: 'Mondays and Thursdays at 8.' },
+          { args: { template: { name: 'Change the furnace filter', priority: 'low' }, anchor: 'after-done', gap: 7_776_000_000 }, note: 'Ninety days after the last change.' },
+        ],
+      }),
+      repeats: fn({
+        group: 'tasks',
+        description: 'The person\'s repeat series: each one\'s anchor, how many it made and skipped, the last skip\'s note, and its schedule.',
+        args: g.obj({}),
+        returns: g.obj({ series: g.list(SeriesView) }),
+        tags: ['read'],
+        effects: READ,
+        status: phases('Listing repeats…', 'Listed repeats', 'Listing repeats failed'),
+        examples: [{ args: {} }],
+      }),
+      repeat_stop: fn({
+        group: 'tasks',
+        description: 'Stop a repeat series: no more tasks are made; its schedule is removed. Tasks it made stay.',
+        args: g.obj({ series: g.text({ minLength: 1, maxLength: 64 }) }),
+        returns: g.obj({ stopped: g.bool() }),
+        deps: { removeFn: hub.fns.fns_remove, removeSchedule: schedule.fns.remove },
+        effects: WRITE,
+        status: phases('Stopping a repeat…', 'Stopped a repeat', 'Stopping a repeat failed'),
+        examples: [{ args: { series: 'ser_01HZ' } }],
+      }),
+      calendar: fn({
+        group: 'tasks',
+        description: 'Tasks on the hub\'s calendar: the undone tasks on boards the person can see, at their scheduled time, else their due date, coloured by category.',
+        ...calendarSource,
+        status: phases('Reading tasks for the calendar…', 'Read tasks for the calendar', 'Reading tasks for the calendar failed'),
+        examples: [{ args: { from: Date.UTC(2026, 11, 1), to: Date.UTC(2027, 0, 1) }, note: 'December 2026.' }],
+      }),
       setup: fn({
         group: 'setup',
         description: 'The boards, task types, categories, players and executors the person may use, each with its id; the ids are what tasks name.',
@@ -663,6 +817,7 @@ export const tasks = system('tasks', {
         }),
         returns: g.obj({ id: Id, name: g.text() }),
         visibility: 'user',
+        deps: { saveFn: hub.fns.fns_save, allowRuns: hub.fns.fns_allow_runs },
         effects: { mode: 'write', free: true, writes: ['tasks/Executor'] },
         status: phases('Saving an executor…', 'Saved an executor', 'Saving an executor failed'),
         examples: [{ args: { name: 'Web builder', target: { kind: 'fn', fn: 'code/web_builder' }, trigger: 'on-request', approval: 'once', limits: { spendPerRun: 2, runsPerDay: 20 } } }],
@@ -701,6 +856,17 @@ export const tasks = system('tasks', {
           `3. Do the work. File what you find along the way with ${fns.create.toString()} and \`discoveredFrom\`.`,
           `4. ${fns.complete.toString()} with the result, actuals and an honest answer to each done check. Some types go to review instead of done. ${fns.fail.toString()} when it can't be done and a person must look; ${fns.release.toString()} to give it back.`,
           '5. The result lists tasks that became ready: go on with them. When one task of a level fails, finish the rest of that level but don\'t start the next.',
+          '',
+          '## Running a level in parallel',
+          '',
+          `With executors: ${fns.run_level.toString()} runs the ready tasks of a board or plan through their executors, a few at a time, waits for them, and goes on level by level; it stops after a level where one didn't finish. ${fns.run.toString()} asks one task's executor to start now.`,
+          '',
+          'Doing it yourself (no executors needed):',
+          '',
+          `1. ${fns.ready.toString()} for the plan (\`parent\`) or board: these are one level, independent of each other.`,
+          `2. ${fns.claim.toString()} each of them in one step (parallel calls), at most four or so at once, or hand each to a subagent that claims, does and completes it.`,
+          `3. Work them at the same time; ${fns.renew.toString()} long ones; ${fns.complete.toString()} each with its result and done-check answers (or ${fns.fail.toString()}).`,
+          `4. When every task of the level is finished, call ${fns.ready.toString()} again for the next level. If one failed, finish the others of the level, then stop and tell the person: don't start the next.`,
           '',
           '## Finding',
           '',

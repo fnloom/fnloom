@@ -29,7 +29,7 @@ import { HubTypes } from './types.ts';
 import { runReporting, servicesFor, type RunEnvironment, type Track } from './run.ts';
 import type { RunRegistry } from './runs.ts';
 import { adminNotices, fleets, fnSearch, hubMcpGrants, instanceConnects, proposals, resultUpdates } from './asks.ts';
-import { ownerRuns } from './owner-runs.ts';
+import { hubReach, ownerRuns } from './owner-runs.ts';
 import { LinkState, stateRecordType } from './state.ts';
 import type { SystemTable } from './table.ts';
 import type { SourceFile, SourceImpl, SourceWatchCtx } from '../sources.ts';
@@ -184,6 +184,7 @@ export class SystemRuntime<C extends ContractShape> {
       ...resultUpdates(env.hub, signal),
       ...instanceConnects((connect) => this.#parts.host.instanceConnect(connect)),
       runs: ownerRuns({ system: env.system, hub: env.hub, signal }, this.#log),
+      ...hubReach({ system: env.system, hub: env.hub, signal }),
     };
   }
 

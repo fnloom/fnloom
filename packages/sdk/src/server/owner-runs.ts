@@ -3,9 +3,12 @@
  * own kinds with their payloads parsed (`kindFns` on the hub link), starting one as its owner (`startRun`), and
  * notices to one person (`notifyOwner`, `notify`). A `KindFn` is branded here and nowhere else, so only a listed fn can
  * be started or notified about; a notice's page link is written from a page ref of this system's own.
+ *
+ * Beside them, in both contexts (`hubReach`): notices to people the system names (`notifyPeople`), the hub's
+ * capabilities (`hubCapabilities`) and entries for its audit log (`systemAudit`), each carrying the run in a run's.
  */
-import { SystemName, SystemNotice, type KindFnWire, type NotificationLink, type RunId } from '@fnloom/core';
-import { KIND_FN, type KindFn, type KindRuns, type Notice, type NoticeLink, type RunNotices } from '../ctx.ts';
+import { PeopleNoticeRequest, SystemAuditEntry, SystemName, SystemNotice, type KindFnWire, type NotificationLink, type RunId } from '@fnloom/core';
+import { KIND_FN, type AuditTrail, type HubCapabilityNames, type KindFn, type KindRuns, type Notice, type NoticeLink, type PeopleNotices, type RunNotices } from '../ctx.ts';
 import type { AnyKindRef } from '../refs.ts';
 import { decode } from './wire.ts';
 import type { HubAccess } from './link.ts';
@@ -105,6 +108,36 @@ export function runNotices(source: NoticeSource, run: RunId): RunNotices {
     notify: async (notice) => {
       const link = await source.hub.ready(source.signal);
       await link.call('notify', { run, notice: noticeWire(source.system, notice) }, { signal: source.signal });
+    },
+  };
+}
+
+/**
+ * `ctx.notifyPeople`, `ctx.hubCapabilities` and `ctx.audit`, for a system's context or (`run`) a run's, which the
+ * hub checks is this instance's and still acting.
+ */
+export function hubReach(source: NoticeSource, run?: RunId): PeopleNotices & HubCapabilityNames & AuditTrail {
+  const { system, hub, signal } = source;
+  const inRun = run === undefined ? {} : { run };
+  return {
+    notifyPeople: async (input) => {
+      // checked here, so a bad call says why before anything reaches the hub
+      const body = PeopleNoticeRequest.parse({ to: [...input.to], notice: noticeWire(system, input.notice), audience: input.audience, ...(input.within === undefined ? {} : { within: [...input.within] }), ...inRun });
+      const link = await hub.ready(signal);
+      return await link.call('notifyPeople', body, { signal });
+    },
+    hubCapabilities: async () => {
+      const link = await hub.ready(signal);
+      return (await link.call('hubCapabilities', {}, { signal })).capabilities;
+    },
+    audit: async (entry) => {
+      const checked = SystemAuditEntry.parse({
+        action: entry.action, target: { type: entry.target.type, id: entry.target.id },
+        ...(entry.actor === undefined ? {} : { actor: entry.actor }),
+        ...(entry.detail === undefined ? {} : { detail: entry.detail }),
+      });
+      const link = await hub.ready(signal);
+      return await link.call('systemAudit', { entry: checked, ...inRun }, { signal });
     },
   };
 }

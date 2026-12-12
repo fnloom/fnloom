@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/records/mcps.ts."
 question: "Which core types does packages/core/src/records/mcps.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/records/mcps.ts."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.records-runs-ts"
 suggest: "none"
@@ -55,6 +55,71 @@ type McpConnectAnswer = {
   reason: "missing" | "not-granted" | "other-person";
   problem: string;
 };
+```
+
+#### <a id="core-mcprules"></a>`McpRules`
+
+const, type · declared in `packages/core/src/records/mcps.ts`
+
+What an MCP exposes: what `include` selects and `exclude` doesn't. Fns tagged `admin` are never exposed.
+
+```ts
+type McpRules = {
+  include: {
+    systems?: SystemName[] | undefined;
+    fns?: {
+      fn?: string | undefined;
+      system?: SystemName | undefined;
+      kind?: `${string}/${string}` | "native" | undefined;
+      tags?: string[] | undefined;
+      when?: ExprDef$1 | undefined;
+      via?: `${string}/${string}` | undefined;
+    }[] | undefined;
+    types?: NameGlob[] | undefined;
+    context?: NameGlob[] | undefined;
+    resources?: {
+      uri: string;
+      system?: SystemName | undefined;
+      instance?: InstanceName | undefined;
+    }[] | undefined;
+  };
+  exclude: {
+    systems?: SystemName[] | undefined;
+    fns?: {
+      fn?: string | undefined;
+      system?: SystemName | undefined;
+      kind?: `${string}/${string}` | "native" | undefined;
+      tags?: string[] | undefined;
+      when?: ExprDef$1 | undefined;
+      via?: `${string}/${string}` | undefined;
+    }[] | undefined;
+    types?: NameGlob[] | undefined;
+    context?: NameGlob[] | undefined;
+    resources?: {
+      uri: string;
+      system?: SystemName | undefined;
+      instance?: InstanceName | undefined;
+    }[] | undefined;
+  };
+};
+```
+
+#### <a id="core-mcpslug"></a>`McpSlug`
+
+const, type · declared in `packages/core/src/records/mcps.ts`
+
+An MCP's route: `/mcp/<slug>`. Lowercase letters, digits and dashes, starting with a letter.
+
+```ts
+type McpSlug = McpSlug;
+```
+
+#### <a id="core-mcptoolmode"></a>`McpToolMode`
+
+const, type · declared in `packages/core/src/records/mcps.ts`
+
+```ts
+type McpToolMode = "static" | "each";
 ```
 
 #### <a id="core-mintmcptokenargs"></a>`MintMcpTokenArgs`

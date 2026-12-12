@@ -1,29 +1,83 @@
 /**
- * The tasks system's implementation: the task fns (`fns.ts`), the setup fns (`setup.ts`), the pages' reads
- * (`views.ts`), and the store kept in step
- * with records changed elsewhere (`records.ts`, wired below once the hub sends record-changed events).
+ * The tasks system's implementation: the task fns (`fns.ts`), the setup fns (`setup.ts`), the executor and repeat
+ * fns (`exec/fns.ts`), the `executor` and `series` kinds (`exec/kind.ts`, `exec/series.ts`), the calendar source
+ * (`calendar.ts`), and the dispatcher (`exec/dispatcher.ts`), the system's own loop that starts executors' runs,
+ * sweeps lapsed claims, makes repeats due after the last is done and delivers notices.
+ *
+ * Records changed outside the system's fns reach it as record-changed events (`exec/changes.ts`); since the hub tells
+ * at most once, the index is reconciled with the records when the system starts.
  */
 import type { SystemImpl } from '@fnloom/sdk';
 import type { TasksContract } from '../shared/index.ts';
 import { PERSONAL_EDITION, type TaskEdition } from './access.ts';
-import { taskFns } from './fns.ts';
+import { calendarEntries } from './calendar.ts';
+import { onTaskRecordChanged, reconcile } from './exec/changes.ts';
+import { Dispatcher } from './exec/dispatcher.ts';
+import { execFns } from './exec/fns.ts';
+import { executorKind } from './exec/kind.ts';
+import { seriesKind } from './exec/series.ts';
+import { guard, taskFns } from './fns.ts';
+import { Session, taskStoreOf } from './service.ts';
 import { setupFns } from './setup.ts';
 import type { TasksDb } from './store.ts';
 import { viewFnsImpl } from './views.ts';
 
-/** What the implementation is built from: the clock (a test's fake one) and the edition's seams. */
+/** What the implementation is built from: the clock (a test's fake one), the edition's seams, and the loop's pace. */
 export interface TasksDeps {
   readonly clock?: () => number;
   readonly edition?: TaskEdition;
+  /** How often the dispatcher runs by itself, in ms (0: only when nudged, for tests). */
+  readonly tick?: number;
+  /** A dispatcher the caller keeps (a test that drives it). */
+  readonly dispatcher?: Dispatcher;
 }
 
 /** Build the tasks system's implementation. */
 export function createTasksImpl(deps: TasksDeps = {}): SystemImpl<TasksContract['defs'], TasksDb> {
-  const service = { clock: deps.clock ?? Date.now, edition: deps.edition ?? PERSONAL_EDITION };
+  const clock = deps.clock ?? Date.now;
+  // the Enterprise seams follow the hub's capabilities, read when the system starts (a test's edition stays as given)
+  const edition: { -readonly [K in keyof TaskEdition]: TaskEdition[K] } = { ...(deps.edition ?? PERSONAL_EDITION) };
+  const dispatcher = deps.dispatcher ?? new Dispatcher({ clock, edition });
+  const service = { clock, edition };
   return {
-    fns: { ...taskFns(service), ...setupFns(service), ...viewFnsImpl(service) },
-    // Record-changed events (the hub's addition, in progress): `events.records = (event, ctx) =>
-    // onRecordChanged(recordChangeOf(event), { store: new TaskStore(ctx.store), data: ctx.data, now: service.clock })`
-    // once `SystemEvent` has the type; until then edits made on the Data page reach the index on the task's next save.
+    fns: {
+      ...taskFns(service),
+      ...setupFns(service),
+      ...execFns({ ...service, dispatcher }),
+      ...viewFnsImpl(service),
+      calendar: {
+        async run(args, ctx) {
+          return guard(ctx, async () => ctx.done({ entries: await calendarEntries(new Session(ctx, service), args) }));
+        },
+      },
+    },
+    kinds: {
+      executor: executorKind(service),
+      series: seriesKind(service),
+    },
+    onRecordChanged: async (change, ctx) => {
+      await onTaskRecordChanged(change, { store: taskStoreOf(ctx.store), data: ctx.data, now: clock, embed: (texts) => ctx.llm.embed(texts) });
+      dispatcher.nudge();
+    },
+    events: {
+      run: async (event, ctx) => {
+        await dispatcher.runEvent(event.run, event.update.type === 'status' ? event.update.status : undefined, ctx.store);
+      },
+    },
+    lifecycle: {
+      started: async (ctx) => {
+        if (deps.edition === undefined) {
+          const capabilities = await ctx.hubCapabilities().catch((): string[] => []);
+          edition.auditExport = capabilities.includes('audit.export');
+          edition.remoteExecutors = capabilities.includes('executors.remote');
+        }
+        await reconcile({ store: taskStoreOf(ctx.store), data: ctx.data, now: clock }).catch((error: unknown) => {
+          ctx.log.warn('tasks.reconcile.failed', { error: error instanceof Error ? error.message : String(error) });
+        });
+        dispatcher.start(ctx, { ...(deps.tick === undefined ? {} : { every: deps.tick }) });
+      },
+      configured: (ctx) => { dispatcher.configure(ctx); return Promise.resolve(); },
+      stopping: () => { dispatcher.stop(); return Promise.resolve(); },
+    },
   };
 }

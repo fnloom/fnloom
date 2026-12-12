@@ -1,0 +1,151 @@
+/**
+ * Tasks and boards changed outside the system's fns (the Data page, `hub/records_save`, another system), as the hub
+ * tells the type's own system (`onRecordChanged`), and the reconcile at start that catches changes made while the
+ * system was away (the hub tells at most once):
+ *
+ * - the index row and board rows follow the record (`records.ts onRecordChanged`);
+ * - a state change is a transition, by whoever made it;
+ * - a task closed there gets what `tasks/complete` and `tasks/cancel` give: done adds its estimate history and moves
+ *   an after-done repeat on; what it blocked and is now ready, or was unblocked by a cancel, has its assignee told;
+ *   review tells the assignee; a new assignee is told.
+ *
+ * Notices go to the outbox, which the dispatcher delivers.
+ */
+import type { RecordChange as HubRecordChange } from '@fnloom/core';
+import type { Data } from '@fnloom/sdk';
+import { parseValue } from '@fnloom/sdk';
+import { stored } from '../../shared/index.ts';
+import { isClosed } from '../../shared/states.ts';
+import type { TaskValue } from '../../shared/types.ts';
+import { refreshGraph } from '../graph.ts';
+import { assigneeKey, indexOf, onRecordChanged, type RecordChange } from '../records.ts';
+import type { TaskStore } from '../store.ts';
+import { afterDone } from './series.ts';
+
+const { Board, Task } = stored;
+
+/** The hub's change as the index handler takes it. */
+export function recordChangeOf(change: HubRecordChange): RecordChange {
+  return {
+    type: change.type, id: change.id, change: change.change === 'removed' ? 'removed' : 'saved', version: change.version,
+    ...(change.after === undefined ? {} : { value: change.after }),
+  };
+}
+
+/** A task's value from a change's JSON, or undefined. */
+function taskOf(json: unknown): TaskValue | undefined {
+  if (json === undefined || json === null) { return undefined; }
+  try { return parseValue(Task, json); } catch { return undefined; }
+}
+
+/** Tell an assignee (a person or group) through the outbox. */
+async function notice(store: TaskStore, task: TaskValue, id: string, title: string, body: string, now: number, except?: string): Promise<void> {
+  const a = task.assignee;
+  if (a === undefined || (a.kind !== 'person' && a.kind !== 'group') || a.id === except) { return; }
+  await store.addNotice({ to_actor: a.id, task: id, title, body, at: now });
+}
+
+/** What may become ready when a task closes: what it blocks and their descendants, and its parent. */
+async function followersOf(store: TaskStore, id: string): Promise<string[]> {
+  const relations = await store.relationsTouching([id], ['blocks', 'parent']);
+  const found = new Set<string>();
+  let frontier = relations.filter((r) => r.kind === 'blocks' && r.from === id).map((r) => r.to);
+  const parent = relations.find((r) => r.kind === 'parent' && r.to === id)?.from;
+  while (frontier.length > 0) {
+    for (const f of frontier) { found.add(f); }
+    const down = (await store.relationsTouching(frontier, ['parent'])).filter((r) => frontier.includes(r.from)).map((r) => r.to).filter((to) => !found.has(to));
+    frontier = [...new Set(down)];
+  }
+  if (parent !== undefined) { found.add(parent); }
+  return [...found];
+}
+
+/** A change from outside the fns: the index, a transition, and what closing or handing it over sets off. */
+export async function onTaskRecordChanged(change: HubRecordChange, deps: { readonly store: TaskStore; readonly data: Data; readonly now: () => number; readonly embed?: (texts: string[]) => Promise<number[][]> }): Promise<void> {
+  const { store } = deps;
+  if (change.bySystem === 'tasks') { return; }
+  const before = change.type === Task.name ? await store.row(change.id) : undefined;
+  const readyBefore = new Set<string>();
+  const after = taskOf(change.after);
+  const closing = before !== undefined && after !== undefined && !isClosed(before.state) && isClosed(after.state);
+  const followers = closing ? await followersOf(store, change.id) : [];
+  if (closing) { for (const row of await store.rows(followers)) { if (row.ready) { readyBefore.add(row.id); } } }
+
+  await onRecordChanged(recordChangeOf(change), deps);
+  if (change.type !== Task.name || after === undefined) { return; }
+  const now = deps.now();
+  const was = taskOf(change.before);
+  const from = was?.state ?? before?.state;
+  const by = change.by ?? change.bySystem ?? 'someone';
+  if (from !== after.state) {
+    await store.addTransition({ task: change.id, from, to: after.state, by, run: change.run, note: 'Changed outside the tasks fns.', at: now });
+    if (after.state !== 'active') { await store.dropLease(change.id); }
+  }
+  if (assigneeKey(after.assignee) !== assigneeKey(was?.assignee) && after.assignee !== undefined && from !== undefined) {
+    await notice(store, after, change.id, `Assigned to you: ${after.name}`, 'You were given this task.', now, change.by);
+  }
+  if (from !== after.state && after.state === 'review') {
+    await notice(store, after, change.id, `Needs review: ${after.name}`, 'It is finished and waits for someone to accept it (or send it back).', now, change.by);
+  }
+  if (!closing) { return; }
+  if (after.state === 'done') {
+    const text = [after.name, after.details ?? ''].join('\n').trim();
+    let embedding: number[] | undefined;
+    try { embedding = deps.embed === undefined ? undefined : (await deps.embed([text]))[0]; } catch { embedding = undefined; }
+    const measures = (amounts: TaskValue['actual'], extra = 0): Record<string, number> => {
+      const out: Record<string, number> = {};
+      if (amounts?.time !== undefined) { out['time'] = amounts.time; }
+      if (amounts?.cost !== undefined || extra > 0) { out['cost'] = (amounts?.cost ?? 0) + extra; }
+      for (const c of amounts?.custom ?? []) { out[c.measure] = c.amount; }
+      return out;
+    };
+    await store.addHistory({ task: change.id, type: after.type, assignee: assigneeKey(after.assignee) ?? undefined, board: after.board, text, embedding, estimate: measures(after.estimate), actual: measures(after.actual, after.spent ?? 0), doneAt: after.doneAt?.getTime() ?? now });
+    await afterDone(store, change.id, now);
+  }
+  await refreshGraph(store, now, true);
+  for (const row of await store.rows(followers)) {
+    if (!row.ready || readyBefore.has(row.id)) { continue; }
+    const dependent = (await deps.data.get(Task, row.id))?.value;
+    if (dependent === undefined) { continue; }
+    const why = after.state === 'cancelled' ? `"${after.name}" was cancelled, so "${row.name}" no longer waits for it.` : 'Nothing it waits for is open any more: it can be started.';
+    await notice(store, dependent, row.id, after.state === 'cancelled' ? `Unblocked: ${row.name}` : `Ready: ${row.name}`, why, now, change.by);
+  }
+}
+
+/**
+ * Catch up with changes made while the system was away: every task record whose version differs from its index row
+ * is indexed again, index rows with no record are dropped, and boards are indexed again. Paged; at most `limit` tasks.
+ */
+export async function reconcile(deps: { readonly store: TaskStore; readonly data: Data; readonly now: () => number }, limit = 20_000): Promise<{ changed: number; dropped: number }> {
+  const { store, data } = deps;
+  let changed = 0;
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (let n = 0; n < limit; n += 200) {
+    const page = await data.find(Task, { query: { limit: 200, ...(cursor === undefined ? {} : { cursor }) } });
+    for (const item of page.items) {
+      seen.add(item.id);
+      const row = await store.row(item.id);
+      if (row !== undefined && row.version === item.version) { continue; }
+      await store.serial(() => store.putTask(indexOf(item.id, item.version, item.value, { created: row?.created ?? item.createdAt, updated: item.updatedAt }), item.value.categories));
+      changed += 1;
+    }
+    if (page.cursor === undefined) { break; }
+    cursor = page.cursor;
+  }
+  let dropped = 0;
+  if (cursor === undefined) {
+    // the whole list was read: index rows with no record go
+    const rows = await store.db.selectFrom('tasks').select('id').execute();
+    for (const row of rows) {
+      if (seen.has(row.id)) { continue; }
+      await store.serial(() => store.dropTask(row.id));
+      dropped += 1;
+    }
+  }
+  const boards = await data.find(Board, { query: { limit: 500 } });
+  for (const board of boards.items) {
+    await onRecordChanged({ type: Board.name, id: board.id, change: 'saved', version: board.version, value: board.value }, deps);
+  }
+  return { changed, dropped };
+}

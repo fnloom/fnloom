@@ -2,14 +2,18 @@
  * Runs a system starts by itself as the owners of its kinds' fns, and its notices (`owner-runs.ts`): only its own
  * kinds' saved fns, the same key is the same run (doubled at once or later), a start is refused for an owner who is
  * gone or a system that isn't live, notices reach the owner (or the run's person) only and link only to their runs or
- * the system's own declared pages, a key is kept per system, and a run that notified is marked up its tree.
+ * the system's own declared pages, a key is kept per system, and a run that notified is marked up its tree. Notices to
+ * people a system names (`notifyPeople`) expand groups, keep to those who may see the audience type (and are `within`),
+ * follow each person's own choice and the daily limit, and refuse another system's type.
  */
 import {
   ActorId, ItemSection, LinkSession, NotificationId, SessionId, KindDecl, noFnStats, QualifiedName, RunId, SystemName, TurnId, type FnDecl, type FnRecord, type KindRecord, type ResolvedLimits,
 } from '@fnloom/core';
 import { reject } from '@ayepi/core';
 import { describe, expect, it } from 'vitest';
-import type { NotificationInput } from '../chat/index.ts';
+import type { DeliverOptions, NotificationInput } from '../chat/index.ts';
+import { NotifyMeService } from '../chat/notify-me.ts';
+import { openScope } from '../access/index.ts';
 import { FakeRuns, makeRun } from '../chat/testing.ts';
 import { manifestFor, systemRow } from '../catalog/fixtures.ts';
 import { system } from '@fnloom/sdk';
@@ -50,6 +54,12 @@ async function world() {
   const kinds = new Map<string, KindRecord>([['timer/plan', kindRecord('timer/plan', SCHEDULE)], ['other/note', kindRecord('other/note', OTHER)]]);
   const owners = new Map<string, ActorId>();
   const notices: NotificationInput[] = [];
+  /** How each notice was delivered (`notifyPeople`'s go through `deliver`), by its place in `notices`. */
+  const deliveries = new Map<number, DeliverOptions>();
+  /** People who may not see records of the audience type. */
+  const blind = new Set<ActorId>();
+  const types = new Map<string, { system: SystemName }>([['timer/plan_item', { system: SCHEDULE }], ['other/note_item', { system: OTHER }]]);
+  const stored = (input: NotificationInput) => ({ id: NotificationId.parse(`ntf_${String(notices.length)}`), ...input, read: false, pushed: false, createdAt: 1 });
   const asked: Array<{ requested: string | undefined }> = [];
   for (const [id, name] of [[ADA, 'Ada'], [BEN, 'Ben']] as const) {
     await store.table('actors').insert({ id, kind: 'user', name, about: '', email: `${name.toLowerCase()}@example.com`, role: 'member', createdAt: 1, disabled: false });
@@ -58,13 +68,24 @@ async function world() {
   // the system declares one page, `item`
   const contract = system('timer', { description: 'Timers.', pages: [{ segment: 'item', title: 'Item', nav: 'hidden', component: 'ItemPage' }] });
   await store.table('manifests').put({ system: SCHEDULE, manifest: await manifestFor(contract), importedAt: 1 });
+  const notifyMe = new NotifyMeService({
+    store: () => store, clock: () => 1_000, notifications: () => ({ deliver: () => Promise.reject(new Error('not here')) }), turns: () => ({ send: () => Promise.reject(new Error('not here')) }),
+    seesUri: () => Promise.resolve(true), presign: () => Promise.resolve(''), bus: () => bus, log: memoryLog().log,
+  });
   const owner = new OwnerRuns({
     store: () => store,
-    catalog: () => ({ fn: (name) => Promise.resolve(fns.get(name)), kind: (name) => Promise.resolve(kinds.get(name)) }),
+    catalog: () => ({ fn: (name) => Promise.resolve(fns.get(name)), kind: (name) => Promise.resolve(kinds.get(name)), type: (name) => Promise.resolve(types.get(name)) }),
     runs: () => runs,
     limits: () => ({ resolve: (input) => { asked.push({ requested: input.requested }); return Promise.resolve(LIMITS); } }),
-    notifications: () => ({ notify: (input) => { notices.push(input); return Promise.resolve({ id: NotificationId.parse(`ntf_${String(notices.length)}`), ...input, read: false, pushed: false, createdAt: 1 }); } }),
-    sharing: () => ({ sharing: (target) => Promise.resolve({ owner: owners.get('fn' in target ? target.fn : '') ?? ADA, visibility: 'private' as const, with: [] }) }),
+    notifications: () => ({
+      notify: (input) => { notices.push(input); return Promise.resolve(stored(input)); },
+      deliver: (input, options = {}) => { notices.push(input); deliveries.set(notices.length - 1, options); return Promise.resolve({ notification: stored(input), device: options.device === false ? 'skipped' as const : 'sent' as const }); },
+    }),
+    sharing: () => ({
+      sharing: (target) => Promise.resolve({ owner: owners.get('fn' in target ? target.fn : '') ?? ADA, visibility: 'private' as const, with: [] }),
+      scope: (actor) => Promise.resolve({ ...openScope(actor), seesType: () => !blind.has(actor) }),
+    }),
+    notifyMe: () => notifyMe,
     bus: () => bus,
     clock: () => 1_000,
     log: memoryLog().log,
@@ -75,7 +96,7 @@ async function world() {
     await store.table('fnLinks').put({ fn: fn.name, to: QualifiedName.parse(fn.decl.kind), link: 'kind', system: fn.system });
     await store.table('itemVersions').put({ id: `${fn.system}:fns:${fn.name}:1`, system: fn.system, section: ItemSection.parse('fns'), name: fn.name, number: 1, change: 'added', decl: { kind: fn.decl.kind }, hash: 'h', savedAt: 1 });
   };
-  return { store, bus, runs, fns, notices, owner, save, asked, owners };
+  return { store, bus, runs, fns, notices, deliveries, blind, notifyMe, owner, save, asked, owners };
 }
 
 describe('kindFns', () => {
@@ -195,5 +216,80 @@ describe('notices', () => {
     await expect(w.owner.notify({ ...link, system: OTHER }, RunId.parse('run_child'), { title: 't', body: 'b' })).rejects.toMatchObject({ status: 403 });
     await w.store.table('runs').update(RunId.parse('run_top'), { status: 'done' });
     await expect(w.owner.notify(link, RunId.parse('run_top'), { title: 't', body: 'b' })).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe('notifyPeople', () => {
+  const CAL = ActorId.parse('act_cal');
+  const DEB = ActorId.parse('act_deb');
+  const TEAM = ActorId.parse('act_team');
+  const BOARD = ActorId.parse('act_board');
+  const audience = q('timer/plan_item');
+  const notice = { title: 'Assigned to you', body: 'Water the plants.' };
+
+  async function people() {
+    const w = await world();
+    for (const [id, name] of [[CAL, 'Cal'], [DEB, 'Deb']] as const) {
+      await w.store.table('actors').insert({ id, kind: 'user', name, about: '', email: `${name.toLowerCase()}@example.com`, role: 'member', createdAt: 1, disabled: false });
+    }
+    for (const [id, name] of [[TEAM, 'Team'], [BOARD, 'Board']] as const) await w.store.table('actors').insert({ id, kind: 'group', name, about: '', createdAt: 1, disabled: false });
+    await w.store.table('memberships').insert({ group: TEAM, user: BEN, addedBy: ADA, addedAt: 1 });
+    await w.store.table('memberships').insert({ group: TEAM, user: CAL, addedBy: ADA, addedAt: 1 });
+    await w.store.table('memberships').insert({ group: BOARD, user: CAL, addedBy: ADA, addedAt: 1 });
+    return w;
+  }
+
+  it('expands groups to their members, each person once, keyed per system, leading to the system’s page by default', async () => {
+    const w = await people();
+    const told = await w.owner.notifyPeople(link, { to: [ADA, TEAM, BEN], notice: { ...notice, key: 'task_1' }, audience });
+    expect(told).toEqual({ sent: [ADA, BEN, CAL], skipped: [] });
+    expect(w.notices.map((n) => n.user)).toEqual([ADA, BEN, CAL]);
+    expect(w.notices[0]).toMatchObject({ reason: 'system-message', key: 'timer:task_1', link: { system: SCHEDULE } });
+    expect([...w.deliveries.values()]).toEqual([{ device: true }, { device: true }, { device: true }]);
+  });
+
+  it('skips who isn’t a person, is unknown, can’t see the audience, turned notices off or had enough today', async () => {
+    const w = await people();
+    await w.store.table('actors').update(DEB, { disabled: true });
+    w.blind.add(BEN);
+    await w.notifyMe.setPerson(CAL, { allow: 'off' });
+    await w.notifyMe.setSettings({ ...(await w.notifyMe.settings()).value, perPersonDay: 2 }, ADA);
+    for (const n of [1, 2]) {
+      await w.store.table('notifications').insert({ id: NotificationId.parse(`ntf_old${String(n)}`), user: ADA, reason: 'system-message', title: 't', body: 'b', link: { system: SCHEDULE }, read: false, pushed: false, createdAt: 500 });
+    }
+    const told = await w.owner.notifyPeople(link, { to: [ADA, BEN, CAL, DEB, ActorId.parse('act_timer'), ActorId.parse('act_ghost')], notice, audience });
+    expect(told.sent).toEqual([]);
+    expect(told.skipped).toEqual(expect.arrayContaining([
+      { actor: ADA, why: 'rate' }, { actor: BEN, why: 'cannot-see' }, { actor: CAL, why: 'off' }, { actor: DEB, why: 'cannot-see' },
+      { actor: 'act_ghost', why: 'unknown' },
+    ]));
+    expect(w.notices).toEqual([]);
+  });
+
+  it('keeps an Inbox-only or quiet person to the Inbox, with no push', async () => {
+    const w = await people();
+    await w.notifyMe.setPerson(ADA, { allow: 'inbox' });
+    // the clock is just past midnight UTC
+    await w.notifyMe.setPerson(BEN, { allow: 'on', quiet: { from: '23:00', to: '07:00' } });
+    expect((await w.owner.notifyPeople(link, { to: [ADA, BEN, CAL], notice, audience })).sent).toEqual([ADA, BEN, CAL]);
+    expect([...w.deliveries.values()]).toEqual([{ device: false }, { device: false }, { device: true }]);
+  });
+
+  it('keeps to the people within, groups on both sides', async () => {
+    const w = await people();
+    // Cal is within through the board; Ben, in the team only, is not
+    const told = await w.owner.notifyPeople(link, { to: [TEAM], notice, audience, within: [BOARD, ADA] });
+    expect(told).toEqual({ sent: [CAL], skipped: [{ actor: BEN, why: 'not-within' }] });
+  });
+
+  it('refuses another system’s type, an unknown type, a link to someone else’s run, and a run not its own', async () => {
+    const w = await people();
+    await expect(w.owner.notifyPeople(link, { to: [ADA], notice, audience: q('other/note_item') })).rejects.toMatchObject({ status: 403 });
+    await expect(w.owner.notifyPeople(link, { to: [ADA], notice, audience: q('timer/nothing') })).rejects.toMatchObject({ status: 404 });
+    await w.store.table('runs').insert(makeRun({ id: RunId.parse('run_ada'), fn: q('timer/weekly'), turn: TurnId.parse('trn_none'), actor: ADA, status: 'running' }));
+    // Ada's run is not Ben's: nobody is told, not even Ada
+    await expect(w.owner.notifyPeople(link, { to: [ADA, BEN], notice: { ...notice, link: { run: RunId.parse('run_ada') } }, audience })).rejects.toMatchObject({ status: 403 });
+    await expect(w.owner.notifyPeople({ ...link, system: OTHER }, { to: [ADA], notice, audience, run: RunId.parse('run_ada') })).rejects.toMatchObject({ status: 403 });
+    expect(w.notices).toEqual([]);
   });
 });

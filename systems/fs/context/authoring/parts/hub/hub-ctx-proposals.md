@@ -7,7 +7,7 @@ summary: "The hub contract: hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hu
 question: "What do the hub fns hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hub/ctx_export, hub/ctx_import, hub/ctx_review and 41 more do, and what do they take?"
 when: "When a system or its agents call the hub fns hub/ctx_proposals, hub/ctx_decide, hub/ctx_sweep, hub/ctx_export, hub/ctx_import, hub/ctx_review and 41 more."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.hub"
 next: "fs/authoring.hub.hub-update-mcp"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -189,7 +189,7 @@ niche: "developer"
 - `hub/visuals`: Every visual of the hub's visual registry (hub/visuals), with its declared shape and the system that draws it, in registry order. Tags: `read`.
 
   ```text
-  (obj) => list<obj{ registry, name, label, description?, icon?, shape?, system … }>
+  (obj) => list<obj{ registry, name, label, description?, icon?, shape?, mcp?, system … }>
   ```
 - `hub/row_actions`: The actions rows of some types offer, as the run's person may use them: each type's methods, narrowed and relabelled by a widget's list, with any fn it binds to the row's columns. Tags: `read`.
 

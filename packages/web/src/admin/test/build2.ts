@@ -4,7 +4,7 @@
  * branded types and a schema change breaks the fixtures), and the mock hub's data is made from the same builders.
  */
 import {
-  DURATION_BUCKETS, FnMetrics, InstanceRef, FnMetricsDay, HubMcpView, InstanceView, McpScopePreview, McpSessionSecretView, McpSessionView, MODEL_ROLES, ModelCall, ModelLimitsView, ModelRoleView, type ModelRole,
+  ContributionView, DURATION_BUCKETS, FnMetrics, HUB_MCP_PRESETS, InstanceRef, FnMetricsDay, HubMcpView, InstanceView, McpScopePreview, McpSessionSecretView, McpSessionView, MODEL_ROLES, ModelCall, ModelLimitsView, ModelRoleView, type ModelRole,
 } from '@fnloom/core';
 import { fakeCaller } from '../../test/fakes.ts';
 import { T0 } from '../../chat/test/fakes.ts';
@@ -114,6 +114,18 @@ export function mcpView(overrides: Loose<HubMcpView> = {}): HubMcpView {
   });
 }
 
+/** The tasks system's ready-made MCP, as the `hub/mcp-presets` registry lists it. */
+export function mcpPresetEntry(overrides: Loose<ContributionView> = {}): ContributionView {
+  return ContributionView.parse({
+    registry: HUB_MCP_PRESETS, name: 'tasks', label: 'Tasks', description: 'Every task fn for outside agents.', icon: 'check', system: 'tasks',
+    mcp: {
+      slug: 'tasks', name: 'Tasks', instructions: 'Call tasks_ready for what can be worked on now.', toolMode: 'each',
+      rules: { include: { systems: ['tasks'] }, exclude: { fns: [{ fn: 'tasks/type_save' }] } },
+    },
+    ...overrides,
+  });
+}
+
 /** A session secret of the Claude sessions MCP, used an hour ago. */
 export function mcpSecret(overrides: Loose<McpSessionSecretView> = {}): McpSessionSecretView {
   return McpSessionSecretView.parse({ id: 'mcs_laptop', mcp: 'mcp_claude', label: 'laptop', createdBy: 'act_ada', createdAt: T0 - 2 * DAY, lastUsedAt: T0 - 3_600_000, ...overrides });
@@ -173,6 +185,7 @@ export function fakeBuild2Api() {
     mcpSecrets: fakeCaller<'mcpSecrets'>(() => Promise.resolve([mcpSecret()])),
     createMcpSecret: fakeCaller<'createMcpSecret'>(({ label }) => Promise.resolve({ item: mcpSecret({ id: 'mcs_new', label, lastUsedAt: undefined, createdAt: T0 }), secret: 'hmcp_session-secret' })),
     revokeMcpSecret: fakeCaller<'revokeMcpSecret'>(() => Promise.resolve({ ok: true })),
+    contributions: fakeCaller<'contributions'>(({ registry }) => Promise.resolve(registry === HUB_MCP_PRESETS ? [mcpPresetEntry()] : [])),
     instances: fakeCaller<'instances'>(() => Promise.resolve(fleet())),
     describeInstance: fakeCaller<'describeInstance'>(({ system, instance, description }) => Promise.resolve({ ...(fleet().find((i) => i.system === system && i.instance === instance) ?? instanceView()), description })),
     installPackage: fakeCaller<'installPackage'>(({ instance }) => Promise.resolve(InstanceRef.parse({ system: 'fs', instance: instance ?? 'main' }))),

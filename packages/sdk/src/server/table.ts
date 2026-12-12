@@ -9,7 +9,7 @@ import type {
   AllowedOperations, ApprovedRun, ConnectAccountRequest, ConnectionAccount, ConnectFinish, CostEstimate, Manifest, ManifestPatch, ManifestSection, ProviderModelDecl, SectionDecl, ConnectionUpdate, ConnectResult, ConnectStart, Detail, ErrorClass, HookInput, InputProblem, Json, KindDescription, LimitHit, MentionHover, PreviewAnswer, RunConnection, RunInfo, SensitivityFlag, ShareRule, StepStatus, TypeDecl, StopReason, SystemEvent, RecordChange, UndoOutcome, Usd,
 } from '@fnloom/core';
 import { MANIFEST_SECTIONS, MANIFEST_SECTION_NAMES } from '@fnloom/core';
-import type { ActionCtx, AskerCtx, BudgetInfo, CallOptions, CheckCtx, CheckProblems, Decisions, FnCall, Fleets, FnCtx, FnSearch, PreviewCtx, ClaimsCtx, Proposals, Resume, RunNotices, Services, SessionState, SystemCtx, UndoCtx } from '../ctx.ts';
+import type { ActionCtx, AskerCtx, BudgetInfo, CallOptions, CheckCtx, CheckProblems, Decisions, FnCall, Fleets, FnCtx, FnSearch, PreviewCtx, ClaimsCtx, Proposals, Resume, RunNotices, PeopleNotices, HubCapabilityNames, AuditTrail, Services, SessionState, SystemCtx, UndoCtx } from '../ctx.ts';
 import type {
   ActionImpl, AnyTypeDef, ContextImpl, HookContribution, HookImpl, KindCheckCtx, KindDef, KindEstimateInput, KindImpl, KindRunCtx, MentionCtx, MentionImpl,
   MentionOption, MethodImpl, SectionerImpl,
@@ -48,7 +48,7 @@ export interface OutcomeHelpers {
 }
 
 /** What every run context has besides its calls, handlers and progress. */
-export interface RuntimeRunBase extends Services, OutcomeHelpers, Proposals, Decisions, Fleets, FnSearch, RunNotices {
+export interface RuntimeRunBase extends Services, OutcomeHelpers, Proposals, Decisions, Fleets, FnSearch, RunNotices, PeopleNotices, HubCapabilityNames, AuditTrail {
   readonly config: unknown;
   readonly run: RunInfo;
   readonly store: SystemStore<StoreDb> | undefined;

@@ -52,6 +52,10 @@ export const CAPABILITY_ENDPOINTS = {
   runs: ['kindFns', 'startRun', 'notifyOwner'],
   // the vault's values, checked by the vault module itself (grants.vault, the run's person, hosts)
   vault: ['vaultRead'],
+  // telling people it names (or groups' members) who may see its records (`ctx.notifyPeople`)
+  notify: ['notifyPeople'],
+  // entries for the hub's audit log (`ctx.audit`)
+  audit: ['systemAudit'],
 } as const satisfies Record<HubCapability, readonly HubLinkEndpoint[]>;
 
 /** The capability an endpoint needs, or none for the base (handshake, contract, uploads, its own runs, logs, types, fleet). */

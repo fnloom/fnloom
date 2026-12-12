@@ -1,18 +1,22 @@
 /**
- * Hub MCPs: the list (with sessions open now and calls today) and making one, and one MCP's page: its settings, its
+ * Hub MCPs: the list (with sessions open now and calls today), the ready-made ones systems offer, and making one (from
+ * a ready-made one in one click, under a free route), and one MCP's page: its settings, its
  * rules as a draft with the live preview of what they expose (asked again as the draft changes, only the latest
  * answer counting), saving, enabling, rotating its secret, deleting it, its open sessions, and trying it from the
  * browser with its secret. A secret is shown once, when it is made or rotated: the store keeps it in memory only
  * until the page closes. Session secrets (one extra secret per remote session) are listed, made (the new one kept,
  * with its label, until the page closes) and revoked.
  */
-import type { HubMcpId, HubMcpInput, HubMcpView, McpRules, McpScopePreview, McpSecretId, McpSessionSecretView, McpSessionView } from '@fnloom/core';
+import {
+  HUB_MCP_PRESETS, type ActorId, type HubMcpId, type HubMcpInput, type HubMcpView, type McpRules, type McpScopePreview, type McpSecretId, type McpSessionSecretView, type McpSessionView,
+} from '@fnloom/core';
 import { computed, ref, shallowRef } from 'vue';
 import { Loaded, Task, type Outcome } from '../../state/loaded.ts';
 import type { AdminApi } from '../api.ts';
+import { presetInput, presetsOf, type McpPresetView } from '../logic/mcps.ts';
 import type { McpProbe, ProbeResult } from '../probe.ts';
 
-type McpsApi = Pick<AdminApi, 'mcps' | 'createMcp'>;
+type McpsApi = Pick<AdminApi, 'mcps' | 'createMcp' | 'contributions'>;
 type McpApi = Pick<AdminApi, 'mcp' | 'updateMcp' | 'rotateMcpSecret' | 'deleteMcp' | 'previewMcp' | 'mcpSessions' | 'mcpSecrets' | 'createMcpSecret' | 'revokeMcpSecret'>;
 
 /** The MCPs list. */
@@ -20,6 +24,12 @@ export class McpsStore {
   readonly #api: McpsApi;
   readonly list = new Loaded<readonly HubMcpView[]>();
   readonly create = new Task();
+  /** The ready-made MCPs systems offer (`hub/mcp-presets`). */
+  readonly presets = new Loaded<readonly McpPresetView[]>();
+  /** The ready-made MCP being made now (`system/name`), '' when none. */
+  readonly making = ref('');
+  /** Why making one from a ready-made MCP failed, '' when it didn't. */
+  readonly presetProblem = ref('');
 
   constructor(api: McpsApi) {
     this.#api = api;
@@ -34,6 +44,24 @@ export class McpsStore {
     const result = await this.create.run(() => this.#api.createMcp.call(input), "Couldn't make that MCP.");
     if (result.ok) { this.list.set([...(this.list.value.value ?? []), result.value.mcp]); }
     return result;
+  }
+
+  /** The ready-made MCPs the connected systems offer. */
+  async loadPresets(quiet = false): Promise<void> {
+    await this.presets.load(async () => presetsOf(await this.#api.contributions.call({ registry: HUB_MCP_PRESETS })), "Couldn't load the ready-made MCPs.", quiet);
+  }
+
+  /** Make an MCP from a ready-made one, run as `user`, under its route or the first free one after it (`tasks-2`). */
+  async makeFrom(preset: McpPresetView, user: ActorId): Promise<Outcome<{ mcp: HubMcpView; secret: string }>> {
+    this.making.value = `${preset.system}/${preset.name}`;
+    this.presetProblem.value = '';
+    try {
+      const result = await this.make(presetInput(preset.mcp, user, (this.list.value.value ?? []).map((mcp) => mcp.slug)));
+      if (!result.ok) { this.presetProblem.value = result.problem; }
+      return result;
+    } finally {
+      this.making.value = '';
+    }
   }
 }
 
