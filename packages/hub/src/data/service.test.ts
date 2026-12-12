@@ -1,4 +1,4 @@
-import { ActorId, IDS, personalCapabilities, QualifiedName, SystemName, type IndexedKind, type Manifest, type SearchHit, type TypeDecl } from '@fnloom/core';
+import { ActorId, IDS, personalCapabilities, QualifiedName, SystemName, type Filter, type IndexedKind, type RecordChange, type Manifest, type SearchHit, type TypeDecl } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { PeopleRules } from '../access/people.ts';
 import { openScope, type AccessScope } from '../access/index.ts';
@@ -17,7 +17,7 @@ const BEN = ActorId.parse('act_ben');
 /** A member's scope: sees everything, but is no admin. */
 const member = (actor: ActorId): AccessScope => ({ ...openScope(actor), admin: false });
 
-async function world(depth?: number, extra: readonly TypeDecl[] = [], people?: PeopleRules) {
+async function world(depth?: number, extra: readonly TypeDecl[] = [], people?: PeopleRules, changes: RecordChange[] = []) {
   const store = await testStore();
   const catalog = new StoreCatalog({ store, bus: new RecordingBus(), log: memoryLog().log, clock: () => 1, describer: { describe: () => Promise.resolve({ problems: [] }) } });
   const base = await manifestFor(shop);
@@ -47,6 +47,7 @@ async function world(depth?: number, extra: readonly TypeDecl[] = [], people?: P
     indexer: () => ({ upsert: (items) => { embedded.push(...items); return Promise.resolve(); }, remove: () => Promise.resolve() }),
     search: () => ({ search: (): Promise<SearchHit[]> => Promise.resolve([]) }),
     ...(people === undefined ? {} : { people }),
+    changed: (change) => { changes.push(change); },
   });
   const ann: DataAsker = { actor: ANN, access: member(ANN), system: SystemName.parse('shop'), run: IDS.run.parse('run_ann') };
   const ben: DataAsker = { actor: BEN, access: member(BEN) };
@@ -197,5 +198,62 @@ describe('the data system', () => {
     // the system that owns the type writes them in its person's run (its own code decides what), and an admin always may
     expect(await data.save({ type: LINK, value: { url: 'https://other.test', allowPrivate: false } }, shopRun)).toMatchObject({ updatedBySystem: 'shop' });
     expect(await data.save(repoint, admin)).toMatchObject({ version: 2, value: { allowPrivate: true } });
+  });
+
+  it('filters a list-of-text field by its values (has, any, all, none, contains, empty), never sorting by it', async () => {
+    const TASK = QualifiedName.parse('shop/Task');
+    const task: TypeDecl = {
+      name: 'Task', description: 'Something to do.', display: { label: 'Task', title: 'title' }, methods: [],
+      def: {
+        name: 'obj', props: {
+          title: { type: { name: 'text' } },
+          categories: { type: { name: 'list', generic: { V: { name: 'text' } } } },
+          labels: { type: { name: 'optional', generic: { T: { name: 'list', generic: { V: { name: 'enum', generic: { V: { name: 'text' } }, options: { values: { bug: 'bug', idea: 'idea' } } } } } } } },
+        },
+      },
+      records: { shape: 'table', owner: 'shared', search: { text: ['title'], embed: false } },
+    };
+    const { data, ann } = await world(undefined, [task]);
+    const rows: ReadonlyArray<readonly [string, readonly string[], readonly string[] | undefined]> = [
+      ['Paint', ['home', 'weekend'], ['idea']], ['Taxes', ['money'], undefined], ['Fix sink', ['home', 'money'], ['bug']], ['Read', [], undefined],
+    ];
+    for (const [title, categories, labels] of rows) {
+      await data.save({ type: TASK, value: { title, categories: [...categories], ...(labels === undefined ? {} : { labels: [...labels] }) } }, ann);
+    }
+    const titles = async (filter: Filter): Promise<string[]> => (await data.find({ type: TASK, query: { filters: [filter], sort: [{ field: 'title', dir: 'asc' }] } }, ann)).items.map((r) => r.title);
+    expect(await titles({ field: 'categories', op: 'has', value: 'home' })).toEqual(['Fix sink', 'Paint']);
+    expect(await titles({ field: 'categories', op: 'hasAny', values: ['weekend', 'money'] })).toEqual(['Fix sink', 'Paint', 'Taxes']);
+    expect(await titles({ field: 'categories', op: 'hasAll', values: ['home', 'money'] })).toEqual(['Fix sink']);
+    expect(await titles({ field: 'categories', op: 'hasNone', values: ['home'] })).toEqual(['Read', 'Taxes']);
+    expect(await titles({ field: 'categories', op: 'contains', value: 'MON' })).toEqual(['Fix sink', 'Taxes']);
+    expect(await titles({ field: 'categories', op: 'empty' })).toEqual(['Read']);
+    expect(await titles({ field: 'categories', op: 'notEmpty' })).toEqual(['Fix sink', 'Paint', 'Taxes']);
+    // an optional list of a text enum, absent on some records
+    expect(await titles({ field: 'labels', op: 'hasNone', values: ['bug'] })).toEqual(['Paint', 'Read', 'Taxes']);
+    expect(await titles({ field: 'labels', op: 'has', value: 'idea' })).toEqual(['Paint']);
+    // values compare exactly, and a list is never sorted nor compared as more or less
+    expect(await titles({ field: 'categories', op: 'has', value: 'HOME' })).toEqual([]);
+    await expect(data.find({ type: TASK, query: { sort: [{ field: 'categories', dir: 'asc' }] } }, ann)).rejects.toMatchObject({ code: 'BAD_RECORD_QUERY' });
+    await expect(data.find({ type: TASK, query: { filters: [{ field: 'categories', op: 'gt', value: 'a' }] } }, ann)).rejects.toMatchObject({ code: 'BAD_RECORD_QUERY' });
+    // a scalar field takes no list operators
+    await expect(data.find({ type: TASK, query: { filters: [{ field: 'title', op: 'has', value: 'Read' }] } }, ann)).rejects.toMatchObject({ code: 'BAD_RECORD_QUERY' });
+  });
+
+  it('tells of each committed change with the version, the values before and after, and who made it', async () => {
+    const changes: RecordChange[] = [];
+    const { data, ann, ben } = await world(undefined, [], undefined, changes);
+    const saved = await data.save({ type: NOTE, value: { title: 'Oslo', body: 'Train.', stars: 3, done: false } }, ann);
+    await data.update({ type: NOTE, id: saved.id, set: { done: true } }, ben);
+    await expect(data.save({ type: NOTE, value: { title: 'x', body: 'y', stars: 'many', done: false } }, ann)).rejects.toMatchObject({ code: 'RECORD_INVALID' });
+    expect(await data.remove({ type: NOTE, id: saved.id }, ben)).toBe(true);
+    expect(changes.map((c) => [c.change, c.version, c.by, c.bySystem, c.run])).toEqual([
+      ['created', 1, ANN, 'shop', 'run_ann'], ['updated', 2, BEN, undefined, undefined], ['removed', 3, BEN, undefined, undefined],
+    ]);
+    expect(changes[0]).toMatchObject({ type: NOTE, id: saved.id, after: { title: 'Oslo' } });
+    expect(changes[0]?.before).toBeUndefined();
+    expect(changes[1]).toMatchObject({ before: { done: false }, after: { done: true } });
+    // a removal is the remover's, not the last writer's (shop's), and keeps the value it had
+    expect(changes[2]).toMatchObject({ before: { done: true } });
+    expect(changes[2]?.after).toBeUndefined();
   });
 });

@@ -1,4 +1,4 @@
-import { ActorId, KindRecord, QualifiedName, ResourceUri, SystemName, TypeRecord, type Actor } from '@fnloom/core';
+import { ActorId, KindRecord, QualifiedName, RecordId, ResourceUri, SystemName, TypeRecord, type Actor, type DataRecord } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { openScope, type AccessScope } from '../../access/index.ts';
 import { FixtureCatalog } from '../../chat/testing.ts';
@@ -93,5 +93,34 @@ describe('pick', () => {
     await deps.store.table('context').insert(memory('team-notes', { to: 'everyone' }));
     expect((await pick(deps, ADA, { source: 'context', text: '' })).map((o) => o.value)).toEqual(['hub/team-notes']);
     expect((await pick(deps, BEN, { source: 'context', text: '' })).map((o) => o.value).sort()).toEqual(['hub/bens-diary', 'hub/team-notes']);
+  });
+
+  it("picks a stored type's records as the asker sees them, by title, and labels their ids", async () => {
+    const TASK = QualifiedName.parse('tasks/Task');
+    const record = (id: string, title: string): DataRecord => ({ id: RecordId.parse(id), type: TASK, value: { title }, title, version: 1, createdAt: 1, updatedAt: 1 });
+    const records = [record('rec_000001', 'Paint the fence'), record('rec_000002', 'File taxes')];
+    const asked: unknown[] = [];
+    const deps: PickerDeps = {
+      ...(await world()),
+      // the data system stands in: words in the title, only the type asked for, as the asker
+      data: {
+        find: (query, asker) => {
+          asked.push({ type: query.type, search: query.search, limit: query.query?.limit, actor: asker.actor });
+          const words = query.search?.toLowerCase() ?? '';
+          return Promise.resolve({ items: query.type === TASK ? records.filter((r) => r.title.toLowerCase().includes(words)) : [] });
+        },
+        get: (query) => Promise.resolve(query.type === TASK ? records.find((r) => r.id === query.id) : undefined),
+      },
+    };
+    expect(await pick(deps, ADA, { source: 'record', type: TASK, text: 'tax' })).toEqual([{ value: 'rec_000002', label: 'File taxes', hint: 'tasks/Task', icon: 'database' }]);
+    expect((await pick(deps, ADA, { source: 'record', type: TASK, limit: 5 })).map((o) => o.label)).toEqual(['Paint the fence', 'File taxes']);
+    expect(asked).toEqual([{ type: TASK, search: 'tax', limit: 20, actor: ADA }, { type: TASK, search: undefined, limit: 5, actor: ADA }]);
+    expect(await pick(deps, ADA, { source: 'record', type: TASK, values: ['rec_000001', 'rec_000009', 'not-an-id'] })).toEqual([
+      { value: 'rec_000001', label: 'Paint the fence', hint: 'tasks/Task', icon: 'database' },
+      { value: 'rec_000009', label: 'rec_000009', missing: true },
+      { value: 'not-an-id', label: 'not-an-id', missing: true },
+    ]);
+    // no stored type named: nothing to offer
+    expect(await pick(deps, ADA, { source: 'record', text: 'tax' })).toEqual([]);
   });
 });

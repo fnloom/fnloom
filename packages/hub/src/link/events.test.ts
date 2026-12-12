@@ -1,8 +1,9 @@
 /**
  * Hub events as systems hear them (`events.ts`): the `fns` event tells new fns from fns saved again (`changed`), and
- * the update that settles a run says whether it, or a run under it, told its person something (`notified`).
+ * the update that settles a run says whether it, or a run under it, told its person something (`notified`); a record
+ * change reaches only its type's own system, when it takes them, speaks link protocol 2 and didn't make the change.
  */
-import { FnDecl, noFnStats, QualifiedName, RunId, SystemName, type FnRecord, type SystemEvent } from '@fnloom/core';
+import { FnDecl, IDS, noFnStats, QualifiedName, RunId, SystemName, type FnRecord, RecordChange, SystemEvent } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { RecordingBus, memoryLog, settle } from '../testing.ts';
 import { fnsEvent, SystemEventRelay } from './events.ts';
@@ -24,7 +25,7 @@ function record(name: string): FnRecord {
 function relay() {
   const bus = new RecordingBus();
   const heard: SystemEvent[] = [];
-  const peer = { call: (_endpoint: 'event', event: SystemEvent) => { heard.push(event); return Promise.resolve(); } };
+  const peer = { call: (_endpoint: string, event: unknown) => { heard.push(SystemEvent.parse(event)); return Promise.resolve(); } };
   const links = { connected: () => [{ system: SystemName.parse('timer'), peer }] };
   const catalog = { manifest: () => Promise.resolve({ events: ['fns', 'run'] }) };
   const stop = new SystemEventRelay({ bus, links, catalog, log: memoryLog().log });
@@ -58,5 +59,47 @@ describe('the run event', () => {
     bus.publish('run.update', { run: quiet, fn: q('timer/weekly'), update: { type: 'status', status: 'failed' } });
     await settle();
     expect(heard.map((event) => (event.type === 'run' ? [event.run, event.notified] : []))).toEqual([[top, undefined], [top, true], [quiet, false]]);
+  });
+});
+
+describe('record changes', () => {
+  const NOTE = q('notes/Note');
+  const change = (bySystem?: string): RecordChange => ({
+    type: NOTE, id: IDS.record.parse('rec_000001'), change: 'updated', version: 2, before: { title: 'a' }, after: { title: 'b' }, by: IDS.actor.parse('act_ann'),
+    ...(bySystem === undefined ? {} : { bySystem: SystemName.parse(bySystem) }), at: 5,
+  });
+
+  /** A relay over connected systems, each recording the record changes it is sent. */
+  function world(options: { takes?: boolean; protocol?: number } = {}) {
+    const bus = new RecordingBus();
+    const heard: Array<{ system: string; change: RecordChange }> = [];
+    const connection = (system: string, protocol?: number) => ({
+      system: SystemName.parse(system), ...(protocol === undefined ? {} : { protocol }),
+      peer: { call: (endpoint: string, body: unknown) => { if (endpoint === 'recordChanged') { heard.push({ system, change: RecordChange.parse(body) }); } return Promise.resolve(); } },
+    });
+    const links = { connected: () => [connection('notes', options.protocol ?? 2), connection('notes', options.protocol ?? 2), connection('other')] };
+    const catalog = { manifest: (system: SystemName) => Promise.resolve(system === 'notes' && options.takes !== false ? { events: [], recordChanges: true as const } : { events: [] }) };
+    new SystemEventRelay({ bus, links, catalog, log: memoryLog().log });
+    return { bus, heard };
+  }
+
+  it("goes to every instance of the type's own system, and no other", async () => {
+    const { bus, heard } = world();
+    bus.publish('record.changed', { change: change('other') });
+    bus.publish('record.changed', { change: change() });
+    await settle();
+    expect(heard.map((h) => [h.system, h.change.bySystem])).toEqual([['notes', 'other'], ['notes', 'other'], ['notes', undefined], ['notes', undefined]]);
+    expect(heard[0]?.change).toEqual(change('other'));
+  });
+
+  it('is not sent for a change the system made itself, to a system that takes none, or over link protocol 1', async () => {
+    const own = world();
+    own.bus.publish('record.changed', { change: change('notes') });
+    const none = world({ takes: false });
+    none.bus.publish('record.changed', { change: change() });
+    const old = world({ protocol: 1 });
+    old.bus.publish('record.changed', { change: change() });
+    await settle();
+    expect([own.heard, none.heard, old.heard]).toEqual([[], [], []]);
   });
 });

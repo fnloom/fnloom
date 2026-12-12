@@ -48,6 +48,11 @@ describe('the query evaluator', () => {
     expect(names({ filters: [{ field: 'tags', op: 'in', values: ['b'] }] })).toEqual(['Alpha', 'Gamma']);
     expect(names({ filters: [{ field: 'tags', op: 'notIn', values: ['a'] }] })).toEqual(['Gamma', 'beta']);
     expect(names({ filters: [{ field: 'tags', op: 'empty' }] })).toEqual(['beta']);
+    // the list operators compare a list's values as a set
+    expect(names({ filters: [{ field: 'tags', op: 'has', value: 'a' }] })).toEqual(['Alpha']);
+    expect(names({ filters: [{ field: 'tags', op: 'hasAny', values: ['a', 'b'] }] })).toEqual(['Alpha', 'Gamma']);
+    expect(names({ filters: [{ field: 'tags', op: 'hasAll', values: ['a', 'b'] }] })).toEqual(['Alpha']);
+    expect(names({ filters: [{ field: 'tags', op: 'hasNone', values: ['a'] }] })).toEqual(['Gamma', 'beta']);
     expect(passes(undefined, { field: 'x', op: 'isNot', value: 'y' }, { label: 'X', type: 'text', sortable: true, filterable: true })).toBe(true);
   });
 

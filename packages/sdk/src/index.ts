@@ -13,6 +13,7 @@ export { fillClaims, type ClaimsRequest } from '@fnloom/core';
 export type { ClaimsInput, CheckedClaim, ClaimTokens, ToolClaims } from './claims.ts';
 export { g, json, partialOf, type OptionalField, wireType, parseValue, encodeValue, referencesOf, loadTypes, sampleOf, sampleArgs, type GinType, type Infer, type LoadedTypes } from './gin.ts';
 export { ginOf, ginAs, modelArgsOf, toolArgsOf, type FlatArgs, type ToolArgs } from './zod-gin.ts';
+export { calendarSource } from './calendar.ts';
 export { ginOfA, type ANamedTypes } from './a-gin.ts';
 export {
   RemoteAuthPer, HeaderName, HeaderValues, RemoteAuth, TypedAuth, RecordAuth, TYPED_AUTH_SECRETS, REMOTE_AUTH_SECRETS, connectFlowOf, RemoteCredentials, ConnectKeyRecord,
@@ -60,7 +61,7 @@ export {
 export {
   system, isSystemContract, CONTRACT_SECTIONS,
   type ContractShape, type ContractSection, type EmptyContract, type Merge, type SystemRefs, type SystemContract, type AnyContract, type ConfigOf, type OwnOf,
-  type ConnectImpl, type EventHandlers, type Lifecycle, type SystemImpl, type SystemInfo, type RegistryDef,
+  type ConnectImpl, type EventHandlers, type RecordChangedHandler, type Lifecycle, type SystemImpl, type SystemInfo, type RegistryDef,
 } from './system.ts';
 export {
   hub, ADMIN_ENDPOINTS, ADMIN_READ_ENDPOINTS, HUB_READ_ENDPOINTS, HUB_WRITE_ENDPOINTS, HUB_PERSON_ENDPOINTS, HUB_EXPLORE_ENDPOINTS, HUB_DATA_ENDPOINTS, HUB_CONTEXT_ENDPOINTS, ContextUndo, FIND_KINDS, LlmPayloadType, ModelChoiceType, ChatModeType, ContextorType, FnErrorType,
@@ -81,7 +82,7 @@ export {
   type Renderer, type Delivery, type FnView, type SystemClient, type WithSystem, type AttachmentView, type InputView, type MentionView, type ResourceView,
   type ConfigView, type ConfigViewOf, type FnViewOf, type AttachmentViewOf, type InputViewOf, type AnyViews, type WireViews, type Mount, type InputMount, type ClientRenderers, type ClientModule, type ResourceViewerProps,
   PAGE_HOST, CONFIG_HOST, type ConfigHost, CODE_HIGHLIGHTER, type CodeHighlighter, type CodeToken, type CodeTokenKind, type PageView, type PageViewOf, type PageHost, type PageLocation, type PageQuery, type QueryBinding, type HubClient, type SharedComponents,
-  type MarkdownProps, type InputProps, type IconProps, type EmptyProps, type LoadStateProps, type ReasoningProps, type TypingProps, type FrameProps,
+  type MarkdownProps, type InputProps, type IconProps, type EmptyProps, type LoadStateProps, type ReasoningProps, type TypingProps, type FrameProps, type RecordPickerProps,
   type ResourceViewerEntry, type ResourceViewerMode, type BareViewer, type VisualView, type VisualEntry, VISUAL_EMITS, type VisualEmits, type VisualPalette, type VisualRange, type VisualRowOpener, type VisualImageKind, type VisualImageExport, type VisualImageSlot, VISUAL_IMAGE, VISUAL_DRILLABLE, type VisualTheme, visualTheme, type VisualOption, type VisualSource,
 } from './client.ts';
 export type {

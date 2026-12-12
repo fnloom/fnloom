@@ -49,7 +49,7 @@ export const OUTLINE: readonly Topic[] = [
       'accountArg', 'ACCOUNT_ARG_DOCS', 'accountsOf', 'accountWords', 'AccountListing', 'hasScopes',
       'fillClaims', 'ClaimsRequest', 'ClaimsInput', 'CheckedClaim', 'ClaimTokens', 'ToolClaims', 'ClaimsCtx', 'ALL_CLAIMS',
       'FnCheckInput', 'FnCheckTypes', 'CheckTypesOf', 'CheckCtx', 'CheckProblems', 'CheckImpl',
-      'fnsMissingExamples', 'checkExamples', 'MissingExamplesError',
+      'fnsMissingExamples', 'checkExamples', 'MissingExamplesError', 'calendarSource',
     ],
   },
   {
@@ -123,7 +123,7 @@ export const OUTLINE: readonly Topic[] = [
     ],
   },
   { id: 'calling', title: 'Calling other fns', exports: ['Callers', 'Caller', 'CallOptions', 'FnCall', 'Settled', 'CallFailed', 'HandlerFailed'] },
-  { id: 'lifecycle', title: 'Config, events, lifecycle and data', exports: ['ConfigView', 'ConfigViewOf', 'ConfigHost', 'CONFIG_HOST', 'Lifecycle', 'EventHandlers'] },
+  { id: 'lifecycle', title: 'Config, events, lifecycle and data', exports: ['ConfigView', 'ConfigViewOf', 'ConfigHost', 'CONFIG_HOST', 'Lifecycle', 'EventHandlers', 'RecordChangedHandler'] },
   {
     id: 'owner-runs',
     title: 'Runs a system starts by itself, and notices',
@@ -147,7 +147,7 @@ export const OUTLINE: readonly Topic[] = [
       'ResultView', 'ResultViewOf', 'RESULT_VIEW', 'APP_COMPONENTS', 'ResultViewProps', 'ResultLook', 'ResultControls', 'ResultItemView', 'ResultItemEntry', 'CHAT_HOST', 'ChatHost', 'RunOutcome', 'ChatStart',
       'AttachOptions', 'ImageWhere', 'ImageActionView', 'ImageActionHost', 'ImageActionEntry', 'ImageProps', 'ImageMarkupProps', 'HUB_IMAGE_ACTIONS', 'imageAction', 'ImageActionInput',
       'PageView', 'PageViewOf', 'PageHost', 'PAGE_HOST', 'PageLocation', 'PageQuery', 'QueryBinding', 'HubClient', 'SharedComponents', 'CODE_HIGHLIGHTER', 'CodeHighlighter', 'CodeToken', 'CodeTokenKind',
-      'FrameProps', 'InputProps', 'MarkdownProps', 'IconProps', 'EmptyProps', 'LoadStateProps', 'ReasoningProps', 'TypingProps',
+      'FrameProps', 'InputProps', 'MarkdownProps', 'IconProps', 'EmptyProps', 'LoadStateProps', 'ReasoningProps', 'TypingProps', 'RecordPickerProps',
       'PageRuns', 'PageRunsOptions', 'PageInbox', 'PageNotify', 'PageFormat', 'PartTone', 'ButtonProps', 'SelectChoice', 'SelectProps', 'TextareaProps', 'DialogProps', 'PopoverProps', 'FormProps', 'BannerProps', 'BadgeProps', 'SkeletonProps',
       'FnPillProps', 'ApprovalProps', 'ConversationCall', 'ConversationPiece', 'ConversationEntry', 'ConversationProps', 'ComposerProps',
       'APP_PARTS', 'AppParts', 'AppPartComponents', 'AppPlace', 'TabChoice', 'TabsProps', 'SegmentChoice', 'SegmentedProps', 'SwitchProps', 'ChipInputProps', 'PeoplePickerProps', 'IconButtonProps', 'CardProps', 'FnListProps', 'FactItem', 'FactsProps', 'ConfirmProps', 'SignInAppProps',

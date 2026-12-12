@@ -112,6 +112,7 @@ export interface ListQueries {
 export const LIST_PATH = /^\$(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
 const TRUE = sql<SqlBool>`1 = 1`;
+const FALSE = sql<SqlBool>`1 = 0`;
 
 /**
  * A value a filter compares: a plain column (`json` false), or a value read from inside a JSON column (`jsonValue`,
@@ -138,6 +139,11 @@ export function filterSql(dialect: StoreSql, where: FilterAt, filter: Filter): R
     case 'in': return sql<SqlBool>`${at} in (${sql.join(filter.values.map(sqlCell))})`;
     case 'notIn': return sql<SqlBool>`(${at} is null or ${at} not in (${sql.join(filter.values.map(sqlCell))}))`;
     case 'between': return sql<SqlBool>`${at} between ${sqlCell(filter.from)} and ${sqlCell(filter.to)}`;
+    // a single value is a list of one: it has a value when it is that value
+    case 'has': return sql<SqlBool>`${at} = ${sqlCell(filter.value)}`;
+    case 'hasAny': return sql<SqlBool>`${at} in (${sql.join(filter.values.map(sqlCell))})`;
+    case 'hasAll': return sql<SqlBool>`(${sql.join(filter.values.map((value) => sql<SqlBool>`${at} = ${sqlCell(value)}`), sql` and `)})`;
+    case 'hasNone': return sql<SqlBool>`(${at} is null or ${at} not in (${sql.join(filter.values.map(sqlCell))}))`;
     // as text, so a number column compares with '' on every database (Postgres refuses '' as a number)
     case 'empty': return sql<SqlBool>`(${at} is null or ${blank} = ${sqlCell('')})`;
     case 'notEmpty': return sql<SqlBool>`(${at} is not null and ${blank} <> ${sqlCell('')})`;
@@ -166,14 +172,45 @@ function valueOf(dialect: StoreSql, field: ListColumn): FilterAt {
 
 /** One filter on an array field: any element matches, and the negative ops (and `empty`) hold when none does. */
 function eachSql(dialect: StoreSql, field: ListColumn, filter: Filter): RawBuilder<SqlBool> {
+  return listFilterSql(dialect, sql`${sql.ref(field.column)}`, field.path ?? '$', filter);
+}
+
+/**
+ * One filter on the JSON array at `path` in `column`, the one translation of a filter on a list's values (a list
+ * field of a hub table, a record's list-of-text field): the type's ops hold when any element passes (the negative ones,
+ * and `empty`, when none does); the list ops compare whole values, `hasAll` holding when each value is an element. A
+ * driver that answers "has any / all of these texts" itself (`StoreSql.listHas`, Postgres' `?|` and `?&`) is asked for
+ * text values; any other is written with `anyElement`.
+ */
+export function listFilterSql(dialect: StoreSql, column: RawBuilder<unknown>, path: string, filter: Filter): RawBuilder<SqlBool> {
   // an element is a value inside the JSON column
   const sqlCell = (value: FilterValue) => dialect.cell(value, true);
-  const any = (condition: (value: RawBuilder<unknown>) => RawBuilder<SqlBool>) => dialect.anyElement(sql`${sql.ref(field.column)}`, field.path ?? '$', condition);
+  const any = (condition: (value: RawBuilder<unknown>) => RawBuilder<SqlBool>) => dialect.anyElement(column, path, condition);
+  const has = (value: FilterValue) => any((element) => sql<SqlBool>`${element} = ${sqlCell(value)}`);
+  const texts = (values: readonly FilterValue[]): readonly string[] | undefined => (dialect.listHas !== undefined && values.every((v) => typeof v === 'string') ? values.filter((v) => typeof v === 'string') : undefined);
   switch (filter.op) {
-    case 'isNot': return sql<SqlBool>`not ${any((value) => sql<SqlBool>`${value} = ${sqlCell(filter.value)}`)}`;
+    case 'isNot': return sql<SqlBool>`not ${has(filter.value)}`;
     case 'notIn': return sql<SqlBool>`not ${any((value) => sql<SqlBool>`${value} in (${sql.join(filter.values.map(sqlCell))})`)}`;
     case 'empty': return sql<SqlBool>`not ${any(() => TRUE)}`;
     case 'notEmpty': return any(() => TRUE);
+    case 'has': {
+      const own = texts([filter.value]);
+      return own !== undefined && dialect.listHas !== undefined ? dialect.listHas(column, path, own, 'all') : has(filter.value);
+    }
+    case 'hasAny': {
+      const own = texts(filter.values);
+      return own !== undefined && dialect.listHas !== undefined ? dialect.listHas(column, path, own, 'any') : any((value) => sql<SqlBool>`${value} in (${sql.join(filter.values.map(sqlCell))})`);
+    }
+    case 'hasAll': {
+      const own = texts(filter.values);
+      return own !== undefined && dialect.listHas !== undefined ? dialect.listHas(column, path, own, 'all') : sql<SqlBool>`(${sql.join(filter.values.map(has), sql` and `)})`;
+    }
+    case 'hasNone': {
+      const own = texts(filter.values);
+      return own !== undefined && dialect.listHas !== undefined
+        ? sql<SqlBool>`not coalesce(${dialect.listHas(column, path, own, 'any')}, ${FALSE})`
+        : sql<SqlBool>`not ${any((value) => sql<SqlBool>`${value} in (${sql.join(filter.values.map(sqlCell))})`)}`;
+    }
     case 'is': case 'gt': case 'gte': case 'lt': case 'lte': case 'contains': case 'in': case 'between': return any((value) => filterSql(dialect, { value, json: true }, filter));
   }
 }

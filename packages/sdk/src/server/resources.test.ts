@@ -82,6 +82,7 @@ async function start(hub: FakeHub): Promise<void> {
       message: async (event) => { events.push(`message:${event.message.text}`); },
       fns: async (event) => { events.push(`fns:${event.added.join(',')}`); },
     },
+    onRecordChanged: async (change, ctx) => { events.push(`record:${change.change}:${change.id}:${change.version}:${ctx.system}`); },
   }, { hub: 'ws://hub.test/link', state: 'x', version: '1' }, hub.host({ env: { ...defaultEnv(), FNLOOM_INLINE_TEXT: 1_024 } }));
   await running.ready();
 }
@@ -189,6 +190,15 @@ describe('serving the hub', () => {
     await hub.peer().call('event', { type: 'fns', added: ['docs/peek'], removed: [] });
     await hub.peer().call('event', { type: 'resources', changes: [] });
     expect(events).toEqual(['message:hi', 'fns:docs/peek']);
+  });
+
+  it('takes the record changes its handler asks for, saying so in its manifest', async () => {
+    const hub = new FakeHub();
+    await start(hub);
+    expect(hub.manifests[0]?.recordChanges).toBe(true);
+    events.length = 0;
+    await hub.peer().call('recordChanged', { type: 'docs/Doc', id: 'rec_000001', change: 'removed', version: 3, before: { title: 'x' }, at: 9 });
+    expect(events).toEqual(['record:removed:rec_000001:3:docs']);
   });
 
   it('undoes a fn of its kind with the fn\'s payload and the undo payload', async () => {

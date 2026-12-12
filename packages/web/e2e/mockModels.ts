@@ -69,6 +69,10 @@ function passes(value: string | number | boolean | undefined, filter: Filter): b
     case 'between': return typeof value === 'number' && value >= Number(filter.from) && value <= Number(filter.to);
     case 'empty': return value === undefined || value === '';
     case 'notEmpty': return value !== undefined && value !== '';
+    case 'has': return same(filter.value);
+    case 'hasAny': return filter.values.some(same);
+    case 'hasNone': return !filter.values.some(same);
+    case 'hasAll': return filter.values.every(same);
   }
 }
 
@@ -77,7 +81,8 @@ function rowPasses(row: ModelListRow, filter: Filter): boolean {
   const value = read(row, filter.field);
   if (Array.isArray(value)) {
     const values: readonly string[] = value;
-    return filter.op === 'isNot' || filter.op === 'notIn' ? values.every((one) => passes(one, filter)) : values.some((one) => passes(one, filter));
+    if (filter.op === 'hasAll') { return filter.values.every((wanted) => values.includes(String(wanted))); }
+    return filter.op === 'isNot' || filter.op === 'notIn' || filter.op === 'hasNone' ? values.every((one) => passes(one, filter)) : values.some((one) => passes(one, filter));
   }
   return passes(typeof value === 'object' ? undefined : value, filter);
 }

@@ -5,8 +5,8 @@
  * result table, and the words for a stored type's storage and a record's history.
  */
 import {
-  ExportQuery, Filter, OP_LABELS, QualifiedName, splitName, type DataSetView, type Json, type RecordStorage, type RecordTableQuery, type RecordVersion,
-  type ResultTable, type Sort,
+  ExportQuery, Filter, isTextList, OP_LABELS, QualifiedName, splitName, type DataSetView, type Json, type RecordStorage, type RecordTableQuery, type RecordVersion,
+  type ResultColumn, type ResultTable, type Sort,
 } from '@fnloom/core';
 import { z } from 'zod';
 import type { VisualChoice } from '../../components/results/visuals.ts';
@@ -73,7 +73,10 @@ export function filterLabel(filter: Filter): string {
   const op = OP_LABELS[filter.op];
   switch (filter.op) {
     case 'in':
-    case 'notIn': return `${filter.field} ${op} ${filter.values.join(', ')}`;
+    case 'notIn':
+    case 'hasAny':
+    case 'hasAll':
+    case 'hasNone': return `${filter.field} ${op} ${filter.values.join(', ')}`;
     case 'between': return `${filter.field} ${op} ${String(filter.from)} and ${String(filter.to)}`;
     case 'empty':
     case 'notEmpty': return `${filter.field} ${op}`;
@@ -83,15 +86,34 @@ export function filterLabel(filter: Filter): string {
     case 'gte':
     case 'lt':
     case 'lte':
-    case 'contains': return `${filter.field} ${op} ${String(filter.value)}`;
+    case 'contains':
+    case 'has': return `${filter.field} ${op} ${String(filter.value)}`;
   }
 }
 
-/** A filter typed in the filter form: a number when the column holds numbers and the text reads as one. */
-export function typedFilter(field: string, op: 'is' | 'contains' | 'gt' | 'lt', text: string, numeric: boolean): Filter {
+/** The ways the filter form compares: a value's (`is`, `contains`, more or less than) and a list's (`has`, `has any of`, …). */
+export type RecordFilterOp = 'is' | 'contains' | 'gt' | 'lt' | 'has' | 'hasAny' | 'hasAll' | 'hasNone';
+
+/** The list ways, each taking several values typed with commas between them (`has` one). */
+export const LIST_FILTER_OPS = ['has', 'hasAny', 'hasAll', 'hasNone'] as const satisfies readonly RecordFilterOp[];
+
+/**
+ * A filter typed in the filter form: a number when the column holds numbers and the text reads as one; for a list's
+ * `has any of`, `has all of` and `has none of`, the values typed with commas between them.
+ */
+export function typedFilter(field: string, op: RecordFilterOp, text: string, numeric: boolean): Filter {
+  if (op === 'hasAny' || op === 'hasAll' || op === 'hasNone') {
+    const values = text.split(',').map((one) => one.trim()).filter((one) => one !== '');
+    return { field, op, values: values.length === 0 ? [text.trim()] : values };
+  }
   const number = Number(text);
   const value = numeric && text.trim() !== '' && Number.isFinite(number) ? number : text;
   return { field, op, value };
+}
+
+/** Whether a column of a record table holds a list of texts (`categories: text[]`), filtered by its values. */
+export function listColumn(column: Pick<ResultColumn, 'type'>): boolean {
+  return column.type !== undefined && isTextList(column.type);
 }
 
 /** The hub query for a window of a stored type's records, from its URL, starting at `offset`. */

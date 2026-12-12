@@ -6,10 +6,12 @@
  *
  * - `MySchedules`: the person's schedules with their payloads, read again quietly while a page is open.
  * - `RangeFirings`: the firing records in a calendar range, under its filters.
+ * - `OtherCalendars`: what other systems' calendar sources give for a calendar range (`calendarEntries`): their
+ *   entries, every source the person may use (for the filter) and the ones that failed.
  * - `ScheduleStore`: one schedule, the fn it runs (its args type), its history a page at a time, and its actions.
  * - `AllSchedules`: every schedule on the hub (admins), searched and paged by the hub, with each owner's name.
  */
-import type { Actor, Approval, FnRecord, Json, QualifiedName, Remember } from '@fnloom/core';
+import type { Actor, Approval, CalendarSourceProblem, CalendarSourceView, FnRecord, Json, QualifiedName, Remember, SourcedCalendarEntry } from '@fnloom/core';
 import type { HubClient, PageRuns, PageRunsOptions, RunOutcome } from '@fnloom/sdk';
 import { computed, ref, shallowRef } from 'vue';
 import { ScheduleView, SchedulePayload, type FiringStatus } from '../shared/index.ts';
@@ -117,6 +119,46 @@ export class RangeFirings {
   /** Read the same range again. */
   async refresh(): Promise<void> {
     if (this.#last !== undefined) { await this.show(this.#last.from, this.#last.to, this.#last.url); }
+  }
+}
+
+/** Other systems' calendar entries in a calendar range (`calendarEntries`), with their sources and any that failed. */
+export class OtherCalendars {
+  readonly #entries;
+  readonly sources = shallowRef<readonly CalendarSourceView[]>([]);
+  readonly entries = shallowRef<readonly SourcedCalendarEntry[]>([]);
+  /** The sources that failed, in words. */
+  readonly failed = shallowRef<readonly CalendarSourceProblem[]>([]);
+  readonly problem = ref('');
+  readonly loaded = ref(false);
+  #generation = 0;
+  #last: { from: number; to: number } | undefined;
+
+  constructor(hub: ScheduleHub) {
+    this.#entries = hub.caller('calendarEntries');
+  }
+
+  /** Read every source's entries in `[from, to)`. A hub without other calendars (or an older one) leaves them empty. */
+  async show(from: number, to: number): Promise<void> {
+    this.#last = { from, to };
+    const generation = ++this.#generation;
+    try {
+      const answer = await this.#entries.call({ from, to });
+      if (generation !== this.#generation) { return; }
+      this.sources.value = answer.sources;
+      this.entries.value = answer.entries;
+      this.failed.value = answer.problems;
+      this.problem.value = '';
+    } catch (error) {
+      if (generation === this.#generation) { this.problem.value = problemText(error, "Couldn't read your other calendars."); }
+    } finally {
+      if (generation === this.#generation) { this.loaded.value = true; }
+    }
+  }
+
+  /** Read the same range again. */
+  async refresh(): Promise<void> {
+    if (this.#last !== undefined) { await this.show(this.#last.from, this.#last.to); }
   }
 }
 

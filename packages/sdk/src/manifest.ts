@@ -23,6 +23,8 @@ export interface ManifestOptions {
   events?: readonly SystemEventType[];
   /** Whether its implementation serves resources. */
   resources?: boolean;
+  /** Whether its implementation handles changes to its own stored types' records made outside it (`onRecordChanged`). */
+  recordChanges?: boolean;
   client?: ClientAssets;
   /**
    * The instance this process is: a runtime provider (`provider({ models: 'runtime' })`) is sent named after it, with
@@ -240,6 +242,7 @@ export function manifestBody(contract: AnyContract, options: ManifestOptions): O
     sectioners: entriesOf(defs.sectioners).map(([name, def]) => ({ name, description: def.description, match: { ...def.match } })),
     actions,
     events: SYSTEM_EVENT_TYPES.filter((e) => options.events?.includes(e) ?? false),
+    ...(options.recordChanges === true ? { recordChanges: true as const } : {}),
     resources: options.resources ?? false,
     ...(options.client === undefined ? {} : { client: options.client }),
     ...(defs.connect === undefined ? {} : { connect: connectDecl(contract.name, defs.connect, fns.map((f) => f.name)) }),
@@ -355,11 +358,12 @@ export async function sha256(text: string): Promise<string> {
 /**
  * The hash an approved install binds its pairing grant to (`Hello.contractHash`): the manifest's contract parts, the same
  * whether worked out from the contract alone (fs's build, before anything runs) or by the running system. What only the
- * process adds is left out: its client assets, the events its implementation handles, whether it serves resources, and
- * its context, which may come from its context folder (all inside the approved bundle, whose hash fs checks).
+ * process adds is left out: its client assets, the events (and record changes) its implementation handles, whether it
+ * serves resources, and its context, which may come from its context folder (all inside the approved bundle, whose
+ * hash fs checks).
  */
 export async function contractHash(manifest: Manifest): Promise<string> {
-  const { hash: _hash, client: _client, events: _events, resources: _resources, context: _context, ...contract } = manifest;
+  const { hash: _hash, client: _client, events: _events, recordChanges: _recordChanges, resources: _resources, context: _context, ...contract } = manifest;
   return sha256(canonicalJson(Json.parse(contract)));
 }
 

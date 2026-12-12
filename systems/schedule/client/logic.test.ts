@@ -3,13 +3,13 @@
  * included), stepping and titles, entries from coming firings and firing records, how each status looks, where an
  * entry leads, the args a literal program is, and the edit form's draft ↔ `when` round trips and change args.
  */
-import { DataRecord, Json, QualifiedName, RunId } from '@fnloom/core';
+import { CalendarSourceView, DataRecord, Json, QualifiedName, RunId, SourcedCalendarEntry } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { OccurrenceKey, SchedulePayload, When } from '../shared/index.ts';
 import { presetsFor } from '../shared/when.ts';
 import {
-  calendarUrl, changeArgsOf, dayHeading, draftOf, entriesByDay, entriesFor, entryLook, entryTarget, filterEntries, firingsOf, fixedArgsOf, itemUrl, rangeDays, rangeInstants,
-  rangeQuery, rangeTitle, scheduleNameOf, scheduleOf, STATUS_LOOK, stepDay, viewOf, whenOfDraft, type ScheduleItem,
+  calendarUrl, changeArgsOf, dayHeading, draftOf, entriesByDay, entriesFor, entryLook, entryTarget, filterEntries, firingsOf, fixedArgsOf, itemUrl, mergedEntries, otherEntriesFor, rangeDays, rangeInstants,
+  rangeQuery, rangeTitle, scheduleNameOf, scheduleOf, sourceColour, STATUS_LOOK, stepDay, toggledHide, viewOf, whenOfDraft, type ScheduleItem,
 } from './logic.ts';
 
 const NY = 'America/New_York';
@@ -124,6 +124,33 @@ describe('entries', () => {
     expect(STATUS_LOOK.waiting).toMatchObject({ tone: 'warn', live: true });
     expect(entryTarget({ run: RunId.parse('run_9'), schedule: 'schedule/weekly_orders', key: OccurrenceKey.parse('2026-11-16T09:00') })).toEqual({ run: 'run_9' });
     expect(entryTarget({ schedule: 'schedule/weekly_orders', key: OccurrenceKey.parse('2026-11-16T09:00') })).toEqual({ page: 'item', path: ['weekly_orders'], query: { firing: '2026-11-16T09:00' } });
+  });
+
+  it("lays other systems' entries on the viewer's days in their colours, filtered by the calendars shown", () => {
+    const TASKS = QualifiedName.parse('tasks/calendar');
+    const sources = [
+      CalendarSourceView.parse({ fn: TASKS, system: 'tasks', label: 'Tasks', description: 'Tasks.' }), CalendarSourceView.parse({ fn: 'trips/calendar', system: 'trips', label: 'Trips', description: 'Trips.' }),
+    ];
+    const others = otherEntriesFor(SourcedCalendarEntry.array().parse([
+      // 02:00 UTC is still the day before in New York
+      { id: 'rec_1', title: 'Taxes', start: Date.parse('2026-11-24T02:00:00Z'), due: true, category: 'Money', source: TASKS, link: { page: { system: 'tasks', page: 'board', query: { task: 'rec_1' } } } },
+      { id: 'f1', title: 'Oslo', start: Date.parse('2026-11-25T15:00:00Z'), allDay: true, source: QualifiedName.parse('trips/calendar') },
+    ]), sources, NY);
+    expect(others.map((e) => [e.id, e.day, e.key, e.allDay])).toEqual([['tasks/calendar#rec_1', '2026-11-23', '2026-11-23T21:00', false], ['trips/calendar#f1', '2026-11-25', '2026-11-25', true]]);
+    expect(entryLook(others[0] ?? { status: 'coming', paused: false })).toEqual({ tone: 'warn', colour: sourceColour(sources, TASKS), word: 'Money', live: false });
+    expect(entryLook(others[1] ?? { status: 'coming', paused: false }).word).toBe('Trips');
+    expect(others[0] === undefined ? undefined : entryTarget(others[0])).toEqual({ system: 'tasks', page: 'board', path: [], query: { task: 'rec_1' } });
+    expect(others[1] === undefined ? undefined : entryTarget(others[1])).toBeUndefined();
+    const firings = entriesFor({ schedules: [item()], firings: [], from: T0, to: T0 + 7 * 24 * 3_600_000, now: T0, zone: NY });
+    const all = mergedEntries(firings, others);
+    expect(filterEntries(all, {}).length).toBe(firings.length + 2);
+    expect(filterEntries(all, { hide: 'schedules' }).map((e) => e.id)).toEqual(['tasks/calendar#rec_1', 'trips/calendar#f1']);
+    expect(filterEntries(all, { hide: 'schedules,tasks/calendar' }).map((e) => e.id)).toEqual(['trips/calendar#f1']);
+    // a schedule or status filter keeps to the schedules' runs
+    expect(filterEntries(all, { status: 'coming' }).every((e) => e.other === undefined)).toBe(true);
+    expect(toggledHide({ hide: 'schedules' }, 'tasks/calendar')).toBe('schedules,tasks/calendar');
+    expect(toggledHide({ hide: 'schedules' }, 'schedules')).toBeUndefined();
+    expect(calendarUrl({ hide: 'schedules' }).hide).toBe('schedules');
   });
 
   it('asks the hub for a range\'s records under its filters', () => {

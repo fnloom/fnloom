@@ -49,6 +49,11 @@ describe('the context list', () => {
     expect(await names({ filters: [{ field: 'origin', op: 'is', value: 'memory' }] })).toEqual(['hub/memory-mine']);
     expect(await names({ filters: [{ field: 'origin', op: 'is', value: 'system' }] })).toEqual(['fs/guide', 'fs/style']);
     expect(await names({ filters: [{ field: 'tags', op: 'is', value: 'howto' }] })).toEqual(['fs/guide']);
+    // the list operators, in SQL over the tags' elements
+    expect(await names({ filters: [{ field: 'tags', op: 'hasAll', values: ['files', 'howto'] }] })).toEqual(['fs/guide']);
+    expect(await names({ filters: [{ field: 'tags', op: 'hasAll', values: ['files', 'nope'] }] })).toEqual([]);
+    expect(await names({ filters: [{ field: 'tags', op: 'hasAny', values: ['nope', 'howto'] }] })).toEqual(['fs/guide']);
+    expect(await names({ filters: [{ field: 'tags', op: 'hasNone', values: ['howto'] }] })).toEqual(['fs/style', 'hub/memory-mine']);
     expect(await names({ filters: [{ field: 'tags', op: 'notIn', values: ['files'] }] })).toEqual(['fs/style', 'hub/memory-mine']);
     expect(await names({ filters: [{ field: 'tags', op: 'empty' }] })).toEqual(['fs/style', 'hub/memory-mine']);
     expect(await names({ filters: [{ field: 'status', op: 'is', value: 'hidden' }] })).toEqual(['fs/style']);
