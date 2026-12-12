@@ -67,8 +67,8 @@ async function refusal(call: Promise<unknown>, code: string): Promise<string> {
   return parsed.message;
 }
 
-/** A member who sees every type but `secret/Vault`. */
-const member = (actor: ActorId): AccessScope => ({ ...openScope(actor), admin: false, seesType: (record) => record.name !== VAULT });
+/** A member who sees every type but the secret system's (`secret/Vault`). */
+const member = (actor: ActorId): AccessScope => ({ ...openScope(actor), admin: false, seesType: (record) => record.system !== 'secret' });
 
 const sqlite = testDriver().name === 'sqlite';
 const dir = tempDir();

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { client } from '@ayepi/core';
-import { ActorId, ContextSourceId, exportLicenseKey, InstanceName, SourceAuditId, HubMcpId, hubWebSpec, PERSONAL_CAPABILITIES, signLicense, SystemName, VaultName, VaultUseId, type HubWebSpec } from '@fnloom/core';
+import { ActorId, ContextSourceId, exportLicenseKey, InstanceName, SourceAuditId, HubMcpId, hubWebSpec, PERSONAL_CAPABILITIES, QualifiedName, signLicense, SystemName, VaultName, VaultUseId, type HubWebSpec } from '@fnloom/core';
 import { AUDIT_EVENTS, type AuditEventName } from '../bus.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SETUP_FILE } from '../api/auth.ts';
@@ -195,6 +195,7 @@ describe('extension points', () => {
     bus.publish('worker.task', { task: 'tsk_1', pool: 'cpu', ranOn: 'worker', worker: 'w1', placement: 'remote', wallMs: 5, bytesIn: 1, bytesOut: 1 });
     bus.publish('worker.task.poisoned', { task: 'tsk_2', item: 'i1', pool: 'cpu', error: 'ended its worker twice' });
     bus.publish('worker.left', { worker: 'w1', id: 'wk_1', placement: 'remote', identity: 'token:t1' });
+    bus.publish('record.refs', { type: QualifiedName.parse('tasks/Board'), id: 'rec_1', outcome: 'refused', refs: [], reason: 'named by tasks', by: tokens.user.id });
     bus.publish('system.audit', { system: SystemName.parse('tasks'), instance: InstanceName.parse('main'), caller: tokens.user.id, action: 'task.state', target: { type: 'tasks/task', id: 't1' }, at: 1 });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(new Set(record.audit.map((one) => one.event))).toEqual(new Set(Object.keys(AUDIT_EVENTS)));
