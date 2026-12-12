@@ -71,6 +71,7 @@ async function taskRows(s: Session, rows: readonly IndexRow[]): Promise<TaskRow[
     };
     if (row.type !== null) { out.type = row.type; }
     if (assignee !== undefined) { out.assignee = assignee; }
+    if (row.executor !== null) { out.executor = row.executor; }
     if (row.due !== null) { out.due = new Date(row.due); }
     if (value?.dueAllDay !== undefined) { out.dueAllDay = value.dueAllDay; }
     if (row.start_at !== null) { out.start = new Date(row.start_at); }

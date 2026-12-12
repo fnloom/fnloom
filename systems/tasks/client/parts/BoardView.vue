@@ -1,15 +1,18 @@
 <script setup lang="ts">
 /**
- * The board view: a column per state (the usual ones, or the states the filters chose) with how many tasks are in
- * each, optionally in swimlanes by assignee or category (`?lanes=`). Drag a card to another column to move it along
- * the allowed moves (a column it can't go to says why, and failed asks for the reason); on a phone the columns scroll
- * sideways one at a time and each card's Move to… does the same.
+ * The board view: columns by any field of a task (`?columns=`: the state by default, or assignee, category, type,
+ * priority, board, executor or due) and optional swimlanes by another (`?lanes=`), each column and lane with its
+ * count. The board scrolls in one box both ways: the column headers stay at its top as it scrolls down, and the lanes
+ * move sideways together with their titles kept at the left. Drag a card to another column or lane to set that field
+ * (a state along the allowed moves, asking for the reason a failure needs; a category swapped for another); a cell
+ * it can't go to says why. On a phone the columns and lanes pickers are in the Filters sheet, and each card's
+ * Move to… changes its state.
  */
 import { computed, ref } from 'vue';
-import type { TaskRow, TaskState } from '../../shared/index.ts';
+import type { TaskRow } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
-import { boardOf, columnsFor, LANE_KINDS, LANE_LABELS, nextStates } from '../logic/board.ts';
-import { assigneeLabel, dueWords, isAgentAssignee, STATE_LABELS } from '../logic/format.ts';
+import { boardOf, columnsFor, dropChange, GROUP_KINDS, GROUP_LABELS, groupsOf, LANE_KINDS, type DropChange, type Group, type GroupKind, type GroupNames, type LaneKind } from '../logic/board.ts';
+import { assigneeLabel, dueWords, isAgentAssignee } from '../logic/format.ts';
 import { useFilters, useTaskGraph } from '../loaders.ts';
 import FilterBar from './FilterBar.vue';
 import QuickActions from './QuickActions.vue';
@@ -17,93 +20,148 @@ import ScrollX from './ScrollX.vue';
 import StateBadge from './StateBadge.vue';
 
 const tasks = useTasks();
-const { host, setup, me, now } = tasks;
+const { host, setup, me, now, actions } = tasks;
 const { Select, LoadState, Icon } = host.components;
 const filters = useFilters();
 const graph = useTaskGraph(filters);
+const columnsText = host.query.bind('columns', 'state');
 const lanesText = host.query.bind('lanes', 'none');
-const lanes = computed(() => LANE_KINDS.find((k) => k === lanesText.value) ?? 'none');
-const laneChoices = LANE_KINDS.map((k) => ({ value: k, label: LANE_LABELS[k] }));
-const columns = computed(() => columnsFor(filters.value.states));
-const layout = computed(() => boardOf(graph.tasks.value, columns.value, lanes.value, { category: setup.categoryName, me }));
-const count = computed(() => (graph.loaded.value ? `${String([...layout.value.counts.values()].reduce((a, b) => a + b, 0))} tasks` : ''));
+const columnKind = computed((): GroupKind => GROUP_KINDS.find((k) => k === columnsText.value) ?? 'state');
+const laneKind = computed((): LaneKind => LANE_KINDS.find((k) => k === lanesText.value && k !== columnKind.value) ?? 'none');
+/** The pickers' choices: "Columns: priority" in the bar (no label shown), "Priority" under the sheet's label. */
+const columnChoices = (sheet: boolean) => GROUP_KINDS.map((k) => ({ value: k, label: sheet ? GROUP_LABELS[k] : `Columns: ${GROUP_LABELS[k].toLowerCase()}` }));
+const laneChoices = (sheet: boolean) => LANE_KINDS.filter((k) => k !== columnKind.value).map((k) => ({ value: k, label: k === 'none' ? (sheet ? 'None' : 'No lanes') : sheet ? GROUP_LABELS[k] : `Lanes: ${GROUP_LABELS[k].toLowerCase()}` }));
+const states = computed(() => columnsFor(filters.value.states));
+const names = computed((): GroupNames => ({
+  category: setup.categoryName, type: setup.typeName, board: setup.boardName, executor: (id) => setup.executors.value.find((e) => e.id === id)?.value.name,
+  me, now: now.value,
+  known: {
+    category: setup.categories.value.map((c) => c.value.key),
+    type: setup.types.value.filter((t) => t.value.board === undefined || filters.value.board === undefined || t.value.board === filters.value.board).map((t) => t.value.key),
+    executor: setup.executors.value.filter((e) => e.value.board === undefined || filters.value.board === undefined || e.value.board === filters.value.board).map((e) => e.id),
+    board: filters.value.board === undefined ? setup.boards.value.map((b) => b.id) : [],
+  },
+}));
+const layout = computed(() => boardOf(graph.tasks.value, states.value, columnKind.value, laneKind.value, names.value));
+const shownTasks = computed(() => new Set(layout.value.lanes.flatMap((lane) => [...lane.cells.values()].flatMap((cell) => cell.map((t) => t.id)))).size);
+const count = computed(() => (graph.loaded.value ? `${String(shownTasks.value)} tasks` : ''));
+const setViews = computed(() => (columnKind.value === 'state' ? 0 : 1) + (laneKind.value === 'none' ? 0 : 1));
 
-const dragging = ref<TaskRow | undefined>(undefined);
+// ── dragging: a card's own column and lane, and what a drop on a cell would do ──
+const dragging = ref<{ task: TaskRow; column: Group; lane: Group } | undefined>(undefined);
 const over = ref('');
-/** Whether the card being dragged may go to a column (its moves, narrowed by its type). */
-const allowed = (state: TaskState): boolean => dragging.value !== undefined && nextStates(dragging.value.state, setup.statesOf(dragging.value.type)).includes(state);
-async function drop(state: TaskState): Promise<void> {
-  const task = dragging.value;
+function dropsOn(column: Group, lane: Group): DropChange[] | string {
+  const drag = dragging.value;
+  if (drag === undefined) { return []; }
+  const allowed = setup.statesOf(drag.task.type);
+  const changes = [dropChange(drag.task, columnKind.value, drag.column, column, allowed), dropChange(drag.task, laneKind.value, drag.lane, lane, allowed)].filter((c): c is DropChange => c !== undefined);
+  const refused = changes.find((c) => c.kind === 'refused');
+  if (refused !== undefined) { return refused.problem; }
+  if (changes.some((c) => c.kind === 'update' && typeof c.fields['board'] === 'string' && !setup.canEdit(c.fields['board']))) { return 'You can’t add tasks to that board.'; }
+  return changes;
+}
+/** Why a card can't go to a cell ('' when it can, or it is its own cell). */
+const whyNot = (column: Group, lane: Group): string => { const d = dropsOn(column, lane); return typeof d === 'string' ? d : ''; };
+const isOwn = (column: Group, lane: Group): boolean => dragging.value !== undefined && dragging.value.column.key === column.key && dragging.value.lane.key === lane.key;
+function startDrag(task: TaskRow, column: Group, lane: Group): void {
+  dragging.value = { task, column, lane };
+}
+async function drop(column: Group, lane: Group): Promise<void> {
+  const drag = dragging.value;
+  const changes = dropsOn(column, lane);
   dragging.value = undefined;
   over.value = '';
-  if (task === undefined || task.state === state) { return; }
-  await tasks.move(task, state);
+  if (drag === undefined) { return; }
+  if (typeof changes === 'string') { host.notify.error(`"${drag.task.name}" can't go there`, changes); return; }
+  for (const change of changes) {
+    if (change.kind === 'move') {
+      if (!(await tasks.move(drag.task, change.to))) { return; }
+    } else if (change.kind === 'update') {
+      const outcome = await actions.run('tasks/update', { tasks: [{ id: drag.task.id, ...change.fields }] }, `${drag.task.name}: ${change.label}`);
+      tasks.changed();
+      if (!outcome.ok) { return; }
+    }
+  }
 }
+const cellKey = (column: Group, lane: Group) => `${lane.key}/${column.key}`;
 const color = (key: string) => setup.category(key)?.color ?? 'var(--text-faint)';
+/** The lane a card is in, for its drag (a lane of tasks in several categories: the one it is drawn in). */
+const laneGroup = (lane: Group): Group => lane;
+const columnOf = (task: TaskRow, column: Group): Group => groupsOf(task, columnKind.value, names.value).find((g) => g.key === column.key) ?? column;
 </script>
 
 <template>
   <section class="board-view" data-testid="tasks-board">
-    <FilterBar :count="count">
-      <component :is="Select" v-model="lanesText" :options="laneChoices" label="Lanes" hide-label size="sm" data-testid="board-lanes" />
+    <FilterBar :count="count" :view-count="setViews">
+      <template #default="{ sheet }">
+        <component :is="Select" :model-value="columnKind" :options="columnChoices(sheet)" label="Columns" :hide-label="!sheet" :size="sheet ? 'md' : 'sm'" data-testid="board-columns" @update:model-value="(v: string) => { columnsText.value = v; }" />
+        <component :is="Select" :model-value="laneKind" :options="laneChoices(sheet)" label="Lanes" :hide-label="!sheet" :size="sheet ? 'md' : 'sm'" data-testid="board-lanes" @update:model-value="(v: string) => { lanesText.value = v; }" />
+      </template>
     </FilterBar>
     <component :is="LoadState" :loading="graph.loading.value" :problem="graph.problem.value" :ready="graph.loaded.value" :empty="false" @retry="graph.reload">
       <span />
     </component>
-    <div v-if="graph.loaded.value" class="columns-box">
-      <ScrollX label="Board columns">
-        <div class="board" :style="{ '--columns': columns.length }">
-          <div class="heads">
-            <div v-for="state in columns" :key="state" class="head" :data-testid="`column-${state}`">
-              <span>{{ STATE_LABELS[state] }}</span>
-              <span class="wip" :aria-label="`${layout.counts.get(state) ?? 0} tasks`">{{ layout.counts.get(state) ?? 0 }}</span>
-            </div>
+    <ScrollX v-if="graph.loaded.value" class="scroller" label="Board columns" both data-testid="board-scroller">
+      <div class="board" :style="{ '--columns': layout.columns.length }" :class="{ laned: laneKind !== 'none' }">
+        <div class="heads" data-testid="board-heads">
+          <div v-for="column in layout.columns" :key="column.key" class="head" :data-testid="`column-${column.key}`">
+            <span class="head-label">{{ column.label }}</span>
+            <span class="wip" :aria-label="`${layout.counts.get(column.key) ?? 0} tasks`">{{ layout.counts.get(column.key) ?? 0 }}</span>
           </div>
-          <section v-for="lane in layout.lanes" :key="lane.key" class="lane" :aria-label="lane.label">
-            <h3 v-if="lanes !== 'none'" class="lane-title">{{ lane.label }} <span class="wip">{{ lane.count }}</span></h3>
-            <div class="cells">
-              <ul
-                v-for="state in columns" :key="state" class="cell" :class="{ over: over === `${lane.key}/${state}`, can: dragging && allowed(state), cannot: dragging && dragging.state !== state && !allowed(state) }"
-                :aria-label="STATE_LABELS[state]" :data-testid="`cell-${state}`"
-                @dragover.prevent="over = `${lane.key}/${state}`" @dragleave="over = ''" @drop.prevent="drop(state)"
-              >
-                <li
-                  v-for="task in lane.cells.get(state) ?? []" :key="task.id" class="card" :draggable="setup.canEdit(task.board)" data-testid="board-card"
-                  @dragstart="dragging = task" @dragend="dragging = undefined; over = ''" @click="tasks.openTask(task.id)"
-                >
-                  <button type="button" class="name" @click.stop="tasks.openTask(task.id)">{{ task.name }}</button>
-                  <StateBadge v-if="task.blocked || task.critical || (task.ready && task.state === 'open')" :state="task.state" :blocked="task.blocked" :ready="task.ready" :critical="task.critical" hide-state />
-                  <div v-if="task.categories.length > 0" class="cats">
-                    <span v-for="c in task.categories" :key="c" class="cat"><span class="dot" :style="{ background: color(c) }" />{{ setup.categoryName(c) ?? c }}</span>
-                  </div>
-                  <p class="meta">
-                    <span><component :is="Icon" :name="isAgentAssignee(task.assignee) ? 'cpu' : 'user'" :size="13" /> {{ assigneeLabel(task.assignee, me) }}</span>
-                    <span v-if="dueWords(task, now)" :class="{ late: dueWords(task, now)?.late }">{{ dueWords(task, now)?.text }}</span>
-                  </p>
-                  <QuickActions class="actions" :task="task" />
-                </li>
-              </ul>
-            </div>
-          </section>
         </div>
-      </ScrollX>
-    </div>
+        <section v-for="lane in layout.lanes" :key="lane.key" class="lane" :aria-label="lane.label" data-testid="board-lane">
+          <h3 v-if="laneKind !== 'none'" class="lane-title"><span class="lane-name">{{ lane.label }}</span> <span class="wip">{{ lane.count }}</span></h3>
+          <div class="cells">
+            <ul
+              v-for="column in layout.columns" :key="column.key" class="cell"
+              :class="{ over: over === cellKey(column, lane), can: dragging && !isOwn(column, lane) && !whyNot(column, lane), cannot: dragging && !isOwn(column, lane) && whyNot(column, lane) }"
+              :aria-label="laneKind === 'none' ? column.label : `${column.label}, ${lane.label}`" :data-testid="`cell-${column.key}`"
+              @dragover.prevent="over = cellKey(column, lane)" @dragleave="over = ''" @drop.prevent="drop(column, lane)"
+            >
+              <li v-if="dragging && !isOwn(column, lane) && whyNot(column, lane) && over === cellKey(column, lane)" class="why" role="status">{{ whyNot(column, lane) }}</li>
+              <li
+                v-for="task in lane.cells.get(column.key) ?? []" :key="task.id" class="card" :draggable="setup.canEdit(task.board)" data-testid="board-card"
+                @dragstart="startDrag(task, columnOf(task, column), laneGroup(lane))" @dragend="dragging = undefined; over = ''" @click="tasks.openTask(task.id)"
+              >
+                <button type="button" class="name" @click.stop="tasks.openTask(task.id)">{{ task.name }}</button>
+                <StateBadge v-if="columnKind !== 'state' || task.blocked || task.critical || (task.ready && task.state === 'open')" :state="task.state" :blocked="task.blocked" :ready="task.ready" :critical="task.critical" :hide-state="columnKind === 'state'" />
+                <div v-if="task.categories.length > 0 && columnKind !== 'category' && laneKind !== 'category'" class="cats">
+                  <span v-for="c in task.categories" :key="c" class="cat"><span class="dot" :style="{ background: color(c) }" />{{ setup.categoryName(c) ?? c }}</span>
+                </div>
+                <p class="meta">
+                  <span v-if="columnKind !== 'assignee' && laneKind !== 'assignee'"><component :is="Icon" :name="isAgentAssignee(task.assignee) ? 'cpu' : 'user'" :size="13" /> {{ assigneeLabel(task.assignee, me) }}</span>
+                  <span v-if="dueWords(task, now)" :class="{ late: dueWords(task, now)?.late }">{{ dueWords(task, now)?.text }}</span>
+                </p>
+                <QuickActions class="actions" :task="task" />
+              </li>
+            </ul>
+          </div>
+        </section>
+      </div>
+    </ScrollX>
   </section>
 </template>
 
 <style scoped>
 .board-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
-.columns-box { min-width: 0; max-width: 100%; }
-.board { --col: 17rem; display: grid; gap: var(--space-2); width: max-content; min-width: 100%; }
+/* one box scrolls both ways: the heads stick to its top, the lane titles to its left */
+.scroller { max-height: max(24rem, calc(100dvh - var(--topbar, 56px) - 13rem)); border-radius: var(--radius); }
+.board { --col: 17rem; display: grid; gap: var(--space-2); width: max-content; min-width: 100%; padding-bottom: var(--space-2); }
 .heads, .cells { display: grid; grid-template-columns: repeat(var(--columns), minmax(var(--col), 1fr)); gap: var(--space-2); }
-.head { display: flex; justify-content: space-between; align-items: center; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-2); font-weight: var(--weight-medium); font-size: var(--text-sm); }
-.wip { min-width: 1.5rem; padding: 0 6px; border-radius: var(--radius-full); background: var(--surface-3); color: var(--text-dim); font-size: var(--text-xs); text-align: center; }
+.heads { position: sticky; top: 0; z-index: 2; padding-bottom: var(--space-1); background: var(--bg, var(--surface)); }
+.head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-2); font-weight: var(--weight-medium); font-size: var(--text-sm); }
+.head-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wip { min-width: 1.5rem; padding: 0 6px; border-radius: var(--radius-full); background: var(--surface-3); color: var(--text-dim); font-size: var(--text-xs); font-weight: var(--weight-medium); text-align: center; }
 .lane { display: grid; gap: var(--space-1); }
-.lane-title { display: flex; gap: var(--space-2); align-items: center; margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--text-dim); }
-.cell { display: grid; align-content: start; gap: var(--space-2); min-height: 4rem; margin: 0; padding: var(--space-1); list-style: none; border-radius: var(--radius); background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.laned .lane { padding-top: var(--space-1); border-top: 1px solid var(--border); }
+/* kept clear of the scroller's left fade once the lanes scroll */
+.lane-title { position: sticky; left: var(--space-5, 1.5rem); z-index: 1; display: inline-flex; gap: var(--space-2); align-items: center; justify-self: start; max-width: min(100%, 80vw); margin: 0; padding: 2px var(--space-2) 2px 0; background: var(--bg, var(--surface)); font-size: var(--text-sm); color: var(--text); }
+.lane-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cell { position: relative; display: grid; align-content: start; gap: var(--space-2); min-height: 4rem; margin: 0; padding: var(--space-1); list-style: none; border-radius: var(--radius); background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .cell.can { outline: 2px dashed var(--border-strong); outline-offset: -2px; }
 .cell.cannot { opacity: 0.55; }
 .cell.over.can { outline-color: var(--accent); background: var(--accent-soft); }
+.why { padding: var(--space-2); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-dim); font-size: var(--text-xs); box-shadow: var(--shadow-sm); }
 .card { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); cursor: grab; min-width: 0; }
 .card:active { cursor: grabbing; }
 .name { justify-self: start; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: var(--weight-medium); text-align: start; cursor: pointer; overflow-wrap: anywhere; }
@@ -112,7 +170,11 @@ const color = (key: string) => setup.category(key)?.color ?? 'var(--text-faint)'
 .cat { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--text-dim); }
 .dot { width: 8px; height: 8px; border-radius: 50%; }
 .meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-xs); color: var(--text-dim); }
+.meta:empty { display: none; }
 .meta span { display: inline-flex; align-items: center; gap: 4px; }
 .late { color: var(--danger); font-weight: var(--weight-medium); }
-@media (max-width: 720px) { .board { --col: min(78vw, 17rem); } }
+@media (max-width: 720px) {
+  .board { --col: min(78vw, 17rem); }
+  .scroller { max-height: max(22rem, calc(100dvh - var(--topbar, 56px) - 10rem)); }
+}
 </style>

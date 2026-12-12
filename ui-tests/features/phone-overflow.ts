@@ -173,9 +173,14 @@ async function measure(page: Page): Promise<{ findings: Finding[]; truncated: st
     };
     const scrollsY = (style: CSSStyleDeclaration): boolean => /(auto|scroll)/u.test(style.overflowY);
     const scrollsX = (style: CSSStyleDeclaration): boolean => /(auto|scroll)/u.test(style.overflowX);
-    /** The page's own scrollers: the document, and boxes as wide as the screen that scroll a tall page up and down. */
+    /**
+     * The page's own scrollers: the document, and boxes as wide as the screen that scroll a tall page up and down. A
+     * box marked as scrolling its own content both ways (`data-scroll="both"`: a board whose headers stick to its top
+     * while its columns scroll sideways) is the content's scroller, not the page's.
+     */
     const pageScroller = (el: Element): boolean => {
       if (el === document.scrollingElement || el === document.body || el === document.documentElement) { return true; }
+      if (el.getAttribute('data-scroll') === 'both') { return false; }
       const style = getComputedStyle(el);
       const r = el.getBoundingClientRect();
       return scrollsY(style) && r.width >= W * 0.9 && r.height >= H * 0.4;

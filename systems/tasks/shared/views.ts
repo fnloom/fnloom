@@ -61,6 +61,7 @@ export const TaskRow = g.obj({
   type: g.optional(Key),
   categories: g.list(Key),
   assignee: g.optional(Assignee),
+  executor: g.field(g.optional(Id), { docs: 'The executor that does its work (a tasks/Executor record id).' }),
   due: g.optional(g.timestamp()),
   dueAllDay: g.optional(g.bool()),
   start: g.optional(g.timestamp()),
