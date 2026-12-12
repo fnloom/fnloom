@@ -7,10 +7,10 @@
 import { InstanceName, Json, QualifiedName, type FleetInstance } from '@fnloom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DatabaseInstance } from './instance.ts';
-import { argsTypeOf, signatureOf, type CompiledQuery } from './compile.ts';
+import { argsTypeOf, signatureOf, type CompiledQuery } from '@fnloom/sdk/query';
 import { shopInstance } from './fixture.ts';
 import { resultBlock } from '@fnloom/sdk/server';
-import { resultTable } from './results.ts';
+import { resultTable } from '@fnloom/sdk/query';
 import type { Enricher } from './author.ts';
 import { HUB_FLEET } from './impl.ts';
 
@@ -18,7 +18,7 @@ const open: DatabaseInstance[] = [];
 afterEach(async () => { await Promise.all(open.splice(0).map((instance) => instance.close())); });
 
 function compiled(instance: DatabaseInstance, query: unknown): CompiledQuery {
-  const result = instance.compile({ instance: 'main', description: 'test', query: Json.parse(query), sorters: [], list: true });
+  const result = instance.compile({ source: 'main', description: 'test', query: Json.parse(query), sorters: [], list: true });
   if (!('query' in result)) { throw new Error(result.report); }
   return result;
 }
@@ -48,7 +48,7 @@ describe('a SQLite database instance', () => {
     expect(customers?.hubType.props?.['tier']?.type).toMatchObject({ name: 'enum' });
     const decl = instance.catalog.typeDecls({ label: 'Shop', audience: { visibility: 'public', with: [] } }).find((item) => item.name === 'main.customers');
     expect(decl).toMatchObject({ instance: 'main', display: { title: 'name' } });
-    expect(instance.catalog.describe()).toContain('orders');
+    expect(instance.catalog.typeEntries('Shop').map((entry) => entry.name)).toContain('orders');
   });
 
   it('says what each output column is for: the primary key in a plain select, group keys and measures in a grouped one', async () => {
@@ -98,10 +98,10 @@ describe('a SQLite database instance', () => {
     const { instance } = shopInstance();
     open.push(instance);
     await instance.rescan(undefined);
-    const result = instance.compile({ instance: 'main', description: 'x', query: { kind: 'select', fields: [{ expr: { kind: 'field-ref', source: 'orders', field: 'ghost' } }], from: { kind: 'type', type: 'orders' } }, sorters: [], list: true });
+    const result = instance.compile({ source: 'main', description: 'x', query: { kind: 'select', fields: [{ expr: { kind: 'field-ref', source: 'orders', field: 'ghost' } }], from: { kind: 'type', type: 'orders' } }, sorters: [], list: true });
     expect('problems' in result && result.problems.join(' ')).toContain('ghost');
     // a table this database doesn't have, even when no field of it is read
-    const count = instance.compile({ instance: 'main', description: 'x', query: { kind: 'select', fields: [{ expr: { kind: 'aggregate', function: 'count', args: {} }, as: 'n' }], from: { kind: 'type', type: 'products' } }, sorters: [], list: true });
+    const count = instance.compile({ source: 'main', description: 'x', query: { kind: 'select', fields: [{ expr: { kind: 'aggregate', function: 'count', args: {} }, as: 'n' }], from: { kind: 'type', type: 'products' } }, sorters: [], list: true });
     expect('problems' in count && count.problems).toEqual(['There is no table products in this database.']);
   });
 

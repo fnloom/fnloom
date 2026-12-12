@@ -1,7 +1,8 @@
 /**
- * A saved query against its database's table types: parsed and checked by `@aeye/query`, and everything the query
- * kind derives from it: the fn's args (its params, `limit` / `offset` when it is a list, `sort` from its sorters), its
- * result columns, the tables it reads and writes, whether it writes, and the SQL it runs for a call.
+ * A saved query against its source's types (a database's tables, the hub's stored types): parsed and checked by
+ * `@aeye/query`, and everything a query fn derives from it: the fn's args (its params, `limit` / `offset` when it is a
+ * list, `sort` from its sorters), its result columns, the types it reads and writes, whether it writes, and the SQL it
+ * runs for a call. One pipeline for the database system and the hub's data query (`@fnloom/sdk/query`).
  */
 import { createRegistry, type TypeDef as GinDef } from '@aeye/gin';
 import {
@@ -10,10 +11,18 @@ import {
 } from '@aeye/query';
 import { checkGinValue, GinTypeDef, type ColumnKind, type Json, type ResultColumn, type ResultSort } from '@fnloom/core';
 import type { Dialect } from '@aeye/query';
-import type { SortArg } from '../shared/shapes.ts';
-import { enumValuesOf } from './types.ts';
+import { z } from 'zod';
+import type { SortArg } from './shapes.ts';
 
-/** A query that parsed and checked against its database's types. */
+const EnumOptions = z.object({ values: z.record(z.string(), z.union([z.string(), z.number()])) });
+
+/** The values of a gin enum def (none for another def). */
+export function enumValuesOf(def: GinDef): (string | number)[] {
+  const parsed = EnumOptions.safeParse(def.options);
+  return def.name === 'enum' && parsed.success ? Object.values(parsed.data.values) : [];
+}
+
+/** A query that parsed and checked against its source's types. */
 export interface CompiledQuery {
   /** The engine it was checked against, which emits its SQL. */
   readonly engine: QueryEngine;
@@ -30,6 +39,22 @@ export interface CompiledQuery {
   readonly tables: readonly string[];
   /** Its output columns. */
   readonly columns: readonly ResultColumn[];
+  /** What runs but is worth knowing: a join on a field with no declared relation (no index helps it). */
+  readonly notes: readonly string[];
+}
+
+/** How a source checks its queries, beyond the engine's own checks. */
+export interface CompileOptions {
+  /** What a type is called in a refusal (`table` in a database, `type` in the hub's data). */
+  readonly what?: string;
+  /** Where the types are, in a refusal (`in this database`). */
+  readonly where?: string;
+  /** Refuse any write (the hub's data is read here, never written). */
+  readonly readOnly?: boolean;
+  /** How deep joins may chain from the query's FROM (a join off a joined source is depth 2). */
+  readonly joinDepth?: number;
+  /** The most joins one select may have. */
+  readonly joins?: number;
 }
 
 /** Why a query was refused: one line per problem, and the engine's underlined report for the query agent. */
@@ -60,7 +85,7 @@ export const NO_QUERY_PROBLEM = 'The query could not be read as a query, and the
  * errors, else the parser's other notes, else `NO_QUERY_PROBLEM` (a draft with no query and no error read
  * as "Clean." to the authoring agent, and its save then failed with no reason, again and again).
  */
-export function compileQuery(engine: QueryEngine, json: unknown): CompiledQuery | Refusal {
+export function compileQuery(engine: QueryEngine, json: unknown, options: CompileOptions = {}): CompiledQuery | Refusal {
   const parsed = parseQueryRequest(engine, { query: json });
   if (parsed.query === null || parsed.problems.hasErrors) {
     const errors = parsed.problems.list.filter((problem) => problem.severity === 'error').map((problem) => problem.message);
@@ -74,8 +99,11 @@ export function compileQuery(engine: QueryEngine, json: unknown): CompiledQuery 
   const tables = [...new Set([...engine.references(query).types, ...affected])].filter((table) => engine.type(table) !== undefined);
   // the parser leaves a source it can't resolve alone when nothing reads its fields (`count(*) from products`)
   const unknown = [...namedTypes(def)].filter((table) => engine.type(table) === undefined);
-  if (unknown.length > 0) { return { problems: unknown.map((table) => `There is no table ${table} in this database.`), report: parsed.report }; }
+  if (unknown.length > 0) { return { problems: unknown.map((table) => `There is no ${options.what ?? 'table'} ${table} ${options.where ?? 'in this database'}.`), report: parsed.report }; }
   const writes = def.kind === 'insert' || def.kind === 'update' || def.kind === 'delete' || affected.length > 0;
+  if (writes && options.readOnly === true) { return { problems: ['Only reads here: a query that inserts, updates or deletes is refused.'], report: parsed.report }; }
+  const joinProblems = joinLimitProblems(def, options);
+  if (joinProblems.length > 0) { return { problems: joinProblems, report: parsed.report }; }
   const scope = engine.globalScope();
   const roles = outputRoles(engine, query);
   const columns: ResultColumn[] = query.outputFields(engine, scope).map((field, index) => {
@@ -91,7 +119,86 @@ export function compileQuery(engine: QueryEngine, json: unknown): CompiledQuery 
     params: engine.parameters(query),
     tables,
     columns,
+    notes: unindexedJoins(def),
   };
+}
+
+/** Every select in a query, at any depth (subqueries, set operations, CTEs). */
+function selectsOf(node: unknown, found: SelectJoins[] = []): SelectJoins[] {
+  if (Array.isArray(node)) {
+    for (const item of node) { selectsOf(item, found); }
+  } else if (typeof node === 'object' && node !== null) {
+    const select = SelectShape.safeParse(node);
+    if (select.success) { found.push(select.data); }
+    for (const value of Object.values(node)) { selectsOf(value, found); }
+  }
+  return found;
+}
+
+/** A join as the limits read it: what it joins (by its `on`'s kind and names) and its own condition. */
+const JoinShape = z.object({
+  on: z.object({ kind: z.string(), source: z.string().optional(), as: z.string().optional(), type: z.string().optional() }),
+  and: z.unknown().optional(),
+});
+
+/** Enough of a select to find one in a query's JSON and read its joins. */
+const SelectShape = z.object({ kind: z.literal('select'), fields: z.array(z.unknown()), joins: z.array(JoinShape).optional() });
+type SelectJoins = z.infer<typeof SelectShape>;
+
+/** The source names a node reads fields of (`field-ref`s), at any depth. */
+function sourcesRead(node: unknown, found = new Set<string>()): Set<string> {
+  if (Array.isArray(node)) {
+    for (const item of node) { sourcesRead(item, found); }
+  } else if (typeof node === 'object' && node !== null) {
+    if ('kind' in node && node.kind === 'field-ref' && 'source' in node && typeof node.source === 'string') { found.add(node.source); }
+    for (const value of Object.values(node)) { sourcesRead(value, found); }
+  }
+  return found;
+}
+
+/** The name a join's source binds under. */
+function joinAliasOf(on: z.infer<typeof JoinShape>['on']): string | undefined {
+  return on.kind === 'type' ? on.type : on.as;
+}
+
+/**
+ * What breaks the source's join limits, one line each: more joins in one select than `joins`, or a join chained
+ * further from the FROM than `joinDepth` (a relation join off a joined source is one deeper; a manual join is one
+ * deeper than the deepest source its condition reads).
+ */
+function joinLimitProblems(def: QueryDef, options: CompileOptions): string[] {
+  if (options.joinDepth === undefined && options.joins === undefined) { return []; }
+  const problems: string[] = [];
+  for (const select of selectsOf(def)) {
+    const joins = select.joins ?? [];
+    if (options.joins !== undefined && joins.length > options.joins) {
+      problems.push(`A select may join at most ${String(options.joins)} sources; this one joins ${String(joins.length)}. Read fewer types at once, or ask in two steps.`);
+    }
+    if (options.joinDepth === undefined) { continue; }
+    const depth = new Map<string, number>();
+    for (const join of joins) {
+      const alias = joinAliasOf(join.on);
+      const from = join.on.kind === 'relation' ? [join.on.source ?? ''] : [...sourcesRead(join.and)];
+      const here = 1 + Math.max(0, ...from.map((source) => depth.get(source) ?? 0));
+      if (alias !== undefined) { depth.set(alias, here); }
+      if (here > options.joinDepth) {
+        problems.push(`Joins may chain ${String(options.joinDepth)} deep from the query's first type; ${alias ?? 'a join'} is ${String(here)} deep. Join it nearer the first type, or ask in two steps.`);
+      }
+    }
+  }
+  return [...new Set(problems)];
+}
+
+/** A note for each join that adds a source with its own ON condition (no declared relation, so no index helps it). */
+function unindexedJoins(def: QueryDef): string[] {
+  const notes: string[] = [];
+  for (const select of selectsOf(def)) {
+    for (const join of select.joins ?? []) {
+      if (join.on.kind === 'relation') { continue; }
+      notes.push(`The join of ${joinAliasOf(join.on) ?? 'a source'} matches on fields no declared ref links, so no index helps it (unindexed): it may be slow over many rows.`);
+    }
+  }
+  return [...new Set(notes)];
 }
 
 /**
@@ -293,8 +400,10 @@ export interface CallPlan {
 /**
  * The SQL for a call with these args. A call's args were checked first (`argProblems`), so every param is given; a
  * param is bound as NULL only for the SQL shown without a call (a draft check, a saved fn's readable SQL).
+ * `transform` rewrites the query just before its SQL is made (the hub's data query swaps text and meaning search for the
+ * ids its indexes found); the query as saved is never changed.
  */
-export function planCall(compiled: CompiledQuery, dialect: Dialect, args: Readonly<Record<string, Json>>, sort: SortArg, limits: PageLimits): CallPlan {
+export function planCall(compiled: CompiledQuery, dialect: Dialect, args: Readonly<Record<string, Json>>, sort: SortArg, limits: PageLimits, transform?: (def: QueryDef) => QueryDef): CallPlan {
   const bound: Record<string, SqlParamValue> = {};
   for (const param of compiled.params) { bound[param.name] = args[param.name] ?? null; }
   let def: QueryDef = compiled.def;
@@ -316,7 +425,7 @@ export function planCall(compiled: CompiledQuery, dialect: Dialect, args: Readon
     def = { ...pageable, limit: Math.min(pageable.limit ?? limits.max + 1, limits.max + 1) };
   }
   const counted = compiled.list;
-  const emitted = compiled.engine.toSQL(def, dialect, { params: bound, includeTotal: counted });
+  const emitted = compiled.engine.toSQL(transform === undefined ? def : transform(def), dialect, { params: bound, includeTotal: counted });
   return { sql: emitted.sql, params: emitted.params, bound, offset, limit, sort: sort.map((entry) => ({ column: entry.column, dir: entry.dir })), counted, cap: limits.max };
 }
 

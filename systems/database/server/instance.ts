@@ -19,7 +19,7 @@ import type { Llm } from '@fnloom/sdk';
 import { Connection, dialectOf, type DatabaseConfig, type DatabaseInfo, type QueryPayload, type SortArg } from '../shared/shapes.ts';
 import type { Enricher } from './author.ts';
 import { TableCatalog } from './catalog.ts';
-import { compileQuery, planCall, type CallPlan, type CompiledQuery, type PageLimits, type Refusal } from './compile.ts';
+import { compileQuery, planCall, type CallPlan, type CompiledQuery, type PageLimits, type Refusal } from '@fnloom/sdk/query';
 import { openDatabase, type Database, type Rows, type Written } from './drivers/index.ts';
 import { z } from 'zod';
 import { ScannedTable, schemaHash } from './schema.ts';

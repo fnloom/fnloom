@@ -54,7 +54,7 @@ describe('the query authoring fns', () => {
   it('finds nothing, loads the tables, fixes a failed draft, saves it and runs it', async () => {
     const { hub } = await start([
       callTool('find_queries', { text: 'orders by status' }),
-      callTool('load_tables', { names: ['orders', 'customers'] }),
+      callTool('load_types', { types: ['orders', 'customers'] }),
       callTool('draft', { draft: { ...DRAFT, args: {} } }),
       callTool('draft', { draft: DRAFT }),
       callTool('save', {}),
@@ -66,8 +66,8 @@ describe('the query authoring fns', () => {
     expect(hub.fns.kept.get('database/main.orders_by_status')?.saved).toMatchObject({ kind: 'database/query', examples: [{ args: { status: 'paid' } }] });
     // the forced workflow: find first, then the loads, then draft; save only after a clean draft
     expect(offered(hub.forwards[0])).toEqual(['find_queries']);
-    expect(offered(hub.forwards[1])).toEqual(['find_queries', 'load_tables', 'use_saved']);
-    // every table is loaded now, so load_tables is withdrawn and the syntax is offered
+    expect(offered(hub.forwards[1])).toEqual(['find_queries', 'load_types', 'use_saved']);
+    // every table is loaded now, so load_types is withdrawn and the syntax is offered
     expect(offered(hub.forwards[2])).toEqual(['draft', 'find_queries', 'query_syntax', 'use_saved']);
     expect(offered(hub.forwards[3])).not.toContain('save');
     expect(offered(hub.forwards[4])).toContain('save');
@@ -82,7 +82,7 @@ describe('the query authoring fns', () => {
 
   it('reuses a saved query with this request\'s args, and edits it into version 2', async () => {
     const { hub } = await start([
-      callTool('find_queries', { text: 'orders by status' }), callTool('load_tables', { names: ['orders', 'customers'] }), callTool('draft', { draft: DRAFT }), callTool('save', {}), replyChunks('Saved.'),
+      callTool('find_queries', { text: 'orders by status' }), callTool('load_types', { types: ['orders', 'customers'] }), callTool('draft', { draft: DRAFT }), callTool('save', {}), replyChunks('Saved.'),
       callTool('find_queries', { text: 'open orders' }), callTool('use_saved', { fn: 'database/main.orders_by_status', args: { status: 'open' } }), replyChunks('Reused.'),
       callTool('find_queries', { text: 'orders by status' }), callTool('load_query', { fn: 'database/main.orders_by_status' }),
       callTool('draft', { draft: { ...DRAFT, name: 'renamed' } }),

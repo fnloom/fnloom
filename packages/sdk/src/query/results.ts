@@ -1,12 +1,18 @@
 /**
- * Rows read by a query as the `ResultTable` the person is shown (the `result` attachment): the query's columns, the
- * engine's `$total` taken out as the table's total, and whether more rows exist past the page. No table holds more than
- * the plan's cap (`DATABASE_MAX_ROWS`); rows past it are cut and the table says it is truncated. The model's view of it
- * is the SDK's `resultBlock`, worded for whether a person is watching.
+ * Rows read by a query (a database's, the hub's data) as the `ResultTable` the person is shown (the `result`
+ * attachment): the query's columns, the engine's `$total` taken out as the table's total, and whether more rows exist
+ * past the page. No table holds more than the plan's cap (`DATABASE_MAX_ROWS`; 500 for the hub's data); rows past it
+ * are cut and the table says it is truncated. The model's view of it is the SDK's `resultBlock`, worded for whether a
+ * person is watching.
  */
 import type { Json, ResultColumn, ResultTable } from '@fnloom/core';
 import type { CallPlan } from './compile.ts';
-import type { Rows } from './drivers/index.ts';
+
+/** Rows as read: the column names once, then each row in column order. */
+export interface Rows {
+  readonly columns: string[];
+  readonly rows: Json[][];
+}
 
 /** The engine's total column, present on a counted list. */
 const TOTAL_COLUMN = '$total';

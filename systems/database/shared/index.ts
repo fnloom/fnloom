@@ -11,10 +11,12 @@
  */
 import { ResultTable, type FnEffects } from '@fnloom/core';
 import { action, agents, attachment, context, fn, g, ginAs, hub, kind, system, type Infer } from '@fnloom/sdk';
+import { QueryPayloadStored } from '@fnloom/sdk/query/shapes';
+import { ASK_WHEN_AMBIGUOUS, GET_QUERY_DESCRIPTION, QUERY_STEPS, TYPES_FIRST, TYPES_GUIDE } from '@fnloom/sdk/query/words';
 import {
-  ApplyArgs, AuthorArgs, CONFIG_SECRETS, Connection, DatabaseConfig, DatabasePick, DrillArgs, DatabaseSummary, PickArgs, InstanceAnswer, InstanceOp, ReadInstanceOp, ParamValues, QueryAgentAnswer, QueryAnswer, QueryPayload, QueryRun,
+  ApplyArgs, AuthorArgs, CONFIG_SECRETS, Connection, DatabaseConfig, DatabasePick, DrillArgs, DatabaseSummary, PickArgs, InstanceAnswer, InstanceOp, ReadInstanceOp, ParamValues, QueryAgentAnswer, QueryAnswer, QueryRun,
   type QueryHow,
-  SchemaArgs, SchemaChanged, TableArgs, TableFnsArgs, TableFnsGenerateArgs, TableFnsGenerated, TableFnsList, TablesInfo,
+  SchemaArgs, SchemaChanged, TableArgs, TableFnsArgs, TableFnsGenerateArgs, TableFnsGenerated, TableFnsList, TypesAnswer, TypesArgs,
 } from './shapes.ts';
 
 export * from './shapes.ts';
@@ -39,10 +41,10 @@ const SAVES_QUERIES = {
   registry: [{ thing: 'fns', action: 'create', kind: QUERY_KIND }, { thing: 'fns', action: 'update', kind: QUERY_KIND }],
 } as const satisfies FnEffects;
 
-/** `get_query`'s args. */
+/** `get_query`'s args: the same as the hub's data query's (`hub/records_get_query`). */
 export const QueryArgs = g.obj({
-  detailedDescription: g.field(g.text({ minLength: 1 }), { docs: 'What the query does: the rows, columns, filters, grouping, order, and the values to use.' }),
-  database: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'The database instance (`main`); worked out from the description when empty.' }),
+  detailedDescription: g.field(g.text({ minLength: 1 }), { docs: 'What the query does, in the exact type and field names `types` showed: the rows, fields, filters, grouping, order, and the values to use.' }),
+  source: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Where the data lives, as `types` named it: the database instance (`main`); worked out from the description when empty. The hub\'s own data (`hub`) is queried with hub/records_get_query.' }),
 });
 
 /** `edit_query`'s args. */
@@ -50,8 +52,6 @@ export const EditArgs = g.obj({
   name: g.field(g.fnName(), { docs: 'The saved query fn, by its name as a search hit or get_query gave it (`database/main.overdue_invoices`).' }),
   instructions: g.field(g.text({ minLength: 1 }), { docs: 'What to change, and the values to run it with.' }),
 });
-
-const databaseArg = () => g.field(g.text({ minLength: 1 }), { docs: 'The database instance (`main`), as `databases` lists it.' });
 
 const RESULT_GUIDE = [
   'What comes back for a read: the columns, how many rows there are, and the first rows.',
@@ -82,7 +82,7 @@ function exampleAnswer(how: QueryHow, why: string, status: string, rows: { id: n
   const name = 'database/main.orders_by_status';
   const signature = `${name}(status: text, limit?: num, offset?: num, sort?: list<{ column: "total" | "customer", dir: "asc" | "desc" }>)`;
   return {
-    database: { instance: 'main', label: 'Shop', dialect: 'sqlite' },
+    source: { source: 'main', label: 'Shop', dialect: 'sqlite' },
     fn: { name, signature, version, about: 'Orders with a given status and their customer, biggest first.', call: `${name}({"status":"${status}"})`, how, why },
     query: {
       sql: 'SELECT orders.id AS id, orders.total AS total, customers.name AS customer, COUNT(*) OVER () AS "$total" FROM orders INNER JOIN customers ON customers.id = orders.customer WHERE orders.status = ? ORDER BY orders.total DESC LIMIT ? OFFSET ?',
@@ -113,7 +113,7 @@ export const database = system('database', {
   description: 'Query and change SQL databases (SQLite, Postgres, SQL Server): every table is a type, and every query asked for is kept in the hub as a fn for next time.',
   about: [
     'Databases: tables of rows that last, for anything the person wants to keep and look up again (entries of any kind: tasks, items, notes, amounts and dates), and for questions about data already in a database.',
-    'Its fns list the databases and their tables (database/databases, database/tables), find or write a query and run it (database/get_query, database/edit_query, database/run_query), make a table and change it (database/create_table, database/alter_table, which wait for the person\'s approval), and make a table\'s ready-made fns to add, change, remove, list, count and sum its rows (database/table_fns_available, database/table_fns_generate).',
+    'Its fns list the databases and their tables (database/databases, and database/types with every field and detail), find or write a query and run it (database/get_query, database/edit_query, database/run_query), make a table and change it (database/create_table, database/alter_table, which wait for the person\'s approval), and make a table\'s ready-made fns to add, change, remove, list, count and sum its rows (database/table_fns_available, database/table_fns_generate).',
     'It defines the fn kind `database/query`: every query it writes or generates is saved as a fn of its database (such as `database/main.tasks_create` in the `main` database), which the person can run again by name later, in any chat; a search for what it does finds the saved ones.',
     'Reach for it when the person wants a list or log of their own kept for later (make a table, then generate its fns), or asks about rows in a database. Not for one fact to recall later (a memory) or for asking the person questions (the input system\'s forms), though a form\'s answers can be saved into a table with its fns.',
     'Load the context item `database/guide` before the first use: it walks through making a table and its fns, with the exact shapes.',
@@ -130,7 +130,8 @@ export const database = system('database', {
   configComponent: { component: 'DatabaseConfig', mode: 'replace', actions: ['test_connection'] },
   // the query authoring agent and enrichment use models; writes and schema changes wait for approval; get_query asks
   // the decision model to pick a database; saved queries are hub fns it searches (the link's search), reads and saves
-  grants: { hub: ['ai', 'approvals', 'decide', 'search', 'fns'], calls: ['hub/fns_get', 'hub/fns_save'] },
+  // and the hub maps where all data lives for `types` (`hub/records_types`), capped by its admin's budget
+  grants: { hub: ['ai', 'approvals', 'decide', 'search', 'fns'], calls: ['hub/fns_get', 'hub/fns_save', 'hub/records_types'] },
 })
   .with({
     config: ginAs(DatabaseConfig),
@@ -149,7 +150,8 @@ export const database = system('database', {
       query: kind({
         description: 'A saved query over one database, kept as a fn of its database (`database/main.overdue_invoices`): running it reads rows, or, after the person approves, adds, changes or removes them. Its args are the query\'s params by name, plus `limit` / `offset` for a list and `sort` ([{ "column": "total", "dir": "desc" }]).',
         applicability: 'A question about the data in a database, or a change to it, that will come up again (overdue invoices, sales by month, add a task). Made by database/get_query, database/edit_query or database/table_fns_generate, never written by hand.',
-        payload: ginAs(QueryPayload),
+        // `source`, or `instance` on a query saved before sources were named: both stay valid
+        payload: ginAs(QueryPayloadStored),
         // get_query keeps every query it makes; a saved query that writes still waits for approval on every run
         approveChanges: false,
         // a query runs SQL and never calls a model, so its implementation says every run is free
@@ -174,12 +176,12 @@ export const database = system('database', {
       }),
       read_at_instance: fn({
         group: 'instances',
-        description: 'Do one reading query tool\'s work on this database instance: its tables, a draft\'s check, a table\'s generated fns (the read tools forward here with `on`).',
+        description: 'Do one reading query tool\'s work on this database instance: its types, a draft\'s check, a table\'s generated fns (the read tools forward here with `on`).',
         instructions: 'Called by this system\'s own read tools only.',
         args: ginAs(ReadInstanceOp),
         returns: ginAs(InstanceAnswer),
         deps: { getFn: hub.fns.fns_get },
-        examples: [{ args: { op: 'tables' }, note: 'The tables of the instance it runs on.' }],
+        examples: [{ args: { op: 'types', args: {} }, note: 'The tables of the instance it runs on, as `types` shows them.' }],
         visibility: 'none',
         display: 'hidden',
         effects: { mode: 'read', free: true },
@@ -220,7 +222,7 @@ export const database = system('database', {
         args: ginAs(PickArgs),
         returns: ginAs(DatabasePick),
         examples: [
-          { args: { detailedDescription: 'Paid orders, biggest first.', database: 'main' }, result: { database: 'main', label: 'Shop', by: 'asked', why: 'The request names the Shop database.' } },
+          { args: { detailedDescription: 'Paid orders, biggest first.', source: 'main' }, result: { database: 'main', label: 'Shop', by: 'asked', why: 'The request names the Shop database.' } },
           { args: { detailedDescription: 'Every invoice that is overdue.' }, result: { ask: 'Which database: Shop or Billing?', databases: ['main', 'billing'] }, note: 'Two databases could hold invoices.' },
         ],
         visibility: 'llm',
@@ -247,14 +249,24 @@ export const database = system('database', {
   })
   .with(({ fns }) => ({
     fns: {
-      tables: fn({
+      types: fn({
         group: 'tables',
-        description: 'One database\'s tables in full: each table\'s columns with their types, choices, formats and ranges, and the relations between tables.',
-        instructions: 'Call it to see what a database holds before you describe a query, change a table, or tell the person what is there. `database` is the instance name from database/databases (`main`). Describe queries only in terms of the tables and columns it lists. `writes` says whether rows can be written (added, changed, removed) and `schemaChanges` whether tables can be made and changed: one can be allowed without the other.',
-        args: g.obj({ database: databaseArg() }),
-        returns: ginAs(TablesInfo),
-        deps: { at: fns.read_at_instance },
-        examples: [{ args: { database: 'main' } }],
+        description: 'Where data lives and what it looks like: with no args, the hub\'s data and every database you may use, grouped by where it lives; with `source`, one database\'s tables with their fields, kinds, choices, formats, ranges and relations, as much as fits a character budget. The same fn as hub/records_types.',
+        instructions: [
+          TYPES_FIRST,
+          TYPES_GUIDE,
+          'For a database, `source` is its instance name (`main`); its `places` entry says whether rows can be written there (`writes`: added, changed, removed) and whether tables can be made and changed (`schemaChanges`): one can be allowed without the other.',
+          ASK_WHEN_AMBIGUOUS,
+        ].join(' '),
+        args: ginAs(TypesArgs),
+        returns: ginAs(TypesAnswer),
+        deps: { at: fns.read_at_instance, hubTypes: hub.fns.records_types },
+        examples: [
+          { args: {}, note: 'Where all the data lives: the hub\'s data and every database, by name.' },
+          { args: { source: 'main' }, note: 'Every table of the main database, with as much detail as fits.' },
+          { args: { source: 'main', types: ['orders'] }, note: 'One table\'s fields with every detail.' },
+          { args: { source: 'main', fields: ['orders.placed', 'orders.paid', 'orders.shipped'] }, note: 'Which date is which: just those fields.' },
+        ],
         visibility: 'llm',
         display: 'hidden',
         routing: { to: 'any' },
@@ -278,7 +290,7 @@ export const database = system('database', {
       table_fns_available: fn({
         group: 'tables',
         description: 'Every fn that could be generated for a table, grouped (CRUD, column helpers, the whole table, and each relation), the most useful first: its name, what it does, its signature, whether it writes, and whether it exists already (with its version).',
-        instructions: 'Use it right after making a table, and whenever the person wants to add, change, remove, list, count or total the rows of one table: these ready-made fns (create, update, remove, selectPage, counts, sums, a parent\'s child counts, a row\'s rank among its siblings) are simpler and safer than a query written for the purpose. `table` is the table\'s name as database/databases lists it (`tasks`), with `database` (`main`) when there are several databases. Fns that write rows (create, update, remove) are listed only where rows can be written: when they are missing, the database\'s rows can only be read (database/tables says so in `writes`), so don\'t offer to add rows there. It only lists them: pass the `name`s you want to database/table_fns_generate to make them. One already made (state `current`) is a fn you can call by its `fn` name now; `stale` means the table changed since it was made: generate it again.',
+        instructions: 'Use it right after making a table, and whenever the person wants to add, change, remove, list, count or total the rows of one table: these ready-made fns (create, update, remove, selectPage, counts, sums, a parent\'s child counts, a row\'s rank among its siblings) are simpler and safer than a query written for the purpose. `table` is the table\'s name as database/databases lists it (`tasks`), with `database` (`main`) when there are several databases. Fns that write rows (create, update, remove) are listed only where rows can be written: when they are missing, the database\'s rows can only be read (database/types says so in `writes`), so don\'t offer to add rows there. It only lists them: pass the `name`s you want to database/table_fns_generate to make them. One already made (state `current`) is a fn you can call by its `fn` name now; `stale` means the table changed since it was made: generate it again.',
         args: ginAs(TableFnsArgs),
         returns: ginAs(TableFnsList),
         deps: { at: fns.read_at_instance },
@@ -358,10 +370,11 @@ export const database = system('database', {
     fns: {
       get_query: fn({
         group: 'queries',
-        description: 'Read or change data in a database by describing what you want in words: a saved query that already does it is reused, or a new one is written, saved as a fn, and run once with the values you gave.',
+        description: `Read or change data in a database by describing what you want in words: a saved query that already does it is reused, or a new one is written, saved as a fn, and run once with the values you gave. ${GET_QUERY_DESCRIPTION}`,
         instructions: [
           'Use it when no saved query you know of does the job (search fns first, with a few words of what it should do).',
-          '`detailedDescription` says in plain words: which table(s), which rows (the filters), which columns, any grouping or totals, the order, and this request\'s values, saying which ones should be params that vary next time.',
+          '`detailedDescription` says, in the exact table and field names database/types showed: which table(s), which rows (the filters), which columns, any grouping or totals, the order, and this request\'s values, saying which ones should be params that vary next time.',
+          ASK_WHEN_AMBIGUOUS,
           'Examples: "tasks due between a start date and an end date, soonest first; this time from 2026-11-01 to 2026-11-30"; "total hours per status between two dates"; "add one task: title, hours and the due day; this time Write the report, 2.5, 2026-11-22".',
           'For a time window name both ends, and check the result: a query that only says "on or after" today finds nothing from the past.',
           'To add, change or remove rows of one table, its ready-made fns (database/table_fns_available) are often simpler.',
@@ -374,7 +387,7 @@ export const database = system('database', {
         deps: { author: fns.author_query },
         examples: [
           {
-            args: { detailedDescription: "Paid orders, biggest total first, with the customer's name.", database: 'main' },
+            args: { detailedDescription: 'orders with status = paid, biggest orders.total first, with customers.name.', source: 'main' },
             result: exampleAnswer('created', 'No saved query listed orders by status, so one was written with the status as a param.', 'paid', [{ id: 7, total: 940, customer: 'Ada' }, { id: 3, total: 410, customer: 'Bo' }], 2),
           },
           {
@@ -382,8 +395,8 @@ export const database = system('database', {
             result: exampleAnswer('reused', 'The saved orders_by_status query does this with status "open".', 'open', [{ id: 9, total: 120, customer: 'Cy' }], 1),
           },
           { args: { detailedDescription: 'Total sales per month in 2025, by month.' }, note: 'A grouped query with the year as a param.' },
-          { args: { detailedDescription: 'Add one row to the tasks table: the title, the hours and the due day, all as params; this time "Write the report", 2.5, 2026-11-22.', database: 'main' }, note: 'An insert: it is saved as a fn and waits for the person\'s approval each time it runs.' },
-          { args: { detailedDescription: 'Tasks due between a start date and an end date, soonest first, with title, hours and due day; this time from 2026-10-23 to 2026-11-22.', database: 'main' }, note: '"The last 30 days" as two date params, so both ends are checked.' },
+          { args: { detailedDescription: 'Add one row to the tasks table: tasks.title, tasks.hours and tasks.due, all as params; this time "Write the report", 2.5, 2026-11-22.', source: 'main' }, note: 'An insert: it is saved as a fn and waits for the person\'s approval each time it runs.' },
+          { args: { detailedDescription: 'tasks whose tasks.due is between a start date and an end date, soonest first, with tasks.title, tasks.hours and tasks.due; this time from 2026-10-23 to 2026-11-22.', source: 'main' }, note: '"The last 30 days" as two date params, so both ends are checked.' },
           {
             args: { detailedDescription: 'Every invoice that is overdue.' },
             result: { ask: 'Which database: Shop or Billing?', databases: ['main', 'billing'], next: 'Ask the person with input/ask_choice (question "Which database: Shop or Billing?", options "Shop" and "Billing"), end your turn, then call get_query again with the database they pick.' },
@@ -425,7 +438,7 @@ export const database = system('database', {
           'Worked example, a tasks table: {"table": "tasks", "type": {"name": "obj", "props": {"id": {"type": {"name": "num", "options": {"whole": true}}}, "title": {"type": {"name": "text"}}, "hours": {"type": {"name": "num"}}, "status": {"type": {"name": "enum", "generic": {"V": {"name": "text"}}, "options": {"values": {"open": "open", "done": "done", "later": "later"}}}}, "due": {"type": {"name": "date"}}, "note": {"type": {"name": "optional", "generic": {"T": {"name": "text"}}}}}}}.',
           'Say in a sentence what table you will make before calling; the call waits for the person\'s approval and nothing exists until it comes back.',
           'What comes back: the database, the SQL steps that ran, and the table types now in the hub. Next, make the table\'s fns: database/table_fns_available, then database/table_fns_generate, each given the table\'s name (`tasks`) and `database`.',
-          'Making a table and writing its rows are allowed apart: database/tables says `schemaChanges` (tables can be made) and `writes` (rows can be added, changed and removed). Before you make a table for entries the person will add, check that `writes` is true.',
+          'Making a table and writing its rows are allowed apart: database/types says, for each database, `schemaChanges` (tables can be made) and `writes` (rows can be added, changed and removed). Before you make a table for entries the person will add, check that `writes` is true.',
           'If it is refused (the database allows no schema changes, the table exists already, a type it can\'t read), tell the person the reason it gives; to change an existing table use database/alter_table.',
         ].join(' '),
         args: ginAs(TableArgs),
@@ -466,7 +479,7 @@ export const database = system('database', {
         description: 'Change an existing table to match a row type: add, drop and change columns. Runs only after the person approves the steps.',
         instructions: [
           'Give `table` and the WHOLE row type as the table should be afterwards, in the same shape as database/create_table ({"name": "obj", "props": {<column>: {"type": <column type>}}}): every column you keep, plus the new ones.',
-          'A column left out is dropped; dropping or narrowing a column can lose data, and the approval marks it so. Read the current columns first with database/tables.',
+          'A column left out is dropped; dropping or narrowing a column can lose data, and the approval marks it so. Read the current columns first with database/types.',
           'A column added to a table that has rows should be optional ({"name": "optional", "generic": {"T": …}}).',
           'Saved queries that read a narrowed table may break; the approval lists them. It waits for the person\'s approval, then gives the SQL steps that ran.',
           'Afterwards, generate the table\'s fns again (database/table_fns_generate) so they know the new columns.',
@@ -521,13 +534,14 @@ export const database = system('database', {
           '   {"table": "notes", "database": "main", "type": {"name": "obj", "props": {"id": {"type": {"name": "num", "options": {"whole": true}}}, "text": {"type": {"name": "text"}}, "who": {"type": {"name": "optional", "generic": {"T": {"name": "text"}}}}, "due": {"type": {"name": "date"}}, "done": {"type": {"name": "bool"}}}}}',
           '   Column types: text, num (add "options": {"whole": true} for whole numbers), bool, date, timestamp, enum for fixed choices ({"name": "enum", "generic": {"V": {"name": "text"}}, "options": {"values": {"a": "a", "b": "b"}}}), and optional ({"name": "optional", "generic": {"T": …}}) for a column that may be empty. A whole-number `id` is the key and fills itself in.',
           '   The call waits for the person to approve; say what you are making and don\'t say it exists until the result comes back.',
-          '3. Call database/table_fns_available with the table\'s name and database, such as {"table": "notes", "database": "main"}, to see its ready-made fns, then database/table_fns_generate with the same `table` and `database` and the names you need, usually ["create", "update", "remove", "selectPage"]. They are saved fns such as `database/main.notes_create`. Fns that add or change rows are offered only where database/tables says `writes` is true.',
+          '3. Call database/table_fns_available with the table\'s name and database, such as {"table": "notes", "database": "main"}, to see its ready-made fns, then database/table_fns_generate with the same `table` and `database` and the names you need, usually ["create", "update", "remove", "selectPage"]. They are saved fns such as `database/main.notes_create`. Fns that add or change rows are offered only where database/types says `writes` is true.',
           '4. Load the new fns (they are not in your tools yet) and call them with the args the signature table_fns_generate gave shows. `database/main.notes_create` adds a row (its args are the columns, such as {"text": "Call back", "due": "2026-11-24", "done": false}); `database/main.notes_selectPage` lists rows. Or run any of them without loading with database/run_query {"fn": "database/main.notes_create", "args": {…}}.',
           '',
           '## Reading and changing data',
           '',
-          '- Search fns for a saved query first, with a few words of what it should do; when one fits, call it with its params.',
-          '- Else call database/get_query with a detailed description in words (tables, filters, columns, grouping, order, and this time\'s values). It reuses or writes a query, saves it and runs it. For a time window give both ends ("between a start date and an end date").',
+          QUERY_STEPS,
+          '- database/get_query takes a detailed description in the exact table and field names (tables, filters, columns, grouping, order, and this time\'s values). It reuses or writes a query, saves it and runs it. For a time window give both ends ("between a start date and an end date").',
+          '- The hub\'s own data (records systems keep: tasks, notes, contacts…) is queried the same way with hub/records_get_query; database/types with no args shows both.',
           '- database/edit_query changes a saved query that is close but not right.',
           '- database/alter_table changes a table\'s columns: give the whole row type as it should be afterwards.',
           '',
@@ -537,7 +551,7 @@ export const database = system('database', {
           'Making or changing a table, and every query that writes, wait for the person\'s approval each time. If something is refused, tell the person the reason it gives.',
           'Never draw a chart yourself: rows a query reads are drawn for the person, and a system for saved views (when this chat has one) keeps them as a chart.',
         ].join('\n'),
-        fns: [fns.databases, fns.tables, fns.get_query, fns.edit_query, fns.run_query, fns.table_fns_available, fns.table_fns_generate, fns.create_table, fns.alter_table],
+        fns: [fns.databases, fns.types, fns.get_query, fns.edit_query, fns.run_query, fns.table_fns_available, fns.table_fns_generate, fns.create_table, fns.alter_table],
         tags: ['database'],
       }),
       // what every chat agent is told about databases, in its system prompt
@@ -548,12 +562,13 @@ export const database = system('database', {
         content: [
           'A database (the database system) keeps **tables** of rows that last, for anything the person wants to keep and look up again (entries of any kind). A fn arg that takes a table takes the table\'s name as database/databases lists it (`tasks`), with the database\'s instance name (`main`) as `database`.',
           'Every query is saved as a fn the person can run again by name (such as `database/main.tasks_by_month`). Before database/get_query writes a new one from your description, search fns for a saved query by what it does.',
-          'To keep something new: see the databases and their tables with database/databases, and with database/tables whether rows can be written there (`writes`); make a table with database/create_table (it waits for the person\'s approval); then make its ready-made fns to add, change, remove and list rows with database/table_fns_generate, and call those. Those fns are for your calls: the person adds an entry by telling you in the chat (or with a form, where this chat has forms) and sees the entries by asking you (or in a lasting view, where it has them). Say it to them that way, never as fn names to run.',
+          `Before any query, call database/types (no args first, then the types you need) to learn the types, their fields and where the data lives (the hub's data or which database). ${ASK_WHEN_AMBIGUOUS}`,
+          'To keep something new: see the databases and their tables with database/databases, and with database/types whether rows can be written there (`writes`); make a table with database/create_table (it waits for the person\'s approval); then make its ready-made fns to add, change, remove and list rows with database/table_fns_generate, and call those. Those fns are for your calls: the person adds an entry by telling you in the chat (or with a form, where this chat has forms) and sees the entries by asking you (or in a lasting view, where it has them). Say it to them that way, never as fn names to run.',
           'Writing and reading are different fns: to keep an entry call the table\'s add fn with values the person gave; to show entries (the person asks to see, list or check them, or you just added one and they want the list) call its list fn, which draws the rows for them. Never add, change or remove a row to show or test something: a made-up row is a lie in their data.',
           'A row type is always {"name": "obj", "props": {<column>: {"type": <column type>}}}: "name" is the word "obj", and each column holds its type under "type", such as {"name": "obj", "props": {"title": {"type": {"name": "text"}}, "due": {"type": {"name": "date"}}}}.',
           'Load database/guide before the first use: it has the column types and each step with its args.',
         ].join('\n'),
-        fns: [fns.databases, fns.get_query],
+        fns: [fns.databases, fns.types, fns.get_query],
         tags: ['database'],
         inject: { into: [agents.startingWith(hub.fns.chat)] },
       }),

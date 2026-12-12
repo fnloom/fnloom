@@ -4,7 +4,7 @@
  * saved queries or drop a type. `get_query` picks the database (the one named, the only one, the decision model's pick,
  * or a question back) and `edit_query` reads it off the saved query; both hand the request to `author_query` on that
  * instance, which runs the query authoring agent (`authoring.ts`) on the run's `ctx.ai()` and then the query it kept.
- * The direct tools (`databases`, `tables`, `run_query`) are each done by the instance
+ * The direct tools (`databases`, `types`, `run_query`) are each done by the instance
  * that has the database (`at_instance`, forwarded with `on` when that is another one). Saved queries live in the hub;
  * the `query` kind runs them, and previews the writes among them for their approval.
  */
@@ -15,13 +15,13 @@ import { z } from 'zod';
 import { QUERY_KIND, ResultData, database, type DatabaseContract } from '../shared/index.ts';
 import { ParamValues, QueryPayload, WriteResult, type AskWhichDatabase, type AuthorArgs, Connection, type QueryAnswer as QueryAnswerValue, DatabaseConfig, type InstanceAnswer, type InstanceOp, type ReadInstanceOp, type SchemaArgs, type SchemaChanged } from '../shared/shapes.ts';
 import type { Enricher } from './author.ts';
-import { argProblems, argsTypeOf, effectsOf, signatureOf, type CompiledQuery } from './compile.ts';
+import { argProblems, argsTypeOf, effectsOf, HUB_SOURCE, queryAuthoring, signatureOf, TYPES_BUDGET_DEFAULT, type CompiledQuery } from '@fnloom/sdk/query';
 import { checkConnection } from './config-checks.ts';
 import { openDatabase, type Database } from './drivers/index.ts';
 import type { DatabaseSettings } from './env.ts';
 import { DatabaseInstance, changeWords, widens, type HubSide, type ScanReport } from './instance.ts';
 import { QueryService, callArgs, drillFor, isProblem, mayUse, notYours, queryInstance, type QueryProblem, type QueryRunCtx } from './queries.ts';
-import { QueryAuthoring, localName, queryAuthoring, type EditedQuery } from './authoring.ts';
+import { databaseAuthoring, databaseSource, localName, type EditedQuery } from './authoring.ts';
 import { pickDatabase } from './pick.ts';
 import { TableFnService, type TableFnsCtx, type TableFnsReadCtx } from './table-fns.ts';
 import { hubTypeOf, qualifiedTypeOf, tableMetaOf, tableRefOf } from './types.ts';
@@ -361,7 +361,7 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
   /** Do one reading tool's work here. */
   async function readHere(op: ReadInstanceOp, here: DatabaseInstance, ctx: ReadCtx): Promise<InstanceAnswer | QueryProblem> {
     switch (op.op) {
-      case 'tables': return { op: 'tables', tables: queries.tables(here) };
+      case 'types': return { op: 'types', types: queries.types(here, op.args, op.args.budget ?? TYPES_BUDGET_DEFAULT) };
       case 'table-fns': {
         const list = await tableFnService.list(here, op.table, tableFnsReadCtx(ctx));
         return 'groups' in list ? { op: 'table-fns', list } : list;
@@ -378,10 +378,10 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
     const here = await hereFor(ctx);
     if (!('db' in here)) { return here; }
     switch (op.op) {
-      case 'tables': case 'table-fns': case 'drill': return readHere(op, here, ctx);
+      case 'types': case 'table-fns': case 'drill': return readHere(op, here, ctx);
       case 'run': {
         const ran = await queries.run(here, op.fn, op.args ?? {}, runCtx(ctx));
-        return 'database' in ran ? { op: 'run', run: ran } : ran;
+        return 'source' in ran ? { op: 'run', run: ran } : ran;
       }
       case 'table-fns-generate': {
         const made = await tableFnService.generate(here, op.table, op.names, op.derived ?? [], tableFnsCtx(ctx));
@@ -418,11 +418,11 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
 
   /** Which of `members` a request is for (pick_database and get_query): the one named, the only one, the decision model's pick, a clear match, or a question back. */
   function pickFor(
-    args: { readonly detailedDescription: string; readonly database?: string | undefined }, members: readonly FleetMember[],
+    args: { readonly detailedDescription: string; readonly source?: string | undefined }, members: readonly FleetMember[],
     ctx: Pick<CtxOf<'get_query'>, 'decide'>,
   ): ReturnType<typeof pickDatabase> {
     return pickDatabase(
-      { description: args.detailedDescription, asked: args.database, members, decide: (question, candidates) => ctx.decide(question, candidates, { max: 1 }) },
+      { description: args.detailedDescription, asked: args.source, members, decide: (question, candidates) => ctx.decide(question, candidates, { max: 1 }) },
       { min: s.DATABASE_PICK_MIN, margin: s.DATABASE_PICK_MARGIN },
     );
   }
@@ -453,15 +453,17 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
       const payload = QueryPayload.safeParse(stored.payload);
       const local = localName(stored.fn);
       if (stored.kind !== QUERY_KIND || !payload.success || local === undefined) { return { invalid: `${args.edit} is not a saved database query.` }; }
-      if (payload.data.instance !== here.instance) { return { invalid: `${args.edit} runs on the ${payload.data.instance} database, not this one.` }; }
+      if (payload.data.source !== here.instance) { return { invalid: `${args.edit} runs on the ${payload.data.source} database, not this one.` }; }
       if (payload.data.generated !== undefined) { return { invalid: `${args.edit} is a generated table fn: table_fns_generate remakes it. Write a new query with get_query instead.` }; }
       editing = { fn: stored.fn, local, payload: payload.data };
     }
     const run = runCtx(ctx);
-    const state = new QueryAuthoring({ here, queries, run, search: (query) => ctx.searchFns(query), editing, sampleRows: s.DATABASE_DRAFT_ROWS });
-    let authored: Awaited<ReturnType<typeof queryAuthoring.run>>['result'];
+    const input = { here, queries, run, search: (query: Parameters<typeof ctx.searchFns>[0]) => ctx.searchFns(query), editing, sampleRows: s.DATABASE_DRAFT_ROWS };
+    const state = databaseAuthoring(input);
+    const agent = queryAuthoring(databaseSource(input));
+    let authored: Awaited<ReturnType<typeof agent.run>>['result'];
     try {
-      authored = (await queryAuthoring.run(await ctx.ai(), args.request, state)).result;
+      authored = (await agent.run(await ctx.ai(), args.request, state)).result;
     } catch (error) {
       if (!(error instanceof AuthoringError)) { throw error; }
       const last = error.problems.length === 0 ? '' : ` Its last problems: ${error.problems.join(' ')}`;
@@ -528,7 +530,7 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
           if (here === undefined) { return ctx.fail('caller', 'This database is not configured yet: an admin sets its connection on the system\'s page.'); }
           const members = await usable(here, ctx);
           const picked = await pickFor(args, members, ctx);
-          return 'invalid' in picked ? ctx.invalid([{ path: 'database', message: picked.invalid }]) : ctx.done(picked);
+          return 'invalid' in picked ? ctx.invalid([{ path: 'source', message: picked.invalid }]) : ctx.done(picked);
         },
       },
       at_instance: {
@@ -544,9 +546,16 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
           return 'op' in answer ? ctx.done(answer) : 'failed' in answer ? ctx.fail('caller', answer.failed) : ctx.invalid(answer.invalid);
         },
       },
-      tables: {
+      types: {
         async run(args, ctx) {
-          const answer = await at(ctx, args.database, { op: 'tables' }, (found) => (found.op === 'tables' ? found.tables : undefined));
+          // the hub maps where all data lives (its own and every database the person may use) and says the budget, which
+          // its admin setting caps
+          const mapped = await ctx.fns.hubTypes(args);
+          const target = args.source?.replace(/^database\//, '');
+          if (target === undefined || target === HUB_SOURCE) { return ctx.done(mapped); }
+          // one database: its instance shows its own tables with every detail, relations both ways included
+          const { budget: _asked, ...rest } = args;
+          const answer = await at(ctx, target, { op: 'types', args: { ...rest, source: target, budget: mapped.budget } }, (found) => (found.op === 'types' ? found.types : undefined));
           return isProblem(answer) ? refuse(ctx, answer) : ctx.done(answer);
         },
       },
@@ -580,10 +589,13 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
         async run(args, ctx) {
           const here = instance;
           if (here === undefined) { return ctx.fail('caller', 'This database is not configured yet: an admin sets its connection on the system\'s page.'); }
+          if (args.source === HUB_SOURCE) {
+            return ctx.invalid([{ path: 'source', message: 'The hub\'s own data is queried with hub/records_get_query (the same args); database/get_query reads databases. Call hub/records_types to see what each holds.' }]);
+          }
           const members = await usable(here, ctx);
           // the database it names, the only one, the decision model's pick, or its tables' clear match; else ask
           const picked = await pickFor(args, members, ctx);
-          if ('invalid' in picked) { return ctx.invalid([{ path: 'database', message: picked.invalid }]); }
+          if ('invalid' in picked) { return ctx.invalid([{ path: 'source', message: picked.invalid }]); }
           if ('ask' in picked) {
             const labels = picked.databases.map((name) => members.find((member) => member.instance === name)?.label ?? name);
             return ctx.done({ ...picked, next: askNext(picked, labels, ctx.run.inChat) });
@@ -649,15 +661,17 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
         // SQL against the database, no model: free, whatever the payload
         estimate: (_payload, input) => Promise.resolve({ min: 0, typical: 0, max: 0, basis: 'free', runs: input.history?.runs ?? 0 }),
         async check(payload) {
-          const here = await openFor(payload.instance);
-          const compiled = here.compile(tableFnService.refreshPayload(here, QueryPayload.parse(payload)));
+          const parsed = QueryPayload.parse(payload);
+          const here = await openFor(parsed.source);
+          const compiled = here.compile(tableFnService.refreshPayload(here, parsed));
           const problems = 'query' in compiled ? [] : compiled.problems;
           if ('query' in compiled && compiled.writes && !here.writes) { problems.push(`${here.config.label} is read-only: a query that writes can't be saved.`); }
           return problems;
         },
         async describe(payload) {
-          const here = await openFor(payload.instance);
-          const parsed = tableFnService.refreshPayload(here, QueryPayload.parse(payload));
+          const stored = QueryPayload.parse(payload);
+          const here = await openFor(stored.source);
+          const parsed = tableFnService.refreshPayload(here, stored);
           const compiled = here.compile(parsed);
           // check refused a payload that doesn't fit the tables; one that stopped fitting since keeps its last description
           if (!('query' in compiled)) { throw new Error(`The saved query no longer fits the tables: ${compiled.problems.join(' ')}`); }
@@ -670,9 +684,9 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
             // widget can use it as its source (widget pass)
             returns: wireType(compiled.writes ? ginAs(WriteResult) : ResultData),
             deps: [],
-            types: compiled.tables.map((table) => qualifiedTypeOf(parsed.instance, table)),
+            types: compiled.tables.map((table) => qualifiedTypeOf(parsed.source, table)),
             // what it reads and writes, for its facts (and so for the hub's search by type, and the tables a schema change breaks)
-            effects: effectsOfQuery(parsed.instance, compiled),
+            effects: effectsOfQuery(parsed.source, compiled),
             // a write claims the tables it writes, so two writes to one table in the same step run in the model's order
             ...(compiled.writes ? { parallelClaims: tableClaims(effectsOf(compiled).writes) } : {}),
             // its SQL in this database's dialect, params as placeholders, for the fn's page

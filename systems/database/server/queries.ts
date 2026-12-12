@@ -9,20 +9,18 @@ import { CallFailed, SAVE_FN_TAKEN, type Log, type ResultBlock } from '@fnloom/s
 import { Json, QualifiedName, qualify, slashedName, type InstanceName, type ApprovalPreview, type FnExample, type ProposedRun, type ResultDrill, type ResultTable, type RunInfo, type ShareRule, type UserInfo } from '@fnloom/core';
 import { resultBlock } from '@fnloom/sdk/server';
 import { QUERY_KIND, database } from '../shared/index.ts';
-import { QueryPayload, SortArg, type DrillArgs, type QueryCheck, type QueryDraft, type QueryRun, type SavedQueryRef, type TablesInfo, type WriteResult } from '../shared/shapes.ts';
-import { argProblems, argsTypeOf, drillOf, signatureOf, type CallPlan, type CompiledQuery, type Refusal } from './compile.ts';
+import {
+  argProblems, argsTypeOf, drillOf, renderTypes, resultTable, signatureOf,
+  type CallPlan, type CompiledQuery, type DraftTrial, type Refusal, type SourceInfo, type TypesAnswer, type TypesArgs,
+} from '@fnloom/sdk/query';
+import { QueryPayload, SortArg, type DrillArgs, type QueryCheck, type QueryDraft, type QueryRun, type SavedQueryRef, type WriteResult } from '../shared/shapes.ts';
 
-/** Where an authoring draft stands: the draft check with the request's args checked too, and the first rows a clean read gives. */
-export interface DraftTrial {
-  readonly check: QueryCheck;
-  readonly sample?: ReadonlyArray<Record<string, Json>>;
-}
+export type { DraftTrial };
 
 /** How rows read reach the person and the model: attached for the person, worded for whether anyone is watching. */
 export type ReadCtx = Pick<QueryRunCtx, 'attach'> & { readonly watched: boolean | undefined };
 import type { DatabaseSettings } from './env.ts';
 import type { DatabaseInstance } from './instance.ts';
-import { resultTable } from './results.ts';
 
 /** A saved fn as `hub/fns_get` gives it (the parts a query needs). */
 export interface StoredQuery {
@@ -165,9 +163,21 @@ export class QueryService {
     return mayUse(instance.config.audience, user) ? instance : notYours(instance.config.label);
   }
 
-  /** `tables`: what a query is written against. */
-  tables(instance: DatabaseInstance): TablesInfo {
-    return { database: instance.info, writes: instance.writes, schemaChanges: instance.schemaChanges, schema: instance.catalog.describe() };
+  /**
+   * `types` for this database: its tables as the shared renderer shows them (`@fnloom/sdk/query`), within `budget`
+   * characters (the hub's admin setting caps it; the caller worked it out).
+   */
+  types(instance: DatabaseInstance, args: Pick<TypesArgs, 'types' | 'fields'>, budget: number): TypesAnswer {
+    const entries = instance.catalog.typeEntries(instance.config.label);
+    return renderTypes(entries, {
+      budget, args: { source: instance.instance, ...(args.types === undefined ? {} : { types: args.types }), ...(args.fields === undefined ? {} : { fields: args.fields }) },
+      places: [{ source: instance.instance, label: instance.config.label, kind: 'database', types: entries.length, writes: instance.writes, schemaChanges: instance.schemaChanges }],
+    }, 'row');
+  }
+
+  /** The source a query ran on, as its run reads it. */
+  sourceOf(instance: DatabaseInstance): SourceInfo {
+    return { source: instance.instance, label: instance.config.label, dialect: instance.catalog.dialectName };
   }
 
   /** Whether a draft runs here, its SQL and signature, or what to fix. */
@@ -177,7 +187,10 @@ export class QueryService {
     const problems = compiled.writes && !instance.writes ? [`${instance.config.label} is read-only: only select queries.`] : [];
     const plan = instance.plan(compiled, {}, []);
     const fn = qualify(database.name, `${instance.instance}.${draft.name}`);
-    return { ok: problems.length === 0, problems, sql: plan.sql, signature: signatureOf(fn, argsTypeOf(compiled, draft.sorters ?? [], this.#limits())), writes: compiled.writes };
+    return {
+      ok: problems.length === 0, problems, sql: plan.sql, signature: signatureOf(fn, argsTypeOf(compiled, draft.sorters ?? [], this.#limits())), writes: compiled.writes,
+      ...(compiled.notes.length === 0 ? {} : { notes: [...compiled.notes] }),
+    };
   }
 
   /** Keep a checked draft in the hub as this instance's query fn; a taken name gets the next free one. */
@@ -218,7 +231,7 @@ export class QueryService {
     const stored = await ctx.getFn(fn);
     const parsed = QueryPayload.safeParse(stored.payload);
     if (stored.kind !== QUERY_KIND || !parsed.success) { return { invalid: `${fn} is not a saved database query.` }; }
-    if (parsed.data.instance !== instance.instance) { return { invalid: `${fn} runs on the ${parsed.data.instance} database, not this one.` }; }
+    if (parsed.data.source !== instance.instance) { return { invalid: `${fn} runs on the ${parsed.data.source} database, not this one.` }; }
     const payload = this.#refresh(instance, parsed.data);
     const compiled = instance.compile(payload);
     if (!('query' in compiled)) { return this.#stale(fn, compiled); }
@@ -229,7 +242,10 @@ export class QueryService {
     if (problems.length > 0) { return { invalid: `The args don't fit ${called.signature}: ${problems.join('; ')}` }; }
     const { values, sort } = callArgs(Json.parse({ ...args }));
     const plan = instance.plan(compiled, values, sort);
-    const base = { database: instance.info, fn: called, query: { sql: plan.sql, structured: Json.parse(compiled.def), params: plan.bound, writes: compiled.writes } };
+    const base = {
+      source: this.sourceOf(instance), fn: called, query: { sql: plan.sql, structured: Json.parse(compiled.def), params: plan.bound, writes: compiled.writes },
+      ...(compiled.notes.length === 0 ? {} : { notes: [...compiled.notes] }),
+    };
     if (compiled.writes) {
       if (!instance.writes) { return { invalid: `${instance.config.label} is read-only now.` }; }
       const preview = await this.preview(instance, compiled, plan, payload.description);
@@ -262,7 +278,7 @@ export class QueryService {
     const stored = await ctx.getFn(args.fn);
     const parsed = QueryPayload.safeParse(stored.payload);
     if (stored.kind !== QUERY_KIND || !parsed.success) { return { invalid: `${args.fn} is not a saved database query.` }; }
-    if (parsed.data.instance !== instance.instance) { return { invalid: `${args.fn} runs on the ${parsed.data.instance} database, not this one.` }; }
+    if (parsed.data.source !== instance.instance) { return { invalid: `${args.fn} runs on the ${parsed.data.source} database, not this one.` }; }
     const payload = this.#refresh(instance, parsed.data);
     const compiled = instance.compile(payload);
     if (!('query' in compiled)) { return this.#stale(args.fn, compiled); }
@@ -283,7 +299,7 @@ export class QueryService {
       bound[key.param] = value;
     }
     const drilled = instance.compile({
-      instance: payload.instance, description: payload.description, query: Json.parse(drill.def), sorters: [], list: true,
+      source: payload.source, description: payload.description, query: Json.parse(drill.def), sorters: [], list: true,
       ...(payload.generated === undefined ? {} : { generated: payload.generated }),
     });
     if (!('query' in drilled)) { return { failed: `The rows behind that group can't be read: ${drilled.problems.join(' ')}` }; }
@@ -361,7 +377,7 @@ export class QueryService {
     const spec = instance.catalog.spec(target);
     if (spec === undefined) { return undefined; }
     const match = instance.compile({
-      instance: instance.instance, description: 'matched rows', sorters: [], list: true,
+      source: instance.instance, description: 'matched rows', sorters: [], list: true,
       query: Json.parse({
         kind: 'select',
         fields: spec.columns.map((column) => ({ expr: { kind: 'field-ref', source: target, field: column.name }, as: column.name })),
@@ -380,7 +396,7 @@ export class QueryService {
   #payload(instance: DatabaseInstance, draft: QueryDraft, compiled?: CompiledQuery): QueryPayload {
     const sorters = draft.sorters ?? [];
     return QueryPayload.parse({
-      instance: instance.instance,
+      source: instance.instance,
       description: draft.description,
       query: compiled === undefined ? draft.query : Json.parse(compiled.def),
       sorters: compiled === undefined ? sorters : sorters.filter((name) => compiled.columns.some((column) => column.name === name)),

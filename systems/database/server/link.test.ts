@@ -78,7 +78,7 @@ describe('the database system over the link', () => {
   async function keep(draft: Draft, options: { args?: Record<string, Json>; askedFor?: string; replace?: string; before?: Draft[] } = {}): Promise<Exclude<QueryAgentAnswer, { ask: string }>> {
     const script = [
       callTool('find_queries', { text: draft.description }),
-      options.replace === undefined ? callTool('load_tables', { names: ['orders', 'customers'] }) : callTool('load_query', { fn: options.replace }),
+      options.replace === undefined ? callTool('load_types', { types: ['orders', 'customers'] }) : callTool('load_query', { fn: options.replace }),
       ...(options.before ?? []).map((earlier) => callTool('draft', { draft: { ...earlier, args: options.args ?? {} } })),
       callTool('draft', { draft: { ...draft, args: options.args ?? {} } }),
       callTool('save', {}),
@@ -104,7 +104,7 @@ describe('the database system over the link', () => {
     expect(manifest?.kinds.map((item) => item.name)).toEqual(['query']);
     expect(manifest?.fns.map((item) => item.name).sort()).toEqual([
       'alter_table', 'apply_type_changes', 'at_instance', 'author_query', 'change_schema', 'create_table', 'databases', 'drill_down', 'edit_query', 'get_query', 'pick_database', 'read_at_instance', 'run_query',
-      'table_fns_available', 'table_fns_generate', 'tables',
+      'table_fns_available', 'table_fns_generate', 'types',
     ]);
     // get_query and edit_query are native fns that forward to the authoring agent on the instance with the database
     expect(manifest?.fns.find((item) => item.name === 'get_query')).toMatchObject({ kind: 'native', deps: ['database/author_query'], effects: { mode: 'write' } });
@@ -128,10 +128,10 @@ describe('the database system over the link', () => {
     dir = shopFile().dir;
     await start();
     expect(done(await hub.run('database/databases', {}))).toEqual([{ instance: 'main', label: 'Shop', tables: ['customers', 'orders'], writes: true, schemaChanges: true }]);
-    const tables = done(await hub.run('database/tables', { database: 'main' }));
-    expect(tables).toMatchObject({ database: { instance: 'main', label: 'Shop', dialect: 'sqlite' }, writes: true, schemaChanges: true });
+    const tables = done(await hub.run('database/types', { source: 'main' }));
+    expect(tables).toMatchObject({ places: [{ source: 'main', label: 'Shop', kind: 'database', writes: true, schemaChanges: true }], level: 1 });
     expect(JSON.stringify(tables)).toContain('orders');
-    expect(await hub.run('database/tables', { database: 'not a name!' })).toMatchObject({ status: 'invalid-input' });
+    expect(await hub.run('database/types', { source: 'not a name!' })).toMatchObject({ status: 'invalid-input' });
 
     // a broken draft's problem goes back to the agent, which fixes it before it may save
     const broken = { ...ORDERS_BY_STATUS, query: { kind: 'select', fields: [{ expr: ref('orders', 'ghost') }], from: { kind: 'type', type: 'orders' } } };
@@ -141,7 +141,7 @@ describe('the database system over the link', () => {
     expect(hub.fns.kept.get('database/main.orders_by_status')?.saved).toMatchObject({
       kind: QUERY_KIND, routing: { to: 'instance', instance: 'main' }, share: { visibility: 'public' },
       examples: [{ args: { status: 'paid' }, note: 'paid orders, biggest first' }],
-      payload: { instance: 'main', list: true, sorters: ['total', 'customer'] },
+      payload: { source: 'main', list: true, sorters: ['total', 'customer'] },
     });
     // the system's own manifest is never patched with it: saved queries are the hub's
     expect(hub.patches.filter((patch) => (patch.upsert.fns ?? []).length > 0)).toEqual([]);
@@ -270,7 +270,7 @@ describe('the database system over the link', () => {
     dir = shopFile().dir;
     await start(shopConfig({ data: 'read-only', schema: 'none' }));
     const wipe = { name: 'wipe', title: 'Wipe', description: 'Deletes every order.', query: { kind: 'delete', from: 'orders' } };
-    const script = [callTool('find_queries', { text: 'wipe' }), callTool('load_tables', { names: ['orders', 'customers'] }), callTool('draft', { draft: { ...wipe, args: {} } }), replyChunks('It cannot be done here.')];
+    const script = [callTool('find_queries', { text: 'wipe' }), callTool('load_types', { types: ['orders', 'customers'] }), callTool('draft', { draft: { ...wipe, args: {} } }), replyChunks('It cannot be done here.')];
     hub.onLlm = () => streamOf(script.shift() ?? replyChunks('Done.'));
     await hub.run('database/get_query', { detailedDescription: 'Delete every order.' });
     // the draft was refused for the read-only database, so save was never offered
@@ -286,11 +286,11 @@ describe('the database system over the link', () => {
     dir = shopFile().dir;
     const bo = { ...TEST_USER, id: ActorId.parse('act_bo'), name: 'Bo', role: 'member' as const };
     await start(shopConfig({ audience: { visibility: 'shared', with: [bo.id] } }));
-    // the instance answers for the run's person (in the hub, `tables` forwards here as the same person)
+    // the instance answers for the run's person (in the hub, `types` forwards here as the same person)
     const as = (user: typeof TEST_USER) => ({ run: hub.runInfo('database/at_instance', { user }) });
-    const refused = await hub.run('database/at_instance', { op: 'tables' }, as({ ...TEST_USER, id: ActorId.parse('act_cy'), role: 'member' }));
+    const refused = await hub.run('database/at_instance', { op: 'types', args: {} }, as({ ...TEST_USER, id: ActorId.parse('act_cy'), role: 'member' }));
     expect(refused.status === 'invalid-input' ? refused.invalid.problems.map((problem) => problem.message) : refused).toEqual(['You may not use the Shop database; an admin chooses who may on its config.']);
-    expect(done(await hub.run('database/at_instance', { op: 'tables' }, as(bo)))).toHaveProperty('tables.schema');
+    expect(done(await hub.run('database/at_instance', { op: 'types', args: {} }, as(bo)))).toHaveProperty('types.text');
     // a saved query fn called directly is held to the database's audience as it is now
     await keep(ORDERS_BY_STATUS, { args: { status: 'paid' } });
     const payload = hub.fns.kept.get('database/main.orders_by_status')?.saved.payload ?? null;
