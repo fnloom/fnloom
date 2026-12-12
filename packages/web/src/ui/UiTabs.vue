@@ -141,9 +141,4 @@ const slots = defineSlots<{ default?: (props: { value: V }) => unknown }>();
 .ui-tab-enter-active, .ui-tab-leave-active { transition: opacity var(--fast) var(--ease), transform var(--fast) var(--ease); }
 .ui-tab-enter-from { opacity: 0; transform: translateY(4px); }
 .ui-tab-leave-to { opacity: 0; }
-/* a phone: the tabs wrap onto more rows, so every one reads whole and there is nothing to scroll or page */
-@media (max-width: 759.98px) {
-  .list { flex-wrap: wrap; overflow-x: visible; row-gap: 0; scroll-snap-type: none; -webkit-mask-image: none; mask-image: none; }
-  .arrow { display: none; }
-}
 </style>
