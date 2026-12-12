@@ -68,6 +68,9 @@
       "path": "systems/schedule"
     },
     {
+      "path": "systems/tasks"
+    },
+    {
       "path": "scripts"
     },
     {
