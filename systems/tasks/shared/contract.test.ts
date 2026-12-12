@@ -3,7 +3,7 @@
  * setup changes only people make), every fn with an example and a group, the people-only fns hidden from models, and
  * the agents' type and category changes behind an approval.
  */
-import { McpRules } from '@fnloom/core';
+import { ContributionDecl, HUB_MCP_PRESETS, McpPresetDecl, McpRules } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { limitsOf, LIMIT_DEFAULTS, TASKS_MCP, tasks } from './index.ts';
 
@@ -20,6 +20,15 @@ describe('the tasks contract', () => {
     const byName = new Map(Object.entries(tasks.defs.fns).map(([local, def]) => [`tasks/${local}`, def]));
     expect(left.size).toBe(4);
     for (const name of left) { expect(byName.get(name ?? '')?.visibility, name).toBe('user'); }
+  });
+
+  it('offers that selection to Admin › Hub MCP as a ready-made preset', () => {
+    const offered = tasks.contributes.filter((c) => c.registry === HUB_MCP_PRESETS);
+    expect(offered).toHaveLength(1);
+    const entry = ContributionDecl.parse(offered[0]);
+    expect(entry.name).toBe(TASKS_MCP.slug);
+    expect(entry.label).toBe('Tasks');
+    expect(entry.mcp).toEqual(McpPresetDecl.parse(TASKS_MCP));
   });
 
   it('gives every fn an example and a group; agents\' type and category changes ask first', () => {

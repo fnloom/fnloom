@@ -1,11 +1,11 @@
 /** Actors (users, groups, agents, systems), sign-in, settings, policies and approvals. */
 import { z } from 'zod';
 import {
-  ActorId, ActorKind, ApprovalId, AuthSessionId, FnKindName, HubMcpId, Json, PolicyId, QualifiedName, RunId, SessionId, SystemName, Timestamp,
+  ActorId, ActorKind, ApprovalId, AuthSessionId, HubMcpId, Json, PolicyId, QualifiedName, RunId, SessionId, SystemName, Timestamp,
 } from '../primitives.ts';
 import { ApprovalPreview, ProposalAsk } from '../approvals.ts';
 import { CompareFork } from './compare.ts';
-import { GinExprDef } from '../gin.ts';
+import { FnMatch } from './fn-match.ts';
 import { HourCycle, WeekStart } from '../run.ts';
 
 const actorBase = {
@@ -132,22 +132,7 @@ export const ActorMatch = z.union([
 ]);
 export type ActorMatch = z.infer<typeof ActorMatch>;
 
-/** Which fns a policy covers. All given fields must match. */
-export const FnMatch = z.object({
-  /** A name or a glob over names: `fs/*`. */
-  fn: z.string().optional(),
-  system: SystemName.optional(),
-  kind: FnKindName.optional(),
-  tags: z.array(z.string()).optional(),
-  /** A gin predicate over the args: an expression whose value is a bool. */
-  when: GinExprDef.optional(),
-  /**
-   * The fn whose run made the call, directly or through the runs it called (`schedule/nightly_backup`), so "always
-   * allow fs/write when schedule/nightly_backup calls it" is a policy that leaves every other fs/write as it was.
-   */
-  via: QualifiedName.optional(),
-});
-export type FnMatch = z.infer<typeof FnMatch>;
+export { FnMatch } from './fn-match.ts';
 
 /** Who answers an "ask". */
 export const Approver = z.discriminatedUnion('by', [

@@ -6,15 +6,17 @@ import { pickIn } from '../../test/pickers.ts';
 import { ActorId, SystemName } from '@fnloom/core';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fleet, limitsView, mcpSecret, mcpView, modelCall, roleView, scopePreview, fnDays } from '../test/build2.ts';
+import { fleet, limitsView, mcpPresetEntry, mcpSecret, mcpView, modelCall, roleView, scopePreview, fnDays } from '../test/build2.ts';
 import { T0 } from '../../chat/test/fakes.ts';
 import { model } from '../test/fakes.ts';
+import { presetsOf } from '../logic/mcps.ts';
 import { dayBars } from '../logic/metrics.ts';
 import DayBars from './DayBars.vue';
 import DecisionDialog from './DecisionDialog.vue';
 import InstanceList from './InstanceList.vue';
 import McpConnect from './McpConnect.vue';
 import McpDialog from './McpDialog.vue';
+import McpPresets from './McpPresets.vue';
 import McpPreview from './McpPreview.vue';
 import McpSelectorEditor from './McpSelectorEditor.vue';
 import ModelCallDetails from './ModelCallDetails.vue';
@@ -194,6 +196,19 @@ describe('hub MCPs', () => {
     await click('[data-testid=mcp-save]');
     expect(dialog.emitted('save')?.[1]?.[0]).toMatchObject({ grantees: ['claude'] });
     dialog.unmount();
+  });
+
+  it('McpPresets lists what each system offers, the route it would get, and asks to make one', async () => {
+    const presets = presetsOf([mcpPresetEntry()]);
+    const list = mount(McpPresets, { props: { presets, taken: ['tasks'] } });
+    expect(list.get('[data-preset="tasks/tasks"]').text()).toContain('From the tasks system');
+    expect(list.get('[data-testid=mcp-preset-route]').text()).toBe('/mcp/tasks-2');
+    await list.get('[data-testid=mcp-preset-make]').trigger('click');
+    expect(list.emitted('make')?.[0]?.[0]).toEqual(presets[0]);
+    await list.setProps({ making: 'tasks/tasks' });
+    expect(list.get('[data-testid=mcp-preset-make]').attributes('aria-busy')).toBe('true');
+    // nothing offered: no section at all
+    expect(mount(McpPresets, { props: { presets: [] } }).find('[data-testid=mcp-presets]').exists()).toBe(false);
   });
 
   it('SecretDialog hides the secret until revealed', async () => {

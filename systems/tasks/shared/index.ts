@@ -21,7 +21,7 @@
  * children; the eight states, with "blocked" worked out; agents change tasks without asking, capped per run and per
  * day, but their type and category changes ask.
  */
-import { context, fn, g, hub, store, system, type, type Infer } from '@fnloom/sdk';
+import { context, fn, g, hub, mcpPreset, store, system, type, type Infer } from '@fnloom/sdk';
 import type { McpRules } from '@fnloom/core';
 import type { z } from 'zod';
 import { STATE_WORDS, TASK_STATES } from './states.ts';
@@ -246,6 +246,13 @@ export const tasks = system('tasks', {
   // keeps tasks as records, reads its runs' spend (hub/run_get), embeds wording for estimates, and asks before an
   // agent's type or category change
   grants: { hub: ['data', 'embed', 'approvals'], calls: [hub.fns.run_get.name] },
+  // Admin › Hub MCP lists it and makes a tasks MCP for outside clients (Claude Code) in one click
+  contributes: [mcpPreset({
+    ...TASKS_MCP,
+    label: 'Tasks',
+    description: 'Every task fn for outside agents (Claude Code): ready work, claims, completing and planning; the setup changes people make are left out.',
+    icon: 'check',
+  })],
 })
   .with({
     config: Limits,

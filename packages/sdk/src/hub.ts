@@ -15,6 +15,7 @@ import {
   FnBlock, FnExample, FnExamplesPage, FnExamplesQuery, FnRouting, FnSearchArgs, ModelSearchPage, CtxSearchArgs, LoadContextResult, LoadFnsResult, ContextCrawlArgs, ContextCrawlResult, CRAWL_BATCH_MAX, ContextPlanArgs, ContextPlan, ContextPlanGetArgs, ContextPlanView, ContextAnswerArgs, ContextAnswerResult, ContextPlanExpandArgs, PLAN_LIMIT_DEFAULTS, NameRefusal, ShareRule, type RegistryEffect,
   ChatReadArgs, ChatReadResult, ChatSearchArgs, ChatSearchPage, CHAT_READ_MAX, ChatsListArgs, ChatsListPage, ChatSendArgs, ChatSendResult, ChatInstancesArgs, ChatInstancesResult, CHAT_SEND_COST, CHATS_LIST_LIMIT, RECEIVED_MESSAGE_TAG, SubagentArgs, SubagentResult, subagentLimitsSentence, effectiveLimits, LIMITS_DEFAULT, LimitHit,
   NOTIFY_PLATFORMS, NOTIFIED_MESSAGE_TAG, NotifyMeArgs, NotifyMeResult, TELLS_PERSON_TAG,
+  ContributionDecl, HUB_MCP_PRESETS, McpPresetDecl, type McpPresetInput,
   type QualifiedName, MARK_KINDS, MARKUP_MAX_SHAPES, MARK_MAX_POINTS, MARK_TEXT_MAX, VaultClearArgs, VaultDeclare, VaultEntryView, VaultList, VaultListQuery, VaultName, VaultSetArgs, VaultSetAnswer, VaultShare, VaultUsesPage, VaultUsesQuery,
 } from '@fnloom/core';
 import { z } from 'zod';
@@ -1221,12 +1222,33 @@ const ImageActionViewType = g.obj({
   outside: g.optional(g.bool()),
 });
 
+/** What `mcpPreset()` takes: the MCP it makes (its slug also names the entry) and the words Admin › Hub MCP shows for it. */
+export interface McpPresetOptions extends McpPresetInput {
+  readonly label: string;
+  readonly description?: string;
+  readonly icon?: string;
+}
+
+/**
+ * A ready-made hub MCP tool selection this system offers, for `system(name, { contributes: [mcpPreset(...)] })`:
+ * Admin › Hub MCP lists it and makes an MCP with its slug, name, instructions, rules and tool mode in one click.
+ */
+export function mcpPreset(input: McpPresetOptions): ContributionDecl {
+  const { label, description, icon, ...mcp } = input;
+  return ContributionDecl.parse({
+    registry: HUB_MCP_PRESETS, name: mcp.slug, label, mcp: McpPresetDecl.parse(mcp),
+    ...(description === undefined ? {} : { description }),
+    ...(icon === undefined ? {} : { icon }),
+  });
+}
+
 /** The hub's contract as declared (`hub` adds the refs to its own context items). */
 const hubContract = system('hub', {
   description: 'The hub: search and load fns and context, follow runs, ask people, and run agents.',
   registries: {
     visuals: { description: 'Every visual a table result can be drawn with (a table, value cards, the chart families): each system adds its own, with the shape of data it draws.', data: ginAs(ResultTable) },
     'image-actions': { description: 'Actions on any picture the app shows (its action bar when opened large, and its corner menu): each system adds its own (`client({ imageActions })`), listed here so the app loads its client build.', data: ImageActionViewType },
+    'mcp-presets': { description: 'Ready-made hub MCP tool selections (a system\'s fns, types and context for outside MCP clients such as Claude Code): each system offers its own (`mcpPreset()`), and Admin › Hub MCP makes an MCP from one in one click.', data: ginAs(McpPresetDecl) },
   },
   // the app's own visuals (the table, value cards and the chart families), drawn by the web app; systems add the rest
   contributes: [...BUILT_IN_CONTRIBUTIONS],

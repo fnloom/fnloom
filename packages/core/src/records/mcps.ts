@@ -6,7 +6,7 @@
  */
 import { z } from 'zod';
 import { ActorId, HubMcpId, InstanceName, McpSecretId, NameGlob, QualifiedName, SYSTEM_NAME_PATTERN, SystemName, Timestamp } from '../primitives.ts';
-import { FnMatch } from './actors.ts';
+import { FnMatch } from './fn-match.ts';
 
 /** The longest label a session token or a session secret may have. */
 export const MCP_LABEL_MAX = 120;

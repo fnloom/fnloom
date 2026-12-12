@@ -52,6 +52,7 @@ export type { CheckImpl, FnImpl } from './impl.ts';
 export type { ProvidedBytes, ProvidedRead, ResourceProvider } from './resources.ts';
 export { embedLaneOf, provider, providerDecl, type ProviderDef, type ProviderInput, type ProviderImpl } from './providers.ts';
 export { EMBED_LANES, EmbedLane } from '@fnloom/core';
+export { HUB_MCP_PRESETS, type McpPresetDecl, type McpPresetInput } from '@fnloom/core';
 export { ConnectionNeeded, type SourceCtx, type SourceFile, type SourceImpl, type SourceWatchCtx } from './sources.ts';
 export { ACCOUNT_ARG_DOCS, accountArg, accountsOf, accountWords, hasScopes, type AccountListing } from './accounts.ts';
 export {
@@ -65,7 +66,7 @@ export {
 export {
   hub, ADMIN_ENDPOINTS, ADMIN_READ_ENDPOINTS, HUB_READ_ENDPOINTS, HUB_WRITE_ENDPOINTS, HUB_PERSON_ENDPOINTS, HUB_EXPLORE_ENDPOINTS, HUB_DATA_ENDPOINTS, HUB_CONTEXT_ENDPOINTS, ContextUndo, FIND_KINDS, LlmPayloadType, ModelChoiceType, ChatModeType, ContextorType, FnErrorType,
   StoredFn, SaveFnArgs, SAVE_FN_TAKEN, RemovedFn, SavedFn, AllowedRuns, HUB_CONTEXT_KEYS,
-  adminEndpointFn, type EndpointLike, type EndpointExample, type EndpointResult,
+  adminEndpointFn, mcpPreset, type McpPresetOptions, type EndpointLike, type EndpointExample, type EndpointResult,
   type HubContextKey, type HubContextRefs, type AdminFnName, type AdminReadFnName, type HubReadFnName, type HubWriteFnName, type HubPersonFnName, type HubExploreFnName, type HubContextFnName, type HubContract,
 } from './hub.ts';
 export { APP_PATH, safeHref, RESOURCE_LINK } from './links.ts';

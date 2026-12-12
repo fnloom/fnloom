@@ -124,6 +124,8 @@ function hubCallers(hub: Hub) {
     mcpSecrets: hub.caller('mcpSecrets', { dedupe: true }),
     createMcpSecret: hub.caller('createMcpSecret'),
     revokeMcpSecret: hub.caller('revokeMcpSecret'),
+    /** What connected systems add to a registry: Admin › Hub MCP reads the ready-made MCPs (`hub/mcp-presets`). */
+    contributions: hub.caller('contributions', { dedupe: true }),
     // pairing pages, fleets, packages and data
     pairing: hub.caller('pairing', { dedupe: true }),
     instances: hub.caller('instances', { dedupe: true }),

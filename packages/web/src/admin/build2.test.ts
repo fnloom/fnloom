@@ -2,13 +2,13 @@
  * Build 2's admin logic and stores: model roles and limits, hub MCP rules and probes, fn metrics, model calls,
  * instances, packages and the pairing page, each on fakes.
  */
-import { DURATION_BUCKETS, HubMcpId, InstanceName, McpSecretId, ModelCallId, PairingId, QualifiedName, SystemName, type McpSelector } from '@fnloom/core';
+import { ActorId, DURATION_BUCKETS, HUB_MCP_PRESETS, HubMcpId, McpSlug, InstanceName, McpSecretId, ModelCallId, PairingId, QualifiedName, SystemName, type McpSelector } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { fakeCaller } from '../test/fakes.ts';
-import { limitsView, mcpView, modelCall, roleView } from './test/build2.ts';
+import { limitsView, mcpPresetEntry, mcpView, modelCall, roleView } from './test/build2.ts';
 import { fakeAdmin, model, pairing, systemView, T0 } from './test/fakes.ts';
 import {
-  addEntry, claudeGranted, connectSnippets, credentialWords, entryText, granteeWords, otherGrantees, readFnMatch, readResourceSelector, removeEntry, selectorSize, slugOf, suggestedSecretLabel,
+  addEntry, claudeGranted, connectSnippets, credentialWords, entryText, freeSlug, granteeWords, otherGrantees, presetInput, presetsOf, readFnMatch, readResourceSelector, removeEntry, selectorSize, slugOf, suggestedSecretLabel,
   withClaude,
 } from './logic/mcps.ts';
 import { dayBars, failureRate, figures, fixedByModel, niceMax, percentile } from './logic/metrics.ts';
@@ -138,6 +138,38 @@ describe('hub MCP rules', () => {
     expect(JSON.parse(connectSnippets(mcp, 'http://elsewhere:1', 'hmcp_x').json)).toEqual({ mcpServers: { claude: { type: 'http', url: mcp.url, headers: { Authorization: 'Bearer hmcp_x' } } } });
     // a path from the hub is made absolute against the page's origin, so the snippet pastes as is
     expect(connectSnippets({ ...mcp, url: '/mcp/rf' }, 'http://192.168.1.5:4300').claude).toContain(' http://192.168.1.5:4300/mcp/rf ');
+  });
+
+  it('lists the ready-made MCPs by label and makes one under a free route', () => {
+    const other = mcpPresetEntry({ system: 'notes', name: 'notes', label: 'Notes', mcp: { ...mcpPresetEntry().mcp, slug: 'notes', name: 'Notes' } });
+    const bare = mcpPresetEntry({ system: 'fs', name: 'bare', label: 'Bare', mcp: undefined });
+    expect(presetsOf([mcpPresetEntry(), other, bare]).map((p) => `${p.system}/${p.name}`)).toEqual(['notes/notes', 'tasks/tasks']);
+    const tasks = McpSlug.parse('tasks');
+    expect(freeSlug(tasks, ['claude'])).toBe('tasks');
+    expect(freeSlug(tasks, ['tasks', 'tasks-2'])).toBe('tasks-3');
+    expect(freeSlug(McpSlug.parse(`a${'b'.repeat(63)}`), [`a${'b'.repeat(63)}`])).toBe(`a${'b'.repeat(61)}-2`);
+    const [preset] = presetsOf([mcpPresetEntry()]);
+    if (preset === undefined) { throw new Error('expected a preset'); }
+    expect(presetInput(preset.mcp, ActorId.parse('act_ada'), ['tasks'])).toEqual({
+      slug: 'tasks-2', name: 'Tasks', instructions: preset.mcp.instructions, rules: preset.mcp.rules, toolMode: 'each', user: 'act_ada', grantees: [], origins: [], enabled: true,
+    });
+  });
+
+  it('loads the ready-made MCPs and makes one in one click, opening it with its secret', async () => {
+    const { admin, api } = fakeAdmin();
+    await admin.mcps.load();
+    await admin.mcps.loadPresets();
+    expect(api.contributions.calls[0]?.[0]).toEqual({ registry: HUB_MCP_PRESETS });
+    const preset = admin.mcps.presets.value.value?.[0];
+    if (preset === undefined) { throw new Error('expected a preset'); }
+    const made = await admin.mcps.makeFrom(preset, ActorId.parse('act_ada'));
+    expect(made.ok && made.value.secret).toBe('hmcp_new-secret');
+    expect(api.createMcp.calls[0]?.[0]).toMatchObject({ slug: 'tasks', name: 'Tasks', user: 'act_ada', grantees: [], origins: [], enabled: true });
+    expect(admin.mcps.making.value).toBe('');
+    // a second one takes the next free route
+    await admin.mcps.makeFrom(preset, ActorId.parse('act_ada'));
+    expect(api.createMcp.calls[1]?.[0]?.slug).toBe('tasks-2');
+    expect(admin.mcps.presetProblem.value).toBe('');
   });
 
   it('edits rules with a live preview, saves, rotates (keeping the secret to show once) and tries the MCP', async () => {
