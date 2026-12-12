@@ -12,7 +12,8 @@ import {
   type InstanceName, SystemName, type SystemProviderDecl, type TypeDecl, type TypeRecord, type DeclaredBy, type FnLink, type ApiGroupDecl, type VaultNeed,
 } from '@fnloom/core';
 import { LENIENT } from '@aeye/schema';
-import { canonicalJson, sha256 } from '@fnloom/sdk';
+import { sha256 } from '@fnloom/sdk';
+import { canonicalOf, jsonCanonicalOf } from './canonical.ts';
 import type { EventBus } from '../bus.ts';
 import { removeLinksFrom, writeDerivedLinks } from '../contextor/graph.ts';
 import { contextTokens } from '../contextor/tokens.ts';
@@ -119,7 +120,7 @@ const MENTION = /@([a-z][a-z0-9-]*\/[A-Za-z_](?:[\w.-]*\w)?)/g;
 
 /** The hash of a JSON value, so equal content gives equal versions. */
 async function hashOf(value: unknown): Promise<string> {
-  return sha256(canonicalJson(Json.parse(value)));
+  return sha256(canonicalOf(value));
 }
 
 /**
@@ -129,8 +130,7 @@ async function hashOf(value: unknown): Promise<string> {
 export async function manifestHashOf(manifest: Omit<Manifest, 'hash'> & { hash?: string }): Promise<string> {
   const { hash: _sent, ...body } = manifest;
   // a spread can leave a key present but undefined; JSON drops it, as the system's own hash does
-  const plain: unknown = JSON.parse(JSON.stringify(body));
-  return hashOf(plain);
+  return sha256(jsonCanonicalOf(body));
 }
 
 /**
@@ -144,7 +144,7 @@ function authoredDecl(fn: FnRecord): FnDecl {
 
 /** Whether two declarations are the same. */
 function sameDecl(a: unknown, b: unknown): boolean {
-  return canonicalJson(Json.parse(a)) === canonicalJson(Json.parse(b));
+  return a === b || canonicalOf(a) === canonicalOf(b);
 }
 
 /** The work of importing one manifest: what was checked, what kinds described, and what is refused. */
@@ -686,7 +686,10 @@ export class StoreCatalog implements Catalog {
       actions: await checkSection('actions', next.actions),
     };
     const body: Manifest = { ...next, ...accepted };
-    const stored: Manifest = { ...body, hash: await manifestHashOf(body) };
+    const hashed: Manifest = { ...body, hash: await manifestHashOf(body) };
+    // the same content as before (a reconnect with an unchanged contract) keeps the manifest the hub has: its
+    // declarations' canonical text is kept by identity (`canonical.ts`), and comparing it with itself is free
+    const stored: Manifest = previous?.hash === hashed.hash ? previous : hashed;
     const now = clock();
 
     const fnWrites: FnRecord[] = [];

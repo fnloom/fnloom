@@ -722,6 +722,13 @@ async function madeImage(image: GeneratedImage, mime: string, signal: AbortSigna
 export class AeyeLlm implements RefreshableEngine {
   readonly #ai: HubAi;
   readonly streamer: Streamer<HubCallContext, HubCallMetadata>;
+  /**
+   * Each model's view, kept by the model's own object: the model list replaces a model's object whenever anything about
+   * it changes (a refresh, new pricing, an override), so a kept view is never stale. Dropped whole when the providers or
+   * the zero data retention requirement it was made under change (`#viewsFor`).
+   */
+  #views = new WeakMap<ModelInfo, ModelView | null>();
+  #viewsFor = '';
 
   /** `guard`: the stream guard's settings (`stream-guard.ts`); `FNLOOM_STREAM_BLANK_RUN`'s default when absent. */
   constructor(ai: HubAi, guard: StreamGuardOptions = { blankRun: executionEnv.get('FNLOOM_STREAM_BLANK_RUN') }) {
@@ -835,25 +842,45 @@ export class AeyeLlm implements RefreshableEngine {
   models(): ModelView[] {
     const providers = new Set(Object.keys(this.#ai.providers));
     const required = this.#ai.config.defaultMetadata?.zdr === true;
+    const under = `${[...providers].sort().join(',')}|${String(required)}`;
+    if (under !== this.#viewsFor) {
+      this.#views = new WeakMap();
+      this.#viewsFor = under;
+    }
     const seen = new Set<string>();
-    const fresh = (key: string): boolean => !seen.has(key) && seen.add(key).has(key);
+    const out: ModelView[] = [];
     // aeye's list leaves out models that run only in provider batches (`batchOnly`): no live call can use one
-    return this.#ai.models.list().flatMap((model): ModelView[] => {
-      const kind = ModelProvider.safeParse(model.provider);
-      if (model.batchOnly === true || !kind.success || !providers.has(kind.data) || !fresh(`${kind.data}/${model.id}`)) return [];
-      const text = model.pricing.text;
-      return [{
-        id: model.id, provider: kind.data, name: model.name, contextWindow: model.contextWindow, capabilities: [...model.capabilities], tier: model.tier,
-        // a provider that doesn't know the cap says 0: no cap is known then
-        ...(model.maxOutputTokens === undefined || model.maxOutputTokens < 1 ? {} : { maxOutputTokens: Math.floor(model.maxOutputTokens) }),
-        ...(model.maxQuestions === undefined ? {} : { maxQuestions: model.maxQuestions }),
-        ...(model.maxRequestBytes === undefined ? {} : { maxRequestBytes: model.maxRequestBytes }),
-        ...(text?.input === undefined && text?.output === undefined ? {} : { pricing: { input: text.input ?? 0, output: text.output ?? 0, ...(text.cached === undefined ? {} : { cached: text.cached }) } }),
-        ...(embeddingOf(model) === undefined ? {} : { embedding: embeddingOf(model) }),
-        ...(model.capabilities.has('hearing') ? { transcription: transcriptionStreaming(model) } : {}),
-        ...zdrOf(this.#ai.registry.zdrRefusalFor(model, true), required),
-        ...deprecationOf(model),
-      }];
-    });
+    for (const model of this.#ai.models.list()) {
+      let view = this.#views.get(model);
+      if (view === undefined) {
+        view = this.#view(model, providers, required);
+        this.#views.set(model, view);
+      }
+      if (view === null) continue;
+      const key = `${view.provider}/${view.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(view);
+    }
+    return out;
+  }
+
+  /** One model's view, or null for a model no live call of these providers can use. */
+  #view(model: ModelInfo, providers: ReadonlySet<string>, required: boolean): ModelView | null {
+    const kind = ModelProvider.safeParse(model.provider);
+    if (model.batchOnly === true || !kind.success || !providers.has(kind.data)) return null;
+    const text = model.pricing.text;
+    return {
+      id: model.id, provider: kind.data, name: model.name, contextWindow: model.contextWindow, capabilities: [...model.capabilities], tier: model.tier,
+      // a provider that doesn't know the cap says 0: no cap is known then
+      ...(model.maxOutputTokens === undefined || model.maxOutputTokens < 1 ? {} : { maxOutputTokens: Math.floor(model.maxOutputTokens) }),
+      ...(model.maxQuestions === undefined ? {} : { maxQuestions: model.maxQuestions }),
+      ...(model.maxRequestBytes === undefined ? {} : { maxRequestBytes: model.maxRequestBytes }),
+      ...(text?.input === undefined && text?.output === undefined ? {} : { pricing: { input: text.input ?? 0, output: text.output ?? 0, ...(text.cached === undefined ? {} : { cached: text.cached }) } }),
+      ...(embeddingOf(model) === undefined ? {} : { embedding: embeddingOf(model) }),
+      ...(model.capabilities.has('hearing') ? { transcription: transcriptionStreaming(model) } : {}),
+      ...zdrOf(this.#ai.registry.zdrRefusalFor(model, true), required),
+      ...deprecationOf(model),
+    };
   }
 }
