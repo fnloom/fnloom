@@ -23,6 +23,7 @@ export { default as UiMenu } from './UiMenu.vue';
 export { default as UiModal } from './UiModal.vue';
 export { default as UiPicker } from './UiPicker.vue';
 export { default as UiPopover } from './UiPopover.vue';
+export { default as UiScrollX } from './UiScrollX.vue';
 export { default as UiSegmented } from './UiSegmented.vue';
 export { default as UiSelect } from './UiSelect.vue';
 export { default as UiSkeleton } from './UiSkeleton.vue';

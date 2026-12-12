@@ -176,7 +176,7 @@ function chooseAgent(value: QualifiedName | 'settings'): void {
     <!-- the chat's turn limits (`TurnLimitsChip`), when the chat view gives them -->
     <slot name="limits" />
     <span class="spacer" />
-    <BudgetMeter :spent="spent" :meter="meter" :compact="compact" :cost="cost" />
+    <BudgetMeter :spent="spent" :meter="meter" :compact="compact || dense" :cost="cost" />
   </div>
 </template>
 

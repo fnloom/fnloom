@@ -46,7 +46,11 @@ img, svg, video { max-width: 100%; }
   box-shadow: 0 0 0 100vmax var(--bg);
   clip-path: inset(0 -100vmax -1px);
 }
-.pinned::after { content: ''; position: absolute; inset: auto -100vmax -1px; height: 1px; background: var(--border); pointer-events: none; }
+/* the hairline runs the page's width as a shadow, which a scroller never scrolls to (a box 100vmax wide let a phone's page pan sideways) */
+.pinned::after {
+  content: ''; position: absolute; inset: auto 0 -1px; height: 1px; background: var(--border); pointer-events: none;
+  box-shadow: 0 0 0 100vmax var(--border); clip-path: inset(0 -100vmax);
+}
 
 /*
  * A sideways-scrolling strip that fades at an end with more beyond it (`useMoreEdges` sets `data-more`), so a

@@ -6,6 +6,7 @@
  *
  *   FNLOOM_UI_ONLY=context-graph,viewers npx tsx ui-tests/mock.ts
  *   npx tsx ui-tests/mock.ts --configs     # every system's config page in its states (`npm run ui-tests:configs`)
+ *   npx tsx ui-tests/mock.ts --phone-overflow   # every page at phone width, for overflow (`npm run ui-tests:phone-overflow`)
  */
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -38,9 +39,13 @@ if (!settings.FNLOOM_UI_MOCK_NO_BUILD) { await build({ root: web, logLevel: 'war
 // their own, which take the place of the samples the other features use (fs's, the database's)
 const configsRun = process.argv.includes('--configs');
 if (configsRun) { process.env['FNLOOM_UI_ONLY'] = 'system-configs'; }
-const configs = configsRun ? await mockConfigSystems({ build: !settings.FNLOOM_UI_MOCK_NO_BUILD }) : [];
+// `--phone-overflow`: every page of the app and of every system at phone width (`phone-overflow`), on a mock with
+// every first-party system's config page and every system's own pages
+const phoneRun = process.argv.includes('--phone-overflow');
+if (phoneRun) { process.env['FNLOOM_UI_ONLY'] = 'phone-overflow'; }
+const configs = configsRun || phoneRun ? await mockConfigSystems({ build: !settings.FNLOOM_UI_MOCK_NO_BUILD }) : [];
 // Browse systems' details: each system's real contract, README and screenshots, as a hub reads them from its package
-const hub = serveMockHub(settings.FNLOOM_UI_MOCK_HUB_PORT, { needsAdmin: false, notifyEvery: 0, logEvery: 0, pages: await mockSystemPages(), configs, marketDetails: await marketDetails() });
+const hub = serveMockHub(settings.FNLOOM_UI_MOCK_HUB_PORT, { needsAdmin: false, notifyEvery: 0, logEvery: 0, pages: await mockSystemPages({ every: phoneRun }), configs, marketDetails: await marketDetails() });
 const server = await preview({
   root: web,
   logLevel: 'warn',

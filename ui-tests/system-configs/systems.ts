@@ -5,6 +5,7 @@
  * component of their own show the hub's form (the "before" for Phase B). Systems kept outside this repository come
  * from the modules `FNLOOM_UI_CONFIG_EXTRA` names (`extra.ts`).
  */
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +47,9 @@ export function hasConfig(contract: AnyContract): boolean {
   return typeof props !== 'object' || props === null || Object.keys(props).length > 0;
 }
 
+/** This checkout, so the builds of two checkouts' mock runs (worktrees side by side) never overwrite each other. */
+const CHECKOUT = createHash('sha256').update(fileURLToPath(new URL('.', import.meta.url))).digest('hex').slice(0, 10);
+
 /** Where a system's client source starts: its own entry when it comes from outside, else `systems/<folder>/client`. */
 const clientEntry = (folder: string): string => EXTRA_CONFIG_SYSTEMS[folder]?.client ?? fileURLToPath(new URL(`../../systems/${folder}/client/index.ts`, import.meta.url));
 
@@ -58,7 +62,7 @@ export async function mockConfigSystems(options: { readonly build: boolean }): P
   const out: MockConfigSystem[] = [];
   for (const [folder, contract] of Object.entries(CONFIG_SYSTEMS)) {
     const own = contract.configComponent !== undefined;
-    const outDir = join(tmpdir(), 'harness-mock-configs', folder);
+    const outDir = join(tmpdir(), `harness-mock-configs-${CHECKOUT}`, folder);
     if (own && options.build) { await buildClient({ entry: clientEntry(folder), outDir }); }
     const client: ClientAssets | undefined = own ? { entry: 'index.js', hash: `mock-${folder}`, files: [] } : undefined;
     const manifest = await manifestOf(contract, { version: '1.0.0', ...(client === undefined ? {} : { client }) });

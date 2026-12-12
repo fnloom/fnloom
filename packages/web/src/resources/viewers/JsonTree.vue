@@ -57,7 +57,7 @@ async function copy(row: Extract<JsonRow, { kind: 'value' }>, what: 'path' | 'va
             <button v-if="row.branch" type="button" class="twist" :aria-label="row.open ? `Close ${row.key || 'root'}` : `Open ${row.key || 'root'}`" @click="toggle(row.path)">{{ row.open ? '▾' : '▸' }}</button>
             <span v-else class="twist" aria-hidden="true"></span>
             <span v-if="row.key !== ''" class="key">{{ row.key }}</span><span v-if="row.key !== ''" class="colon">:</span>
-            <span class="value">{{ row.preview }}</span>
+            <span class="value" :title="row.preview">{{ row.preview }}</span>
             <span v-if="!compact" class="row-tools">
               <UiIconButton icon="link" size="sm" :label="`Copy the path of ${row.key || 'root'}`" @click="copy(row, 'path')" />
               <UiIconButton icon="copy" size="sm" :label="`Copy the value of ${row.key || 'root'}`" @click="copy(row, 'value')" />
@@ -90,5 +90,10 @@ async function copy(row: Extract<JsonRow, { kind: 'value' }>, what: 'path' | 'va
 .row-tools { display: flex; gap: 2px; opacity: 0; }
 .row:hover .row-tools, .row:focus-within .row-tools { opacity: 1; }
 @media (hover: none) { .row-tools { opacity: 1; } }
+/* on a phone a value wraps rather than be cut short */
+@media (max-width: 759.98px) {
+  .row { align-items: flex-start; }
+  .value { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+}
 .show-more { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-xs); cursor: pointer; }
 </style>

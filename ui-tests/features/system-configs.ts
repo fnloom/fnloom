@@ -32,7 +32,7 @@ function chosen(): string[] {
 }
 
 /** Set a system's state on the mock hub. */
-async function setState(ctx: FeatureContext, system: string, shot: ConfigShot): Promise<void> {
+export async function setState(ctx: FeatureContext, system: string, shot: ConfigShot): Promise<void> {
   const response = await fetch(ctx.url('/api/mock-config'), {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       system, config: shot.config, actions: shot.actions ?? {}, ...(shot.signInApps === undefined ? {} : { signInApps: shot.signInApps }), ...(shot.ownPage === undefined ? {} : { ownPage: shot.ownPage }),
@@ -70,7 +70,7 @@ async function wholePage(ctx: FeatureContext): Promise<() => Promise<void>> {
 }
 
 /** Open a system's config page (or its review's Config tab) and wait until its config is drawn. */
-async function openConfig(ctx: FeatureContext, system: string, where: 'system' | 'review', ownPage: ConfigShot['ownPage'] = 'approved'): Promise<void> {
+export async function openConfig(ctx: FeatureContext, system: string, where: 'system' | 'review', ownPage: ConfigShot['ownPage'] = 'approved'): Promise<void> {
   const path = where === 'system' ? `/admin/systems/${system}/config` : `/admin/systems/${system}/review/config`;
   await ctx.page.goto(ctx.url(path), { waitUntil: 'networkidle0' });
   const own = CONFIG_SYSTEMS[system]?.configComponent !== undefined;

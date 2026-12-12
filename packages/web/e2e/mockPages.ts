@@ -4,28 +4,42 @@
  * instance, `desk`, running with three models on a 16 GB machine, its status and models answered here), each system's
  * client built from its folder as the hub would serve it, so the app draws them as it draws a live
  * system's; and, when the widgets system's client has been built (`buildWidgetsClient`), its saved widgets page.
- * Used by the mock e2e run (`withMock.ts`) and the UI features on the mock (`ui-tests/mock.ts`).
+ * Used by the mock e2e run (`withMock.ts`) and the UI features on the mock (`ui-tests/mock.ts`). `every` adds the
+ * other systems' own pages (ollama's servers, artifacts' and images' libraries, schedule's calendar, fs's machines),
+ * with an Ollama server's status and models to read, for the phone sweep (`npm run ui-tests:phone-overflow`).
  */
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SystemPageView, type InstanceView, type Json, type ReadFnArgs } from '@fnloom/core';
+import { SystemPageView, type InstanceView, type Json, type ReadFnArgs, type SystemPageInput } from '@fnloom/core';
 import { buildClient } from '@fnloom/sdk/build';
 import { api } from '@fnloom/system-api';
+import { artifacts } from '@fnloom/system-artifacts';
 import { claude } from '@fnloom/system-claude';
+import { fs } from '@fnloom/system-fs';
+import { images } from '@fnloom/system-images';
 import { mcp } from '@fnloom/system-mcp';
 import { OLLAMA_FNS, ollama } from '@fnloom/system-ollama';
+import { schedule } from '@fnloom/system-schedule';
 import { widgets } from '@fnloom/system-widgets';
 import { existsSync } from 'node:fs';
 import { instanceView } from '../src/admin/test/build2.ts';
 import { MOCK_CLIENTS, WIDGETS_CLIENT } from './mockBuild6.ts';
 import type { MockPages } from './mockHub.ts';
 
+/** This checkout, so the builds of two checkouts' mock runs (worktrees side by side) never overwrite each other. */
+const CHECKOUT = createHash('sha256').update(fileURLToPath(new URL('.', import.meta.url))).digest('hex').slice(0, 10);
+
 /** Build the systems' clients and list their pages for the mock. */
-export async function mockSystemPages(): Promise<MockPages> {
-  const systems = [{ name: 'mcp', contract: mcp }, { name: 'api', contract: api }, { name: 'claude', contract: claude }, { name: 'ollama', contract: ollama }] as const;
+export async function mockSystemPages(options: { readonly every?: boolean } = {}): Promise<MockPages> {
+  // ollama's page is always there (its own UI features); `every` adds the other systems' own pages for the phone sweep
+  const more = options.every === true ? [
+    { name: 'artifacts', contract: artifacts }, { name: 'images', contract: images }, { name: 'schedule', contract: schedule }, { name: 'fs', contract: fs },
+  ] : [];
+  const systems: readonly { readonly name: string; readonly contract: { readonly pages: readonly SystemPageInput[] } }[] = [{ name: 'mcp', contract: mcp }, { name: 'api', contract: api }, { name: 'claude', contract: claude }, { name: 'ollama', contract: ollama }, ...more];
   const built = await Promise.all(systems.map(async ({ name, contract }) => {
-    const outDir = join(tmpdir(), 'harness-mock-clients', name);
+    const outDir = join(tmpdir(), `harness-mock-clients-${CHECKOUT}`, name);
     await buildClient({ entry: fileURLToPath(new URL(`../../../systems/${name}/client/index.ts`, import.meta.url)), outDir });
     const client = { url: `/api${MOCK_CLIENTS}${name}/index.js`, hash: 'mock' };
     const pages = contract.pages.map((page) => SystemPageView.parse({ ...page, system: name, client }));

@@ -6,8 +6,8 @@
  * and these always agree: choosing here writes a `status is …` or `askedBy is …` filter, and a written filter shows
  * here. The status chips scroll sideways in their own strip on a phone.
  */
-import { computed } from 'vue';
-import { UiSelect } from '../../ui/index.ts';
+import { computed, ref } from 'vue';
+import { UiSelect, useMoreEdges } from '../../ui/index.ts';
 import type { SearchQuery } from '../../ui/search.ts';
 import { STATUS_WORDS } from '../logic/context.ts';
 import { ASKED_WORDS, fieldIs, FILTER_STATUSES, withFieldIs } from '../logic/review.ts';
@@ -17,6 +17,9 @@ const model = defineModel<SearchQuery>({ required: true });
 
 const status = computed(() => fieldIs(model.value, 'status'));
 const total = computed(() => (props.statusCounts === undefined ? undefined : [...props.statusCounts.values()].reduce((sum, count) => sum + count, 0)));
+/** The chip strip, faded at an end with more chips beyond it. */
+const strip = ref<HTMLElement | null>(null);
+const edges = useMoreEdges(strip);
 const chips = computed(() => [
   { value: undefined, label: 'All', count: total.value },
   ...FILTER_STATUSES.map((value) => ({ value, label: STATUS_WORDS[value], count: props.statusCounts?.get(value) ?? (props.statusCounts === undefined ? undefined : 0) })),
@@ -42,7 +45,7 @@ function choose(value: string | undefined): void {
 
 <template>
   <div class="status-filter" data-testid="status-filter">
-    <div class="chips" role="group" aria-label="Status">
+    <div ref="strip" class="chips edge-fade" :data-more="edges || undefined" role="group" aria-label="Status">
       <button
         v-for="chip in chips" :key="chip.value ?? 'all'" type="button" class="chip" :aria-pressed="status === chip.value ? 'true' : 'false'"
         :data-status="chip.value ?? 'all'" data-testid="status-chip" @click="choose(chip.value)"
