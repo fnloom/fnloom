@@ -163,6 +163,6 @@ export type SystemAuditEntry = z.infer<typeof SystemAuditEntry>;
 export const SystemAuditRequest = z.object({ entry: SystemAuditEntry, run: RunId.optional() });
 export type SystemAuditRequest = z.infer<typeof SystemAuditRequest>;
 
-/** Whether the hub kept it: `false` on a hub without an audit log (no `audit.export` capability). */
+/** Whether the hub kept it: `false` on a hub whose audit log doesn't keep systems' entries (no `audit.systems` capability). */
 export const SystemAudited = z.object({ recorded: z.boolean() });
 export type SystemAudited = z.infer<typeof SystemAudited>;

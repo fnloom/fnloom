@@ -212,7 +212,7 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           // on a hub for one person, only its owner is told: the people it keeps can't sign in
           people: () => new PeopleRules({ store: hub.store, capabilities: hub.capabilities }),
         }), systemAuditPlugin({
-          // the hub's capabilities, and a system's entries for the audit log when the hub keeps one (`audit` grant)
+          // the hub's capabilities, and a system's entries for the audit log when it keeps them (`audit.systems`, `audit` grant)
           store: () => hub.store, capabilities: () => hub.capabilities, bus: () => hub.bus, clock: hub.clock, log: hub.log,
         }), linkReadsPlugin({
           store: () => hub.store, access: (actor) => hub.access.scope(actor), router: () => hub.link.resources, reader: () => hub.resources.reader, pairing: () => hub.link.pairing,

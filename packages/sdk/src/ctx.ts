@@ -359,7 +359,7 @@ export interface PeopleNotices<O extends AnyOwn = Own> {
   notifyPeople(input: PeopleNotice<O>): Promise<PeopleNoticed>;
 }
 
-/** The hub's capabilities (base, no grant): `people.manage`, `audit.export` and the rest it has turned on. */
+/** The hub's capabilities (base, no grant): `people.manage`, `audit.systems` and the rest it has turned on. */
 export interface HubCapabilityNames {
   hubCapabilities(): Promise<string[]>;
 }
@@ -377,8 +377,9 @@ export interface AuditEntry {
 }
 
 /**
- * The hub's audit log. Needs the `audit` grant. Kept (`recorded: true`) on a hub with the `audit.export` capability;
- * elsewhere answered `recorded: false`, so a system can call it whatever hub it runs on.
+ * The hub's audit log. Needs the `audit` grant. Kept (`recorded: true`) on a hub with the `audit.systems` capability
+ * (its audit log keeps systems' entries; `audit.export` alone is an audit log that doesn't); elsewhere answered
+ * `recorded: false`, so a system can call it whatever hub it runs on.
  */
 export interface AuditTrail {
   audit(entry: AuditEntry): Promise<{ readonly recorded: boolean }>;

@@ -27,6 +27,7 @@ export const KNOWN_CAPABILITIES = {
   'sso.saml': 'Signing in through SAML providers.',
   'scim.provision': 'People and groups provisioned by a directory (SCIM).',
   'audit.export': 'The audit log, and exporting it to security monitoring.',
+  'audit.systems': 'What systems record they did (a task changed, a board member added) kept in the audit log.',
   'telemetry.export': 'Metrics and logs exported to an outside collector (Prometheus-format scraping, a log shipper).',
   'model.policy': 'Which models people and groups may use.',
   'redaction.personal': 'Personal information removed from what models see.',

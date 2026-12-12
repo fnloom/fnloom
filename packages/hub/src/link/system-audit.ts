@@ -2,10 +2,12 @@
  * What a system may learn about the hub and tell its audit log. Nothing here names a system.
  *
  * - `hubCapabilities` (the base): the hub's capabilities by name (`Capabilities.list`), so a system offers only what the
- *   hub has (an audit trail when it has `audit.export`).
- * - `systemAudit` (the `audit` grant, `ctx.audit`): an entry for the audit log. On a hub with `audit.export` it is
- *   published as the auditable `system.audit` event (an extension keeps and exports it) and answered
- *   `recorded: true`; on any other hub it is answered `recorded: false`, never refused for that. From a run it carries
+ *   hub has (an audit trail when it has `audit.systems`).
+ * - `systemAudit` (the `audit` grant, `ctx.audit`): an entry for the audit log. On a hub with `audit.systems` (the
+ *   extension that turns it on keeps what systems record: fnloom Enterprise's audit log) it is published as the
+ *   auditable `system.audit` event and answered `recorded: true`; on any other hub, `audit.export` alone included (an
+ *   audit log that doesn't keep systems' entries, such as fnloom Pro's), it is answered `recorded: false`, never
+ *   refused for that. From a run it carries
  *   the run's person as its caller, outside one the system's own actor.
  */
 import { reject as refuse, spec } from '@ayepi/core';
@@ -27,8 +29,8 @@ export const SYSTEM_AUDIT_SPEC = spec({ endpoints: { hubCapabilities: endpoints.
 /** An endpoint this module answers. */
 export type SystemAuditEndpoint = keyof (typeof SYSTEM_AUDIT_SPEC)['endpoints'];
 
-/** The capability that turns the audit log on. */
-export const AUDIT_CAPABILITY = 'audit.export';
+/** The capability that says the hub's audit log keeps what systems record (not just that it has an audit log). */
+export const SYSTEMS_AUDIT_CAPABILITY = 'audit.systems';
 
 /** What the module reads and does, each looked up when a call arrives. */
 export interface SystemAuditDeps {
@@ -52,10 +54,10 @@ export class SystemAudit {
     return { capabilities: [...this.#deps.capabilities().list()] };
   }
 
-  /** Publish an entry for the audit log when the hub keeps one; say whether it did. */
+  /** Publish an entry for the audit log when the hub keeps systems' entries; say whether it did. */
   async audit(link: LinkSession, input: SystemAuditRequest): Promise<SystemAudited> {
     const caller = await this.#caller(link, input);
-    if (!this.#deps.capabilities().has(AUDIT_CAPABILITY)) return { recorded: false };
+    if (!this.#deps.capabilities().has(SYSTEMS_AUDIT_CAPABILITY)) return { recorded: false };
     const { entry } = input;
     this.#deps.bus().publish('system.audit', {
       system: link.system, instance: link.instance, caller, action: entry.action, target: { type: entry.target.type, id: entry.target.id }, at: this.#deps.clock(),

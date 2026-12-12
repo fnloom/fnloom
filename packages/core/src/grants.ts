@@ -30,7 +30,7 @@ import { QualifiedName, SystemName, Usd } from './primitives.ts';
  * - `notify`: `notifyPeople` (tell people it names, or groups' members, something: only those who may see records of
  *   one of its own types, as each person's notification choice and the admin's daily limit allow). The review says
  *   "Notifies other people who can see its records".
- * - `audit`: `systemAudit` (entries for the hub's audit log, kept when the hub has the `audit.export` capability)
+ * - `audit`: `systemAudit` (entries for the hub's audit log, kept when the hub has the `audit.systems` capability)
  *
  * `hubCapabilities` (the hub's capabilities by name) is part of the base.
  */
