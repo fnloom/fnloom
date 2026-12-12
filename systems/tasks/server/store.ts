@@ -87,6 +87,12 @@ export interface TasksDb extends StoreDb {
   caps: { key: string; n: number; until: number };
   outbox: { id: string; to_actor: string; task: string; title: string; body: string; at: number; sent: boolean };
   graph_state: { key: string; dirty: boolean; at: number; gen: number };
+  exec_runs: { id: string; task: string; executor: string; board: string; run: string | null; status: string; trigger: string; batch: string | null; started: number; ended: number | null; spent: number; note: string | null };
+  exec_requests: { task: string; executor: string | null; by: string; batch: string | null; at: number };
+  series: {
+    id: string; owner: string; board: string; name: string; anchor: string; gap: number | null; condition: string | null; check_fn: string | null; fn: string | null; schedule: string | null;
+    template: unknown; last_task: string | null; made: number; skipped: number; last_note: string | null; next_at: number | null; stopped: boolean; created: number;
+  };
 }
 
 export type TasksStore = SystemStore<TasksDb>;
@@ -210,6 +216,54 @@ export const tasksMigrations: readonly Migration[] = [
       .addColumn('dirty', t.bool(), (c) => c.notNull())
       .addColumn('at', 'bigint', (c) => c.notNull())
       .addColumn('gen', 'integer', (c) => c.notNull())
+      .execute();
+  }),
+  // executors' runs, runs asked for, and repeat series (server/exec)
+  migration('002-exec', async (db) => {
+    await db.schema.createTable('exec_runs')
+      .addColumn('id', 'varchar(200)', (c) => c.primaryKey())
+      .addColumn('task', 'varchar(128)', (c) => c.notNull())
+      .addColumn('executor', 'varchar(128)', (c) => c.notNull())
+      .addColumn('board', 'varchar(128)', (c) => c.notNull())
+      .addColumn('run', 'varchar(128)')
+      .addColumn('status', 'varchar(16)', (c) => c.notNull())
+      .addColumn('trigger', 'varchar(16)', (c) => c.notNull())
+      .addColumn('batch', 'varchar(64)')
+      .addColumn('started', 'bigint', (c) => c.notNull())
+      .addColumn('ended', 'bigint')
+      .addColumn('spent', 'real', (c) => c.notNull().defaultTo(0))
+      .addColumn('note', 'varchar(2000)')
+      .execute();
+    await db.schema.createIndex('exec_runs_task').on('exec_runs').columns(['task', 'status']).execute();
+    await db.schema.createIndex('exec_runs_executor').on('exec_runs').columns(['executor', 'started']).execute();
+    await db.schema.createIndex('exec_runs_board').on('exec_runs').column('board').execute();
+    await db.schema.createIndex('exec_runs_run').on('exec_runs').column('run').execute();
+    await db.schema.createTable('exec_requests')
+      .addColumn('task', 'varchar(128)', (c) => c.primaryKey())
+      .addColumn('executor', 'varchar(128)')
+      .addColumn('by', 'varchar(255)', (c) => c.notNull())
+      .addColumn('batch', 'varchar(64)')
+      .addColumn('at', 'bigint', (c) => c.notNull())
+      .execute();
+    await db.schema.createTable('series')
+      .addColumn('id', 'varchar(64)', (c) => c.primaryKey())
+      .addColumn('owner', 'varchar(255)', (c) => c.notNull())
+      .addColumn('board', 'varchar(128)', (c) => c.notNull())
+      .addColumn('name', 'varchar(400)', (c) => c.notNull())
+      .addColumn('anchor', 'varchar(16)', (c) => c.notNull())
+      .addColumn('gap', 'bigint')
+      .addColumn('condition', 'varchar(2000)')
+      .addColumn('check_fn', 'varchar(255)')
+      .addColumn('fn', 'varchar(255)')
+      .addColumn('schedule', 'varchar(255)')
+      .addColumn('template', t.json(), (c) => c.notNull())
+      .addColumn('last_task', 'varchar(128)')
+      .addColumn('made', 'integer', (c) => c.notNull())
+      .addColumn('skipped', 'integer', (c) => c.notNull())
+      .addColumn('last_note', 'varchar(2000)')
+      .addColumn('next_at', 'bigint')
+      .addColumn('stopped', t.bool(), (c) => c.notNull().defaultTo(false))
+      .addColumn('created', 'bigint', (c) => c.notNull())
       .execute();
   }),
 ];
