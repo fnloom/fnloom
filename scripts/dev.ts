@@ -9,7 +9,7 @@
  *   FNLOOM_ADMIN_EMAIL / FNLOOM_ADMIN_PASSWORD   the single admin account (required; made on first start)
  *   FNLOOM_PORT       hub and web app port (default 4300)
  *   FNLOOM_DATA       data folder (default .harness)
- *   FNLOOM_DEV_ONLY   comma list of what to run: web (the build), hub, fs, web-system, input, widgets, code, claude, calendar, outlook, ollama, schedule,
+ *   FNLOOM_DEV_ONLY   comma list of what to run: web (the build), hub, fs, web-system, input, widgets, code, claude, calendar, outlook, ollama, schedule, tasks,
  *                      database (default all but schedule and database, which run only when listed; database is a new SQLite file `dev.db`)
  *   FNLOOM_DEV_ROOT   the folder fs serves (default this repository)
  *   TAVILY_API_KEY     the web system's search key; without it the web system doesn't run

@@ -1,6 +1,6 @@
 /**
  * Boots the whole harness on this machine: builds the web app, starts the hub (which serves the build), signs in as
- * the single admin account, pairs the fs, web, input, widgets, code, api, claude, (when listed) google-calendar and
+ * the single admin account, pairs the fs, web, input, widgets, code, api, claude, tasks, (when listed) google-calendar and
  * outlook-calendar,
  * (when its config is given) ollama, (when listed) schedule and
  * (one process per configured database instance) database systems with one-time pairing tokens the first time, starts them, and configures
@@ -54,7 +54,7 @@ export interface StackSystems {
 }
 
 /** The process each system runs as: its own name, but `web-system` for the web system (`web` is the app's build). */
-export const SYSTEM_COMPONENTS = { fs: 'fs', web: 'web-system', input: 'input', widgets: 'widgets', artifacts: 'artifacts', images: 'images', code: 'code', api: 'api', calendar: 'calendar', outlook: 'outlook', database: 'database', claude: 'claude', ollama: 'ollama', schedule: 'schedule' } as const satisfies Record<Exclude<keyof StackSystems, 'databases'> | 'input' | 'widgets' | 'artifacts' | 'images' | 'code' | 'api' | 'database' | 'claude' | 'schedule', string>;
+export const SYSTEM_COMPONENTS = { fs: 'fs', web: 'web-system', input: 'input', widgets: 'widgets', artifacts: 'artifacts', images: 'images', code: 'code', api: 'api', calendar: 'calendar', outlook: 'outlook', database: 'database', claude: 'claude', ollama: 'ollama', schedule: 'schedule', tasks: 'tasks' } as const satisfies Record<Exclude<keyof StackSystems, 'databases'> | 'input' | 'widgets' | 'artifacts' | 'images' | 'code' | 'api' | 'database' | 'claude' | 'schedule' | 'tasks', string>;
 
 /** A process the stack runs (`worker`: each of the hub's local workers). */
 export type ComponentName = 'web' | 'hub' | 'worker' | (typeof SYSTEM_COMPONENTS)[keyof typeof SYSTEM_COMPONENTS];
@@ -75,7 +75,7 @@ export interface StackOptions {
    * Never watched.
    */
   readonly pinned?: { readonly hub: string; readonly web: string };
-  /** Which of hub, fs, embedder, web-system, input, widgets, artifacts, images, code, api, claude, calendar, outlook, ollama, schedule and database to run (`web` is the build step). */
+  /** Which of hub, fs, web-system, input, widgets, artifacts, images, code, api, claude, calendar, outlook, ollama, schedule, tasks and database to run (`web` is the build step). */
   readonly only: ReadonlySet<ComponentName>;
   readonly systems: StackSystems;
   /** Extra environment for the hub (models, tunables). */
