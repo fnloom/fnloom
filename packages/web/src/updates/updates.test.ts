@@ -70,6 +70,17 @@ describe('Settings › Updates', () => {
     wrapper.unmount();
   });
 
+  it("names releases the check skipped and why it can't go further, in a few words", async () => {
+    const { wrapper } = await open({
+      ...FOUND,
+      lastCheck: { at: Date.now() - 60_000, ok: true, unavailable: [{ version: '0.9.0', why: 'its signature is missing from fnloom.com' }, { version: '0.10.0', why: 'its release notes are missing from fnloom.com' }], held: "0.10.0 isn't available from fnloom.com right now, so this hub can't update past it yet." },
+    });
+    expect(wrapper.get('[data-testid="updates-held"]').text()).toBe("0.10.0 isn't available from fnloom.com right now, so this hub can't update past it yet.");
+    expect(wrapper.findAll('[data-testid="updates-unavailable"]').map((p) => p.text())).toEqual(['Skipped 0.9.0: its signature is missing from fnloom.com.', 'Skipped 0.10.0: its release notes are missing from fnloom.com.']);
+    expect(wrapper.text()).not.toContain('answered 404');
+    wrapper.unmount();
+  });
+
   it('shows the update in progress, its question and the work it waits for, with history and going back', async () => {
     const { wrapper, api } = await open(RUNNING);
     expect(wrapper.get('[data-testid="updates-current"]').text()).toContain('Updating to 1.1.0');

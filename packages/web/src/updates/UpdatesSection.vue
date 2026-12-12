@@ -109,9 +109,11 @@ async function finishDrain(): Promise<void> {
     <UiCard title="This hub" data-testid="updates-hub">
       <p class="line">fnloom <strong>{{ view?.version ?? '…' }}</strong> on the {{ view?.settings.channel === 'beta' ? 'beta' : 'stable' }} channel</p>
       <p v-if="view?.lastCheck" class="dim">
-        <template v-if="view.lastCheck.ok">Checked {{ relativeTime(view.lastCheck.at, now) }}<template v-if="!available">: up to date.</template></template>
+        <template v-if="view.lastCheck.ok">Checked {{ relativeTime(view.lastCheck.at, now) }}<template v-if="!available && !view.lastCheck.held">: up to date.</template></template>
         <template v-else>Couldn't check for updates ({{ relativeTime(view.lastCheck.at, now) }}): {{ view.lastCheck.error }}</template>
       </p>
+      <p v-if="view?.lastCheck?.held" class="line" data-testid="updates-held">{{ view.lastCheck.held }}</p>
+      <p v-for="skipped in view?.lastCheck?.unavailable ?? []" :key="skipped.version" class="dim" data-testid="updates-unavailable">Skipped {{ skipped.version }}: {{ skipped.why }}.</p>
       <template #footer>
         <UiButton icon="refresh" :disabled="updates.acting.busy.value" data-testid="updates-check" @click="updates.check()">Check now</UiButton>
       </template>

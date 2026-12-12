@@ -32,6 +32,9 @@ describe('fnloom update', () => {
     const { available: _available, current: _current, ...rest } = view;
     printUpdates({ ...rest, lastCheck: { at: 0, ok: true }, asks: [], history: [], install: { ok: true } }, out);
     expect(lines).toEqual(['fnloom 1.0.0 (stable)', 'checked 1970-01-01T00:00:00.000Z', 'no update found']);
+    lines.length = 0;
+    printUpdates({ ...rest, lastCheck: { at: 0, ok: true, unavailable: [{ version: '0.9.0', why: 'its signature is missing from fnloom.com' }], held: "0.9.0 isn't available from fnloom.com right now, so this hub can't update past it yet." }, asks: [], history: [], install: { ok: true } }, out);
+    expect(lines.slice(2, 4)).toEqual(['skipped 0.9.0: its signature is missing from fnloom.com', "0.9.0 isn't available from fnloom.com right now, so this hub can't update past it yet."]);
   });
 
   it('exits 1 when a system check blocks, 2 for warnings when strict', () => {

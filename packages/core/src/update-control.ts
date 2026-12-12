@@ -556,11 +556,24 @@ export type UpdateNotesQuery = z.infer<typeof UpdateNotesQuery>;
 export const UpdateNotesView = z.object({ notes: z.array(z.object({ version: z.string(), notes: ReleaseNotes })) });
 export type UpdateNotesView = z.infer<typeof UpdateNotesView>;
 
+/** The last check for updates: when, whether it worked (and why not), and what it couldn't use. */
+export const LastUpdateCheck = z.object({
+  at: Timestamp,
+  ok: z.boolean(),
+  /** Why the check failed, in a few words. */
+  error: z.string().optional(),
+  /** Releases on the path left out because the feed didn't have them whole or they didn't verify; never installed. */
+  unavailable: z.array(z.object({ version: z.string(), why: z.string() })).optional(),
+  /** Why this hub can't update past a version yet (a release it needs isn't available), when it can't. */
+  held: z.string().optional(),
+});
+export type LastUpdateCheck = z.infer<typeof LastUpdateCheck>;
+
 /** Settings › Updates. */
 export const UpdatesView = z.object({
   version: z.string(),
   settings: UpdateSettings,
-  lastCheck: z.object({ at: Timestamp, ok: z.boolean(), error: z.string().optional() }).optional(),
+  lastCheck: LastUpdateCheck.optional(),
   available: AvailableUpdate.optional(),
   report: CheckReport.optional(),
   current: UpdateRecord.optional(),

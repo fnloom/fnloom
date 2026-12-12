@@ -28,7 +28,7 @@ import { reject } from '@ayepi/core';
 import type { Logger } from '@ayepi/log';
 import {
   ActorId, artifactFileName, FRONT_DOOR_PROTOCOL, HUB_ONLY_COMMANDS, CheckReport, compareVersions, CONTROL_PROTOCOL, DATA_CAPABILITIES, DEFAULT_UPDATER_CAPABILITIES, DRAIN_HARD, FINISHED_STATES, Json, ReleaseArtifact, ReleaseManifest, RequiredAction, UpdateAsk, UpdateSettings, commandRule,
-  grantCapabilities, isDeniedTable, LockedUpdateSettings, Probe, UpdateCapability, compareVersions as compare, type GinTypeDef, type AvailableUpdate, type CheckFacts, type CombinedUpdate, type ControlRequest, type ControlResponse,
+  grantCapabilities, isDeniedTable, LastUpdateCheck, LockedUpdateSettings, Probe, UpdateCapability, compareVersions as compare, type GinTypeDef, type AvailableUpdate, type CheckFacts, type CombinedUpdate, type ControlRequest, type ControlResponse,
   type ProbeAnswer, RunId, type UpdateActionRecord, type UpdateNotesQuery, type UpdateNotesView, type UpdateStatus, UpdateActivityItem, type UpdateRecord, type UpdateState, type UpdatesView,
 } from '@fnloom/core';
 import { HUB_SYSTEM } from '../catalog/availability.ts';
@@ -45,7 +45,7 @@ import { askPolicy, effectiveSettings, type UpdateApprovalDecision, type UpdateE
 import { lostSince, readRestoredNote, removeRestoredNote } from './restore.ts';
 import { sqlProblem } from '../store/update-sql.ts';
 import type { DataStep } from '../store/hub-meta.ts';
-import { checkFeed, FeedSeen, type Fetcher, type VerifiedManifest } from './feed.ts';
+import { checkFeed, checkProblem, FeedSeen, type Fetcher, type VerifiedManifest } from './feed.ts';
 import { signatureProblem, trustedKeys, type TrustedKey } from './keys.ts';
 import { runChecker } from './sandbox.ts';
 import { downloadVerified, readCurrent, runtimesDir, stageRuntime } from './stage.ts';
@@ -183,7 +183,7 @@ const StoredPlan = z.object({
 type StoredPlan = z.infer<typeof StoredPlan>;
 
 /** The last check, as `_hub` keeps it. */
-const LastCheck = z.object({ at: z.number(), ok: z.boolean(), error: z.string().optional() });
+const LastCheck = LastUpdateCheck;
 
 /** A value as JSON (what the audit and the channel carry). */
 function toJson(value: unknown): Json {
@@ -239,7 +239,7 @@ export class UpdateService {
   /** What admins were last told an automatic install waits for (they are told once). */
   #toldWaiting = '';
   #report: CheckReport | undefined;
-  #lastCheck: { at: number; ok: boolean; error?: string | undefined } | undefined;
+  #lastCheck: LastUpdateCheck | undefined;
   #settings = UpdateSettings.parse({});
   readonly #holds = new Map<string, Hold>();
   #drain: { update: string; startedAt: number } | undefined;
@@ -393,7 +393,7 @@ export class UpdateService {
     const runtime = readCurrent(this.#o.data);
     return {
       version: this.#o.version, settings: this.settings,
-      ...(this.#lastCheck === undefined ? {} : { lastCheck: { at: this.#lastCheck.at, ok: this.#lastCheck.ok, ...(this.#lastCheck.error === undefined ? {} : { error: this.#lastCheck.error }) } }),
+      ...(this.#lastCheck === undefined ? {} : { lastCheck: this.#lastCheck }),
       ...(this.#found === undefined ? {} : { available: this.#found.view }),
       ...(this.#report === undefined ? {} : { report: this.#report }),
       ...(current === undefined ? {} : { current }),
@@ -580,7 +580,8 @@ export class UpdateService {
         ...(seen[channel] === undefined ? {} : { seen: seen[channel] }),
       });
       await this.#o.store.meta?.set(FEED_SEEN_KEY, JSON.stringify({ ...seen, [channel]: result.seen }));
-      this.#lastCheck = { at: now, ok: true };
+      this.#lastCheck = { at: now, ok: true, ...(result.unavailable.length === 0 ? {} : { unavailable: [...result.unavailable] }), ...(result.held === undefined ? {} : { held: result.held }) };
+      if (result.unavailable.length > 0) this.#o.log.warn('updates.check.unavailable', { versions: result.unavailable.map((u) => `${u.version}: ${u.why}`).join('; ') });
       if (result.found === undefined) {
         this.#found = undefined;
       } else {
@@ -595,8 +596,10 @@ export class UpdateService {
         await this.#beforeActions(combined);
       }
     } catch (error) {
-      this.#lastCheck = { at: now, ok: false, error: error instanceof Error ? error.message : String(error) };
-      this.#o.log.warn('updates.check.failed', { error: this.#lastCheck.error });
+      let base = '';
+      try { base = this.#baseUrl(); } catch { /* the policy's error is the one reported */ }
+      this.#lastCheck = { at: now, ok: false, error: checkProblem(error, base) };
+      this.#o.log.warn('updates.check.failed', { error: error instanceof Error ? error.message : String(error) });
     }
     await this.#o.store.meta?.set(LAST_CHECK_KEY, JSON.stringify(this.#lastCheck));
   }

@@ -1,8 +1,8 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mintId, type Json, type RunId, type UserActor } from '@fnloom/core';
 import { z } from 'zod';
 import type { NotificationInput } from '../chat/index.ts';
@@ -130,7 +130,17 @@ describe('the update service', () => {
   it('says why a check failed', async () => {
     const { updates } = await service({ feedUrl: pathToFileURL(temp('empty')).href });
     await updates.check(true);
-    expect((await updates.view()).lastCheck?.ok).toBe(false);
+    expect((await updates.view()).lastCheck).toMatchObject({ ok: false, error: 'the list of versions is missing from the update folder' });
+  });
+
+  it("checks fine when a release's signature is missing, naming it and never offering it", async () => {
+    const url = feed('1.1.0');
+    rmSync(join(fileURLToPath(url), 'releases', '1.1.0', 'manifest.json.sig'));
+    const { updates } = await service({ feedUrl: url });
+    await updates.check(true);
+    const view = await updates.view();
+    expect(view.available).toBeUndefined();
+    expect(view.lastCheck).toMatchObject({ ok: true, unavailable: [{ version: '1.1.0', why: 'its signature is missing from the update folder' }], held: "1.1.0 isn't available from the update folder right now, so this hub can't update past it yet." });
   });
 
   it('installs through the launcher with a token, and serves the installer the commands its token allows', async () => {
