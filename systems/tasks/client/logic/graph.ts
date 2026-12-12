@@ -7,25 +7,14 @@
  */
 import type { RelationKind } from '../../shared/graph.ts';
 import { RELATION_KINDS } from '../../shared/graph.ts';
-import type { TaskState } from '../../shared/states.ts';
+import { TASK_STATES, type TaskState } from '../../shared/states.ts';
+import { STATE_STYLE_DEFAULTS } from '../../shared/styles.ts';
 import { isOverdue } from './format.ts';
 
-/** Each state's node colour, `[light, dark]`. */
-export const STATE_COLORS: Readonly<Record<TaskState, readonly [string, string]>> = {
-  draft: ['#9aa0ab', '#6b717c'],
-  open: ['#5b7bd5', '#7d98e6'],
-  active: ['#d08a1e', '#e6a33f'],
-  waiting: ['#9a7fd1', '#b29ce3'],
-  review: ['#2a9bb5', '#4cb8d1'],
-  failed: ['#c8414a', '#e0626b'],
-  done: ['#2f9467', '#4cb383'],
-  cancelled: ['#a3a7b0', '#5d626b'],
-};
+/** Each state's built-in node colour, `[light, dark]` (the config's colour, through `styleOf`, wins on the page). */
+export const STATE_COLORS: Readonly<Record<TaskState, readonly [string, string]>> = Object.fromEntries(TASK_STATES.map((state) => [state, STATE_STYLE_DEFAULTS[state].color])) as Record<TaskState, readonly [string, string]>; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- one entry per state, built from them
 
-/** The ring an overdue task wears. */
-export const OVERDUE_RING = ['#d92d3a', '#ff5a66'] as const;
-
-/** How each relation kind draws. `arrow`: an arrowhead at `to`. */
+/** How each relation kind draws (its colour is the config's, through `styleOf`). `arrow`: an arrowhead at `to`. */
 export interface EdgeStyle {
   readonly line: 'solid' | 'dashed' | 'dotted';
   readonly arrow: boolean;
@@ -86,12 +75,12 @@ export interface NodeLook {
   readonly state: TaskState;
 }
 
-/** Each task's node: colour by state, size by estimate, a ring when overdue. */
-export function nodeLooks(tasks: readonly GraphViewTask[], now: number, dark: boolean): NodeLook[] {
+/** Each task's node: colour by state (`colorOf`, the config's; else the built-in one), size by estimate, a ring when overdue. */
+export function nodeLooks(tasks: readonly GraphViewTask[], now: number, dark: boolean, colorOf?: (state: TaskState) => string): NodeLook[] {
   const largest = Math.max(0, ...tasks.map((task) => task.estimate ?? 0));
   return tasks.map((task) => ({
     id: task.id, label: task.name, state: task.state,
-    color: STATE_COLORS[task.state][dark ? 1 : 0],
+    color: colorOf?.(task.state) ?? STATE_COLORS[task.state][dark ? 1 : 0],
     size: nodeSize(task.estimate, largest),
     overdue: isOverdue(task, now),
     critical: task.critical === true,

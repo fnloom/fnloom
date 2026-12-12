@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { tasksTable, type TaskRow } from '../shared/index.ts';
-import { boardOf, columnsFor, moveArgs, moveFor, nextStates } from './logic/board.ts';
+import { boardOf, columnsFor, dropChange, dueBucket, groupsOf, moveArgs, moveFor, NONE, nextStates } from './logic/board.ts';
 import { argsOf, assigneeOf, dueRange, filtersOf, keepsOnPage, pillsOf, queryOf, searchArgsOf } from './logic/filters.ts';
 import { dueWords, durationWords } from './logic/format.ts';
 import { withGroups } from './logic/gantt.ts';
@@ -27,6 +27,15 @@ const task = (id: string, extra: Partial<TaskRow> = {}): TaskRow => ({
 });
 
 describe('filters and the URL', () => {
+  it('keeps sub-statuses in the URL by text, and passes them to the fns', () => {
+    const filters = filtersOf({ sub: 'Waiting on vendor|Coding, part 2' });
+    expect(filters.subStatuses).toEqual(['Waiting on vendor', 'Coding, part 2']);
+    expect(queryOf(filters)['sub']).toBe('Waiting on vendor|Coding, part 2');
+    expect(argsOf(filters, NOW)).toEqual({ subStatuses: ['Waiting on vendor', 'Coding, part 2'] });
+    expect(pillsOf(filters).map((p) => p.label)).toEqual(['Sub-status: Waiting on vendor, Coding, part 2']);
+    expect(pillsOf(filtersOf({ state: 'open' }), { state: () => 'To do' }).map((p) => p.label)).toEqual(['To do']);
+  });
+
   it('reads every key and writes them back the same', () => {
     const query = { board: 'rec_b', q: 'launch', state: 'open,active', type: 'bug', cat: 'web,docs', priority: 'high', assignee: 'agent:code/builder', due: 'week', ready: 'yes', critical: 'no' };
     const filters = filtersOf(query);
@@ -139,16 +148,100 @@ describe('the board', () => {
     expect(columnsFor(['done', 'draft', 'open'])).toEqual(['draft', 'open', 'done']);
   });
 
-  it('groups into columns with counts, and lanes by assignee or category', () => {
-    const plain = boardOf(tasks, columnsFor([]), 'none');
+  it('groups into state columns with counts, and lanes by assignee or category', () => {
+    const plain = boardOf(tasks, columnsFor([]), 'state', 'none');
     expect(plain.lanes).toHaveLength(1);
+    expect(plain.columns.map((c) => c.key)).toEqual(['open', 'active', 'waiting', 'review', 'failed', 'done']);
     expect(plain.counts.get('open')).toBe(1);
     expect(plain.counts.get('done')).toBe(1);
     expect([...plain.counts.values()].reduce((a, b) => a + b, 0)).toBe(3);
-    const byWho = boardOf(tasks, columnsFor([]), 'assignee', { me: 'me' });
-    expect(byWho.lanes.map((lane) => lane.label)).toEqual(['code/builder', 'Me', 'Nobody']);
-    const byCategory = boardOf(tasks, columnsFor([]), 'category', { category: (key) => key.toUpperCase() });
-    expect(byCategory.lanes.map((lane) => [lane.label, lane.count])).toEqual([['DOCS', 1], ['WEB', 1], ['No category', 1]]);
+    const byWho = boardOf(tasks, columnsFor([]), 'state', 'assignee', { me: 'me' });
+    expect(byWho.lanes.map((lane) => lane.label)).toEqual(['code/builder', 'Me', 'Unassigned']);
+    const byCategory = boardOf(tasks, columnsFor([]), 'state', 'category', { category: (key) => key.toUpperCase() });
+    // a task in two categories is in both lanes
+    expect(byCategory.lanes.map((lane) => [lane.label, lane.count])).toEqual([['DOCS', 1], ['WEB', 2], ['No category', 1]]);
+  });
+
+  it('groups columns and lanes by any field, in the field\'s own order', () => {
+    const rows = [
+      task('a', { priority: 'low', type: 'bug', executor: 'rec_e1', due: new Date(NOW - HOUR), categories: ['web'] }),
+      task('b', { priority: 'urgent', board: 'b2', due: new Date(NOW + 2 * 24 * HOUR), assignee: { kind: 'person', id: 'p1', name: 'Pat' } }),
+      task('c', { priority: 'high', type: 'page', due: new Date(NOW + 30 * 24 * HOUR), categories: ['web', 'docs'] }),
+      task('d', { state: 'done', priority: 'none', due: new Date(NOW - HOUR) }),
+    ];
+    const states = columnsFor([]);
+    const byPriority = boardOf(rows, states, 'priority', 'assignee');
+    expect(byPriority.columns.map((c) => c.label)).toEqual(['Urgent', 'High', 'Normal', 'Low', 'No priority']);
+    expect(byPriority.counts.get('urgent')).toBe(1);
+    expect(byPriority.counts.get(NONE)).toBe(1);
+    expect(byPriority.lanes.map((l) => [l.label, l.count])).toEqual([['Pat', 1], ['Unassigned', 3]]);
+    expect(byPriority.lanes[0]?.cells.get('urgent')?.map((t) => t.id)).toEqual(['b']);
+    const byType = boardOf(rows, states, 'type', 'none', { type: (k) => k.toUpperCase(), known: { type: ['chore', 'bug', 'page'] } });
+    expect(byType.columns.map((c) => c.label)).toEqual(['BUG', 'CHORE', 'PAGE', 'No type']);
+    expect(byType.counts.get('chore')).toBe(0);
+    const byDue = boardOf(rows, states, 'due', 'none', { now: NOW });
+    expect(byDue.columns.map((c) => [c.label, byDue.counts.get(c.key)])).toEqual([['Overdue', 1], ['This week', 2], ['Later', 1], ['No due date', 0]]);
+    // a done task is never overdue
+    expect(dueBucket({ state: 'done', due: new Date(NOW - HOUR) }, NOW)).toBe('week');
+    const byExecutor = boardOf(rows, states, 'executor', 'board', { executor: () => 'Builder', board: (id) => id.toUpperCase() });
+    expect(byExecutor.columns.map((c) => c.label)).toEqual(['Builder', 'No executor']);
+    expect(byExecutor.lanes.map((l) => l.label)).toEqual(['B1', 'B2']);
+    const byCategory = boardOf(rows, states, 'category', 'none');
+    expect(byCategory.columns.map((c) => [c.key, byCategory.counts.get(c.key)])).toEqual([['docs', 1], ['web', 2], [NONE, 2]]);
+  });
+
+  it('groups by sub-status by its text across states, in the configured order, unlisted ones muted and last', () => {
+    const styles = {
+      states: [
+        { state: 'open' as const, subStatuses: [{ text: 'Triaged' }, { text: 'Waiting on vendor' }] },
+        { state: 'active' as const, subStatuses: [{ text: 'Coding' }, { text: 'waiting on  vendor' }] },
+      ],
+    };
+    const rows = [
+      task('a', { state: 'open', subStatus: 'Waiting on vendor' }),
+      task('b', { state: 'active', subStatus: 'WAITING ON VENDOR' }),
+      task('c', { state: 'active', subStatus: 'Old one' }),
+      task('d', { state: 'open' }),
+    ];
+    const board = boardOf(rows, columnsFor([]), 'subStatus', 'none', { styles });
+    expect(board.columns.map((c) => [c.label, board.counts.get(c.key)])).toEqual([['Triaged', 0], ['Waiting on vendor', 2], ['Coding', 0], ['Old one (no longer listed)', 1], ['No sub-status', 1]]);
+    expect(board.columns.find((c) => c.label.startsWith('Old'))?.unlisted).toBe(true);
+    // a drop sets a sub-status only when the task's state (after the drop) lists it
+    const group = (label: string) => board.columns.find((c) => c.label === label) ?? { key: '?', label, rank: 0 };
+    const at = (i: number) => rows[i] ?? task('missing');
+    const [a, b, d] = [at(0), at(1), at(3)];
+    expect(dropChange(d, 'subStatus', group('No sub-status'), group('Triaged'), undefined, { styles })).toMatchObject({ kind: 'update', fields: { subStatus: 'Triaged' } });
+    expect(dropChange(d, 'subStatus', group('No sub-status'), group('Coding'), undefined, { styles })).toMatchObject({ kind: 'refused', problem: '“Coding” isn\'t a sub-status of open tasks.' });
+    expect(dropChange(d, 'subStatus', group('No sub-status'), group('Coding'), undefined, { styles, after: 'active' })).toMatchObject({ kind: 'update', fields: { subStatus: 'Coding' } });
+    expect(dropChange(b, 'subStatus', group('Waiting on vendor'), group('Waiting on vendor'), undefined, { styles })).toBeUndefined();
+    expect(dropChange(a, 'subStatus', group('Waiting on vendor'), group('No sub-status'), undefined, { styles })).toMatchObject({ fields: { clear: ['subStatus'] } });
+    // configured state names reach the columns and the move problems
+    const named = boardOf(rows, ['open', 'active'], 'state', 'none', { state: (s) => (s === 'open' ? 'To do' : 'Doing') });
+    expect(named.columns.map((c) => c.label)).toEqual(['To do', 'Doing']);
+    expect(problemOf(moveFor('open', 'review', undefined, (s) => (s === 'open' ? 'To do' : s)))).toContain('A task that is to do');
+  });
+
+  it('says what a drop sets on each field', () => {
+    const one = task('a', { state: 'open', categories: ['web', 'docs'], assignee: { kind: 'person', id: 'p1', name: 'Pat' } });
+    const group = (kind: Parameters<typeof groupsOf>[1], t = one) => groupsOf(t, kind)[0] ?? { key: NONE, label: '', rank: 0 };
+    expect(dropChange(one, 'state', group('state'), { key: 'active', label: 'Active', rank: 0 })).toEqual({ kind: 'move', to: 'active' });
+    expect(dropChange(one, 'state', group('state'), { key: 'review', label: 'In review', rank: 0 })).toMatchObject({ kind: 'refused' });
+    expect(dropChange(one, 'state', group('state'), group('state'))).toBeUndefined();
+    const sam = { key: 'person:p2', label: 'Sam', rank: 0, assignee: { kind: 'person' as const, id: 'p2', name: 'Sam' } };
+    expect(dropChange(one, 'assignee', group('assignee'), sam)).toMatchObject({ kind: 'update', fields: { assignee: { kind: 'person', id: 'p2', name: 'Sam' } } });
+    expect(dropChange(one, 'assignee', group('assignee'), { key: NONE, label: 'Unassigned', rank: 0 })).toMatchObject({ fields: { clear: ['assignee'] } });
+    expect(dropChange(one, 'priority', group('priority'), { key: 'urgent', label: 'Urgent', rank: 0 })).toMatchObject({ fields: { priority: 'urgent' } });
+    expect(dropChange(one, 'type', group('type'), { key: 'bug', label: 'Bug', rank: 0 })).toMatchObject({ fields: { type: 'bug' } });
+    expect(dropChange(task('t', { type: 'bug' }), 'type', { key: 'bug', label: 'Bug', rank: 0 }, { key: NONE, label: 'No type', rank: 0 })).toMatchObject({ fields: { clear: ['type'] } });
+    expect(dropChange(one, 'executor', group('executor'), { key: 'rec_e', label: 'Builder', rank: 0 })).toMatchObject({ fields: { executor: 'rec_e' } });
+    // a category swaps the card's old one for the new one, keeping the others
+    expect(dropChange(one, 'category', { key: 'web', label: 'Web', rank: 0 }, { key: 'ops', label: 'Ops', rank: 0 })).toMatchObject({ fields: { categories: ['docs', 'ops'] } });
+    expect(dropChange(one, 'category', { key: 'web', label: 'Web', rank: 0 }, { key: 'docs', label: 'Docs', rank: 0 })).toMatchObject({ fields: { categories: ['docs'] } });
+    expect(dropChange(one, 'category', { key: 'web', label: 'Web', rank: 0 }, { key: NONE, label: 'No category', rank: 0 })).toMatchObject({ fields: { categories: ['docs'] } });
+    expect(dropChange(task('n'), 'category', { key: NONE, label: '', rank: 0 }, { key: 'ops', label: 'Ops', rank: 0 })).toMatchObject({ fields: { categories: ['ops'] } });
+    expect(dropChange(one, 'board', group('board'), { key: 'b2', label: 'Other', rank: 0 })).toMatchObject({ fields: { board: 'b2' } });
+    expect(dropChange(one, 'due', { key: NONE, label: '', rank: 0 }, { key: 'week', label: 'This week', rank: 0 })).toMatchObject({ kind: 'refused' });
+    expect(dropChange(one, 'none', group('state'), { key: 'x', label: 'x', rank: 0 })).toBeUndefined();
   });
 
   it('a drag runs the fn its move needs', () => {

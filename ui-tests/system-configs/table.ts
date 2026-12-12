@@ -460,6 +460,26 @@ const SCHEDULE: readonly ConfigShot[] = [
   { state: 'invalid', config: { minGap: 10_000, perPerson: 0 }, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
 ];
 
+// ─── tasks ────────────────────────────────────────────────────────────────────
+
+const TASKS: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, review: true },
+  { state: 'filled', config: { agentChangesPerRun: 100, agentChangesPerDay: 1_000, lease: 3_600_000, executorTargets: ['fn', 'claude'], levelParallel: 2, levelWait: 3_600_000, tasksPerBoard: 5_000 } },
+  { state: 'invalid', config: { agentChangesPerRun: 500, agentChangesPerDay: 100, lease: 10_000, levelParallel: 0 }, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+  {
+    state: 'styles', waitFor: 'tasks-state-open-sub',
+    config: {
+      states: [
+        { state: 'open', label: 'To do', icon: 'circle', subStatuses: [{ text: 'Triaged' }, { text: 'Waiting on vendor', color: '#b7791f' }], defaultSubStatus: 'Triaged' },
+        { state: 'active', color: '#d06a2c', subStatuses: [{ text: 'Designing', color: '#9a46b5' }, { text: 'Building', color: '#2283a8' }, { text: 'Waiting on vendor', color: '#b7791f' }] },
+        { state: 'review', subStatuses: [{ text: 'In QA', color: '#2a9bb5' }, { text: 'With the client' }], defaultSubStatus: 'In QA' },
+      ],
+      priorities: [{ priority: 'urgent', icon: 'warning', color: '#e5484d' }],
+      markers: { overdue: '#e5484d' }, relations: [{ kind: 'blocks', color: '#4b5fd0' }],
+    },
+  },
+];
+
 // ─── web ──────────────────────────────────────────────────────────────────────
 
 const WEB_MACHINE = { result: { searchKey: false, render: 'auto', allowPrivate: false, maxBytes: 20_971_520, timeout: 30_000, chrome: null } };
@@ -522,6 +542,7 @@ export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   'google-calendar': GOOGLE_CALENDAR,
   'outlook-calendar': OUTLOOK_CALENDAR,
   schedule: SCHEDULE,
+  tasks: TASKS,
   web: WEB,
   template: TEMPLATE,
 };

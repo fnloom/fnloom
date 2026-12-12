@@ -11,11 +11,22 @@
 import { encodeValue } from '@fnloom/sdk';
 import type { Json, ReadFnArgs } from '@fnloom/core';
 import {
-  isClosed, normalRelation, tasks, tasksTable, TaskGraph, TRANSITIONS, type Assignee, type BoardValue, type CategoryValue, type ExecutorValue, type PlayerValue, type Priority,
+  defaultSubStatus, isClosed, isListedSubStatus, matchSubStatus, normalRelation, subStatusKey, tasks, tasksTable, TaskGraph, TRANSITIONS, type Assignee, type TaskStyles, type BoardValue, type CategoryValue, type ExecutorValue, type PlayerValue, type Priority,
   type RelationKind, type TaskRow, type TaskState, type TaskTypeValue,
 } from '@fnloom/system-tasks';
 
 const FNS = tasks.defs.fns;
+
+/** The sample hub's task styles: renamed and recoloured states, and sub-statuses (one dropped since a task took it). */
+const STYLES: TaskStyles = {
+  states: [
+    { state: 'open', label: 'To do', subStatuses: [{ text: 'Triaged' }, { text: 'Waiting on vendor', color: '#b7791f' }], defaultSubStatus: 'Triaged' },
+    { state: 'active', color: '#d06a2c', subStatuses: [{ text: 'Designing', color: '#9a46b5' }, { text: 'Building', color: '#2283a8' }, { text: 'Waiting on vendor', color: '#b7791f' }] },
+    { state: 'review', subStatuses: [{ text: 'In QA', color: '#2a9bb5' }, { text: 'With the client' }], defaultSubStatus: 'In QA' },
+  ],
+  priorities: [{ priority: 'urgent', icon: 'warning' }],
+  markers: { overdue: '#e5484d' },
+};
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const ME = 'act_admin';
@@ -30,7 +41,12 @@ interface Sample {
   type?: string;
   categories: string[];
   assignee?: Assignee;
+  executor?: string;
   estimate?: number;
+  cost?: number;
+  start?: number;
+  scheduled?: number;
+  fields?: Array<{ field: string; value: string | number | boolean }>;
   actual?: number;
   due?: number;
   startedAt?: number;
@@ -40,6 +56,7 @@ interface Sample {
   details?: string;
   reason?: string;
   claimedBy?: string;
+  subStatus?: string;
   version: number;
 }
 
@@ -94,28 +111,28 @@ function project(now: number): { tasks: Sample[]; relations: Array<{ from: strin
     t('launch', 'Relaunch the website', 'web', 'open', { priority: 'high', due: now + 12 * DAY, categories: ['design', 'engineering'], assignee: me, details: 'The new site goes live in January: new pages, new words, and the order form.' }),
     t('brief', 'Write the brief', 'web', 'done', { estimate: 4 * HOUR, actual: 5 * HOUR, assignee: me, categories: ['content'], startedAt: now - 12 * DAY, doneAt: now - 11 * DAY }),
     t('research', 'Interview five customers', 'web', 'done', { estimate: 10 * HOUR, actual: 8 * HOUR, assignee: sam, categories: ['design'], startedAt: now - 12 * DAY, doneAt: now - 8 * DAY }),
-    t('design', 'Design the new pages', 'web', 'active', { type: 'page', estimate: 16 * HOUR, actual: 9 * HOUR, assignee: me, categories: ['design'], startedAt: now - 3 * DAY, priority: 'high', claimedBy: ME }),
-    t('copy', 'Write the page copy', 'web', 'active', { type: 'page', estimate: 12 * HOUR, assignee: writer, categories: ['content'], startedAt: now - DAY, claimedBy: 'writing/copywriter' }),
-    t('build', 'Build the pages', 'web', 'open', { type: 'page', estimate: 24 * HOUR, assignee: builder, categories: ['engineering'], priority: 'high' }),
+    t('design', 'Design the new pages', 'web', 'active', { type: 'page', estimate: 16 * HOUR, actual: 9 * HOUR, assignee: me, categories: ['design'], startedAt: now - 3 * DAY, priority: 'high', claimedBy: ME, subStatus: 'Designing' }),
+    t('copy', 'Write the page copy', 'web', 'active', { type: 'page', estimate: 12 * HOUR, assignee: writer, categories: ['content'], startedAt: now - DAY, claimedBy: 'writing/copywriter', subStatus: 'Waiting on vendor' }),
+    t('build', 'Build the pages', 'web', 'open', { subStatus: 'Triaged', type: 'page', estimate: 24 * HOUR, assignee: builder, executor: 'rec_exec_builder', categories: ['engineering'], priority: 'high' }),
     t('seo', 'Check the search titles', 'web', 'open', { estimate: 3 * HOUR, assignee: seo, categories: ['content'] }),
     t('form', 'Connect the order form', 'web', 'open', { estimate: 8 * HOUR, assignee: sam, categories: ['engineering'], due: now - 2 * DAY, priority: 'urgent' }),
     t('tests', 'Test on phones and browsers', 'web', 'open', { estimate: 6 * HOUR, categories: ['engineering'] }),
-    t('legal', 'Legal review of the terms', 'web', 'review', { estimate: 2 * HOUR, assignee: lawyers, categories: ['legal'], due: now + DAY, startedAt: now - 4 * DAY }),
+    t('legal', 'Legal review of the terms', 'web', 'review', { subStatus: 'With the client', estimate: 2 * HOUR, assignee: lawyers, categories: ['legal'], due: now + DAY, startedAt: now - 4 * DAY }),
     t('publish', 'Publish the new site', 'web', 'open', { estimate: HOUR, assignee: me, priority: 'urgent', due: now + 10 * DAY, categories: ['engineering'] }),
-    t('announce', 'Announce it to customers', 'web', 'open', { estimate: 2 * HOUR, assignee: writer, categories: ['content'], due: now + 12 * DAY }),
-    t('redirects', 'Redirect the old links', 'web', 'failed', { estimate: 3 * HOUR, assignee: builder, categories: ['engineering'], reason: 'The host refused the redirect file: it needs a person to sign in once.', startedAt: now - 2 * DAY }),
-    t('stats', 'Set up visitor counts', 'web', 'waiting', { estimate: 2 * HOUR, assignee: me, categories: ['engineering'], due: now - DAY, startedAt: now - 5 * DAY }),
+    t('announce', 'Announce it to customers', 'web', 'open', { estimate: 2 * HOUR, assignee: writer, categories: ['content'], due: now + 12 * DAY, subStatus: 'Waiting on vendor' }),
+    t('redirects', 'Redirect the old links', 'web', 'failed', { estimate: 3 * HOUR, assignee: builder, executor: 'rec_exec_builder', categories: ['engineering'], reason: 'The host refused the redirect file: it needs a person to sign in once.', startedAt: now - 2 * DAY }),
+    t('stats', 'Set up visitor counts', 'web', 'waiting', { subStatus: 'On hold', estimate: 2 * HOUR, assignee: me, categories: ['engineering'], due: now - DAY, startedAt: now - 5 * DAY }),
     t('icon', 'Draw a new site icon', 'web', 'open', { estimate: HOUR, categories: ['design'], priority: 'low' }),
     t('speed', 'Make the site load faster', 'web', 'cancelled', { categories: ['engineering'], reason: 'Duplicate of "Build the pages".' }),
     t('move', 'Move to the new office', 'office', 'open', { priority: 'high', due: now + 8 * DAY, assignee: me, categories: ['ops'] }),
     t('lease', 'Sign the new lease', 'office', 'done', { estimate: 3 * HOUR, actual: 2 * HOUR, assignee: me, categories: ['legal'], startedAt: now - 10 * DAY, doneAt: now - 9 * DAY }),
     t('movers', 'Book the movers', 'office', 'done', { estimate: HOUR, actual: HOUR, assignee: sam, categories: ['ops'], startedAt: now - 6 * DAY, doneAt: now - 6 * DAY }),
-    t('pack', 'Pack the shared kit', 'office', 'active', { estimate: 8 * HOUR, actual: 3 * HOUR, assignee: me, categories: ['ops'], startedAt: now - DAY, claimedBy: ME }),
+    t('pack', 'Pack the shared kit', 'office', 'active', { subStatus: 'Boxing up', estimate: 8 * HOUR, actual: 3 * HOUR, assignee: me, categories: ['ops'], startedAt: now - DAY, claimedBy: ME }),
     t('internet', 'Get the internet installed', 'office', 'waiting', { estimate: 2 * HOUR, assignee: fibre, categories: ['ops'], due: now + 2 * DAY }),
     t('desks', 'Order desks and chairs', 'office', 'open', { estimate: 2 * HOUR, assignee: me, categories: ['ops'], due: now + 3 * DAY }),
     t('day', 'Moving day', 'office', 'open', { estimate: 8 * HOUR, assignee: sam, categories: ['ops'], due: now + 6 * DAY, priority: 'high' }),
     t('keys', 'Hand back the old keys', 'office', 'open', { estimate: HOUR, assignee: me, categories: ['ops'], due: now + 9 * DAY }),
-    t('plants', 'Set up a plant watering rota', 'office', 'open', { estimate: HOUR, assignee: helper, categories: ['ops'], priority: 'low' }),
+    t('plants', 'Set up a plant watering rota', 'office', 'open', { estimate: HOUR, assignee: helper, executor: 'rec_exec_claude', categories: ['ops'], priority: 'low' }),
     t('address', 'Change our address everywhere', 'office', 'open', { estimate: 4 * HOUR, assignee: me, categories: ['ops', 'legal'], due: now - DAY }),
   ];
   const r = (from: string, kind: RelationKind, to: string) => normalRelation({ from: `rec_t_${from}`, kind, to: `rec_t_${to}` });
@@ -150,7 +167,7 @@ class MockTasks {
     this.relations = made.relations;
     for (const task of this.tasks) {
       this.moves.push({ task: task.id, to: 'open', by: ME, at: task.created });
-      if (task.startedAt !== undefined) { this.moves.push({ task: task.id, from: 'open', to: 'active', by: task.assignee?.kind === 'agent' ? task.assignee.id : ME, at: task.startedAt, note: task.claimedBy === undefined ? undefined : `Claimed by ${task.claimedBy}.` }); }
+      if (task.startedAt !== undefined) { this.moves.push({ task: task.id, from: 'open', to: 'active', by: task.assignee?.kind === 'agent' ? task.assignee.id : ME, at: task.startedAt, note: task.claimedBy === undefined ? undefined : `Claimed by ${task.claimedBy === ME ? 'Ada Admin' : task.assignee?.name ?? task.claimedBy}.` }); }
       if (task.state !== 'open' && task.state !== 'active') { this.moves.push({ task: task.id, from: task.startedAt === undefined ? 'open' : 'active', to: task.state, by: ME, at: task.doneAt ?? task.updated, note: task.reason }); }
     }
     const add = (task: string, body: string, byName: string, byKind: 'person' | 'agent', ago: number) => { this.notes.push({ task: `rec_t_${task}`, id: `rec_note_${String(this.notes.length + 1)}`, body, by: byKind === 'agent' ? 'writing/copywriter' : ME, byName, byKind, at: this.now - ago }); };
@@ -175,6 +192,8 @@ class MockTasks {
       };
       if (task.type !== undefined) { row.type = task.type; }
       if (task.assignee !== undefined) { row.assignee = task.assignee; }
+      if (task.executor !== undefined) { row.executor = task.executor; }
+      if (task.subStatus !== undefined) { row.subStatus = task.subStatus; if (!isListedSubStatus(STYLES, task.state, task.subStatus)) { row.subStatusUnlisted = true; } }
       if (task.due !== undefined) { row.due = new Date(task.due); row.dueAllDay = true; }
       if (task.startedAt !== undefined) { row.startedAt = new Date(task.startedAt); }
       if (task.doneAt !== undefined) { row.doneAt = new Date(task.doneAt); }
@@ -214,6 +233,7 @@ class MockTasks {
       const types = list('types'); if (types !== undefined && !types.includes(row.type ?? '')) { return false; }
       const cats = list('categories'); if (cats !== undefined && !cats.some((c) => row.categories.includes(c))) { return false; }
       const prios = list('priorities'); if (prios !== undefined && !prios.includes(row.priority)) { return false; }
+      const subs = list('subStatuses'); if (subs !== undefined && !subs.some((s) => subStatusKey(s) === subStatusKey(row.subStatus))) { return false; }
       if (assignee?.me === true && !(row.assignee?.kind === 'person' && row.assignee.id === ME)) { return false; }
       if (assignee?.kind !== undefined && row.assignee?.kind !== assignee.kind) { return false; }
       if (assignee?.id !== undefined && row.assignee?.id !== assignee.id) { return false; }
@@ -239,6 +259,7 @@ class MockTasks {
       if (task === undefined || !TRANSITIONS[task.state].includes(to)) { return; }
       this.moves.push({ task: task.id, from: task.state, to, by: ME, at: Date.now(), ...(note === undefined ? {} : { note }) });
       task.state = to; task.version += 1; task.updated = Date.now();
+      const fresh = defaultSubStatus(STYLES, to); if (fresh === undefined) { delete task.subStatus; } else { task.subStatus = fresh; }
       if (to === 'active') { task.startedAt ??= Date.now(); }
       if (to === 'done') { task.doneAt = Date.now(); delete task.claimedBy; }
       if (to !== 'active') { delete task.claimedBy; }
@@ -250,6 +271,7 @@ class MockTasks {
       case 'tasks/complete': move(task?.type === 'page' ? 'review' : 'done'); break;
       case 'tasks/cancel': move('cancelled', typeof args['reason'] === 'string' ? args['reason'] : undefined); break;
       case 'tasks/fail': move('failed', typeof args['reason'] === 'string' ? args['reason'] : undefined); if (task !== undefined && typeof args['reason'] === 'string') { task.reason = args['reason']; } break;
+      case 'tasks/set_sub_status': if (task !== undefined) { const text = typeof args['subStatus'] === 'string' ? matchSubStatus(STYLES, task.state, args['subStatus']) : undefined; if (text === undefined) { delete task.subStatus; } else { task.subStatus = text; } task.version += 1; } break;
       case 'tasks/comment': if (task !== undefined) { this.notes.push({ task: task.id, id: `rec_note_${String(this.notes.length + 1)}`, body: String(args['body']), by: ME, byName: 'Ada Admin', byKind: 'person', at: Date.now() }); } break;
       case 'tasks/relate': this.relations.push(normalRelation({ from: String(args['from']), kind: args['kind'] as RelationKind, to: String(args['to']) })); break; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the fn's own args
       case 'tasks/unrelate': {
@@ -263,11 +285,36 @@ class MockTasks {
           if (one === undefined) { continue; }
           if (typeof change['name'] === 'string') { one.name = change['name']; }
           if (typeof change['priority'] === 'string') { one.priority = change['priority'] as Priority; } // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the fn's own args
-          if (typeof change['due'] === 'string') { one.due = new Date(`${change['due']}T23:59`).getTime(); }
+          const when = (value: unknown, allDay: string): number | undefined => (typeof value !== 'string' ? undefined : new Date(value.length === 10 ? `${value}${allDay}` : value).getTime());
+          const due = when(change['due'], 'T23:59'); if (due !== undefined) { one.due = due; }
+          const start = when(change['start'], 'T00:00'); if (start !== undefined) { one.start = start; }
+          const scheduled = when(change['scheduled'], 'T09:00'); if (scheduled !== undefined) { one.scheduled = scheduled; }
+          if (typeof change['details'] === 'string') { one.details = change['details']; }
+          if (typeof change['subStatus'] === 'string') { one.subStatus = matchSubStatus(STYLES, one.state, change['subStatus']) ?? change['subStatus']; }
+          if (typeof change['type'] === 'string') { one.type = change['type']; }
+          if (typeof change['executor'] === 'string') { one.executor = change['executor']; }
+          if (typeof change['board'] === 'string') { one.board = change['board']; }
+          if (Array.isArray(change['categories'])) { one.categories = change['categories'].map(String); }
+          if (Array.isArray(change['fields'])) { one.fields = change['fields'] as Array<{ field: string; value: string | number | boolean }>; } // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the fn's own args
+          const estimate = change['estimate'];
+          if (typeof estimate === 'object' && estimate !== null && !Array.isArray(estimate)) {
+            const time: unknown = Reflect.get(estimate, 'time'); const cost: unknown = Reflect.get(estimate, 'cost');
+            if (typeof time === 'number') { one.estimate = time; } else { delete one.estimate; }
+            if (typeof cost === 'number') { one.cost = cost; } else { delete one.cost; }
+          }
           if (typeof change['assignee'] === 'object' && change['assignee'] !== null) { one.assignee = change['assignee'] as Assignee; } // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the fn's own args
           const clear = Array.isArray(change['clear']) ? change['clear'].map(String) : [];
           if (clear.includes('assignee')) { delete one.assignee; }
           if (clear.includes('due')) { delete one.due; }
+          if (clear.includes('subStatus')) { delete one.subStatus; }
+          if (clear.includes('start')) { delete one.start; }
+          if (clear.includes('scheduled')) { delete one.scheduled; }
+          if (clear.includes('type')) { delete one.type; }
+          if (clear.includes('executor')) { delete one.executor; }
+          if (clear.includes('details')) { delete one.details; }
+          if (clear.includes('estimate')) { delete one.estimate; delete one.cost; }
+          if (clear.includes('fields')) { one.fields = []; }
+          one.updated = Date.now();
           one.version += 1;
         }
         break;
@@ -313,7 +360,7 @@ function brief(row: TaskRow, all: readonly TaskRow[], relations: MockTasks['rela
     id: row.id, name: row.name, state: row.state, board: row.board, priority: row.priority, ready: row.ready, version: row.version,
     ...(row.type === undefined ? {} : { type: row.type }), ...(row.assignee === undefined ? {} : { assignee: row.assignee }), ...(row.due === undefined ? {} : { due: row.due }),
     ...(blockedBy.length === 0 ? {} : { blockedBy }), ...(row.level === undefined ? {} : { level: row.level }), ...(row.critical ? { critical: true } : {}),
-    ...(row.claimedBy === undefined ? {} : { claimedBy: row.claimedBy }),
+    ...(row.claimedBy === undefined ? {} : { claimedBy: row.claimedBy }), ...(row.subStatus === undefined ? {} : { subStatus: row.subStatus }),
   };
 }
 
@@ -358,10 +405,13 @@ export function tasksRead(read: ReadFnArgs): Json | undefined {
       const value = {
         name: task.name, state: task.state, board: task.board, categories: task.categories, priority: task.priority, createdBy: { actor: ME, by: 'person' as const }, source: { how: task.id === 'rec_t_address' ? 'discovered' as const : 'made' as const },
         ...(task.type === undefined ? {} : { type: task.type }), ...(task.details === undefined ? {} : { details: task.details }), ...(task.reason === undefined ? {} : { reason: task.reason }),
-        ...(task.assignee === undefined ? {} : { assignee: task.assignee }), ...(task.estimate === undefined ? {} : { estimate: { time: task.estimate } }), ...(task.actual === undefined ? {} : { actual: { time: task.actual } }),
+        ...(task.subStatus === undefined ? {} : { subStatus: task.subStatus }),
+        ...(task.assignee === undefined ? {} : { assignee: task.assignee }), ...(task.actual === undefined ? {} : { actual: { time: task.actual } }),
+        ...(task.estimate === undefined && task.cost === undefined ? {} : { estimate: { ...(task.estimate === undefined ? {} : { time: task.estimate }), ...(task.cost === undefined ? {} : { cost: task.cost }) } }),
+        ...(task.start === undefined ? {} : { start: new Date(task.start) }), ...(task.scheduled === undefined ? {} : { scheduled: new Date(task.scheduled) }),
         ...(task.due === undefined ? {} : { due: new Date(task.due), dueAllDay: true }), ...(task.startedAt === undefined ? {} : { startedAt: new Date(task.startedAt) }), ...(task.doneAt === undefined ? {} : { doneAt: new Date(task.doneAt) }),
-        ...(task.type === 'page' ? { fields: [{ field: 'url', value: task.id === 'rec_t_design' ? '/pricing' : '/' }, { field: 'size', value: 'large' }] } : {}),
-        ...(task.id === 'rec_t_redirects' ? { executor: 'rec_exec_builder', spent: 0.42 } : {}),
+        ...(task.fields !== undefined ? { fields: task.fields } : task.type === 'page' ? { fields: [{ field: 'url', value: task.id === 'rec_t_design' ? '/pricing' : '/' }, { field: 'size', value: 'large' }] } : {}),
+        ...(task.executor === undefined ? {} : { executor: task.executor }), ...(task.id === 'rec_t_redirects' ? { spent: 0.42 } : {}),
       };
       return encodeValue(FNS.get.returns, {
         view: {
@@ -369,6 +419,7 @@ export function tasksRead(read: ReadFnArgs): Json | undefined {
           blockedBy: open(m.relations.filter((r) => r.kind === 'blocks' && r.to === id).map((r) => r.from)), openChildren: open(m.relations.filter((r) => r.kind === 'parent' && r.from === id).map((r) => r.to)),
           ...(row.level === undefined ? {} : { level: row.level }), ...(row.critical ? { critical: true } : {}), ...(row.slack === undefined ? {} : { slack: row.slack }),
           ...(row.claimedBy === undefined ? {} : { claimedBy: row.claimedBy, claimedUntil: new Date(m.now + 20 * 60_000) }),
+          ...(row.subStatusUnlisted === true ? { subStatusUnlisted: true } : {}),
         },
         ...(task.type === undefined ? {} : { type: TYPES.find((t) => t.value.key === task.type)?.value }),
         comments: m.notes.filter((n) => n.task === id).length,
@@ -403,7 +454,7 @@ export function tasksRead(read: ReadFnArgs): Json | undefined {
     case 'tasks/estimate':
       return encodeValue(FNS.estimate.returns, { suggestions: [{ measure: 'time', value: 6 * HOUR, low: 4 * HOUR, high: 9 * HOUR, how: 'actuals', basedOn: 7, similar: [] }, { measure: 'cost', how: 'none', basedOn: 0, similar: [] }] });
     case 'tasks/setup_records':
-      return encodeValue(FNS.setup_records.returns, { boards: BOARDS, types: TYPES, categories: CATEGORIES, players: PLAYERS, executors: EXECUTORS });
+      return encodeValue(FNS.setup_records.returns, { boards: BOARDS, types: TYPES, categories: CATEGORIES, players: PLAYERS, executors: EXECUTORS, styles: STYLES });
     default:
       return undefined;
   }

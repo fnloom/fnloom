@@ -9,11 +9,11 @@
  * told (`DataDeps.changed`), so the type's own system hears of the ones made outside it. A change's `run` is the
  * asker's (the run the hub checked), never one the caller names.
  */
-import { reject } from '@ayepi/core';
+import { ApiError, reject } from '@ayepi/core';
 import {
-  DataRecord, mintId, recordVersionId,
-  type DataSetPage, type InputProblem, type RecordChange, type DataSetQuery, type DataSetView, type Filter, type IdRandom, type QualifiedName, type RecordGet, type RecordId, type RecordPage,
-  type RecordQuery, type RecordRemove, type RecordSave, type RecordStorage, type RecordTableQuery, type RecordUpdate, type RecordVersion, type RecordVersionsPage,
+  ActorId, DataRecord, isRecordTarget, mintId, QualifiedName, RecordId, recordVersionId, refsTo,
+  type DataSetPage, type Json, type InputProblem, type RecordChange, type DataSetQuery, type DataSetView, type Filter, type IdRandom, type RecordGet, type RecordPage,
+  type RecordQuery, type RecordRemove, type RecordSave, type RecordStorage, type RecordTableQuery, type RecordUpdate, type RecordVersion, type RecordVersionsPage, type ResultColumn,
   type RecordVersionsQuery, type ResultTable, type Sort, type TypeRecord,
 } from '@fnloom/core';
 import type { Catalog } from '../catalog/index.ts';
@@ -26,6 +26,7 @@ import type { PeopleRules } from '../access/people.ts';
 import { columnOf, fieldOpsOf, filterable, queryable, recordFields, type RecordField } from './fields.ts';
 import type { DataAsker, DataService } from './index.ts';
 import type { DataQueryService } from './query/service.ts';
+import { applyRemovalRules, idsIn, refProblems, type RefType, type RefUse, type RemovalOutcome } from './refs.ts';
 
 /** What the data service uses. */
 export interface DataDeps {
@@ -45,6 +46,24 @@ export interface DataDeps {
   readonly changed?: (change: RecordChange) => void;
   /** The hub data query over these records (`query/service.ts`); absent in a test that needs none. */
   readonly query?: DataQueryService;
+  /**
+   * Told when a removal applied declared refs (`data/refs.ts`): the records it cleared a ref from, or the refusal (an
+   * auditable event, `record.refs`). Absent (a test), nobody is told.
+   */
+  readonly refsApplied?: (event: RefsApplied) => void;
+}
+
+/** A removal that applied declared refs: the refs it cleared, or why it was refused. */
+export interface RefsApplied {
+  readonly type: QualifiedName;
+  readonly id: RecordId;
+  readonly outcome: 'cleared' | 'refused';
+  /** The refs it cleared (`cleared`): each type and field, and how many of its records. */
+  readonly refs: readonly RefUse[];
+  readonly reason?: string | undefined;
+  readonly by: DataAsker['actor'];
+  readonly bySystem?: DataAsker['system'];
+  readonly run?: DataAsker['run'];
 }
 
 /** A stored type as the service works with it. */
@@ -194,22 +213,81 @@ export class StoreDataService implements DataService {
     const page = await this.find({ type: query.type, query: { ...query.query, cursor: offset === 0 ? undefined : String(offset), limit }, ...(query.search === undefined ? {} : { search: query.search }) }, asker);
     const fields = stored.fields;
     const untrusted = new Set(stored.type.records.untrusted ?? []);
+    const refs = await this.#refColumns(stored, asker);
+    const rows = page.items.map((record) => {
+      const value = typeof record.value === 'object' && record.value !== null && !Array.isArray(record.value) ? record.value : {};
+      return [...fields.map((field) => value[field.name] ?? null), record.id];
+    });
+    const titles = await this.#refTitles(refs, page.items, asker);
     return {
-      // one column per field (a scalar one editable in place), then the record's id: the key, and a ref to its type so a
-      // row's actions find their record
+      // one column per field (a scalar one editable in place, a ref one with what it names), then the record's id: the
+      // key, and a ref to its type so a row's actions find their record
       columns: [
         // a field someone other than the person wrote is marked, so the model reads its cells fenced as untrusted
-        ...fields.map((field) => ({ ...columnOf(field), ...(queryable(field) ? { editable: true } : {}), ...(untrusted.has(field.name) ? { untrusted: true } : {}) })),
+        ...fields.map((field) => ({
+          ...columnOf(field), ...(queryable(field) || refs.has(field.name) ? { editable: true } : {}), ...(untrusted.has(field.name) ? { untrusted: true } : {}),
+          ...refs.get(field.name),
+        })),
         { name: RECORD_ID_COLUMN, label: 'Record', kind: 'text', nullable: false, ref: stored.type.name, key: true },
       ],
       records: { type: stored.type.name, id: RECORD_ID_COLUMN },
-      rows: page.items.map((record) => {
-        const value = typeof record.value === 'object' && record.value !== null && !Array.isArray(record.value) ? record.value : {};
-        return [...fields.map((field) => value[field.name] ?? null), record.id];
-      }),
+      rows,
+      ...(Object.keys(titles).length === 0 ? {} : { titles }),
       offset, limit, truncated: page.cursor !== undefined,
       sort: (query.query?.sort ?? []).map((s) => ({ column: s.field, dir: s.dir })),
     };
+  }
+
+  /**
+   * What a type's declared ref columns say about the thing they name (`ResultColumn.ref` / `refHub`, `refMany`): a ref
+   * to a stored type the asker doesn't see (or the hub doesn't have) says nothing, so its cells are plain ids.
+   */
+  async #refColumns(stored: Stored, asker: DataAsker): Promise<Map<string, Pick<ResultColumn, 'ref' | 'refHub' | 'refMany'>>> {
+    const columns = new Map<string, Pick<ResultColumn, 'ref' | 'refHub' | 'refMany'>>();
+    for (const [field, ref] of Object.entries(stored.type.records.refs ?? {})) {
+      const many = ref.many === true ? { refMany: true as const } : {};
+      if (!isRecordTarget(ref.to)) { columns.set(field, { refHub: ref.to, ...many }); continue; }
+      const target = await this.#deps.catalog.type(ref.to);
+      if (target?.records !== undefined && asker.access.seesType(target)) { columns.set(field, { ref: ref.to, ...many }); }
+    }
+    return columns;
+  }
+
+  /**
+   * The names of what a page's ref cells name, by id: the titles of the target records the asker sees (a person-owned
+   * type's, only their own), and people's and groups' names. Resources keep their uri (whether the asker may see one is
+   * the resource's own rule).
+   */
+  async #refTitles(refs: ReadonlyMap<string, Pick<ResultColumn, 'ref' | 'refHub'>>, records: readonly DataRecord[], asker: DataAsker): Promise<Record<string, string>> {
+    const titles: Record<string, string> = {};
+    const wanted = new Map<string, Set<string>>();
+    for (const [field, column] of refs) {
+      const to = column.ref ?? column.refHub;
+      if (to === undefined || to === 'resource') { continue; }
+      const ids = wanted.get(to) ?? new Set<string>();
+      for (const record of records) { for (const id of idsIn(record.value, field)) { ids.add(id); } }
+      wanted.set(to, ids);
+    }
+    for (const [to, ids] of wanted) {
+      if (ids.size === 0) { continue; }
+      if (to === 'person' || to === 'group' || to === 'actor') {
+        for (const id of ids) {
+          const actor = ActorId.safeParse(id);
+          const found = actor.success ? await this.#deps.store.table('actors').get(actor.data) : undefined;
+          if (found !== undefined && (found.kind === 'user' || found.kind === 'group')) { titles[id] = found.name; }
+        }
+        continue;
+      }
+      const target = await this.#stored(QualifiedName.parse(to), asker).catch(() => undefined);
+      if (target === undefined) { continue; }
+      const ownOnly = this.#ownOnly(target.type, asker);
+      const parsed = [...ids].flatMap((id) => { const one = RecordId.safeParse(id); return one.success ? [one.data] : []; });
+      const found = await this.#asAsker(ownOnly, asker, () => this.#deps.store.recordQueries.find({
+        type: target.type.name, owner: ownOnly ? asker.actor : undefined, ids: parsed, filters: [], sort: [], offset: 0, limit: parsed.length || 1,
+      }));
+      for (const record of found.items) { titles[record.id] = record.title; }
+    }
+    return titles;
   }
 
   async save(input: RecordSave, asker: DataAsker): Promise<DataRecord> {
@@ -223,6 +301,7 @@ export class StoreDataService implements DataService {
     }
     if (input.owner !== undefined) await this.#deps.people?.onlyOwn([input.owner]);
     const owner = stored.type.records.owner === 'person' ? input.owner ?? asker.actor : undefined;
+    const known = await this.#knownTypes(stored);
     const { record, before } = await this.#deps.store.tx(async (tx) => {
       const records = tx.table('records');
       const existing = input.id !== undefined ? await records.get(input.id)
@@ -231,6 +310,9 @@ export class StoreDataService implements DataService {
       if (input.expect !== undefined && existing !== undefined && existing.version !== input.expect) {
         throw reject(409, 'RECORD_MOVED_ON', `${existing.id} is at version ${String(existing.version)}, not ${String(input.expect)}: read it again and redo the change`);
       }
+      // each declared ref names something there now, read in this transaction so a removal can't slip between
+      const missing = await refProblems(tx, stored.type.records, input.value, known);
+      if (missing.length > 0) { throw reject(400, 'RECORD_REF_MISSING', `the value doesn't fit ${stored.type.name}: ${missing.map((m) => `${m.field}: ${m.message}`).join('; ')}`); }
       const title = this.#titleOf(stored, input.value);
       const next = DataRecord.parse({
         id: existing?.id ?? mintId('record', this.#deps.random), type: stored.type.name, value: input.value, ...(owner === undefined ? {} : { owner: existing?.owner ?? owner }),
@@ -255,7 +337,7 @@ export class StoreDataService implements DataService {
     if (unknown.length > 0) { throw reject(400, 'RECORD_INVALID', `${stored.type.name} has no field ${unknown.join(', ')}`); }
     const value = typeof current.value === 'object' && current.value !== null && !Array.isArray(current.value) ? current.value : {};
     // the save checks the merged value and the version, in its own transaction
-    return this.save({ type: input.type, id: input.id, value: { ...value, ...input.set }, expect: input.expect ?? current.version, ...(input.run === undefined ? {} : { run: input.run }) }, asker);
+    return this.save({ type: input.type, id: input.id, value: merged(stored.type.def, value, input.set), expect: input.expect ?? current.version, ...(input.run === undefined ? {} : { run: input.run }) }, asker);
   }
 
   async problems(input: RecordSave | RecordUpdate, asker: DataAsker): Promise<InputProblem[]> {
@@ -263,37 +345,101 @@ export class StoreDataService implements DataService {
     if (type?.records === undefined || !asker.access.seesType(type)) { return [{ path: 'type', message: `no stored type ${input.type}` }]; }
     const stored: Stored = { type: { ...type, records: type.records }, fields: recordFields(type.def) };
     if (!this.#writes(stored, asker)) { return [{ path: 'type', message: adminsOnly(type.name) }]; }
-    if (!('set' in input)) { return (await this.#deps.catalog.check(type.system, type.def, input.value)).map((problem) => problemAt('value', problem)); }
+    const refs = async (arg: 'value' | 'set', value: unknown): Promise<InputProblem[]> =>
+      (await refProblems(this.#deps.store, stored.type.records, value, await this.#knownTypes(stored))).map((problem) => ({ path: `${arg}.${problem.field}`, message: problem.message }));
+    if (!('set' in input)) {
+      const problems = (await this.#deps.catalog.check(type.system, type.def, input.value)).map((problem) => problemAt('value', problem));
+      return problems.length > 0 ? problems : refs('value', input.value);
+    }
     const fields = new Set(stored.fields.map((field) => field.name));
     const unknown = Object.keys(input.set).filter((name) => !fields.has(name));
     if (unknown.length > 0) { return unknown.map((name) => ({ path: `set.${name}`, message: `${type.name} has no field ${name}` })); }
     const current = await this.#deps.store.table('records').get(input.id);
     if (current === undefined || !this.#sees(current, stored, asker)) { return []; }
     const value = typeof current.value === 'object' && current.value !== null && !Array.isArray(current.value) ? current.value : {};
-    return (await this.#deps.catalog.check(type.system, type.def, { ...value, ...input.set })).map((problem) => problemAt('set', problem));
+    const problems = (await this.#deps.catalog.check(type.system, type.def, merged(type.def, value, input.set))).map((problem) => problemAt('set', problem));
+    return problems.length > 0 ? problems : refs('set', input.set);
   }
 
   async remove(input: RecordRemove, asker: DataAsker): Promise<boolean> {
     const stored = await this.#stored(input.type, asker);
     this.#mayWrite(stored, asker);
-    const removed = await this.#deps.store.tx(async (tx) => {
-      const record = await tx.table('records').get(input.id);
-      if (record === undefined || !this.#sees(record, stored, asker)) { return undefined; }
-      await tx.table('records').remove(record.id);
-      // who removed it, not who changed it last: the system and run are the asker's (none when it has none)
-      const { updatedBySystem: _system, run: _run, ...kept } = record;
-      const gone: DataRecord = {
-        ...kept, version: record.version + 1, updatedAt: this.#deps.clock(), updatedBy: asker.actor,
-        ...(asker.system === undefined ? {} : { updatedBySystem: asker.system }), ...(asker.run === undefined ? {} : { run: asker.run }),
-      };
-      await tx.table('recordVersions').put(this.#version(gone, 'removed', record.value));
-      return gone;
-    });
+    const types = await this.#refTypes();
+    const holders = new Map<QualifiedName, Stored>();
+    for (const { from } of refsTo(stored.type.name, types)) {
+      const type = await this.#deps.catalog.type(from);
+      if (type?.records !== undefined) { holders.set(from, { type: { ...type, records: type.records }, fields: recordFields(type.def) }); }
+    }
+    let outcome: RemovalOutcome = { cleared: [], uses: [] };
+    let removed: DataRecord | undefined;
+    try {
+      removed = await this.#deps.store.tx(async (tx) => {
+        const record = await tx.table('records').get(input.id);
+        if (record === undefined || !this.#sees(record, stored, asker)) { return undefined; }
+        // the refs other types declare onto this one: refused, or cleared in this same transaction
+        outcome = await applyRemovalRules(tx, record, types, this.#deps.settings.FNLOOM_RECORD_CLEAR_MAX, (before, value) => this.#clear(tx, holders.get(before.type), before, value, asker));
+        await tx.table('records').remove(record.id);
+        // who removed it, not who changed it last: the system and run are the asker's (none when it has none)
+        const { updatedBySystem: _system, run: _run, ...kept } = record;
+        const gone: DataRecord = {
+          ...kept, version: record.version + 1, updatedAt: this.#deps.clock(), updatedBy: asker.actor,
+          ...(asker.system === undefined ? {} : { updatedBySystem: asker.system }), ...(asker.run === undefined ? {} : { run: asker.run }),
+        };
+        await tx.table('recordVersions').put(this.#version(gone, 'removed', record.value));
+        return gone;
+      });
+    } catch (error) {
+      if (isRejectedAs(error, 'RECORD_REFERENCED')) {
+        this.#deps.refsApplied?.({ type: stored.type.name, id: input.id, outcome: 'refused', refs: [], reason: error.message, ...this.#who(asker) });
+      }
+      throw error;
+    }
     if (removed === undefined) { return false; }
+    for (const { before, after } of outcome.cleared) {
+      const holder = holders.get(after.type);
+      if (holder !== undefined) { await this.#index(holder, after); }
+      this.#changed(after, 'updated', before.value, after.value);
+    }
+    if (outcome.uses.length > 0) { this.#deps.refsApplied?.({ type: stored.type.name, id: removed.id, outcome: 'cleared', refs: outcome.uses, ...this.#who(asker) }); }
     this.#changed(removed, 'removed', removed.value, undefined);
     const key = indexKey(removed);
     if (stored.type.records.search.embed) { await this.#deps.indexer().remove('record', [key]); } else { await this.#deps.store.text.remove('record', [key]); }
     return true;
+  }
+
+  /**
+   * A record a removal clears a ref from (`applyRemovalRules`): its new value saved as a new version, by the asker who
+   * removed what it named, with its title read again (the cleared field may have been it).
+   */
+  async #clear(tx: HubStore, holder: Stored | undefined, before: DataRecord, value: Json, asker: DataAsker): Promise<DataRecord> {
+    const { updatedBySystem: _system, run: _run, ...kept } = before;
+    const after: DataRecord = {
+      ...kept, value, title: holder === undefined ? before.title : this.#titleOf(holder, value), version: before.version + 1, updatedAt: this.#deps.clock(),
+      updatedBy: asker.actor, ...(asker.system === undefined ? {} : { updatedBySystem: asker.system }), ...(asker.run === undefined ? {} : { run: asker.run }),
+    };
+    await tx.table('records').put(after);
+    await tx.table('recordVersions').put(this.#version(after, 'updated', value));
+    return after;
+  }
+
+  /** Who made a change, for the events about it. */
+  #who(asker: DataAsker): Pick<RefsApplied, 'by' | 'bySystem' | 'run'> {
+    return { by: asker.actor, ...(asker.system === undefined ? {} : { bySystem: asker.system }), ...(asker.run === undefined ? {} : { run: asker.run }) };
+  }
+
+  /** Every stored type the catalog has, as the ref rules read them. */
+  async #refTypes(): Promise<RefType[]> {
+    return (await this.#deps.catalog.entries('types'))
+      .flatMap((entry) => (entry.decl.records === undefined ? [] : [{ name: entry.name, def: entry.decl.def, records: entry.decl.records }]));
+  }
+
+  /** Whether the hub has each stored type a type's refs name (a ref to one it doesn't have isn't checked). */
+  async #knownTypes(stored: Stored): Promise<(type: QualifiedName) => boolean> {
+    const known = new Set<QualifiedName>();
+    for (const ref of Object.values(stored.type.records.refs ?? {})) {
+      if (isRecordTarget(ref.to) && (await this.#deps.catalog.type(ref.to))?.records !== undefined) { known.add(ref.to); }
+    }
+    return (type) => known.has(type);
   }
 
   async versions(query: RecordVersionsQuery, asker: DataAsker): Promise<RecordVersionsPage> {
@@ -424,6 +570,24 @@ export class StoreDataService implements DataService {
 /** Why a change to an admins-only type was refused. */
 function adminsOnly(type: QualifiedName): string {
   return `only an admin changes ${type} records`;
+}
+
+/**
+ * A record's value with some fields set (`RecordUpdate.set`): a `null` set on a field that may be absent but not null
+ * (an optional field, a cleared ref) leaves it out, since that field has no null.
+ */
+function merged(def: TypeRecord['def'], value: Readonly<Record<string, Json>>, set: Readonly<Record<string, Json>>): Record<string, Json> {
+  const props = def.name === 'obj' && typeof def.props === 'object' ? def.props : {};
+  const left = new Set(Object.entries(set).filter(([name, next]) => {
+    const prop = Object.hasOwn(props, name) ? props[name]?.type : undefined;
+    return next === null && prop?.name === 'optional' && prop.generic?.['T']?.name !== 'nullable';
+  }).map(([name]) => name));
+  return Object.fromEntries(Object.entries({ ...value, ...set }).filter(([name]) => !left.has(name)));
+}
+
+/** Whether an error is the hub refusing with `code`. */
+function isRejectedAs(error: unknown, code: string): error is ApiError {
+  return error instanceof ApiError && error.code === code;
 }
 
 /** A catalog check's line (`stars: Expected a number`, or a message for the whole value) as a problem under an arg. */

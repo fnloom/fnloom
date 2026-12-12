@@ -50,6 +50,8 @@ type PreviewAnswer = {
           label?: string | undefined;
           type?: TypeDef$1<any> | undefined;
           ref?: `${string}/${string}` | undefined;
+          refHub?: "actor" | "person" | "group" | "resource" | undefined;
+          refMany?: true | undefined;
           role?: "group" | "measure" | "attribute" | undefined;
           key?: boolean | undefined;
           editable?: boolean | undefined;
@@ -71,6 +73,7 @@ type PreviewAnswer = {
           type: `${string}/${string}`;
           id: string;
         } | undefined;
+        titles?: Record<string, string> | undefined;
         drill?: {
           fn: `${string}/${string}`;
           args: Record<string, z.core.util.JSONType>;
@@ -94,7 +97,7 @@ type PreviewAnswer = {
         kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
         rule: string;
         access: "read" | "write";
-        action: "allow" | "ask" | "refuse";
+        action: "refuse" | "allow" | "ask";
         why: string;
         certain: boolean;
       }[];
@@ -243,13 +246,20 @@ type PreviewAnswer = {
         };
         writers?: "admins" | undefined;
         untrusted?: string[] | undefined;
+        refs?: Record<string, {
+          to: "actor" | `${string}/${string}` | "person" | "group" | "resource";
+          many?: boolean | undefined;
+          inverse?: string | undefined;
+          onRemove?: "keep" | "clear" | "refuse" | undefined;
+        }> | undefined;
+        indexes?: string[] | undefined;
       } | undefined;
     }[];
     settings: {
       name: string;
       description: string;
       type: TypeDef$1<any>;
-      appliesTo: ("user" | "mcp" | "system" | "group" | "agent")[];
+      appliesTo: ("user" | "mcp" | "group" | "system" | "agent")[];
       merge: "union" | "user-wins" | "intersect" | "most-restrictive";
       editableBy: ("self" | "fns")[];
     }[];

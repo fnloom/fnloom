@@ -9,6 +9,7 @@
 import type { Infer } from '@fnloom/sdk';
 import { stored, type TasksContract } from '../shared/index.ts';
 import { TASK_STATES } from '../shared/states.ts';
+import { isListedSubStatus, subStatusKey } from '../shared/styles.ts';
 import { tasksTable } from '../shared/table.ts';
 import { VIEW_DEFAULT, type TaskRow } from '../shared/views.ts';
 import type { TaskFns } from './fns.ts';
@@ -43,6 +44,7 @@ async function filtered(s: Session, args: FilterArgs): Promise<{ rows: IndexRow[
     dueBefore: args.dueBefore === undefined ? undefined : s.instant(args.dueBefore).at.getTime(),
     dueAfter: args.dueAfter === undefined ? undefined : s.instant(args.dueAfter).at.getTime(),
     ready: args.ready, blocked: args.blocked, critical: args.critical,
+    subKeys: args.subStatuses?.map(subStatusKey).filter((key) => key !== ''),
   }, 'level', { offset: 0, limit });
 }
 
@@ -70,7 +72,12 @@ async function taskRows(s: Session, rows: readonly IndexRow[]): Promise<TaskRow[
       version: row.version,
     };
     if (row.type !== null) { out.type = row.type; }
+    if (row.sub_status !== null) {
+      out.subStatus = row.sub_status;
+      if (!isListedSubStatus(s.styles, row.state, row.sub_status)) { out.subStatusUnlisted = true; }
+    }
     if (assignee !== undefined) { out.assignee = assignee; }
+    if (row.executor !== null) { out.executor = row.executor; }
     if (row.due !== null) { out.due = new Date(row.due); }
     if (value?.dueAllDay !== undefined) { out.dueAllDay = value.dueAllDay; }
     if (row.start_at !== null) { out.start = new Date(row.start_at); }
@@ -102,6 +109,16 @@ async function graphOf(s: Session, args: FilterArgs): Promise<{ tasks: TaskRow[]
 }
 type IndexRelation = Awaited<ReturnType<Session['store']['relationsTouching']>>[number];
 
+/** The config's style fields alone (the limits left out), as `setup_records` gives them. */
+function stylesOf(config: Session['styles']): Session['styles'] {
+  return {
+    ...(config.states === undefined ? {} : { states: config.states }),
+    ...(config.priorities === undefined ? {} : { priorities: config.priorities }),
+    ...(config.markers === undefined ? {} : { markers: config.markers }),
+    ...(config.relations === undefined ? {} : { relations: config.relations }),
+  };
+}
+
 /** The view fns, built from the clock and the edition. */
 export function viewFnsImpl(deps: ServiceDeps): Pick<TaskFns, 'graph' | 'table' | 'history' | 'setup_records'> {
   const open = (ctx: TaskCtx) => new Session(ctx, deps);
@@ -132,7 +149,7 @@ export function viewFnsImpl(deps: ServiceDeps): Pick<TaskFns, 'graph' | 'table' 
             const to = TASK_STATES.find((state) => state === t.to_state);
             if (to === undefined) { return []; }
             const from = TASK_STATES.find((state) => state === t.from_state);
-            return [{ ...(from === undefined ? {} : { from }), to, by: t.by, at: new Date(t.at), ...(t.note === null ? {} : { note: t.note }), ...(t.run === null ? {} : { run: t.run }) }];
+            return [{ ...(from === undefined ? {} : { from }), to, ...(t.from_sub === null ? {} : { fromSubStatus: t.from_sub }), ...(t.to_sub === null ? {} : { subStatus: t.to_sub }), by: t.by, at: new Date(t.at), ...(t.note === null ? {} : { note: t.note }), ...(t.run === null ? {} : { run: t.run }) }];
           });
           const runs = await s.store.runsOf(record.id);
           const exec = execOf(s.store);
@@ -169,6 +186,7 @@ export function viewFnsImpl(deps: ServiceDeps): Pick<TaskFns, 'graph' | 'table' 
             categories: pick(filterBoard(await all(Category))),
             players: pick(await all(Player)).map((p) => ({ ...p, value: { ...p.value, ...(p.value.about === undefined ? {} : { about: s.fence(p.value.about, p.value.owner, 'player notes', p.id) ?? '' }) } })),
             executors: pick(filterBoard(await all(Executor))),
+            styles: stylesOf(s.styles),
           });
         });
       },

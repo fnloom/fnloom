@@ -36,5 +36,5 @@ function go(event: MouseEvent, view: TaskViewName): void {
 .view { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: calc(var(--radius) - 2px); color: var(--text-dim); text-decoration: none; font-size: var(--text-sm); white-space: nowrap; }
 .view:hover { color: var(--text); }
 .view[aria-current='page'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
-@media (max-width: 480px) { .view { padding: 6px; gap: 4px; flex: 1 0 auto; justify-content: center; } }
+@media (max-width: 720px) { .views { flex-wrap: nowrap; } .view { padding: 5px 4px; gap: 4px; flex: 1 1 0; min-width: 0; justify-content: center; font-size: var(--text-xs); } }
 </style>

@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { createRegistry, parseQueryRequest, PostgresDialect, QueryEngine, type QueryDef, type TypeDef } from '@aeye/query';
 import { z } from 'zod';
 import { reject } from '@ayepi/core';
-import { InstanceName, Json, MAIN_INSTANCE, QUERY_FEATURE, type SystemName, type QualifiedName, type QueryAs, type UserInfo, type RecordStorage, type RecordsQueryEffective, type ResultTable, type TypeRecord } from '@fnloom/core';
+import { InstanceName, isRecordTarget, Json, MAIN_INSTANCE, QUERY_FEATURE, type SystemName, type QualifiedName, type QueryAs, type UserInfo, type RecordStorage, type RecordsQueryEffective, type ResultTable, type TypeRecord } from '@fnloom/core';
 import type { Catalog } from '../../catalog/index.ts';
 import type { Search } from '../../index/index.ts';
 import type { LinkService, SystemConnection } from '../../link/index.ts';
@@ -57,7 +57,7 @@ export interface DataQueryDeps {
   /** The admin's limits now (`settings.ts`). */
   readonly limits: () => Promise<RecordsQueryEffective>;
   readonly clock: () => number;
-  /** Declared refs between stored types (the seam): none until refs land. */
+  /** The relations to join over (`engine.ts`); the stored types' declared refs when absent. */
   readonly relationsOf?: RelationsOf;
   /** The connected systems, for query sources (`queryValidate`, `queryRun`); absent: the hub's own data only. */
   readonly link?: () => Pick<LinkService, 'connection'>;
@@ -366,7 +366,7 @@ export class DataQueryService {
       if (error instanceof StoreError && error.code === 'not-a-read') { throw reject(400, 'DATA_QUERY_NOT_A_READ', error.message); }
       throw error;
     }
-    return { table: recordsTable(engine, compiled, resultTable({ columns: read.columns, rows: read.rows.map((row) => row.map((cell) => Json.parse(cell))) }, compiled.columns, plan)), plan };
+    return { table: refColumns(engine, compiled, recordsTable(engine, compiled, resultTable({ columns: read.columns, rows: read.rows.map((row) => row.map((cell) => Json.parse(cell))) }, compiled.columns, plan))), plan };
   }
 
   /** A system source's rows: its own check, then its run of the paged query, as the asker, within the time limit. */
@@ -495,6 +495,28 @@ function withSearches(def: QueryDef, found: Found, engine: RecordsEngine): Query
 function sameNode(key: unknown, node: object): boolean {
   return key === node || JSON.stringify(key) === JSON.stringify(node);
 }
+
+/**
+ * Each output column of a select that reads a declared ref field as it is (`board`, `tags`) says what it refers to, as
+ * the Data page's record tables do: `ref` (a stored type), or `refHub` (a person, group, actor or resource), and
+ * `refMany` for a list of ids, so its cells link to what they name.
+ */
+function refColumns(engine: RecordsEngine, compiled: CompiledQuery, table: ResultTable): ResultTable {
+  if (compiled.def.kind !== 'select') { return table; }
+  const aliases = sourceTypes(compiled.def, engine);
+  const marks = compiled.def.fields.map((field) => {
+    const read = FieldRead.safeParse(field.expr);
+    if (!read.success) { return undefined; }
+    const type = engine.types.get(aliases.get(read.data.source) ?? read.data.source);
+    const declared = type?.stored.type.records.refs?.[read.data.field];
+    if (declared === undefined) { return undefined; }
+    return { ...(isRecordTarget(declared.to) ? { ref: declared.to } : { refHub: declared.to }), ...(declared.many === true ? { refMany: true as const } : {}) };
+  });
+  return { ...table, columns: table.columns.map((column, at) => ({ ...column, ...marks[at] })) };
+}
+
+/** A field read as it is: `<source>.<field>`. */
+const FieldRead = z.object({ kind: z.literal('field-ref'), source: z.string(), field: z.string() });
 
 /**
  * Rows as the hub data query gives them: a plain select of one type's records (its identity among the columns, no

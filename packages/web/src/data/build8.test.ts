@@ -7,7 +7,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
-import { Json, RunId, SystemName, type ResultTable } from '@fnloom/core';
+import { Json, ResultTable, RunId, SystemName } from '@fnloom/core';
 import { createAppRouter } from '../app/router.ts';
 import App from '../app/App.vue';
 import { STORES } from '../state/stores.ts';
@@ -17,6 +17,8 @@ import ItemHistory from '../components/versions/ItemHistory.vue';
 import { ITEM_VERSIONS } from '../components/versions/versions.ts';
 import { filterLabel, filtersOf, filtersParam, listColumn, recordIdOf, recordTableQuery, sortOf, sortParam, storageWords, typedFilter } from './logic/data.ts';
 import RecordFilters from './components/RecordFilters.vue';
+import { pickIn } from '../test/pickers.ts';
+import ResultGrid from '../components/results/ResultGrid.vue';
 import { NOTE_TYPE, SAMPLE_RECORD_TABLE, SAMPLE_TABLE, SAMPLE_WIDGET, sampleItemVersions } from './test/samples.ts';
 import { collapsedByDefault } from '../chat/state/collapse.ts';
 import { groupPieces } from '../chat/logic/groups.ts';
@@ -214,6 +216,55 @@ describe('the Data pages', () => {
     expect(app.get('[data-testid=widget-status]').text()).toBe('1 record saved.');
     expect(data.rowActions.calls.at(-1)?.[0]).toEqual({ types: [NOTE_TYPE] });
     app.unmount();
+  });
+
+  it('links a declared ref to the record it names, by its name, and edits it with a picker of what it names', async () => {
+    const BOARD = 'tasks/Board';
+    const table = ResultTable.parse({
+      columns: [
+        { name: 'title', kind: 'text', nullable: false, editable: true },
+        { name: 'board', kind: 'text', nullable: true, editable: true, ref: BOARD },
+        { name: 'labels', kind: 'json', nullable: true, editable: true, ref: 'tasks/Label', refMany: true },
+        { name: 'owner', kind: 'text', nullable: true, editable: true, refHub: 'person' },
+        { name: 'id', label: 'Record', kind: 'text', nullable: false, ref: NOTE_TYPE, key: true },
+      ],
+      rows: [['Plan the trip', 'rec_board_1', ['rec_label_1', 'rec_label_9'], 'act_ann', 'rec_note_1']],
+      titles: { rec_board_1: 'Launch', rec_label_1: 'urgent', act_ann: 'Ann' },
+      records: { type: NOTE_TYPE, id: 'id' }, offset: 0, limit: 50, truncated: false, sort: [],
+    });
+    const { app, chat, router } = await visit('/data/notes/Note?view=table', ({ data }) => {
+      Object.assign(data, { recordTable: fakeCaller<'recordTable'>(() => Promise.resolve(table)) });
+    });
+    chat.api.run = fakeCaller<'run'>(({ run: id }) => Promise.resolve(run({ id, status: 'done', outcome: { status: 'done', result: 'ok' } })));
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    // each ref is drawn with a picker of what it names, holding its ids (a list ref holds them all)
+    const chips = (column: string) => app.findAll(`[data-testid=result-cell-ref-${column}] [data-testid=picker-chip]`).map((chip) => chip.attributes('title'));
+    // (a chip's hover is its hint once the picker has named it: a person's email)
+    expect([chips('board'), chips('labels'), chips('owner')]).toEqual([['rec_board_1'], ['rec_label_1', 'rec_label_9'], ['ann@example.com']]);
+    // another person picked is staged as the one id, named in the confirm by the names the table has
+    await pickIn(app.get('[data-testid=result-cell-ref-owner]').element, 'Bob');
+    expect(app.get('[data-testid=record-edits-review]').text()).toBe('Save 1 change');
+    await app.get('[data-testid=record-edits-review]').trigger('click');
+    await flushPromises();
+    expect([...document.body.querySelectorAll('[data-testid=record-edit-line]')].map((line) => line.textContent)).toEqual(['Plan the trip: owner Ann → act_bob']);
+    document.body.querySelector<HTMLButtonElement>('[data-testid=record-edits-save]')?.click();
+    await flushPromises();
+    expect(chat.api.invoke.calls.map((call) => [call[0].fn, call[0].args])).toEqual([['hub/record_update', { type: NOTE_TYPE, id: 'rec_note_1', set: { owner: 'act_bob' } }]]);
+    app.unmount();
+
+    // where the table isn't edited in place (a chat's result), a ref cell names what it names and links to its record
+    const shown = mount(ResultGrid, { props: { table, title: 'Notes' }, global: { plugins: [router] } });
+    const links = shown.findAll('[data-testid=result-ref-link]');
+    expect(links.map((link) => [link.text(), link.attributes('href')])).toEqual([
+      ['Launch', '/data/tasks/Board/rec_board_1'], ['urgent', '/data/tasks/Label/rec_label_1'], ['rec_label_9', '/data/tasks/Label/rec_label_9'],
+    ]);
+    // a person is named, with nothing to open
+    expect(shown.findAll('[data-testid=result-ref-name]').map((name) => name.text())).toEqual(['Ann']);
+    await links[0]?.trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/data/tasks/Board/rec_board_1');
+    shown.unmount();
   });
 
   it("offers a record row its type's actions beside Open, and runs one as the person's run", async () => {

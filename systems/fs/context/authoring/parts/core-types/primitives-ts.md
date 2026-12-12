@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/primitives.ts."
 question: "Which core types does packages/core/src/primitives.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/primitives.ts."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.query-ts"
 suggest: "none"
@@ -32,7 +32,7 @@ const, type · declared in `packages/core/src/primitives.ts`
 What kind of thing an actor is.
 
 ```ts
-type ActorKind = "user" | "mcp" | "system" | "group" | "agent";
+type ActorKind = "user" | "mcp" | "group" | "system" | "agent";
 ```
 
 #### <a id="core-audience"></a>`Audience`

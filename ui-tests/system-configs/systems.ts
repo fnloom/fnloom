@@ -24,6 +24,7 @@ import { mcp } from '@fnloom/system-mcp';
 import { ollama } from '@fnloom/system-ollama';
 import { outlookCalendar } from '@fnloom/system-outlook-calendar';
 import { schedule } from '@fnloom/system-schedule';
+import { tasks } from '@fnloom/system-tasks';
 import { template } from '@fnloom/system-template';
 import { web } from '@fnloom/system-web';
 import { widgets } from '@fnloom/system-widgets';
@@ -34,7 +35,7 @@ import { systemCounts, systemView } from '../../packages/web/src/admin/test/fake
 /** Each first-party system's folder under `systems/` and its contract, then the systems from outside this repository. */
 export const CONFIG_SYSTEMS: Readonly<Record<string, AnyContract>> = {
   api, artifacts, claude, code, database, fs, 'google-calendar': googleCalendar, images, input, mcp, ollama,
-  'outlook-calendar': outlookCalendar, schedule, web, widgets,
+  'outlook-calendar': outlookCalendar, schedule, tasks, web, widgets,
   // the authoring example: the config page `harness system new` copies (systems/template/client/ConfigForm.vue)
   template,
   ...Object.fromEntries(Object.entries(EXTRA_CONFIG_SYSTEMS).map(([name, one]) => [name, one.contract])),

@@ -4,9 +4,10 @@
  * empty one removed), `argsOf` turns the filters into the args of `tasks/graph`, `tasks/table` and `tasks/search`, and
  * `pillsOf` lists what is set, in words, for the filter bar's pills.
  *
- * Keys: `board`, `parent`, `q` (words), `state`, `type`, `cat`, `priority` (comma lists), `assignee` (`me`, `none`, a
+ * Keys: `board`, `parent`, `q` (words), `state`, `type`, `cat`, `priority` (comma lists), `sub` (sub-status texts,
+ * split by `|`: a text may hold a comma), `assignee` (`me`, `none`, a
  * kind such as `agent`, or `kind:id`), `due` (`overdue`, `today`, `week`, `month`, `none` or `range` with `from` and
- * `to` as days), `ready`, `blocked`, `critical` (`yes` or `no`), `sort` and `page` (the list's), and `lanes` (the board's).
+ * `to` as days), `ready`, `blocked`, `critical` (`yes` or `no`), `sort` and `page` (the list's), and `columns` and `lanes` (the board's).
  */
 import { ASSIGNEE_KINDS, PRIORITIES, TASK_STATES, type SORTS, type Assignee, type Priority, type TaskState } from '../../shared/index.ts';
 import { ASSIGNEE_KIND_LABELS, PRIORITY_LABELS, STATE_LABELS } from './format.ts';
@@ -20,7 +21,7 @@ export const DUE_LABELS: Readonly<Record<DuePreset, string>> = {
 
 export type ListSort = (typeof SORTS)[number];
 export const SORT_LABELS: Readonly<Record<ListSort, string>> = {
-  urgency: 'Most urgent', due: 'Due soonest', priority: 'Highest priority', updated: 'Changed lately', created: 'Newest', name: 'Name',
+  urgency: 'Most urgent', due: 'Due soonest', priority: 'Highest priority', updated: 'Changed lately', created: 'Newest', name: 'Name', subStatus: 'Sub-status',
 };
 
 /** Who the tasks are for: me, nobody, any of a kind, or one assignee. */
@@ -37,6 +38,8 @@ export interface TaskFilters {
   readonly types: readonly string[];
   readonly categories: readonly string[];
   readonly priorities: readonly Priority[];
+  /** Sub-status texts, matched by text under any state. */
+  readonly subStatuses: readonly string[];
   readonly assignee?: AssigneeFilter | undefined;
   readonly due?: DuePreset | undefined;
   /** The range's days (`YYYY-MM-DD`) when `due` is `range`. */
@@ -48,7 +51,7 @@ export interface TaskFilters {
 }
 
 /** No filters at all. */
-export const NO_FILTERS: TaskFilters = { states: [], types: [], categories: [], priorities: [] };
+export const NO_FILTERS: TaskFilters = { states: [], types: [], categories: [], priorities: [], subStatuses: [] };
 
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -91,6 +94,7 @@ export function filtersOf(query: Readonly<Record<string, string | undefined>>): 
     types: listOf(query['type']),
     categories: listOf(query['cat']),
     priorities: listOf(query['priority']).flatMap((p) => { const priority = oneOf(PRIORITIES, p); return priority === undefined ? [] : [priority]; }),
+    subStatuses: (query['sub'] ?? '').split('|').map((one) => one.trim()).filter((one) => one !== ''),
     assignee: assigneeOf(query['assignee']),
     due: due === 'range' && from === undefined && to === undefined ? undefined : due,
     ...(due === 'range' ? { from, to } : {}),
@@ -106,6 +110,7 @@ export function queryOf(filters: TaskFilters): Record<string, string | undefined
   return {
     board: filters.board, parent: filters.parent, q: blank(filters.text),
     state: list(filters.states), type: list(filters.types), cat: list(filters.categories), priority: list(filters.priorities),
+    sub: filters.subStatuses.length === 0 ? undefined : filters.subStatuses.join('|'),
     assignee: assigneeText(filters.assignee),
     due: filters.due, from: filters.due === 'range' ? filters.from : undefined, to: filters.due === 'range' ? filters.to : undefined,
     ready: flagText(filters.ready), blocked: flagText(filters.blocked), critical: flagText(filters.critical),
@@ -158,6 +163,7 @@ export function argsOf(filters: TaskFilters, now: number): Record<string, unknow
     ...(filters.types.length === 0 ? {} : { types: [...filters.types] }),
     ...(filters.categories.length === 0 ? {} : { categories: [...filters.categories] }),
     ...(filters.priorities.length === 0 ? {} : { priorities: [...filters.priorities] }),
+    ...(filters.subStatuses.length === 0 ? {} : { subStatuses: [...filters.subStatuses] }),
     ...(assignee === undefined ? {} : 'me' in assignee ? { assignee: { me: true } } : 'none' in assignee ? { unassigned: true } : { assignee: assignee.id === undefined ? { kind: assignee.kind } : { kind: assignee.kind, id: assignee.id } }),
     ...dueRange(filters, now),
     ...(filters.ready === undefined ? {} : { ready: filters.ready }),
@@ -192,6 +198,8 @@ export interface PillNames {
   type?(key: string): string | undefined;
   category?(key: string): string | undefined;
   task?(id: string): string | undefined;
+  state?(state: TaskState): string;
+  priority?(priority: Priority): string;
 }
 
 /** What is set, in words, each with what clears it; the board and the words searched have their own controls. */
@@ -199,14 +207,15 @@ export function pillsOf(filters: TaskFilters, names: PillNames = {}): FilterPill
   const pills: FilterPill[] = [];
   const add = (key: string, label: string, ...keys: string[]) => { pills.push({ key, label, clear: Object.fromEntries((keys.length === 0 ? [key] : keys).map((k) => [k, undefined])) }); };
   if (filters.parent !== undefined) { add('parent', `Under ${names.task?.(filters.parent) ?? 'a task'}`); }
-  if (filters.states.length > 0) { add('state', filters.states.map((s) => STATE_LABELS[s]).join(' or ')); }
+  if (filters.states.length > 0) { add('state', filters.states.map((s) => names.state?.(s) ?? STATE_LABELS[s]).join(' or ')); }
   if (filters.assignee !== undefined) {
     const a = filters.assignee;
     add('assignee', 'me' in a ? 'Assigned to me' : 'none' in a ? 'Nobody assigned' : a.id === undefined ? `Any ${ASSIGNEE_KIND_LABELS[a.kind].toLowerCase()}` : `Assigned to ${a.id}`);
   }
   if (filters.types.length > 0) { add('type', `Type: ${filters.types.map((t) => names.type?.(t) ?? t).join(', ')}`); }
   if (filters.categories.length > 0) { add('cat', `Category: ${filters.categories.map((c) => names.category?.(c) ?? c).join(', ')}`); }
-  if (filters.priorities.length > 0) { add('priority', filters.priorities.map((p) => PRIORITY_LABELS[p]).join(' or ')); }
+  if (filters.priorities.length > 0) { add('priority', filters.priorities.map((p) => names.priority?.(p) ?? PRIORITY_LABELS[p]).join(' or ')); }
+  if (filters.subStatuses.length > 0) { add('sub', `Sub-status: ${filters.subStatuses.join(', ')}`); }
   if (filters.due !== undefined) {
     const range = filters.due === 'range' ? `Due ${filters.from ?? '…'} to ${filters.to ?? '…'}` : DUE_LABELS[filters.due];
     add('due', range, 'due', 'from', 'to');

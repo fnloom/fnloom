@@ -84,7 +84,7 @@ async function confirmMove(): Promise<void> {
           <div class="main">
             <button type="button" class="name" @click="tasks.openTask(row.node.task.id)">{{ row.node.task.name }}</button>
             <div class="facts">
-              <StateBadge :state="row.node.task.state" :blocked="row.node.task.blocked" :ready="row.node.task.ready" :critical="row.node.task.critical" />
+              <StateBadge :state="row.node.task.state" :blocked="row.node.task.blocked" :ready="row.node.task.ready" :critical="row.node.task.critical" :sub-status="row.node.task.subStatus" :unlisted="row.node.task.subStatusUnlisted" />
               <span class="who">{{ assigneeLabel(row.node.task.assignee, me) }}</span>
               <span v-if="row.hasChildren" class="done-count">{{ row.node.rolled.done }} of {{ row.node.rolled.total }} done</span>
             </div>

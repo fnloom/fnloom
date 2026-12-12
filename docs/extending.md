@@ -461,6 +461,7 @@ indexes, and its rows don't carry the extension's and collection's names in ever
 | `worker.refused` | a worker was refused (a wrong token or key, an old protocol, too many tries from its address) | `id`, `placement`, `why`, `address` |
 | `worker.task.poisoned` | a task ended its worker twice and is not tried again | `task`, `item`, `pool`, `error`, `run` |
 | `worker.task` | a worker task finished (metering) | `task`, `pool`, `ranOn` (`worker`, `hub`), `worker`, `placement`, `wallMs`, `cpuMs` (on a worker), `bytesIn`, `bytesOut`, `run` |
+| `record.refs` | a record's removal cleared the declared refs other records held to it, or was refused because records name it (`RecordStorage.refs`) | `type`, `id` (the removed record), `outcome` (`cleared`, `refused`), `refs` (each `type`, `field` and how many `records` it cleared), `reason` (refused), `by`, `bySystem`, `run` |
 | `source.audit` | a context source was created, changed, synced, re-evaluated, paused, resumed, rolled back or removed; a person included or excluded files; or files were removed | `id`, `source`, `at`, `by`, `action`, `path`, `note` (one line) |
 
 Pairing a system (a phone scanning its code, an admin approving it) signs no person in: the admin's approval is an

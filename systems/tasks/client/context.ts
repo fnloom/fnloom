@@ -5,11 +5,11 @@
  * it, assign it, and ask the person for a line of text.
  */
 import type { PageHost } from '@fnloom/sdk';
-import { getCurrentInstance, inject, provide, ref, shallowRef, type ComponentInternalInstance, type InjectionKey, type Ref, type ShallowRef } from 'vue';
+import { getCurrentInstance, inject, provide, ref, shallowRef, watch, type ComponentInternalInstance, type InjectionKey, type Ref, type ShallowRef } from 'vue';
 import type { Assignee, TaskState } from '../shared/index.ts';
 import { moveArgs, moveFor } from './logic/board.ts';
-import { STATE_LABELS } from './logic/format.ts';
-import { TaskActions, TaskSetup } from './state.ts';
+import { ActorNames, TaskActions, TaskSetup } from './state.ts';
+import { useDark } from './theme.ts';
 
 /** A line of text the page asks for (a reason, a note), answered in its prompt dialog. */
 export interface Prompt {
@@ -23,6 +23,8 @@ export interface TasksContext {
   readonly host: PageHost;
   readonly setup: TaskSetup;
   readonly actions: TaskActions;
+  /** People's names for actor ids, looked up as parts ask for them. */
+  readonly names: ActorNames;
   /** The person's actor id. */
   readonly me: string;
   readonly now: Ref<number>;
@@ -48,7 +50,10 @@ const OWN = new WeakMap<ComponentInternalInstance, TasksContext>();
 /** Make the page's context and provide it to the parts under it. */
 export function provideTasks(host: PageHost, openTask?: (id: string) => void): TasksContext {
   const setup = new TaskSetup(host);
+  const dark = useDark();
+  watch(dark, (now) => { setup.dark.value = now; }, { immediate: true });
   const actions = new TaskActions(host);
+  const names = new ActorNames(host, host.user);
   const now = ref(Date.now());
   const version = ref(0);
   const prompt = shallowRef<Prompt | undefined>(undefined);
@@ -57,7 +62,7 @@ export function provideTasks(host: PageHost, openTask?: (id: string) => void): T
     prompt.value = { title, label, required, answer: (text) => { prompt.value = undefined; resolve(text); } };
   });
   const context: TasksContext = {
-    host, setup, actions, me: host.user.id, now, version, prompt, ask, changed,
+    host, setup, actions, names, me: host.user.id, now, version, prompt, ask, changed,
     openTask: openTask ?? ((id) => { host.go({ page: 'task', path: [id] }); }),
     async move(task, to) {
       const move = moveFor(task.state, to, setup.statesOf(task.type));
@@ -67,7 +72,7 @@ export function provideTasks(host: PageHost, openTask?: (id: string) => void): T
         words = await ask(move.ask === 'reason' ? `Why did "${task.name}" fail?` : `Cancel "${task.name}"?`, move.ask === 'reason' ? 'What went wrong' : 'Why (optional)', move.ask === 'reason');
         if (words === undefined) { return false; }
       }
-      const outcome = await actions.run(move.fn, moveArgs(move, task.id, words), `${task.name}: ${STATE_LABELS[to].toLowerCase()}`);
+      const outcome = await actions.run(move.fn, moveArgs(move, task.id, words), `${task.name}: ${setup.stateLabel(to).toLowerCase()}`);
       changed();
       return outcome.ok;
     },

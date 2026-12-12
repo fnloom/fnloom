@@ -9,10 +9,10 @@ import type {
   SectionMatch, SettingEditor, SettingMerge, StatusTemplates, StepStatus, TypeDisplay, UndoOutcome,
 } from '@fnloom/core';
 import { sectionKeys as structuralKeys } from '@aeye/resources/section-keys';
-import { RecordStorage, SectionKey as SectionKeySchema, type ContextAskedBy } from '@fnloom/core';
+import { RecordStorage, refFieldProblems, SectionKey as SectionKeySchema, type ContextAskedBy, type RecordRefRemoval, type RecordRefTarget } from '@fnloom/core';
 import type { ActionCtx, AnyOwn, AskerCtx, FnCall, FnCtx, Own, PreviewCtx, SystemCtx, UndoCtx } from './ctx.ts';
 import type { FnTypes, Outcome, UntypedFn } from './fn.ts';
-import { g, type GinType } from './gin.ts';
+import { g, wireType, type GinType } from './gin.ts';
 import type { AgentRef, AnyContextRef, AnyFnRef, AnyTypeRef, Methods, TypeRef } from './refs.ts';
 import { orDefault, type Simplify } from './util.ts';
 
@@ -48,6 +48,26 @@ export interface RecordsInput<T> {
   writers?: RecordStorage['writers'];
   untrusted?: TextKeys<T>[];
   search?: { text?: TextKeys<T>[]; embed?: boolean };
+  /**
+   * Declared refs (foreign keys), by the field that holds the ids: `to` a stored type (any system's: `tasks/Board`, or
+   * `Board.name`) or a hub thing (`person`, `group`, `actor`, `resource`), `many` for a list of ids, `inverse` naming
+   * the has-many side on the target for queries (`tasks`), `onRemove` what a removal of a named record does (`keep`,
+   * the default; `clear` the ref; `refuse` the removal). The hub refuses a save that names an id that isn't there.
+   */
+  refs?: { [K in RefKeys<T>]?: RecordRefInput };
+  /** Top-level fields the hub indexes besides the refs, for the lists that filter or sort on them most. */
+  indexes?: Array<keyof T & string>;
+}
+
+/** Top-level fields of T that can hold ids: text, or a list of texts. */
+export type RefKeys<T> = { [K in keyof T]-?: NonNullable<T[K]> extends string | readonly string[] ? K : never }[keyof T] & string;
+
+/** One declared ref (`RecordsInput.refs`). */
+export interface RecordRefInput {
+  to: RecordRefTarget;
+  many?: boolean;
+  inverse?: string;
+  onRemove?: RecordRefRemoval;
 }
 export type AnyTypeDef = TypeDef<unknown, Methods>;
 
@@ -67,13 +87,23 @@ export function type<T, const M extends Methods = {}>(def: {
   methods?: M;
   records?: RecordsInput<T>;
 }): TypeDef<T, M> {
+  const declared: Readonly<Record<string, RecordRefInput | undefined>> = def.records?.refs ?? {};
+  const refs = Object.entries(declared).flatMap(([field, ref]) => (ref === undefined ? [] : [[field, { ...ref }] as const]));
   const records = def.records === undefined ? undefined : RecordStorage.parse({
     shape: def.records.shape,
     owner: def.records.owner,
     ...(def.records.writers === undefined ? {} : { writers: def.records.writers }),
     ...(def.records.untrusted === undefined || def.records.untrusted.length === 0 ? {} : { untrusted: [...def.records.untrusted] }),
     search: { text: [...(def.records.search?.text ?? [])], embed: def.records.search?.embed ?? false },
+    ...(refs.length === 0 ? {} : { refs: Object.fromEntries(refs) }),
+    ...(def.records.indexes === undefined || def.records.indexes.length === 0 ? {} : { indexes: [...def.records.indexes] }),
   });
+  // the refs and indexes against the type's own fields: a field it doesn't have, or one that can't hold an id, is a
+  // mistake in the contract, caught where it is written (the hub checks the same on import)
+  const fieldProblems = records === undefined ? [] : refFieldProblems(wireType(def.shape), records);
+  if (fieldProblems.length > 0) {
+    throw new Error(`records of "${def.display.label}": ${fieldProblems.map((problem) => problem.message).join('; ')}`);
+  }
   return { description: def.description, shape: def.shape, display: { ...def.display }, methods: orDefault(def.methods, {}), records };
 }
 

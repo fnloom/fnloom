@@ -23,6 +23,52 @@ import { ActorId, IDS, Json, PageRequest, QualifiedName, RunId, SystemName, Time
 export const RecordId = IDS.record;
 export type RecordId = z.infer<typeof RecordId>;
 
+/** A top-level field of a stored type's value, as refs and indexes name it: letters, digits and `_` (a plain JSON path). */
+export const RecordFieldName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a top-level field name: letters, digits and _');
+export type RecordFieldName = z.infer<typeof RecordFieldName>;
+
+/**
+ * The things of the hub's own a ref may name besides records: a person (`person`, a user's actor id), a group (`group`),
+ * either (`actor`), or a resource the hub knows (`resource`, its uri: a file, a page).
+ */
+export const RECORD_REF_HUB_TARGETS = ['person', 'group', 'actor', 'resource'] as const;
+export const RecordRefHubTarget = z.enum(RECORD_REF_HUB_TARGETS);
+export type RecordRefHubTarget = z.infer<typeof RecordRefHubTarget>;
+
+/** What a ref names: the records of a stored type (its qualified name, any system's), or a thing of the hub's own. */
+export const RecordRefTarget = z.union([RecordRefHubTarget, QualifiedName]);
+export type RecordRefTarget = z.infer<typeof RecordRefTarget>;
+
+/** Whether a ref target is a stored type (not a person, group or resource). */
+export function isRecordTarget(to: RecordRefTarget): to is QualifiedName {
+  return !RecordRefHubTarget.safeParse(to).success;
+}
+
+/**
+ * What happens to the records that name a removed record: `keep` them as they are (the ref then names nothing and shows
+ * as missing), `clear` the ref (a single ref's field is left out, a list ref loses that id; each record a new version),
+ * or `refuse` the removal while any record names it.
+ */
+export const RecordRefRemoval = z.enum(['keep', 'clear', 'refuse']);
+export type RecordRefRemoval = z.infer<typeof RecordRefRemoval>;
+
+/**
+ * A declared ref (a foreign key): a top-level field of a stored type that holds the id of something else (`many`: a list
+ * of them). The hub refuses a save that names an id `to` has none of, applies `onRemove` (default `keep`) when a record
+ * it names is removed, indexes the field, links its cells to the record named on the Data page, and lets queries join
+ * across it. `inverse` names the has-many side on the target (`tasks` on a board, for a task's `board`), for queries.
+ */
+export const RecordRef = z.object({
+  to: RecordRefTarget,
+  /** The field holds a list of ids (`g.list(g.text())`), not one. */
+  many: z.boolean().optional(),
+  /** The has-many side's name on the target type, for queries (`board.tasks`); only for a stored type target. */
+  inverse: RecordFieldName.optional(),
+  /** What a removal of a record it names does (a stored type target only; default `keep`). */
+  onRemove: RecordRefRemoval.optional(),
+});
+export type RecordRef = z.infer<typeof RecordRef>;
+
 /** How a stored type keeps its records (`TypeDecl.records`). */
 export const RecordStorage = z.object({
   /** Many records, or exactly one. */
@@ -46,8 +92,87 @@ export const RecordStorage = z.object({
     /** Whether records are embedded for semantic search (by the hub's embedder, as a model call). */
     embed: z.boolean(),
   }),
+  /** Declared refs (foreign keys), by the field that holds the ids (`RecordRef`). */
+  refs: z.record(RecordFieldName, RecordRef).optional(),
+  /** Top-level fields the hub indexes besides the refs (the ones lists filter or sort on most: `state`, `due`). */
+  indexes: z.array(RecordFieldName).optional(),
+}).superRefine((storage, issues) => {
+  for (const problem of refsProblems(storage)) issues.addIssue({ code: 'custom', message: problem.message, path: problem.path });
 });
 export type RecordStorage = z.infer<typeof RecordStorage>;
+
+/** A problem with a stored type's refs or indexes, at a path under `records`. */
+export interface RecordStorageProblem {
+  readonly path: Array<string | number>;
+  readonly message: string;
+}
+
+/**
+ * What is wrong with a stored type's refs and indexes on their own (`RecordStorage` refuses it): an `inverse` or an
+ * `onRemove` other than `keep` on a ref to a person, group or resource (only records are removed and queried back), an
+ * inverse named twice, a field indexed twice. What needs the type's fields is `refFieldProblems`.
+ */
+export function refsProblems(storage: Pick<RecordStorage, 'refs' | 'indexes'>): RecordStorageProblem[] {
+  const problems: RecordStorageProblem[] = [];
+  const inverses = new Map<string, string>();
+  for (const [field, ref] of Object.entries(storage.refs ?? {})) {
+    if (!isRecordTarget(ref.to)) {
+      if (ref.inverse !== undefined) problems.push({ path: ['refs', field, 'inverse'], message: `${field} names a ${ref.to}, which has no inverse: only a ref to a stored type has one` });
+      if (ref.onRemove !== undefined && ref.onRemove !== 'keep') {
+        problems.push({ path: ['refs', field, 'onRemove'], message: `${field} names a ${ref.to}: only a ref to a stored type clears or refuses on removal` });
+      }
+      continue;
+    }
+    if (ref.inverse === undefined) continue;
+    const key = `${ref.to}.${ref.inverse}`;
+    const other = inverses.get(key);
+    if (other !== undefined) problems.push({ path: ['refs', field, 'inverse'], message: `${field} and ${other} both name ${key}` });
+    inverses.set(key, field);
+  }
+  const indexed = new Set<string>();
+  for (const [at, field] of (storage.indexes ?? []).entries()) {
+    if (indexed.has(field)) problems.push({ path: ['indexes', at], message: `${field} is indexed twice` });
+    indexed.add(field);
+  }
+  return problems;
+}
+
+/** A gin type's field shape for a ref: one id, a list of ids, or neither. */
+function refShape(def: GinTypeDef): 'one' | 'many' | undefined {
+  const inner = unwrapped(def);
+  if (TEXT_ITEMS.has(inner.name) || inner.name.includes('/')) return 'one';
+  if (isTextList(inner)) return 'many';
+  const item = inner.name === 'list' ? inner.generic?.['V'] : undefined;
+  return item !== undefined && unwrapped(item).name.includes('/') ? 'many' : undefined;
+}
+
+/**
+ * What is wrong with a stored type's refs and indexes against its definition: each names one of its top-level fields;
+ * a ref's field holds text (an id; a named type is taken on trust), or a list of them for `many`; a single ref that
+ * clears on removal may be absent (an optional field), since clearing leaves it out.
+ */
+export function refFieldProblems(def: GinTypeDef, storage: Pick<RecordStorage, 'refs' | 'indexes'>): RecordStorageProblem[] {
+  const props = def.name === 'obj' && typeof def.props === 'object' ? def.props : undefined;
+  const problems: RecordStorageProblem[] = [];
+  const propOf = (field: string): GinTypeDef | undefined => (props !== undefined && Object.hasOwn(props, field) ? props[field]?.type : undefined);
+  for (const [field, ref] of Object.entries(storage.refs ?? {})) {
+    const type = propOf(field);
+    if (type === undefined) { problems.push({ path: ['refs', field], message: `${field} is not a top-level field of the type` }); continue; }
+    const shape = refShape(type);
+    const many = ref.many === true;
+    if (shape === undefined || (shape === 'many') !== many) {
+      problems.push({ path: ['refs', field], message: many ? `${field} is a list ref: the field must be a list of texts` : `${field} is a ref: the field must be text (an id)` });
+      continue;
+    }
+    if (!many && ref.onRemove === 'clear' && type.name !== 'optional' && type.name !== 'nullable') {
+      problems.push({ path: ['refs', field, 'onRemove'], message: `${field} clears on removal, so it must be optional` });
+    }
+  }
+  for (const [at, field] of (storage.indexes ?? []).entries()) {
+    if (propOf(field) === undefined) problems.push({ path: ['indexes', at], message: `${field} is not a top-level field of the type` });
+  }
+  return problems;
+}
 
 /** One record (the `records` table). */
 export const DataRecord = z.object({

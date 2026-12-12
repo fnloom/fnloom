@@ -7,6 +7,7 @@
 import { g, hub, type Infer } from '@fnloom/sdk';
 import { RELATION_KINDS } from './graph.ts';
 import { PRIORITIES, TASK_STATES } from './states.ts';
+import { SubStatusText } from './styles.ts';
 
 /** A key people and models write for a type or a category: lowercase words with dashes (`bug`, `follow-up`). */
 export const Key = g.text({ minLength: 1, maxLength: 64, pattern: '^[a-z0-9][a-z0-9-]*$' });
@@ -86,6 +87,11 @@ export const TaskShape = g.obj({
   /** A resource, artifact or run the result is in. */
   resultRef: g.optional(g.text()),
   state: State,
+  /**
+   * Its sub-status: one of its state's sub-statuses in the tasks config, as configured (information only). Every
+   * state change sets it to the new state's default, or clears it.
+   */
+  subStatus: g.optional(SubStatusText),
   /** The board it is on (a `tasks/Board` record id): exactly one. */
   board: Id,
   type: g.optional(Key),
@@ -299,6 +305,7 @@ const editable = {
   start: g.field(g.optional(When), { docs: 'The earliest it should start.' }),
   scheduled: g.field(g.optional(When), { docs: 'When it is meant to be worked on (it shows on the calendar then).' }),
   fields: g.field(g.optional(g.list(FieldValue)), { docs: 'Values of the task type\'s own fields.' }),
+  subStatus: g.field(g.optional(SubStatusText), { docs: 'A sub-status its state lists in the tasks config (tasks/setup gives them; case and spaces don\'t matter). It resets to the state\'s default whenever the state changes.' }),
 };
 
 /** One task of a create call. `key` names it so other tasks of the same call can link to it. */
@@ -331,7 +338,7 @@ export const AssigneeQuery = g.obj({
 });
 
 /** Fields `update` can clear. */
-export const CLEARABLE = ['details', 'result', 'type', 'assignee', 'executor', 'estimate', 'due', 'start', 'scheduled', 'fields'] as const;
+export const CLEARABLE = ['details', 'result', 'type', 'assignee', 'executor', 'estimate', 'due', 'start', 'scheduled', 'fields', 'subStatus'] as const;
 
 /** One task's changes in an update call. */
 export const TaskChange = g.obj({
@@ -350,6 +357,8 @@ export const TaskBrief = g.obj({
   id: Id,
   name: g.text(),
   state: State,
+  /** Its sub-status, when it has one. */
+  subStatus: g.optional(g.text()),
   board: Id,
   priority: PriorityType,
   type: g.optional(Key),
@@ -371,6 +380,8 @@ export const TaskView = g.obj({
   id: Id,
   version: g.num({ whole: true }),
   task: TaskShape,
+  /** Its sub-status is one its state no longer lists (the config changed since); its next state change resets it. */
+  subStatusUnlisted: g.optional(g.bool()),
   blockedBy: g.list(Id),
   openChildren: g.list(Id),
   ready: g.bool(),
@@ -390,4 +401,4 @@ export const DIRECTIONS = ['parent', 'ancestors', 'children', 'descendants', 'de
 export type Direction = (typeof DIRECTIONS)[number];
 
 /** How `search` sorts. */
-export const SORTS = ['urgency', 'due', 'priority', 'updated', 'created', 'name'] as const;
+export const SORTS = ['urgency', 'due', 'priority', 'updated', 'created', 'name', 'subStatus'] as const;

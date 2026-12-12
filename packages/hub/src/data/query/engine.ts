@@ -14,13 +14,13 @@
  *   FROM, every join, every subquery) keeps each occurrence to its own type's records and, for a person-owned type the
  *   asker reads only their own of (`ownOnly`), to the asker's records. The engine holds only types the asker sees, so a
  *   join to a type they can't see can't be written at all.
- * - **Relations (the seam for declared refs).** `relationsOf(type)` gives a stored type's relations to other stored
- *   types (a field holding another record's id). Until refs are declared it gives none; a relation whose target the
- *   asker can't see stays a plain id field (no join).
+ * - **Relations (declared refs).** A stored type's refs (`RecordStorage.refs`, read with core's `relationsOf`) become
+ *   `@aeye/query` relations joined by name (`board` → `tasks/Board`, with the declared inverse as the has-many on the
+ *   target). A ref to a type the asker can't see stays a plain id field (no join); a list ref stays a list of ids.
  */
 import { createHash } from 'node:crypto';
 import { PostgresDialect, QueryEngine, SqliteDialect, SqlText, createRegistry, type Dialect, type FieldDef, type FieldTypeDef, type SqlContext, type TypeBacking, type TypeDef } from '@aeye/query';
-import type { ActorId, GinTypeDef, QualifiedName, RecordStorage, TypeRecord } from '@fnloom/core';
+import { isRecordTarget, relationsOf, type ActorId, type GinTypeDef, type QualifiedName, type RecordRelation, type RecordStorage, type TypeRecord } from '@fnloom/core';
 import { z } from 'zod';
 import { RECORD_FIELD } from '../../store/records.ts';
 
@@ -34,26 +34,18 @@ export interface EngineType {
 }
 
 /**
- * A relation of a stored type to another stored type: a field holding the target record's id (or a list of ids). The
- * declared refs of stored types plug in here (`relationsOf`); the engine turns each into an `@aeye/query` relation, so
- * queries join over it by name and the model never writes a join key.
+ * The relations the engine joins over, for the stored types the asker sees (`seen`): each type's declared refs
+ * (`RecordStorage.refs`), read with core's `relationsOf` (`record-refs.ts`). Only an `out` ref to a stored type the
+ * asker sees, holding one id, becomes a relation (its inverse, when declared, the has-many on the target); a list ref
+ * stays a list of ids, and a ref to a type the asker can't see stays a plain id field, with no join.
  */
-export interface RecordRelation {
-  /** The field holding the target's id (`board`). */
-  readonly field: string;
-  /** The stored type it points at (`tasks/Board`). */
-  readonly to: QualifiedName;
-  /** A list of ids (several targets): not joined yet, kept as the list. */
-  readonly many?: boolean;
-  /** The has-many name the target gets back (`tasks` on a board), when the declaring system names one. */
-  readonly inverse?: string;
-}
+export type RelationsOf = (type: EngineType['type'], seen: readonly EngineType['type'][]) => readonly RecordRelation[];
 
-/** The relations of a stored type (declared refs). */
-export type RelationsOf = (type: EngineType['type']) => readonly RecordRelation[];
-
-/** No relations: what the engine uses until stored types declare refs. */
-export const NO_RELATIONS: RelationsOf = () => [];
+/** The declared refs of the stored types, as core reads them. */
+export const DECLARED_RELATIONS: RelationsOf = (type, seen) => {
+  const names = new Set(seen.map((one) => one.name));
+  return relationsOf(type.name, seen.map((one) => ({ name: one.name, records: one.records })), (name) => names.has(name));
+};
 
 /** Where a field's value is read from: a column of the record, or a path inside its value. */
 type FieldSource =
@@ -177,6 +169,13 @@ function timeSql(dialect: 'sqlite' | 'postgres', alias: string, column: string, 
     : SqlText.concat([SqlText.raw('to_timestamp('), value, SqlText.raw(' / 1000.0)')]);
 }
 
+/** The name of the relation a ref field gets beside it: `<field>_record` (another when a field takes it). */
+export function relationFieldName(field: string, defs: readonly FieldDef[]): string {
+  const taken = new Set(defs.map((def) => def.name));
+  for (const candidate of [`${field}_record`, `${field}_ref`]) { if (!taken.has(candidate)) { return candidate; } }
+  return `${field}_${String(taken.size)}`;
+}
+
 /** How many bytes a record is guessed to take, for the cost estimate. */
 const RECORD_BYTES = 400;
 
@@ -225,7 +224,8 @@ function fieldsOf(stored: EngineType): { defs: FieldDef[]; fields: RecordQueryFi
 /** Build the engine over the stored types one asker sees. */
 export function recordsEngine(stored: readonly EngineType[], options: { readonly dialect: 'sqlite' | 'postgres'; readonly actor: ActorId; readonly relationsOf?: RelationsOf }): RecordsEngine {
   const dialectName = options.dialect;
-  const relationsOf = options.relationsOf ?? NO_RELATIONS;
+  const relationsFor = options.relationsOf ?? DECLARED_RELATIONS;
+  const seen = stored.map((one) => one.type);
   const names = new Map(stored.map((one) => [one.type.name, queryTypeName(one.type.name)]));
   const registry = createRegistry();
   const backings: Record<string, TypeBacking> = {};
@@ -245,16 +245,18 @@ export function recordsEngine(stored: readonly EngineType[], options: { readonly
         fieldBackings[field.name] = { compute: { sql: (alias, ctx) => valueSql(dialectName, alias, source.path, source.kind, ctx) } };
       }
     }
-    // declared refs (the seam): a single ref to a type the asker sees becomes a relation the model joins by name
-    for (const relation of relationsOf(one.type)) {
+    // declared refs: a single ref to a type the asker sees becomes a relation the model joins by name
+    for (const relation of relationsFor(one.type, seen)) {
+      if (relation.direction !== 'out' || !relation.visible || relation.many || !isRecordTarget(relation.to)) { continue; }
       const target = names.get(relation.to);
       const at = defs.findIndex((def) => def.name === relation.field);
       const field = fields.find((one2) => one2.name === relation.field);
-      if (target === undefined || relation.many === true || at < 0 || field?.source.from !== 'value') { continue; }
+      if (target === undefined || at < 0 || field?.source.from !== 'value') { continue; }
       const path = field.source.path;
-      const prior = defs[at];
-      defs[at] = { name: relation.field, type: { kind: 'relation', to: target, count: 1, ...(relation.inverse === undefined ? {} : { inverseRelation: relation.inverse }) }, nullable: true, ...(prior?.description === undefined ? {} : { description: prior.description }) };
-      fieldBackings[relation.field] = {
+      // the field keeps the id it holds; the relation beside it (`board_record`) is the record it names, joined by name
+      const name = relationFieldName(relation.field, defs);
+      defs.push({ name, type: { kind: 'relation', to: target, count: 1, ...(relation.inverse === undefined ? {} : { inverseRelation: relation.inverse }) }, nullable: true, insertable: false, updatable: false, description: `The ${relation.to} record ${relation.field} names (join over it by this name).` });
+      fieldBackings[name] = {
         relation: {
           on: {
             sql: (local, joined, ctx) => SqlText.concat([valueSql(dialectName, local, path, 'text', ctx), SqlText.raw(' = '), ctx.dialect.field(joined, 'id')]),

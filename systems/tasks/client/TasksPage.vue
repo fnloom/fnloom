@@ -11,6 +11,7 @@ import type { PageViewOf } from '@fnloom/sdk';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { TASK_VIEWS, type TasksContract } from '../shared/index.ts';
 import { provideTasks } from './context.ts';
+import { usePhone } from './size.ts';
 import BoardView from './parts/BoardView.vue';
 import GanttView from './parts/GanttView.vue';
 import GraphView from './parts/GraphView.vue';
@@ -25,6 +26,8 @@ const props = defineProps<PageViewOf<TasksContract>>();
 const host = props.host;
 const tasks = provideTasks(host, (id) => { host.query.set({ task: id }, { push: true }); });
 const { Frame, Button, Approval } = host.components;
+/** On a phone the header's actions are one row of icon buttons (their names as tooltips), and the line about the page goes. */
+const phone = usePhone();
 onBeforeUnmount(() => { tasks.actions.close(); });
 
 const view = computed(() => TASK_VIEWS.find((v) => v === props.page) ?? 'list');
@@ -70,12 +73,14 @@ async function decide(approve: boolean, remember: Remember, reason: string, answ
 </script>
 
 <template>
-  <component :is="Frame" :title="title" description="Plans, work and who is doing it." width="full">
+  <component :is="Frame" :title="title" :description="phone ? undefined : 'Plans, work and who is doing it.'" width="full">
     <template #actions>
-      <component :is="Button" variant="ghost" icon="check" data-testid="tasks-home" @click="host.go({ page: 'home', query: { board: host.query.get('board') } })">Home</component>
-      <component :is="Button" v-if="scope" variant="ghost" icon="play" :loading="levelRunning" :disabled="tasks.actions.phase.value !== 'idle'" data-testid="tasks-run-level" @click="runLevel">Run ready tasks</component>
-      <component :is="Button" variant="ghost" icon="settings" data-testid="tasks-setup" @click="host.go({ page: 'setup' })">Setup</component>
-      <component :is="Button" variant="primary" icon="plus" data-testid="tasks-new" @click="making = true">New task</component>
+      <div class="head-actions" :class="{ phone }">
+        <component :is="Button" variant="ghost" icon="check" :size="phone ? 'sm' : 'md'" :aria-label="phone ? 'Tasks home' : undefined" :title="phone ? 'Tasks home' : undefined" data-testid="tasks-home" @click="host.go({ page: 'home', query: { board: host.query.get('board') } })"><template v-if="!phone">Home</template></component>
+        <component :is="Button" v-if="scope" variant="ghost" icon="play" :size="phone ? 'sm' : 'md'" :aria-label="phone ? 'Run ready tasks' : undefined" :title="phone ? 'Run ready tasks' : undefined" :loading="levelRunning" :disabled="tasks.actions.phase.value !== 'idle'" data-testid="tasks-run-level" @click="runLevel"><template v-if="!phone">Run ready tasks</template></component>
+        <component :is="Button" variant="ghost" icon="settings" :size="phone ? 'sm' : 'md'" :aria-label="phone ? 'Setup' : undefined" :title="phone ? 'Setup' : undefined" data-testid="tasks-setup" @click="host.go({ page: 'setup' })"><template v-if="!phone">Setup</template></component>
+        <component :is="Button" variant="primary" icon="plus" :size="phone ? 'sm' : 'md'" :aria-label="phone ? 'New task' : undefined" :title="phone ? 'New task' : undefined" data-testid="tasks-new" @click="making = true"><template v-if="!phone">New task</template></component>
+      </div>
     </template>
     <div class="page" :class="{ split: opened }">
       <div class="main">
@@ -96,7 +101,10 @@ async function decide(approve: boolean, remember: Remember, reason: string, answ
 
 <style scoped>
 .page { display: grid; gap: var(--space-4); min-width: 0; }
+.head-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.head-actions.phone { flex-wrap: nowrap; gap: var(--space-1); }
 .page.split { grid-template-columns: minmax(0, 1fr) minmax(22rem, 30rem); }
 .main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-3); min-width: 0; }
 @media (max-width: 1100px) { .page.split { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) { .main { gap: var(--space-2); } }
 </style>

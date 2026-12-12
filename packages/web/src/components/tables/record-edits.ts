@@ -7,15 +7,19 @@
  */
 import { humanize, lowerFirst, RecordId, type Json, type RecordUpdate, type ResultColumn, type ResultTable } from '@fnloom/core';
 import { computed, shallowRef, type InjectionKey } from 'vue';
-import { cellText } from '../results/table.ts';
+import { cellText, refIds } from '../results/table.ts';
 import { rowName } from './tables.ts';
 
-/** The input an editable cell is drawn as. */
-export type EditInput = 'text' | 'number' | 'checkbox' | 'date';
+/** The input an editable cell is drawn as (`ref`: a picker of what a declared ref names). */
+export type EditInput = 'text' | 'number' | 'checkbox' | 'date' | 'ref';
 
-/** The input a column's cells take in place; undefined when the column isn't editable or its kind has no plain input. */
-export function editInput(column: Pick<ResultColumn, 'kind' | 'editable'>): EditInput | undefined {
+/**
+ * The input a column's cells take in place; undefined when the column isn't editable or its kind has no plain input. A
+ * declared ref (`ref` on a field that isn't the key, or `refHub`) is picked: the records of its type, or people.
+ */
+export function editInput(column: Pick<ResultColumn, 'kind' | 'editable'> & Partial<Pick<ResultColumn, 'ref' | 'refHub' | 'key'>>): EditInput | undefined {
   if (column.editable !== true) { return undefined; }
+  if (column.refHub !== undefined || (column.ref !== undefined && column.key !== true)) { return 'ref'; }
   switch (column.kind) {
     case 'text': return 'text';
     case 'integer':
@@ -65,6 +69,8 @@ export interface CellEditor {
   changed(row: readonly Json[], index: number): boolean;
   /** Stage what was typed in a cell. */
   stage(row: readonly Json[], index: number, entered: string | boolean): void;
+  /** Stage a value picked for a cell (a ref's ids: one, or a list for a list ref; null to clear one). */
+  set(row: readonly Json[], index: number, value: Json): void;
 }
 
 /** Where a widget view provides its cell editor to the grid. */
@@ -107,10 +113,15 @@ export class RecordEdits implements CellEditor {
 
   stage(row: readonly Json[], index: number, entered: string | boolean): void {
     const column = this.#table()?.columns[index];
+    if (column === undefined) { return; }
+    const value = enteredValue(column, entered);
+    if (value !== undefined) { this.set(row, index, value); }
+  }
+
+  set(row: readonly Json[], index: number, value: Json): void {
+    const column = this.#table()?.columns[index];
     const id = this.#idOf(row);
     if (column === undefined || id === undefined || editInput(column) === undefined) { return; }
-    const value = enteredValue(column, entered);
-    if (value === undefined) { return; }
     const others = Object.entries(this.staged.value.get(id) ?? {}).filter(([name]) => name !== column.name);
     const same = JSON.stringify(value) === JSON.stringify(row[index] ?? null);
     const fields: Record<string, Json> = Object.fromEntries(same ? others : [...others, [column.name, value]]);
@@ -139,10 +150,13 @@ export class RecordEdits implements CellEditor {
   /** A change in words for the confirm, old → new: `Plan the trip: title “Plan the trip” → “Plan the walk”, words 6 → 7`. */
   describe(change: RecordChange): string {
     const columns = this.#table()?.columns ?? [];
+    const titles = this.#table()?.titles ?? {};
     const fields = Object.entries(change.set).map(([name, value]) => {
       const column = columns.find((c) => c.name === name);
       const label = column?.label ?? lowerFirst(humanize(name));
       const say = (held: Json): string => {
+        // a ref names its records (or people) by their names, as its cells do
+        if (column !== undefined && editInput(column) === 'ref') { const ids = refIds(held); return ids.length === 0 ? 'empty' : ids.map((id) => titles[id] ?? id).join(', '); }
         const text = column === undefined ? JSON.stringify(held) : cellText(held, column);
         return text === undefined ? 'empty' : column?.kind === 'text' ? `“${text}”` : text;
       };

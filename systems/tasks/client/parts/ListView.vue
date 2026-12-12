@@ -8,7 +8,7 @@ import { computed, ref } from 'vue';
 import { SORTS, type TaskBrief } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
 import { SORT_LABELS, type ListSort } from '../logic/filters.ts';
-import { assigneeLabel, dueWords, isAgentAssignee, PRIORITY_LABELS } from '../logic/format.ts';
+import { assigneeLabel, dueWords, isAgentAssignee } from '../logic/format.ts';
 import { LIST_PAGE, useFilters, useTaskList } from '../loaders.ts';
 import { useWidth } from '../size.ts';
 import FilterBar from './FilterBar.vue';
@@ -41,7 +41,9 @@ const goPage = (n: number) => { host.query.set({ page: n <= 0 ? undefined : Stri
 <template>
   <section ref="box" class="list-view" data-testid="tasks-list">
     <FilterBar :count="count">
-      <component :is="Select" v-model="sortText" :options="sorts" label="Sort" hide-label size="sm" data-testid="tasks-sort" />
+      <template #default="{ sheet }">
+        <component :is="Select" :model-value="sortText.value" :options="sorts" label="Sort" :hide-label="!sheet" :size="sheet ? 'md' : 'sm'" data-testid="tasks-sort" @update:model-value="(v: string) => { sortText.value = v; }" />
+      </template>
     </FilterBar>
     <component :is="LoadState" :loading="list.loading.value" :problem="list.problem.value" :ready="list.loaded.value" :empty="list.tasks.value.length === 0" empty-title="No tasks here" empty-body="Nothing matches these filters. Clear some, or add a task." empty-icon="check" @retry="list.reload">
       <ul v-if="narrow" class="cards" data-testid="tasks-cards">
@@ -49,11 +51,11 @@ const goPage = (n: number) => { host.query.set({ page: n <= 0 ? undefined : Stri
           <div class="card-head">
             <button type="button" class="name" @click.stop="tasks.openTask(task.id)">{{ task.name }}</button>
           </div>
-          <StateBadge :state="task.state" :blocked="(task.blockedBy?.length ?? 0) > 0" :ready="task.ready" :critical="task.critical" />
+          <StateBadge :state="task.state" :blocked="(task.blockedBy?.length ?? 0) > 0" :ready="task.ready" :critical="task.critical" :sub-status="task.subStatus" />
           <p class="meta">
             <span><component :is="Icon" :name="isAgentAssignee(task.assignee) ? 'cpu' : 'user'" :size="14" /> {{ assigneeLabel(task.assignee, me) }}</span>
             <span v-if="dueWords(task, now)" :class="{ late: dueWords(task, now)?.late }">{{ dueWords(task, now)?.text }}</span>
-            <span v-if="task.priority === 'urgent' || task.priority === 'high'" class="prio">{{ PRIORITY_LABELS[task.priority] }}</span>
+            <span v-if="task.priority === 'urgent' || task.priority === 'high'" class="prio">{{ setup.look('priority', task.priority).label }}</span>
           </p>
           <QuickActions :task="task" />
         </li>
@@ -66,10 +68,10 @@ const goPage = (n: number) => { host.query.set({ page: n <= 0 ? undefined : Stri
           <tbody>
             <tr v-for="task in list.tasks.value" :key="task.id" data-testid="task-row" @click="tasks.openTask(task.id)">
               <th scope="row"><button type="button" class="name" @click.stop="tasks.openTask(task.id)">{{ task.name }}</button></th>
-              <td><StateBadge :state="task.state" :blocked="(task.blockedBy?.length ?? 0) > 0" :ready="task.ready" :critical="task.critical" /></td>
+              <td><StateBadge :state="task.state" :blocked="(task.blockedBy?.length ?? 0) > 0" :ready="task.ready" :critical="task.critical" :sub-status="task.subStatus" /></td>
               <td class="who"><component :is="Icon" :name="isAgentAssignee(task.assignee) ? 'cpu' : 'user'" :size="14" /> {{ assigneeLabel(task.assignee, me) }}<span v-if="task.claimedBy" class="claim"> · claimed</span></td>
               <td class="due" :class="{ late: dueWords(task, now)?.late }">{{ dueWords(task, now)?.text ?? '—' }}</td>
-              <td>{{ PRIORITY_LABELS[task.priority] }}</td>
+              <td>{{ setup.look('priority', task.priority).label }}</td>
               <td v-if="!filters.board" class="board">{{ boardName(task) }}</td>
               <td><QuickActions :task="task" /></td>
             </tr>

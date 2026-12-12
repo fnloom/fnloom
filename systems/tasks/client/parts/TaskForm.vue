@@ -9,7 +9,7 @@
 import { computed, ref, watch } from 'vue';
 import { PRIORITIES, type Assignee, type FieldDef, type TaskValue } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
-import { assigneeLabel, durationWords, PRIORITY_LABELS } from '../logic/format.ts';
+import { assigneeLabel, durationWords } from '../logic/format.ts';
 import { readTasks } from '../state.ts';
 import { NEW_REPEAT, repeatArgs, repeatProblem, repeatWords, WEEKDAYS, type RepeatDraft } from '../logic/repeat.ts';
 import AssignDialog from './AssignDialog.vue';
@@ -80,7 +80,7 @@ const boards = computed(() => setup.boards.value.filter((b) => b.role !== 'viewe
 const types = computed(() => [{ value: '', label: 'No type' }, ...setup.types.value.filter((t) => t.value.board === undefined || t.value.board === boardId.value).map((t) => ({ value: t.value.key, label: t.value.label }))]);
 const typeDef = computed(() => setup.typeOf(type.value === '' ? undefined : type.value));
 const executors = computed(() => [{ value: '', label: 'None' }, ...setup.executors.value.filter((e) => e.value.board === undefined || e.value.board === boardId.value).map((e) => ({ value: e.id, label: e.value.name }))]);
-const priorities = PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABELS[p] }));
+const priorities = PRIORITIES.map((p) => ({ value: p, label: setup.look('priority', p).label }));
 const cats = computed(() => setup.categories.value.filter((c) => c.value.board === undefined || c.value.board === boardId.value));
 const toggleCategory = (key: string) => { categories.value = categories.value.includes(key) ? categories.value.filter((k) => k !== key) : [...categories.value, key]; };
 const choices = (field: FieldDef) => [{ value: '', label: '—' }, ...(field.choices ?? []).map((c) => ({ value: c, label: c }))];

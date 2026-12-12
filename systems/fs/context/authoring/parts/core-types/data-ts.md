@@ -202,6 +202,13 @@ type RecordStorage = {
   };
   writers?: "admins" | undefined;
   untrusted?: string[] | undefined;
+  refs?: Record<string, {
+    to: "actor" | `${string}/${string}` | "person" | "group" | "resource";
+    many?: boolean | undefined;
+    inverse?: string | undefined;
+    onRemove?: "keep" | "clear" | "refuse" | undefined;
+  }> | undefined;
+  indexes?: string[] | undefined;
 };
 ```
 

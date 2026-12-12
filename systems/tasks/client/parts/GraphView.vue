@@ -11,8 +11,8 @@ import cytoscape, { type Core, type ElementDefinition, type EventObjectNode, typ
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { RELATION_KINDS, type RelationKind, type TaskRow } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
-import { assigneeLabel, dueWords, durationWords, STATE_LABELS } from '../logic/format.ts';
-import { DEFAULT_KINDS, EDGE_STYLES, layOut, nodeLooks, OVERDUE_RING, shownEdges, STATE_COLORS } from '../logic/graph.ts';
+import { assigneeLabel, dueWords, durationWords } from '../logic/format.ts';
+import { DEFAULT_KINDS, EDGE_STYLES, layOut, nodeLooks, shownEdges } from '../logic/graph.ts';
 import { useFilters, useTaskGraph } from '../loaders.ts';
 import { useWidth } from '../size.ts';
 import { useDark } from '../theme.ts';
@@ -20,7 +20,7 @@ import FilterBar from './FilterBar.vue';
 import StateBadge from './StateBadge.vue';
 
 const tasks = useTasks();
-const { host, me, now } = tasks;
+const { host, me, now, setup } = tasks;
 const { Button, LoadState, Icon } = host.components;
 const filters = useFilters();
 const graph = useTaskGraph(filters);
@@ -35,6 +35,8 @@ const hovered = shallowRef<{ task: TaskRow; x: number; y: number } | undefined>(
 
 const kindsText = host.query.bind('kinds', DEFAULT_KINDS.join(','));
 const kinds = computed((): RelationKind[] => kindsText.value.split(',').flatMap((k) => { const kind = RELATION_KINDS.find((one) => one === k); return kind === undefined ? [] : [kind]; }));
+/** Whether the links shown differ from the usual ones (counted on the phone's Filters button). */
+const kindsChanged = computed(() => [...kinds.value].sort().join(',') !== [...DEFAULT_KINDS].sort().join(','));
 const toggleKind = (kind: RelationKind) => { kindsText.value = (kinds.value.includes(kind) ? kinds.value.filter((k) => k !== kind) : [...kinds.value, kind]).join(','); };
 const states = computed(() => [...new Set(graph.tasks.value.map((t) => t.state))]);
 const count = computed(() => (graph.loaded.value ? `${String(graph.tasks.value.length)} tasks${graph.more.value ? '+' : ''}` : ''));
@@ -42,10 +44,10 @@ const byId = computed(() => new Map(graph.tasks.value.map((t) => [t.id, t])));
 
 /** The elements to draw: nodes at their places, edges of the kinds shown. */
 function elements(): ElementDefinition[] {
-  const looks = nodeLooks(graph.tasks.value, now.value, dark.value);
+  const looks = nodeLooks(graph.tasks.value, now.value, dark.value, (state) => setup.look('state', state).color);
   const edges = shownEdges(graph.tasks.value, graph.relations.value, kinds.value);
   const places = layOut(graph.tasks.value, edges);
-  const ring = OVERDUE_RING[dark.value ? 1 : 0];
+  const ring = setup.look('marker', 'overdue').color;
   return [
     ...looks.map((look): ElementDefinition => ({
       group: 'nodes', data: { id: look.id, label: look.label, color: look.color, size: look.size, ring },
@@ -60,7 +62,7 @@ function elements(): ElementDefinition[] {
 function style(): unknown[] {
   const text = dark.value ? '#e6e7ea' : '#1d1f24';
   const line = dark.value ? '#8a8f9a' : '#8b909b';
-  const critical = dark.value ? '#f5f6f8' : '#14161a';
+  const critical = setup.look('marker', 'critical').color;
   return [
     { selector: 'node', style: { 'background-color': 'data(color)', width: 'data(size)', height: 'data(size)', label: 'data(label)', color: text, 'font-size': 12, 'text-valign': 'bottom', 'text-margin-y': 6, 'text-wrap': 'wrap', 'text-max-width': '130px', 'border-width': 0, 'min-zoomed-font-size': 7 } },
     { selector: 'node.critical', style: { 'border-width': 3, 'border-color': critical, 'border-style': 'double' } },
@@ -69,7 +71,8 @@ function style(): unknown[] {
     { selector: 'edge', style: { width: 1.5, 'line-color': line, 'target-arrow-color': line, 'curve-style': 'bezier', 'arrow-scale': 0.9 } },
     ...RELATION_KINDS.map((kind) => {
       const look = EDGE_STYLES[kind];
-      return { selector: `edge.${kind}`, style: { 'line-style': look.line, width: look.width, 'target-arrow-shape': look.arrow ? 'triangle' : 'none', opacity: look.faint ? 0.55 : 0.9 } };
+      const lineColor = setup.look('relation', kind).color;
+      return { selector: `edge.${kind}`, style: { 'line-color': lineColor, 'target-arrow-color': lineColor, 'line-style': look.line, width: look.width, 'target-arrow-shape': look.arrow ? 'triangle' : 'none', opacity: look.faint ? 0.55 : 0.9 } };
     }),
     { selector: '.faded', style: { opacity: 0.15 } },
     { selector: 'node.lit', style: { 'font-weight': 'bold' } },
@@ -130,7 +133,7 @@ onMounted(() => {
   }
 });
 onBeforeUnmount(() => { resize?.disconnect(); cy.value?.destroy(); });
-watch([() => graph.tasks.value, () => graph.relations.value, kinds, dark], () => { void nextTick(draw); });
+watch([() => graph.tasks.value, () => graph.relations.value, kinds, dark, () => setup.source.value], () => { void nextTick(draw); });
 
 const hoverStyle = computed(() => {
   const at = hovered.value;
@@ -140,18 +143,29 @@ const hoverStyle = computed(() => {
   return { left: `${String(Math.max(8, Math.min(at.x + 14, box.clientWidth - width - 8)))}px`, top: `${String(Math.min(at.y + 14, Math.max(8, box.clientHeight - 120)))}px`, width: `${String(width)}px` };
 });
 const listHref = computed(() => host.href({ page: 'list', query: { ...host.query.values, kinds: undefined } }));
-const color = (state: TaskRow['state']) => STATE_COLORS[state][dark.value ? 1 : 0];
+const color = (state: TaskRow['state']) => setup.look('state', state).color;
 </script>
 
 <template>
   <section ref="frame" class="graph-view" data-testid="tasks-graph">
-    <FilterBar :count="count" />
-    <div class="kinds" role="group" aria-label="Relations shown">
+    <FilterBar :count="count" :view-count="kindsChanged ? 1 : 0">
+      <template #default="{ sheet }">
+        <fieldset v-if="sheet" class="sheet-kinds">
+          <legend>Links shown</legend>
+          <div class="kinds" role="group" aria-label="Relations shown">
+            <button v-for="kind in RELATION_KINDS" :key="kind" type="button" class="kind" :aria-pressed="kinds.includes(kind)" :data-testid="`graph-kind-${kind}`" @click="toggleKind(kind)">
+              <svg width="26" height="8" aria-hidden="true"><line x1="1" y1="4" x2="25" y2="4" stroke="currentColor" stroke-width="2" :stroke-dasharray="EDGE_STYLES[kind].line === 'dashed' ? '6 3' : EDGE_STYLES[kind].line === 'dotted' ? '2 3' : undefined" /></svg>
+              {{ setup.look('relation', kind).label }}
+            </button>
+          </div>
+        </fieldset>
+      </template>
+    </FilterBar>
+    <div v-if="!narrow" class="kinds" role="group" aria-label="Relations shown">
       <button v-for="kind in RELATION_KINDS" :key="kind" type="button" class="kind" :aria-pressed="kinds.includes(kind)" :data-testid="`graph-kind-${kind}`" @click="toggleKind(kind)">
         <svg width="26" height="8" aria-hidden="true"><line x1="1" y1="4" x2="25" y2="4" stroke="currentColor" stroke-width="2" :stroke-dasharray="EDGE_STYLES[kind].line === 'dashed' ? '6 3' : EDGE_STYLES[kind].line === 'dotted' ? '2 3' : undefined" /></svg>
-        {{ EDGE_STYLES[kind].label }}
+        {{ setup.look('relation', kind).label }}
       </button>
-      <a v-if="narrow" class="as-list" :href="listHref" data-testid="graph-as-list" @click.prevent="host.go({ page: 'list', query: { ...host.query.values, kinds: undefined } })">Show as a list</a>
     </div>
     <component :is="LoadState" :loading="graph.loading.value" :problem="graph.problem.value || problem" :ready="graph.loaded.value" :empty="false" @retry="graph.reload">
       <span />
@@ -160,19 +174,20 @@ const color = (state: TaskRow['state']) => STATE_COLORS[state][dark.value ? 1 : 
       <div class="frame">
         <div ref="canvas" class="canvas" data-testid="graph-canvas" role="img" :aria-label="`A graph of ${graph.tasks.value.length} tasks and how they connect`" />
         <p v-if="graph.loaded.value && graph.tasks.value.length === 0" class="empty">No tasks match these filters.</p>
+        <a v-if="narrow" class="as-list" :href="listHref" data-testid="graph-as-list" @click.prevent="host.go({ page: 'list', query: { ...host.query.values, kinds: undefined } })">Show as a list</a>
         <div class="zoom">
           <component :is="Button" size="sm" variant="secondary" icon="zoom-in" aria-label="Zoom in" @click="zoom(1.25)" />
           <component :is="Button" size="sm" variant="secondary" icon="zoom-out" aria-label="Zoom out" @click="zoom(0.8)" />
           <component :is="Button" size="sm" variant="secondary" icon="maximize" aria-label="Fit the whole graph" data-testid="graph-fit" @click="fit" />
         </div>
         <ul class="legend" aria-label="States">
-          <li v-for="state in states" :key="state"><span class="swatch" :style="{ background: color(state) }" />{{ STATE_LABELS[state] }}</li>
-          <li><span class="swatch ring" />Overdue</li>
-          <li><span class="swatch crit" />Critical</li>
+          <li v-for="state in states" :key="state"><span class="swatch" :style="{ background: color(state) }" />{{ setup.stateLabel(state) }}</li>
+          <li><span class="swatch ring" :style="{ borderColor: setup.look('marker', 'overdue').color }" />{{ setup.look('marker', 'overdue').label }}</li>
+          <li><span class="swatch crit" :style="{ borderColor: setup.look('marker', 'critical').color }" />{{ setup.look('marker', 'critical').label }}</li>
         </ul>
         <div v-if="hovered" class="hover" :style="hoverStyle" role="tooltip">
           <strong>{{ hovered.task.name }}</strong>
-          <span>{{ STATE_LABELS[hovered.task.state] }} · {{ durationWords(hovered.task.estimate) }}</span>
+          <span>{{ setup.stateLabel(hovered.task.state) }} · {{ durationWords(hovered.task.estimate) }}</span>
           <span v-if="dueWords(hovered.task, now)" :class="{ late: dueWords(hovered.task, now)?.late }">{{ dueWords(hovered.task, now)?.text }}</span>
         </div>
       </div>
@@ -200,7 +215,9 @@ const color = (state: TaskRow['state']) => STATE_COLORS[state][dark.value ? 1 : 
 .kinds { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
 .kind { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface); color: var(--text-dim); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .kind[aria-pressed='true'] { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
-.as-list { margin-inline-start: auto; font-size: var(--text-sm); color: var(--accent); }
+.as-list { position: absolute; top: var(--space-2); left: var(--space-2); z-index: 1; padding: 2px 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--surface) 85%, transparent); font-size: var(--text-sm); color: var(--accent); }
+.sheet-kinds { border: 0; margin: 0; padding: 0; min-width: 0; }
+.sheet-kinds legend { padding: 0; margin-bottom: var(--space-1); font-size: var(--text-sm); color: var(--text-dim); }
 .stage { display: grid; gap: var(--space-3); min-width: 0; }
 .stage.panel { grid-template-columns: minmax(0, 1fr) 18rem; }
 .frame { position: relative; min-width: 0; height: min(70vh, 680px); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
@@ -220,5 +237,5 @@ dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space
 dt { color: var(--text-dim); }
 dd { margin: 0; }
 .late { color: var(--danger); }
-@media (max-width: 720px) { .frame { height: 60vh; } }
+@media (max-width: 720px) { .frame { height: max(22rem, calc(100dvh - var(--topbar, 56px) - 10.5rem)); } .graph-view { gap: var(--space-2); } }
 </style>

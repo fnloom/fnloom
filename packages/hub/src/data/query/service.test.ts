@@ -5,7 +5,7 @@
  * search through the hub's own index, rows that open as records, stale saved queries, unindexed joins, the `types`
  * answer over hub data and databases, and the seam declared refs plug into.
  */
-import { ActorId, IDS, QualifiedName, SystemName, type Json, type Manifest, type RecordsQueryEffective, type SearchHit, type TypeDecl } from '@fnloom/core';
+import { ActorId, IDS, Json, QualifiedName, SystemName, type Manifest, type RecordsQueryEffective, type SearchHit, type TypeDecl } from '@fnloom/core';
 import type { QueryPayload } from '@fnloom/sdk/query';
 import { describe, expect, it } from 'vitest';
 import { letsIn } from '../../access/scope.ts';
@@ -16,7 +16,6 @@ import { memoryLog, RecordingBus, testStore } from '../../testing.ts';
 import { dataEnv } from '../env.ts';
 import type { DataAsker } from '../index.ts';
 import { StoreDataService } from '../service.ts';
-import type { RelationsOf } from './engine.ts';
 import type { LinkService, SystemConnection } from '../../link/index.ts';
 import { QUERY_FEATURE, type QueryRunRequest, type QueryValidateRequest } from '@fnloom/core';
 import { DataQueryService } from './service.ts';
@@ -46,10 +45,12 @@ const TYPES: TypeDecl[] = [
       name: 'obj', props: {
         title: { type: { name: 'text' } }, body: { type: { name: 'text' } }, stars: { type: { name: 'num' } }, done: { type: { name: 'bool' } },
         board: { type: { name: 'optional', generic: { T: { name: 'text' } } }, docs: 'The board it is on (a board record id).' },
+        secret: { type: { name: 'optional', generic: { T: { name: 'text' } } }, docs: 'A secret it names (a secret record id).' },
         estimate: { type: { name: 'optional', generic: { T: { name: 'obj', props: { time: { type: { name: 'num' } } } } } } },
       },
     },
-    records: { shape: 'table', owner: 'shared', search: { text: ['title', 'body'], embed: false } },
+    // declared refs: a note is on a board (each board has its notes), and may name a secret only admins see
+    records: { shape: 'table', owner: 'shared', search: { text: ['title', 'body'], embed: false }, refs: { board: { to: BOARD, inverse: 'notes' }, secret: { to: SECRET } } },
   },
   {
     name: 'Board', description: 'A board notes are pinned on.', display: { label: 'Board', title: 'name' }, methods: [],
@@ -72,7 +73,7 @@ const TYPES: TypeDecl[] = [
 /** The limits a test reads with (the defaults, unless it says otherwise). */
 const LIMITS: RecordsQueryEffective = { timeLimit: 10, costLimit: 1_000_000, typesBudget: 50_000 };
 
-async function world(options: { limits?: Partial<RecordsQueryEffective>; clock?: () => number; relationsOf?: RelationsOf; extra?: TypeDecl[]; link?: () => Pick<LinkService, 'connection'> } = {}) {
+async function world(options: { limits?: Partial<RecordsQueryEffective>; clock?: () => number; extra?: TypeDecl[]; link?: () => Pick<LinkService, 'connection'> } = {}) {
   const store = await testStore();
   const catalog = new StoreCatalog({ store, bus: new RecordingBus(), log: memoryLog().log, clock: () => 1, describer: { describe: () => Promise.resolve({ problems: [] }) } });
   const base = await manifestFor(shop);
@@ -88,7 +89,6 @@ async function world(options: { limits?: Partial<RecordsQueryEffective>; clock?:
   });
   const query = new DataQueryService({
     store, catalog, search, settings, limits: () => Promise.resolve({ ...LIMITS, ...options.limits }), clock: options.clock ?? (() => Date.now()),
-    ...(options.relationsOf === undefined ? {} : { relationsOf: options.relationsOf }),
     ...(options.link === undefined ? {} : { link: options.link }),
   });
   const shopSystem = SystemName.parse('shop');
@@ -163,9 +163,8 @@ describe('the hub data query', () => {
   });
 
   it('a join to a type the asker can\'t see can\'t be written: by hand, or over a declared ref', async () => {
-    // the seam: notes declare a ref to the secret type (refs land later; this is what they plug into)
-    const relationsOf: RelationsOf = (type) => (type.name === NOTE ? [{ field: 'board', to: SECRET }] : []);
-    const { query, ben, boss } = await world({ relationsOf });
+    // notes declare a ref to the secret type, which only admins see
+    const { query, ben, boss } = await world();
     const byHand = {
       kind: 'select', fields: [{ expr: ref('shop.Note', 'title'), as: 'title' }, { expr: ref('shop.Secret', 'code'), as: 'code' }],
       from: { kind: 'type', type: 'shop.Note' },
@@ -174,26 +173,38 @@ describe('the hub data query', () => {
     expect(await rows(query, ben, byHand)).toContain('shop.Secret');
     const overRef = {
       kind: 'select', fields: [{ expr: ref('shop.Note', 'title'), as: 'title' }, { expr: ref('secret', 'code'), as: 'code' }],
-      from: { kind: 'type', type: 'shop.Note' }, joins: [{ on: { kind: 'relation', source: 'shop.Note', field: 'board', as: 'secret' } }],
+      from: { kind: 'type', type: 'shop.Note' }, joins: [{ on: { kind: 'relation', source: 'shop.Note', field: 'secret_record', as: 'secret' } }],
     };
     // for Ben the ref stays a plain id field: there is no relation to join over
     const benEngine = await query.engineFor(ben);
-    expect(benEngine.types.get('shop.Note')?.def.fields.find((field) => field.name === 'board')?.type.kind).toBe('text');
+    expect(benEngine.types.get('shop.Note')?.def.fields.find((field) => field.name === 'secret')?.type.kind).toBe('text');
+    expect(benEngine.types.get('shop.Note')?.def.fields.some((field) => field.name === 'secret_record')).toBe(false);
     expect(typeof await rows(query, ben, overRef)).toBe('string');
     // for an admin it is a relation the query joins by name
-    expect((await query.engineFor(boss)).types.get('shop.Note')?.def.fields.find((field) => field.name === 'board')?.type).toMatchObject({ kind: 'relation', to: 'shop.Secret' });
+    expect((await query.engineFor(boss)).types.get('shop.Note')?.def.fields.find((field) => field.name === 'secret_record')?.type).toMatchObject({ kind: 'relation', to: 'shop.Secret' });
     expect(Array.isArray(await rows(query, boss, overRef))).toBe(true);
   });
 
-  it('joins over a declared ref to a visible type by name (the seam refs plug into)', async () => {
-    const relationsOf: RelationsOf = (type) => (type.name === NOTE ? [{ field: 'board', to: BOARD, inverse: 'notes' }] : []);
-    const { query, ben } = await world({ relationsOf });
+  it('joins over a declared ref to a visible type by name, both ways (the inverse is the board\'s has-many)', async () => {
+    const { query, ben } = await world();
     const perBoard = {
       kind: 'select', fields: [{ expr: ref('board', 'name'), as: 'board' }, { expr: { kind: 'aggregate', function: 'count', args: {} }, as: 'notes' }],
-      from: { kind: 'type', type: 'shop.Note' }, joins: [{ on: { kind: 'relation', source: 'shop.Note', field: 'board', as: 'board' }, joinType: 'inner' }],
+      from: { kind: 'type', type: 'shop.Note' }, joins: [{ on: { kind: 'relation', source: 'shop.Note', field: 'board_record', as: 'board' }, joinType: 'inner' }],
       groupBy: [ref('board', 'name')],
     };
     expect(await rows(query, ben, perBoard)).toEqual([['Launch', 4]]);
+    // from the board's side, over the declared inverse
+    const notesOf = {
+      kind: 'select', fields: [{ expr: ref('shop.Board', 'name'), as: 'board' }, { expr: { kind: 'aggregate', function: 'count', args: {} }, as: 'notes' }],
+      from: { kind: 'type', type: 'shop.Board' }, joins: [{ on: { kind: 'relation', source: 'shop.Board', field: 'notes', as: 'note' }, joinType: 'inner' }],
+      groupBy: [ref('shop.Board', 'name')],
+    };
+    expect(await rows(query, ben, notesOf)).toEqual([['Launch', 4]]);
+    // a ref column of a plain read says what it refers to, so its cells link to the record
+    const engine = await query.engineFor(ben);
+    const plain = query.compile(engine, { query: { kind: 'select', fields: [{ expr: ref('shop.Note', 'id'), as: 'id' }, { expr: ref('shop.Note', 'board'), as: 'board' }], from: { kind: 'type', type: 'shop.Note' } } });
+    if (!('query' in plain)) throw new Error(plain.problems.join(' '));
+    expect((await query.read(engine, plain, {}, [], ben)).table.columns[1]).toMatchObject({ name: 'board', ref: BOARD });
   });
 
   it('only reads: a query that writes is refused before it runs', async () => {
@@ -220,7 +231,7 @@ describe('the hub data query', () => {
     const { query, ben } = await world();
     const engine = await query.engineFor(ben);
     const note = engine.types.get('shop.Note');
-    expect(note?.def.fields.map((field) => field.name)).toEqual(['title', 'body', 'stars', 'done', 'board', 'estimate.time', 'id', 'createdAt', 'updatedAt']);
+    expect(note?.def.fields.map((field) => field.name)).toEqual(['title', 'body', 'stars', 'done', 'board', 'secret', 'estimate.time', 'id', 'createdAt', 'updatedAt', 'board_record']);
     const open = {
       kind: 'select', fields: [{ expr: ref('shop.Note', 'id'), as: 'id' }, { expr: ref('shop.Note', 'title'), as: 'title' }, { expr: ref('shop.Note', 'estimate.time'), as: 'time' }],
       from: { kind: 'type', type: 'shop.Note' },

@@ -382,7 +382,7 @@ export class FakeHub {
    * The data system in memory (`ctx.data`): records of the stored types the system declared, or of another system's
    * types put in `storedTypes`, answered like the hub does, as `TEST_USER`. Read them back with `data.of(type)`.
    */
-  readonly data: FakeRecords = new FakeRecords((name) => this.#storedType(name), () => TEST_USER.id);
+  readonly data: FakeRecords = new FakeRecords((name) => this.#storedType(name), () => TEST_USER.id, () => this.#storedTypes());
   /** Other systems' stored types the data system knows, by qualified name. */
   readonly storedTypes = new Map<QualifiedName, StoredTypeDecl>();
   /** Resource searches a mention provider made (`ctx.resources.search` in `search`), in order. */
@@ -627,6 +627,18 @@ export class FakeHub {
   }
 
   /** The declaration of a stored type: the system's own (its latest manifest) or one put in `storedTypes`. */
+  /** Every stored type the data system knows: other systems' given ones, then each manifest's (the newest of each name). */
+  #storedTypes(): Array<{ name: QualifiedName; decl: StoredTypeDecl }> {
+    const all = new Map<QualifiedName, StoredTypeDecl>(this.storedTypes);
+    for (const manifest of this.manifests) {
+      for (const decl of manifest.types) {
+        const name = qualify(manifest.name, decl.name);
+        if (decl.records !== undefined && !this.storedTypes.has(name)) { all.set(name, { ...decl, records: decl.records }); }
+      }
+    }
+    return [...all].map(([name, decl]) => ({ name, decl }));
+  }
+
   #storedType(name: QualifiedName): StoredTypeDecl | undefined {
     const other = this.storedTypes.get(name);
     if (other !== undefined) { return other; }

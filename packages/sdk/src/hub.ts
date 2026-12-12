@@ -454,7 +454,7 @@ const dataFns = {
   ),
   record_save: writeFn(
     'Add a record to a stored type, or replace one (with its id); the value is checked against the type.',
-    'Use it when the person asks to keep or change data. Leave out `id` to add a record; to change one, read it first and pass its id with the whole new value and `expect` set to the version you read, so someone else\'s change made meanwhile is refused rather than lost. A value that does not fit the type is refused with what is wrong.',
+    'Use it when the person asks to keep or change data. Leave out `id` to add a record; to change one, read it first and pass its id with the whole new value and `expect` set to the version you read, so someone else\'s change made meanwhile is refused rather than lost. A value that does not fit the type is refused with what is wrong, and so is one whose ref fields (a type\'s declared refs, such as a task\'s board) name a record, person or file that is not there: find the right id first.',
     HUB_DATA_ENDPOINTS.record_save,
     [
       { args: { type: 'notes/Note', value: { title: 'Launch plan', body: 'Draft the timeline.' } }, note: 'A new note.' },
@@ -471,7 +471,7 @@ const dataFns = {
   ),
   record_remove: writeFn(
     'Remove a record of a stored type; its history stays.',
-    'Use it only when the person asks to delete a record. Say what you removed; its versions can still be read with hub/record_versions.',
+    'Use it only when the person asks to delete a record. Say what you removed; its versions can still be read with hub/record_versions. Records of other types that name it by a declared ref may refuse the removal (say so, and ask the person what to do with those records) or have the ref taken out of them.',
     HUB_DATA_ENDPOINTS.record_remove,
     [{ args: { type: 'notes/Note', id: 'rec_01HZX3' } }],
     [],

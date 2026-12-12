@@ -9,6 +9,7 @@ import { hubLinkSpec, type LinkSession, type RunId } from '@fnloom/core';
 import type { HubServices, ModuleFactory } from '../boot/index.ts';
 import { askingOf } from '../link/reads.ts';
 import type { DataAsker } from './index.ts';
+import { RecordIndexSync } from './indexes.ts';
 import { StoreDataService } from './service.ts';
 import { DataQueryService } from './query/service.ts';
 import { recordsQueryLimits } from './query/settings.ts';
@@ -42,9 +43,14 @@ export const dataModule: ModuleFactory<'data'> = ({ hub }) => {
     people: new PeopleRules({ store: hub.store, capabilities: hub.capabilities }),
     // the type's own system hears of the changes made outside it (`link/events.ts`)
     changed: (change) => { hub.bus.publish('record.changed', { change }); },
+    // an auditable event: what a removal did to the records that named it
+    refsApplied: (event) => { hub.bus.publish('record.refs', event); },
   });
+  const indexes = new RecordIndexSync(hub);
   return {
     services: service,
+    // the indexes stored types ask for (declared refs, listed fields), made at start and whenever the types change
+    hooks: { work: { up: () => { indexes.start(); return Promise.resolve(); }, pre: () => indexes.stop() } },
     linkPlugins: [plugin({ name: 'data', spec: DATA_LINK_SPEC }).handlers(() => ({
       records: async ({ data, link }) => service.find(data, await systemAsker(hub, link, data.run)),
       record: async ({ data, link }) => {

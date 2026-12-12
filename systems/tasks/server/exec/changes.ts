@@ -16,9 +16,11 @@ import type { Data } from '@fnloom/sdk';
 import { parseValue } from '@fnloom/sdk';
 import { stored } from '../../shared/index.ts';
 import { isClosed } from '../../shared/states.ts';
+import { subStatusAfterMove, type TaskStyles } from '../../shared/styles.ts';
 import type { TaskValue } from '../../shared/types.ts';
 import { refreshGraph } from '../graph.ts';
 import { assigneeKey, indexOf, onRecordChanged, type RecordChange } from '../records.ts';
+import { withSubStatus } from '../service.ts';
 import type { TaskStore } from '../store.ts';
 import { afterDone } from './series.ts';
 
@@ -61,24 +63,28 @@ async function followersOf(store: TaskStore, id: string): Promise<string[]> {
 }
 
 /** A change from outside the fns: the index, a transition, and what closing or handing it over sets off. */
-export async function onTaskRecordChanged(change: HubRecordChange, deps: { readonly store: TaskStore; readonly data: Data; readonly now: () => number; readonly embed?: (texts: string[]) => Promise<number[][]> }): Promise<void> {
+export async function onTaskRecordChanged(change: HubRecordChange, deps: { readonly store: TaskStore; readonly data: Data; readonly now: () => number; readonly embed?: (texts: string[]) => Promise<number[][]>; readonly styles?: TaskStyles | undefined }): Promise<void> {
   const { store } = deps;
   if (change.bySystem === 'tasks') { return; }
   const before = change.type === Task.name ? await store.row(change.id) : undefined;
   const readyBefore = new Set<string>();
-  const after = taskOf(change.after);
+  const changedAfter = taskOf(change.after);
+  const was = taskOf(change.before);
+  const from = was?.state ?? before?.state;
+  // a state change made elsewhere resets the sub-status too (the record is saved again by the system)
+  const reset = changedAfter === undefined || from === changedAfter.state ? undefined
+    : await resetSubStatus(deps, change.id, change.version, { state: from, subStatus: was?.subStatus ?? before?.sub_status ?? undefined }, changedAfter);
+  const after = reset?.value ?? changedAfter;
   const closing = before !== undefined && after !== undefined && !isClosed(before.state) && isClosed(after.state);
   const followers = closing ? await followersOf(store, change.id) : [];
   if (closing) { for (const row of await store.rows(followers)) { if (row.ready) { readyBefore.add(row.id); } } }
 
-  await onRecordChanged(recordChangeOf(change), deps);
+  await onRecordChanged(reset === undefined ? recordChangeOf(change) : { ...recordChangeOf(change), value: reset.value, version: reset.version }, deps);
   if (change.type !== Task.name || after === undefined) { return; }
   const now = deps.now();
-  const was = taskOf(change.before);
-  const from = was?.state ?? before?.state;
   const by = change.by ?? change.bySystem ?? 'someone';
   if (from !== after.state) {
-    await store.addTransition({ task: change.id, from, to: after.state, by, run: change.run, note: 'Changed outside the tasks fns.', at: now });
+    await store.addTransition({ task: change.id, from, to: after.state, fromSub: was?.subStatus ?? before?.sub_status ?? undefined, toSub: after.subStatus, by, run: change.run, note: 'Changed outside the tasks fns.', at: now });
     if (after.state !== 'active') { await store.dropLease(change.id); }
   }
   if (assigneeKey(after.assignee) !== assigneeKey(was?.assignee) && after.assignee !== undefined && from !== undefined) {
@@ -113,10 +119,32 @@ export async function onTaskRecordChanged(change: HubRecordChange, deps: { reado
 }
 
 /**
+ * A task whose state changed outside the fns: its sub-status as `subStatusAfterMove` says, saved again by the system
+ * when that differs (only over the version the change made, so a later change is never overwritten): the record as
+ * saved, or undefined when it was left as it is.
+ */
+async function resetSubStatus(
+  deps: { readonly data: Data; readonly styles?: TaskStyles | undefined },
+  id: string, version: number | undefined,
+  before: { readonly state: TaskValue['state'] | undefined; readonly subStatus: string | undefined },
+  after: TaskValue,
+): Promise<{ value: TaskValue; version: number; updatedAt: number } | undefined> {
+  const sub = subStatusAfterMove(deps.styles, before.state === undefined ? undefined : { state: before.state, subStatus: before.subStatus }, after);
+  if (sub === after.subStatus) { return undefined; }
+  try {
+    const saved = await deps.data.save(Task, withSubStatus(after, sub), { id, ...(version === undefined ? {} : { expect: version }) });
+    return { value: saved.value, version: saved.version, updatedAt: saved.updatedAt };
+  } catch {
+    // someone changed it again meanwhile: their change comes as its own event
+    return undefined;
+  }
+}
+
+/**
  * Catch up with changes made while the system was away: every task record whose version differs from its index row
  * is indexed again, index rows with no record are dropped, and boards are indexed again. Paged; at most `limit` tasks.
  */
-export async function reconcile(deps: { readonly store: TaskStore; readonly data: Data; readonly now: () => number }, limit = 20_000): Promise<{ changed: number; dropped: number }> {
+export async function reconcile(deps: { readonly store: TaskStore; readonly data: Data; readonly now: () => number; readonly styles?: TaskStyles | undefined }, limit = 20_000): Promise<{ changed: number; dropped: number }> {
   const { store, data } = deps;
   let changed = 0;
   const seen = new Set<string>();
@@ -127,7 +155,13 @@ export async function reconcile(deps: { readonly store: TaskStore; readonly data
       seen.add(item.id);
       const row = await store.row(item.id);
       if (row !== undefined && row.version === item.version) { continue; }
-      await store.serial(() => store.putTask(indexOf(item.id, item.version, item.value, { created: row?.created ?? item.createdAt, updated: item.updatedAt }), item.value.categories));
+      let current = { version: item.version, value: item.value, updatedAt: item.updatedAt };
+      if (row !== undefined && row.state !== item.value.state) {
+        // moved while the system was away: the sub-status resets as on any state change
+        current = await resetSubStatus(deps, item.id, item.version, { state: row.state, subStatus: row.sub_status ?? undefined }, item.value) ?? current;
+      }
+      const at = current;
+      await store.serial(() => store.putTask(indexOf(item.id, at.version, at.value, { created: row?.created ?? item.createdAt, updated: at.updatedAt }), at.value.categories));
       changed += 1;
     }
     if (page.cursor === undefined) { break; }
