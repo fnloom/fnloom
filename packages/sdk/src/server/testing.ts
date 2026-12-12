@@ -20,11 +20,12 @@ import {
   type LlmForwardChunk, type LogLine, type Manifest, type ManifestPatch, type OutcomeWire, type PairingId, type QualifiedName,
   type StoreLease, type StoreLeaseId, type StoreMoveId, type StoreOpen, type StoreResult, type StoreSnapshotName, type StoreStatement, type StoreStatusReport,
   type PairingGrant, type PairingGrantRequest, type KindFnWire, type StartedRun, RunId, TurnId, type ResourceRead, type ResourceHit, type MentionResourceSearch, type FlagsAnswer, type ClaimsAnswer, type ArgsCheckAnswer, type MentionOption as WireMentionOption, type RunControl, type Section, type RunInfo, type RunRequest, type RunSettled, type StateOwner, type SystemLinkSpec, type TypeDefinitions, type UserInfo, ActorId, SystemName, type VaultReadRequest,
+  checkGinValue, EVENTS_FEATURE, EventView, type EmitEvent, type EmitResult, type EventId,
 } from '@fnloom/core';
 import type { z } from 'zod';
 import { g, parseValue } from '../gin.ts';
 import type {
-  AdminNotices, AiSource, AuditTrail, Decisions, Fleets, FnSearch, HubCapabilityNames, HubMcpGrants, InstanceConnects, OwnerRuns, PeopleNotices, Proposals, ResultUpdates, RunNotices, SystemPlace,
+  AdminNotices, AiSource, AuditTrail, EventEmits, Decisions, Fleets, FnSearch, HubCapabilityNames, HubMcpGrants, InstanceConnects, OwnerRuns, PeopleNotices, Proposals, ResultUpdates, RunNotices, SystemPlace,
 } from '../ctx.ts';
 import { fakeHubAi, streamOf } from './fake-models.ts';
 import { filledWire } from './llm-wire.ts';
@@ -33,6 +34,7 @@ import { FakeHubWidgets } from './fake-hub-widgets.ts';
 import { FakeRecords, type StoredTypeDecl } from './fake-records.ts';
 import { contentHash } from './content.ts';
 import { LinkHost, type LinkHostDeps } from './host.ts';
+import { NO_EVENTS } from './events.ts';
 import { openLocalStore, openMemoryStore, type StoreConnection } from './store/engines.ts';
 import { systemStore } from './store/keeper.ts';
 import { Kysely, SqliteAdapter, SqliteIntrospector, SqliteQueryCompiler, type DatabaseConnection, type Driver } from 'kysely';
@@ -56,13 +58,13 @@ export type SystemBody<K extends keyof SystemLinkSpec['endpoints']> = SystemLink
 export const TEST_PLACE: SystemPlace = { instance: MAIN_INSTANCE, dataDir: '.harness-test/data', cacheDir: '.harness-test/cache' };
 
 /**
- * `ctx.propose`, `ctx.decide`, `ctx.ai`, `ctx.runs`, `ctx.notify`, `ctx.notifyPeople`, `ctx.hubCapabilities`, `ctx.audit` and
+ * `ctx.propose`, `ctx.decide`, `ctx.ai`, `ctx.runs`, `ctx.notify`, `ctx.notifyPeople`, `ctx.hubCapabilities`, `ctx.audit`, `ctx.emit` and
  * `ctx.store` (none) for a hand-made test context that has no hub: proposing and starting runs fail (the test didn't
  * expect them), the decision model is off, notices and kind fns are none (a notice to people tells nobody), the hub has
  * the personal capabilities and keeps no audit log, and `ctx.ai()` is an aeye `AI` over `FakeModelLink` answering `ok`.
  * Spread it in beside `TEST_PLACE`; `FakeHub` serves the real ones.
  */
-export const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & PeopleNotices & HubCapabilityNames & AuditTrail & { readonly store: undefined } = {
+export const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & PeopleNotices & HubCapabilityNames & AuditTrail & EventEmits & { readonly store: undefined } = {
   // a hand-made context has no store; serve against FakeHub for one
   store: undefined,
   ai: () => fakeHubAi(),
@@ -85,6 +87,8 @@ export const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & Adm
   notifyPeople: () => Promise.resolve({ sent: [], skipped: [] }),
   hubCapabilities: () => Promise.resolve([...PERSONAL_CAPABILITIES]),
   audit: () => Promise.resolve({ recorded: false }),
+  // a hand-made context has no hub to emit to: emits are no-ops and every event is off
+  ...NO_EVENTS,
 };
 
 /** The person fake runs are for. */
@@ -230,6 +234,21 @@ export interface FakeHubOptions {
   refuseAutoPair?: boolean;
   /** Where the welcome says the system's store lives (default absent: with the system). */
   store?: StoreOpen;
+  /**
+   * Whether it keeps hub events (default true): its welcome names the `events` feature, and it takes emits. False is
+   * a hub from before events: emits are no-ops in the system, and its manifest comes without them.
+   */
+  events?: boolean;
+}
+
+/** An event the system emitted, as the fake hub stored it (or dropped it: `stored: false` and why). */
+export interface FakeEmit extends EmitEvent {
+  /** The qualified name (`tasks/task.state_changed`). */
+  readonly event: QualifiedName;
+  readonly stored: boolean;
+  readonly id?: EventId | undefined;
+  readonly why?: EmitResult['why'] | undefined;
+  readonly problem?: string | undefined;
 }
 
 /**
@@ -334,6 +353,14 @@ export class FakeHub {
   capabilities: string[] = [...PERSONAL_CAPABILITIES];
   /** Every audit entry the system sent (`ctx.audit`), recorded or not, in order. */
   readonly audits: Array<HubBody<'systemAudit'>> = [];
+  /**
+   * Every event the system emitted (`ctx.emit`), in order, each checked as the hub checks it: declared in the manifest's
+   * `emits`, on, and a payload that fits its declared type (`unknownKeys` refused). Read them with `emitted(name)`.
+   */
+  readonly emits: FakeEmit[] = [];
+  /** The local names of the system's events turned off (as an admin would); `setEventsOn` tells the system. */
+  readonly eventsOff = new Set<string>();
+  #eventSeq = 0;
   /**
    * Runs systems proposed (`propose`), with the run and approval the fake hub made; one per open `key` (outside a run a
    * settled key proposes afresh, as on the real hub). Settle one with `approveProposal` or `declineProposal`.
@@ -515,6 +542,49 @@ export class FakeHub {
   drop(after = 10): void {
     this.#connected = undefined;
     for (const socket of this.#sockets) { socket.drop(after); }
+  }
+
+  // ─── Hub events ─────────────────────────────────────────────────────────────
+
+  /** Check and keep one emit as the hub would: declared, on, and a payload of its type. */
+  #emitted(system: string, emit: EmitEvent): EmitResult {
+    const event = qualify(system, emit.name);
+    const decl = this.manifests.at(-1)?.emits?.find((one) => one.name === emit.name);
+    const keep = (result: EmitResult): EmitResult => { this.emits.push({ ...emit, event, ...result }); return result; };
+    if (decl === undefined) return keep({ stored: false, why: 'undeclared', problem: `${event} is not in the manifest's emits` });
+    if (this.eventsOff.has(emit.name)) return keep({ stored: false, why: 'off' });
+    const checked = checkGinValue(g.parse(decl.payload), emit.payload, { unknownKeys: 'refuse', repair: false, label: `the payload of ${event}` });
+    if (!checked.ok) return keep({ stored: false, why: 'invalid', problem: checked.message });
+    return keep({ stored: true, id: mintId('event') });
+  }
+
+  /** The events of one name the system emitted and the hub stored, in order (all of them without a name). */
+  emitted(name?: string): FakeEmit[] {
+    return this.emits.filter((emit) => emit.stored && (name === undefined || emit.event === name || emit.name === name));
+  }
+
+  /**
+   * Push events to the connected system as the hub delivers what it listens to (`hubEvents`): each gets an id, a seq
+   * and a time unless given. Resolves when its handlers took them; rejects as the hub would see a failed batch.
+   */
+  async deliver(events: ReadonlyArray<Partial<EventView> & Pick<EventView, 'name'>>, consumer = 'system:test'): Promise<EventView[]> {
+    const views = events.map((event): EventView => {
+      this.#eventSeq += 1;
+      const at = event.name.indexOf('/');
+      return EventView.parse({
+        id: mintId('event'), seq: this.#eventSeq, at: Date.now(), title: event.name, depth: 0, sensitivity: 'normal', system: event.name.slice(0, at), payload: {},
+        ...event,
+      });
+    });
+    await this.peer().call('hubEvents', { consumer, events: views });
+    return views;
+  }
+
+  /** Turn the system's events on or off as an admin would (names not given stay as they are), and tell the system. */
+  async setEventsOn(on: Readonly<Record<string, boolean>>): Promise<void> {
+    for (const [name, value] of Object.entries(on)) { if (value) { this.eventsOff.delete(name); } else { this.eventsOff.add(name); } }
+    const declared = this.manifests.at(-1)?.emits?.map((decl) => decl.name) ?? [];
+    await this.peer().call('eventsOn', { on: declared.filter((name) => !this.eventsOff.has(name)) });
   }
 
   /** Approve the pending pairing of a system: its key is remembered and it is told to say hello again. */
@@ -859,6 +929,7 @@ export class FakeHub {
             limits: { maxFrame: 1_000_000, maxChunk: this.#options.maxChunk ?? 64_000, heartbeat: 1_000 },
             ...(this.#options.autoPair === undefined ? {} : { autoPair: this.#options.autoPair }),
             ...(this.#options.store === undefined ? {} : { store: this.#options.store }),
+            ...(this.#options.events === false ? {} : { features: [EVENTS_FEATURE] }),
           };
         },
         manifest: ({ data }) => {
@@ -1023,6 +1094,7 @@ export class FakeHub {
           this.audits.push(data);
           return { recorded: this.capabilities.includes('audit.systems') };
         },
+        emitEvents: ({ data, link }) => ({ results: data.events.map((emit) => this.#emitted(link.system, emit)) }),
         reportRefusal: ({ data }) => { this.hostRefusals.push(data); },
         mentionResources: async ({ data }) => {
           this.mentionSearches.push(data);

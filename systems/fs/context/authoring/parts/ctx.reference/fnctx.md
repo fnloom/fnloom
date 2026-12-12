@@ -25,7 +25,7 @@ What a run gets besides its args. Typed by its fn: only its deps can be called, 
 progress steps can be reported, and the outcome helpers take its result, undo and resume types.
 
 ```ts
-interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail {
+interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits {
   /** The system's config, as it was when this run started. */
   readonly config: Cfg;
   /** Which run this is, whom it acts for, and where it sits in the tree. */
@@ -143,7 +143,7 @@ Refers to: [`Link`](context:fs/authoring.core-types.resources-ts#core-link), [`Q
 interface · `import { SystemCtx } from '@fnloom/sdk'`
 
 ```ts
-interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail {
+interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits {
   readonly system: string;
   /** The system's current config. */
   readonly config: Cfg;

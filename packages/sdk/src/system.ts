@@ -3,7 +3,7 @@
  * call can use the refs declared before it. The implementation's type (`SystemImpl`) is computed from the contract,
  * so everything declared must be implemented and nothing undeclared can be.
  */
-import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type StopReason, type RecordChange, VaultNeed, type VaultNeedInput } from '@fnloom/core';
+import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type EventView, EventPattern, type StopReason, type RecordChange, VaultNeed, type VaultNeedInput } from '@fnloom/core';
 import type { AnyOwn, Own, SystemCtx } from './ctx.ts';
 import type {
   ActionDef, ActionImpl, AnyContextDef, AnyTypeDef, AttachmentDef, ContextDef, ContextImpl, HookDef, HookImpl,
@@ -12,6 +12,7 @@ import type {
 import { kindFn, type AnyFnDef, type FnDef, type FnTypes, type TypesOf } from './fn.ts';
 import type { FnImpl } from './impl.ts';
 import { g, type GinType, type Infer } from './gin.ts';
+import { checkedEvents, eventRef, type AnyEventDef, type EventDef, type EventRef } from './event.ts';
 import {
   withRefText, type ActionRef, type AttachmentRef, type ContextRef, type FnRefOf, type HookRef, type KindRef, type MentionRef, type Methods, type MethodRefs, type PageRef, type ProviderRef, type SectionerRef,
   type SettingRef, type TypeRef,
@@ -36,6 +37,16 @@ export interface ContractShape {
   mentions: Record<string, MentionDef<unknown, unknown>>;
   sectioners: Record<string, SectionerDef>;
   actions: Record<string, ActionDef<unknown, unknown, object>>;
+  /**
+   * The hub events it emits (`event()`), by local name (`task.state_changed`): code emits them with `ctx.emit`, and the
+   * hub keeps them in its log for whoever may listen. Kits' shared sets spread in (`...syncEvents`).
+   */
+  events: Record<string, AnyEventDef>;
+  /**
+   * The hub events its implementation listens to: names (`tasks/task.done`), families (`*\/mail.received`) or a
+   * system's every event (`tasks/*`). Each needs an `on` handler; the hub delivers them at least once.
+   */
+  listens: readonly string[];
   /** Model providers it brings (`provider()`), served by its implementation. */
   providers: Record<string, ProviderDef>;
   /**
@@ -60,15 +71,16 @@ export interface ContractShape {
 }
 
 /** The sections of a contract that add named declarations (all but `config`, `connect`, `sources`, `store`, `system` and `pages`). */
-export type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'sources' | 'store' | 'system' | 'pages'>;
+export type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'sources' | 'store' | 'system' | 'pages' | 'listens'>;
 
 /** The contract sections, in the order the manifest lists them. */
-export const CONTRACT_SECTIONS = ['types', 'settings', 'attachments', 'kinds', 'fns', 'context', 'hooks', 'mentions', 'sectioners', 'actions', 'providers'] as const satisfies readonly ContractSection[];
+export const CONTRACT_SECTIONS = ['types', 'settings', 'attachments', 'kinds', 'fns', 'context', 'hooks', 'mentions', 'sectioners', 'actions', 'providers', 'events'] as const satisfies readonly ContractSection[];
 
 /** A contract with nothing in it yet: system `N`, with the pages whose segments are `S`. Its config is the empty object. */
 export interface EmptyContract<N extends string = string, S extends string = never> {
   config: GinType<{}>;
-  types: {}; settings: {}; attachments: {}; kinds: {}; fns: {}; context: {}; hooks: {}; mentions: {}; sectioners: {}; actions: {}; providers: {};
+  types: {}; settings: {}; attachments: {}; kinds: {}; fns: {}; context: {}; hooks: {}; mentions: {}; sectioners: {}; actions: {}; providers: {}; events: {};
+  listens: readonly [];
   connect: undefined;
   sources: {};
   store: undefined;
@@ -89,6 +101,8 @@ export type Merge<C extends ContractShape, P extends Partial<ContractShape>> = {
         ? (P extends { store: infer X extends StoreDecl } ? X : C['store'])
         : K extends 'sources'
           ? (P extends { sources: infer X extends ContractShape['sources'] } ? ([keyof C['sources']] extends [never] ? X : { readonly [Q in keyof C['sources'] | keyof X]: SourceKindDecl }) : C['sources'])
+        : K extends 'listens'
+          ? (P extends { listens: infer X extends readonly string[] } ? readonly [...C['listens'], ...X] : C['listens'])
         : K extends 'system' | 'pages'
           ? C[K]
           : Simplify<C[K] & (K extends keyof P ? NonNullable<P[K]> : {})>;
@@ -111,6 +125,8 @@ export interface SystemRefs<N extends string, C extends ContractShape> {
   readonly sectioners: { readonly [K in keyof C['sectioners']]: SectionerRef<Q<N, K>> };
   readonly actions: { readonly [K in keyof C['actions']]: C['actions'][K] extends ActionDef<infer I, infer R, object> ? ActionRef<Q<N, K>, I, R> : never };
   readonly providers: { readonly [K in keyof C['providers']]: ProviderRef<Q<N, K>> };
+  /** Event refs (`contract.events['task.state_changed']`), what `ctx.emit` takes, typed by their payloads. */
+  readonly events: { readonly [K in keyof C['events']]: C['events'][K] extends EventDef<infer P> ? EventRef<Q<N, K>, P> : never };
   /** Page refs, by segment (`schedule.page.item`): what a notice links to, never a segment string. */
   readonly page: { readonly [K in keyof C['pages']]: PageRef<Q<N, K>> };
 }
@@ -186,7 +202,7 @@ export type ConfigOf<C extends ContractShape> = Infer<C['config']>;
 type AnyRefs = { -readonly [K in ContractSection]: Record<string, unknown> };
 
 const EMPTY_SECTIONS = (): { [K in ContractSection]: {} } => ({
-  types: {}, settings: {}, attachments: {}, kinds: {}, fns: {}, context: {}, hooks: {}, mentions: {}, sectioners: {}, actions: {}, providers: {},
+  types: {}, settings: {}, attachments: {}, kinds: {}, fns: {}, context: {}, hooks: {}, mentions: {}, sectioners: {}, actions: {}, providers: {}, events: {},
 });
 
 /** A registry a system hosts: what it is for and the data each entry is drawn with (a `ResultTable` for query visuals). */
@@ -324,6 +340,7 @@ function refsOf(system: string, part: Partial<ContractShape>): AnyRefs {
     sectioners: part.sectioners === undefined ? out.sectioners : mapValues(part.sectioners, (_def, key) => ({ ref: 'sectioner', name: q(key) })),
     actions: part.actions === undefined ? out.actions : mapValues(part.actions, (def, key) => ({ ref: 'action', name: q(key), input: def.input, returns: def.returns })),
     providers: part.providers === undefined ? out.providers : mapValues(part.providers, (_def, key) => ({ ref: 'provider', name: q(key) })),
+    events: part.events === undefined ? out.events : mapValues(part.events, (def, key) => eventRef(system, key, def)),
   };
 }
 
@@ -365,13 +382,16 @@ function assemble<N extends string, C extends ContractShape>(name: N, extras: Co
       refuseOldEmbedders(`system ${name}`, added);
       const problems = clashes(defs, added);
       if (problems.length > 0) { throw new Error(`system ${name}: ${problems.join('; ')}`); }
+      // event names and families are checked as they join (a family across the whole contract has one payload type)
+      if (added.events !== undefined) { checkedEvents(name, { ...defs.events, ...added.events }); }
       const more = refsOf(name, added);
       if (added.connect !== undefined && defs.connect !== undefined) { throw new Error(`system ${name}: connect is declared twice`); }
       const connect = added.connect === undefined ? defs.connect : ConnectDecl.parse(added.connect);
       if (added.store !== undefined && defs.store !== undefined) { throw new Error(`system ${name}: store is declared twice`); }
       const store = added.store === undefined ? defs.store : StoreDecl.parse(added.store);
       const sources = mergedSources(name, defs.sources, added.sources);
-      const merged = { config: added.config ?? defs.config, connect, sources, store, system: defs.system, pages: defs.pages } as Record<string, unknown>; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- filled per section just below
+      const listens = [...defs.listens, ...checkedListens(name, added.listens)];
+      const merged = { config: added.config ?? defs.config, connect, sources, store, system: defs.system, pages: defs.pages, listens } as Record<string, unknown>; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- filled per section just below
       const mergedRefs: AnyRefs = EMPTY_SECTIONS();
       for (const section of CONTRACT_SECTIONS) {
         merged[section] = { ...defs[section], ...added[section] };
@@ -406,6 +426,17 @@ export function isSystemContract(value: unknown): value is AnyContract {
   return typeof value === 'object' && value !== null && madeContracts().has(value);
 }
 
+/** Patterns a contract listens to, checked: each a name, a family (`*\/x.y`) or a system's every event (`x/*`). */
+function checkedListens(system: string, listens: readonly string[] | undefined): string[] {
+  const out: string[] = [];
+  for (const pattern of listens ?? []) {
+    const parsed = EventPattern.safeParse(pattern);
+    if (!parsed.success) { throw new Error(`system ${system}: listens ${pattern}: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`); }
+    out.push(parsed.data);
+  }
+  return out;
+}
+
 /** A contract's pages, checked: segments are unique. */
 function checkedPages(system: string, pages: SystemPageDecl[]): SystemPageDecl[] {
   const problems = systemPageProblems(pages);
@@ -434,7 +465,7 @@ export function system<const N extends string, const S extends string = never>(n
   };
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the pages were checked just above; keyed by their segments, they are exactly S's
   const pages = Object.fromEntries(extras.pages.map((page) => [page.segment, page])) as EmptyContract<N, S>['pages'];
-  const defs: EmptyContract<N, S> = { config: g.obj({}), connect: undefined, sources: {}, store: undefined, system: name, pages, ...EMPTY_SECTIONS() };
+  const defs: EmptyContract<N, S> = { config: g.obj({}), connect: undefined, sources: {}, store: undefined, system: name, pages, listens: [], ...EMPTY_SECTIONS() };
   return assemble(name, extras, defs, EMPTY_SECTIONS());
 }
 
@@ -446,6 +477,13 @@ type DynamicContextKeys<X> = { [K in keyof X]: X[K] extends ContextDef<unknown, 
 
 /** A section of the implementation: required when the contract declares something there, forbidden when it doesn't. */
 type Needs<K extends string, T> = [keyof T] extends [never] ? { readonly [P in K]?: never } : { readonly [P in K]: T };
+
+/**
+ * A hub event the system listens to (`listens`), delivered at least once: `event.id` is the key to make it idempotent
+ * (the SDK skips an id it handled in this process already). Throwing has the hub send it again later. `event.for` is
+ * the person a person's event is for; act as them (`ctx.runs.start`), never as a super-user.
+ */
+export type ListenHandler<Cfg, O extends AnyOwn = Own> = (event: EventView, ctx: SystemCtx<Cfg, O>) => Promise<void>;
 
 /** Hub events a system handles, by event type. Subscriptions follow the handlers given. */
 export type EventHandlers<Cfg, O extends AnyOwn = Own> = {
@@ -507,6 +545,8 @@ export type SystemImpl<C extends ContractShape, Db extends StoreDb = StoreDb> =
     readonly resources?: ResourceProvider;
     /** Hub events to receive. */
     readonly events?: EventHandlers<ConfigOf<C>, OwnOf<C, Db>>;
+    /** A handler for each pattern the contract `listens` to (`ListenHandler`). */
+    readonly on?: { readonly [K in C['listens'][number]]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>> };
     /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
     readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
     readonly lifecycle?: Lifecycle<ConfigOf<C>, OwnOf<C, Db>>;

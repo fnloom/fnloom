@@ -65,6 +65,7 @@ export interface Fakes {
   data?: Partial<HubServices['data']>;
   vault?: Partial<HubServices['vault']>;
   workers?: Partial<HubServices['workers']>;
+  events?: Partial<HubServices['events']>;
   connections?: Partial<HubServices['connections']>;
   metrics?: { [K in keyof HubServices['metrics']]?: Partial<HubServices['metrics'][K]> };
   models?: { [K in keyof HubServices['models']]?: Partial<HubServices['models'][K]> };
@@ -283,6 +284,8 @@ export function fakeServices(fakes: Fakes = {}): Pick<HubServices, ModuleKey> {
       route: { serve: () => Promise.resolve(false) }, upgrades: {},
       ...fakes.workers,
     }),
+    // no events module: a hub built of fakes schedules none of its jobs
+    events: fake<HubServices['events']>('events', { jobs: () => [], ...fakes.events }),
   };
 }
 
@@ -307,6 +310,7 @@ export function fakeModules(fakes: Fakes = {}): HubModules {
     data: () => ({ services: services.data }),
     vault: () => ({ services: services.vault }),
     workers: () => ({ services: services.workers }),
+    events: () => ({ services: services.events }),
   };
 }
 

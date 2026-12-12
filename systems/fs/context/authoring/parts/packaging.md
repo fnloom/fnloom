@@ -7,7 +7,7 @@ summary: "system.json, building, packing and installing, from the chat with fs/i
 question: "How do I build, pack and install a system?"
 when: "When writing system.json, or building, packing or installing a system from the chat or the CLI."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.topics.begin"
 next: "fs/authoring.testing"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash", "fs/install_system", "fs/system_status"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Testing."
 ---
 
-## 29. Packaging: system.json, build, pack, install
+## 30. Packaging: system.json, build, pack, install
 
 ### `system.json`
 

@@ -7,7 +7,7 @@ summary: "Signatures and options for the contract."
 question: "What are the exact signatures and options in the API of the contract?"
 when: "When writing code for the contract and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-05"
+lastModified: "2026-12-12"
 parent: "fs/authoring.contract"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -98,6 +98,8 @@ interface SystemRefs<N extends string, C extends ContractShape> {
   readonly sectioners: { readonly [K in keyof C['sectioners']]: SectionerRef<Q<N, K>> };
   readonly actions: { readonly [K in keyof C['actions']]: C['actions'][K] extends ActionDef<infer I, infer R, object> ? ActionRef<Q<N, K>, I, R> : never };
   readonly providers: { readonly [K in keyof C['providers']]: ProviderRef<Q<N, K>> };
+  /** Event refs (`contract.events['task.state_changed']`), what `ctx.emit` takes, typed by their payloads. */
+  readonly events: { readonly [K in keyof C['events']]: C['events'][K] extends EventDef<infer P> ? EventRef<Q<N, K>, P> : never };
   /** Page refs, by segment (`schedule.page.item`): what a notice links to, never a segment string. */
   readonly page: { readonly [K in keyof C['pages']]: PageRef<Q<N, K>> };
 }
@@ -123,6 +125,16 @@ interface ContractShape {
   mentions: Record<string, MentionDef<unknown, unknown>>;
   sectioners: Record<string, SectionerDef>;
   actions: Record<string, ActionDef<unknown, unknown, object>>;
+  /**
+   * The hub events it emits (`event()`), by local name (`task.state_changed`): code emits them with `ctx.emit`, and the
+   * hub keeps them in its log for whoever may listen. Kits' shared sets spread in (`...syncEvents`).
+   */
+  events: Record<string, AnyEventDef>;
+  /**
+   * The hub events its implementation listens to: names (`tasks/task.done`), families (`*\/mail.received`) or a
+   * system's every event (`tasks/*`). Each needs an `on` handler; the hub delivers them at least once.
+   */
+  listens: readonly string[];
   /** Model providers it brings (`provider()`), served by its implementation. */
   providers: Record<string, ProviderDef>;
   /**
@@ -156,7 +168,7 @@ type · `import { ContractSection } from '@fnloom/sdk'`
 The sections of a contract that add named declarations (all but `config`, `connect`, `sources`, `store`, `system` and `pages`).
 
 ```ts
-type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'sources' | 'store' | 'system' | 'pages'>;
+type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'sources' | 'store' | 'system' | 'pages' | 'listens'>;
 ```
 
 #### `CONTRACT_SECTIONS`
@@ -166,7 +178,7 @@ const · `import { CONTRACT_SECTIONS } from '@fnloom/sdk'`
 The contract sections, in the order the manifest lists them.
 
 ```ts
-const CONTRACT_SECTIONS: readonly ["types", "settings", "attachments", "kinds", "fns", "context", "hooks", "mentions", "sectioners", "actions", "providers"];
+const CONTRACT_SECTIONS: readonly ["types", "settings", "attachments", "kinds", "fns", "context", "hooks", "mentions", "sectioners", "actions", "providers", "events"];
 ```
 
 #### `isSystemContract`
@@ -188,7 +200,8 @@ A contract with nothing in it yet: system `N`, with the pages whose segments are
 ```ts
 interface EmptyContract<N extends string = string, S extends string = never> {
   config: GinType<{}>;
-  types: {}; settings: {}; attachments: {}; kinds: {}; fns: {}; context: {}; hooks: {}; mentions: {}; sectioners: {}; actions: {}; providers: {};
+  types: {}; settings: {}; attachments: {}; kinds: {}; fns: {}; context: {}; hooks: {}; mentions: {}; sectioners: {}; actions: {}; providers: {}; events: {};
+  listens: readonly [];
   connect: undefined;
   sources: {};
   store: undefined;
@@ -216,6 +229,8 @@ type Merge<C extends ContractShape, P extends Partial<ContractShape>> = {
         ? (P extends { store: infer X extends StoreDecl } ? X : C['store'])
         : K extends 'sources'
           ? (P extends { sources: infer X extends ContractShape['sources'] } ? ([keyof C['sources']] extends [never] ? X : { readonly [Q in keyof C['sources'] | keyof X]: SourceKindDecl }) : C['sources'])
+        : K extends 'listens'
+          ? (P extends { listens: infer X extends readonly string[] } ? readonly [...C['listens'], ...X] : C['listens'])
         : K extends 'system' | 'pages'
           ? C[K]
           : Simplify<C[K] & (K extends keyof P ? NonNullable<P[K]> : {})>;

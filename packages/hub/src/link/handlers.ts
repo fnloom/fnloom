@@ -19,7 +19,7 @@ import { reject as refuse, spec, type HandlerFor, type ImplFor, type WsConn } fr
 import type { Logger } from '@ayepi/log';
 import { telemetry } from '@ayepi/otel/server';
 import { plugin } from '@ayepi/plugin';
-import { MAIN_INSTANCE, agreedProtocol, hubLinkSpec, type InstanceRecord, LINK_PROTOCOLS, linkSession, protocolText, linkTel, type AutoPairGrant, type CapabilityName, type Hello, type InstanceRef, type LinkLimits, type LinkSession, type Welcome } from '@fnloom/core';
+import { HUB_FEATURES, MAIN_INSTANCE, agreedProtocol, hubLinkSpec, type InstanceRecord, LINK_PROTOCOLS, linkSession, protocolText, linkTel, type AutoPairGrant, type CapabilityName, type Hello, type InstanceRef, type LinkLimits, type LinkSession, type Welcome } from '@fnloom/core';
 import type { Catalog } from '../catalog/index.ts';
 import { messageOf } from '../catalog/scope.ts';
 import type { StoreConfigService } from './config.ts';
@@ -198,6 +198,8 @@ export class LinkHandshake {
       const before = await catalog.manifest(link.system);
       const report = await importIt();
       await lifecycle.contractChanged(link.system, before, await catalog.manifest(link.system));
+      // the events module catalogs what the contract emits and tells the system which are on
+      this.#options.bus.publish('system.contract', { system: link.system, instance: link.instance });
       return report;
     });
   }
@@ -304,6 +306,8 @@ export class LinkHandshake {
       ...(autoPair === undefined ? {} : { autoPair }),
       ...(store === undefined ? {} : { store }),
       ...(protocol === undefined ? {} : { protocol }),
+      // what this hub has beyond the protocol: a system emits and listens to events only on a hub that says so
+      features: [...HUB_FEATURES],
     };
   }
 

@@ -126,7 +126,7 @@ type ApprovalPreview = {
     };
     source?: string | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
@@ -321,7 +321,7 @@ type ApprovedRun = {
       };
       source?: string | undefined;
       grants?: {
-        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
           roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
@@ -473,7 +473,7 @@ type PairingGrantRequest = {
     };
     source?: string | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;

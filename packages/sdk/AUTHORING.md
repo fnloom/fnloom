@@ -33,16 +33,17 @@ _Every code sample is a compiled file of the repository, so it is correct for th
 22. [The run context and services](#22-the-run-context-and-services)
 23. [Calling other fns](#23-calling-other-fns)
 24. [Config, events, lifecycle and data](#24-config-events-lifecycle-and-data)
-25. [Runs a system starts by itself, and notices](#25-runs-a-system-starts-by-itself-and-notices)
-26. [Remote services: fleets, sign-in and connections per instance](#26-remote-services-fleets-sign-in-and-connections-per-instance)
-27. [The client: renderers, inputs, resource views and pages](#27-the-client-renderers-inputs-resource-views-and-pages)
-28. [Visuals and widgets](#28-visuals-and-widgets)
-29. [Packaging: system.json, build, pack, install](#29-packaging-systemjson-build-pack-install)
-30. [Testing](#30-testing)
-31. [Common mistakes](#31-common-mistakes)
-32. [Worked examples](#32-worked-examples)
-33. [Runtime internals](#33-runtime-internals)
-34. [Core types](#34-core-types)
+25. [Hub events: emitting and listening](#25-hub-events-emitting-and-listening)
+26. [Runs a system starts by itself, and notices](#26-runs-a-system-starts-by-itself-and-notices)
+27. [Remote services: fleets, sign-in and connections per instance](#27-remote-services-fleets-sign-in-and-connections-per-instance)
+28. [The client: renderers, inputs, resource views and pages](#28-the-client-renderers-inputs-resource-views-and-pages)
+29. [Visuals and widgets](#29-visuals-and-widgets)
+30. [Packaging: system.json, build, pack, install](#30-packaging-systemjson-build-pack-install)
+31. [Testing](#31-testing)
+32. [Common mistakes](#32-common-mistakes)
+33. [Worked examples](#33-worked-examples)
+34. [Runtime internals](#34-runtime-internals)
+35. [Core types](#35-core-types)
 
 ## 1. Start here
 
@@ -744,6 +745,24 @@ export const template = system('template', {
     // build and `serve`) and `effects` (`{ mode, reads, writes, free }`).
     // TODO: declare fns, or delete this comment.
 
+    // events: facts this system tells the hub ("a thing was done"), each made with
+    // `event({ description, title, payload, audience, sample })`: a `g.obj` payload of ids and short summaries (never
+    // secrets), a title template over its fields, who may see one, and a sample checked against the payload. Code emits
+    // one with `ctx.emit(template.events['thing.done'], { ... })` (it needs `'events'` in `grants.hub`); the hub keeps it
+    // and hands it to whoever may listen. For example:
+    //   events: {
+    //     'thing.done': event({
+    //       description: 'A thing was done. Fires once per thing, whoever did it.',
+    //       title: 'Done: {{name}}',
+    //       payload: g.obj({ thing: g.field(g.text(), { docs: 'The thing\'s id.' }), name: g.field(g.text(), { docs: 'Its name.' }) }),
+    //       audience: 'members',
+    //       sample: { thing: 't1', name: 'Water the plants' },
+    //     }),
+    //   },
+    // listens: the hub events its implementation handles in `on` (`'hub/run.settled'`, a family `'*/mail.received'`),
+    // delivered at least once (key what a handler does by `event.id`).
+    // TODO: declare events and listens, or delete this comment.
+
     // hooks: user-message hooks that add information before the LLM sees a message, each made with
     // `hook({ description, order, timeout })`.
     // TODO: declare hooks, or delete this comment.
@@ -1077,6 +1096,8 @@ interface SystemRefs<N extends string, C extends ContractShape> {
   readonly sectioners: { readonly [K in keyof C['sectioners']]: SectionerRef<Q<N, K>> };
   readonly actions: { readonly [K in keyof C['actions']]: C['actions'][K] extends ActionDef<infer I, infer R, object> ? ActionRef<Q<N, K>, I, R> : never };
   readonly providers: { readonly [K in keyof C['providers']]: ProviderRef<Q<N, K>> };
+  /** Event refs (`contract.events['task.state_changed']`), what `ctx.emit` takes, typed by their payloads. */
+  readonly events: { readonly [K in keyof C['events']]: C['events'][K] extends EventDef<infer P> ? EventRef<Q<N, K>, P> : never };
   /** Page refs, by segment (`schedule.page.item`): what a notice links to, never a segment string. */
   readonly page: { readonly [K in keyof C['pages']]: PageRef<Q<N, K>> };
 }
@@ -1102,6 +1123,16 @@ interface ContractShape {
   mentions: Record<string, MentionDef<unknown, unknown>>;
   sectioners: Record<string, SectionerDef>;
   actions: Record<string, ActionDef<unknown, unknown, object>>;
+  /**
+   * The hub events it emits (`event()`), by local name (`task.state_changed`): code emits them with `ctx.emit`, and the
+   * hub keeps them in its log for whoever may listen. Kits' shared sets spread in (`...syncEvents`).
+   */
+  events: Record<string, AnyEventDef>;
+  /**
+   * The hub events its implementation listens to: names (`tasks/task.done`), families (`*\/mail.received`) or a
+   * system's every event (`tasks/*`). Each needs an `on` handler; the hub delivers them at least once.
+   */
+  listens: readonly string[];
   /** Model providers it brings (`provider()`), served by its implementation. */
   providers: Record<string, ProviderDef>;
   /**
@@ -1135,7 +1166,7 @@ type · `import { ContractSection } from '@fnloom/sdk'`
 The sections of a contract that add named declarations (all but `config`, `connect`, `sources`, `store`, `system` and `pages`).
 
 ```ts
-type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'sources' | 'store' | 'system' | 'pages'>;
+type ContractSection = Exclude<keyof ContractShape, 'config' | 'connect' | 'sources' | 'store' | 'system' | 'pages' | 'listens'>;
 ```
 
 #### `CONTRACT_SECTIONS`
@@ -1145,7 +1176,7 @@ const · `import { CONTRACT_SECTIONS } from '@fnloom/sdk'`
 The contract sections, in the order the manifest lists them.
 
 ```ts
-const CONTRACT_SECTIONS: readonly ["types", "settings", "attachments", "kinds", "fns", "context", "hooks", "mentions", "sectioners", "actions", "providers"];
+const CONTRACT_SECTIONS: readonly ["types", "settings", "attachments", "kinds", "fns", "context", "hooks", "mentions", "sectioners", "actions", "providers", "events"];
 ```
 
 #### `isSystemContract`
@@ -1167,7 +1198,8 @@ A contract with nothing in it yet: system `N`, with the pages whose segments are
 ```ts
 interface EmptyContract<N extends string = string, S extends string = never> {
   config: GinType<{}>;
-  types: {}; settings: {}; attachments: {}; kinds: {}; fns: {}; context: {}; hooks: {}; mentions: {}; sectioners: {}; actions: {}; providers: {};
+  types: {}; settings: {}; attachments: {}; kinds: {}; fns: {}; context: {}; hooks: {}; mentions: {}; sectioners: {}; actions: {}; providers: {}; events: {};
+  listens: readonly [];
   connect: undefined;
   sources: {};
   store: undefined;
@@ -1195,6 +1227,8 @@ type Merge<C extends ContractShape, P extends Partial<ContractShape>> = {
         ? (P extends { store: infer X extends StoreDecl } ? X : C['store'])
         : K extends 'sources'
           ? (P extends { sources: infer X extends ContractShape['sources'] } ? ([keyof C['sources']] extends [never] ? X : { readonly [Q in keyof C['sources'] | keyof X]: SourceKindDecl }) : C['sources'])
+        : K extends 'listens'
+          ? (P extends { listens: infer X extends readonly string[] } ? readonly [...C['listens'], ...X] : C['listens'])
         : K extends 'system' | 'pages'
           ? C[K]
           : Simplify<C[K] & (K extends keyof P ? NonNullable<P[K]> : {})>;
@@ -9911,6 +9945,8 @@ Needs<'sources', { readonly [K in keyof C['sources']]: SourceImpl<ConfigOf<C>, O
   readonly resources?: ResourceProvider;
   /** Hub events to receive. */
   readonly events?: EventHandlers<ConfigOf<C>, OwnOf<C, Db>>;
+  /** A handler for each pattern the contract `listens` to (`ListenHandler`). */
+  readonly on?: { readonly [K in C['listens'][number]]?: ListenHandler<ConfigOf<C>, OwnOf<C, Db>> };
   /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
   readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
   readonly lifecycle?: Lifecycle<ConfigOf<C>, OwnOf<C, Db>>;
@@ -10513,7 +10549,7 @@ What a run gets besides its args. Typed by its fn: only its deps can be called, 
 progress steps can be reported, and the outcome helpers take its result, undo and resume types.
 
 ```ts
-interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail {
+interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits {
   /** The system's config, as it was when this run started. */
   readonly config: Cfg;
   /** Which run this is, whom it acts for, and where it sits in the tree. */
@@ -10631,7 +10667,7 @@ Refers to: [`Link`](#core-link), [`QualifiedName`](#core-qualifiedname).
 interface · `import { SystemCtx } from '@fnloom/sdk'`
 
 ```ts
-interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail {
+interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail, EventEmits {
   readonly system: string;
   /** The system's current config. */
   readonly config: Cfg;
@@ -11903,7 +11939,571 @@ type RecordChangedHandler<Cfg, O extends AnyOwn = Own> = (change: RecordChange, 
 
 Refers to: [`RecordChange`](#core-recordchange).
 
-## 25. Runs a system starts by itself, and notices
+## 25. Hub events: emitting and listening
+
+### Declaring the events a system emits
+
+An event is a fact the system tells the hub: "a task moved", "mail came in", "a sync failed". The hub keeps each one in
+its ordered log, and whoever may see it (a person's trigger, another system that listens, an admin's page) hears it.
+Declare each beside the fns, in the contract's `events`, with `event()`:
+
+```ts
+import { event, g, system } from '@fnloom/sdk';
+
+const TaskMoved = g.obj({
+  task: g.field(g.text(), { docs: 'The task record id (chores/Task).' }),
+  name: g.field(g.text(), { docs: 'The task name when it moved.' }),
+  to: g.field(g.enum(['open', 'active', 'done']), { docs: 'The state after.' }),
+});
+
+export const chores = system('chores', { description: 'Chores.', grants: { hub: ['events'] } }).with({
+  events: {
+    'task.moved': event({
+      description: 'A task moved to another state. Fires once per change, whoever made it.',
+      title: 'Task "{{name}}" is now {{to}}',
+      payload: TaskMoved,
+      subject: { record: 'chores/Task', field: 'task' },
+      audience: { record: { type: 'chores/Task', field: 'task' } },
+      untrusted: ['name'],
+      search: { text: ['name'], embed: true },
+      sample: { task: 'rec_1', name: 'Water the plants', to: 'done' },
+    }),
+  },
+});
+```
+
+- **Names** are `<noun>.<past_verb>` in lower snake case (`task.moved`, `sync.pass_completed`); the hub knows it as
+  `chores/task.moved`. Names starting with a capital are the hub's own record events (`chores/Task.created`).
+- **The payload** is a `g.obj` whose fields carry `docs`, as fn args do. Ids and short summaries, never bodies or
+  secrets (a field named like a key or password, or a vault type, is refused), at most 64 KB.
+- **The title** is a template over payload fields (`{{field}}`, one level of dots); the hub renders it.
+- **The audience** says who may see one, judged whenever it is read or delivered: a record's rule
+  (`{ record: { type, field } }`), a chat's participants (`{ chat: field }`), a run's rule (`{ run: field }`), one person
+  (`{ person: field }`), named people or groups (`{ people: field }`), a fn's sharing (`{ fn: field }`), everyone who
+  sees the system (`'members'`) or admins (`'admins'`); a list lets in anyone one of them does.
+- `sensitivity: 'personal'` for someone's mail, calendar or files; `untrusted` names the text fields outsiders wrote,
+  fenced whenever a model reads them; `search` the fields searched with the title, and whether to embed.
+- **The sample** is checked against the payload as the contract is built; it is what triggers are tested with.
+- `default: 'off'` for a chatty event (an admin turns it on); `rate: { perMinute }` the most it expects (600 by
+  default; more is dropped and counted, never queued); `audit: true` also writes an audit entry.
+- **Kits** share one set across systems with `kitEvents({ … })`: each event gets its key as its `family`, every event of
+  a family has one payload type, and a listener names them all as `*/mail.received`. The SDK sync engine's set is
+  `syncEvents` from `@fnloom/sdk/sync`: spread it into a sync system's `events` and the engine emits
+  `sync.pass_completed` (only for passes with changes), `sync.failed`, `sync.restarted`, `sync.storage_full` and the
+  on/pause/resume/off/delete moments for it.
+
+### Emitting
+
+The `events` grant lets a system emit. `ctx.emit` takes the event's ref (typed by its payload) or its name:
+
+```ts
+if (ctx.events.on(chores.events['task.moved'])) {
+  await ctx.emit(chores.events['task.moved'], { task: task.id, name: task.name, to: 'done' });
+}
+```
+
+Inside a run, the hub stamps the run, its person and its chat; outside one, the system itself. `ctx.events.on` says
+whether an event is on now (an admin may turn it off), so a costly payload is built only when it will be kept. An emit
+of an event that is off, or on a hub from before events, is a quiet no-op (`{ stored: false }`); a payload that doesn't
+fit, or an event the contract doesn't declare, throws. `dedupe` drops a second emit with the same key within a day (a
+sync loop that may see an item again); `cause` names the event this one follows from.
+
+### Listening
+
+A system hears hub events by naming them in `listens` and handling them in `on`:
+
+```ts
+.with({ listens: ['hub/run.settled', '*/mail.received'] })
+
+chores.implement({
+  on: {
+    'hub/run.settled': async (event, ctx) => { … },
+    '*/mail.received': async (event, ctx) => { … },
+  },
+});
+```
+
+Delivery is at least once: `event.id` is the key to make a handler idempotent (the SDK skips an id it already handled in
+this process), and a handler that throws has the hub send the batch again later. The system hears only what it may
+see: its own events, `members` events, record events of its own types (any type with the `data` grant), runs of its own
+fns, and person events (personal ones only when an admin allows it), each with `event.for` the person it is about; act
+as them (`ctx.runs.start`), never as a super-user. While it is disconnected its place is kept, and it catches up when
+it connects. `payloadOf(ref, event)` reads a payload as its event's type.
+
+### Reference: hub events: emitting and listening
+
+#### `event`
+
+function · `import { event } from '@fnloom/sdk'`
+
+Declare an event a system emits. Its name is its key in the contract's `events`.
+
+```ts
+function event<P>(def: EventInput<P>): EventDef<P>;
+```
+
+#### `kitEvents`
+
+function · `import { kitEvents } from '@fnloom/sdk'`
+
+A kit's shared event set: each event gets its key as its family, so systems that spread the set into their
+`events` emit one shape a listener names across all of them (`*\/mail.received`).
+
+```ts
+function kitEvents<const E extends Record<string, AnyEventDef>>(events: E): E;
+```
+
+#### `eventDecl`
+
+function · `import { eventDecl } from '@fnloom/sdk'`
+
+An event declaration on the wire (`Manifest.emits`).
+
+```ts
+function eventDecl(name: string, def: AnyEventDef): EventDecl;
+```
+
+#### `payloadOf`
+
+function · `import { payloadOf } from '@fnloom/sdk'`
+
+An event's payload as its own event's type has it (dates as `Date`), for an `on` handler that hears it. Throws when it doesn't fit.
+
+```ts
+function payloadOf<P>(ref: Pick<EventRef<QualifiedName, P>, "payload" | "name">, event: Pick<EventView, "payload" | "name">): P;
+```
+
+Refers to: [`QualifiedName`](#core-qualifiedname).
+
+#### `EventInput`
+
+interface · `import { EventInput } from '@fnloom/sdk'`
+
+What `event()` takes: the declaration, its payload typed by its gin type.
+
+```ts
+interface EventInput<P> {
+  /** What happened, when it fires and when it does not: written for agents and people, like a fn's description. */
+  readonly description: string;
+  /** One line over payload fields (`Task "{{name}}" is now {{to}}`), one level of dots, no code; rendered by the hub. */
+  readonly title: string;
+  /** The payload's gin type: a `g.obj` whose fields carry `docs`. Ids and short summaries, never bodies or secrets. */
+  readonly payload: GinType<P>;
+  /** A group for the catalog, like a fn's. */
+  readonly group?: string;
+  /** What it is about: a record of a type, or a run, chat, fn, … named by a payload field. */
+  readonly subject?: EventSubject;
+  /** Who may see one, judged when it is read or delivered (`EventAudienceDecl`). */
+  readonly audience: EventAudienceDecl;
+  /** `personal` for someone's mail, calendar or files; default `normal`. */
+  readonly sensitivity?: EventSensitivity;
+  /** Top-level text fields outsiders wrote (a mail subject, a file name), fenced whenever a model reads them. */
+  readonly untrusted?: ReadonlyArray<keyof P & string>;
+  /** Text fields searched with the title, and whether to ask for vectors. */
+  readonly search?: { readonly text: ReadonlyArray<keyof P & string>; readonly embed: boolean };
+  /** One payload, checked against the type now: used to test triggers, preview the builder and document it. */
+  readonly sample: P;
+  readonly examples?: ReadonlyArray<{ readonly payload: P; readonly note?: string }>;
+  /** Whether it is on when the system first goes live (default on). */
+  readonly default?: 'on' | 'off';
+  /** The emits per minute it expects at most (default 600). */
+  readonly rate?: EventRate;
+  /** Also write an audit entry (kept with the `audit.systems` capability). */
+  readonly audit?: boolean;
+  /** Only admins may listen to it. */
+  readonly listenable?: 'admins';
+  readonly since?: string;
+  readonly deprecated?: string;
+}
+```
+
+Refers to: [`EventRate`](#core-eventrate).
+
+#### `EventDef`
+
+interface · `import { EventDef } from '@fnloom/sdk'`
+
+A declared event, before it is named by its key in `events`.
+
+```ts
+interface EventDef<P> extends EventInput<P> {
+  /** Set by kits (`kitEvents`): the family it belongs to, whose every event has the same payload type. */
+  readonly family?: string;
+}
+```
+
+#### `AnyEventDef`
+
+type · `import { AnyEventDef } from '@fnloom/sdk'`
+
+```ts
+type AnyEventDef = EventDef<any>;
+```
+
+#### `EventRef`
+
+interface · `import { EventRef } from '@fnloom/sdk'`
+
+An event's ref (`contract.events['task.state_changed']`): what `ctx.emit` takes, typed by its payload.
+
+```ts
+interface EventRef<N extends QualifiedName = QualifiedName, P = unknown> {
+  readonly ref: 'event';
+  readonly name: N;
+  readonly payload: GinType<P>;
+  readonly family?: string | undefined;
+}
+```
+
+Refers to: [`QualifiedName`](#core-qualifiedname).
+
+#### `ListenHandler`
+
+type · `import { ListenHandler } from '@fnloom/sdk'`
+
+A hub event the system listens to (`listens`), delivered at least once: `event.id` is the key to make it idempotent
+(the SDK skips an id it handled in this process already). Throwing has the hub send it again later. `event.for` is
+the person a person's event is for; act as them (`ctx.runs.start`), never as a super-user.
+
+```ts
+type ListenHandler<Cfg, O extends AnyOwn = Own> = (event: EventView, ctx: SystemCtx<Cfg, O>) => Promise<void>;
+```
+
+#### `EventEmits`
+
+interface · `import { EventEmits } from '@fnloom/sdk'`
+
+Emitting the system's declared events (the contract's `events`, the `events` grant). The payload is checked against
+the event's type here, then by the hub, which stamps the run, its person and chat (inside a run), keeps the event in
+its log and hands it to whoever may listen. An event that is off, or a hub without events, is a quiet no-op
+(`stored: false`); a payload that doesn't fit, or an undeclared event, throws.
+
+```ts
+if (ctx.events.on(tasks.events['task.state_changed'])) {
+  await ctx.emit(tasks.events['task.state_changed'], { task: task.id, name: task.name, from, to });
+}
+```
+
+```ts
+interface EventEmits {
+  emit<P>(event: EventRef<QualifiedName, P>, payload: P, options?: EmitOptions): Promise<EmitOutcome>;
+  emit(event: string, payload: Readonly<Record<string, unknown>>, options?: EmitOptions): Promise<EmitOutcome>;
+  readonly events: EventSwitches;
+}
+```
+
+Refers to: [`QualifiedName`](#core-qualifiedname).
+
+#### `EmitOptions`
+
+interface · `import { EmitOptions } from '@fnloom/sdk'`
+
+How an emit goes (`ctx.emit`).
+
+```ts
+interface EmitOptions {
+  /** The event this one follows from, when the system knows it (an `on` handler reacting to one). */
+  readonly cause?: EventId;
+  /** The key reactions keep in order (default: the event's subject). */
+  readonly subjectKey?: string;
+  /** A second emit of the event with this key within a day is dropped (a sync loop that may see an item again). */
+  readonly dedupe?: string;
+}
+```
+
+Refers to: [`EventId`](#core-eventid).
+
+#### `EmitOutcome`
+
+interface · `import { EmitOutcome } from '@fnloom/sdk'`
+
+What became of an emit: stored with its id, or not (off, a hub without events, dropped, and why).
+
+```ts
+interface EmitOutcome {
+  readonly stored: boolean;
+  readonly id?: EventId;
+  readonly why?: EmitResult['why'] | 'no-events';
+}
+```
+
+Refers to: [`EventId`](#core-eventid).
+
+#### `EventSwitches`
+
+interface · `import { EventSwitches } from '@fnloom/sdk'`
+
+Which of the system's declared events are on now, so it can skip building a costly payload for one that is off.
+
+```ts
+interface EventSwitches {
+  /** Whether the event is declared, the hub keeps events, and the admin has it on. */
+  on(event: EventRef | string): boolean;
+}
+```
+
+#### `EVENTS_FEATURE`
+
+const · `import { EVENTS_FEATURE } from '@fnloom/sdk'`
+
+The feature a hub names in its welcome (`Welcome.features`) when it keeps events.
+
+```ts
+const EVENTS_FEATURE: "events";
+```
+
+#### `EventDecl`
+
+const, type · `import { EventDecl } from '@fnloom/sdk'`
+
+One event a system (or the hub) declares it emits, as it travels in the manifest (`Manifest.emits`).
+
+```ts
+type EventDecl = {
+  name: string;
+  description: string;
+  title: string;
+  payload: TypeDef$1<any>;
+  audience: "admins" | "members" | {
+    record: {
+      type: `${string}/${string}`;
+      field: string;
+    };
+  } | {
+    chat: string;
+  } | {
+    run: string;
+  } | {
+    person: string;
+  } | {
+    people: string;
+  } | {
+    fn: string;
+  } | ("admins" | "members" | {
+    record: {
+      type: `${string}/${string}`;
+      field: string;
+    };
+  } | {
+    chat: string;
+  } | {
+    run: string;
+  } | {
+    person: string;
+  } | {
+    people: string;
+  } | {
+    fn: string;
+  })[];
+  sample: Record<string, z.core.util.JSONType>;
+  group?: string | undefined;
+  subject?: {
+    record: `${string}/${string}`;
+    field: string;
+  } | {
+    kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+    field: string;
+  } | undefined;
+  sensitivity?: "normal" | "personal" | undefined;
+  untrusted?: string[] | undefined;
+  search?: {
+    text: string[];
+    embed: boolean;
+  } | undefined;
+  examples?: {
+    payload: Record<string, z.core.util.JSONType>;
+    note?: string | undefined;
+  }[] | undefined;
+  default?: "off" | "on" | undefined;
+  rate?: {
+    perMinute: number;
+  } | undefined;
+  audit?: true | undefined;
+  family?: string | undefined;
+  listenable?: "admins" | undefined;
+  since?: string | undefined;
+  deprecated?: string | undefined;
+};
+```
+
+Refers to: [`EventExample`](#core-eventexample), [`EventLocalName`](#core-eventlocalname), [`EventRate`](#core-eventrate), [`EventSearch`](#core-eventsearch), [`GinTypeDef`](#core-gintypedef), [`JsonObject`](#core-jsonobject).
+
+#### `EventView`
+
+const, type · `import { EventView } from '@fnloom/sdk'`
+
+An event as a listener gets it. `for` is the person a system hears a person's event for.
+
+```ts
+type EventView = {
+  id: string;
+  seq: number;
+  name: `${string}/${string}`;
+  system: SystemName;
+  at: number;
+  title: string;
+  depth: number;
+  sensitivity: "normal" | "personal";
+  instance?: InstanceName | undefined;
+  actor?: string | undefined;
+  run?: string | undefined;
+  chat?: string | undefined;
+  subject?: {
+    kind: string;
+    id: string;
+  } | undefined;
+  subjectKey?: string | undefined;
+  payload?: Record<string, z.core.util.JSONType> | undefined;
+  cause?: string | undefined;
+  test?: true | undefined;
+  family?: string | undefined;
+  for?: string | undefined;
+};
+```
+
+Refers to: [`ActorId`](#core-actorid), [`EventId`](#core-eventid), [`EventSubjectRef`](#core-eventsubjectref), [`InstanceName`](#core-instancename), [`JsonObject`](#core-jsonobject), [`QualifiedName`](#core-qualifiedname), [`RunId`](#core-runid), [`SessionId`](#core-sessionid), [`SystemName`](#core-systemname), [`Timestamp`](#core-timestamp).
+
+#### `EventPattern`
+
+const, type · `import { EventPattern } from '@fnloom/sdk'`
+
+What a listener names: one event (`tasks/task.done`), a family across systems (`*\/mail.received`: every event of
+that family, or of that local name), or every event of one system (`tasks/*`).
+
+```ts
+type EventPattern = string;
+```
+
+#### `matchesEventPattern`
+
+function · `import { matchesEventPattern } from '@fnloom/sdk'`
+
+Whether an event (its name and family) matches a pattern.
+
+```ts
+function matchesEventPattern(pattern: string, name: QualifiedName, family?: string): boolean;
+```
+
+Refers to: [`QualifiedName`](#core-qualifiedname).
+
+#### `EventAudienceDecl`
+
+const, type · `import { EventAudienceDecl } from '@fnloom/sdk'`
+
+Who may see an event: one rule, or several of which any lets a person in (`[{ chat: 'chat' }, { person: 'user' }]`).
+
+```ts
+type EventAudienceDecl = "admins" | "members" | {
+  record: {
+    type: `${string}/${string}`;
+    field: string;
+  };
+} | {
+  chat: string;
+} | {
+  run: string;
+} | {
+  person: string;
+} | {
+  people: string;
+} | {
+  fn: string;
+} | ("admins" | "members" | {
+  record: {
+    type: `${string}/${string}`;
+    field: string;
+  };
+} | {
+  chat: string;
+} | {
+  run: string;
+} | {
+  person: string;
+} | {
+  people: string;
+} | {
+  fn: string;
+})[];
+```
+
+#### `EventAudienceRule`
+
+const, type · `import { EventAudienceRule } from '@fnloom/sdk'`
+
+One rule of who may see an event, judged when it is read or delivered with the hub's current rules:
+- `{ record: { type, field } }`: whoever may see that record now (the type's visibility, its owner for person types).
+- `{ chat: field }`: the chat's participants now.
+- `{ run: field }`: the run's rule (theirs, a group's, or in a chat they read).
+- `{ person: field }`: that person, plus admins.
+- `{ people: field }`: those actors and the members of those groups, plus admins.
+- `{ fn: field }`: whoever may see that fn now (its sharing rule).
+- `members`: everyone who sees the emitting system. `admins`: admins.
+
+```ts
+type EventAudienceRule = "admins" | "members" | {
+  record: {
+    type: `${string}/${string}`;
+    field: string;
+  };
+} | {
+  chat: string;
+} | {
+  run: string;
+} | {
+  person: string;
+} | {
+  people: string;
+} | {
+  fn: string;
+};
+```
+
+Refers to: [`QualifiedName`](#core-qualifiedname).
+
+#### `EventSubject`
+
+const, type · `import { EventSubject } from '@fnloom/sdk'`
+
+What an event is about: a record of a type, or another kind of thing, named by a payload field.
+
+```ts
+type EventSubject = {
+  record: `${string}/${string}`;
+  field: string;
+} | {
+  kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+  field: string;
+};
+```
+
+Refers to: [`QualifiedName`](#core-qualifiedname).
+
+#### `EventSensitivity`
+
+const, type · `import { EventSensitivity } from '@fnloom/sdk'`
+
+```ts
+type EventSensitivity = "normal" | "personal";
+```
+
+#### `EmitResult`
+
+const, type · `import { EmitResult } from '@fnloom/sdk'`
+
+What became of one emit: stored (with its id), or dropped and why. Never refused for being off.
+
+```ts
+type EmitResult = {
+  stored: boolean;
+  id?: string | undefined;
+  why?: "size" | "off" | "duplicate" | "invalid" | "rate" | "undeclared" | "not-yours" | undefined;
+  problem?: string | undefined;
+};
+```
+
+Refers to: [`EventDropReason`](#core-eventdropreason), [`EventId`](#core-eventid).
+
+## 26. Runs a system starts by itself, and notices
 
 A system that owns a kind can run its people's fns of that kind later by itself, outside any chat, and tell those
 people how each run went. It declares the `runs` hub grant (`grants: { hub: ['runs', …] }`); the review page flags it
@@ -12332,7 +12932,7 @@ interface AuditEntry {
 
 Refers to: [`ActorId`](#core-actorid), [`Json`](#core-json).
 
-## 26. Remote services: fleets, sign-in and connections per instance
+## 27. Remote services: fleets, sign-in and connections per instance
 
 A system that calls a remote service it was set up for (an MCP server) is a fleet: one instance per service, added from
 the browser with its config (`instances: "many"` in `system.json`). A system that authors code calling many services
@@ -12724,7 +13324,7 @@ Headers with the secret ones masked (`••••` and their last four characte
 function maskHeaders(headers: Readonly<Record<string, string>>, secret: ReadonlySet<string>): Record<string, string>;
 ```
 
-## 27. The client: renderers, inputs, resource views and pages
+## 28. The client: renderers, inputs, resource views and pages
 
 A system can draw its things in the chat with **Vue 3 components**. `client(contract, renderers)` in `client/index.ts`
 (default export) registers them, and each component's props are typed by the contract, so a component with the wrong
@@ -15121,7 +15721,7 @@ A place inside the app: a path or a relative path. Never `//host`, nor `/\host`,
 const APP_PATH: RegExp;
 ```
 
-## 28. Visuals and widgets
+## 29. Visuals and widgets
 
 A fn that returns a `ResultTable` (a database query, `hub/records_table`, any fn of that shape) is drawn by the result
 view, which offers every **visual** that can draw it. The hub and the web app have only two of their own, the table and
@@ -15785,7 +16385,7 @@ function ginTypeOf(def: GinTypeDef, scope?: TypeScope): GinType;
 
 Refers to: [`GinTypeDef`](#core-gintypedef).
 
-## 29. Packaging: system.json, build, pack, install
+## 30. Packaging: system.json, build, pack, install
 
 ### `system.json`
 
@@ -16316,7 +16916,7 @@ The hub versions a system built with this SDK is for: this SDK's minor version u
 function hubRangeFor(sdk?: string): string;
 ```
 
-## 30. Testing
+## 31. Testing
 
 Every system tests itself with the SDK's **test kit** (`@fnloom/sdk/testing`), in vitest, with no setup:
 
@@ -16550,6 +17150,13 @@ class FakeHub {
   /** Every audit entry the system sent (`ctx.audit`), recorded or not, in order. */
   readonly audits: Array<HubBody<'systemAudit'>>;
   /**
+  * Every event the system emitted (`ctx.emit`), in order, each checked as the hub checks it: declared in the manifest's
+  * `emits`, on, and a payload that fits its declared type (`unknownKeys` refused). Read them with `emitted(name)`.
+  */
+  readonly emits: FakeEmit[];
+  /** The local names of the system's events turned off (as an admin would); `setEventsOn` tells the system. */
+  readonly eventsOff: Set<string>;
+  /**
   * Runs systems proposed (`propose`), with the run and approval the fake hub made; one per open `key` (outside a run a
   * settled key proposes afresh, as on the real hub). Settle one with `approveProposal` or `declineProposal`.
   */
@@ -16656,6 +17263,15 @@ class FakeHub {
   whenConnected(timeout?: number): Promise<Peer<SystemLinkSpec>>;
   /** Drop the link (both sides see it close); it reconnects after `after` ms. */
   drop(after?: number): void;
+  /** The events of one name the system emitted and the hub stored, in order (all of them without a name). */
+  emitted(name?: string): FakeEmit[];
+  /**
+  * Push events to the connected system as the hub delivers what it listens to (`hubEvents`): each gets an id, a seq
+  * and a time unless given. Resolves when its handlers took them; rejects as the hub would see a failed batch.
+  */
+  deliver(events: ReadonlyArray<Partial<EventView> & Pick<EventView, "name">>, consumer?: string): Promise<EventView[]>;
+  /** Turn the system's events on or off as an admin would (names not given stay as they are), and tell the system. */
+  setEventsOn(on: Readonly<Record<string, boolean>>): Promise<void>;
   /** Approve the pending pairing of a system: its key is remembered and it is told to say hello again. */
   approve(name: string): Promise<void>;
   /** Set (or change) the system's config and tell it. Absent fields are dropped, as JSON would. */
@@ -16724,7 +17340,7 @@ class FakeHub {
 }
 ```
 
-Refers to: [`ActorId`](#core-actorid), [`AdminNotice`](#core-adminnotice), [`ArgsCheckAnswer`](#core-argscheckanswer), [`ClaimsAnswer`](#core-claimsanswer), [`ConfigValue`](#core-configvalue), [`ConnectResult`](#core-connectresult), [`ConnectionAccount`](#core-connectionaccount), [`ContentRef`](#core-contentref), [`DecideAnswer`](#core-decideanswer), [`FlagsAnswer`](#core-flagsanswer), [`FleetInstance`](#core-fleetinstance), [`GrantedHubMcp`](#core-grantedhubmcp), [`HandlerAnswer`](#core-handleranswer), [`Hello`](#core-hello), [`HubLinkSpec`](#core-hublinkspec), [`HubModelInfo`](#core-hubmodelinfo), [`ImageEstimate`](#core-imageestimate), [`ImageForwardEvent`](#core-imageforwardevent), [`ImageForwardRequest`](#core-imageforwardrequest), [`ImageMaskUse`](#core-imagemaskuse), [`InstanceName`](#core-instancename), [`Json`](#core-json), [`JsonObject`](#core-jsonobject), [`KindEstimateAnswer`](#core-kindestimateanswer), [`KindFnShape`](#core-kindfnshape), [`KindFnWire`](#core-kindfnwire), [`LinkSession`](#core-linksession), [`LlmForward`](#core-llmforward), [`LlmForwardChunk`](#core-llmforwardchunk), [`LogLine`](#core-logline), [`Manifest`](#core-manifest), [`ManifestPatch`](#core-manifestpatch), [`MentionResourceSearch`](#core-mentionresourcesearch), [`ModelForward`](#core-modelforward), [`ModelForwardResult`](#core-modelforwardresult), [`OutcomeWire`](#core-outcomewire), [`PairingGrant`](#core-pairinggrant), [`PairingGrantRequest`](#core-pairinggrantrequest), [`PairingId`](#core-pairingid), [`PairingInfo`](#core-pairinginfo), [`PreviewAnswer`](#core-previewanswer), [`ProposedRun`](#core-proposedrun), [`ProviderToken`](#core-providertoken), [`QualifiedName`](#core-qualifiedname), [`ResourceHit`](#core-resourcehit), [`ResourceRead`](#core-resourceread), [`RunControl`](#core-runcontrol), [`RunInfo`](#core-runinfo), [`RunRequest`](#core-runrequest), [`RunSettled`](#core-runsettled), [`Section`](#core-section), [`SourceChoicesAnswer`](#core-sourcechoicesanswer), [`SourceListAnswer`](#core-sourcelistanswer), [`StartedRun`](#core-startedrun), [`StateOwner`](#core-stateowner), [`StoreStatusReport`](#core-storestatusreport), [`SystemLinkSpec`](#core-systemlinkspec), [`TypeDefinitions`](#core-typedefinitions), [`VaultReadRequest`](#core-vaultreadrequest).
+Refers to: [`ActorId`](#core-actorid), [`AdminNotice`](#core-adminnotice), [`ArgsCheckAnswer`](#core-argscheckanswer), [`ClaimsAnswer`](#core-claimsanswer), [`ConfigValue`](#core-configvalue), [`ConnectResult`](#core-connectresult), [`ConnectionAccount`](#core-connectionaccount), [`ContentRef`](#core-contentref), [`DecideAnswer`](#core-decideanswer), [`EmitEvent`](#core-emitevent), [`FlagsAnswer`](#core-flagsanswer), [`FleetInstance`](#core-fleetinstance), [`GrantedHubMcp`](#core-grantedhubmcp), [`HandlerAnswer`](#core-handleranswer), [`Hello`](#core-hello), [`HubLinkSpec`](#core-hublinkspec), [`HubModelInfo`](#core-hubmodelinfo), [`ImageEstimate`](#core-imageestimate), [`ImageForwardEvent`](#core-imageforwardevent), [`ImageForwardRequest`](#core-imageforwardrequest), [`ImageMaskUse`](#core-imagemaskuse), [`InstanceName`](#core-instancename), [`Json`](#core-json), [`JsonObject`](#core-jsonobject), [`KindEstimateAnswer`](#core-kindestimateanswer), [`KindFnShape`](#core-kindfnshape), [`KindFnWire`](#core-kindfnwire), [`LinkSession`](#core-linksession), [`LlmForward`](#core-llmforward), [`LlmForwardChunk`](#core-llmforwardchunk), [`LogLine`](#core-logline), [`Manifest`](#core-manifest), [`ManifestPatch`](#core-manifestpatch), [`MentionResourceSearch`](#core-mentionresourcesearch), [`ModelForward`](#core-modelforward), [`ModelForwardResult`](#core-modelforwardresult), [`OutcomeWire`](#core-outcomewire), [`PairingGrant`](#core-pairinggrant), [`PairingGrantRequest`](#core-pairinggrantrequest), [`PairingId`](#core-pairingid), [`PairingInfo`](#core-pairinginfo), [`PreviewAnswer`](#core-previewanswer), [`ProposedRun`](#core-proposedrun), [`ProviderToken`](#core-providertoken), [`QualifiedName`](#core-qualifiedname), [`ResourceHit`](#core-resourcehit), [`ResourceRead`](#core-resourceread), [`RunControl`](#core-runcontrol), [`RunInfo`](#core-runinfo), [`RunRequest`](#core-runrequest), [`RunSettled`](#core-runsettled), [`Section`](#core-section), [`SourceChoicesAnswer`](#core-sourcechoicesanswer), [`SourceListAnswer`](#core-sourcelistanswer), [`StartedRun`](#core-startedrun), [`StateOwner`](#core-stateowner), [`StoreStatusReport`](#core-storestatusreport), [`SystemLinkSpec`](#core-systemlinkspec), [`TypeDefinitions`](#core-typedefinitions), [`VaultReadRequest`](#core-vaultreadrequest).
 
 #### `FakeHubOptions`
 
@@ -16754,6 +17370,11 @@ interface FakeHubOptions {
   refuseAutoPair?: boolean;
   /** Where the welcome says the system's store lives (default absent: with the system). */
   store?: StoreOpen;
+  /**
+   * Whether it keeps hub events (default true): its welcome names the `events` feature, and it takes emits. False is
+   * a hub from before events: emits are no-ops in the system, and its manifest comes without them.
+   */
+  events?: boolean;
 }
 ```
 
@@ -16801,14 +17422,14 @@ const TEST_PLACE: SystemPlace;
 
 const · `import { NO_ASKS } from '@fnloom/sdk/server/testing'`
 
-`ctx.propose`, `ctx.decide`, `ctx.ai`, `ctx.runs`, `ctx.notify`, `ctx.notifyPeople`, `ctx.hubCapabilities`, `ctx.audit` and
+`ctx.propose`, `ctx.decide`, `ctx.ai`, `ctx.runs`, `ctx.notify`, `ctx.notifyPeople`, `ctx.hubCapabilities`, `ctx.audit`, `ctx.emit` and
 `ctx.store` (none) for a hand-made test context that has no hub: proposing and starting runs fail (the test didn't
 expect them), the decision model is off, notices and kind fns are none (a notice to people tells nobody), the hub has
 the personal capabilities and keeps no audit log, and `ctx.ai()` is an aeye `AI` over `FakeModelLink` answering `ok`.
 Spread it in beside `TEST_PLACE`; `FakeHub` serves the real ones.
 
 ```ts
-const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & PeopleNotices & HubCapabilityNames & AuditTrail & { readonly store: undefined };
+const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & PeopleNotices & HubCapabilityNames & AuditTrail & EventEmits & { readonly store: undefined };
 ```
 
 #### `HubBody`
@@ -17994,6 +18615,25 @@ interface FakeStoreEndpoints {
 
 Refers to: [`StoreLease`](#core-storelease), [`StoreLeaseId`](#core-storeleaseid), [`StoreMoveId`](#core-storemoveid), [`StoreResult`](#core-storeresult), [`StoreSnapshotName`](#core-storesnapshotname), [`StoreStatement`](#core-storestatement).
 
+#### `FakeEmit`
+
+interface · `import { FakeEmit } from '@fnloom/sdk/server/testing'`
+
+An event the system emitted, as the fake hub stored it (or dropped it: `stored: false` and why).
+
+```ts
+interface FakeEmit extends EmitEvent {
+  /** The qualified name (`tasks/task.state_changed`). */
+  readonly event: QualifiedName;
+  readonly stored: boolean;
+  readonly id?: EventId | undefined;
+  readonly why?: EmitResult['why'] | undefined;
+  readonly problem?: string | undefined;
+}
+```
+
+Refers to: [`EmitEvent`](#core-emitevent), [`EventId`](#core-eventid), [`QualifiedName`](#core-qualifiedname).
+
 #### `NO_STORE`
 
 const · `import { NO_STORE } from '@fnloom/sdk/server/testing'`
@@ -18114,7 +18754,7 @@ class CheckClock {
 }
 ```
 
-## 31. Common mistakes
+## 32. Common mistakes
 
 ### Mistakes the compiler refuses
 
@@ -18563,7 +19203,7 @@ reason given. If you see one of these errors, the fix is in the reason.
 - **Vague descriptions.** The LLM picks fns by their description and fills args from their types and docs: say exactly
   what the fn does and give examples for args that are easy to get wrong.
 
-## 32. Worked examples
+## 33. Worked examples
 
 ### The notes system, whole
 
@@ -20508,7 +21148,7 @@ export type PreviousValue = Infer<typeof Previous>;
 export type BashOutput = Infer<typeof BashResult>;
 ```
 
-## 33. Runtime internals
+## 34. Runtime internals
 
 The rest of what the SDK exports: the pieces `serve` is built from (the manifest builder, keys, the outcome journal, the
 link transport, the LLM wire, the MCP face, files and process control, client bundles). A system rarely uses these
@@ -22170,7 +22810,7 @@ The sha-256 of a file, hex.
 function fileHash(file: string): Promise<string>;
 ```
 
-## 34. Core types
+## 35. Core types
 
 The wire shapes from `@fnloom/core` that the SDK's declarations refer to, each resolved to plain TypeScript. Each is a
 zod schema in core with its type inferred from it; import the type (and the schema, to parse) from `@fnloom/core`.
@@ -22374,7 +23014,7 @@ type ApprovalPreview = {
     };
     source?: string | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
@@ -22569,7 +23209,7 @@ type ApprovedRun = {
       };
       source?: string | undefined;
       grants?: {
-        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
           roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
@@ -22721,7 +23361,7 @@ type PairingGrantRequest = {
     };
     source?: string | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
@@ -23652,6 +24292,102 @@ type DecideCandidate = {
 };
 ```
 
+### From `packages/core/src/events.ts`
+
+#### <a id="core-emitevent"></a>`EmitEvent`
+
+const, type · declared in `packages/core/src/events.ts`
+
+One emit, as a system sends it.
+
+```ts
+type EmitEvent = {
+  name: string;
+  payload: Record<string, z.core.util.JSONType>;
+  run?: string | undefined;
+  cause?: string | undefined;
+  subjectKey?: string | undefined;
+  dedupe?: string | undefined;
+};
+```
+
+#### <a id="core-eventdropreason"></a>`EventDropReason`
+
+const, type · declared in `packages/core/src/events.ts`
+
+```ts
+type EventDropReason = "size" | "off" | "duplicate" | "invalid" | "rate" | "undeclared";
+```
+
+#### <a id="core-eventexample"></a>`EventExample`
+
+const, type · declared in `packages/core/src/events.ts`
+
+Another payload, with what it shows (as fn examples).
+
+```ts
+type EventExample = {
+  payload: Record<string, z.core.util.JSONType>;
+  note?: string | undefined;
+};
+```
+
+#### <a id="core-eventid"></a>`EventId`
+
+const, type · declared in `packages/core/src/events.ts`
+
+```ts
+type EventId = IdOf<'event'>;
+```
+
+#### <a id="core-eventlocalname"></a>`EventLocalName`
+
+const, type · declared in `packages/core/src/events.ts`
+
+A declared event's local name (`task.state_changed`).
+
+```ts
+type EventLocalName = string;
+```
+
+#### <a id="core-eventrate"></a>`EventRate`
+
+const, type · declared in `packages/core/src/events.ts`
+
+The emits per minute the system expects at most; the hub applies the lower of this and the admin's cap.
+
+```ts
+type EventRate = {
+  perMinute: number;
+};
+```
+
+#### <a id="core-eventsearch"></a>`EventSearch`
+
+const, type · declared in `packages/core/src/events.ts`
+
+Text fields searched with the title, and whether the event asks for vectors (the admin can turn that off).
+
+```ts
+type EventSearch = {
+  text: string[];
+  embed: boolean;
+};
+```
+
+#### <a id="core-eventsubjectref"></a>`EventSubjectRef`
+
+const, type · declared in `packages/core/src/events.ts`
+
+What an event is about, as stored (`EventSubject` read from the payload).
+
+```ts
+type EventSubjectRef = {
+  kind: string;
+  id: string;
+};
+```
+
 ### From `packages/core/src/fn-block.ts`
 
 #### <a id="core-fnblock"></a>`FnBlock`
@@ -23955,7 +24691,7 @@ grants gets the base only. The hub refuses (and logs as a `RefusalRecord`) anyth
 
 ```ts
 type SystemGrants = {
-  hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+  hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
   models?: {
     roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
     models?: string[] | undefined;
@@ -24107,7 +24843,7 @@ type PreviewAnswer = {
       };
       source?: string | undefined;
       grants?: {
-        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
           roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;
@@ -24501,6 +25237,72 @@ type PreviewAnswer = {
     version: string;
     description: string;
     hash: string;
+    emits?: {
+      name: string;
+      description: string;
+      title: string;
+      payload: TypeDef$1<any>;
+      audience: "admins" | "members" | {
+        record: {
+          type: `${string}/${string}`;
+          field: string;
+        };
+      } | {
+        chat: string;
+      } | {
+        run: string;
+      } | {
+        person: string;
+      } | {
+        people: string;
+      } | {
+        fn: string;
+      } | ("admins" | "members" | {
+        record: {
+          type: `${string}/${string}`;
+          field: string;
+        };
+      } | {
+        chat: string;
+      } | {
+        run: string;
+      } | {
+        person: string;
+      } | {
+        people: string;
+      } | {
+        fn: string;
+      })[];
+      sample: Record<string, z.core.util.JSONType>;
+      group?: string | undefined;
+      subject?: {
+        record: `${string}/${string}`;
+        field: string;
+      } | {
+        kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+        field: string;
+      } | undefined;
+      sensitivity?: "normal" | "personal" | undefined;
+      untrusted?: string[] | undefined;
+      search?: {
+        text: string[];
+        embed: boolean;
+      } | undefined;
+      examples?: {
+        payload: Record<string, z.core.util.JSONType>;
+        note?: string | undefined;
+      }[] | undefined;
+      default?: "off" | "on" | undefined;
+      rate?: {
+        perMinute: number;
+      } | undefined;
+      audit?: true | undefined;
+      family?: string | undefined;
+      listenable?: "admins" | undefined;
+      since?: string | undefined;
+      deprecated?: string | undefined;
+    }[] | undefined;
+    listens?: string[] | undefined;
     recordChanges?: true | undefined;
     client?: {
       entry: string;
@@ -24740,7 +25542,7 @@ type PreviewAnswer = {
     }[] | undefined;
     runtime?: Partial<Record<"types" | "fns" | "context" | "settings" | "attachments" | "kinds" | "hooks" | "mentions" | "sectioners" | "actions", string[]>> | undefined;
     grants?: {
-      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+      hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
       models?: {
         roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
         models?: string[] | undefined;
@@ -25193,7 +25995,7 @@ type RunRequest = {
         };
         source?: string | undefined;
         grants?: {
-          hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+          hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
           models?: {
             roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
             models?: string[] | undefined;
@@ -26405,6 +27207,72 @@ type Manifest = {
   version: string;
   description: string;
   hash: string;
+  emits?: {
+    name: string;
+    description: string;
+    title: string;
+    payload: TypeDef$1<any>;
+    audience: "admins" | "members" | {
+      record: {
+        type: `${string}/${string}`;
+        field: string;
+      };
+    } | {
+      chat: string;
+    } | {
+      run: string;
+    } | {
+      person: string;
+    } | {
+      people: string;
+    } | {
+      fn: string;
+    } | ("admins" | "members" | {
+      record: {
+        type: `${string}/${string}`;
+        field: string;
+      };
+    } | {
+      chat: string;
+    } | {
+      run: string;
+    } | {
+      person: string;
+    } | {
+      people: string;
+    } | {
+      fn: string;
+    })[];
+    sample: Record<string, z.core.util.JSONType>;
+    group?: string | undefined;
+    subject?: {
+      record: `${string}/${string}`;
+      field: string;
+    } | {
+      kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+      field: string;
+    } | undefined;
+    sensitivity?: "normal" | "personal" | undefined;
+    untrusted?: string[] | undefined;
+    search?: {
+      text: string[];
+      embed: boolean;
+    } | undefined;
+    examples?: {
+      payload: Record<string, z.core.util.JSONType>;
+      note?: string | undefined;
+    }[] | undefined;
+    default?: "off" | "on" | undefined;
+    rate?: {
+      perMinute: number;
+    } | undefined;
+    audit?: true | undefined;
+    family?: string | undefined;
+    listenable?: "admins" | undefined;
+    since?: string | undefined;
+    deprecated?: string | undefined;
+  }[] | undefined;
+  listens?: string[] | undefined;
   recordChanges?: true | undefined;
   client?: {
     entry: string;
@@ -26644,7 +27512,7 @@ type Manifest = {
   }[] | undefined;
   runtime?: Partial<Record<"types" | "fns" | "context" | "settings" | "attachments" | "kinds" | "hooks" | "mentions" | "sectioners" | "actions", string[]>> | undefined;
   grants?: {
-    hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+    hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
     models?: {
       roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       models?: string[] | undefined;
@@ -28276,7 +29144,7 @@ type Approval = {
       };
       source?: string | undefined;
       grants?: {
-        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+        hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
         models?: {
           roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
           models?: string[] | undefined;

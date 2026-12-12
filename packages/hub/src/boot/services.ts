@@ -125,7 +125,7 @@ export interface Assembly {
 }
 
 /** The modules in the order `builds` builds them (an order only; each still builds what it reads first). */
-const MODULE_ORDER = ['catalog', 'link', 'index', 'metrics', 'models', 'execution', 'contextor', 'resources', 'chat', 'mcp', 'access', 'connections', 'fns', 'data', 'vault', 'workers'] as const satisfies readonly ModuleKey[];
+const MODULE_ORDER = ['catalog', 'link', 'index', 'metrics', 'models', 'execution', 'contextor', 'resources', 'chat', 'mcp', 'access', 'connections', 'fns', 'data', 'vault', 'workers', 'events'] as const satisfies readonly ModuleKey[];
 
 /** Put the hub's services together. */
 export function assemble(base: BaseServices, api: HubServices['api'], modules: HubModules, extras: Omit<ModuleContext, 'hub'>): Assembly {
@@ -164,6 +164,7 @@ export function assemble(base: BaseServices, api: HubServices['api'], modules: H
     data: once('data', modules.data),
     vault: once('vault', modules.vault),
     workers: once('workers', modules.workers),
+    events: once('events', modules.events),
   } as const satisfies { readonly [K in ModuleKey]: () => ModuleBuild<HubServices[K]> };
   const hub: HubServices = {
     ...base,
@@ -186,6 +187,7 @@ export function assemble(base: BaseServices, api: HubServices['api'], modules: H
     get data() { return built.data().services; },
     get vault() { return built.vault().services; },
     get workers() { return built.workers().services; },
+    get events() { return built.events().services; },
   };
   const context: ModuleContext = { ...extras, hub };
   return { hub, context, builds: () => MODULE_ORDER.map((key) => built[key]()) };

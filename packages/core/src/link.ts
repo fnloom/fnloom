@@ -42,6 +42,7 @@ import {
 import { InstanceMode, TypeDefinitions } from './records/systems.ts';
 import { GrantedHubMcp, McpConnectAnswer, MintMcpTokenArgs } from './records/mcps.ts';
 import { SystemEvent } from './system-events.ts';
+import { EmitEventsAnswer, EmitEventsRequest, EventsOnNotice, HubEventsBatch } from './events.ts';
 import { ContentRef, Link, ReadWant, ResourceChange, ResourceRead, ResourceRoot, ResourceStat, ResourceUri, Section, SectionKey } from './resources.ts';
 import {
   AllowedOperations, BudgetLeft, HandlerAnswer, OutcomeWire, ProgressReport, RunInfo, RunSettled, RunUpdate, TimeInfo, UndoOutcome, UserInfo,
@@ -355,6 +356,11 @@ export const Welcome = z.object({
   store: StoreOpen.optional(),
   /** The link protocol the hub and the system agreed on (absent from a hub that speaks one protocol). */
   protocol: z.number().int().min(1).optional(),
+  /**
+   * What this hub has beyond the protocol (`HUB_FEATURES`): `events` when it keeps hub events, so a system's `ctx.emit`
+   * and `on` handlers work. Absent (an older hub): none, and emits are quiet no-ops. No protocol change needed.
+   */
+  features: z.array(z.string()).optional(),
 });
 export type Welcome = z.infer<typeof Welcome>;
 
@@ -640,6 +646,13 @@ const linked = use(linkTel, linkSession).group({
    */
   systemAudit: { body: SystemAuditRequest, response: SystemAudited, ws: 'sau' },
   /**
+   * Capability `events`: emit events the system's contract declares (`ctx.emit`, batched). Each is checked against its
+   * declared payload type, stamped with its source (the run's person and chat, never the caller's word) and stored, or
+   * dropped and counted (off, over its rate, invalid, too big, a duplicate) and answered so: never refused for being off.
+   * Only to a hub whose welcome names the `events` feature.
+   */
+  emitEvents: { body: EmitEventsRequest, response: EmitEventsAnswer, ws: 'eve' },
+  /**
    * A host reports what its supervisor refused on the machine for an instance it hosts (`HostRefusal`: a host
    * outside `grants.network`, a path outside `grants.files`). Refused unless that instance's `host` is this one.
    */
@@ -787,6 +800,14 @@ export const systemLinkSpec = spec({
      * newer; fire and forget, never retried. Not in protocol 1 (`LINK_V1_BODY_KEYS`), so an older SDK never gets it.
      */
     recordChanged: endpoint({ body: RecordChange, ws: 'rch' }),
+    /**
+     * Hub events the system listens to (manifest `listens`), a batch at a time from its durable consumer: answering OK
+     * takes them, a failure has them sent again (at least once; `event.id` is the idempotency key). Sent only to a system
+     * whose manifest has `listens` (an SDK that knows events), never over protocol 1.
+     */
+    hubEvents: endpoint({ body: HubEventsBatch, ws: 'hev' }),
+    /** Which of the system's declared events are on now (`ctx.events.on`): after its manifest is taken, and on every change. */
+    eventsOn: endpoint({ body: EventsOnNotice, ws: 'eon' }),
     /** Deliver a stored action. Replies with the result; the hub keeps it with the delivery. */
     action: endpoint({ body: Asker.extend({ delivery: DeliveryId, action: z.string(), input: Json, run: RunId.optional() }), response: z.object({ result: Json }), ws: 'ac' }),
     /**

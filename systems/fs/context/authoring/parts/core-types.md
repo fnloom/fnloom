@@ -47,6 +47,8 @@ choices:
     when: "Pick this for From packages/core/src/data.ts."
   - to: "fs/authoring.core-types.decisions-ts"
     when: "Pick this for From packages/core/src/decisions.ts."
+  - to: "fs/authoring.core-types.events-ts"
+    when: "Pick this for From packages/core/src/events.ts."
   - to: "fs/authoring.core-types.fn-block-ts"
     when: "Pick this for From packages/core/src/fn-block.ts."
   - to: "fs/authoring.core-types.fn-facts-ts"
@@ -135,12 +137,12 @@ choices:
     when: "Pick this for From packages/core/src/web.ts."
 ---
 
-## 34. Core types
+## 35. Core types
 
 The wire shapes from `@fnloom/core` that the SDK's declarations refer to, each resolved to plain TypeScript. Each is a
 zod schema in core with its type inferred from it; import the type (and the schema, to parse) from `@fnloom/core`.
 
-This part is in 60 pieces; load the one you need:
+This part is in 61 pieces; load the one you need:
 
 - [From packages/core/src/access.ts](context:fs/authoring.core-types.access-ts)
 - [From packages/core/src/admin.ts](context:fs/authoring.core-types.admin-ts)
@@ -159,6 +161,7 @@ This part is in 60 pieces; load the one you need:
 - [From packages/core/src/context-questions.ts](context:fs/authoring.core-types.context-questions-ts)
 - [From packages/core/src/data.ts](context:fs/authoring.core-types.data-ts)
 - [From packages/core/src/decisions.ts](context:fs/authoring.core-types.decisions-ts)
+- [From packages/core/src/events.ts](context:fs/authoring.core-types.events-ts)
 - [From packages/core/src/fn-block.ts](context:fs/authoring.core-types.fn-block-ts)
 - [From packages/core/src/fn-facts.ts](context:fs/authoring.core-types.fn-facts-ts)
 - [From packages/core/src/gin.ts](context:fs/authoring.core-types.gin-ts)

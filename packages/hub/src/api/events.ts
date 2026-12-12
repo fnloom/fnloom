@@ -106,10 +106,11 @@ function routedEvents(): HubEventName[] {
  * The bus events that cross to other hubs on the same data (`bus/relay.ts`): every event browsers hear, a sign-out
  * (`access.ended`), so a person signed out on one hub loses their windows on every hub, and the events connected
  * systems hear (`SYSTEM_BUS_EVENTS`: record changes, finished messages, runs…), so a system connected to another hub
- * hears them. `system.audit` never crosses: the hub a system recorded it on keeps it in the shared store.
+ * hears them, and a stored hub event (`event`: its seq and name only), so each hub's durable consumers wake at once
+ * whichever hub stored it. `system.audit` never crosses: the hub a system recorded it on keeps it in the shared store.
  */
 export function crossHubEvents(): HubEventName[] {
-  return [...new Set<HubEventName>([...routedEvents(), 'access.ended', ...SYSTEM_BUS_EVENTS])];
+  return [...new Set<HubEventName>([...routedEvents(), 'access.ended', ...SYSTEM_BUS_EVENTS, 'event'])];
 }
 
 /** Who a socket listens as: the person and the sign-in its token belongs to, and the chat it watches when it does. */

@@ -1,5 +1,5 @@
 /** What the hub may send a system on each link protocol. */
-import type { AnySpec } from '@ayepi/core';
+import { endpoint, spec, type AnySpec } from '@ayepi/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { dropUnknownKeys, fitLinkBody, hubLinkSpec, LINK_PROTOCOL_MIN, LINK_PROTOCOLS, LINK_TOLERANT_PROTOCOL, LINK_V1_BODY_KEYS, LINK_V1_HUB_BODY_KEYS, refusedUnknownKey, systemLinkSpec } from './link.ts';
@@ -29,6 +29,17 @@ describe('link protocols', () => {
     // a body that is not an object is passed as it is: its schema alone checks it
     expect(fitLinkBody(1, 'event', { type: 'x' })).toEqual({ data: { type: 'x' } });
     expect(fitLinkBody(LINK_TOLERANT_PROTOCOL, 'preview', body)).toEqual({ data: body });
+  });
+
+  it('sends neither side of protocol 1 anything of hub events: the endpoints and the manifest\'s new keys are left out', () => {
+    expect(fitLinkBody(1, 'hubEvents', { consumer: 'system:x', events: [] })).toBeUndefined();
+    expect(fitLinkBody(1, 'eventsOn', { on: [] })).toBeUndefined();
+    expect(fitLinkBody(1, 'emitEvents', { events: [] }, LINK_V1_HUB_BODY_KEYS)).toBeUndefined();
+    const fitted = fitLinkBody(1, 'manifest', { name: 'x', events: [], emits: [{ name: 'a.b' }], listens: ['hub/run.settled'] }, LINK_V1_HUB_BODY_KEYS);
+    expect(fitted).toEqual({ data: { name: 'x', events: [] } });
+    // protocol 2 sends them whole: a hub that doesn't know them drops them (`dropUnknownKeys`)
+    const drop = dropUnknownKeys(spec({ endpoints: { manifest: endpoint({ body: z.object({ name: z.string() }), ws: 'mf' }) } }));
+    expect(JSON.parse(drop(JSON.stringify({ type: 'mf', id: '1', data: { name: 'x', emits: [], listens: [] } })))).toEqual({ type: 'mf', id: '1', data: { name: 'x' } });
   });
 
   it('sends a protocol-1 hub only the keys it knows', () => {

@@ -1,0 +1,630 @@
+/**
+ * Hub events: facts a system or the hub declares it emits, each with a gin payload type, kept in the hub's ordered log
+ * and handed to whoever may listen. This file is the contract every side shares:
+ *
+ * - **Declarations** (`EventDecl`, manifest `emits`): a local name (`task.state_changed`), a description for agents and
+ *   people, a title template over payload fields (`{{name}}`), the gin payload type (an `obj`), who may see one
+ *   (`EventAudienceDecl`, judged when it is read or delivered, never at emit), its sensitivity, which fields outsiders
+ *   wrote (`untrusted`), what is searched and embedded, a sample checked against the payload, a default on or off, and
+ *   the rate the system expects. Kits give a set of events one `family`, so `*\/mail.received` is one shape.
+ * - **Names** (`EventName`): `<system>/<local>`. Declared local names are lower snake case in dotted parts
+ *   (`<noun>.<past_verb>`); the hub's own record events use the stored type's name (`tasks/Task.created`), so the two
+ *   never collide. Both pass the fn local-name rule, so they read back from model names as fns do.
+ * - **The log** (`EventRecord`, `EventView`): each stored event has a hub-wide `seq`, its source (system, instance, run,
+ *   actor, chat, from the context that emitted it and never from the caller), its stamped audience, the rendered title
+ *   and the payload (absent once an admin keeps only summaries).
+ * - **The catalog and its switches** (`EventTypeRecord`), durable consumers (`EventConsumerRecord`) and hourly counts
+ *   (`EventCountRecord`, kept 400 days after the events themselves are gone).
+ * - **The link** (`EmitEventsRequest`, `HubEventsBatch`, `EventsOnNotice`): a system emits in batches; the hub pushes
+ *   what it listens to and tells it which of its events are on. A hub that has events says so in its welcome
+ *   (`Welcome.features` holds `EVENTS_FEATURE`); without it a system's emits are quiet no-ops.
+ */
+import { z } from 'zod';
+import { GinTypeDef } from './gin.ts';
+import { FN_LOCAL_NAME_PATTERN } from './model-names.ts';
+import { ActorId, IDS, InstanceName, JsonObject, LocalName, QualifiedName, RunId, SessionId, SystemName, Timestamp, splitName, type IdOf } from './primitives.ts';
+
+// ─── Limits and constants ─────────────────────────────────────────────────────
+
+/** The feature a hub names in its welcome (`Welcome.features`) when it keeps events. */
+export const EVENTS_FEATURE = 'events';
+/** The features this code's hub has. */
+export const HUB_FEATURES = [EVENTS_FEATURE] as const;
+
+/** The largest payload, encoded as JSON (bytes). Carry ids and short summaries, never bodies or secrets. */
+export const EVENT_PAYLOAD_MAX = 65_536;
+/** The most events one `emitEvents` or `hubEvents` call carries. */
+export const EVENT_BATCH_MAX = 50;
+/** The most bytes one `hubEvents` batch carries. */
+export const EVENT_DELIVERY_BYTES_MAX = 262_144;
+/** The longest rendered title (characters). */
+export const EVENT_TITLE_MAX = 300;
+/** Emits per minute of one event a system may make when it declares no rate. */
+export const EVENT_DEFAULT_RATE = 600;
+/** Emits per minute across every system and event of a hub. */
+export const EVENT_HUB_RATE = 20_000;
+/** Days an event is kept unless an admin says otherwise. */
+export const EVENT_RETENTION_DAYS = 30;
+/** The most days an admin may keep an event type. */
+export const EVENT_RETENTION_MAX_DAYS = 400;
+/** Days the hourly counts are kept. */
+export const EVENT_COUNTS_DAYS = 400;
+/** How long an emitter's `dedupe` key holds (ms). */
+export const EVENT_DEDUPE_WINDOW = 86_400_000;
+/** How long a consumer waits for a seq below its cursor it hasn't seen (Postgres commit order) before giving up on it (ms). */
+export const EVENT_GAP_GIVE_UP = 120_000;
+/** Events a consumer reads a page at a time. */
+export const EVENT_PAGE = 200;
+/** Failures on one event after which a consumer parks it as poisoned and moves on. */
+export const EVENT_POISON_AFTER = 10;
+/** A consumer this many events behind, or this old (ms), is `behind`. */
+export const EVENT_BEHIND_EVENTS = 10_000;
+export const EVENT_BEHIND_AGE = 3_600_000;
+/** How deep a cause chain goes before triggers stop firing on it (an admin sets 1 to `EVENT_MAX_DEPTH_CAP`). */
+export const EVENT_MAX_DEPTH = 4;
+export const EVENT_MAX_DEPTH_CAP = 10;
+/** One save or remove call changing more records of a type than this emits one bulk event instead of one each. */
+export const EVENT_BULK_FOLD = 50;
+
+// ─── Names ────────────────────────────────────────────────────────────────────
+
+/** One lower snake case part of a declared event's local name. */
+const SNAKE = '[a-z][a-z0-9]*(?:_[a-z0-9]+)*';
+/** A declared event's local name: lower snake case parts joined by dots (`task.state_changed`, `rate_limited`). */
+export const DECLARED_EVENT_PATTERN = new RegExp(`^${SNAKE}(?:\\.${SNAKE})*$`);
+/** The changes a stored type's record events name (`tasks/Task.created`). */
+export const RECORD_CHANGES = ['created', 'updated', 'removed'] as const;
+export type RecordEventChange = (typeof RECORD_CHANGES)[number];
+/** A record event's local name: the stored type's own name, then the change. */
+export const RECORD_EVENT_PATTERN = /^[A-Z][A-Za-z0-9]*\.(?:created|updated|removed)$/;
+
+/** What is wrong with an event's local name, in the hub's words; undefined when nothing is. */
+export function eventLocalNameProblem(local: string, options: { readonly record?: boolean } = {}): string | undefined {
+  if (options.record === true && RECORD_EVENT_PATTERN.test(local)) return undefined;
+  if (!DECLARED_EVENT_PATTERN.test(local)) {
+    return /^[A-Z]/.test(local)
+      ? `${local}: names starting with a capital are the hub's record events (\`<Type>.created\`); declare events in lower snake case (\`task.state_changed\`)`
+      : `${local} is not an event name: lower snake case parts joined by dots, \`<noun>.<past_verb>\` (\`task.state_changed\`)`;
+  }
+  if (!FN_LOCAL_NAME_PATTERN.test(local)) return `${local} doesn't read back from a model name: no \`__\`, and no part starting or ending with \`_\``;
+  return undefined;
+}
+
+/** A declared event's local name (`task.state_changed`). */
+export const EventLocalName = z.string().superRefine((local, ctx) => {
+  const problem = eventLocalNameProblem(local);
+  if (problem !== undefined) ctx.addIssue({ code: 'custom', message: problem });
+});
+export type EventLocalName = z.infer<typeof EventLocalName>;
+
+/** An event's full name: `<system>/<local>`, a declared one or a record event. */
+export const EventName = QualifiedName.superRefine((name, ctx) => {
+  const problem = eventLocalNameProblem(splitName(name).local, { record: true });
+  if (problem !== undefined) ctx.addIssue({ code: 'custom', message: problem });
+});
+export type EventName = QualifiedName;
+
+/**
+ * What a listener names: one event (`tasks/task.done`), a family across systems (`*\/mail.received`: every event of
+ * that family, or of that local name), or every event of one system (`tasks/*`).
+ */
+export const EventPattern = z.string().regex(/^(?:\*|[a-z][a-z0-9-]*)\/(?:\*|[A-Za-z][A-Za-z0-9_.]*)$/, 'an event pattern is <system>/<event>, */<event> or <system>/*').refine((pattern) => pattern !== '*/*', 'name a system or an event: */* would hear everything');
+export type EventPattern = z.infer<typeof EventPattern>;
+
+/** Whether an event (its name and family) matches a pattern. */
+export function matchesEventPattern(pattern: string, name: QualifiedName, family?: string): boolean {
+  const at = pattern.indexOf('/');
+  const system = pattern.slice(0, at);
+  const local = pattern.slice(at + 1);
+  const event = splitName(name);
+  if (system !== '*' && system !== event.system) return false;
+  return local === '*' || local === event.local || (system === '*' && local === family);
+}
+
+/** The name of a stored type's record event (`tasks/Task.created`). */
+export function recordEventName(type: QualifiedName, change: RecordEventChange): QualifiedName {
+  return `${type}.${change}`;
+}
+
+// ─── Declarations ─────────────────────────────────────────────────────────────
+
+/** A top-level payload field a declaration points at (an audience, the subject, a search field). */
+const FieldName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
+
+/**
+ * One rule of who may see an event, judged when it is read or delivered with the hub's current rules:
+ * - `{ record: { type, field } }`: whoever may see that record now (the type's visibility, its owner for person types).
+ * - `{ chat: field }`: the chat's participants now.
+ * - `{ run: field }`: the run's rule (theirs, a group's, or in a chat they read).
+ * - `{ person: field }`: that person, plus admins.
+ * - `{ people: field }`: those actors and the members of those groups, plus admins.
+ * - `{ fn: field }`: whoever may see that fn now (its sharing rule).
+ * - `members`: everyone who sees the emitting system. `admins`: admins.
+ */
+export const EventAudienceRule = z.union([
+  z.object({ record: z.object({ type: QualifiedName, field: FieldName }) }).strict(),
+  z.object({ chat: FieldName }).strict(),
+  z.object({ run: FieldName }).strict(),
+  z.object({ person: FieldName }).strict(),
+  z.object({ people: FieldName }).strict(),
+  z.object({ fn: FieldName }).strict(),
+  z.literal('members'),
+  z.literal('admins'),
+]);
+export type EventAudienceRule = z.infer<typeof EventAudienceRule>;
+
+/** Who may see an event: one rule, or several of which any lets a person in (`[{ chat: 'chat' }, { person: 'user' }]`). */
+export const EventAudienceDecl = z.union([EventAudienceRule, z.array(EventAudienceRule).min(2).max(4)]);
+export type EventAudienceDecl = z.infer<typeof EventAudienceDecl>;
+
+/** The kinds of thing an event can be about besides a record. */
+export const EVENT_SUBJECT_KINDS = ['run', 'chat', 'fn', 'system', 'resource', 'person', 'connection', 'event'] as const;
+/** What an event is about: a record of a type, or another kind of thing, named by a payload field. */
+export const EventSubject = z.union([
+  z.object({ record: QualifiedName, field: FieldName }).strict(),
+  z.object({ kind: z.enum(EVENT_SUBJECT_KINDS), field: FieldName }).strict(),
+]);
+export type EventSubject = z.infer<typeof EventSubject>;
+
+/**
+ * `normal`, or `personal` (someone's mail, calendar or files): never embedded by a cloud embedder unless the admin
+ * allows it, never forwarded without opt-in, its payload hidden from admins in the log until they open it.
+ */
+export const EVENT_SENSITIVITIES = ['normal', 'personal'] as const;
+export const EventSensitivity = z.enum(EVENT_SENSITIVITIES);
+export type EventSensitivity = z.infer<typeof EventSensitivity>;
+
+/** Text fields searched with the title, and whether the event asks for vectors (the admin can turn that off). */
+export const EventSearch = z.object({ text: z.array(FieldName), embed: z.boolean() });
+export type EventSearch = z.infer<typeof EventSearch>;
+
+/** The emits per minute the system expects at most; the hub applies the lower of this and the admin's cap. */
+export const EventRate = z.object({ perMinute: z.number().int().min(1).max(EVENT_HUB_RATE) });
+export type EventRate = z.infer<typeof EventRate>;
+
+/** Another payload, with what it shows (as fn examples). */
+export const EventExample = z.object({ payload: JsonObject, note: z.string().optional() });
+export type EventExample = z.infer<typeof EventExample>;
+
+/** One event a system (or the hub) declares it emits, as it travels in the manifest (`Manifest.emits`). */
+export const EventDecl = z.object({
+  /** The local name (`task.state_changed`). */
+  name: EventLocalName,
+  /** What happened, when it fires and when it does not: written like a fn description, and indexed like one. */
+  description: z.string().min(1),
+  /** One line over payload fields (`{{field}}`, one level of dotted paths), rendered by the hub. */
+  title: z.string().min(1).max(EVENT_TITLE_MAX),
+  /** The payload's gin type: an `obj` whose fields carry docs. */
+  payload: GinTypeDef,
+  /** A group for the catalog and agent discovery, like fn groups. */
+  group: LocalName.optional(),
+  subject: EventSubject.optional(),
+  audience: EventAudienceDecl,
+  /** Absent: `normal`. */
+  sensitivity: EventSensitivity.optional(),
+  /** Top-level text fields outsiders wrote (a mail subject, a file name): fenced whenever a model reads them. */
+  untrusted: z.array(FieldName).optional(),
+  /** Absent: no text fields beyond the title, and no vectors. */
+  search: EventSearch.optional(),
+  /** One payload in its wire form, checked against `payload`. */
+  sample: JsonObject,
+  examples: z.array(EventExample).optional(),
+  /** Whether it is on when the system first goes live; absent: on. */
+  default: z.enum(['on', 'off']).optional(),
+  rate: EventRate.optional(),
+  /** Also writes an audit entry (kept with the `audit.systems` capability). */
+  audit: z.literal(true).optional(),
+  /** Set by kits: every event of a family has the identical payload type. */
+  family: EventLocalName.optional(),
+  /** Only admins may listen to it; an admin can only tighten this. */
+  listenable: z.literal('admins').optional(),
+  /** The version it appeared in, and a replacement name once deprecated. */
+  since: z.string().optional(),
+  deprecated: z.string().optional(),
+});
+export type EventDecl = z.infer<typeof EventDecl>;
+
+/** An object type's props as the wire has them. */
+const ObjProps = z.record(z.string(), z.object({ type: GinTypeDef }).loose());
+
+/** The top-level fields of an object type definition (none for any other shape). */
+export function payloadFields(def: GinTypeDef): string[] {
+  if (def.name !== 'obj') return [];
+  const props = ObjProps.safeParse(def.props ?? {});
+  return props.success ? Object.keys(props.data) : [];
+}
+
+/** The `{{path}}` placeholders of a title, as written. */
+export function titleFields(title: string): string[] {
+  return [...title.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*\}\}/g)].map((match) => match[1] ?? '');
+}
+
+/** Field names an event payload never carries: events are facts, ids and short summaries, never secrets. */
+const SECRET_FIELDS = /^(?:password|passphrase|secret|clientSecret|client_secret|apiKey|api_key|accessToken|access_token|refreshToken|refresh_token|credentials?|privateKey|private_key)$/;
+/** Named types that hold vault values or secrets. */
+const SECRET_TYPES = /(?:^|\/)(?:Vault[A-Za-z]*|Secret[A-Za-z]*|Credentials?)$/;
+
+/** Every named type a definition refers to, at any depth. */
+function namedTypes(def: unknown, out: Set<string> = new Set()): Set<string> {
+  if (Array.isArray(def)) { for (const item of def) namedTypes(item, out); return out; }
+  if (typeof def !== 'object' || def === null) return out;
+  const name: unknown = 'name' in def ? def.name : undefined;
+  if (typeof name === 'string' && name.includes('/')) out.add(name);
+  for (const value of Object.values(def)) namedTypes(value, out);
+  return out;
+}
+
+/** The audience rules of a declaration, one or several. */
+export function audienceRules(audience: EventAudienceDecl): EventAudienceRule[] {
+  return Array.isArray(audience) ? [...audience] : [audience];
+}
+
+/** The payload field an audience rule reads, when it reads one. */
+export function audienceField(rule: EventAudienceRule): string | undefined {
+  if (typeof rule === 'string') return undefined;
+  if ('record' in rule) return rule.record.field;
+  if ('chat' in rule) return rule.chat;
+  if ('run' in rule) return rule.run;
+  if ('person' in rule) return rule.person;
+  if ('people' in rule) return rule.people;
+  return rule.fn;
+}
+
+/**
+ * What is wrong with a declaration that its own shape can't say: a payload that isn't an object; a title, audience,
+ * subject, search or untrusted field the payload doesn't have; a secret field or a vault type in the payload. Checking
+ * the sample against the payload needs the type itself (the SDK's `event()` does it as the contract is built, the hub
+ * when it catalogs one).
+ */
+export function eventDeclProblems(decl: EventDecl): string[] {
+  const problems: string[] = [];
+  if (decl.payload.name !== 'obj') return [`${decl.name}: the payload must be an object type (g.obj), not ${decl.payload.name}`];
+  const fields = new Set(payloadFields(decl.payload));
+  const need = (what: string, field: string): void => { if (!fields.has(field)) problems.push(`${decl.name}: ${what} names ${field}, which the payload doesn't have`); };
+  for (const path of titleFields(decl.title)) need('the title', path.split('.')[0] ?? path);
+  for (const rule of audienceRules(decl.audience)) { const field = audienceField(rule); if (field !== undefined) need('the audience', field); }
+  if (decl.subject !== undefined) need('the subject', decl.subject.field);
+  for (const field of decl.untrusted ?? []) need('untrusted', field);
+  for (const field of decl.search?.text ?? []) need('search.text', field);
+  for (const field of fields) {
+    if (SECRET_FIELDS.test(field)) problems.push(`${decl.name}: the payload field ${field} would carry a secret; events carry ids and short summaries, never secrets`);
+  }
+  for (const name of namedTypes(decl.payload)) {
+    if (SECRET_TYPES.test(name)) problems.push(`${decl.name}: the payload refers to ${name}, a vault or secret type; events never carry secrets`);
+  }
+  if (decl.family !== undefined && decl.family !== decl.name) problems.push(`${decl.name}: a family event keeps its family's name (${decl.family})`);
+  return problems;
+}
+
+/** JSON with object keys sorted, so equal types always read the same (the hash and the family check compare it). */
+export function canonicalJsonText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJsonText).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, item]) => `${JSON.stringify(key)}:${canonicalJsonText(item)}`).join(',')}}`;
+  }
+  return value === undefined ? 'null' : JSON.stringify(value);
+}
+
+/**
+ * Declarations of one family whose payload types differ: a family is one listenable shape (`*\/mail.received`), so every
+ * event in it must have the identical payload type. Each problem names the family and the events that disagree.
+ */
+export function familyProblems(decls: ReadonlyArray<{ readonly name: string; readonly decl: Pick<EventDecl, 'family' | 'payload'> }>): string[] {
+  const byFamily = new Map<string, Array<{ name: string; type: string }>>();
+  for (const { name, decl } of decls) {
+    if (decl.family === undefined) continue;
+    byFamily.set(decl.family, [...(byFamily.get(decl.family) ?? []), { name, type: canonicalJsonText(decl.payload) }]);
+  }
+  const problems: string[] = [];
+  for (const [family, members] of byFamily) {
+    const first = members[0];
+    const differ = members.filter((member) => member.type !== first?.type).map((member) => member.name);
+    if (first !== undefined && differ.length > 0) problems.push(`family ${family}: ${differ.join(', ')} ${differ.length === 1 ? 'has' : 'have'} a different payload type than ${first.name}; every event of a family has the same one`);
+  }
+  return problems;
+}
+
+/** A payload value at a field path (one level of dots), for titles and audiences. */
+export function payloadValue(payload: Readonly<Record<string, unknown>>, path: string): unknown {
+  const [head = '', rest] = path.split('.', 2);
+  const value = payload[head];
+  if (rest === undefined) return value;
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>)[rest] : undefined; // eslint-disable-line @typescript-eslint/consistent-type-assertions -- a plain JSON object, read by key
+}
+
+/** A payload value as title text: strings, numbers and booleans as they read, anything else as its JSON. */
+function valueText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  // a function or symbol has no JSON: nothing
+  return value === undefined || typeof value === 'function' || typeof value === 'symbol' ? '' : JSON.stringify(value);
+}
+
+/** Render a title template over a payload: each `{{path}}` its value (lists joined with commas, absent as nothing). */
+export function renderEventTitle(template: string, payload: Readonly<Record<string, unknown>>): string {
+  const text = template.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*\}\}/g, (_all, path: string) => {
+    const value = payloadValue(payload, path);
+    if (value === undefined || value === null) return '';
+    if (Array.isArray(value)) return value.map(valueText).join(', ');
+    return valueText(value);
+  }).replace(/\s+/g, ' ').trim();
+  return text.length > EVENT_TITLE_MAX ? `${text.slice(0, EVENT_TITLE_MAX - 1)}…` : text;
+}
+
+// ─── The log ──────────────────────────────────────────────────────────────────
+
+export const EventId = IDS.event;
+export type EventId = IdOf<'event'>;
+
+/** One audience rule with its values read from the payload when the event was stored. */
+export const StampedAudience = z.discriminatedUnion('kind', [
+  /** `owner` is the record's owner when it was stored, so a removed record's last rule still applies. */
+  z.object({ kind: z.literal('record'), type: QualifiedName, id: z.string(), owner: ActorId.optional() }),
+  z.object({ kind: z.literal('chat'), chat: z.string() }),
+  z.object({ kind: z.literal('run'), run: z.string() }),
+  z.object({ kind: z.literal('person'), person: z.string() }),
+  z.object({ kind: z.literal('people'), people: z.array(z.string()) }),
+  z.object({ kind: z.literal('fn'), fn: z.string() }),
+  z.object({ kind: z.literal('members') }),
+  z.object({ kind: z.literal('admins') }),
+]);
+export type StampedAudience = z.infer<typeof StampedAudience>;
+
+/** Read an audience's values from a payload. A rule whose field is missing or empty lets only admins in. */
+export function stampAudience(audience: EventAudienceDecl, payload: Readonly<Record<string, unknown>>): StampedAudience[] {
+  const text = (field: string): string | undefined => { const value = payload[field]; return typeof value === 'string' && value !== '' ? value : undefined; };
+  return audienceRules(audience).map((rule): StampedAudience => {
+    if (rule === 'members' || rule === 'admins') return { kind: rule };
+    if ('record' in rule) { const id = text(rule.record.field); return id === undefined ? { kind: 'admins' } : { kind: 'record', type: rule.record.type, id }; }
+    if ('chat' in rule) { const chat = text(rule.chat); return chat === undefined ? { kind: 'admins' } : { kind: 'chat', chat }; }
+    if ('run' in rule) { const run = text(rule.run); return run === undefined ? { kind: 'admins' } : { kind: 'run', run }; }
+    if ('person' in rule) { const person = text(rule.person); return person === undefined ? { kind: 'admins' } : { kind: 'person', person }; }
+    if ('fn' in rule) { const fn = text(rule.fn); return fn === undefined ? { kind: 'admins' } : { kind: 'fn', fn }; }
+    const value = payload[rule.people];
+    const people = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : (typeof value === 'string' && value !== '' ? [value] : []);
+    return people.length === 0 ? { kind: 'admins' } : { kind: 'people', people };
+  });
+}
+
+/** What an event is about, as stored (`EventSubject` read from the payload). */
+export const EventSubjectRef = z.object({ kind: z.string(), id: z.string() });
+export type EventSubjectRef = z.infer<typeof EventSubjectRef>;
+
+/** One stored event: a row of the log (`events`). */
+export const EventRecord = z.object({
+  id: EventId,
+  /** Hub-wide order: every hub on the same data shares it. */
+  seq: z.number().int().min(1),
+  name: QualifiedName,
+  system: SystemName,
+  instance: InstanceName.optional(),
+  at: Timestamp,
+  /** Who caused it: the run's person, else the system's own actor. */
+  actor: ActorId.optional(),
+  run: RunId.optional(),
+  chat: SessionId.optional(),
+  subjectKind: z.string().optional(),
+  subjectId: z.string().optional(),
+  /** The key reactions keep in order: the emitter's `subjectKey`, else `<subjectKind>:<subjectId>` when it has a subject. */
+  subjectKey: z.string().optional(),
+  /** The person the audience names first (a person rule, a record's owner), for a person's own events. */
+  audOwner: z.string().optional(),
+  aud: z.array(StampedAudience),
+  /** The payload in its wire form; absent when the type keeps only summaries. */
+  payload: JsonObject.optional(),
+  /** The hash of the payload type it was checked against. */
+  typeHash: z.string(),
+  title: z.string(),
+  /** The event whose reaction caused this one, and how deep that chain is (0: nothing caused it). */
+  cause: EventId.optional(),
+  depth: z.number().int().min(0),
+  dedupe: z.string().optional(),
+  sensitivity: EventSensitivity,
+  /** The payload's size, encoded (bytes). */
+  size: z.number().int().min(0),
+  /** A test event (`hub/event_emit_test`): only listeners that ask for test events hear it. */
+  test: z.literal(true).optional(),
+  family: z.string().optional(),
+});
+export type EventRecord = z.infer<typeof EventRecord>;
+
+/** An event as a listener gets it. `for` is the person a system hears a person's event for. */
+export const EventView = z.object({
+  id: EventId,
+  seq: z.number().int().min(1),
+  name: QualifiedName,
+  system: SystemName,
+  instance: InstanceName.optional(),
+  at: Timestamp,
+  actor: ActorId.optional(),
+  run: RunId.optional(),
+  chat: SessionId.optional(),
+  subject: EventSubjectRef.optional(),
+  subjectKey: z.string().optional(),
+  title: z.string(),
+  payload: JsonObject.optional(),
+  cause: EventId.optional(),
+  depth: z.number().int().min(0),
+  sensitivity: EventSensitivity,
+  test: z.literal(true).optional(),
+  family: z.string().optional(),
+  for: ActorId.optional(),
+});
+export type EventView = z.infer<typeof EventView>;
+
+/** A stored event as listeners get it. */
+export function eventView(record: EventRecord, extra: { readonly for?: ActorId | undefined; readonly payload?: boolean } = {}): EventView {
+  return {
+    id: record.id, seq: record.seq, name: record.name, system: record.system, at: record.at, title: record.title, depth: record.depth, sensitivity: record.sensitivity,
+    ...(record.instance === undefined ? {} : { instance: record.instance }),
+    ...(record.actor === undefined ? {} : { actor: record.actor }),
+    ...(record.run === undefined ? {} : { run: record.run }),
+    ...(record.chat === undefined ? {} : { chat: record.chat }),
+    ...(record.subjectKind === undefined || record.subjectId === undefined ? {} : { subject: { kind: record.subjectKind, id: record.subjectId } }),
+    ...(record.subjectKey === undefined ? {} : { subjectKey: record.subjectKey }),
+    ...(record.payload === undefined || extra.payload === false ? {} : { payload: record.payload }),
+    ...(record.cause === undefined ? {} : { cause: record.cause }),
+    ...(record.test === true ? { test: true as const } : {}),
+    ...(record.family === undefined ? {} : { family: record.family }),
+    ...(extra.for === undefined ? {} : { for: extra.for }),
+  };
+}
+
+// ─── The catalog, its switches, consumers and counts ──────────────────────────
+
+/** Where a catalog entry comes from: a system's declaration, a stored type's record events, or the hub's own. */
+export const EVENT_ORIGINS = ['declared', 'record', 'native'] as const;
+export const EventOrigin = z.enum(EVENT_ORIGINS);
+export type EventOrigin = z.infer<typeof EventOrigin>;
+
+/** Who may listen to an event type: everyone who may see it, admins, or the members of some groups (and admins). */
+export const EventListeners = z.union([z.enum(['everyone', 'admins']), z.array(ActorId).min(1)]);
+export type EventListeners = z.infer<typeof EventListeners>;
+
+/** An admin's settings for one event type. */
+export const EventSettings = z.object({
+  enabled: z.boolean(),
+  listeners: EventListeners,
+  /** Days its events are kept (absent: `EVENT_RETENTION_DAYS`). */
+  retentionDays: z.number().int().min(1).max(EVENT_RETENTION_MAX_DAYS).optional(),
+  /** `summary` keeps the title and subject without the payload. */
+  keep: z.enum(['full', 'summary']),
+  /** Whether its events are embedded (only when the declaration asks too). */
+  embed: z.boolean(),
+  /** The admin's cap on emits per minute, below the declared rate. */
+  rateCap: z.number().int().min(0).max(EVENT_HUB_RATE).optional(),
+});
+export type EventSettings = z.infer<typeof EventSettings>;
+
+/** One entry of the catalog (`eventTypes`): the declaration as the hub has it, and the admin's settings. */
+export const EventTypeRecord = EventSettings.extend({
+  name: QualifiedName,
+  system: SystemName,
+  origin: EventOrigin,
+  decl: EventDecl,
+  /** The hash of the payload type (`decl.payload`), compared when a system's update changes it. */
+  typeHash: z.string(),
+  /** `gone`: no longer declared (its events stay readable); `changed`: its payload changed in a way that breaks listeners. */
+  status: z.enum(['declared', 'changed', 'gone']),
+  updatedBy: ActorId.optional(),
+  updatedAt: Timestamp,
+});
+export type EventTypeRecord = z.infer<typeof EventTypeRecord>;
+
+/** A seq below a consumer's cursor it hasn't seen yet, and when it first noticed. */
+export const EventGap = z.object({ seq: z.number().int().min(1), seen: Timestamp });
+export type EventGap = z.infer<typeof EventGap>;
+
+/** An event a consumer gave up on after `EVENT_POISON_AFTER` failures. */
+export const PoisonedEvent = z.object({ seq: z.number().int().min(1), id: EventId, error: z.string(), at: Timestamp });
+export type PoisonedEvent = z.infer<typeof PoisonedEvent>;
+
+/** The kinds of durable consumer. */
+export const EVENT_CONSUMER_KINDS = ['system', 'triggers', 'forward', 'hub'] as const;
+export const EventConsumerKind = z.enum(EVENT_CONSUMER_KINDS);
+export type EventConsumerKind = z.infer<typeof EventConsumerKind>;
+
+/** A durable consumer's cursor and state (`eventConsumers`). Its id is `<kind>:<name>` (`system:tasks`, `triggers`). */
+export const EventConsumerRecord = z.object({
+  id: z.string().min(1),
+  kind: EventConsumerKind,
+  /** The patterns it hears; empty hears nothing. */
+  filter: z.array(EventPattern),
+  /** The last seq it took; it reads after this. */
+  cursor: z.number().int().min(0),
+  gaps: z.array(EventGap),
+  poisoned: z.array(PoisonedEvent),
+  /** Failures in a row on the event at its cursor. */
+  failures: z.number().int().min(0),
+  lastError: z.string().optional(),
+  status: z.enum(['running', 'paused', 'behind']),
+  /** Personal events of other people an admin let a system hear (by event name). */
+  personal: z.array(QualifiedName).optional(),
+  /** Whether it hears test events. */
+  tests: z.boolean().optional(),
+  /** How many events behind it was last time it looked, and how old the oldest unread one was (ms). */
+  lag: z.number().int().min(0).optional(),
+  age: z.number().int().min(0).optional(),
+  updatedAt: Timestamp,
+});
+export type EventConsumerRecord = z.infer<typeof EventConsumerRecord>;
+
+/** Why an emit was dropped. */
+export const EVENT_DROP_REASONS = ['off', 'rate', 'invalid', 'size', 'undeclared', 'duplicate'] as const;
+export const EventDropReason = z.enum(EVENT_DROP_REASONS);
+export type EventDropReason = z.infer<typeof EventDropReason>;
+
+/** One hour of one event type's counts on one hub (`eventCounts`), kept `EVENT_COUNTS_DAYS`. Hubs sum their rows. */
+export const EventCountRecord = z.object({
+  name: QualifiedName,
+  /** The hour, `YYYY-MM-DDTHH` (UTC). */
+  hour: z.string(),
+  /** The hub process that counted. */
+  boot: z.string(),
+  /** The hour's start (ms), for the sweep. */
+  at: Timestamp,
+  count: z.number().int().min(0),
+  dropped: z.number().int().min(0),
+  droppedBy: z.partialRecord(EventDropReason, z.number().int().min(0)),
+});
+export type EventCountRecord = z.infer<typeof EventCountRecord>;
+
+/** An emitter's dedupe key, held `EVENT_DEDUPE_WINDOW` (`eventDedupes`). */
+export const EventDedupeRecord = z.object({ name: QualifiedName, dedupe: z.string(), event: EventId, at: Timestamp });
+export type EventDedupeRecord = z.infer<typeof EventDedupeRecord>;
+
+/** The hour key of a time (`2026-12-12T09`). */
+export function eventHour(at: number): string {
+  return new Date(at).toISOString().slice(0, 13);
+}
+
+// ─── The link ─────────────────────────────────────────────────────────────────
+
+/** A cause a run carries: the event a trigger fired on, the trigger, and the chain's depth so far. */
+export const EventCause = z.object({ event: EventId, trigger: QualifiedName.optional(), depth: z.number().int().min(0) });
+export type EventCause = z.infer<typeof EventCause>;
+
+/** One emit, as a system sends it. */
+export const EmitEvent = z.object({
+  /** The local name of one of the system's declared events. */
+  name: EventLocalName,
+  /** The payload in its wire form (the SDK has checked it). */
+  payload: JsonObject,
+  /** The run it happens in: the hub stamps its person, chat and cause. Refused unless the run is this instance's. */
+  run: RunId.optional(),
+  /** What this event follows from, when the system knows (a trigger's event it is reacting to). */
+  cause: EventId.optional(),
+  /** Overrides the subject key the reactions keep in order (default: the subject). */
+  subjectKey: z.string().min(1).max(200).optional(),
+  /** A second emit with the same name and key within a day is dropped (a sync loop seeing an item again). */
+  dedupe: z.string().min(1).max(200).optional(),
+});
+export type EmitEvent = z.infer<typeof EmitEvent>;
+
+export const EmitEventsRequest = z.object({ events: z.array(EmitEvent).min(1).max(EVENT_BATCH_MAX) });
+export type EmitEventsRequest = z.infer<typeof EmitEventsRequest>;
+
+/** What became of one emit: stored (with its id), or dropped and why. Never refused for being off. */
+export const EmitResult = z.object({
+  stored: z.boolean(),
+  id: EventId.optional(),
+  why: z.union([EventDropReason, z.literal('not-yours')]).optional(),
+  problem: z.string().optional(),
+});
+export type EmitResult = z.infer<typeof EmitResult>;
+
+export const EmitEventsAnswer = z.object({ results: z.array(EmitResult) });
+export type EmitEventsAnswer = z.infer<typeof EmitEventsAnswer>;
+
+/** Events the hub pushes to a system that listens (`hubEvents`); answering OK takes them. */
+export const HubEventsBatch = z.object({ consumer: z.string(), events: z.array(EventView).min(1).max(EVENT_BATCH_MAX) });
+export type HubEventsBatch = z.infer<typeof HubEventsBatch>;
+
+/** Which of a system's declared events are on now (`eventsOn`), sent after its manifest is taken and on every change. */
+export const EventsOnNotice = z.object({ on: z.array(EventLocalName) });
+export type EventsOnNotice = z.infer<typeof EventsOnNotice>;
+
+/** The window modes a trigger gathers events in (the triggers system's payload builds on these). */
+export const EVENT_WINDOW_MODES = ['each', 'debounce', 'batch', 'once'] as const;
+export const EventWindowMode = z.enum(EVENT_WINDOW_MODES);
+export type EventWindowMode = z.infer<typeof EventWindowMode>;

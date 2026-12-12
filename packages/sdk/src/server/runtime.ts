@@ -19,6 +19,7 @@ import type { ConfigOf, ContractShape } from '../system.ts';
 import type { ProvidedRead } from '../resources.ts';
 import type { LocalContent } from './content.ts';
 import type { StoreMover } from './store/move.ts';
+import { NO_EVENTS } from './events.ts';
 import type { StartGate } from './start-gate.ts';
 import { HubLlm } from './llm.ts';
 import type { ScopedLog } from './log.ts';
@@ -185,6 +186,7 @@ export class SystemRuntime<C extends ContractShape> {
       ...instanceConnects((connect) => this.#parts.host.instanceConnect(connect)),
       runs: ownerRuns({ system: env.system, hub: env.hub, signal }, this.#log),
       ...hubReach({ system: env.system, hub: env.hub, signal }),
+      ...(env.events?.emitter(undefined, signal) ?? NO_EVENTS),
     };
   }
 
@@ -266,6 +268,9 @@ export class SystemRuntime<C extends ContractShape> {
       },
       event: async ({ data }) => { await held(); await this.#event(data); },
       recordChanged: async ({ data }) => { await held(); await this.#parts.table.impl.onRecordChanged?.(data, this.systemCtx()); },
+      // hub events it listens to: a failure (a handler that throws) has the hub send the batch again
+      hubEvents: async ({ data }) => { await held(); await this.#parts.env.events?.deliver(data, this.systemCtx()); },
+      eventsOn: ({ data }) => { this.#parts.env.events?.setOn(data.on); },
       action: async ({ data, signal }) => { await held(signal); return this.#action(data, signal); },
       // a config page's check: never held for the start (it is how an admin gets to a config that starts it)
       configAction: async ({ data, signal }) => { await this.#parts.storeReady?.(signal); return this.#configAction(data, signal); },

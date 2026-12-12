@@ -10,7 +10,7 @@ import type {
   FormKind, OutputLine, ResourceRoot, ResourceUri, RunId, RunUpdate, SessionControls, SessionId, SessionSummary, StateFieldValue, SystemName, SystemStatus, Notification,
   HubIdentity, ModelRole, StreamedCite, TurnId, Compaction,
   ZdrUse, AccessTarget, ShareRule, VaultUse, ModelCallId, Modality, Usd, ContextStatusAction, ChatAccess, ContextTraceId, TraceStep, ContextGroupId, ContextSourceId, SourceAuditRecord, SourceChange,
-  Json,
+  Json, EventId,
 } from '@fnloom/core';
 
 /** Every internal event, by name. */
@@ -150,6 +150,16 @@ export interface HubEvents {
    * A task finished on a worker or in the hub: the compute it took, for metering (wall and CPU time, bytes in and out,
    * where it ran and for which run).
    */
+  /**
+   * A system's contract was imported (a manifest or a patch): the events module catalogs the events it declares and
+   * tells it which are on.
+   */
+  'system.contract': { system: SystemName; instance: InstanceName };
+  /**
+   * An event was stored in the log (`events/service.ts`): its seq, id and name, never its payload. It nudges the
+   * durable consumers here and, crossing hubs, on every hub that shares the data.
+   */
+  'event': { seq: number; id: EventId; name: QualifiedName; system: SystemName };
   'worker.task': {
     task: string; pool: string; ranOn: 'worker' | 'hub'; worker?: string | undefined; placement?: 'local' | 'remote' | undefined;
     wallMs: number; cpuMs?: number | undefined; bytesIn: number; bytesOut: number; run?: string | undefined;

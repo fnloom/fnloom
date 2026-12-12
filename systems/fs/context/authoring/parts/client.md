@@ -7,7 +7,7 @@ summary: "Vue renderers, inputs and resource views, typed by the contract."
 question: "How do I write a system's Vue renderers, inputs and views?"
 when: "When writing a system's client/ components: renderers, inputs, resource views and pages."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.topics.client"
 next: "fs/authoring.widgets"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Visuals and widgets."
 ---
 
-## 27. The client: renderers, inputs, resource views and pages
+## 28. The client: renderers, inputs, resource views and pages
 
 A system can draw its things in the chat with **Vue 3 components**. `client(contract, renderers)` in `client/index.ts`
 (default export) registers them, and each component's props are typed by the contract, so a component with the wrong

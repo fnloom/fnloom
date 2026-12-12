@@ -512,6 +512,8 @@ export async function startHub(options: StartOptions & StartSeams): Promise<Runn
     // the systems extension packages carry (the paid source systems), added like bundled ones
     for (const one of extensions.loaded) extensionSystems.add(one.extension.systems ?? []);
     for (const job of added.jobs) jobs.add(job);
+    // hub events: retention, once across the hubs on the data
+    for (const job of hub.events.jobs()) jobs.add(job);
 
     const { FNLOOM_ADMIN_EMAIL: email, FNLOOM_ADMIN_PASSWORD: password } = settings.authEnv;
     // the admin `fnloom start` makes is on this machine, so they get its time zone

@@ -7,15 +7,14 @@ import { AesSecretVault, SecretBox } from '../api/secrets.ts';
 import { client, implement, reject, server, spec, type ApiClient, type ClientWs, type Serves, type WsConn } from '@ayepi/core';
 import { createPluginHost } from '@ayepi/plugin';
 import {
-  EXPORT_NOT_READY, LINK_PROTOCOL, MAIN_INSTANCE, SystemName, systemLinkSpec,
+  EXPORT_NOT_READY, hubLinkSpec, type HubLinkSpec, LINK_PROTOCOL, MAIN_INSTANCE, SystemName, systemLinkSpec,
   type ContentRef, type InstanceMode, type InstanceName, type SystemPackageManifest,
   type AutoPairProof, type ConfigValue, type HelloReply, type KindDescription, type Manifest, type ResourceChange, type ResourceRead, type ResourceRoot, type Section,
-  type ProviderModelsResult, type StopReason, type SystemEvent, type RecordChange, type Welcome,
+  type ProviderModelsResult, type StopReason, type SystemEvent, type RecordChange, type HubEventsBatch, type Welcome,
 } from '@fnloom/core';
 import { ADMIN } from '../catalog/fixtures.ts';
 import { RecordingBus, testStore, memoryLog, settle } from '../testing.ts';
 import { buildSystems, type SystemsSettings } from './build.ts';
-import { LINK_SPEC, type LinkSpec } from './handlers.ts';
 import { makeKeyPair, signNonce, type StoredKeyPair } from './keys.ts';
 import type { NetworkGate, ProcessExit, ProcessStarter, SupervisedProcess } from '@fnloom/sdk/server';
 import type { SupervisorNetwork } from './supervisor.ts';
@@ -97,7 +96,7 @@ export class FakeSystem {
   boot = 'b-1';
   version = '1.0.0';
   manifest: Manifest;
-  readonly sdk: ApiClient<LinkSpec>;
+  readonly sdk: ApiClient<HubLinkSpec>;
   readonly behaviour: FakeBehaviour = {
     describe: () => ({ problems: ['no kinds here'] }),
     roots: [],
@@ -121,6 +120,12 @@ export class FakeSystem {
   readonly events: SystemEvent[] = [];
   /** The record changes the hub sent it (`recordChanged`). */
   readonly recordChanges: RecordChange[] = [];
+  /** The hub events the hub pushed it (`hubEvents`), batch by batch. */
+  readonly hubEvents: HubEventsBatch[] = [];
+  /** Set to fail the next `hubEvents` batches (a handler that throws), so the hub sends them again. */
+  failHubEvents = 0;
+  /** Which of its declared events the hub said are on (`eventsOn`), in order. */
+  readonly eventsOn: string[][] = [];
   readonly stops: StopReason[] = [];
   /** How many times the hub asked it to get ready for an export. */
   exports = 0;
@@ -158,6 +163,11 @@ export class FakeSystem {
       providerModels: ({ data }) => b.models(data.provider),
       event: ({ data }) => { this.events.push(data); },
       recordChanged: ({ data }) => { this.recordChanges.push(data); },
+      hubEvents: ({ data }) => {
+        if (this.failHubEvents > 0) { this.failHubEvents -= 1; throw new Error('a handler failed'); }
+        this.hubEvents.push(data);
+      },
+      eventsOn: ({ data }) => { this.eventsOn.push(data.on); },
       configure: ({ data }) => { this.configured.push(data); b.configure(data); },
       stop: ({ data }) => { this.stops.push(data.reason); },
       export: () => {
@@ -175,7 +185,7 @@ export class FakeSystem {
       onMessage: (cb) => { this.#deliver = cb; },
       onState: (cb) => { this.#states.add(cb); return () => void this.#states.delete(cb); },
     };
-    this.sdk = client<LinkSpec>({ baseUrl: 'http://hub', manifest: LINK_SPEC, ws, serve: local, prefer: 'ws' });
+    this.sdk = client<HubLinkSpec>({ baseUrl: 'http://hub', manifest: hubLinkSpec, ws, serve: local, prefer: 'ws' });
   }
 
   /** The host it dials the hub at (what a pairing link is built from). */

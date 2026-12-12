@@ -7,7 +7,7 @@ summary: "Complete compiled example systems to copy from."
 question: "What does a complete working system look like?"
 when: "When copying from a whole working system, file by file."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.topics.examples"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
@@ -57,7 +57,7 @@ choices:
     when: "Pick this for systems/fs/shared/index.ts, lines 691-760."
 ---
 
-## 32. Worked examples
+## 33. Worked examples
 
 This part is in 21 pieces; load the one you need:
 

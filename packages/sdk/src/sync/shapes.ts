@@ -305,3 +305,6 @@ export interface SyncedValue {
   readonly syncing: boolean;
   readonly ext?: Record<string, unknown> | undefined;
 }
+
+/** The sync engine's events, which a sync system spreads into its contract's `events` (`events.ts`). */
+export { syncEvents } from './events.ts';
