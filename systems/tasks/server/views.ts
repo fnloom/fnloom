@@ -1,6 +1,7 @@
 /**
  * The reads the tasks pages draw from (`shared/views.ts`): `graph` (a scope's tasks under the filters with every
- * relation between them), `table` (the same as the gantt's table), `history` (a task's state changes and runs) and
+ * relation between them), `table` (the same as the gantt's table), `history` (a task's state changes, runs, its
+ * executor's runs and its repeat series) and
  * `setup_records` (the setup lists as whole records). They read the store's index and cached graph columns, and each
  * shown task's record for what the index doesn't keep (the assignee's name, when it was started and done, its actual
  * time); they change nothing.
@@ -12,6 +13,7 @@ import { tasksTable } from '../shared/table.ts';
 import { VIEW_DEFAULT, type TaskRow } from '../shared/views.ts';
 import type { TaskFns } from './fns.ts';
 import { guard } from './fns.ts';
+import { execOf } from './exec/store.ts';
 import { assigneeOf, Session, type ServiceDeps, type TaskCtx } from './service.ts';
 import type { IndexRow } from './store.ts';
 
@@ -133,7 +135,16 @@ export function viewFnsImpl(deps: ServiceDeps): Pick<TaskFns, 'graph' | 'table' 
             return [{ ...(from === undefined ? {} : { from }), to, by: t.by, at: new Date(t.at), ...(t.note === null ? {} : { note: t.note }), ...(t.run === null ? {} : { run: t.run }) }];
           });
           const runs = await s.store.runsOf(record.id);
-          return ctx.done({ transitions, runs: runs.map((r) => ({ run: r.run, costAtStart: r.costAtStart })), spent: record.value.spent ?? 0 });
+          const exec = execOf(s.store);
+          const executions = (await exec.runsOfTask(record.id)).sort((a, b) => b.started - a.started).map((r) => ({
+            executor: r.executor, status: r.status, trigger: r.trigger, started: new Date(r.started), spent: r.spent,
+            ...(r.run === null ? {} : { run: r.run }), ...(r.ended === null ? {} : { ended: new Date(r.ended) }), ...(r.note === null ? {} : { note: r.note }),
+          }));
+          const series = await exec.seriesOfTask(record.id);
+          return ctx.done({
+            transitions, runs: runs.map((r) => ({ run: r.run, costAtStart: r.costAtStart })), spent: record.value.spent ?? 0, executions,
+            ...(series === undefined ? {} : { series: { id: series.id, name: series.name, anchor: series.anchor, stopped: series.stopped } }),
+          });
         });
       },
     },

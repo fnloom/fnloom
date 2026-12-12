@@ -43,8 +43,8 @@ export const EDGE_STYLES: Readonly<Record<RelationKind, EdgeStyle>> = {
   discovered: { line: 'dotted', arrow: true, width: 1, faint: true, label: 'Found while doing' },
 };
 
-/** The relation kinds shown unless the person turns some off: the ones that order work, and related. */
-export const DEFAULT_KINDS: readonly RelationKind[] = ['blocks', 'parent', 'related'];
+/** The relation kinds shown unless the person turns others on (the plan: blocks, the rest toggled): what orders work, and related. */
+export const DEFAULT_KINDS: readonly RelationKind[] = ['blocks', 'related'];
 export const ALL_KINDS: readonly RelationKind[] = RELATION_KINDS;
 
 /** The smallest and largest node, in graph units; a task with no estimate is the smallest. */

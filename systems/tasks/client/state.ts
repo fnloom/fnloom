@@ -31,7 +31,7 @@ export interface SetupRecord<T> { readonly id: string; readonly version: number;
 export interface BoardRecord extends SetupRecord<BoardValue> { readonly role: BoardRole }
 
 /** The read fns the pages call. */
-export type ReadFn = 'graph' | 'table' | 'search' | 'get' | 'related' | 'comments' | 'history' | 'estimate' | 'setup_records' | 'levels' | 'critical_path';
+export type ReadFn = 'graph' | 'table' | 'search' | 'get' | 'related' | 'comments' | 'history' | 'estimate' | 'setup_records' | 'levels' | 'critical_path' | 'repeats';
 /** What a read fn gives, parsed. */
 export type ReadResult<K extends ReadFn> = (typeof FNS)[K]['returns'] extends GinType<infer T> ? T : never;
 

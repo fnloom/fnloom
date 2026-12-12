@@ -2,8 +2,8 @@
 /**
  * The tasks setup (`/s/tasks/setup/<tab>`): boards (name, colour, default type, spend cap, pause-all, and who is on
  * them with which role: viewer, editor or admin), task types (fields, measures, instructions, done checks and review,
- * in the app's editor for the type), categories (label and colour), players (people and services outside the hub) and
- * executors (what does a task's work, and its limits: records only, running them is the executors' own). Each saves
+ * in the app's editor for the type), categories (label and colour), players (people and services outside the hub),
+ * executors (what does a task's work, and its limits; saving one saves its `tasks/executor` fn) and repeats (each series, with Stop). Each saves
  * with its setup fn as the person's own run, and Remove asks first. Only a board's admin changes a board.
  */
 import { Json } from '@fnloom/core';
@@ -12,7 +12,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { BOARD_ROLES, type BoardMember, type TasksContract } from '../shared/index.ts';
 import { provideTasks } from './context.ts';
 import PromptDialog from './parts/PromptDialog.vue';
-import { EXECUTOR_ARGS, TYPE_ARGS } from './state.ts';
+import { EXECUTOR_ARGS, problemText, readTasks, TYPE_ARGS, type ReadResult } from './state.ts';
 
 const props = defineProps<PageViewOf<TasksContract>>();
 const host = props.host;
@@ -23,14 +23,26 @@ onBeforeUnmount(() => { actions.close(); });
 watch(tasks.version, () => { void setup.load(); });
 
 const TABS = [
-  { key: 'boards', label: 'Boards' }, { key: 'types', label: 'Task types' }, { key: 'categories', label: 'Categories' }, { key: 'players', label: 'Players' }, { key: 'executors', label: 'Executors' },
+  { key: 'boards', label: 'Boards' }, { key: 'types', label: 'Task types' }, { key: 'categories', label: 'Categories' }, { key: 'players', label: 'Players' }, { key: 'executors', label: 'Executors' }, { key: 'repeats', label: 'Repeats' },
 ] as const;
 type Tab = (typeof TABS)[number]['key'];
 const tab = computed((): Tab => TABS.find((t) => t.key === props.path[0])?.key ?? 'boards');
 const goTab = (key: Tab) => { host.go({ page: 'setup', path: [key] }); };
 
+// ── repeats ──────────────────────────────────────────────────────────────────
+const series = shallowRef<ReadResult<'repeats'>['series']>([]);
+const seriesProblem = ref('');
+async function loadSeries(): Promise<void> {
+  try { series.value = (await readTasks(host, 'repeats', {})).series; seriesProblem.value = ''; } catch (error) { seriesProblem.value = problemText(error, 'The repeats could not be read.'); }
+}
+watch([tab, tasks.version], () => { if (tab.value === 'repeats') { void loadSeries(); } }, { immediate: true });
+async function stopSeries(id: string, name: string): Promise<void> {
+  await actions.run('tasks/repeat_stop', { series: id }, `Stopped repeating ${name}`);
+  tasks.changed();
+}
+
 /** Remove one, after asking. */
-async function remove(kind: Tab, id: string, name: string): Promise<void> {
+async function remove(kind: Exclude<Tab, 'repeats'>, id: string, name: string): Promise<void> {
   const sure = await tasks.ask(`Remove ${name}?`, 'Type "remove" to remove it', true);
   if (sure?.trim().toLowerCase() !== 'remove') { return; }
   await actions.run('tasks/setup_remove', { kind, id }, `Removed ${name}`);
@@ -194,6 +206,24 @@ const targetWords = (t: { kind: string; fn?: string | undefined; chat?: string |
             <div class="card-actions">
               <component :is="Button" size="sm" variant="secondary" icon="edit" @click="editPlayer(p.id)">Change</component>
               <component :is="Button" size="sm" variant="ghost" icon="trash" @click="remove('players', p.id, p.value.name)">Remove</component>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section v-else-if="tab === 'repeats'" class="tab-body" data-testid="setup-repeats">
+        <div class="bar"><p>Repeating tasks: each series makes a new task on the calendar or a while after the last one is done, and skips while the last is still open. Set one from a task's Repeat….</p></div>
+        <p v-if="seriesProblem" class="dim">{{ seriesProblem }}</p>
+        <component :is="Empty" v-else-if="series.length === 0" title="No repeats yet" body="Open a task and choose Repeat…, or tick Repeat it on a new task." icon="refresh" />
+        <ul class="cards">
+          <li v-for="one in series" :key="one.id" class="card">
+            <div class="card-head"><strong>{{ one.name }}</strong><component :is="Badge" :tone="one.stopped ? 'neutral' : 'ok'">{{ one.stopped ? 'Stopped' : 'On' }}</component></div>
+            <p class="dim">{{ one.anchor === 'calendar' ? 'On the calendar' : 'After the last one is done' }} · {{ setup.boardName(one.board) ?? one.board }}</p>
+            <p class="dim">Made {{ one.made }}, skipped {{ one.skipped }}<template v-if="one.lastNote"> · {{ one.lastNote }}</template></p>
+            <p v-if="one.condition" class="dim">Only when: {{ one.condition }}</p>
+            <div class="card-actions">
+              <component :is="Button" v-if="one.lastTask" size="sm" variant="ghost" icon="check" @click="host.go({ page: 'task', path: [one.lastTask] })">The last one</component>
+              <component :is="Button" v-if="!one.stopped" size="sm" variant="ghost" icon="stop" @click="stopSeries(one.id, one.name)">Stop</component>
             </div>
           </li>
         </ul>

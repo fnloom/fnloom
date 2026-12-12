@@ -11,6 +11,7 @@ import { PRIORITIES, type Assignee, type FieldDef, type TaskValue } from '../../
 import { useTasks } from '../context.ts';
 import { assigneeLabel, durationWords, PRIORITY_LABELS } from '../logic/format.ts';
 import { readTasks } from '../state.ts';
+import { NEW_REPEAT, repeatArgs, repeatProblem, repeatWords, WEEKDAYS, type RepeatDraft } from '../logic/repeat.ts';
 import AssignDialog from './AssignDialog.vue';
 
 const props = defineProps<{ edit?: { id: string; version: number; task: TaskValue } | undefined; board?: string | undefined; parent?: string | undefined }>();
@@ -40,6 +41,11 @@ const fields = ref<Record<string, string | boolean>>({});
 const suggestion = ref('');
 const assigning = ref(false);
 const problem = ref('');
+/** A new task may repeat instead: then `tasks/repeat_set` makes it (now, or when the schedule first fires). */
+const repeats = ref(false);
+const repeat = ref<RepeatDraft>({ ...NEW_REPEAT });
+const setRepeat = (patch: Partial<RepeatDraft>) => { repeat.value = { ...repeat.value, ...patch }; };
+const toggleDay = (day: number) => { setRepeat({ weekdays: repeat.value.weekdays.includes(day) ? repeat.value.weekdays.filter((d) => d !== day) : [...repeat.value.weekdays, day] }); };
 
 const day = (d: Date | undefined) => { if (d === undefined) { return ''; } const p = (n: number) => String(n).padStart(2, '0'); return `${String(d.getFullYear())}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const minute = (d: Date | undefined) => { if (d === undefined) { return ''; } const p = (n: number) => String(n).padStart(2, '0'); return `${day(d)}T${p(d.getHours())}:${p(d.getMinutes())}`; };
@@ -66,6 +72,8 @@ watch(open, (now) => {
   fields.value = Object.fromEntries((t?.fields ?? []).map((f) => [f.field, typeof f.value === 'boolean' ? f.value : String(f.value)]));
   suggestion.value = '';
   problem.value = '';
+  repeats.value = false;
+  repeat.value = { ...NEW_REPEAT };
 });
 
 const boards = computed(() => setup.boards.value.filter((b) => b.role !== 'viewer').map((b) => ({ value: b.id, label: b.value.name })));
@@ -77,7 +85,7 @@ const cats = computed(() => setup.categories.value.filter((c) => c.value.board =
 const toggleCategory = (key: string) => { categories.value = categories.value.includes(key) ? categories.value.filter((k) => k !== key) : [...categories.value, key]; };
 const choices = (field: FieldDef) => [{ value: '', label: '—' }, ...(field.choices ?? []).map((c) => ({ value: c, label: c }))];
 const missing = computed(() => (typeDef.value?.fields ?? []).filter((f) => f.required === true && f.kind !== 'bool' && (fields.value[f.key] ?? '') === '').map((f) => f.label));
-const ready = computed(() => name.value.trim() !== '' && boardId.value !== '' && missing.value.length === 0 && actions.phase.value === 'idle');
+const ready = computed(() => (!repeats.value || repeatProblem(repeat.value) === undefined) && name.value.trim() !== '' && boardId.value !== '' && missing.value.length === 0 && actions.phase.value === 'idle');
 
 /** The type's field values as the fns take them (empty ones left out; numbers as numbers). */
 function fieldValues(): { field: string; value: string | number | boolean }[] {
@@ -128,7 +136,10 @@ async function save(): Promise<void> {
     ...(scheduled.value === '' ? {} : { scheduled: scheduled.value }),
     ...(fieldValues().length === 0 ? {} : { fields: fieldValues() }),
   };
-  if (props.edit === undefined) {
+  if (props.edit === undefined && repeats.value) {
+    const outcome = await actions.run('tasks/repeat_set', repeatArgs({ name: name.value.trim(), board: boardId.value, ...common }, repeat.value), `${name.value.trim()} repeats`);
+    if (!outcome.ok) { problem.value = outcome.problem; return; }
+  } else if (props.edit === undefined) {
     const outcome = await actions.run('tasks/create', { tasks: [{ name: name.value.trim(), board: boardId.value, ...common, ...(parentPick.value[0] === undefined ? {} : { parent: parentPick.value[0] }), ...(blockedBy.value.length === 0 ? {} : { blockedBy: [...blockedBy.value] }) }] }, `Made ${name.value.trim()}`);
     if (!outcome.ok) { problem.value = outcome.problem; return; }
     const made = typeof outcome.output === 'object' && outcome.output !== null && !Array.isArray(outcome.output) ? outcome.output['created'] : undefined;
@@ -199,6 +210,19 @@ async function save(): Promise<void> {
       <template v-if="!edit">
         <component :is="RecordPicker" v-model="parentPick" type="tasks/Task" label="Part of (its parent)" :max="1" placeholder="Search tasks" testid="form-parent" />
         <component :is="RecordPicker" v-model="blockedBy" type="tasks/Task" label="Waits for" placeholder="Search tasks" testid="form-blocked-by" />
+        <label class="check"><input v-model="repeats" type="checkbox" data-testid="form-repeats">Repeat it</label>
+        <fieldset v-if="repeats" class="type-fields" data-testid="form-repeat">
+          <legend>Repeats</legend>
+          <component :is="Select" :model-value="repeat.anchor" :options="[{ value: 'calendar', label: 'On the calendar' }, { value: 'after-done', label: 'After the last one is done' }]" label="Make the next one" @update:model-value="(v: string) => setRepeat({ anchor: v === 'after-done' ? 'after-done' : 'calendar' })" />
+          <template v-if="repeat.anchor === 'calendar'">
+            <div class="chips" role="group" aria-label="Days of the week">
+              <button v-for="(wd, i) in WEEKDAYS" :key="wd" type="button" class="chip" :aria-pressed="repeat.weekdays.includes(i)" @click="toggleDay(i)">{{ wd }}</button>
+            </div>
+            <label class="field">At<input type="time" :value="repeat.time" @change="(e) => setRepeat({ time: inputValue(e) || repeat.time })"></label>
+          </template>
+          <component :is="Input" v-else :model-value="String(repeat.days)" type="number" label="Days after the last one is done" @update:model-value="(v: string) => setRepeat({ days: Number(v) })" />
+          <p class="hint">{{ repeatProblem(repeat) ?? `${repeatWords(repeat)}. Parents and links aren't kept on repeats.` }}</p>
+        </fieldset>
       </template>
       <p v-if="missing.length > 0" class="hint">Still needed: {{ missing.join(', ') }}.</p>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>

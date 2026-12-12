@@ -16,13 +16,14 @@ import { assigneeLabel, dateWords, dueWords, durationWords, PRIORITY_LABELS, STA
 import { problemText, readTasks, type ReadResult } from '../state.ts';
 import AssignDialog from './AssignDialog.vue';
 import StateBadge from './StateBadge.vue';
+import RepeatDialog from './RepeatDialog.vue';
 import TaskForm from './TaskForm.vue';
 
 const props = defineProps<{ id: string; panel?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const tasks = useTasks();
 const { host, setup, me, now, actions, version } = tasks;
-const { Button, LoadState, Markdown, Select, Textarea, Input, RecordPicker, Icon } = host.components;
+const { Button, LoadState, Markdown, Select, Textarea, Input, RecordPicker, Icon, Badge } = host.components;
 
 const got = shallowRef<ReadResult<'get'> | undefined>(undefined);
 const related = shallowRef<ReadResult<'related'>['groups']>([]);
@@ -94,6 +95,41 @@ async function move(value: string): Promise<void> {
 }
 const assigning = ref(false);
 const editing = ref(false);
+
+// ── executors and repeats ────────────────────────────────────────────────────
+const executorName = (id: string) => setup.executors.value.find((e) => e.id === id)?.value.name ?? id;
+const EXEC_WORDS: Readonly<Record<string, { label: string; tone: 'neutral' | 'accent' | 'ok' | 'warn' | 'danger' }>> = {
+  starting: { label: 'Starting', tone: 'accent' }, running: { label: 'Running', tone: 'accent' }, sent: { label: 'Sent to the chat', tone: 'accent' },
+  done: { label: 'Done', tone: 'ok' }, failed: { label: 'Failed', tone: 'danger' }, cancelled: { label: 'Cancelled', tone: 'neutral' }, refused: { label: "Didn't start", tone: 'warn' },
+};
+const execWords = (status: string) => EXEC_WORDS[status] ?? { label: status, tone: 'neutral' as const };
+const running = computed(() => history.value?.executions?.find((e) => ['starting', 'running', 'sent'].includes(e.status)));
+const canRun = computed(() => task.value !== undefined && !['done', 'cancelled'].includes(task.value.state) && (task.value.executor !== undefined || setup.executors.value.some((e) => e.value.enabled)) && running.value === undefined);
+async function runNow(): Promise<void> {
+  const t = task.value;
+  if (t === undefined) { return; }
+  const executor = t.executor ?? setup.executors.value.find((e) => e.value.enabled && (e.value.board === undefined || e.value.board === t.board))?.id;
+  await actions.run('tasks/run', { task: props.id, ...(t.executor === undefined && executor !== undefined ? { executor } : {}) }, `Asked to run ${t.name}`);
+  tasks.changed();
+}
+const repeating = ref(false);
+/** The task's own fields, as a repeat's template. */
+const template = computed((): Record<string, unknown> => {
+  const t = task.value;
+  if (t === undefined) { return {}; }
+  return {
+    name: t.name, board: t.board, priority: t.priority, ...(t.categories.length === 0 ? {} : { categories: t.categories }),
+    ...(t.details === undefined ? {} : { details: t.details }), ...(t.type === undefined ? {} : { type: t.type }),
+    ...(t.assignee === undefined ? {} : { assignee: t.assignee }), ...(t.executor === undefined ? {} : { executor: t.executor }),
+    ...(t.estimate === undefined ? {} : { estimate: t.estimate }),
+  };
+});
+async function stopRepeat(): Promise<void> {
+  const series = history.value?.series;
+  if (series === undefined) { return; }
+  await actions.run('tasks/repeat_stop', { series: series.id }, `Stopped repeating ${series.name}`);
+  tasks.changed();
+}
 
 // ── relations ────────────────────────────────────────────────────────────────
 const groups = computed(() => related.value.filter((g) => g.tasks.length > 0));
@@ -218,6 +254,8 @@ const goRun = (run: string) => { const id = runOf(run); if (id.success) { host.g
           <component :is="Button" v-if="view.ready && task.state === 'open' && !view.claimedBy" size="sm" variant="secondary" icon="hand" @click="brief && tasks.claim(brief)">Claim</component>
           <component :is="Button" size="sm" variant="secondary" icon="user" @click="assigning = true">Assign</component>
           <component :is="Button" size="sm" variant="secondary" icon="edit" data-testid="detail-edit" @click="editing = true">Edit</component>
+          <component :is="Button" v-if="canRun" size="sm" variant="secondary" icon="play" data-testid="detail-run" @click="runNow">Run</component>
+          <component :is="Button" v-if="!history?.series || history.series.stopped" size="sm" variant="ghost" icon="refresh" data-testid="detail-repeat" @click="repeating = true">Repeat…</component>
         </div>
         <p v-else class="note">You can look at this board's tasks; its admin can make you an editor.</p>
 
@@ -309,6 +347,26 @@ const goRun = (run: string) => { const id = runOf(run); if (id.success) { host.g
           </ul>
         </section>
 
+        <section v-if="running || (history?.executions?.length ?? 0) > 0 || task.executor" class="block" data-testid="detail-runs">
+          <h3>Executor runs</h3>
+          <p v-if="task.executor" class="dim">Done by {{ executorName(task.executor) }}<template v-if="running">: {{ execWords(running.status).label.toLowerCase() }} now</template>.</p>
+          <ul class="plain">
+            <li v-for="(e, i) in history?.executions ?? []" :key="i" class="exec">
+              <component :is="Badge" :tone="execWords(e.status).tone" :dot="true" :live="e.status === 'running'">{{ execWords(e.status).label }}</component>
+              <span>{{ executorName(e.executor) }}</span>
+              <span class="dim">{{ dateWords(e.started, now, { time: true }) }}<template v-if="e.spent > 0"> · {{ usd(e.spent) }}</template></span>
+              <a v-if="e.run && runHref(e.run)" :href="runHref(e.run)" @click.prevent="goRun(e.run)">Open the run</a>
+              <span v-if="e.note" class="dim note-line">{{ e.note }}</span>
+            </li>
+          </ul>
+        </section>
+
+        <section v-if="history?.series" class="block" data-testid="detail-series">
+          <h3>Repeats</h3>
+          <p>Part of the series "{{ history.series.name }}", made {{ history.series.anchor === 'calendar' ? 'on the calendar' : 'after the last one is done' }}<template v-if="history.series.stopped">; stopped</template>.</p>
+          <component :is="Button" v-if="editable && !history.series.stopped" size="sm" variant="ghost" icon="stop" data-testid="detail-repeat-stop" @click="stopRepeat">Stop repeating</component>
+        </section>
+
         <section class="block" data-testid="detail-history">
           <h3>History</h3>
           <ol class="timeline">
@@ -326,6 +384,7 @@ const goRun = (run: string) => { const id = runOf(run); if (id.success) { host.g
             <p class="dim">They spent {{ usd(history?.spent ?? 0) }} in all.</p>
           </template>
         </section>
+        <RepeatDialog v-model:open="repeating" :template="template" :name="task.name" />
         <AssignDialog v-model:open="assigning" :task-name="task.name" :current="task.assignee" @assign="(a) => brief && tasks.assign(brief, a)" />
         <TaskForm v-model:open="editing" :edit="{ id: view.id, version: view.version, task }" />
       </template>
@@ -377,5 +436,7 @@ const goRun = (run: string) => { const id = runOf(run); if (id.success) { host.g
 .timeline li::before { content: ''; position: absolute; left: calc(-1 * var(--space-3) - 6px); top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
 .when { color: var(--text-dim); font-size: var(--text-xs); }
 .dim { color: var(--text-dim); }
+.exec { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; }
+.note-line { flex-basis: 100%; }
 .late { color: var(--danger); font-weight: var(--weight-medium); }
 </style>

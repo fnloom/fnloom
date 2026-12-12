@@ -96,6 +96,12 @@ export const Transition = g.obj({
 });
 export type Transition = Infer<typeof Transition>;
 
+/** One executor run on a task: which executor, how it is going (starting, running, sent, done, failed, cancelled, refused), its hub run, when, and what it spent. */
+export const Execution = g.obj({
+  executor: Id, status: g.text(), run: g.optional(g.text()), trigger: g.text(), started: g.timestamp(), ended: g.optional(g.timestamp()), spent: g.num({ min: 0 }), note: g.optional(g.text()),
+});
+export type Execution = Infer<typeof Execution>;
+
 /** The view fns: `tasks.with({ fns: viewFns })`. */
 export const viewFns = {
   graph: fn({
@@ -125,9 +131,13 @@ export const viewFns = {
   }),
   history: fn({
     group: 'tasks',
-    description: 'A task\'s history: every state change with who made it, when and why, oldest first; and the runs that worked on it with what they spent.',
+    description: 'A task\'s history: every state change with who made it, when and why, oldest first; the runs that worked on it with what they spent; its executor\'s runs with their status; and the repeat series it belongs to.',
     args: g.obj({ task: g.field(Id, { docs: 'The task\'s id.' }) }),
-    returns: g.obj({ transitions: g.list(Transition), runs: g.list(g.obj({ run: g.text(), costAtStart: g.num() })), spent: g.num({ min: 0 }) }),
+    returns: g.obj({
+      transitions: g.list(Transition), runs: g.list(g.obj({ run: g.text(), costAtStart: g.num() })), spent: g.num({ min: 0 }),
+      executions: g.field(g.optional(g.list(Execution)), { docs: 'Its executors\' runs, newest first.' }),
+      series: g.field(g.optional(g.obj({ id: g.text(), name: g.text(), anchor: g.text(), stopped: g.bool() })), { docs: 'The repeat series it belongs to.' }),
+    }),
     tags: ['read'],
     effects: { mode: 'read', free: true, reads: ['tasks/Task'] },
     status: phases('Reading a task\'s history…', 'Read a task\'s history', 'Reading a task\'s history failed'),

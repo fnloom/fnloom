@@ -10,6 +10,7 @@ import { argsOf, assigneeOf, dueRange, filtersOf, keepsOnPage, pillsOf, queryOf,
 import { dueWords, durationWords } from './logic/format.ts';
 import { withGroups } from './logic/gantt.ts';
 import { layOut, neighboursOf, nodeLooks, nodeSize, NODE_MAX, NODE_MIN, rowsByLevel, shownEdges, STATE_COLORS } from './logic/graph.ts';
+import { NEW_REPEAT, repeatArgs, repeatProblem, repeatWords } from './logic/repeat.ts';
 import { parentsIn, reparent, treeOf, visibleRows } from './logic/tree.ts';
 
 const HOUR = 3_600_000;
@@ -259,5 +260,21 @@ describe('words', () => {
     expect(dueWords({ state: 'open', due: new Date(NOW + 26 * HOUR) }, NOW)).toEqual({ text: 'Due tomorrow', late: false });
     expect(dueWords({ state: 'open', due: new Date(NOW - 50 * HOUR) }, NOW)).toEqual({ text: '2 days late', late: true });
     expect(dueWords({ state: 'done', due: new Date(NOW - 50 * HOUR) }, NOW)?.late).toBe(false);
+  });
+});
+
+describe('repeats', () => {
+  const template = { name: 'Water the plants', board: 'b1' };
+
+  it('makes repeat_set\'s args on the calendar and after done', () => {
+    expect(repeatArgs(template, { ...NEW_REPEAT, weekdays: [4, 1], time: '08:00' })).toEqual({ template, anchor: 'calendar', when: { dayOfWeek: [1, 4], times: ['08:00'] } });
+    expect(repeatArgs(template, { ...NEW_REPEAT, every: 'month', dayOfMonth: 15 })).toMatchObject({ when: { dayOfMonth: [15], times: ['09:00'] } });
+    expect(repeatArgs(template, { ...NEW_REPEAT, anchor: 'after-done', days: 90, condition: ' only on school days ' })).toEqual({ template, anchor: 'after-done', gap: 90 * 86_400_000, condition: 'only on school days' });
+  });
+
+  it('says what is missing, and the repeat in words', () => {
+    expect(repeatProblem({ ...NEW_REPEAT, weekdays: [] })).toBe('Pick at least one day of the week.');
+    expect(repeatProblem({ ...NEW_REPEAT, anchor: 'after-done', days: 0 })).toContain('days');
+    expect(repeatWords({ ...NEW_REPEAT, weekdays: [4, 1] })).toBe('Every Mon and Thu at 09:00');
   });
 });

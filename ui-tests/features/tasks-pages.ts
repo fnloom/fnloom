@@ -1,7 +1,7 @@
 /**
  * The tasks system's pages on the mock hub's sample project (two boards, 26 tasks with parents, dependencies, a
  * critical path, overdue tasks, agents and players): the home (Tasks in the sidebar), each view (list, tree, board,
- * graph, gantt), a task's panel and page, the new-task form and the setup, at desktop and phone, light and dark. It
+ * graph, gantt), a task's panel and page (with its executor runs), the new-task form and the setup (with repeats), at desktop and phone, light and dark. It
  * checks that nothing scrolls the page sideways, that the filters live in the URL and go along to another view, and
  * that a move on the board reaches the task (the mock applies it).
  */
@@ -90,19 +90,28 @@ export default feature({
       await fits(ctx, 'a task\'s page');
       await shot('task-page');
 
+      // a task an executor failed on: its executor runs, the Run button
+      await open(ctx, '/s/tasks/task/rec_t_redirects', tid('detail-runs'));
+      await find(page, 'detail-run');
+      await settle(page, 500);
+      await fits(ctx, 'a task\'s executor runs');
+      await shot('task-runs');
+
       await open(ctx, `/s/tasks/list?board=${WEB}&new=1`, tid('task-form'));
       await settle(page, 500);
       await shot('new-task');
 
-      for (const tab of ['boards', 'types', 'categories', 'players', 'executors']) {
+      for (const tab of ['boards', 'types', 'categories', 'players', 'executors', 'repeats']) {
         await open(ctx, `/s/tasks/setup/${tab}`, tid(`setup-${tab}`));
         await settle(page, 400);
         await fits(ctx, `the setup's ${tab}`);
-        if (tab === 'boards' || tab === 'types' || tab === 'executors') { await shot(`setup-${tab}`); }
+        if (tab !== 'categories' && tab !== 'players') { await shot(`setup-${tab}`); }
       }
     }, { still: true });
 
-    // a move on the board reaches the task: "Draw a new site icon" is ready; Move to… Active starts it
+    // a move on the board reaches the task: "Draw a new site icon" is ready; Move to… Active starts it (once: the
+    // mock keeps the change, so the desktop run makes it)
+    if (isPhone(ctx)) { return; }
     await open(ctx, `/s/tasks/board?board=${WEB}`, tid('tasks-board'));
     await find(page, 'board-card');
     const activeCards = `${tid('cell-active')} ${tid('board-card')}`;

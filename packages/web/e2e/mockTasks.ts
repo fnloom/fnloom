@@ -287,6 +287,15 @@ class MockTasks {
   }
 }
 
+/** The executors' runs on some tasks, for their history (`ago`: how long ago each started). */
+const EXECUTIONS: Readonly<Record<string, ReadonlyArray<{ executor: string; status: string; trigger: string; spent: number; ago: number; run?: string; note?: string }>>> = {
+  rec_t_redirects: [
+    { executor: 'rec_exec_builder', status: 'failed', trigger: 'when-ready', spent: 0.42, ago: DAY, run: 'run_01JTASKSREDIRECT', note: 'The host refused the redirect file.' },
+    { executor: 'rec_exec_builder', status: 'refused', trigger: 'when-ready', spent: 0, ago: 2 * DAY, note: 'The board was paused.' },
+  ],
+  rec_t_copy: [{ executor: 'rec_exec_builder', status: 'running', trigger: 'on-request', spent: 0.12, ago: HOUR, run: 'run_01JTASKSCOPYRUN' }],
+};
+
 let state: MockTasks | undefined;
 /** The mock's tasks, made on first use. */
 function mock(): MockTasks {
@@ -383,7 +392,14 @@ export function tasksRead(read: ReadFnArgs): Json | undefined {
       return encodeValue(FNS.history.returns, {
         transitions: m.moves.filter((t) => t.task === id).sort((a, b) => a.at - b.at).map((t) => ({ ...(t.from === undefined ? {} : { from: t.from }), to: t.to, by: t.by, at: new Date(t.at), ...(t.note === undefined ? {} : { note: t.note }) })),
         runs: id === 'rec_t_redirects' ? [{ run: 'run_01JTASKSREDIRECT', costAtStart: 0 }] : [], spent: id === 'rec_t_redirects' ? 0.42 : 0,
+        executions: (EXECUTIONS[id] ?? []).map((e) => ({ ...e, started: new Date(m.now - e.ago), ...(e.status === 'running' ? {} : { ended: new Date(m.now - e.ago + 20 * 60_000) }) })),
+        ...(id === 'rec_t_plants' ? { series: { id: 'ser_plants', name: 'Water the office plants', anchor: 'calendar', stopped: false } } : {}),
       });
+    case 'tasks/repeats':
+      return encodeValue(FNS.repeats.returns, { series: [
+        { id: 'ser_plants', name: 'Water the office plants', board: 'rec_board_office', anchor: 'calendar', made: 6, skipped: 1, lastTask: 'rec_t_plants', lastNote: 'Skipped on Dec 8: the last one was still open.', schedule: 'schedule/water_plants', stopped: false },
+        { id: 'ser_backup', name: 'Check the website backup', board: 'rec_board_web', anchor: 'after-done', made: 3, skipped: 0, condition: 'only on working days', stopped: false },
+      ] });
     case 'tasks/estimate':
       return encodeValue(FNS.estimate.returns, { suggestions: [{ measure: 'time', value: 6 * HOUR, low: 4 * HOUR, high: 9 * HOUR, how: 'actuals', basedOn: 7, similar: [] }, { measure: 'cost', how: 'none', basedOn: 0, similar: [] }] });
     case 'tasks/setup_records':
