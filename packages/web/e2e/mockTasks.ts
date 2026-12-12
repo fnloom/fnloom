@@ -30,7 +30,12 @@ interface Sample {
   type?: string;
   categories: string[];
   assignee?: Assignee;
+  executor?: string;
   estimate?: number;
+  cost?: number;
+  start?: number;
+  scheduled?: number;
+  fields?: Array<{ field: string; value: string | number | boolean }>;
   actual?: number;
   due?: number;
   startedAt?: number;
@@ -96,14 +101,14 @@ function project(now: number): { tasks: Sample[]; relations: Array<{ from: strin
     t('research', 'Interview five customers', 'web', 'done', { estimate: 10 * HOUR, actual: 8 * HOUR, assignee: sam, categories: ['design'], startedAt: now - 12 * DAY, doneAt: now - 8 * DAY }),
     t('design', 'Design the new pages', 'web', 'active', { type: 'page', estimate: 16 * HOUR, actual: 9 * HOUR, assignee: me, categories: ['design'], startedAt: now - 3 * DAY, priority: 'high', claimedBy: ME }),
     t('copy', 'Write the page copy', 'web', 'active', { type: 'page', estimate: 12 * HOUR, assignee: writer, categories: ['content'], startedAt: now - DAY, claimedBy: 'writing/copywriter' }),
-    t('build', 'Build the pages', 'web', 'open', { type: 'page', estimate: 24 * HOUR, assignee: builder, categories: ['engineering'], priority: 'high' }),
+    t('build', 'Build the pages', 'web', 'open', { type: 'page', estimate: 24 * HOUR, assignee: builder, executor: 'rec_exec_builder', categories: ['engineering'], priority: 'high' }),
     t('seo', 'Check the search titles', 'web', 'open', { estimate: 3 * HOUR, assignee: seo, categories: ['content'] }),
     t('form', 'Connect the order form', 'web', 'open', { estimate: 8 * HOUR, assignee: sam, categories: ['engineering'], due: now - 2 * DAY, priority: 'urgent' }),
     t('tests', 'Test on phones and browsers', 'web', 'open', { estimate: 6 * HOUR, categories: ['engineering'] }),
     t('legal', 'Legal review of the terms', 'web', 'review', { estimate: 2 * HOUR, assignee: lawyers, categories: ['legal'], due: now + DAY, startedAt: now - 4 * DAY }),
     t('publish', 'Publish the new site', 'web', 'open', { estimate: HOUR, assignee: me, priority: 'urgent', due: now + 10 * DAY, categories: ['engineering'] }),
     t('announce', 'Announce it to customers', 'web', 'open', { estimate: 2 * HOUR, assignee: writer, categories: ['content'], due: now + 12 * DAY }),
-    t('redirects', 'Redirect the old links', 'web', 'failed', { estimate: 3 * HOUR, assignee: builder, categories: ['engineering'], reason: 'The host refused the redirect file: it needs a person to sign in once.', startedAt: now - 2 * DAY }),
+    t('redirects', 'Redirect the old links', 'web', 'failed', { estimate: 3 * HOUR, assignee: builder, executor: 'rec_exec_builder', categories: ['engineering'], reason: 'The host refused the redirect file: it needs a person to sign in once.', startedAt: now - 2 * DAY }),
     t('stats', 'Set up visitor counts', 'web', 'waiting', { estimate: 2 * HOUR, assignee: me, categories: ['engineering'], due: now - DAY, startedAt: now - 5 * DAY }),
     t('icon', 'Draw a new site icon', 'web', 'open', { estimate: HOUR, categories: ['design'], priority: 'low' }),
     t('speed', 'Make the site load faster', 'web', 'cancelled', { categories: ['engineering'], reason: 'Duplicate of "Build the pages".' }),
@@ -115,7 +120,7 @@ function project(now: number): { tasks: Sample[]; relations: Array<{ from: strin
     t('desks', 'Order desks and chairs', 'office', 'open', { estimate: 2 * HOUR, assignee: me, categories: ['ops'], due: now + 3 * DAY }),
     t('day', 'Moving day', 'office', 'open', { estimate: 8 * HOUR, assignee: sam, categories: ['ops'], due: now + 6 * DAY, priority: 'high' }),
     t('keys', 'Hand back the old keys', 'office', 'open', { estimate: HOUR, assignee: me, categories: ['ops'], due: now + 9 * DAY }),
-    t('plants', 'Set up a plant watering rota', 'office', 'open', { estimate: HOUR, assignee: helper, categories: ['ops'], priority: 'low' }),
+    t('plants', 'Set up a plant watering rota', 'office', 'open', { estimate: HOUR, assignee: helper, executor: 'rec_exec_claude', categories: ['ops'], priority: 'low' }),
     t('address', 'Change our address everywhere', 'office', 'open', { estimate: 4 * HOUR, assignee: me, categories: ['ops', 'legal'], due: now - DAY }),
   ];
   const r = (from: string, kind: RelationKind, to: string) => normalRelation({ from: `rec_t_${from}`, kind, to: `rec_t_${to}` });
@@ -150,7 +155,7 @@ class MockTasks {
     this.relations = made.relations;
     for (const task of this.tasks) {
       this.moves.push({ task: task.id, to: 'open', by: ME, at: task.created });
-      if (task.startedAt !== undefined) { this.moves.push({ task: task.id, from: 'open', to: 'active', by: task.assignee?.kind === 'agent' ? task.assignee.id : ME, at: task.startedAt, note: task.claimedBy === undefined ? undefined : `Claimed by ${task.claimedBy}.` }); }
+      if (task.startedAt !== undefined) { this.moves.push({ task: task.id, from: 'open', to: 'active', by: task.assignee?.kind === 'agent' ? task.assignee.id : ME, at: task.startedAt, note: task.claimedBy === undefined ? undefined : `Claimed by ${task.claimedBy === ME ? 'Ada Admin' : task.assignee?.name ?? task.claimedBy}.` }); }
       if (task.state !== 'open' && task.state !== 'active') { this.moves.push({ task: task.id, from: task.startedAt === undefined ? 'open' : 'active', to: task.state, by: ME, at: task.doneAt ?? task.updated, note: task.reason }); }
     }
     const add = (task: string, body: string, byName: string, byKind: 'person' | 'agent', ago: number) => { this.notes.push({ task: `rec_t_${task}`, id: `rec_note_${String(this.notes.length + 1)}`, body, by: byKind === 'agent' ? 'writing/copywriter' : ME, byName, byKind, at: this.now - ago }); };
@@ -175,6 +180,7 @@ class MockTasks {
       };
       if (task.type !== undefined) { row.type = task.type; }
       if (task.assignee !== undefined) { row.assignee = task.assignee; }
+      if (task.executor !== undefined) { row.executor = task.executor; }
       if (task.due !== undefined) { row.due = new Date(task.due); row.dueAllDay = true; }
       if (task.startedAt !== undefined) { row.startedAt = new Date(task.startedAt); }
       if (task.doneAt !== undefined) { row.doneAt = new Date(task.doneAt); }
@@ -263,11 +269,34 @@ class MockTasks {
           if (one === undefined) { continue; }
           if (typeof change['name'] === 'string') { one.name = change['name']; }
           if (typeof change['priority'] === 'string') { one.priority = change['priority'] as Priority; } // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the fn's own args
-          if (typeof change['due'] === 'string') { one.due = new Date(`${change['due']}T23:59`).getTime(); }
+          const when = (value: unknown, allDay: string): number | undefined => (typeof value !== 'string' ? undefined : new Date(value.length === 10 ? `${value}${allDay}` : value).getTime());
+          const due = when(change['due'], 'T23:59'); if (due !== undefined) { one.due = due; }
+          const start = when(change['start'], 'T00:00'); if (start !== undefined) { one.start = start; }
+          const scheduled = when(change['scheduled'], 'T09:00'); if (scheduled !== undefined) { one.scheduled = scheduled; }
+          if (typeof change['details'] === 'string') { one.details = change['details']; }
+          if (typeof change['type'] === 'string') { one.type = change['type']; }
+          if (typeof change['executor'] === 'string') { one.executor = change['executor']; }
+          if (typeof change['board'] === 'string') { one.board = change['board']; }
+          if (Array.isArray(change['categories'])) { one.categories = change['categories'].map(String); }
+          if (Array.isArray(change['fields'])) { one.fields = change['fields'] as Array<{ field: string; value: string | number | boolean }>; } // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the fn's own args
+          const estimate = change['estimate'];
+          if (typeof estimate === 'object' && estimate !== null && !Array.isArray(estimate)) {
+            const time: unknown = Reflect.get(estimate, 'time'); const cost: unknown = Reflect.get(estimate, 'cost');
+            if (typeof time === 'number') { one.estimate = time; } else { delete one.estimate; }
+            if (typeof cost === 'number') { one.cost = cost; } else { delete one.cost; }
+          }
           if (typeof change['assignee'] === 'object' && change['assignee'] !== null) { one.assignee = change['assignee'] as Assignee; } // eslint-disable-line @typescript-eslint/consistent-type-assertions -- the fn's own args
           const clear = Array.isArray(change['clear']) ? change['clear'].map(String) : [];
           if (clear.includes('assignee')) { delete one.assignee; }
           if (clear.includes('due')) { delete one.due; }
+          if (clear.includes('start')) { delete one.start; }
+          if (clear.includes('scheduled')) { delete one.scheduled; }
+          if (clear.includes('type')) { delete one.type; }
+          if (clear.includes('executor')) { delete one.executor; }
+          if (clear.includes('details')) { delete one.details; }
+          if (clear.includes('estimate')) { delete one.estimate; delete one.cost; }
+          if (clear.includes('fields')) { one.fields = []; }
+          one.updated = Date.now();
           one.version += 1;
         }
         break;
@@ -358,10 +387,12 @@ export function tasksRead(read: ReadFnArgs): Json | undefined {
       const value = {
         name: task.name, state: task.state, board: task.board, categories: task.categories, priority: task.priority, createdBy: { actor: ME, by: 'person' as const }, source: { how: task.id === 'rec_t_address' ? 'discovered' as const : 'made' as const },
         ...(task.type === undefined ? {} : { type: task.type }), ...(task.details === undefined ? {} : { details: task.details }), ...(task.reason === undefined ? {} : { reason: task.reason }),
-        ...(task.assignee === undefined ? {} : { assignee: task.assignee }), ...(task.estimate === undefined ? {} : { estimate: { time: task.estimate } }), ...(task.actual === undefined ? {} : { actual: { time: task.actual } }),
+        ...(task.assignee === undefined ? {} : { assignee: task.assignee }), ...(task.actual === undefined ? {} : { actual: { time: task.actual } }),
+        ...(task.estimate === undefined && task.cost === undefined ? {} : { estimate: { ...(task.estimate === undefined ? {} : { time: task.estimate }), ...(task.cost === undefined ? {} : { cost: task.cost }) } }),
+        ...(task.start === undefined ? {} : { start: new Date(task.start) }), ...(task.scheduled === undefined ? {} : { scheduled: new Date(task.scheduled) }),
         ...(task.due === undefined ? {} : { due: new Date(task.due), dueAllDay: true }), ...(task.startedAt === undefined ? {} : { startedAt: new Date(task.startedAt) }), ...(task.doneAt === undefined ? {} : { doneAt: new Date(task.doneAt) }),
-        ...(task.type === 'page' ? { fields: [{ field: 'url', value: task.id === 'rec_t_design' ? '/pricing' : '/' }, { field: 'size', value: 'large' }] } : {}),
-        ...(task.id === 'rec_t_redirects' ? { executor: 'rec_exec_builder', spent: 0.42 } : {}),
+        ...(task.fields !== undefined ? { fields: task.fields } : task.type === 'page' ? { fields: [{ field: 'url', value: task.id === 'rec_t_design' ? '/pricing' : '/' }, { field: 'size', value: 'large' }] } : {}),
+        ...(task.executor === undefined ? {} : { executor: task.executor }), ...(task.id === 'rec_t_redirects' ? { spent: 0.42 } : {}),
       };
       return encodeValue(FNS.get.returns, {
         view: {

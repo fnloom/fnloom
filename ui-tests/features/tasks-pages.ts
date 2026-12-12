@@ -1,12 +1,15 @@
 /**
  * The tasks system's pages on the mock hub's sample project (two boards, 26 tasks with parents, dependencies, a
  * critical path, overdue tasks, agents and players): the home (Tasks in the sidebar), each view (list, tree, board,
- * graph, gantt), a task's panel and page (with its executor runs), the new-task form and the setup (with repeats), at desktop and phone, light and dark. It
- * checks that nothing scrolls the page sideways, that the filters live in the URL and go along to another view, and
- * that a move on the board reaches the task (the mock applies it).
+ * graph, gantt), the board with columns and lanes by other fields (its headers staying at the top and its lane titles
+ * at the left as it scrolls), a task's panel and page (its fields as cells, one open to change in place, people by
+ * name, its executor runs; the page at 360px wide too), the new-task form and the setup (with repeats), at desktop and
+ * phone, light and dark; on a phone, the Filters sheet with the board's columns and lanes. It checks that nothing
+ * scrolls the page sideways, that the filters live in the URL and go along to another view, that a move on the board
+ * reaches the task (the mock applies it), and that a field changed in place does too.
  */
 import type { Page } from 'puppeteer';
-import { check, count, feature, find, inEachScheme, isPhone, open, settle, tid, type FeatureContext } from '../kit.ts';
+import { check, count, feature, find, inEachScheme, isPhone, open, settle, tid, VIEWPORTS, type FeatureContext } from '../kit.ts';
 
 /** How far the page reaches past the screen's right edge, in pixels. */
 function overflow(page: Page): Promise<number> {
@@ -61,10 +64,40 @@ export default feature({
       await settle(page, 500);
       await fits(ctx, 'the board');
       await shot('board');
-      await open(ctx, '/s/tasks/board?lanes=assignee', tid('tasks-board'));
+      if (isPhone(ctx)) {
+        // the board's columns and lanes pickers sit in the Filters sheet
+        await page.click(tid('tasks-filters'));
+        await find(page, 'tasks-view-tools');
+        await settle(page, 400);
+        check(await count(page, 'board-columns') === 1, 'the Filters sheet has the columns picker on a phone');
+        await shot('board-filters');
+        await page.keyboard.press('Escape');
+        await settle(page, 300);
+      }
+      await open(ctx, `/s/tasks/board?board=${WEB}&lanes=assignee`, tid('tasks-board'));
       await find(page, 'board-card');
       await settle(page, 500);
       await shot('board-lanes');
+      // scrolled down and sideways: the column headers stay at the top, the lane titles at the left
+      const stuck = await page.$eval(tid('board-scroller'), (box) => {
+        box.scrollTop = 420; box.scrollLeft = 260;
+        const heads = box.querySelector('[data-testid="board-heads"]')?.getBoundingClientRect();
+        const titles = [...box.querySelectorAll('.lane-title')].map((t) => t.getBoundingClientRect()).filter((r) => r.bottom > box.getBoundingClientRect().top + 60 && r.top < box.getBoundingClientRect().bottom);
+        const outer = box.getBoundingClientRect();
+        return { head: Math.abs((heads?.top ?? -99) - outer.top), title: titles.length === 0 ? -1 : Math.abs((titles[0]?.left ?? -99) - outer.left), scrolled: box.scrollTop > 0 && box.scrollLeft > 0 };
+      });
+      check(stuck.scrolled, 'the board scrolls down and sideways in its own box');
+      check(stuck.head <= 1, `the column headers stay at the top of the board (${String(stuck.head)}px off)`);
+      check(stuck.title >= 0 && stuck.title <= 40, `a lane title stays at the board's left (${String(stuck.title)}px off)`);
+      await settle(page, 300);
+      await shot('board-lanes-scrolled');
+      // any field as the columns, another as the lanes
+      await open(ctx, `/s/tasks/board?board=${WEB}&columns=priority&lanes=assignee`, tid('tasks-board'));
+      await find(page, 'board-card');
+      await settle(page, 500);
+      check(await count(page, 'column-urgent') === 1, 'the board has a column per priority');
+      await fits(ctx, 'the board by priority');
+      await shot('board-priority-by-assignee');
 
       await open(ctx, `/s/tasks/graph?board=${WEB}`, tid('tasks-graph'));
       await find(page, 'graph-canvas');
@@ -86,9 +119,26 @@ export default feature({
       await shot('task-panel');
       await open(ctx, '/s/tasks/task/rec_t_design', tid('task-detail'));
       await find(page, 'detail-history');
-      await settle(page, 600);
+      await settle(page, 800);
       await fits(ctx, 'a task\'s page');
+      const facts = await page.$eval(tid('detail-fields'), (el) => el.textContent);
+      check(!facts.includes('act_admin'), 'the task page names people, not their ids');
+      check(facts.includes('Ada Admin') && facts.includes('You, until'), 'who made it and who claimed it read as names');
       await shot('task-page');
+      // a field opens in place to change
+      await page.click(`${tid('cell-categories')} button`);
+      await find(page, 'detail-categories-save');
+      await settle(page, 300);
+      await shot('task-edit-in-place');
+      await page.keyboard.press('Escape');
+      if (isPhone(ctx)) {
+        await page.setViewport({ ...VIEWPORTS.phone, width: 360 });
+        await settle(page, 600);
+        await fits(ctx, 'a task\'s page at 360px');
+        await shot('task-page-360');
+        await page.setViewport({ ...VIEWPORTS.phone });
+        await settle(page, 300);
+      }
 
       // a task an executor failed on: its executor runs, the Run button
       await open(ctx, '/s/tasks/task/rec_t_redirects', tid('detail-runs'));
@@ -127,5 +177,15 @@ export default feature({
     await page.waitForFunction((sel: string, n: number) => document.querySelectorAll(sel).length > n, { timeout: 15_000 }, activeCards, before);
     await settle(page, 400);
     await ctx.shot('board-after-move');
+
+    // a field changed in place reaches the task: "Draw a new site icon" goes from low to urgent
+    await open(ctx, '/s/tasks/task/rec_t_icon', tid('task-detail'));
+    await find(page, 'cell-priority');
+    await page.click(`${tid('cell-priority')} button`);
+    await find(page, 'priority-urgent');
+    await page.click(tid('priority-urgent'));
+    await page.waitForFunction(() => document.querySelector('[data-testid="cell-priority"]')?.textContent.includes('Urgent') === true, { timeout: 15_000 });
+    await settle(page, 400);
+    await ctx.shot('task-after-edit');
   },
 });

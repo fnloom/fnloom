@@ -16,7 +16,7 @@ const id = computed(() => props.path[0]);
 </script>
 
 <template>
-  <component :is="Frame" title="Task" width="readable">
+  <component :is="Frame" title="Task" width="full">
     <template #crumb>
       <a :href="host.href({ page: 'home' })" @click.prevent="host.go({ page: 'home' })">Tasks</a>
     </template>

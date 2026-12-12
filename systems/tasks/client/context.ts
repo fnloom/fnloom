@@ -9,7 +9,7 @@ import { getCurrentInstance, inject, provide, ref, shallowRef, type ComponentInt
 import type { Assignee, TaskState } from '../shared/index.ts';
 import { moveArgs, moveFor } from './logic/board.ts';
 import { STATE_LABELS } from './logic/format.ts';
-import { TaskActions, TaskSetup } from './state.ts';
+import { ActorNames, TaskActions, TaskSetup } from './state.ts';
 
 /** A line of text the page asks for (a reason, a note), answered in its prompt dialog. */
 export interface Prompt {
@@ -23,6 +23,8 @@ export interface TasksContext {
   readonly host: PageHost;
   readonly setup: TaskSetup;
   readonly actions: TaskActions;
+  /** People's names for actor ids, looked up as parts ask for them. */
+  readonly names: ActorNames;
   /** The person's actor id. */
   readonly me: string;
   readonly now: Ref<number>;
@@ -49,6 +51,7 @@ const OWN = new WeakMap<ComponentInternalInstance, TasksContext>();
 export function provideTasks(host: PageHost, openTask?: (id: string) => void): TasksContext {
   const setup = new TaskSetup(host);
   const actions = new TaskActions(host);
+  const names = new ActorNames(host, host.user);
   const now = ref(Date.now());
   const version = ref(0);
   const prompt = shallowRef<Prompt | undefined>(undefined);
@@ -57,7 +60,7 @@ export function provideTasks(host: PageHost, openTask?: (id: string) => void): T
     prompt.value = { title, label, required, answer: (text) => { prompt.value = undefined; resolve(text); } };
   });
   const context: TasksContext = {
-    host, setup, actions, me: host.user.id, now, version, prompt, ask, changed,
+    host, setup, actions, names, me: host.user.id, now, version, prompt, ask, changed,
     openTask: openTask ?? ((id) => { host.go({ page: 'task', path: [id] }); }),
     async move(task, to) {
       const move = moveFor(task.state, to, setup.statesOf(task.type));

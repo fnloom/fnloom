@@ -41,7 +41,9 @@ const goPage = (n: number) => { host.query.set({ page: n <= 0 ? undefined : Stri
 <template>
   <section ref="box" class="list-view" data-testid="tasks-list">
     <FilterBar :count="count">
-      <component :is="Select" v-model="sortText" :options="sorts" label="Sort" hide-label size="sm" data-testid="tasks-sort" />
+      <template #default="{ sheet }">
+        <component :is="Select" :model-value="sortText.value" :options="sorts" label="Sort" :hide-label="!sheet" :size="sheet ? 'md' : 'sm'" data-testid="tasks-sort" @update:model-value="(v: string) => { sortText.value = v; }" />
+      </template>
     </FilterBar>
     <component :is="LoadState" :loading="list.loading.value" :problem="list.problem.value" :ready="list.loaded.value" :empty="list.tasks.value.length === 0" empty-title="No tasks here" empty-body="Nothing matches these filters. Clear some, or add a task." empty-icon="check" @retry="list.reload">
       <ul v-if="narrow" class="cards" data-testid="tasks-cards">

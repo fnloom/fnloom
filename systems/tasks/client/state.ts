@@ -84,6 +84,54 @@ export class TaskSetup {
   statesOf = (type: string | undefined): readonly TaskState[] | undefined => this.typeOf(type)?.states;
 }
 
+/**
+ * People's and groups' names for actor ids (who made a task, who claimed it, who moved it), asked of the hub's
+ * pickers (`pick`, the `person` then the `group` source) once per new id. The person themselves is "You"; an id the
+ * hub can't name for them (an agent fn's name, a player) stays as it is, or takes the name the page already knows.
+ */
+export class ActorNames {
+  readonly #host: Pick<PageHost, 'hub'>;
+  readonly #me: string;
+  readonly #myName: string;
+  readonly #asked = new Set<string>();
+  readonly names = shallowRef<ReadonlyMap<string, string>>(new Map());
+
+  constructor(host: Pick<PageHost, 'hub'>, me: { readonly id: string; readonly name: string }) {
+    this.#host = host;
+    this.#me = me.id;
+    this.#myName = me.name;
+  }
+
+  /** Look up the ids not asked yet (quietly: a name is a nicety, never a reason to fail the page). */
+  async want(ids: readonly string[]): Promise<void> {
+    const wanted = [...new Set(ids)].filter((id) => id !== '' && id !== this.#me && !this.#asked.has(id) && !id.includes('/'));
+    if (wanted.length === 0) { return; }
+    for (const id of wanted) { this.#asked.add(id); }
+    const next = new Map(this.names.value);
+    let left = wanted;
+    for (const source of ['person', 'group'] as const) {
+      if (left.length === 0) { break; }
+      try {
+        const options = await this.#host.hub.caller('pick').call({ source, values: left.slice(0, 200) });
+        for (const option of options) { if (option.missing !== true && option.label !== '' && option.label !== option.value) { next.set(option.value, option.label); } }
+      } catch {
+        // the ids stay as they are
+      }
+      left = left.filter((id) => !next.has(id));
+    }
+    this.names.value = next;
+  }
+
+  /** An actor's name: "You" for the person, the hub's name once known, else `known` (a name the page has), else the id. */
+  nameOf = (actor: string, known?: string): string => {
+    if (actor === this.#me) { return 'You'; }
+    return this.names.value.get(actor) ?? known ?? actor;
+  };
+
+  /** An actor's own name, the person's too (who made a task reads better as a name than as "You"). */
+  fullName = (actor: string, known?: string): string => (actor === this.#me ? this.#myName : this.nameOf(actor, known));
+}
+
 /** Where an action is: idle, running, or waiting for the person's approval. */
 export type ActPhase = 'idle' | 'running' | 'approval';
 

@@ -35,6 +35,8 @@ const hovered = shallowRef<{ task: TaskRow; x: number; y: number } | undefined>(
 
 const kindsText = host.query.bind('kinds', DEFAULT_KINDS.join(','));
 const kinds = computed((): RelationKind[] => kindsText.value.split(',').flatMap((k) => { const kind = RELATION_KINDS.find((one) => one === k); return kind === undefined ? [] : [kind]; }));
+/** Whether the links shown differ from the usual ones (counted on the phone's Filters button). */
+const kindsChanged = computed(() => [...kinds.value].sort().join(',') !== [...DEFAULT_KINDS].sort().join(','));
 const toggleKind = (kind: RelationKind) => { kindsText.value = (kinds.value.includes(kind) ? kinds.value.filter((k) => k !== kind) : [...kinds.value, kind]).join(','); };
 const states = computed(() => [...new Set(graph.tasks.value.map((t) => t.state))]);
 const count = computed(() => (graph.loaded.value ? `${String(graph.tasks.value.length)} tasks${graph.more.value ? '+' : ''}` : ''));
@@ -145,13 +147,24 @@ const color = (state: TaskRow['state']) => STATE_COLORS[state][dark.value ? 1 : 
 
 <template>
   <section ref="frame" class="graph-view" data-testid="tasks-graph">
-    <FilterBar :count="count" />
-    <div class="kinds" role="group" aria-label="Relations shown">
+    <FilterBar :count="count" :view-count="kindsChanged ? 1 : 0">
+      <template #default="{ sheet }">
+        <fieldset v-if="sheet" class="sheet-kinds">
+          <legend>Links shown</legend>
+          <div class="kinds" role="group" aria-label="Relations shown">
+            <button v-for="kind in RELATION_KINDS" :key="kind" type="button" class="kind" :aria-pressed="kinds.includes(kind)" :data-testid="`graph-kind-${kind}`" @click="toggleKind(kind)">
+              <svg width="26" height="8" aria-hidden="true"><line x1="1" y1="4" x2="25" y2="4" stroke="currentColor" stroke-width="2" :stroke-dasharray="EDGE_STYLES[kind].line === 'dashed' ? '6 3' : EDGE_STYLES[kind].line === 'dotted' ? '2 3' : undefined" /></svg>
+              {{ EDGE_STYLES[kind].label }}
+            </button>
+          </div>
+        </fieldset>
+      </template>
+    </FilterBar>
+    <div v-if="!narrow" class="kinds" role="group" aria-label="Relations shown">
       <button v-for="kind in RELATION_KINDS" :key="kind" type="button" class="kind" :aria-pressed="kinds.includes(kind)" :data-testid="`graph-kind-${kind}`" @click="toggleKind(kind)">
         <svg width="26" height="8" aria-hidden="true"><line x1="1" y1="4" x2="25" y2="4" stroke="currentColor" stroke-width="2" :stroke-dasharray="EDGE_STYLES[kind].line === 'dashed' ? '6 3' : EDGE_STYLES[kind].line === 'dotted' ? '2 3' : undefined" /></svg>
         {{ EDGE_STYLES[kind].label }}
       </button>
-      <a v-if="narrow" class="as-list" :href="listHref" data-testid="graph-as-list" @click.prevent="host.go({ page: 'list', query: { ...host.query.values, kinds: undefined } })">Show as a list</a>
     </div>
     <component :is="LoadState" :loading="graph.loading.value" :problem="graph.problem.value || problem" :ready="graph.loaded.value" :empty="false" @retry="graph.reload">
       <span />
@@ -160,6 +173,7 @@ const color = (state: TaskRow['state']) => STATE_COLORS[state][dark.value ? 1 : 
       <div class="frame">
         <div ref="canvas" class="canvas" data-testid="graph-canvas" role="img" :aria-label="`A graph of ${graph.tasks.value.length} tasks and how they connect`" />
         <p v-if="graph.loaded.value && graph.tasks.value.length === 0" class="empty">No tasks match these filters.</p>
+        <a v-if="narrow" class="as-list" :href="listHref" data-testid="graph-as-list" @click.prevent="host.go({ page: 'list', query: { ...host.query.values, kinds: undefined } })">Show as a list</a>
         <div class="zoom">
           <component :is="Button" size="sm" variant="secondary" icon="zoom-in" aria-label="Zoom in" @click="zoom(1.25)" />
           <component :is="Button" size="sm" variant="secondary" icon="zoom-out" aria-label="Zoom out" @click="zoom(0.8)" />
@@ -200,7 +214,9 @@ const color = (state: TaskRow['state']) => STATE_COLORS[state][dark.value ? 1 : 
 .kinds { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
 .kind { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface); color: var(--text-dim); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .kind[aria-pressed='true'] { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
-.as-list { margin-inline-start: auto; font-size: var(--text-sm); color: var(--accent); }
+.as-list { position: absolute; top: var(--space-2); left: var(--space-2); z-index: 1; padding: 2px 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--surface) 85%, transparent); font-size: var(--text-sm); color: var(--accent); }
+.sheet-kinds { border: 0; margin: 0; padding: 0; min-width: 0; }
+.sheet-kinds legend { padding: 0; margin-bottom: var(--space-1); font-size: var(--text-sm); color: var(--text-dim); }
 .stage { display: grid; gap: var(--space-3); min-width: 0; }
 .stage.panel { grid-template-columns: minmax(0, 1fr) 18rem; }
 .frame { position: relative; min-width: 0; height: min(70vh, 680px); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
@@ -220,5 +236,5 @@ dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space
 dt { color: var(--text-dim); }
 dd { margin: 0; }
 .late { color: var(--danger); }
-@media (max-width: 720px) { .frame { height: 60vh; } }
+@media (max-width: 720px) { .frame { height: max(22rem, calc(100dvh - var(--topbar, 56px) - 10.5rem)); } .graph-view { gap: var(--space-2); } }
 </style>
