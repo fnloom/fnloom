@@ -3,7 +3,7 @@
  * person's marks; every tour step opens a real page and points at an element that is in the app; the store keeps
  * progress and runs a tour; the pages render over the fake stores.
  */
-import { GUIDE_STEPS, SystemName, type GuideFacts, type GuideProgress } from '@fnloom/core';
+import { GUIDE_STEPS, InstanceName, SystemName, type GuideFacts, type GuideProgress, type MarketplaceListingView } from '@fnloom/core';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -16,11 +16,12 @@ import { FEATURES } from '../pro/catalog.ts';
 import { STORES } from '../state/stores.ts';
 import { fakeCaller, fakeStores } from '../test/fakes.ts';
 import { PLACES, placesFor } from './logic/places.ts';
-import { firstOpenStep, freshHub, guideProgress, guideUntouched, opensItself, STEPS, stepState, stepStates, withMark } from './logic/steps.ts';
-import { installStage, RECOMMENDED, recommendedListings } from './logic/systems.ts';
+import { firstOpenStep, freshHub, guideProgress, guideUntouched, offersLocalMeaning, opensItself, stepAbout, stepOf, STEPS, stepState, stepStates, withMark } from './logic/steps.ts';
+import { installStage, readyToGoLive, RECOMMENDED, recommendedListings, stageShare, STAGE_WORDS } from './logic/systems.ts';
 import { PAGE_HEAD, stepsFor, TOURS, toursFor, tourStatus, withTourStep } from './logic/tours.ts';
 import { GuideStore } from './state/guide.ts';
 import { freshFacts, guideSystem, readyFacts } from './test/facts.ts';
+import { review } from '../admin/test/review.ts';
 
 const member = (facts: GuideFacts): GuideFacts => ({
   ...facts, admin: false, models: { ready: facts.models.ready }, meaning: { ready: facts.meaning.ready, building: facts.meaning.building }, systems: { live: facts.systems.live },
@@ -80,6 +81,24 @@ describe('the steps’ state', () => {
   });
 });
 
+describe('the Search by meaning step', () => {
+  it('offers both ways on a hub with a machine, and only a provider’s model on one without', () => {
+    const meaning = stepOf('meaning');
+    expect(offersLocalMeaning(undefined)).toBe(true);
+    expect(offersLocalMeaning(freshFacts())).toBe(true);
+    expect(offersLocalMeaning(freshFacts({ meaning: { ready: false, building: false, machine: true } }))).toBe(true);
+    expect(stepAbout(meaning, freshFacts())).toEqual(meaning.about);
+    const cloud = freshFacts({ meaning: { ready: false, building: false, options: 0, machine: false } });
+    expect(offersLocalMeaning(cloud)).toBe(false);
+    const said = stepAbout(meaning, cloud);
+    expect(said).toHaveLength(meaning.about.length);
+    expect(said.at(-1)).toContain('Ollama has nowhere to run');
+    expect(said.at(-1)).not.toContain('Set up local search');
+    // the other steps say the same anywhere
+    expect(stepAbout(stepOf('systems'), cloud)).toEqual(stepOf('systems').about);
+  });
+});
+
 describe('the systems step', () => {
   it('follows a system from checked to live', () => {
     expect(installStage('checking', undefined)).toBe('checking');
@@ -88,6 +107,33 @@ describe('the systems step', () => {
     expect(installStage('installed', guideSystem('web', { stage: 'installed' }))).toBe('review');
     expect(installStage(undefined, guideSystem('web', { needsConfig: true, status: 'needs-config' }))).toBe('config');
     expect(installStage(undefined, guideSystem('web'))).toBe('live');
+  });
+
+  it('puts fnloom’s own live from the step once it connects; anyone else’s waits for review', () => {
+    const waiting = guideSystem('artifacts', { stage: 'installed' });
+    // fnloom's own, installed here: going live as soon as it has connected, never waiting for review
+    expect(installStage('installed', guideSystem('artifacts', { status: 'pairing', stage: 'installed' }), true)).toBe('connecting');
+    expect(installStage('installed', waiting, true)).toBe('going-live');
+    expect(installStage('installed', guideSystem('artifacts', { stage: 'installed', status: 'needs-config', needsConfig: true }), true)).toBe('going-live');
+    expect(readyToGoLive('installed', waiting, true)).toBe(true);
+    expect(installStage('installed', guideSystem('artifacts'), true)).toBe('live');
+    expect(installStage('installed', guideSystem('artifacts', { needsConfig: true, status: 'needs-config' }), true)).toBe('config');
+    expect(STAGE_WORDS['going-live']).toBe('Going live…');
+    expect(stageShare('going-live')).toBe(stageShare('review'));
+    // anyone else's, or one this page didn't install, or one it couldn't put live: the admin reviews it
+    expect(installStage('installed', waiting, false)).toBe('review');
+    expect(readyToGoLive('installed', waiting, false)).toBe(false);
+    expect(installStage(undefined, waiting, true)).toBe('review');
+    expect(readyToGoLive(undefined, waiting, true)).toBe(false);
+    expect(installStage('held', waiting, true)).toBe('review');
+    expect(installStage('held', undefined, true)).toBe('connecting');
+  });
+
+  it('says fnloom’s own go live here and anyone else’s wait for review', () => {
+    const words = stepOf('systems').about.join(' ');
+    expect(words).toContain('fnloom’s own systems');
+    expect(words).toContain('go live right here');
+    expect(words).toContain('A system from anyone else waits for your review');
   });
 
   it('recommends systems the marketplace lists, in its order', () => {
@@ -257,8 +303,9 @@ describe('the guide pages', () => {
   beforeEach(() => { document.body.innerHTML = ''; });
   afterEach(() => { document.body.innerHTML = ''; });
 
-  async function visit(path: string) {
+  async function visit(path: string, setup?: (fakes: ReturnType<typeof fakeStores>) => void) {
     const fakes = fakeStores({ signedIn: true });
+    setup?.(fakes);
     const router = createAppRouter(fakes.stores.session, createMemoryHistory());
     await router.push(path);
     await router.isReady();
@@ -299,6 +346,63 @@ describe('the guide pages', () => {
     document.querySelector<HTMLElement>('[data-testid="guide-next"]')?.click();
     await flushPromises();
     expect(router.currentRoute.value.params['step']).toBe('systems');
+  });
+
+  it('the Search by meaning step offers only a provider’s model on a hub with no machine', async () => {
+    await visit('/guides/setup/meaning', (fakes) => {
+      fakes.api.guide.guideFacts = fakeCaller<'guideFacts'>(() => Promise.resolve(freshFacts({ meaning: { ready: false, building: false, options: 0, machine: false } })));
+    });
+    await vi.waitFor(() => { expect(document.querySelector('[data-testid="guide-meaning"]')?.getAttribute('data-ways')).toBe('provider'); });
+    expect(document.querySelector('[data-testid="guide-meaning-local"]')).toBeNull();
+    expect(document.querySelector('[data-testid="guide-meaning-provider"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="guide-panel"]')?.textContent).toContain('Ollama has nowhere to run');
+  });
+
+  it('the Search by meaning step offers both ways on a hub with a machine', async () => {
+    await visit('/guides/setup/meaning');
+    await vi.waitFor(() => { expect(document.querySelector('[data-testid="guide-meaning"]')?.getAttribute('data-ways')).toBe('both'); });
+    expect(document.querySelector('[data-testid="guide-meaning-local"]')).not.toBeNull();
+  });
+
+  it('the Systems step puts fnloom’s own live once it connects, and leaves anyone else’s for review', async () => {
+    const listing = (name: string, publisher: string): MarketplaceListingView => ({
+      name: SystemName.parse(name), title: name, description: '', publisher, verifiedPublisher: true, reviewed: true, categories: [], downloads: 0, runsOn: 'anywhere', source: 'public',
+      instances: 0, update: false, install: { type: 'package', version: '1.0.0', url: `https://fnloom.com/p/${name}.zip`, sha256: 'a'.repeat(64), size: 10, signature: 'sig' },
+    });
+    const installed = new Set<string>();
+    const live = new Set<string>();
+    const wentLive: string[] = [];
+    await visit('/guides/setup/systems', (fakes) => {
+      const market = fakes.api.marketplace;
+      market.marketplaceSearch = fakeCaller<'marketplaceSearch'>(() => Promise.resolve({ listings: [listing('artifacts', 'fnloom'), listing('database', 'acme')], sources: [], problems: [] }));
+      market.marketplaceReview = fakeCaller<'marketplaceReview'>((request) => Promise.resolve({
+        source: request.source, name: SystemName.parse(request.name), instance: InstanceName.parse('main'), version: '1.0.0', sha256: 'b'.repeat(64), preview: { title: `Install ${request.name}`, parts: [], irreversible: false },
+      }));
+      market.marketplaceInstall = fakeCaller<'marketplaceInstall'>((request) => { installed.add(request.name); return Promise.resolve({ system: SystemName.parse(request.name), instance: InstanceName.parse('main'), version: '1.0.0' }); });
+      market.systemReview = fakeCaller<'systemReview'>(({ system }) => Promise.resolve(review({ system, stage: live.has(system) ? 'live' : 'installed' })));
+      market.goLive = fakeCaller<'goLive'>(({ system, hash }) => { wentLive.push(system); live.add(system); return Promise.resolve({ stage: 'live' as const, hash }); });
+      fakes.api.guide.guideFacts = fakeCaller<'guideFacts'>(() => Promise.resolve(freshFacts({
+        systems: { live: 4, installed: [...installed].map((name) => guideSystem(name, { stage: live.has(name) ? 'live' : 'installed' })), pairing: 0 },
+      })));
+    });
+    await vi.waitFor(() => { expect(document.querySelectorAll('[data-testid="guide-system"]')).toHaveLength(2); });
+    const press = async (id: string): Promise<void> => {
+      await vi.waitFor(() => { expect(document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)?.disabled).toBe(false); });
+      document.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.click();
+      await flushPromises();
+    };
+    // database isn't ticked to start in the step's picks here: tick it too
+    const databaseTick = document.querySelector<HTMLInputElement>('[data-system="database"] [data-testid="guide-system-tick"]');
+    if (databaseTick !== null && !databaseTick.checked) { databaseTick.click(); await flushPromises(); }
+    await press('guide-systems-check');
+    await press('guide-systems-install');
+    const stage = (name: string): string | null | undefined => document.querySelector(`[data-testid="guide-system"][data-system="${name}"]`)?.getAttribute('data-stage');
+    await vi.waitFor(() => { expect(stage('artifacts')).toBe('live'); });
+    expect(wentLive).toEqual(['artifacts']);
+    expect(stage('database')).toBe('review');
+    expect(document.querySelector('[data-system="database"] [data-testid="guide-system-review-link"]')).not.toBeNull();
+    expect(document.querySelector('[data-system="artifacts"] [data-testid="guide-system-review-link"]')).toBeNull();
+    expect(document.querySelector('[data-testid="guide-systems-note"]')?.textContent).toContain('go live here');
   });
 
   it('a page’s ? starts its tour, and the card shows its first step', async () => {

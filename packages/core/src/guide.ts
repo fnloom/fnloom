@@ -92,6 +92,12 @@ export const GuideFacts = z.object({
     problem: z.string().optional(),
     /** Embedding models connected now (admins). */
     options: z.number().int().min(0).optional(),
+    /**
+     * Whether a machine can run Ollama for this hub (admins, `canRunOllama` in the hub): the hub's own computer, an
+     * Ollama system it already has, or a person's computer paired with it. False on a hub on a server with none (one
+     * used from phones): the Search by meaning step then offers only a provider's embedding model.
+     */
+    machine: z.boolean().optional(),
   }),
   systems: z.object({
     /** Systems in use now (live and connected). */

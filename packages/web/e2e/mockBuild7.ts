@@ -30,6 +30,20 @@ export class MockReviews {
     this.#reviews.set(review.system, review);
   }
 
+  /**
+   * A system the Setup guide just installed from the marketplace: connected, waiting to go live, with a client build and
+   * config component that load once it is live (`clientApproved`).
+   */
+  installed(system: SystemName): void {
+    const manifest = notesManifest(`hash-${system}`, { name: system, client: { entry: 'index.js', hash: `client-${system}`, files: [] } });
+    this.#reviews.set(system, SystemReview.parse({ ...review({ system, manifest }), stage: 'installed', checks: undefined, refusals: { total: 0, last: [] }, clientApproved: false }));
+  }
+
+  /** Forget a system's review (the Setup guide's picks, for a fresh run of its Systems step). */
+  forget(system: SystemName): void {
+    this.#reviews.delete(system);
+  }
+
   /** A system's review, made the first time it is asked for. */
   review(system: SystemName): SystemReview {
     const known = this.#reviews.get(system);
@@ -44,7 +58,7 @@ export class MockReviews {
     const current = this.review(request.system);
     if (current.manifest.hash !== request.hash) { throw new Error('The contract changed since it was reviewed. Review it again.'); }
     const live = { version: current.manifest.version, hash: request.hash, grants: current.manifest.grants ?? {}, runtime: [], by: ADMIN, at: this.#now() };
-    this.#reviews.set(request.system, SystemReview.parse({ ...current, stage: 'live', live, off: request.off }));
+    this.#reviews.set(request.system, withClient(SystemReview.parse({ ...current, stage: 'live', live, off: request.off })));
     return { stage: 'live', hash: request.hash };
   }
 

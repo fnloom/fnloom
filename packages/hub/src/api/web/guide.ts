@@ -5,7 +5,7 @@
  * embedder's problem, how many people) are left out for everyone else.
  */
 import { plugin } from '@ayepi/plugin';
-import { GUIDE_SETTING, GuideProgress, guideSlice, Json, MAX_GUIDE_TOURS, type ActorId, type GuideFacts, type GuideSystem } from '@fnloom/core';
+import { GUIDE_SETTING, GuideProgress, guideSlice, Json, MAX_GUIDE_TOURS, type ActorId, type GuideFacts, type GuideSystem, type HubRunsOn, type InstanceRecord } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import type { HubStore } from '../../store/index.ts';
 import { allRows } from '../../store/rows.ts';
@@ -15,9 +15,26 @@ import { myFnsOf } from './build5.ts';
 
 /** What the facts are read from. */
 export type GuideHub = Pick<HubServices, 'store' | 'access' | 'catalog' | 'connections' | 'models'> & {
+  readonly settings: { readonly hubEnv: { readonly FNLOOM_RUNS_ON: HubRunsOn } };
   readonly execution: { readonly llm: Pick<HubServices['execution']['llm'], 'models'> };
   readonly index: { readonly choices: Pick<HubServices['index']['choices'], 'view'> };
 };
+
+/** The system that runs Ollama on a machine (`systems/ollama`), for search by meaning there. */
+const OLLAMA_SYSTEM = 'ollama';
+
+/**
+ * Whether a machine can run Ollama for this hub, for the Search by meaning step: the hub's own computer (a hub that runs
+ * on a person's computer, `FNLOOM_RUNS_ON=computer`); an Ollama system it already has, wherever it runs; or a person's
+ * computer paired with it, which said what machine it is (an instance the hub doesn't run itself, such as fs started with
+ * `fnloom system run fs --hub <url>`: Ollama can run there the same way). A hub on a server with none of these (a cloud
+ * hub used from phones) has no machine, and the step offers only a provider's embedding model.
+ */
+export function canRunOllama(runsOn: HubRunsOn, instances: ReadonlyArray<Pick<InstanceRecord, 'system' | 'status' | 'machine'> & { readonly installed?: unknown }>): boolean {
+  if (runsOn === 'computer') { return true; }
+  return instances.some((instance) => instance.status !== 'removed'
+    && (instance.system === OLLAMA_SYSTEM || (instance.installed === undefined && instance.machine !== undefined && instance.machine !== '')));
+}
 
 /** A step reads as not set up when the part behind it can't be read (a service still starting): never a failed page. */
 async function orElse<T>(read: () => Promise<T>, fallback: T): Promise<T> {
@@ -32,7 +49,7 @@ async function orElse<T>(read: () => Promise<T>, fallback: T): Promise<T> {
 export async function guideFacts(hub: GuideHub, viewer: Viewer): Promise<GuideFacts> {
   const admin = viewer.role === 'admin';
   const { store } = hub;
-  const [models, providers, roles, embedder, systems, pairing, sources, mine, fns, myFns, pages, connected, chats, people] = await Promise.all([
+  const [models, providers, roles, embedder, systems, pairing, sources, mine, fns, myFns, pages, connected, chats, people, instances] = await Promise.all([
     orElse(() => hub.execution.llm.models(), []),
     store.table('providers').count(),
     admin ? orElse(() => hub.models.roles.list(), []) : Promise.resolve([]),
@@ -47,6 +64,7 @@ export async function guideFacts(hub: GuideHub, viewer: Viewer): Promise<GuideFa
     store.table('connections').count({ owner: viewer.id }),
     store.table('sessions').count({ owner: viewer.id }),
     admin ? store.table('actors').count({ kind: 'user', disabled: false }) : Promise.resolve(0),
+    admin ? allRows(store.table('instances')) : Promise.resolve([]),
   ]);
   const installed = systems.filter((system) => system.status !== 'removed');
   const shown: GuideSystem[] = installed.map((system) => ({
@@ -64,7 +82,7 @@ export async function guideFacts(hub: GuideHub, viewer: Viewer): Promise<GuideFa
       ready: embedder?.meaning ?? false,
       building: embedder?.building !== undefined,
       ...(admin && meaningProblem !== undefined ? { problem: meaningProblem } : {}),
-      ...(admin ? { options: embedder?.options.length ?? 0 } : {}),
+      ...(admin ? { options: embedder?.options.length ?? 0, machine: canRunOllama(hub.settings.hubEnv.FNLOOM_RUNS_ON, instances) } : {}),
     },
     systems: {
       live: installed.filter((system) => system.status === 'connected' && system.stage !== 'installed').length,

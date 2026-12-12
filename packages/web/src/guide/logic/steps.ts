@@ -60,7 +60,7 @@ export const STEPS: readonly GuideStep[] = [
     headline: 'Add what the agent can work with.',
     about: [
       'A system is a small program that connects to the hub and adds fns, context and sometimes pages of its own. Some run with every hub (files, forms, schedules, web APIs, calendars); others you add when you want them.',
-      'Systems from the marketplace are downloaded and checked against the marketplace’s signature, and you see what each can do before it installs. A new system then waits for your review: nothing it offers can be used until you press **Go live** on its page.',
+      'Systems from the marketplace are downloaded and checked against the marketplace’s signature, and you see what each can do before it installs. fnloom’s own systems (published by fnloom, a verified publisher) go live right here once they connect, so their config pages open straight away. A system from anyone else waits for your review: nothing it offers can be used until you press **Go live** on its page.',
       'Adding them first means they download while you set up the rest. Each one’s config page holds its own settings, like which folders the files system may reach.',
     ],
     there: { label: 'Open Systems', to: links.systems() },
@@ -133,6 +133,23 @@ export const STEPS: readonly GuideStep[] = [
     there: { label: 'Open Chat', to: links.chat() },
   },
 ];
+
+/**
+ * What the Search by meaning step says about the two ways, when this hub has no machine that can run Ollama
+ * (`GuideFacts.meaning.machine` false: a hub on a server used from phones): only a provider's embedding model.
+ */
+const NO_MACHINE_WAY = 'This hub runs on a server with no computer of yours paired to it, so Ollama has nowhere to run: choose a provider’s embedding model under Models › Roles (it costs a little per item embedded, and the text goes to that provider). Once a computer of yours is paired with the hub (a system running on it with `fnloom system run`), EmbeddingGemma with Ollama on that computer becomes a choice here too.';
+
+/** Whether the Search by meaning step offers Ollama on a machine: unless the hub says it has none. */
+export function offersLocalMeaning(facts: GuideFacts | undefined): boolean {
+  return facts?.meaning.machine !== false;
+}
+
+/** What a step says, for the hub it is on: the Search by meaning step's last paragraph names only the ways it has. */
+export function stepAbout(step: GuideStep, facts: GuideFacts | undefined): readonly string[] {
+  if (step.id !== 'meaning' || offersLocalMeaning(facts)) { return step.about; }
+  return [...step.about.slice(0, -1), NO_MACHINE_WAY];
+}
 
 /** A step by its id. */
 export function stepOf(id: GuideStepId): GuideStep {

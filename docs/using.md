@@ -16,9 +16,11 @@ Account** links to it too, and it can be run again at any time.
 
 The Setup guide goes one step at a time: **Welcome** (what the hub, systems, fns, chats and context are), **Systems**
 (the recommended ones from the marketplace, ticked to start: **Check selected** downloads and checks each one and shows
-what it can do, **Install checked** installs them, and each shows where it is: checking, installing, connecting,
-waiting for your review, live), **Models**, **Search by meaning** (EmbeddingGemma with Ollama on this machine, or a
-provider's embedding model), **Context**, **Fns**, **Connections**, **Where everything lives** (a map of the sidebar,
+what it can do, **Install checked** installs them, and each shows where it is: checking, installing, connecting, going
+live, live; fnloom's own systems, published by fnloom as a verified publisher, go live right there as soon as they
+connect, their config pages ready, while a system from anyone else waits for your review on its page), **Models**,
+**Search by meaning** (EmbeddingGemma with Ollama on this machine, or a provider's embedding model; a hub on a server
+with no computer of yours paired to it offers only a provider's), **Context**, **Fns**, **Connections**, **Where everything lives** (a map of the sidebar,
 Admin and Settings) and **Try it** (first chats, opened with the message written for you). Each step says what the part
 is and how it fits, shows where your hub stands now, and offers the action there or **Take me there**, which opens the
 page that does it with a chip on it leading back. A step is **Done** when the hub shows it set up (a model answers,
@@ -70,8 +72,10 @@ with their arrangement, which you switch on when adding the provider; Google's G
 
 **Models › Models** lists every model your providers offer, 50 at a time (**Show more** for the next): search by
 name, id or what a model can do, and filter by provider, ability (tools, vision, reasoning, embedding, hearing…), price
-band, price, context size, whether it can be picked now, whether a role uses it, or deprecated; sort by any of them. The
-search is kept in the address (`can:vision context>=128000 sort:-context`). **Model limits** has its own search, a
+band, price, context size, **In the chat's picker** (the models people can pick in the chat: ones that chat, serve live
+calls and that zero data retention doesn't rule out; a deprecated one is still there, with its chip), whether a role
+uses it, or deprecated; sort by any of them. The search is kept in the address (`can:vision context>=128000
+sort:-context`, `inPicker:yes`). **Model limits** has its own search, a
 **Changed here** choice and **Show more**.
 
 **Roles** says, for each role, what it powers; its editor adds what you get with a model there, what happens without

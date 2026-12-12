@@ -220,7 +220,7 @@ export const LIST_FIELDS = {
     fields: {
       name: text('Name'), provider: dynamic('Provider'), can: unsorted(choice('Can', MODEL_ABILITIES)), band: choice('Price', PRICE_BANDS),
       input: num('Price in (per 1M)', 'usd'), output: num('Price out (per 1M)', 'usd'), context: num('Context', 'tokens'),
-      available: flag('Can be picked'), inRole: flag('Fills a role'), deprecated: flag('Deprecated'),
+      inPicker: flag('In the chat’s picker'), inRole: flag('Fills a role'), deprecated: flag('Deprecated'),
     },
     defaultSort: [{ field: 'name', dir: 'asc' }],
   },

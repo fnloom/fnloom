@@ -144,6 +144,23 @@ export const MarketplaceListingView = MarketplaceListing.extend({
 });
 export type MarketplaceListingView = z.infer<typeof MarketplaceListingView>;
 
+/** The publisher fnloom's own systems are listed under on the public marketplace. */
+export const FIRST_PARTY_PUBLISHER = 'fnloom';
+
+/**
+ * Whether a listing is one of fnloom's own systems, which the Setup guide puts live as soon as it connects instead of
+ * leaving it for review: a package the marketplace lists as published by fnloom, a publisher it verified
+ * (`verifiedPublisher`), and signed, so its SHA-256 and the marketplace's signature are checked before it installs; or
+ * a paid system that fnloom's license package carries (`license`), installed only from that package. This is the trust
+ * `fnloom start` and `fnloom system install <premade>` give the premade systems the harness ships, which they put
+ * live as they pair. A package a company hands over (`bundled`), one nobody packaged (`npm`, `git`) and anyone
+ * else's waits for an admin's review as before.
+ */
+export function firstPartyListing(listing: Pick<MarketplaceListing, 'publisher' | 'verifiedPublisher' | 'install'>): boolean {
+  if (listing.install.type === 'license') return true;
+  return listing.install.type === 'package' && listing.publisher === FIRST_PARTY_PUBLISHER && listing.verifiedPublisher;
+}
+
 /**
  * Where a hub runs (`FNLOOM_RUNS_ON`): on a person's own `computer` (a desktop or `fnloom start` hub), or on a
  * `server` (fnloom Enterprise's container), where systems that work with the computer they run on aren't installed

@@ -3,7 +3,7 @@
  * router's list is, searched, filtered, sorted and paged as the hub does (by the list's fields), so the Models tab shows
  * the filters and Show more working.
  */
-import { LIST_FIELDS, priceBand, type Filter, type FilterValue, type ListQuery, type ModelInfo, type ModelListRow, type ModelRole, type Page } from '@fnloom/core';
+import { LIST_FIELDS, offeredInChat, priceBand, type Filter, type FilterValue, type ListQuery, type ModelInfo, type ModelListRow, type ModelRole, type Page } from '@fnloom/core';
 
 const FAMILIES = [
   { maker: 'acme', name: 'Acme', abilities: ['chat', 'tools', 'structured'] },
@@ -46,7 +46,7 @@ function read(row: ModelListRow, field: string): string | number | boolean | rea
     case 'input': return row.pricing?.input;
     case 'output': return row.pricing?.output;
     case 'context': return row.contextWindow;
-    case 'available': return row.blocked === undefined && row.deprecated !== true;
+    case 'inPicker': return offeredInChat(row);
     case 'inRole': return row.roles.length > 0;
     case 'deprecated': return row.deprecated === true;
     default: return undefined;

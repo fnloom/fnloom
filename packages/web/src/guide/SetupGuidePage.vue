@@ -17,7 +17,7 @@ import StepMap from './components/StepMap.vue';
 import StepMeaning from './components/StepMeaning.vue';
 import StepSystems from './components/StepSystems.vue';
 import StepTry from './components/StepTry.vue';
-import { markOf, nextStep, previousStep, STATUS_LOOK, stepOf, STEPS } from './logic/steps.ts';
+import { markOf, nextStep, previousStep, STATUS_LOOK, stepAbout, stepOf, STEPS } from './logic/steps.ts';
 
 const { guide, session } = useStores();
 const route = useRoute();
@@ -33,7 +33,7 @@ const look = computed(() => (state.value === undefined ? undefined : STATUS_LOOK
 const mark = computed(() => markOf(guide.progress.value, current.value));
 const number = computed(() => GUIDE_STEPS.indexOf(current.value) + 1);
 const facts = computed(() => guide.facts.value.value);
-const about = computed(() => step.value.about.join('\n\n'));
+const about = computed(() => stepAbout(step.value, facts.value).join('\n\n'));
 
 onMounted(async () => {
   await guide.load();

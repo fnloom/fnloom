@@ -1,6 +1,6 @@
 /**
  * Admin › Models: the Models tab's long list searched, filtered, sorted and paged by the hub (50 at a time, Show more;
- * filters by ability, price band and context in the URL), the Limits tab's search and Show more, and the Roles tab
+ * filters by ability, price band, context and whether the chat's picker offers a model, in the URL), the Limits tab's search and Show more, and the Roles tab
  * saying what each role powers, with the role editor's pitch (what it powers, with it, without it, a good pick). In
  * light and dark, on a desktop and a phone.
  */
@@ -32,6 +32,15 @@ export default feature({
       await open(ctx, `/admin/models/models?q=${encodeURIComponent('band:free')}`, tid('models-search'));
       await settle(page, 600);
       await shot('models-free');
+
+      // the models people can pick in the chat: no embedding or hearing models, none zero data retention rules out
+      await open(ctx, `/admin/models/models?q=${encodeURIComponent('inPicker:yes')}`, tid('models-search'));
+      await settle(page, 600);
+      const offered = await count(page, 'model-row');
+      if (ctx.mock) { check(offered > 0 && offered <= first, `the picker's models are listed (got ${String(offered)})`); }
+      check((await page.$eval('main', (el) => el.textContent)).includes('In the chat’s picker'), 'the filter reads In the chat’s picker');
+      check(!(await page.$eval('main', (el) => el.textContent)).includes('Can be picked'), 'the old Can be picked wording is gone');
+      await shot('models-in-picker');
 
       // the Limits tab: found by words, a page at a time
       await open(ctx, '/admin/models/limits', tid('limits-search'));
