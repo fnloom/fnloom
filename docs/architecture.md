@@ -397,7 +397,10 @@ a little JSON and some bytes to a little JSON and some bytes, run by `HubTasks.r
   (`metrics/loop-profile.ts`) follows each hold with `hub.loop.profile`: the functions that held it, the fnloom code
   above them, and how long of it the thread ran at all (`ran` far under `ms`: the machine's other processes had the
   CPU). Long runs of store writes are paced (`store/paced.ts`): batches of about 15 ms, each its own transaction, the
-  loop let run between them. Admin › Workers shows both, the workers, and the queue. `npm run bench:heavy` measures each kind of heavy work in the hub and on a worker.
+  loop let run between them. Work the hub repeats is kept: declarations' canonical text (`catalog/canonical.ts`, so a
+  reconnect with an unchanged contract compares almost nothing), each model's view (`AeyeLlm.models`), and the cells of
+  rows that parsed to exactly their fields (`store/codec.ts`, so reading them again skips the schema parse). Admin ›
+  Workers shows both, the workers, and the queue. `npm run bench:heavy` measures each kind of heavy work in the hub and on a worker.
 
 ### Several hubs on one data folder (update foundations)
 
