@@ -42,6 +42,8 @@ export const PREMADE: Readonly<Record<string, Premade>> = {
   'outlook-calendar': { start: 'always', component: 'outlook' },
   // added from the UI when an admin sets up local search (Admin › Models › Search meaning: EmbeddingGemma on Ollama), or installed by name
   ollama: {},
+  // tasks for people and agents: optional (some hubs never want it), installed by name or from the systems page
+  tasks: {},
   mcp: {},
   widgets: { note: 'widgets draws charts and tables from database queries: install database too (harness system install database --config <file.json>)' },
   // @aeye/query and the Postgres and SQL Server drivers (bundled into its zip), and better-sqlite3 built for the machine

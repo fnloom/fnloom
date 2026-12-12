@@ -1,0 +1,38 @@
+# Tasks
+
+Tasks for people and agents: boards, plans with parents and dependencies, work that is ready now, the order it goes
+in, and how long it really takes.
+
+## What you can ask
+
+- "Plan the website relaunch as tasks: copy and design first, then the build, then publish."
+- "What can be worked on now?"
+- "Work through the relaunch plan, two tasks at a time."
+- "What's holding up the build?"
+- "What sets the finish date, and what is running late?"
+- "How long will the release notes take? Base it on the last ones."
+
+## What it does
+
+- Keeps tasks with a state, priority, due date, estimates and actuals, one assignee (a person, an agent, a chat, a
+  Claude Code session, or someone outside the hub), on a board.
+- Relates tasks: parent and children, "blocks", related, duplicate, repeat, and "found while doing". A link that would
+  make a loop is refused, saying which links form it.
+- Works out what is blocked and what is ready, groups the rest into levels that can run at once, and finds the
+  critical path and each task's slack.
+- Lets agents claim a task for a while, renew the claim while they work, and complete it with the result. A task type
+  can list checks that must pass before it is done, and send agents' work to review.
+- Suggests estimates from finished tasks like the new one: the same type, the same assignee, similar wording.
+
+## What it needs
+
+- Nothing to set up. Its config page sets limits: how long a claim lasts, how many changes an agent may make per run
+  and per day, and which executor targets people may use.
+
+## Limits
+
+- Agents make and change tasks without asking, up to the limits above; new task types and categories they propose wait
+  for a person's approval.
+- One person's hub gets everything, agents and executors included. Boards shared with other people and groups need
+  fnloom Pro.
+- Executors are kept in this version; starting them when a task is ready comes next.
