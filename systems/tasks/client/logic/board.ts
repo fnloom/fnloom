@@ -1,24 +1,25 @@
 /**
  * The board view's maths. Its columns are any groupable field of a task (`GROUP_KINDS`: the state by default, or who
- * it is assigned to, a category, its type, priority, board, executor or when it is due), and its lanes optionally
+ * it is assigned to, a category, its type, priority, board, executor, sub-status or when it is due), and its lanes optionally
  * another: `boardOf` puts each task in its column and lane (a task in several categories in each), in the field's own
  * order (states and priorities in theirs, due buckets from overdue to none, the rest by name, the "none" group last),
  * with each column's and lane's count. `dropChange` says what dropping a card on another column or lane does: a state
  * follows the allowed moves (`moveFor`: the fn it runs and whether it asks for a reason first); assignee, priority,
- * type, executor and board set the value; a category swaps the card's old one for the new one; the due bucket is read
+ * type, executor and board set the value; a category swaps the card's old one for the new one; a sub-status (grouped
+ * by its text across states, `subStatusGroups`) is set only when the task's state lists it; the due bucket is read
  * only, and says why.
  */
-import { canMove, PRIORITIES, TASK_STATES, TRANSITIONS, type Assignee, type Priority, type TaskState } from '../../shared/index.ts';
+import { canMove, isListedSubStatus, matchSubStatus, PRIORITIES, subStatusGroupOf, subStatusGroups, TASK_STATES, TRANSITIONS, type Assignee, type Priority, type TaskState, type TaskStyles } from '../../shared/index.ts';
 import { assigneeLabel, PRIORITY_LABELS, STATE_LABELS } from './format.ts';
 
 /** The columns a board shows unless the filters pick states: the work, then done. */
 export const BOARD_COLUMNS: readonly TaskState[] = ['open', 'active', 'waiting', 'review', 'failed', 'done'];
 
 /** The fields a board's columns and lanes can group by. */
-export const GROUP_KINDS = ['state', 'assignee', 'category', 'type', 'priority', 'board', 'executor', 'due'] as const;
+export const GROUP_KINDS = ['state', 'subStatus', 'assignee', 'category', 'type', 'priority', 'board', 'executor', 'due'] as const;
 export type GroupKind = (typeof GROUP_KINDS)[number];
 export const GROUP_LABELS: Readonly<Record<GroupKind, string>> = {
-  state: 'State', assignee: 'Assignee', category: 'Category', type: 'Type', priority: 'Priority', board: 'Board', executor: 'Executor', due: 'Due',
+  state: 'State', subStatus: 'Sub-status', assignee: 'Assignee', category: 'Category', type: 'Type', priority: 'Priority', board: 'Board', executor: 'Executor', due: 'Due',
 };
 /** Lanes: no lanes, or any of the groupings. */
 export const LANE_KINDS = ['none', ...GROUP_KINDS] as const;
@@ -35,6 +36,11 @@ export interface GroupNames {
   type?: (key: string) => string | undefined;
   board?: (id: string) => string | undefined;
   executor?: (id: string) => string | undefined;
+  /** A state's and a priority's names, as the config calls them. */
+  state?: (state: TaskState) => string;
+  priority?: (priority: Priority) => string;
+  /** The config's styles: the sub-statuses and their order. */
+  styles?: TaskStyles | undefined;
   me?: string;
   now?: number;
   /** Values offered as empty columns too (every category, type, executor, board), so a card can be dragged there. */
@@ -54,6 +60,7 @@ export interface BoardTask {
   readonly board?: string | undefined;
   readonly executor?: string | undefined;
   readonly due?: Date | undefined;
+  readonly subStatus?: string | undefined;
 }
 
 /** The key of the group of tasks without a value (no assignee, no type…). */
@@ -65,10 +72,12 @@ export interface Group {
   readonly label: string;
   readonly rank: number;
   readonly assignee?: Pick<Assignee, 'kind' | 'id' | 'name'> | undefined;
+  /** A sub-status no state lists any more (tasks kept it): shown muted. */
+  readonly unlisted?: boolean;
 }
 
 const NONE_LABELS: Readonly<Record<GroupKind, string>> = {
-  state: 'No state', assignee: 'Unassigned', category: 'No category', type: 'No type', priority: PRIORITY_LABELS.none, board: 'No board', executor: 'No executor', due: DUE_BUCKET_LABELS.none,
+  state: 'No state', subStatus: 'No sub-status', assignee: 'Unassigned', category: 'No category', type: 'No type', priority: PRIORITY_LABELS.none, board: 'No board', executor: 'No executor', due: DUE_BUCKET_LABELS.none,
 };
 const none = (kind: GroupKind): Group => ({ key: NONE, label: NONE_LABELS[kind], rank: Number.MAX_SAFE_INTEGER });
 
@@ -83,7 +92,14 @@ export function dueBucket(task: Pick<BoardTask, 'state' | 'due'>, now: number): 
 /** The groups a task is in for a kind: one, but one per category for categories. */
 export function groupsOf(task: BoardTask, kind: GroupKind, names: GroupNames = {}): Group[] {
   switch (kind) {
-    case 'state': return [{ key: task.state, label: STATE_LABELS[task.state], rank: TASK_STATES.indexOf(task.state) }];
+    case 'state': return [{ key: task.state, label: names.state?.(task.state) ?? STATE_LABELS[task.state], rank: TASK_STATES.indexOf(task.state) }];
+    case 'subStatus': {
+      const group = subStatusGroupOf(names.styles, task);
+      if (group.key === '') { return [none(kind)]; }
+      // ranked in the configured order; unlisted texts after every listed one
+      const order = subStatusGroups(names.styles, [task.subStatus]).findIndex((g) => g.key === group.key);
+      return [{ key: group.key, label: group.listed ? group.label : `${group.label} (no longer listed)`, rank: group.listed ? order : 1_000 + order, ...(group.listed ? {} : { unlisted: true }) }];
+    }
     case 'assignee':
       return task.assignee === undefined ? [none(kind)] : [{ key: `${task.assignee.kind}:${task.assignee.id}`, label: assigneeLabel(task.assignee, names.me), rank: 0, assignee: task.assignee }];
     case 'category':
@@ -91,7 +107,7 @@ export function groupsOf(task: BoardTask, kind: GroupKind, names: GroupNames = {
     case 'type': return task.type === undefined ? [none(kind)] : [{ key: task.type, label: names.type?.(task.type) ?? task.type, rank: 0 }];
     case 'priority': {
       const priority = task.priority ?? 'none';
-      return priority === 'none' ? [none(kind)] : [{ key: priority, label: PRIORITY_LABELS[priority], rank: PRIORITIES.indexOf(priority) }];
+      return priority === 'none' ? [none(kind)] : [{ key: priority, label: names.priority?.(priority) ?? PRIORITY_LABELS[priority], rank: PRIORITIES.indexOf(priority) }];
     }
     case 'board': return task.board === undefined ? [none(kind)] : [{ key: task.board, label: names.board?.(task.board) ?? task.board, rank: 0 }];
     case 'executor': return task.executor === undefined ? [none(kind)] : [{ key: task.executor, label: names.executor?.(task.executor) ?? task.executor, rank: 0 }];
@@ -105,8 +121,11 @@ export function groupsOf(task: BoardTask, kind: GroupKind, names: GroupNames = {
 /** The groups shown even when empty: every state column, priority and due bucket, and the values known to exist. */
 function standingGroups(kind: GroupKind, states: readonly TaskState[], names: GroupNames): Group[] {
   switch (kind) {
-    case 'state': return states.map((state) => ({ key: state, label: STATE_LABELS[state], rank: TASK_STATES.indexOf(state) }));
-    case 'priority': return PRIORITIES.map((p) => (p === 'none' ? none(kind) : { key: p, label: PRIORITY_LABELS[p], rank: PRIORITIES.indexOf(p) }));
+    case 'state': return states.map((state) => ({ key: state, label: names.state?.(state) ?? STATE_LABELS[state], rank: TASK_STATES.indexOf(state) }));
+    case 'subStatus':
+      // the sub-statuses the board's states list, in their order (the "none" group comes with the tasks that have none)
+      return subStatusGroups(names.styles).map((g, i) => ({ g, i })).filter(({ g }) => g.key !== '' && g.states.some((s) => states.includes(s))).map(({ g, i }) => ({ key: g.key, label: g.label, rank: i }));
+    case 'priority': return PRIORITIES.map((p) => (p === 'none' ? none(kind) : { key: p, label: names.priority?.(p) ?? PRIORITY_LABELS[p], rank: PRIORITIES.indexOf(p) }));
     case 'due': return DUE_BUCKETS.map((b) => (b === 'none' ? none(kind) : { key: b, label: DUE_BUCKET_LABELS[b], rank: DUE_BUCKETS.indexOf(b) }));
     case 'category': case 'type': case 'executor': case 'board': {
       const label = (key: string) => (kind === 'category' ? names.category : kind === 'type' ? names.type : kind === 'executor' ? names.executor : names.board)?.(key) ?? key;
@@ -188,14 +207,17 @@ export type DropChange =
   | { readonly kind: 'update'; readonly fields: Readonly<Record<string, unknown>>; readonly label: string }
   | { readonly kind: 'refused'; readonly problem: string };
 
-/** The change a drop makes on a grouping (`from` the card's group there, `to` the one it is dropped on). */
-export function dropChange(task: BoardTask, kind: GroupKind | 'none', from: Group, to: Group, allowed?: readonly TaskState[]): DropChange | undefined {
+/**
+ * The change a drop makes on a grouping (`from` the card's group there, `to` the one it is dropped on). A sub-status
+ * is checked against the state the task will be in (`after`, when the same drop moves it), with the config's `styles`.
+ */
+export function dropChange(task: BoardTask, kind: GroupKind | 'none', from: Group, to: Group, allowed?: readonly TaskState[], context: { readonly styles?: TaskStyles | undefined; readonly after?: TaskState | undefined; readonly stateLabel?: (state: TaskState) => string } = {}): DropChange | undefined {
   if (kind === 'none' || from.key === to.key) { return undefined; }
   switch (kind) {
     case 'state': {
       const state = TASK_STATES.find((s) => s === to.key);
       if (state === undefined) { return { kind: 'refused', problem: 'That is not a state.' }; }
-      const move = moveFor(task.state, state, allowed);
+      const move = moveFor(task.state, state, allowed, context.stateLabel);
       return 'problem' in move ? { kind: 'refused', problem: move.problem } : { kind: 'move', to: state };
     }
     case 'assignee':
@@ -214,6 +236,13 @@ export function dropChange(task: BoardTask, kind: GroupKind | 'none', from: Grou
       const next = to.key === NONE ? kept : [...kept, to.key];
       return { kind: 'update', fields: { categories: next }, label: to.key === NONE ? `Took ${from.label} off` : `Category: ${to.label}` };
     }
+    case 'subStatus': {
+      if (to.key === NONE) { return { kind: 'update', fields: { clear: ['subStatus'] }, label: 'Took its sub-status off' }; }
+      const state = context.after ?? task.state;
+      const stateName = (context.stateLabel?.(state) ?? STATE_LABELS[state]).toLowerCase();
+      if (!isListedSubStatus(context.styles, state, to.label)) { return { kind: 'refused', problem: `“${to.label}” isn't a sub-status of ${stateName} tasks.` }; }
+      return { kind: 'update', fields: { subStatus: matchSubStatus(context.styles, state, to.label) ?? to.label }, label: `Sub-status: ${to.label}` };
+    }
     case 'due':
       return { kind: 'refused', problem: 'When it is due comes from its due date: change the date on the task.' };
   }
@@ -229,11 +258,12 @@ export type Move =
  * `complete` (or accept it from review), cancel it, or say it failed (which asks why). A move the transitions don't
  * allow (or the task's type narrows away) says which states it can go to instead.
  */
-export function moveFor(from: TaskState, to: TaskState, allowed?: readonly TaskState[]): Move {
-  if (from === to) { return { problem: `It is already ${STATE_LABELS[to].toLowerCase()}.` }; }
+export function moveFor(from: TaskState, to: TaskState, allowed?: readonly TaskState[], label: (state: TaskState) => string = (state) => STATE_LABELS[state]): Move {
+  const word = (state: TaskState) => label(state).toLowerCase();
+  if (from === to) { return { problem: `It is already ${word(to)}.` }; }
   if (!canMove(from, to, allowed)) {
-    const next = TRANSITIONS[from].filter((state) => canMove(from, state, allowed)).map((state) => STATE_LABELS[state].toLowerCase());
-    return { problem: `A task that is ${STATE_LABELS[from].toLowerCase()} can't move to ${STATE_LABELS[to].toLowerCase()}; it can move to ${next.join(', ')}.` };
+    const next = TRANSITIONS[from].filter((state) => canMove(from, state, allowed)).map(word);
+    return { problem: `A task that is ${word(from)} can't move to ${word(to)}; it can move to ${next.join(', ')}.` };
   }
   switch (to) {
     case 'active': return from === 'open' || from === 'failed' ? { fn: 'tasks/start', args: {} } : { fn: 'tasks/set_state', args: { state: 'active' } };
@@ -241,7 +271,7 @@ export function moveFor(from: TaskState, to: TaskState, allowed?: readonly TaskS
     case 'cancelled': return { fn: 'tasks/cancel', args: {}, ask: 'note' };
     case 'failed': return { fn: 'tasks/fail', args: {}, ask: 'reason' };
     case 'open': case 'waiting': case 'review': return { fn: 'tasks/set_state', args: { state: to } };
-    case 'draft': return { problem: `A task can't be moved back to ${STATE_LABELS[to].toLowerCase()}.` };
+    case 'draft': return { problem: `A task can't be moved back to ${word(to)}.` };
   }
 }
 

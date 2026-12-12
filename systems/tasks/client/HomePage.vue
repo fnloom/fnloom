@@ -100,7 +100,7 @@ const allBoards = computed(() => [{ value: '', label: 'Every board' }, ...setup.
                 <li v-for="task in s.items.slice(0, SHOWN)" :key="task.id" class="item">
                   <button type="button" class="name" @click="tasks.openTask(task.id)">{{ task.name }}</button>
                   <div class="meta">
-                    <StateBadge :state="task.state" :blocked="task.blocked" :ready="task.ready" :critical="task.critical" />
+                    <StateBadge :state="task.state" :blocked="task.blocked" :ready="task.ready" :critical="task.critical" :sub-status="task.subStatus" />
                     <span><component :is="Icon" :name="isAgentAssignee(task.assignee) ? 'cpu' : 'user'" :size="13" /> {{ assigneeLabel(task.assignee, me) }}</span>
                     <span v-if="dueWords(task, now)" :class="{ late: dueWords(task, now)?.late }">{{ dueWords(task, now)?.text }}</span>
                     <span v-if="s.key === 'claims'" class="dim">held by {{ task.claimedBy === me ? 'you' : task.claimedBy }}</span>

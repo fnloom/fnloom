@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * The board view: columns by any field of a task (`?columns=`: the state by default, or assignee, category, type,
- * priority, board, executor or due) and optional swimlanes by another (`?lanes=`), each column and lane with its
+ * The board view: columns by any field of a task (`?columns=`: the state by default, or sub-status, assignee, category,
+ * type, priority, board, executor or due) and optional swimlanes by another (`?lanes=`), each column and lane with its
  * count. The board scrolls in one box both ways: the column headers stay at its top as it scrolls down, and the lanes
  * move sideways together with their titles kept at the left. Drag a card to another column or lane to set that field
  * (a state along the allowed moves, asking for the reason a failure needs; a category swapped for another); a cell
@@ -9,9 +9,9 @@
  * Move to… changes its state.
  */
 import { computed, ref } from 'vue';
-import type { TaskRow } from '../../shared/index.ts';
+import { TASK_STATES, type TaskRow } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
-import { boardOf, columnsFor, dropChange, GROUP_KINDS, GROUP_LABELS, groupsOf, LANE_KINDS, type DropChange, type Group, type GroupKind, type GroupNames, type LaneKind } from '../logic/board.ts';
+import { boardOf, columnsFor, dropChange, NONE, GROUP_KINDS, GROUP_LABELS, groupsOf, LANE_KINDS, type DropChange, type Group, type GroupKind, type GroupNames, type LaneKind } from '../logic/board.ts';
 import { assigneeLabel, dueWords, isAgentAssignee } from '../logic/format.ts';
 import { useFilters, useTaskGraph } from '../loaders.ts';
 import FilterBar from './FilterBar.vue';
@@ -34,6 +34,7 @@ const laneChoices = (sheet: boolean) => LANE_KINDS.filter((k) => k !== columnKin
 const states = computed(() => columnsFor(filters.value.states));
 const names = computed((): GroupNames => ({
   category: setup.categoryName, type: setup.typeName, board: setup.boardName, executor: (id) => setup.executors.value.find((e) => e.id === id)?.value.name,
+  state: setup.stateLabel, priority: (p) => setup.look('priority', p).label, styles: setup.styles.value,
   me, now: now.value,
   known: {
     category: setup.categories.value.map((c) => c.value.key),
@@ -54,7 +55,12 @@ function dropsOn(column: Group, lane: Group): DropChange[] | string {
   const drag = dragging.value;
   if (drag === undefined) { return []; }
   const allowed = setup.statesOf(drag.task.type);
-  const changes = [dropChange(drag.task, columnKind.value, drag.column, column, allowed), dropChange(drag.task, laneKind.value, drag.lane, lane, allowed)].filter((c): c is DropChange => c !== undefined);
+  // a sub-status is checked against the state the same drop moves it to
+  const after = columnKind.value === 'state' ? TASK_STATES.find((s) => s === column.key) : laneKind.value === 'state' ? TASK_STATES.find((s) => s === lane.key) : undefined;
+  const context = { styles: setup.styles.value, after, stateLabel: setup.stateLabel };
+  const changes = [dropChange(drag.task, columnKind.value, drag.column, column, allowed, context), dropChange(drag.task, laneKind.value, drag.lane, lane, allowed, context)].filter((c): c is DropChange => c !== undefined)
+    // a state move first: it resets the sub-status, which the other change may then set
+    .sort((a, b) => (a.kind === 'move' ? 0 : 1) - (b.kind === 'move' ? 0 : 1));
   const refused = changes.find((c) => c.kind === 'refused');
   if (refused !== undefined) { return refused.problem; }
   if (changes.some((c) => c.kind === 'update' && typeof c.fields['board'] === 'string' && !setup.canEdit(c.fields['board']))) { return 'You can’t add tasks to that board.'; }
@@ -83,6 +89,12 @@ async function drop(column: Group, lane: Group): Promise<void> {
     }
   }
 }
+/** A column head's colour mark: a state's, a priority's or a sub-status's configured colour. */
+function headTint(column: Group): Record<string, string> {
+  const kind = columnKind.value;
+  if (column.key === NONE || (kind !== 'state' && kind !== 'priority' && kind !== 'subStatus' && kind !== 'type' && kind !== 'category')) { return {}; }
+  return { '--mark': setup.look(kind, kind === 'subStatus' ? column.label : column.key).color };
+}
 const cellKey = (column: Group, lane: Group) => `${lane.key}/${column.key}`;
 const color = (key: string) => setup.category(key)?.color ?? 'var(--text-faint)';
 /** The lane a card is in, for its drag (a lane of tasks in several categories: the one it is drawn in). */
@@ -104,13 +116,13 @@ const columnOf = (task: TaskRow, column: Group): Group => groupsOf(task, columnK
     <ScrollX v-if="graph.loaded.value" class="scroller" label="Board columns" both data-testid="board-scroller">
       <div class="board" :style="{ '--columns': layout.columns.length }" :class="{ laned: laneKind !== 'none' }">
         <div class="heads" data-testid="board-heads">
-          <div v-for="column in layout.columns" :key="column.key" class="head" :data-testid="`column-${column.key}`">
+          <div v-for="column in layout.columns" :key="column.key" class="head" :class="{ unlisted: column.unlisted }" :style="headTint(column)" :data-testid="`column-${column.key}`">
             <span class="head-label">{{ column.label }}</span>
             <span class="wip" :aria-label="`${layout.counts.get(column.key) ?? 0} tasks`">{{ layout.counts.get(column.key) ?? 0 }}</span>
           </div>
         </div>
         <section v-for="lane in layout.lanes" :key="lane.key" class="lane" :aria-label="lane.label" data-testid="board-lane">
-          <h3 v-if="laneKind !== 'none'" class="lane-title"><span class="lane-name">{{ lane.label }}</span> <span class="wip">{{ lane.count }}</span></h3>
+          <h3 v-if="laneKind !== 'none'" class="lane-title" :class="{ unlisted: lane.unlisted }"><span class="lane-name">{{ lane.label }}</span> <span class="wip">{{ lane.count }}</span></h3>
           <div class="cells">
             <ul
               v-for="column in layout.columns" :key="column.key" class="cell"
@@ -124,7 +136,7 @@ const columnOf = (task: TaskRow, column: Group): Group => groupsOf(task, columnK
                 @dragstart="startDrag(task, columnOf(task, column), laneGroup(lane))" @dragend="dragging = undefined; over = ''" @click="tasks.openTask(task.id)"
               >
                 <button type="button" class="name" @click.stop="tasks.openTask(task.id)">{{ task.name }}</button>
-                <StateBadge v-if="columnKind !== 'state' || task.blocked || task.critical || (task.ready && task.state === 'open')" :state="task.state" :blocked="task.blocked" :ready="task.ready" :critical="task.critical" :hide-state="columnKind === 'state'" />
+                <StateBadge v-if="columnKind !== 'state' || task.subStatus || task.blocked || task.critical || (task.ready && task.state === 'open')" :state="task.state" :blocked="task.blocked" :ready="task.ready" :critical="task.critical" :hide-state="columnKind === 'state' || laneKind === 'state'" :sub-status="columnKind === 'subStatus' || laneKind === 'subStatus' ? undefined : task.subStatus" :unlisted="task.subStatusUnlisted" />
                 <div v-if="task.categories.length > 0 && columnKind !== 'category' && laneKind !== 'category'" class="cats">
                   <span v-for="c in task.categories" :key="c" class="cat"><span class="dot" :style="{ background: color(c) }" />{{ setup.categoryName(c) ?? c }}</span>
                 </div>
@@ -150,6 +162,8 @@ const columnOf = (task: TaskRow, column: Group): Group => groupsOf(task, columnK
 .heads, .cells { display: grid; grid-template-columns: repeat(var(--columns), minmax(var(--col), 1fr)); gap: var(--space-2); }
 .heads { position: sticky; top: 0; z-index: 2; padding-bottom: var(--space-1); background: var(--bg, var(--surface)); }
 .head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-2); font-weight: var(--weight-medium); font-size: var(--text-sm); }
+.head[style*='--mark'] { box-shadow: inset 0 3px 0 var(--mark); }
+.head.unlisted, .lane-title.unlisted { color: var(--text-faint); font-style: italic; }
 .head-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wip { min-width: 1.5rem; padding: 0 6px; border-radius: var(--radius-full); background: var(--surface-3); color: var(--text-dim); font-size: var(--text-xs); font-weight: var(--weight-medium); text-align: center; }
 .lane { display: grid; gap: var(--space-1); }

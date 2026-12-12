@@ -8,10 +8,10 @@
  * the bar writes the page's query, and the page reads it back.
  */
 import { computed, ref, useSlots, watch } from 'vue';
-import { ASSIGNEE_KINDS, PRIORITIES, TASK_STATES, type Priority, type TaskState } from '../../shared/index.ts';
+import { ASSIGNEE_KINDS, PRIORITIES, subStatusGroups, subStatusKey, TASK_STATES, type Priority, type TaskState } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
 import { assigneeOf, assigneeText, DUE_LABELS, DUE_PRESETS, filterCount, filtersOf, pillsOf, queryOf, type TaskFilters } from '../logic/filters.ts';
-import { ASSIGNEE_KIND_LABELS, PRIORITY_LABELS, STATE_LABELS } from '../logic/format.ts';
+import { ASSIGNEE_KIND_LABELS } from '../logic/format.ts';
 import { useWidth } from '../size.ts';
 
 const props = defineProps<{ count?: string | undefined; noBoard?: boolean; viewCount?: number }>();
@@ -33,7 +33,11 @@ let typing: ReturnType<typeof setTimeout> | undefined;
 watch(words, (text) => { clearTimeout(typing); typing = setTimeout(() => { if (text.trim() !== (filters.value.text ?? '')) { set({ q: text.trim() === '' ? undefined : text.trim() }); } }, 350); });
 
 const boards = computed(() => [{ value: '', label: 'Every board' }, ...setup.boards.value.map((b) => ({ value: b.id, label: b.value.name }))]);
-const pills = computed(() => pillsOf(filters.value, { board: setup.boardName, type: setup.typeName, category: setup.categoryName }));
+const pills = computed(() => pillsOf(filters.value, { board: setup.boardName, type: setup.typeName, category: setup.categoryName, state: setup.stateLabel, priority: (p) => setup.look('priority', p).label }));
+/** The sub-statuses the config lists, once per text (the same text under two states is one choice). */
+const subStatuses = computed(() => subStatusGroups(setup.styles.value).filter((g) => g.key !== ''));
+const hasSub = (label: string) => filters.value.subStatuses.some((t) => subStatusKey(t) === subStatusKey(label));
+const toggleSub = (label: string) => { change({ subStatuses: hasSub(label) ? filters.value.subStatuses.filter((t) => subStatusKey(t) !== subStatusKey(label)) : [...filters.value.subStatuses, label] }); };
 const opened = ref(false);
 const howMany = computed(() => filterCount(filters.value));
 /** On a phone the button also counts the page's own choices that are set (lanes, links shown). */
@@ -82,7 +86,13 @@ const color = (key: string) => setup.category(key)?.color ?? 'var(--text-faint)'
         <fieldset>
           <legend>State</legend>
           <div class="chips">
-            <button v-for="state in TASK_STATES" :key="state" type="button" class="chip" :aria-pressed="filters.states.includes(state)" @click="change({ states: toggle<TaskState>(filters.states, state) })">{{ STATE_LABELS[state] }}</button>
+            <button v-for="state in TASK_STATES" :key="state" type="button" class="chip" :aria-pressed="filters.states.includes(state)" @click="change({ states: toggle<TaskState>(filters.states, state) })">{{ setup.stateLabel(state) }}</button>
+          </div>
+        </fieldset>
+        <fieldset v-if="subStatuses.length > 0" data-testid="filter-sub-statuses">
+          <legend>Sub-status</legend>
+          <div class="chips">
+            <button v-for="g in subStatuses" :key="g.key" type="button" class="chip" :aria-pressed="hasSub(g.label)" @click="toggleSub(g.label)"><span class="dot" :style="{ background: setup.look('subStatus', g.label).color }" />{{ g.label }}</button>
           </div>
         </fieldset>
         <component :is="Select" :model-value="assigneeText(filters.assignee) ?? ''" :options="assignees" label="Assigned to" @update:model-value="(v: string) => change({ assignee: assigneeOf(v) })" />
@@ -101,7 +111,7 @@ const color = (key: string) => setup.category(key)?.color ?? 'var(--text-faint)'
         <fieldset>
           <legend>Priority</legend>
           <div class="chips">
-            <button v-for="p in PRIORITIES" :key="p" type="button" class="chip" :aria-pressed="filters.priorities.includes(p)" @click="change({ priorities: toggle<Priority>(filters.priorities, p) })">{{ PRIORITY_LABELS[p] }}</button>
+            <button v-for="p in PRIORITIES" :key="p" type="button" class="chip" :aria-pressed="filters.priorities.includes(p)" @click="change({ priorities: toggle<Priority>(filters.priorities, p) })">{{ setup.look('priority', p).label }}</button>
           </div>
         </fieldset>
         <component :is="Select" :model-value="filters.due ?? ''" :options="dues" label="Due" @update:model-value="(v: string) => change({ due: DUE_PRESETS.find((d) => d === v) })" />

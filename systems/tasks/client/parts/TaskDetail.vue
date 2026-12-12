@@ -12,10 +12,10 @@
  */
 import { computed, ref, shallowRef, watch } from 'vue';
 import { RunId } from '@fnloom/core';
-import { normalRelation, PRIORITIES, RELATION_KINDS, RELATION_WORDS, TASK_STATES, type Direction, type FieldDef, type Priority, type RelationKind, type TaskBrief, type TaskState } from '../../shared/index.ts';
+import { normalRelation, PRIORITIES, RELATION_KINDS, RELATION_WORDS, TASK_STATES, type Direction, type FieldDef, type RelationKind, type TaskBrief, type TaskState } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
 import { nextStates } from '../logic/board.ts';
-import { assigneeLabel, dateWords, dueWords, durationWords, isAgentAssignee, PRIORITY_LABELS, STATE_LABELS, STATE_TONES, usd } from '../logic/format.ts';
+import { assigneeLabel, dateWords, dueWords, durationWords, isAgentAssignee, usd } from '../logic/format.ts';
 import { problemText, readTasks, type ReadResult } from '../state.ts';
 import AssignDialog from './AssignDialog.vue';
 import FieldCell from './FieldCell.vue';
@@ -344,7 +344,20 @@ const open = (id: string) => { tasks.openTask(id); };
 const runOf = (run: string) => RunId.safeParse(run);
 const runHref = (run: string) => { const id = runOf(run); return id.success ? host.runHref(id.data) : undefined; };
 const goRun = (run: string) => { const id = runOf(run); if (id.success) { host.goRun(id.data); } };
-const PRIORITY_TONES: Readonly<Record<Priority, 'neutral' | 'accent' | 'warn' | 'danger'>> = { urgent: 'danger', high: 'warn', normal: 'neutral', low: 'neutral', none: 'neutral' };
+/** The look of a state or priority, as a pill's tint. */
+const tint = (kind: 'state' | 'priority', key: string) => ({ '--tint': setup.look(kind, key).color });
+
+// ── the sub-status: one of its state's, or none ─────────────────────────────
+const subChoices = computed(() => (task.value === undefined ? [] : setup.subStatusesOf(task.value.state)));
+const canSub = computed(() => editable.value && (subChoices.value.length > 0 || task.value?.subStatus !== undefined));
+async function setSub(text: string | undefined): Promise<void> {
+  close();
+  const t = task.value;
+  if (t === undefined || text === t.subStatus) { return; }
+  await actions.run('tasks/set_sub_status', { task: props.id, ...(text === undefined ? {} : { subStatus: text }) }, text === undefined ? 'Took the sub-status off' : `Sub-status: ${text}`);
+  tasks.changed();
+}
+const subWords = (from: string | undefined, to: string | undefined): string => (from === to ? '' : to === undefined ? `no sub-status (was ${from ?? ''})` : `sub-status ${to}`);
 </script>
 
 <template>
@@ -379,8 +392,21 @@ const PRIORITY_TONES: Readonly<Record<Priority, 'neutral' | 'accent' | 'warn' | 
                 <StateBadge :state="task.state" :blocked="view.blockedBy.length > 0" :ready="view.ready" :critical="view.critical" />
                 <template #edit>
                   <div class="choices" role="group" aria-label="Move to">
-                    <button v-for="s in moves" :key="s" v-focus type="button" class="choice" :class="`tone-${STATE_TONES[s]}`" :data-testid="`move-${s}`" @click="moveTo(s)">{{ STATE_LABELS[s] }}</button>
+                    <button v-for="s in moves" :key="s" v-focus type="button" class="choice tinted" :style="tint('state', s)" :data-testid="`move-${s}`" @click="moveTo(s)">{{ setup.stateLabel(s) }}</button>
                   </div>
+                  <button type="button" class="cancel" @click="close">Cancel</button>
+                </template>
+              </FieldCell>
+
+              <FieldCell v-if="canSub || task.subStatus" label="Sub-status" :editable="canSub" :editing="edit === 'sub'" :empty="!task.subStatus" testid="cell-sub-status" @open="edit = 'sub'" @close="close">
+                <StateBadge v-if="task.subStatus" :state="task.state" hide-state :sub-status="task.subStatus" :unlisted="view.subStatusUnlisted" />
+                <template v-else>None</template>
+                <template #edit>
+                  <div class="choices" role="group" aria-label="Sub-status">
+                    <button v-for="sub in subChoices" :key="sub.text" v-focus type="button" class="choice tinted" :style="{ '--tint': setup.look('subStatus', sub.text, task.state).color }" :aria-pressed="task.subStatus === sub.text" :data-testid="`sub-${sub.text}`" @click="setSub(sub.text)">{{ sub.text }}</button>
+                    <button type="button" class="choice" :aria-pressed="!task.subStatus" @click="setSub(undefined)">None</button>
+                  </div>
+                  <p v-if="view.subStatusUnlisted" class="hint">“{{ task.subStatus }}” is no longer listed for {{ setup.stateLabel(task.state).toLowerCase() }} tasks; it goes when you pick another or the state changes.</p>
                   <button type="button" class="cancel" @click="close">Cancel</button>
                 </template>
               </FieldCell>
@@ -390,10 +416,10 @@ const PRIORITY_TONES: Readonly<Record<Priority, 'neutral' | 'accent' | 'warn' | 
               </FieldCell>
 
               <FieldCell label="Priority" :editable="editable" :editing="edit === 'priority'" testid="cell-priority" @open="edit = 'priority'" @close="close">
-                <component :is="Badge" :tone="PRIORITY_TONES[task.priority]">{{ PRIORITY_LABELS[task.priority] }}</component>
+                <span class="pill" :style="tint('priority', task.priority)"><component :is="Icon" v-if="setup.look('priority', task.priority).icon" :name="setup.look('priority', task.priority).icon" :size="12" />{{ setup.look('priority', task.priority).label }}</span>
                 <template #edit>
                   <div class="choices" role="group" aria-label="Priority">
-                    <button v-for="p in PRIORITIES" :key="p" v-focus type="button" class="choice" :aria-pressed="task.priority === p" :data-testid="`priority-${p}`" @click="p === task.priority ? close() : change({ priority: p }, 'Changed the priority')">{{ PRIORITY_LABELS[p] }}</button>
+                    <button v-for="p in PRIORITIES" :key="p" v-focus type="button" class="choice" :aria-pressed="task.priority === p" :data-testid="`priority-${p}`" @click="p === task.priority ? close() : change({ priority: p }, 'Changed the priority')">{{ setup.look('priority', p).label }}</button>
                   </div>
                 </template>
               </FieldCell>
@@ -590,7 +616,7 @@ const PRIORITY_TONES: Readonly<Record<Priority, 'neutral' | 'accent' | 'warn' | 
                 <h4>{{ DIRECTION_LABELS[group.direction] }}</h4>
                 <ul>
                   <li v-for="other in group.tasks" :key="other.id">
-                    <span class="state-dot" :class="`tone-${STATE_TONES[other.state]}`" :title="STATE_LABELS[other.state]" />
+                    <span class="state-dot" :style="{ background: setup.look('state', other.state).color }" :title="setup.stateLabel(other.state)" />
                     <button type="button" class="link" @click="open(other.id)">{{ other.name }}</button>
                     <button v-if="editable && relationOf(group.direction, other.id)" type="button" class="icon-btn" :aria-label="`Remove the link to ${other.name}`" @click="unrelate(group.direction, other)"><component :is="Icon" name="x" :size="14" /></button>
                   </li>
@@ -624,7 +650,7 @@ const PRIORITY_TONES: Readonly<Record<Priority, 'neutral' | 'accent' | 'warn' | 
               <h3>History</h3>
               <ol class="timeline">
                 <li v-for="(t, i) in history?.transitions ?? []" :key="i">
-                  <span>{{ t.from === undefined ? `Made as ${STATE_LABELS[t.to].toLowerCase()}` : `${STATE_LABELS[t.from]} → ${STATE_LABELS[t.to]}` }}</span>
+                  <span>{{ t.from === undefined ? `Made as ${setup.stateLabel(t.to).toLowerCase()}` : t.from === t.to ? setup.stateLabel(t.to) : `${setup.stateLabel(t.from)} → ${setup.stateLabel(t.to)}` }}<span v-if="subWords(t.fromSubStatus, t.subStatus)" class="dim"> · {{ subWords(t.fromSubStatus, t.subStatus) }}</span></span>
                   <span class="when"><span :title="host.format.fullTime(t.at.getTime())">{{ ago(t.at) }}</span> · {{ who(t.by) }}</span>
                   <span v-if="t.note" class="dim">{{ t.note }}</span>
                 </li>
@@ -667,10 +693,10 @@ const PRIORITY_TONES: Readonly<Record<Priority, 'neutral' | 'accent' | 'warn' | 
 .choice:hover { border-color: var(--border-strong); }
 .choice:focus-visible { outline: none; box-shadow: var(--ring); }
 .choice[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-.choice.tone-accent { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.choice.tone-ok { border-color: color-mix(in srgb, var(--ok, #1d8a62) 45%, var(--border)); }
-.choice.tone-warn { border-color: color-mix(in srgb, var(--warn, #b7791f) 45%, var(--border)); }
-.choice.tone-danger { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.choice.tinted { border-color: color-mix(in srgb, var(--tint) 50%, var(--border)); }
+.choice.tinted[aria-pressed='true'] { background: color-mix(in srgb, var(--tint) 16%, transparent); color: color-mix(in srgb, var(--tint) 72%, var(--text)); }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--tint) 16%, transparent); color: color-mix(in srgb, var(--tint) 72%, var(--text)); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: 1.6; }
+.hint { margin: 0; color: var(--text-dim); font-size: var(--text-xs); }
 .row-btns { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
 .save, .cancel { padding: 2px 8px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text-dim); font: inherit; font-size: var(--text-xs); cursor: pointer; }
 .save { border-color: var(--accent); background: var(--accent); color: var(--on-accent, #fff); }
@@ -704,10 +730,6 @@ const PRIORITY_TONES: Readonly<Record<Priority, 'neutral' | 'accent' | 'warn' | 
 .rel-group ul, .comments, .plain, .runs { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .rel-group li { display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-sm); min-width: 0; }
 .state-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--text-faint); }
-.state-dot.tone-accent { background: var(--accent); }
-.state-dot.tone-ok { background: var(--ok, #1d8a62); }
-.state-dot.tone-warn { background: var(--warn, #b7791f); }
-.state-dot.tone-danger { background: var(--danger); }
 .link { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
 .link:hover { color: var(--accent); text-decoration: underline; }
 .icon-btn { display: inline-grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-dim); cursor: pointer; }

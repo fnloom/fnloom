@@ -27,6 +27,15 @@ const task = (id: string, extra: Partial<TaskRow> = {}): TaskRow => ({
 });
 
 describe('filters and the URL', () => {
+  it('keeps sub-statuses in the URL by text, and passes them to the fns', () => {
+    const filters = filtersOf({ sub: 'Waiting on vendor|Coding, part 2' });
+    expect(filters.subStatuses).toEqual(['Waiting on vendor', 'Coding, part 2']);
+    expect(queryOf(filters)['sub']).toBe('Waiting on vendor|Coding, part 2');
+    expect(argsOf(filters, NOW)).toEqual({ subStatuses: ['Waiting on vendor', 'Coding, part 2'] });
+    expect(pillsOf(filters).map((p) => p.label)).toEqual(['Sub-status: Waiting on vendor, Coding, part 2']);
+    expect(pillsOf(filtersOf({ state: 'open' }), { state: () => 'To do' }).map((p) => p.label)).toEqual(['To do']);
+  });
+
   it('reads every key and writes them back the same', () => {
     const query = { board: 'rec_b', q: 'launch', state: 'open,active', type: 'bug', cat: 'web,docs', priority: 'high', assignee: 'agent:code/builder', due: 'week', ready: 'yes', critical: 'no' };
     const filters = filtersOf(query);
@@ -179,6 +188,37 @@ describe('the board', () => {
     expect(byExecutor.lanes.map((l) => l.label)).toEqual(['B1', 'B2']);
     const byCategory = boardOf(rows, states, 'category', 'none');
     expect(byCategory.columns.map((c) => [c.key, byCategory.counts.get(c.key)])).toEqual([['docs', 1], ['web', 2], [NONE, 2]]);
+  });
+
+  it('groups by sub-status by its text across states, in the configured order, unlisted ones muted and last', () => {
+    const styles = {
+      states: [
+        { state: 'open' as const, subStatuses: [{ text: 'Triaged' }, { text: 'Waiting on vendor' }] },
+        { state: 'active' as const, subStatuses: [{ text: 'Coding' }, { text: 'waiting on  vendor' }] },
+      ],
+    };
+    const rows = [
+      task('a', { state: 'open', subStatus: 'Waiting on vendor' }),
+      task('b', { state: 'active', subStatus: 'WAITING ON VENDOR' }),
+      task('c', { state: 'active', subStatus: 'Old one' }),
+      task('d', { state: 'open' }),
+    ];
+    const board = boardOf(rows, columnsFor([]), 'subStatus', 'none', { styles });
+    expect(board.columns.map((c) => [c.label, board.counts.get(c.key)])).toEqual([['Triaged', 0], ['Waiting on vendor', 2], ['Coding', 0], ['Old one (no longer listed)', 1], ['No sub-status', 1]]);
+    expect(board.columns.find((c) => c.label.startsWith('Old'))?.unlisted).toBe(true);
+    // a drop sets a sub-status only when the task's state (after the drop) lists it
+    const group = (label: string) => board.columns.find((c) => c.label === label) ?? { key: '?', label, rank: 0 };
+    const at = (i: number) => rows[i] ?? task('missing');
+    const [a, b, d] = [at(0), at(1), at(3)];
+    expect(dropChange(d, 'subStatus', group('No sub-status'), group('Triaged'), undefined, { styles })).toMatchObject({ kind: 'update', fields: { subStatus: 'Triaged' } });
+    expect(dropChange(d, 'subStatus', group('No sub-status'), group('Coding'), undefined, { styles })).toMatchObject({ kind: 'refused', problem: '“Coding” isn\'t a sub-status of open tasks.' });
+    expect(dropChange(d, 'subStatus', group('No sub-status'), group('Coding'), undefined, { styles, after: 'active' })).toMatchObject({ kind: 'update', fields: { subStatus: 'Coding' } });
+    expect(dropChange(b, 'subStatus', group('Waiting on vendor'), group('Waiting on vendor'), undefined, { styles })).toBeUndefined();
+    expect(dropChange(a, 'subStatus', group('Waiting on vendor'), group('No sub-status'), undefined, { styles })).toMatchObject({ fields: { clear: ['subStatus'] } });
+    // configured state names reach the columns and the move problems
+    const named = boardOf(rows, ['open', 'active'], 'state', 'none', { state: (s) => (s === 'open' ? 'To do' : 'Doing') });
+    expect(named.columns.map((c) => c.label)).toEqual(['To do', 'Doing']);
+    expect(problemOf(moveFor('open', 'review', undefined, (s) => (s === 'open' ? 'To do' : s)))).toContain('A task that is to do');
   });
 
   it('says what a drop sets on each field', () => {

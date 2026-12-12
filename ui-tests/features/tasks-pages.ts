@@ -98,6 +98,14 @@ export default feature({
       check(await count(page, 'column-urgent') === 1, 'the board has a column per priority');
       await fits(ctx, 'the board by priority');
       await shot('board-priority-by-assignee');
+      // sub-statuses as columns: the same words under two states are one column; one no longer listed is muted
+      await open(ctx, `/s/tasks/board?board=${WEB}&columns=subStatus`, tid('tasks-board'));
+      await find(page, 'board-card');
+      await settle(page, 500);
+      const heads = await page.$$eval('[data-testid^="column-"]', (els) => els.map((el) => el.textContent.trim()));
+      check(heads.filter((h) => h.startsWith('Waiting on vendor')).length === 1, `one "Waiting on vendor" column for open and active tasks (${heads.join(', ')})`);
+      await fits(ctx, 'the board by sub-status');
+      await shot('board-by-sub-status');
 
       await open(ctx, `/s/tasks/graph?board=${WEB}`, tid('tasks-graph'));
       await find(page, 'graph-canvas');
@@ -124,6 +132,7 @@ export default feature({
       const facts = await page.$eval(tid('detail-fields'), (el) => el.textContent);
       check(!facts.includes('act_admin'), 'the task page names people, not their ids');
       check(facts.includes('Ada Admin') && facts.includes('You, until'), 'who made it and who claimed it read as names');
+      check(facts.includes('Designing'), 'the task page shows its sub-status');
       await shot('task-page');
       // a field opens in place to change
       await page.click(`${tid('cell-categories')} button`);

@@ -7,14 +7,13 @@ import { computed, ref } from 'vue';
 import { TASK_STATES, type Assignee, type TaskState } from '../../shared/index.ts';
 import { useTasks } from '../context.ts';
 import { nextStates } from '../logic/board.ts';
-import { STATE_LABELS } from '../logic/format.ts';
 import AssignDialog from './AssignDialog.vue';
 
 const props = defineProps<{ task: { id: string; name: string; state: TaskState; board: string; type?: string | undefined; ready?: boolean | undefined; claimedBy?: string | undefined; assignee?: Assignee | undefined } }>();
 const tasks = useTasks();
 const { Select, Button } = tasks.host.components;
 const editable = computed(() => tasks.setup.canEdit(props.task.board));
-const moves = computed(() => [{ value: '', label: 'Move to…' }, ...nextStates(props.task.state, tasks.setup.statesOf(props.task.type)).map((s) => ({ value: s, label: STATE_LABELS[s] }))]);
+const moves = computed(() => [{ value: '', label: 'Move to…' }, ...nextStates(props.task.state, tasks.setup.statesOf(props.task.type)).map((s) => ({ value: s, label: tasks.setup.stateLabel(s) }))]);
 const picked = ref('');
 const assigning = ref(false);
 const busy = computed(() => tasks.actions.phase.value !== 'idle');

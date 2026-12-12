@@ -5,11 +5,11 @@
  * it, assign it, and ask the person for a line of text.
  */
 import type { PageHost } from '@fnloom/sdk';
-import { getCurrentInstance, inject, provide, ref, shallowRef, type ComponentInternalInstance, type InjectionKey, type Ref, type ShallowRef } from 'vue';
+import { getCurrentInstance, inject, provide, ref, shallowRef, watch, type ComponentInternalInstance, type InjectionKey, type Ref, type ShallowRef } from 'vue';
 import type { Assignee, TaskState } from '../shared/index.ts';
 import { moveArgs, moveFor } from './logic/board.ts';
-import { STATE_LABELS } from './logic/format.ts';
 import { ActorNames, TaskActions, TaskSetup } from './state.ts';
+import { useDark } from './theme.ts';
 
 /** A line of text the page asks for (a reason, a note), answered in its prompt dialog. */
 export interface Prompt {
@@ -50,6 +50,8 @@ const OWN = new WeakMap<ComponentInternalInstance, TasksContext>();
 /** Make the page's context and provide it to the parts under it. */
 export function provideTasks(host: PageHost, openTask?: (id: string) => void): TasksContext {
   const setup = new TaskSetup(host);
+  const dark = useDark();
+  watch(dark, (now) => { setup.dark.value = now; }, { immediate: true });
   const actions = new TaskActions(host);
   const names = new ActorNames(host, host.user);
   const now = ref(Date.now());
@@ -70,7 +72,7 @@ export function provideTasks(host: PageHost, openTask?: (id: string) => void): T
         words = await ask(move.ask === 'reason' ? `Why did "${task.name}" fail?` : `Cancel "${task.name}"?`, move.ask === 'reason' ? 'What went wrong' : 'Why (optional)', move.ask === 'reason');
         if (words === undefined) { return false; }
       }
-      const outcome = await actions.run(move.fn, moveArgs(move, task.id, words), `${task.name}: ${STATE_LABELS[to].toLowerCase()}`);
+      const outcome = await actions.run(move.fn, moveArgs(move, task.id, words), `${task.name}: ${setup.stateLabel(to).toLowerCase()}`);
       changed();
       return outcome.ok;
     },
