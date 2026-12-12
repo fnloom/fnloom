@@ -109,6 +109,7 @@ import { DataRecord, DataSetPage, DataSetQuery, RecordGet, RecordPage, RecordQue
 import { ExportQuery, ReadFnArgs, RowActionsQuery, RowActionOption } from './tables.ts';
 import { ResultTable } from './registries.ts';
 import { GuideFacts, GuideProgress } from './guide.ts';
+import { ModelListRow } from './model-list.ts';
 import { StoreBackup, StoreBackupId, StoreDecl, StoreMove, StoreMoveAnswer, StoreMoveRuns, StorePlacementInput, StoreView } from './stores.ts';
 
 // ─── Middleware defs (bound once, in the hub's api module) ────────────────────
@@ -1107,6 +1108,8 @@ export const querySlice = mergeSpecs(
     endpoints: use(tel, hubAuth, adminOnly).group({
       /** Every fn of every system, with its stats, by the `fns` list's fields. */
       fns: { body: ListQuery, response: page(FnRecord), ws: 'fns' },
+      /** Every model the providers offer, with the roles each fills, by the `models` list's fields (`model-list.ts`). */
+      modelList: { body: ListQuery, response: page(ModelListRow), ws: 'modelList' },
     }),
   }),
 );

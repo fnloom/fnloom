@@ -17,7 +17,7 @@ import AppPage from '../../app/AppPage.vue';
 import { useParamChoice, useRouteQuery } from '../../app/url.ts';
 import { ROUTES } from '../../app/routes.ts';
 import { useStores } from '../../state/stores.ts';
-import { UiBadge, UiBanner, UiButton, UiEmpty, UiSwitch, UiTabs, type TabItem } from '../../ui/index.ts';
+import { UiBadge, UiBanner, UiButton, UiEmpty, UiInput, UiSegmented, UiSwitch, UiTabs, type TabItem } from '../../ui/index.ts';
 import { RouterLink } from 'vue-router';
 import { links } from '../../app/routes.ts';
 import CategoryDialog from '../components/CategoryDialog.vue';
@@ -43,7 +43,7 @@ import RuleRow from '../components/RuleRow.vue';
 import type { ModelInfo, ModelRoleView } from '@fnloom/core';
 import { modelProviderName, PROVIDER_NAME, type CategoryBody } from '../logic/forms.ts';
 import { CHOOSER_WORDS, decisionModelText, SEARCH_ITEM_WORDS, SEARCH_JUDGE_WORDS, searchDecisionText } from '../logic/suggestions.ts';
-import { LIMIT_FIELDS, LIMIT_SOURCE_WORDS, LIMIT_WORDS, resolvedText, ROLE_FROM_WORDS, ROLE_WORDS, roleLanguage, roleWorks, rolesByModel, streamingText } from '../logic/roles.ts';
+import { LIMIT_FIELDS, LIMIT_SOURCE_WORDS, LIMIT_WORDS, resolvedText, ROLE_FROM_WORDS, ROLE_PITCH, ROLE_WORDS, roleLanguage, roleWorks, streamingText, pageOfLimits } from '../logic/roles.ts';
 import type { IconName } from '../../ui/index.ts';
 import { ModelsTab } from '../sections.ts';
 import SpendPanel from '../components/SpendPanel.vue';
@@ -100,9 +100,15 @@ function roleDetail(row: ModelRoleView): string {
 const tab = useParamChoice('tab', ModelsTab, 'providers');
 /** The models search, kept in the URL (`?q=`) once typing pauses. */
 const query = useRouteQuery(ROUTES.models);
-const { draft: modelQuery } = query.draft('q');
 const roles = admin.roles;
 /** The role whose editor is open (`?role=`), and the model whose limits are (`?model=`). */
+/** The Limits tab's search, which models it shows (all, or those an admin changed), and how many pages of 50. */
+const limitText = ref('');
+const limitShow = ref<'all' | 'changed'>('all');
+const limitPages = ref(1);
+const LIMIT_SHOWS = [{ value: 'all', label: 'All' }, { value: 'changed', label: 'Changed here' }] as const;
+const limitRows = computed(() => pageOfLimits(roles.limits.value.value ?? [], { text: limitText.value, changed: limitShow.value === 'changed', pages: limitPages.value }));
+watch([limitText, limitShow], () => { limitPages.value = 1; });
 const roleParam = query.text('role', { push: true });
 const openRole = computed(() => { const parsed = ModelRole.safeParse(roleParam.value); return parsed.success ? parsed.data : undefined; });
 const openModel = query.text('model', { push: true });
@@ -149,7 +155,6 @@ const tabs = computed<readonly TabItem<ModelsTab>[]>(() => [
 const ready = computed(() => models.providers.value.value !== undefined);
 const providerName = (model: ModelInfo): string => modelProviderName(model.provider);
 /** The roles each model fills, shown beside it: systems' `ctx.ai()` sees the same list with the same roles. */
-const modelRoles = computed(() => rolesByModel(roles.roles.value.value ?? []));
 /** Who picks suggestions now (none, the score alone, until the setting is loaded or set). */
 const chooser = computed(() => suggestions.decision.value.value?.value.by ?? 'none');
 
@@ -346,7 +351,7 @@ async function confirmRemove(): Promise<void> {
         v-if="tab === 'models' && modelsSync.view.value.value" :view="modelsSync.view.value.value" :now="now" :busy="modelsSync.syncing.busy.value"
         :saving="modelsSync.saving.busy.value" @sync="syncModels" @enabled="setModelsSync"
       />
-      <ModelTable v-if="tab === 'models'" v-model:query="modelQuery" :models="models.models.value.value ?? []" :provider-name="providerName" :roles="modelRoles" />
+      <ModelTable v-if="tab === 'models'" :provider-name="providerName" />
       <SpendPanel v-if="tab === 'models'" by="model" title="Spend by model" description="What each model cost, with its calls and tokens, from every model call (chats, subagents, summaries, background and the hub's own work). Sort to see the costliest." />
 
       <template v-if="tab === 'categories'">
@@ -367,7 +372,7 @@ async function confirmRemove(): Promise<void> {
       >
         <RuleList title="Roles" description="The model the hub uses for each of its own jobs. Agents choose their own." testid="roles">
           <RuleRow
-            v-for="row in roles.roles.value.value ?? []" :key="row.role" :icon="ROLE_ICON[row.role]" :title="ROLE_WORDS[row.role].label" :detail="roleDetail(row)"
+            v-for="row in roles.roles.value.value ?? []" :key="row.role" :icon="ROLE_ICON[row.role]" :title="ROLE_WORDS[row.role].label" :lead="ROLE_PITCH[row.role].powers" :detail="roleDetail(row)"
             :label="ROLE_WORDS[row.role].label" :removable="false" :data-role="row.role" @edit="roleParam = row.role"
           >
             <template #badges>
@@ -397,7 +402,7 @@ async function confirmRemove(): Promise<void> {
             <template #badges><UiBadge :tone="searchJudge(item) === 'none' ? 'neutral' : 'accent'">{{ SEARCH_JUDGE_WORDS[searchJudge(item)].label }}</UiBadge></template>
           </RuleRow>
           <RuleRow
-            icon="search" title="Search meaning" :detail="embedderText(embedder.setting.value.value)" label="The model search finds meaning with" :removable="false"
+            icon="search" title="Search meaning" lead="Search by meaning on Context, Resources and Data, the context and fns picked for each message, memory recall and plans. Without it, search matches words only. Free and private: EmbeddingGemma with Ollama on this machine." :detail="embedderText(embedder.setting.value.value)" label="The model search finds meaning with" :removable="false"
             data-testid="embedder-row" @edit="embedderOpen = true"
           >
             <template #badges>
@@ -406,7 +411,7 @@ async function confirmRemove(): Promise<void> {
             </template>
           </RuleRow>
           <RuleRow
-            :icon="IMAGE_USE_WORDS[imageUse].icon" title="Pictures" :detail="imageSettingText(images.setting.value.value)" label="Where pictures are embedded" :removable="false"
+            :icon="IMAGE_USE_WORDS[imageUse].icon" title="Pictures" lead="Pictures found by what they show, in search and when context is picked." :detail="imageSettingText(images.setting.value.value)" label="Where pictures are embedded" :removable="false"
             data-testid="images-row" :data-use="imageUse" @edit="imagesOpen = true"
           >
             <template #badges>
@@ -417,7 +422,7 @@ async function confirmRemove(): Promise<void> {
         </RuleList>
         <RuleList title="Chat modes" description="How a chat set to Auto decides whether a call that writes or deletes goes ahead." testid="chat-modes">
           <RuleRow
-            icon="shield" title="Auto mode classifier" :detail="classifierText(classifier.setting.value.value)" label="Auto mode classifier" :removable="false" data-testid="classifier-row"
+            icon="shield" title="Auto mode classifier" lead="Lets chats in Auto mode go ahead with safe changes on their own and ask only about risky ones. Without one, every call that writes or deletes waits for the person." :detail="classifierText(classifier.setting.value.value)" label="Auto mode classifier" :removable="false" data-testid="classifier-row"
             @edit="classifierOpen = true"
           >
             <template #badges><UiBadge :tone="classifier.setting.value.value?.value.model ? 'accent' : 'neutral'">{{ classifier.setting.value.value?.value.model ? 'On' : 'Off' }}</UiBadge></template>
@@ -436,9 +441,14 @@ async function confirmRemove(): Promise<void> {
         v-if="tab === 'limits'" :loading="roles.limits.loading.value" :problem="roles.limits.problem.value" :ready="roles.limits.value.value !== undefined"
         :empty="(roles.limits.value.value?.length ?? 0) === 0" empty-icon="cpu" empty-title="No chat models yet" empty-body="Add a provider; its chat models show here." @retry="roles.loadLimits()"
       >
+        <div class="limits-bar">
+          <UiInput v-model="limitText" type="search" icon="search" label="Find a model's limits" hide-label placeholder="Find a model" clearable data-testid="limits-search" />
+          <UiSegmented v-model="limitShow" :options="LIMIT_SHOWS" label="Show" data-testid="limits-show" />
+          <span class="limits-count" data-testid="limits-count">{{ limitRows.total === limitRows.all ? `${limitRows.all} models` : `${limitRows.total} of ${limitRows.all} models` }}</span>
+        </div>
         <RuleList title="Limits" description="What prompts are budgeted against, so a small model is never sent more than it takes." testid="model-limits">
           <RuleRow
-            v-for="row in roles.limits.value.value ?? []" :key="row.model" icon="cpu" :title="row.model" :removable="false" :label="`limits of ${row.model}`" :data-model="row.model"
+            v-for="row in limitRows.rows" :key="row.model" icon="cpu" :title="row.model" :removable="false" :label="`limits of ${row.model}`" :data-model="row.model"
             :detail="`${row.limits.contextWindow.toLocaleString()} window · ${row.limits.maxOutputTokens.toLocaleString()} reply${row.limits.reasoningTokens > 0 ? ` · ${row.limits.reasoningTokens.toLocaleString()} reasoning` : ''} · ×${row.ratio.toFixed(2)} calibration`"
             @edit="openModel = row.model"
           >
@@ -449,6 +459,9 @@ async function confirmRemove(): Promise<void> {
             </template>
           </RuleRow>
         </RuleList>
+        <div v-if="limitRows.more" class="limits-more">
+          <UiButton variant="ghost" data-testid="limits-more" @click="limitPages++">Show more</UiButton>
+        </div>
       </LoadState>
     </LoadState>
 
@@ -498,4 +511,8 @@ async function confirmRemove(): Promise<void> {
 .zdr { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .zdr-lead { margin: 0 0 var(--space-2); }
 .zdr-list { display: grid; gap: var(--space-1); margin: 0; padding-left: var(--space-5); }
+.limits-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
+.limits-bar > :first-child { flex: 1 1 16rem; min-width: 0; }
+.limits-count { color: var(--text-dim); font-size: var(--text-sm); }
+.limits-more { display: flex; justify-content: center; margin-top: var(--space-3); }
 </style>

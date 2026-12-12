@@ -316,7 +316,7 @@ Find, inspect, load, save and remove fns; read types, any list by query, the gra
   names: list<text{pattern="^[a-z]\\S*$"}>{minLength=1}
 }` |
 | `hub/types_get` | The definitions of named types and of every type they refer to, dependencies first. | anyone who sees it | no (`read`) | the model and people | `obj{names: list<text>}` |
-| `hub/query` | Any list (resources, fns, runs, modelCalls, llmCalls, sessions, contexts, notifications, systems, types, graph, users, groups) by the query standard: free text, filters on the list's fields (is, in, >, <, between, empty, contains, ...), a sort and paging. | anyone who sees it | no (`read`) | the model and people | `obj{ list, query? … }` |
+| `hub/query` | Any list (resources, fns, runs, modelCalls, llmCalls, sessions, contexts, notifications, systems, types, graph, users, groups, models) by the query standard: free text, filters on the list's fields (is, in, >, <, between, empty, contains, ...), a sort and paging. | anyone who sees it | no (`read`) | the model and people | `obj{ list, query? … }` |
 | `hub/graph` | The graph of what systems add (fns, context, types, kinds, commands, components, providers) and how they connect: what brings, calls, reads, writes, creates or refers to what. | anyone who sees it | no (`read`) | the model and people | `obj{ text?, filters?, systems?, external?, focus?, collapse?, limit? … }` |
 | `hub/item_versions` | The version history of one item a system declared or added while running (a fn, type, context item, kind, command, component, provider, ...): each version's declaration, how it changed, and who saved it, newest first. | anyone who sees it | no (`read`) | the model and people | `obj{ cursor?, limit?, system, section, name … }` |
 
@@ -695,7 +695,7 @@ from its own plugin (`packages/hub/src/api/web/`). Every endpoint is served on `
 the table says `GET`) and on the `/ws` socket by its `ws` id, except the ones marked "HTTP only" (a cookie, a redirect
 or a file). Event channels are on the socket only.
 
-405 endpoints and 3 event channels; 170 endpoints are for admins only, and 132 are also hub fns.
+406 endpoints and 3 event channels; 171 endpoints are for admins only, and 132 are also hub fns.
 
 **Guards.** "signed in" is the `bearerAuth` guard (a valid access token); "admin" is `adminOnly`, which refuses anyone
 who isn't an admin. Inside an endpoint the hub also applies the person's access (what they may see) and checks that
@@ -1048,9 +1048,10 @@ the spec (health checks, presigned files, API docs, hub MCPs, systems' client bu
 
 | Endpoint (ws) | HTTP | Who | Input | Output | Hub fn | What it does |
 |---|---|---|---|---|---|---|
-| `query` | POST | signed in | `QueryFnArgs` | `QueryFnResult` | `hub/query` | Any list (resources, fns, runs, modelCalls, llmCalls, sessions, contexts, notifications, systems, types, graph, users, groups) by the query standard: free text, filters on the list's fields (is, in, >, <, between, empty, contains, ...), a sort and paging. |
+| `query` | POST | signed in | `QueryFnArgs` | `QueryFnResult` | `hub/query` | Any list (resources, fns, runs, modelCalls, llmCalls, sessions, contexts, notifications, systems, types, graph, users, groups, models) by the query standard: free text, filters on the list's fields (is, in, >, <, between, empty, contains, ...), a sort and paging. |
 | `listValues` | POST | signed in | `ListValuesQuery` | `FieldValueOption[]` |  | Body: `listValues`: a field's values matching what is typed (all of a dynamic enum's, best first). |
 | `fns` | POST | signed in, admin | `ListQuery` | `{ items: FnRecord[], cursor?: string }` |  | Every fn of every system, with its stats, by the `fns` list's fields. |
+| `modelList` | POST | signed in, admin | `ListQuery` | `{ items: ModelListRow[], cursor?: string }` |  | Every model the providers offer, with the roles each fills, by the `models` list's fields (`model-list.ts`). |
 
 ### `suggestions`
 

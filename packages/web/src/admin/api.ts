@@ -93,6 +93,7 @@ function hubCallers(hub: Hub) {
     runs: hub.caller('runs', { lastOnly: true }),
     /** Every fn of every system with its stats (the fns catalogue). */
     fns: hub.caller('fns', { lastOnly: true }),
+    modelList: hub.caller('modelList', { lastOnly: true }),
     llmCalls: hub.caller('llmCalls', { lastOnly: true }),
     /** Any list by the query standard (a fleet instance's types). */
     query: hub.caller('query'),

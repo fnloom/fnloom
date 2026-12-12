@@ -14,6 +14,7 @@ import { UiBanner, UiButton, UiDialog, UiField, UiInput, UiSegmented, UiSelect, 
 import { PROVIDER_NAME } from '../logic/forms.ts';
 import { hasLanguage, modelsFor, resolvedText, ROLE_WORDS, roleChoiceOf, roleDraft, streamingText, type RoleDraft } from '../logic/roles.ts';
 import type { ProviderRow } from '../state/models.ts';
+import RolePitch from './RolePitch.vue';
 
 const props = withDefaults(defineProps<{
   role: ModelRoleView | undefined;
@@ -70,6 +71,7 @@ function save(): void {
 <template>
   <UiDialog v-model:open="open" :title="words ? `${words.label} model` : 'Model role'" :description="words?.about ?? ''" width="520px">
     <form v-if="role" class="form" novalidate data-testid="role-form" :data-role="role.role" @submit.prevent="save">
+      <RolePitch :role="role.role" />
       <p class="now" data-testid="role-now"><span class="dim">Now:</span> {{ resolvedText(role) }}</p>
       <UiSegmented v-if="role.role === 'dictate'" v-model="draft.engine" :options="ENGINES" label="Dictation engine" data-testid="role-engine" />
       <p v-if="role.role === 'dictate' && draft.engine === 'browser'" class="dim">The browser’s own speech recognition: no recording is uploaded and no model is called. Not every browser has one.</p>

@@ -22,6 +22,7 @@ export function build3Plugins(hub: HubServices, systems: ReturnType<typeof syste
         query: ({ data, user }) => reads.lists.query(data, user),
         listValues: ({ data, user }) => reads.lists.values(data, user),
         fns: ({ data, user }) => reads.lists.page('fns', data, user),
+        modelList: ({ data, user }) => reads.lists.page('models', data, user),
       })),
     plugin({ name: 'web.suggestions', spec: suggestionsSlice, requires: [systems] })
       .handlers((): FullHandlers<typeof suggestionsSlice> => ({

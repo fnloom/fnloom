@@ -28,7 +28,7 @@ import {
   type ActorId, type AnswerNotice, type NotificationReason, type OutsideImages, type Tokens, type UserEvent, type ZdrView,
 } from '@fnloom/core';
 import { z } from 'zod';
-import { type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
+import { type GuideFacts, type GuideProgress, HUB_VISUALS, hubNameOf, type ModelInfo, hubWebSpec, type HubWebSpec, InstanceName, Json, PageRequest, SystemName, type HttpsView, type HubIdentity, type HubTimeZoneView, type ModelVisibility, type MarketplaceDetails, type MarketplaceDetailsView, type MarketplaceListingView, type MarketplaceReview, type PageInstance, type ReadFnArgs, type SystemPageView } from '@fnloom/core';
 import { logger, type Logger } from '@ayepi/log';
 import { MockAdmin } from './mockAdmin.ts';
 import { isFilters, legacyOf, LlmPage, ModelCallPage, ResourcePage, RunPage, SessionPage } from './mockQuery.ts';
@@ -64,6 +64,7 @@ import { fakeVaultApi } from '../src/vault/test/fakes.ts';
 import { mockRequestEstimate, mockSessionCost, mockSpendReport, mockToolUsage, spendingState } from './mockSpending.ts';
 import { MockLimits } from './mockLimits.ts';
 import { freshFacts, guideSystem } from '../src/guide/test/facts.ts';
+import { modelListPage, moreModels } from './mockModels.ts';
 
 /** The mock hub's settings. */
 export const mockHubEnv = env({
@@ -348,6 +349,9 @@ export function mockHub(options: MockHubOptions): MockHub {
   const stores = new MockStores(Date.now);
   const library = new MockResources(Date.now());
   const build2 = new MockBuild2(admin, chat, Date.now);
+  /** The models Models › Models lists: the admin's, then many more. */
+  const extraModels = moreModels();
+  const listedModels = (): ModelInfo[] => [...admin.models, ...extraModels];
   const build4 = new MockBuild4(admin, owner);
   const fns = new MockFns();
   const build8 = new MockData(Date.now);
@@ -829,7 +833,17 @@ export function mockHub(options: MockHubOptions): MockHub {
       },
       setNewContextStatus: ({ data }) => graph.review.setNewStatus(data.value, { actor: owner(), admin: true }),
       // the context list's counts come from the graph; every other list's values are generated
-      listValues: (io) => (io.data.list === 'contexts' ? graph.values(io.data.field).slice(0, io.data.limit ?? 8) : generated.listValues(io)),
+      listValues: (io) => {
+        if (io.data.list === 'contexts') { return graph.values(io.data.field).slice(0, io.data.limit ?? 8); }
+        // the models list's providers, from its rows
+        if (io.data.list === 'models' && io.data.field === 'provider') {
+          const prefix = io.data.prefix ?? '';
+          return [...new Set(listedModels().map((m) => m.provider))].filter((p) => p.startsWith(prefix)).slice(0, io.data.limit ?? 8).map((value) => ({ value, count: listedModels().filter((m) => m.provider === value).length }));
+        }
+        return generated.listValues(io);
+      },
+      // Models › Models: the admin's models and a couple of hundred more, searched, filtered, sorted and paged
+      modelList: ({ data }) => modelListPage(listedModels(), new Map(build2.roles.flatMap((role) => (role.resolved !== undefined && 'model' in role.resolved ? [[role.resolved.model, [role.role]] as const] : []))), data),
       sourceKinds: () => sources.kinds.call(),
       sourceConnections: ({ data }) => sourceSignIns.sourceConnections.call(data),
       connectSource: ({ data }) => sourceSignIns.connectSource.call(data),
@@ -908,7 +922,7 @@ export function mockHub(options: MockHubOptions): MockHub {
     'setup', 'identity', 'setHubName', 'hubTimeZone', 'setHubTimeZone', 'createAdmin', 'signIn', 'refresh', 'signOut', 'redeemPhoneSignIn', 'phoneSignInWho', 'https', 'setHttps', 'createPhoneSignIn', 'me', 'setPlace', 'hubClock', 'account', 'notifications', 'readNotifications', 'noticeReply', 'answerNotification', 'respondNotification', 'myNotifyMe', 'setMyNotifyMe', 'notifyMeSettings', 'setNotifyMeSettings',
     'capabilities', 'extensions', 'hubCapabilities', 'zdr', 'setZdr', 'controls', 'sessionPeople', 'limitSettings', 'setLimitSettings', 'changeLimit', 'requestLimit', 'subagentView', 'outsideImages', 'setOutsideImages', 'chatSuggestions', 'setChatSuggestions', 'actionMessages', 'setActionMessages', 'actionTemplates', 'editActionTemplates', 'resetActionTemplates', 'rewriteActionTemplates', 'types', 'sessions', 'session', 'createSession', 'updateSession', 'deleteSession', 'limits', 'sessionCost', 'spending', 'mySpending', 'toolUsage', 'spendingVisibility', 'setSpendingVisibility', 'requestWarning', 'setRequestWarning', 'requestEstimate', 'modelVisibility', 'setModelVisibility', 'chatModel', 'answerModels', 'fns', 'messages', 'send', 'invoke', 'control', 'background', 'undoTurn',
     'tree', 'run', 'llmCall', 'suggest', 'mentions', 'mentionHover', 'waiting', 'approve', 'answer', 'approvals', 'contributions', 'presence',
-    'marketplaceSearch', 'marketplaceDetails', 'marketplaceReview', 'marketplaceInstall', 'guideFacts', 'myGuide', 'setMyGuide',
+    'marketplaceSearch', 'marketplaceDetails', 'marketplaceReview', 'marketplaceInstall', 'guideFacts', 'myGuide', 'setMyGuide', 'modelList',
     'searchFns', 'fnFacts', 'fnExamples', 'autoClassifier', 'setAutoClassifier', 'clientLogs', 'query', 'exploreRoots', 'exploreList', 'exploreRead',
     'systems', 'system', 'pairings', 'approvePairing', 'createPairingToken', 'configAction', 'signInApps', 'setSignInApp', 'clearSignInApp', 'configureSystem', 'enableSystem', 'switchItem', 'switchPart', 'systemReview', 'goLive', 'approveReview', 'rejectReview', 'decideReview', 'testCall', 'refusals', 'graph', 'systemParts', 'removeSystem', 'installSystem', 'systemStore', 'systemStoreMove', 'systemStoreMoveState', 'systemStoreMoveAnswer', 'systemStoreBackups', 'systemStoreBackupDelete', 'startSystem',
     'stopSystem', 'upgradeSystem', 'reimport', 'systemFns', 'systemLogs', 'providers', 'configureProvider', 'testProvider', 'models', 'modelCategories', 'setModelCategory',

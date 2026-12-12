@@ -9,11 +9,13 @@ withDefaults(defineProps<{
   icon: IconName;
   title: string;
   detail?: string;
+  /** A line under the title, before the detail (what a role powers). */
+  lead?: string;
   editable?: boolean;
   removable?: boolean;
   /** What the buttons' labels name: "Edit {label}". */
   label?: string;
-}>(), { detail: '', editable: true, removable: true, label: '' });
+}>(), { detail: '', lead: '', editable: true, removable: true, label: '' });
 const emit = defineEmits<{ edit: []; remove: [] }>();
 const slots = defineSlots<{ badges?: () => unknown; measure?: () => unknown }>();
 </script>
@@ -23,6 +25,7 @@ const slots = defineSlots<{ badges?: () => unknown; measure?: () => unknown }>()
     <span class="mark" aria-hidden="true"><UiIcon :name="icon" :size="16" /></span>
     <div class="main">
       <p class="title">{{ title }}</p>
+      <p v-if="lead !== ''" class="lead" data-testid="rule-lead">{{ lead }}</p>
       <p v-if="detail !== ''" class="detail">{{ detail }}</p>
       <p v-if="slots.badges" class="badges"><slot name="badges" /></p>
     </div>
@@ -44,6 +47,7 @@ const slots = defineSlots<{ badges?: () => unknown; measure?: () => unknown }>()
 .main { display: grid; gap: 2px; min-width: 0; }
 .title { margin: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 .detail { margin: 0; color: var(--text-dim); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.lead { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .badges { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-1) 0 0; }
 .measure { min-width: 0; }
 .tools { display: flex; gap: 2px; }

@@ -8,7 +8,7 @@
  */
 import { reject } from '@ayepi/core';
 import { PeopleRules } from '../access/people.ts';
-import type { Capabilities } from '@fnloom/core';
+import { isLiveModel, priceBand, type Capabilities, type ModelInfo, type ModelListRow, type ModelRoleView } from '@fnloom/core';
 import {
   familyOf, promptTokenCount, type Actor, SessionSummary, runCount, type ContextListItem, type FieldValueOption, type FnRecord,
   type GraphNode, type ListField, type ListName, type ListQuery, type LlmInteraction, type LlmSummary, type ModelCall, type Notification, type Page, type ResourceRecord, type Run, type SystemView, type TypeRecord,
@@ -47,6 +47,7 @@ export interface ListRows {
   graph: GraphNode;
   users: Actor;
   groups: Actor;
+  models: ModelListRow;
 }
 
 /** What the LLM-calls list leaves in the database: each call's request and response, which it never shows. */
@@ -159,7 +160,7 @@ const sessionFields: FieldAccessors<'sessions', SessionSummary> = {
 
 /** Every list's source over the hub's services. */
 export function listSources(
-  hub: Pick<HubServices, 'store' | 'catalog'> & { readonly access: Pick<AccessService, 'scope'>; readonly fns: { readonly search: Pick<FnSearch, 'search'>; readonly decisions?: Pick<SearchDecisions, 'setting'> }; readonly capabilities?: Pick<Capabilities, 'has'> },
+  hub: Pick<HubServices, 'store' | 'catalog'> & ModelReads & { readonly access: Pick<AccessService, 'scope'>; readonly fns: { readonly search: Pick<FnSearch, 'search'>; readonly decisions?: Pick<SearchDecisions, 'setting'> }; readonly capabilities?: Pick<Capabilities, 'has'> },
   settings: QueryEnv,
 ): ListSources {
   const { store } = hub;
@@ -261,5 +262,38 @@ export function listSources(
       allow: (viewer) => { adminOnly(viewer, 'groups'); }, own: () => [{ field: 'kind', op: 'is', value: 'group' }], ...shownActors,
       fields: { name: (a) => a.name, createdAt: (a) => a.createdAt },
     }),
+    // every model the providers offer (admins), one row per provider and id, with the roles each fills now
+    models: new RowsSource({
+      list: 'models', page,
+      load: async (viewer) => {
+        adminOnly(viewer, 'models');
+        return { rows: await modelRows(hub), partial: false };
+      },
+      search: (m) => `${m.name} ${m.id} ${m.provider} ${m.capabilities.join(' ')}`,
+      fields: {
+        name: (m) => m.name, provider: (m) => m.provider, can: (m) => m.capabilities, band: (m) => priceBand(m), input: (m) => m.pricing?.input, output: (m) => m.pricing?.output,
+        context: (m) => m.contextWindow, available: (m) => m.blocked === undefined && m.deprecated !== true, inRole: (m) => m.roles.length > 0, deprecated: (m) => m.deprecated === true,
+      },
+    }),
   };
+}
+
+/** What the models list reads: the hub AI's models and its roles' choices (absent on a hub built without them, in tests). */
+type ModelReads = {
+  readonly execution?: { readonly llm: { models(): Promise<readonly ModelInfo[]> } };
+  readonly models?: { readonly roles: { list(): Promise<readonly ModelRoleView[]> } };
+};
+
+/** Every live model once per provider and id, with the roles whose choice resolves to it. */
+async function modelRows(hub: ModelReads): Promise<ModelListRow[]> {
+  const [models, roles] = await Promise.all([hub.execution?.llm.models() ?? Promise.resolve([]), hub.models?.roles.list() ?? Promise.resolve([])]);
+  const rows = new Map<string, ModelListRow>();
+  for (const model of models) {
+    if (!isLiveModel(model)) { continue; }
+    const key = `${model.provider} ${model.id}`;
+    if (rows.has(key)) { continue; }
+    const using = roles.filter((role) => role.resolved !== undefined && 'model' in role.resolved && role.resolved.model === model.id).map((role) => role.role);
+    rows.set(key, { ...model, roles: using });
+  }
+  return [...rows.values()];
 }

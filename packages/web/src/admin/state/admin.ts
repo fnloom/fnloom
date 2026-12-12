@@ -18,7 +18,7 @@ import type { McpProbe } from '../probe.ts';
 import type { AdminApi, SystemLogEvents } from '../api.ts';
 import { ActorsDirectory } from './actors.ts';
 import { ApprovalDesk } from '../../chat/state/approvals.ts';
-import type { FnRecord, ListQuery } from '@fnloom/core';
+import type { FnRecord, ListQuery, ModelListRow } from '@fnloom/core';
 import { Paged } from '../../state/loaded.ts';
 import { BROWSER_PAGE, llmBrowser, modelCallsBrowser, resourcesBrowser, runsBrowser, type LlmBrowser, type ModelCallsBrowser, type ResourcesBrowser, type RunsBrowser } from './browsers.ts';
 import { FnStore } from './fn.ts';
@@ -92,6 +92,8 @@ export class AdminStore {
   readonly resources: ResourcesBrowser;
   /** Every fn of every system with its stats, for the fns catalogue. */
   readonly fns: Paged<FnRecord, ListQuery>;
+  /** Every model the providers offer, with the roles each fills, for Models › Models. */
+  readonly modelList: Paged<ModelListRow, ListQuery>;
   /** The decision model for suggestions. */
   readonly suggestions: SuggestionsStore;
   /** The model a chat in auto mode asks about calls that write or delete. */
@@ -160,6 +162,12 @@ export class AdminStore {
       fetch: (query, cursor, limit) => api.fns.call({ ...query, limit, ...(cursor === undefined ? {} : { cursor }) }),
       key: (fn) => fn.name,
       failure: "Couldn't load the fns.",
+      limit: BROWSER_PAGE,
+    }, {});
+    this.modelList = new Paged({
+      fetch: (query, cursor, limit) => api.modelList.call({ ...query, limit, ...(cursor === undefined ? {} : { cursor }) }),
+      key: (model) => `${model.provider} ${model.id}`,
+      failure: "Couldn't load the models.",
       limit: BROWSER_PAGE,
     }, {});
   }

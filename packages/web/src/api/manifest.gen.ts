@@ -5031,6 +5031,30 @@ export const manifest = {
       "multi": false,
       "bodyEnc": "json"
     },
+    "modelList": {
+      "method": "POST",
+      "path": "/modelList",
+      "ws": "modelList",
+      "httpOnly": false,
+      "streamIn": null,
+      "itemsIn": false,
+      "streamOut": null,
+      "items": false,
+      "p": [],
+      "q": [],
+      "b": [
+        "cursor",
+        "limit",
+        "text",
+        "filters",
+        "sort"
+      ],
+      "f": [],
+      "hasBody": true,
+      "hasHeaders": false,
+      "multi": false,
+      "bodyEnc": "json"
+    },
     "suggestDecision": {
       "method": "POST",
       "path": "/suggestDecision",

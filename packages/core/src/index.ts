@@ -150,6 +150,7 @@ export * from './chat-search.ts';
 export * from './chat-messages.ts';
 export * from './notify-me.ts';
 export * from './guide.ts';
+export * from './model-list.ts';
 export * from './fn-renames.ts';
 export * from './checks.ts';
 export * from './grants.ts';
