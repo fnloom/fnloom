@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { findLoop, kahn, normalRelation, TaskGraph, walk, type GraphTask, type Relation } from './graph.ts';
-import { canMove, moveProblem, type TaskState } from './states.ts';
+import { calendarDate, canMove, moveProblem, type TaskState } from './states.ts';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 11, 14, 9);
@@ -166,5 +166,15 @@ describe('critical path and slack', () => {
     expect(cp.timings.get('p')?.es).toBe(NOW + 4 * HOUR);
     expect(cp.path).toEqual(['c2', 'p']);
     expect(cp.timings.get('c1')?.slack).toBe(3 * HOUR);
+  });
+});
+
+describe('calendar date', () => {
+  it('is the scheduled time, else the due date, else none', () => {
+    const due = new Date(NOW);
+    const scheduled = new Date(NOW - HOUR);
+    expect(calendarDate({ scheduled, due })).toEqual({ at: scheduled, allDay: false, by: 'scheduled' });
+    expect(calendarDate({ due, dueAllDay: true })).toEqual({ at: due, allDay: true, by: 'due' });
+    expect(calendarDate({})).toBeUndefined();
   });
 });

@@ -525,7 +525,6 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           const value: TaskValue = { ...record.value, state: 'active', ...(record.value.startedAt === undefined ? { startedAt: new Date(s.now) } : {}) };
           if (state !== 'active') {
             await s.saveTask(value, { id: record.id, created: record.createdAt });
-            await s.store.takeLease(record.id, s.who.caller, until, s.now);
             await s.moved(record.id, state, 'active', `Claimed by ${s.who.caller}.`);
           }
           await s.store.addRun(record.id, s.who.workRun, await spentBy(ctx.fns.runGet, s.who.workRun));
@@ -605,7 +604,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           const record = await s.task(args.task, 'editor');
           const state = record.value.state;
           if (state === 'review') { throw refused(`"${record.value.name}" is waiting for review: accept it with tasks/set_state (done) or send it back (active).`, 'in-review'); }
-          if (!canMove(state, 'done') && state !== 'waiting') { throw refused(moveProblem(state, 'done') ?? `"${record.value.name}" can't be completed now.`, 'bad-move'); }
+          if (!canMove(state, 'done')) { throw refused(moveProblem(state, 'done') ?? `"${record.value.name}" can't be completed now.`, 'bad-move'); }
           const row = await s.store.row(record.id);
           if (row?.lease_holder !== null && row?.lease_holder !== undefined && row.lease_holder !== s.who.caller && (row.lease_until ?? 0) >= s.now) {
             throw refused(`${row.lease_holder} holds "${record.value.name}"; let them finish it, or release their claim first.`, 'claimed');

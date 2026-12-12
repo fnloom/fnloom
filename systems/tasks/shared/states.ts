@@ -67,3 +67,13 @@ export function moveProblem(from: TaskState, to: TaskState, allowed?: readonly T
 export const PRIORITIES = ['urgent', 'high', 'normal', 'low', 'none'] as const;
 export type Priority = (typeof PRIORITIES)[number];
 export const PRIORITY_WEIGHT: Readonly<Record<Priority, number>> = { urgent: 6, high: 3.9, normal: 1.8, low: 0, none: 0 };
+
+/**
+ * The date that puts a task on a calendar (decided): its scheduled time, else its due date; none for a task with
+ * neither. For the hub calendar's entries from other systems.
+ */
+export function calendarDate(task: { readonly scheduled?: Date | undefined; readonly due?: Date | undefined; readonly dueAllDay?: boolean | undefined }): { at: Date; allDay: boolean; by: 'scheduled' | 'due' } | undefined {
+  if (task.scheduled !== undefined) { return { at: task.scheduled, allDay: false, by: 'scheduled' }; }
+  if (task.due !== undefined) { return { at: task.due, allDay: task.dueAllDay === true, by: 'due' }; }
+  return undefined;
+}
