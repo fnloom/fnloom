@@ -86,7 +86,7 @@ const goPage = (n: number) => { host.query.set({ page: n <= 0 ? undefined : Stri
 </template>
 
 <style scoped>
-.list-view { display: grid; gap: var(--space-3); min-width: 0; }
+.list-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
 .table { width: 100%; min-width: 860px; border-collapse: collapse; font-size: var(--text-sm); }
 .table th, .table td { padding: var(--space-2); border-bottom: 1px solid var(--border); text-align: start; vertical-align: middle; }
 .table thead th { color: var(--text-dim); font-weight: var(--weight-medium); white-space: nowrap; }

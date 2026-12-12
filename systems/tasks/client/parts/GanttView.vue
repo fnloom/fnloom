@@ -34,7 +34,8 @@ const opener = computed(() => ({ label: 'Open', has: () => true, open: (row: rea
   <section class="gantt-view" data-testid="tasks-gantt">
     <FilterBar :count="count" />
     <component :is="LoadState" :loading="read.loading.value" :problem="read.problem.value" :ready="read.loaded.value" :empty="(table?.rows.length ?? 0) === 0" empty-title="Nothing to plan" empty-body="No tasks match these filters." empty-icon="timeline" @retry="read.reload">
-      <div v-if="table && facts" class="chart">
+      <!-- the chart scrolls sideways inside its own scroller, which draws its own fades at the edges with more -->
+      <div v-if="table && facts" class="chart edge-fade">
         <ChartVisual :table="table" :facts="facts" :bind="GANTT_BINDING" chart-style="gantt" :palette="palette" family="timeline" title="Tasks on a timeline" :opener="opener" @drill="drill" />
       </div>
     </component>
@@ -42,6 +43,6 @@ const opener = computed(() => ({ label: 'Open', has: () => true, open: (row: rea
 </template>
 
 <style scoped>
-.gantt-view { display: grid; gap: var(--space-3); min-width: 0; }
+.gantt-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
 .chart { min-width: 0; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 </style>

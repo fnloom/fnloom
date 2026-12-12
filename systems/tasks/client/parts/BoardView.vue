@@ -48,6 +48,9 @@ const color = (key: string) => setup.category(key)?.color ?? 'var(--text-faint)'
       <component :is="Select" v-model="lanesText" :options="laneChoices" label="Lanes" hide-label size="sm" data-testid="board-lanes" />
     </FilterBar>
     <component :is="LoadState" :loading="graph.loading.value" :problem="graph.problem.value" :ready="graph.loaded.value" :empty="false" @retry="graph.reload">
+      <span />
+    </component>
+    <div v-if="graph.loaded.value" class="columns-box">
       <ScrollX label="Board columns">
         <div class="board" :style="{ '--columns': columns.length }">
           <div class="heads">
@@ -84,12 +87,13 @@ const color = (key: string) => setup.category(key)?.color ?? 'var(--text-faint)'
           </section>
         </div>
       </ScrollX>
-    </component>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.board-view { display: grid; gap: var(--space-3); min-width: 0; }
+.board-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
+.columns-box { min-width: 0; max-width: 100%; }
 .board { --col: 17rem; display: grid; gap: var(--space-2); width: max-content; min-width: 100%; }
 .heads, .cells { display: grid; grid-template-columns: repeat(var(--columns), minmax(var(--col), 1fr)); gap: var(--space-2); }
 .head { display: flex; justify-content: space-between; align-items: center; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-2); font-weight: var(--weight-medium); font-size: var(--text-sm); }

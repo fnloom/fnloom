@@ -109,7 +109,7 @@ async function confirmMove(): Promise<void> {
 </template>
 
 <style scoped>
-.tree-view { display: grid; gap: var(--space-3); min-width: 0; }
+.tree-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
 .rows { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
 .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-2) + min(var(--depth), 6) * 20px); border-bottom: 1px solid var(--border); min-width: 0; }
 .row:last-child { border-bottom: 0; }

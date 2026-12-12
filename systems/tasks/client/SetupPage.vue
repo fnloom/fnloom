@@ -315,7 +315,7 @@ const targetWords = (t: { kind: string; fn?: string | undefined; chat?: string |
 </template>
 
 <style scoped>
-.tabs { display: flex; gap: var(--space-1); margin-bottom: var(--space-3); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 var(--space-1); margin-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
 .tab { padding: var(--space-2) var(--space-3); color: var(--text-dim); text-decoration: none; border-bottom: 2px solid transparent; white-space: nowrap; }
 .tab[aria-current='page'] { color: var(--text); border-bottom-color: var(--accent); }
 .tab-body { display: grid; gap: var(--space-3); }

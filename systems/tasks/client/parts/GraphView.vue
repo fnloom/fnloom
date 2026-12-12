@@ -196,7 +196,7 @@ const color = (state: TaskRow['state']) => STATE_COLORS[state][dark.value ? 1 : 
 </template>
 
 <style scoped>
-.graph-view { display: grid; gap: var(--space-3); min-width: 0; }
+.graph-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
 .kinds { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
 .kind { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface); color: var(--text-dim); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .kind[aria-pressed='true'] { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }

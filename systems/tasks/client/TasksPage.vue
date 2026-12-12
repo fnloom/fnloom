@@ -97,6 +97,6 @@ async function decide(approve: boolean, remember: Remember, reason: string, answ
 <style scoped>
 .page { display: grid; gap: var(--space-4); min-width: 0; }
 .page.split { grid-template-columns: minmax(0, 1fr) minmax(22rem, 30rem); }
-.main { display: grid; align-content: start; gap: var(--space-3); min-width: 0; }
+.main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-3); min-width: 0; }
 @media (max-width: 1100px) { .page.split { grid-template-columns: minmax(0, 1fr); } }
 </style>

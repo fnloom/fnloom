@@ -123,7 +123,7 @@ const allBoards = computed(() => [{ value: '', label: 'Every board' }, ...setup.
 .page { display: grid; gap: var(--space-4); min-width: 0; }
 .page.split { grid-template-columns: minmax(0, 1fr) minmax(22rem, 30rem); }
 @media (max-width: 1100px) { .page.split { grid-template-columns: minmax(0, 1fr); } }
-.home { display: grid; align-content: start; gap: var(--space-4); min-width: 0; }
+.home { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); min-width: 0; }
 .quick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .quick-name { flex: 1 1 16rem; min-width: 0; }
 .views-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; justify-content: space-between; }

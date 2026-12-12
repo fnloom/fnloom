@@ -34,6 +34,6 @@ onBeforeUnmount(() => { observer?.disconnect(); });
 </template>
 
 <style scoped>
-.scroll-x { max-width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }
+.scroll-x { position: relative; max-width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
 .scroll-x:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--radius); }
 </style>
