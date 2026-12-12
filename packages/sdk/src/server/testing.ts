@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { implement, peers, reject, server, type Peer, type Peers, type Server, type WsConn, type WsState } from '@ayepi/core';
 import {
-  CONNECTION_NEEDED, ContentRef, Json, LINK_PROTOCOL, type ConnectionAccount, type ProviderToken, type SourceChoicesAnswer, type SourceListAnswer, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
+  CONNECTION_NEEDED, ContentRef, Json, LINK_PROTOCOL, PERSONAL_CAPABILITIES, type PeopleNoticed, type ConnectionAccount, type ProviderToken, type SourceChoicesAnswer, type SourceListAnswer, MAIN_INSTANCE, hubLinkSpec, proposalSubjectOf, splitName, linkSession, linkTel, mintId, qualify, systemLinkSpec,
   type ConnectResult, type DecideAnswer, type KindEstimateAnswer, type FleetInstance, type HubModelInfo, type PreviewAnswer, type ProposedRun, type InstanceName, type ModelForward, type ModelForwardResult, type PairingInfo, type AdminNotice, type GrantedHubMcp, type McpConnectAnswer,
   type ImageEstimate, type ImageForwardEvent, type ImageForwardRequest, type ImageMaskUse,
   type AutoPairGrant, type ConfigValue, type Hello, type HandlerAnswer, type HubLinkSpec, type ImportReport, type JsonObject, type KindFnShape, type LinkSession, type LlmForward,
@@ -23,7 +23,9 @@ import {
 } from '@fnloom/core';
 import type { z } from 'zod';
 import { g, parseValue } from '../gin.ts';
-import type { AdminNotices, AiSource, Decisions, Fleets, FnSearch, HubMcpGrants, InstanceConnects, OwnerRuns, Proposals, ResultUpdates, RunNotices, SystemPlace } from '../ctx.ts';
+import type {
+  AdminNotices, AiSource, AuditTrail, Decisions, Fleets, FnSearch, HubCapabilityNames, HubMcpGrants, InstanceConnects, OwnerRuns, PeopleNotices, Proposals, ResultUpdates, RunNotices, SystemPlace,
+} from '../ctx.ts';
 import { fakeHubAi, streamOf } from './fake-models.ts';
 import { filledWire } from './llm-wire.ts';
 import { FakeHubFns } from './fake-hub-fns.ts';
@@ -54,12 +56,13 @@ export type SystemBody<K extends keyof SystemLinkSpec['endpoints']> = SystemLink
 export const TEST_PLACE: SystemPlace = { instance: MAIN_INSTANCE, dataDir: '.harness-test/data', cacheDir: '.harness-test/cache' };
 
 /**
- * `ctx.propose`, `ctx.decide`, `ctx.ai`, `ctx.runs`, `ctx.notify` and `ctx.store` (none) for a hand-made test context that has no hub:
- * proposing and starting runs fail (the test didn't expect them), the decision model is off, notices and kind fns are
- * none, and `ctx.ai()` is an aeye `AI` over `FakeModelLink` answering `ok`.
+ * `ctx.propose`, `ctx.decide`, `ctx.ai`, `ctx.runs`, `ctx.notify`, `ctx.notifyPeople`, `ctx.hubCapabilities`, `ctx.audit` and
+ * `ctx.store` (none) for a hand-made test context that has no hub: proposing and starting runs fail (the test didn't
+ * expect them), the decision model is off, notices and kind fns are none (a notice to people tells nobody), the hub has
+ * the personal capabilities and keeps no audit log, and `ctx.ai()` is an aeye `AI` over `FakeModelLink` answering `ok`.
  * Spread it in beside `TEST_PLACE`; `FakeHub` serves the real ones.
  */
-export const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & { readonly store: undefined } = {
+export const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & PeopleNotices & HubCapabilityNames & AuditTrail & { readonly store: undefined } = {
   // a hand-made context has no store; serve against FakeHub for one
   store: undefined,
   ai: () => fakeHubAi(),
@@ -79,6 +82,9 @@ export const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & Adm
     notify: () => Promise.resolve(),
   },
   notify: () => Promise.resolve(),
+  notifyPeople: () => Promise.resolve({ sent: [], skipped: [] }),
+  hubCapabilities: () => Promise.resolve([...PERSONAL_CAPABILITIES]),
+  audit: () => Promise.resolve({ recorded: false }),
 };
 
 /** The person fake runs are for. */
@@ -322,6 +328,12 @@ export class FakeHub {
   readonly ownerNotices: Array<HubBody<'notifyOwner'>> = [];
   /** What runs told their people (`ctx.notify`), in order. */
   readonly runNotices: Array<HubBody<'notify'>> = [];
+  /** Every notice to people the system named (`ctx.notifyPeople`), in order; `onNotifyPeople` answers each. */
+  readonly peopleNotices: Array<HubBody<'notifyPeople'>> = [];
+  /** The hub's capabilities (`ctx.hubCapabilities`); default the public build's. With `audit.export`, `ctx.audit` is recorded. */
+  capabilities: string[] = [...PERSONAL_CAPABILITIES];
+  /** Every audit entry the system sent (`ctx.audit`), recorded or not, in order. */
+  readonly audits: Array<HubBody<'systemAudit'>> = [];
   /**
    * Runs systems proposed (`propose`), with the run and approval the fake hub made; one per open `key` (outside a run a
    * settled key proposes afresh, as on the real hub). Settle one with `approveProposal` or `declineProposal`.
@@ -425,6 +437,11 @@ export class FakeHub {
    * does (`OWNER_GONE`, a policy), or any other error for a hub that can't start it now. Default: every start goes ahead.
    */
   onStartRun: (start: HubBody<'startRun'>) => void = () => undefined;
+  /**
+   * Answers a notice to people (`ctx.notifyPeople`), after it is kept in `peopleNotices`. Default: every actor named is
+   * told. Throw `reject(status, code, message)` to refuse it as the hub does (`NOT_YOUR_TYPE`, a link to another's run).
+   */
+  onNotifyPeople: (notice: HubBody<'notifyPeople'>) => PeopleNoticed | Promise<PeopleNoticed> = (notice) => ({ sent: [...new Set(notice.to)], skipped: [] });
 
   readonly #options: FakeHubOptions;
   readonly #sessions = new WeakMap<WsConn, LinkSession>();
@@ -985,6 +1002,15 @@ export class FakeHub {
         },
         notifyOwner: ({ data }) => { this.ownerNotices.push(data); },
         notify: ({ data }) => { this.runNotices.push(data); },
+        notifyPeople: ({ data }) => {
+          this.peopleNotices.push(data);
+          return this.onNotifyPeople(data);
+        },
+        hubCapabilities: () => ({ capabilities: [...this.capabilities] }),
+        systemAudit: ({ data }) => {
+          this.audits.push(data);
+          return { recorded: this.capabilities.includes('audit.export') };
+        },
         reportRefusal: ({ data }) => { this.hostRefusals.push(data); },
         mentionResources: async ({ data }) => {
           this.mentionSearches.push(data);

@@ -45,7 +45,7 @@ export {
   type Callers, type FnCall, type BudgetInfo, type Resume, type FnCtx, type UndoCtx, type ValidateCtx, type AskerCtx, type ActionCtx, type RunStatusView, type SystemPlace,
   type Data, type StoredRecord, type StoredType, type RecordFind,
   type ForwardModality, type ModelInput, type ModelOutput, type ImageCallOptions, type PreviewCtx, type ClaimsCtx, type CheckCtx, type CheckProblems, type Proposals, type ProposeOptions, type Decisions, type DecideOptions, type Fleets, type FnSearch, type AiSource, type AdminNotices, type HubMcpGrants, type ResultUpdates, type InstanceConnects,
-  type Own, type AnyOwn, type PayloadOf, type KindFn, type KindRuns, type StartAsOwner, type Notice, type NoticeLink, type OwnerRuns, type RunNotices, type VaultReader,
+  type Own, type AnyOwn, type PayloadOf, type KindFn, type KindRuns, type StartAsOwner, type Notice, type NoticeLink, type OwnerRuns, type RunNotices, type PeopleNotice, type PeopleNoticed, type PeopleNoticeSkip, type PeopleNotices, type HubCapabilityNames, type AuditEntry, type AuditTrail, type VaultReader,
 } from './ctx.ts';
 export { ResultBlock, ResultBlockType, ResultColumnInfo, ResultFn, NextPage } from './results.ts';
 export type { CheckImpl, FnImpl } from './impl.ts';

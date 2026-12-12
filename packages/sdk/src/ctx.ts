@@ -321,6 +321,69 @@ export interface RunNotices<O extends AnyOwn = Own> {
   notify(notice: Notice<O>): Promise<void>;
 }
 
+/** Why `notifyPeople` didn't tell someone (`PeopleNoticeSkip`). */
+export type PeopleNoticeSkip = 'not-a-person' | 'cannot-see' | 'not-within' | 'off' | 'rate' | 'unknown';
+
+/** A notice to people this system names (`ctx.notifyPeople`). */
+export interface PeopleNotice<O extends AnyOwn = Own> {
+  /** People or groups (each group stands for its members), at most `NOTIFY_PEOPLE_MAX` (50). */
+  readonly to: readonly ActorId[];
+  /** As `ctx.notify`'s; a run link must be a run of every person told. Absent link: the system's main page. */
+  readonly notice: Notice<O>;
+  /** One of this system's own types (`board/task`): only people who may see its records are told. */
+  readonly audience: QualifiedName;
+  /**
+   * People and groups (groups standing for their members, at most 200) the people told must be among, such as a
+   * board's members: anyone else is skipped (`not-within`). Absent: no such limit.
+   */
+  readonly within?: readonly ActorId[];
+}
+
+/** Whom `notifyPeople` told, each person once, and whom it skipped, with why. */
+export interface PeopleNoticed {
+  readonly sent: ActorId[];
+  readonly skipped: Array<{ readonly actor: ActorId; readonly why: PeopleNoticeSkip }>;
+}
+
+/**
+ * Notices to people this system names, beyond the run's person and its fns' owners (a task's assignee, a group, a
+ * board's members). Needs the `notify` grant (the review says "Notifies other people who can see its records"). Each
+ * person's own notification choice and the hub's daily limit apply: someone who turned them off, or had enough today,
+ * is skipped; Inbox only or quiet hours keep it off their devices.
+ *
+ * ```ts
+ * const { sent, skipped } = await ctx.notifyPeople({ to: [task.assignee], audience: 'tasks/task', notice: { title: 'Assigned to you', body: task.title } });
+ * ```
+ */
+export interface PeopleNotices<O extends AnyOwn = Own> {
+  notifyPeople(input: PeopleNotice<O>): Promise<PeopleNoticed>;
+}
+
+/** The hub's capabilities (base, no grant): `people.manage`, `audit.export` and the rest it has turned on. */
+export interface HubCapabilityNames {
+  hubCapabilities(): Promise<string[]>;
+}
+
+/** An entry for the hub's audit log (`ctx.audit`). */
+export interface AuditEntry {
+  /** What happened: lower case words joined by dots (`task.state`, `board.member-added`). */
+  readonly action: string;
+  /** What it happened to: its type and id. */
+  readonly target: { readonly type: string; readonly id: string };
+  /** Whom the system acted for, when not the run's person (or, outside a run, anyone). */
+  readonly actor?: ActorId;
+  /** A little more (at most `AUDIT_DETAIL_MAX`, 4000, characters of JSON). */
+  readonly detail?: Json;
+}
+
+/**
+ * The hub's audit log. Needs the `audit` grant. Kept (`recorded: true`) on a hub with the `audit.export` capability;
+ * elsewhere answered `recorded: false`, so a system can call it whatever hub it runs on.
+ */
+export interface AuditTrail {
+  audit(entry: AuditEntry): Promise<{ readonly recorded: boolean }>;
+}
+
 /** What every run, undo and action gets from the hub. */
 export interface Services extends SystemPlace, AiSource, AdminNotices, ResultUpdates {
   /** LLM calls through the hub, counted against the run's budget. */
@@ -508,7 +571,7 @@ export interface FnSearch {
   fnExamples(query: FnExamplesQuery): Promise<FnExamplesPage>;
 }
 
-export interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O> {
+export interface SystemCtx<Cfg = unknown, O extends AnyOwn = Own> extends SystemPlace, Proposals, Fleets, FnSearch, AiSource, AdminNotices, HubMcpGrants, ResultUpdates, InstanceConnects, OwnerRuns<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail {
   readonly system: string;
   /** The system's current config. */
   readonly config: Cfg;
@@ -658,7 +721,7 @@ export interface ValidateCtx<Cfg = unknown, O extends AnyOwn = Own> extends Syst
  * What a run gets besides its args. Typed by its fn: only its deps can be called, only its handlers exist, only its
  * progress steps can be reported, and the outcome helpers take its result, undo and resume types.
  */
-export interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O> {
+export interface FnCtx<T extends FnTypes, Cfg = unknown, O extends AnyOwn = Own> extends Services, Proposals, Decisions, Fleets, FnSearch, RunNotices<O>, PeopleNotices<O>, HubCapabilityNames, AuditTrail {
   /** The system's config, as it was when this run started. */
   readonly config: Cfg;
   /** Which run this is, whom it acts for, and where it sits in the tree. */
