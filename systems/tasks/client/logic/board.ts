@@ -99,7 +99,7 @@ export function moveFor(from: TaskState, to: TaskState, allowed?: readonly TaskS
     case 'cancelled': return { fn: 'tasks/cancel', args: {}, ask: 'note' };
     case 'failed': return { fn: 'tasks/fail', args: {}, ask: 'reason' };
     case 'open': case 'waiting': case 'review': return { fn: 'tasks/set_state', args: { state: to } };
-    default: return { problem: `A task can't be moved back to ${STATE_LABELS[to].toLowerCase()}.` };
+    case 'draft': return { problem: `A task can't be moved back to ${STATE_LABELS[to].toLowerCase()}.` };
   }
 }
 

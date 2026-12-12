@@ -5,7 +5,7 @@
  *
  * Bars: an open task starts at its earliest start from the critical path (else its planned start, scheduled time, or
  * now) and lasts its estimate (a task with none draws as one day); a finished one spans from when it was started to
- * when it was done. `depends_on` names only tasks in the table; a parent's progress is rolled up from its children.
+ * when it was done; cancelled tasks are left out. `depends_on` names only tasks in the table; a parent's progress is rolled up from its children.
  */
 import { QualifiedName, type ResultColumn, type ResultTable } from '@fnloom/core';
 import { childrenOf, rollup } from './rollup.ts';
@@ -61,7 +61,8 @@ function assigneeText(task: TaskRow): string | null {
 const hours = (ms: number | undefined): number | null => (ms === undefined ? null : Math.round((ms / HOUR) * 10) / 10);
 
 /** The tasks and their relations as the gantt's table, sorted by start, then level. */
-export function tasksTable(tasks: readonly TaskRow[], relations: readonly { readonly from: string; readonly to: string; readonly kind: string }[], now: number): ResultTable {
+export function tasksTable(all: readonly TaskRow[], relations: readonly { readonly from: string; readonly to: string; readonly kind: string }[], now: number): ResultTable {
+  const tasks = all.filter((task) => task.state !== 'cancelled');
   const ids = new Set(tasks.map((task) => task.id));
   const inside = relations.filter((r) => ids.has(r.from) && ids.has(r.to));
   const parent = new Map(inside.filter((r) => r.kind === 'parent').map((r) => [r.to, r.from]));

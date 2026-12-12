@@ -37,12 +37,8 @@ export function withGroups(table: ResultTable): ResultTable {
   });
   const groupAt = table.columns.length;
   const first = new Map<string, number>();
-  rows.forEach((row, i) => {
-    const id = row[idAt];
-    const key = typeof row[groupAt] === 'string' ? String(row[groupAt]) : typeof id === 'string' ? id : String(i);
-    if (!first.has(key)) { first.set(key, i); }
-  });
-  const keyOf = (row: readonly unknown[], i: number): string => (typeof row[groupAt] === 'string' ? String(row[groupAt]) : typeof row[idAt] === 'string' ? String(row[idAt]) : String(i));
+  const keyOf = (row: readonly unknown[], i: number): string => { const group = row[groupAt]; const id = row[idAt]; return typeof group === 'string' ? group : typeof id === 'string' ? id : String(i); };
+  rows.forEach((row, i) => { const key = keyOf(row, i); if (!first.has(key)) { first.set(key, i); } });
   const ordered = rows.map((row, i) => ({ row, i })).sort((a, b) => (first.get(keyOf(a.row, a.i)) ?? 0) - (first.get(keyOf(b.row, b.i)) ?? 0) || a.i - b.i).map(({ row }) => row);
   return { ...table, columns: [...table.columns, { name: 'group', label: 'Group', kind: 'text', nullable: true }], rows: ordered };
 }

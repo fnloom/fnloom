@@ -40,7 +40,7 @@ export function ownProgress(task: RollupTask, now: number): number {
       const spent = task.actual ?? (task.startedAt === undefined ? 0 : Math.max(0, now - task.startedAt));
       return Math.min(ACTIVE_MOST, spent / task.estimate);
     }
-    default: return 0;
+    case 'draft': case 'open': return 0;
   }
 }
 

@@ -150,9 +150,8 @@ export function layOut(tasks: readonly Pick<GraphViewTask, 'id' | 'name'>[], rel
   const names = new Map(tasks.map((task) => [task.id, task.name]));
   const above = new Map<string, string[]>();
   for (const r of relations) {
-    const [up, down] = r.kind === 'blocks' || r.kind === 'parent' ? [r.from, r.to] : [undefined, undefined];
-    if (up === undefined || down === undefined) { continue; }
-    above.set(down, [...(above.get(down) ?? []), up]);
+    if (r.kind !== 'blocks' && r.kind !== 'parent') { continue; }
+    above.set(r.to, [...(above.get(r.to) ?? []), r.from]);
   }
   const placed = new Map<string, number>();
   const numbers = [...byRow.keys()].sort((a, b) => a - b);

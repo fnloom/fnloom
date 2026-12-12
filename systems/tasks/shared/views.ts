@@ -156,16 +156,17 @@ export const VIEW_FNS = {
   graph: 'tasks/graph', table: 'tasks/table', history: 'tasks/history', setupRecords: 'tasks/setup_records',
 } as const;
 
-/** The tasks system's pages (`/s/tasks/<segment>`). The five views share one page component. */
+/** The tasks system's pages (`/s/tasks/<segment>`): the home, five views sharing one page component, a task, the setup. */
 export const TASK_PAGES = {
-  list: 'list', tree: 'tree', board: 'board', graph: 'graph', gantt: 'gantt', task: 'task', setup: 'setup',
+  home: 'home', list: 'list', tree: 'tree', board: 'board', graph: 'graph', gantt: 'gantt', task: 'task', setup: 'setup',
 } as const;
 export const TASK_VIEWS = ['list', 'tree', 'board', 'graph', 'gantt'] as const;
 export type TaskViewName = (typeof TASK_VIEWS)[number];
 
-/** The pages as the contract declares them: the views (List in the sidebar), one task, and the setup. */
+/** The pages as the contract declares them: the home (Tasks in the sidebar), the views, one task, and the setup. */
 export const taskPages = [
-  { segment: TASK_PAGES.list, title: 'Tasks', description: 'Your tasks as a list, with filters and quick actions.', icon: 'check', nav: 'main', component: 'TasksPage' },
+  { segment: TASK_PAGES.home, title: 'Tasks', description: 'Your tasks: what is yours, ready now, due soon and overdue, what waits on you, and a quick add.', icon: 'check', nav: 'main', component: 'HomePage' },
+  { segment: TASK_PAGES.list, title: 'Task list', description: 'Tasks as a list, with filters and quick actions.', icon: 'check', nav: 'hidden', component: 'TasksPage' },
   { segment: TASK_PAGES.tree, title: 'Task tree', description: 'Tasks under their parents, with progress and estimates rolled up.', icon: 'check', nav: 'hidden', component: 'TasksPage' },
   { segment: TASK_PAGES.board, title: 'Task board', description: 'Tasks in columns by state; drag a card to move it.', icon: 'columns', nav: 'hidden', component: 'TasksPage' },
   { segment: TASK_PAGES.graph, title: 'Task graph', description: 'Tasks and what they wait for, top to bottom by level.', icon: 'graph', nav: 'hidden', component: 'TasksPage' },

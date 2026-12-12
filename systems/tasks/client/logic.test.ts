@@ -15,6 +15,11 @@ import { parentsIn, reparent, treeOf, visibleRows } from './logic/tree.ts';
 const HOUR = 3_600_000;
 const NOW = new Date(2026, 11, 12, 10, 0).getTime();
 
+/** A problem's words, or '' when there is none. */
+const problemOf = (answer: object): string => ('problem' in answer && typeof answer.problem === 'string' ? answer.problem : '');
+/** A cell as text. */
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
 const task = (id: string, extra: Partial<TaskRow> = {}): TaskRow => ({
   id, name: id, state: 'open', board: 'b1', priority: 'normal', categories: [], created: new Date(NOW - 10 * HOUR), updated: new Date(NOW - HOUR),
   ready: true, blocked: false, critical: false, version: 1, ...extra,
@@ -114,9 +119,9 @@ describe('the tree', () => {
     expect(reparent('design', 'lone', tasks, relations)).toEqual({ remove: { from: 'launch', kind: 'parent', to: 'design' }, add: { from: 'lone', kind: 'parent', to: 'design' } });
     expect(reparent('design', undefined, tasks, relations)).toEqual({ remove: { from: 'launch', kind: 'parent', to: 'design' } });
     expect(reparent('launch', 'design', tasks, relations)).toEqual({ problem: 'A task can\'t go under one of its own children.' });
-    expect(reparent('copy', 'copy', tasks, relations)).toMatchObject({ problem: expect.stringContaining('itself') as unknown });
+    expect(problemOf(reparent('copy', 'copy', tasks, relations))).toContain('itself');
     // build waits for copy: copy under build would make a loop
-    expect(reparent('copy', 'build', tasks, relations)).toMatchObject({ problem: expect.stringContaining('loop') as unknown });
+    expect(problemOf(reparent('copy', 'build', tasks, relations))).toContain('loop');
   });
 });
 
@@ -157,7 +162,7 @@ describe('the board', () => {
 
   it('refuses moves the transitions don\'t allow, saying where it can go', () => {
     expect(moveFor('open', 'review')).toEqual({ problem: 'A task that is open can\'t move to in review; it can move to active, waiting, done, cancelled.' });
-    expect(moveFor('done', 'active')).toMatchObject({ problem: expect.stringContaining('open') as unknown });
+    expect(problemOf(moveFor('done', 'active'))).toContain('open');
     // a type with only open, active, done (open, done and cancelled always stay)
     expect(nextStates('active', ['open', 'active', 'done'])).toEqual(['done', 'open', 'cancelled']);
     expect(moveFor('active', 'waiting', ['open', 'active', 'done'])).toHaveProperty('problem');
@@ -231,7 +236,7 @@ describe('the gantt table', () => {
     expect(row('brief')[col('start')]).toBe(new Date(NOW - 20 * HOUR).toISOString());
     expect(row('brief')[col('progress')]).toBe(100);
     // no estimate: one day; a parent's estimate adds up its children's
-    expect(Date.parse(String(row('deep')[col('end')])) - Date.parse(String(row('deep')[col('start')]))).toBe(24 * HOUR);
+    expect(Date.parse(text(row('deep')[col('end')])) - Date.parse(text(row('deep')[col('start')]))).toBe(24 * HOUR);
     expect(row('plan')[col('estimate_hours')]).toBe(14);
     expect(row('alone')[col('start')]).toBe(new Date(NOW + HOUR).toISOString());
   });
@@ -239,7 +244,7 @@ describe('the gantt table', () => {
   it('groups every task under its top task, the head first', () => {
     const table = withGroups(tasksTable(tasks, relations, NOW));
     const col = (name: string) => table.columns.findIndex((c) => c.name === name);
-    const groups = Object.fromEntries(table.rows.map((r) => [String(r[col('id')]), r[col('group')]]));
+    const groups = Object.fromEntries(table.rows.map((r) => [text(r[col('id')]), r[col('group')]]));
     expect(groups).toEqual({ plan: null, brief: 'plan', design: 'plan', deep: 'plan', alone: null });
     const order = table.rows.map((r) => r[col('id')]);
     expect(order.indexOf('plan')).toBeLessThan(order.indexOf('deep'));

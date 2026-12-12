@@ -8,7 +8,7 @@
  * kind such as `agent`, or `kind:id`), `due` (`overdue`, `today`, `week`, `month`, `none` or `range` with `from` and
  * `to` as days), `ready`, `blocked`, `critical` (`yes` or `no`), `sort` and `page` (the list's), and `lanes` (the board's).
  */
-import { ASSIGNEE_KINDS, PRIORITIES, SORTS, TASK_STATES, type Assignee, type Priority, type TaskState } from '../../shared/index.ts';
+import { ASSIGNEE_KINDS, PRIORITIES, TASK_STATES, type SORTS, type Assignee, type Priority, type TaskState } from '../../shared/index.ts';
 import { ASSIGNEE_KIND_LABELS, PRIORITY_LABELS, STATE_LABELS } from './format.ts';
 
 /** A due-date range in words. */
@@ -139,7 +139,7 @@ export function dueRange(filters: Pick<TaskFilters, 'due' | 'from' | 'to'>, now:
       // the `to` day is kept whole: before the start of the next day
       ...(filters.to === undefined ? {} : { dueBefore: dayStart(new Date(`${filters.to}T00:00`).getTime(), 1) }),
     };
-    default: return {};
+    case 'none': case undefined: return {};
   }
 }
 
