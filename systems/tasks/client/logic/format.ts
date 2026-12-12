@@ -2,6 +2,7 @@
  * Words and colours the tasks pages share: each state's name and tone, priorities, assignees, durations, due dates
  * ("due in 3 days", "2 days late") and dates, in plain words.
  */
+import { formatCost } from '@fnloom/core';
 import type { Assignee, Priority, TaskState } from '../../shared/index.ts';
 
 const MINUTE = 60_000;
@@ -82,10 +83,10 @@ export function dueWords(task: { readonly state: TaskState; readonly due?: Date 
   return { text: `Due ${dateWords(due, now)}`, late };
 }
 
-/** Money as the app writes small amounts. */
+/** Money, written the one way the app writes costs (formatCost). */
 export function usd(amount: number | undefined): string {
   if (amount === undefined) { return '—'; }
-  return amount >= 0.01 || amount === 0 ? `$${amount.toFixed(2)}` : `$${amount.toPrecision(2)}`;
+  return formatCost(amount);
 }
 
 /** A share as a whole percent. */
