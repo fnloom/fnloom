@@ -3,7 +3,75 @@
 Every package (`fnloom`, `@fnloom/core`, `@fnloom/sdk`, `@fnloom/hub`, `@fnloom/web`) is released together with the
 same version.
 
-## Unreleased
+## 0.12.0 (2026-12-11)
+
+A setup guide for new hubs, a config page for every system, calendar and mail fns, chats that can notify you, a faster
+chat, and a hub that works well on a phone.
+
+### Setup guide
+
+- **A brand-new hub opens the Setup guide**: models, search and systems step by step, with fnloom's own systems going
+  live from its steps. Guides and topic tours live in the person's menu. Admin › Models › Roles says what each role
+  unlocks; long model lists filter and page.
+
+### Chat
+
+- The chat's model is named in the status bar, on each answer and in run details (admins can hide model names).
+- **Detail levels** (Dense among them), reasoning controls, chat instructions on the user message, and a chat-settings
+  policy for admins: a default, a lock, or hidden.
+- Chat list folders and search, folded fn groups, pictures on their own row, and a warning before a costly request
+  (admin threshold, cache-aware estimate).
+- **Chats talk to chats**: a chat lists the person's other chats and sends them messages, with a card to tick which.
+- **Subagents**: limits that say which was hit and can be changed, reports back to the chat that started them, and a
+  stopped subagent carries on when written to. No built-in ceilings: every limit in force says where it comes from.
+- **Approvals**: approval cards, a Full access mode, Run again, and standing rules a person sets that let a fn skip
+  its card. A run's time limit pauses while it waits for a person. Bash timeouts fit the turn and say what stopped it.
+- Model-call failures say why; passing ones are tried again as the same step.
+
+### Systems and config pages
+
+- **Every first-party system has a config page** on the config kit, checked as you fill it in, with its screenshot and
+  README on the marketplace.
+- The install dialog offers the Marketplace first; listings show what is installed (Install upgrade over the installed
+  instance; downgrades refused). `runsOn` keeps machine systems off server hubs (`FNLOOM_RUNS_ON=server`).
+- `fnloom system run <name|folder|zip> --hub <url>` runs a system on this machine, connected to a hub elsewhere.
+- Chats use the instances they chose (the agent asks otherwise), with per-instance switches in the chat.
+- The Claude system picks a hub MCP (Admin › Hub MCP); the hub supplies the address and a token per session.
+- Ollama: **Get a model** from a curated catalog, one tap pulls it.
+
+### Mail, calendars and files
+
+- Google and Outlook calendar fns: recurring events, RSVP, guests, cancel, free time and free/busy; calendar sync with
+  a per-person size limit.
+- Several accounts per person per provider, one sign-in shared by every source, and a warning before disconnecting an
+  account a source uses.
+- **Pro:** Gmail and Outlook mail, and Google Drive and Dropbox records, need fnloom Pro.
+- The person's time zone and formats travel with them: chats, background work, schedules, widgets, calendars and
+  Postgres dates.
+
+### Speed
+
+- A chat message's query embedding goes ahead of all other embedding work, and search waits at most 1.5 s for it.
+- Chat turn preparation runs what doesn't wait on each other at once; queued work wakes workers at once.
+- Index writes are paced in short batches; a `hub.loop.held` stall says what was running (`FNLOOM_LOOP_PROFILE=on`).
+
+### Phone
+
+- One-tap phone sign-in from the desktop's QR code, phone links on the hub's public port, fnloom.com sign-in from a
+  phone on plain http, and a Windows installer option to let phones through the firewall.
+- Every page checked at phone width and fixed; tab strips scroll with arrows.
+- `fs/send_file` sends a file to the person without the model reading it; Save to files on chat attachments.
+- A refresh lost while the phone slept no longer leaves the session stuck on Working.
+
+### Security and compatibility
+
+- Record fields a system marks untrusted (`records.untrusted`) are fenced when a model reads them, as mail text is.
+- Systems built with an older SDK keep working: link protocol 2, and protocol-1 systems get only the keys they know.
+- MCP secrets are kept per session for hub MCPs; approving a review never switches parts off.
+
+### Updates
+
+- A release the update feed can't serve whole is skipped and named, not a failed check.
 
 ### Search by meaning
 
