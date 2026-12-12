@@ -247,3 +247,61 @@ describe('context that is worth keeping', () => {
     expect(rows.some((row) => row.decl.content?.includes('Email payroll.') === true && row.decl.content.includes('Pay schedule'))).toBe(true);
   });
 });
+
+describe('editing memories', () => {
+  it('lets the person who wrote a memory change its words and clear its options, and nobody else', async () => {
+    const r = await rig();
+    const { name } = await r.context.remember({ text: 'Ada prefers pnpm for installs.', title: 'Prefers pnpm', scope: 'user', tags: ['tools'] }, who);
+    expect(await r.context.update({ name, title: 'Package manager', text: 'Ada prefers pnpm for every install.', clear: ['tags'] }, who)).toEqual({ name });
+    const record = await r.store.table('context').get(name);
+    expect(record?.decl).toMatchObject({ description: 'Package manager', content: 'Ada prefers pnpm for every install.', tags: [] });
+    expect(r.contexts.at(-1)).toBe(name);
+    // too little to be useful is refused, saying why
+    await expect(r.context.update({ name, text: 'pnpm' }, who)).rejects.toMatchObject({ status: 422, code: 'CONTEXT_UNFIT' });
+    // a shared memory is someone else's to change
+    const shared = await r.context.remember({ text: 'The team uses pnpm everywhere.', scope: 'everyone' }, admin);
+    await expect(r.context.update({ name: shared.name, text: 'The team uses npm everywhere.' }, { actor: BOB })).rejects.toMatchObject({ status: 403, code: 'NOT_YOUR_MEMORY' });
+    // what was made from a resource is not a memory
+    const fromDoc = await r.context.fromResource({ uri: doc, copy: 'snapshot' }, admin);
+    await expect(r.context.update({ name: fromDoc.created[0] ?? name, text: 'Something else entirely here.' }, admin)).rejects.toMatchObject({ status: 403, code: 'NOT_A_MEMORY' });
+  });
+
+  it('edits through its owners when groups are on, keeping the change in the item’s history', async () => {
+    const r = await resourcesRig({ owners: true, sectionShape: { minChars: 0, maxChars: 100_000 } });
+    r.raw.serve({ stat: statOf(doc, { format: 'markdown', mime: 'text/markdown' }), bytes: bytes(DOC) });
+    const { name } = await r.context.remember({ text: 'Lunch is at noon every day.', title: 'Lunch', scope: 'user' }, who);
+    expect(await r.context.update({ name, text: 'Lunch is at one every day.' }, who)).toMatchObject({ name, applied: true });
+    expect((await r.store.table('context').get(name))?.decl.content).toBe('Lunch is at one every day.');
+    expect((await r.owners.history.of(name)).map((one) => one.action)).toEqual(['create', 'edit']);
+    const fromDoc = await r.context.fromResource({ uri: doc, copy: 'snapshot' }, admin);
+    await expect(r.context.update({ name: fromDoc.created[0] ?? name, text: 'Something else entirely here.' }, admin)).rejects.toMatchObject({ status: 403, code: 'NOT_A_MEMORY' });
+  });
+});
+
+describe('context from a resource, joined and related', () => {
+  it('joins a section too small to stand alone to its neighbour', async () => {
+    const r = await rig();
+    const thin = ResourceUri.parse('file://main/thin.md');
+    r.raw.serve({ stat: statOf(thin, { format: 'markdown', mime: 'text/markdown' }), bytes: bytes('# A\nx\n# Steps\nRun the installer, then open the app.\n') });
+    const result = await r.context.fromResource({ uri: thin, copy: 'snapshot' }, admin);
+    // the parent and one item holding both sections
+    expect(result.created).toHaveLength(2);
+    const items = [...(await made(r)).values()].filter((item) => item.origin?.type === 'resource' && item.origin.section !== undefined);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.decl.content).toContain('x');
+    expect(items[0]?.decl.content).toContain('Run the installer');
+  });
+
+  it('relates a resource’s item to the items made from the resources it links to', async () => {
+    const r = await rig();
+    const first = await r.context.fromResource({ uri: doc, copy: 'snapshot' }, admin);
+    const index = ResourceUri.parse('file://main/index.md');
+    r.raw.serve({
+      stat: statOf(index, { format: 'markdown', mime: 'text/markdown' }), bytes: bytes('# Index\nSee the guide for how to install it.\n'),
+      links: [{ uri: doc, raw: './guide.md', kind: 'link' }, { raw: 'https://example.com', kind: 'external' }],
+    });
+    const result = await r.context.fromResource({ uri: index, copy: 'snapshot' }, admin);
+    const related = [...r.graph.edges.values()].filter((edge) => edge.from === result.created[0] && edge.relation === 'related');
+    expect(related.map((edge) => edge.toKey)).toEqual([`context:${first.created[0] ?? ''}`]);
+  });
+});

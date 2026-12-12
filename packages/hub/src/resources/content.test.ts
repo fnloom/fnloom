@@ -1,5 +1,5 @@
 import { ResourceUri, SectionKey } from '@fnloom/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FormMessageContent } from './content.ts';
 import type { ContentModel } from './index.ts';
 import { ALICE, bytes, madePdf, resourcesRig, statOf } from './testing.ts';
@@ -156,5 +156,41 @@ describe('resources as message content', () => {
     expect(parts[0]?.content).toContain('could not be shown');
     const missing = await r.content.parts(ResourceUri.parse('file://main/gone.txt'), model(['chat']), who);
     expect(missing[0]?.content).toContain('file://main/gone.txt');
+  });
+});
+
+describe('resources as message content, when parts of it fail', () => {
+  it('sends a recording to a model that can\'t hear as its transcript', async () => {
+    const r = await rig();
+    const talk = ResourceUri.parse('file://main/talk.wav');
+    r.raw.serve({ stat: statOf(talk, { format: 'audio', mime: 'audio/wav' }), bytes: bytes('RIFF....WAVE') });
+    const [part, ...rest] = await r.content.parts(talk, model(['chat']), who);
+    expect(rest).toHaveLength(0);
+    expect(part?.content).toBe('talk.wav (file://main/talk.wav, transcript)\n\ntranscript of talk.wav');
+  });
+
+  it('takes an image model it can\'t ask about as none, and an image whose head can\'t be read as one of no known size', async () => {
+    const r = await resourcesRig();
+    const image = ResourceUri.parse('file://main/cat.png');
+    r.raw.serve({ stat: statOf(image, { format: 'image', mime: 'image/png' }), bytes: PNG });
+    // the image's bytes are stored, but reading them back fails
+    await r.forms.snapshot(image, who);
+    vi.spyOn(r.content, 'read').mockRejectedValue(new Error('content store down'));
+    const content = new FormMessageContent({ forms: r.forms, reader: r.reader, log: r.log, content: r.content, answersImages: () => Promise.reject(new Error('roles unavailable')) });
+    const [part] = await content.parts(image, model(['chat']), who);
+    expect(part?.content).toMatch(/^<image id="file:\/\/main\/cat\.png" name="cat\.png" mime="image\/png" size="24">\n/);
+    expect(part?.content).not.toContain('width=');
+    expect(part?.content).toContain('No model that can see images is set up');
+  });
+
+  it('tells a model that can\'t see a scan\'s page that no model can read it when asking about images fails', async () => {
+    const r = await resourcesRig({ sectionShape: { minChars: 0, maxChars: 100_000 } });
+    const content = new FormMessageContent({ forms: r.forms, reader: r.reader, content: r.content, log: r.log, answersImages: () => Promise.reject(new Error('roles unavailable')) });
+    const uri = ResourceUri.parse('file://main/scan.pdf');
+    r.raw.serve({ stat: statOf(uri, { format: 'pdf', mime: 'application/pdf' }), bytes: madePdf([{ kind: 'bitmap', width: 1, height: 1, channels: 1, samples: new Uint8Array([9]) }]) });
+    const [blind, ...rest] = await content.parts(uri, model(['chat']), who, { section: SectionKey.parse('Page 1') });
+    expect(rest).toHaveLength(0);
+    expect(blind?.content).toContain('No model that can see images is set up');
+    expect(blind?.content).not.toContain('hub/image_read with');
   });
 });

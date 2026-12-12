@@ -227,3 +227,40 @@ describe('importing through a fn', () => {
     expect(settled).toMatchObject({ status: 'done', result: { uri: 'hub://resources/uploads/2026-11-07/note.md', source: { from: 'upload' } } });
   });
 });
+
+describe('context links and hub resources through the fns', () => {
+  it('shows an item’s links and backlinks to fns, types and items the caller may reach, and never an item a model may not see', async () => {
+    const { r, resources, turn } = await started();
+    const remembered = await call(r, turn, 'remember', { text: 'Invoices go out on the first.' });
+    const { name } = z.object({ name: QualifiedName }).parse(remembered.status === 'done' ? remembered.result : {});
+    const other = await call(r, turn, 'remember', { text: 'Receipts are kept for seven years.' });
+    const { name: otherName } = z.object({ name: QualifiedName }).parse(other.status === 'done' ? other.result : {});
+    const weight = 0.5;
+    await resources.graph.author({ from: name, to: { kind: 'fn', name: QualifiedName.parse('fs/read') }, relation: 'related', weight, by: ALICE });
+    await resources.graph.author({ from: name, to: { kind: 'type', name: QualifiedName.parse('fs/Missing') }, relation: 'related', weight, by: ALICE });
+    // a backlink from another item, and one from a fn (a name no item has)
+    await resources.graph.author({ from: otherName, to: { kind: 'context', name }, relation: 'related', weight, by: ALICE });
+    await resources.graph.author({ from: QualifiedName.parse('fs/write'), to: { kind: 'context', name }, relation: 'related', weight, by: ALICE });
+    const got = await call(r, turn, 'ctx_get', { name });
+    expect(got.status).toBe('done');
+    const result = z.object({ links: z.array(z.object({ toKey: z.string() })), backlinks: z.array(z.object({ from: z.string() })) }).parse(got.status === 'done' ? got.result : {});
+    // an open scope reaches every end: the fn, the type and both backlinks
+    expect(result.links.map((link) => link.toKey).sort()).toEqual(['fn:fs/read', 'type:fs/Missing']);
+    expect(result.backlinks.map((link) => link.from).sort()).toEqual([otherName, 'fs/write'].sort());
+    // an item hidden from models reads as missing
+    const record = await resources.store.table('context').get(name);
+    if (record === undefined) throw new Error('no record');
+    await r.store.table('context').put({ ...record, status: 'hidden' });
+    expect(await call(r, turn, 'ctx_get', { name })).toMatchObject({ status: 'failed', error: { message: `there is no context ${name}` } });
+  });
+
+  it('renames and deletes a hub resource', async () => {
+    const { r, resources, turn } = await started();
+    const content = await resources.content.put(bytes('# Note\n'), 'text/markdown');
+    const imported = await call(r, turn, 'resource_import', { content, name: 'note.md' });
+    const { uri } = z.object({ uri: ResourceUri }).parse(imported.status === 'done' ? imported.result : {});
+    expect(await call(r, turn, 'resource_rename', { uri, name: 'Shopping note' })).toMatchObject({ status: 'done', result: { uri, stat: { name: 'Shopping note' } } });
+    expect(await call(r, turn, 'resource_delete', { uri })).toEqual({ status: 'done', result: { deleted: true, referencedBy: 0 } });
+    expect(await resources.store.table('resources').get(uri)).toBeUndefined();
+  });
+});

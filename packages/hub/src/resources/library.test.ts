@@ -1,4 +1,4 @@
-import { QualifiedName, ResourceUri, RunId } from '@fnloom/core';
+import { QualifiedName, ResourceUri, RunId, SectionKey } from '@fnloom/core';
 import { describe, expect, it } from 'vitest';
 import { allRows } from '../store/rows.ts';
 import { ALICE, bytes, resourcesRig, statOf } from './testing.ts';
@@ -135,5 +135,27 @@ describe('browsing', () => {
     const rest = await r.library.browse({ limit: 3, ...(first.cursor === undefined ? {} : { cursor: first.cursor }) }, who, all);
     expect(rest.items).toHaveLength(1);
     expect(rest.cursor).toBeUndefined();
+  });
+});
+
+describe('hub resources the index has cut', () => {
+  it('removes an indexed resource’s sections and their index rows with it', async () => {
+    const r = await resourcesRig();
+    const record = await r.library.import({ content: await r.content.put(bytes('# One\nfirst\n# Two\nsecond\n'), 'text/markdown'), name: 'cut.md' }, who);
+    // as the indexer leaves it: its sections at this version, and the version noted as indexed
+    const version = record.stat.version;
+    await r.store.table('sections').put({ key: SectionKey.parse('One'), path: ['One'], title: 'One', start: 0, end: 12, uri: record.uri, version, hash: 'h1' });
+    await r.store.table('sections').put({ key: SectionKey.parse('Two'), path: ['Two'], title: 'Two', start: 12, end: 25, uri: record.uri, version, hash: 'h2' });
+    await r.store.table('resources').put({ ...record, indexedVersion: version });
+    for (const key of ['One', 'Two']) { await r.indexer.upsert([{ kind: 'section', key: `${record.uri}#${key}`, text: key }]); }
+    expect(await r.library.remove(record.uri, who)).toEqual({ deleted: true, referencedBy: 0 });
+    expect(await allRows(r.store.table('sections'), { where: { uri: record.uri } })).toEqual([]);
+    expect([...r.indexer.items.keys()].filter((key) => key.startsWith('section:'))).toEqual([]);
+  });
+
+  it('refuses content over the import cap', async () => {
+    const r = await resourcesRig();
+    const content = await r.content.put(new Uint8Array(r.settings.FNLOOM_IMPORT_MAX + 1), 'application/octet-stream');
+    await expect(r.library.import({ content, name: 'big.bin' }, who)).rejects.toMatchObject({ status: 413, code: 'TOO_LARGE' });
   });
 });
