@@ -187,3 +187,5 @@ export * from './marketplace-details.ts';
 export * from './updates.ts';
 export * from './update-control.ts';
 export * from './extension-rows.ts';
+export * from './events.ts';
+export * from './events/native.ts';

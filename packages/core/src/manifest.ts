@@ -30,6 +30,7 @@ import { ClaimTemplate } from './claims.ts';
 import { InjectDecl } from './inject.ts';
 import { VaultNeed } from './vault.ts';
 import { ContextAskedBy } from './context-questions.ts';
+import { EventDecl, EventPattern } from './events.ts';
 
 
 /** How values of a named type are shown: in mention chips, hover cards and inputs. */
@@ -519,6 +520,16 @@ export const Manifest = z.object({
   ...sections,
   /** Events it handles; the hub only sends those. */
   events: z.array(SystemEventType),
+  /**
+   * The hub events it declares it emits (`events.ts`; the contract's `events` section). A new key, so a hub without
+   * events drops it (link protocol 2) and protocol 1 never sends it; absent: none.
+   */
+  emits: z.array(EventDecl).optional(),
+  /**
+   * The hub events its implementation listens to (`listens` in the contract, `on` handlers): names, families
+   * (`*\/mail.received`) or a system's every event (`tasks/*`). The hub delivers them at least once (`hubEvents`).
+   */
+  listens: z.array(EventPattern).optional(),
   /**
    * Its implementation handles changes to its own stored types' records made outside it (`onRecordChanged`): the hub
    * sends each one over the link (`recordChanged`, link protocol 2 and newer). Absent: none are sent.

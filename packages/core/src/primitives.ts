@@ -82,6 +82,8 @@ export const ID_PREFIXES = {
   contextTrace: 'ctr',
   contextFeedback: 'cfb',
   contextTest: 'ctq',
+  /** A stored hub event (`events.ts`). */
+  event: 'evt',
 } as const;
 
 /** The kinds of id. */

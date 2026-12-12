@@ -42,6 +42,7 @@ import { ContextTrace } from '../context-trace.ts';
 import { ContextFeedbackItem, ContextFeedbackRecord, ContextTestRecord, ContextUsageDay } from '../context-insight.ts';
 import { ContextSourceRecord, SourceAuditRecord, SourceFileRecord, SourceSyncRecord } from '../context-sources.ts';
 import { ActionTemplatesRecord } from '../action-messages.ts';
+import { EventConsumerRecord, EventCountRecord, EventDedupeRecord, EventRecord, EventTypeRecord } from '../events.ts';
 
 /** A stored section: a resource's section at one version, with the hash of its text. */
 export const SectionRow = Section.extend({ uri: ResourceUri, version: z.string(), hash: z.string() });
@@ -215,6 +216,13 @@ export const HUB_TABLES = {
   contextTests: byField(ContextTestRecord, 'id'),
   // cost and tokens by tool (`tool-costs.ts`): each model call's parts with their share of its cost
   toolCostShares: byField(ToolCostShare, 'id'),
+  // hub events (`events.ts`): the log (ordered by its hub-wide seq), the catalog with the admin's switches, durable
+  // consumers' cursors, hourly counts per hub (kept after the events are swept), and emitters' dedupe keys
+  events: byField(EventRecord, 'id'),
+  eventTypes: byField(EventTypeRecord, 'name'),
+  eventConsumers: byField(EventConsumerRecord, 'id'),
+  eventCounts: byFields(EventCountRecord, 'name', 'hour', 'boot'),
+  eventDedupes: byFields(EventDedupeRecord, 'name', 'dedupe'),
 } as const;
 
 /** The table names. */

@@ -31,10 +31,12 @@ import { QualifiedName, SystemName, Usd } from './primitives.ts';
  *   one of its own types, as each person's notification choice and the admin's daily limit allow). The review says
  *   "Notifies other people who can see its records".
  * - `audit`: `systemAudit` (entries for the hub's audit log, kept when the hub has the `audit.systems` capability)
+ * - `events`: `emitEvents` (emitting the events its contract declares, `ctx.emit`). A hub without events never sees it:
+ *   the SDK leaves it out of the grants it sends a hub whose welcome doesn't name the `events` feature.
  *
  * `hubCapabilities` (the hub's capabilities by name) is part of the base.
  */
-export const HUB_CAPABILITIES = ['ai', 'embed', 'resources', 'fns', 'search', 'decide', 'approvals', 'connections', 'settings', 'state', 'data', 'runs', 'vault', 'notify', 'audit'] as const;
+export const HUB_CAPABILITIES = ['ai', 'embed', 'resources', 'fns', 'search', 'decide', 'approvals', 'connections', 'settings', 'state', 'data', 'runs', 'vault', 'notify', 'audit', 'events'] as const;
 export const HubCapability = z.enum(HUB_CAPABILITIES);
 export type HubCapability = z.infer<typeof HubCapability>;
 
