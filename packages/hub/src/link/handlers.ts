@@ -281,7 +281,7 @@ export class LinkHandshake {
     const store = hello.role === 'worker' ? await this.#replicaStore(record) : await this.#options.stores?.welcome(record);
     // a system built with an older SDK is sent only what its link protocol has
     const protocol = agreedProtocol(hello);
-    links.establish(conn, session, hello.role, protocol);
+    links.establish(conn, session, hello.role, protocol, hello.features ?? []);
     this.#options.gate?.linked(conn);
     await instances.sync(ref, {
       version: hello.version, lastSeenAt: clock(), address: await this.#options.address(conn.req),

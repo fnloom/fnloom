@@ -8,21 +8,19 @@
  * that has the database (`at_instance`, forwarded with `on` when that is another one). Saved queries live in the hub;
  * the `query` kind runs them, and previews the writes among them for their approval.
  */
-import { InstanceName, Json, QualifiedName, ShareRule, qualify, splitName, type ApprovalPreview, type FnEffects, type PreviewAnswer, type RunInfo } from '@fnloom/core';
+import { InstanceName, Json, QualifiedName, ShareRule, qualify, splitName, type ApprovalPreview, type FnEffects, type PreviewAnswer, type RunInfo, type UserInfo } from '@fnloom/core';
 import { CallFailed, ginAs, sampleArgs, wireType, type FnCtx, type Fleets, type SystemCtx, type SystemImpl, type TypesOf } from '@fnloom/sdk';
-import { AuthoringError } from '@fnloom/sdk/server';
 import { z } from 'zod';
 import { QUERY_KIND, ResultData, database, type DatabaseContract } from '../shared/index.ts';
-import { ParamValues, QueryPayload, WriteResult, type AskWhichDatabase, type AuthorArgs, Connection, type QueryAnswer as QueryAnswerValue, DatabaseConfig, type InstanceAnswer, type InstanceOp, type ReadInstanceOp, type SchemaArgs, type SchemaChanged } from '../shared/shapes.ts';
+import { ParamValues, QueryPayload, WriteResult, Connection, DatabaseConfig, type InstanceAnswer, type InstanceOp, type ReadInstanceOp, type SchemaArgs, type SchemaChanged } from '../shared/shapes.ts';
 import type { Enricher } from './author.ts';
-import { argProblems, argsTypeOf, effectsOf, HUB_SOURCE, queryAuthoring, signatureOf, TYPES_BUDGET_DEFAULT, type CompiledQuery } from '@fnloom/sdk/query';
+import { argProblems, argsTypeOf, compileQuery, effectsOf, signatureOf, type CompiledQuery } from '@fnloom/sdk/query';
+import { parseQueryRequest } from '@aeye/query';
 import { checkConnection } from './config-checks.ts';
 import { openDatabase, type Database } from './drivers/index.ts';
 import type { DatabaseSettings } from './env.ts';
 import { DatabaseInstance, changeWords, widens, type HubSide, type ScanReport } from './instance.ts';
 import { QueryService, callArgs, drillFor, isProblem, mayUse, notYours, queryInstance, type QueryProblem, type QueryRunCtx } from './queries.ts';
-import { databaseAuthoring, databaseSource, localName, type EditedQuery } from './authoring.ts';
-import { pickDatabase } from './pick.ts';
 import { TableFnService, type TableFnsCtx, type TableFnsReadCtx } from './table-fns.ts';
 import { hubTypeOf, qualifiedTypeOf, tableMetaOf, tableRefOf } from './types.ts';
 
@@ -206,18 +204,6 @@ async function schemaPlan(
  */
 const NOT_VALUES = { path: 'args', message: 'args must be a JSON object of values by param name, such as { "status": "paid" }; you sent a string or a list. Send the object itself, not a string holding it.' };
 
-/**
- * What get_query tells its caller when neither the request nor the decision model says which database: ask the person
- * with input/ask_choice and call again when the run is the chat's own (`RunInfo.inChat`: the answer comes back as the next
- * message), else say which databases could answer.
- */
-export function askNext(ask: AskWhichDatabase, labels: readonly string[], inChat: boolean | undefined): string {
-  const options = labels.map((label) => `"${label}"`).join(', ');
-  return inChat === true
-    ? `Ask the person with input/ask_choice (question "${ask.ask}", options ${options}), end your turn, then call get_query again with the database they pick.`
-    : `This run is not the chat's own, so nobody can pick here: say the request could be for ${options} and stop, or call get_query again naming the database.`;
-}
-
 /** A query's effects with its tables as the hub's type names. */
 function effectsOfQuery(instance: string, compiled: CompiledQuery): FnEffects {
   const { mode, reads, writes } = effectsOf(compiled);
@@ -361,7 +347,6 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
   /** Do one reading tool's work here. */
   async function readHere(op: ReadInstanceOp, here: DatabaseInstance, ctx: ReadCtx): Promise<InstanceAnswer | QueryProblem> {
     switch (op.op) {
-      case 'types': return { op: 'types', types: queries.types(here, op.args, op.args.budget ?? TYPES_BUDGET_DEFAULT) };
       case 'table-fns': {
         const list = await tableFnService.list(here, op.table, tableFnsReadCtx(ctx));
         return 'groups' in list ? { op: 'table-fns', list } : list;
@@ -378,7 +363,7 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
     const here = await hereFor(ctx);
     if (!('db' in here)) { return here; }
     switch (op.op) {
-      case 'types': case 'table-fns': case 'drill': return readHere(op, here, ctx);
+      case 'table-fns': case 'drill': return readHere(op, here, ctx);
       case 'run': {
         const ran = await queries.run(here, op.fn, op.args ?? {}, runCtx(ctx));
         return 'source' in ran ? { op: 'run', run: ran } : ran;
@@ -410,72 +395,6 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
     }
   }
 
-  /** The databases the run's person may use, this one included, each with its label and tables. */
-  async function usable(here: DatabaseInstance, ctx: Fleets & { readonly run: RunInfo }): Promise<FleetMember[]> {
-    const members = await deps.fleet.members(selfMember(here), ctx);
-    return members.filter((member) => member.audience === undefined || mayUse(member.audience, ctx.run.user));
-  }
-
-  /** Which of `members` a request is for (pick_database and get_query): the one named, the only one, the decision model's pick, a clear match, or a question back. */
-  function pickFor(
-    args: { readonly detailedDescription: string; readonly source?: string | undefined }, members: readonly FleetMember[],
-    ctx: Pick<CtxOf<'get_query'>, 'decide'>,
-  ): ReturnType<typeof pickDatabase> {
-    return pickDatabase(
-      { description: args.detailedDescription, asked: args.source, members, decide: (question, candidates) => ctx.decide(question, candidates, { max: 1 }) },
-      { min: s.DATABASE_PICK_MIN, margin: s.DATABASE_PICK_MARGIN },
-    );
-  }
-
-  /** Hand an authoring request to the instance with the database (`author_query` there, with `on`). */
-  async function authorOn(
-    ctx: { fns: { author(args: AuthorArgs, options: { on: InstanceName }): PromiseLike<QueryAnswerValue> } }, target: string, args: AuthorArgs,
-  ): Promise<QueryAnswerValue | QueryProblem> {
-    const on = InstanceName.safeParse(target.replace(/^database\//, ''));
-    if (!on.success) { return { invalid: `"${target}" isn't a database instance name; call database/databases for them.` }; }
-    try {
-      return await ctx.fns.author(args, { on: on.data });
-    } catch (error) {
-      if (error instanceof CallFailed && error.error.class !== 'cancelled') {
-        return error.error.class === 'caller' ? { invalid: error.error.message } : { failed: error.error.message };
-      }
-      throw error;
-    }
-  }
-
-  /** `author_query` here: the authoring agent finds or writes the query, then it runs with this request's args. */
-  async function authorHere(args: AuthorArgs, ctx: CtxOf<'author_query'>): Promise<QueryAnswerValue | QueryProblem> {
-    const here = await hereFor(ctx);
-    if (!('db' in here)) { return here; }
-    let editing: EditedQuery | undefined;
-    if (args.edit !== undefined) {
-      const stored = await ctx.fns.getFn({ fn: QualifiedName.parse(args.edit) });
-      const payload = QueryPayload.safeParse(stored.payload);
-      const local = localName(stored.fn);
-      if (stored.kind !== QUERY_KIND || !payload.success || local === undefined) { return { invalid: `${args.edit} is not a saved database query.` }; }
-      if (payload.data.source !== here.instance) { return { invalid: `${args.edit} runs on the ${payload.data.source} database, not this one.` }; }
-      if (payload.data.generated !== undefined) { return { invalid: `${args.edit} is a generated table fn: table_fns_generate remakes it. Write a new query with get_query instead.` }; }
-      editing = { fn: stored.fn, local, payload: payload.data };
-    }
-    const run = runCtx(ctx);
-    const input = { here, queries, run, search: (query: Parameters<typeof ctx.searchFns>[0]) => ctx.searchFns(query), editing, sampleRows: s.DATABASE_DRAFT_ROWS };
-    const state = databaseAuthoring(input);
-    const agent = queryAuthoring(databaseSource(input));
-    let authored: Awaited<ReturnType<typeof agent.run>>['result'];
-    try {
-      authored = (await agent.run(await ctx.ai(), args.request, state)).result;
-    } catch (error) {
-      if (!(error instanceof AuthoringError)) { throw error; }
-      const last = error.problems.length === 0 ? '' : ` Its last problems: ${error.problems.join(' ')}`;
-      return { failed: `No query was written: ${error.message}${last} Describe what you want differently or more exactly.` };
-    }
-    const chosen = state.chosen;
-    if (chosen === undefined) { return { failed: `The authoring agent kept ${authored.fn} without saying how.` }; }
-    const ran = await queries.run(here, authored.fn, chosen.args, run);
-    if (isProblem(ran)) { return ran; }
-    return { ...ran, fn: { ...ran.fn, version: authored.version, about: authored.about, call: authored.call, how: chosen.how, why: chosen.why } };
-  }
-
   /** A problem as the run's outcome: the caller's to fix, or a failure. */
   function refuse<O>(ctx: { invalid(problems: string): O; fail(cls: 'caller', message: string): O }, problem: QueryProblem): O {
     return 'invalid' in problem ? ctx.invalid(problem.invalid) : ctx.fail('caller', problem.failed);
@@ -494,6 +413,18 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
       steps: planned.steps.map((step) => ({ sql: step.sql.join(';\n'), irreversible: step.irreversible })),
       types: instance.catalog.typeDecls(instance.config).map((decl) => qualify(database.name, decl.name)),
     };
+  }
+
+  /**
+   * What this database finds wrong with a query the hub wrote (none: it runs it): not configured, not the person's
+   * database, or a query its tables can't run (the hub's data query only reads).
+   */
+  function sourceProblems(query: Json, user: UserInfo): string[] {
+    const here = instance;
+    if (here === undefined) { return ['This database is not configured yet: an admin sets its connection on the system\'s page.']; }
+    if (!mayUse(here.config.audience, user)) { return [notYours(here.config.label).invalid]; }
+    const compiled = compileQuery(here.catalog.engine, query, { readOnly: true });
+    return 'query' in compiled ? [] : compiled.problems;
   }
 
   const impl: SystemImpl<DatabaseContract['defs']> = {
@@ -524,15 +455,6 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
           })));
         },
       },
-      pick_database: {
-        async run(args, ctx) {
-          const here = instance;
-          if (here === undefined) { return ctx.fail('caller', 'This database is not configured yet: an admin sets its connection on the system\'s page.'); }
-          const members = await usable(here, ctx);
-          const picked = await pickFor(args, members, ctx);
-          return 'invalid' in picked ? ctx.invalid([{ path: 'source', message: picked.invalid }]) : ctx.done(picked);
-        },
-      },
       at_instance: {
         async run(args, ctx) {
           const answer = await atHere(args, ctx);
@@ -544,19 +466,6 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
           const here = await hereFor(ctx);
           const answer = 'db' in here ? await readHere(args, here, ctx) : here;
           return 'op' in answer ? ctx.done(answer) : 'failed' in answer ? ctx.fail('caller', answer.failed) : ctx.invalid(answer.invalid);
-        },
-      },
-      types: {
-        async run(args, ctx) {
-          // the hub maps where all data lives (its own and every database the person may use) and says the budget, which
-          // its admin setting caps
-          const mapped = await ctx.fns.hubTypes(args);
-          const target = args.source?.replace(/^database\//, '');
-          if (target === undefined || target === HUB_SOURCE) { return ctx.done(mapped); }
-          // one database: its instance shows its own tables with every detail, relations both ways included
-          const { budget: _asked, ...rest } = args;
-          const answer = await at(ctx, target, { op: 'types', args: { ...rest, source: target, budget: mapped.budget } }, (found) => (found.op === 'types' ? found.types : undefined));
-          return isProblem(answer) ? refuse(ctx, answer) : ctx.done(answer);
         },
       },
       drill_down: {
@@ -582,39 +491,6 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
           if ('invalid' in target) { return ctx.invalid([{ path: 'database', message: target.invalid }]); }
           const op: InstanceOp = { op: 'table-fns-generate', table: target.table, names: args.names, ...(args.derived === undefined ? {} : { derived: args.derived }) };
           const answer = await at(ctx, target.instance, op, (found) => (found.op === 'table-fns-generate' ? found.generated : undefined));
-          return isProblem(answer) ? refuse(ctx, answer) : ctx.done(answer);
-        },
-      },
-      get_query: {
-        async run(args, ctx) {
-          const here = instance;
-          if (here === undefined) { return ctx.fail('caller', 'This database is not configured yet: an admin sets its connection on the system\'s page.'); }
-          if (args.source === HUB_SOURCE) {
-            return ctx.invalid([{ path: 'source', message: 'The hub\'s own data is queried with hub/records_get_query (the same args); database/get_query reads databases. Call hub/records_types to see what each holds.' }]);
-          }
-          const members = await usable(here, ctx);
-          // the database it names, the only one, the decision model's pick, or its tables' clear match; else ask
-          const picked = await pickFor(args, members, ctx);
-          if ('invalid' in picked) { return ctx.invalid([{ path: 'source', message: picked.invalid }]); }
-          if ('ask' in picked) {
-            const labels = picked.databases.map((name) => members.find((member) => member.instance === name)?.label ?? name);
-            return ctx.done({ ...picked, next: askNext(picked, labels, ctx.run.inChat) });
-          }
-          const answer = await authorOn(ctx, picked.database, { request: args.detailedDescription });
-          return isProblem(answer) ? refuse(ctx, answer) : ctx.done(answer);
-        },
-      },
-      edit_query: {
-        async run(args, ctx) {
-          const target = queryInstance(args.name);
-          if (target === undefined) { return ctx.invalid([{ path: 'name', message: `"${args.name}" isn't a saved query fn: give a saved query's name as a search hit, database/get_query or database/table_fns_generate gave it.` }]); }
-          const answer = await authorOn(ctx, target.instance, { request: args.instructions, edit: qualify(database.name, target.local) });
-          return isProblem(answer) ? refuse(ctx, answer) : ctx.done(answer);
-        },
-      },
-      author_query: {
-        async run(args, ctx) {
-          const answer = await authorHere(args, ctx);
           return isProblem(answer) ? refuse(ctx, answer) : ctx.done(answer);
         },
       },
@@ -654,6 +530,27 @@ export function createDatabaseImpl(deps: DatabaseDeps): DatabaseServer {
             types: [...applied.applied, ...applied.removed].map((name) => qualify(database.name, name)),
           });
         },
+      },
+    },
+    // a query source: the hub writes every query over this database's tables (their `TypeDecl.query`); this checks
+    // and runs them, compiled for this database's dialect over its own backings, read only, as the person
+    query: {
+      validate: (request) => Promise.resolve(sourceProblems(request.query, request.as.user)),
+      async run(request) {
+        const problems = sourceProblems(request.query, request.as.user);
+        const here = instance;
+        if (problems.length > 0 || here === undefined) { throw new Error(problems.join(' ') || 'This database is not configured yet.'); }
+        const parsed = parseQueryRequest(here.catalog.engine, { query: request.query });
+        if (parsed.query === null) { throw new Error('The query could not be read.'); }
+        const emitted = here.catalog.engine.toSQL(parsed.query.toJSON(), here.catalog.dialect, { params: request.params, includeTotal: request.includeTotal });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => { reject(new Error(`The query ran past its ${String(request.timeout)} ms and was stopped.`)); }, request.timeout); });
+        try {
+          const read = await Promise.race([here.db.read({ sql: emitted.sql, params: emitted.params }), late]);
+          return { columns: read.columns, rows: read.rows.slice(0, request.maxRows) };
+        } finally {
+          clearTimeout(timer);
+        }
       },
     },
     kinds: {

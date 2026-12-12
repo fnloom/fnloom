@@ -34,6 +34,8 @@ export interface SystemConnection {
   readonly role?: 'worker' | undefined;
   /** The link protocol agreed at the handshake (`agreedProtocol`); `peer` sends only what that protocol has. */
   readonly protocol?: number | undefined;
+  /** What the instance said it serves beyond its protocol (`Hello.features`: `query`, a query source). */
+  readonly features?: readonly string[] | undefined;
 }
 
 /** An instance connected or went away. */

@@ -1040,6 +1040,8 @@ export class StoreCatalog implements Catalog {
       ...(decl.meta === undefined ? {} : { meta: decl.meta }),
       // and, for a stored type, how the hub keeps its records (build 8, the data system)
       ...(decl.records === undefined ? {} : { records: decl.records }),
+      // and, for a queryable type, its query surface: the hub writes queries over it and its system runs them
+      ...(decl.query === undefined ? {} : { query: decl.query }),
     };
   }
 

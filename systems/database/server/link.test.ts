@@ -1,21 +1,20 @@
 /**
  * The database system over the SDK's real link runtime and an in-memory hub, on a real SQLite file: the manifest
- * (the query agents with their prompts and tools, every fn's instructions and examples, the query kind, the visuals
- * registry, the secret config fields), queries kept the one way they are (the authoring agent, scripted: a draft
- * checked, kept in the hub and run, a taken name, a new version), a saved query run through its kind, a write proposed for the person's approval (with its
+ * (every fn's instructions and examples, the query kind, its tables as query types, the visuals registry, the secret
+ * config fields), the query source the hub queries through (a query checked and run as the person), its own saved
+ * queries (kept in the hub and run, a taken name, a new version), a saved query run through its kind, a write proposed for the person's approval (with its
  * preview) and run once approved, a read-only database refusing writes, a schema change previewed and applied, and a
  * rescan whose breaking change (found through the hub's search) waits for an admin.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActorId, SystemPackageManifest, mintId, type Json, type OutcomeWire } from '@fnloom/core';
-import { hub as hubContract } from '@fnloom/sdk';
-import { TEST_USER, streamOf, type FakeHub } from '@fnloom/sdk/server/testing';
-import { replyChunks, toolCall as callTool } from '@fnloom/sdk/testing';
+import { CallFailed, hub as hubContract, SAVE_FN_TAKEN } from '@fnloom/sdk';
+import { TEST_USER, type FakeHub } from '@fnloom/sdk/server/testing';
 import BetterSqlite3 from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { QUERY_KIND, QueryAgentAnswer, QueryRun, database } from '../shared/index.ts';
+import { QUERY_KIND, QueryRun, database } from '../shared/index.ts';
 import { serveDatabase, shopConfig, shopFile, type RecordingHub, type ServedDatabase } from './fixture.ts';
 import type { DatabaseServer } from './impl.ts';
 
@@ -72,28 +71,34 @@ describe('the database system over the link', () => {
   type Draft = { readonly name: string; readonly title: string; readonly description: string; readonly query: Json; readonly sorters?: readonly string[] };
 
   /**
-   * Keep a query the one way queries are kept: `get_query` (or `edit_query` of `replace`) with the authoring model
-   * scripted to find, load the tables (or the query), draft it with `args` and save it. Gives the agent's answer.
+   * Keep a query as a `database/query` fn of this instance, as the system kept them before the hub wrote every query
+   * (and as its generated table fns still are): saved in the hub (`hub/fns_save`), a taken name getting the next one,
+   * `replace` a new version.
    */
-  async function keep(draft: Draft, options: { args?: Record<string, Json>; askedFor?: string; replace?: string; before?: Draft[] } = {}): Promise<Exclude<QueryAgentAnswer, { ask: string }>> {
-    const script = [
-      callTool('find_queries', { text: draft.description }),
-      options.replace === undefined ? callTool('load_types', { types: ['orders', 'customers'] }) : callTool('load_query', { fn: options.replace }),
-      ...(options.before ?? []).map((earlier) => callTool('draft', { draft: { ...earlier, args: options.args ?? {} } })),
-      callTool('draft', { draft: { ...draft, args: options.args ?? {} } }),
-      callTool('save', {}),
-      replyChunks('Saved.'),
-    ];
-    hub.onLlm = () => streamOf(script.shift() ?? replyChunks('Done.'));
-    const asked = options.askedFor ?? draft.description;
-    const answer = QueryAgentAnswer.parse(done(options.replace === undefined
-      ? await hub.run('database/get_query', { detailedDescription: asked })
-      : await hub.run('database/edit_query', { name: options.replace, instructions: asked })));
-    if ('ask' in answer) { throw new Error(`expected a kept query, got a question: ${JSON.stringify(answer)}`); }
-    return answer;
+  async function keep(draft: Draft, options: { args?: Record<string, Json>; askedFor?: string; replace?: string } = {}): Promise<{ fn: { name: string; version: number; how: 'created' | 'edited' } }> {
+    const here = server.current();
+    if (here === undefined) { throw new Error('no instance'); }
+    const run = hub.runInfo('database/at_instance');
+    const saved = await server.queries.save(here, { ...draft, query: draft.query, ...(draft.sorters === undefined ? {} : { sorters: [...draft.sorters] }) }, {
+      args: options.args ?? {}, askedFor: options.askedFor ?? draft.description, ...(options.replace === undefined ? {} : { replace: true }),
+    }, {
+      run, log: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
+      propose: () => Promise.reject(new Error('no proposals here')), attach: () => undefined,
+      getFn: (fn) => Promise.reject(new Error(`no get of ${fn}`)),
+      // a taken name fails as the hub's fns_save does, so the next name is tried
+      saveFn: (save) => {
+        try {
+          return Promise.resolve(hub.fns.save(save));
+        } catch (error) {
+          return Promise.reject(new CallFailed(undefined, { class: 'caller', message: error instanceof Error ? error.message : String(error), code: SAVE_FN_TAKEN }));
+        }
+      },
+    });
+    if (!('fn' in saved)) { throw new Error(JSON.stringify(saved)); }
+    return { fn: { name: saved.fn, version: saved.version, how: options.replace === undefined ? 'created' : 'edited' } };
   }
 
-  it('declares the authoring fns, every fn with instructions and examples, the query kind, the registry and the secrets', async () => {
+  it('declares its fns, every fn with instructions and examples, the query kind, its tables as query types, the registry and the secrets', async () => {
     dir = shopFile().dir;
     await start();
     expect(database.name).toBe(packageManifest.name);
@@ -103,13 +108,11 @@ describe('the database system over the link', () => {
     for (const decl of manifest?.fns ?? []) { expect(['queries', 'tables', 'schema', 'instances'], decl.name).toContain(decl.group); }
     expect(manifest?.kinds.map((item) => item.name)).toEqual(['query']);
     expect(manifest?.fns.map((item) => item.name).sort()).toEqual([
-      'alter_table', 'apply_type_changes', 'at_instance', 'author_query', 'change_schema', 'create_table', 'databases', 'drill_down', 'edit_query', 'get_query', 'pick_database', 'read_at_instance', 'run_query',
-      'table_fns_available', 'table_fns_generate', 'types',
+      'alter_table', 'apply_type_changes', 'at_instance', 'change_schema', 'create_table', 'databases', 'drill_down', 'read_at_instance', 'run_query',
+      'table_fns_available', 'table_fns_generate',
     ]);
-    // get_query and edit_query are native fns that forward to the authoring agent on the instance with the database
-    expect(manifest?.fns.find((item) => item.name === 'get_query')).toMatchObject({ kind: 'native', deps: ['database/author_query'], effects: { mode: 'write' } });
-    expect(manifest?.fns.find((item) => item.name === 'edit_query')).toMatchObject({ kind: 'native', deps: ['database/author_query'] });
-    expect(manifest?.fns.find((item) => item.name === 'author_query')).toMatchObject({ visibility: 'none', deps: [hubContract.fns.fns_get.name, hubContract.fns.fns_save.name] });
+    // the hub writes every query: no authoring fn is left here
+    expect(manifest?.fns.find((item) => item.name === 'at_instance')?.deps).toEqual([hubContract.fns.fns_get.name, hubContract.fns.fns_save.name]);
     expect(manifest?.fns.find((item) => item.name === 'run_query')?.effects).toMatchObject({ mode: 'write' });
     expect(manifest?.fns.find((item) => item.name === 'at_instance')).toMatchObject({ visibility: 'none', deps: ['hub/fns_get', 'hub/fns_save'] });
     for (const decl of manifest?.fns ?? []) {
@@ -122,21 +125,38 @@ describe('the database system over the link', () => {
     expect(manifest?.contributes ?? []).toEqual([]);
     expect(manifest?.configSecrets).toEqual(['connection.url', 'connection.password']);
     expect(types.upserts[0]?.sort()).toEqual(['main.customers', 'main.orders']);
+    // each table is a query type: its @aeye/query type, its relations by name (the backing stays here)
+    const orders = types.kept.get('main.orders')?.query;
+    expect(orders?.def).toMatchObject({ name: 'orders' });
+    expect(JSON.stringify(orders?.def)).toContain('"kind":"relation"');
   });
 
-  it('gives the agent the tables, checks a draft, keeps it in the hub, runs it, and keeps a new version', async () => {
+  it('is a query source: checks and runs a query the hub wrote, read only, as the person, within its time', async () => {
+    dir = shopFile().dir;
+    await start();
+    const as = { user: TEST_USER };
+    // its hello says it serves queries
+    expect(hub.features).toEqual(['query']);
+    const select = { ...ORDERS_BY_STATUS.query, limit: { kind: 'param', name: 'limit' } };
+    expect(await hub.queryValidate({ query: ORDERS_BY_STATUS.query, as })).toEqual({ problems: [] });
+    expect(JSON.stringify(await hub.queryValidate({ query: { kind: 'select', fields: [{ expr: ref('orders', 'ghost') }], from: { kind: 'type', type: 'orders' } }, as }))).toContain('ghost');
+    expect(JSON.stringify(await hub.queryValidate({ query: MARK_PAID.query, as }))).toContain('Only reads');
+    const rows = await hub.queryRun({ query: select, params: { status: 'paid', limit: 10 }, includeTotal: false, maxRows: 10, timeout: 5_000, as });
+    expect(rows).toEqual({ columns: ['id', 'total', 'customer'], rows: [[1, 120.5, 'Ada'], [3, 15, 'Bo']] });
+    // a person the database isn't shared with is refused
+    await served?.stop();
+    const bo = { ...TEST_USER, id: ActorId.parse('act_bo'), role: 'member' as const };
+    served = await serveDatabase({ dir, config: shopConfig({ audience: { visibility: 'shared', with: [] } }) });
+    ({ hub, server, types } = served);
+    expect(JSON.stringify(await hub.queryValidate({ query: ORDERS_BY_STATUS.query, as: { user: bo } }))).toContain('You may not use the Shop database');
+    await expect(hub.queryRun({ query: select, params: { status: 'paid', limit: 10 }, includeTotal: false, maxRows: 10, timeout: 5_000, as: { user: bo } })).rejects.toThrow();
+  });
+
+  it('keeps its own saved queries in the hub, runs them, and keeps a new version', async () => {
     dir = shopFile().dir;
     await start();
     expect(done(await hub.run('database/databases', {}))).toEqual([{ instance: 'main', label: 'Shop', tables: ['customers', 'orders'], writes: true, schemaChanges: true }]);
-    const tables = done(await hub.run('database/types', { source: 'main' }));
-    expect(tables).toMatchObject({ places: [{ source: 'main', label: 'Shop', kind: 'database', writes: true, schemaChanges: true }], level: 1 });
-    expect(JSON.stringify(tables)).toContain('orders');
-    expect(await hub.run('database/types', { source: 'not a name!' })).toMatchObject({ status: 'invalid-input' });
-
-    // a broken draft's problem goes back to the agent, which fixes it before it may save
-    const broken = { ...ORDERS_BY_STATUS, query: { kind: 'select', fields: [{ expr: ref('orders', 'ghost') }], from: { kind: 'type', type: 'orders' } } };
-    const saved = await keep(ORDERS_BY_STATUS, { args: { status: 'paid' }, askedFor: 'paid orders, biggest first', before: [broken] });
-    expect(JSON.stringify(hub.forwards.map((forward) => forward.request.messages))).toContain('ghost');
+    const saved = await keep(ORDERS_BY_STATUS, { args: { status: 'paid' }, askedFor: 'paid orders, biggest first' });
     expect(saved.fn).toMatchObject({ name: 'database/main.orders_by_status', version: 1, how: 'created' });
     expect(hub.fns.kept.get('database/main.orders_by_status')?.saved).toMatchObject({
       kind: QUERY_KIND, routing: { to: 'instance', instance: 'main' }, share: { visibility: 'public' },
@@ -186,7 +206,7 @@ describe('the database system over the link', () => {
     expect(await hub.run('database/main.orders_by_status', { limit: 1 }, { kind: 'database/query', payload })).toMatchObject({ status: 'invalid-input' });
   });
 
-  it('keeps a query in a database of more than five tables (every draft past five once read as prose)', async () => {
+  it('keeps a query in a database of more than five tables', async () => {
     dir = shopFile().dir;
     const db = new BetterSqlite3(join(dir, 'shop.db'));
     for (const table of ['accounts', 'bills', 'chores', 'meals']) { db.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY, name TEXT NOT NULL)`); }
@@ -196,7 +216,6 @@ describe('the database system over the link', () => {
     expect(listed?.tables.length).toBeGreaterThan(5);
     const saved = await keep(ORDERS_BY_STATUS, { args: { status: 'paid' } });
     expect(saved.fn).toMatchObject({ name: 'database/main.orders_by_status', version: 1, how: 'created' });
-    expect(JSON.stringify(hub.forwards.map((forward) => forward.request.messages))).not.toContain('prose query');
   });
 
   it('drills into a saved grouped read: its result says so, and drill_down reads the rows behind one group as the person', async () => {
@@ -270,12 +289,7 @@ describe('the database system over the link', () => {
     dir = shopFile().dir;
     await start(shopConfig({ data: 'read-only', schema: 'none' }));
     const wipe = { name: 'wipe', title: 'Wipe', description: 'Deletes every order.', query: { kind: 'delete', from: 'orders' } };
-    const script = [callTool('find_queries', { text: 'wipe' }), callTool('load_types', { types: ['orders', 'customers'] }), callTool('draft', { draft: { ...wipe, args: {} } }), replyChunks('It cannot be done here.')];
-    hub.onLlm = () => streamOf(script.shift() ?? replyChunks('Done.'));
-    await hub.run('database/get_query', { detailedDescription: 'Delete every order.' });
-    // the draft was refused for the read-only database, so save was never offered
-    expect(JSON.stringify(hub.forwards.at(-1)?.request.messages)).toContain('read-only');
-    expect((hub.forwards.at(-1)?.request.tools ?? []).map((tool) => tool.name)).not.toContain('save');
+    await expect(keep(wipe)).rejects.toThrow('read-only');
     expect(hub.fns.kept.size).toBe(0);
     expect(hub.proposals).toEqual([]);
     const args = { action: 'create', table: 'notes', database: 'main', type: { name: 'obj', props: { id: { type: { name: 'num' } } } } };
@@ -286,11 +300,11 @@ describe('the database system over the link', () => {
     dir = shopFile().dir;
     const bo = { ...TEST_USER, id: ActorId.parse('act_bo'), name: 'Bo', role: 'member' as const };
     await start(shopConfig({ audience: { visibility: 'shared', with: [bo.id] } }));
-    // the instance answers for the run's person (in the hub, `types` forwards here as the same person)
+    // the instance answers for the run's person (in the hub, the tools forward here as the same person)
     const as = (user: typeof TEST_USER) => ({ run: hub.runInfo('database/at_instance', { user }) });
-    const refused = await hub.run('database/at_instance', { op: 'types', args: {} }, as({ ...TEST_USER, id: ActorId.parse('act_cy'), role: 'member' }));
+    const refused = await hub.run('database/at_instance', { op: 'table-fns', table: 'orders' }, as({ ...TEST_USER, id: ActorId.parse('act_cy'), role: 'member' }));
     expect(refused.status === 'invalid-input' ? refused.invalid.problems.map((problem) => problem.message) : refused).toEqual(['You may not use the Shop database; an admin chooses who may on its config.']);
-    expect(done(await hub.run('database/at_instance', { op: 'types', args: {} }, as(bo)))).toHaveProperty('types.text');
+    expect(done(await hub.run('database/at_instance', { op: 'table-fns', table: 'orders' }, as(bo)))).toHaveProperty('list.groups');
     // a saved query fn called directly is held to the database's audience as it is now
     await keep(ORDERS_BY_STATUS, { args: { status: 'paid' } });
     const payload = hub.fns.kept.get('database/main.orders_by_status')?.saved.payload ?? null;
@@ -359,25 +373,15 @@ describe('the database system over the link', () => {
   });
 
   // the chat describes queries in words; only the authoring agent writes query JSON
-  it('refuses query JSON and other shapes a chat model sends to get_query, edit_query and run_query, by path, before the authoring agent is asked', async () => {
+  it('refuses args a chat model sends run_query in other shapes, by path', async () => {
     dir = shopFile().dir;
     await start();
     await keep(ORDERS_BY_STATUS, { args: { status: 'paid' } });
     const problemsOf = async (fn: `${string}/${string}`, args: Json) => {
-      const before = hub.forwards.length;
       const refused = await hub.run(fn, args);
       expect(refused.status, `${fn} ${JSON.stringify(args)}`).toBe('invalid-input');
-      // nothing reached the authoring model
-      expect(hub.forwards.length, `${fn} ${JSON.stringify(args)}`).toBe(before);
       return refused.status === 'invalid-input' ? refused.invalid.problems : [];
     };
-    // (a query sent alongside the description is an unknown key, which the hub's strict check refuses before the system
-    // sees it: scripts/tool-schemas.test.ts) a description that is not text, and none at all
-    expect((await problemsOf('database/get_query', { detailedDescription: { text: 'paid orders' } })).map((problem) => problem.path)).toContain('detailedDescription');
-    expect((await problemsOf('database/get_query', {})).map((problem) => problem.path)).toContain('detailedDescription');
-    // an edit with the new query JSON in place of instructions, or without saying which query
-    expect((await problemsOf('database/edit_query', { name: 'database/main.orders_by_status', instructions: ORDERS_BY_STATUS.query })).map((problem) => problem.path)).toContain('instructions');
-    expect((await problemsOf('database/edit_query', { instructions: 'Also show the date.' })).map((problem) => problem.path)).toContain('name');
     // a saved query's args as a JSON string or a list of pairs, not the values by name
     for (const args of ['{"status":"paid"}', [{ name: 'status', value: 'paid' }]]) {
       const problems = await problemsOf('database/run_query', { fn: 'database/main.orders_by_status', args });

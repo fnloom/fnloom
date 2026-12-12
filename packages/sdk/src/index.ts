@@ -62,7 +62,7 @@ export {
 export {
   system, isSystemContract, CONTRACT_SECTIONS,
   type ContractShape, type ContractSection, type EmptyContract, type Merge, type SystemRefs, type SystemContract, type AnyContract, type ConfigOf, type OwnOf,
-  type ConnectImpl, type EventHandlers, type RecordChangedHandler, type Lifecycle, type SystemImpl, type SystemInfo, type RegistryDef,
+  type ConnectImpl, type EventHandlers, type QueryImpl, type RecordChangedHandler, type Lifecycle, type SystemImpl, type SystemInfo, type RegistryDef,
 } from './system.ts';
 export {
   hub, ADMIN_ENDPOINTS, ADMIN_READ_ENDPOINTS, HUB_READ_ENDPOINTS, HUB_WRITE_ENDPOINTS, HUB_PERSON_ENDPOINTS, HUB_EXPLORE_ENDPOINTS, HUB_DATA_ENDPOINTS, HUB_CONTEXT_ENDPOINTS, ContextUndo, FIND_KINDS, LlmPayloadType, ModelChoiceType, ChatModeType, ContextorType, FnErrorType,

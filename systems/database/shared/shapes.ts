@@ -6,13 +6,13 @@
  */
 import { FnNameValue, GinObjTypeDef, ResultTable, ShareRule } from '@fnloom/core';
 import { ResultBlock } from '@fnloom/sdk';
-import { DrillArgs, ParamValues, QueryAnswer, QueryRun, TypesAnswer, TypesArgs } from '@fnloom/sdk/query/shapes';
+import { DrillArgs, ParamValues, QueryRun } from '@fnloom/sdk/query/shapes';
 import { z } from 'zod';
 
 // the query shapes every source shares (the hub's data query answers the same ones): `@fnloom/sdk/query`
 export {
   ApprovalState, DrillArgs, GeneratedFrom, HUB_SOURCE, ParamValues, QueryAnswer, QueryAnswerFn, QueryCheck, QueryDraft, QueryHow, QueryPayload, QueryRun,
-  SavedQueryRef, SortArg, SourceInfo, TableFnOpSchema, TypesAnswer, TypesArgs,
+  SavedQueryRef, SortArg, SourceInfo, TableFnOpSchema,
   type TableFnOpValue,
 } from '@fnloom/sdk/query/shapes';
 
@@ -102,23 +102,6 @@ export const DatabaseSummary = z.object({
 });
 export type DatabaseSummary = z.infer<typeof DatabaseSummary>;
 
-/** `get_query`'s answer when the request could be for more than one database and doesn't say which. */
-export const AskWhichDatabase = z.object({
-  ask: z.string().min(1).describe('The question for the person: which database they mean, by label.'),
-  databases: z.array(z.string().min(1)).min(2).describe('The database instances it could be.'),
-});
-export type AskWhichDatabase = z.infer<typeof AskWhichDatabase>;
-
-/** `get_query`'s question back when the database is unclear: which one, and what the caller does now. */
-export const AskDatabase = AskWhichDatabase.extend({
-  next: z.string().describe('What to do now: ask the person with input/ask_choice and call get_query again with their pick (or, with nobody watching, say which databases could answer).'),
-});
-export type AskDatabase = z.infer<typeof AskDatabase>;
-
-/** What `get_query` answers: the query it ran, or which database to use. */
-export const QueryAgentAnswer = z.union([QueryAnswer, AskDatabase]);
-export type QueryAgentAnswer = z.infer<typeof QueryAgentAnswer>;
-
 /** A table made or changed from a type (`create_table`, `alter_table`, `apply_type_changes`). */
 export const SchemaChanged = z.object({
   database: DatabaseInfo,
@@ -143,30 +126,6 @@ export type SchemaArgs = z.infer<typeof SchemaArgs>;
 /** `apply_type_changes` args: the rescan whose changes an admin approves. */
 export const ApplyArgs = z.object({ scan: z.string().min(1).describe('The rescan these changes came from.') });
 export type ApplyArgs = z.infer<typeof ApplyArgs>;
-
-/** `pick_database` args: the request, and the database it names (`source`, as `get_query` takes it), if any. */
-export const PickArgs = z.object({
-  detailedDescription: z.string().min(1).describe('The request, as get_query was given it.'),
-  source: z.string().min(1).optional().describe('The database instance the request names (`main`), if any.'),
-});
-export type PickArgs = z.infer<typeof PickArgs>;
-
-/** How a database was picked: named in the request, the only one, by the decision model, or by its tables' match. */
-export const PickedBy = z.enum(['asked', 'only', 'decision', 'score']);
-export type PickedBy = z.infer<typeof PickedBy>;
-
-/** The database a request is for, and why. */
-export const PickedDatabase = z.object({
-  database: z.string().min(1).describe('The database instance to use.'),
-  label: z.string(),
-  by: PickedBy,
-  why: z.string().describe('Why this database, in one sentence.'),
-});
-export type PickedDatabase = z.infer<typeof PickedDatabase>;
-
-/** What `pick_database` answers: the database, or the question for the person when it stays unclear. */
-export const DatabasePick = z.union([PickedDatabase, AskWhichDatabase]);
-export type DatabasePick = z.infer<typeof DatabasePick>;
 
 // ─── Generated table fns ─────────────────────────────────────────────────────
 
@@ -234,7 +193,6 @@ export type TableFnsGenerated = z.infer<typeof TableFnsGenerated>;
 
 /** What one instance is asked to read for a tool another instance answered (`read_at_instance`, declared read). */
 export const ReadInstanceOp = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('types'), args: TypesArgs }),
   z.object({ op: z.literal('table-fns'), table: z.string().min(1) }),
   z.object({ op: z.literal('drill'), drill: DrillArgs }),
 ]);
@@ -250,17 +208,9 @@ export type InstanceOp = z.infer<typeof InstanceOp>;
 
 /** What an instance answers an `InstanceOp` with, by the same `op`. */
 export const InstanceAnswer = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('types'), types: TypesAnswer }),
   z.object({ op: z.literal('run'), run: QueryRun }),
   z.object({ op: z.literal('table-fns'), list: TableFnsList }),
   z.object({ op: z.literal('table-fns-generate'), generated: TableFnsGenerated }),
   z.object({ op: z.literal('drill'), table: ResultTable }),
 ]);
 export type InstanceAnswer = z.infer<typeof InstanceAnswer>;
-
-/** `author_query`'s args: the request, and the saved query to change (`edit_query`). */
-export const AuthorArgs = z.object({
-  request: z.string().min(1).describe('What the query should do, as the caller described it.'),
-  edit: z.string().min(1).optional().describe('The saved query fn to change (`database/main.orders_by_status`); absent to find or write one.'),
-});
-export type AuthorArgs = z.infer<typeof AuthorArgs>;

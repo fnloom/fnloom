@@ -6,7 +6,6 @@ import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { InstanceName, Json, SystemName, SystemPackageManifest, TypeRecord, qualify, type FleetInstance, type FnSearchQuery, type OutcomeWire, type RunSettled, type TypeDecl, type TypeDefinitions } from '@fnloom/core';
 import { serve, type RunningSystem } from '@fnloom/sdk/server';
-import { TYPES_BUDGET_DEFAULT, TypesArgs, type TypesAnswer } from '@fnloom/sdk/query';
 import { FakeHub } from '@fnloom/sdk/server/testing';
 import BetterSqlite3 from 'better-sqlite3';
 import { database } from '../shared/index.ts';
@@ -150,17 +149,6 @@ export interface ServedDatabase {
   stop(): Promise<void>;
 }
 
-/**
- * The hub's `hub/records_types` as the fake hub answers it: no hub data, and the budget asked for (50,000 at most, as
- * the hub's default setting caps it), so the database's own types are what a database source shows.
- */
-function hubTypes(args: Json): RunSettled {
-  const asked = TypesArgs.safeParse(args).data?.budget;
-  const budget = Math.min(asked ?? TYPES_BUDGET_DEFAULT, TYPES_BUDGET_DEFAULT);
-  const answer: TypesAnswer = { places: [{ source: 'hub', label: 'Hub data', kind: 'hub', types: 0, writes: false }], level: 1, text: 'No types here.', shown: { types: 0, fields: 0 }, budget };
-  return { status: 'done', result: Json.parse(answer) };
-}
-
 /** A run's outcome as a child call settles. */
 export function settledOf(outcome: OutcomeWire): RunSettled {
   if (outcome.status === 'done') { return { status: 'done', result: outcome.result }; }
@@ -191,7 +179,7 @@ export async function serveDatabase(options: { dir: string; config?: DatabaseCon
     settings: databaseEnv.parse(), instance: InstanceName.parse('main'), dataDir: options.dir, fleet: SELF_FLEET, enricher: NO_ENRICHER, now: () => 1_000,
     hub: () => ({ types: async (upsert, remove) => { await types.types(upsert, remove); await options.afterPatch?.(); }, searchFns }),
   });
-  hub.onCall = async (call) => hub.fns.settle(call) ?? (call.fn === 'hub/records_types' ? hubTypes(call.args) : settledOf(await hub.run(call.fn, call.args)));
+  hub.onCall = async (call) => hub.fns.settle(call) ?? settledOf(await hub.run(call.fn, call.args));
   const running: RunningSystem<'database'> = await serve(database, server.impl, { hub: 'ws://hub.test/link', state: 'unused', version: SYSTEM_VERSION }, hub.host());
   await running.ready();
   for (let wait = 0; server.current() === undefined && wait < 200; wait += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); }

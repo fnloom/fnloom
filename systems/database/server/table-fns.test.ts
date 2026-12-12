@@ -84,7 +84,7 @@ describe('generated table fns', () => {
     db.close();
     served = await serveDatabase({ dir, config: shopConfig({ label: 'Projects', data: 'read-only', schema: 'allowed' }) });
     const { hub } = served;
-    expect(done(await hub.run('database/types', { source: 'main' }))).toMatchObject({ places: [{ source: 'main', writes: false, schemaChanges: true }] });
+    expect(done(await hub.run('database/databases', {}))).toMatchObject([{ instance: 'main', writes: false, schemaChanges: true }]);
     const listed = TableFnsList.parse(done(await hub.run('database/table_fns_available', { table: 'projects' })));
     expect(listed.groups.flatMap((group) => group.fns).every((fn) => fn.mode === 'read')).toBe(true);
     const refused = JSON.stringify(await hub.run('database/table_fns_generate', { table: 'projects', names: ['create'] }));

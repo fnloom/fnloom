@@ -88,6 +88,8 @@ export class TableCatalog {
   typeDecls({ label, audience }: Pick<DatabaseConfig, 'label' | 'audience'>): TypeDecl[] {
     return this.tables.map((table) => {
       const title = titleOf(table.scanned.spec);
+      // queryable through this system: its engine type, as the hub authors queries against it (the backing stays here)
+      const queryDef = this.engine.registry.type(identifierOf(table.scanned.spec.name))?.toJSON();
       return {
         name: table.typeName,
         description: `${table.enrichment?.description ?? `A row of ${table.scanned.spec.name} in ${label}.`} Columns: ${table.scanned.spec.columns.map((column) => column.name).join(', ')}.`,
@@ -97,6 +99,7 @@ export class TableCatalog {
         instance: this.instance,
         audience,
         meta: metaOf(table),
+        ...(queryDef === undefined ? {} : { query: { def: JsonObject.parse(JSON.parse(JSON.stringify(queryDef))), ...(title === undefined ? {} : { option: { label: title } }) } }),
       };
     });
   }

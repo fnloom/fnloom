@@ -69,8 +69,8 @@ const PayloadFields = z.object({
  */
 export const QueryPayload = z.preprocess((value) => {
   if (typeof value !== 'object' || value === null || Array.isArray(value) || 'source' in value || !('instance' in value)) { return value; }
-  const { instance, ...rest } = value as Record<string, unknown>;
-  return { ...rest, source: instance };
+  // the same fields, `instance` named `source`
+  return Object.fromEntries(Object.entries(value).map(([key, field]) => [key === 'instance' ? 'source' : key, field]));
 }, PayloadFields);
 export type QueryPayload = z.infer<typeof PayloadFields>;
 
@@ -98,7 +98,8 @@ export type ParamValues = z.infer<typeof ParamValues>;
 export const SourceInfo = z.object({
   source: z.string(),
   label: z.string(),
-  dialect: z.enum(['sqlite', 'postgres', 'sqlserver']),
+  // the SQL dialect when the hub runs the query itself (its own records); a query source system compiles its own
+  dialect: z.enum(['sqlite', 'postgres', 'sqlserver']).optional(),
 });
 export type SourceInfo = z.infer<typeof SourceInfo>;
 

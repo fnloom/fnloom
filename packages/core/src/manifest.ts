@@ -10,6 +10,7 @@ import { ADMIN_TAG, ActorKind, Audience, LocalName, Duration, FnKindName, Instan
 import { SectionMatch, Link } from './resources.ts';
 import { Display, FnLimits, Operations, ProgressDecl, TimeInfo, UserInfo } from './run.ts';
 import { StatusTemplates } from './status.ts';
+import { QueryTypeDecl } from './query-source.ts';
 import { ConnectDecl, ConnectKey, FnConnectAccount, FnConnectKey } from './connections.ts';
 import { CapabilityName } from './capabilities.ts';
 import { SourceKindDecls } from './source-kinds.ts';
@@ -73,6 +74,12 @@ export const TypeDecl = z.object({
   meta: z.record(z.string(), Json).optional(),
   /** Build 8: the hub keeps records of this type (the data system, `data.ts`). */
   records: RecordStorage.optional(),
+  /**
+   * The type is queryable through its system (`query-source.ts`): its `@aeye/query` type, field visibility, labels and
+   * describe expression. The hub authors queries over it and its system checks and runs them (`queryValidate`,
+   * `queryRun`).
+   */
+  query: QueryTypeDecl.optional(),
 });
 export type TypeDecl = z.infer<typeof TypeDecl>;
 

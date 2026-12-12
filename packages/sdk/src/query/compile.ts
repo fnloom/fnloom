@@ -404,6 +404,24 @@ export interface CallPlan {
  * ids its indexes found); the query as saved is never changed.
  */
 export function planCall(compiled: CompiledQuery, dialect: Dialect, args: Readonly<Record<string, Json>>, sort: SortArg, limits: PageLimits, transform?: (def: QueryDef) => QueryDef): CallPlan {
+  const planned = planQuery(compiled, args, sort, limits);
+  const emitted = compiled.engine.toSQL(transform === undefined ? planned.def : transform(planned.def), dialect, { params: planned.bound, includeTotal: planned.counted });
+  const { def: _def, ...rest } = planned;
+  return { sql: emitted.sql, params: emitted.params, ...rest };
+}
+
+/** A call's query as it runs, before any SQL: sorted and paged (its `limit` / `offset` bound as params), with its values. */
+export interface QueryPlan extends Omit<CallPlan, 'sql' | 'params' | 'bound'> {
+  readonly def: QueryDef;
+  readonly bound: Readonly<Record<string, SqlParamValue>>;
+}
+
+/**
+ * The query a call runs, with its values: the caller's sort, its page (a list's `limit` and `offset` as params), or
+ * one past the cap for a read that can't page. A source that compiles queries itself (a query source system) is sent
+ * this; `planCall` makes its SQL.
+ */
+export function planQuery(compiled: CompiledQuery, args: Readonly<Record<string, Json>>, sort: SortArg, limits: PageLimits): QueryPlan {
   const bound: Record<string, SqlParamValue> = {};
   for (const param of compiled.params) { bound[param.name] = args[param.name] ?? null; }
   let def: QueryDef = compiled.def;
@@ -424,9 +442,7 @@ export function planCall(compiled: CompiledQuery, dialect: Dialect, args: Readon
     // a read that can't page (its own top-N, a union the engine can't page) still reads at most one past the cap
     def = { ...pageable, limit: Math.min(pageable.limit ?? limits.max + 1, limits.max + 1) };
   }
-  const counted = compiled.list;
-  const emitted = compiled.engine.toSQL(transform === undefined ? def : transform(def), dialect, { params: bound, includeTotal: counted });
-  return { sql: emitted.sql, params: emitted.params, bound, offset, limit, sort: sort.map((entry) => ({ column: entry.column, dir: entry.dir })), counted, cap: limits.max };
+  return { def, bound, offset, limit, sort: sort.map((entry) => ({ column: entry.column, dir: entry.dir })), counted: compiled.list, cap: limits.max };
 }
 
 /** What a query does to data, for its fn's facts: the mode (`delete` for a DELETE), and the tables it reads and writes. */

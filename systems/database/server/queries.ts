@@ -1,7 +1,7 @@
 /**
- * Queries on one instance, as the query tools and the query authoring agent use them: the tables to write against, checking a draft, keeping
- * a checked one in the hub as a `database/query` fn of this instance (`hub/fns_save`), and running a saved one into
- * what the model reads. Saved queries are the hub's: their payload is read back with `hub/fns_get`, as the run's
+ * This instance's own saved queries (`database/query` fns: generated table fns, and queries saved before the hub wrote
+ * every query): keeping one in the hub as a fn of this instance (`hub/fns_save`), and running a saved one into what
+ * the model reads. New queries are the hub's (`impl.query` runs them). Saved queries are the hub's: their payload is read back with `hub/fns_get`, as the run's
  * person, so who may use one is always the hub's to say. Reads run straight away, their rows attached for the person;
  * a write is proposed as a run of its fn that waits for the person's approval, with a preview of what it would do.
  */
@@ -10,12 +10,10 @@ import { Json, QualifiedName, qualify, slashedName, type InstanceName, type Appr
 import { resultBlock } from '@fnloom/sdk/server';
 import { QUERY_KIND, database } from '../shared/index.ts';
 import {
-  argProblems, argsTypeOf, drillOf, renderTypes, resultTable, signatureOf,
-  type CallPlan, type CompiledQuery, type DraftTrial, type Refusal, type SourceInfo, type TypesAnswer, type TypesArgs,
+  argProblems, argsTypeOf, drillOf, resultTable, signatureOf,
+  type CallPlan, type CompiledQuery, type Refusal, type SourceInfo,
 } from '@fnloom/sdk/query';
-import { QueryPayload, SortArg, type DrillArgs, type QueryCheck, type QueryDraft, type QueryRun, type SavedQueryRef, type WriteResult } from '../shared/shapes.ts';
-
-export type { DraftTrial };
+import { QueryPayload, SortArg, type DrillArgs, type QueryDraft, type QueryRun, type SavedQueryRef, type WriteResult } from '../shared/shapes.ts';
 
 /** How rows read reach the person and the model: attached for the person, worded for whether anyone is watching. */
 export type ReadCtx = Pick<QueryRunCtx, 'attach'> & { readonly watched: boolean | undefined };
@@ -163,34 +161,9 @@ export class QueryService {
     return mayUse(instance.config.audience, user) ? instance : notYours(instance.config.label);
   }
 
-  /**
-   * `types` for this database: its tables as the shared renderer shows them (`@fnloom/sdk/query`), within `budget`
-   * characters (the hub's admin setting caps it; the caller worked it out).
-   */
-  types(instance: DatabaseInstance, args: Pick<TypesArgs, 'types' | 'fields'>, budget: number): TypesAnswer {
-    const entries = instance.catalog.typeEntries(instance.config.label);
-    return renderTypes(entries, {
-      budget, args: { source: instance.instance, ...(args.types === undefined ? {} : { types: args.types }), ...(args.fields === undefined ? {} : { fields: args.fields }) },
-      places: [{ source: instance.instance, label: instance.config.label, kind: 'database', types: entries.length, writes: instance.writes, schemaChanges: instance.schemaChanges }],
-    }, 'row');
-  }
-
   /** The source a query ran on, as its run reads it. */
   sourceOf(instance: DatabaseInstance): SourceInfo {
     return { source: instance.instance, label: instance.config.label, dialect: instance.catalog.dialectName };
-  }
-
-  /** Whether a draft runs here, its SQL and signature, or what to fix. */
-  check(instance: DatabaseInstance, draft: QueryDraft): QueryCheck {
-    const compiled = instance.compile(this.#payload(instance, draft));
-    if (!('query' in compiled)) { return { ok: false, problems: compiled.problems }; }
-    const problems = compiled.writes && !instance.writes ? [`${instance.config.label} is read-only: only select queries.`] : [];
-    const plan = instance.plan(compiled, {}, []);
-    const fn = qualify(database.name, `${instance.instance}.${draft.name}`);
-    return {
-      ok: problems.length === 0, problems, sql: plan.sql, signature: signatureOf(fn, argsTypeOf(compiled, draft.sorters ?? [], this.#limits())), writes: compiled.writes,
-      ...(compiled.notes.length === 0 ? {} : { notes: [...compiled.notes] }),
-    };
   }
 
   /** Keep a checked draft in the hub as this instance's query fn; a taken name gets the next free one. */
@@ -315,24 +288,6 @@ export class QueryService {
     const table = drill === undefined ? read : { ...read, drill };
     ctx.attach(table, fn.name);
     return resultBlock(table, { fn, args, watched: ctx.watched === true });
-  }
-
-  /**
-   * Try an authoring draft: the draft check, then the args for this request against the fn it would be (a
-   * missing required param is a problem, never NULL), then, for a clean read, its first `rows` rows with those args.
-   */
-  async tryDraft(instance: DatabaseInstance, draft: QueryDraft, args: Readonly<Record<string, Json>>, rows: number): Promise<DraftTrial> {
-    const check = this.check(instance, draft);
-    const compiled = instance.compile(this.#payload(instance, draft));
-    if (!check.ok || !('query' in compiled)) { return { check }; }
-    const problems = argProblems(argsTypeOf(compiled, draft.sorters ?? [], this.#limits()), Json.parse({ ...args }));
-    if (problems.length > 0) { return { check: { ...check, ok: false, problems: problems.map((problem) => `The args for this request: ${problem}`) } }; }
-    if (compiled.writes) { return { check }; }
-    const { values, sort } = callArgs(Json.parse({ ...args }));
-    const plan = instance.plan(compiled, compiled.list ? { ...values, limit: rows, offset: 0 } : values, sort);
-    const table = resultTable(await instance.read(plan), compiled.columns, plan);
-    const sample = table.rows.slice(0, rows).map((row) => Object.fromEntries(table.columns.map((column, at) => [column.name, row[at] ?? null])));
-    return { check, sample };
   }
 
   /** Run an approved write, and what the model reads about it. */
