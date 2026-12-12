@@ -56,6 +56,8 @@ export const CAPABILITY_ENDPOINTS = {
   notify: ['notifyPeople'],
   // entries for the hub's audit log (`ctx.audit`)
   audit: ['systemAudit'],
+  // emitting the events its contract declares (`ctx.emit`)
+  events: ['emitEvents'],
 } as const satisfies Record<HubCapability, readonly HubLinkEndpoint[]>;
 
 /** The capability an endpoint needs, or none for the base (handshake, contract, uploads, its own runs, logs, types, fleet). */

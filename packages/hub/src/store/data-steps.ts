@@ -32,6 +32,8 @@ import { fillChangeGroups, fillFeedbackItems, fillSyncSpend } from './column-fil
 import { contextScope, fillContextScope } from './derived.ts';
 import { backfillToolCosts, repriceToolCosts } from '../execution/tool-costs.ts';
 import { markDefaultAccounts } from '../connections/accounts.ts';
+import { catalogStoredEvents } from '../events/catalog.ts';
+import { raiseSeqFloor } from '../events/service.ts';
 
 /**
  * The headers of the hub's data steps, the one list (the release tooling snapshots it, `scripts/release/flags.ts`).
@@ -84,6 +86,17 @@ export const HUB_DATA_STEPS = {
       keepsCopy: 'The pasted secret stays in the hub\'s secrets, and a copy of your data is made before the update.',
     },
   },
+  /**
+   * Hub events' catalog (`events/catalog.ts`): the hub's own events and those every stored system contract declares,
+   * written with their defaults beside the admin's settings. Again after any other version started on the data: a
+   * version brings its own native events.
+   */
+  eventsCatalog: { id: 'events.catalog', rev: 1, kind: 'expand', since: '0.13.0', onVersionChange: true },
+  /**
+   * The event log's shared seq counter raised to the newest stored event's (`events/service.ts`), at every start: a
+   * store restored or moved without its work counters must never hand out a seq the log already has.
+   */
+  eventsSeqFloor: { id: 'events.seq-floor', rev: 1, kind: 'data', since: '0.13.0', everyStart: true },
   /** Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above). */
   fnNames: { id: 'store.fn-names', rev: 1, kind: 'data', since: '0.0.0', onVersionChange: true },
 } as const satisfies Record<string, DataStepHeader>;
@@ -102,6 +115,8 @@ export const DATA_STEP_SOURCES: Readonly<Record<string, ReadonlyArray<(...args: 
   [HUB_DATA_STEPS.toolCostsRepriced.id]: [repriceToolCosts],
   [HUB_DATA_STEPS.defaultAccounts.id]: [markDefaultAccounts],
   [HUB_DATA_STEPS.claudeHubMcp.id]: [migrateClaudeHubMcp, slugOfAddress],
+  [HUB_DATA_STEPS.eventsCatalog.id]: [catalogStoredEvents],
+  [HUB_DATA_STEPS.eventsSeqFloor.id]: [raiseSeqFloor],
 };
 
 /** A step's code fingerprint: its functions' text, whitespace collapsed (a reformat doesn't count, a change does). */
@@ -112,7 +127,8 @@ export function stepFingerprint(fns: ReadonlyArray<(...args: never[]) => unknown
 /** Every data step header the hub has. */
 export function hubDataStepHeaders(): DataStepHeader[] {
   return [HUB_DATA_STEPS.fnVersions, HUB_DATA_STEPS.widgets, HUB_DATA_STEPS.fnNames, HUB_DATA_STEPS.legacyInstances, HUB_DATA_STEPS.contextGroupTree, HUB_DATA_STEPS.changeGroups, HUB_DATA_STEPS.feedbackItems,
-    HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.toolCosts, HUB_DATA_STEPS.toolCostsRepriced, HUB_DATA_STEPS.defaultAccounts, HUB_DATA_STEPS.claudeHubMcp];
+    HUB_DATA_STEPS.syncSpend, HUB_DATA_STEPS.contextScope, HUB_DATA_STEPS.toolCosts, HUB_DATA_STEPS.toolCostsRepriced, HUB_DATA_STEPS.defaultAccounts, HUB_DATA_STEPS.claudeHubMcp,
+    HUB_DATA_STEPS.eventsCatalog, HUB_DATA_STEPS.eventsSeqFloor];
 }
 
 /** Run data steps against a store: recorded in its `_hub` when it keeps one, else all of them. */

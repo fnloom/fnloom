@@ -105,6 +105,7 @@ export const CAPABILITY_WORDS = {
   vault: 'Read the vault entries it names',
   notify: 'Notifies other people who can see its records',
   audit: 'Add entries to the hub’s audit log',
+  events: 'Emit the events it declares',
 } as const satisfies Record<HubCapability, string>;
 
 /** One row of a system's grants. */

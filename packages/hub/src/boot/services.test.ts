@@ -41,7 +41,7 @@ describe('assemble', () => {
       },
     };
     const { builds } = assemble(r.hub, r.api, modules, extras);
-    expect(builds()).toHaveLength(16);
+    expect(builds()).toHaveLength(17);
     expect(seenActor).toBe('act_hub');
   });
 

@@ -78,6 +78,7 @@ import { connectionsModule } from '../connections/create.ts';
 import { fnsModule } from '../fns/create.ts';
 import { workersModule } from '../workers/create.ts';
 import { taskZips } from '../workers/zips.ts';
+import { eventsModule } from '../events/index.ts';
 
 /** What the production modules can be given instead of their defaults (tests, the e2e hub). */
 export interface ModuleSeams {
@@ -392,7 +393,9 @@ export const BUILD_8_MODULES = {
   vault: vaultModule,
   // the hub's heavy work on the launcher's workers, and the event loop's numbers (2026-12)
   workers: workersModule,
-} as const satisfies Pick<HubModules, 'data' | 'vault' | 'workers'>;
+  // hub events: the ordered log, its catalog and switches, durable consumers and retention (2026-12)
+  events: eventsModule,
+} as const satisfies Pick<HubModules, 'data' | 'vault' | 'workers' | 'events'>;
 
 /** Build 5's modules: fns search, examples, facts, the chat fn mode, browser logs. */
 export const BUILD_5_MODULES = {
