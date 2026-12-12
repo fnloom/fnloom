@@ -37,6 +37,7 @@ import type { PackagingEnv, ReviewEnv } from './env.ts';
 import { SystemGrantGuard } from './grants.ts';
 import { SystemLifecycle } from './lifecycle.ts';
 import { migrateApiServices } from './migrate-api.ts';
+import { dropClaudeHubMcpSecrets } from './drop-claude-mcp-secrets.ts';
 import { migrateClaudeHubMcp } from './migrate-claude-mcp.ts';
 import { migrateLegacyInstances } from './migrate.ts';
 import { contentBytes, HubPackages, type PackageContent, type ZipWork } from './packages.ts';
@@ -267,9 +268,13 @@ export function buildSystems(options: SystemsOptions) {
       const api = await migrateApiServices({ store, vault: options.secrets, log, clock });
       return migrated + api.services + api.removed;
     },
-    /** A claude config's pasted hub MCP (address and secret) becomes the MCP's id, the secret removed (a data step, run once). */
+    /** A claude config's pasted hub MCP (address and secret) becomes the MCP's id, the secret kept (a data step, run once). */
     migrateClaudeMcp(): Promise<number> {
       return migrateClaudeHubMcp({ store, bus, log, clock });
+    },
+    /** The pasted hub MCP secrets no claude config references any more, removed (a data step, run once, after `migrateClaudeMcp`). */
+    dropClaudeMcpSecrets(): Promise<number> {
+      return dropClaudeHubMcpSecrets({ store, log });
     },
     /** Rows a killed hub left saying connected: nothing is connected to this hub yet at its start (every start). */
     async reconcile(): Promise<void> {

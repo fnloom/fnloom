@@ -11,7 +11,7 @@
  * - it names none: the hub MCP is taken off the config and the admins are told to pick one;
  * - either way the pasted secret stays in the hub's secrets, no longer used, for one release: a hub that goes back
  *   to 0.11.0 (Restore backup: the step is destructive, since 0.11.0 can't read the moved config) still has it.
- *   TODO(0.13.0): remove the leftover pasted secrets (a data step of their own).
+ *   0.13.0's `link.claude-hub-mcp-secrets` step removes the leftovers (`drop-claude-mcp-secrets.ts`).
  *
  * A config with no pasted address is already moved, so running it again changes nothing.
  */

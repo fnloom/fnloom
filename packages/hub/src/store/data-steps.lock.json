@@ -42,5 +42,9 @@
   "link.claude-hub-mcp": {
     "rev": 2,
     "fingerprint": "91d1b0a0d21cc3a4"
+  },
+  "link.claude-hub-mcp-secrets": {
+    "rev": 1,
+    "fingerprint": "0fabedf3926c0791"
   }
 }
