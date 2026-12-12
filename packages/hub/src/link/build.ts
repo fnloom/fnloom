@@ -269,7 +269,7 @@ export function buildSystems(options: SystemsOptions) {
     },
     /** A claude config's pasted hub MCP (address and secret) becomes the MCP's id, the secret removed (a data step, run once). */
     migrateClaudeMcp(): Promise<number> {
-      return migrateClaudeHubMcp({ store, vault: options.secrets, bus, log, clock });
+      return migrateClaudeHubMcp({ store, bus, log, clock });
     },
     /** Rows a killed hub left saying connected: nothing is connected to this hub yet at its start (every start). */
     async reconcile(): Promise<void> {

@@ -9,16 +9,17 @@
  * - the route in the address (`/mcp/<slug>`) names a hub MCP: the config keeps that MCP's id; when the MCP doesn't let
  *   the Claude system give its sessions its tools yet, the admins are told how to turn that on;
  * - it names none: the hub MCP is taken off the config and the admins are told to pick one;
- * - either way the pasted secret is removed from the hub's secrets, never kept.
+ * - either way the pasted secret stays in the hub's secrets, no longer used, for one release: a hub that goes back
+ *   to 0.11.0 (Restore backup: the step is destructive, since 0.11.0 can't read the moved config) still has it.
+ *   TODO(0.13.0): remove the leftover pasted secrets (a data step of their own).
  *
  * A config with no pasted address is already moved, so running it again changes nothing.
  */
 import type { Logger } from '@ayepi/log';
-import { isJsonObject, McpSlug, SealedConfigSecret, SystemName, type HubMcp, type InstanceRecord, type JsonObject } from '@fnloom/core';
+import { isJsonObject, McpSlug, SystemName, type HubMcp, type InstanceRecord, type JsonObject } from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
 import type { HubStore } from '../store/index.ts';
 import { allRows } from '../store/rows.ts';
-import type { ConfigVault } from './config-secrets.ts';
 
 /**
  * What the migration knows of the claude system. The hub never imports a system, so its name is written here; the
@@ -29,8 +30,6 @@ const CLAUDE = SystemName.parse('claude');
 /** What the migration uses. */
 export interface ClaudeMcpMigrationDeps {
   readonly store: HubStore;
-  /** The hub's secrets, where the pasted secret is removed from. */
-  readonly vault: () => Pick<ConfigVault, 'remove'>;
   /** Where the admins are told (`system.notice`). */
   readonly bus: Pick<EventBus, 'publish'>;
   readonly log: Logger;
@@ -69,22 +68,21 @@ export async function migrateClaudeHubMcp(deps: ClaudeMcpMigrationDeps): Promise
     const { hubMcp: _pasted, ...rest } = value;
     const next: JsonObject = mcp === undefined ? rest : { ...rest, hubMcp: { mcp: mcp.id } };
     await store.table('instances').put({ ...row, config: { ...config, value: next, version: config.version + 1, setAt: deps.clock() } });
-    // the pasted secret is never kept: the claude system asks the hub for a session token instead
-    const sealed = SealedConfigSecret.safeParse(pasted['secret']);
-    if (sealed.success) await deps.vault().remove(sealed.data.$secret);
+    // the claude system asks the hub for a session token instead; the pasted secret stays in the hub's secrets for one
+    // release (going back to 0.11.0). TODO(0.13.0): remove the leftover pasted secrets.
     moved += 1;
     log.info('link.claude_hub_mcp.moved', { instance: row.instance, mcp: mcp?.id ?? null, slug: slug ?? null });
     if (mcp === undefined) {
       deps.bus.publish('system.notice', {
         system: CLAUDE,
         title: 'Pick the hub MCP for Claude sessions again',
-        body: `${instanceWords(row)} was set up with a hub MCP address and secret pasted in (${address}). No hub MCP has that address now, so it was taken off and the secret removed. Until you pick one on the Claude system’s config page, its sessions have only Claude Code’s own tools.`,
+        body: `${instanceWords(row)} was set up with a hub MCP address and secret pasted in (${address}). No hub MCP has that address now, so it was taken off. Until you pick one on the Claude system’s config page, its sessions have only Claude Code’s own tools.`,
       });
     } else if (!mcp.grantees.includes(CLAUDE)) {
       deps.bus.publish('system.notice', {
         system: CLAUDE,
         title: `Let the Claude system use ${mcp.name}`,
-        body: `${instanceWords(row)} now gives its sessions the hub MCP ${mcp.name} without a pasted secret (it was removed). Turn on “Let the Claude system give its sessions these tools” in Admin › Hub MCP › ${mcp.name}, or sessions won’t get its tools.`,
+        body: `${instanceWords(row)} now gives its sessions the hub MCP ${mcp.name} without a pasted secret. Turn on “Let the Claude system give its sessions these tools” in Admin › Hub MCP › ${mcp.name}, or sessions won’t get its tools.`,
       });
     }
   }

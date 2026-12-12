@@ -62,9 +62,9 @@ export const HUB_DATA_STEPS = {
    */
   contextScope: { id: 'store.context-scope', rev: 1, kind: 'data', since: '0.10.0', onVersionChange: true },
   /** Cost and tokens by tool (`execution/tool-costs.ts`) for chat calls recorded before shares were kept, and each fn run's own share. */
-  toolCosts: { id: 'store.tool-cost-shares', rev: 1, kind: 'expand', since: '0.11.0' },
+  toolCosts: { id: 'store.tool-cost-shares', rev: 1, kind: 'expand', since: '0.12.0' },
   /** Tool cost shares that add up to more than their call cost (token weights once read as dollars), split again. */
-  toolCostsRepriced: { id: 'store.tool-cost-shares-repriced', rev: 1, kind: 'data', since: '0.11.0' },
+  toolCostsRepriced: { id: 'store.tool-cost-shares-repriced', rev: 1, kind: 'data', since: '0.12.0' },
   /**
    * Several accounts per person: every person's connections to a system stored before it (one used, the newest) get
    * their default account, the newest connected one (`connections/accounts.ts`).
@@ -72,9 +72,18 @@ export const HUB_DATA_STEPS = {
   defaultAccounts: { id: 'connections.default-account', rev: 1, kind: 'expand', since: '0.12.0' },
   /**
    * The claude system's config with a hub MCP's address and secret pasted in keeps the MCP's id instead (the address
-   * names it), or drops it with a notice to the admins; the pasted secret is removed either way (`link/migrate-claude-mcp.ts`).
+   * names it), or drops it with a notice to the admins (`link/migrate-claude-mcp.ts`). Destructive: 0.11.0's claude
+   * system can't read the moved config, so going back needs the copy made before the update (Restore backup). The
+   * pasted secret stays in the hub's secrets either way. TODO(0.13.0): a data step that removes the leftover pasted
+   * secrets.
    */
-  claudeHubMcp: { id: 'link.claude-hub-mcp', rev: 1, kind: 'data', since: '0.12.0' },
+  claudeHubMcp: {
+    id: 'link.claude-hub-mcp', rev: 2, kind: 'data', since: '0.12.0',
+    destructive: {
+      what: 'A hub MCP address and secret pasted into the Claude system\'s settings become a hub MCP picked in Admin › Hub MCP. The version before can\'t read the new setting, so going back to it means Restore backup.',
+      keepsCopy: 'The pasted secret stays in the hub\'s secrets, and a copy of your data is made before the update.',
+    },
+  },
   /** Stored tool calls and renamed fns under their one name: again after any other version started on the data (see above). */
   fnNames: { id: 'store.fn-names', rev: 1, kind: 'data', since: '0.0.0', onVersionChange: true },
 } as const satisfies Record<string, DataStepHeader>;

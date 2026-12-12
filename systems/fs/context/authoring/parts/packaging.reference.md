@@ -7,7 +7,7 @@ summary: "Signatures and options for packaging: system.json, build, pack, instal
 question: "What are the exact signatures and options in the API of packaging: system.json, build, pack, install?"
 when: "When writing code for packaging: system.json, build, pack, install and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-08"
+lastModified: "2026-12-12"
 parent: "fs/authoring.packaging"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -220,7 +220,7 @@ matches the repository's). A system sends it in its hello, and `harness system b
 system is built for from it, so the hub and its update check know which SDK built each system.
 
 ```ts
-const SDK_VERSION: "0.11.0";
+const SDK_VERSION: "0.12.0";
 ```
 
 #### `hubRangeFor`

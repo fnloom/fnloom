@@ -1,7 +1,7 @@
 /**
  * The claude config migration: a config holding a pasted hub MCP address and secret keeps the id of the MCP its
  * address names (the admins told when that MCP doesn't let the Claude system use it yet), or drops it with a notice
- * when no MCP has that route; the pasted secret is removed from the hub's secrets either way; the rest of the config
+ * when no MCP has that route; the pasted secret stays in the hub's secrets either way (kept for going back to 0.11.0); the rest of the config
  * stays. Running it again changes nothing.
  */
 import { ActorId, InstanceName, McpSlug, mintId, SystemName, type HubMcp, type InstanceRecord, type Json } from '@fnloom/core';
@@ -56,7 +56,7 @@ async function world() {
   const secrets = async (): Promise<number> => (await store.table('secrets').find({ limit: 100 })).items.length;
   return {
     store, vault, notices, granted, notGranted, secrets,
-    migrate: () => migrateClaudeHubMcp({ store, vault: () => vault, bus, log: memoryLog().log, clock: () => 9 }),
+    migrate: () => migrateClaudeHubMcp({ store, bus, log: memoryLog().log, clock: () => 9 }),
   };
 }
 
@@ -68,7 +68,7 @@ describe('moving claude’s pasted hub MCP to a picked one', () => {
     expect(slugOfAddress('not an address')).toBeUndefined();
   });
 
-  it('keeps the id of the MCP the address names, drops one that names none, removes every pasted secret and tells the admins', async () => {
+  it('keeps the id of the MCP the address names, drops one that names none, keeps every pasted secret and tells the admins', async () => {
     const { store, notices, granted, notGranted, secrets, migrate } = await world();
     expect(await secrets()).toBe(3);
     expect(await migrate()).toBe(3);
@@ -79,8 +79,8 @@ describe('moving claude’s pasted hub MCP to a picked one', () => {
     expect(JSON.stringify(await config('desk'))).not.toContain('hubMcp');
     // a config already moved is left as it was
     expect(await config('fresh')).toEqual({ value: { folders: [{ path: '/home/ada/code' }], hubMcp: { mcp: granted.id } }, version: 1, setBy: ADA, setAt: 1 });
-    // the pasted secrets are never kept
-    expect(await secrets()).toBe(0);
+    // the pasted secrets stay in the hub's secrets, so a hub that goes back to 0.11.0 still has them
+    expect(await secrets()).toBe(3);
     expect(notices.map((notice) => [notice.system, notice.title]).sort()).toEqual([[CLAUDE, 'Let the Claude system use Shared tools'], [CLAUDE, 'Pick the hub MCP for Claude sessions again']]);
     const allow = notices.find((notice) => notice.title.startsWith('Let'))?.body ?? '';
     expect(allow).toContain('The Claude system on laptop');

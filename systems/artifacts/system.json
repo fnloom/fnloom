@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "artifacts",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Documents, diagrams, spreadsheets, slide decks and small HTML pages a model and a person write together (Markdown, Mermaid, JSON cells on IronCalc, Markdown slides, HTML), checked on every change, rendered to images and exported as PDF, Word, Excel, CSV, PowerPoint, HTML, SVG and PNG.",
   "protocol": 1,
   "server": {

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "code",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Small programs kept as fns: each one reads its args, may call other fns, and gives a typed result; written on request by an authoring agent.",
   "protocol": 1,
   "server": {

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "ollama",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Runs Ollama on a machine: installs and starts it, pulls and removes its models, and offers the ones an admin chose to the chat.",
   "protocol": 1,
   "server": {

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "images",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pictures a model and a person make and change together: made from words, edited (with marks that say where and how), varied, cut out from their background, cropped, resized and converted, marked up, kept with every version in the person's images library and shared.",
   "protocol": 1,
   "server": {
