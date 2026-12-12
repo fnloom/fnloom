@@ -181,7 +181,7 @@ describe('a budget that asks', () => {
     const { store, ledger } = await world([rule]);
     await store.table('ledger').insert({ ...line(1, 0), id: LedgerId.parse('led_all') });
     const refused = await ledger.reserve({ limits: limits([rule], 10), estimate: 0.5, run: RUN, site: SITE });
-    expect(refused).toEqual({ ok: false, budget: rule.id, reason: 'the your budget of $1.00 is used up' });
+    expect(refused).toEqual({ ok: false, budget: rule.id, limit: 'cost', reason: 'the your budget of $1.00 is used up' });
   });
 });
 
@@ -257,9 +257,15 @@ describe('token and call limits', () => {
     const capped: ResolvedLimits = { ...limits([], 10), turn: { cost: 10, time: 60_000, tokens: 500, calls: 1 } };
     const first = await ledger.reserve({ limits: capped, estimate: 0.001, tokens: 100, run: RUN, site: SITE });
     expect(first.ok).toBe(true);
-    expect(await ledger.reserve({ limits: capped, estimate: 0.001, tokens: 100, run: RUN, site: SITE })).toMatchObject({ ok: false, budget: TURN_CAP, reason: says('1 calls') });
+    expect(await ledger.reserve({ limits: capped, estimate: 0.001, tokens: 100, run: RUN, site: SITE })).toMatchObject({ ok: false, budget: TURN_CAP, limit: 'calls', reason: says('1 calls') });
     expect(await ledger.reserve({ limits: { ...capped, turn: { ...capped.turn, calls: 5 } }, estimate: 0.001, tokens: 450, run: RUN, site: SITE }))
-      .toMatchObject({ ok: false, budget: TURN_CAP, reason: says('500 tokens') });
+      .toMatchObject({ ok: false, budget: TURN_CAP, limit: 'tokens', reason: says('500 tokens') });
+  });
+
+  it('refuses a chat turn\'s first call over its per-turn token cap: only a subagent\'s first call is let through', async () => {
+    const { ledger } = await world();
+    const capped: ResolvedLimits = { ...limits([], 10), turn: { cost: 10, time: 60_000, tokens: 500 } };
+    expect(await ledger.reserve({ limits: capped, estimate: 0.001, tokens: 900, run: RUN, site: SITE })).toMatchObject({ ok: false, budget: TURN_CAP, limit: 'tokens' });
   });
 });
 
@@ -294,6 +300,18 @@ describe('a subagent\'s turn under the calling turn', () => {
     // ... but the caller keeps all of its own cap
     expect(await ledger.remaining(capped, { turn: TRN, actor: ADA })).toMatchObject({ cost: 0.01, tokens: 500, calls: 2 });
     expect((await ledger.reserve({ limits: capped, estimate: 0.001, tokens: 100, run: RUN, site: SITE })).ok).toBe(true);
+  });
+
+  it('lets a subagent make its first model call however low its token cap, then holds it to the cap', async () => {
+    const { ledger } = await withSubagent();
+    // the chat gave it 1,800 tokens; its own instructions are more than that
+    const own: ResolvedLimits = { ...limits([], 10), turn: { cost: 0.5, time: 60_000, tokens: 1_800 } };
+    const first = await ledger.reserve({ limits: own, estimate: 0.001, tokens: 3_000, run: SUB_RUN, site: SITE });
+    if (!first.ok) throw new Error(`refused: ${first.reason}`);
+    await ledger.settle(first.reservation, { cost: 0.001, tokens: 3_200, actor: ADA, fn: 'tools/helper', run: SUB_RUN, model: 'm' });
+    // its next call goes over: refused for its tokens, not its spend
+    expect(await ledger.reserve({ limits: own, estimate: 0.001, tokens: 3_500, run: SUB_RUN, site: SITE }))
+      .toMatchObject({ ok: false, budget: TURN_CAP, limit: 'tokens', reason: says('1,800 tokens') });
   });
 
   it('never lets a call checked while another settles see neither its hold nor its cost', async () => {

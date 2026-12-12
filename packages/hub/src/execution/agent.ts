@@ -483,10 +483,16 @@ export class HubAgentLoop implements AgentLoop, RunExecutor {
     const turn = await this.#deps.store.table('turns').get(run.turn);
     const name = agentName(run, session);
     if (refused.budget === TURN_CAP && turn !== undefined) {
-      const kind = session?.subagent === undefined ? 'turn-cost' : 'subagent-cost';
+      // the cap's limit that refused it: its tokens or model calls are named as such, never as its spend
+      const over = refused.limit ?? 'cost';
+      const kind = `${session?.subagent === undefined ? 'turn' : 'subagent'}-${over}` as const;
+      const cap = turn.limits.turn;
+      const from = over === 'cost' ? turn.limits.turnFrom?.cost : session?.subagent?.limits.from?.[over];
       return {
         ...fnError('fatal', `${name} stopped: ${refused.message}.`, OVER_SPEND),
-        limit: limitHit(kind, turn.limits.turn.cost, { used: turn.cost, where: limitWhere(run, session), ...(turn.limits.turnFrom === undefined ? {} : { from: turn.limits.turnFrom.cost }) }),
+        limit: limitHit(kind, (over === 'cost' ? cap.cost : cap[over]) ?? 0, {
+          where: limitWhere(run, session), ...(over === 'cost' ? { used: turn.cost } : {}), ...(from === undefined ? {} : { from }),
+        }),
       };
     }
     const rule = await this.#deps.store.table('budgets').get(refused.budget);

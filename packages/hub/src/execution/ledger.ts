@@ -20,7 +20,7 @@ import {
 import type { SiteAttribution } from '../models/index.ts';
 import { contextReach, coversContext, groupReader, type ContextReach } from '../context-costs/scope.ts';
 import { isAttributed, writeContextSpend } from '../context-costs/spend.ts';
-import type { CallSite, Ledger } from './index.ts';
+import type { BudgetLimit, CallSite, Ledger } from './index.ts';
 import { allRows } from '../store/rows.ts';
 import { selectOf, type HubStore } from '../store/index.ts';
 import { BUDGETS_GENERATION } from '../store/hub-meta.ts';
@@ -66,7 +66,7 @@ interface Want {
 }
 
 /** Which of a budget's limits a use plus a call would go over (the cost one first), or undefined when none. */
-export function overLimit(rule: Pick<BudgetRule, 'maxCost' | 'maxTokens' | 'maxCalls'>, used: SpendUse, want: Want, overrun: number): 'cost' | 'tokens' | 'calls' | undefined {
+export function overLimit(rule: Pick<BudgetRule, 'maxCost' | 'maxTokens' | 'maxCalls'>, used: SpendUse, want: Want, overrun: number): BudgetLimit | undefined {
   if (used.cost + want.estimate > rule.maxCost * overrun) return 'cost';
   if (rule.maxTokens !== undefined && used.tokens + want.tokens > rule.maxTokens * overrun) return 'tokens';
   // a call is whole: no overrun
@@ -95,8 +95,8 @@ interface Hold {
   readonly tokens: number;
 }
 
-/** A refusal from `reserve`. */
-type Refused = { ok: false; wait?: number; reason: string; budget: BudgetId };
+/** A refusal from `reserve`: which budget, and which of its limits (its cost, tokens or calls). */
+type Refused = { ok: false; wait?: number; reason: string; budget: BudgetId; limit: BudgetLimit };
 
 /**
  * The ledger on the hub store. Open holds are kept in memory too, and reservations are checked one at a time, so
@@ -167,13 +167,19 @@ export class HubLedger implements Ledger {
     return refused ?? this.#hold(rules, [], want, now);
   }
 
-  /** The turn's own cap: refused when the call's cost, tokens or the turn's calls would go over it. */
+  /**
+   * The turn's own cap: refused when the call's cost, tokens or the turn's calls would go over it. A subagent's token
+   * cap (`maxTokens`, which the chat picks: prompt and answer together) never refuses its first model call: however
+   * low, it leaves room for its own instructions and an answer, so it can't stop before it starts.
+   */
   async #turnCap(turn: TurnId, cap: ResolvedLimits['turn'], want: Want): Promise<Refused | undefined> {
     const overrun = 1 + this.#deps.settings.execution.FNLOOM_BUDGET_OVERRUN;
     const used = await this.#turnUsed(turn, cap.tokens !== undefined || cap.calls !== undefined);
-    const over = overLimit({ maxCost: cap.cost, maxTokens: cap.tokens, maxCalls: cap.calls }, used, want, overrun);
+    const first = cap.tokens !== undefined && used.calls === 0 && (await this.#deps.store.table('turns').get(turn))?.parentTurn !== undefined;
+    const rule = { maxCost: cap.cost, maxTokens: first ? undefined : cap.tokens, maxCalls: cap.calls };
+    const over = overLimit(rule, used, want, overrun);
     if (over === undefined) return undefined;
-    return { ok: false, budget: TURN_CAP, reason: `this message's budget of ${limitText({ maxCost: cap.cost, maxTokens: cap.tokens, maxCalls: cap.calls }, over)} is used up` };
+    return { ok: false, budget: TURN_CAP, limit: over, reason: `this message's budget of ${limitText(rule, over)} is used up` };
   }
 
   /**
@@ -187,7 +193,7 @@ export class HubLedger implements Ledger {
       const over = overLimit(rule, await this.#counted(rule, actor, now), want, overrun);
       if (over === undefined) continue;
       const reason = `the ${budgetLabel(rule.target, rule.share)} of ${limitText(rule, over)} is used up`;
-      const refuse = { ok: false, budget: rule.id, reason } as const;
+      const refuse = { ok: false, budget: rule.id, limit: over, reason } as const;
       const wait = { ...refuse, wait: settings.execution.FNLOOM_BUDGET_RECHECK };
       switch (rule.onLimit) {
         case 'refuse': return refuse;
