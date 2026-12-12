@@ -1,5 +1,5 @@
 /**
- * `npm run aeye:local [-- <aeye checkout>]`: put a local aeye build (default `../aits`, built with `npm run build`
+ * `npm run aeye:local [-- <aeye checkout>]`: put a local aeye build (default `../aeye`, built with `npm run build`
  * there) into this repository's `node_modules/@aeye/*`, as npm would install the published packages: each package the
  * repository has is packed (`npm pack`) and unpacked in place of the installed one. Real files, no links, so a
  * worktree removal never follows them into the aeye checkout. For trying an aeye change before it is published;
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const aeye = resolve(root, process.argv[2] ?? '../aits');
+const aeye = resolve(root, process.argv[2] ?? '../aeye');
 const installed = join(root, 'node_modules', '@aeye');
 const windows = process.platform === 'win32';
 
