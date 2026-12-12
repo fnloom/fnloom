@@ -7,7 +7,7 @@ summary: "Core types: PreviewAnswer."
 question: "What fields does the core type PreviewAnswer have?"
 when: "When code uses the core type PreviewAnswer."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.limits-ts"
 suggest: "none"
@@ -515,6 +515,7 @@ type PreviewAnswer = {
     version: string;
     description: string;
     hash: string;
+    recordChanges?: true | undefined;
     client?: {
       entry: string;
       hash: string;

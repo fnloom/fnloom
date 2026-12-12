@@ -7,7 +7,7 @@ summary: "Core types: Manifest."
 question: "What fields does the core type Manifest have?"
 when: "When code uses the core type Manifest."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.manifestpatch"
 suggest: "none"
@@ -329,6 +329,7 @@ type Manifest = {
   version: string;
   description: string;
   hash: string;
+  recordChanges?: true | undefined;
   client?: {
     entry: string;
     hash: string;
