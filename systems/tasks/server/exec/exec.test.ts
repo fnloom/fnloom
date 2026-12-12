@@ -577,8 +577,8 @@ describe('Enterprise seams', () => {
     const refused = await personal.kit.run('executor_save', { name: 'Remote', target: { kind: 'hub', url: 'https://other.example/mcp/tasks', tool: 'tasks_do', credential: 'other_hub_secret' }, trigger: 'on-request', approval: 'each', limits: {} }, as(personal, 'executor_save'));
     expect(refused.outcome).toMatchObject({ status: 'failed', error: { code: 'edition' } });
 
-    const s = await served({}, { edition: { sharing: true, auditExport: true, remoteExecutors: true } });
-    s.kit.hub.capabilities = [...s.kit.hub.capabilities, 'audit.export'];
+    const s = await served({}, { edition: { sharing: true, auditLog: true, remoteExecutors: true } });
+    s.kit.hub.capabilities = [...s.kit.hub.capabilities, 'audit.systems'];
     const saved = await s.kit.run('executor_save', { name: 'Remote', target: { kind: 'hub', url: 'https://other.example/mcp/tasks', tool: 'tasks_do', credential: 'other_hub_secret' }, trigger: 'on-request', approval: 'each', limits: {} }, as(s, 'executor_save'));
     expect(saved.outcome.status).toBe('done');
     const ids = await make(s, [{ key: 'a', name: 'Audited' }]);

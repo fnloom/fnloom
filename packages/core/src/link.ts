@@ -631,11 +631,12 @@ const linked = use(linkTel, linkSession).group({
    * as their own notification choice and the admin's daily limit allow. Answers whom it told and whom it skipped, and why.
    */
   notifyPeople: { body: PeopleNoticeRequest, response: PeopleNoticed, ws: 'nfp' },
-  /** The hub's capabilities by name (`ctx.hubCapabilities`), so a system can offer what the hub has (`audit.export`). */
+  /** The hub's capabilities by name (`ctx.hubCapabilities`), so a system can offer what the hub has (`audit.systems`). */
   hubCapabilities: { body: z.object({}), response: HubCapabilityList, ws: 'hcp' },
   /**
    * Capability `audit`: an entry for the hub's audit log (`ctx.audit`). Kept (`recorded: true`) when the hub has the
-   * `audit.export` capability; otherwise answered `recorded: false`, never refused for that.
+   * `audit.systems` capability (its audit log keeps systems' entries); otherwise answered `recorded: false`, never
+   * refused for that.
    */
   systemAudit: { body: SystemAuditRequest, response: SystemAudited, ws: 'sau' },
   /**

@@ -65,6 +65,7 @@ but the loader (with the hub's clock) changes what is on.
   | `sharing.people` | sharing with named people and groups |
   | `sso.oidc`, `sso.saml`, `scim.provision` | sign-in protocols; provisioning by a directory |
   | `audit.export` | the audit log and its export |
+  | `audit.systems` | what systems record (`ctx.audit`) kept in the audit log; without it `ctx.audit` answers `recorded: false` |
   | `telemetry.export` | metrics and logs exported to a collector |
   | `model.policy`, `redaction.personal`, `retention.policy` | model policy, personal-information redaction, retention |
   | `marketplace.public`, `marketplace.private` | the public index; a private marketplace |

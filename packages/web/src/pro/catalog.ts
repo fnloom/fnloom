@@ -200,6 +200,20 @@ export const FEATURES: readonly ProFeature[] = [
     real: { capabilities: ['audit.forward'] },
   },
   {
+    // what systems record they did (`ctx.audit`), kept in the audit log only with `audit.systems`
+    id: 'task-audit', name: 'Task changes in the audit log', icon: 'book-open', edition: 'enterprise', status: 'available',
+    does: 'Every task made, changed, moved to another state or linked to another, with who did it, in the audit log you search and export.',
+    place: { kind: 'list' },
+    real: { capabilities: ['audit.systems'] },
+  },
+  {
+    // the tasks system's `hub` executor target: a task handed to an executor on another fnloom hub
+    id: 'remote-executors', name: 'Executors on other hubs', icon: 'server', edition: 'enterprise', status: 'available',
+    does: 'Hand tasks to an executor on another fnloom hub, which works them there through its MCP endpoint and answers back.',
+    place: { kind: 'list' },
+    real: { capabilities: ['executors.remote'] },
+  },
+  {
     id: 'postgres', name: 'Postgres database', icon: 'database', edition: 'enterprise', status: 'available',
     does: 'Keep the hub’s data on your own Postgres database.',
     place: { kind: 'list' },

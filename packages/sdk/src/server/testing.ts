@@ -330,7 +330,7 @@ export class FakeHub {
   readonly runNotices: Array<HubBody<'notify'>> = [];
   /** Every notice to people the system named (`ctx.notifyPeople`), in order; `onNotifyPeople` answers each. */
   readonly peopleNotices: Array<HubBody<'notifyPeople'>> = [];
-  /** The hub's capabilities (`ctx.hubCapabilities`); default the public build's. With `audit.export`, `ctx.audit` is recorded. */
+  /** The hub's capabilities (`ctx.hubCapabilities`); default the public build's. With `audit.systems`, `ctx.audit` is recorded. */
   capabilities: string[] = [...PERSONAL_CAPABILITIES];
   /** Every audit entry the system sent (`ctx.audit`), recorded or not, in order. */
   readonly audits: Array<HubBody<'systemAudit'>> = [];
@@ -1009,7 +1009,7 @@ export class FakeHub {
         hubCapabilities: () => ({ capabilities: [...this.capabilities] }),
         systemAudit: ({ data }) => {
           this.audits.push(data);
-          return { recorded: this.capabilities.includes('audit.export') };
+          return { recorded: this.capabilities.includes('audit.systems') };
         },
         reportRefusal: ({ data }) => { this.hostRefusals.push(data); },
         mentionResources: async ({ data }) => {

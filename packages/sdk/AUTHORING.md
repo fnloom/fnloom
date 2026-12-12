@@ -12237,7 +12237,7 @@ type PeopleNoticeSkip = 'not-a-person' | 'cannot-see' | 'not-within' | 'off' | '
 
 interface · `import { HubCapabilityNames } from '@fnloom/sdk'`
 
-The hub's capabilities (base, no grant): `people.manage`, `audit.export` and the rest it has turned on.
+The hub's capabilities (base, no grant): `people.manage`, `audit.systems` and the rest it has turned on.
 
 ```ts
 interface HubCapabilityNames {
@@ -12249,8 +12249,9 @@ interface HubCapabilityNames {
 
 interface · `import { AuditTrail } from '@fnloom/sdk'`
 
-The hub's audit log. Needs the `audit` grant. Kept (`recorded: true`) on a hub with the `audit.export` capability;
-elsewhere answered `recorded: false`, so a system can call it whatever hub it runs on.
+The hub's audit log. Needs the `audit` grant. Kept (`recorded: true`) on a hub with the `audit.systems` capability
+(its audit log keeps systems' entries; `audit.export` alone is an audit log that doesn't); elsewhere answered
+`recorded: false`, so a system can call it whatever hub it runs on.
 
 ```ts
 interface AuditTrail {
@@ -16492,7 +16493,7 @@ class FakeHub {
   readonly runNotices: Array<HubBody<'notify'>>;
   /** Every notice to people the system named (`ctx.notifyPeople`), in order; `onNotifyPeople` answers each. */
   readonly peopleNotices: Array<HubBody<'notifyPeople'>>;
-  /** The hub's capabilities (`ctx.hubCapabilities`); default the public build's. With `audit.export`, `ctx.audit` is recorded. */
+  /** The hub's capabilities (`ctx.hubCapabilities`); default the public build's. With `audit.systems`, `ctx.audit` is recorded. */
   capabilities: string[];
   /** Every audit entry the system sent (`ctx.audit`), recorded or not, in order. */
   readonly audits: Array<HubBody<'systemAudit'>>;

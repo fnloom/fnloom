@@ -23,6 +23,7 @@ import type { HubStore } from '../store/index.ts';
 import { USER_COLUMNS } from '../query/columns.ts';
 import type { EventRelay, WebEmit } from './index.ts';
 import type { VaultGuard } from '../vault/guard.ts';
+import { SYSTEM_BUS_EVENTS } from '../link/events.ts';
 
 /** Where relayed events go, by who hears them. */
 export interface WebAudience {
@@ -102,11 +103,13 @@ function routedEvents(): HubEventName[] {
 }
 
 /**
- * The bus events that cross to other hubs on the same data (`bus/relay.ts`): every event browsers hear, and a sign-out
- * (`access.ended`), so a person signed out on one hub loses their windows on every hub.
+ * The bus events that cross to other hubs on the same data (`bus/relay.ts`): every event browsers hear, a sign-out
+ * (`access.ended`), so a person signed out on one hub loses their windows on every hub, and the events connected
+ * systems hear (`SYSTEM_BUS_EVENTS`: record changes, finished messages, runs…), so a system connected to another hub
+ * hears them. `system.audit` never crosses: the hub a system recorded it on keeps it in the shared store.
  */
 export function crossHubEvents(): HubEventName[] {
-  return [...routedEvents(), 'access.ended'];
+  return [...new Set<HubEventName>([...routedEvents(), 'access.ended', ...SYSTEM_BUS_EVENTS])];
 }
 
 /** Who a socket listens as: the person and the sign-in its token belongs to, and the chat it watches when it does. */

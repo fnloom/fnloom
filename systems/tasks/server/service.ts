@@ -51,7 +51,7 @@ export interface TaskCtx {
   readonly config: LimitsInput;
   readonly llm: { embed(texts: string[]): Promise<number[][]> };
   notify(notice: { title: string; body: string }): Promise<void>;
-  /** The hub's audit log (kept on a hub with `audit.export`). */
+  /** The hub's audit log (kept on a hub with `audit.systems`). */
   audit(entry: { action: string; target: { type: string; id: string }; detail?: Json }): Promise<{ readonly recorded: boolean }>;
 }
 
@@ -184,11 +184,11 @@ export class Session {
   }
 
   /**
-   * Put a task change in the hub's audit log, when the edition has one (`auditExport`, from the hub's `audit.export`
+   * Put a task change in the hub's audit log, when the edition has one (`auditLog`, from the hub's `audit.systems`
    * capability); the hub keeps who did it and in which run. Never stops the change it records.
    */
   async audit(action: string, task: string, detail: Json): Promise<void> {
-    if (!this.deps.edition.auditExport) { return; }
+    if (!this.deps.edition.auditLog) { return; }
     try {
       await this.ctx.audit({ action, target: { type: Task.name, id: task }, detail: { ...(this.who.agent ? { by: this.who.caller } : {}), ...(typeof detail === 'object' && detail !== null && !Array.isArray(detail) ? detail : { detail }) } });
     } catch {

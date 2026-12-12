@@ -60,6 +60,7 @@ import { modelsModule } from '../models/create.ts';
 import { resourcesModule } from '../resources/create.ts';
 import { registerResourceFns } from '../resources/fns.ts';
 import { accessModule } from '../access/create.ts';
+import { PeopleRules } from '../access/people.ts';
 import { dataModule } from '../data/create.ts';
 import { vaultModule } from '../vault/create.ts';
 import { registerVaultFns } from '../vault/fns.ts';
@@ -110,7 +111,7 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
     if (known !== undefined) { return known; }
     const { hub } = context;
     const built = buildSystems({
-      store: hub.store, bus: hub.bus, log: hub.log, clock: hub.clock, peers: context.peers, tokens: context.systemTokens,
+      store: hub.store, bus: hub.bus, remoteBus: context.remoteBus, log: hub.log, clock: hub.clock, peers: context.peers, tokens: context.systemTokens,
       settings: {
         hub: hub.settings.hubEnv, link: hub.settings.linkEnv, packaging: hub.settings.packagingEnv, model: hub.settings.modelEnv, index: hub.settings.indexEnv,
         search: hub.settings.storeEnv, review: hub.settings.reviewEnv,
@@ -208,8 +209,10 @@ function systemsModules(seams: ModuleSeams): Pick<HubModules, 'catalog' | 'link'
           notifications: () => hub.chat.notifications, sharing: () => hub.access, bus: () => hub.bus, clock: hub.clock, log: hub.log,
           // its notices to people it names follow each person's own notification choice (`notify` grant)
           notifyMe: () => notifyMeOf(hub),
+          // on a hub for one person, only its owner is told: the people it keeps can't sign in
+          people: () => new PeopleRules({ store: hub.store, capabilities: hub.capabilities }),
         }), systemAuditPlugin({
-          // the hub's capabilities, and a system's entries for the audit log when the hub keeps one (`audit` grant)
+          // the hub's capabilities, and a system's entries for the audit log when it keeps them (`audit.systems`, `audit` grant)
           store: () => hub.store, capabilities: () => hub.capabilities, bus: () => hub.bus, clock: hub.clock, log: hub.log,
         }), linkReadsPlugin({
           store: () => hub.store, access: (actor) => hub.access.scope(actor), router: () => hub.link.resources, reader: () => hub.resources.reader, pairing: () => hub.link.pairing,

@@ -117,7 +117,7 @@ export interface HubEvents {
   };
   /**
    * A system recorded something it did for the audit log (`ctx.audit`, the `audit` grant), published only when the hub
-   * has `audit.export`: the system and instance, `caller` (the person its run is for, or the system's own actor outside
+   * has `audit.systems` (its audit log keeps systems' entries); never sent to other hubs: the system and instance, `caller` (the person its run is for, or the system's own actor outside
    * a run), `actor` (whom it says it acted for, when it says), the run, and the entry's action, target and detail.
    */
   'system.audit': {

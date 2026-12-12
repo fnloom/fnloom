@@ -14,7 +14,8 @@
  *   then marked as having notified, which the settled run event says (`notified`).
  * - `notifyPeople` (the `notify` grant, `ctx.notifyPeople`): the same to people the system names, groups standing
  *   for their members, each person once. Only people who may see records of the audience type (one of the system's
- *   own), and, when the call gives `within`, who are among those people or groups' members, are told; each person's own `hub/notify_me` choice applies as it does to chat notices (off: skipped; Inbox
+ *   own), and, when the call gives `within`, who are among those people or groups' members, are told; on a hub for one
+ *   person (no `people.manage`) only its owner: the people it keeps can't sign in and are never told (`cannot-see`); each person's own `hub/notify_me` choice applies as it does to chat notices (off: skipped; Inbox
  *   only or quiet hours: the Inbox, no push) and so does the admin's `perPersonDay`, counted with chat notices
  *   (`noticesToday`). Its links are checked for everyone told before anyone is.
  *
@@ -30,6 +31,7 @@ import {
   type PeopleNoticeRequest, type Run, type RunId, type StartAsOwner, type StartedRun, type SystemName, type SystemNotice, type Turn, type UserActor,
 } from '@fnloom/core';
 import type { AccessService, TypeRef } from '../access/index.ts';
+import type { PeopleRules } from '../access/people.ts';
 import { userInfo } from '../api/web/access.ts';
 import type { EventBus } from '../bus.ts';
 import type { Catalog } from '../catalog/index.ts';
@@ -76,6 +78,8 @@ export interface OwnerRunDeps {
   readonly sharing: () => Pick<AccessService, 'sharing' | 'scope'>;
   /** Each person's own notification choice and the admin's limits (`hub/notify_me`), for `notifyPeople`. */
   readonly notifyMe: () => Pick<NotifyMeService, 'person' | 'settings'>;
+  /** Who may use the hub: on a hub for one person, a kept person is never told (`notifyPeople`). */
+  readonly people: () => Pick<PeopleRules, 'maySignIn'>;
   readonly bus: () => Pick<EventBus, 'publish'>;
   readonly clock: () => number;
   readonly log: Logger;
@@ -186,10 +190,11 @@ export class OwnerRuns {
   /**
    * The people some actors name, each once, in order: a person as themselves, a group as its members. Anything else is
    * skipped: an actor the hub doesn't know (`unknown`), a system, agent or MCP (`not-a-person`), a person who can no
-   * longer use the hub (`cannot-see`).
+   * longer use the hub (`cannot-see`: turned off, or kept on a hub for one person).
    */
   async #people(to: readonly ActorId[]): Promise<{ people: UserActor[]; skipped: PeopleNoticed['skipped'] }> {
     const store = this.#deps.store();
+    const rules = this.#deps.people();
     const seen = new Set<ActorId>();
     const people: UserActor[] = [];
     const skipped: PeopleNoticed['skipped'] = [];
@@ -199,7 +204,7 @@ export class OwnerRuns {
       const actor = await store.table('actors').get(id);
       if (actor === undefined) skipped.push({ actor: id, why: 'unknown' });
       else if (actor.kind !== 'user') skipped.push({ actor: id, why: 'not-a-person' });
-      else if (actor.disabled) skipped.push({ actor: id, why: 'cannot-see' });
+      else if (actor.disabled || !(await rules.maySignIn(actor.id))) skipped.push({ actor: id, why: 'cannot-see' });
       else people.push(actor);
     };
     for (const id of to) {

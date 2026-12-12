@@ -24,16 +24,17 @@ import type { BoardRow, TaskStore } from './store.ts';
  */
 export interface TaskEdition {
   readonly sharing: boolean;
-  readonly auditExport: boolean;
+  /** The hub's audit log keeps task changes (`audit.systems`). */
+  readonly auditLog: boolean;
   readonly remoteExecutors: boolean;
 }
 
 /**
  * Free fnloom's edition: boards may name members, but a one-person hub has nobody else to name, so this changes
  * nothing there; the Enterprise extras are off. Phase two reads the hub's capabilities (`sharing.people`,
- * `audit.export`) once systems are told them.
+ * `audit.systems`) once systems are told them.
  */
-export const PERSONAL_EDITION: TaskEdition = { sharing: true, auditExport: false, remoteExecutors: false };
+export const PERSONAL_EDITION: TaskEdition = { sharing: true, auditLog: false, remoteExecutors: false };
 
 /** Who is asking, as the access checks read it. */
 export interface Who {

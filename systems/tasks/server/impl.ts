@@ -68,7 +68,8 @@ export function createTasksImpl(deps: TasksDeps = {}): SystemImpl<TasksContract[
       started: async (ctx) => {
         if (deps.edition === undefined) {
           const capabilities = await ctx.hubCapabilities().catch((): string[] => []);
-          edition.auditExport = capabilities.includes('audit.export');
+          // only an audit log that keeps systems' entries (fnloom Enterprise's), not one that drops them (Pro's)
+          edition.auditLog = capabilities.includes('audit.systems');
           edition.remoteExecutors = capabilities.includes('executors.remote');
         }
         await reconcile({ store: taskStoreOf(ctx.store), data: ctx.data, now: clock }).catch((error: unknown) => {

@@ -45,6 +45,8 @@ const LINK: Readonly<Record<string, { readonly paths: readonly string[]; readonl
   shareFn: { paths: ['.share.with[]'], gate: 'access give → #write: onlyOwn with sharing' },
   propose: { paths: ['.for'], gate: 'runs propose: waits for that person\'s approval, about their own run or record; a kept person never signs in to give it' },
   saveRecord: { paths: ['.owner'], gate: 'data save: onlyOwn' },
+  notifyPeople: { paths: ['.to[]', '.within[]'], gate: 'owner-runs notifyPeople: whom a notice reaches, never who acts; `within` only narrows, the audience must be the system\'s own type and each person must see it, and a person a one-person hub keeps is skipped (owner-runs.test "never tells a person a hub for one person keeps…", "keeps to the people within…")' },
+  systemAudit: { paths: ['.entry.actor'], gate: 'system-audit: whom the system says it acted for, kept in the audit entry beside its real caller (the run\'s person, else the system\'s own actor); a label in the log, never who acts or who reads it (system-audit.test "publishes system.audit…")' },
   mcpConnect: { paths: ['.person'], gate: 'mcp tokens mint: refused unless it is the MCP\'s own person, whom every call runs as; it never picks who acts (mcp.test "give the Claude system its MCPs…")' },
 };
 

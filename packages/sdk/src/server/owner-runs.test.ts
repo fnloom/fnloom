@@ -92,7 +92,7 @@ describe('ctx.runs and ctx.notify', () => {
     expect(await ctx.audit({ action: 'board.opened', target: { type: 'timer/plan', id: 'p1' } })).toEqual({ recorded: false });
     expect(await ctx.notifyPeople({ to: [ADA, ADA], audience: QualifiedName.parse('timer/plan'), notice: { title: 'Hi', body: 'There', link: { page: timer.page.item } } }))
       .toEqual({ sent: [ADA], skipped: [] });
-    k.hub.capabilities = [...k.hub.capabilities, 'audit.export'];
+    k.hub.capabilities = [...k.hub.capabilities, 'audit.systems'];
     expect((await k.run('assign', { to: ADA })).outcome).toMatchObject({ status: 'done', result: true });
     // a run's calls carry the run
     const RUN = k.hub.peopleNotices[1]?.run;

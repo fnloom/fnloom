@@ -7,13 +7,19 @@
  * system, every connected instance of it, when the change came from anywhere else (`bySystem` is not that system), the
  * system's manifest says it takes them (`recordChanges`) and its link speaks protocol 2 or newer (an older SDK has no
  * such endpoint and is never sent one).
+ *
+ * Several hubs on the same data (replicas, an update beside the old version): a system is connected to one of them, and
+ * what happens on another (a message it finishes, a run it settles, a record it saves) must still reach it. Each hub
+ * hears its own bus and the events other hubs relayed (`remote`, `bus/relay.ts`; `SYSTEM_BUS_EVENTS` are among the
+ * events that cross), and sends only to the systems connected to it. Every event is published on one hub's own bus, so
+ * each connection hears it exactly once, from whichever hub it happened on.
  */
 import type { Logger } from '@ayepi/log';
 import {
   isHeardSystemStatus, isSettled, LINK_TOLERANT_PROTOCOL, splitName, type ChatMessage, type FnRecord, type MessageView, type QualifiedName, type RecordChange, type RunId, type SystemEvent,
   SystemName,
 } from '@fnloom/core';
-import type { EventBus } from '../bus.ts';
+import type { EventBus, HubEventName } from '../bus.ts';
 import { messageOf } from '../catalog/scope.ts';
 
 /** A finished message as systems see it: its text parts joined. */
@@ -41,6 +47,9 @@ export function fnsEvent(event: { added: readonly QualifiedName[]; removed: read
   const changed = [...new Set([...updated, ...event.fns.map((fn) => fn.name)])].filter((name) => !gone.has(name)).sort();
   return { type: 'fns', added, removed: [...event.removed], changed };
 }
+
+/** The bus events the relay turns into system events: they cross to other hubs on the same data (`crossHubEvents`). */
+export const SYSTEM_BUS_EVENTS = ['message', 'run.notified', 'run.update', 'resources.changed', 'system.status', 'catalog.changed', 'record.changed'] as const satisfies readonly HubEventName[];
 
 /** How many runs that notified are remembered until they settle. */
 const NOTIFIED_REMEMBERED = 10_000;
@@ -93,11 +102,19 @@ export class SystemEventRelay {
   /** Runs that (or under which a run) sent their person a notice, newest kept. */
   readonly #notified = new RecentRuns(NOTIFIED_REMEMBERED);
 
-  constructor(options: { bus: EventBus; links: RelayLinks; catalog: RelayCatalog; log: Logger }) {
+  /**
+   * `bus` is this hub's own; `remote` the events other hubs on the same data published (absent: one hub). Both are
+   * heard, and each event goes only to the systems connected to this hub.
+   */
+  constructor(options: { bus: EventBus; remote?: Pick<EventBus, 'subscribe'> | undefined; links: RelayLinks; catalog: RelayCatalog; log: Logger }) {
     this.#links = options.links;
     this.#catalog = options.catalog;
     this.#log = options.log;
-    const { bus } = options;
+    for (const bus of options.remote === undefined ? [options.bus] : [options.bus, options.remote]) { this.#listen(bus); }
+  }
+
+  /** Follow one bus's events (this hub's or the other hubs'). */
+  #listen(bus: Pick<EventBus, 'subscribe'>): void {
     this.#stops.push(
       bus.subscribe('message', ({ message }) => { if (message.status === 'done') { this.send({ type: 'message', message: messageView(message) }); } }),
       bus.subscribe('run.notified', ({ runs }) => { for (const run of runs) { this.#notified.add(run); } }),
