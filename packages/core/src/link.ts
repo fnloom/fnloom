@@ -36,7 +36,9 @@ import {
   ActorId, DeliveryId, Duration, FnKindName, HandlerCallId, InstanceName, Json, LocalName, MAIN_INSTANCE, JsonObject, PairingId, QualifiedName, RunId, SessionId, SystemName, Timestamp, Usd, page,
 } from './primitives.ts';
 import { HttpUrl } from './urls.ts';
-import { KindFnsPage, KindFnsQuery, StartAsOwner, StartedRun, SystemNotice } from './owner-runs.ts';
+import {
+  HubCapabilityList, KindFnsPage, KindFnsQuery, PeopleNoticed, PeopleNoticeRequest, StartAsOwner, StartedRun, SystemAudited, SystemAuditRequest, SystemNotice,
+} from './owner-runs.ts';
 import { InstanceMode, TypeDefinitions } from './records/systems.ts';
 import { GrantedHubMcp, McpConnectAnswer, MintMcpTokenArgs } from './records/mcps.ts';
 import { SystemEvent } from './system-events.ts';
@@ -623,6 +625,19 @@ const linked = use(linkTel, linkSession).group({
   startRun: { body: StartAsOwner, response: StartedRun, ws: 'sru' },
   /** Capability `runs`: tell the owner of a fn of one of this system's kinds something (`ctx.runs.notify`), never anyone else. */
   notifyOwner: { body: z.object({ fn: QualifiedName, notice: SystemNotice }), ws: 'nfo' },
+  /**
+   * Capability `notify` (owner-runs.ts): tell people the system names something (`ctx.notifyPeople`): people or groups
+   * (expanded to their members), only those who may see records of `audience` (one of the system's own types), each
+   * as their own notification choice and the admin's daily limit allow. Answers whom it told and whom it skipped, and why.
+   */
+  notifyPeople: { body: PeopleNoticeRequest, response: PeopleNoticed, ws: 'nfp' },
+  /** The hub's capabilities by name (`ctx.hubCapabilities`), so a system can offer what the hub has (`audit.export`). */
+  hubCapabilities: { body: z.object({}), response: HubCapabilityList, ws: 'hcp' },
+  /**
+   * Capability `audit`: an entry for the hub's audit log (`ctx.audit`). Kept (`recorded: true`) when the hub has the
+   * `audit.export` capability; otherwise answered `recorded: false`, never refused for that.
+   */
+  systemAudit: { body: SystemAuditRequest, response: SystemAudited, ws: 'sau' },
   /**
    * A host reports what its supervisor refused on the machine for an instance it hosts (`HostRefusal`: a host
    * outside `grants.network`, a path outside `grants.files`). Refused unless that instance's `host` is this one.

@@ -27,8 +27,14 @@ import { QualifiedName, SystemName, Usd } from './primitives.ts';
  *   owner, and tell that owner how it went). The review flags it: "Starts runs on its own, as the owners of its fns,
  *   and notifies them".
  * - `vault`: `vaultRead` (the vault entries `SystemGrants.vault` names, for its runs' people or its shared values)
+ * - `notify`: `notifyPeople` (tell people it names, or groups' members, something: only those who may see records of
+ *   one of its own types, as each person's notification choice and the admin's daily limit allow). The review says
+ *   "Notifies other people who can see its records".
+ * - `audit`: `systemAudit` (entries for the hub's audit log, kept when the hub has the `audit.export` capability)
+ *
+ * `hubCapabilities` (the hub's capabilities by name) is part of the base.
  */
-export const HUB_CAPABILITIES = ['ai', 'embed', 'resources', 'fns', 'search', 'decide', 'approvals', 'connections', 'settings', 'state', 'data', 'runs', 'vault'] as const;
+export const HUB_CAPABILITIES = ['ai', 'embed', 'resources', 'fns', 'search', 'decide', 'approvals', 'connections', 'settings', 'state', 'data', 'runs', 'vault', 'notify', 'audit'] as const;
 export const HubCapability = z.enum(HUB_CAPABILITIES);
 export type HubCapability = z.infer<typeof HubCapability>;
 

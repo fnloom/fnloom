@@ -92,3 +92,77 @@ export const SystemNotice = z.object({
   key: z.string().min(1).max(NOTIFICATION_KEY - 64).optional(),
 });
 export type SystemNotice = z.infer<typeof SystemNotice>;
+
+// ─── Notices to other people, the hub's capabilities, the audit log ──────────
+
+/** The most people and groups one `notifyPeople` call names. */
+export const NOTIFY_PEOPLE_MAX = 50;
+
+/** The most people and groups a `notifyPeople` call's `within` names. */
+export const NOTIFY_WITHIN_MAX = 200;
+
+/**
+ * A notice a system sends people it names (`notifyPeople`, the `notify` grant): people or groups (each group stands
+ * for its members), only those of whom may see records of `audience` (one of the system's own types) are told. Each
+ * person's own notification choice (`hub/notify_me`) and the admin's daily limit apply.
+ */
+export const PeopleNoticeRequest = z.object({
+  /** People or groups, at most `NOTIFY_PEOPLE_MAX`. */
+  to: z.array(ActorId).min(1).max(NOTIFY_PEOPLE_MAX),
+  notice: SystemNotice,
+  /** One of the asking system's own types: only people who may see its records are told. */
+  audience: QualifiedName,
+  /**
+   * People and groups (groups standing for their members) the people told must be among, such as a board's members:
+   * anyone else is skipped (`not-within`). Absent: no such limit.
+   */
+  within: z.array(ActorId).min(1).max(NOTIFY_WITHIN_MAX).optional(),
+  /** The run asking, when it comes from inside one (`ctx.notifyPeople` in a fn). */
+  run: RunId.optional(),
+});
+export type PeopleNoticeRequest = z.infer<typeof PeopleNoticeRequest>;
+
+/**
+ * Why `notifyPeople` didn't tell someone: `not-a-person` (a system, agent or MCP actor), `cannot-see` (they may not
+ * see the audience type's records, or can no longer use the hub), `not-within` (not among `within`), `off` (they turned notifications off), `rate` (they
+ * had as many today as the hub allows), `unknown` (no such actor).
+ */
+export const PeopleNoticeSkip = z.enum(['not-a-person', 'cannot-see', 'not-within', 'off', 'rate', 'unknown']);
+export type PeopleNoticeSkip = z.infer<typeof PeopleNoticeSkip>;
+
+/** Whom `notifyPeople` told (each person once, groups expanded) and whom it skipped, with why. */
+export const PeopleNoticed = z.object({
+  sent: z.array(ActorId),
+  skipped: z.array(z.object({ actor: ActorId, why: PeopleNoticeSkip })),
+});
+export type PeopleNoticed = z.infer<typeof PeopleNoticed>;
+
+/** The hub's capabilities (`hubCapabilities`): their names (`people.manage`, `audit.export`). */
+export const HubCapabilityList = z.object({ capabilities: z.array(z.string()) });
+export type HubCapabilityList = z.infer<typeof HubCapabilityList>;
+
+/** The most characters an audit entry's `detail` holds, as JSON. */
+export const AUDIT_DETAIL_MAX = 4000;
+
+/** An audit entry's action: lower case words joined by dots (`task.state`, `board.member-added`). */
+export const AUDIT_ACTION_PATTERN = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/;
+
+/**
+ * Something a system did that belongs in the hub's audit log (`systemAudit`, the `audit` grant): what (`action`), to
+ * what (`target`), on whose behalf (`actor`, when the system acted for someone), with a little `detail`.
+ */
+export const SystemAuditEntry = z.object({
+  action: z.string().min(1).max(64).regex(AUDIT_ACTION_PATTERN, 'an action is lower case words joined by dots (task.state)'),
+  target: z.object({ type: z.string().min(1).max(200), id: z.string().min(1).max(200) }),
+  actor: ActorId.optional(),
+  detail: Json.refine((value) => JSON.stringify(value).length <= AUDIT_DETAIL_MAX, `an audit entry's detail holds at most ${String(AUDIT_DETAIL_MAX)} characters of JSON`).optional(),
+});
+export type SystemAuditEntry = z.infer<typeof SystemAuditEntry>;
+
+/** An audit entry on the link, with the run it comes from when it comes from inside one. */
+export const SystemAuditRequest = z.object({ entry: SystemAuditEntry, run: RunId.optional() });
+export type SystemAuditRequest = z.infer<typeof SystemAuditRequest>;
+
+/** Whether the hub kept it: `false` on a hub without an audit log (no `audit.export` capability). */
+export const SystemAudited = z.object({ recorded: z.boolean() });
+export type SystemAudited = z.infer<typeof SystemAudited>;
