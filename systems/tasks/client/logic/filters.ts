@@ -20,7 +20,7 @@ export const DUE_LABELS: Readonly<Record<DuePreset, string>> = {
 
 export type ListSort = (typeof SORTS)[number];
 export const SORT_LABELS: Readonly<Record<ListSort, string>> = {
-  urgency: 'Most urgent', due: 'Due soonest', priority: 'Highest priority', updated: 'Changed lately', created: 'Newest', name: 'Name',
+  urgency: 'Most urgent', due: 'Due soonest', priority: 'Highest priority', updated: 'Changed lately', created: 'Newest', name: 'Name', subStatus: 'Sub-status',
 };
 
 /** Who the tasks are for: me, nobody, any of a kind, or one assignee. */

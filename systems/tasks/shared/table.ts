@@ -1,7 +1,7 @@
 /**
  * Tasks as a `ResultTable` for the widgets timeline (`tasks/table`, the Gantt page): one row per task with the columns
  * its gantt channels bind (`task`, `start`, `end`, `id`, `parent`, `depends_on`, `critical`, `progress`, `due`) and a
- * few more for a table or a tooltip (state, assignee, estimate and slack in hours, level).
+ * few more for a table or a tooltip (state, assignee, estimate and slack in hours, level, sub-status).
  *
  * Bars: an open task starts at its earliest start from the critical path (else its planned start, scheduled time, or
  * now) and lasts its estimate (a task with none draws as one day); a finished one spans from when it was started to
@@ -17,7 +17,7 @@ const DAY = 86_400_000;
 
 /** The table's columns, in order. */
 export const TABLE_COLUMNS = [
-  'task', 'start', 'end', 'id', 'parent', 'depends_on', 'critical', 'progress', 'due', 'state', 'assignee', 'estimate_hours', 'slack_hours', 'level',
+  'task', 'start', 'end', 'id', 'parent', 'depends_on', 'critical', 'progress', 'due', 'state', 'assignee', 'estimate_hours', 'slack_hours', 'level', 'sub_status',
 ] as const;
 
 const column = (name: string, kind: ResultColumn['kind'], nullable: boolean, extra: Partial<ResultColumn> = {}): ResultColumn => ({ name, kind, nullable, ...extra });
@@ -37,6 +37,7 @@ const COLUMNS: ResultColumn[] = [
   column('estimate_hours', 'number', true, { label: 'Estimate (hours)' }),
   column('slack_hours', 'number', true, { label: 'Slack (hours)' }),
   column('level', 'integer', true, { label: 'Level' }),
+  column('sub_status', 'text', true, { label: 'Sub-status' }),
 ];
 
 /** Where a task's bar starts and ends (ms). */
@@ -76,7 +77,7 @@ export function tasksTable(all: readonly TaskRow[], relations: readonly { readon
     return [
       task.name, new Date(bar.start).toISOString(), new Date(bar.end).toISOString(), task.id, parent.get(task.id) ?? null, dependsOn.get(task.id) ?? [],
       task.critical, Math.round((rolled.get(task.id)?.progress ?? 0) * 100), task.due === undefined ? null : task.due.toISOString(), task.state,
-      assigneeText(task), hours(rolled.get(task.id)?.estimate ?? task.estimate), hours(task.slack), task.level ?? null,
+      assigneeText(task), hours(rolled.get(task.id)?.estimate ?? task.estimate), hours(task.slack), task.level ?? null, task.subStatus ?? null,
     ];
   });
   return { columns: COLUMNS, rows, offset: 0, total: rows.length, truncated: false, sort: [{ column: 'start', dir: 'asc' }] };
