@@ -61,11 +61,15 @@ async function showStep(): Promise<void> {
   element = null;
   box.value = undefined;
   if (now === undefined) { return; }
-  if (now.to !== undefined && router.resolve(now.to).fullPath !== route.fullPath) { await router.push(now.to); }
+  const path = now.to === undefined ? undefined : router.resolve(now.to).fullPath;
+  if (now.to !== undefined && path !== route.fullPath) { await router.push(now.to).catch(() => undefined); }
   if (now.target === undefined) { box.value = null; return; }
   const deadline = Date.now() + 5_000;
+  let tries = 0;
   while (search === looking && Date.now() < deadline) {
     await nextTick();
+    // a navigation another one cut short (the page was still settling) is made again
+    if (now.to !== undefined && path !== route.fullPath && ++tries % 5 === 0) { await router.push(now.to).catch(() => undefined); }
     const found = findTarget(now.target);
     if (found !== null) {
       element = found;
