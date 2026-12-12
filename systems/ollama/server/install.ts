@@ -52,6 +52,8 @@ export interface Extractor {
 export interface Machine {
   readonly platform: NodeJS.Platform;
   readonly arch: string;
+  /** Its memory (RAM) in bytes, when known: what the pages compare a model's needs with. */
+  readonly memory?: number;
 }
 
 /** The release files that run on a machine, in the order they are preferred. Throws for one Ollama doesn't ship for. */

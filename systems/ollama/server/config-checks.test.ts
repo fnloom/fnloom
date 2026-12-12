@@ -1,6 +1,6 @@
 /**
  * The config page's checks: finding Ollama on the machine, checking a server setting that isn't saved (not installed,
- * not answering, answering with its models), and trying a model (a chat model's word, an embedding model's vector, a
+ * not answering, answering with its models, this machine's memory when the server runs on it), and trying a model (a chat model's word, an embedding model's vector, a
  * model the server doesn't have), each said in words.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -36,7 +36,7 @@ describe('the ollama config checks', () => {
     };
     const server = createOllamaImpl({
       installer: new Installer({ releases: new FakeReleases(), downloader: new FakeDownloader(), extractor: new FakeExtractor(), machine: { platform: 'linux', arch: 'x64' }, clock: () => 7 }),
-      runner: new FakeRunner(), api: (url) => servers.get(url) ?? Object.assign(new FakeOllama(url), { up: false }), fetch: fetcher, machine: { platform: 'linux', arch: 'x64' },
+      runner: new FakeRunner(), api: (url) => servers.get(url) ?? Object.assign(new FakeOllama(url), { up: false }), fetch: fetcher, machine: { platform: 'linux', arch: 'x64', memory: 16e9 },
       env: { PATH: '' }, isFile, clock: Date.now, sleep: () => Promise.resolve(),
       limits: { startTimeout: 100, healthEvery: 5, stopGrace: 10, restartDelay: 5, restartMax: 20, restartsPerHour: 5, outputLines: 10 },
       passEnv: [], maxContext: 4_096, defaultUrl: 'http://127.0.0.1:11434',
@@ -67,6 +67,13 @@ describe('the ollama config checks', () => {
     remote.up = false;
     const down = await actions.check_server({ server: { mode: 'url', url: REMOTE } }, ctx);
     expect(down.problem).toBe(`Nothing answers at ${REMOTE}. Is Ollama running there, and can this machine reach it?`);
+  });
+
+  it('says this machine\'s memory for a server on it, never for one elsewhere', async () => {
+    const { actions, ctx } = made();
+    expect((await actions.check_server({ server: { mode: 'url', url: REMOTE } }, ctx)).memory).toBeUndefined();
+    expect((await actions.check_server({ server: { mode: 'url', url: 'http://localhost:11434' } }, ctx)).memory).toBe(16e9);
+    expect((await actions.check_server({ server: { mode: 'managed', version: 'latest', port: 11_435, host: '127.0.0.1', autoStart: true } }, ctx)).memory).toBe(16e9);
   });
 
   it('tries a chat model and an embedding model, and says when the server has no such model', async () => {

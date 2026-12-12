@@ -158,6 +158,8 @@ export const OllamaStatus = z.object({
   offered: z.array(z.string()),
   /** The last lines it printed. */
   output: z.array(z.string()),
+  /** The memory (RAM) of the machine it runs on, in bytes, when that is this instance's machine: what a model must fit in. */
+  memory: z.number().int().min(0).optional(),
 });
 export type OllamaStatus = z.infer<typeof OllamaStatus>;
 
@@ -293,6 +295,8 @@ export const ServerCheck = z.object({
   models: z.array(InstalledModel),
   /** What stands in the way, in words (not installed, no program found, not answering). */
   problem: z.string().optional(),
+  /** The memory (RAM) of the machine it runs on, in bytes, when that is this instance's machine. */
+  memory: z.number().int().min(0).optional(),
 });
 export type ServerCheck = z.infer<typeof ServerCheck>;
 

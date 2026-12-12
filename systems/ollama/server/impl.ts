@@ -163,8 +163,18 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
       ...(run.problem === undefined ? {} : { problem: run.problem }),
       ...(installed === undefined ? {} : { installed }), ...(binary === undefined ? {} : { binary }),
       ...(c.server.mode === 'url' ? {} : { modelsDir: modelsDirOf(c, at.dataDir) }),
-      pulls: [...pulls.values()], offered, output: [...run.output],
+      pulls: [...pulls.values()], offered, output: [...run.output], ...memoryOf(c),
     };
+  }
+
+  /**
+   * This machine's memory, when the server runs on it: always for the `managed` and `binary` modes, and in `url` mode
+   * for an address on this machine (127.0.0.1, localhost, [::1]). A server elsewhere has memory this can't see.
+   */
+  function memoryOf(c: OllamaConfig): { memory?: number } {
+    const memory = deps.machine.memory;
+    const here = c.server.mode !== 'url' || /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/?$/iu.test(c.server.url);
+    return memory === undefined || !here ? {} : { memory };
   }
 
   /**
@@ -179,7 +189,7 @@ export function createOllamaImpl(deps: OllamaDeps): OllamaServer {
     const models = version === undefined ? [] : await installedModels({
       api: deps.api(url), offered: [], contextLength: c.server.mode === 'url' ? undefined : c.server.contextLength, maxContext: deps.maxContext,
     }).catch(() => []);
-    const known = { url, answering: version !== undefined, models, ...(version === undefined ? {} : { version }), ...(binary === undefined ? {} : { binary }) };
+    const known = { url, answering: version !== undefined, models, ...(version === undefined ? {} : { version }), ...(binary === undefined ? {} : { binary }), ...memoryOf(c) };
     const withInstall = c.server.mode === 'managed' && installed !== undefined ? { ...known, installed: installed.version } : known;
     if (version !== undefined) { return withInstall; }
     const starts = c.server.mode !== 'url' && c.server.autoStart ? 'it starts when you save' : 'start it on the Ollama page';

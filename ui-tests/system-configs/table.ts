@@ -278,7 +278,7 @@ const OLLAMA_QWEN = { name: 'qwen3:8b', size: 5_225_000_000, family: 'qwen3', pa
 const OLLAMA_LLAMA = { name: 'llama3.2:3b', size: 2_019_000_000, family: 'llama', parameters: '3.2B', capabilities: ['chat', 'tools'], contextLength: 131_072, servedWindow: 4_096, offered: false };
 const OLLAMA_GEMMA = { name: 'embeddinggemma:latest', size: 621_000_000, family: 'gemma3', parameters: '307M', capabilities: ['embedding'], servedWindow: 2_048, embeddingLength: 768, offered: true };
 /** A managed Ollama on this machine, running, with three models. */
-const OLLAMA_RUNNING: MockActionAnswer = { result: { url: 'http://127.0.0.1:11435', answering: true, version: '0.12.3', installed: '0.12.3', binary: '/var/fnloom/ollama/0.12.3/bin/ollama', models: [OLLAMA_QWEN, OLLAMA_LLAMA, OLLAMA_GEMMA] } };
+const OLLAMA_RUNNING: MockActionAnswer = { result: { url: 'http://127.0.0.1:11435', answering: true, version: '0.12.3', installed: '0.12.3', binary: '/var/fnloom/ollama/0.12.3/bin/ollama', models: [OLLAMA_QWEN, OLLAMA_LLAMA, OLLAMA_GEMMA], memory: 16_000_000_000 } };
 const OLLAMA_ACTIONS = {
   find_ollama: { result: { binaries: [{ path: '/usr/local/bin/ollama', source: 'path' }, { path: '/opt/homebrew/bin/ollama', source: 'known' }], servers: [{ url: 'http://127.0.0.1:11434', version: '0.12.3' }] } },
   check_server: OLLAMA_RUNNING,
@@ -313,6 +313,12 @@ const OLLAMA: readonly ConfigShot[] = [
     press: ['css:[data-testid="ollama-offer-test-0"] [data-testid="config-check-run"]'], waitFor: 'config-check-outcome',
   },
   { state: 'find-program', config: { server: { mode: 'binary' }, offered: [] }, actions: OLLAMA_ACTIONS, press: ['ollama-find-run'], waitFor: 'ollama-found' },
+  // an offer typed as the model's card names it: the hint offers the name Ollama uses; Get a model says what fits and is installed
+  {
+    state: 'offer-slip', config: { ...OLLAMA_FILLED, offered: [...OLLAMA_FILLED.offered, { model: 'embeddinggemma-300m' }, { model: 'my-own-model' }] }, actions: OLLAMA_ACTIONS,
+    press: ['config-check-run'], waitFor: 'ollama-offer-hint-2',
+  },
+  { state: 'get-a-model', config: OLLAMA_FILLED, actions: OLLAMA_ACTIONS, press: ['config-check-run', 'css:[data-testid="ollama-picker-fits"]'], waitFor: 'ollama-pick-installed-qwen3:8b' },
 ];
 
 // ─── images ───────────────────────────────────────────────────────────────────

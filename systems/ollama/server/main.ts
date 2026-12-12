@@ -3,6 +3,7 @@
  * the hub with its admin page. Once `serve` returns, the implementation gets `running.models` to offer its provider's models with, and
  * the Ollama it runs is stopped when this process stops.
  */
+import { totalmem } from 'node:os';
 import { join } from 'node:path';
 import { loggedHost, rendererFolder, serve } from '@fnloom/sdk/server';
 import { ollama } from '../shared/index.ts';
@@ -14,7 +15,7 @@ import { NodeChildRunner } from './serve.ts';
 
 const settings = ollamaEnv.parse();
 const { host, log } = loggedHost(ollama.name);
-const machine = { platform: process.platform, arch: process.arch };
+const machine = { platform: process.platform, arch: process.arch, memory: totalmem() };
 const fetcher: typeof fetch = (input, init) => fetch(input, init);
 const sleep = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((done, failed) => {
   const timer = setTimeout(done, ms);

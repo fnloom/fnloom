@@ -14,6 +14,14 @@ chat's model picker.
 - A machine with room for models (often several gigabytes each); a GPU makes them much faster.
 - Nothing installed beforehand: it can download the official Ollama release into its own folder.
 
+## Getting a model
+
+Its config page and its Ollama page list a catalog of models to pull (from aeye, kept current daily): chat, coding,
+picture and search models, each with its download size, about how much memory it needs, its context length, what it can
+do, and whether it fits this machine and is already installed. One tap pulls one, after an admin approves; any other
+model can still be typed by name, with a hint when the name looks like a slip (`embeddinggemma-300m` is
+`embeddinggemma`).
+
 ## Limits
 
 - Its fns are for admins: installing, starting, stopping, pulling and removing each ask an admin first. A pulled model
