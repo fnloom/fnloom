@@ -7,7 +7,7 @@ summary: "How the runtime works inside: the link, runs and replays."
 question: "How does the SDK's runtime work inside?"
 when: "Only when debugging the SDK itself: the link, runs and replays."
 askedBy: "system"
-lastModified: "2026-12-08"
+lastModified: "2026-12-12"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.core-types"
 suggest: "none"
@@ -24,7 +24,7 @@ choices:
     when: "Pick this to go on in order: Core types."
 ---
 
-## 33. Runtime internals
+## 34. Runtime internals
 
 The rest of what the SDK exports: the pieces `serve` is built from (the manifest builder, keys, the outcome journal, the
 link transport, the LLM wire, the MCP face, files and process control, client bundles). A system rarely uses these

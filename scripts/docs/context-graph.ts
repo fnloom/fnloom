@@ -129,7 +129,7 @@ export const AUTHORING_GROUPS: readonly AuthoringGroup[] = [
     choice: 'Pick this when you write server code, call the hub, handle config and lifecycle, or run fns later and tell people how they went.',
     question: 'How does a harness system\'s server code work with the hub?',
     when: 'When writing a system\'s server code: calling hub fns, serve() and the implementation, the run context, config and lifecycle, runs it starts later, remote services.',
-    topics: ['hub', 'server', 'ctx', 'lifecycle', 'owner-runs', 'remote', 'internals'],
+    topics: ['hub', 'server', 'ctx', 'lifecycle', 'events', 'owner-runs', 'remote', 'internals'],
   },
   {
     id: 'client',
@@ -256,6 +256,10 @@ export const PART_WORDS: Readonly<Record<string, PartWords>> = {
   lifecycle: {
     summary: 'Config, events, the lifecycle hooks and the data folders.', choice: 'Pick this when the system has config, reacts to events or keeps data.',
     question: 'How does a system handle its config, events and lifecycle?', when: 'When a system has config, reacts to hub events, starts and stops work, or keeps files in its data folders.',
+  },
+  events: {
+    summary: 'Declaring the hub events a system emits (event(), kits, syncEvents), ctx.emit, and listening with listens and on handlers.', choice: 'Pick this when the system tells the hub what happened, or reacts to hub events.',
+    question: 'How does a system emit hub events and listen to them?', when: 'When a system declares events it emits (ctx.emit), shares a kit\'s event set, or listens to hub events with on handlers.',
   },
   'owner-runs': {
     summary: 'Starting the saved fns of your kinds later as their owners (ctx.runs), notices to people, and removing a saved fn.', choice: 'Pick this when the system runs the fns of people by itself or tells them how runs went.',

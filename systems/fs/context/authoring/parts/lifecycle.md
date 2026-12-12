@@ -7,17 +7,17 @@ summary: "Config, events, the lifecycle hooks and the data folders."
 question: "How does a system handle its config, events and lifecycle?"
 when: "When a system has config, reacts to hub events, starts and stops work, or keeps files in its data folders."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.topics.server"
-next: "fs/authoring.owner-runs"
+next: "fs/authoring.events"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
 niche: "developer"
 choices:
   - to: "fs/authoring.lifecycle.reference"
     when: "Pick this when you need the exact signatures and options."
-  - to: "fs/authoring.owner-runs"
-    when: "Pick this to go on in order: Runs a system starts by itself, and notices."
+  - to: "fs/authoring.events"
+    when: "Pick this to go on in order: Hub events: emitting and listening."
 ---
 
 ## 24. Config, events, lifecycle and data

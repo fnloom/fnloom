@@ -7,7 +7,7 @@ summary: "Testing a system against a fake hub, and the live tests."
 question: "How do I test a system?"
 when: "When writing or running a system's tests against a fake hub, or its live tests."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-12"
 parent: "fs/authoring.topics.begin"
 next: "fs/authoring.mistakes"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Common mistakes."
 ---
 
-## 30. Testing
+## 31. Testing
 
 Every system tests itself with the SDK's **test kit** (`@fnloom/sdk/testing`), in vitest, with no setup:
 

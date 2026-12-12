@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: Remote services: fleets, sign-in and connections per instance."
 ---
 
-## 25. Runs a system starts by itself, and notices
+## 26. Runs a system starts by itself, and notices
 
 A system that owns a kind can run its people's fns of that kind later by itself, outside any chat, and tell those
 people how each run went. It declares the `runs` hub grant (`grants: { hub: ['runs', …] }`); the review page flags it

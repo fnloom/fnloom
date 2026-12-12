@@ -7,7 +7,7 @@ summary: "The hub contract, serve and the implementation, the run context, confi
 question: "How does a harness system's server code work with the hub?"
 when: "When writing a system's server code: calling hub fns, serve() and the implementation, the run context, config and lifecycle, runs it starts later, remote services."
 askedBy: "system"
-lastModified: "2026-11-28"
+lastModified: "2026-12-12"
 parent: "fs/authoring"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
@@ -21,6 +21,8 @@ choices:
     when: "Pick this when a fn needs ctx (models, files, state, the hub)."
   - to: "fs/authoring.lifecycle"
     when: "Pick this when the system has config, reacts to events or keeps data."
+  - to: "fs/authoring.events"
+    when: "Pick this when the system tells the hub what happened, or reacts to hub events."
   - to: "fs/authoring.owner-runs"
     when: "Pick this when the system runs the fns of people by itself or tells them how runs went."
   - to: "fs/authoring.remote"
@@ -37,6 +39,7 @@ The hub contract, serve and the implementation, the run context, config and life
 - [The server: serve and the implementation](context:fs/authoring.server): serve() and the implementation object the contract types.
 - [The run context and services](context:fs/authoring.ctx): The run context: logging, models, files, resources, state and calls.
 - [Config, events, lifecycle and data](context:fs/authoring.lifecycle): Config, events, the lifecycle hooks and the data folders.
+- [Hub events: emitting and listening](context:fs/authoring.events): Declaring the hub events a system emits (event(), kits, syncEvents), ctx.emit, and listening with listens and on handlers.
 - [Runs a system starts by itself, and notices](context:fs/authoring.owner-runs): Starting the saved fns of your kinds later as their owners (ctx.runs), notices to people, and removing a saved fn.
 - [Remote services: fleets, sign-in and connections per instance](context:fs/authoring.remote): Fleets of remote services (MCP servers, APIs): sign-in, per-instance connections and credentials.
 - [Runtime internals](context:fs/authoring.internals): How the runtime works inside: the link, runs and replays.

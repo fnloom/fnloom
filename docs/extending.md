@@ -727,7 +727,7 @@ drive.implement({ sources: { 'google-drive': { list, read, choices, watch } } })
   license installs, listed in `HubExtension.systems` (`{ name, dir, capability }`); an admin adds them like a bundled
   system.
 
-## Systems on the calendar, record changes, list filters and record pickers
+## Systems on the calendar, record changes, events, list filters and record pickers
 
 Four general parts a system's records and dates can use (the tasks system uses all four).
 
@@ -755,6 +755,25 @@ sends one.
 system.implement({
   fns: { … },
   onRecordChanged: async (change, ctx) => { if (change.type === Task.name) await reindex(ctx, change.id, change.after); },
+});
+```
+
+**Emit events, and listen to them.** A system declares the facts it tells the hub in its contract's `events`
+(`event({ description, title, payload, audience, sample, … })`, a gin `g.obj` payload as fn args have) and emits them
+with `ctx.emit(contract.events['task.moved'], payload)` under the `events` grant. The hub checks each payload against
+its declared type, stamps the run, its person and chat (never the caller's word), keeps it in its ordered log with a
+hub-wide sequence, and hands it to whoever may see it, judged with the hub's rules when it is read or delivered. Admins
+turn each event on or off and cap its rate; one that is off is a quiet no-op (`{ stored: false }`), and so is every
+emit on a hub from before events (its welcome has no `events` feature). Kits share one set across systems with
+`kitEvents` (a family: `*/mail.received`); sync systems spread `syncEvents` (`@fnloom/sdk/sync`) and the SDK's sync
+engine emits them. A system hears hub events by naming them in `listens` and handling them in `on`; delivery is at
+least once, so key what a handler does by `event.id`. `packages/sdk/AUTHORING.md` ("Hub events") has the whole
+contract; in tests `kit.hub.emitted(name)` lists what was emitted and `kit.hub.deliver([...])` delivers.
+
+```ts
+system('chores', { description: '…', grants: { hub: ['events'] } }).with({
+  events: { 'task.moved': event({ description: 'A task moved.', title: 'Task {{task}} is {{to}}', payload: TaskMoved, audience: 'members', sample: { task: 'rec_1', to: 'done' } }) },
+  listens: ['hub/run.settled'],
 });
 ```
 

@@ -125,6 +125,14 @@ export const OUTLINE: readonly Topic[] = [
   { id: 'calling', title: 'Calling other fns', exports: ['Callers', 'Caller', 'CallOptions', 'FnCall', 'Settled', 'CallFailed', 'HandlerFailed'] },
   { id: 'lifecycle', title: 'Config, events, lifecycle and data', exports: ['ConfigView', 'ConfigViewOf', 'ConfigHost', 'CONFIG_HOST', 'Lifecycle', 'EventHandlers', 'RecordChangedHandler'] },
   {
+    id: 'events',
+    title: 'Hub events: emitting and listening',
+    exports: [
+      'event', 'kitEvents', 'eventDecl', 'payloadOf', 'EventInput', 'EventDef', 'AnyEventDef', 'EventRef', 'ListenHandler', 'EventEmits', 'EmitOptions', 'EmitOutcome', 'EventSwitches',
+      'EVENTS_FEATURE', 'EventDecl', 'EventView', 'EventPattern', 'matchesEventPattern', 'EventAudienceDecl', 'EventAudienceRule', 'EventSubject', 'EventSensitivity', 'EmitResult',
+    ],
+  },
+  {
     id: 'owner-runs',
     title: 'Runs a system starts by itself, and notices',
     exports: [
@@ -182,7 +190,7 @@ export const OUTLINE: readonly Topic[] = [
       'testHub', 'TestSystem', 'TestHubOptions', 'callFn', 'CallNotDone', 'TestCall', 'TestRun', 'TestOutcome', 'HubCalls', 'FnNameOf', 'FnArgsOf', 'FnResultOf', 'KindNameOf', 'KindPayloadOf', 'KindProps',
       'mockModel', 'toolCall', 'ScriptStep', 'examplesChecked', 'DIALECT_MODELS', 'ModelRecording', 'RecordedModelLink', 'RecordingOptions', 'realModel', 'RealModelTest', 'liveTurn', 'OpenRouterModelLink', 'OpenRouterOptions',
       'preview', 'PreviewOptions', 'SavedShot', 'renderHtml', 'galleryHtml', 'PreviewIndex', 'PREVIEW_INDEX', 'PREVIEW_THEMES', 'PreviewTheme', 'contextFolder', 'TestedContext', 'OtherNames', 'kitEnv',
-      'scratchFolder', 'ScratchFolder', 'ScratchOptions', 'FakeRecords', 'StoredTypeDecl', 'FakeStoreEndpoints',
+      'scratchFolder', 'ScratchFolder', 'ScratchOptions', 'FakeRecords', 'StoredTypeDecl', 'FakeStoreEndpoints', 'FakeEmit',
       'NO_STORE', 'testStore', 'localStoreConnect', 'openMemoryStore', 'StoreConnection', 'WORK_BACKEND_CHECKS', 'WorkBackendCheck', 'WorkBackendMaker', 'CheckClock'],
   },
   { id: 'mistakes', title: 'Common mistakes', exports: [] },

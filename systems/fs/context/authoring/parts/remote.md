@@ -7,7 +7,7 @@ summary: "Fleets of remote services (MCP servers, APIs): sign-in, per-instance c
 question: "How does a system reach a remote service people sign in to?"
 when: "When each instance of a system calls a remote service (an MCP server, an API) with its own connection and credentials."
 askedBy: "system"
-lastModified: "2026-11-29"
+lastModified: "2026-12-12"
 parent: "fs/authoring.topics.server"
 next: "fs/authoring.client"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
@@ -20,7 +20,7 @@ choices:
     when: "Pick this to go on in order: The client: renderers, inputs, resource views and pages."
 ---
 
-## 26. Remote services: fleets, sign-in and connections per instance
+## 27. Remote services: fleets, sign-in and connections per instance
 
 A system that calls a remote service it was set up for (an MCP server) is a fleet: one instance per service, added from
 the browser with its config (`instances: "many"` in `system.json`). A system that authors code calling many services

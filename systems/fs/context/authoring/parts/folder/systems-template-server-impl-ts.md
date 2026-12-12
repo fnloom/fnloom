@@ -7,7 +7,7 @@ summary: "The system folder and the template: systems/template/server/impl.ts, s
 question: "What does the system folder and the template say about systems/template/server/impl.ts, systems/template/server/index.ts, systems/template/server/link.test.ts, systems/template/server/main.ts,…?"
 when: "When the work needs what the system folder and the template says about systems/template/server/impl.ts, systems/template/server/index.ts, systems/template/server/link.test.ts, systems/template/server/main.ts,…."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.folder"
 fns: ["fs/read", "fs/write", "fs/edit", "fs/bash"]
 tags: ["authoring"]
@@ -263,6 +263,24 @@ export const template = system('template', {
     // example in `examples` (`{ args, result?, note? }`, checked against its types; a fn or agent with none fails the
     // build and `serve`) and `effects` (`{ mode, reads, writes, free }`).
     // TODO: declare fns, or delete this comment.
+
+    // events: facts this system tells the hub ("a thing was done"), each made with
+    // `event({ description, title, payload, audience, sample })`: a `g.obj` payload of ids and short summaries (never
+    // secrets), a title template over its fields, who may see one, and a sample checked against the payload. Code emits
+    // one with `ctx.emit(template.events['thing.done'], { ... })` (it needs `'events'` in `grants.hub`); the hub keeps it
+    // and hands it to whoever may listen. For example:
+    //   events: {
+    //     'thing.done': event({
+    //       description: 'A thing was done. Fires once per thing, whoever did it.',
+    //       title: 'Done: {{name}}',
+    //       payload: g.obj({ thing: g.field(g.text(), { docs: 'The thing\'s id.' }), name: g.field(g.text(), { docs: 'Its name.' }) }),
+    //       audience: 'members',
+    //       sample: { thing: 't1', name: 'Water the plants' },
+    //     }),
+    //   },
+    // listens: the hub events its implementation handles in `on` (`'hub/run.settled'`, a family `'*/mail.received'`),
+    // delivered at least once (key what a handler does by `event.id`).
+    // TODO: declare events and listens, or delete this comment.
 
     // hooks: user-message hooks that add information before the LLM sees a message, each made with
     // `hook({ description, order, timeout })`.

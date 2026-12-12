@@ -329,6 +329,72 @@ type Manifest = {
   version: string;
   description: string;
   hash: string;
+  emits?: {
+    name: string;
+    description: string;
+    title: string;
+    payload: TypeDef$1<any>;
+    audience: "admins" | "members" | {
+      record: {
+        type: `${string}/${string}`;
+        field: string;
+      };
+    } | {
+      chat: string;
+    } | {
+      run: string;
+    } | {
+      person: string;
+    } | {
+      people: string;
+    } | {
+      fn: string;
+    } | ("admins" | "members" | {
+      record: {
+        type: `${string}/${string}`;
+        field: string;
+      };
+    } | {
+      chat: string;
+    } | {
+      run: string;
+    } | {
+      person: string;
+    } | {
+      people: string;
+    } | {
+      fn: string;
+    })[];
+    sample: Record<string, z.core.util.JSONType>;
+    group?: string | undefined;
+    subject?: {
+      record: `${string}/${string}`;
+      field: string;
+    } | {
+      kind: "fn" | "run" | "connection" | "event" | "person" | "system" | "chat" | "resource";
+      field: string;
+    } | undefined;
+    sensitivity?: "normal" | "personal" | undefined;
+    untrusted?: string[] | undefined;
+    search?: {
+      text: string[];
+      embed: boolean;
+    } | undefined;
+    examples?: {
+      payload: Record<string, z.core.util.JSONType>;
+      note?: string | undefined;
+    }[] | undefined;
+    default?: "off" | "on" | undefined;
+    rate?: {
+      perMinute: number;
+    } | undefined;
+    audit?: true | undefined;
+    family?: string | undefined;
+    listenable?: "admins" | undefined;
+    since?: string | undefined;
+    deprecated?: string | undefined;
+  }[] | undefined;
+  listens?: string[] | undefined;
   recordChanges?: true | undefined;
   client?: {
     entry: string;
@@ -568,7 +634,7 @@ type Manifest = {
   }[] | undefined;
   runtime?: Partial<Record<"types" | "fns" | "context" | "settings" | "attachments" | "kinds" | "hooks" | "mentions" | "sectioners" | "actions", string[]>> | undefined;
   grants?: {
-    hub: ("search" | "embed" | "fns" | "resources" | "settings" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
+    hub: ("search" | "embed" | "fns" | "resources" | "settings" | "events" | "state" | "approvals" | "connections" | "decide" | "data" | "notify" | "runs" | "ai" | "vault" | "audit")[];
     models?: {
       roles?: ("metadata" | "ocr" | "chat" | "transcribe" | "dictate" | "speak" | "describe" | "decide" | "plan" | "sweep_check" | "sweep_write" | "compact" | "image" | "source_pick" | "chat_suggest" | "action_messages")[] | undefined;
       models?: string[] | undefined;

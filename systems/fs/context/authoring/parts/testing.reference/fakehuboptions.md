@@ -45,6 +45,11 @@ interface FakeHubOptions {
   refuseAutoPair?: boolean;
   /** Where the welcome says the system's store lives (default absent: with the system). */
   store?: StoreOpen;
+  /**
+   * Whether it keeps hub events (default true): its welcome names the `events` feature, and it takes emits. False is
+   * a hub from before events: emits are no-ops in the system, and its manifest comes without them.
+   */
+  events?: boolean;
 }
 ```
 
@@ -92,14 +97,14 @@ const TEST_PLACE: SystemPlace;
 
 const · `import { NO_ASKS } from '@fnloom/sdk/server/testing'`
 
-`ctx.propose`, `ctx.decide`, `ctx.ai`, `ctx.runs`, `ctx.notify`, `ctx.notifyPeople`, `ctx.hubCapabilities`, `ctx.audit` and
+`ctx.propose`, `ctx.decide`, `ctx.ai`, `ctx.runs`, `ctx.notify`, `ctx.notifyPeople`, `ctx.hubCapabilities`, `ctx.audit`, `ctx.emit` and
 `ctx.store` (none) for a hand-made test context that has no hub: proposing and starting runs fail (the test didn't
 expect them), the decision model is off, notices and kind fns are none (a notice to people tells nobody), the hub has
 the personal capabilities and keeps no audit log, and `ctx.ai()` is an aeye `AI` over `FakeModelLink` answering `ok`.
 Spread it in beside `TEST_PLACE`; `FakeHub` serves the real ones.
 
 ```ts
-const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & PeopleNotices & HubCapabilityNames & AuditTrail & { readonly store: undefined };
+const NO_ASKS: Proposals & Decisions & Fleets & FnSearch & AiSource & AdminNotices & HubMcpGrants & ResultUpdates & InstanceConnects & OwnerRuns & RunNotices & PeopleNotices & HubCapabilityNames & AuditTrail & EventEmits & { readonly store: undefined };
 ```
 
 #### `HubBody`
