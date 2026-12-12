@@ -290,7 +290,7 @@ export async function deliverOutbox(ctx: Pick<TasksSystemCtx, 'notifyPeople' | '
     try {
       await ctx.notifyPeople({
         to: [to.data], within: within.flatMap((actor) => { const parsed = ActorId.safeParse(actor); return parsed.success ? [parsed.data] : []; }),
-        audience: Task.name, notice: { title: notice.title, body: notice.body, key: `task:${notice.task}:${notice.title.split(':')[0] ?? ''}` },
+        audience: Task.name, notice: { title: notice.title, body: notice.body, link: { page: tasks.page.task, path: [notice.task] }, key: `task:${notice.task}:${notice.title.split(':')[0] ?? ''}` },
       });
       await store.markSent(notice.id);
     } catch (error) {
