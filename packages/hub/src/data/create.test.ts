@@ -1,0 +1,114 @@
+/**
+ * The data module as the hub builds it (`create.ts`): its link slice saves, reads, lists, tables and removes records
+ * as the system's own actor without a run, as the person of the system's own run with one, and refuses a run that
+ * isn't the asking system's.
+ */
+import { peers } from '@ayepi/core';
+import { ActorId, MAIN_INSTANCE, QualifiedName, RunId, SystemName, systemLinkSpec, type LinkSession, type Manifest } from '@fnloom/core';
+import { describe, expect, it } from 'vitest';
+import { rig } from '../api/testing/rig.ts';
+import { StoreCatalog } from '../catalog/catalog.ts';
+import { manifestFor, shop, systemRow } from '../catalog/fixtures.ts';
+import { makeRun } from '../chat/testing.ts';
+import { JwtSystemTokens } from '../link/tokens.ts';
+import { memoryLog, RecordingBus } from '../testing.ts';
+import { dataModule } from './create.ts';
+
+const NOTE = QualifiedName.parse('shop/Note');
+const ADA = ActorId.parse('act_ada');
+const SHOP_LINK: LinkSession = { system: SystemName.parse('shop'), instance: MAIN_INSTANCE, boot: 'b1' };
+const OTHER_LINK: LinkSession = { system: SystemName.parse('other'), instance: MAIN_INSTANCE, boot: 'b2' };
+
+/** A link plugin's handlers by endpoint, as the hub's link server mounts them (the plugin's own implementation). */
+function handlersOf(linkPlugin: unknown): Record<string, (payload: unknown) => Promise<unknown>> {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the plugin's runtime, as `@ayepi/plugin`'s host reads it
+  const runtime = linkPlugin as { __implement(ctx: unknown): { __bag: { handlers: Map<string, (payload: unknown) => Promise<unknown>> } } };
+  return Object.fromEntries(runtime.__implement({}).__bag.handlers);
+}
+
+async function world() {
+  const holder: { catalog?: StoreCatalog } = {};
+  const r = await rig({
+    catalog: {
+      type: (name) => holder.catalog?.type(name) ?? Promise.resolve(undefined),
+      entries: (section, filter) => holder.catalog?.entries(section, filter) ?? Promise.resolve([]),
+      check: (system, type, value) => holder.catalog?.check(system, type, value) ?? Promise.resolve([]),
+    },
+    index: { indexer: { upsert: () => Promise.resolve(), remove: () => Promise.resolve() } },
+  });
+  const catalog = new StoreCatalog({ store: r.store, bus: new RecordingBus(), log: memoryLog().log, clock: () => 1, describer: { describe: () => Promise.resolve({ problems: [] }) } });
+  holder.catalog = catalog;
+  const base = await manifestFor(shop);
+  const manifest: Manifest = {
+    ...base,
+    types: [...base.types, {
+      name: 'Note', description: 'A note.', display: { label: 'Note', title: 'title' }, methods: [],
+      def: { name: 'obj', props: { title: { type: { name: 'text' } } } },
+      records: { shape: 'table', owner: 'shared', search: { text: ['title'], embed: false } },
+    }, {
+      name: 'Diary', description: 'A diary entry, its writer\'s own.', display: { label: 'Diary', title: 'title' }, methods: [],
+      def: { name: 'obj', props: { title: { type: { name: 'text' } } } },
+      records: { shape: 'table', owner: 'person', search: { text: ['title'], embed: false } },
+    }],
+  };
+  expect((await catalog.importManifest(manifest)).refused).toEqual([]);
+  await r.store.table('systems').put(systemRow('shop', 'connected'));
+  await r.store.table('actors').insert({ id: ADA, kind: 'user', name: 'Ada', about: '', email: 'ada@example.com', role: 'admin', createdAt: 1, disabled: false });
+  const built = dataModule({ hub: r.hub, peers: peers(systemLinkSpec), hubActor: ActorId.parse('act_hub'), systemTokens: new JwtSystemTokens({ secret: 'x'.repeat(32), ttl: 60_000 }) });
+  return { r, built, handlers: handlersOf(built.linkPlugins?.[0]) };
+}
+
+/** A loosely typed answer (a fn's result, a handler's) read as the shape the test expects of it. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- each test names the shape its call answers with
+const shaped = <T>(value: unknown): T => value as T;
+const DIARY = QualifiedName.parse('shop/Diary');
+const BEN = ActorId.parse('act_ben');
+
+const call = <D>(data: D, link: LinkSession = SHOP_LINK) => ({ data, link });
+
+describe('the data module on the system link', () => {
+  it('saves, reads, lists, tables and removes a record as the system itself', async () => {
+    const { r, handlers, built } = await world();
+    const saved = shaped<{ id: string }>(await handlers['saveRecord']?.(call({ type: NOTE, value: { title: 'Buy tea' } })));
+    expect(saved).toMatchObject({ type: NOTE, title: 'Buy tea', version: 1, updatedBy: 'act_shop', updatedBySystem: 'shop' });
+    await expect(handlers['record']?.(call({ type: NOTE, id: saved.id }))).resolves.toMatchObject({ record: { id: saved.id } });
+    await expect(handlers['records']?.(call({ type: NOTE }))).resolves.toEqual({ items: [expect.objectContaining({ id: saved.id })] });
+    const table = shaped<{ rows: unknown[][] }>(await handlers['recordTable']?.(call({ type: NOTE })));
+    expect(table.rows).toEqual([['Buy tea', saved.id]]);
+    await expect(handlers['removeRecord']?.(call({ type: NOTE, id: saved.id }))).resolves.toEqual({ removed: true });
+    await expect(handlers['record']?.(call({ type: NOTE, id: saved.id }))).resolves.toEqual({});
+    await expect(handlers['removeRecord']?.(call({ type: NOTE, id: saved.id }))).resolves.toEqual({ removed: false });
+    // the service the module serves is the one the link answers from
+    await expect(built.services.find({ type: NOTE }, { actor: ADA, access: await r.hub.access.scope(ADA) })).resolves.toEqual({ items: [] });
+  });
+
+  it('acts as the person of the system\'s own run (its actor, with no turn kept), and refuses another system\'s run', async () => {
+    const { r, handlers } = await world();
+    const run = RunId.parse('run_ada');
+    await r.store.table('runs').insert(makeRun({ id: run, fn: QualifiedName.parse('shop/add'), turn: 'trn_1', actor: ADA, status: 'running' }));
+    const saved = await handlers['saveRecord']?.(call({ type: NOTE, value: { title: 'For Ada' }, run }));
+    expect(saved).toMatchObject({ updatedBy: ADA, updatedBySystem: 'shop', run });
+    await expect(handlers['records']?.(call({ type: NOTE, run }, OTHER_LINK))).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe('the data service the module serves', () => {
+  it('lists a search\'s records best first, paging over the ranked set', async () => {
+    const { handlers } = await world();
+    for (const title of ['Green tea', 'Black tea', 'Coffee']) await handlers['saveRecord']?.(call({ type: NOTE, value: { title } }));
+    const found = shaped<{ items: Array<{ title: string }>; cursor?: string }>(await handlers['records']?.(call({ type: NOTE, search: 'tea', query: { limit: 1 } })));
+    expect(found.items).toHaveLength(1);
+    expect(found.items[0]?.title).toMatch(/tea$/);
+    expect(found.cursor).toBe('1');
+  });
+
+  it('keeps a removed person-owned record\'s history to whoever wrote it', async () => {
+    const { r, built } = await world();
+    const member = async (actor: ActorId) => ({ actor, access: { ...(await r.hub.access.scope(actor)), admin: false } });
+    const ada = await member(ADA);
+    const saved = await built.services.save({ type: DIARY, value: { title: 'Dear diary' } }, ada);
+    expect(await built.services.remove({ type: DIARY, id: saved.id }, ada)).toBe(true);
+    expect((await built.services.versions({ type: DIARY, id: saved.id }, ada)).items.map((version) => version.change)).toEqual(['removed', 'created']);
+    expect((await built.services.versions({ type: DIARY, id: saved.id }, await member(BEN))).items).toEqual([]);
+  });
+});
