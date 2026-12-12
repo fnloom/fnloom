@@ -305,6 +305,8 @@ export const tasks = system('tasks', {
   })],
   // the home (Tasks in the sidebar), the views (List, Tree, Board, Graph and Gantt), one task, and the setup (client/)
   pages: taskPages.map((page) => ({ ...page })),
+  // its config page (client/TasksConfig.vue): the limits in sections, in words, each with its default
+  configComponent: { component: 'TasksConfig', mode: 'replace' },
 })
   .with({
     config: Limits,

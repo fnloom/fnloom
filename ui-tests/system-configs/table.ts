@@ -460,6 +460,14 @@ const SCHEDULE: readonly ConfigShot[] = [
   { state: 'invalid', config: { minGap: 10_000, perPerson: 0 }, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
 ];
 
+// ─── tasks ────────────────────────────────────────────────────────────────────
+
+const TASKS: readonly ConfigShot[] = [
+  { state: 'first-run', config: null, review: true },
+  { state: 'filled', config: { agentChangesPerRun: 100, agentChangesPerDay: 1_000, lease: 3_600_000, executorTargets: ['fn', 'claude'], levelParallel: 2, levelWait: 3_600_000, tasksPerBoard: 5_000 } },
+  { state: 'invalid', config: { agentChangesPerRun: 500, agentChangesPerDay: 100, lease: 10_000, levelParallel: 0 }, press: ['config-footer-status'], waitFor: 'config-footer-problems', review: true },
+];
+
 // ─── web ──────────────────────────────────────────────────────────────────────
 
 const WEB_MACHINE = { result: { searchKey: false, render: 'auto', allowPrivate: false, maxBytes: 20_971_520, timeout: 30_000, chrome: null } };
@@ -522,6 +530,7 @@ export const CONFIG_SHOTS: Readonly<Record<string, readonly ConfigShot[]>> = {
   'google-calendar': GOOGLE_CALENDAR,
   'outlook-calendar': OUTLOOK_CALENDAR,
   schedule: SCHEDULE,
+  tasks: TASKS,
   web: WEB,
   template: TEMPLATE,
 };
