@@ -1,0 +1,258 @@
+/**
+ * The tasks pages' view logic: filters to and from the URL and into fn args, the tree (roll-ups, collapsing,
+ * reparenting), the board (columns, lanes, counts, the moves a drag makes), the graph's encoding and layout, and the
+ * gantt's groups; and the shared roll-up and table the server's `tasks/table` gives.
+ */
+import { describe, expect, it } from 'vitest';
+import { tasksTable, type TaskRow } from '../shared/index.ts';
+import { boardOf, columnsFor, moveArgs, moveFor, nextStates } from './logic/board.ts';
+import { argsOf, assigneeOf, dueRange, filtersOf, keepsOnPage, pillsOf, queryOf, searchArgsOf } from './logic/filters.ts';
+import { dueWords, durationWords } from './logic/format.ts';
+import { withGroups } from './logic/gantt.ts';
+import { layOut, neighboursOf, nodeLooks, nodeSize, NODE_MAX, NODE_MIN, rowsByLevel, shownEdges, STATE_COLORS } from './logic/graph.ts';
+import { parentsIn, reparent, treeOf, visibleRows } from './logic/tree.ts';
+
+const HOUR = 3_600_000;
+const NOW = new Date(2026, 11, 12, 10, 0).getTime();
+
+const task = (id: string, extra: Partial<TaskRow> = {}): TaskRow => ({
+  id, name: id, state: 'open', board: 'b1', priority: 'normal', categories: [], created: new Date(NOW - 10 * HOUR), updated: new Date(NOW - HOUR),
+  ready: true, blocked: false, critical: false, version: 1, ...extra,
+});
+
+describe('filters and the URL', () => {
+  it('reads every key and writes them back the same', () => {
+    const query = { board: 'rec_b', q: 'launch', state: 'open,active', type: 'bug', cat: 'web,docs', priority: 'high', assignee: 'agent:code/builder', due: 'week', ready: 'yes', critical: 'no' };
+    const filters = filtersOf(query);
+    expect(filters).toMatchObject({ board: 'rec_b', text: 'launch', states: ['open', 'active'], types: ['bug'], categories: ['web', 'docs'], priorities: ['high'], assignee: { kind: 'agent', id: 'code/builder' }, due: 'week', ready: true, critical: false });
+    const back = Object.fromEntries(Object.entries(queryOf(filters)).filter(([, v]) => v !== undefined));
+    expect(back).toEqual(query);
+  });
+
+  it('drops what it does not understand and clears empty keys', () => {
+    const filters = filtersOf({ state: 'open,sleeping', priority: 'huge', assignee: 'robot', due: 'someday', from: 'x' });
+    expect(filters.states).toEqual(['open']);
+    expect(filters.priorities).toEqual([]);
+    expect(filters.assignee).toBeUndefined();
+    expect(filters.due).toBeUndefined();
+    expect(queryOf(filters)).toMatchObject({ state: 'open', priority: undefined, assignee: undefined, due: undefined, from: undefined });
+  });
+
+  it('keeps a due range only with a day on one end', () => {
+    expect(filtersOf({ due: 'range' }).due).toBeUndefined();
+    expect(filtersOf({ due: 'range', from: '2026-12-01' })).toMatchObject({ due: 'range', from: '2026-12-01' });
+    expect(queryOf(filtersOf({ due: 'week', from: '2026-12-01' }))['from']).toBeUndefined();
+  });
+
+  it('reads assignees: me, nobody, a kind, one', () => {
+    expect(assigneeOf('me')).toEqual({ me: true });
+    expect(assigneeOf('none')).toEqual({ none: true });
+    expect(assigneeOf('player')).toEqual({ kind: 'player' });
+    expect(assigneeOf('person:act_1')).toEqual({ kind: 'person', id: 'act_1' });
+  });
+
+  it('turns due presets into ranges in the person\'s day', () => {
+    expect(dueRange({ due: 'overdue' }, NOW)).toEqual({ dueBefore: '2026-12-12T10:00' });
+    expect(dueRange({ due: 'today' }, NOW)).toEqual({ dueAfter: '2026-12-12T00:00', dueBefore: '2026-12-13T00:00' });
+    expect(dueRange({ due: 'week' }, NOW)).toEqual({ dueAfter: '2026-12-12T00:00', dueBefore: '2026-12-20T00:00' });
+    expect(dueRange({ due: 'range', from: '2026-12-01', to: '2026-12-31' }, NOW)).toEqual({ dueAfter: '2026-12-01T00:00', dueBefore: '2027-01-01T00:00' });
+  });
+
+  it('makes fn args: overdue means unfinished, nobody means unassigned, search pages by offset', () => {
+    const filters = filtersOf({ board: 'rec_b', due: 'overdue', assignee: 'none', critical: 'yes' });
+    expect(argsOf(filters, NOW)).toEqual({ board: 'rec_b', states: ['open', 'active', 'waiting', 'review', 'failed'], unassigned: true, dueBefore: '2026-12-12T10:00', critical: true });
+    expect(searchArgsOf(filters, NOW, { sort: 'due', offset: 50, limit: 50 })).toEqual({ board: 'rec_b', states: ['open', 'active', 'waiting', 'review', 'failed'], dueBefore: '2026-12-12T10:00', critical: true, sort: 'due', limit: 50, cursor: '50' });
+    expect(keepsOnPage(filters, { assignee: { kind: 'person', id: 'a' } })).toBe(false);
+    expect(keepsOnPage(filtersOf({ due: 'none' }), { due: new Date(NOW) })).toBe(false);
+  });
+
+  it('says what is set in words, each with the keys that clear it', () => {
+    const pills = pillsOf(filtersOf({ state: 'open,review', due: 'range', from: '2026-12-01', to: '2026-12-09', blocked: 'yes', cat: 'web' }), { category: (key) => (key === 'web' ? 'Website' : undefined) });
+    expect(pills.map((pill) => pill.label)).toEqual(['Open or In review', 'Category: Website', 'Due 2026-12-01 to 2026-12-09', 'Blocked']);
+    expect(pills.find((pill) => pill.key === 'due')?.clear).toEqual({ due: undefined, from: undefined, to: undefined });
+  });
+});
+
+describe('the tree', () => {
+  const tasks = [
+    task('launch', { estimate: undefined }),
+    task('copy', { state: 'done', estimate: 2 * HOUR }),
+    task('design', { state: 'active', estimate: 6 * HOUR, actual: 3 * HOUR }),
+    task('build', { estimate: 4 * HOUR }),
+    task('lone'),
+  ];
+  const relations = [
+    { from: 'launch', kind: 'parent' as const, to: 'copy' }, { from: 'launch', kind: 'parent' as const, to: 'design' }, { from: 'launch', kind: 'parent' as const, to: 'build' },
+    { from: 'copy', kind: 'blocks' as const, to: 'build' },
+  ];
+
+  it('puts children under parents and rolls up estimates and progress by estimate', () => {
+    const roots = treeOf(tasks, relations, NOW);
+    expect(roots.map((node) => node.task.id)).toEqual(['launch', 'lone']);
+    const launch = roots[0];
+    expect(launch?.children.map((node) => node.task.id).sort()).toEqual(['build', 'copy', 'design']);
+    expect(launch?.rolled.estimate).toBe(12 * HOUR);
+    // copy done (2h of 12), design half done (3h of 6h): (2 + 3) / 12
+    expect(launch?.rolled.progress).toBeCloseTo(5 / 12);
+    expect(launch?.rolled).toMatchObject({ done: 1, total: 3 });
+  });
+
+  it('a filtered-out parent leaves its children as roots', () => {
+    const roots = treeOf(tasks.filter((t) => t.id !== 'launch'), relations, NOW);
+    expect(roots.map((node) => node.task.id).sort()).toEqual(['build', 'copy', 'design', 'lone']);
+  });
+
+  it('collapses: the rows under a closed parent are hidden', () => {
+    const roots = treeOf(tasks, relations, NOW);
+    expect(visibleRows(roots, new Set()).length).toBe(5);
+    expect(visibleRows(roots, new Set(['launch'])).map((row) => row.node.task.id)).toEqual(['launch', 'lone']);
+    expect(parentsIn(roots)).toEqual(['launch']);
+  });
+
+  it('moves a task under another, refusing itself, its own child and loops', () => {
+    expect(reparent('lone', 'launch', tasks, relations)).toEqual({ add: { from: 'launch', kind: 'parent', to: 'lone' } });
+    expect(reparent('design', 'lone', tasks, relations)).toEqual({ remove: { from: 'launch', kind: 'parent', to: 'design' }, add: { from: 'lone', kind: 'parent', to: 'design' } });
+    expect(reparent('design', undefined, tasks, relations)).toEqual({ remove: { from: 'launch', kind: 'parent', to: 'design' } });
+    expect(reparent('launch', 'design', tasks, relations)).toEqual({ problem: 'A task can\'t go under one of its own children.' });
+    expect(reparent('copy', 'copy', tasks, relations)).toMatchObject({ problem: expect.stringContaining('itself') as unknown });
+    // build waits for copy: copy under build would make a loop
+    expect(reparent('copy', 'build', tasks, relations)).toMatchObject({ problem: expect.stringContaining('loop') as unknown });
+  });
+});
+
+describe('the board', () => {
+  const tasks = [
+    task('a', { state: 'open', categories: ['web'], assignee: { kind: 'person', id: 'me', name: 'Sam' } }),
+    task('b', { state: 'active', categories: [], assignee: { kind: 'agent', id: 'code/builder' } }),
+    task('c', { state: 'done', categories: ['docs', 'web'] }),
+    task('d', { state: 'cancelled' }),
+  ];
+
+  it('shows the usual columns unless states are chosen', () => {
+    expect(columnsFor([])).toEqual(['open', 'active', 'waiting', 'review', 'failed', 'done']);
+    expect(columnsFor(['done', 'draft', 'open'])).toEqual(['draft', 'open', 'done']);
+  });
+
+  it('groups into columns with counts, and lanes by assignee or category', () => {
+    const plain = boardOf(tasks, columnsFor([]), 'none');
+    expect(plain.lanes).toHaveLength(1);
+    expect(plain.counts.get('open')).toBe(1);
+    expect(plain.counts.get('done')).toBe(1);
+    expect([...plain.counts.values()].reduce((a, b) => a + b, 0)).toBe(3);
+    const byWho = boardOf(tasks, columnsFor([]), 'assignee', { me: 'me' });
+    expect(byWho.lanes.map((lane) => lane.label)).toEqual(['code/builder', 'Me', 'Nobody']);
+    const byCategory = boardOf(tasks, columnsFor([]), 'category', { category: (key) => key.toUpperCase() });
+    expect(byCategory.lanes.map((lane) => [lane.label, lane.count])).toEqual([['DOCS', 1], ['WEB', 1], ['No category', 1]]);
+  });
+
+  it('a drag runs the fn its move needs', () => {
+    expect(moveFor('open', 'active')).toEqual({ fn: 'tasks/start', args: {} });
+    expect(moveFor('waiting', 'active')).toEqual({ fn: 'tasks/set_state', args: { state: 'active' } });
+    expect(moveFor('active', 'done')).toEqual({ fn: 'tasks/complete', args: {} });
+    expect(moveFor('review', 'done')).toEqual({ fn: 'tasks/set_state', args: { state: 'done' } });
+    expect(moveFor('active', 'failed')).toEqual({ fn: 'tasks/fail', args: {}, ask: 'reason' });
+    expect(moveFor('open', 'cancelled')).toMatchObject({ fn: 'tasks/cancel' });
+    expect(moveFor('done', 'open')).toEqual({ fn: 'tasks/set_state', args: { state: 'open' } });
+  });
+
+  it('refuses moves the transitions don\'t allow, saying where it can go', () => {
+    expect(moveFor('open', 'review')).toEqual({ problem: 'A task that is open can\'t move to in review; it can move to active, waiting, done, cancelled.' });
+    expect(moveFor('done', 'active')).toMatchObject({ problem: expect.stringContaining('open') as unknown });
+    // a type with only open, active, done (open, done and cancelled always stay)
+    expect(nextStates('active', ['open', 'active', 'done'])).toEqual(['done', 'open', 'cancelled']);
+    expect(moveFor('active', 'waiting', ['open', 'active', 'done'])).toHaveProperty('problem');
+  });
+
+  it('puts the reason or note where each fn takes it', () => {
+    expect(moveArgs({ fn: 'tasks/fail', args: {}, ask: 'reason' }, 't1', ' The key expired ')).toEqual({ task: 't1', reason: 'The key expired' });
+    expect(moveArgs({ fn: 'tasks/set_state', args: { state: 'waiting' } }, 't1', 'On the client')).toEqual({ task: 't1', state: 'waiting', note: 'On the client' });
+    expect(moveArgs({ fn: 'tasks/complete', args: {} }, 't1')).toEqual({ task: 't1' });
+  });
+});
+
+describe('the graph', () => {
+  const tasks = [
+    task('a', { estimate: 8 * HOUR, critical: true }),
+    task('b', { estimate: 2 * HOUR, due: new Date(NOW - HOUR) }),
+    task('c', { state: 'done', due: new Date(NOW - HOUR) }),
+    task('d'),
+  ];
+  const relations = [
+    { from: 'a', kind: 'blocks' as const, to: 'b' }, { from: 'b', kind: 'blocks' as const, to: 'c' }, { from: 'a', kind: 'blocks' as const, to: 'c' },
+    { from: 'd', kind: 'related' as const, to: 'a' }, { from: 'a', kind: 'parent' as const, to: 'x' },
+  ];
+
+  it('colours by state, sizes by estimate by area, rings overdue unfinished tasks', () => {
+    const looks = nodeLooks(tasks, NOW, false);
+    expect(looks.map((look) => look.color)).toEqual([STATE_COLORS.open[0], STATE_COLORS.open[0], STATE_COLORS.done[0], STATE_COLORS.open[0]]);
+    expect(looks.map((look) => look.overdue)).toEqual([false, true, false, false]);
+    expect(looks[0]?.size).toBe(NODE_MAX);
+    expect(looks[3]?.size).toBe(NODE_MIN);
+    expect(nodeSize(2 * HOUR, 8 * HOUR)).toBe(Math.round(Math.sqrt(NODE_MIN ** 2 + 0.25 * (NODE_MAX ** 2 - NODE_MIN ** 2))));
+    expect(nodeLooks(tasks, NOW, true)[0]?.color).toBe(STATE_COLORS.open[1]);
+  });
+
+  it('draws only the kinds turned on, between tasks shown', () => {
+    expect(shownEdges(tasks, relations, ['blocks']).length).toBe(3);
+    expect(shownEdges(tasks, relations, ['related', 'parent'])).toEqual([{ from: 'd', kind: 'related', to: 'a' }]);
+  });
+
+  it('lays out top to bottom by the longest chain of blockers', () => {
+    expect(Object.fromEntries(rowsByLevel(tasks, relations))).toEqual({ a: 0, b: 1, c: 2, d: 0 });
+    const at = layOut(tasks, relations);
+    expect(at.get('c')?.y).toBeGreaterThan(at.get('b')?.y ?? Infinity);
+    expect(at.get('a')?.y).toBe(at.get('d')?.y);
+  });
+
+  it('lights a task and its neighbours', () => {
+    expect([...neighboursOf('b', shownEdges(tasks, relations, ['blocks']))].sort()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('the gantt table', () => {
+  const tasks = [
+    task('plan', { name: 'Plan' }),
+    task('brief', { name: 'Write the brief', state: 'done', startedAt: new Date(NOW - 20 * HOUR), doneAt: new Date(NOW - 10 * HOUR), estimate: 8 * HOUR }),
+    task('design', { name: 'Design', es: new Date(NOW), ef: new Date(NOW + 6 * HOUR), estimate: 6 * HOUR, critical: true, due: new Date(NOW + 2 * HOUR) }),
+    task('deep', { name: 'Deep step', es: new Date(NOW + 6 * HOUR), ef: new Date(NOW + 6 * HOUR) }),
+    task('alone', { name: 'Alone', start: new Date(NOW + HOUR) }),
+  ];
+  const relations = [
+    { from: 'plan', kind: 'parent' as const, to: 'brief' }, { from: 'plan', kind: 'parent' as const, to: 'design' }, { from: 'design', kind: 'parent' as const, to: 'deep' },
+    { from: 'brief', kind: 'blocks' as const, to: 'design' }, { from: 'outside', kind: 'blocks' as const, to: 'design' },
+  ];
+
+  it('gives the gantt\'s columns: bars, dependencies inside the table, progress rolled up', () => {
+    const table = tasksTable(tasks, relations, NOW);
+    const col = (name: string) => table.columns.findIndex((c) => c.name === name);
+    const row = (id: string) => table.rows.find((r) => r[col('id')] === id) ?? [];
+    expect(row('design')[col('depends_on')]).toEqual(['brief']);
+    expect(row('design')[col('critical')]).toBe(true);
+    expect(row('brief')[col('start')]).toBe(new Date(NOW - 20 * HOUR).toISOString());
+    expect(row('brief')[col('progress')]).toBe(100);
+    // no estimate: one day; a parent's estimate adds up its children's
+    expect(Date.parse(String(row('deep')[col('end')])) - Date.parse(String(row('deep')[col('start')]))).toBe(24 * HOUR);
+    expect(row('plan')[col('estimate_hours')]).toBe(14);
+    expect(row('alone')[col('start')]).toBe(new Date(NOW + HOUR).toISOString());
+  });
+
+  it('groups every task under its top task, the head first', () => {
+    const table = withGroups(tasksTable(tasks, relations, NOW));
+    const col = (name: string) => table.columns.findIndex((c) => c.name === name);
+    const groups = Object.fromEntries(table.rows.map((r) => [String(r[col('id')]), r[col('group')]]));
+    expect(groups).toEqual({ plan: null, brief: 'plan', design: 'plan', deep: 'plan', alone: null });
+    const order = table.rows.map((r) => r[col('id')]);
+    expect(order.indexOf('plan')).toBeLessThan(order.indexOf('deep'));
+  });
+});
+
+describe('words', () => {
+  it('says durations and due dates plainly', () => {
+    expect(durationWords(45 * 60_000)).toBe('45 min');
+    expect(durationWords(3 * HOUR)).toBe('3 h');
+    expect(durationWords(60 * HOUR)).toBe('2.5 d');
+    expect(dueWords({ state: 'open', due: new Date(NOW + 26 * HOUR) }, NOW)).toEqual({ text: 'Due tomorrow', late: false });
+    expect(dueWords({ state: 'open', due: new Date(NOW - 50 * HOUR) }, NOW)).toEqual({ text: '2 days late', late: true });
+    expect(dueWords({ state: 'done', due: new Date(NOW - 50 * HOUR) }, NOW)?.late).toBe(false);
+  });
+});

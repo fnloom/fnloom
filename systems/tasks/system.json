@@ -14,5 +14,8 @@
       "tarn": "^3.0.2"
     }
   },
+  "client": {
+    "entry": "client/index.ts"
+  },
   "instances": "one"
 }

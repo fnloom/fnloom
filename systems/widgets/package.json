@@ -9,7 +9,8 @@
     ".": "./shared/index.ts",
     "./server": "./server/index.ts",
     "./client": "./client/index.ts",
-    "./charts": "./shared/charts.ts"
+    "./charts": "./shared/charts.ts",
+    "./chart-visual": "./client/charts/ChartVisual.vue"
   },
   "dependencies": {
     "@aeye/gin": "^0.15.0",

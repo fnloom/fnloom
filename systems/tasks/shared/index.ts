@@ -29,12 +29,16 @@ import {
   Amounts, Assignee, AssigneeQuery, AttachmentShape, BoardMember, BoardShape, CategoryFields, CategoryShape, CheckAnswer, CommentShape, DIRECTIONS, EXECUTOR_TARGETS, ExecutorFields, ExecutorShape, Id, Key, Link,
   NewTask, PlayerShape, PriorityType, RelationKindType, RelationView, SORTS, State, TaskBrief, TaskChange, TaskShape, TaskTypeFields, TaskTypeShape, TaskView, When,
 } from './types.ts';
+import { taskPages, viewFns } from './views.ts';
 
 export * from './types.ts';
 export * from './states.ts';
 export * from './graph.ts';
 export * from './estimates.ts';
 export * from './urgency.ts';
+export * from './views.ts';
+export * from './rollup.ts';
+export * from './table.ts';
 
 const MINUTE = 60_000;
 
@@ -246,6 +250,8 @@ export const tasks = system('tasks', {
   // keeps tasks as records, reads its runs' spend (hub/run_get), embeds wording for estimates, and asks before an
   // agent's type or category change
   grants: { hub: ['data', 'embed', 'approvals'], calls: [hub.fns.run_get.name] },
+  // the views (List in the sidebar; Tree, Board, Graph and Gantt from its switch), one task, and the setup (client/)
+  pages: taskPages.map((page) => ({ ...page })),
 })
   .with({
     config: Limits,
@@ -673,6 +679,8 @@ export const tasks = system('tasks', {
       }),
     },
   })
+  // what the pages read (views.ts): the tasks with their relations, the gantt's table, a task's history, the setup records
+  .with({ fns: viewFns })
   .with(({ fns }) => ({
     context: {
       guide: context({
