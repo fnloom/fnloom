@@ -164,8 +164,8 @@ function valueSql(dialect: 'sqlite' | 'postgres', alias: string, path: readonly 
     case 'number': case 'money': return SqlText.concat([text, SqlText.raw('::numeric')]);
     case 'bool': return SqlText.concat([text, SqlText.raw('::boolean')]);
     case 'date': return SqlText.concat([text, SqlText.raw('::date')]);
+    case 'text': case 'relation': return text;
     case 'timestamp': return SqlText.concat([text, SqlText.raw('::timestamptz')]);
-    default: return text;
   }
 }
 

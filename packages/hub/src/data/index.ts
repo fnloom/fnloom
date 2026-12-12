@@ -6,7 +6,7 @@
  */
 import type {
   ActorId, DataRecord, QualifiedName, DataSetPage, InputProblem, DataSetQuery, RecordGet, RecordPage, RecordQuery, RecordRemove, RecordSave, RecordTableQuery, RecordUpdate,
-  RecordVersionsPage, RecordVersionsQuery, ResultTable, RunId, SystemName,
+  RecordVersionsPage, RecordVersionsQuery, ResultTable, RunId, SystemName, UserInfo,
 } from '@fnloom/core';
 import type { AccessScope } from '../access/index.ts';
 import type { DataQueryService } from './query/service.ts';
@@ -19,6 +19,8 @@ export interface DataAsker {
   readonly system?: SystemName | undefined;
   /** The run that writes, when one does. */
   readonly run?: RunId | undefined;
+  /** The run's person as the run has them (name, role, groups): what a query source system is told it runs for. */
+  readonly user?: UserInfo | undefined;
 }
 
 /** Stored types and their records. */

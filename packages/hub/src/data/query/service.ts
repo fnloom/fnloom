@@ -17,15 +17,17 @@
  *   records.
  */
 import {
-  compileQuery, planCall, renderTypes, resultTable, typeEntriesOf, TYPES_BUDGET_DEFAULT,
+  compileQuery, HUB_SOURCE, planCall, planQuery, renderTypes, resultTable, typeEntriesOf, TYPES_BUDGET_DEFAULT,
   type CallPlan, type CompiledQuery, type PageLimits, type QueryPayload, type Refusal, type SortArg, type TypeEntry, type TypesAnswer, type TypesArgs, type TypesPlace,
 } from '@fnloom/sdk/query';
-import { createRegistry, parseQueryRequest, QueryEngine, type QueryDef } from '@aeye/query';
+import { createHash } from 'node:crypto';
+import { createRegistry, parseQueryRequest, PostgresDialect, QueryEngine, type QueryDef, type TypeDef } from '@aeye/query';
 import { z } from 'zod';
 import { reject } from '@ayepi/core';
-import { Json, SystemName, type QualifiedName, type RecordStorage, type RecordsQueryEffective, type ResultTable, type TypeRecord } from '@fnloom/core';
+import { InstanceName, Json, MAIN_INSTANCE, QUERY_FEATURE, type SystemName, type QualifiedName, type QueryAs, type UserInfo, type RecordStorage, type RecordsQueryEffective, type ResultTable, type TypeRecord } from '@fnloom/core';
 import type { Catalog } from '../../catalog/index.ts';
 import type { Search } from '../../index/index.ts';
+import type { LinkService, SystemConnection } from '../../link/index.ts';
 import { actingAs } from '../../store/acting.ts';
 import { StoreError } from '../../store/errors.ts';
 import type { HubStore } from '../../store/index.ts';
@@ -57,10 +59,107 @@ export interface DataQueryDeps {
   readonly clock: () => number;
   /** Declared refs between stored types (the seam): none until refs land. */
   readonly relationsOf?: RelationsOf;
+  /** The connected systems, for query sources (`queryValidate`, `queryRun`); absent: the hub's own data only. */
+  readonly link?: () => Pick<LinkService, 'connection'>;
 }
 
 /** A stored type with its records' settings. */
 type StoredType = TypeRecord & { readonly records: RecordStorage };
+
+/** One type of a query source: its name in queries, the hub type it is, and its shape's digest. */
+export interface SourceType {
+  readonly name: string;
+  readonly qualified: QualifiedName;
+  readonly system: SystemName;
+  readonly description: string;
+  readonly hash: string;
+  /** Fields only people see (`QueryTypeDecl.visibility` `user`): left out of what models read. */
+  readonly peopleOnly: readonly string[];
+}
+
+/** What every query source has: its name, label, engine and types as the asker sees them. */
+interface SourceBase {
+  /** What `source` args and saved payloads name it by: `hub`, or `<system>/<instance>` (`database/main`). */
+  readonly key: string;
+  readonly label: string;
+  readonly engine: QueryEngine;
+  readonly types: ReadonlyMap<string, SourceType>;
+}
+
+/** The hub's own data: its records, read through the store. */
+export interface HubQuerySource extends SourceBase {
+  readonly kind: 'hub';
+  readonly records: RecordsEngine;
+}
+
+/** A system instance's queryable types: checked and run by the system (`queryValidate`, `queryRun`). */
+export interface SystemSource extends SourceBase {
+  readonly kind: 'system';
+  readonly system: SystemName;
+  readonly instance: InstanceName;
+}
+
+/** A place one query reads. */
+export type QuerySource = HubQuerySource | SystemSource;
+
+/** The hub's own data as a source. */
+export function hubSource(records: RecordsEngine): HubQuerySource {
+  const types = new Map([...records.types.values()].map((type): [string, SourceType] => [type.name, {
+    name: type.name, qualified: type.stored.type.name, system: type.stored.type.system, description: type.stored.type.description, hash: type.hash, peopleOnly: [],
+  }]));
+  return { kind: 'hub', key: HUB_SOURCE, label: 'the hub\'s data', engine: records.engine, types, records };
+}
+
+/** A source from what a caller holds: a source, or the hub's records engine. */
+function asSource(on: QuerySource | RecordsEngine): QuerySource {
+  return 'kind' in on ? on : hubSource(on);
+}
+
+/** A system instance's queryable types as a source: an `@aeye/query` engine over their declared types (no backings: the system has those). */
+function systemSource(key: string, system: SystemName, instance: InstanceName, records: readonly TypeRecord[]): SystemSource {
+  const registry = createRegistry();
+  const types = new Map<string, SourceType>();
+  for (const record of records) {
+    const query = record.query;
+    if (query === undefined) { continue; }
+    try {
+      const parsed = registry.parseType(DeclaredTypeDef.parse(query.def));
+      registry.registerType(parsed);
+      const peopleOnly = Object.entries(query.visibility ?? {}).filter(([, seen]) => seen === 'user').map(([field]) => field);
+      types.set(parsed.name, { name: parsed.name, qualified: record.name, system, description: record.description, hash: createHash('sha256').update(JSON.stringify(query.def)).digest('hex').slice(0, 24), peopleOnly });
+    } catch {
+      // a type its system declared wrong is left out (its system's page shows it); the rest stay queryable
+    }
+  }
+  return { kind: 'system', key, label: `${system} ${instance}`, engine: new QueryEngine(registry), types, system, instance };
+}
+
+/** A source's types as `types` entries, grouped by where they live (the hub's data by the system that keeps it). */
+function typeEntriesOfSource(source: QuerySource): TypeEntry[] {
+  return [...source.types.values()].flatMap((type) => {
+    const known = source.engine.registry.type(type.name);
+    if (known === undefined) { return []; }
+    const group = source.kind === 'hub' ? `Hub data: ${type.system}` : `${source.label} (source ${source.key})`;
+    const entries = typeEntriesOf(source.engine, [known], { source: source.key, group, about: () => type.description, aliases: () => [type.qualified] });
+    return entries.map((entry) => ({ ...entry, fields: entry.fields.filter((field) => !type.peopleOnly.includes(field.name)) }));
+  });
+}
+
+/** Who a system source runs a query for. */
+function asOf(asker: DataAsker): QueryAs {
+  const user: UserInfo = asker.user ?? { id: asker.actor, name: '', email: '', role: asker.access.admin ? 'admin' : 'member', groups: [], timeZone: 'UTC', locale: 'en' };
+  return { user, ...(asker.run === undefined ? {} : { run: asker.run }) };
+}
+
+/** A declared query type as `@aeye/query` reads it (its own parse checks it in full). */
+const DeclaredTypeDef = z.custom<TypeDef>((value) => typeof value === 'object' && value !== null && 'name' in value && 'fields' in value && Array.isArray(value.fields));
+
+/** How long a source may take to check a query (ms). */
+const VALIDATE_TIMEOUT = 15_000;
+/** How much longer than its time limit the hub waits for a source's rows before it gives up (ms). */
+const SOURCE_GRACE = 5_000;
+/** The dialect a system source's query is shown in, for reading (the source compiles its own). */
+const READABLE_DIALECT = new PostgresDialect();
 
 /** A search node of a query's JSON, as the walk reads it. */
 const SearchShape = z.object({ kind: z.enum(['text-search', 'text-score', 'semantic']), source: z.string(), query: z.unknown() });
@@ -118,86 +217,103 @@ export class DataQueryService {
   }
 
   /**
-   * `types`: the hub's data (`source` `hub`) and the databases the asker may use (their table types, as the hub keeps
-   * them), within the budget: the call's, capped by the admin's setting. A database's own `types` shows its tables with
-   * their relations too; the hub lists them from the types it keeps.
+   * The query sources the asker may use: the hub's own data, then each system instance that serves queries (its hello
+   * says `query`) over types it declared queryable (`TypeDecl.query`) that the asker sees. One query reads one source
+   * (a query across sources is a later step: the hub would split it and join in temp tables).
+   */
+  async sources(asker: DataAsker): Promise<QuerySource[]> {
+    return [hubSource(await this.engineFor(asker)), ...await this.#systemSources(asker)];
+  }
+
+  /** One source by name (`hub`, `database/main`, or an instance name alone when only one source has it). */
+  async sourceFor(asker: DataAsker, key: string): Promise<QuerySource | undefined> {
+    const wanted = key.trim();
+    if (wanted === HUB_SOURCE) { return hubSource(await this.engineFor(asker)); }
+    const systems = await this.#systemSources(asker);
+    const exact = systems.find((source) => source.key === wanted);
+    if (exact !== undefined) { return exact; }
+    const byInstance = systems.filter((source) => source.instance === wanted);
+    return byInstance.length === 1 ? byInstance[0] : undefined;
+  }
+
+  /** The system sources the asker may use, each over the queryable types they see of one system instance. */
+  async #systemSources(asker: DataAsker, only?: string): Promise<SystemSource[]> {
+    const link = this.#deps.link?.();
+    if (link === undefined) { return []; }
+    const entries = (await this.#deps.catalog.entries('types', {})).filter((entry) => entry.decl.query !== undefined).sort((a, b) => a.name.localeCompare(b.name));
+    const groups = new Map<string, TypeRecord[]>();
+    for (const entry of entries) {
+      const type = await this.#deps.catalog.type(entry.name);
+      if (type?.query === undefined || !asker.access.seesType(type)) { continue; }
+      const key = `${type.system}/${type.instance ?? MAIN_INSTANCE}`;
+      if (only !== undefined && key !== only) { continue; }
+      groups.set(key, [...(groups.get(key) ?? []), type]);
+    }
+    const sources: SystemSource[] = [];
+    for (const [key, types] of groups) {
+      const [first] = types;
+      if (first === undefined) { continue; }
+      const system = first.system;
+      const instance = first.instance ?? InstanceName.parse(MAIN_INSTANCE);
+      // only an instance connected now, that says it serves queries, is a source
+      const connection = link.connection(system, instance);
+      if (connection?.features?.includes(QUERY_FEATURE) !== true) { continue; }
+      sources.push(systemSource(key, system, instance, types));
+    }
+    return sources;
+  }
+
+  /**
+   * `types`: where data lives (no `source`: the hub's data by system, and every source the asker may use) and what it
+   * looks like, within the budget: the call's, capped by the admin's setting.
    */
   async types(args: TypesArgs, asker: DataAsker): Promise<TypesAnswer> {
     const limits = await this.#deps.limits();
     const budget = Math.min(args.budget ?? limits.typesBudget, limits.typesBudget);
-    const source = args.source?.replace(/^database\//, '');
-    const entries: TypeEntry[] = [];
-    const places: TypesPlace[] = [];
-    if (source === undefined || source === 'hub') {
-      const engine = await this.engineFor(asker);
-      const types = [...engine.types.values()];
-      // grouped by the system that keeps them
-      for (const type of types) {
-        entries.push(...typeEntriesOf(engine.engine, [engine.engine.registry.type(type.name) ?? never(type.name)], {
-          source: 'hub', group: `Hub data: ${type.stored.type.system}`, about: () => type.stored.type.description,
-          aliases: () => [type.stored.type.name],
-        }));
-      }
-      places.push({ source: 'hub', label: 'Hub data', kind: 'hub', types: types.length, writes: false });
-    }
-    if (source !== 'hub') {
-      const databases = await this.#databases(asker, source);
-      entries.push(...databases.entries);
-      places.push(...databases.places);
-    }
-    const request = { budget, places, args: { ...(source === undefined ? {} : { source }), ...(args.types === undefined ? {} : { types: args.types }), ...(args.fields === undefined ? {} : { fields: args.fields }) } };
-    return renderTypes(entries, request, source === 'hub' ? 'record' : 'row');
+    const asked = args.source?.trim();
+    const sources = asked === undefined ? await this.sources(asker) : await this.sourceFor(asker, asked).then((one) => (one === undefined ? [] : [one]));
+    if (asked !== undefined && sources.length === 0) { throw reject(400, 'NO_QUERY_SOURCE', `there is no source ${asked} you may query: call this with no args to see where data lives`); }
+    const entries = sources.flatMap((source) => typeEntriesOfSource(source));
+    const places: TypesPlace[] = sources.map((source) => ({
+      source: source.key, label: source.label, kind: source.kind === 'hub' ? 'hub' : 'database', types: source.types.size, writes: false,
+    }));
+    const [one] = sources;
+    const request = { budget, places, args: { ...(one === undefined || asked === undefined ? {} : { source: one.key }), ...(args.types === undefined ? {} : { types: args.types }), ...(args.fields === undefined ? {} : { fields: args.fields }) } };
+    return renderTypes(entries, request, one?.kind === 'hub' && sources.length === 1 ? 'record' : 'row');
   }
 
-  /**
-   * The databases' table types the asker sees (the database system declares each table as a type of its instance),
-   * as `types` entries: one engine per database over the gin row types the hub keeps.
-   */
-  async #databases(asker: DataAsker, only: string | undefined): Promise<{ entries: TypeEntry[]; places: TypesPlace[] }> {
-    const listed = (await this.#deps.catalog.entries('types', { system: SystemName.parse('database') })).filter((entry) => entry.decl.records === undefined && entry.decl.instance !== undefined);
-    const byInstance = new Map<string, TypeRecord[]>();
-    for (const entry of listed) {
-      const type = await this.#deps.catalog.type(entry.name);
-      if (type === undefined || type.instance === undefined || !asker.access.seesType(type) || (only !== undefined && type.instance !== only)) { continue; }
-      byInstance.set(type.instance, [...(byInstance.get(type.instance) ?? []), type]);
-    }
-    const entries: TypeEntry[] = [];
-    const places: TypesPlace[] = [];
-    for (const [instance, types] of [...byInstance.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-      // each table's row type as a query type, named as the database names it (`main.orders` → `orders`)
-      const stored: EngineType[] = types.map((type) => ({ type: { ...type, records: { shape: 'table', owner: 'shared', search: { text: [], embed: false } } }, count: 0, ownOnly: false }));
-      const built = recordsEngine(stored, { dialect: 'sqlite', actor: asker.actor });
-      const registry = createRegistry();
-      const named = [...built.types.values()].map((type) => ({ type, local: type.stored.type.name.slice(type.stored.type.name.lastIndexOf('.') + 1) }));
-      for (const { type, local } of named) {
-        // the table's own columns only (no record columns: a table row isn't a record)
-        const { identity: _identity, indexes: _indexes, ...plain } = type.def;
-        registry.registerType(registry.parseType({ ...plain, name: local, fields: type.def.fields.filter((field) => !['title', 'createdAt', 'updatedAt'].includes(field.name) || type.stored.type.def.props?.[field.name] !== undefined) }));
-      }
-      const engine = new QueryEngine(registry);
-      entries.push(...typeEntriesOf(engine, engine.registry.typeList(), {
-        source: instance, group: `Database ${instance}`,
-        about: (type) => named.find((one) => one.local === type.name)?.type.stored.type.description,
-        aliases: (type) => { const one = named.find((each) => each.local === type.name); return one === undefined ? [] : [one.type.stored.type.name, `${instance}.${type.name}`]; },
-      }));
-      places.push({ source: instance, label: `Database ${instance}`, kind: 'database', types: types.length });
-    }
-    return { entries, places };
+  /** Check a query against a source's types as the asker sees them (the hub's check): only reads, joins at most two deep. */
+  compile(on: QuerySource | RecordsEngine, payload: Pick<QueryPayload, 'query'>): CompiledQuery | Refusal {
+    const source = asSource(on);
+    return compileQuery(source.engine, payload.query, { what: 'type', where: `in ${source.label} that you may see`, readOnly: true, joinDepth: DATA_QUERY_LIMITS.joinDepth, joins: DATA_QUERY_LIMITS.joins });
   }
 
-  /** Check a saved query against the asker's engine: only reads, joins at most two deep. */
-  compile(engine: RecordsEngine, payload: Pick<QueryPayload, 'query'>): CompiledQuery | Refusal {
-    return compileQuery(engine.engine, payload.query, { what: 'type', where: 'in the hub\'s data that you may see', readOnly: true, joinDepth: DATA_QUERY_LIMITS.joinDepth, joins: DATA_QUERY_LIMITS.joins });
+  /** The source's own check of a query the hub checked (a system source's `queryValidate`; the hub's own data: none). */
+  async validate(on: QuerySource | RecordsEngine, compiled: CompiledQuery, asker: DataAsker): Promise<string[]> {
+    const source = asSource(on);
+    if (source.kind === 'hub') { return []; }
+    const connection = this.#connection(source);
+    const answer = await connection.peer.call('queryValidate', { query: Json.parse(compiled.def), as: asOf(asker) }, { signal: AbortSignal.any([connection.signal, AbortSignal.timeout(VALIDATE_TIMEOUT)]) });
+    return answer.problems;
   }
 
   /** The schema hash of each type a compiled query reads, as a saved payload keeps them (`QueryPayload.types`). */
-  hashes(engine: RecordsEngine, compiled: CompiledQuery): Record<string, string> {
-    return Object.fromEntries(compiled.tables.flatMap((name) => { const type = engine.types.get(name); return type === undefined ? [] : [[name, type.hash]]; }));
+  hashes(on: QuerySource | RecordsEngine, compiled: CompiledQuery): Record<string, string> {
+    const source = asSource(on);
+    return Object.fromEntries(compiled.tables.flatMap((name) => { const type = source.types.get(name); return type === undefined ? [] : [[name, type.hash]]; }));
   }
 
   /** The types a saved query reads whose shape changed since it was saved (none for a query that kept no hashes). */
-  staleTypes(engine: RecordsEngine, payload: QueryPayload): string[] {
-    return Object.entries(payload.types ?? {}).filter(([name, hash]) => engine.types.get(name)?.hash !== hash).map(([name]) => name);
+  staleTypes(on: QuerySource | RecordsEngine, payload: QueryPayload): string[] {
+    const source = asSource(on);
+    return Object.entries(payload.types ?? {}).filter(([name, hash]) => source.types.get(name)?.hash !== hash).map(([name]) => name);
+  }
+
+  /** A system source's connection now, or refused when it went away. */
+  #connection(source: SystemSource): SystemConnection {
+    const connection = this.#deps.link?.().connection(source.system, source.instance);
+    if (connection?.features?.includes(QUERY_FEATURE) !== true) { throw reject(503, 'QUERY_SOURCE_GONE', `${source.label} isn't connected now: try again once it is`); }
+    return connection;
   }
 
   /** The page sizes the hub data query reads with. */
@@ -205,23 +321,37 @@ export class DataQueryService {
     return { page: DATA_QUERY_LIMITS.page, max: DATA_QUERY_LIMITS.max };
   }
 
-  /** The SQL for a call, the query's searches swapped for what the hub's indexes found (`found`). */
-  plan(engine: RecordsEngine, compiled: CompiledQuery, args: Readonly<Record<string, Json>>, sort: SortArg, found: Found = new Map()): CallPlan {
-    return planCall(compiled, engine.dialect, args, sort, this.pages, (def) => withSearches(def, found, engine));
+  /** Some of a source's types as the `types` fn shows them with every detail (what the authoring agent loads). */
+  typesText(source: QuerySource, names: readonly string[], fields?: readonly string[]): string {
+    return renderTypes(typeEntriesOfSource(source), { budget: TYPES_BUDGET_DEFAULT, places: [], args: { types: [...names], ...(fields === undefined ? {} : { fields: [...fields] }) } }, source.kind === 'hub' ? 'record' : 'row').text;
   }
 
   /**
-   * Read a call's rows as a result table: refused when its estimated cost passes the admin's limit, its searches run on
-   * the hub's indexes first, its SQL read only, as the asker, stopped at the time limit.
+   * The SQL for a call (in the source's dialect for the hub's own data, the query's searches swapped for what the hub's
+   * indexes found; for a system source, standard SQL to read: the source compiles its own).
    */
-  async read(engine: RecordsEngine, compiled: CompiledQuery, args: Readonly<Record<string, Json>>, sort: SortArg, asker: DataAsker): Promise<{ table: ResultTable; plan: CallPlan }> {
+  plan(on: QuerySource | RecordsEngine, compiled: CompiledQuery, args: Readonly<Record<string, Json>>, sort: SortArg, found: Found = new Map()): CallPlan {
+    const source = asSource(on);
+    if (source.kind === 'system') { return planCall(compiled, READABLE_DIALECT, args, sort, this.pages); }
+    return planCall(compiled, source.records.dialect, args, sort, this.pages, (def) => withSearches(def, found, source.records));
+  }
+
+  /**
+   * Read a call's rows as a result table: refused when its estimated cost passes the admin's limit; the hub's own data
+   * has its searches run on the hub's indexes first and its SQL read only, as the asker, stopped at the time limit; a
+   * system source checks it (`queryValidate`) and runs it (`queryRun`) as the asker, within the time limit.
+   */
+  async read(on: QuerySource | RecordsEngine, compiled: CompiledQuery, args: Readonly<Record<string, Json>>, sort: SortArg, asker: DataAsker): Promise<{ table: ResultTable; plan: CallPlan }> {
+    const source = asSource(on);
+    const limits = await this.#deps.limits();
+    const cost = source.engine.cost(compiled.query, undefined, { params: paramsOf(compiled, args) });
+    if (cost.rows > limits.costLimit) {
+      throw reject(400, 'DATA_QUERY_TOO_COSTLY', `this query would read about ${String(Math.round(cost.rows))} rows, over the ${String(limits.costLimit)} an admin allows: narrow it with filters on the types it reads, or join fewer types`);
+    }
+    if (source.kind === 'system') { return this.#readSystem(source, compiled, args, sort, asker, limits.timeLimit); }
+    const engine = source.records;
     const port = this.#deps.store.dataQuery;
     if (port === undefined) { throw reject(501, 'DATA_QUERY_UNAVAILABLE', 'this hub\'s store can\'t run hub data queries yet'); }
-    const limits = await this.#deps.limits();
-    const cost = engine.engine.cost(compiled.query, undefined, { params: paramsOf(compiled, args) });
-    if (cost.rows > limits.costLimit) {
-      throw reject(400, 'DATA_QUERY_TOO_COSTLY', `this query would read about ${String(Math.round(cost.rows))} records, over the ${String(limits.costLimit)} an admin allows: narrow it with filters on the types it reads, or join fewer types`);
-    }
     const found = await this.#searches(engine, compiled, args, asker);
     const plan = this.plan(engine, compiled, args, sort, found);
     const now = this.#deps.clock;
@@ -239,6 +369,28 @@ export class DataQueryService {
     return { table: recordsTable(engine, compiled, resultTable({ columns: read.columns, rows: read.rows.map((row) => row.map((cell) => Json.parse(cell))) }, compiled.columns, plan)), plan };
   }
 
+  /** A system source's rows: its own check, then its run of the paged query, as the asker, within the time limit. */
+  async #readSystem(source: SystemSource, compiled: CompiledQuery, args: Readonly<Record<string, Json>>, sort: SortArg, asker: DataAsker, timeLimit: number): Promise<{ table: ResultTable; plan: CallPlan }> {
+    const problems = await this.validate(source, compiled, asker);
+    if (problems.length > 0) { throw reject(400, 'QUERY_SOURCE_REFUSED', `${source.label} can't run this query: ${problems.join(' ')}`); }
+    const planned = planQuery(compiled, args, sort, this.pages);
+    const connection = this.#connection(source);
+    const timeout = timeLimit * 1000;
+    let read: { columns: string[]; rows: Json[][] };
+    try {
+      read = await connection.peer.call('queryRun', {
+        query: Json.parse(planned.def), params: Object.fromEntries(Object.entries(planned.bound).map(([name, value]) => [name, Json.parse(value)])), includeTotal: planned.counted, maxRows: planned.cap + 1, timeout, as: asOf(asker),
+      }, { signal: AbortSignal.any([connection.signal, AbortSignal.timeout(timeout + SOURCE_GRACE)]) });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        throw reject(400, 'DATA_QUERY_TIMEOUT', `the query ran past the ${String(timeLimit)} s an admin allows and was stopped: narrow it with filters, or read fewer types at once`);
+      }
+      throw error;
+    }
+    const plan = this.plan(source, compiled, args, sort);
+    return { table: resultTable(read, compiled.columns, plan), plan };
+  }
+
   /** What each search of a query found in the hub's indexes (words, or meaning for an embedded type). */
   async #searches(engine: RecordsEngine, compiled: CompiledQuery, args: Readonly<Record<string, Json>>, asker: DataAsker): Promise<Found> {
     const found: Found = new Map();
@@ -254,11 +406,6 @@ export class DataQueryService {
     }
     return found;
   }
-}
-
-/** A type that must be in the engine it was listed from. */
-function never(name: string): never {
-  throw new Error(`the engine has no type ${name}`);
 }
 
 /** A call's param values as the cost estimate reads them (scalars only). */
@@ -355,7 +502,7 @@ function sameNode(key: unknown, node: object): boolean {
  * column refers to the type (`ref`).
  */
 function recordsTable(engine: RecordsEngine, compiled: CompiledQuery, table: ResultTable): ResultTable {
-  if (compiled.def.kind !== 'select' || (compiled.def.joins ?? []).length > 0 || compiled.def.from?.kind !== 'type') { return table; }
+  if (compiled.def.kind !== 'select' || (compiled.def.joins ?? []).length > 0 || compiled.def.from.kind !== 'type') { return table; }
   const type = engine.types.get(compiled.def.from.type);
   if (type === undefined || compiled.columns.some((column) => column.role === 'group' || column.role === 'measure')) { return table; }
   const idColumn = compiled.columns.find((column) => column.key === true)?.name;

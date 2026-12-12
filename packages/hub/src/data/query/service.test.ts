@@ -5,7 +5,7 @@
  * search through the hub's own index, rows that open as records, stale saved queries, unindexed joins, the `types`
  * answer over hub data and databases, and the seam declared refs plug into.
  */
-import { ActorId, IDS, QualifiedName, SystemName, type Json, type Manifest, type QueryDef, type RecordsQueryEffective, type SearchHit, type TypeDecl } from '@fnloom/core';
+import { ActorId, IDS, QualifiedName, SystemName, type Json, type Manifest, type RecordsQueryEffective, type SearchHit, type TypeDecl } from '@fnloom/core';
 import type { QueryPayload } from '@fnloom/sdk/query';
 import { describe, expect, it } from 'vitest';
 import { letsIn } from '../../access/scope.ts';
@@ -17,6 +17,8 @@ import { dataEnv } from '../env.ts';
 import type { DataAsker } from '../index.ts';
 import { StoreDataService } from '../service.ts';
 import type { RelationsOf } from './engine.ts';
+import type { LinkService, SystemConnection } from '../../link/index.ts';
+import { QUERY_FEATURE, type QueryRunRequest, type QueryValidateRequest } from '@fnloom/core';
 import { DataQueryService } from './service.ts';
 
 const NOTE = QualifiedName.parse('shop/Note');
@@ -70,7 +72,7 @@ const TYPES: TypeDecl[] = [
 /** The limits a test reads with (the defaults, unless it says otherwise). */
 const LIMITS: RecordsQueryEffective = { timeLimit: 10, costLimit: 1_000_000, typesBudget: 50_000 };
 
-async function world(options: { limits?: Partial<RecordsQueryEffective>; clock?: () => number; relationsOf?: RelationsOf; extra?: TypeDecl[] } = {}) {
+async function world(options: { limits?: Partial<RecordsQueryEffective>; clock?: () => number; relationsOf?: RelationsOf; extra?: TypeDecl[]; link?: () => Pick<LinkService, 'connection'> } = {}) {
   const store = await testStore();
   const catalog = new StoreCatalog({ store, bus: new RecordingBus(), log: memoryLog().log, clock: () => 1, describer: { describe: () => Promise.resolve({ problems: [] }) } });
   const base = await manifestFor(shop);
@@ -87,6 +89,7 @@ async function world(options: { limits?: Partial<RecordsQueryEffective>; clock?:
   const query = new DataQueryService({
     store, catalog, search, settings, limits: () => Promise.resolve({ ...LIMITS, ...options.limits }), clock: options.clock ?? (() => Date.now()),
     ...(options.relationsOf === undefined ? {} : { relationsOf: options.relationsOf }),
+    ...(options.link === undefined ? {} : { link: options.link }),
   });
   const shopSystem = SystemName.parse('shop');
   const ann: DataAsker = { actor: ANN, access: member(ANN), system: shopSystem, run: IDS.run.parse('run_ann') };
@@ -107,7 +110,7 @@ async function world(options: { limits?: Partial<RecordsQueryEffective>; clock?:
 /** Read a query's rows as an asker (the error message when it is refused). */
 async function rows(query: DataQueryService, asker: DataAsker, def: unknown, args: Record<string, Json> = {}): Promise<Json[][] | string> {
   const engine = await query.engineFor(asker);
-  const compiled = query.compile(engine, { query: def as Json });
+  const compiled = query.compile(engine, { query: Json.parse(def) });
   if (!('query' in compiled)) { return compiled.problems.join(' '); }
   try {
     return (await query.read(engine, compiled, args, [], asker)).table.rows;
@@ -155,7 +158,7 @@ describe('the hub data query', () => {
     expect(await rows(query, boss, joined)).toEqual([['Alpha', 'Alpha'], ['Bravo', 'Bravo']]);
     // a join with no declared ref runs, noted as unindexed
     const engine = await query.engineFor(ann);
-    const compiled = query.compile(engine, { query: joined as Json });
+    const compiled = query.compile(engine, { query: joined });
     expect('query' in compiled && compiled.notes.join(' ')).toContain('unindexed');
   });
 
@@ -224,7 +227,7 @@ describe('the hub data query', () => {
       where: [{ kind: 'comparison', op: '=', left: ref('shop.Note', 'done'), right: { kind: 'param', name: 'done' } }],
       order: [{ expr: ref('shop.Note', 'estimate.time'), dir: 'desc' }],
     };
-    const compiled = query.compile(engine, { query: open as Json });
+    const compiled = query.compile(engine, { query: open });
     if (!('query' in compiled)) throw new Error(compiled.problems.join(' '));
     const { table } = await query.read(engine, compiled, { done: false }, [], ben);
     expect(table.rows.map((row) => [row[1], row[2]])).toEqual([['Delta', 8], ['Charlie oslo', 6], ['Alpha', 2]]);
@@ -232,7 +235,7 @@ describe('the hub data query', () => {
     expect(table.columns[0]).toMatchObject({ name: 'id', ref: NOTE, key: true });
     // a grouped read is no list of records
     const grouped = { kind: 'select', fields: [{ expr: ref('shop.Note', 'done'), as: 'done' }, { expr: { kind: 'aggregate', function: 'count', args: {} }, as: 'n' }], from: { kind: 'type', type: 'shop.Note' }, groupBy: [ref('shop.Note', 'done')] };
-    const counted = query.compile(engine, { query: grouped as Json });
+    const counted = query.compile(engine, { query: grouped });
     if (!('query' in counted)) throw new Error(counted.problems.join(' '));
     const read = await query.read(engine, counted, {}, [], ben);
     expect(read.table.records).toBeUndefined();
@@ -253,18 +256,14 @@ describe('the hub data query', () => {
     const { query, ben } = await world();
     const engine = await query.engineFor(ben);
     const def = { kind: 'select', fields: [{ expr: ref('shop.Note', 'title'), as: 'title' }], from: { kind: 'type', type: 'shop.Note' } };
-    const compiled = query.compile(engine, { query: def as Json });
+    const compiled = query.compile(engine, { query: def });
     if (!('query' in compiled)) throw new Error(compiled.problems.join(' '));
-    const payload: QueryPayload = { source: 'hub', description: 'titles', query: def as Json, sorters: [], list: true, types: query.hashes(engine, compiled) };
+    const payload: QueryPayload = { source: 'hub', description: 'titles', query: def, sorters: [], list: true, types: query.hashes(engine, compiled) };
     expect(query.staleTypes(engine, payload)).toEqual([]);
     expect(query.staleTypes(engine, { ...payload, types: { 'shop.Note': 'an older shape' } })).toEqual(['shop.Note']);
   });
 
   it('answers types: the hub\'s data by system and the databases the asker may use, within the budget the admin allows', async () => {
-    const table: TypeDecl = {
-      name: 'main.orders', description: 'An order in the Shop database.', display: { label: 'orders' }, methods: [],
-      def: { name: 'obj', props: { id: { type: { name: 'num', options: { whole: true } } }, total: { type: { name: 'num' } } } },
-    };
     const { query, ben, boss } = await world({ limits: { typesBudget: 20_000 } });
     const answer = await query.types({}, ben);
     expect(answer.places.map((place) => place.source)).toEqual(['hub']);
@@ -278,6 +277,52 @@ describe('the hub data query', () => {
     expect(small.level).toBeGreaterThan(1);
     expect(small.more?.length).toBeGreaterThan(0);
     expect((await query.types({ source: 'hub', fields: ['shop.Note.estimate.time'] }, ben)).shown).toEqual({ types: 1, fields: 1 });
-    void table;
+  });
+it('reads a system source the hub authors queries for: its declared types, checked and run by the system as the person', async () => {
+    const order: TypeDecl = {
+      name: 'main.orders', description: 'An order in the Shop database.', display: { label: 'orders' }, methods: [],
+      def: { name: 'obj', props: { id: { type: { name: 'num' } }, total: { type: { name: 'num' } }, status: { type: { name: 'text' } } } },
+      query: {
+        def: { name: 'orders', identity: 'id', count: 3, fields: [{ name: 'id', type: { kind: 'number', whole: true } }, { name: 'total', type: { kind: 'number' } }, { name: 'status', type: { kind: 'text', values: [{ value: 'open' }, { value: 'paid' }] } }, { name: 'internal', type: { kind: 'text' } }] },
+        visibility: { internal: 'user' },
+      },
+    };
+    const secretTable: TypeDecl = { ...order, name: 'main.ledger', description: 'Admins only.', audience: { visibility: 'private', with: [] }, query: { def: { name: 'ledger', count: 1, fields: [{ name: 'id', type: { kind: 'text' } }] } } };
+    const validated: QueryValidateRequest[] = [];
+    const ran: QueryRunRequest[] = [];
+    let refuse: string[] = [];
+    const peer = {
+      call: (endpoint: string, body: QueryValidateRequest & QueryRunRequest) => {
+        if (endpoint === 'queryValidate') { validated.push(body); return Promise.resolve({ problems: refuse }); }
+        ran.push(body);
+        return Promise.resolve({ columns: ['id', 'total', '$total'], rows: [[1, 120.5, 2], [3, 15, 2]] });
+      },
+    };
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a connection that serves only the query calls
+    const connection = { system: 'shop', instance: 'main', boot: 'b', connectedAt: 1, signal: new AbortController().signal, features: [QUERY_FEATURE], peer } as unknown as SystemConnection;
+    const { query, ben, boss } = await world({ extra: [order, secretTable], link: () => ({ connection: () => connection }) });
+    const map = await query.types({}, ben);
+    expect(map.places.map((place) => place.source)).toEqual(['hub', 'shop/main']);
+    expect(map.text).toContain('## orders');
+    // a field only people see is left out of what the model reads; a type the asker may not see isn't there
+    expect(map.text).not.toContain('internal');
+    expect(map.text).not.toContain('ledger');
+    expect((await query.types({}, boss)).text).toContain('ledger');
+    const source = await query.sourceFor(ben, 'main');
+    if (source === undefined) throw new Error('no source');
+    expect(source.key).toBe('shop/main');
+    const paid = { kind: 'select', fields: [{ expr: ref('orders', 'id'), as: 'id' }, { expr: ref('orders', 'total'), as: 'total' }], from: { kind: 'type', type: 'orders' }, where: [{ kind: 'comparison', op: '=', left: ref('orders', 'status'), right: { kind: 'param', name: 'status' } }] };
+    const compiled = query.compile(source, { query: paid });
+    if (!('query' in compiled)) throw new Error(compiled.problems.join(' '));
+    const { table } = await query.read(source, compiled, { status: 'paid' }, [], { ...ben, user: { id: BEN, name: 'Ben', email: '', role: 'member', groups: [], timeZone: 'UTC', locale: 'en' } });
+    expect(table).toMatchObject({ rows: [[1, 120.5], [3, 15]], total: 2 });
+    // the system got the paged query, its values and who it is for, and checked it first
+    expect(validated).toHaveLength(1);
+    expect(ran[0]).toMatchObject({ params: { status: 'paid', limit: 50, offset: 0 }, includeTotal: true, maxRows: 501, timeout: 10_000, as: { user: { id: BEN } } });
+    // the system's own refusal stops the run
+    refuse = ['A write on a read-only database.'];
+    await expect(query.read(source, compiled, { status: 'paid' }, [], ben)).rejects.toThrow('read-only database');
+    // a query naming a type the asker can't see in this source is refused by the hub before the system is asked
+    expect(query.compile(source, { query: { kind: 'select', fields: [{ expr: ref('ledger', 'id'), as: 'id' }], from: { kind: 'type', type: 'ledger' } } })).toHaveProperty('problems');
   });
 });

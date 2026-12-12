@@ -32,6 +32,8 @@ export const dataModule: ModuleFactory<'data'> = ({ hub }) => {
   const query = new DataQueryService({
     store: hub.store, catalog: { type: (name) => hub.catalog.type(name), entries: (section, filter) => hub.catalog.entries(section, filter) },
     search: () => hub.index.search, settings: hub.settings.dataEnv, limits: () => recordsQueryLimits(hub.store), clock: () => hub.clock(),
+    // the systems that serve queries over their own types (`queryValidate`, `queryRun`)
+    link: () => hub.link.connections,
   });
   const service = new StoreDataService({
     query,

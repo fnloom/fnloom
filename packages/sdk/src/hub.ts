@@ -483,11 +483,11 @@ const dataFns = {
 /**
  * The hub's data query ("Hub data query", `hub/records_*`): query records of every stored type a system keeps (the
  * Data page) in any shape, with no database system installed, through the same pipeline and the same fns as the
- * database system (`@fnloom/sdk/query`): `types` first, then `get_query` in words, `run_query`, `edit_query` and
+ * other query source (`@fnloom/sdk/query`, `core/query-source.ts`): `types` first, then `get_query` in words, `run_query`, `edit_query` and
  * `drill_down`. Saved queries are fns of the kind `hub/records_query`, named `hub/data.<name>`. Read only: records
  * change through hub/record_save.
  */
-const DATA_QUERY_ABOUT = 'The hub\'s data is the records of the stored types systems keep (what the Data page shows: tasks, notes, contacts…), queryable in any shape (filters, joins, groups, totals, text and meaning search) without a database system. Its queries only read; records change through hub/record_save.';
+const DATA_QUERY_ABOUT = 'The hub writes every query. Data lives in sources: the hub\'s own data (source `hub`: the records of the stored types systems keep, what the Data page shows: tasks, notes, contacts…) and systems that serve queries over their own types (a database is source `database/<instance>`, such as `database/main`). Each is queryable in any shape (filters, joins, groups, totals; text and meaning search on the hub\'s data); one query reads one source. Queries only read; records change through hub/record_save.';
 
 /** The hub data query's run of a saved query: `run_query`'s answer, the same as the database system's. */
 const RecordsRunArgs = g.obj({
@@ -499,10 +499,10 @@ const dataQueryStatus = (active: string, done: string, failed: string) => ({
   active: { one: active, many: active }, retry: { one: `${active} (again)`, many: `${active} (again)` }, done: { one: done, many: done }, failed: { one: failed, many: failed },
 });
 
-/** The hub data query's fns (`hub/records_*`): the same args and results as the database system's query fns. */
+/** The hub data query's fns (`hub/records_*`): every query over every source is written and run through these. */
 const dataQueryFns = {
   records_types: fn({
-    description: 'Where data lives and what it looks like: with no args, the hub\'s data (stored types, grouped by system) and every database you may use, grouped by where it lives; narrowed to a source, types or fields, every field with its kind, choices, format, range and description, as much as fits a character budget. The same fn as database/types.',
+    description: 'Where data lives and what it looks like: with no args, the hub\'s data (stored types, grouped by system) and every database you may use, grouped by where it lives; narrowed to a source, types or fields, every field with its kind, choices, format, range and description, as much as fits a character budget.',
     instructions: [TYPES_FIRST, TYPES_GUIDE, DATA_QUERY_ABOUT, ASK_WHEN_AMBIGUOUS].join(' '),
     args: ginAs(TypesArgs),
     returns: ginAs(TypesAnswer),
@@ -522,13 +522,13 @@ const dataQueryFns = {
       'Use it when no saved query you know of does the job (search fns first, with a few words of what it should do).',
       '`detailedDescription` says, in the exact type and field names hub/records_types showed: which types, which records (the filters), which fields, any grouping or totals, the order, and this request\'s values, saying which should be params that vary next time.',
       ASK_WHEN_AMBIGUOUS,
-      '`source` is `hub` (or empty); a database is queried with database/get_query, which takes the same args.',
+      '`source` is where the data lives, as hub/records_types named it (`hub`, `database/main`); left empty, the source whose type names the description uses is taken, and when that is unclear you are told to say which.',
       'For a time window name both ends. The answer names the saved query\'s fn and its signature: next time call that fn (or hub/records_run_query with it) instead of asking again.',
       'What comes back: the columns, how many rows there are, and the first rows; a person watching also sees the rows (as a table or a chart), so say what matters in them rather than copying them.',
     ].join(' '),
     args: g.obj({
       detailedDescription: g.field(g.text({ minLength: 1 }), { docs: 'What the query does, in the exact type and field names hub/records_types showed: the records, fields, filters, grouping, order, and the values to use.' }),
-      source: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Where the data lives: `hub` (the default here). A database is queried with database/get_query.' }),
+      source: g.field(g.optional(g.text({ minLength: 1 })), { docs: 'Where the data lives, as hub/records_types named it: `hub` (the hub\'s data) or a source system (`database/main`); worked out from the type names in the description when empty.' }),
     }),
     returns: ginAs(QueryAnswer),
     examples: [

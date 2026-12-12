@@ -15,7 +15,7 @@
  * types), so a saved query shared with someone else reads only what that person sees.
  */
 import {
-  argProblems, argsTypeOf, drillOf, queryAuthoring, QueryAuthoring, QueryPayload, renderTypes, signatureOf, SortArg, typeEntriesOf,
+  argProblems, argsTypeOf, drillOf, queryAuthoring, QueryAuthoring, QueryPayload, signatureOf, SortArg,
   type AuthoringSource, type CompiledQuery, type DraftTrial, type EditedQuery, type QueryAnswer, type QueryDraft, type QueryRun, type SavedQueryRef,
 } from '@fnloom/sdk/query';
 import { ginAs, hub, sampleArgs, wireType } from '@fnloom/sdk';
@@ -36,16 +36,13 @@ import type { LlmGateway } from '../../execution/index.ts';
 import type { FnsServices } from '../../fns/index.ts';
 import type { HubStore } from '../../store/index.ts';
 import type { DataAsker } from '../index.ts';
-import type { RecordsEngine } from './engine.ts';
-import type { DataQueryService } from './service.ts';
+import { KindUnreachable } from '../../link/describer.ts';
+import type { DataQueryService, QuerySource } from './service.ts';
 
 const HUB = SystemName.parse('hub');
 
 /** The kind of every saved hub data query. */
 export const DATA_QUERY_KIND = QualifiedName.parse('hub/records_query');
-
-/** A saved hub data query's local name: `data.<name>` (`hub/data.open_tasks`), as a database's are `<instance>.<name>`. */
-const LOCAL_PREFIX = 'data.';
 
 /** How many names a save tries when the one asked for is taken by a query that isn't the person's. */
 const NAME_TRIES = 5;
@@ -71,7 +68,7 @@ export interface DataQueryFnDeps {
 /** The run's person, as the data query reads. */
 async function askerOf(deps: DataQueryFnDeps, ctx: HubFnCtx): Promise<DataAsker> {
   const run = ctx.request.run;
-  return { actor: run.user.id, access: await deps.access(run.user.id), run: run.id };
+  return { actor: run.user.id, access: await deps.access(run.user.id), run: run.id, user: run.user };
 }
 
 /** The hub data query's worked examples, as the authoring agent's instructions show them. */
@@ -131,6 +128,17 @@ function callArgs(args: Json): { values: Record<string, Json>; sort: SortArg } {
 }
 
 /** The data query fns' work, over their deps. */
+/** A saved query's local name prefix by its source: `data.` for the hub's data, `<system>_<instance>.` for a system source. */
+function localPrefix(source: QuerySource): string {
+  return source.kind === 'hub' ? 'data.' : `${source.system}_${source.instance}.`;
+}
+
+/** The source a run reports: its name, label, and dialect when the hub runs it itself. */
+function sourceInfo(source: QuerySource): QueryRun['source'] {
+  return source.kind === 'hub' ? { source: source.key, label: 'Hub data', dialect: source.records.dialectName } : { source: source.key, label: source.label };
+}
+
+/** The data query fns' work, over their deps. */
 export class DataQueryFns {
   readonly #deps: DataQueryFnDeps;
 
@@ -148,11 +156,18 @@ export class DataQueryFns {
     return { fn: fn.name, version: Math.max(1, await itemVersionCount(this.#deps.store(), fn.system, 'fns', fn.name)), payload: payload.data };
   }
 
-  /** A saved query checked against the asker's engine now: compiled, or why it can't run (stale included). */
-  #ready(engine: RecordsEngine, saved: SavedHubQuery): CompiledQuery | { problem: string } {
+  /** The source a saved query reads, as the asker sees it now, or why it can't be read. */
+  async #sourceOf(saved: SavedHubQuery, asker: DataAsker): Promise<QuerySource> {
+    const source = await this.#deps.query().sourceFor(asker, saved.payload.source);
+    if (source === undefined) { throw new InvalidArgs(`${saved.fn} reads ${saved.payload.source}, which you can't query now (not connected, or not yours to read).`); }
+    return source;
+  }
+
+  /** A saved query checked against its source's types now: compiled, or why it can't run (stale included). */
+  #ready(source: QuerySource, saved: SavedHubQuery): CompiledQuery | { problem: string } {
     const query = this.#deps.query();
-    const compiled = query.compile(engine, saved.payload);
-    const stale = query.staleTypes(engine, saved.payload);
+    const compiled = query.compile(source, saved.payload);
+    const stale = query.staleTypes(source, saved.payload);
     if (!('query' in compiled) || stale.length > 0) {
       const why = 'query' in compiled ? `the types it reads changed since it was written (${stale.join(', ')})` : compiled.problems.join(' ');
       return { problem: `The saved query ${saved.fn} is stale: ${why}. See the types now with hub/records_types and change it with hub/records_edit_query.` };
@@ -175,21 +190,20 @@ export class DataQueryFns {
   /** Run a saved query as the asker: its table (with how its groups drill), or why it can't. */
   async runSaved(saved: SavedHubQuery, args: Json, asker: DataAsker): Promise<{ table: ResultTable; run: QueryRun }> {
     const query = this.#deps.query();
-    const engine = await query.engineFor(asker);
-    const compiled = this.#ready(engine, saved);
+    const source = await this.#sourceOf(saved, asker);
+    const compiled = this.#ready(source, saved);
     if ('problem' in compiled) { throw new InvalidArgs(compiled.problem); }
     const argsType = argsTypeOf(compiled, saved.payload.sorters, query.pages, saved.payload.optional);
     const called = { name: saved.fn, signature: signatureOf(saved.fn, argsType) };
     const problems = argProblems(argsType, args);
     if (problems.length > 0) { throw new InvalidArgs(`The args don't fit ${called.signature}: ${problems.join('; ')}`); }
     const { values, sort } = callArgs(args);
-    const { table, plan } = await query.read(engine, compiled, values, sort, asker);
+    const { table, plan } = await query.read(source, compiled, values, sort, asker);
     const drill = this.#drill(compiled, saved.fn, values);
-    const drawn = drill === undefined ? table : { ...table, drill };
     return {
-      table: drawn,
+      table: drill === undefined ? table : { ...table, drill },
       run: {
-        source: { source: 'hub', label: 'Hub data', dialect: engine.dialectName }, fn: called,
+        source: sourceInfo(source), fn: called,
         query: { sql: plan.sql, structured: Json.parse(compiled.def), params: plan.bound, writes: false },
         ...(compiled.notes.length === 0 ? {} : { notes: [...compiled.notes] }),
       },
@@ -213,20 +227,20 @@ export class DataQueryFns {
     return resultBlock(table, { fn: run.fn, args: given, watched: info.watched === true });
   }
 
-  /** `hub/records_drill_down`: the records behind one group of a saved grouped read, a page at a time. */
+  /** `hub/records_drill_down`: the rows behind one group of a saved grouped read, a page at a time. */
   async drill(args: { fn: string; args?: Record<string, Json> | undefined; group: Record<string, Json>; limit?: number | undefined; offset?: number | undefined }, ctx: HubFnCtx): Promise<ResultTable> {
     const asker = await askerOf(this.#deps, ctx);
     const saved = await this.saved(args.fn, asker);
     if ('problem' in saved) { throw new InvalidArgs([{ path: 'fn', message: saved.problem }]); }
     const query = this.#deps.query();
-    const engine = await query.engineFor(asker);
-    const compiled = this.#ready(engine, saved);
+    const source = await this.#sourceOf(saved, asker);
+    const compiled = this.#ready(source, saved);
     if ('problem' in compiled) { throw new InvalidArgs(compiled.problem); }
     const given = Json.parse({ ...args.args });
     const problems = argProblems(argsTypeOf(compiled, saved.payload.sorters, query.pages, saved.payload.optional), given);
     if (problems.length > 0) { throw new InvalidArgs(`The args don't fit ${saved.fn}: ${problems.join('; ')}`); }
     const drill = drillOf(compiled);
-    if (drill === undefined) { throw new InvalidArgs(`${saved.fn} can't be drilled into: its query doesn't group records in a way that un-ravels.`); }
+    if (drill === undefined) { throw new InvalidArgs(`${saved.fn} can't be drilled into: its query doesn't group rows in a way that un-ravels.`); }
     const { values } = callArgs(given);
     const bound: Record<string, Json> = {};
     for (const param of compiled.params) {
@@ -238,53 +252,55 @@ export class DataQueryFns {
       if (value === undefined || value === null || Array.isArray(value)) { throw new InvalidArgs(`The group has no value for ${key.column} to drill into.`); }
       bound[key.param] = value;
     }
-    const drilled = query.compile(engine, { query: Json.parse(drill.def) });
-    if (!('query' in drilled)) { throw new RunRefused(fnError('caller', `The records behind that group can't be read: ${drilled.problems.join(' ')}`)); }
+    const drilled = query.compile(source, { query: Json.parse(drill.def) });
+    if (!('query' in drilled)) { throw new RunRefused(fnError('caller', `The rows behind that group can't be read: ${drilled.problems.join(' ')}`)); }
     const page = { ...(args.limit === undefined ? {} : { limit: args.limit }), ...(args.offset === undefined ? {} : { offset: args.offset }) };
-    return (await query.read(engine, drilled, { ...bound, ...page }, [], asker)).table;
+    return (await query.read(source, drilled, { ...bound, ...page }, [], asker)).table;
   }
 
-  /** The authoring agent's source: the asker's engine, their saved queries, checks and saves as the asker. */
-  #source(engine: RecordsEngine, asker: DataAsker, person: { readonly id: ActorId; readonly role: string; readonly name: string }): AuthoringSource {
+  /** The authoring agent's source: one query source as the asker sees it, their saved queries, checks and saves as them. */
+  #source(source: QuerySource, asker: DataAsker, person: { readonly id: ActorId; readonly role: string; readonly name: string }): AuthoringSource {
     const query = this.#deps.query();
-    const entries = (): ReturnType<typeof typeEntriesOf> => [...engine.types.values()].flatMap((type) => {
-      const known = engine.engine.registry.type(type.name);
-      return known === undefined ? [] : typeEntriesOf(engine.engine, [known], { source: 'hub', group: `Hub data: ${type.stored.type.system}`, about: () => type.stored.type.description, aliases: () => [type.stored.type.name] });
-    });
     return {
-      source: 'hub', label: 'the hub\'s data', writes: false, teachesWrites: false, engine: engine.engine, examples: EXAMPLES,
-      typeLines: () => [...engine.types.values()].map((type) => `${type.name} (${type.stored.type.description})`),
-      describeTypes: (names, fields) => renderTypes(entries(), { budget: 50_000, places: [], args: { types: [...names], ...(fields === undefined ? {} : { fields: [...fields] }) } }, 'record').text,
+      source: source.key, label: source.kind === 'hub' ? 'the hub\'s data' : `${source.label} (source ${source.key})`, writes: false, teachesWrites: false,
+      engine: source.engine, examples: source.kind === 'hub' ? EXAMPLES : [],
+      typeLines: () => [...source.types.values()].map((type) => `${type.name} (${type.description})`),
+      describeTypes: (names, fields) => query.typesText(source, names, fields),
       findSaved: async (text) => {
         const page = await this.#deps.fns().search.search({ text, kinds: [DATA_QUERY_KIND], items: ['fn'], available: false, limit: 6 }, { actor: asker.actor, access: asker.access, forModel: true, ...(asker.run === undefined ? {} : { run: asker.run }) });
-        return page.items.flatMap((hit) => (hit.item === 'fn' ? [{ name: hit.name, ...(hit.signature === undefined ? {} : { signature: hit.signature }), description: hit.description }] : []));
+        const hits = page.items.flatMap((hit) => (hit.item === 'fn' ? [{ name: hit.name, ...(hit.signature === undefined ? {} : { signature: hit.signature }), description: hit.description }] : []));
+        // only this source's saved queries
+        return hits.filter((hit) => splitName(QualifiedName.parse(hit.name)).local.startsWith(localPrefix(source)));
       },
       saved: async (fn) => {
         const saved = await this.saved(fn, asker);
-        return 'problem' in saved ? saved : { fn: saved.fn, version: saved.version, payload: saved.payload };
+        if ('problem' in saved) { return saved; }
+        return saved.payload.source === source.key ? { fn: saved.fn, version: saved.version, payload: saved.payload } : { problem: `${fn} reads ${saved.payload.source}, not ${source.key}.` };
       },
-      compile: (payload) => query.compile(engine, payload),
-      tryDraft: (draft, args, rows) => this.#tryDraft(engine, draft, args, rows, asker),
-      save: (draft, extra) => this.#save(engine, draft, extra, person),
+      compile: (payload) => query.compile(source, payload),
+      tryDraft: (draft, args, rows) => this.#tryDraft(source, draft, args, rows, asker),
+      save: (draft, extra) => this.#save(source, draft, extra, person),
     };
   }
 
-  /** Check a draft with this request's args, and read its first rows when it is clean. */
-  async #tryDraft(engine: RecordsEngine, draft: QueryDraft, args: Readonly<Record<string, Json>>, rows: number, asker: DataAsker): Promise<DraftTrial> {
+  /** Check a draft with this request's args (the hub's check, then its source's), and read its first rows when clean. */
+  async #tryDraft(source: QuerySource, draft: QueryDraft, args: Readonly<Record<string, Json>>, rows: number, asker: DataAsker): Promise<DraftTrial> {
     const query = this.#deps.query();
-    const compiled = query.compile(engine, { query: draft.query });
+    const compiled = query.compile(source, { query: draft.query });
     if (!('query' in compiled)) { return { check: { ok: false, problems: compiled.problems } }; }
-    const fn = qualify(HUB, `${LOCAL_PREFIX}${draft.name}`);
+    const fn = qualify(HUB, `${localPrefix(source)}${draft.name}`);
     const argsType = argsTypeOf(compiled, draft.sorters ?? [], query.pages);
     const base = {
-      sql: query.plan(engine, compiled, {}, []).sql, signature: signatureOf(fn, argsType), writes: false,
+      sql: query.plan(source, compiled, {}, []).sql, signature: signatureOf(fn, argsType), writes: false,
       ...(compiled.notes.length === 0 ? {} : { notes: [...compiled.notes] }),
     };
+    const refused = await query.validate(source, compiled, asker);
+    if (refused.length > 0) { return { check: { ok: false, problems: refused, ...base } }; }
     const problems = argProblems(argsType, Json.parse({ ...args }));
     if (problems.length > 0) { return { check: { ok: false, problems: problems.map((problem) => `The args for this request: ${problem}`), ...base } }; }
     const { values, sort } = callArgs(Json.parse({ ...args }));
     try {
-      const { table } = await query.read(engine, compiled, compiled.list ? { ...values, limit: rows, offset: 0 } : values, sort, asker);
+      const { table } = await query.read(source, compiled, compiled.list ? { ...values, limit: rows, offset: 0 } : values, sort, asker);
       const sample = table.rows.slice(0, rows).map((row) => Object.fromEntries(table.columns.map((column, at) => [column.name, row[at] ?? null])));
       return { check: { ok: true, problems: [], ...base }, sample };
     } catch (error) {
@@ -292,27 +308,29 @@ export class DataQueryFns {
     }
   }
 
-  /** Keep a checked draft as the person's `hub/data.<name>` fn (a taken name that isn't theirs gets the next free one). */
-  async #save(engine: RecordsEngine, draft: QueryDraft, extra: { args: Readonly<Record<string, Json>>; askedFor: string; replace?: boolean }, person: { readonly id: ActorId; readonly role: string; readonly name: string }): Promise<SavedQueryRef | { invalid: string }> {
+  /** Keep a checked draft as the person's `hub/<prefix><name>` fn (a taken name that isn't theirs gets the next free one). */
+  async #save(source: QuerySource, draft: QueryDraft, extra: { args: Readonly<Record<string, Json>>; askedFor: string; replace?: boolean }, person: { readonly id: ActorId; readonly role: string; readonly name: string }): Promise<SavedQueryRef | { invalid: string }> {
     const query = this.#deps.query();
-    const compiled = query.compile(engine, { query: draft.query });
+    const compiled = query.compile(source, { query: draft.query });
     if (!('query' in compiled)) { return { invalid: `The draft doesn't run here: ${compiled.problems.join(' ')} Fix the draft first.` }; }
     const sorters = (draft.sorters ?? []).filter((name) => compiled.columns.some((column) => column.name === name));
-    const payload: QueryPayload = { source: 'hub', description: draft.description, query: Json.parse(compiled.def), sorters, list: compiled.list, types: query.hashes(engine, compiled) };
+    const payload: QueryPayload = { source: source.key, description: draft.description, query: Json.parse(compiled.def), sorters, list: compiled.list, types: query.hashes(source, compiled) };
     const args = argsTypeOf(compiled, sorters, query.pages);
     const catalog = this.#deps.catalog();
     const sharing = this.#deps.sharing();
+    const where = source.kind === 'hub' ? 'the hub\'s data' : source.label;
     for (let attempt = 0; attempt < NAME_TRIES; attempt += 1) {
-      const local = `${LOCAL_PREFIX}${attempt === 0 ? draft.name : `${draft.name}_${String(attempt + 1)}`}`;
+      const local = `${localPrefix(source)}${attempt === 0 ? draft.name : `${draft.name}_${String(attempt + 1)}`}`;
       const name = qualify(HUB, local);
       const existing = await catalog.fn(name);
       if (existing !== undefined) {
         const { owner } = await sharing.sharing({ kind: 'fn', fn: name });
         const theirs = existing.decl.kind === DATA_QUERY_KIND && (owner === person.id || person.role === 'admin');
-        if (!theirs || extra.replace !== true) { if (extra.replace === true && attempt === 0) { return { invalid: `${name} is not ${person.name}'s to change.` }; } continue; }
+        if (extra.replace === true && !theirs) { return { invalid: `${name} is not ${person.name}'s to change.` }; }
+        if (extra.replace !== true) { continue; }
       }
       const decl = FnDecl.parse({
-        name: local, description: draft.description, instructions: `${draft.title}, over the hub's data. You get the columns, counts and first rows; a person watching the chat is shown the rows too. Page with limit and offset.`,
+        name: local, description: draft.description, instructions: `${draft.title}, over ${where}. You get the columns, counts and first rows; a person watching the chat is shown the rows too. Page with limit and offset.`,
         kind: DATA_QUERY_KIND, payload: Json.parse(payload), args, returns: wireType(ginAs(ResultTable)), deps: [], handlers: {},
         operations: { cancel: true, pause: false, undo: false, background: false }, display: 'card', limits: {}, visibility: 'both', tags: ['data', 'query', 'read'],
         examples: [{ args: Json.parse({ ...extra.args }), note: extra.askedFor }],
@@ -327,25 +345,47 @@ export class DataQueryFns {
     return { invalid: `Every name tried for ${draft.name} is taken; choose another name.` };
   }
 
+  /**
+   * The source a new query is for: the one named; else the one whose type names the description mentions; else the
+   * only one there is; else the person is asked (through the caller) which.
+   */
+  async #pick(asker: DataAsker, named: string | undefined, description: string): Promise<QuerySource> {
+    const query = this.#deps.query();
+    if (named !== undefined) {
+      const source = await query.sourceFor(asker, named);
+      if (source === undefined) { throw new InvalidArgs([{ path: 'source', message: `There is no source ${named} you may query. hub/records_types (no args) shows where the data lives and each source's name.` }]); }
+      return source;
+    }
+    const sources = await query.sources(asker);
+    const mentioned = sources.filter((source) => [...source.types.values()].some((type) => description.includes(type.name) || description.includes(type.qualified)));
+    const [only, ...others] = mentioned.length > 0 ? mentioned : sources.filter((source) => source.types.size > 0);
+    if (only !== undefined && others.length === 0) { return only; }
+    const choices = (mentioned.length > 0 ? mentioned : sources).map((source) => `${source.key} (${source.kind === 'hub' ? 'the hub\'s data' : source.label})`).join(', ');
+    throw new InvalidArgs([{ path: 'source', message: `Say which source the query reads (\`source\`): ${choices}. hub/records_types shows what each holds; ask the person when it isn't clear.` }]);
+  }
+
   /** `hub/records_get_query` and `hub/records_edit_query`: the authoring agent finds or writes the query, then it runs. */
-  async author(request: string, edit: string | undefined, ctx: HubFnCtx): Promise<QueryAnswer> {
+  async author(request: string, target: { readonly edit: string } | { readonly source?: string | undefined }, ctx: HubFnCtx): Promise<QueryAnswer> {
     const asker = await askerOf(this.#deps, ctx);
     const query = this.#deps.query();
-    if (!query.available) { throw new RunRefused(fnError('caller', 'This hub\'s store can\'t run hub data queries yet.', 'unavailable')); }
-    const engine = await query.engineFor(asker);
     let editing: EditedQuery | undefined;
-    if (edit !== undefined) {
-      const saved = await this.saved(edit, asker);
+    let source: QuerySource;
+    if ('edit' in target) {
+      const saved = await this.saved(target.edit, asker);
       if ('problem' in saved) { throw new InvalidArgs([{ path: 'name', message: saved.problem }]); }
-      editing = { fn: saved.fn, local: splitName(saved.fn).local.slice(LOCAL_PREFIX.length), payload: saved.payload };
+      source = await this.#sourceOf(saved, asker);
+      editing = { fn: saved.fn, local: splitName(saved.fn).local.slice(localPrefix(source).length), payload: saved.payload };
+    } else {
+      source = await this.#pick(asker, target.source?.trim() || undefined, request);
     }
+    if (source.kind === 'hub' && !query.available) { throw new RunRefused(fnError('caller', 'This hub\'s store can\'t run hub data queries yet.', 'unavailable')); }
     const person = ctx.request.run.user;
-    const source = this.#source(engine, asker, person);
-    const state = new QueryAuthoring({ source, editing, sampleRows: DRAFT_ROWS });
+    const authoring = this.#source(source, asker, person);
+    const state = new QueryAuthoring({ source: authoring, editing, sampleRows: DRAFT_ROWS });
     const ai = await hubAiOf({ hub: new GatewayModelLink(this.#deps.gateway(), ctx.request.run.id, ctx.signal) });
     let authored: Awaited<ReturnType<ReturnType<typeof queryAuthoring>['run']>>['result'];
     try {
-      authored = (await queryAuthoring(source).run(ai, request, state)).result;
+      authored = (await queryAuthoring(authoring).run(ai, request, state)).result;
     } catch (error) {
       if (!(error instanceof AuthoringError)) { throw error; }
       const last = error.problems.length === 0 ? '' : ` Its last problems: ${error.problems.join(' ')}`;
@@ -361,29 +401,29 @@ export class DataQueryFns {
       fn: { ...run.fn, version: authored.version, about: authored.about, call: authored.call, how: chosen.how, why: chosen.why },
     };
   }
-
 }
 
 /**
  * A saved hub data query's description for the catalog (`HubKindDescriber`): its args, its rows (a `ResultTable`), the
- * types it reads (so a change to one describes it again), and its SQL. Described over every stored type, as an admin
- * sees them; each run reads as its own person.
+ * types it reads (so a change to one describes it again), and its SQL. Described as an admin sees its source; each run
+ * reads as its own person. A source that isn't connected now leaves the fn's last description.
  */
 export async function describeDataQuery(query: DataQueryService, payload: Json): Promise<{ problems: string[]; description?: KindDescription }> {
   const parsed = QueryPayload.safeParse(payload);
   if (!parsed.success) { return { problems: ['The payload is not a saved hub data query.'] }; }
-  const engine = await query.engineFor({ actor: HUB_WORK_ACTOR, access: openScope(HUB_WORK_ACTOR) });
-  const compiled = query.compile(engine, parsed.data);
+  const source = await query.sourceFor({ actor: HUB_WORK_ACTOR, access: openScope(HUB_WORK_ACTOR) }, parsed.data.source);
+  if (source === undefined) { throw new KindUnreachable(`${parsed.data.source} isn't connected: the saved query keeps its last description`); }
+  const compiled = query.compile(source, parsed.data);
   if (!('query' in compiled)) { return { problems: compiled.problems }; }
   const args = argsTypeOf(compiled, parsed.data.sorters, query.pages, parsed.data.optional);
-  const reads = compiled.tables.flatMap((name) => { const type = engine.types.get(name); return type === undefined ? [] : [type.stored.type.name]; });
+  const reads = compiled.tables.flatMap((name) => { const type = source.types.get(name); return type === undefined ? [] : [type.qualified]; });
   const effects: FnEffects = { mode: 'read', reads, writes: [], free: true };
   return {
     problems: [],
     description: {
       args, returns: wireType(ginAs(ResultTable)), deps: [], types: reads, effects,
       operations: { cancel: true, pause: false, undo: false, background: false },
-      readable: { language: 'sql', code: query.plan(engine, compiled, {}, []).sql },
+      readable: { language: 'sql', code: query.plan(source, compiled, {}, []).sql },
       examples: [{ args: sampleArgs(args), note: `${parsed.data.description} Sample values for its params: use real ones.` }],
     },
   };
@@ -393,14 +433,8 @@ export async function describeDataQuery(query: DataQueryService, payload: Json):
 export function registerDataQueryFns(fns: HubFns, deps: DataQueryFnDeps): DataQueryFns {
   const work = new DataQueryFns(deps);
   fns.register(hub.fns.records_types, async (args, ctx) => deps.query().types(args, await askerOf(deps, ctx)));
-  fns.register(hub.fns.records_get_query, async (args, ctx) => {
-    const source = args.source?.trim();
-    if (source !== undefined && source !== 'hub') {
-      throw new InvalidArgs([{ path: 'source', message: `${source} is not the hub's data: a database is queried with database/get_query, which takes the same args. hub/records_types shows where each type lives.` }]);
-    }
-    return work.author(args.detailedDescription, undefined, ctx);
-  });
-  fns.register(hub.fns.records_edit_query, async (args, ctx) => work.author(args.instructions, args.name, ctx));
+  fns.register(hub.fns.records_get_query, async (args, ctx) => work.author(args.detailedDescription, { source: args.source }, ctx));
+  fns.register(hub.fns.records_edit_query, async (args, ctx) => work.author(args.instructions, { edit: args.name }, ctx));
   fns.register(hub.fns.records_run_query, async (args, ctx) => work.runQuery(args.fn, Json.parse(args.args ?? {}), ctx));
   fns.register(hub.fns.records_drill_down, async (args, ctx) => work.drill(args, ctx));
   // a saved query's own run: its table, drawn for the person (a widget can use it as its source)
