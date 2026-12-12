@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ControlRequestInput, Json } from '@fnloom/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isVerified, readCurrent } from '../../packages/hub/src/updates/stage.ts';
 import { loadControlKey, mintToken } from '../../packages/hub/src/updates/tokens.ts';
 import { serveControl } from '../../packages/hub/src/updates/wire.ts';
@@ -230,7 +230,8 @@ describe('the launcher control', () => {
     expect(readFileSync(join(data, 'updates', 'upd_1', 'work', 'note.txt'), 'utf8')).toBe('refused');
     // its own file is untouched, so it was resumed once, then recorded as interrupted
     expect(logs.filter((l) => l === 'launcher.updater.stopped')).toHaveLength(2);
-    expect(told.some((t) => t.includes('interrupted'))).toBe(true);
+    // the launcher tells the hub after the installer stopped, without waiting for the answer
+    await vi.waitFor(() => { expect(told.some((t) => t.includes('interrupted'))).toBe(true); });
     expect(readFileSync(file, 'utf8').startsWith('import')).toBe(true);
   });
 
@@ -250,6 +251,6 @@ describe('the launcher control', () => {
     writeFileSync(file, 'process.exit(0)');
     for (let i = 0; i < 200 && control.running('upd_1'); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
     expect(logs.filter((l) => l === 'launcher.updater.stopped')).toHaveLength(1);
-    expect(told.some((t) => t.includes('its file had changed'))).toBe(true);
+    await vi.waitFor(() => { expect(told.some((t) => t.includes('its file had changed'))).toBe(true); });
   });
 });
