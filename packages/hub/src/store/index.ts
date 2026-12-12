@@ -15,6 +15,7 @@ import type { PubSub, PulledWork, PushOptions, Queue, Store } from '@ayepi/work'
 import type { StoreTuning } from './env.ts';
 import type { ScalarKey } from './schema.ts';
 import type { RecordQueries } from './records.ts';
+import type { RecordIndex, RecordIndexChange } from './record-indexes.ts';
 import type { ListQueries } from './lists.ts';
 import type { HubMetaPort } from './hub-meta.ts';
 import type { UpdateSql } from './update-sql.ts';
@@ -315,6 +316,11 @@ export interface HubStore {
   readonly updateSql?: UpdateSql | undefined;
   /** Create or upgrade tables. Safe to run on every start. */
   migrate(): Promise<void>;
+  /**
+   * Make the expression indexes stored types ask for on their records (declared refs and listed fields,
+   * `record-indexes.ts`) and drop the ones none asks for any more. Absent on a store that makes none (a test double).
+   */
+  recordIndexes?(wanted: readonly RecordIndex[]): Promise<RecordIndexChange>;
   close(): Promise<void>;
 }
 

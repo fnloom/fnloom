@@ -6,7 +6,7 @@
 import type { Type } from '@aeye/gin';
 import type { Logger } from '@ayepi/log';
 import {
-  apiContextName, contextFit, dottedPath, ginValueCheck, injectTargetProblems, Json, lastModifiedOf, MANIFEST_SECTION_NAMES, noFnStats, QualifiedName, qualify, roleLinkTo, runtimeNames, splitName, withStatus, type ModelRole,
+  apiContextName, contextFit, dottedPath, ginValueCheck, injectTargetProblems, isRecordTarget, Json, lastModifiedOf, MANIFEST_SECTION_NAMES, noFnStats, QualifiedName, qualify, refFieldProblems, roleLinkTo, runtimeNames, splitName, withStatus, type ModelRole,
   type ActorId, type Availability, type ContextDecl, type ContextRecord, type FnDecl, type FnRecord, type GinTypeDef, type ImportReport,
   type KindDecl, type KindRecord, type Manifest, type ManifestPatch, type ManifestSection, type SectionDecl,
   type InstanceName, SystemName, type SystemProviderDecl, type TypeDecl, type TypeRecord, type DeclaredBy, type FnLink, type ApiGroupDecl, type VaultNeed,
@@ -882,6 +882,8 @@ export class StoreCatalog implements Catalog {
     const problems = this.#scopes.problems([decl.def], work.lookup);
     if (problems.length > 0) { return problems; }
     const name = qualify(work.system, decl.name);
+    const refProblems = decl.records === undefined ? [] : this.#refProblems(work, name, decl);
+    if (refProblems.length > 0) { return refProblems; }
     const existing = this.#types.get(name);
     if (existing === undefined || sameDecl(existing.def, decl.def) || !(await this.#mentionedElsewhere(work, name))) { return []; }
     const { types: [next, old], scope } = this.#scopes.parse([decl.def, existing.def], work.lookup);
@@ -892,6 +894,28 @@ export class StoreCatalog implements Catalog {
       return [];
     }
     return [`${name} changed in a way other systems can't accept: it must still accept every value it accepted before`];
+  }
+
+  /**
+   * A stored type's declared refs and indexes (`RecordStorage.refs`): each names a top-level field that can hold ids
+   * (`refFieldProblems`), and an inverse is not another system's inverse on the same target, nor a field of the target.
+   */
+  #refProblems(work: ImportWork, name: QualifiedName, decl: TypeDecl): string[] {
+    const records = decl.records;
+    if (records === undefined) { return []; }
+    const problems = refFieldProblems(decl.def, records).map((problem) => `records.${problem.path.join('.')}: ${problem.message}`);
+    for (const [field, ref] of Object.entries(records.refs ?? {})) {
+      if (ref.inverse === undefined || !isRecordTarget(ref.to)) { continue; }
+      const target = work.lookup(ref.to);
+      const props = target?.name === 'obj' && typeof target.props === 'object' ? target.props : {};
+      if (Object.hasOwn(props, ref.inverse)) { problems.push(`records.refs.${field}.inverse: ${ref.to} has a field ${ref.inverse} already`); }
+      for (const other of this.#types.values()) {
+        if (other.name === name || other.system === work.system) { continue; }
+        const clash = Object.entries(other.records?.refs ?? {}).find(([, theirs]) => theirs.to === ref.to && theirs.inverse === ref.inverse);
+        if (clash !== undefined) { problems.push(`records.refs.${field}.inverse: ${other.name}.${clash[0]} names ${ref.to}.${ref.inverse} already`); }
+      }
+    }
+    return problems;
   }
 
   /** Whether another system's types or fns refer to a named type. */

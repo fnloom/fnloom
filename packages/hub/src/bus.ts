@@ -124,6 +124,16 @@ export interface HubEvents {
     system: SystemName; instance: InstanceName; caller: ActorId; actor?: ActorId | undefined; run?: RunId | undefined;
     action: string; target: { type: string; id: string }; detail?: Json | undefined; at: number;
   };
+  /**
+   * A removal of a record applied the refs other stored types declare onto it (`data/refs.ts`): it cleared them from
+   * the records that named it (`cleared`: each type and field, and how many records), or it was refused because records
+   * name it (`refused`, with why). Who removed it (`by`, `bySystem`, `run`), the removed record's type and id.
+   */
+  'record.refs': {
+    type: QualifiedName; id: string; outcome: 'cleared' | 'refused';
+    refs: ReadonlyArray<{ readonly type: QualifiedName; readonly field: string; readonly records: number }>;
+    reason?: string | undefined; by: ActorId; bySystem?: SystemName | undefined; run?: RunId | undefined;
+  };
   /** An MCP client called a fn on one of the hub's MCPs: the run it started, or why it was refused. */
   'mcp.call': { mcp: HubMcpId; fn: QualifiedName; actor: ActorId; run?: RunId | undefined; refused?: string | undefined; label?: string | undefined };
   /** Someone decided context proposals: accepted (wholly or partly) or rejected. */
@@ -198,6 +208,7 @@ export const AUDIT_EVENTS = {
   'worker.refused': 'A worker was refused: a wrong token or key, an old protocol, or too many tries.',
   'worker.task.poisoned': 'A task ended its worker twice and is not tried again.',
   'worker.task': 'A worker task finished, or one attempt at it failed: the compute it took (time, CPU, bytes), where it ran and for which run.',
+  'record.refs': 'A record’s removal cleared the refs other records held to it, or was refused because records name it.',
   'system.audit': 'A system recorded something it did (a task’s state changed, a board member added): its action, target, who it acted for and a little detail.',
 } as const satisfies { readonly [E in HubEventName]?: string };
 

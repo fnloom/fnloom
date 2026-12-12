@@ -17,6 +17,7 @@ import { HybridSearch } from './hybrid.ts';
 import type { AyepiPorts, HubStore, StoreFactory, StoreOptions, HubTable, ScalarPatch, Table, TableQuery, TextIndex, Totals, TotalsQuery, VectorIndex, Where } from './index.ts';
 import { EXTENSION_TABLE_PREFIX, type ExtensionTable, type ExtensionTableInfo } from './extension-tables.ts';
 import { type TableChange, ensureMeta, isChange, migrateTable } from './migrate.ts';
+import { syncRecordIndexes, type RecordIndex, type RecordIndexChange } from './record-indexes.ts';
 import { TABLE_DEFS, TABLE_NAMES, tableIndexes, tableJsonIndexes, tableLayout } from './schema.ts';
 import { DriverTable } from './table.ts';
 import { bumpAccessGeneration, rebuildGroupTree, syncGroupTree } from './context-tree.ts';
@@ -225,6 +226,15 @@ export class DriverStore implements HubStore {
       });
     }
     log.info('store.migrated', { tables: TABLE_NAMES.length, extensionTables: tables.size, changed: changes.length, embedders: indexes.embedders, rebuiltVectors: indexes.rebuiltVectors });
+  }
+
+  async recordIndexes(wanted: readonly RecordIndex[]): Promise<RecordIndexChange> {
+    const { log, sql, connection } = this.#shared;
+    // made by the tables' owner, as `migrate` makes the tables' own indexes
+    const root = this.#scope.inTransaction ? this.#scope : connection.migrationRoot ?? this.#scope;
+    const change = await root.atomic((scope) => syncRecordIndexes(scope.db, sql, wanted));
+    if (change.created.length > 0 || change.dropped.length > 0) log.info('store.record-indexes', { created: change.created, dropped: change.dropped });
+    return change;
   }
 
   /** Copy the whole database to a file while it runs, when the driver can (SQLite's `VACUUM INTO`); false when it can't. */

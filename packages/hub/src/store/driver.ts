@@ -8,7 +8,8 @@
  * - the work queue, key/value store, pub/sub and rate store the hub runs on (`AyepiPorts`);
  * - the SQL a dialect writes its own way (`StoreSql`): a value inside a JSON column, "any element of a JSON array
  *   matches" (and, when it can say it better, "the array has any / all of these texts", `listHas`), case-insensitive "contains", how a filter value is compared, column types, a table's columns, and (when
- *   it can) indexes on values inside JSON (`jsonIndexValue`) and its indexes' null placement (`indexColumn`).
+ *   it can) indexes on values inside JSON (`jsonIndexValue`) and on a JSON list's values (`listIndex`), and its indexes'
+ *   null placement (`indexColumn`).
  *
  * SQLite (`store/sqlite.ts`) is the public driver. Another (Postgres, SQL Server) is added by an extension
  * (`HubExtension.storeDrivers`) and chosen with `FNLOOM_STORE`; it needs its capability (`store.<name>`) on.
@@ -87,6 +88,12 @@ export interface StoreSql {
    * the driver makes no JSON indexes, and lists filter on those fields by reading every row.
    */
   jsonIndexValue?(column: string, path: string): RawBuilder<unknown>;
+  /**
+   * An index over the values of the JSON list of texts at a path in a column (a stored type's `many` ref,
+   * `record-indexes.ts`): its access method and expression, written so the planner matches it with the list filters
+   * (`listHas`; Postgres: `gin` over the list as `jsonb`). Only constants. Absent (SQLite): lists of ids get no index.
+   */
+  listIndex?(column: string, path: string): { readonly method: string; readonly value: RawBuilder<unknown> };
   /**
    * One column (or expression) of an index, as the database should order it so the store's `order` walks it (Postgres:
    * `nulls first`, since its indexes put nulls last by default). Absent: as it is (SQLite's indexes already order
