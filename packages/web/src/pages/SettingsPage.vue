@@ -175,7 +175,7 @@ async function rename(name: string | null): Promise<void> {
 
 <template>
   <AppPage title="Settings" :description="addedHere?.description ?? WHERE[section]">
-    <UiTabs v-model="current" :tabs="tabs" label="Settings sections">
+    <UiTabs v-model="current" :tabs="tabs" label="Settings sections" look="pills">
       <template #default="{ value }">
         <div v-if="addedAt(value)" class="stack" :data-testid="`settings-section-${value}`">
           <component :is="addedAt(value)?.component" />
