@@ -189,13 +189,12 @@ export class Session {
 
   // ── The graph, read from the store ────────────────────────────────────────
 
-  /** Work the cached graph out again if it is stale, and send lapsed claims back to open first. */
+  /** Work the cached graph out again if it is stale (reads change nothing: a lapsed claim reads as open). */
   async fresh(): Promise<void> {
-    await this.sweepLapsed();
     await refreshGraph(this.store, this.now);
   }
 
-  /** Active tasks whose claim ran out go back to open (only on boards the person can change). */
+  /** Active tasks whose claim ran out go back to open (only on boards the person can change); writing fns only. */
   async sweepLapsed(): Promise<void> {
     for (const row of await this.store.lapsed(this.now)) {
       const access = await accessTo(this.store, row.board, this.who);

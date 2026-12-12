@@ -391,7 +391,7 @@ export function taskFns(deps: ServiceDeps): Pick<TaskFns,
           await s.fresh();
           const scope = await s.scope(args);
           const { rows } = await s.store.find({
-            ids: scope.ids, boards: scope.boards, ready: true, states: ['open'], ...assigneeFilter(s, args.assignee),
+            ids: scope.ids, boards: scope.boards, ready: true, ...assigneeFilter(s, args.assignee),
             ...(args.unassigned === true ? { unassigned: true } : {}), ...(args.executor === undefined ? {} : { executor: args.executor }),
           }, 'urgency', { offset: 0, limit: args.limit ?? 50 });
           return ctx.done({ tasks: rows.map((row) => briefOf(row, { now: s.now })) });

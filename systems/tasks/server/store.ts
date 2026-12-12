@@ -474,6 +474,12 @@ export class TaskStore {
     return rows.map((row) => IndexRow.parse(row));
   }
 
+  /** Whether a claim ran out between `since` and `now` (the cached graph then has a task ready again). */
+  async lapsedSince(since: number, now: number): Promise<boolean> {
+    const row = await this.db.selectFrom('tasks').select('id').where('state', '=', 'active').where('lease_until', '>=', since).where('lease_until', '<', now).limit(1).executeTakeFirst();
+    return row !== undefined;
+  }
+
   async addRun(task: string, run: string, costAtStart: number, db: Db = this.db): Promise<void> {
     const had = await db.selectFrom('task_runs').select('run').where('task', '=', task).where('run', '=', run).executeTakeFirst();
     if (had === undefined) { await db.insertInto('task_runs').values({ task, run, cost_at_start: costAtStart }).execute(); }
