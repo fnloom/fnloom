@@ -14,14 +14,18 @@
  * bound columns only (ranking leaves out the opaque ones: ids, keys, references), in their order. A click on a row
  * (or card) emits `drill` with its index in the table, as a chart's mark does: the page runs its drill there, else
  * opens the row's actions; where a click drills (`DRILLABLE`) the rows show they can be clicked. Where the widget view provides a cell editor (the Data page's records), an editable column's
- * cells are inputs: what is typed is staged there, a changed cell marked, and a click in one never opens the row.
+ * cells are inputs: what is typed is staged there, a changed cell marked, and a click in one never opens the row. A
+ * declared ref's cells (`RecordStorage.refs`) name what they point at, a record as a link to it (`RefCellView`), and are
+ * edited with a picker of the records of its type (or people, or resources).
  */
 import type { ResultSort } from '@fnloom/core';
 import { labelFor, type Json, type ResultColumn } from '@fnloom/core';
 import { computed, inject, ref, watch } from 'vue';
 import { UiIcon, UiIconButton, UiSelect, useMoreEdges, type SelectOption } from '../../ui/index.ts';
 import { PHONE_WIDTH, useWidth } from '../visuals/size.ts';
-import { cellText, columnTitle, GRID_PAGE, gridWindow, isComplete, isNumeric, nextSort, PAGE_SIZES, sortRows, windowLabel } from './table.ts';
+import { cellText, columnTitle, GRID_PAGE, gridWindow, isComplete, isNumeric, nextSort, PAGE_SIZES, refCells, refIds, refPicker, sortRows, windowLabel } from './table.ts';
+import HubPicker from '../pickers/HubPicker.vue';
+import RefCellView from './RefCellView.vue';
 import { CELL_EDITOR } from '../tables/record-edits.ts';
 import { TABLE_HOST } from '../tables/tables.ts';
 import { DRILLABLE, type VisualProps } from './visuals.ts';
@@ -62,6 +66,16 @@ function typed(row: readonly Json[], index: number, event: Event): void {
   const target = event.target;
   if (target instanceof HTMLInputElement) { editor?.stage(row, index, target.type === 'checkbox' ? target.checked : target.value); }
 }
+/** A ref cell's picker: the ids it holds now (staged, else the row's). */
+const pickedIds = (row: readonly Json[], index: number): string[] => refIds(editor?.value(row, index));
+/** Ids picked for a ref cell: a list ref keeps them all, a single one the first (none clears it). */
+function pickRefs(row: readonly Json[], index: number, column: ResultColumn, ids: readonly string[]): void {
+  editor?.set(row, index, column.refMany === true ? [...ids] : ids[0] ?? null);
+}
+/** The picker a ref column's cells are edited with (a stored type's records when it says nothing else). */
+const pickerOf = (column: ResultColumn) => refPicker(column) ?? { source: 'record' as const, type: undefined };
+/** What a cell's declared ref names, when its column is one. */
+const refsIn = (row: readonly Json[], index: number, column: ResultColumn) => refCells(row[index], column, props.table);
 
 const root = ref<HTMLElement | null>(null);
 const width = useWidth(root);
@@ -139,14 +153,21 @@ const ariaSort = (column: string): 'ascending' | 'descending' | 'none' => (sort.
           <div v-for="{ column, index, heading } in columns" :key="column.name" class="field">
             <dt :title="columnTitle(column)">{{ heading }}</dt>
             <dd :class="{ num: isNumeric(column), changed: editor?.changed(row, index) }">
+              <span v-if="inputOf(column) === 'ref'" class="edit-ref" @click.stop>
+                <HubPicker
+                  :model-value="pickedIds(row, index)" :source="pickerOf(column).source" :type="pickerOf(column).type" :label="heading" hide-label
+                  :max="column.refMany ? undefined : 1" :testid="`result-cell-ref-${column.name}`" @update:model-value="pickRefs(row, index, column, $event)"
+                />
+              </span>
               <input
-                v-if="inputOf(column) === 'checkbox'" type="checkbox" class="edit-check" :checked="editor?.value(row, index) === true" :aria-label="heading"
+                v-else-if="inputOf(column) === 'checkbox'" type="checkbox" class="edit-check" :checked="editor?.value(row, index) === true" :aria-label="heading"
                 data-testid="result-cell-edit" :data-column="column.name" @click.stop @change="typed(row, index, $event)"
               >
               <input
                 v-else-if="inputOf(column)" :type="inputOf(column)" class="edit" :value="entry(row, index)" :aria-label="heading"
                 data-testid="result-cell-edit" :data-column="column.name" @click.stop @change="typed(row, index, $event)"
               >
+              <RefCellView v-else-if="refsIn(row, index, column)?.length" :cells="refsIn(row, index, column) ?? []" />
               <span v-else-if="cellText(row[index], column) === undefined" class="empty">null</span>
               <template v-else>{{ cellText(row[index], column) }}</template>
             </dd>
@@ -176,14 +197,21 @@ const ariaSort = (column: string): 'ascending' | 'descending' | 'none' => (sort.
                 v-for="{ column, index, heading } in columns" :key="column.name"
                 :class="{ num: isNumeric(column), mono: column.kind === 'json' || column.kind === 'uuid', editing: inputOf(column) !== undefined, changed: editor?.changed(row, index) }"
               >
+                <span v-if="inputOf(column) === 'ref'" class="edit-ref" @click.stop>
+                  <HubPicker
+                    :model-value="pickedIds(row, index)" :source="pickerOf(column).source" :type="pickerOf(column).type" :label="heading" hide-label
+                    :max="column.refMany ? undefined : 1" :testid="`result-cell-ref-${column.name}`" @update:model-value="pickRefs(row, index, column, $event)"
+                  />
+                </span>
                 <input
-                  v-if="inputOf(column) === 'checkbox'" type="checkbox" class="edit-check" :checked="editor?.value(row, index) === true" :aria-label="heading"
+                  v-else-if="inputOf(column) === 'checkbox'" type="checkbox" class="edit-check" :checked="editor?.value(row, index) === true" :aria-label="heading"
                   data-testid="result-cell-edit" :data-column="column.name" @click.stop @change="typed(row, index, $event)"
                 >
                 <input
                   v-else-if="inputOf(column)" :type="inputOf(column)" class="edit" :class="{ num: isNumeric(column) }" :value="entry(row, index)" :aria-label="heading"
                   data-testid="result-cell-edit" :data-column="column.name" @click.stop @change="typed(row, index, $event)"
                 >
+                <RefCellView v-else-if="refsIn(row, index, column)?.length" :cells="refsIn(row, index, column) ?? []" />
                 <span v-else-if="cellText(row[index], column) === undefined" class="empty">null</span>
                 <span v-else class="cell" :title="cellText(row[index], column)">{{ cellText(row[index], column) }}</span>
               </td>
@@ -251,6 +279,7 @@ td.editing { padding: 2px var(--space-1); }
 .edit.num { text-align: right; font-variant-numeric: tabular-nums; }
 .edit:hover { border-color: var(--border); }
 .edit:focus { outline: none; border-color: var(--accent); background: var(--surface); box-shadow: var(--ring); }
+.edit-ref { display: block; min-width: 10rem; max-width: 320px; }
 .edit-check { width: 16px; height: 16px; margin: 4px var(--space-2); accent-color: var(--accent); }
 td.changed, dd.changed { box-shadow: inset 2px 0 0 var(--accent); }
 td.changed .edit, dd.changed .edit { background: color-mix(in oklab, var(--accent) 10%, transparent); }

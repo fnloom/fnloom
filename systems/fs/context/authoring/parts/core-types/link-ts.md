@@ -301,6 +301,8 @@ type RunRequest = {
             label?: string | undefined;
             type?: TypeDef$1<any> | undefined;
             ref?: `${string}/${string}` | undefined;
+            refHub?: "actor" | "person" | "group" | "resource" | undefined;
+            refMany?: true | undefined;
             role?: "group" | "measure" | "attribute" | undefined;
             key?: boolean | undefined;
             editable?: boolean | undefined;
@@ -322,6 +324,7 @@ type RunRequest = {
             type: `${string}/${string}`;
             id: string;
           } | undefined;
+          titles?: Record<string, string> | undefined;
           drill?: {
             fn: `${string}/${string}`;
             args: Record<string, z.core.util.JSONType>;
@@ -345,7 +348,7 @@ type RunRequest = {
           kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
           rule: string;
           access: "read" | "write";
-          action: "allow" | "ask" | "refuse";
+          action: "refuse" | "allow" | "ask";
           why: string;
           certain: boolean;
         }[];

@@ -140,13 +140,17 @@ export function recordIdOf(table: Pick<ResultTable, 'columns'>, row: readonly Js
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-/** A stored type's storage in words: "Many records · each person's own · searched by title, body and meaning". */
+/**
+ * A stored type's storage in words: "Many records · each person's own · searched by title, body and meaning", then its
+ * declared refs, field to what it names ("board → tasks/Board").
+ */
 export function storageWords(storage: RecordStorage): string {
   const shape = storage.shape === 'table' ? 'Many records' : 'One value';
   const owner = storage.owner === 'person' ? "each person's own" : 'shared';
   const by = [...storage.search.text, ...(storage.search.embed ? ['meaning'] : [])];
   const searched = by.length === 0 ? 'not searched' : `searched by ${by.length === 1 ? (by[0] ?? '') : `${by.slice(0, -1).join(', ')} and ${by.at(-1) ?? ''}`}`;
-  return `${shape} · ${owner} · ${searched}`;
+  const refs = Object.entries(storage.refs ?? {}).map(([field, ref]) => `${field} → ${ref.to}${ref.many === true ? ' (many)' : ''}`);
+  return [shape, owner, searched, ...(refs.length === 0 ? [] : [`refs ${refs.join(', ')}`])].join(' · ');
 }
 
 /** How many records, in words. */

@@ -43,3 +43,39 @@ describe('person-owned records on the fake hub', () => {
     expect(() => records.save({ type: NOTE, id: ann.id, value: { title: 'mine now' }, run: RUN })).toThrow(/No notes\/Note record/);
   });
 });
+
+describe('declared refs on the fake hub', () => {
+  const BOARD = QualifiedName.parse('work/Board');
+  const TASK = QualifiedName.parse('work/Task');
+  const TAG = QualifiedName.parse('work/Tag');
+  const stored = (name: string, props: Record<string, unknown>, refs?: NonNullable<StoredTypeDecl['records']['refs']>): StoredTypeDecl => ({
+    ...TypeDecl.parse({ name, description: name, def: { name: 'obj', props }, display: { label: name, title: 'name' }, methods: [] }),
+    records: { shape: 'table', owner: 'shared', search: { text: [], embed: false }, ...(refs === undefined ? {} : { refs }) },
+  });
+  const text = { type: { name: 'text' } };
+  const types = new Map<QualifiedName, StoredTypeDecl>([
+    [BOARD, stored('Board', { name: text })],
+    [TAG, stored('Tag', { name: text })],
+    [TASK, stored('Task', { name: text, board: text, tags: { type: { name: 'list', generic: { V: { name: 'text' } } } } }, {
+      board: { to: BOARD, onRemove: 'refuse' }, tags: { to: TAG, many: true, onRemove: 'clear' },
+    })],
+  ]);
+  const records = () => new FakeRecords((name) => types.get(name), () => ANN, () => [...types].map(([name, decl]) => ({ name, decl })));
+
+  it("refuses a save naming a record that isn't there, as the hub does", () => {
+    const fake = records();
+    const board = fake.save({ type: BOARD, value: { name: 'Launch' } });
+    expect(fake.save({ type: TASK, value: { name: 'Ship', board: board.id, tags: [] } }).version).toBe(1);
+    expect(() => fake.save({ type: TASK, value: { name: 'Lost', board: 'rec_nope', tags: [] } })).toThrow('board: no work/Board rec_nope');
+  });
+
+  it('refuses a removal a refuse ref names, and clears a clear ref', () => {
+    const fake = records();
+    const board = fake.save({ type: BOARD, value: { name: 'Launch' } });
+    const tag = fake.save({ type: TAG, value: { name: 'urgent' } });
+    const task = fake.save({ type: TASK, value: { name: 'Ship', board: board.id, tags: [tag.id] } });
+    expect(() => fake.remove({ type: BOARD, id: board.id })).toThrow('which refuse its removal');
+    expect(fake.remove({ type: TAG, id: tag.id })).toEqual({ removed: true });
+    expect(fake.records.get(task.id)).toMatchObject({ value: { name: 'Ship', board: board.id, tags: [] }, version: 2 });
+  });
+});

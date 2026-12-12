@@ -24,6 +24,49 @@ A type is **stored** when it declares `records`:
   table keep them as written. Your own fns that give such text to a model fence it themselves (`fenceUntrusted` from
   `@fnloom/core`), as the mail systems do.
 
+**Refs between records.** A field that holds another record's id is declared as a ref (a foreign key), and a field
+lists filter or sort on often can ask for an index:
+
+```ts
+Task: type({
+  description: 'A task on a board.',
+  shape: g.obj({ title: g.text(), board: g.text(), tags: g.optional(g.list(g.text())), contact: g.optional(g.text()), assignee: g.optional(g.text()) }),
+  display: { label: 'Task', title: 'title' },
+  records: {
+    shape: 'table', owner: 'shared', indexes: ['state'],
+    refs: {
+      board: { to: 'tasks/Board', inverse: 'tasks', onRemove: 'refuse' },
+      tags: { to: 'tasks/Tag', many: true, onRemove: 'clear' },
+      contact: { to: 'contacts/Person', inverse: 'tasks' },
+      assignee: { to: 'person' },
+    },
+  },
+}),
+```
+
+- `to`: a stored type, any system's (`contacts/Person`), or a thing of the hub's: `person`, `group`, `actor` (either)
+  or `resource` (a uri the hub knows). `many`: the field is a list of ids (`g.list(g.text())`); without it, one id
+  (`g.text()`). The field must be a top-level field of the type that can hold that; the SDK and the hub refuse one that
+  can't.
+- **Checked on save:** the hub refuses a save (`RECORD_REF_MISSING`) that names an id with no record of the target
+  type (any owner's), or no such person, group or resource. A ref to a type the hub doesn't have (its system isn't
+  installed) isn't checked.
+- `onRemove` (a stored type target only): what removing a record it names does. `keep` (the default) leaves the ref,
+  which then names nothing and shows as missing; `clear` takes the id out of every record that names it (a single ref's
+  field is left out, so it must be optional; a list loses that id), each a new version, in the removal's own
+  transaction; `refuse` refuses the removal (`RECORD_REFERENCED`) while any record names it. A removal that would clear
+  more than `FNLOOM_RECORD_CLEAR_MAX` records (1,000) is refused too. Each clear and refusal is an auditable event
+  (`record.refs`).
+- `inverse`: the has-many side's name on the target, for queries across the ref (`board.tasks`). It must not be a
+  field of the target or another system's inverse on it.
+- **Who sees what:** a ref to a type the reader can't see shows the id only, with no link or join.
+- **Indexes:** every declared ref and every field in `indexes` gets an expression index on the hub's records, made
+  when the type is declared and dropped when no type asks for it.
+- **On the Data page** a ref's cells show the names of what they name, a record's as a link to it, and are edited
+  with a picker of the target's records (or people, or resources).
+- The relations refs make, both ways, are `relationsOf(type, types, sees)` from `@fnloom/core`, which the records
+  query reads.
+
 The record carries the id (`rec_…`), version, times and who changed it; the value is only the type's fields. A type
 that cards and methods need with its id (the notes' `NoteEntry`) is a separate named type the fns return.
 

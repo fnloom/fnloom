@@ -7,7 +7,7 @@ summary: "Signatures and options for stored types and the data system."
 question: "What are the exact signatures and options in the API of stored types and the data system?"
 when: "When writing code for stored types and the data system and an exact signature, field or option is needed."
 askedBy: "system"
-lastModified: "2026-12-11"
+lastModified: "2026-12-12"
 parent: "fs/authoring.data"
 suggest: "none"
 tags: ["authoring", "reference"]
@@ -44,6 +44,15 @@ interface RecordsInput<T> {
   writers?: RecordStorage['writers'];
   untrusted?: TextKeys<T>[];
   search?: { text?: TextKeys<T>[]; embed?: boolean };
+  /**
+   * Declared refs (foreign keys), by the field that holds the ids: `to` a stored type (any system's: `tasks/Board`, or
+   * `Board.name`) or a hub thing (`person`, `group`, `actor`, `resource`), `many` for a list of ids, `inverse` naming
+   * the has-many side on the target for queries (`tasks`), `onRemove` what a removal of a named record does (`keep`,
+   * the default; `clear` the ref; `refuse` the removal). The hub refuses a save that names an id that isn't there.
+   */
+  refs?: { [K in RefKeys<T>]?: RecordRefInput };
+  /** Top-level fields the hub indexes besides the refs, for the lists that filter or sort on them most. */
+  indexes?: Array<keyof T & string>;
 }
 ```
 

@@ -109,6 +109,8 @@ export function guardedStore(store: HubStore, guard: VaultGuard): HubStore {
     meta: store.meta,
     ...(store.backup === undefined ? {} : { backup: (file: string) => store.backup?.(file) ?? Promise.resolve(false) }),
     migrate: () => store.migrate(),
+    // the indexes stored types ask for hold no values
+    ...(store.recordIndexes === undefined ? {} : { recordIndexes: (wanted: Parameters<NonNullable<HubStore['recordIndexes']>>[0]) => store.recordIndexes?.(wanted) ?? Promise.resolve({ created: [], dropped: [] }) }),
     close: () => store.close(),
   };
   return guarded;

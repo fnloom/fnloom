@@ -3,7 +3,7 @@
  * a page of the grid shows and when a page has to be asked of the fn again (the rows held stop short of it), and the
  * table as CSV.
  */
-import type { ColumnKind, Json, ResultColumn, ResultSort, ResultTable } from '@fnloom/core';
+import type { ColumnKind, Json, PickSource, QualifiedName, ResultColumn, ResultSort, ResultTable } from '@fnloom/core';
 
 /** How many rows the grid shows at a time. */
 export const GRID_PAGE = 25;
@@ -49,6 +49,47 @@ export function columnTitle(column: Pick<ResultColumn, 'name' | 'kind'>): string
 
 const NUMBER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
 const DATETIME = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+/** One thing a declared ref's cell names: its id, its name (the table's `titles`, else the id), and the record it opens. */
+export interface RefCell {
+  readonly id: string;
+  readonly label: string;
+  /** The record of a stored type the reader sees, opened on the Data page; absent for a person, group or resource. */
+  readonly record?: { readonly type: QualifiedName; readonly id: string } | undefined;
+}
+
+/**
+ * Whether a column is a declared ref (`RecordStorage.refs`): it names a person, group or resource (`refHub`), or the
+ * records of a stored type (`ref`) in a table of records or one that names them (`titles`). A table's own id column
+ * (the key) and a database's foreign key are not.
+ */
+export function isRefColumn(column: Pick<ResultColumn, 'ref' | 'refHub' | 'key'>, table: Pick<ResultTable, 'records' | 'titles'>): boolean {
+  return column.refHub !== undefined || (column.ref !== undefined && column.key !== true && (table.records !== undefined || table.titles !== undefined));
+}
+
+/** The things a ref cell names, in order; undefined when the column isn't a declared ref. */
+export function refCells(value: Json | undefined, column: Pick<ResultColumn, 'ref' | 'refHub' | 'key'>, table: Pick<ResultTable, 'records' | 'titles'>): RefCell[] | undefined {
+  if (!isRefColumn(column, table)) { return undefined; }
+  const ids = typeof value === 'string' ? [value] : Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  const record = column.ref;
+  return ids.filter((id) => id !== '').map((id) => ({ id, label: table.titles?.[id] ?? id, ...(record === undefined ? {} : { record: { type: record, id } }) }));
+}
+
+/** The picker a ref column is edited with: the records of its type, people, groups, both, or resources. */
+export function refPicker(column: Pick<ResultColumn, 'ref' | 'refHub'>): { readonly source: PickSource | 'people'; readonly type?: QualifiedName | undefined } | undefined {
+  switch (column.refHub) {
+    case 'person': return { source: 'person' };
+    case 'group': return { source: 'group' };
+    case 'actor': return { source: 'people' };
+    case 'resource': return { source: 'resource' };
+    case undefined: return column.ref === undefined ? undefined : { source: 'record', type: column.ref };
+  }
+}
+
+/** A ref cell's ids, as its picker holds them. */
+export function refIds(value: Json | undefined): string[] {
+  return typeof value === 'string' ? (value === '' ? [] : [value]) : Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+}
 
 /** A cell as the grid shows it; `undefined` for an empty (null) cell, which the grid marks as such. */
 export function cellText(value: Json | undefined, column: Pick<ResultColumn, 'kind'>): string | undefined {

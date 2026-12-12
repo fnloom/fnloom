@@ -7,7 +7,7 @@ summary: "Core types: From packages/core/src/sensitivity.ts."
 question: "Which core types does packages/core/src/sensitivity.ts define, with their fields?"
 when: "When code uses a core type from packages/core/src/sensitivity.ts."
 askedBy: "system"
-lastModified: "2026-12-10"
+lastModified: "2026-12-12"
 parent: "fs/authoring.core-types"
 next: "fs/authoring.core-types.source-kinds-ts"
 suggest: "none"
@@ -30,7 +30,7 @@ type FlagsAnswer = {
     kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
     rule: string;
     access: "read" | "write";
-    action: "allow" | "ask" | "refuse";
+    action: "refuse" | "allow" | "ask";
     why: string;
     certain: boolean;
   }[];
@@ -49,7 +49,7 @@ type SensitivityFlag = {
   kind: "token" | "key" | "env" | "gitignored" | "credential" | "secret-content" | "runs-code" | "unknown-path";
   rule: string;
   access: "read" | "write";
-  action: "allow" | "ask" | "refuse";
+  action: "refuse" | "allow" | "ask";
   why: string;
   certain: boolean;
 };

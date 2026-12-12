@@ -257,8 +257,11 @@ class FakeRecords {
   readonly records: Map<string, { id: string; type: `${string}/${string}`; value: JSONType; title: string; version: number; createdAt: number; updatedAt: number; owner?: string | undefined; updatedBy?: string | undefined; updatedBySystem?: (string & $brand<"SystemName">) | undefined; run?: string | undefined; }>;
   /** Every version written, oldest first. */
   readonly versions: RecordVersion[];
-  /** `types` finds a stored type's declaration (the system's manifest); `owner` is the person a run acts for. */
-  constructor(types: (name: QualifiedName) => StoredTypeDecl | undefined, owner: () => ActorId);
+  /**
+  * `types` finds a stored type's declaration (the system's manifest); `owner` is the person a run acts for; `all` lists
+  * every stored type it knows, by qualified name (for the refs a removal applies; none by default).
+  */
+  constructor(types: (name: QualifiedName) => StoredTypeDecl | undefined, owner: () => ActorId, all: () => Iterable<{ readonly name: QualifiedName; readonly decl: StoredTypeDecl }> = () => []);
   /** The records of one type, newest change first (what a test reads back). */
   of(type: QualifiedName): DataRecord[];
   find(query: RecordQuery): RecordPage;
