@@ -487,3 +487,24 @@ describe('a suggestions chooser that loads what it picks', () => {
     expect((await w.store.table('turns').get(sent.turn))?.start).toMatchObject({ tools: [], context: [] });
   });
 });
+
+describe('rendering what the model never reads, and what was loaded in the static toolset', () => {
+  const message = (parts: ChatMessage['parts']): ChatMessage => ({
+    id: IDS.message.parse('msg_2'), session: IDS.session.parse('ses_1'), turn, author: IDS.actor.parse('act_ada'), role: 'user', parts, runs: [], status: 'done', replyAll: false,
+    answerers: [], createdAt: 0,
+  });
+
+  it('leaves out reasoning, calls and what the hub told, and says how to use loaded fns in the static toolset', async () => {
+    const w = await world();
+    const text = w.chat.enrich.render(message([
+      { type: 'text', text: 'Go.' },
+      { type: 'reasoning', text: 'thinking hard' },
+      { type: 'told', kind: 'instructions', title: 'Rules', text: 'Be brief.' },
+      { type: 'loaded-for-you', by: 'llm', toolset: 'static', fns: [{ fn: QualifiedName.parse('fs/read'), label: 'Read', broughtBy: QualifiedName.parse('fs/guide') }], context: [] },
+    ]));
+    expect(text.startsWith('Go.\n\n<loaded_for_you>\n')).toBe(true);
+    expect(text).toContain('the fns are loaded (their cards are in the prompt; run one by name with run)');
+    for (const attribute of ['name="fs/read"', 'label="Read"', 'brought_by="fs/guide"']) expect(text).toContain(attribute);
+    for (const hidden of ['thinking hard', 'Be brief.']) expect(text).not.toContain(hidden);
+  });
+});
