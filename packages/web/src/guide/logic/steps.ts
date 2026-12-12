@@ -1,5 +1,5 @@
 /**
- * The Setup guide's steps (`docs/plans/setup-guide.md`): what each says, where it takes you, and its state, worked out
+ * The Setup guide's steps: what each says, where it takes you, and its state, worked out
  * from what the hub is set up with now (`GuideFacts`) and what the person said (`GuideProgress`). A step is done because
  * the hub shows it set up; only the steps that just explain are done by the person saying so.
  */

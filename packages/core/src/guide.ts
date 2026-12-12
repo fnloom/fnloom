@@ -1,5 +1,5 @@
 /**
- * The Setup guide and the topic tours (`docs/plans/setup-guide.md`). Two kinds of state:
+ * The Setup guide and the topic tours. Two kinds of state:
  *
  * - **Facts** the hub works out each time it is asked (`GuideFacts`): whether a model answers, whether search by meaning
  *   works, the systems and their stages, context, fns, connections and chats. The guide's steps read their state from

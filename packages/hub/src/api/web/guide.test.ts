@@ -1,5 +1,5 @@
 /**
- * The Setup guide's endpoints (`docs/plans/setup-guide.md`): the facts follow the hub's state and leave the admin-only
+ * The Setup guide's endpoints: the facts follow the hub's state and leave the admin-only
  * fields out for everyone else; each person keeps their own progress.
  */
 import { GUIDE_SETTING, mintId, QualifiedName, SessionId, SystemName, type InstanceRecord, type Tokens } from '@fnloom/core';
