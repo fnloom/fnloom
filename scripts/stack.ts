@@ -544,6 +544,8 @@ export async function startStack(options: StackOptions): Promise<Stack> {
       { name: 'claude', entry: entryOf('claude'), config: configOf('claude', 'claude', { folders: [{ path: dirname(ROOT), label: basename(dirname(ROOT)) }] }) },
       // scheduled runs, with the default limits; it runs only when listed (`only`)
       { name: 'schedule', entry: entryOf('schedule'), config: configOf('schedule', 'schedule', {}) },
+      // tasks for people and agents, with the default limits
+      { name: 'tasks', entry: entryOf('tasks'), config: configOf('tasks', 'tasks', {}) },
       ...(options.systems.calendar === undefined ? [] : [{
         name: 'calendar', system: 'google-calendar', entry: entryOf('google-calendar'), config: configOf('google-calendar', 'googleCalendar', options.systems.calendar),
       } as const]),
