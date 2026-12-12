@@ -4,7 +4,7 @@
  * work to the chat and execution modules.
  */
 import { plugin } from '@ayepi/plugin';
-import { chatSlice, compact, instanceDescription, qualify, type ChatCapabilities, type ChatInstance, type InstanceRecord, type QualifiedName, type Session, type SessionId, type SystemName, type UserView } from '@fnloom/core';
+import { chatSlice, compact, instanceDescription, listedInChat, qualify, type ChatCapabilities, type ChatInstance, type InstanceRecord, type QualifiedName, type Session, type SessionId, type SystemName, type UserView } from '@fnloom/core';
 import type { HubServices } from '../../boot/index.ts';
 import { personOperations, updateSessionAs } from '../person-ops.ts';
 import { refuseLockedPatch } from '../../chat/setting-policy.ts';
@@ -138,8 +138,8 @@ export async function capabilities(hub: HubServices, user: UserView, session?: S
       const instances = chatInstancesOf(instanceRows, s.name, () => hub.link.instances.connected(s.name), chat);
       return { name: s.name, status: s.status, enabled: s.enabled.functions, ...withHeld(heldKey(s)), ...(instances === undefined ? {} : { instances }) };
     }),
-    // the picker offers models that chat: an embedding or rerank model can't answer
-    models: models.filter((model) => model.capabilities.includes('chat') && !model.capabilities.some((c) => c === 'embedding' || c === 'rerank')),
+    // the picker lists models that chat (an embedding or rerank model can't answer); one zero data retention rules out shows greyed out
+    models: models.filter(listedInChat),
   };
 }
 

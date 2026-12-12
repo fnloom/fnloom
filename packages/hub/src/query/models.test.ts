@@ -1,6 +1,6 @@
 /**
  * The models list (Admin › Models › Models): every model the providers offer once, with the roles it fills, searched,
- * filtered by provider, ability, price band, context and whether it can be picked, sorted and paged; admins only.
+ * filtered by provider, ability, price band, context and whether the chat's picker offers it, sorted and paged; admins only.
  */
 import { ApiError } from '@ayepi/core';
 import { IDS, priceBand, type ModelInfo, type ModelRoleView, type UserView } from '@fnloom/core';
@@ -28,6 +28,8 @@ const MODELS: ModelInfo[] = [
   model('embed/small', { provider: 'openai', capabilities: ['embedding'], pricing: { input: 0.02, output: 0 } }),
   model('old/one', { deprecated: true, pricing: { input: 1, output: 2 } }),
   model('batch/one', { batchOnly: true }),
+  model('kept/one', { blocked: 'It keeps what it is sent, and zero data retention is required.', capabilities: ['chat', 'tools'] }),
+  model('rank/one', { provider: 'openai', capabilities: ['chat', 'rerank'] }),
 ];
 const ROLES: ModelRoleView[] = [{ role: 'chat', from: 'setting', resolved: { model: 'big/reasoner', provider: 'anthropic' } }, { role: 'decide', from: 'none' }];
 
@@ -44,18 +46,20 @@ describe('the models list', () => {
   it('lists each live model once, with the roles it fills', async () => {
     const lists = await rig();
     const page = await lists.page('models', {}, admin);
-    expect(page.items.map((m) => m.id)).toEqual(['big/reasoner', 'cheap/chat', 'embed/small', 'free/one:free', 'old/one']);
+    expect(page.items.map((m) => m.id)).toEqual(['big/reasoner', 'cheap/chat', 'embed/small', 'free/one:free', 'kept/one', 'old/one', 'rank/one']);
     expect(page.items.find((m) => m.id === 'big/reasoner')?.roles).toEqual(['chat']);
   });
 
-  it('filters by provider, ability, price band, context and whether a model can be picked, and sorts and pages', async () => {
+  it('filters by provider, ability, price band, context and whether the chat’s picker offers a model, and sorts and pages', async () => {
     const lists = await rig();
     const ids = async (query: Parameters<typeof lists.page>[1]) => (await lists.page('models', query, admin)).items.map((m) => m.id);
     expect(await ids({ filters: [{ field: 'provider', op: 'is', value: 'anthropic' }] })).toEqual(['big/reasoner']);
     expect(await ids({ filters: [{ field: 'can', op: 'is', value: 'embedding' }] })).toEqual(['embed/small']);
     expect(await ids({ filters: [{ field: 'band', op: 'is', value: 'free' }] })).toEqual(['free/one:free']);
     expect(await ids({ filters: [{ field: 'context', op: 'gte', value: 100_000 }] })).toEqual(['big/reasoner']);
-    expect(await ids({ filters: [{ field: 'available', op: 'is', value: false }] })).toEqual(['old/one']);
+    // the chat's picker: models that chat and that zero data retention doesn't rule out; a deprecated one is still there
+    expect(await ids({ filters: [{ field: 'inPicker', op: 'is', value: true }] })).toEqual(['big/reasoner', 'cheap/chat', 'free/one:free', 'old/one']);
+    expect(await ids({ filters: [{ field: 'inPicker', op: 'is', value: false }] })).toEqual(['embed/small', 'kept/one', 'rank/one']);
     expect(await ids({ filters: [{ field: 'inRole', op: 'is', value: true }] })).toEqual(['big/reasoner']);
     expect(await ids({ text: 'reasoning' })).toEqual(['big/reasoner']);
     expect(await ids({ sort: [{ field: 'input', dir: 'desc' }], limit: 2 })).toEqual(['big/reasoner', 'old/one']);

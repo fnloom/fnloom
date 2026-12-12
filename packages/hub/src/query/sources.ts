@@ -8,7 +8,7 @@
  */
 import { reject } from '@ayepi/core';
 import { PeopleRules } from '../access/people.ts';
-import { isLiveModel, priceBand, type Capabilities, type ModelInfo, type ModelListRow, type ModelRoleView } from '@fnloom/core';
+import { isLiveModel, offeredInChat, priceBand, type Capabilities, type ModelInfo, type ModelListRow, type ModelRoleView } from '@fnloom/core';
 import {
   familyOf, promptTokenCount, type Actor, SessionSummary, runCount, type ContextListItem, type FieldValueOption, type FnRecord,
   type GraphNode, type ListField, type ListName, type ListQuery, type LlmInteraction, type LlmSummary, type ModelCall, type Notification, type Page, type ResourceRecord, type Run, type SystemView, type TypeRecord,
@@ -272,7 +272,7 @@ export function listSources(
       search: (m) => `${m.name} ${m.id} ${m.provider} ${m.capabilities.join(' ')}`,
       fields: {
         name: (m) => m.name, provider: (m) => m.provider, can: (m) => m.capabilities, band: (m) => priceBand(m), input: (m) => m.pricing?.input, output: (m) => m.pricing?.output,
-        context: (m) => m.contextWindow, available: (m) => m.blocked === undefined && m.deprecated !== true, inRole: (m) => m.roles.length > 0, deprecated: (m) => m.deprecated === true,
+        context: (m) => m.contextWindow, inPicker: (m) => offeredInChat(m), inRole: (m) => m.roles.length > 0, deprecated: (m) => m.deprecated === true,
       },
     }),
   };
