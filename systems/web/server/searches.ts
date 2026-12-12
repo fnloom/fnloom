@@ -21,7 +21,7 @@ export function searchPage(query: string, results: SearchFoundValue, at: string)
   const lines = [`# Web search: ${inline(query)}`, '', `Searched ${at}. ${results.results.length} ${results.results.length === 1 ? 'result' : 'results'}, best first.`, ''];
   if (results.answer !== undefined) { lines.push('## Short answer', '', inline(results.answer), ''); }
   results.results.forEach((hit, index) => {
-    lines.push(`## ${index + 1}. [${inline(hit.title)}](${hit.url.replace(/[\s()]/g, (char) => encodeURIComponent(char))})`, '');
+    lines.push(`## ${index + 1}. [${inline(hit.title)}](${hit.url.replace(/[\s()]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`)})`, '');
     if (hit.published !== undefined) { lines.push(`Published ${inline(hit.published)}.`, ''); }
     lines.push(inline(hit.snippet), '');
   });
