@@ -32,7 +32,7 @@ import type { SystemStoreHost } from './host.ts';
  * stopping, config, content and resource reads are never held (they keep the system manageable while it waits).
  */
 export const HELD_CALLS: ReadonlySet<string> = new Set([
-  'run', 'undo', 'check', 'context', 'hook', 'mentions', 'mentionHover', 'mentionText', 'event', 'action', 'validate', 'preview',
+  'run', 'undo', 'check', 'context', 'hook', 'mentions', 'mentionHover', 'mentionText', 'event', 'recordChanged', 'action', 'validate', 'preview',
   'estimate', 'flags', 'claims', 'checkArgs', 'connectStart', 'connectFinish', 'providerEmbed', 'providerDecide',
 ]);
 

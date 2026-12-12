@@ -2,9 +2,17 @@
  * Hub events systems subscribed to. A manifest lists the event types its implementation handles; the relay turns
  * the matching bus events into `SystemEvent`s and sends each to the connected systems that asked for it (`event`,
  * fire and forget: a system that fails to take one is logged, never retried).
+ *
+ * Record changes go their own way (`recordChanged`): each change to a stored type's record goes to the type's own
+ * system, every connected instance of it, when the change came from anywhere else (`bySystem` is not that system), the
+ * system's manifest says it takes them (`recordChanges`) and its link speaks protocol 2 or newer (an older SDK has no
+ * such endpoint and is never sent one).
  */
 import type { Logger } from '@ayepi/log';
-import { isHeardSystemStatus, isSettled, type ChatMessage, type FnRecord, type MessageView, type QualifiedName, type RunId, type SystemEvent, type SystemName } from '@fnloom/core';
+import {
+  isHeardSystemStatus, isSettled, LINK_TOLERANT_PROTOCOL, splitName, type ChatMessage, type FnRecord, type MessageView, type QualifiedName, type RecordChange, type RunId, type SystemEvent,
+  SystemName,
+} from '@fnloom/core';
 import type { EventBus } from '../bus.ts';
 import { messageOf } from '../catalog/scope.ts';
 
@@ -60,14 +68,20 @@ class RecentRuns {
   }
 }
 
-/** The connected systems the relay sends to (the link service's), each with the peer it calls `event` on. */
-export interface RelayLinks {
-  connected(): ReadonlyArray<{ readonly system: SystemName; readonly peer: { call(endpoint: 'event', event: SystemEvent): Promise<unknown> } }>;
+/** The peer the relay calls on a connected system: `event` for subscribed events, `recordChanged` for record changes. */
+export interface RelayPeer {
+  call(endpoint: 'event', event: SystemEvent): Promise<unknown>;
+  call(endpoint: 'recordChanged', change: RecordChange): Promise<unknown>;
 }
 
-/** Which event types a system's manifest subscribes to (the catalog's). */
+/** The connected systems the relay sends to (the link service's), each with its peer and the link protocol it speaks. */
+export interface RelayLinks {
+  connected(): ReadonlyArray<{ readonly system: SystemName; readonly protocol?: number | undefined; readonly peer: RelayPeer }>;
+}
+
+/** Which event types a system's manifest subscribes to, and whether it takes record changes (the catalog's). */
 export interface RelayCatalog {
-  manifest(system: SystemName): Promise<{ readonly events: readonly string[] } | undefined>;
+  manifest(system: SystemName): Promise<{ readonly events: readonly string[]; readonly recordChanges?: true | undefined } | undefined>;
 }
 
 /** Relays subscribed hub events to systems. */
@@ -100,7 +114,29 @@ export class SystemEventRelay {
         const fns = fnsEvent(event);
         if (fns.added.length + fns.removed.length + fns.changed.length > 0) { this.send(fns); }
       }),
+      bus.subscribe('record.changed', ({ change }) => { this.recordChanged(change); }),
     );
+  }
+
+  /**
+   * Send a record change to its type's own system, unless that system made it: each connected instance that speaks link
+   * protocol 2 or newer, when its manifest takes record changes (`recordChanges`).
+   */
+  recordChanged(change: RecordChange): void {
+    const owner = splitName(change.type).system;
+    if (change.bySystem === owner) { return; }
+    const to = this.#links.connected().filter((connection) => connection.system === owner && (connection.protocol ?? LINK_TOLERANT_PROTOCOL) >= LINK_TOLERANT_PROTOCOL);
+    if (to.length === 0) { return; }
+    void this.#catalog.manifest(SystemName.parse(owner)).then(async (manifest) => {
+      if (manifest?.recordChanges !== true) { return; }
+      await Promise.all(to.map(async (connection) => {
+        try {
+          await connection.peer.call('recordChanged', change);
+        } catch (error) {
+          this.#log.warn('link.record-change.failed', { system: connection.system, type: change.type, record: change.id, error: messageOf(error) });
+        }
+      }));
+    }).catch((error: unknown) => { this.#log.warn('link.record-change.failed', { system: owner, type: change.type, record: change.id, error: messageOf(error) }); });
   }
 
   /** Send an event to every connected system that subscribed to its type. */

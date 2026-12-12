@@ -1,16 +1,18 @@
 /**
  * The data system on the hub store (build 8). Records live in the `records` table with a version per change in
  * `recordVersions`, written together in one transaction. Reads go to the database (`HubStore.recordQueries`: filters
- * and sorts on the value's top-level fields, counted and offset-paged); text search goes to the store's text index and,
- * for a type that asks for it (`records.search.embed`), meaning too through the hub's search, keyed
- * `<type>#<record id>` (`<type>#<owner>#<record id>` for a person-owned type), so the index query itself keeps a search
- * to one type and, for anyone but an admin, to their own records. Nothing loads a whole set. A change's `run` is the
+ * and sorts on the value's top-level fields, and filters on its lists of texts by their values, counted and
+ * offset-paged); text search goes to the store's text index and, for a type that asks for it (`records.search.embed`),
+ * meaning too through the hub's search, keyed `<type>#<record id>` (`<type>#<owner>#<record id>` for a person-owned
+ * type), so the index query itself keeps a search
+ * to one type and, for anyone but an admin, to their own records. Nothing loads a whole set. Each committed change is
+ * told (`DataDeps.changed`), so the type's own system hears of the ones made outside it. A change's `run` is the
  * asker's (the run the hub checked), never one the caller names.
  */
 import { reject } from '@ayepi/core';
 import {
-  DataRecord, mintId, OPS_BY_TYPE, recordVersionId,
-  type DataSetPage, type InputProblem, type DataSetQuery, type DataSetView, type Filter, type IdRandom, type QualifiedName, type RecordGet, type RecordId, type RecordPage,
+  DataRecord, mintId, recordVersionId,
+  type DataSetPage, type InputProblem, type RecordChange, type DataSetQuery, type DataSetView, type Filter, type IdRandom, type QualifiedName, type RecordGet, type RecordId, type RecordPage,
   type RecordQuery, type RecordRemove, type RecordSave, type RecordStorage, type RecordTableQuery, type RecordUpdate, type RecordVersion, type RecordVersionsPage,
   type RecordVersionsQuery, type ResultTable, type Sort, type TypeRecord,
 } from '@fnloom/core';
@@ -35,6 +37,11 @@ export interface DataDeps {
   readonly random?: IdRandom;
   /** One person or several (`access/people.ts`): a system names whose record it saves only as the hub's rules allow. Absent (a test), no such rule. */
   readonly people?: Pick<PeopleRules, 'onlyOwn'>;
+  /**
+   * Told of every change once it is committed (the bus's `record.changed`): the type's own system hears of the ones
+   * made outside it (`link/events.ts`). Absent (a test), nobody is told.
+   */
+  readonly changed?: (change: RecordChange) => void;
 }
 
 /** A stored type as the service works with it. */
@@ -170,7 +177,7 @@ export class StoreDataService implements DataService {
     }
     if (input.owner !== undefined) await this.#deps.people?.onlyOwn([input.owner]);
     const owner = stored.type.records.owner === 'person' ? input.owner ?? asker.actor : undefined;
-    const record = await this.#deps.store.tx(async (tx) => {
+    const { record, before } = await this.#deps.store.tx(async (tx) => {
       const records = tx.table('records');
       const existing = input.id !== undefined ? await records.get(input.id)
         : stored.type.records.shape === 'value' ? (await tx.recordQueries.find({ type: stored.type.name, owner, filters: [], sort: [], offset: 0, limit: 1 })).items[0] : undefined;
@@ -186,9 +193,10 @@ export class StoreDataService implements DataService {
       });
       await records.put(next);
       await tx.table('recordVersions').put(this.#version(next, existing === undefined ? 'created' : 'updated', next.value));
-      return next;
+      return { record: next, before: existing };
     });
     await this.#index(stored, record);
+    this.#changed(record, before === undefined ? 'created' : 'updated', before?.value, record.value);
     return record;
   }
 
@@ -226,11 +234,17 @@ export class StoreDataService implements DataService {
       const record = await tx.table('records').get(input.id);
       if (record === undefined || !this.#sees(record, stored, asker)) { return undefined; }
       await tx.table('records').remove(record.id);
-      const gone = { ...record, version: record.version + 1, updatedAt: this.#deps.clock(), updatedBy: asker.actor, ...(asker.run === undefined ? {} : { run: asker.run }) };
+      // who removed it, not who changed it last: the system and run are the asker's (none when it has none)
+      const { updatedBySystem: _system, run: _run, ...kept } = record;
+      const gone: DataRecord = {
+        ...kept, version: record.version + 1, updatedAt: this.#deps.clock(), updatedBy: asker.actor,
+        ...(asker.system === undefined ? {} : { updatedBySystem: asker.system }), ...(asker.run === undefined ? {} : { run: asker.run }),
+      };
       await tx.table('recordVersions').put(this.#version(gone, 'removed', record.value));
-      return record;
+      return gone;
     });
     if (removed === undefined) { return false; }
+    this.#changed(removed, 'removed', removed.value, undefined);
     const key = indexKey(removed);
     if (stored.type.records.search.embed) { await this.#deps.indexer().remove('record', [key]); } else { await this.#deps.store.text.remove('record', [key]); }
     return true;
@@ -347,6 +361,15 @@ export class StoreDataService implements DataService {
     const first = stored.fields.find((field) => field.kind === 'text' && typeof fields.get(field.name) === 'string');
     const title = typeof named === 'string' ? named : first === undefined ? undefined : fields.get(first.name);
     return typeof title === 'string' && title.trim() !== '' ? title.slice(0, 200) : stored.type.display.label;
+  }
+
+  /** Tell whoever listens (`DataDeps.changed`) of a committed change, with the record's version after it. */
+  #changed(record: DataRecord, change: RecordChange['change'], before: DataRecord['value'] | undefined, after: DataRecord['value'] | undefined): void {
+    this.#deps.changed?.({
+      type: record.type, id: record.id, change, version: record.version, ...(before === undefined ? {} : { before }), ...(after === undefined ? {} : { after }),
+      ...(record.owner === undefined ? {} : { owner: record.owner }), ...(record.updatedBy === undefined ? {} : { by: record.updatedBy }),
+      ...(record.updatedBySystem === undefined ? {} : { bySystem: record.updatedBySystem }), ...(record.run === undefined ? {} : { run: record.run }), at: record.updatedAt,
+    });
   }
 
   /** A version row of a record. */

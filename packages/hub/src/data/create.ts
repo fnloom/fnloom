@@ -30,6 +30,8 @@ export const dataModule: ModuleFactory<'data'> = ({ hub }) => {
     store: hub.store, catalog: { type: (name) => hub.catalog.type(name), entries: (section, filter) => hub.catalog.entries(section, filter), check: (system, type, value) => hub.catalog.check(system, type, value) },
     indexer: () => hub.index.indexer, search: () => hub.index.search, settings: hub.settings.dataEnv, clock: () => hub.clock(),
     people: new PeopleRules({ store: hub.store, capabilities: hub.capabilities }),
+    // the type's own system hears of the changes made outside it (`link/events.ts`)
+    changed: (change) => { hub.bus.publish('record.changed', { change }); },
   });
   return {
     services: service,

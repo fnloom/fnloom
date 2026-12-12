@@ -9,7 +9,8 @@
  * await kit.stop();
  * ```
  */
-import { fillClaims, HUB_VISUALS, qualify, SystemName, type InputProblem, type Json, type DataRecord, type KindDescription, type MentionOption as WireMentionOption, type OutcomeWire, type QualifiedName, type ResultTable, type RunRequest, type SensitivityFlag, type VisualRank } from '@fnloom/core';
+import { fillClaims, HUB_VISUALS, qualify, RecordChange, SystemName, type InputProblem, type Json, type DataRecord, type KindDescription, type MentionOption as WireMentionOption, type OutcomeWire, type QualifiedName, type ResultTable, type RunRequest, type SensitivityFlag, type VisualRank } from '@fnloom/core';
+import type { z } from 'zod';
 import type { KindDef } from '../declare.ts';
 import type { AnyFnDef, FnDef, TypesOf } from '../fn.ts';
 import { encodeValue, parseValue } from '../gin.ts';
@@ -222,6 +223,15 @@ export class TestSystem<N extends string, C extends ContractShape> {
   records(type: keyof C['types'] & string): DataRecord[] {
     const name: QualifiedName = qualify(this.contract.name, type);
     return this.hub.data.of(name);
+  }
+
+  /**
+   * Tell the system a record of one of its stored types changed outside it, as the hub does after a change on the Data
+   * page, through `hub/records_save` or from another system (`recordChanged`): runs its `onRecordChanged` with the
+   * change (`at` now when left out). Resolves once the handler has.
+   */
+  async recordChanged(type: keyof C['types'] & string, change: Omit<z.input<typeof RecordChange>, 'type' | 'at'> & { readonly at?: number }): Promise<void> {
+    await this.hub.peer().call('recordChanged', RecordChange.parse({ ...change, type: qualify(this.contract.name, type), at: change.at ?? Date.now() }));
   }
 
   /**

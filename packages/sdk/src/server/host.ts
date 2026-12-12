@@ -279,6 +279,7 @@ class LinkedSystem<N extends string, C extends ContractShape> implements Running
     this.#manifest = new ManifestState(this.#table, {
       version: this.#version,
       events,
+      recordChanges: this.#table.impl.onRecordChanged !== undefined,
       resources: this.#table.impl.resources !== undefined,
       ...(this.#bundle === undefined ? {} : { client: this.#bundle.assets }),
     }, () => place.instance);

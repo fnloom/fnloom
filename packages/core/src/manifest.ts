@@ -519,6 +519,11 @@ export const Manifest = z.object({
   ...sections,
   /** Events it handles; the hub only sends those. */
   events: z.array(SystemEventType),
+  /**
+   * Its implementation handles changes to its own stored types' records made outside it (`onRecordChanged`): the hub
+   * sends each one over the link (`recordChanged`, link protocol 2 and newer). Absent: none are sent.
+   */
+  recordChanges: z.literal(true).optional(),
   /** Whether it serves resources. Roots are fetched separately (they can change). */
   resources: z.boolean(),
   client: ClientAssets.optional(),

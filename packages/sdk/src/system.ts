@@ -3,7 +3,7 @@
  * call can use the refs declared before it. The implementation's type (`SystemImpl`) is computed from the contract,
  * so everything declared must be implemented and nothing undeclared can be.
  */
-import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type StopReason, VaultNeed, type VaultNeedInput } from '@fnloom/core';
+import { ApiGroupDecl, CapabilityName, ConfigComponentDecl, SourceKindDecl, type SourceKind, ConfigPath, ConnectDecl, ContributionDecl, StoreDecl, SystemGrants, SystemName, SystemPageDecl, qualify, systemPageProblems, type SystemPageInput, type ConnectAccountRequest, type ConnectionAccount, type ConnectFinish, type ConnectResult, type ConnectStart, type Duration, type RunConnection, type QualifiedName, type SystemEvent, type StopReason, type RecordChange, VaultNeed, type VaultNeedInput } from '@fnloom/core';
 import type { AnyOwn, Own, SystemCtx } from './ctx.ts';
 import type {
   ActionDef, ActionImpl, AnyContextDef, AnyTypeDef, AttachmentDef, ContextDef, ContextImpl, HookDef, HookImpl,
@@ -452,6 +452,15 @@ export type EventHandlers<Cfg, O extends AnyOwn = Own> = {
   readonly [E in SystemEvent['type']]?: (event: Extract<SystemEvent, { type: E }>, ctx: SystemCtx<Cfg, O>) => Promise<void>;
 };
 
+/**
+ * A change to a record of one of the system's own stored types made outside it (the Data page, `hub/records_save`,
+ * another system): `change` says which record, how (created, updated, removed), its version and its value before and
+ * after. The hub sends these only to a system that has this handler, and never for changes the system made itself.
+ * Delivery is at most once and not retried: a system that must never miss one also reconciles from its records when it
+ * starts (`lifecycle.started`, reading `ctx.data.find` by `updatedAt`).
+ */
+export type RecordChangedHandler<Cfg, O extends AnyOwn = Own> = (change: RecordChange, ctx: SystemCtx<Cfg, O>) => Promise<void>;
+
 /** Moments in a system's life. All optional; each gets the system's context with its current config. */
 export interface Lifecycle<Cfg, O extends AnyOwn = Own> {
   /** The first time it connects after being paired or installed (with a valid config). */
@@ -498,6 +507,8 @@ export type SystemImpl<C extends ContractShape, Db extends StoreDb = StoreDb> =
     readonly resources?: ResourceProvider;
     /** Hub events to receive. */
     readonly events?: EventHandlers<ConfigOf<C>, OwnOf<C, Db>>;
+    /** Changes to its own stored types' records made outside it (`RecordChangedHandler`); its manifest says it takes them. */
+    readonly onRecordChanged?: RecordChangedHandler<ConfigOf<C>, OwnOf<C, Db>>;
     readonly lifecycle?: Lifecycle<ConfigOf<C>, OwnOf<C, Db>>;
   };
 
