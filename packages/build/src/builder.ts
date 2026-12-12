@@ -10,7 +10,7 @@
  * read from the module cache of an earlier one.
  */
 import { execFile } from 'node:child_process';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { builtinModules, createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -140,7 +140,33 @@ export function isExternal(id: string, external: readonly string[]): boolean {
   return id.startsWith('node:') || builtinModules.includes(id) || named.some((name) => id === name || id.startsWith(`${name}/`));
 }
 
-/** Builds with tsc, Node and Vite. */
+/** The heap (MB) a typecheck with project references gets: what the repo's `npm run typecheck` gives `vue-tsc -b`. */
+const REFERENCES_HEAP_MB = 22_528;
+
+/**
+ * The node arguments (heap, compiler) that typecheck a system folder. A system with project references (fnloom's own, in its checkout)
+ * builds the projects it references too, and those (`packages/web`, other systems) import `.vue` files with no
+ * declaration of what one is: the repo typechecks them with vue-tsc, so such a system does too when vue-tsc is
+ * installed. Otherwise plain tsc, as for a system written outside a checkout, which declares `.vue` modules itself
+ * (the template's `client/vue-shim.d.ts`).
+ *
+ * The projects referenced are built from source when their output is missing (a fresh checkout), and some are large:
+ * `packages/hub` alone takes over 13 GB, far past Node's default heap. So a build with references gets the heap the
+ * repo's own typecheck gets (`npm run typecheck`); it's a limit, not an allocation.
+ */
+async function compilerFor(dir: string): Promise<string[]> {
+  const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+  const config = await readFile(join(dir, 'tsconfig.json'), 'utf8').catch(() => '');
+  if (!/"references"\s*:\s*\[\s*\{/.test(config)) return [tsc];
+  const heap = `--max-old-space-size=${String(REFERENCES_HEAP_MB)}`;
+  try {
+    return [heap, createRequire(join(dir, 'package.json')).resolve('vue-tsc/bin/vue-tsc.js')];
+  } catch {
+    return [heap, tsc];
+  }
+}
+
+/** Builds with tsc (vue-tsc for a system with project references), Node and Vite. */
 export class ViteBuilder implements SystemBuilder {
   readonly #options: ViteBuilderOptions;
 
@@ -149,9 +175,9 @@ export class ViteBuilder implements SystemBuilder {
   }
 
   async typecheck(dir: string): Promise<string[]> {
-    const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+    const compiler = await compilerFor(dir);
     try {
-      await run(process.execPath, [tsc, '-b', join(dir, 'tsconfig.json')], { cwd: dir, maxBuffer: 16_000_000 });
+      await run(process.execPath, [...compiler, '-b', join(dir, 'tsconfig.json')], { cwd: dir, maxBuffer: 16_000_000 });
       return [];
     } catch (error) {
       const stdout: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'stdout') : undefined;
