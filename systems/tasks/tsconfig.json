@@ -2,5 +2,5 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": ".", "outDir": "../../.types/system-tasks", "tsBuildInfoFile": "../../.types/system-tasks.tsbuildinfo", "types": ["node"] },
   "include": ["shared", "server"],
-  "references": [{ "path": "../../packages/core" }, { "path": "../../packages/sdk" }, { "path": "../../packages/hub" }]
+  "references": [{ "path": "../../packages/core" }, { "path": "../../packages/sdk" }, { "path": "../../packages/hub" }, { "path": "../schedule" }]
 }
