@@ -20,7 +20,9 @@ function overlap(page: Page, index: number): Promise<string | undefined> {
     const frame = view.getBoundingClientRect(); const box = chart.getBoundingClientRect(); const row = tools.getBoundingClientRect();
     const drawn = chart.querySelector('svg, canvas')?.getBoundingClientRect();
     if (drawn === undefined || drawn.width === 0 || drawn.height === 0) { return 'the chart drew nothing'; }
-    if (drawn.right > frame.right + 1 || box.right > frame.right + 1) { return 'the chart is wider than its frame'; }
+    // a chart wider than its room (a gantt on a phone) scrolls inside its own scroller, which must fit the frame
+    const scroller = chart.querySelector('[data-testid="chart-scroller"]')?.getBoundingClientRect();
+    if ((scroller ?? drawn).right > frame.right + 1 || box.right > frame.right + 1) { return 'the chart is wider than its frame'; }
     if (row.bottom > box.top + 1) { return 'the chrome row covers the chart'; }
     return undefined;
   }, index);

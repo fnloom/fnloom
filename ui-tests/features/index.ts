@@ -30,6 +30,7 @@ import build8Data from './build8-data.ts';
 import build8Changes from './build8-changes.ts';
 import approvalCards from './approval-cards.ts';
 import widgetsCharts from './widgets-charts.ts';
+import widgetsGantt from './widgets-gantt.ts';
 import widgetChrome from './widget-chrome.ts';
 import widgetDrill from './widget-drill.ts';
 import searchPills from './search-pills.ts';
@@ -122,6 +123,6 @@ export const FEATURES: readonly Feature[] = [
   adminSystems, pairing, adminSystem, adminModels, adminLimits, adminPolicies, vault, adminActorSettings, adminRuns, adminLlm, adminResources,
   ginEditors, resourceBrowser, viewers,
   modelRoles, chatModes, contextGraph, contextItems, invalidInput, modelCalls, fnMetrics, hubMcps, instances, connectAccounts, connectCode, sourceAccounts, disconnectWarning, qrPairing,
-  streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, approvalCards, widgetsCharts, widgetChrome, widgetDrill,
+  streaming, approvals, build5Feedback, build6Screens, build6Install, build6Added, searchPills, build7Review, build7Graph, build8Data, build8Changes, approvalCards, widgetsCharts, widgetsGantt, widgetChrome, widgetDrill,
   schedulePages, ollamaPage, security, systemStorage, contextReview, contextTabs, scrollStrip, contextPlans, phone, phoneSignIn, chatMessages, systemConfigs, marketplaceDetails, setupGuide, modelLists, phoneOverflow,
 ];
