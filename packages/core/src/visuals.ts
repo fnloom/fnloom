@@ -93,7 +93,10 @@ function extreme(a: number | string | undefined, b: number | string, pick: 'min'
  * Each column's facts over the rows held, in one pass. Facts are evidence about what is in hand: a buffered pager
  * works them out again over the widest buffer it holds, so the columns offered don't change between windows.
  */
-export function columnFacts(table: Pick<ResultTable, 'columns' | 'rows' | 'offset' | 'truncated'>, typeFacts?: TypeFacts): ResultFacts {
+export function columnFacts(table: Pick<ResultTable, 'columns' | 'rows' | 'offset' | 'truncated'> & Partial<Pick<ResultTable, 'records' | 'titles'>>, typeFacts?: TypeFacts): ResultFacts {
+  // a stored type's declared ref (not the row's own id) in a table of records, or one that names what refs name: its
+  // cells read as the names of what they point at, so the table shows it
+  const declaredRef = (column: ResultColumn): boolean => column.ref !== undefined && column.key !== true && (table.records !== undefined || table.titles !== undefined);
   const columns = table.columns.map((column, index): ColumnFacts => {
     const seen = new Set<string>();
     let nulls = 0; let uuids = 0; let values = 0; let nonNegative = true;
@@ -109,7 +112,7 @@ export function columnFacts(table: Pick<ResultTable, 'columns' | 'rows' | 'offse
     }
     const kind = column.kind;
     const key = column.key === true;
-    const opaque = kind === 'uuid' || (values > 0 && uuids === values) || column.ref !== undefined || kind === 'binary';
+    const opaque = kind === 'uuid' || (values > 0 && uuids === values) || (column.ref !== undefined && !declaredRef(column)) || kind === 'binary';
     return {
       name: column.name, kind, role: column.role ?? derivedRole(kind),
       numeric: NUMERIC_KINDS.has(kind), temporal: TEMPORAL_KINDS.has(kind), day: kind === 'date', categorical: CATEGORICAL_KINDS.has(kind),

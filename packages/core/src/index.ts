@@ -46,7 +46,7 @@
  * - `lifecycle`: installed vs live, reviews, item switches and refusals; `review-summary`: what a set of contract changes amounts to.
  * - `graph`: the graph of systems' items and their relations.
  * - build 8: `sensitivity` (sensitive files and their rules), `changes` (what a command changed), `identity` (the hub's
- *   display name), `versions` (every item's version history), `data` (the data system's records), widget pass: `visuals` (column facts,
+ *   display name), `versions` (every item's version history), `data` (the data system's records), `record-refs` (the relations declared refs make, `relationsOf`), widget pass: `visuals` (column facts,
  *   coverage-first ranking, the table and value cards), `tables` (shown results, row actions, table reads, export and
  *   routing; the widgets system's own contract is in `systems/widgets/shared/spec.ts`) and `widgets-v1` (build 8's hub
  *   widget contracts and their upgrade, for the migration), `api-index` (API groups and their index items), `mention-search` (resource
@@ -164,6 +164,7 @@ export * from './changes.ts';
 export * from './identity.ts';
 export * from './versions.ts';
 export * from './data.ts';
+export * from './record-refs.ts';
 export * from './calendar.ts';
 export * from './untrusted.ts';
 export * from './visuals.ts';

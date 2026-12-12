@@ -216,6 +216,13 @@ export const ResultColumn = z.object({
   type: GinTypeDef.optional(),
   /** The named type a column refers to (a foreign key's table type), so a cell can link to its row. */
   ref: QualifiedName.optional(),
+  /**
+   * The column is a stored type's declared ref (`RecordStorage.refs`) to a thing of the hub's own: its cells hold a
+   * person's or group's actor id, or a resource's uri. (A ref to records sets `ref` to their type instead.)
+   */
+  refHub: z.enum(['person', 'group', 'actor', 'resource']).optional(),
+  /** The column is a declared ref whose cells hold a list of ids (`RecordRef.many`). */
+  refMany: z.literal(true).optional(),
   /** Widget pass: what the column is for, when the source knows (a GROUP BY key, an aggregate); else derived. */
   role: ColumnRole.optional(),
   /** Widget pass: the column is the row's declared key (a natural key renders; a minted uuid key is hidden). */
@@ -267,6 +274,11 @@ export const ResultTable = z.object({
   write: z.object({ affected: z.number().int().min(0) }).optional(),
   /** Widget pass: the rows are records of a stored type, with the column holding each record's id (inline editing). */
   records: z.object({ type: QualifiedName, id: z.string().min(1) }).optional(),
+  /**
+   * The names of the things the ref columns' cells name (`ref` / `refHub`), by id: a record's title, a person's or
+   * group's name, a resource's name. An id the reader can't see (or that names nothing now) has none.
+   */
+  titles: z.record(z.string(), z.string()).optional(),
   /** Each row is a group its source can open (`ResultDrill`): a click on one reads the rows behind it. */
   drill: ResultDrill.optional(),
 });
